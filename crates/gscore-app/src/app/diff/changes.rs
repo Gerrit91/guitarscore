@@ -83,29 +83,6 @@ fn header_row(ui: &mut egui::Ui) {
     );
 }
 
-/// The wash of an entry's row while chosen: green for something added, red for something
-/// removed, red and green (left and right half) for a change.
-fn entry_tint(diff: &DiffTab, entry: ChangeEntry) -> (Color32, Color32) {
-    match entry {
-        ChangeEntry::Bar(column) => diff
-            .pair(column)
-            .map_or((REMOVED, ADDED), |pair| bar_tint(BarStatus::of(pair))),
-        ChangeEntry::Track(index) => match diff.song_diff.tracks.get(index) {
-            Some(TrackDiff::Added { .. }) => (ADDED, ADDED),
-            Some(TrackDiff::Removed { .. }) => (REMOVED, REMOVED),
-            _ => (REMOVED, ADDED),
-        },
-        ChangeEntry::Sound(index) => match diff.sound_diff.tracks.get(index) {
-            Some(track) if track.added => (ADDED, ADDED),
-            Some(track) if track.removed => (REMOVED, REMOVED),
-            _ => (REMOVED, ADDED),
-        },
-        ChangeEntry::Song | ChangeEntry::Summary(_) | ChangeEntry::Buses | ChangeEntry::Master => {
-            (REMOVED, ADDED)
-        }
-    }
-}
-
 /// One row of the table (and, for an unfolded bar, its details under it).
 fn show_entry(
     ui: &mut egui::Ui,
@@ -134,34 +111,17 @@ fn show_entry(
     if index % 2 == 1 {
         painter.rect_filled(rect, 0.0, tokens.control.gamma_multiply(0.35));
     }
-    let alpha = if selected {
-        0.24
-    } else if response.hovered() {
-        0.10
-    } else {
-        0.0
-    };
-    if alpha > 0.0 {
-        let (left, right) = entry_tint(diff, entry);
-        let middle = rect.center().x;
-        painter.rect_filled(
-            egui::Rect::from_min_max(rect.min, pos2(middle, rect.max.y)),
-            0.0,
-            left.gamma_multiply(alpha),
-        );
-        painter.rect_filled(
-            egui::Rect::from_min_max(pos2(middle, rect.min.y), rect.max),
-            0.0,
-            right.gamma_multiply(alpha),
-        );
-    }
+    // Chosen and hovered rows as in the app's other tables: an accent fill with an accent
+    // bar at the left edge, a soft fill under the pointer.
     if selected {
-        // A bar at the left edge, so the chosen row reads at a glance in both themes.
+        painter.rect_filled(rect, 3.0, tokens.accent.gamma_multiply(0.35));
         painter.rect_filled(
             egui::Rect::from_min_size(rect.min, vec2(3.0, rect.height())),
-            0.0,
-            tokens.text_weak,
+            1.0,
+            tokens.accent,
         );
+    } else if response.hovered() {
+        painter.rect_filled(rect, 3.0, tokens.control_hover);
     }
     let y = rect.center().y;
     // The counts on the right, then what fits of the text on the left.
@@ -284,78 +244,27 @@ fn show_entry(
     }
 }
 
-/// A clickable row of the change list: its text over a light wash of `tint` while it is
-/// chosen (two colours: left half and right half, a changed bar's red and green), a fainter
-/// one under the pointer. Readable in both themes, unlike the accent's selection fill.
-fn change_row(
-    ui: &mut egui::Ui,
-    text: RichText,
-    selected: bool,
-    tint: (Color32, Color32),
-) -> egui::Response {
+/// A clickable line of a bar's details (a track): chosen and hovered as the table's rows.
+fn change_row(ui: &mut egui::Ui, text: RichText, selected: bool) -> egui::Response {
+    let tokens = style::tokens(ui);
     let background = ui.painter().add(egui::Shape::Noop);
     let response = ui.add(egui::Label::new(text).sense(Sense::click()));
-    let alpha = if selected {
-        0.22
+    let rect = response.rect.expand2(vec2(5.0, 2.0));
+    if selected {
+        ui.painter().set(
+            background,
+            egui::Shape::rect_filled(rect, 3.0, tokens.accent.gamma_multiply(0.35)),
+        );
     } else if response.hovered() {
-        0.10
-    } else {
-        0.0
-    };
-    if alpha > 0.0 {
-        let rect = response.rect.expand2(vec2(5.0, 2.0));
-        let (left, right) = tint;
-        let middle = rect.center().x;
-        let halves = [
-            egui::Rect::from_min_max(rect.min, pos2(middle, rect.max.y)),
-            egui::Rect::from_min_max(pos2(middle, rect.min.y), rect.max),
-        ];
-        let shapes = if left == right {
-            vec![egui::Shape::rect_filled(
-                rect,
-                3.0,
-                left.gamma_multiply(alpha),
-            )]
-        } else {
-            vec![
-                egui::Shape::rect_filled(
-                    halves[0],
-                    egui::CornerRadius {
-                        nw: 3,
-                        sw: 3,
-                        ne: 0,
-                        se: 0,
-                    },
-                    left.gamma_multiply(alpha),
-                ),
-                egui::Shape::rect_filled(
-                    halves[1],
-                    egui::CornerRadius {
-                        nw: 0,
-                        sw: 0,
-                        ne: 3,
-                        se: 3,
-                    },
-                    right.gamma_multiply(alpha),
-                ),
-            ]
-        };
-        ui.painter().set(background, egui::Shape::Vec(shapes));
+        ui.painter().set(
+            background,
+            egui::Shape::rect_filled(rect, 3.0, tokens.control_hover),
+        );
     }
     if response.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
     response
-}
-
-/// The wash of a bar's row: green for an inserted bar, red for a removed one, red and
-/// green for a changed one (as its cells in the grid).
-fn bar_tint(status: BarStatus) -> (Color32, Color32) {
-    match status {
-        BarStatus::Inserted => (ADDED, ADDED),
-        BarStatus::Removed => (REMOVED, REMOVED),
-        BarStatus::Same | BarStatus::Changed => (REMOVED, ADDED),
-    }
 }
 
 /// A change line in its colour: an addition green, a removal red, a change plain.
@@ -408,7 +317,7 @@ fn show_bar_details(
             new.saturating_add(1),
             track_name(new_song, *new)
         );
-        if change_row(ui, RichText::new(label), track_selected, bar_tint(status))
+        if change_row(ui, RichText::new(label), track_selected)
             .on_hover_text("Show this change in the old/new view")
             .clicked()
         {

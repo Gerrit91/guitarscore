@@ -769,8 +769,11 @@ fn dynamic_baseline(
             if tops.show_tab {
                 y
             } else {
-                // Without a tab, the P.M. and let ring rows are under the notation staff.
-                y + layout.under_staff_lanes(false) as f32 * TAB_LANE_GAP
+                // Without a tab, the P.M. and let ring rows are under the notation staff
+                // (moved down past low notes): the dynamic goes under them.
+                let lanes = layout.under_staff_lanes(false) as f32 * TAB_LANE_GAP;
+                let past_lanes = bottom + tops.under_drop + lanes + DYNAMIC_BELOW_STAFF;
+                (y + lanes).max(past_lanes)
             }
         }
         None => {

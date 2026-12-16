@@ -242,7 +242,22 @@ impl<'a> Part<'a> {
     }
 
     /// How far the notes and dynamics of `measures` reach below the notation staff.
+    /// How far a notation-only staff's P.M. and let ring rows go down in a system of
+    /// `measures` to clear the notes of every bar that has them (0 with a tab).
+    pub(super) fn under_drop(&self, measures: std::ops::Range<usize>) -> f32 {
+        if self.show_tab || self.ctx.notation.is_none() {
+            return 0.0;
+        }
+        self.measures
+            .get(measures)
+            .unwrap_or_default()
+            .iter()
+            .map(|layout| layout.notation_lanes_drop(&self.ctx))
+            .fold(0.0, f32::max)
+    }
+
     fn ink_below_notation(&self, measures: std::ops::Range<usize>) -> f32 {
+        let drop = self.under_drop(measures.clone());
         let layouts = self.measures.get(measures.clone()).unwrap_or_default();
         let marks = self.marks.get(measures).unwrap_or_default();
         layouts
@@ -259,7 +274,13 @@ impl<'a> Part<'a> {
                 } else {
                     0.0
                 };
-                layout.notation_reach().1.max(dynamics)
+                let reach = layout.notation_reach().1.max(dynamics);
+                // Without a tab, the P.M. and let ring rows hang under the notation too.
+                if self.show_tab {
+                    reach
+                } else {
+                    reach.max(layout.notation_lanes_depth(drop))
+                }
             })
             .fold(0.0, f32::max)
     }

@@ -186,9 +186,10 @@ one) and click Compare.
 - **Changes panel:** the right-hand panel is a table of every change, one row each: kind
   (Bar, Song, Layout, Track, Sound), what, and its `+N −M`. Rows: each changed bar, the
   song's info, each layout/media summary, each changed track, each track's sound, the
-  mixer buses, the master chain. The chosen row has a red/green wash. A bar row's arrow
-  folds out its per-track beat/note and header changes. **Up/Down** step through the rows,
-  **Right/Left** unfold/fold the chosen bar.
+  mixer buses, the master chain. The chosen row is selected as in the app's other tables
+  (accent fill and bar). A bar row's arrow folds out its per-track beat/note and header
+  changes. **Up/Down** step through the rows, **Right/Left** unfold/fold the chosen bar;
+  **Previous/Next change** step through the same rows (wrapping) and scroll to them.
 - **Other changes in the centre:** choosing a non-bar row shows it old and new in the
   centre: a table (what, old, new; changed values red and green; a layout summary split
   into its parts). A sound row shows the Sound chain board old and new (read-only, changed
@@ -201,8 +202,8 @@ one) and click Compare.
   after as context, tablature by default; the header's staff tiles (the track panel's)
   switch standard notation, tablature and slash notation on and off, at least one stays
   on. The preview is as tall as everything drawn (notes on ledger lines included). A
-  changed note is boxed on its tab string; in standard and slash notation, which have no
-  strings, its beat column is marked. A bar missing on one side shows the surrounding
+  changed note is boxed on its tab string, and its whole beat is framed from the top of the
+  preview to its bottom, over every staff shown. A bar missing on one side shows the surrounding
   context and a note saying so. Changes are coloured like a code diff: additions green,
   removals red, the old value of a modification darker red and the new value darker green;
   the selected bar is outlined. The bar's beat and note changes and any bar-header changes

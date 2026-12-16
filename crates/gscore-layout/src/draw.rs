@@ -283,3 +283,63 @@ impl DrawOp {
             .collect()
     }
 }
+
+/// How far up and down `ops` draw anything (top, bottom), glyphs by their font boxes in
+/// `music`; `None` when they draw nothing. Curves are bounded by their control points.
+pub fn ops_span(ops: &[DrawOp], music: &crate::MusicFont) -> Option<(f32, f32)> {
+    let mut top = f32::INFINITY;
+    let mut bottom = f32::NEG_INFINITY;
+    let mut take = |low: f32, high: f32| {
+        if low.is_finite() && high.is_finite() {
+            top = top.min(low);
+            bottom = bottom.max(high);
+        }
+    };
+    for op in ops {
+        match op {
+            DrawOp::Line {
+                from,
+                to,
+                thickness,
+                ..
+            } => take(
+                from.y.min(to.y) - thickness / 2.0,
+                from.y.max(to.y) + thickness / 2.0,
+            ),
+            DrawOp::Rect { rect, .. } => take(rect.origin.y, rect.origin.y + rect.height),
+            DrawOp::Polygon { points, .. } => {
+                for point in points {
+                    take(point.y, point.y);
+                }
+            }
+            DrawOp::Curve {
+                from,
+                to,
+                control1,
+                control2,
+                ..
+            }
+            | DrawOp::Slur {
+                from,
+                to,
+                control1,
+                control2,
+                ..
+            } => {
+                for point in [from, to, control1, control2] {
+                    take(point.y, point.y);
+                }
+            }
+            DrawOp::Glyph {
+                glyph, at, scale, ..
+            } => {
+                // Font boxes are in staff spaces with y up; the page's y goes down.
+                let bbox = music.bbox(*glyph);
+                take(at.y - bbox.y_max * scale, at.y - bbox.y_min * scale);
+            }
+            DrawOp::Text { at, size, .. } => take(at.y - size, at.y + size * 0.3),
+            DrawOp::VerticalText { at, size, .. } => take(at.y - size, at.y + size),
+        }
+    }
+    (top.is_finite() && bottom >= top).then_some((top, bottom))
+}

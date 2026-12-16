@@ -254,24 +254,31 @@ fn next_and_previous_change_follow_the_keymap() {
     );
     let start = harness.state().diff_info().unwrap();
     assert!(start.changed_bars >= 3);
-    let mut seen = vec![start.selected_bar];
-    for _ in 0..start.changed_bars {
+    // F8 walks every row of the Changes panel: the three bars, the layout, the sound.
+    let rows = 5;
+    let mut seen = vec![start.chosen.clone()];
+    for _ in 0..rows {
         harness.key_press(egui::Key::F8);
         harness.run();
-        seen.push(harness.state().diff_info().unwrap().selected_bar);
+        seen.push(harness.state().diff_info().unwrap().chosen);
     }
-    // Every change was visited, and the walk wrapped back to where it started.
-    assert_eq!(seen.last().copied(), Some(start.selected_bar));
+    // Every row was visited, and the walk wrapped back to where it started.
+    assert_eq!(seen.last(), Some(&start.chosen));
     let mut unique = seen.clone();
     unique.sort_unstable();
     unique.dedup();
-    assert_eq!(unique.len(), start.changed_bars);
-    // Shift+F8 goes back.
+    assert_eq!(unique.len(), rows, "{seen:?}");
+    assert!(seen.iter().any(|row| row.starts_with("Sound")), "{seen:?}");
+    // Shift+F8 goes back: from the first row to the last.
     harness.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::F8);
     harness.run();
-    assert_ne!(
-        harness.state().diff_info().unwrap().selected_bar,
-        start.selected_bar
+    assert!(
+        harness
+            .state()
+            .diff_info()
+            .unwrap()
+            .chosen
+            .starts_with("Sound")
     );
 
     // The header's shortcuts come from the keymap: rebind and look again.

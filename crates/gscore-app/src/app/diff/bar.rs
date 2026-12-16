@@ -372,9 +372,8 @@ fn side_highlights(
             }
         }
     }
-    // A note's box sits on its tab string; standard notation and slash notation have no
-    // strings, so there the note's beat column is marked instead (also beside the tab, so
-    // the other staves show where it changed).
+    // A note's box sits on its tab string; every changed note's beat is framed as well,
+    // over all the staves shown (standard and slash notation have no strings to box).
     let columns: Vec<PreviewHighlight> = out
         .iter()
         .filter_map(|highlight| match highlight.target {
@@ -389,11 +388,9 @@ fn side_highlights(
     if !staves.tablature() {
         out.retain(|highlight| !matches!(highlight.target, HighlightTarget::String { .. }));
     }
-    if !staves.tablature() || staves.count() > 1 {
-        for column in columns {
-            if !out.contains(&column) {
-                out.push(column);
-            }
+    for column in columns {
+        if !out.contains(&column) {
+            out.push(column);
         }
     }
     out.sort_by_key(|highlight| track_rank(highlight.target));
@@ -403,63 +400,7 @@ fn side_highlights(
 /// How far up and down `layout` draws anything, in staff spaces: notes on ledger lines,
 /// stems and marks above or below the staves included, so the preview shows them all.
 fn content_span(layout: &Layout, fonts: &Fonts) -> Option<(f32, f32)> {
-    use gscore_layout::DrawOp;
-    let mut top = f32::INFINITY;
-    let mut bottom = f32::NEG_INFINITY;
-    let mut take = |low: f32, high: f32| {
-        if low.is_finite() && high.is_finite() {
-            top = top.min(low);
-            bottom = bottom.max(high);
-        }
-    };
-    for op in &layout.ops {
-        match op {
-            DrawOp::Line {
-                from,
-                to,
-                thickness,
-                ..
-            } => take(
-                from.y.min(to.y) - thickness / 2.0,
-                from.y.max(to.y) + thickness / 2.0,
-            ),
-            DrawOp::Rect { rect, .. } => take(rect.origin.y, rect.origin.y + rect.height),
-            DrawOp::Polygon { points, .. } => {
-                for point in points {
-                    take(point.y, point.y);
-                }
-            }
-            DrawOp::Curve {
-                from,
-                to,
-                control1,
-                control2,
-                ..
-            }
-            | DrawOp::Slur {
-                from,
-                to,
-                control1,
-                control2,
-                ..
-            } => {
-                // The curve stays inside its control points' hull.
-                for point in [from, to, control1, control2] {
-                    take(point.y, point.y);
-                }
-            }
-            DrawOp::Glyph {
-                glyph, at, scale, ..
-            } => {
-                // Font boxes are in staff spaces with y up; the page's y goes down.
-                let bbox = fonts.music.bbox(*glyph);
-                take(at.y - bbox.y_max * scale, at.y - bbox.y_min * scale);
-            }
-            DrawOp::Text { at, size, .. } => take(at.y - size, at.y + size * 0.3),
-            DrawOp::VerticalText { at, size, .. } => take(at.y - size, at.y + size),
-        }
-    }
-    (top.is_finite() && bottom >= top).then_some((top, bottom))
+    gscore_layout::ops_span(&layout.ops, &fonts.music)
 }
 
 fn build_preview(diff: &DiffTab, new_song: &Song, fonts: &Fonts, key: PreviewKey) -> BarPreview {
@@ -1033,9 +974,15 @@ fn side_section(
                 string,
             ),
         };
-        let Some(rect) = rect else {
+        let Some(mut rect) = rect else {
             continue;
         };
+        // A beat or a bar is framed from the top of what the preview draws to its bottom,
+        // so notes on ledger lines, stems and marks above and below stay inside.
+        if !matches!(highlight.target, HighlightTarget::String { .. }) {
+            rect.origin.y = top_units;
+            rect.height = bottom_units - top_units;
+        }
         // Light washes with a thin edge, so the notes and fret numbers under them stay
         // readable.
         let color = highlight.kind.color();

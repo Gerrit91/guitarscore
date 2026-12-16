@@ -29,9 +29,9 @@ const WHAMMY_HEIGHTS: (f32, f32) = (3.4, 2.1);
 /// Whammy line: start after the note, stop before the next one, shortest length.
 const WHAMMY_INSET: (f32, f32, f32) = (0.8, 0.8, 1.5);
 /// Baseline of the first under-staff annotation row, below the bottom staff line.
-const ANNOTATION_LANE: f32 = 2.2;
+pub(crate) const ANNOTATION_LANE: f32 = 2.2;
 /// Distance between two under-staff annotation rows.
-const ANNOTATION_ROW_GAP: f32 = 1.6;
+pub(crate) const ANNOTATION_ROW_GAP: f32 = 1.6;
 /// Gap between an under-staff label and its dashed line.
 const LABEL_GAP: f32 = 0.3;
 /// Dash and gap lengths of the under-staff lines.

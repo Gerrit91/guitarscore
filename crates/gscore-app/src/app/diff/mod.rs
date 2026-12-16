@@ -242,29 +242,36 @@ impl DiffTab {
         self.selected_track = track_diff.min(count.saturating_sub(1));
     }
 
-    /// Chooses the next (`forward`) or previous changed bar, wrapping at the ends. If the
-    /// current bar is not a change, forward goes to the first change after it (wrapping).
+    /// Chooses the next (`forward`) or previous row of the Changes panel (Previous/Next
+    /// change), wrapping at the ends, and scrolls it into view. With an unchanged bar
+    /// chosen, the nearest changed bar on that side.
     pub(super) fn step_change(&mut self, forward: bool) {
-        if self.changes.is_empty() {
+        let list = entries::entries(self);
+        if list.is_empty() {
             return;
         }
-        let next = if forward {
-            self.changes
+        let at = list.iter().position(|entry| *entry == self.chosen);
+        let next = match at {
+            Some(at) if forward => list.get(at.saturating_add(1)).or(list.first()),
+            Some(at) => at
+                .checked_sub(1)
+                .and_then(|at| list.get(at))
+                .or(list.last()),
+            // An unlisted (unchanged) bar is chosen: the nearest change on that side.
+            None if forward => list
                 .iter()
-                .copied()
-                .find(|&index| index > self.selected_bar)
-                .unwrap_or_else(|| self.changes.first().copied().unwrap_or(self.selected_bar))
-        } else {
-            self.changes
+                .find(|entry| matches!(entry, ChangeEntry::Bar(c) if *c > self.selected_bar))
+                .or(list.first()),
+            None => list
                 .iter()
                 .rev()
-                .copied()
-                .find(|&index| index < self.selected_bar)
-                .unwrap_or_else(|| self.changes.last().copied().unwrap_or(self.selected_bar))
+                .find(|entry| matches!(entry, ChangeEntry::Bar(c) if *c < self.selected_bar))
+                .or(list.last()),
         };
-        self.selected_bar = next;
-        self.reveal_bar.set(true);
-        self.choose_changed_track();
+        if let Some(&next) = next {
+            self.choose(next);
+            self.reveal_entry.set(true);
+        }
     }
 
     /// Applies one action from the header or the grid.
@@ -525,6 +532,18 @@ impl GuitarScoreApp {
         self.tabs
             .get(self.active)
             .is_some_and(|tab| tab.diff.is_some())
+    }
+
+    /// Chooses aligned bar `column` in the active diff tab, as a click in its grid would
+    /// (for tests and inspection).
+    pub fn diff_select_bar(&mut self, column: usize) {
+        if let Some(diff) = self
+            .tabs
+            .get_mut(self.active)
+            .and_then(|tab| tab.diff.as_deref_mut())
+        {
+            diff.select_bar(column);
+        }
     }
 
     /// The active diff tab's title, labels and selected bar (for inspection and tests).

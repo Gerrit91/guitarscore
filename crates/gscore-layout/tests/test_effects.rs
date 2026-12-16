@@ -1305,3 +1305,57 @@ fn a_bend_ends_before_the_next_beat_on_another_string() {
         "between the bent note and the next beat: {target} in {normal:?}"
     );
 }
+
+#[test]
+fn let_ring_under_a_notation_only_staff_clears_the_low_notes() {
+    // Low E eighths (three ledger lines under the treble staff) let ring: without a tab,
+    // the row goes under the staff, and lower than the notes.
+    let low = [TestNote::new(6, 0)];
+    let beats: Vec<(u16, &[TestNote<'_>])> = vec![(8, &low); 8];
+    let mut song = song_with_notes(&beats).unwrap();
+    for beat in 0..8 {
+        let _change = song
+            .set_note_effect(at(beat), string(6), NoteEffect::LetRing(true))
+            .unwrap();
+    }
+    let layout = layout_with(&song, TrackStaves::NOTATION_ONLY);
+    let fonts = Fonts::bundled().unwrap();
+    // The notes' glyphs (the clef, the noteheads on their ledger lines); the song's
+    // opening dynamic goes under the row, so it is checked apart.
+    let glyphs: Vec<DrawOp> = layout
+        .ops
+        .iter()
+        .filter(
+            |op| matches!(op, DrawOp::Glyph { glyph, .. } if !matches!(glyph, Glyph::Dynamic(_))),
+        )
+        .cloned()
+        .collect();
+    let dynamic = layout.ops.iter().find_map(|op| match op {
+        DrawOp::Glyph {
+            glyph: Glyph::Dynamic(_),
+            at,
+            ..
+        } => Some(at.y),
+        _ => None,
+    });
+    let (_, lowest_glyph) = gscore_layout::ops_span(&glyphs, &fonts.music).unwrap();
+    let (baseline, size) = layout
+        .ops
+        .iter()
+        .find_map(|op| match op {
+            DrawOp::Text { text, at, size, .. } if text == "let ring" => Some((at.y, *size)),
+            _ => None,
+        })
+        .expect("a let ring label");
+    let label_top = baseline - size * 0.75;
+    assert!(
+        label_top > lowest_glyph,
+        "the label's top {label_top} is below the lowest note {lowest_glyph}"
+    );
+    if let Some(dynamic) = dynamic {
+        assert!(
+            dynamic > baseline,
+            "the dynamic {dynamic} goes under the row {baseline}"
+        );
+    }
+}
