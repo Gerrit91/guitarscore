@@ -433,7 +433,7 @@ Status: implemented 2026-12-16 on branch `m29-step2`.
 - [x] Integration tests: clean merge combines both sides and exits 0; conflict keeps mine,
       writes `.bak`, exits 1 and lists the conflict; missing input exits 2; real git
       merge driver merges two branches cleanly (`merge.gscore.driver "gscore-cli merge
-      %O %A %B -o %A --path %P"`).
+      %O %A %B -o %A --path %P --no-backup"`).
 
 ### S3.4 App merge view and entry points
 
@@ -447,9 +447,11 @@ Status: implemented 2026-12-16 on branch `m29-step2`.
       conflict) and Take my bar, central chosen-bar tablature preview with conflicted
       beats highlighted and in-bar Take my bar. Choosing re-merges (`merge_all` with the
       choice vector, panic-contained) and replaces the read-only document song.
-- [x] Save writes the output path via `gscore_session::save` with `.bak` and read-back
-      check; never overwrites without backup; panic leaves file unchanged. Ctrl+S /
-      File › Save save the merged result.
+- [x] Save writes the output path through the app's normal background save (read-back
+      check, `.bak` only of a file another program wrote last). Ctrl+S / File › Save save
+      the merged result. The merge tab is unsaved until saved and after each new choice:
+      close and quit ask; auto save skips it. (Review fix 2026-12-16: it saved on the UI
+      thread with the CLI backup rule and never asked before closing.)
 - [x] Entry points documented in `docs/diff.md`: git merge driver, `git mergetool`
       (`--merge-tool "$BASE" "$REMOTE" "$LOCAL" "$MERGED"`), Subversion conflict files
       and `merge-tool-cmd` wrapper, TortoiseSVN Merge Tool (`%base %theirs %mine

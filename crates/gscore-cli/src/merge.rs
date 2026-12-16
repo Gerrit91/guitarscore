@@ -1,12 +1,13 @@
 //! `gscore-cli merge BASE MINE THEIRS [-o OUT] [--path P]`: three-way merge of two songs
 //! that changed from a common base. Writes the merged song to OUT (default MINE) and exits
-//! 0 when clean, 1 when conflicts kept mine's side, 2 on an error.
+//! 0 when clean, 1 when conflicts kept mine's side, 2 on an error. `--no-backup` writes no
+//! `.bak` (git's merge driver).
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 
 use gscore_model::{ConflictKind, MergeConflict, Song};
-use gscore_session::{FileFormat, SaveOptions};
+use gscore_session::{Backup, FileFormat, SaveOptions};
 use gscore_sound_state::merge_all;
 
 use crate::{CliError, CliOutput};
@@ -43,13 +44,15 @@ fn kind_name(kind: ConflictKind) -> &'static str {
 }
 
 /// Merges two songs against their base and writes `output` (or `mine` when no output is
-/// given). With conflicts, mine's side is kept there and the exit code is 1.
+/// given) with the `backup` rule. With conflicts, mine's side is kept there and the exit
+/// code is 1.
 pub(crate) fn run(
     base_path: &Path,
     mine_path: &Path,
     theirs_path: &Path,
     output: Option<&Path>,
     display_path: Option<&str>,
+    backup: Backup,
 ) -> Result<CliOutput, CliError> {
     let output = output.map_or_else(|| mine_path.to_path_buf(), Path::to_path_buf);
     let base = read(base_path)?;
@@ -72,7 +75,7 @@ pub(crate) fn run(
         format: FileFormat::Gp,
         allow_losses: false,
     };
-    let report = gscore_session::save(&song, &output, options)
+    let report = gscore_session::save_with_backup(&song, &output, options, backup)
         .map_err(|error| CliError::Diff(format!("cannot write {}: {error}", output.display())))?;
     let mut text = String::new();
     if conflicts.is_empty() {

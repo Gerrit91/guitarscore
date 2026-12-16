@@ -302,8 +302,8 @@ enum Command {
     /// content both changed, a track added/removed against a change, a sound setting, the
     /// mixer buses or master chain), mine is kept and the conflict is listed. Exit codes:
     /// 0 merged cleanly, 1 merged with conflicts (mine kept in the output), 2 error. With
-    /// no --output the result replaces MINE (safe-save, keeping a .bak). --path names the
-    /// file in conflict messages for git's merge driver.
+    /// no --output the result replaces MINE (safe-save, keeping a .bak unless --no-backup).
+    /// --path names the file in conflict messages for git's merge driver.
     Merge {
         /// The common base song
         base: PathBuf,
@@ -317,6 +317,10 @@ enum Command {
         /// Name shown in conflict messages (git's %P)
         #[arg(long, value_name = "PATH")]
         path: Option<String>,
+        /// Write no .bak of the replaced file (git's merge driver: git keeps every version,
+        /// and its temporary file's backup would stay behind in the working copy)
+        #[arg(long)]
+        no_backup: bool,
     },
     /// Print a song as stable text for git's textconv driver
     ///
@@ -568,8 +572,21 @@ where
             theirs,
             output,
             path,
+            no_backup,
         } => {
-            return merge::run(&base, &mine, &theirs, output.as_deref(), path.as_deref());
+            let backup = if no_backup {
+                gscore_session::Backup::Never
+            } else {
+                gscore_session::Backup::FirstOverwrite
+            };
+            return merge::run(
+                &base,
+                &mine,
+                &theirs,
+                output.as_deref(),
+                path.as_deref(),
+                backup,
+            );
         }
         Command::DiffText { file } => {
             let imported = input::read_song(&file)?;

@@ -245,7 +245,10 @@ fn git_merge_driver_merges_two_branches_cleanly() {
         &args(&[
             "config",
             "merge.gscore.driver",
-            &format!("{} merge %O %A %B -o %A --path %P", gscore().display()),
+            &format!(
+                "{} merge %O %A %B -o %A --path %P --no-backup",
+                gscore().display()
+            ),
         ]),
         Some(&dir),
     );
@@ -289,6 +292,8 @@ fn git_merge_driver_merges_two_branches_cleanly() {
         &args(&["commit", "-q", "-am", "mine"]),
         Some(&dir),
     );
+    // The edits above backed up the song once; that file is the test's, not the driver's.
+    std::fs::remove_file(dir.join("song.gp.bak")).unwrap();
     let merge = run(
         &PathBuf::from("git"),
         &args(&["merge", "--no-edit", "theirs"]),
@@ -303,5 +308,12 @@ fn git_merge_driver_merges_two_branches_cleanly() {
     let song = load(&base);
     assert!(has_fret(&song, 0, 5));
     assert!(has_fret(&song, 2, 7));
+    // Nothing is left behind beside git's temporary files (no `.merge_file_*.bak`).
+    let status = run(
+        &PathBuf::from("git"),
+        &args(&["status", "--porcelain", "--untracked-files=all"]),
+        Some(&dir),
+    );
+    assert_eq!(String::from_utf8_lossy(&status.stdout), "");
     std::fs::remove_dir_all(dir).unwrap();
 }

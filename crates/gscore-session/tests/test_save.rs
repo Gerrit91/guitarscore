@@ -172,6 +172,20 @@ fn our_saves_carry_the_mark_and_other_files_do_not() {
 }
 
 #[test]
+fn the_never_rule_leaves_no_backup_beside_the_file() {
+    // Git's merge driver writes a temporary file in the working copy; a backup beside it
+    // would stay behind as an untracked file.
+    let dir = temp_dir("never");
+    let target = dir.join(".merge_file_abc");
+    std::fs::write(&target, testdata_bytes("basic/note_lengths.gp")).unwrap();
+    let report =
+        save_with_backup(&song("basic/ornaments.gp"), &target, gp7(), Backup::Never).unwrap();
+    assert_eq!(report.backup, None);
+    assert_eq!(file_names(&dir), [".merge_file_abc"]);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn the_app_backs_up_only_what_another_program_wrote() {
     let dir = temp_dir("other-program");
     let target = dir.join("song.gp");

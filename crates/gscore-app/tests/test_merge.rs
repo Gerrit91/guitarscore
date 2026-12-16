@@ -168,20 +168,23 @@ fn a_clean_merge_opens_shows_both_changes_and_saves() {
             .next()
             .is_some()
     );
+    // Nothing of the merge is saved yet.
+    assert!(harness.state().document().unwrap().is_dirty());
     harness.get_by_label_contains("Save merged file").click();
-    harness.run();
+    wait_until_idle(&mut harness);
     assert!(
         harness
             .state()
             .status()
-            .is_some_and(|status| status.contains("Saved merged song")),
+            .is_some_and(|status| status.starts_with("Saved merged.gp")),
         "status: {:?}",
         harness.state().status()
     );
+    assert!(!harness.state().document().unwrap().is_dirty());
     let song = load(&out);
     assert!(has_fret(&song, 0, 5));
     assert!(has_fret(&song, 2, 7));
-    // The previous output file was backed up.
+    // The output held a file another program wrote (the test file): it was backed up.
     assert!(dir.join("merged.gp.bak").exists());
     std::fs::remove_dir_all(dir).ok();
 }
@@ -226,7 +229,7 @@ fn a_conflict_can_be_resolved_to_theirs_take_my_bar_and_saved() {
         .click();
     harness.run();
     harness.get_by_label_contains("Save merged file").click();
-    harness.run();
+    wait_until_idle(&mut harness);
     let saved = load(&out);
     assert!(has_fret(&saved, 0, 9));
     let backup = dir.join("merged.gp.bak");
@@ -236,6 +239,40 @@ fn a_conflict_can_be_resolved_to_theirs_take_my_bar_and_saved() {
         std::fs::read(testdata("basic/ornaments.gp")).unwrap(),
         "the backup holds the file replaced by the save"
     );
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn closing_an_unsaved_merge_asks_first() {
+    let (base, mine, theirs, out, dir) = merge_files("close", true);
+    let mut harness = merge_harness(base, mine, theirs, out.clone());
+    // A fresh merge is not saved anywhere yet: closing asks, Cancel keeps it.
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::W);
+    harness.run();
+    assert!(harness.state().has_dialog());
+    harness.get_by_label("Cancel").click();
+    harness.run();
+    assert_eq!(harness.state().tab_count(), 1);
+
+    // Saved, it closes without a question ...
+    harness.get_by_label_contains("Save merged file").click();
+    wait_until_idle(&mut harness);
+    assert!(!harness.state().document().unwrap().is_dirty());
+    // ... until a new choice changes the merged song again.
+    harness
+        .get_by_label_contains("Theirs for conflict 0")
+        .click();
+    harness.run();
+    assert!(harness.state().document().unwrap().is_dirty());
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::W);
+    harness.run();
+    assert!(harness.state().has_dialog());
+
+    // Saving from the question writes the choice, then closes the tab.
+    harness.get_by_label("Save").click();
+    wait_until_idle(&mut harness);
+    assert_eq!(harness.state().tab_count(), 0);
+    assert!(has_fret(&load(&out), 0, 9));
     std::fs::remove_dir_all(dir).ok();
 }
 

@@ -250,8 +250,6 @@ pub(crate) struct MergedLoad {
     pub(crate) output_path: PathBuf,
     /// Name shown in messages ("song.gp").
     pub(crate) name: String,
-    /// Mine's path.
-    pub(crate) mine_path: PathBuf,
 }
 
 /// A file's name for a label, or its whole path when it has none.
@@ -682,7 +680,6 @@ impl Tasks {
                     sound_conflicts: sound.conflicts,
                     output_path: output,
                     name,
-                    mine_path: mine,
                 }))
             }))
             .unwrap_or_else(|_| {

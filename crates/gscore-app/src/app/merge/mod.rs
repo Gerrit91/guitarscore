@@ -11,7 +11,6 @@ use std::path::PathBuf;
 
 use egui::{Color32, RichText};
 use gscore_model::{Choice, ConflictKind, MergeConflict, Song};
-use gscore_session::{FileFormat, SaveOptions};
 use gscore_sound_state::merge::merge_all;
 
 use super::super::document::Document;
@@ -237,13 +236,11 @@ impl GuitarScoreApp {
     }
 
     pub(super) fn push_merge_tab(&mut self, loaded: crate::tasks::MergedLoad) {
-        let mine_path = loaded.mine_path.clone();
         let name = loaded.name.clone();
         let output_path = loaded.output_path.clone();
         let song = *loaded.song.clone();
         let merge = MergeTab::new(loaded);
-        let document = Document::read_only(output_path, song, FileFormat::Gp);
-        let _ = mine_path;
+        let document = Document::merge_result(output_path, song);
         let id = self.next_tab_id;
         self.next_tab_id = self.next_tab_id.wrapping_add(1);
         self.tabs
@@ -270,53 +267,6 @@ impl GuitarScoreApp {
             selected_bar: merge.selected_bar,
             selected_track: merge.selected_track,
         })
-    }
-
-    /// Saves the merged song to its output path, safely with a backup and read-back check.
-    pub(super) fn save_merged(&mut self, ctx: &egui::Context) {
-        let Some(tab) = self.tabs.get_mut(self.active) else {
-            return;
-        };
-        let Some(merge) = tab.merge.as_deref() else {
-            return;
-        };
-        if tab.document.is_dirty() {
-            // Read-only merge documents are never dirty; nothing to guard further.
-        }
-        let song = tab.document.song().clone();
-        let output = merge.output_path.clone();
-        let options = SaveOptions {
-            format: FileFormat::Gp,
-            allow_losses: false,
-        };
-        let saved = catch_unwind(AssertUnwindSafe(|| {
-            gscore_session::save(&song, &output, options)
-        }));
-        match saved {
-            Ok(Ok(report)) => {
-                let backup = report
-                    .backup
-                    .as_ref()
-                    .map(|path| format!("; previous file in {}", path.display()))
-                    .unwrap_or_default();
-                self.status = Some(format!(
-                    "Saved merged song to {}{backup}",
-                    report.path.display()
-                ));
-                self.notice = None;
-            }
-            Ok(Err(error)) => {
-                self.notice = Some(format!("The merged file was not saved: {error}"));
-            }
-            Err(_) => {
-                self.notice = Some(
-                    "Saving the merged file failed unexpectedly; the file was left unchanged. A \
-                     crash report was written."
-                        .to_owned(),
-                );
-            }
-        }
-        ctx.request_repaint();
     }
 
     /// The merge view: header with Save, merged grid, conflict list and bar preview.
@@ -523,7 +473,7 @@ impl GuitarScoreApp {
                 });
         }
         if do_save {
-            self.save_merged(ctx);
+            self.save_song(ctx);
         }
     }
 }

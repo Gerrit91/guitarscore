@@ -11,7 +11,8 @@
 //!    copies it only when GuitarScore did not write it last (its `.gp` archive has no
 //!    GuitarScore mark: a Guitar Pro save, say), replacing an older backup, so the version
 //!    the other program wrote can be opened there again. A file GuitarScore keeps gets no
-//!    backup beside it.
+//!    backup beside it. [`Backup::Never`] copies nothing (version control keeps the
+//!    previous version).
 //! 4. `craft-atomic` writes the bytes to a temporary file next to the target, flushes it,
 //!    renames it over the target and flushes the directory. A Windows rename that a
 //!    scanner or indexer holds is waited out; a symbolic link is written through, keeping
@@ -149,6 +150,10 @@ pub enum Backup {
     /// its archive), replacing an older backup: the backup holds the version another
     /// program wrote last, and a file GuitarScore keeps gets none (the desktop app).
     OtherProgram,
+    /// Never: version control already keeps the previous version, and the file is a
+    /// temporary one it hands over (`gscore-cli merge --no-backup` as git's merge driver),
+    /// so a backup beside it would only be left behind in the working copy.
+    Never,
 }
 
 /// Saves `song` to `path`, backing up an overwritten file the first time
@@ -176,6 +181,7 @@ pub fn save_with_backup(
     let backup = match backup {
         Backup::FirstOverwrite => back_up_once(path),
         Backup::OtherProgram => back_up_other_program(path),
+        Backup::Never => Ok(None),
     }
     .inspect_err(|error| {
         log::warn!(

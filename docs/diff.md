@@ -371,8 +371,10 @@ orange over dimmed track colours, the right panel lists every conflict with **Mi
 **Theirs** buttons and **Take my bar** (resolving all conflicts in the selected bar to
 mine), and the central view shows the chosen bar with conflicted beats highlighted. A
 choice re-merges at once. **Save merged file** (or Ctrl+S) writes the result to the merge
-output path with the safe-save backup and read-back check; the normal editing keys do not
-modify a merge tab.
+output path like any save in the app (in the background, read back and checked; a `.bak`
+only of a file another program wrote last). Until it is saved, and again after each new
+choice, the tab counts as unsaved: closing it or quitting asks first. The normal editing
+keys do not modify a merge tab, and auto save leaves it alone.
 
 ### git merge driver and `git mergetool`
 
@@ -384,8 +386,12 @@ Enable the `.gp` merge driver in `.gitattributes` and configure it:
 
 ```sh
 git config merge.gscore.name "GuitarScore merge driver"
-git config merge.gscore.driver "gscore-cli merge %O %A %B -o %A --path %P"
+git config merge.gscore.driver "gscore-cli merge %O %A %B -o %A --path %P --no-backup"
 ```
+
+`--no-backup`: git hands the driver temporary files in the working copy and keeps every
+version itself, so a `.bak` beside its temporary file would only stay behind as an
+untracked file.
 
 A clean merge succeeds in git; a conflict exits 1 (git reports the file as conflicted)
 and leaves a valid `.gp` file with mine's side in the working copy. Open it in the app

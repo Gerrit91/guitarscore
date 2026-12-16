@@ -480,10 +480,6 @@ impl GuitarScoreApp {
 
     /// Saves the active tab: to its own file if that is a `.gp` file, otherwise to a new one.
     pub fn save_song(&mut self, ctx: &egui::Context) {
-        if self.tabs.get(self.active).is_some_and(|tab| tab.is_merge()) {
-            self.save_merged(ctx);
-            return;
-        }
         let Some(id) = self.tabs.get(self.active).map(|tab| tab.id) else {
             return;
         };
@@ -502,7 +498,7 @@ impl GuitarScoreApp {
         let Some(tab) = self.tab_index(id).and_then(|index| self.tabs.get(index)) else {
             return;
         };
-        if tab.document.is_read_only() {
+        if !tab.document.may_save() {
             self.status = Some("This diff tab is read-only".to_owned());
             self.closing_window = false;
             return;
@@ -517,8 +513,10 @@ impl GuitarScoreApp {
         self.after_save = then;
         // On the desktop a song must have a real file to be saved to: a shared or new one
         // (its path only a name) asks where. The browser downloads either way.
-        if tab.document.saves_in_place()
-            && (cfg!(target_arch = "wasm32") || tab.document.reopen_path().is_some())
+        // A merge result always goes to the merge's output file.
+        if tab.document.is_merge_result()
+            || (tab.document.saves_in_place()
+                && (cfg!(target_arch = "wasm32") || tab.document.reopen_path().is_some()))
         {
             let path = tab.document.path().to_path_buf();
             // Another program (Guitar Pro, a sync folder) changed the file since it was
@@ -800,12 +798,18 @@ impl GuitarScoreApp {
             self.abandon_save();
             return;
         };
-        if tab.document.is_read_only() {
+        if !tab.document.may_save() {
             self.abandon_save();
             self.status = Some("This diff tab is read-only".to_owned());
             return;
         }
-        let (song, state_dropped) = self.song_with_state_checked(tab);
+        // A merge result already carries its merged sound block (the merge wrote it); the
+        // tab's own sound state is not the song's to write back.
+        let (song, state_dropped) = if tab.document.is_merge_result() {
+            (tab.document.song().clone(), false)
+        } else {
+            self.song_with_state_checked(tab)
+        };
         // GuitarScore's own settings for the song do not fit in the file: asked first, as
         // for any detail the file cannot keep.
         if state_dropped && !allow_losses {
