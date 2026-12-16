@@ -102,6 +102,19 @@ pub struct Merge {
     pub conflicts: Vec<MergeConflict>,
     /// Each merged track's source track on base, mine and theirs (for the sound merge).
     pub track_origins: Vec<TrackOrigin>,
+    /// Each merged bar's source bar on base, mine and theirs (to show a bar side by side).
+    pub bar_origins: Vec<BarOrigin>,
+}
+
+/// Where one bar of the merged song came from on each side.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct BarOrigin {
+    /// Zero-based base bar, when it existed.
+    pub base: Option<usize>,
+    /// Zero-based mine bar, when it is mine's.
+    pub mine: Option<usize>,
+    /// Zero-based theirs bar, when it is theirs'.
+    pub theirs: Option<usize>,
 }
 
 /// The details of one conflict, filled in only when both sides really differ.
@@ -228,6 +241,14 @@ pub fn merge(base: &Song, mine: &Song, theirs: &Song, choices: &[Choice]) -> Mer
         tracks::plan_tracks(&mut resolver, base, mine, theirs, &mine_diff, &theirs_diff);
     let merged_bars = bars::plan_bars(&mut resolver, base, mine, theirs, &mine_diff, &theirs_diff);
     let track_origins: Vec<TrackOrigin> = merged_tracks.iter().map(|item| item.origin).collect();
+    let bar_origins: Vec<BarOrigin> = merged_bars
+        .iter()
+        .map(|&item| BarOrigin {
+            base: item.base(),
+            mine: item.mine(),
+            theirs: item.theirs(),
+        })
+        .collect();
 
     // 3. Bar headers and the merged track list with their measures.
     let headers = bars::merge_headers(&mut resolver, base, mine, theirs, &merged_bars, &mut out);
@@ -278,6 +299,7 @@ pub fn merge(base: &Song, mine: &Song, theirs: &Song, choices: &[Choice]) -> Mer
                 song: fallback,
                 conflicts: resolver.conflicts,
                 track_origins,
+                bar_origins,
             };
         }
     };
@@ -289,6 +311,7 @@ pub fn merge(base: &Song, mine: &Song, theirs: &Song, choices: &[Choice]) -> Mer
         song,
         conflicts: resolver.conflicts,
         track_origins,
+        bar_origins,
     }
 }
 

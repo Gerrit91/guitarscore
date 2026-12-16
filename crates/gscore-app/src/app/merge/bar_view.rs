@@ -1,230 +1,506 @@
-//! The merge view's chosen-bar preview: the merged bar in compact tablature, with the
-//! conflicted beats or the whole bar highlighted in red/orange.
+//! The merge view's centre: the chosen conflict. A conflict in a bar shows the bar as mine
+//! and theirs have it, side by side, with every conflict of the bar framed: the side taken
+//! framed solid in the accent colour, the other faint; a click on a framed beat takes that
+//! side. The merged result follows across the whole width (with a bar of context either
+//! side), then what each side changed in the bar. Any other conflict shows its two values.
 
-use egui::{Color32, RichText, ScrollArea, Sense, Stroke, vec2};
-use gscore_layout::{Fonts, LayoutOptions, MusicFontChoice, Theme};
-use gscore_model::{
-    BeatIndex, MeasureIndex, Song, SongTextField, TrackIndex, TrackStaves, VoiceIndex,
-};
+use std::sync::Arc;
 
-use super::super::style;
+use egui::{Color32, RichText, ScrollArea};
+use gscore_layout::Layout;
+use gscore_model::{Choice, ConflictKind, MergeConflict, Song, TrackStaves};
+
+use super::conflicts::{choice_label, kind_label, place};
 use super::{MergeAction, MergeTab};
-use crate::canvas::{self, Arrangement, POINTS_PER_SPACE, Surface};
+use crate::app::bar_preview::{self, Frame, HighlightTarget, ROOMY, range_layout, width_key};
+use crate::app::diff::bar::{LineKind, change_lines};
+use crate::app::diff::count::{MINUS, PLUS};
+use crate::app::style;
 
-const CONFLICT: Color32 = Color32::from_rgb(0xE8, 0x54, 0x3D);
+pub(super) use crate::app::bar_preview::Look;
 
-pub(super) fn show(
-    ui: &mut egui::Ui,
-    merge: &MergeTab,
+/// The orange of a conflict in the merged result.
+const CONFLICT: Color32 = Color32::from_rgb(0xE6, 0x8A, 0x2E);
+
+/// The chosen conflict's three previews, laid out once.
+#[derive(Debug)]
+pub(super) struct MergePreview {
+    key: PreviewKey,
+    mine: Side,
+    theirs: Side,
+    result: Side,
+}
+
+/// What a preview was laid out for: the conflict, the merge it shows, the width and the
+/// staves.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct PreviewKey {
+    row: usize,
+    revision: u64,
+    track: usize,
+    width: f32,
+    staves: TrackStaves,
+}
+
+/// One preview: the bars `first..` of a track laid out, how much larger than the zoom it is
+/// drawn and how far up and down it draws; or why the side has no such bar.
+#[derive(Debug)]
+enum Side {
+    Shown {
+        layout: Result<Arc<Layout>, String>,
+        span: Option<(f32, f32)>,
+        scale: f32,
+        /// The bars shown, first and last.
+        first: usize,
+        last: usize,
+        /// The bar and track in this side's song.
+        bar: usize,
+        track: usize,
+    },
+    Absent(String),
+}
+
+/// Lays out bars `start..=end` of `track`, larger by [`ROOMY`] when that still fits on one
+/// line; returns the layout and its scale.
+fn fitted(
     song: &Song,
-    fonts: Option<&Fonts>,
-    palette: &Theme,
-    music: MusicFontChoice,
-    actions: &mut Vec<MergeAction>,
-) {
-    let measures = song.measure_count();
-    let tracks = song.track_count();
-    let bar = if measures > 0 {
-        merge.selected_bar.min(measures.saturating_sub(1))
-    } else {
-        0
+    track: usize,
+    (start, end): (usize, usize),
+    fonts: &gscore_layout::Fonts,
+    width: f32,
+    staves: TrackStaves,
+) -> (Result<Arc<Layout>, String>, f32) {
+    let roomy = range_layout(song, track, start, end, fonts, width / ROOMY, staves);
+    match &roomy {
+        Ok(layout) if layout.places.systems.len() <= 1 => (roomy, ROOMY),
+        _ => (
+            range_layout(song, track, start, end, fonts, width, staves),
+            1.0,
+        ),
+    }
+}
+
+/// A side's preview of `bar`/`track` of `song` (only that bar, `context` bars either side).
+fn side(
+    song: &Song,
+    (bar, track): (Option<usize>, Option<usize>),
+    context: usize,
+    fonts: &gscore_layout::Fonts,
+    width: f32,
+    staves: TrackStaves,
+    name: &str,
+) -> Side {
+    let (Some(bar), Some(track)) = (bar, track) else {
+        return Side::Absent(format!("Not in {name}"));
     };
-    let track = if tracks > 0 {
-        merge.selected_track.min(tracks.saturating_sub(1))
-    } else {
-        0
+    if bar >= song.measure_count() || track >= song.track_count() {
+        return Side::Absent(format!("Not in {name}"));
+    }
+    let first = bar.saturating_sub(context);
+    let last = bar
+        .saturating_add(context)
+        .min(song.measure_count().saturating_sub(1));
+    let (layout, scale) = fitted(song, track, (first, last), fonts, width, staves);
+    let span = layout
+        .as_ref()
+        .ok()
+        .and_then(|layout| gscore_layout::ops_span(&layout.ops, &fonts.music));
+    Side::Shown {
+        layout,
+        span,
+        scale,
+        first,
+        last,
+        bar,
+        track,
+    }
+}
+
+/// Lays out the chosen conflict's previews unless they are laid out for this width.
+fn ensure_preview(merge: &mut MergeTab, song: &Song, fonts: &gscore_layout::Fonts, width: f32) {
+    let Some(conflict) = merge.conflicts.get(merge.chosen) else {
+        merge.preview = None;
+        return;
     };
-    let name = song
-        .track(TrackIndex::new(track))
-        .map_or_else(|| "No track".to_owned(), |view| view.name().to_owned());
-    let bar_conflicts: Vec<_> = merge
+    let track = conflict.track.unwrap_or(merge.selected_track);
+    let key = PreviewKey {
+        row: merge.chosen,
+        revision: merge.revision,
+        track,
+        width: width_key(width),
+        staves: merge.staves,
+    };
+    if merge
+        .preview
+        .as_ref()
+        .is_some_and(|preview| preview.key == key)
+    {
+        return;
+    }
+    let Some(bar) = conflict.bar else {
+        merge.preview = None;
+        return;
+    };
+    let origin = merge.bar_origins.get(bar).copied().unwrap_or_default();
+    let tracks = merge.track_origins.get(track).copied().unwrap_or_default();
+    // Mine and theirs share the width, side by side.
+    let half = (width - 16.0) / 2.0;
+    let mine = side(
+        merge.side_song(true),
+        (origin.mine, tracks.mine),
+        0,
+        fonts,
+        half,
+        merge.staves,
+        "mine",
+    );
+    let theirs = side(
+        merge.side_song(false),
+        (origin.theirs, tracks.theirs),
+        0,
+        fonts,
+        half,
+        merge.staves,
+        "theirs",
+    );
+    let result = side(
+        song,
+        (Some(bar), Some(track)),
+        1,
+        fonts,
+        width,
+        merge.staves,
+        "the result",
+    );
+    merge.preview = Some(MergePreview {
+        key,
+        mine,
+        theirs,
+        result,
+    });
+}
+
+/// The conflicts of merged bar `bar` that concern `track` (or the whole bar), with their
+/// indices.
+fn bar_conflicts(merge: &MergeTab, bar: usize, track: usize) -> Vec<(usize, &MergeConflict)> {
+    merge
         .conflicts
         .iter()
         .enumerate()
-        .filter(|(_, conflict)| conflict.bar == Some(bar))
-        .collect();
+        .filter(|(_, conflict)| {
+            conflict.bar == Some(bar) && conflict.track.is_none_or(|row| row == track)
+        })
+        .collect()
+}
+
+/// Where a conflict sits in a preview whose first bar is the conflict's bar minus `offset`.
+fn target(conflict: &MergeConflict) -> HighlightTarget {
+    match (conflict.voice, conflict.beat) {
+        (Some(voice), Some(beat)) => HighlightTarget::Beat { voice, beat },
+        _ => HighlightTarget::Bar,
+    }
+}
+
+/// Draws the centre.
+pub(super) fn show(
+    ui: &mut egui::Ui,
+    merge: &mut MergeTab,
+    song: &Song,
+    look: Look<'_>,
+    actions: &mut Vec<MergeAction>,
+) {
     ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
         egui::Frame::new()
-            .inner_margin(egui::Margin::symmetric(16, 8))
+            .inner_margin(egui::Margin::symmetric(16, 6))
             .show(ui, |ui| {
-                ui.horizontal_wrapped(|ui| {
+                let Some(conflict) = merge.conflicts.get(merge.chosen).cloned() else {
+                    ui.label(RichText::new("No conflicts").size(18.0).strong());
                     ui.label(
-                        RichText::new(format!(
-                            "Bar {}  Track {}: {name}",
-                            bar.saturating_add(1),
-                            track.saturating_add(1)
-                        ))
-                        .size(17.0)
-                        .strong(),
+                        RichText::new("Both sides' changes were merged; save the result.").weak(),
                     );
-                    ui.add_space(8.0);
-                    if ui
-                        .add_enabled(!bar_conflicts.is_empty(), egui::Button::new("Take my bar"))
-                        .on_hover_text("Resolve every conflict in this bar to mine")
-                        .clicked()
-                    {
-                        actions.push(MergeAction::TakeMyBar);
-                    }
-                });
-                if bar_conflicts.is_empty() {
-                    ui.label(RichText::new("No conflicts in this bar.").weak());
-                } else {
-                    ui.label(
-                        RichText::new(format!(
-                            "{} conflict(s) in this bar (choose Mine or Theirs on the right)",
-                            bar_conflicts.len()
-                        ))
-                        .color(CONFLICT),
-                    );
-                }
-                ui.add_space(6.0);
-                let Some(fonts) = fonts else {
-                    ui.label("The music font could not be loaded.");
                     return;
                 };
-                let width = ui.available_width().max(80.0);
-                let layout = match single_bar_layout(song, track, bar, fonts, width) {
-                    Ok(layout) => layout,
-                    Err(error) => {
-                        ui.label(format!("The bar could not be drawn: {error}"));
-                        return;
-                    }
-                };
-                let scale = POINTS_PER_SPACE;
-                let top_units = layout
-                    .places
-                    .systems
-                    .first()
-                    .map_or(0.0, |system| (system.top - 2.5).max(0.0));
-                let height = ((layout.height - top_units).max(5.0) * scale + 8.0).max(60.0);
-                let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
-                ui.ctx().accesskit_node_builder(response.id, |node| {
-                    node.set_label("Merge bar preview");
-                    node.set_role(egui::Role::Image);
+                let index = merge.chosen;
+                let choice = merge.choices.get(index).copied().unwrap_or_default();
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(kind_label(conflict.kind)).size(18.0).strong());
+                    ui.add_space(8.0);
+                    ui.label(RichText::new(place(song, &conflict)).size(13.0));
                 });
-                let painter = ui.painter_at(rect);
-                let paper = canvas::color(palette.paper);
-                let tokens = style::tokens(ui);
-                painter.rect_filled(rect, 4.0, paper);
-                painter.rect_stroke(
-                    rect,
-                    4.0,
-                    Stroke::new(1.0, tokens.line),
-                    egui::StrokeKind::Inside,
-                );
-                let inner = rect.shrink(4.0);
-                let origin = egui::pos2(inner.left(), inner.top() - top_units * scale);
-                let clip = painter.with_clip_rect(inner);
-                let arrangement = Arrangement::new(&layout, 1);
-                canvas::paint(
-                    &clip,
-                    origin,
-                    &layout,
-                    &arrangement,
-                    palette,
-                    1.0,
-                    inner,
-                    Surface::Screen,
-                    music,
-                );
-                let to_screen = |r: gscore_layout::Rect| {
-                    egui::Rect::from_min_size(
-                        egui::pos2(origin.x + r.origin.x * scale, origin.y + r.origin.y * scale),
-                        vec2(r.width * scale, r.height * scale),
-                    )
-                };
-                for (_, conflict) in &bar_conflicts {
-                    if conflict.track.is_some_and(|row| row != track) {
-                        continue;
-                    }
-                    let conflict_rect = match (conflict.voice, conflict.beat) {
-                        (Some(voice), Some(beat)) => layout.places.column_rect(
-                            MeasureIndex::new(0),
-                            VoiceIndex::new(voice),
-                            BeatIndex::new(beat),
-                        ),
-                        _ => layout.places.measure_rect(MeasureIndex::new(0)),
-                    };
-                    if let Some(conflict_rect) = conflict_rect {
-                        let r = to_screen(conflict_rect);
-                        clip.rect_filled(r, 2.0, CONFLICT.gamma_multiply(0.22));
-                        clip.rect_stroke(
-                            r,
-                            2.0,
-                            Stroke::new(1.8, CONFLICT),
-                            egui::StrokeKind::Inside,
+                ui.add_space(2.0);
+                ui.horizontal(|ui| {
+                    for side in [Choice::Mine, Choice::Theirs] {
+                        let text = format!("Take {}", choice_label(side).to_lowercase());
+                        let response = ui
+                            .selectable_label(choice == side, text)
+                            .on_hover_text("Keep this side's version in the result");
+                        let label = format!(
+                            "{} for conflict {index} {}",
+                            choice_label(side),
+                            conflict.location
                         );
+                        ui.ctx().accesskit_node_builder(response.id, |node| {
+                            node.set_label(label.as_str());
+                            node.set_role(egui::Role::Button);
+                        });
+                        if response.clicked() {
+                            actions.push(MergeAction::Choose {
+                                conflict: index,
+                                choice: side,
+                            });
+                        }
                     }
-                }
-                // List the conflicts in this bar under the preview.
-                for (index, conflict) in bar_conflicts {
-                    ui.label(
-                        RichText::new(format!(
-                            "\u{2022} [{}] {} — {}",
-                            index.saturating_add(1),
-                            conflict.location,
-                            conflict.detail
-                        ))
-                        .weak(),
-                    );
+                    if let Some(bar) = conflict.bar {
+                        let track = conflict.track.unwrap_or(merge.selected_track);
+                        if bar_conflicts(merge, bar, track).len() > 1 {
+                            ui.separator();
+                            for side in [Choice::Mine, Choice::Theirs] {
+                                let text = format!(
+                                    "Take {} for this bar",
+                                    choice_label(side).to_lowercase()
+                                );
+                                if ui
+                                    .button(text)
+                                    .on_hover_text("Decide every conflict of this bar this way")
+                                    .clicked()
+                                {
+                                    actions.push(MergeAction::TakeBar(side));
+                                }
+                            }
+                        }
+                    }
+                });
+                ui.add_space(6.0);
+                if conflict.bar.is_some() {
+                    match look.fonts {
+                        Some(fonts) => bar_section(ui, merge, song, fonts, look, actions),
+                        None => {
+                            ui.label("The music font could not be loaded.");
+                        }
+                    }
+                } else {
+                    values(ui, &conflict, choice);
                 }
             });
     });
 }
 
-fn single_bar_layout(
+/// Mine and theirs side by side, the result below, and what each side changed.
+fn bar_section(
+    ui: &mut egui::Ui,
+    merge: &mut MergeTab,
     song: &Song,
-    track: usize,
-    measure: usize,
-    fonts: &Fonts,
-    width: f32,
-) -> Result<gscore_layout::Layout, String> {
-    let count = song.measure_count();
-    if measure >= count || track >= song.track_count() {
-        return Err("the bar or track is not in this version".to_owned());
-    }
-    let mut copy = song.clone();
-    while copy.measure_count() > measure.saturating_add(1) {
-        let last = copy.measure_count().saturating_sub(1);
-        let _ = copy
-            .delete_measure(MeasureIndex::new(last))
-            .map_err(|error| error.to_string())?;
-    }
-    for _ in 0..measure {
-        let _ = copy
-            .delete_measure(MeasureIndex::new(0))
-            .map_err(|error| error.to_string())?;
-    }
-    for field in [
-        SongTextField::Title,
-        SongTextField::Subtitle,
-        SongTextField::Artist,
-        SongTextField::Album,
-        SongTextField::Copyright,
-    ] {
-        let _ = copy.set_text(field, "");
-    }
-    let width = if width.is_finite() {
-        width.round().clamp(120.0, 2400.0)
-    } else {
-        600.0
+    fonts: &gscore_layout::Fonts,
+    look: Look<'_>,
+    actions: &mut Vec<MergeAction>,
+) {
+    ensure_preview(merge, song, fonts, ui.available_width() / look.zoom);
+    let Some(preview) = merge.preview.as_ref() else {
+        return;
     };
-    let width_units = (width / POINTS_PER_SPACE).max(40.0);
-    let options = LayoutOptions {
-        page_width: width_units,
-        margin_left: 1.0,
-        margin_right: 1.0,
-        margin_top: 1.0,
-        margin_bottom: 1.0,
-        page_numbers: false,
-        copyright: false,
-        running_header: false,
-        multi_bar_rests: false,
-        ignore_bars_per_system: true,
-        notation: true,
-        track_staves: vec![(TrackIndex::new(track), TrackStaves::TAB_ONLY)],
-        ..LayoutOptions::default()
+    let Some(conflict) = merge.conflicts.get(merge.chosen) else {
+        return;
     };
-    gscore_layout::layout_track(&copy, TrackIndex::new(track), &options, fonts)
-        .map_err(|error| error.to_string())
+    let Some(bar) = conflict.bar else {
+        return;
+    };
+    let track = conflict.track.unwrap_or(merge.selected_track);
+    let in_bar = bar_conflicts(merge, bar, track);
+    let tokens = style::tokens(ui);
+    let side_frames = |side: Choice| -> Vec<Frame> {
+        in_bar
+            .iter()
+            .map(|&(index, conflict)| {
+                let taken = merge.choices.get(index).copied().unwrap_or_default() == side;
+                let (color, fill, edge, width) = if taken {
+                    (tokens.accent, 0.16, 1.0, 2.0)
+                } else {
+                    (tokens.text_weak, 0.04, 0.6, 1.0)
+                };
+                Frame {
+                    measure: 0,
+                    target: target(conflict),
+                    color,
+                    fill,
+                    edge,
+                    width,
+                    hit: Some(index),
+                }
+            })
+            .collect()
+    };
+    let mut clicked = None;
+    ui.columns(2, |columns| {
+        for (column, (side, name, shown)) in columns.iter_mut().zip([
+            (Choice::Mine, "Mine", &preview.mine),
+            (Choice::Theirs, "Theirs", &preview.theirs),
+        ]) {
+            match shown {
+                Side::Shown {
+                    layout,
+                    span,
+                    scale,
+                    bar,
+                    ..
+                } => {
+                    column.label(
+                        RichText::new(format!("{name} \u{00b7} bar {}", bar.saturating_add(1)))
+                            .strong(),
+                    );
+                    match layout {
+                        Ok(layout) => {
+                            let hit = bar_preview::paint(
+                                column,
+                                &format!("{name} bar preview"),
+                                layout,
+                                *span,
+                                None,
+                                &side_frames(side),
+                                Look {
+                                    zoom: look.zoom * scale,
+                                    ..look
+                                },
+                            );
+                            if let Some(hit) = hit {
+                                clicked = Some((hit, side));
+                            }
+                        }
+                        Err(error) => {
+                            column.label(format!("The bar could not be drawn: {error}"));
+                        }
+                    }
+                }
+                Side::Absent(reason) => {
+                    column.label(RichText::new(name).strong());
+                    column.label(RichText::new(reason).weak());
+                }
+            }
+        }
+    });
+    if let Some((conflict, choice)) = clicked {
+        actions.push(MergeAction::Choose { conflict, choice });
+    }
+    ui.add_space(8.0);
+    if let Side::Shown {
+        layout,
+        span,
+        scale,
+        first,
+        last,
+        ..
+    } = &preview.result
+    {
+        ui.label(
+            RichText::new(format!(
+                "Result \u{00b7} bars {}-{}",
+                first.saturating_add(1),
+                last.saturating_add(1)
+            ))
+            .strong(),
+        );
+        let local = bar.saturating_sub(*first);
+        let frames: Vec<Frame> = in_bar
+            .iter()
+            .map(|&(index, conflict)| Frame {
+                width: if index == merge.chosen { 2.0 } else { 1.0 },
+                ..Frame::wash(local, target(conflict), CONFLICT)
+            })
+            .collect();
+        match layout {
+            Ok(layout) => {
+                let _ = bar_preview::paint(
+                    ui,
+                    "Result bar preview",
+                    layout,
+                    *span,
+                    Some(local),
+                    &frames,
+                    Look {
+                        zoom: look.zoom * scale,
+                        ..look
+                    },
+                );
+            }
+            Err(error) => {
+                ui.label(format!("The result could not be drawn: {error}"));
+            }
+        }
+    }
+    ui.add_space(8.0);
+    // What each side changed in the bar, from the common version.
+    let (mine_diff, theirs_diff) = merge.side_diffs();
+    ui.columns(2, |columns| {
+        for (column, (name, shown, diff)) in columns.iter_mut().zip([
+            ("Mine", &preview.mine, mine_diff),
+            ("Theirs", &preview.theirs, theirs_diff),
+        ]) {
+            column.label(RichText::new(format!("What {} changed", name.to_lowercase())).strong());
+            let Side::Shown { bar, track, .. } = shown else {
+                continue;
+            };
+            let lines = diff
+                .tracks
+                .iter()
+                .find_map(|track_diff| match track_diff {
+                    gscore_model::diff::TrackDiff::Matched { new, bars, .. } if new == track => {
+                        bars.iter().find(|changed| changed.new == Some(*bar))
+                    }
+                    _ => None,
+                })
+                .map(change_lines)
+                .unwrap_or_default();
+            if lines.is_empty() {
+                column.label(RichText::new("Nothing in this bar").weak());
+            }
+            for line in lines {
+                let text = RichText::new(format!("\u{2022} {}", line.text));
+                column.label(match line.kind {
+                    LineKind::Added => text.color(PLUS),
+                    LineKind::Removed => text.color(MINUS),
+                    LineKind::Changed => text,
+                });
+            }
+        }
+    });
+}
+
+/// A conflict outside the bars: mine's and theirs' values, the side taken marked.
+fn values(ui: &mut egui::Ui, conflict: &MergeConflict, choice: Choice) {
+    let tokens = style::tokens(ui);
+    let parsed = conflict
+        .detail
+        .strip_prefix("mine: ")
+        .and_then(|rest| rest.split_once("; theirs: "));
+    let Some((mine, theirs)) = parsed else {
+        ui.label(&conflict.detail);
+        return;
+    };
+    egui::Grid::new("merge_values")
+        .num_columns(2)
+        .spacing([16.0, 6.0])
+        .show(ui, |ui| {
+            for (side, value) in [(Choice::Mine, mine), (Choice::Theirs, theirs)] {
+                let name = RichText::new(choice_label(side)).weak();
+                ui.label(name);
+                let value = RichText::new(unquoted(value));
+                ui.label(if side == choice {
+                    value.color(tokens.accent).strong()
+                } else {
+                    value
+                });
+                ui.end_row();
+            }
+        });
+    if conflict.kind == ConflictKind::SoundTrack {
+        ui.add_space(6.0);
+        ui.label(RichText::new("The whole sound of the track comes from the side taken.").weak());
+    }
+}
+
+/// A value without the quotes around a text.
+fn unquoted(value: &str) -> &str {
+    value
+        .strip_prefix('"')
+        .and_then(|inner| inner.strip_suffix('"'))
+        .unwrap_or(value)
 }

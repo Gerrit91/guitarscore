@@ -269,6 +269,9 @@ pub(crate) struct MergedLoad {
     pub(crate) model_conflicts: Vec<gscore_model::MergeConflict>,
     /// Sound conflicts found in the initial merge.
     pub(crate) sound_conflicts: Vec<gscore_model::MergeConflict>,
+    /// Where each merged bar and track came from on base, mine and theirs.
+    pub(crate) bar_origins: Vec<gscore_model::BarOrigin>,
+    pub(crate) track_origins: Vec<gscore_model::TrackOrigin>,
     /// The path the merged file is written to.
     pub(crate) output_path: PathBuf,
     /// Name shown in messages ("song.gp").
@@ -290,6 +293,8 @@ fn merged_load(base: Song, mine: Song, theirs: Song, output: PathBuf) -> Box<Mer
         song: Box::new(song),
         model_conflicts: model.conflicts,
         sound_conflicts: sound.conflicts,
+        bar_origins: model.bar_origins,
+        track_origins: model.track_origins,
         output_path: output,
         name,
     })

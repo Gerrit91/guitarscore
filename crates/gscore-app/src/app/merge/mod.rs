@@ -1,29 +1,41 @@
 //! The merge tab (M29 step 3): a three-way merge of two songs against their base. The
-//! merged bar grid marks bars with conflicts; the right panel lists every conflict with
-//! Mine/Theirs choices and Take my bar; the central view shows the chosen bar with its
-//! conflict beats marked. Saving writes the merged file safely (with a `.bak`).
+//! right panel is a table of the conflicts; the centre shows the chosen one: for a bar, the
+//! bar as mine and theirs have it side by side (a click on a framed beat takes that side)
+//! and the merged result below; for anything else, the two values. A small grid of the
+//! merged song can be shown at the bottom. Saving writes the merged file safely.
 
 mod bar_view;
+mod conflicts;
 mod grid;
 
+use std::cell::Cell;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
 
 use egui::{Color32, RichText};
-use gscore_model::{Choice, ConflictKind, MergeConflict, Song};
+use gscore_model::{BarOrigin, Choice, MergeConflict, Song, TrackOrigin, TrackStaves};
 use gscore_sound_state::merge::merge_all;
 
 use super::super::document::Document;
 use super::GuitarScoreApp;
+use super::icons::{self, Icon};
 use super::style;
 
 /// What the merge view asks the merge state to do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum MergeAction {
+    /// Choose the bar column in the grid.
     SelectBar(usize),
+    /// Choose the track row in the grid.
     SelectTrack(usize),
+    /// Choose a row of the conflicts table.
+    Select(usize),
+    /// The next (`true`) or previous row; `wrap` goes round at the ends (F8).
+    Step { forward: bool, wrap: bool },
+    /// Decide one conflict.
     Choose { conflict: usize, choice: Choice },
-    TakeMyBar,
+    /// Decide every conflict of the shown bar and track the same way.
+    TakeBar(Choice),
 }
 
 /// One merge tab's state: the three source songs, every conflict and choice, and the
@@ -41,8 +53,25 @@ pub(super) struct MergeTab {
     pub(super) model_conflicts: usize,
     pub(super) sound_conflicts: usize,
     pub(super) conflicts: Vec<MergeConflict>,
+    /// Where each merged bar and track came from on base, mine and theirs.
+    pub(super) bar_origins: Vec<BarOrigin>,
+    pub(super) track_origins: Vec<TrackOrigin>,
     pub(super) selected_bar: usize,
     pub(super) selected_track: usize,
+    /// The chosen row of the conflicts table.
+    pub(super) chosen: usize,
+    /// The chosen row changed by a key: the table scrolls it into view.
+    pub(super) reveal_row: Cell<bool>,
+    /// The staves the previews show.
+    pub(super) staves: TrackStaves,
+    /// Whether the grid of the merged song is shown at the bottom.
+    pub(super) grid_shown: bool,
+    /// Counts the merges, so a preview of an older result is drawn again.
+    pub(super) revision: u64,
+    /// The chosen conflict's previews, laid out once.
+    preview: Option<bar_view::MergePreview>,
+    /// Base to mine and base to theirs, for what each side changed in a bar.
+    side_diffs: std::cell::OnceCell<(gscore_model::SongDiff, gscore_model::SongDiff)>,
 }
 
 impl MergeTab {
@@ -57,16 +86,7 @@ impl MergeTab {
             .chain(loaded.sound_conflicts.iter())
             .cloned()
             .collect();
-        let first_bar = conflicts
-            .iter()
-            .find_map(|conflict| conflict.bar)
-            .unwrap_or(0);
-        let first_track = conflicts
-            .iter()
-            .find(|conflict| conflict.bar == Some(first_bar))
-            .and_then(|conflict| conflict.track)
-            .unwrap_or(0);
-        MergeTab {
+        let mut merge = MergeTab {
             base: *loaded.base,
             mine: *loaded.mine,
             theirs: *loaded.theirs,
@@ -76,9 +96,20 @@ impl MergeTab {
             model_conflicts: loaded.model_conflicts.len(),
             sound_conflicts: loaded.sound_conflicts.len(),
             conflicts,
-            selected_bar: first_bar,
-            selected_track: first_track,
-        }
+            bar_origins: loaded.bar_origins,
+            track_origins: loaded.track_origins,
+            selected_bar: 0,
+            selected_track: 0,
+            chosen: 0,
+            reveal_row: Cell::new(false),
+            staves: TrackStaves::TAB_ONLY,
+            grid_shown: true,
+            revision: 0,
+            preview: None,
+            side_diffs: std::cell::OnceCell::new(),
+        };
+        merge.select(0);
+        merge
     }
 
     pub(super) fn title(&self) -> String {
@@ -97,20 +128,62 @@ impl MergeTab {
     }
 
     pub(super) fn summary(&self) -> String {
-        if self.conflicts.is_empty() {
-            "No conflicts: both sides' changes were merged".to_owned()
-        } else {
-            format!(
-                "{} conflict(s) — choose Mine or Theirs per conflict, or take my bar",
-                self.conflicts.len()
-            )
+        match self.conflicts.len() {
+            0 => "No conflicts: both sides' changes were merged".to_owned(),
+            1 => "1 conflict: choose mine or theirs".to_owned(),
+            count => format!("{count} conflicts: choose mine or theirs for each"),
         }
     }
 
+    /// The song of `old`er base, mine (`Some(true)`) or theirs.
+    pub(super) fn side_song(&self, mine: bool) -> &Song {
+        if mine { &self.mine } else { &self.theirs }
+    }
+
+    /// Base to mine and base to theirs.
+    pub(super) fn side_diffs(&self) -> &(gscore_model::SongDiff, gscore_model::SongDiff) {
+        self.side_diffs.get_or_init(|| {
+            (
+                gscore_model::diff(&self.base, &self.mine),
+                gscore_model::diff(&self.base, &self.theirs),
+            )
+        })
+    }
+
+    /// Chooses row `row` of the table, and its bar and track in the grid.
+    fn select(&mut self, row: usize) {
+        self.chosen = row.min(self.conflicts.len().saturating_sub(1));
+        if let Some(conflict) = self.conflicts.get(self.chosen) {
+            if let Some(bar) = conflict.bar {
+                self.selected_bar = bar;
+            }
+            if let Some(track) = conflict.track {
+                self.selected_track = track;
+            }
+        }
+        self.preview = None;
+    }
+
+    /// The shown conflict's preview is laid out again (staves or the result changed).
+    pub(super) fn clear_preview(&mut self) {
+        self.preview = None;
+    }
+
+    #[allow(clippy::type_complexity)]
     fn recompute(
         &self,
         choices: &[Choice],
-    ) -> Result<(Song, Vec<MergeConflict>, usize, usize), String> {
+    ) -> Result<
+        (
+            Song,
+            Vec<MergeConflict>,
+            usize,
+            usize,
+            Vec<BarOrigin>,
+            Vec<TrackOrigin>,
+        ),
+        String,
+    > {
         let model_count = self.model_conflicts.min(choices.len());
         let model_choices: Vec<Choice> = choices.iter().take(model_count).copied().collect();
         let sound_choices: Vec<Choice> = choices.iter().skip(model_count).copied().collect();
@@ -132,7 +205,34 @@ impl MergeTab {
         let sound_count = sound.conflicts.len();
         let conflicts: Vec<MergeConflict> =
             model.conflicts.into_iter().chain(sound.conflicts).collect();
-        Ok((song, conflicts, model_count, sound_count))
+        Ok((
+            song,
+            conflicts,
+            model_count,
+            sound_count,
+            model.bar_origins,
+            model.track_origins,
+        ))
+    }
+
+    /// Merges again with `candidate` choices; on success they become the tab's.
+    fn remerge(&mut self, document: &mut Document, candidate: Vec<Choice>) -> Option<String> {
+        match self.recompute(&candidate) {
+            Ok((song, conflicts, model_count, sound_count, bars, tracks)) => {
+                self.choices = candidate;
+                self.conflicts = conflicts;
+                self.model_conflicts = model_count;
+                self.sound_conflicts = sound_count;
+                self.bar_origins = bars;
+                self.track_origins = tracks;
+                self.revision = self.revision.wrapping_add(1);
+                self.preview = None;
+                self.chosen = self.chosen.min(self.conflicts.len().saturating_sub(1));
+                document.replace_read_only_song(song);
+                None
+            }
+            Err(error) => Some(error),
+        }
     }
 
     /// Applies an action; returns a message on failure (the previous state is kept).
@@ -142,13 +242,13 @@ impl MergeTab {
                 let count = document.song().measure_count();
                 if count > 0 {
                     self.selected_bar = bar.min(count.saturating_sub(1));
-                    if let Some(track) = self
+                    // The first conflict in that bar becomes the chosen row.
+                    if let Some(row) = self
                         .conflicts
                         .iter()
-                        .find(|conflict| conflict.bar == Some(self.selected_bar))
-                        .and_then(|conflict| conflict.track)
+                        .position(|conflict| conflict.bar == Some(self.selected_bar))
                     {
-                        self.selected_track = track;
+                        self.select(row);
                     }
                 }
                 None
@@ -157,7 +257,29 @@ impl MergeTab {
                 let count = document.song().track_count();
                 if count > 0 {
                     self.selected_track = track.min(count.saturating_sub(1));
+                    self.preview = None;
                 }
+                None
+            }
+            MergeAction::Select(row) => {
+                self.select(row);
+                None
+            }
+            MergeAction::Step { forward, wrap } => {
+                let count = self.conflicts.len();
+                if count == 0 {
+                    return None;
+                }
+                let row = match (forward, wrap) {
+                    (true, _) if self.chosen.saturating_add(1) < count => self.chosen + 1,
+                    (true, true) => 0,
+                    (true, false) => self.chosen,
+                    (false, _) if self.chosen > 0 => self.chosen - 1,
+                    (false, true) => count - 1,
+                    (false, false) => 0,
+                };
+                self.select(row);
+                self.reveal_row.set(true);
                 None
             }
             MergeAction::Choose { conflict, choice } => {
@@ -168,34 +290,17 @@ impl MergeTab {
                 if let Some(slot) = candidate.get_mut(conflict) {
                     *slot = choice;
                 }
-                match self.recompute(&candidate) {
-                    Ok((song, conflicts, model_count, sound_count)) => {
-                        self.choices = candidate;
-                        self.conflicts = conflicts;
-                        self.model_conflicts = model_count;
-                        self.sound_conflicts = sound_count;
-                        document.replace_read_only_song(song);
-                        if let Some(selected) = self.conflicts.get(conflict) {
-                            if let Some(bar) = selected.bar {
-                                self.selected_bar = bar;
-                            }
-                            if let Some(track) = selected.track {
-                                self.selected_track = track;
-                            }
-                        }
-                        None
-                    }
-                    Err(error) => Some(error),
-                }
+                self.chosen = conflict;
+                self.remerge(document, candidate)
             }
-            MergeAction::TakeMyBar => {
-                let bar = self.selected_bar;
+            MergeAction::TakeBar(choice) => {
+                let (bar, track) = (self.selected_bar, self.selected_track);
                 let mut candidate = self.choices.clone();
                 let mut any = false;
                 for (index, conflict) in self.conflicts.iter().enumerate() {
-                    if conflict.bar == Some(bar) {
+                    if conflict.bar == Some(bar) && conflict.track.is_none_or(|row| row == track) {
                         if let Some(slot) = candidate.get_mut(index) {
-                            *slot = Choice::Mine;
+                            *slot = choice;
                         }
                         any = true;
                     }
@@ -203,17 +308,7 @@ impl MergeTab {
                 if !any {
                     return None;
                 }
-                match self.recompute(&candidate) {
-                    Ok((song, conflicts, model_count, sound_count)) => {
-                        self.choices = candidate;
-                        self.conflicts = conflicts;
-                        self.model_conflicts = model_count;
-                        self.sound_conflicts = sound_count;
-                        document.replace_read_only_song(song);
-                        None
-                    }
-                    Err(error) => Some(error),
-                }
+                self.remerge(document, candidate)
             }
         }
     }
@@ -266,10 +361,12 @@ impl GuitarScoreApp {
             choices: merge.choices.clone(),
             selected_bar: merge.selected_bar,
             selected_track: merge.selected_track,
+            chosen: merge.chosen,
         })
     }
 
-    /// The merge view: header with Save, merged grid, conflict list and bar preview.
+    /// The merge view: the header (Save, staves, grid), the conflicts table on the right,
+    /// the chosen conflict in the centre and the merged song's grid at the bottom.
     pub(super) fn merge_ui(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let key_save = super::toolbar::menu_shortcut(&self.keymap, gscore_edit::ActionId::Save);
         let palette = self
@@ -277,6 +374,7 @@ impl GuitarScoreApp {
             .theme
             .palette(self.applied_theme.is_some_and(|(_, dark)| dark));
         let music = self.view.music_font;
+        let zoom = self.view.zoom();
         let fonts = self.fonts.as_ref().ok();
         let mut do_save = false;
         {
@@ -290,28 +388,40 @@ impl GuitarScoreApp {
             let mut actions: Vec<MergeAction> = Vec::new();
 
             egui::Panel::top("merge_header")
-                .frame(style::panel_frame(ctx))
+                .frame(style::panel_frame(ctx).inner_margin(egui::Margin::symmetric(12, 6)))
                 .show(ui, |ui| {
-                    ui.add_space(4.0);
-                    ui.horizontal_wrapped(|ui| {
+                    ui.horizontal(|ui| {
                         ui.label(RichText::new(merge.title()).strong());
-                        ui.add_space(8.0);
-                        ui.label(
-                            RichText::new("Read-only view · Save writes the merged file").weak(),
-                        );
-                        ui.add_space(8.0);
-                        if ui
-                            .add(egui::Button::new("Save merged file").shortcut_text(key_save))
-                            .on_hover_text(format!(
-                                "Write {} safely (a backup is kept when it exists)",
-                                merge.output_path.display()
-                            ))
-                            .clicked()
-                        {
-                            do_save = true;
+                        ui.add_space(12.0);
+                        if super::diff::staff_switches(ui, &mut merge.staves) {
+                            merge.clear_preview();
                         }
+                        ui.add_space(6.0);
+                        if icons::toggle_button(
+                            ui,
+                            Icon::Grid,
+                            "Show the grid",
+                            "Show the merged song's grid at the bottom",
+                            merge.grid_shown,
+                        )
+                        .clicked()
+                        {
+                            merge.grid_shown = !merge.grid_shown;
+                        }
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui
+                                .add(egui::Button::new("Save merged file").shortcut_text(&key_save))
+                                .on_hover_text(format!(
+                                    "Write {} safely (a backup is kept when it exists)",
+                                    merge.output_path.display()
+                                ))
+                                .clicked()
+                            {
+                                do_save = true;
+                            }
+                        });
                     });
-                    ui.horizontal_wrapped(|ui| {
+                    ui.horizontal(|ui| {
                         let count = merge.conflict_count();
                         let color = if count == 0 {
                             Color32::from_rgb(0x63, 0xC2, 0x86)
@@ -327,124 +437,33 @@ impl GuitarScoreApp {
                         ui.label(RichText::new(format!("Output: {output_name}")).weak())
                             .on_hover_text(merge.output_path.display().to_string());
                     });
-                    ui.add_space(4.0);
                 });
 
-            egui::Panel::bottom("merge_grid")
-                .resizable(true)
-                .min_size(90.0)
-                .max_size(420.0)
-                .default_size(grid::default_height(document.song()))
-                .frame(style::panel_frame(ctx))
-                .show(ui, |ui| {
-                    grid::show(ui, merge, document.song(), &mut actions);
-                });
-            for action in actions.drain(..) {
-                if let Some(error) = merge.apply(document, action) {
-                    self.notice = Some(error);
+            if merge.grid_shown {
+                egui::Panel::bottom("merge_grid")
+                    .resizable(true)
+                    .min_size(60.0)
+                    .max_size(420.0)
+                    .default_size(grid::default_height(document.song()).min(130.0))
+                    .frame(style::panel_frame(ctx))
+                    .show(ui, |ui| {
+                        grid::show(ui, merge, document.song(), &mut actions);
+                    });
+                for action in actions.drain(..) {
+                    if let Some(error) = merge.apply(document, action) {
+                        self.notice = Some(error);
+                    }
                 }
             }
 
             egui::Panel::right("merge_conflicts")
                 .resizable(true)
-                .min_size(260.0)
+                .min_size(220.0)
                 .max_size(620.0)
-                .default_size(380.0)
+                .default_size(330.0)
                 .frame(style::panel_frame(ctx))
                 .show(ui, |ui| {
-                    egui::ScrollArea::vertical()
-                        .auto_shrink(false)
-                        .show(ui, |ui| {
-                            egui::Frame::new()
-                                .inner_margin(egui::Margin::symmetric(10, 8))
-                                .show(ui, |ui| {
-                                    ui.horizontal_wrapped(|ui| {
-                                        ui.label(RichText::new("Conflicts").strong());
-                                        if ui
-                                            .add_enabled(
-                                                merge.bar_conflicts(merge.selected_bar) > 0,
-                                                egui::Button::new("Take my bar"),
-                                            )
-                                            .on_hover_text(
-                                                "Resolve every conflict in the selected bar to mine",
-                                            )
-                                            .clicked()
-                                        {
-                                            actions.push(MergeAction::TakeMyBar);
-                                        }
-                                    });
-                                    ui.add_space(4.0);
-                                    if merge.conflicts.is_empty() {
-                                        ui.label(
-                                            RichText::new("No conflicts — ready to save.").weak(),
-                                        );
-                                    }
-                                    for (index, conflict) in merge.conflicts.iter().enumerate() {
-                                        ui.separator();
-                                        let selected = merge
-                                            .conflicts
-                                            .get(index)
-                                            .is_some_and(|conflict| {
-                                                conflict.bar == Some(merge.selected_bar)
-                                            });
-                                        let title = format!(
-                                            "{}. {} [{}]",
-                                            index.saturating_add(1),
-                                            conflict.location,
-                                            kind_label(conflict.kind)
-                                        );
-                                        let title = RichText::new(title).strong();
-                                        if ui
-                                            .selectable_label(selected, title)
-                                            .on_hover_text("Show this conflict in the grid and bar view")
-                                            .clicked()
-                                        {
-                                            if let Some(bar) = conflict.bar {
-                                                actions.push(MergeAction::SelectBar(bar));
-                                            }
-                                            if let Some(track) = conflict.track {
-                                                actions.push(MergeAction::SelectTrack(track));
-                                            }
-                                        }
-                                        ui.label(RichText::new(&conflict.detail).weak());
-                                        let current = merge
-                                            .choices
-                                            .get(index)
-                                            .copied()
-                                            .unwrap_or(Choice::Mine);
-                                        ui.horizontal(|ui| {
-                                            if merge_choice_button(
-                                                ui,
-                                                current == Choice::Mine,
-                                                "Mine",
-                                                &format!(
-                                                    "Mine for conflict {index} {}",
-                                                    conflict.location
-                                                ),
-                                            ) {
-                                                actions.push(MergeAction::Choose {
-                                                    conflict: index,
-                                                    choice: Choice::Mine,
-                                                });
-                                            }
-                                            if merge_choice_button(
-                                                ui,
-                                                current == Choice::Theirs,
-                                                "Theirs",
-                                                &format!(
-                                                    "Theirs for conflict {index} {}",
-                                                    conflict.location
-                                                ),
-                                            ) {
-                                                actions.push(MergeAction::Choose {
-                                                    conflict: index,
-                                                    choice: Choice::Theirs,
-                                                });
-                                            }
-                                        });
-                                    }
-                                });
-                        });
+                    conflicts::show(ui, merge, document.song(), &mut actions);
                 });
             for action in actions.drain(..) {
                 if let Some(error) = merge.apply(document, action) {
@@ -455,52 +474,43 @@ impl GuitarScoreApp {
             egui::CentralPanel::default()
                 .frame(style::canvas_frame(ctx))
                 .show(ui, |ui| {
-                    let mut central_actions = Vec::new();
-                    bar_view::show(
-                        ui,
-                        merge,
-                        document.song(),
-                        fonts,
+                    let look = bar_view::Look {
                         palette,
                         music,
-                        &mut central_actions,
-                    );
-                    for action in central_actions {
-                        if let Some(error) = merge.apply(document, action) {
-                            self.notice = Some(error);
-                        }
-                    }
+                        zoom,
+                        fonts,
+                    };
+                    bar_view::show(ui, merge, document.song(), look, &mut actions);
                 });
+            for action in actions.drain(..) {
+                if let Some(error) = merge.apply(document, action) {
+                    self.notice = Some(error);
+                }
+            }
         }
         if do_save {
             self.save_song(ctx);
         }
     }
-}
 
-fn kind_label(kind: ConflictKind) -> &'static str {
-    match kind {
-        ConflictKind::SongField => "song",
-        ConflictKind::BarHeader => "bar header",
-        ConflictKind::BarRhythm => "bar rhythm",
-        ConflictKind::Beat => "beat",
-        ConflictKind::BarStructure => "bar",
-        ConflictKind::TrackStructure => "track",
-        ConflictKind::TrackField => "track field",
-        ConflictKind::SoundTrack => "sound",
-        ConflictKind::Buses => "mixer buses",
-        ConflictKind::Master => "master chain",
-        ConflictKind::SoundBlock => "sound block",
+    /// Applies `action` to the active merge tab (keys: arrows, F8).
+    pub(super) fn apply_merge_action(&mut self, action: MergeAction) {
+        let Some(tab) = self.tabs.get_mut(self.active) else {
+            return;
+        };
+        let Some(merge) = tab.merge.as_deref_mut() else {
+            return;
+        };
+        if let Some(error) = merge.apply(&mut tab.document, action) {
+            self.notice = Some(error);
+        }
     }
-}
 
-fn merge_choice_button(ui: &mut egui::Ui, selected: bool, text: &str, accessible: &str) -> bool {
-    let response = ui.selectable_label(selected, text);
-    ui.ctx().accesskit_node_builder(response.id, |node| {
-        node.set_label(accessible);
-        node.set_role(egui::Role::Button);
-    });
-    response.clicked()
+    /// The chosen conflict of the active merge tab, if it is one.
+    pub(super) fn merge_chosen(&self) -> Option<usize> {
+        let merge = self.tabs.get(self.active)?.merge.as_deref()?;
+        (merge.chosen < merge.conflicts.len()).then_some(merge.chosen)
+    }
 }
 
 /// A read-only snapshot of a merge tab's state, for tests.
@@ -512,4 +522,6 @@ pub struct MergeInfo {
     pub choices: Vec<Choice>,
     pub selected_bar: usize,
     pub selected_track: usize,
+    /// The chosen row of the conflicts table.
+    pub chosen: usize,
 }

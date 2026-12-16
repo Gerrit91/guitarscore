@@ -120,6 +120,40 @@ impl GuitarScoreApp {
                 ctx.request_repaint();
             }
         }
+        // In a merge tab Up/Down step through the conflicts and Left/Right take mine or
+        // theirs (mine is drawn on the left).
+        if self.tabs.get(self.active).is_some_and(|tab| tab.is_merge()) {
+            let key = |input: &mut egui::InputState, key: egui::Key| {
+                input.consume_key(egui::Modifiers::NONE, key)
+            };
+            let (up, down, left, right) = ctx.input_mut(|input| {
+                (
+                    key(input, egui::Key::ArrowUp),
+                    key(input, egui::Key::ArrowDown),
+                    key(input, egui::Key::ArrowLeft),
+                    key(input, egui::Key::ArrowRight),
+                )
+            });
+            if up || down {
+                self.apply_merge_action(super::merge::MergeAction::Step {
+                    forward: down,
+                    wrap: false,
+                });
+            }
+            if (left || right)
+                && let Some(conflict) = self.merge_chosen()
+            {
+                let choice = if right {
+                    gscore_model::Choice::Theirs
+                } else {
+                    gscore_model::Choice::Mine
+                };
+                self.apply_merge_action(super::merge::MergeAction::Choose { conflict, choice });
+            }
+            if up || down || left || right {
+                ctx.request_repaint();
+            }
+        }
         // Some platforms turn Ctrl+Shift+V into a paste event without its key; the held
         // Shift then says the bars dialog was meant, as on the desktop's key event.
         let shift_paste = ctx.input(|input| input.modifiers.shift);
@@ -311,6 +345,16 @@ impl GuitarScoreApp {
         // A diff tab's change navigation, and its read-only guard: only window, tab and
         // view actions run there; edits, playback and cursor moves do nothing.
         if let Action::Plain(id) = action {
+            if matches!(id, ActionId::PreviousChange | ActionId::NextChange)
+                && self.tabs.get(self.active).is_some_and(|tab| tab.is_merge())
+            {
+                self.apply_merge_action(super::merge::MergeAction::Step {
+                    forward: id == ActionId::NextChange,
+                    wrap: true,
+                });
+                ctx.request_repaint();
+                return;
+            }
             if matches!(id, ActionId::PreviousChange | ActionId::NextChange) {
                 if let Some(diff) = self
                     .tabs

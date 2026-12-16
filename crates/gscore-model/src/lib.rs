@@ -80,7 +80,9 @@ pub use issues::{Issue, IssueKind};
 pub use lyrics::{LYRIC_LINES, LyricLine, LyricSyllable, MAX_LYRIC_LINE_CHARS};
 pub use marks::{Direction, Feel, Fermata};
 pub use media::{EmbeddedAudio, EmbeddedSyncPoint};
-pub use merge::{Choice, ConflictKind, Merge, MergeConflict, TrackOrigin, merge as merge_songs};
+pub use merge::{
+    BarOrigin, Choice, ConflictKind, Merge, MergeConflict, TrackOrigin, merge as merge_songs,
+};
 pub use metadata::{
     MAX_SONG_NOTES_CHARS, MAX_SONG_TEXT_CHARS, MAX_TEMPO, SONG_TEXT_FIELDS, SongInfo, SongTextField,
 };

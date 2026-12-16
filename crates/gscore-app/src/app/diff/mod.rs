@@ -7,9 +7,9 @@
 //! bars that are not `Same`. The change actions are keymap actions, so the header buttons
 //! always show the user's keys.
 
-mod bar;
+pub(in crate::app) mod bar;
 mod changes;
-mod count;
+pub(in crate::app) mod count;
 mod detail;
 mod entries;
 mod grid;
@@ -654,7 +654,9 @@ impl GuitarScoreApp {
                     ui.add_space(8.0);
                     ui.label(RichText::new("Read-only").weak());
                     ui.add_space(12.0);
-                    staff_switches(ui, diff);
+                    if staff_switches(ui, &mut diff.staves) {
+                        diff.clear_preview();
+                    }
                     // On the right: the +/− counts of the whole diff, then the steps
                     // through the changed bars (right to left, so Next is outermost).
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -805,7 +807,7 @@ impl GuitarScoreApp {
             return;
         };
         let song = if old { &diff.old_song } else { new_song };
-        let excerpt = bar::played_bars(song, start, end).and_then(|copy| {
+        let excerpt = crate::app::bar_preview::played_bars(song, start, end).and_then(|copy| {
             let only = [TrackIndex::new(track)];
             let tracks = (!diff.with_band).then_some(&only[..]);
             gscore_play::Sequence::new(&copy, tracks).map_err(|error| error.to_string())
@@ -966,9 +968,12 @@ fn step_button(ui: &mut egui::Ui, icon: Icon, text: &str, key: &str, enabled: bo
 
 /// The preview's staves as the app's own staff tiles: standard notation, tablature and
 /// slash notation, each switched on and off, at least one always on.
-fn staff_switches(ui: &mut egui::Ui, diff: &mut DiffTab) {
+/// The header's staff tiles (the track panel's): standard notation, tablature and slash
+/// notation on and off, at least one on. Returns whether `staves` changed.
+pub(in crate::app) fn staff_switches(ui: &mut egui::Ui, staves_shown: &mut TrackStaves) -> bool {
+    let mut changed = false;
     use super::track_panel::look::{NOTATION_FACE, SLASH_FACE, TABLATURE_FACE};
-    let staves = diff.staves;
+    let staves = *staves_shown;
     let count = staves.count();
     ui.spacing_mut().item_spacing.x = 2.0;
     for (face, label, tip, on, toggle) in [
@@ -1004,11 +1009,12 @@ fn staff_switches(ui: &mut egui::Ui, diff: &mut DiffTab) {
         if response.clicked() && !last_one {
             let next = toggle(staves, !on);
             if next != staves {
-                diff.staves = next;
-                diff.clear_preview();
+                *staves_shown = next;
+                changed = true;
             }
         }
     }
+    changed
 }
 
 /// The staves shown, for inspection and tests ("Standard notation + Tablature").

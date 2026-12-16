@@ -12,9 +12,9 @@ use super::entries::{ChangeEntry, entries};
 use super::{BarStatus, DiffTab, pair_measures};
 
 /// Green of an addition count.
-pub(super) const PLUS: Color32 = Color32::from_rgb(0x3F, 0xB9, 0x50);
+pub(in crate::app) const PLUS: Color32 = Color32::from_rgb(0x3F, 0xB9, 0x50);
 /// Red of a removal count.
-pub(super) const MINUS: Color32 = Color32::from_rgb(0xF8, 0x51, 0x49);
+pub(in crate::app) const MINUS: Color32 = Color32::from_rgb(0xF8, 0x51, 0x49);
 
 /// How many lines were added and removed.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]

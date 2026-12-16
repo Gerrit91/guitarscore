@@ -397,11 +397,20 @@ guitarscore --merge BASE MINE THEIRS [-o OUT]
 guitarscore --merge-tool BASE THEIRS MINE MERGED     # TortoiseSVN Merge Tool order
 ```
 
-The desktop app opens a merge tab: the merged song's grid marks conflicted bars in red/
-orange over dimmed track colours, the right panel lists every conflict with **Mine** and
-**Theirs** buttons and **Take my bar** (resolving all conflicts in the selected bar to
-mine), and the central view shows the chosen bar with conflicted beats highlighted. A
-choice re-merges at once. **Save merged file** (or Ctrl+S) writes the result to the merge
+The desktop app opens a merge tab. The right panel is a table of the conflicts (kind,
+where, the side taken), styled like the diff's Changes table: Up/Down choose a row, F8 and
+Shift+F8 go to the next and previous conflict. The centre shows the chosen conflict:
+
+- **A conflict in a bar:** the bar as mine and theirs have it, side by side, every conflict
+  of the bar framed (the side taken solid in the accent colour, the other faint). A click
+  on a framed beat takes that side; so do **Take mine** / **Take theirs**, and the Left
+  and Right keys (mine is on the left). **Take mine/theirs for this bar** decides all of a
+  bar's conflicts at once. Below: the merged result with a bar of context either side
+  (the conflicts framed orange), then what each side changed in the bar, in words.
+- **Anything else** (a song or track field, a track's sound): mine's and theirs' values.
+
+The header switches the staves shown (as in the diff) and the small grid of the merged
+song at the bottom (bars with conflicts marked). A choice re-merges at once. **Save merged file** (or Ctrl+S) writes the result to the merge
 output path like any save in the app (in the background, read back and checked; a `.bak`
 only of a file another program wrote last). Until it is saved, and again after each new
 choice, the tab counts as unsaved: closing it or quitting asks first. The normal editing

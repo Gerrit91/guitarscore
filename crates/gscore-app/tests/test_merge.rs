@@ -110,6 +110,21 @@ fn merge_files(name: &str, conflict: bool) -> (PathBuf, PathBuf, PathBuf, PathBu
     (base_path, mine_path, theirs_path, out_path, dir)
 }
 
+/// A primary click at `pos`, the pointer staying there (as a person's click).
+fn click_at(harness: &mut Harness<'static, GuitarScoreApp>, pos: egui::Pos2) {
+    harness.hover_at(pos);
+    harness.run();
+    for pressed in [true, false] {
+        harness.event(egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.run();
+    }
+}
+
 fn wait_until_idle(harness: &mut Harness<'static, GuitarScoreApp>) {
     let started = Instant::now();
     while harness.state().is_busy() {
@@ -155,7 +170,6 @@ fn a_clean_merge_opens_shows_both_changes_and_saves() {
     assert_eq!(info.title, "Merge: merged.gp");
     assert!(info.conflicts.is_empty());
     harness.get_by_label("Merge grid");
-    harness.get_by_label("Merge bar preview");
     assert!(
         harness
             .query_all_by_label_contains("No conflicts")
@@ -190,7 +204,7 @@ fn a_clean_merge_opens_shows_both_changes_and_saves() {
 }
 
 #[test]
-fn a_conflict_can_be_resolved_to_theirs_take_my_bar_and_saved() {
+fn a_conflict_is_taken_from_either_side_and_saved() {
     let (base, mine, theirs, out, dir) = merge_files("conflict", true);
     let mut harness = merge_harness(base, mine, theirs, out.clone());
     assert!(harness.state().is_merge_tab());
@@ -199,12 +213,14 @@ fn a_conflict_can_be_resolved_to_theirs_take_my_bar_and_saved() {
     assert_eq!(info.conflicts[0].kind, gscore_model::ConflictKind::Beat);
     assert_eq!(info.choices, [Choice::Mine]);
     harness.get_by_label("Merge bar 1: 1 conflict(s)");
-    harness.get_by_label("Merge bar preview");
-    // Choose Theirs for the conflict: the merged song changes and saving writes it.
-    harness
-        .get_by_label_contains("Theirs for conflict 0")
-        .click();
-    harness.run();
+    harness.get_by_label("Result bar preview");
+    // A click on the framed beat in theirs' bar takes theirs: the merged song changes.
+    let theirs = harness.get_by_label("Theirs bar preview").rect();
+    let mut x = theirs.left() + 4.0;
+    while x < theirs.right() && harness.state().merge_info().unwrap().choices == [Choice::Mine] {
+        click_at(&mut harness, egui::pos2(x, theirs.center().y));
+        x += 4.0;
+    }
     let info = harness.state().merge_info().unwrap();
     assert_eq!(info.choices, [Choice::Theirs]);
     let song = harness.state().document().unwrap().song();
@@ -212,12 +228,8 @@ fn a_conflict_can_be_resolved_to_theirs_take_my_bar_and_saved() {
         has_fret(song, 0, 9),
         "theirs' fret is now in the merged song"
     );
-    // Take my bar returns to mine's version.
-    let take_mine = harness
-        .query_all_by_label("Take my bar")
-        .next()
-        .expect("Take my bar");
-    take_mine.click();
+    // The Left key takes mine again (mine is drawn on the left).
+    harness.key_press(egui::Key::ArrowLeft);
     harness.run();
     let info = harness.state().merge_info().unwrap();
     assert_eq!(info.choices, [Choice::Mine]);
@@ -317,5 +329,43 @@ fn a_merge_tab_is_read_only_for_editing_keys() {
     assert_eq!(document.editor().revision(), before);
     assert!(document.is_read_only());
     assert!(harness.state().is_merge_tab());
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn the_keys_step_through_the_conflicts_and_take_a_side() {
+    // Two conflicting bars: bar 1 and bar 3 changed differently on both sides.
+    let (base, mine, theirs, out, dir) = merge_files("keys", true);
+    let mut mine_song = load(&mine);
+    edit_fret(&mut mine_song, 2, 4);
+    write_song(&mine, &mine_song);
+    let mut theirs_song = load(&theirs);
+    edit_fret(&mut theirs_song, 2, 8);
+    write_song(&theirs, &theirs_song);
+    let mut harness = merge_harness(base, mine, theirs, out);
+    let info = harness.state().merge_info().unwrap();
+    assert_eq!(info.conflicts.len(), 2);
+    assert_eq!((info.chosen, info.selected_bar), (0, 0));
+    harness.get_by_label_contains("Beat Bar 1");
+    harness.get_by_label_contains("Beat Bar 3");
+
+    // Down chooses the next conflict (and its bar); Right takes theirs there.
+    harness.key_press(egui::Key::ArrowDown);
+    harness.run();
+    let info = harness.state().merge_info().unwrap();
+    assert_eq!((info.chosen, info.selected_bar), (1, 2));
+    harness.key_press(egui::Key::ArrowRight);
+    harness.run();
+    let info = harness.state().merge_info().unwrap();
+    assert_eq!(info.choices, [Choice::Mine, Choice::Theirs]);
+    assert!(has_fret(harness.state().document().unwrap().song(), 2, 8));
+
+    // Down at the last row stays; F8 goes round to the first.
+    harness.key_press(egui::Key::ArrowDown);
+    harness.run();
+    assert_eq!(harness.state().merge_info().unwrap().chosen, 1);
+    harness.key_press(egui::Key::F8);
+    harness.run();
+    assert_eq!(harness.state().merge_info().unwrap().chosen, 0);
     std::fs::remove_dir_all(dir).ok();
 }

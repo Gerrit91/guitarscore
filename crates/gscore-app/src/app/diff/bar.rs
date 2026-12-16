@@ -5,17 +5,17 @@
 
 use std::sync::Arc;
 
-use egui::{Color32, RichText, ScrollArea, Sense, Stroke, vec2};
-use gscore_layout::{Fonts, Layout, LayoutOptions, MusicFontChoice, Theme};
+use egui::{Color32, RichText, ScrollArea, Stroke};
+use gscore_layout::{Fonts, Layout, MusicFontChoice, Theme};
 use gscore_model::diff::{BarDiff, BarPair, BeatChange, NoteChange, TrackDiff};
-use gscore_model::{
-    BeatIndex, MeasureIndex, Song, SongTextField, TrackIndex, TrackStaves, VoiceIndex,
-};
+use gscore_model::{Song, TrackIndex, TrackStaves};
 
 use super::{DiffTab, field_line, pair_measures};
+use crate::app::bar_preview::{
+    self, Frame, HighlightTarget, Look, ROOMY, content_span, range_layout, width_key,
+};
 use crate::app::icons::{self, Icon};
 use crate::app::style;
-use crate::canvas::{self, Arrangement, POINTS_PER_SPACE, Surface};
 
 /// Bright green of an addition.
 const ADDED: Color32 = Color32::from_rgb(0x2D, 0xA4, 0x4E);
@@ -57,21 +57,6 @@ impl HighlightKind {
             HighlightKind::ModifiedNew => MODIFIED_NEW,
         }
     }
-}
-
-/// What part of the layout a highlight covers.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum HighlightTarget {
-    /// The whole measure (the rhythm changed).
-    Bar,
-    /// The whole beat column (beat fields changed or a beat was added/removed).
-    Beat { voice: usize, beat: usize },
-    /// One string of a beat (a note was added, removed or changed).
-    String {
-        voice: usize,
-        beat: usize,
-        string: u8,
-    },
 }
 
 /// A coloured highlight in a side's layout; `measure` is the local measure index in the
@@ -121,19 +106,6 @@ pub(super) struct BarPreview {
     /// How much larger than the score's zoom the bars are drawn: [`ROOMY`] when both sides
     /// still fit on one line at that size, else 1.
     pub(super) scale: f32,
-}
-
-/// How much larger the previews are drawn when there is room: the bars of a diff are few,
-/// so the space is better spent on making them readable.
-const ROOMY: f32 = 1.3;
-
-/// The preview key's width, rounded and bounded so tiny layout changes do not re-layout.
-fn width_key(width: f32) -> f32 {
-    if width.is_finite() {
-        width.round().clamp(120.0, 2400.0)
-    } else {
-        600.0
-    }
 }
 
 /// Builds the preview for the chosen bar and track when it is not cached.
@@ -424,44 +396,6 @@ fn side_highlights(
     out
 }
 
-/// How far up and down the notes inside `rect`'s columns reach, `rect` included: the
-/// glyphs standing in it (noteheads, accidentals, flags, rests) and its stems. Ledger lines
-/// lie within their heads' height; beams, staff lines, the dashes of a let ring row and
-/// text do not count.
-fn ink_extent(
-    layout: &Layout,
-    rect: gscore_layout::Rect,
-    music: &gscore_layout::MusicFont,
-) -> (f32, f32) {
-    use gscore_layout::DrawOp;
-    /// A head or its stem may stand a little past the column's edge.
-    const LEDGER: f32 = 0.6;
-    let (left, right) = (rect.origin.x - LEDGER, rect.origin.x + rect.width + LEDGER);
-    let inside = |x: f32| x >= left && x <= right;
-    let ink: Vec<DrawOp> = layout
-        .ops
-        .iter()
-        .filter(|op| match op {
-            DrawOp::Glyph { at, .. } => inside(at.x),
-            DrawOp::Line { from, to, .. } => {
-                (from.x - to.x).abs() < 0.01 && inside(from.x) && from.y != to.y
-            }
-            _ => false,
-        })
-        .cloned()
-        .collect();
-    let (top, bottom) = (rect.origin.y, rect.origin.y + rect.height);
-    gscore_layout::ops_span(&ink, music).map_or((top, bottom), |(ink_top, ink_bottom)| {
-        (top.min(ink_top), bottom.max(ink_bottom))
-    })
-}
-
-/// How far up and down `layout` draws anything, in staff spaces: notes on ledger lines,
-/// stems and marks above or below the staves included, so the preview shows them all.
-fn content_span(layout: &Layout, fonts: &Fonts) -> Option<(f32, f32)> {
-    gscore_layout::ops_span(&layout.ops, &fonts.music)
-}
-
 fn build_preview(diff: &DiffTab, new_song: &Song, fonts: &Fonts, key: PreviewKey) -> BarPreview {
     let pair = diff.pair(diff.selected_bar);
     let (old_measure, new_measure) = pair.map(pair_measures).unwrap_or((None, None));
@@ -643,97 +577,10 @@ fn side_preview(
     }
 }
 
-/// `song` cut down to its bars `start..=end`, starting at the tempo in effect at `start`.
-pub(super) fn bars_copy(song: &Song, start: usize, end: usize) -> Result<Song, String> {
-    let count = song.measure_count();
-    if start > end || end >= count {
-        return Err("the bars are not in this version".to_owned());
-    }
-    let tempo = song.tempo_at(MeasureIndex::new(start));
-    let mut copy = song.clone();
-    while copy.measure_count() > end.saturating_add(1) {
-        let last = copy.measure_count().saturating_sub(1);
-        let _ = copy
-            .delete_measure(MeasureIndex::new(last))
-            .map_err(|error| error.to_string())?;
-    }
-    for _ in 0..start {
-        let _ = copy
-            .delete_measure(MeasureIndex::new(0))
-            .map_err(|error| error.to_string())?;
-    }
-    let _ = copy.set_tempo(tempo).map_err(|error| error.to_string())?;
-    Ok(copy)
-}
-
-/// [`bars_copy`] played straight through once: no repeat signs, endings or jumps (a
-/// repeat whose start is not shown would otherwise go back to the first bar shown).
-pub(super) fn played_bars(song: &Song, start: usize, end: usize) -> Result<Song, String> {
-    let mut copy = bars_copy(song, start, end)?;
-    for measure in 0..copy.measure_count() {
-        let at = MeasureIndex::new(measure);
-        let _ = copy
-            .set_repeat(at, gscore_model::Repeat::default())
-            .map_err(|error| error.to_string())?;
-        let _ = copy
-            .set_directions(at, &[])
-            .map_err(|error| error.to_string())?;
-    }
-    Ok(copy)
-}
-
-/// Copies `song` down to the contiguous bars `start..=end`, with the title block cleared,
-/// and lays out `track` of it with `staves` as wide as the preview.
-fn range_layout(
-    song: &Song,
-    track: usize,
-    start: usize,
-    end: usize,
-    fonts: &Fonts,
-    width: f32,
-    staves: TrackStaves,
-) -> Result<Arc<Layout>, String> {
-    let count = song.measure_count();
-    if start > end || end >= count || track >= song.track_count() {
-        return Err("the bar or track is not in this version".to_owned());
-    }
-    let mut copy = bars_copy(song, start, end)?;
-    for field in [
-        SongTextField::Title,
-        SongTextField::Subtitle,
-        SongTextField::Artist,
-        SongTextField::Album,
-        SongTextField::Copyright,
-    ] {
-        let _ = copy.set_text(field, "");
-    }
-    let scale = POINTS_PER_SPACE;
-    let width_units = (width_key(width) / scale).max(40.0);
-    let options = LayoutOptions {
-        page_width: width_units,
-        margin_left: 1.0,
-        margin_right: 1.0,
-        margin_top: 1.0,
-        margin_bottom: 1.0,
-        page_numbers: false,
-        copyright: false,
-        running_header: false,
-        multi_bar_rests: false,
-        header: false,
-        ignore_bars_per_system: true,
-        notation: true,
-        track_staves: vec![(TrackIndex::new(track), staves)],
-        ..LayoutOptions::default()
-    };
-    gscore_layout::layout_track(&copy, TrackIndex::new(track), &options, fonts)
-        .map(Arc::new)
-        .map_err(|error| error.to_string())
-}
-
 /// Whether a change line adds, removes or changes something (its colour and its count:
 /// GitHub counts a changed line as one removed and one added).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum LineKind {
+pub(in crate::app) enum LineKind {
     /// Something new: counts +1.
     Added,
     /// Something gone: counts −1.
@@ -744,11 +591,11 @@ pub(super) enum LineKind {
 
 /// One readable line of a bar's changes.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct ChangeLine {
+pub(in crate::app) struct ChangeLine {
     /// What the line does.
-    pub(super) kind: LineKind,
+    pub(in crate::app) kind: LineKind,
     /// The text.
-    pub(super) text: String,
+    pub(in crate::app) text: String,
 }
 
 impl ChangeLine {
@@ -796,7 +643,7 @@ fn note_line(prefix: &str, change: &NoteChange) -> Vec<ChangeLine> {
 
 /// The readable lines of a bar's beat and note changes (also used by the change list and
 /// the +/− counts).
-pub(super) fn change_lines(bar: &BarDiff) -> Vec<ChangeLine> {
+pub(in crate::app) fn change_lines(bar: &BarDiff) -> Vec<ChangeLine> {
     let mut lines = Vec::new();
     for voice in &bar.voices {
         let voice_prefix = if voice.voice == 0 {
@@ -1052,119 +899,25 @@ fn side_section(
             return clicked;
         }
     };
-    let scale = POINTS_PER_SPACE * zoom;
-    let width = ui.available_width().max(80.0);
-    // Everything the layout draws, with half a space of room; without a span (nothing
-    // drawn) the staves' room from the first system.
-    let (top_units, bottom_units) = preview.span.map_or_else(
-        || {
-            let top = layout
-                .places
-                .systems
-                .first()
-                .map_or(0.0, |system| (system.top - 2.5).max(0.0));
-            (top, layout.height)
-        },
-        |(top, bottom)| ((top - 0.5).max(0.0), bottom + 0.5),
-    );
-    let height_units = (bottom_units - top_units).max(5.0);
-    let height = (height_units * scale + 8.0).max(48.0);
-    let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
-    ui.ctx().accesskit_node_builder(response.id, |node| {
-        node.set_label(format!("{side} bar preview"));
-        node.set_role(egui::Role::Image);
-    });
-    let painter = ui.painter_at(rect);
-    let paper = canvas::color(palette.paper);
-    let tokens = style::tokens(ui);
-    painter.rect_filled(rect, 4.0, paper);
-    painter.rect_stroke(
-        rect,
-        4.0,
-        Stroke::new(1.0, tokens.line),
-        egui::StrokeKind::Inside,
-    );
-    let inner = rect.shrink(4.0);
-    let origin = egui::pos2(inner.left(), inner.top() - top_units * scale);
-    let clip = painter.with_clip_rect(inner);
-    let arrangement = Arrangement::new(layout, 1);
-    canvas::paint(
-        &clip,
-        origin,
-        layout,
-        &arrangement,
+    let frames: Vec<Frame> = preview
+        .highlights
+        .iter()
+        .map(|highlight| Frame::wash(highlight.measure, highlight.target, highlight.kind.color()))
+        .collect();
+    let look = Look {
         palette,
-        zoom,
-        inner,
-        Surface::Screen,
         music,
-    );
-    let to_screen = |r: gscore_layout::Rect| {
-        egui::Rect::from_min_size(
-            egui::pos2(origin.x + r.origin.x * scale, origin.y + r.origin.y * scale),
-            vec2(r.width * scale, r.height * scale),
-        )
+        zoom,
+        fonts,
     };
-    if let Some(local) = preview.selected_measure
-        && let Some(r) = layout.places.measure_rect(MeasureIndex::new(local))
-    {
-        let r = to_screen(r);
-        clip.rect_filled(r, 2.0, tokens.accent.gamma_multiply(0.06));
-        clip.rect_stroke(
-            r,
-            2.0,
-            Stroke::new(1.2, tokens.accent),
-            egui::StrokeKind::Inside,
-        );
-    }
-    for highlight in &preview.highlights {
-        let local = MeasureIndex::new(highlight.measure);
-        let rect = match highlight.target {
-            HighlightTarget::Bar => layout.places.measure_rect(local),
-            HighlightTarget::Beat { voice, beat } => {
-                layout
-                    .places
-                    .column_rect(local, VoiceIndex::new(voice), BeatIndex::new(beat))
-            }
-            HighlightTarget::String {
-                voice,
-                beat,
-                string,
-            } => layout.places.cursor_rect(
-                local,
-                VoiceIndex::new(voice),
-                BeatIndex::new(beat),
-                string,
-            ),
-        };
-        let Some(mut rect) = rect else {
-            continue;
-        };
-        // A beat or a bar is framed over its staves and, beyond them, exactly as far as
-        // its own notes reach (ledger lines, stems): nothing else of the preview.
-        if !matches!(highlight.target, HighlightTarget::String { .. })
-            && let Some(fonts) = fonts
-        {
-            let (top, bottom) = ink_extent(layout, rect, &fonts.music);
-            rect.height = bottom - top;
-            rect.origin.y = top;
-        }
-        // Light washes with a thin edge, so the notes and fret numbers under them stay
-        // readable.
-        let color = highlight.kind.color();
-        let (fill, edge) = match highlight.target {
-            HighlightTarget::Bar => (0.04, 0.30),
-            HighlightTarget::Beat { .. } => (0.10, 0.45),
-            HighlightTarget::String { .. } => (0.16, 0.70),
-        };
-        let r = to_screen(rect);
-        clip.rect_filled(r, 2.0, color.gamma_multiply(fill));
-        clip.rect_stroke(
-            r,
-            2.0,
-            Stroke::new(1.0, color.gamma_multiply(edge)),
-            egui::StrokeKind::Inside,
-        );
-    }
+    let _ = bar_preview::paint(
+        ui,
+        &format!("{side} bar preview"),
+        layout,
+        preview.span,
+        preview.selected_measure,
+        &frames,
+        look,
+    );
     clicked
 }

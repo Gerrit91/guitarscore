@@ -4,23 +4,22 @@
 //! centre; a bar's details fold out under its row. The arrow keys step through the rows
 //! (`DiffTab::step_entry`).
 
-use egui::{Align2, Color32, FontId, RichText, ScrollArea, Sense, Stroke, pos2, vec2};
+use egui::{Color32, RichText, ScrollArea, Sense, Stroke, vec2};
 use gscore_model::Song;
 use gscore_model::diff::{BarPair, TrackDiff};
 
 use super::bar::{LineKind, change_lines};
 use super::entries::{self, ChangeEntry, track_name};
 use super::{BarStatus, DiffAction, DiffTab, count, field_line, pair_measures};
-use crate::app::style;
+use crate::app::{change_table, style};
 
 /// Colours of an added and a removed line (the +/− counts' colours).
 const ADDED: Color32 = count::PLUS;
 const REMOVED: Color32 = count::MINUS;
 
-/// A table row's height, the fold arrow's room and the kind column's width.
-const ROW: f32 = 24.0;
-const FOLD: f32 = 18.0;
-const KIND: f32 = 52.0;
+/// A table row's height and the fold arrow's room (the table's indent).
+const ROW: f32 = change_table::ROW;
+const FOLD: f32 = change_table::INDENT;
 
 /// Draws the whole right-hand changes panel.
 pub(super) fn show(
@@ -40,47 +39,13 @@ pub(super) fn show(
                     ui.label(RichText::new("The two versions are the same.").weak());
                     return;
                 }
-                header_row(ui);
+                change_table::header(ui, ("Kind", "Change", "Lines"));
                 ui.spacing_mut().item_spacing.y = 0.0;
                 for (index, entry) in list.iter().enumerate() {
                     show_entry(ui, diff, new_song, index, *entry, actions);
                 }
             });
     });
-}
-
-/// The table's column titles, over a line.
-fn header_row(ui: &mut egui::Ui) {
-    let tokens = style::tokens(ui);
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 18.0), Sense::hover());
-    let painter = ui.painter();
-    let font = FontId::proportional(11.0);
-    let y = rect.center().y;
-    painter.text(
-        pos2(rect.left() + FOLD, y),
-        Align2::LEFT_CENTER,
-        "Kind",
-        font.clone(),
-        tokens.text_weak,
-    );
-    painter.text(
-        pos2(rect.left() + FOLD + KIND, y),
-        Align2::LEFT_CENTER,
-        "Change",
-        font.clone(),
-        tokens.text_weak,
-    );
-    painter.text(
-        pos2(rect.right() - 4.0, y),
-        Align2::RIGHT_CENTER,
-        "Lines",
-        font,
-        tokens.text_weak,
-    );
-    painter.line_segment(
-        [rect.left_bottom(), rect.right_bottom()],
-        Stroke::new(1.0, tokens.line),
-    );
 }
 
 /// One row of the table (and, for an unfolded bar, its details under it).
@@ -100,72 +65,18 @@ fn show_entry(
         ChangeEntry::Bar(column) => Some(diff.unfolded.contains(&column)),
         _ => None,
     };
-    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::click());
     let label = format!("{kind} {what} {}", lines.text());
-    ui.ctx().accesskit_node_builder(response.id, |node| {
-        node.set_label(label.as_str());
-        node.set_role(egui::Role::Row);
-    });
+    // The counts on the right: the removed lines rightmost, as GitHub shows them.
+    let mut right = Vec::new();
+    if lines.removed > 0 {
+        right.push((format!("\u{2212}{}", lines.removed), REMOVED));
+    }
+    if lines.added > 0 {
+        right.push((format!("+{}", lines.added), ADDED));
+    }
+    let response = change_table::row(ui, index, selected, (&kind, &what), &right, &label);
+    let rect = response.rect;
     let painter = ui.painter_at(rect);
-    // Stripes, then the chosen row's wash (or a fainter one under the pointer).
-    if index % 2 == 1 {
-        painter.rect_filled(rect, 0.0, tokens.control.gamma_multiply(0.35));
-    }
-    // Chosen and hovered rows as in the app's other tables: an accent fill with an accent
-    // bar at the left edge, a soft fill under the pointer.
-    if selected {
-        painter.rect_filled(rect, 3.0, tokens.accent.gamma_multiply(0.35));
-        painter.rect_filled(
-            egui::Rect::from_min_size(rect.min, vec2(3.0, rect.height())),
-            1.0,
-            tokens.accent,
-        );
-    } else if response.hovered() {
-        painter.rect_filled(rect, 3.0, tokens.control_hover);
-    }
-    let y = rect.center().y;
-    // The counts on the right, then what fits of the text on the left.
-    let small = FontId::proportional(12.0);
-    let mut right = rect.right() - 4.0;
-    for (text, color) in [
-        (format!("\u{2212}{}", lines.removed), REMOVED),
-        (format!("+{}", lines.added), ADDED),
-    ] {
-        let shown = (color == REMOVED && lines.removed > 0) || (color == ADDED && lines.added > 0);
-        if !shown {
-            continue;
-        }
-        let drawn = painter.text(
-            pos2(right, y),
-            Align2::RIGHT_CENTER,
-            text,
-            small.clone(),
-            color,
-        );
-        right = drawn.left() - 6.0;
-    }
-    painter.text(
-        pos2(rect.left() + FOLD, y),
-        Align2::LEFT_CENTER,
-        &kind,
-        small.clone(),
-        tokens.text_weak,
-    );
-    let what_left = rect.left() + FOLD + KIND;
-    let what_font = FontId::proportional(13.0);
-    let fitted = crate::app::sound_chain::fitted(
-        &painter,
-        &what,
-        &what_font,
-        (right - what_left - 4.0).max(0.0),
-    );
-    painter.text(
-        pos2(what_left, y),
-        Align2::LEFT_CENTER,
-        fitted,
-        what_font,
-        tokens.text,
-    );
     // The fold arrow of a bar: its own target, on top of the row's.
     let mut fold_clicked = false;
     if let Some(open) = fold {
@@ -216,9 +127,6 @@ fn show_entry(
         ChangeEntry::Bar(_) => "Show this bar in the grid and the old/new view",
         _ => "Show this change old and new",
     });
-    if response.hovered() {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-    }
     if response.clicked() && !fold_clicked {
         actions.push(DiffAction::Choose(entry));
     }

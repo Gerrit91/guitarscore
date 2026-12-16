@@ -1041,17 +1041,19 @@ pub(crate) fn paint(painter: &Painter, rect: Rect, color: Color32, icon: Icon) {
             }
         }
         Icon::Band => {
-            let left = center.x - size * 0.4;
-            let right = center.x + size * 0.4;
-            let square = size * 0.16;
-            for dy in [-0.3_f32, 0.0, 0.3] {
+            // Three track rows, as the track list draws them: a colour square and a bar.
+            let left = center.x - size * 0.44;
+            let right = center.x + size * 0.44;
+            let square = size * 0.24;
+            let bar = Stroke::new(size * 0.13, color);
+            for dy in [-0.33_f32, 0.0, 0.33] {
                 let y = center.y + dy * size;
                 painter.rect_filled(
                     Rect::from_center_size(pos2(left + square / 2.0, y), vec2(square, square)),
-                    1.0,
+                    1.5,
                     color,
                 );
-                painter.line_segment([pos2(left + square * 1.8, y), pos2(right, y)], stroke);
+                painter.line_segment([pos2(left + square * 1.6, y), pos2(right, y)], bar);
             }
         }
         Icon::Add => {

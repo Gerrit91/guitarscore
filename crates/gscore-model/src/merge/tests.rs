@@ -222,3 +222,36 @@ fn added_track_is_kept_and_removed_vs_changed_track_conflicts() {
         Some("Bass".to_owned())
     );
 }
+
+#[test]
+fn each_merged_bar_knows_its_bar_on_every_side() {
+    // Mine inserts a bar after bar 1; theirs changes bar 3. The merged song's bar 4 (base
+    // bar 3) is mine's bar 4 and theirs' bar 3; the inserted bar is mine's alone.
+    let mut base = base_song(3);
+    for measure in 0..3 {
+        set_fret(&mut base, measure, 0, u8::try_from(measure).unwrap() + 1);
+    }
+    let mut mine = base.clone();
+    let _ = mine.insert_measure(MeasureIndex::new(1)).unwrap();
+    let mut theirs = base.clone();
+    set_fret(&mut theirs, 2, 0, 7);
+    let merged = merge(&base, &mine, &theirs, &[]);
+    assert!(merged.conflicts.is_empty(), "{:?}", merged.conflicts);
+    assert_eq!(merged.bar_origins.len(), merged.song.measure_count());
+    assert_eq!(
+        merged.bar_origins[1],
+        BarOrigin {
+            base: None,
+            mine: Some(1),
+            theirs: None
+        }
+    );
+    assert_eq!(
+        merged.bar_origins[3],
+        BarOrigin {
+            base: Some(2),
+            mine: Some(3),
+            theirs: Some(2)
+        }
+    );
+}
