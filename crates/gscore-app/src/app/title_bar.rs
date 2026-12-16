@@ -52,11 +52,11 @@ impl GuitarScoreApp {
 
         // The song's title, centered on the whole bar.
         let tokens = style::tokens(ui);
-        let title = self.document().map_or_else(
+        let title = self.tabs.get(self.active).map_or_else(
             || "GuitarScore".to_owned(),
-            |document| {
-                let changed = if document.is_dirty() { " •" } else { "" };
-                format!("{}{changed}", document.display_title())
+            |tab| {
+                let changed = if tab.document.is_dirty() { " •" } else { "" };
+                format!("{}{changed}", tab.display_title())
             },
         );
         let buttons = if WINDOW_CONTROLS {

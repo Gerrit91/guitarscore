@@ -190,6 +190,9 @@ PageDown = scroll_page_down
 F11 = toggle_fullscreen
 F3 = toggle_mixer
 F2 = toggle_practice_view
+# Diff view: the next and previous changed bar.
+F8 = next_change
+Shift+F8 = previous_change
 
 # Step entry: these keys only work while it is on (Shift+N switches it on and off).
 # Letters enter notes by name, with Shift they add them to the chord entered last, Alt+digit

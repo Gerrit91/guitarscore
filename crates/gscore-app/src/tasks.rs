@@ -116,6 +116,11 @@ pub(crate) enum Event {
         /// recovery journal, or why it could not be opened.
         result: Result<Opened, String>,
     },
+    /// Two songs were read and compared, or why they could not be.
+    Diffed {
+        /// The two songs, their labels and both diffs.
+        result: Result<Box<Diffed>, String>,
+    },
     /// A recent song's first page was laid out for the empty workspace's preview, or why
     /// it could not be.
     Previewed {
@@ -192,6 +197,33 @@ pub(crate) struct Opened {
     pub(crate) journal: Result<Option<Journal>, String>,
     /// The file as it was before it was read (`None` in a browser).
     pub(crate) disk: Option<DiskStamp>,
+}
+
+/// Two songs compared in a diff tab.
+#[derive(Debug)]
+pub(crate) struct Diffed {
+    /// The old song.
+    pub(crate) old_song: Box<Song>,
+    /// The new song.
+    pub(crate) new_song: Box<Song>,
+    /// The new song's format (for its read-only document).
+    pub(crate) new_format: FileFormat,
+    /// The new file's path.
+    pub(crate) new_path: PathBuf,
+    /// The labels shown for the old and new sides.
+    pub(crate) labels: (String, String),
+    /// The music diff.
+    pub(crate) song_diff: gscore_model::SongDiff,
+    /// The sound diff.
+    pub(crate) sound_diff: gscore_sound_state::SoundDiff,
+}
+
+/// A file's name for a label, or its whole path when it has none.
+fn file_label(path: &std::path::Path) -> String {
+    path.file_name().map_or_else(
+        || path.display().to_string(),
+        |name| name.to_string_lossy().into_owned(),
+    )
 }
 
 /// A recovered document, with the new journal it is recorded in.
@@ -535,6 +567,46 @@ impl Tasks {
             self.open_path = None;
         }
         spawned
+    }
+
+    /// Reads two songs in the background, diffs their music and sound, and reports back
+    /// with [`Event::Diffed`].
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn diff(
+        &mut self,
+        old: PathBuf,
+        new: PathBuf,
+        labels: Option<(String, String)>,
+        ctx: &egui::Context,
+    ) -> Result<(), String> {
+        self.spawn("diff", ctx, move || {
+            let result = catch_unwind(AssertUnwindSafe(|| -> Result<Box<Diffed>, String> {
+                let old_opened = gscore_session::open(&old)
+                    .map_err(|error| format!("cannot read {}: {error}", old.display()))?;
+                let new_opened = gscore_session::open(&new)
+                    .map_err(|error| format!("cannot read {}: {error}", new.display()))?;
+                let song_diff = gscore_model::diff(&old_opened.song, &new_opened.song);
+                let sound_diff = gscore_sound_state::sound_diff(
+                    &old_opened.song,
+                    &new_opened.song,
+                    &song_diff.track_pairings(),
+                );
+                let labels = labels.unwrap_or_else(|| (file_label(&old), file_label(&new)));
+                Ok(Box::new(Diffed {
+                    old_song: Box::new(old_opened.song),
+                    new_song: Box::new(new_opened.song),
+                    new_format: new_opened.format,
+                    new_path: new,
+                    labels,
+                    song_diff,
+                    sound_diff,
+                }))
+            }))
+            .unwrap_or_else(|_| {
+                Err("the diff failed unexpectedly; a crash report was written".to_owned())
+            });
+            Event::Diffed { result }
+        })
     }
 
     /// Imports a file the browser already read. A wasm instance cannot block on a thread,

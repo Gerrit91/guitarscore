@@ -280,6 +280,43 @@ impl GuitarScoreApp {
 
     /// Runs `action` at the cursor (from a key or a menu).
     pub(crate) fn perform_action(&mut self, action: Action, ctx: &egui::Context) {
+        // A diff tab's change navigation, and its read-only guard: only window, tab and
+        // view actions run there; edits, playback and cursor moves do nothing.
+        if let Action::Plain(id) = action {
+            if matches!(id, ActionId::PreviousChange | ActionId::NextChange) {
+                if let Some(diff) = self
+                    .tabs
+                    .get_mut(self.active)
+                    .and_then(|tab| tab.diff.as_deref_mut())
+                {
+                    diff.step_change(id == ActionId::NextChange);
+                    ctx.request_repaint();
+                }
+                return;
+            }
+            if self.tabs.get(self.active).is_some_and(|tab| tab.is_diff()) {
+                let allowed = matches!(
+                    id,
+                    ActionId::NextTab
+                        | ActionId::PreviousTab
+                        | ActionId::CloseTab
+                        | ActionId::Quit
+                        | ActionId::OpenFile
+                        | ActionId::NewSong
+                        | ActionId::OpenSettings
+                        | ActionId::ZoomIn
+                        | ActionId::ZoomOut
+                        | ActionId::ZoomReset
+                        | ActionId::ToggleFullscreen
+                        | ActionId::ShowHistory
+                );
+                if !allowed {
+                    return;
+                }
+            }
+        } else if self.tabs.get(self.active).is_some_and(|tab| tab.is_diff()) {
+            return;
+        }
         // A fret held back until it was complete is complete now: the next key came. An
         // undo or redo takes it back, so it is not heard then.
         match action {
@@ -675,6 +712,9 @@ impl GuitarScoreApp {
         let Some(tab) = self.tabs.get_mut(self.active) else {
             return Err("no song is open".to_owned());
         };
+        if tab.is_diff() || tab.document.is_read_only() {
+            return Err("this diff tab is read-only".to_owned());
+        }
         let document = &mut tab.document;
         // A bug in a command must not take the app down (AGENTS.md "Containment"): the
         // model edits a copy, so a panic leaves the song as it was.
@@ -913,6 +953,10 @@ impl GuitarScoreApp {
         let Some(tab) = self.tabs.get_mut(self.active) else {
             return;
         };
+        if tab.is_diff() || tab.document.is_read_only() {
+            self.notice = Some("This diff tab is read-only".to_owned());
+            return;
+        }
         // With several tracks shown, line breaks are the multitrack layout's.
         let several = tab.shown_tracks().len() > 1;
         let document = &mut tab.document;

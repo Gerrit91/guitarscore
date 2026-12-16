@@ -40,6 +40,7 @@ has the overview.
 | F11 | Full screen |
 | F2 | Practice view for phones and tablets (again for the full interface) |
 | F3 | Mixer in the bottom panel (again for the measure grid) |
+| F8 / Shift+F8 | In a diff tab: next / previous changed bar (the header shows the keys from the keymap) |
 
 ## Transposing
 
@@ -412,6 +413,12 @@ track).
   shows only the changed bars' old/new ASCII tab), and stable per-bar text for git's
   textconv. Exit codes: 0 equal, 1 different, 2 error. See `docs/diff.md` for git and
   Subversion setup, including `--tab-only`.
+- **Desktop app diff:** `guitarscore --diff OLD NEW [--labels A B]` (or two files with
+  `--labels`, as TortoiseSVN runs it) opens a read-only diff tab: an aligned song grid
+  with old/new rows and inserted/removed bars as gaps, the chosen bar old above new with
+  changed beats marked, the sound differences panel per track, and Next/Previous change
+  keys from the keymap (defaults F8 / Shift+F8). See `docs/diff.md` for TortoiseSVN Diff
+  Viewer and `git difftool` setup.
 
 ```bash
 cargo run -p gscore-cli -- commands
@@ -423,6 +430,7 @@ cargo run -p gscore-cli -- render testdata/basic/note_lengths.gp -o note_lengths
 cargo run -p gscore-cli -- render testdata/basic/ornaments.gp -o ornaments.pdf
 cargo run -p gscore-cli -- diff old.gp new.gp
 cargo run -p gscore-cli -- diff-text song.gp
+cargo run -p gscore-app -- --diff old.gp new.gp --labels before after
 ```
 
 A script has one command per line; blank lines and `#` comments are ignored. Positions are

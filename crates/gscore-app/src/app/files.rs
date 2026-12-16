@@ -498,6 +498,11 @@ impl GuitarScoreApp {
         let Some(tab) = self.tab_index(id).and_then(|index| self.tabs.get(index)) else {
             return;
         };
+        if tab.document.is_read_only() {
+            self.status = Some("This diff tab is read-only".to_owned());
+            self.closing_window = false;
+            return;
+        }
         if self.saving_tab.is_some() {
             self.status =
                 Some("Another save is still running; try again when it is done".to_owned());
@@ -542,6 +547,14 @@ impl GuitarScoreApp {
         let Some(id) = self.save_as_target() else {
             return;
         };
+        if self
+            .tab_index(id)
+            .and_then(|index| self.tabs.get(index))
+            .is_some_and(|tab| tab.document.is_read_only())
+        {
+            self.status = Some("This diff tab is read-only".to_owned());
+            return;
+        }
         self.saving_tab = Some(id);
         self.after_save = None;
         self.save_as(ctx);
@@ -783,6 +796,11 @@ impl GuitarScoreApp {
             self.abandon_save();
             return;
         };
+        if tab.document.is_read_only() {
+            self.abandon_save();
+            self.status = Some("This diff tab is read-only".to_owned());
+            return;
+        }
         let (song, state_dropped) = self.song_with_state_checked(tab);
         // GuitarScore's own settings for the song do not fit in the file: asked first, as
         // for any detail the file cannot keep.
@@ -883,6 +901,12 @@ impl GuitarScoreApp {
                         }
                     }
                     Err(error) => self.notice = Some(error),
+                },
+                Event::Diffed { result } => match result {
+                    Ok(diffed) => self.push_diff_tab(*diffed),
+                    Err(error) => {
+                        self.notice = Some(format!("The diff could not be opened: {error}"));
+                    }
                 },
                 Event::FoundRecoverable(sessions) => self.found_recoverable(sessions),
                 Event::Previewed { path, result } => self.recent.previewed(&path, result),
@@ -1306,7 +1330,7 @@ impl GuitarScoreApp {
         let title = self
             .tab_index(id)
             .and_then(|index| self.tabs.get(index))
-            .map_or_else(String::new, |tab| tab.document.display_title());
+            .map_or_else(String::new, |tab| tab.display_title());
         let reply = alert(
             ctx,
             "Unsaved changes",

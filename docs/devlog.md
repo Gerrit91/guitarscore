@@ -11208,3 +11208,39 @@ keeps title, artist and notices through a GP7 save.
   is a console binary with no `gscore-win-console` dependency. Wording and beat names await
   the maintainer's review of the goldens; steps 2 (app diff/TortoiseSVN) and 3 (merge)
   remain.
+
+## 2026-12-16 — M29 step 2: diff in the app (branch `m29-step2`)
+
+- `guitarscore --diff OLD NEW [--labels A B]` (and `guitarscore OLD NEW [--labels A B]`
+  for TortoiseSVN) opens a read-only diff tab. Both files are read and diffed off the UI
+  thread (`Tasks::diff`: `gscore_model::diff` + `gscore_sound_state::sound_diff`); a
+  read error shows a notice and opens no tab. The tab's `Document` is `Document::read_only`
+  (no journal, not reopened/recent, never dirty); edit, save, playback and recovery paths
+  ignore or refuse a diff tab, and closing it never asks.
+- The diff view is a new `gscore-app/src/app/diff/` module: header with labels, read-only
+  badge, summary and Previous/Next change buttons (shortcuts from the keymap); aligned song
+  grid from `SongDiff::bars` with old/new rows per matched track, added/removed track single
+  rows, gaps for inserted/removed bars on the missing side, status colours (same track
+  colour, changed amber-yellow, inserted green, removed red), ruler with new and old bar
+  numbers, clickable columns/rows and accessible labels; chosen-bar preview lays out a
+  one-bar song per side with `gscore-layout` (compact tablature, header cropped), highlights
+  changed beats/whole-bar rhythm changes, lists beat/note and bar-header changes in words,
+  and says when a side has no bar or track; right-hand sound panel lists per-track Guitar
+  Pro fields, sound switches, `SoundDiff` fields and block changes by slot with knob names,
+  added/removed tones, unreadable blocks, mixer buses and master chain.
+- `gscore-edit` gains `previous_change` / `next_change` (`ActionId`, `ACTIONS`, default
+  keymap `Shift+F8` / `F8`), handled in a diff tab (wrapping) and harmless elsewhere.
+- Docs (subagent worktree, merged): `docs/diff.md` has Diff in the app, TortoiseSVN Diff
+  Viewer setup on Windows (`.gp` extension, `%base %mine --labels %bname %yname`, registry
+  keys, owner/console and `gscore-win-console` notes) and `git difftool` setup (app and
+  text tool, `trustExitCode` vs `diff.gscore.trustExitCode`, `-d` unsupported);
+  `docs/parity.md` and `docs/usage.md` updated with the app diff and keys.
+- Tests: startup parsing (`--diff`, labels, two files, errors), diff state next/previous
+  wrapping, grid bar titles/colours, `gscore-app/tests/test_diff.rs` headless tests (open a
+  changed+inserted+removed+sound pair from `multi_staff.gp`, read-only guard, F8/Shift+F8
+  change walk and keymap rebind, error notice, column/row clicks, snapshot) and
+  `tests/snapshots/diff_view.png` generated headlessly (1200×800, light theme). `cargo
+  xtask ci` green (fmt, workspace clippy `-D warnings`, workspace tests, layers/wasm).
+- Open: maintainer's visual check of `crates/gscore-app/tests/snapshots/diff_view.png`
+  (and the dark theme if wanted); step 2 milestone box for the visual check left unticked
+  until then. Step 3 (three-way merge) remains.

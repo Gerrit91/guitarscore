@@ -1,10 +1,12 @@
 # M29: diff and merge tabs in version control (plan)
 
-**Status:** step 1 done 2026-12-16; steps 2–3 planned.
+**Status:** steps 1–2 implemented 2026-12-16 (step 2 snapshot awaits the maintainer's
+visual check); step 3 planned.
 
 Status: plan, 2026-12-15, branch `m29-tab-diff`. Step 1 (the text diff) landed
-2026-12-16; steps 2 and 3 are next. `AGENTS.md` section 9 (M29) points here. Tick the boxes
-as work lands; add the commit after a ticked box.
+2026-12-16; step 2 (the app diff view) is implemented on branch `m29-step2`. `AGENTS.md`
+section 9 (M29) points here. Tick the boxes as work lands; add the commit after a ticked
+box.
 
 ## Why
 
@@ -294,26 +296,26 @@ Status: planned 2026-12-16; implementation on branch `m29-step2`.
 
 ### S2.1 Command line and the read-only diff tab
 
-- `guitarscore --diff OLD NEW [--labels A B]` opens a diff tab named from the labels
+- [x] `guitarscore --diff OLD NEW [--labels A B]` opens a diff tab named from the labels
   (default: the two file names). `guitarscore OLD NEW [--labels A B]` is accepted too, so
   TortoiseSVN can run `guitarscore %base %mine --labels %bname %yname` (or with
   `--diff`). One file still opens a song; `--labels` needs a diff.
-- Both files are read and diffed off the UI thread (`SongDiff::diff`,
+- [x] Both files are read and diffed off the UI thread (`SongDiff::diff`,
   `SoundDiff::sound_diff` via `track_pairings`). A failure shows a notice and opens no tab.
-- A diff tab holds both songs and the two diffs; its `Document` view is read-only (no
+- [x] A diff tab holds both songs and the two diffs; its `Document` view is read-only (no
   journal, not reopened or remembered as a recent file, never dirty). Every edit, save,
   playback and recovery path ignores or refuses a diff tab; closing it never asks.
-- `Tab` keeps `diff: Option<Box<DiffTab>>`; the normal page/panels/grid are replaced by
+- [x] `Tab` keeps `diff: Option<Box<DiffTab>>`; the normal page/panels/grid are replaced by
   the diff view while a diff tab is active. The tab strip shows the diff title and close
   button.
 
 ### S2.2 The diff view
 
-- **Header:** the two labels, a summary of what changed (bars changed/inserted/removed,
+- [x] **Header:** the two labels, a summary of what changed (bars changed/inserted/removed,
   tracks, sound), a read-only badge, and Previous/Next change buttons. Their shortcuts are
   looked up from the keymap (`ActionId::PreviousChange` / `NextChange`, defaults `Shift+F8`
   and `F8`).
-- **Song grid:** columns are the aligned bars of `SongDiff::bars`; each matched track has
+- [x] **Song grid:** columns are the aligned bars of `SongDiff::bars`; each matched track has
   an old row and a new row, an added track only a new row, a removed track only an old
   row. A bar that exists on one side only (inserted/removed) leaves an empty gap on the
   other side. Cells are coloured by status: same (track colour), changed (amber), inserted
@@ -321,43 +323,43 @@ Status: planned 2026-12-16; implementation on branch `m29-step2`.
   bars by the new number, with the old in brackets when different, and marks the change
   kind. Clicking a column selects the bar; clicking a track row selects the track.
   Accessible labels give each column its bar and change kind.
-- **Chosen bar:** below the label, the selected track's bar is laid out old (top) and new
-  (bottom) with `gscore-layout` and painted like the score page. A missing side says it is
-  not in that version. Changed beats are highlighted in amber on both sides, and the
-  bar's beat/note changes and bar-header changes are listed in words below. The layout is
-  cached per selection.
-- **Sound differences:** a right-hand panel from `SoundDiff`: per track its changed simple
+- [x] **Chosen bar:** below the label, the selected track's bar is laid out old (top) and new
+  (bottom) with `gscore-layout` and painted like the score page (compact tablature).
+  A missing side says it is not in that version. Changed beats are highlighted in amber on
+  both sides, and the bar's beat/note changes and bar-header changes are listed in words
+  below. The layout is cached per selection.
+- [x] **Sound differences:** a right-hand panel from `SoundDiff`: per track its changed simple
   fields and chain block changes (slot, added/removed/replaced/changed, knob changes), plus
   the song's buses and master chain; added/removed tracks name their tone; an unreadable
   block says so. `SongDiff` track field changes (tuning, pan, ...) also show per track so
   the panel covers Guitar Pro sound fields too.
-- **Keymap:** `previous_change` / `next_change` jump to the previous/next changed,
+- [x] **Keymap:** `previous_change` / `next_change` jump to the previous/next changed,
   inserted or removed bar in a diff tab (wrapping at the ends); elsewhere they do nothing.
   The actions are in `ACTIONS`, the built-in keymap, `gscore-cli keymap` and tests.
 
 ### S2.3 Documentation and tools
 
-- `docs/diff.md`: TortoiseSVN Diff Viewer setup for `.gp` (`%base %mine --labels %bname
-  %yname`, the Windows owner/`gscore-win-console` check) and `git difftool` setup
-  (`difftool.gscore.cmd "gscore-cli diff --diff"` or `trustExitCode` note), plus
+- [x] `docs/diff.md`: TortoiseSVN Diff Viewer setup for `.gp` (`%base %mine --labels %bname
+  %yname`, the Windows owner/`gscore-win-console` check) and `git difftool` setup, plus
   `guitarscore --diff` in the app.
-- `docs/usage.md` lists `--diff`, the app diff tab and the new default keys; `docs/parity.md`
+- [x] `docs/usage.md` lists `--diff`, the app diff tab and the new default keys; `docs/parity.md`
   notes the diff view (Guitar Pro has no diff).
 
 ### S2.4 Tests and visual check
 
-- Unit tests: CLI parsing (`--diff`, labels, two positional files, errors), diff state
+- [x] Unit tests: CLI parsing (`--diff`, labels, two positional files, errors), diff state
   (change list, next/previous wrapping, selected track), summary text.
-- App headless tests (`egui_kittest`, no windows): opening `--diff` opens a read-only diff
+- [x] App headless tests (`egui_kittest`, no windows): opening `--diff` opens a read-only diff
   tab with both labels; editing keys and Save leave the songs unchanged; two positionals
   work; errors show a notice; grid click selects a bar and track; next/previous change via
   keymap moves the chosen bar; inserted/removed bars show gaps in the right rows; sound
   panel shows changed knob and block; rebinding the change actions updates the header
   shortcuts.
-- Headless snapshots: a diff view with a changed bar, an inserted bar and a removed bar,
+- [ ] Headless snapshots: a diff view with a changed bar, an inserted bar and a removed bar,
   and a sound change, in light and dark (or one theme if the page theme drives the bar
   preview). Regenerate with `UPDATE_SNAPSHOTS=1`; maintainer reviews the PNGs before the
   final commit. No window is opened on the maintainer's screen.
+  `diff_view.png` was generated headlessly; the maintainer's visual check is pending.
 
 **Step 2 done when:** `guitarscore --diff old.gp new.gp --labels old new` (or two files)
 opens a read-only diff tab whose grid, chosen-bar old/new view and sound panel show the

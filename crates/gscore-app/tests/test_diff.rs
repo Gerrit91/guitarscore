@@ -1,0 +1,340 @@
+//! The app's diff view (M29 step 2), driven headlessly: opening a diff, the grid, the
+//! read-only guard, change navigation, the sound panel and a snapshot.
+
+#![allow(
+    clippy::panic,
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::arithmetic_side_effects,
+    unused_crate_dependencies
+)]
+
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use egui_kittest::Harness;
+use egui_kittest::kittest::Queryable;
+use gscore_app::{GuitarScoreApp, Keymap, ThemeChoice};
+use gscore_model::{
+    BeatIndex, BeatPosition, Fret, MeasureIndex, Song, StaffIndex, StringNumber, TrackIndex,
+    VoiceIndex,
+};
+use gscore_sound_state::chain_settings::{BlockChoice, BlockSetting, ChainSetting, Tone};
+use gscore_sound_state::settings::{PresetTone, StringSound};
+use gscore_sound_state::state::{Buses, SongState, TrackIdentity, TrackSound, TrackState, encode};
+
+mod common;
+
+fn testdata(relative: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../testdata")
+        .join(relative)
+}
+
+fn temp_dir(name: &str) -> PathBuf {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or_default();
+    let dir = std::env::temp_dir().join(format!(
+        "gscore-app-diff-{name}-{}-{nanos}-{n}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn load(path: &PathBuf) -> Song {
+    let bytes = std::fs::read(path).unwrap();
+    gscore_io::import_guitar_pro_from_bytes(&bytes)
+        .unwrap()
+        .song
+}
+
+fn write_song(path: &PathBuf, song: &Song) {
+    let bytes = gscore_io::export_to_bytes(song, gscore_session::FileFormat::Gp).unwrap();
+    std::fs::write(path, bytes).unwrap();
+}
+
+/// A test pair from `multi_staff.gp`: one changed bar, one inserted bar, one removed bar
+/// and an Amp added to the new song's first track.
+fn diff_pair(name: &str) -> (PathBuf, PathBuf, PathBuf) {
+    let dir = temp_dir(name);
+    let old_path = dir.join("old.gp");
+    let new_path = dir.join("new.gp");
+    let old = load(&testdata("basic/multi_staff.gp"));
+    write_song(&old_path, &old);
+    let mut new = old.clone();
+    let _ = new
+        .set_note(
+            BeatPosition {
+                staff: StaffIndex::new(0),
+                track: TrackIndex::new(0),
+                measure: MeasureIndex::new(2),
+                voice: VoiceIndex::new(0),
+                beat: BeatIndex::new(0),
+            },
+            StringNumber::new(1).unwrap(),
+            Fret::new(5).unwrap(),
+        )
+        .unwrap();
+    let _ = new.insert_measure(MeasureIndex::new(4)).unwrap();
+    let _ = new.delete_measure(MeasureIndex::new(10)).unwrap();
+    let mut amp = BlockSetting::of(BlockChoice::Amp);
+    amp.drive = 0.6;
+    let mut chain = ChainSetting::default();
+    if let Some(first) = chain.blocks.first_mut() {
+        *first = amp;
+    }
+    let tone = Tone {
+        kind: gscore_play::StringKind::Steel,
+        sound: StringSound::from(gscore_guitar::GuitarModel::Steel.strings()),
+        chain,
+    };
+    let state = SongState::new(
+        vec![TrackState {
+            track: 0,
+            identity: TrackIdentity::of(&new, 0),
+            sound: TrackSound {
+                tone: Some(PresetTone::of(25, &tone)),
+                ..TrackSound::default()
+            },
+        }],
+        Buses::default(),
+        Vec::new(),
+        None,
+    )
+    .unwrap();
+    let notes: Vec<String> = new
+        .notes()
+        .filter(|line| !line.trim_start().starts_with("::GS"))
+        .map(str::to_owned)
+        .collect();
+    let new = new.with_notes(encode(notes, Some(&state)));
+    write_song(&new_path, &new);
+    (old_path, new_path, dir)
+}
+
+fn wait_until_idle(harness: &mut Harness<'static, GuitarScoreApp>) {
+    let started = Instant::now();
+    while harness.state().is_busy() {
+        assert!(
+            started.elapsed() < Duration::from_secs(30),
+            "opening the diff timed out"
+        );
+        harness.step();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    harness.run();
+}
+
+fn diff_harness(
+    old: PathBuf,
+    new: PathBuf,
+    labels: Option<(String, String)>,
+    dark: bool,
+    wgpu: bool,
+    keymap: Keymap,
+) -> Harness<'static, GuitarScoreApp> {
+    let mut builder = Harness::builder().with_size(egui::vec2(1200.0, 800.0));
+    if wgpu {
+        builder = builder.wgpu();
+    }
+    let mut harness = builder.build_eframe(move |cc| {
+        let mut app = GuitarScoreApp::with_keymap(&cc.egui_ctx, None, keymap);
+        app.view_mut().theme = if dark {
+            ThemeChoice::Dark
+        } else {
+            ThemeChoice::Light
+        };
+        app.open_diff(old.clone(), new.clone(), labels.clone(), &cc.egui_ctx);
+        app
+    });
+    wait_until_idle(&mut harness);
+    harness
+}
+
+#[test]
+fn opening_a_diff_shows_the_grid_chosen_bar_and_sound_panel() {
+    let (old, new, dir) = diff_pair("open");
+    let harness = diff_harness(
+        old,
+        new,
+        Some(("Before".to_owned(), "After".to_owned())),
+        false,
+        false,
+        Keymap::default(),
+    );
+    assert!(harness.state().is_diff_tab());
+    let info = harness.state().diff_info().unwrap();
+    assert_eq!(info.title, "Diff: Before vs After");
+    assert_eq!(info.labels, ("Before".to_owned(), "After".to_owned()));
+    assert!(
+        info.changed_bars >= 3,
+        "changed bars: {}",
+        info.changed_bars
+    );
+    assert!(info.summary.contains("bar"), "{}", info.summary);
+    assert!(info.summary.contains("sound changed"), "{}", info.summary);
+    let document = harness.state().document().unwrap();
+    assert!(document.is_read_only());
+    assert!(!document.is_dirty());
+    // The grid, the bar preview and the sound panel are on screen.
+    harness.get_by_label("Diff grid");
+    harness.get_by_label("Sound differences");
+    harness.get_by_label_contains("Old \u{2014} Before");
+    harness.get_by_label_contains("New \u{2014} After");
+    assert!(
+        harness
+            .query_all_by_label_contains("Slot 1: Amp")
+            .next()
+            .is_some(),
+        "the added Amp is in the sound panel"
+    );
+    assert!(
+        harness
+            .query_all_by_label_contains("Changed")
+            .next()
+            .is_some()
+            || harness
+                .query_all_by_label_contains("changed")
+                .next()
+                .is_some(),
+        "the changed bar is marked"
+    );
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn a_diff_tab_is_read_only() {
+    let (old, new, dir) = diff_pair("readonly");
+    let mut harness = diff_harness(old, new, None, false, false, Keymap::default());
+    let before = harness.state().document().unwrap().editor().revision();
+    // Editing keys, undo, play and save do not touch a diff tab.
+    for key in [
+        egui::Key::Num5,
+        egui::Key::Insert,
+        egui::Key::Delete,
+        egui::Key::Space,
+    ] {
+        harness.key_press(key);
+        harness.run();
+    }
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+    harness.run();
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::S);
+    harness.run();
+    let document = harness.state().document().unwrap();
+    assert_eq!(document.editor().revision(), before);
+    assert!(!document.is_dirty());
+    assert!(document.is_read_only());
+    assert!(harness.state().diff_info().is_some(), "still the diff tab");
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn next_and_previous_change_follow_the_keymap() {
+    let (old, new, dir) = diff_pair("step");
+    let mut harness = diff_harness(
+        old.clone(),
+        new.clone(),
+        None,
+        false,
+        false,
+        Keymap::default(),
+    );
+    let start = harness.state().diff_info().unwrap();
+    assert!(start.changed_bars >= 3);
+    let mut seen = vec![start.selected_bar];
+    for _ in 0..start.changed_bars {
+        harness.key_press(egui::Key::F8);
+        harness.run();
+        seen.push(harness.state().diff_info().unwrap().selected_bar);
+    }
+    // Every change was visited, and the walk wrapped back to where it started.
+    assert_eq!(seen.last().copied(), Some(start.selected_bar));
+    let mut unique = seen.clone();
+    unique.sort_unstable();
+    unique.dedup();
+    assert_eq!(unique.len(), start.changed_bars);
+    // Shift+F8 goes back.
+    harness.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::F8);
+    harness.run();
+    assert_ne!(
+        harness.state().diff_info().unwrap().selected_bar,
+        start.selected_bar
+    );
+
+    // The header's shortcuts come from the keymap: rebind and look again.
+    let mut keymap = Keymap::default();
+    keymap
+        .bind(
+            gscore_edit::ActionId::NextChange,
+            gscore_edit::Chord::parse("F6").unwrap(),
+        )
+        .unwrap();
+    let (old2, new2, dir2) = diff_pair("rebind");
+    let harness = diff_harness(old2, new2, None, false, false, keymap);
+    harness.get_by_label_contains("Next change F6");
+    std::fs::remove_dir_all(dir).ok();
+    std::fs::remove_dir_all(dir2).ok();
+}
+
+#[test]
+fn a_bad_or_missing_file_shows_a_notice_and_opens_no_tab() {
+    let dir = temp_dir("missing");
+    let old = testdata("basic/ornaments.gp");
+    let missing = dir.join("missing.gp");
+    let harness = diff_harness(old, missing, None, false, false, Keymap::default());
+    assert!(!harness.state().is_diff_tab());
+    assert_eq!(harness.state().tab_count(), 0);
+    let notice = harness.state().notice().unwrap_or("");
+    assert!(notice.contains("The diff could not be opened"), "{notice}");
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn clicking_a_bar_and_track_row_chooses_them() {
+    let (old, new, dir) = diff_pair("click");
+    let mut harness = diff_harness(old, new, None, false, false, Keymap::default());
+    let info = harness.state().diff_info().unwrap();
+    let inserted = harness
+        .query_all_by_label_contains(": inserted")
+        .next()
+        .expect("an inserted bar column");
+    inserted.click();
+    harness.run();
+    let after = harness.state().diff_info().unwrap();
+    assert_ne!(after.selected_bar, info.selected_bar);
+    // The old/new track rows can be chosen.
+    let rows = harness
+        .query_all_by_label_contains("Diff track row")
+        .count();
+    assert_eq!(rows, 12, "six tracks, each with an old and a new row");
+    let row = harness
+        .query_all_by_label_contains("Diff track row 11 new")
+        .next()
+        .expect("the last track's new row");
+    row.click();
+    harness.run();
+    assert_eq!(harness.state().diff_info().unwrap().selected_track, 5);
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn the_diff_view_matches_its_snapshot() {
+    let _gpu = common::lock_gpu();
+    let (old, new, dir) = diff_pair("snapshot");
+    let mut harness = diff_harness(
+        old,
+        new,
+        Some(("before".to_owned(), "after".to_owned())),
+        false,
+        true,
+        Keymap::default(),
+    );
+    harness.snapshot("diff_view");
+    std::fs::remove_dir_all(dir).ok();
+}

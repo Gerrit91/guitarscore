@@ -22,6 +22,7 @@ mod delay_knobs;
 mod design;
 #[cfg(not(target_arch = "wasm32"))]
 mod desktop_menu;
+mod diff;
 mod direction_picker;
 mod edit_dynamics;
 mod edit_effects;
@@ -135,6 +136,7 @@ use crate::state::{ThemeChoice, ViewState};
 use crate::tasks::Tasks;
 use tab::Tab;
 
+pub use diff::DiffInfo;
 pub(crate) use files::Then;
 pub use host::DesktopHost;
 #[cfg(not(target_arch = "wasm32"))]
@@ -142,6 +144,14 @@ pub(crate) use song_loudness::{Loudness, gain_for as loudness_gain_for};
 pub use video_player::{VideoPlayer, VideoStatus};
 #[cfg(any(target_os = "windows", target_os = "macos"))]
 pub use webview_video::desktop_video_player;
+
+/// A diff requested at startup: two files and their optional labels.
+#[derive(Debug, Clone)]
+pub(crate) struct DiffRequest {
+    pub(crate) old: PathBuf,
+    pub(crate) new: PathBuf,
+    pub(crate) labels: Option<(String, String)>,
+}
 
 /// The GuitarScore application.
 #[derive(Debug)]
@@ -452,6 +462,48 @@ impl GuitarScoreApp {
         file: Option<PathBuf>,
         keymap: Keymap,
         recovery_dir: Option<PathBuf>,
+        settings: Settings,
+        settings_store: Option<crate::SettingsStore>,
+    ) -> Self {
+        Self::with_settings_inner(
+            ctx,
+            file,
+            None,
+            keymap,
+            recovery_dir,
+            settings,
+            settings_store,
+        )
+    }
+
+    /// Like [`Self::with_settings`], and with a diff requested on the command line instead
+    /// of restoring the tabs from last time.
+    pub(crate) fn with_settings_and_diff(
+        ctx: &egui::Context,
+        file: Option<PathBuf>,
+        diff: Option<DiffRequest>,
+        keymap: Keymap,
+        recovery_dir: Option<PathBuf>,
+        settings: Settings,
+        settings_store: Option<crate::SettingsStore>,
+    ) -> Self {
+        Self::with_settings_inner(
+            ctx,
+            file,
+            diff,
+            keymap,
+            recovery_dir,
+            settings,
+            settings_store,
+        )
+    }
+
+    fn with_settings_inner(
+        ctx: &egui::Context,
+        file: Option<PathBuf>,
+        diff: Option<DiffRequest>,
+        keymap: Keymap,
+        recovery_dir: Option<PathBuf>,
         mut settings: Settings,
         settings_store: Option<crate::SettingsStore>,
     ) -> Self {
@@ -468,6 +520,8 @@ impl GuitarScoreApp {
         let (startup_files, startup_active): (Vec<PathBuf>, Option<PathBuf>) =
             if let Some(file) = file {
                 (vec![file], None)
+            } else if diff.is_some() {
+                (Vec::new(), None)
             } else if settings.reopen_last_file {
                 let mut files = settings.open_files.clone();
                 // Settings written by an older version only know the last file.
@@ -632,6 +686,9 @@ impl GuitarScoreApp {
             target: app.settings.speed_trainer_target,
         });
         app.restore_tabs(startup_files, startup_active, ctx);
+        if let Some(diff) = diff {
+            app.open_diff(diff.old, diff.new, diff.labels, ctx);
+        }
         app
     }
 
@@ -846,6 +903,9 @@ impl GuitarScoreApp {
                 self.view.music_font = choice;
                 for tab in &mut self.tabs {
                     tab.document.forget_layouts();
+                    if let Some(diff) = tab.diff.as_deref_mut() {
+                        diff.clear_preview();
+                    }
                 }
                 self.recent.forget_preview_keeping_selection();
             }
@@ -1132,11 +1192,11 @@ impl GuitarScoreApp {
     }
 
     fn apply_title(&mut self, ctx: &egui::Context) {
-        let title = self.document().map_or_else(
+        let title = self.tabs.get(self.active).map_or_else(
             || "GuitarScore".to_owned(),
-            |d| {
-                let changed = if d.is_dirty() { "• " } else { "" };
-                format!("{changed}{} — GuitarScore", d.display_title())
+            |tab| {
+                let changed = if tab.document.is_dirty() { "• " } else { "" };
+                format!("{changed}{} — GuitarScore", tab.display_title())
             },
         );
         if title != self.applied_title {
@@ -1156,6 +1216,20 @@ impl GuitarScoreApp {
             .exact_size(title_bar::TITLE_BAR_HEIGHT)
             .resizable(false)
             .show(ui, |ui| self.title_bar(ui, true));
+        // A diff tab is read-only and has its own header, grid, bar view and sound panel.
+        if self.tabs.get(self.active).is_some_and(|tab| tab.is_diff()) {
+            if !self.tabs.is_empty() {
+                egui::Panel::top("tabs")
+                    .frame(style::panel_frame(&ctx))
+                    .show(ui, |ui| {
+                        egui::Frame::new()
+                            .inner_margin(egui::Margin::symmetric(6, 2))
+                            .show(ui, |ui| self.tab_bar(ui));
+                    });
+            }
+            self.diff_ui(ui, &ctx);
+            return;
+        }
         egui::Panel::top("toolbar")
             .frame(style::chrome_frame(&ctx, 5))
             .show(ui, |ui| self.toolbar(ui));

@@ -47,8 +47,11 @@ fn main() -> ExitCode {
     // window opens are recorded too; the log file follows once the arguments are read.
     let logger = startup::install_logging();
     // clap prints help, version and bad arguments itself (0 or 2) and exits there.
-    let startup::CommandLine { file, automation } =
-        startup::parse_command_line_or_exit(std::env::args_os().skip(1));
+    let startup::CommandLine {
+        file,
+        diff,
+        automation,
+    } = startup::parse_command_line_or_exit(std::env::args_os().skip(1));
     startup::attach_logging(logger, file.as_deref());
     // Why the GTK host was not used, in the log file a bug report can carry.
     #[cfg(target_os = "linux")]
@@ -111,7 +114,7 @@ fn main() -> ExitCode {
         clipboard_shortcuts: !cfg!(target_os = "windows"),
         ..eframe::NativeOptions::default()
     };
-    let startup = startup::Startup::new(file, settings_store, settings, settings_problem);
+    let startup = startup::Startup::new(file, diff, settings_store, settings, settings_problem);
     let started = eframe::run_native(
         "GuitarScore",
         options,

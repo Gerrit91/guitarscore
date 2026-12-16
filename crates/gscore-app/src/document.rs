@@ -71,6 +71,8 @@ pub struct Document {
     journal: Option<Journal>,
     /// The journal's error, once reported.
     journal_reported: bool,
+    /// A read-only view (a diff tab's song): never saved, journaled, reopened or edited.
+    read_only: bool,
 }
 
 impl Document {
@@ -108,6 +110,20 @@ impl Document {
         )
     }
 
+    /// A read-only document holding a diff tab's song: it has no journal, is not reopened
+    /// at the next start, and is never saved.
+    pub fn read_only(path: PathBuf, song: Song, format: FileFormat) -> Self {
+        let mut document = Document::with_editor(
+            path,
+            TabEditor::new(song, TrackIndex::new(0)),
+            format,
+            None,
+            false,
+        );
+        document.read_only = true;
+        document
+    }
+
     /// A recovered document: `editor` holds the replayed edits (not saved yet).
     /// `reopenable` says whether `path` is a real file to reopen at the next start.
     pub fn recovered(
@@ -142,7 +158,13 @@ impl Document {
             timeline: None,
             journal,
             journal_reported: false,
+            read_only: false,
         }
+    }
+
+    /// Whether this is a read-only view (a diff tab's song).
+    pub fn is_read_only(&self) -> bool {
+        self.read_only
     }
 
     /// Hands the edits since the last call to the recovery journal (the writing happens
@@ -228,7 +250,7 @@ impl Document {
     /// Whether the song differs from what was opened or last saved. Undoing back to that
     /// state makes it saved again.
     pub fn is_dirty(&self) -> bool {
-        self.saved_mark != Some(self.editor.content_mark())
+        !self.read_only && self.saved_mark != Some(self.editor.content_mark())
     }
 
     /// A save of the current revision starts (in the background): remembers which state

@@ -273,6 +273,10 @@ pub enum ActionId {
     ZoomReset,
     /// Switch the window to full screen and back.
     ToggleFullscreen,
+    /// In the diff view, choose the previous changed, inserted or removed bar.
+    PreviousChange,
+    /// In the diff view, choose the next changed, inserted or removed bar.
+    NextChange,
     /// Show the mixer in the bottom panel instead of the measure grid, and back.
     ToggleMixer,
     /// Open the Sound automation window: a track's sounds and the switches between them.
@@ -814,6 +818,12 @@ pub const ACTIONS: &[ActionInfo] = &[
         "toggle_fullscreen",
         "Full screen",
     ),
+    info(
+        ActionId::PreviousChange,
+        "previous_change",
+        "Previous change",
+    ),
+    info(ActionId::NextChange, "next_change", "Next change"),
     info(ActionId::ToggleMixer, "toggle_mixer", "Mixer"),
     info(
         ActionId::SoundAutomation,
@@ -1064,6 +1074,6 @@ mod tests {
             );
         }
         assert_eq!(ActionId::from_id("no_such_action"), None);
-        assert_eq!(ACTIONS.len(), 160, "one entry per ActionId variant");
+        assert_eq!(ACTIONS.len(), 162, "one entry per ActionId variant");
     }
 }

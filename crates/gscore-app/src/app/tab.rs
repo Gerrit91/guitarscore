@@ -13,6 +13,7 @@ use gscore_model::{BeatIndex, BeatPosition, MeasureIndex, VoiceIndex};
 use crate::document::Document;
 use crate::state::MeasureSelection;
 
+use super::diff::DiffTab;
 use super::edit_palette::EditPaletteState;
 use super::grid::{MixerState, RenameTrack};
 use super::new_track::NewTrackDialog;
@@ -139,6 +140,9 @@ pub(super) struct Tab {
     /// By track: the sound it is pinned to (the Sound section's speaker), so it plays only
     /// that sound and ignores the song's switches. For this session only, not the file.
     pub(super) sound_pins: std::collections::BTreeMap<usize, usize>,
+    /// The diff data, when this tab compares two songs (M29 step 2). The document holds
+    /// the new song read-only; no edit, save or playback touches a diff tab.
+    pub(super) diff: Option<Box<DiffTab>>,
 }
 
 impl Tab {
@@ -292,7 +296,28 @@ impl Tab {
             sound: RefCell::new(None),
             sound_selection: std::collections::BTreeMap::new(),
             sound_pins: std::collections::BTreeMap::new(),
+            diff: None,
         }
+    }
+
+    /// A tab for `document` (the new song, read-only) with its diff.
+    pub(super) fn new_diff(id: u64, document: Document, diff: Box<DiffTab>) -> Self {
+        let mut tab = Tab::new(id, document);
+        tab.diff = Some(diff);
+        tab
+    }
+
+    /// The tab's title: the diff's title for a diff tab, else the document's.
+    pub(super) fn display_title(&self) -> String {
+        match &self.diff {
+            Some(diff) => diff.title(),
+            None => self.document.display_title(),
+        }
+    }
+
+    /// Whether this tab is a read-only diff.
+    pub(super) fn is_diff(&self) -> bool {
+        self.diff.is_some()
     }
 
     /// The document's sound state, read again only after the song changed.
