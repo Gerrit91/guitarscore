@@ -11292,5 +11292,8 @@ keeps title, artist and notices through a GP7 save.
   conflict resolution/Take my bar/save backup, read-only, snapshot `merge_view.png`).
 - Docs: `docs/diff.md` three-way merge, git merge driver/mergetool, Subversion/
   TortoiseSVN setup; `docs/usage.md`, `docs/parity.md`, milestone step 2/3 ticks, devlog.
-- Open: maintainer's whole review of the enhanced diff view, merge view and snapshots;
-  `cargo xtask ci` run pending before handover.
+- Checks: `cargo xtask ci` green (fmt, workspace clippy `-D warnings`, workspace tests in the
+  CI sandbox, layers including wasm checks); `cargo xtask corpus` on the 6 GP7 test files
+  reports 0 new and 0 known losses. Open: maintainer's whole review of the enhanced diff
+  view, merge view and snapshots (`diff_view.png`, `merge_view.png`, updated File menu
+  snapshots).
