@@ -408,9 +408,10 @@ track).
   `.pdf`.
 - **`diff` / `diff-text`:** a readable music-and-sound diff of two `.gp` files (aligned
   bars, changed bars in ASCII tab, Guitar Pro sound fields, GuitarScore's decoded sound
-  chain, layout/media summaries; non-songs fall back to a unified line diff), and stable
-  per-bar text for git's textconv. Exit codes: 0 equal, 1 different, 2 error. See
-  `docs/diff.md` for git and Subversion setup.
+  chain, layout/media summaries; non-songs fall back to a unified line diff; `--tab-only`
+  shows only the changed bars' old/new ASCII tab), and stable per-bar text for git's
+  textconv. Exit codes: 0 equal, 1 different, 2 error. See `docs/diff.md` for git and
+  Subversion setup, including `--tab-only`.
 
 ```bash
 cargo run -p gscore-cli -- commands

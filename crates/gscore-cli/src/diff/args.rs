@@ -92,6 +92,9 @@ pub(crate) fn looks_like_gnu_diff(args: &[OsString]) -> bool {
             | "--show-function-line"
             | "-d"
             | "--minimal"
+            | "--tab-only"
+            | "--width"
+            | "--color"
     )
 }
 

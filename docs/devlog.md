@@ -11190,7 +11190,10 @@ keeps title, artist and notices through a GP7 save.
   because Subversion marks `.gp` as binary; plain text files still use the fallback).
 - `gscore-cli diff --tab-only` shows only the header, summary line, bar labels and the
   old/new ASCII tab of changed, inserted and removed bars (no beat words, sound or other
-  sections), for large changes.
+  sections), for large changes. Git uses `diff.gscore.command "gscore-cli diff --tab-only"`
+  (or `git -c`); Subversion passes it via `-x "--tab-only"`; `docs/diff.md` documents both,
+  and `looks_like_gnu_diff` recognizes `--tab-only`, `--width` and `--color` when they lead
+  Subversion's `-x` arguments.
 - Drum tracks use the program number as a drum kit, not a General MIDI instrument: the
   diff now says `drum kit: Power (16) → Standard (0)` instead of `program: Hammond Organ
   (16) → Piano (0)`; the kit names moved to `gscore-model` and the app's drum-kit picker

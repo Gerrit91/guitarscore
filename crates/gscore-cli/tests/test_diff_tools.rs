@@ -314,6 +314,29 @@ fn git_external_diff_driver_shows_song_changes_and_plain_text_still_diffs() {
     assert!(text.contains("fret 0 → 7"), "{text}");
     assert!(text.contains("1 bar changed in 1 track"), "{text}");
 
+    let tab_only = ok(
+        &PathBuf::from("git"),
+        &[
+            OsString::from("-c"),
+            OsString::from(format!(
+                "diff.gscore.command={} diff --tab-only",
+                gscore().display()
+            )),
+            OsString::from("diff"),
+            OsString::from("--"),
+            OsString::from("song.gp"),
+        ],
+        Some(&dir),
+    );
+    let tab_only = String::from_utf8_lossy(&tab_only.stdout);
+    assert!(tab_only.contains("bar 1"), "{tab_only}");
+    assert!(
+        tab_only.contains("D |--7-------------------------||"),
+        "{tab_only}"
+    );
+    assert!(!tab_only.contains("beat 1"), "{tab_only}");
+    assert!(!tab_only.contains("sound changed"), "{tab_only}");
+
     let plain = ok(
         &PathBuf::from("git"),
         &args(&["diff", "--", "notes.txt"]),
@@ -387,6 +410,28 @@ fn svn_diff_cmd_shows_song_changes_and_plain_text_still_diffs() {
     );
     assert!(text.contains("fret 0 → 7"), "{text}");
     assert!(text.contains("1 bar changed in 1 track"), "{text}");
+
+    let tab_only = ok(
+        &PathBuf::from("svn"),
+        &args(&[
+            "diff",
+            "--force",
+            "--diff-cmd",
+            &diff_cmd,
+            "-x",
+            "--tab-only",
+            "song.gp",
+        ]),
+        Some(&wc),
+    );
+    let tab_only = String::from_utf8_lossy(&tab_only.stdout);
+    assert!(tab_only.contains("bar 1"), "{tab_only}");
+    assert!(
+        tab_only.contains("D |--7-------------------------||"),
+        "{tab_only}"
+    );
+    assert!(!tab_only.contains("beat 1"), "{tab_only}");
+    assert!(!tab_only.contains("sounds:"), "{tab_only}");
 
     let plain = ok(
         &PathBuf::from("svn"),

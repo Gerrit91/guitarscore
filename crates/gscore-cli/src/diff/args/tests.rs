@@ -209,6 +209,16 @@ fn wrong_count_is_an_error() {
 fn bare_gnu_flags_are_recognized_but_help_is_not() {
     assert!(looks_like_gnu_diff(&args(&["-u", "a", "b"])));
     assert!(looks_like_gnu_diff(&args(&["-L", "x", "a", "b"])));
+    // Subversion's `-x` extensions are passed straight to the diff command.
+    assert!(looks_like_gnu_diff(&args(&[
+        "--tab-only",
+        "-L",
+        "a",
+        "b",
+        "x",
+        "y"
+    ])));
+    assert!(looks_like_gnu_diff(&args(&["--width=80", "-u", "x", "y"])));
     assert!(looks_like_gnu_diff(&args(&["--unified=3", "a", "b"])));
     assert!(!looks_like_gnu_diff(&args(&["--help"])));
     assert!(!looks_like_gnu_diff(&args(&["diff", "a", "b"])));

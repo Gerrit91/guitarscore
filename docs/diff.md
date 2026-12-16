@@ -53,6 +53,39 @@ gscore-cli diff old.gp new.gp --tab-only   # header, summary, bar labels and old
 gscore-cli diff-text song.gp
 ```
 
+## Showing only the changed bars' ASCII tab (`--tab-only`)
+
+For larger changes, `--tab-only` keeps the `---`/`+++` header, the one-line summary and
+the track/bar labels, but shows only the old/new mini ASCII tab of changed, inserted and
+removed bars (no beats in words, sound changes, headers or other summaries):
+
+```sh
+gscore-cli diff --tab-only old.gp new.gp
+```
+
+For **git**, put the option in the external diff command. Temporarily for one command:
+
+```sh
+git -c diff.gscore.command="gscore-cli diff --tab-only" diff -- song.gp
+```
+
+or persistently (all full diffs use tab-only until changed back to `gscore-cli diff`):
+
+```sh
+git config diff.gscore.command "gscore-cli diff --tab-only"
+```
+
+For **Subversion**, pass diff options through `-x` / `--extensions`; Subversion hands them
+straight to `gscore-cli`:
+
+```sh
+svn diff --force --diff-cmd gscore-cli -x "--tab-only" song.gp
+svn diff --force -x "--tab-only" song.gp      # with diff-cmd set in the config file
+```
+
+Other options can be combined in the same `-x` string, for example
+`-x "--tab-only --width 80"`.
+
 ## Subversion
 
 Subversion's `diff-cmd` runs a command with GNU-diff-style arguments (`-u`, `-L label`
