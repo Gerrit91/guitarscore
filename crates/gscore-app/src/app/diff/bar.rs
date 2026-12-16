@@ -118,7 +118,14 @@ pub(super) struct BarPreview {
     pub(super) new: SidePreview,
     /// Whether the two sides exist and are identical.
     pub(super) unchanged: bool,
+    /// How much larger than the score's zoom the bars are drawn: [`ROOMY`] when both sides
+    /// still fit on one line at that size, else 1.
+    pub(super) scale: f32,
 }
+
+/// How much larger the previews are drawn when there is room: the bars of a diff are few,
+/// so the space is better spent on making them readable.
+const ROOMY: f32 = 1.3;
 
 /// The preview key's width, rounded and bounded so tiny layout changes do not re-layout.
 fn width_key(width: f32) -> f32 {
@@ -144,7 +151,24 @@ pub(super) fn ensure_preview(diff: &mut DiffTab, new_song: &Song, fonts: &Fonts,
     {
         return;
     }
-    let preview = build_preview(diff, new_song, fonts, key);
+    // Larger first; back to the zoom's size when that would break a side onto two lines.
+    let roomy = PreviewKey {
+        width: width_key(width / ROOMY),
+        ..key
+    };
+    let mut preview = build_preview(diff, new_song, fonts, roomy);
+    let lines = |side: &SidePreview| match &side.layout {
+        Some(Ok(layout)) => layout.places.systems.len(),
+        _ => 1,
+    };
+    if lines(&preview.old) > 1 || lines(&preview.new) > 1 {
+        preview = build_preview(diff, new_song, fonts, key);
+        preview.scale = 1.0;
+    } else {
+        preview.scale = ROOMY;
+    }
+    // Cached under the width asked for, whichever was built.
+    preview.key = key;
     diff.preview = Some(preview);
 }
 
@@ -556,6 +580,7 @@ fn build_preview(diff: &DiffTab, new_song: &Song, fonts: &Fonts, key: PreviewKey
         old,
         new,
         unchanged,
+        scale: 1.0,
     }
 }
 
@@ -871,12 +896,6 @@ pub(super) fn show(
                         ui.label(RichText::new(heading).size(18.0).strong());
                         ui.add_space(8.0);
                         ui.label(RichText::new(track_title).size(13.0));
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            ui.toggle_value(&mut diff.with_band, "With band")
-                                .on_hover_text(
-                                    "Play every track at these bars, not only the one shown",
-                                );
-                        });
                     });
                 }
                 let preview_notes = diff
@@ -891,26 +910,33 @@ pub(super) fn show(
                     ui.label("The music font could not be loaded.");
                     return;
                 }
+                let with_band = diff.with_band;
                 let Some(preview) = diff.preview.as_ref() else {
                     return;
                 };
                 ui.add_space(4.0);
-                let look = (palette, music, zoom, fonts);
+                let look = (palette, music, zoom * preview.scale, fonts);
+                let mut band = false;
                 for (old, side, label, shown) in [
                     (true, "Old", &diff.labels.0, &preview.old),
                     (false, "New", &diff.labels.1, &preview.new),
                 ] {
                     let playing = sounding == Some(old);
-                    if side_section(ui, side, label, shown, playing, look) {
+                    let clicked = side_section(ui, side, label, shown, (playing, with_band), look);
+                    if clicked.play {
                         play = Some(if playing {
                             BarPlay::Stop
                         } else {
                             BarPlay::Play { old }
                         });
                     }
+                    band |= clicked.band;
                     if old {
                         ui.add_space(4.0);
                     }
+                }
+                if band {
+                    diff.with_band = !diff.with_band;
                 }
                 if !preview.header_changes.is_empty() {
                     ui.add_space(8.0);
@@ -947,17 +973,26 @@ pub(super) enum BarPlay {
     Stop,
 }
 
-/// One side's title (with its play button), then its bars. Returns whether the play (or,
-/// while this side plays, stop) button was clicked.
+/// What was clicked in a side's title row.
+#[derive(Debug, Default)]
+struct SideClicks {
+    /// The play button (or, while this side plays, stop).
+    play: bool,
+    /// The "With band" toggle.
+    band: bool,
+}
+
+/// One side's title (with its play button and the "With band" toggle), then its bars.
+/// `playing`: this side's bars play; `with_band`: every track plays.
 fn side_section(
     ui: &mut egui::Ui,
     side: &str,
     label: &str,
     preview: &SidePreview,
-    playing: bool,
+    (playing, with_band): (bool, bool),
     (palette, music, zoom, fonts): (&Theme, MusicFontChoice, f32, Option<&Fonts>),
-) -> bool {
-    let mut clicked = false;
+) -> SideClicks {
+    let mut clicked = SideClicks::default();
     let title = if preview.range_label.is_empty() {
         format!("{side} \u{2014} {label}")
     } else {
@@ -981,7 +1016,15 @@ fn side_section(
                     ),
                 )
             };
-            clicked = icons::toolbar_button(ui, icon, &text, &tip).clicked();
+            clicked.play = icons::toolbar_button(ui, icon, &text, &tip).clicked();
+            clicked.band = icons::toggle_button(
+                ui,
+                Icon::Band,
+                &format!("With band ({side})"),
+                "With band: play every track at these bars, not only the one shown",
+                with_band,
+            )
+            .clicked();
         }
         ui.label(RichText::new(title).strong());
     });

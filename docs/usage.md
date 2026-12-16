@@ -415,7 +415,8 @@ track).
   Subversion setup, including `--tab-only`.
 - **Desktop app diff:** `guitarscore --diff OLD NEW [--labels A B]` (or two files with
   `--labels`, as TortoiseSVN runs it) opens a read-only diff tab, also available from
-  **File › Compare with…**: an aligned song grid with old/new rows and inserted/removed
+  **File › Compare with…** (a chosen song against the open one; a button switches the
+  sides): an aligned song grid with old/new rows and inserted/removed
   bars as gaps (dimmed unchanged bars, bright change colours), a right-hand list of every
   change (click a changed bar to jump to it), the chosen bar old above new with context
   bars, coloured additions/removals/modifications and a Tablature / Standard notation /

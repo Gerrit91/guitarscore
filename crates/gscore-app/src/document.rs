@@ -263,6 +263,11 @@ impl Document {
         }
     }
 
+    /// The format the song was read in (or is saved in).
+    pub fn format(&self) -> FileFormat {
+        self.format
+    }
+
     /// The file the song came from (or was last saved to).
     pub fn path(&self) -> &Path {
         &self.path

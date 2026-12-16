@@ -13,7 +13,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use egui_kittest::Harness;
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT as _, Queryable};
 use gscore_app::{GuitarScoreApp, Keymap, ThemeChoice};
 use gscore_model::{
     BeatIndex, BeatPosition, Fret, MeasureIndex, Song, StaffIndex, StringNumber, TrackIndex,
@@ -382,30 +382,39 @@ fn the_change_list_navigates_to_bars_and_switches_notation() {
 }
 
 #[test]
-fn the_file_menu_compare_dialog_opens_a_diff() {
-    let (old, new, dir) = diff_pair("compare-dialog");
+fn compare_with_diffs_the_open_song_against_the_chosen_one_and_switches_sides() {
+    let (old, new, dir) = diff_pair("compare-with");
+    let opened = new.clone();
     let mut harness = Harness::builder()
         .with_size(egui::vec2(1100.0, 800.0))
-        .build_eframe(|cc| GuitarScoreApp::new(&cc.egui_ctx, None));
-    harness.run();
+        .build_eframe(move |cc| GuitarScoreApp::new(&cc.egui_ctx, Some(opened.clone())));
+    wait_until_idle(&mut harness);
+    // The menu item asks for a file; the chosen one is handed over as the picker would.
     harness.get_by_label("File").click();
     harness.run();
-    harness.get_by_label("Compare with\u{2026}").click();
+    let item = harness
+        .query_all_by_label("Compare with\u{2026}")
+        .next()
+        .expect("the menu entry");
+    assert!(!item.accesskit_node().is_disabled());
+    harness.key_press(egui::Key::Escape);
     harness.run();
-    harness.get_by_label("Old song path").click();
-    harness
-        .get_by_label("Old song path")
-        .type_text(&old.display().to_string());
-    harness.run();
-    harness.get_by_label("New song path").click();
-    harness
-        .get_by_label("New song path")
-        .type_text(&new.display().to_string());
-    harness.run();
-    harness.get_by_label("Compare").click();
+    let ctx = harness.ctx.clone();
+    harness.state_mut().compare_open_tab_with(old.clone(), &ctx);
     wait_until_idle(&mut harness);
-    assert!(harness.state().is_diff_tab());
-    harness.get_by_label("Diff grid");
+    // The chosen file is the old side, the open song the new one.
+    let info = harness.state().diff_info().unwrap();
+    assert_eq!(info.labels, ("old.gp".to_owned(), "new.gp".to_owned()));
+    assert_eq!(info.counts, "+24 \u{2212}19");
+
+    // Switch sides: the same changes the other way round, in the same tab.
+    let tabs = harness.state().tab_count();
+    harness.get_by_label("Switch sides").click();
+    harness.run();
+    let info = harness.state().diff_info().unwrap();
+    assert_eq!(info.labels, ("new.gp".to_owned(), "old.gp".to_owned()));
+    assert_eq!(info.counts, "+19 \u{2212}24");
+    assert_eq!(harness.state().tab_count(), tabs);
     std::fs::remove_dir_all(dir).ok();
 }
 
@@ -737,7 +746,7 @@ fn the_play_buttons_play_each_sides_shown_bars() {
     assert_eq!(note_ons(&new_excerpt), note_ons(&old_excerpt) + 1);
 
     // With the band, every track plays.
-    harness.get_by_label("With band").click();
+    harness.get_by_label("With band (New)").click();
     harness.run();
     harness.get_by_label("Stop New").click();
     settle(&mut harness);

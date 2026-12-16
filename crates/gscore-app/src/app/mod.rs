@@ -149,6 +149,7 @@ pub use video_player::{VideoPlayer, VideoStatus};
 pub use webview_video::desktop_video_player;
 
 /// A diff requested at startup: two files and their optional labels.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))] // desktop only (file paths)
 #[derive(Debug, Clone)]
 pub(crate) struct DiffRequest {
     pub(crate) old: PathBuf,
@@ -157,6 +158,7 @@ pub(crate) struct DiffRequest {
 }
 
 /// A merge requested at startup (`--merge` or `--merge-tool`).
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))] // desktop only (file paths)
 #[derive(Debug, Clone)]
 pub(crate) struct MergeRequest {
     pub(crate) base: PathBuf,
@@ -274,8 +276,6 @@ pub struct GuitarScoreApp {
     score_views: Option<score_views_dialog::ScoreViewsDialog>,
     /// The new-song dialog, while it is open.
     new_song_dialog: Option<new_song::NewSongDialog>,
-    /// The File › Compare with… dialog, while it is open.
-    compare_dialog: Option<compare::CompareDialog>,
     /// The Share Link window (a link made, or one to open).
     share_dialog: Option<share_dialog::ShareDialog>,
     /// The add-sync-marker dialogue, while it is open.
@@ -499,6 +499,7 @@ impl GuitarScoreApp {
 
     /// Like [`Self::with_settings`], and with a diff or merge requested on the command
     /// line instead of restoring the tabs from last time.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))] // desktop only (file paths)
     pub(crate) fn with_settings_and_diff(
         ctx: &egui::Context,
         file: Option<PathBuf>,
@@ -620,7 +621,6 @@ impl GuitarScoreApp {
             history: None,
             score_views: None,
             new_song_dialog: None,
-            compare_dialog: None,
             share_dialog: None,
             sync_marker_dialog: None,
             paste_around: None,
@@ -710,12 +710,18 @@ impl GuitarScoreApp {
             target: app.settings.speed_trainer_target,
         });
         app.restore_tabs(startup_files, startup_active, ctx);
-        if let Some(diff) = diff {
-            app.open_diff(diff.old, diff.new, diff.labels, ctx);
+        // The command line's diff and merge (a browser has none: its files are not paths).
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            if let Some(diff) = diff {
+                app.open_diff(diff.old, diff.new, diff.labels, ctx);
+            }
+            if let Some(merge) = merge {
+                app.open_merge(merge.base, merge.mine, merge.theirs, merge.output, ctx);
+            }
         }
-        if let Some(merge) = merge {
-            app.open_merge(merge.base, merge.mine, merge.theirs, merge.output, ctx);
-        }
+        #[cfg(target_arch = "wasm32")]
+        let _ = (diff, merge);
         app
     }
 
@@ -1777,7 +1783,6 @@ impl GuitarScoreApp {
         title_bar::resize_edges(&ctx);
         self.show_dialog(&ctx);
         self.show_new_song_dialog(&ctx);
-        self.show_compare_dialog(&ctx);
         self.show_rename_window(&ctx);
         self.show_paste_around(&ctx);
         self.show_tuning_dialog(&ctx);

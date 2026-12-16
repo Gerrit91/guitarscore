@@ -54,13 +54,10 @@ pub(crate) enum Event {
     PickedMasterImpulse { place: usize, path: Option<PathBuf> },
     /// The dialog for a recording to play along with closed; `None` if cancelled.
     PickedRecording(Option<PathBuf>),
-    /// The Compare with dialog's file picker closed: `old` picks the old side, else new.
-    PickedCompareFile {
-        /// Whether the old side was chosen.
-        old: bool,
-        /// The chosen file, if not cancelled.
-        path: Option<Picked>,
-    },
+    /// File › Compare with…'s file picker closed: the song to compare the open tab with,
+    /// `None` if cancelled.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))] // desktop only (file paths)
+    PickedCompareFile(Option<Picked>),
     /// A recording was decoded, or why it could not be.
     DecodedRecording {
         /// The file.
@@ -124,11 +121,13 @@ pub(crate) enum Event {
         result: Result<Opened, String>,
     },
     /// Two songs were read and compared, or why they could not be.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))] // desktop only (file paths)
     Diffed {
         /// The two songs, their labels and both diffs.
         result: Result<Box<Diffed>, String>,
     },
     /// Three songs were read and merged, or why they could not be.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))] // desktop only (file paths)
     Merged {
         /// The merge result, or why it failed.
         result: Result<Box<MergedLoad>, String>,
@@ -165,7 +164,7 @@ impl Event {
         matches!(
             self,
             Event::Picked { .. }
-                | Event::PickedCompareFile { .. }
+                | Event::PickedCompareFile(_)
                 | Event::PickedSoundFont(_)
                 | Event::PickedSave(_)
                 | Event::PickedImpulse { .. }
@@ -231,6 +230,30 @@ pub(crate) struct Diffed {
     pub(crate) sound_diff: gscore_sound_state::SoundDiff,
 }
 
+impl Diffed {
+    /// Diffs the music and sound of `old_song` and `new_song`.
+    pub(crate) fn of(
+        old_song: Song,
+        new_song: Song,
+        new_format: FileFormat,
+        new_path: PathBuf,
+        labels: (String, String),
+    ) -> Box<Self> {
+        let song_diff = gscore_model::diff(&old_song, &new_song);
+        let sound_diff =
+            gscore_sound_state::sound_diff(&old_song, &new_song, &song_diff.track_pairings());
+        Box::new(Diffed {
+            old_song: Box::new(old_song),
+            new_song: Box::new(new_song),
+            new_format,
+            new_path,
+            labels,
+            song_diff,
+            sound_diff,
+        })
+    }
+}
+
 /// A merge loaded for the merge tab.
 #[derive(Debug)]
 pub(crate) struct MergedLoad {
@@ -273,7 +296,8 @@ fn merged_load(base: Song, mine: Song, theirs: Song, output: PathBuf) -> Box<Mer
 }
 
 /// A file's name for a label, or its whole path when it has none.
-fn file_label(path: &std::path::Path) -> String {
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))] // desktop only (file paths)
+pub(crate) fn file_label(path: &std::path::Path) -> String {
     path.file_name().map_or_else(
         || path.display().to_string(),
         |name| name.to_string_lossy().into_owned(),
@@ -639,22 +663,44 @@ impl Tasks {
                     .map_err(|error| format!("cannot read {}: {error}", old.display()))?;
                 let new_opened = gscore_session::open(&new)
                     .map_err(|error| format!("cannot read {}: {error}", new.display()))?;
-                let song_diff = gscore_model::diff(&old_opened.song, &new_opened.song);
-                let sound_diff = gscore_sound_state::sound_diff(
-                    &old_opened.song,
-                    &new_opened.song,
-                    &song_diff.track_pairings(),
-                );
                 let labels = labels.unwrap_or_else(|| (file_label(&old), file_label(&new)));
-                Ok(Box::new(Diffed {
-                    old_song: Box::new(old_opened.song),
-                    new_song: Box::new(new_opened.song),
-                    new_format: new_opened.format,
-                    new_path: new,
+                Ok(Diffed::of(
+                    old_opened.song,
+                    new_opened.song,
+                    new_opened.format,
+                    new,
                     labels,
-                    song_diff,
-                    sound_diff,
-                }))
+                ))
+            }))
+            .unwrap_or_else(|_| {
+                Err("the diff failed unexpectedly; a crash report was written".to_owned())
+            });
+            Event::Diffed { result }
+        })
+    }
+
+    /// Reads the song at `old` in the background and diffs `new` (a tab's song as it is)
+    /// against it, reporting back with [`Event::Diffed`].
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn compare_with(
+        &mut self,
+        old: PathBuf,
+        new: (Song, PathBuf, FileFormat),
+        labels: (String, String),
+        ctx: &egui::Context,
+    ) -> Result<(), String> {
+        let (new_song, new_path, new_format) = new;
+        self.spawn("diff", ctx, move || {
+            let result = catch_unwind(AssertUnwindSafe(|| -> Result<Box<Diffed>, String> {
+                let old_opened = gscore_session::open(&old)
+                    .map_err(|error| format!("cannot read {}: {error}", old.display()))?;
+                Ok(Diffed::of(
+                    old_opened.song,
+                    new_song,
+                    new_format,
+                    new_path,
+                    labels,
+                ))
             }))
             .unwrap_or_else(|_| {
                 Err("the diff failed unexpectedly; a crash report was written".to_owned())
@@ -993,22 +1039,12 @@ impl Tasks {
 
     /// Shows the Compare with dialog's picker for the old or new song.
     #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn pick_compare_file(
-        &mut self,
-        old: bool,
-        ctx: &egui::Context,
-    ) -> Result<(), String> {
-        let title = if old {
-            "Choose the old song to compare"
-        } else {
-            "Choose the new song to compare"
-        };
+    pub(crate) fn pick_compare_file(&mut self, ctx: &egui::Context) -> Result<(), String> {
         let dialog = craft_dialogs::FileDialog::open()
-            .title(title)
+            .title("Choose the song to compare the open song with")
             .filter("Guitar Pro", SCORE_EXTENSIONS);
-        self.ask(ctx, dialog, move |paths| Event::PickedCompareFile {
-            old,
-            path: paths.into_iter().next().map(Picked::from_path),
+        self.ask(ctx, dialog, |paths| {
+            Event::PickedCompareFile(paths.into_iter().next().map(Picked::from_path))
         })
     }
 

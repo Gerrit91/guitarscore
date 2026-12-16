@@ -910,11 +910,14 @@ impl GuitarScoreApp {
                     }
                     Err(error) => self.notice = Some(error),
                 },
-                Event::PickedCompareFile { old, path } => {
-                    if let Some(picked) = path {
-                        self.compare_dialog_picked(old, picked.path);
+                #[cfg(not(target_arch = "wasm32"))]
+                Event::PickedCompareFile(picked) => {
+                    if let Some(picked) = picked {
+                        self.compare_open_tab_with(picked.path, ctx);
                     }
                 }
+                #[cfg(target_arch = "wasm32")]
+                Event::PickedCompareFile(_) => {}
                 Event::Diffed { result } => match result {
                     Ok(diffed) => self.push_diff_tab(*diffed),
                     Err(error) => {

@@ -78,7 +78,6 @@ impl GuitarScoreApp {
             || self.history.is_some()
             || self.score_views.is_some()
             || self.new_song_dialog.is_some()
-            || self.compare_dialog.is_some()
             || tab.is_some_and(|tab| tab.new_track.is_some())
             || tab.is_some_and(|tab| tab.renaming.is_some())
             || tab.is_some_and(|tab| tab.song_text.is_some())

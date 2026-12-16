@@ -93,11 +93,14 @@ impl GuitarScoreApp {
                     }
                     #[cfg(not(target_arch = "wasm32"))]
                     if ui
-                        .button("Compare with…")
-                        .on_hover_text("Compare two Guitar Pro songs in a read-only diff tab")
+                        .add_enabled(self.can_compare(), egui::Button::new("Compare with…"))
+                        .on_hover_text(
+                            "Choose a Guitar Pro song and see how the open song differs from it",
+                        )
+                        .on_disabled_hover_text("Open a song first")
                         .clicked()
                     {
-                        self.open_compare_dialog(ui.ctx());
+                        self.pick_song_to_compare(ui.ctx());
                         ui.close();
                     }
                     let has_document = self.document().is_some();

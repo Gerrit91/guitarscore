@@ -162,6 +162,10 @@ pub(crate) enum Icon {
     FilmStrip,
     /// Choose from a list (a chevron up over a chevron down).
     Choose,
+    /// Swap two sides (an arrow right over an arrow left).
+    Swap,
+    /// Every track together (three stacked track rows, each with its colour square).
+    Band,
 }
 
 /// The size of the compact icon buttons in the panels and the toolbar.
@@ -1018,6 +1022,36 @@ pub(crate) fn paint(painter: &Painter, rect: Rect, color: Color32, icon: Icon) {
                 let base = center + vec2(0.0, dy);
                 painter.line_segment([base + vec2(-half, 0.0), base + vec2(0.0, tip)], stroke);
                 painter.line_segment([base + vec2(0.0, tip), base + vec2(half, 0.0)], stroke);
+            }
+        }
+        Icon::Swap => {
+            let half = size * 0.38;
+            let head = size * 0.16;
+            for (dy, right) in [(-size * 0.17, true), (size * 0.17, false)] {
+                let y = center.y + dy;
+                let (from, to) = if right {
+                    (center.x - half, center.x + half)
+                } else {
+                    (center.x + half, center.x - half)
+                };
+                painter.line_segment([pos2(from, y), pos2(to, y)], stroke);
+                let back = if right { -head } else { head };
+                painter.line_segment([pos2(to, y), pos2(to + back, y - head)], stroke);
+                painter.line_segment([pos2(to, y), pos2(to + back, y + head)], stroke);
+            }
+        }
+        Icon::Band => {
+            let left = center.x - size * 0.4;
+            let right = center.x + size * 0.4;
+            let square = size * 0.16;
+            for dy in [-0.3_f32, 0.0, 0.3] {
+                let y = center.y + dy * size;
+                painter.rect_filled(
+                    Rect::from_center_size(pos2(left + square / 2.0, y), vec2(square, square)),
+                    1.0,
+                    color,
+                );
+                painter.line_segment([pos2(left + square * 1.8, y), pos2(right, y)], stroke);
             }
         }
         Icon::Add => {

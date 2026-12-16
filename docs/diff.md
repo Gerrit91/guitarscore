@@ -170,9 +170,9 @@ Editor shows at once.
 and the open song (with its unsaved edits) is "mine". The merge view opens and saves to
 that song's file.
 
-The same read-only diff tab opens from the app's **File › Compare with…** dialog: type or
-browse the old and new song paths (it is prefilled with the active tab's file when there is
-one) and click Compare.
+The same read-only diff tab opens from the app's **File › Compare with…**: choose a song
+file, and it is compared (as the old side) with the open tab's song as it is now (the new
+side, unsaved edits included). The switch button after the diff's title swaps the sides.
 
 - **Song grid:** columns are the aligned bars of the diff; each matched track has an old
   row and a new row, an added track only a new row and a removed track only an old row.
@@ -212,7 +212,9 @@ one) and click Compare.
   are listed in words below.
 - Each side's play button plays the bars that side shows, once straight through (repeat
   signs and jumps in them are not taken), with that side's sound: the old side with the
-  old song's tones and mix. Only the shown track plays; "With band" plays every track.
+  old song's tones and mix. Only the shown track plays; the band toggle beside the play
+  button plays every track. The bars are drawn larger than the score's zoom when both sides
+  still fit on one line that way.
   While a side plays its button stops it; the song's own Play and Stop end it too.
 
 ## TortoiseSVN Diff Viewer on Windows

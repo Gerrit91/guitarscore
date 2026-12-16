@@ -527,6 +527,9 @@ impl GuitarScoreApp {
         let diff = DiffTab::new(*old_song, labels, song_diff, sound_diff);
         let document = crate::document::Document::read_only(new_path, new_song, new_format);
         self.playback.song_changed();
+        // Start loading the synthesizer now, so the first play of a side's bars starts at
+        // once (as opening a song does).
+        self.playback.preload_synth();
         self.recent.forget_preview();
         let id = self.next_tab_id;
         self.next_tab_id = self.next_tab_id.wrapping_add(1);
@@ -619,6 +622,7 @@ impl GuitarScoreApp {
             .collect();
         let mut merge_into = None;
         let mut bar_play = None;
+        let mut swap = false;
         // A side's bars that finished (or were stopped elsewhere) no longer play; the
         // playback then gets the new song's sound again.
         let sounding = self.playback.excerpt_playing();
@@ -640,6 +644,13 @@ impl GuitarScoreApp {
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(diff.title()).strong());
+                    swap = super::icons::button(
+                        ui,
+                        Icon::Swap,
+                        "Switch sides",
+                        "Switch sides: the old song becomes the new one and the new the old",
+                    )
+                    .clicked();
                     ui.add_space(8.0);
                     ui.label(RichText::new("Read-only").weak());
                     ui.add_space(12.0);
@@ -714,6 +725,49 @@ impl GuitarScoreApp {
         if let Some(play) = bar_play {
             self.play_diff_bars(play);
         }
+        if swap {
+            self.swap_diff_sides();
+        }
+    }
+
+    /// Diffs the active diff tab's songs again the other way round (old ⇄ new), in the same
+    /// place of the tab strip; the chosen staves and "With band" stay.
+    fn swap_diff_sides(&mut self) {
+        let _ = self.playback.stop();
+        let Some(tab) = self.tabs.get(self.active) else {
+            return;
+        };
+        let Some(diff) = tab.diff.as_deref() else {
+            return;
+        };
+        let diffed = crate::tasks::Diffed::of(
+            tab.document.song().clone(),
+            diff.old_song.clone(),
+            tab.document.format(),
+            tab.document.path().to_path_buf(),
+            (diff.labels.1.clone(), diff.labels.0.clone()),
+        );
+        let (staves, with_band) = (diff.staves, diff.with_band);
+        let crate::tasks::Diffed {
+            old_song,
+            new_song,
+            new_format,
+            new_path,
+            labels,
+            song_diff,
+            sound_diff,
+        } = *diffed;
+        let mut swapped = DiffTab::new(*old_song, labels, song_diff, sound_diff);
+        swapped.staves = staves;
+        swapped.with_band = with_band;
+        let document = crate::document::Document::read_only(new_path, *new_song, new_format);
+        // A tab of its own id: what was cached for the old one (its sound) is not reused.
+        let id = self.next_tab_id;
+        self.next_tab_id = self.next_tab_id.wrapping_add(1);
+        if let Some(slot) = self.tabs.get_mut(self.active) {
+            *slot = super::tab::Tab::new_diff(id, document, Box::new(swapped));
+        }
+        self.playback.song_changed();
     }
 
     /// Plays the bars one side of the diff shows (the shown track, or every track with
