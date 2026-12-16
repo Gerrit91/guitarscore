@@ -159,7 +159,7 @@ fn diff_harness(
 #[test]
 fn opening_a_diff_shows_the_grid_chosen_bar_and_sound_panel() {
     let (old, new, dir) = diff_pair("open");
-    let harness = diff_harness(
+    let mut harness = diff_harness(
         old,
         new,
         Some(("Before".to_owned(), "After".to_owned())),
@@ -187,15 +187,18 @@ fn opening_a_diff_shows_the_grid_chosen_bar_and_sound_panel() {
     assert!(!document.is_dirty());
     // The grid, the bar preview and the sound panel are on screen.
     harness.get_by_label("Diff grid");
-    harness.get_by_label("Sound differences");
     harness.get_by_label_contains("Old \u{2014} Before");
     harness.get_by_label_contains("New \u{2014} After");
+    // The sound change is a row of the Changes panel; choosing it shows the chain old and
+    // new, with the added Amp.
+    harness.get_by_label_contains("Sound Track 1").click();
+    harness.run();
     assert!(
         harness
-            .query_all_by_label_contains("Slot 1: Amp")
+            .query_all_by_label_contains("Place 1: Amp added")
             .next()
             .is_some(),
-        "the added Amp is in the sound panel"
+        "the added Amp is in the sound view"
     );
     assert!(
         harness
@@ -335,13 +338,13 @@ fn the_change_list_navigates_to_bars_and_switches_notation() {
     harness.get_by_label_contains("Changes");
     // The inserted bar (bar 5, only additions) in the right-hand list jumps to it.
     let inserted = harness
-        .query_all_by_label_contains("bar 5")
+        .query_all_by_label_contains("Bar 5")
         .next()
         .expect("the inserted bar in the change list");
     inserted.scroll_to_me();
     harness.run();
     harness
-        .query_all_by_label_contains("bar 5")
+        .query_all_by_label_contains("Bar 5")
         .next()
         .expect("the inserted bar in the change list")
         .click();
@@ -412,6 +415,66 @@ fn the_diff_view_matches_its_snapshot() {
         Keymap::default(),
     );
     harness.snapshot("diff_view");
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn the_arrow_keys_step_through_the_changes_panel() {
+    let (old, new, dir) = diff_pair("arrows");
+    let mut harness = diff_harness(old, new, None, false, false, Keymap::default());
+    assert_eq!(harness.state().diff_info().unwrap().chosen, "Bar 3");
+    harness.key_press(egui::Key::ArrowDown);
+    harness.run();
+    let info = harness.state().diff_info().unwrap();
+    assert_eq!(info.chosen, "Bar 5");
+    assert_eq!(
+        info.selected_bar, 4,
+        "a bar row also chooses the bar in the grid"
+    );
+    // Right unfolds the bar's details, Left folds them again.
+    harness.key_press(egui::Key::ArrowRight);
+    harness.run();
+    harness.get_by_label("Hide the details");
+    harness.key_press(egui::Key::ArrowLeft);
+    harness.run();
+    assert!(harness.query_by_label("Hide the details").is_none());
+    // Past the bars come the other changes; Up at the first row stays there.
+    for _ in 0..20 {
+        harness.key_press(egui::Key::ArrowDown);
+    }
+    harness.run();
+    assert!(
+        harness
+            .state()
+            .diff_info()
+            .unwrap()
+            .chosen
+            .starts_with("Sound"),
+        "the last rows are the sound changes"
+    );
+    for _ in 0..30 {
+        harness.key_press(egui::Key::ArrowUp);
+    }
+    harness.run();
+    assert_eq!(harness.state().diff_info().unwrap().chosen, "Bar 3");
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn the_sound_view_matches_its_snapshot() {
+    let _gpu = common::lock_gpu();
+    let (old, new, dir) = diff_pair("sound-snapshot");
+    let mut harness = diff_harness(
+        old,
+        new,
+        Some(("before".to_owned(), "after".to_owned())),
+        false,
+        true,
+        Keymap::default(),
+    );
+    harness.get_by_label_contains("Sound Track 1").click();
+    harness.run();
+    harness.snapshot("diff_view_sound");
     std::fs::remove_dir_all(dir).ok();
 }
 

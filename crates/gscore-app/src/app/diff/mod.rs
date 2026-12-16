@@ -10,14 +10,16 @@
 mod bar;
 mod changes;
 mod count;
+mod detail;
+mod entries;
 mod grid;
-mod sound;
 
 use egui::RichText;
+use entries::ChangeEntry;
 use gscore_edit::ActionId;
 use gscore_model::diff::{BarDiff, BarPair, SongDiff, TrackDiff};
 use gscore_model::{FieldChange, Song, TrackStaves};
-use gscore_sound_state::SoundDiff;
+use gscore_sound_state::{SongState, SoundDiff};
 
 use super::GuitarScoreApp;
 use super::icons::Icon;
@@ -32,6 +34,10 @@ pub(super) enum DiffAction {
     SelectTrack(usize),
     /// Choose the previous (`false`) or next (`true`) changed bar.
     StepChange(bool),
+    /// Choose an entry of the Changes panel (a bar, the song, a track, a sound, ...).
+    Choose(ChangeEntry),
+    /// Unfold (`true`) or fold the details of the bar column in the Changes panel.
+    Fold(usize, bool),
 }
 
 /// How one aligned bar differs.
@@ -98,6 +104,15 @@ pub(super) struct DiffTab {
     /// The chosen bar changed since the grid last drew: it scrolls the bar into view
     /// (a bar chosen in the Changes panel or by Next change may be off screen).
     pub(super) reveal_bar: std::cell::Cell<bool>,
+    /// The chosen entry of the Changes panel: a bar shows its old/new preview in the
+    /// centre, any other entry its old/new comparison.
+    pub(super) chosen: ChangeEntry,
+    /// The chosen entry changed by a key: the Changes panel scrolls its row into view.
+    pub(super) reveal_entry: std::cell::Cell<bool>,
+    /// The bars whose details are unfolded in the Changes panel.
+    pub(super) unfolded: std::collections::BTreeSet<usize>,
+    /// Both songs' decoded sound settings, read once when a sound entry is first shown.
+    sound_states: std::cell::OnceCell<(Option<SongState>, Option<SongState>)>,
     /// The chosen bar's old/new preview, cached for the bar, track and width it was made.
     preview: Option<bar::BarPreview>,
 }
@@ -129,6 +144,10 @@ impl DiffTab {
             changes,
             preview: None,
             reveal_bar: std::cell::Cell::new(true),
+            chosen: ChangeEntry::Bar(selected_bar),
+            reveal_entry: std::cell::Cell::new(false),
+            unfolded: std::collections::BTreeSet::new(),
+            sound_states: std::cell::OnceCell::new(),
         };
         let tracks = tab.song_diff.tracks.len();
         tab.selected_track = tab.selected_track.clamp(0, tracks.saturating_sub(1));
@@ -209,6 +228,7 @@ impl DiffTab {
             return;
         }
         self.selected_bar = column.min(count.saturating_sub(1));
+        self.chosen = ChangeEntry::Bar(self.selected_bar);
         self.reveal_bar.set(true);
         self.choose_changed_track();
     }
@@ -253,6 +273,76 @@ impl DiffTab {
             DiffAction::SelectBar(column) => self.select_bar(column),
             DiffAction::SelectTrack(track) => self.select_track(track),
             DiffAction::StepChange(forward) => self.step_change(forward),
+            DiffAction::Choose(entry) => self.choose(entry),
+            DiffAction::Fold(column, open) => {
+                if open {
+                    self.unfolded.insert(column);
+                } else {
+                    self.unfolded.remove(&column);
+                }
+            }
+        }
+    }
+
+    /// Chooses an entry of the Changes panel; a bar is chosen as a click in the grid
+    /// would, a track entry also chooses that track's row.
+    pub(super) fn choose(&mut self, entry: ChangeEntry) {
+        match entry {
+            ChangeEntry::Bar(column) => self.select_bar(column),
+            ChangeEntry::Track(track) => {
+                self.select_track(track);
+                self.chosen = entry;
+            }
+            _ => self.chosen = entry,
+        }
+    }
+
+    /// Chooses the entry before (`false`) or after (`true`) the chosen one in the Changes
+    /// panel (the arrow keys), staying at the ends. With an unlisted bar chosen (an
+    /// unchanged one), the nearest listed bar on that side.
+    pub(super) fn step_entry(&mut self, forward: bool) {
+        let list = entries::entries(self);
+        let at = list.iter().position(|entry| *entry == self.chosen);
+        let next = match (at, forward) {
+            (Some(at), true) => list.get(at.saturating_add(1)).copied(),
+            (Some(at), false) => at.checked_sub(1).and_then(|at| list.get(at)).copied(),
+            (None, true) => list
+                .iter()
+                .copied()
+                .find(|entry| matches!(entry, ChangeEntry::Bar(c) if *c > self.selected_bar))
+                .or_else(|| list.first().copied()),
+            (None, false) => list
+                .iter()
+                .rev()
+                .copied()
+                .find(|entry| matches!(entry, ChangeEntry::Bar(c) if *c < self.selected_bar))
+                .or_else(|| list.first().copied()),
+        };
+        if let Some(next) = next {
+            self.choose(next);
+            self.reveal_entry.set(true);
+        }
+    }
+
+    /// The old and the new song's decoded sound settings (`None`: none, or unreadable).
+    pub(super) fn sound_states(&self, new_song: &Song) -> (Option<&SongState>, Option<&SongState>) {
+        let (old, new) = self.sound_states.get_or_init(|| {
+            (
+                SongState::of_song(&self.old_song).ok().flatten(),
+                SongState::of_song(new_song).ok().flatten(),
+            )
+        });
+        (old.as_ref(), new.as_ref())
+    }
+
+    /// Unfolds (`true`) or folds the chosen bar's details in the Changes panel.
+    pub(super) fn fold_chosen(&mut self, open: bool) {
+        if let ChangeEntry::Bar(column) = self.chosen {
+            if open {
+                self.unfolded.insert(column);
+            } else {
+                self.unfolded.remove(&column);
+            }
         }
     }
 
@@ -450,6 +540,11 @@ impl GuitarScoreApp {
             changed_bars: diff.changes.len(),
             summary: diff.summary(),
             counts: count::total(diff).text(),
+            chosen: {
+                let tab = self.tabs.get(self.active)?;
+                let (kind, what) = entries::columns(diff, tab.document.song(), diff.chosen);
+                format!("{kind} {what}")
+            },
         })
     }
 
@@ -463,6 +558,12 @@ impl GuitarScoreApp {
             .palette(self.applied_theme.is_some_and(|(_, dark)| dark));
         let music = self.view.music_font;
         let zoom = self.view.grid_zoom;
+        // The bottom bar first, as in an editing tab: the files compared, and the zoom of
+        // the old/new previews (the app's score zoom).
+        egui::Panel::bottom("diff_status")
+            .frame(style::chrome_frame(ctx, 3))
+            .show(ui, |ui| self.diff_status_bar(ui));
+        let preview_zoom = self.view.zoom();
         let fonts = self.fonts.as_ref().ok();
         // The songs this diff can be merged into: songs open in other tabs, saved as files.
         let merge_targets: Vec<(super::tab::TabId, String)> = self
@@ -562,12 +663,42 @@ impl GuitarScoreApp {
 
         egui::CentralPanel::default()
             .frame(style::canvas_frame(ctx))
-            .show(ui, |ui| {
-                bar::show(ui, diff, new_song, fonts, palette, music);
+            .show(ui, |ui| match diff.chosen {
+                ChangeEntry::Bar(_) => {
+                    bar::show(ui, diff, new_song, fonts, palette, music, preview_zoom);
+                }
+                entry => detail::show(ui, diff, new_song, entry),
             });
         if let Some(target) = merge_into {
             self.merge_diff_into(target, ctx);
         }
+    }
+
+    /// The diff tab's bottom bar: the two sides compared (their labels: the file names, or
+    /// what version control named them), and the zoom on the right.
+    fn diff_status_bar(&mut self, ui: &mut egui::Ui) {
+        let labels = self
+            .tabs
+            .get(self.active)
+            .and_then(|tab| tab.diff.as_deref().map(|diff| diff.labels.clone()));
+        ui.horizontal(|ui| {
+            if let Some((old, new)) = &labels {
+                ui.label(old);
+                ui.label(RichText::new("vs").weak());
+                ui.label(new);
+            }
+            if self.tasks.busy() {
+                ui.add(egui::Spinner::new().size(14.0))
+                    .on_hover_text("Working\u{2026}");
+            }
+            if let Some(status) = &self.status {
+                ui.separator();
+                ui.label(status);
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                self.status_zoom(ui);
+            });
+        });
     }
 
     /// Merges the active diff into the song of tab `target`: the diff's old song is the
@@ -754,6 +885,9 @@ pub struct DiffInfo {
     /// The one-line summary.
     pub summary: String,
     /// The "+N −M" line counts.
+    /// The chosen entry of the Changes panel, as its row reads ("Bar 3", "Sound Track 1:
+    /// Clean Guitar").
+    pub chosen: String,
     pub counts: String,
 }
 

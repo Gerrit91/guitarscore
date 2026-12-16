@@ -183,12 +183,20 @@ one) and click Compare.
   different (an inserted bar's number green, a removed one's red; a changed bar's mark half
   red, half green). Clicking a column selects the bar, clicking a row selects the track; a
   bar chosen elsewhere (Changes panel, Next change) scrolls into view.
-- **Changes panel:** the right-hand panel lists every change, grouped into clickable bars
-  (each with its `+N −M`; its per-track beat/note changes and header changes fold out
-  with its arrow, since the preview shows them; the chosen bar has a red/green wash), song and layout changes, track
-  changes and sound switches, then the decoded sound differences per track (simple fields,
-  chain blocks with slot and knob changes, added/removed tones, buses and master chain).
-  Clicking a changed bar (or a track line or sound switch) jumps to that bar and track.
+- **Changes panel:** the right-hand panel is a table of every change, one row each: kind
+  (Bar, Song, Layout, Track, Sound), what, and its `+N −M`. Rows: each changed bar, the
+  song's info, each layout/media summary, each changed track, each track's sound, the
+  mixer buses, the master chain. The chosen row has a red/green wash. A bar row's arrow
+  folds out its per-track beat/note and header changes. **Up/Down** step through the rows,
+  **Right/Left** unfold/fold the chosen bar.
+- **Other changes in the centre:** choosing a non-bar row shows it old and new in the
+  centre: a table (what, old, new; changed values red and green; a layout summary split
+  into its parts). A sound row shows the Sound chain board old and new (read-only, changed
+  places outlined red/green), and for each changed block its knobs old and new: a turned
+  knob ringed red (old) or green (new); an added, removed or replaced block framed in its
+  colour; then its values as a table. The master chain shows the same way.
+- **Bottom bar:** the two sides' labels, and the zoom (the app's score zoom and keys),
+  which scales the old/new bar previews.
 - **Chosen bar:** the selected track's bar is shown old above new with the bars before and
   after as context, tablature by default; the header's staff tiles (the track panel's)
   switch standard notation, tablature and slash notation on and off, at least one stays

@@ -1,70 +1,26 @@
-//! The right-hand change list: every change of the two songs in groups — bars (clickable:
-//! choosing one shows it in the grid and the old/new preview), song/layout summaries,
-//! track changes and sound switches (a switch jumps to its bar), then the decoded sound
-//! differences (`SoundDiff`) per track, buses and master chain.
+//! The right-hand Changes panel: a table of every change, one row per entry (a changed
+//! bar, the song's info, a layout summary, a track, a track's sound, the mixer buses, the
+//! master chain) with its kind, what it is and its `+N −M`. Choosing a row shows it in the
+//! centre; a bar's details fold out under its row. The arrow keys step through the rows
+//! (`DiffTab::step_entry`).
 
-use egui::{Color32, RichText, ScrollArea};
-use gscore_model::diff::{BarPair, SoundSwitchChange, TrackDiff};
-use gscore_model::{Song, TrackIndex};
+use egui::{Align2, Color32, FontId, RichText, ScrollArea, Sense, Stroke, pos2, vec2};
+use gscore_model::Song;
+use gscore_model::diff::{BarPair, TrackDiff};
 
 use super::bar::{LineKind, change_lines};
-use super::{BarStatus, DiffAction, DiffTab, count, field_line, pair_measures, sound};
+use super::entries::{self, ChangeEntry, track_name};
+use super::{BarStatus, DiffAction, DiffTab, count, field_line, pair_measures};
+use crate::app::style;
 
 /// Colours of an added and a removed line (the +/− counts' colours).
 const ADDED: Color32 = count::PLUS;
 const REMOVED: Color32 = count::MINUS;
 
-fn track_name(song: &Song, track: usize) -> String {
-    song.track(TrackIndex::new(track)).map_or_else(
-        || format!("Track {}", track.saturating_add(1)),
-        |view| view.name().to_owned(),
-    )
-}
-
-fn change_bar_label(pair: BarPair) -> String {
-    match pair {
-        BarPair::Same { old, new } | BarPair::Changed { old, new } => {
-            if old == new {
-                format!("bar {}", new.saturating_add(1))
-            } else {
-                format!(
-                    "bar {} (was {})",
-                    new.saturating_add(1),
-                    old.saturating_add(1)
-                )
-            }
-        }
-        BarPair::Inserted { new } => format!("bar {}", new.saturating_add(1)),
-        BarPair::Removed { old } => format!("old bar {}", old.saturating_add(1)),
-    }
-}
-
-/// The alignment column where `old`/`new` bar numbers sit, for jumping from a sound switch.
-fn column_of_bar(diff: &DiffTab, old: Option<usize>, new: Option<usize>) -> Option<usize> {
-    (0..diff.bar_count()).find(|&column| {
-        let Some(pair) = diff.pair(column) else {
-            return false;
-        };
-        let (pair_old, pair_new) = pair_measures(pair);
-        match (new, old) {
-            (Some(new), _) => pair_new == Some(new),
-            (None, Some(old)) => pair_old == Some(old),
-            (None, None) => false,
-        }
-    })
-}
-
-fn switch_line(change: &SoundSwitchChange) -> String {
-    let bar = change
-        .new_bar
-        .or(change.old_bar)
-        .map_or_else(String::new, |bar| {
-            format!("bar {}: ", bar.saturating_add(1))
-        });
-    let before = change.before.as_deref().unwrap_or("nothing");
-    let after = change.after.as_deref().unwrap_or("nothing");
-    format!("sound switch {bar}{before} -> {after}")
-}
+/// A table row's height, the fold arrow's room and the kind column's width.
+const ROW: f32 = 24.0;
+const FOLD: f32 = 18.0;
+const KIND: f32 = 52.0;
 
 /// Draws the whole right-hand changes panel.
 pub(super) fn show(
@@ -73,44 +29,259 @@ pub(super) fn show(
     new_song: &Song,
     actions: &mut Vec<DiffAction>,
 ) {
-    let old_song = &diff.old_song;
+    let list = entries::entries(diff);
     ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
         egui::Frame::new()
-            .inner_margin(egui::Margin::symmetric(10, 8))
+            .inner_margin(egui::Margin::symmetric(8, 8))
             .show(ui, |ui| {
-                ui.label(RichText::new("Changes").strong());
+                ui.label(RichText::new(format!("Changes ({})", list.len())).strong());
                 ui.add_space(4.0);
-                show_bars(ui, diff, new_song, actions);
-                show_song_changes(ui, diff);
-                show_track_changes(ui, diff, old_song, new_song, actions);
-                egui::CollapsingHeader::new(RichText::new("Sound differences").strong())
-                    .id_salt("diff_changes_sound")
-                    .default_open(true)
-                    .show(ui, |ui| {
-                        sound::show(ui, &diff.sound_diff);
-                    });
+                if list.is_empty() {
+                    ui.label(RichText::new("The two versions are the same.").weak());
+                    return;
+                }
+                header_row(ui);
+                ui.spacing_mut().item_spacing.y = 0.0;
+                for (index, entry) in list.iter().enumerate() {
+                    show_entry(ui, diff, new_song, index, *entry, actions);
+                }
             });
     });
 }
 
-fn show_bars(ui: &mut egui::Ui, diff: &DiffTab, new_song: &Song, actions: &mut Vec<DiffAction>) {
-    let columns: Vec<usize> = (0..diff.bar_count())
-        .filter(|&column| {
-            diff.pair(column)
-                .is_some_and(|pair| BarStatus::of(pair).is_change())
-        })
-        .collect();
-    if columns.is_empty() {
-        return;
+/// The table's column titles, over a line.
+fn header_row(ui: &mut egui::Ui) {
+    let tokens = style::tokens(ui);
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 18.0), Sense::hover());
+    let painter = ui.painter();
+    let font = FontId::proportional(11.0);
+    let y = rect.center().y;
+    painter.text(
+        pos2(rect.left() + FOLD, y),
+        Align2::LEFT_CENTER,
+        "Kind",
+        font.clone(),
+        tokens.text_weak,
+    );
+    painter.text(
+        pos2(rect.left() + FOLD + KIND, y),
+        Align2::LEFT_CENTER,
+        "Change",
+        font.clone(),
+        tokens.text_weak,
+    );
+    painter.text(
+        pos2(rect.right() - 4.0, y),
+        Align2::RIGHT_CENTER,
+        "Lines",
+        font,
+        tokens.text_weak,
+    );
+    painter.line_segment(
+        [rect.left_bottom(), rect.right_bottom()],
+        Stroke::new(1.0, tokens.line),
+    );
+}
+
+/// The wash of an entry's row while chosen: green for something added, red for something
+/// removed, red and green (left and right half) for a change.
+fn entry_tint(diff: &DiffTab, entry: ChangeEntry) -> (Color32, Color32) {
+    match entry {
+        ChangeEntry::Bar(column) => diff
+            .pair(column)
+            .map_or((REMOVED, ADDED), |pair| bar_tint(BarStatus::of(pair))),
+        ChangeEntry::Track(index) => match diff.song_diff.tracks.get(index) {
+            Some(TrackDiff::Added { .. }) => (ADDED, ADDED),
+            Some(TrackDiff::Removed { .. }) => (REMOVED, REMOVED),
+            _ => (REMOVED, ADDED),
+        },
+        ChangeEntry::Sound(index) => match diff.sound_diff.tracks.get(index) {
+            Some(track) if track.added => (ADDED, ADDED),
+            Some(track) if track.removed => (REMOVED, REMOVED),
+            _ => (REMOVED, ADDED),
+        },
+        ChangeEntry::Song | ChangeEntry::Summary(_) | ChangeEntry::Buses | ChangeEntry::Master => {
+            (REMOVED, ADDED)
+        }
     }
-    egui::CollapsingHeader::new(RichText::new(format!("Bars ({})", columns.len())).strong())
-        .id_salt("diff_changes_bars")
-        .default_open(true)
-        .show(ui, |ui| {
-            for column in columns {
-                show_bar_change(ui, diff, new_song, column, actions);
-            }
+}
+
+/// One row of the table (and, for an unfolded bar, its details under it).
+fn show_entry(
+    ui: &mut egui::Ui,
+    diff: &DiffTab,
+    new_song: &Song,
+    index: usize,
+    entry: ChangeEntry,
+    actions: &mut Vec<DiffAction>,
+) {
+    let tokens = style::tokens(ui);
+    let (kind, what) = entries::columns(diff, new_song, entry);
+    let lines = count::entry(diff, entry);
+    let selected = diff.chosen == entry;
+    let fold = match entry {
+        ChangeEntry::Bar(column) => Some(diff.unfolded.contains(&column)),
+        _ => None,
+    };
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::click());
+    let label = format!("{kind} {what} {}", lines.text());
+    ui.ctx().accesskit_node_builder(response.id, |node| {
+        node.set_label(label.as_str());
+        node.set_role(egui::Role::Row);
+    });
+    let painter = ui.painter_at(rect);
+    // Stripes, then the chosen row's wash (or a fainter one under the pointer).
+    if index % 2 == 1 {
+        painter.rect_filled(rect, 0.0, tokens.control.gamma_multiply(0.35));
+    }
+    let alpha = if selected {
+        0.24
+    } else if response.hovered() {
+        0.10
+    } else {
+        0.0
+    };
+    if alpha > 0.0 {
+        let (left, right) = entry_tint(diff, entry);
+        let middle = rect.center().x;
+        painter.rect_filled(
+            egui::Rect::from_min_max(rect.min, pos2(middle, rect.max.y)),
+            0.0,
+            left.gamma_multiply(alpha),
+        );
+        painter.rect_filled(
+            egui::Rect::from_min_max(pos2(middle, rect.min.y), rect.max),
+            0.0,
+            right.gamma_multiply(alpha),
+        );
+    }
+    if selected {
+        // A bar at the left edge, so the chosen row reads at a glance in both themes.
+        painter.rect_filled(
+            egui::Rect::from_min_size(rect.min, vec2(3.0, rect.height())),
+            0.0,
+            tokens.text_weak,
+        );
+    }
+    let y = rect.center().y;
+    // The counts on the right, then what fits of the text on the left.
+    let small = FontId::proportional(12.0);
+    let mut right = rect.right() - 4.0;
+    for (text, color) in [
+        (format!("\u{2212}{}", lines.removed), REMOVED),
+        (format!("+{}", lines.added), ADDED),
+    ] {
+        let shown = (color == REMOVED && lines.removed > 0) || (color == ADDED && lines.added > 0);
+        if !shown {
+            continue;
+        }
+        let drawn = painter.text(
+            pos2(right, y),
+            Align2::RIGHT_CENTER,
+            text,
+            small.clone(),
+            color,
+        );
+        right = drawn.left() - 6.0;
+    }
+    painter.text(
+        pos2(rect.left() + FOLD, y),
+        Align2::LEFT_CENTER,
+        &kind,
+        small.clone(),
+        tokens.text_weak,
+    );
+    let what_left = rect.left() + FOLD + KIND;
+    let what_font = FontId::proportional(13.0);
+    let fitted = crate::app::sound_chain::fitted(
+        &painter,
+        &what,
+        &what_font,
+        (right - what_left - 4.0).max(0.0),
+    );
+    painter.text(
+        pos2(what_left, y),
+        Align2::LEFT_CENTER,
+        fitted,
+        what_font,
+        tokens.text,
+    );
+    // The fold arrow of a bar: its own target, on top of the row's.
+    let mut fold_clicked = false;
+    if let Some(open) = fold {
+        let arrow_rect = egui::Rect::from_min_size(rect.min, vec2(FOLD, ROW));
+        let arrow = ui
+            .interact(arrow_rect, response.id.with("fold"), Sense::click())
+            .on_hover_text(if open {
+                "Hide the details"
+            } else {
+                "Show the details"
+            });
+        ui.ctx().accesskit_node_builder(arrow.id, |node| {
+            node.set_label(if open {
+                "Hide the details"
+            } else {
+                "Show the details"
+            });
         });
+        let centre = arrow_rect.center();
+        let color = if arrow.hovered() {
+            tokens.text
+        } else {
+            tokens.text_weak
+        };
+        let points = if open {
+            vec![
+                centre + vec2(-4.0, -2.0),
+                centre + vec2(4.0, -2.0),
+                centre + vec2(0.0, 3.0),
+            ]
+        } else {
+            vec![
+                centre + vec2(-2.0, -4.0),
+                centre + vec2(3.0, 0.0),
+                centre + vec2(-2.0, 4.0),
+            ]
+        };
+        painter.add(egui::Shape::convex_polygon(points, color, Stroke::NONE));
+        if arrow.clicked() {
+            fold_clicked = true;
+            if let ChangeEntry::Bar(column) = entry {
+                actions.push(DiffAction::Choose(entry));
+                actions.push(DiffAction::Fold(column, !open));
+            }
+        }
+    }
+    let response = response.on_hover_text(match entry {
+        ChangeEntry::Bar(_) => "Show this bar in the grid and the old/new view",
+        _ => "Show this change old and new",
+    });
+    if response.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    if response.clicked() && !fold_clicked {
+        actions.push(DiffAction::Choose(entry));
+    }
+    if selected && diff.reveal_entry.get() {
+        response.scroll_to_me(None);
+        diff.reveal_entry.set(false);
+    }
+    if let (ChangeEntry::Bar(column), Some(true)) = (entry, fold)
+        && let Some(pair) = diff.pair(column)
+    {
+        ui.spacing_mut().item_spacing.y = 2.0;
+        egui::Frame::new()
+            .inner_margin(egui::Margin {
+                left: FOLD as i8,
+                right: 4,
+                top: 4,
+                bottom: 6,
+            })
+            .show(ui, |ui| {
+                show_bar_details(ui, diff, new_song, column, pair, actions)
+            });
+        ui.spacing_mut().item_spacing.y = 0.0;
+    }
 }
 
 /// A clickable row of the change list: its text over a light wash of `tint` while it is
@@ -123,7 +294,7 @@ fn change_row(
     tint: (Color32, Color32),
 ) -> egui::Response {
     let background = ui.painter().add(egui::Shape::Noop);
-    let response = ui.add(egui::Label::new(text).sense(egui::Sense::click()));
+    let response = ui.add(egui::Label::new(text).sense(Sense::click()));
     let alpha = if selected {
         0.22
     } else if response.hovered() {
@@ -132,12 +303,12 @@ fn change_row(
         0.0
     };
     if alpha > 0.0 {
-        let rect = response.rect.expand2(egui::vec2(5.0, 2.0));
+        let rect = response.rect.expand2(vec2(5.0, 2.0));
         let (left, right) = tint;
         let middle = rect.center().x;
         let halves = [
-            egui::Rect::from_min_max(rect.min, egui::pos2(middle, rect.max.y)),
-            egui::Rect::from_min_max(egui::pos2(middle, rect.min.y), rect.max),
+            egui::Rect::from_min_max(rect.min, pos2(middle, rect.max.y)),
+            egui::Rect::from_min_max(pos2(middle, rect.min.y), rect.max),
         ];
         let shapes = if left == right {
             vec![egui::Shape::rect_filled(
@@ -195,35 +366,6 @@ fn line_text(text: String, kind: LineKind) -> RichText {
         LineKind::Removed => text.color(REMOVED),
         LineKind::Changed => text.weak(),
     }
-}
-
-/// One changed bar: "bar 5 +3" (click: show it), its details folded away until asked for:
-/// the preview shows the change already, so the list stays short.
-fn show_bar_change(
-    ui: &mut egui::Ui,
-    diff: &DiffTab,
-    new_song: &Song,
-    column: usize,
-    actions: &mut Vec<DiffAction>,
-) {
-    let Some(pair) = diff.pair(column) else {
-        return;
-    };
-    let status = BarStatus::of(pair);
-    let selected = diff.selected_bar == column;
-    let lines = count::bar(diff, column);
-    let id = ui.make_persistent_id(("diff_bar_change", column));
-    egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, false)
-        .show_header(ui, |ui| {
-            let text = RichText::new(change_bar_label(pair)).strong();
-            let response = change_row(ui, text, selected, bar_tint(status))
-                .on_hover_text("Show this bar in the grid and the old/new view");
-            if response.clicked() {
-                actions.push(DiffAction::SelectBar(column));
-            }
-            lines.show(ui, false);
-        })
-        .body(|ui| show_bar_details(ui, diff, new_song, column, pair, actions));
 }
 
 /// The folded-away details of a changed bar: its header changes, then per track its beat
@@ -286,141 +428,4 @@ fn show_bar_details(
         };
         ui.label(RichText::new(reason).weak());
     }
-}
-
-fn show_song_changes(ui: &mut egui::Ui, diff: &DiffTab) {
-    if diff.song_diff.song.is_empty() && diff.song_diff.summaries.is_empty() {
-        return;
-    }
-    egui::CollapsingHeader::new(RichText::new("Song and layout").strong())
-        .id_salt("diff_changes_song")
-        .default_open(true)
-        .show(ui, |ui| {
-            for field in &diff.song_diff.song {
-                ui.label(format!("\u{2022} {}", field_line(field)));
-            }
-            for summary in &diff.song_diff.summaries {
-                // The UI font has no arrow glyph; the model's line uses one.
-                let line = summary.line().replace('\u{2192}', "->");
-                ui.label(format!("\u{2022} {line}"));
-            }
-        });
-}
-
-fn show_track_changes(
-    ui: &mut egui::Ui,
-    diff: &DiffTab,
-    old_song: &Song,
-    new_song: &Song,
-    actions: &mut Vec<DiffAction>,
-) {
-    let any = diff.song_diff.tracks.iter().any(|track| match track {
-        TrackDiff::Added { .. } | TrackDiff::Removed { .. } => true,
-        TrackDiff::Matched {
-            renamed,
-            fields,
-            sound_changes,
-            ..
-        } => renamed.is_some() || !fields.is_empty() || !sound_changes.is_empty(),
-    });
-    if !any {
-        return;
-    }
-    egui::CollapsingHeader::new(RichText::new("Track changes").strong())
-        .id_salt("diff_changes_tracks")
-        .default_open(true)
-        .show(ui, |ui| {
-            for (track_index, track) in diff.song_diff.tracks.iter().enumerate() {
-                match track {
-                    TrackDiff::Added {
-                        new,
-                        name,
-                        instrument,
-                    } => {
-                        let display = track_name(new_song, *new);
-                        let display = if display.is_empty() {
-                            name.clone()
-                        } else {
-                            display
-                        };
-                        ui.label(
-                            RichText::new(format!(
-                                "\u{2022} Track {}: {display} added ({instrument})",
-                                new.saturating_add(1)
-                            ))
-                            .color(ADDED),
-                        );
-                    }
-                    TrackDiff::Removed {
-                        old,
-                        name,
-                        instrument,
-                    } => {
-                        let display = track_name(old_song, *old);
-                        let display = if display.is_empty() {
-                            name.clone()
-                        } else {
-                            display
-                        };
-                        ui.label(
-                            RichText::new(format!(
-                                "\u{2022} Track {}: {display} removed ({instrument})",
-                                old.saturating_add(1)
-                            ))
-                            .color(REMOVED),
-                        );
-                    }
-                    TrackDiff::Matched {
-                        old,
-                        new,
-                        renamed,
-                        fields,
-                        sound_changes,
-                        ..
-                    } => {
-                        let old_name = track_name(old_song, *old);
-                        let new_name = track_name(new_song, *new);
-                        if renamed.is_some() {
-                            ui.label(format!(
-                                "\u{2022} Track {}: {new_name} (was {old_name})",
-                                new.saturating_add(1)
-                            ));
-                        }
-                        for field in fields {
-                            ui.label(format!(
-                                "\u{2022} Track {}: {}",
-                                new.saturating_add(1),
-                                field_line(field)
-                            ));
-                        }
-                        for switch in sound_changes {
-                            let line = format!(
-                                "\u{2022} Track {}: {}",
-                                new.saturating_add(1),
-                                switch_line(switch)
-                            );
-                            let column = column_of_bar(diff, switch.old_bar, switch.new_bar);
-                            match column {
-                                Some(column) => {
-                                    if ui
-                                        .add(
-                                            egui::Button::new(RichText::new(line).weak())
-                                                .frame(false),
-                                        )
-                                        .on_hover_text("Show this bar")
-                                        .clicked()
-                                    {
-                                        actions.push(DiffAction::SelectBar(column));
-                                        actions.push(DiffAction::SelectTrack(track_index));
-                                    }
-                                }
-                                None => {
-                                    ui.label(RichText::new(line).weak());
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        });
 }

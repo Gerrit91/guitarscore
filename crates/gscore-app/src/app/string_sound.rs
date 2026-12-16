@@ -17,6 +17,32 @@ const CENTRE_Y: f32 = 16.0;
 
 pub(super) use gscore_sound_state::labels::kind_name;
 
+/// Knobs to mark in one colour while drawing (the diff's sound view: a changed knob red on
+/// the old side, green on the new), by the names under them.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct KnobMarks {
+    /// The names of the knobs to mark, as [`knobs`] labels them.
+    pub(super) names: Vec<String>,
+    /// Their colour.
+    pub(super) color: egui::Color32,
+}
+
+fn knob_marks_id() -> egui::Id {
+    egui::Id::unique("gscore_knob_marks")
+}
+
+/// Draws `add` with the knobs `marks` names marked in its colour.
+pub(super) fn with_knob_marks<R>(
+    ui: &mut egui::Ui,
+    marks: KnobMarks,
+    add: impl FnOnce(&mut egui::Ui) -> R,
+) -> R {
+    ui.data_mut(|data| data.insert_temp(knob_marks_id(), marks));
+    let result = add(ui);
+    ui.data_mut(|data| data.remove::<KnobMarks>(knob_marks_id()));
+    result
+}
+
 /// What a knob did this frame.
 #[derive(Default, Clone, Copy)]
 pub(super) struct KnobEdit {
@@ -123,6 +149,13 @@ pub(super) fn round_knob(
     // The knob: a faint disc, its arc filled from the minimum, and a pointer.
     let centre = pos2(rect.center().x, rect.top() + CENTRE_Y);
     let painter = ui.painter();
+    // A marked knob (a changed value in the diff) stands on a wash of its colour, ringed.
+    if let Some(marks) = ui.data(|data| data.get_temp::<KnobMarks>(knob_marks_id()))
+        && marks.names.iter().any(|name| name == label)
+    {
+        painter.rect_filled(rect.shrink(1.0), 5.0, marks.color.gamma_multiply(0.18));
+        painter.circle_stroke(centre, RADIUS + 2.5, Stroke::new(2.0, marks.color));
+    }
     painter.circle_filled(centre, RADIUS, tokens.control);
     painter.circle_stroke(centre, RADIUS, Stroke::new(1.0, tokens.line));
     let angle = |share: f32| (share * 270.0 - 135.0).to_radians() - std::f32::consts::FRAC_PI_2;

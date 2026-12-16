@@ -5,10 +5,10 @@
 
 use egui::{Color32, RichText};
 use gscore_model::diff::{BarPair, TrackDiff};
-use gscore_sound_state::SoundDiff;
-use gscore_sound_state::diff::{BlockChange, BlockChangeKind};
+use gscore_sound_state::diff::{BlockChange, BlockChangeKind, TrackSoundDiff};
 
 use super::bar::{LineKind, change_lines};
+use super::entries::{ChangeEntry, entries};
 use super::{BarStatus, DiffTab, pair_measures};
 
 /// Green of an addition count.
@@ -153,77 +153,92 @@ fn block(change: &BlockChange) -> LineCount {
     count
 }
 
-/// The lines of the decoded sound differences.
-pub(super) fn sound(sound: &SoundDiff) -> LineCount {
+/// The lines of one track's decoded sound.
+fn sound_track(track: &TrackSoundDiff) -> LineCount {
     let mut count = LineCount::default();
-    for track in &sound.tracks {
-        if track.added {
-            count.add(LineKind::Added);
-        }
-        if track.removed {
-            count.add(LineKind::Removed);
-        }
-        if track.unreadable {
-            count.add(LineKind::Changed);
-        }
-        if track.tone_name.is_some() {
-            count.add(if track.removed {
-                LineKind::Removed
-            } else {
-                LineKind::Added
-            });
-        }
-        count.add_n(LineKind::Changed, track.fields.len());
-        for change in &track.blocks {
-            count.merge(block(change));
-        }
+    if track.added {
+        count.add(LineKind::Added);
     }
-    count.add_n(LineKind::Changed, sound.buses.len());
-    for change in &sound.master {
+    if track.removed {
+        count.add(LineKind::Removed);
+    }
+    if track.unreadable {
+        count.add(LineKind::Changed);
+    }
+    if track.tone_name.is_some() {
+        count.add(if track.removed {
+            LineKind::Removed
+        } else {
+            LineKind::Added
+        });
+    }
+    count.add_n(LineKind::Changed, track.fields.len());
+    for change in &track.blocks {
         count.merge(block(change));
     }
     count
 }
 
-/// The lines of the song-wide and track changes (fields, layout summaries, tracks added,
-/// removed, renamed or changed, sound switches).
-pub(super) fn song_and_tracks(diff: &DiffTab) -> LineCount {
+/// The lines of one track's own changes: added, removed, renamed, fields, sound switches.
+fn track(track: &TrackDiff) -> LineCount {
     let mut count = LineCount::default();
-    count.add_n(LineKind::Changed, diff.song_diff.song.len());
-    count.add_n(LineKind::Changed, diff.song_diff.summaries.len());
-    for track in &diff.song_diff.tracks {
-        match track {
-            TrackDiff::Added { .. } => count.add(LineKind::Added),
-            TrackDiff::Removed { .. } => count.add(LineKind::Removed),
-            TrackDiff::Matched {
-                renamed,
-                fields,
-                sound_changes,
-                ..
-            } => {
-                if renamed.is_some() {
-                    count.add(LineKind::Changed);
-                }
-                count.add_n(LineKind::Changed, fields.len());
-                for switch in sound_changes {
-                    count.add(match (&switch.before, &switch.after) {
-                        (None, Some(_)) => LineKind::Added,
-                        (Some(_), None) => LineKind::Removed,
-                        _ => LineKind::Changed,
-                    });
-                }
+    match track {
+        TrackDiff::Added { .. } => count.add(LineKind::Added),
+        TrackDiff::Removed { .. } => count.add(LineKind::Removed),
+        TrackDiff::Matched {
+            renamed,
+            fields,
+            sound_changes,
+            ..
+        } => {
+            if renamed.is_some() {
+                count.add(LineKind::Changed);
+            }
+            count.add_n(LineKind::Changed, fields.len());
+            for switch in sound_changes {
+                count.add(match (&switch.before, &switch.after) {
+                    (None, Some(_)) => LineKind::Added,
+                    (Some(_), None) => LineKind::Removed,
+                    _ => LineKind::Changed,
+                });
             }
         }
     }
     count
 }
 
-/// Every line of the diff.
-pub(super) fn total(diff: &DiffTab) -> LineCount {
-    let mut count = song_and_tracks(diff);
-    for column in 0..diff.bar_count() {
-        count.merge(bar(diff, column));
+/// The lines of one entry of the Changes panel.
+pub(super) fn entry(diff: &DiffTab, entry: ChangeEntry) -> LineCount {
+    let mut count = LineCount::default();
+    match entry {
+        ChangeEntry::Bar(column) => return bar(diff, column),
+        ChangeEntry::Song => count.add_n(LineKind::Changed, diff.song_diff.song.len()),
+        ChangeEntry::Summary(_) => count.add(LineKind::Changed),
+        ChangeEntry::Track(index) => {
+            if let Some(changed) = diff.song_diff.tracks.get(index) {
+                return track(changed);
+            }
+        }
+        ChangeEntry::Sound(index) => {
+            if let Some(changed) = diff.sound_diff.tracks.get(index) {
+                return sound_track(changed);
+            }
+        }
+        ChangeEntry::Buses => count.add_n(LineKind::Changed, diff.sound_diff.buses.len()),
+        ChangeEntry::Master => {
+            for change in &diff.sound_diff.master {
+                count.merge(block(change));
+            }
+        }
     }
-    count.merge(sound(&diff.sound_diff));
+    count
+}
+
+/// Every line of the diff: the sum of the Changes panel's entries.
+pub(super) fn total(diff: &DiffTab) -> LineCount {
+    let mut count = LineCount::default();
+    for listed in entries(diff) {
+        count.merge(entry(diff, listed));
+    }
     count
 }

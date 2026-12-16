@@ -842,13 +842,16 @@ pub(super) fn show(
     fonts: Option<&Fonts>,
     palette: &Theme,
     music: MusicFontChoice,
+    zoom: f32,
 ) {
     ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
         egui::Frame::new()
             .inner_margin(egui::Margin::symmetric(16, 6))
             .show(ui, |ui| {
+                // Laid out for the width at 100 %, drawn at the zoom: zoomed in, the notes
+                // grow and fewer bars fit across.
                 if let Some(fonts) = fonts {
-                    ensure_preview(diff, new_song, fonts, ui.available_width());
+                    ensure_preview(diff, new_song, fonts, ui.available_width() / zoom);
                 }
                 let heading = diff
                     .preview
@@ -877,9 +880,10 @@ pub(super) fn show(
                     return;
                 };
                 ui.add_space(4.0);
-                side_section(ui, "Old", &diff.labels.0, &preview.old, palette, music);
+                let look = (palette, music, zoom);
+                side_section(ui, "Old", &diff.labels.0, &preview.old, look);
                 ui.add_space(4.0);
-                side_section(ui, "New", &diff.labels.1, &preview.new, palette, music);
+                side_section(ui, "New", &diff.labels.1, &preview.new, look);
                 if !preview.header_changes.is_empty() {
                     ui.add_space(8.0);
                     ui.label(RichText::new("Bar changes").strong());
@@ -910,8 +914,7 @@ fn side_section(
     side: &str,
     label: &str,
     preview: &SidePreview,
-    palette: &Theme,
-    music: MusicFontChoice,
+    (palette, music, zoom): (&Theme, MusicFontChoice, f32),
 ) {
     let title = if preview.range_label.is_empty() {
         format!("{side} \u{2014} {label}")
@@ -945,7 +948,7 @@ fn side_section(
             return;
         }
     };
-    let scale = POINTS_PER_SPACE;
+    let scale = POINTS_PER_SPACE * zoom;
     let width = ui.available_width().max(80.0);
     // Everything the layout draws, with half a space of room; without a span (nothing
     // drawn) the staves' room from the first system.
@@ -987,7 +990,7 @@ fn side_section(
         layout,
         &arrangement,
         palette,
-        1.0,
+        zoom,
         inner,
         Surface::Screen,
         music,

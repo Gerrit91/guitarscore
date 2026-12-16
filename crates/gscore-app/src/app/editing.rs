@@ -93,6 +93,34 @@ impl GuitarScoreApp {
         {
             return;
         }
+        // In a diff tab the bare arrow keys step through the Changes panel (Up/Down) and
+        // unfold or fold a bar's details (Right/Left); the tab has no cursor to move.
+        if let Some(diff) = self
+            .tabs
+            .get_mut(self.active)
+            .and_then(|tab| tab.diff.as_deref_mut())
+        {
+            let key = |input: &mut egui::InputState, key: egui::Key| {
+                input.consume_key(egui::Modifiers::NONE, key)
+            };
+            let (up, down, left, right) = ctx.input_mut(|input| {
+                (
+                    key(input, egui::Key::ArrowUp),
+                    key(input, egui::Key::ArrowDown),
+                    key(input, egui::Key::ArrowLeft),
+                    key(input, egui::Key::ArrowRight),
+                )
+            });
+            if up || down {
+                diff.step_entry(down);
+            }
+            if left || right {
+                diff.fold_chosen(right);
+            }
+            if up || down || left || right {
+                ctx.request_repaint();
+            }
+        }
         // Some platforms turn Ctrl+Shift+V into a paste event without its key; the held
         // Shift then says the bars dialog was meant, as on the desktop's key event.
         let shift_paste = ctx.input(|input| input.modifiers.shift);

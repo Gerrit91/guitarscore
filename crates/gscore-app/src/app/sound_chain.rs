@@ -381,7 +381,7 @@ fn box_name(plugin: &crate::chain_settings::PluginBlock) -> String {
 }
 
 /// `text` cut (with "…") to fit `width` points in `font`.
-fn fitted(painter: &egui::Painter, text: &str, font: &FontId, width: f32) -> String {
+pub(super) fn fitted(painter: &egui::Painter, text: &str, font: &FontId, width: f32) -> String {
     let fits = |candidate: &str| {
         painter
             .layout_no_wrap(candidate.to_owned(), font.clone(), Color32::WHITE)
@@ -1643,15 +1643,7 @@ pub(super) fn board(
     } = extras;
     let tokens = style::tokens(ui);
     let count = BLOCKS.saturating_add(1);
-    // The slots left to right, with their widths.
-    let mut slots = vec![(Slot::Box(0), BOX.x)];
-    if ends.is_some() {
-        slots.push((Slot::Input, END_WIDTH));
-    }
-    slots.extend((1..count).map(|index| (Slot::Box(index), BOX.x)));
-    if ends.is_some() {
-        slots.push((Slot::Output, END_WIDTH));
-    }
+    let slots = board_slots(ends.is_some());
     let width = ui.available_width().min(WIDTH);
     let layout = board_layout(&slots, width);
     let height = if layout.wrap.is_some() {
@@ -2131,6 +2123,35 @@ struct BoardLayout {
 /// Lays `slots` (each with its width) out across `width`: in one row with gaps of up to
 /// [`GAP`], or, where even the smallest gaps leave the row too wide, in two rows that start
 /// at the same edge (the first one holding the larger half).
+/// A board's slots left to right, with their widths: the source box, the input trim's
+/// end (`ends`), the places, the output's end.
+fn board_slots(ends: bool) -> Vec<(Slot, f32)> {
+    let mut slots = vec![(Slot::Box(0), BOX.x)];
+    if ends {
+        slots.push((Slot::Input, END_WIDTH));
+    }
+    slots.extend((1..=BLOCKS).map(|index| (Slot::Box(index), BOX.x)));
+    if ends {
+        slots.push((Slot::Output, END_WIDTH));
+    }
+    slots
+}
+
+/// Where [`board`] drew its boxes (0 the source, 1 to 5 a place) in `area`, the rect it
+/// took; `ends` as its extras had them. The diff outlines changed blocks with it.
+pub(super) fn board_box_rects(area: Rect, ends: bool) -> Vec<(usize, Rect)> {
+    let slots = board_slots(ends);
+    let layout = board_layout(&slots, area.width());
+    slots
+        .iter()
+        .zip(&layout.rects)
+        .filter_map(|(&(slot, _), rect)| match slot {
+            Slot::Box(index) => Some((index, rect.translate(area.min.to_vec2()))),
+            Slot::Input | Slot::Output => None,
+        })
+        .collect()
+}
+
 fn board_layout(slots: &[(Slot, f32)], width: f32) -> BoardLayout {
     let row_width = |row: &[(Slot, f32)], gap: f32| -> f32 {
         let boxes: f32 = row.iter().map(|(_, width)| width).sum();

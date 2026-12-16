@@ -1,0 +1,472 @@
+//! The centre of a diff tab when a non-bar entry of the Changes panel is chosen: the
+//! change old and new. Song info, layout summaries, tracks and the mixer buses are tables
+//! (what, old, new; differing values red and green). A track's sound and the master chain
+//! show the Sound chain board old and new, the changed blocks outlined, and under them
+//! each changed block's knobs old and new with the turned knobs marked red (old) and
+//! green (new). Everything here is read-only.
+
+use egui::{Color32, RichText, ScrollArea, Sense, Stroke};
+use gscore_guitar::BLOCKS;
+use gscore_model::Song;
+use gscore_model::diff::TrackDiff;
+use gscore_sound_state::SongState;
+use gscore_sound_state::diff::{BlockChange, BlockChangeKind};
+
+use super::entries::{self, ChangeEntry, track_name};
+use super::{DiffTab, count};
+use crate::app::sound_chain::{BoardExtras, block_knobs, board, board_box_rects};
+use crate::app::string_sound::{KnobMarks, with_knob_marks};
+use crate::chain_settings::{BlockChoice, BlockSetting, ChainSetting};
+
+const ADDED: Color32 = count::PLUS;
+const REMOVED: Color32 = count::MINUS;
+
+/// One table row: what, the old value, the new value.
+struct Row {
+    what: String,
+    before: String,
+    after: String,
+}
+
+impl Row {
+    fn new(what: impl Into<String>, before: impl Into<String>, after: impl Into<String>) -> Self {
+        Row {
+            what: what.into(),
+            before: before.into(),
+            after: after.into(),
+        }
+    }
+}
+
+/// Draws the chosen non-bar `entry` old and new.
+pub(super) fn show(ui: &mut egui::Ui, diff: &DiffTab, new_song: &Song, entry: ChangeEntry) {
+    ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+        egui::Frame::new()
+            .inner_margin(egui::Margin::symmetric(16, 8))
+            .show(ui, |ui| {
+                let (kind, what) = entries::columns(diff, new_song, entry);
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(RichText::new(kind).size(18.0).strong());
+                    ui.add_space(8.0);
+                    ui.label(RichText::new(what).size(13.0));
+                    ui.add_space(8.0);
+                    count::entry(diff, entry).show(ui, false);
+                });
+                ui.add_space(6.0);
+                match entry {
+                    ChangeEntry::Bar(_) => {}
+                    ChangeEntry::Song => {
+                        let rows = diff
+                            .song_diff
+                            .song
+                            .iter()
+                            .map(|field| Row::new(field.what, &field.before, &field.after))
+                            .collect();
+                        table(ui, "diff_detail_song", diff, rows);
+                    }
+                    ChangeEntry::Summary(index) => {
+                        if let Some(summary) = diff.song_diff.summaries.get(index) {
+                            let rows = summary_rows(&summary.before, &summary.after);
+                            table(ui, "diff_detail_summary", diff, rows);
+                        }
+                    }
+                    ChangeEntry::Track(index) => {
+                        let rows = track_rows(diff, new_song, index);
+                        table(ui, "diff_detail_track", diff, rows);
+                    }
+                    ChangeEntry::Sound(index) => show_sound(ui, diff, new_song, index),
+                    ChangeEntry::Buses => {
+                        let rows = diff
+                            .sound_diff
+                            .buses
+                            .iter()
+                            .map(|field| Row::new(field.what, &field.before, &field.after))
+                            .collect();
+                        table(ui, "diff_detail_buses", diff, rows);
+                    }
+                    ChangeEntry::Master => {
+                        let (old, new) = diff.sound_states(new_song);
+                        let chain = |state: Option<&SongState>| {
+                            state.and_then(|state| state.buses.master.clone())
+                        };
+                        chain_compare(
+                            ui,
+                            diff,
+                            "diff_master",
+                            (chain(old), chain(new)),
+                            &diff.sound_diff.master,
+                            (
+                                "Master",
+                                ("After the tracks and buses", "After the tracks and buses"),
+                            ),
+                        );
+                    }
+                }
+            });
+    });
+}
+
+/// A layout/media summary's parts ("; "-separated) side by side, matched by their name
+/// (the text before ": ", or the first word), so the one changed part stands out.
+fn summary_rows(before: &str, after: &str) -> Vec<Row> {
+    fn parts(text: &str) -> Vec<(String, String)> {
+        text.split("; ")
+            .filter(|part| !part.is_empty())
+            .map(|part| match part.split_once(": ") {
+                Some((name, value)) => (name.to_owned(), value.to_owned()),
+                None => (
+                    part.split_whitespace().next().unwrap_or(part).to_owned(),
+                    part.to_owned(),
+                ),
+            })
+            .collect()
+    }
+    let old = parts(before);
+    let new = parts(after);
+    let mut names: Vec<String> = old.iter().map(|(name, _)| name.clone()).collect();
+    for (name, _) in &new {
+        if !names.contains(name) {
+            names.push(name.clone());
+        }
+    }
+    let value = |list: &[(String, String)], name: &str| {
+        list.iter()
+            .find(|(other, _)| other == name)
+            .map(|(_, value)| value.clone())
+            .unwrap_or_default()
+    };
+    names
+        .iter()
+        .map(|name| Row::new(name.clone(), value(&old, name), value(&new, name)))
+        .collect()
+}
+
+/// A track's own changes: added or removed, renamed, its fields, its sound switches.
+fn track_rows(diff: &DiffTab, new_song: &Song, index: usize) -> Vec<Row> {
+    let old_song = &diff.old_song;
+    match diff.song_diff.tracks.get(index) {
+        Some(TrackDiff::Added {
+            new, instrument, ..
+        }) => vec![Row::new(
+            "track",
+            "",
+            format!("{} ({instrument})", track_name(new_song, *new)),
+        )],
+        Some(TrackDiff::Removed {
+            old, instrument, ..
+        }) => vec![Row::new(
+            "track",
+            format!("{} ({instrument})", track_name(old_song, *old)),
+            "",
+        )],
+        Some(TrackDiff::Matched {
+            old,
+            new,
+            renamed,
+            fields,
+            sound_changes,
+            ..
+        }) => {
+            let mut rows = Vec::new();
+            if renamed.is_some() {
+                rows.push(Row::new(
+                    "name",
+                    track_name(old_song, *old),
+                    track_name(new_song, *new),
+                ));
+            }
+            for field in fields {
+                rows.push(Row::new(field.what, &field.before, &field.after));
+            }
+            for switch in sound_changes {
+                let bar = switch
+                    .new_bar
+                    .or(switch.old_bar)
+                    .map_or_else(String::new, |bar| {
+                        format!(", bar {}", bar.saturating_add(1))
+                    });
+                rows.push(Row::new(
+                    format!("sound switch{bar}"),
+                    switch.before.clone().unwrap_or_default(),
+                    switch.after.clone().unwrap_or_default(),
+                ));
+            }
+            rows
+        }
+        None => Vec::new(),
+    }
+}
+
+/// A table of `rows`: what, then the old and the new value; a value that differs from the
+/// other side is red (old) or green (new), an empty one a weak dash.
+fn table(
+    ui: &mut egui::Ui,
+    id: impl std::hash::Hash + std::fmt::Debug,
+    diff: &DiffTab,
+    rows: Vec<Row>,
+) {
+    if rows.is_empty() {
+        return;
+    }
+    let what_width = 150.0;
+    let spacing = ui.spacing().item_spacing.x;
+    let value_width = ((ui.available_width() - what_width - 2.0 * spacing) / 2.0 - 4.0).max(60.0);
+    let cell = |ui: &mut egui::Ui, width: f32, text: RichText| {
+        ui.allocate_ui_with_layout(
+            egui::vec2(width, 0.0),
+            egui::Layout::top_down(egui::Align::LEFT),
+            |ui| {
+                ui.set_width(width);
+                ui.add(egui::Label::new(text).wrap());
+            },
+        );
+    };
+    egui::Grid::new(id)
+        .striped(true)
+        .num_columns(3)
+        .spacing(egui::vec2(spacing, 6.0))
+        .show(ui, |ui| {
+            cell(ui, what_width, RichText::new("").weak());
+            cell(
+                ui,
+                value_width,
+                RichText::new(format!("Old \u{2014} {}", diff.labels.0)).strong(),
+            );
+            cell(
+                ui,
+                value_width,
+                RichText::new(format!("New \u{2014} {}", diff.labels.1)).strong(),
+            );
+            ui.end_row();
+            for row in rows {
+                let differs = row.before != row.after;
+                let value = |text: &str, color: Color32| {
+                    if text.is_empty() {
+                        RichText::new("\u{2014}").weak()
+                    } else if differs {
+                        RichText::new(text).color(color)
+                    } else {
+                        RichText::new(text)
+                    }
+                };
+                cell(ui, what_width, RichText::new(&row.what).weak());
+                cell(ui, value_width, value(&row.before, REMOVED));
+                cell(ui, value_width, value(&row.after, ADDED));
+                ui.end_row();
+            }
+        });
+}
+
+/// A track's sound old and new: its notes and field changes, then its chain.
+fn show_sound(ui: &mut egui::Ui, diff: &DiffTab, new_song: &Song, index: usize) {
+    let Some(track) = diff.sound_diff.tracks.get(index) else {
+        return;
+    };
+    if track.added {
+        ui.label(RichText::new("The track is new, with this sound.").color(ADDED));
+    }
+    if track.removed {
+        ui.label(RichText::new("The track was removed, with this sound.").color(REMOVED));
+    }
+    if track.unreadable {
+        ui.label("The GuitarScore sound settings of one version cannot be read.");
+    }
+    if let Some(tone) = &track.tone_name {
+        ui.label(format!("Tone: {tone}"));
+    }
+    let rows: Vec<Row> = track
+        .fields
+        .iter()
+        .map(|field| Row::new(field.what, &field.before, &field.after))
+        .collect();
+    if !rows.is_empty() {
+        table(ui, ("diff_detail_sound", index), diff, rows);
+        ui.add_space(10.0);
+    }
+    let (old, new) = diff.sound_states(new_song);
+    let chain = |state: Option<&SongState>, number: Option<usize>| {
+        let number = number?;
+        state?
+            .track(number)?
+            .sound
+            .tone
+            .as_ref()
+            .map(|tone| tone.chain.clone())
+    };
+    let chains = (chain(old, track.old), chain(new, track.new));
+    if chains.0.is_none() && chains.1.is_none() && track.blocks.is_empty() {
+        return;
+    }
+    // The source box's second line: the tone each side plays, when it changed.
+    let tone = track.fields.iter().find(|field| field.what == "tone");
+    let subtitles = (
+        tone.map_or("Old", |field| field.before.as_str()),
+        tone.map_or("New", |field| field.after.as_str()),
+    );
+    chain_compare(
+        ui,
+        diff,
+        &format!("diff_sound_{index}"),
+        chains,
+        &track.blocks,
+        (&track.name, subtitles),
+    );
+}
+
+/// The chain old and new as Sound chain boards (changed blocks outlined), then each
+/// changed block's knobs old and new.
+fn chain_compare(
+    ui: &mut egui::Ui,
+    diff: &DiffTab,
+    salt: &str,
+    (old, new): (Option<ChainSetting>, Option<ChainSetting>),
+    blocks: &[BlockChange],
+    (source, (old_subtitle, new_subtitle)): (&str, (&str, &str)),
+) {
+    let changed_slots: Vec<usize> = blocks.iter().filter_map(|block| block.slot).collect();
+    for (side, label, chain, color, subtitle) in [
+        ("Old", &diff.labels.0, &old, REMOVED, old_subtitle),
+        ("New", &diff.labels.1, &new, ADDED, new_subtitle),
+    ] {
+        ui.label(RichText::new(format!("{side} \u{2014} {label}")).strong());
+        ui.add_space(2.0);
+        match chain {
+            Some(chain) => {
+                ui.push_id((salt, side), |ui| {
+                    read_only_board(ui, chain, (source, subtitle), &changed_slots, color);
+                });
+            }
+            None => {
+                ui.label(
+                    RichText::new("The built-in tone: this version stores no chain of its own.")
+                        .weak(),
+                );
+            }
+        }
+        ui.add_space(8.0);
+    }
+    for block in blocks {
+        ui.push_id((salt, "block", block.slot), |ui| {
+            show_block(ui, diff, block, (old.as_ref(), new.as_ref()));
+        });
+    }
+}
+
+/// A Sound chain board that cannot be changed: drawn as the window draws it, with a cover
+/// over it that takes the clicks, and the places in `changed` outlined in `color`.
+fn read_only_board(
+    ui: &mut egui::Ui,
+    chain: &ChainSetting,
+    source: (&str, &str),
+    changed: &[usize],
+    color: Color32,
+) {
+    let drawn = ui.scope(|ui| {
+        let _ = board(
+            ui,
+            source,
+            chain,
+            usize::MAX,
+            usize::MAX - 1,
+            None,
+            BoardExtras {
+                ends: None,
+                plugins: None,
+                editors_open: [false; BLOCKS],
+            },
+        );
+    });
+    let area = drawn.response.rect;
+    let painter = ui.painter();
+    for (index, rect) in board_box_rects(area, false) {
+        if changed.contains(&index) {
+            let rect = rect.expand(3.0);
+            painter.rect_filled(rect, 6.0, color.gamma_multiply(0.12));
+            painter.rect_stroke(
+                rect,
+                6.0,
+                Stroke::new(2.0, color),
+                egui::StrokeKind::Outside,
+            );
+        }
+    }
+    let _ = ui.interact(area, ui.scope_id().with("cover"), Sense::click_and_drag());
+}
+
+/// One changed block: its place and name, then its knobs old and new (the turned ones
+/// marked; an added, removed or replaced block's whole row framed in its colour), and
+/// its values as a table.
+fn show_block(
+    ui: &mut egui::Ui,
+    diff: &DiffTab,
+    block: &BlockChange,
+    (old, new): (Option<&ChainSetting>, Option<&ChainSetting>),
+) {
+    let place = block
+        .slot
+        .map_or_else(String::new, |slot| format!("Place {slot}: "));
+    let verb = match block.kind {
+        BlockChangeKind::Added => "added",
+        BlockChangeKind::Removed => "removed",
+        BlockChangeKind::Replaced => "replaced",
+        BlockChangeKind::Changed => "changed",
+    };
+    ui.separator();
+    ui.label(RichText::new(format!("{place}{} {verb}", block.label)).strong());
+    ui.add_space(4.0);
+    let at = |chain: Option<&ChainSetting>| -> Option<BlockSetting> {
+        let index = block.slot?.checked_sub(1)?;
+        chain?
+            .blocks
+            .get(index)
+            .filter(|setting| setting.choice != BlockChoice::Empty)
+            .cloned()
+    };
+    let turned: Vec<String> = block
+        .changes
+        .iter()
+        .map(|change| change.what.to_owned())
+        .collect();
+    let whole = block.kind != BlockChangeKind::Changed;
+    for (side, setting, color) in [("Old", at(old), REMOVED), ("New", at(new), ADDED)] {
+        let Some(mut setting) = setting else {
+            continue;
+        };
+        ui.label(RichText::new(side).weak());
+        let frame = egui::Frame::new()
+            .inner_margin(egui::Margin::same(4))
+            .corner_radius(6.0)
+            .stroke(if whole {
+                Stroke::new(2.0, color)
+            } else {
+                Stroke::NONE
+            })
+            .fill(if whole {
+                color.gamma_multiply(0.08)
+            } else {
+                Color32::TRANSPARENT
+            });
+        let shown = frame.show(ui, |ui| {
+            let marks = KnobMarks {
+                names: if whole { Vec::new() } else { turned.clone() },
+                color,
+            };
+            with_knob_marks(ui, marks, |ui| {
+                let _ = block_knobs(ui, &mut setting, false, 0.0, None);
+            });
+        });
+        let _ = ui.interact(
+            shown.response.rect,
+            ui.scope_id().with((side, "cover")),
+            Sense::click_and_drag(),
+        );
+        ui.add_space(4.0);
+    }
+    let rows: Vec<Row> = block
+        .changes
+        .iter()
+        .map(|change| Row::new(change.what, &change.before, &change.after))
+        .collect();
+    table(ui, ("diff_block", block.slot), diff, rows);
+    ui.add_space(8.0);
+}
