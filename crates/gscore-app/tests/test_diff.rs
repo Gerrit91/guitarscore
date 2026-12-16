@@ -577,3 +577,75 @@ fn a_diff_merges_into_a_song_open_in_another_tab() {
     assert!(plays_fret(merged, 2, 7), "the diff's change is merged in");
     std::fs::remove_dir_all(dir).ok();
 }
+
+/// `song` with track 1 playing a steel tone whose palm mute is `palm_mute` and whose
+/// chain has an amp with `drive`.
+fn with_tone(song: &Song, palm_mute: f32, drive: f32) -> Song {
+    let mut amp = BlockSetting::of(BlockChoice::Amp);
+    amp.drive = drive;
+    let mut chain = ChainSetting::default();
+    if let Some(first) = chain.blocks.first_mut() {
+        *first = amp;
+    }
+    let mut sound = StringSound::from(gscore_guitar::GuitarModel::Steel.strings());
+    sound.palm_mute = palm_mute;
+    let tone = Tone {
+        kind: gscore_play::StringKind::Steel,
+        sound,
+        chain,
+    };
+    let state = SongState::new(
+        vec![TrackState {
+            track: 0,
+            identity: TrackIdentity::of(song, 0),
+            sound: TrackSound {
+                tone: Some(PresetTone::of(25, &tone)),
+                ..TrackSound::default()
+            },
+        }],
+        Buses::default(),
+        Vec::new(),
+        None,
+    )
+    .unwrap();
+    let notes: Vec<String> = song
+        .notes()
+        .filter(|line| !line.trim_start().starts_with("::GS"))
+        .map(str::to_owned)
+        .collect();
+    song.clone().with_notes(encode(notes, Some(&state)))
+}
+
+#[test]
+fn a_turned_strings_knob_shows_old_and_new_in_the_sound_view() {
+    let _gpu = common::lock_gpu();
+    let dir = temp_dir("strings-knob");
+    let old_path = dir.join("old.gp");
+    let new_path = dir.join("new.gp");
+    let base = load(&testdata("basic/multi_staff.gp"));
+    write_song(&old_path, &with_tone(&base, 0.3, 0.4));
+    write_song(&new_path, &with_tone(&base, 0.7, 0.6));
+    let mut harness = diff_harness(
+        old_path,
+        new_path,
+        Some(("before".to_owned(), "after".to_owned())),
+        false,
+        true,
+        Keymap::default(),
+    );
+    harness.set_size(egui::vec2(1200.0, 1500.0));
+    harness.run();
+    harness.get_by_label_contains("Sound Track 1").click();
+    harness.run();
+    harness.snapshot("diff_view_strings");
+    // The palm mute is on the strings' Strike tab: that tab is drawn old and new.
+    harness.get_by_label_contains("Strings: Strike");
+    assert!(
+        harness
+            .query_all_by_label_contains("Place 1: Amp changed")
+            .next()
+            .is_some()
+    );
+    std::fs::remove_dir_all(dir).ok();
+}
+

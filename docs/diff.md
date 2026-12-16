@@ -195,15 +195,17 @@ one) and click Compare.
   into its parts). A sound row shows the Sound chain board old and new (read-only, changed
   places outlined red/green), and for each changed block its knobs old and new: a turned
   knob ringed red (old) or green (new); an added, removed or replaced block framed in its
-  colour; then its values as a table. The master chain shows the same way.
+  colour; then its values as a table. A turned knob of the strings themselves (the board's
+  first box: strike, palm mute, string, pickup, output) shows its knob tab old and new the
+  same way. The master chain shows the same way.
 - **Bottom bar:** the two sides' labels, and the zoom (the app's score zoom and keys),
   which scales the old/new bar previews.
 - **Chosen bar:** the selected track's bar is shown old above new with the bars before and
   after as context, tablature by default; the header's staff tiles (the track panel's)
   switch standard notation, tablature and slash notation on and off, at least one stays
   on. The preview is as tall as everything drawn (notes on ledger lines included). A
-  changed note is boxed on its tab string, and its whole beat is framed from the top of the
-  preview to its bottom, over every staff shown. A bar missing on one side shows the surrounding
+  changed note is boxed on its tab string, and its whole beat is framed over every staff
+  shown, reaching exactly as far as the beat's own notes and stems. A bar missing on one side shows the surrounding
   context and a note saying so. Changes are coloured like a code diff: additions green,
   removals red, the old value of a modification darker red and the new value darker green;
   the selected bar is outlined. The bar's beat and note changes and any bar-header changes

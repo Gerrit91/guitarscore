@@ -397,6 +397,38 @@ fn side_highlights(
     out
 }
 
+/// How far up and down the notes inside `rect`'s columns reach, `rect` included: the
+/// glyphs standing in it (noteheads, accidentals, flags, rests) and its stems. Ledger lines
+/// lie within their heads' height; beams, staff lines, the dashes of a let ring row and
+/// text do not count.
+fn ink_extent(
+    layout: &Layout,
+    rect: gscore_layout::Rect,
+    music: &gscore_layout::MusicFont,
+) -> (f32, f32) {
+    use gscore_layout::DrawOp;
+    /// A head or its stem may stand a little past the column's edge.
+    const LEDGER: f32 = 0.6;
+    let (left, right) = (rect.origin.x - LEDGER, rect.origin.x + rect.width + LEDGER);
+    let inside = |x: f32| x >= left && x <= right;
+    let ink: Vec<DrawOp> = layout
+        .ops
+        .iter()
+        .filter(|op| match op {
+            DrawOp::Glyph { at, .. } => inside(at.x),
+            DrawOp::Line { from, to, .. } => {
+                (from.x - to.x).abs() < 0.01 && inside(from.x) && from.y != to.y
+            }
+            _ => false,
+        })
+        .cloned()
+        .collect();
+    let (top, bottom) = (rect.origin.y, rect.origin.y + rect.height);
+    gscore_layout::ops_span(&ink, music).map_or((top, bottom), |(ink_top, ink_bottom)| {
+        (top.min(ink_top), bottom.max(ink_bottom))
+    })
+}
+
 /// How far up and down `layout` draws anything, in staff spaces: notes on ledger lines,
 /// stems and marks above or below the staves included, so the preview shows them all.
 fn content_span(layout: &Layout, fonts: &Fonts) -> Option<(f32, f32)> {
@@ -821,7 +853,7 @@ pub(super) fn show(
                     return;
                 };
                 ui.add_space(4.0);
-                let look = (palette, music, zoom);
+                let look = (palette, music, zoom, fonts);
                 side_section(ui, "Old", &diff.labels.0, &preview.old, look);
                 ui.add_space(4.0);
                 side_section(ui, "New", &diff.labels.1, &preview.new, look);
@@ -855,7 +887,7 @@ fn side_section(
     side: &str,
     label: &str,
     preview: &SidePreview,
-    (palette, music, zoom): (&Theme, MusicFontChoice, f32),
+    (palette, music, zoom, fonts): (&Theme, MusicFontChoice, f32, Option<&Fonts>),
 ) {
     let title = if preview.range_label.is_empty() {
         format!("{side} \u{2014} {label}")
@@ -977,11 +1009,14 @@ fn side_section(
         let Some(mut rect) = rect else {
             continue;
         };
-        // A beat or a bar is framed from the top of what the preview draws to its bottom,
-        // so notes on ledger lines, stems and marks above and below stay inside.
-        if !matches!(highlight.target, HighlightTarget::String { .. }) {
-            rect.origin.y = top_units;
-            rect.height = bottom_units - top_units;
+        // A beat or a bar is framed over its staves and, beyond them, exactly as far as
+        // its own notes reach (ledger lines, stems): nothing else of the preview.
+        if !matches!(highlight.target, HighlightTarget::String { .. })
+            && let Some(fonts) = fonts
+        {
+            let (top, bottom) = ink_extent(layout, rect, &fonts.music);
+            rect.height = bottom - top;
+            rect.origin.y = top;
         }
         // Light washes with a thin edge, so the notes and fret numbers under them stay
         // readable.

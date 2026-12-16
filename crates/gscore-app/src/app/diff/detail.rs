@@ -15,8 +15,11 @@ use gscore_sound_state::diff::{BlockChange, BlockChangeKind};
 use super::entries::{self, ChangeEntry, track_name};
 use super::{DiffTab, count};
 use crate::app::sound_chain::{BoardExtras, block_knobs, board, board_box_rects};
-use crate::app::string_sound::{KnobMarks, with_knob_marks};
+use crate::app::string_sound::{
+    KnobMarks, StringsTab, sound_knobs, take_marked_knob_drawn, with_knob_marks,
+};
 use crate::chain_settings::{BlockChoice, BlockSetting, ChainSetting};
+use crate::settings::{StringSound, kind_from_id};
 
 const ADDED: Color32 = count::PLUS;
 const REMOVED: Color32 = count::MINUS;
@@ -99,6 +102,7 @@ pub(super) fn show(ui: &mut egui::Ui, diff: &DiffTab, new_song: &Song, entry: Ch
                                 "Master",
                                 ("After the tracks and buses", "After the tracks and buses"),
                             ),
+                            |_| {},
                         );
                     }
                 }
@@ -303,6 +307,20 @@ fn show_sound(ui: &mut egui::Ui, diff: &DiffTab, new_song: &Song, index: usize) 
         tone.map_or("Old", |field| field.before.as_str()),
         tone.map_or("New", |field| field.after.as_str()),
     );
+    // The strings' own knobs (the board's first box), old and new.
+    let strings = |state: Option<&SongState>, number: Option<usize>| {
+        let tone = state?.track(number?)?.sound.tone.as_ref()?;
+        Some(match kind_from_id(&tone.kind) {
+            Some(kind) => tone.sound.for_kind(kind),
+            None => tone.sound,
+        })
+    };
+    let sounds = (strings(old, track.old), strings(new, track.new));
+    let turned: Vec<String> = track
+        .fields
+        .iter()
+        .map(|field| field.what.to_owned())
+        .collect();
     chain_compare(
         ui,
         diff,
@@ -310,7 +328,70 @@ fn show_sound(ui: &mut egui::Ui, diff: &DiffTab, new_song: &Song, index: usize) 
         chains,
         &track.blocks,
         (&track.name, subtitles),
+        |ui| {
+            if let (Some(old), Some(new)) = sounds {
+                strings_compare(ui, diff, index, (old, new), &turned);
+            }
+        },
     );
+}
+
+/// The strings box's knob tabs that hold a turned knob, old and new: the turned knobs
+/// ringed red (old) and green (new).
+fn strings_compare(
+    ui: &mut egui::Ui,
+    diff: &DiffTab,
+    index: usize,
+    (old, new): (StringSound, StringSound),
+    turned: &[String],
+) {
+    let marks = |color| KnobMarks {
+        names: turned.to_vec(),
+        color,
+    };
+    for tab in StringsTab::ALL {
+        if tab == StringsTab::Kind {
+            continue;
+        }
+        // Drawn once where nobody sees it, to learn whether this tab has a turned knob.
+        let _ = take_marked_knob_drawn(ui);
+        let mut probe = ui.new_child(
+            egui::UiBuilder::new()
+                .id_salt(("diff_strings_probe", index, tab))
+                .max_rect(ui.max_rect())
+                .invisible(),
+        );
+        with_knob_marks(&mut probe, marks(REMOVED), |ui| {
+            let (mut sound, mut shown) = (old, tab);
+            let _ = sound_knobs(ui, &mut sound, &mut shown, false);
+        });
+        if !take_marked_knob_drawn(ui) {
+            continue;
+        }
+        ui.separator();
+        ui.label(RichText::new(format!("Strings: {}", tab.label())).strong());
+        ui.add_space(4.0);
+        for (side, label, sound, color) in [
+            ("Old", &diff.labels.0, old, REMOVED),
+            ("New", &diff.labels.1, new, ADDED),
+        ] {
+            ui.label(RichText::new(format!("{side} \u{2014} {label}")).weak());
+            let shown = ui.push_id(("diff_strings", index, tab, side), |ui| {
+                with_knob_marks(ui, marks(color), |ui| {
+                    let (mut sound, mut shown) = (sound, tab);
+                    let _ = sound_knobs(ui, &mut sound, &mut shown, false);
+                });
+            });
+            let _ = ui.interact(
+                shown.response.rect,
+                ui.scope_id().with(("diff_strings_cover", index, tab, side)),
+                Sense::click_and_drag(),
+            );
+            ui.add_space(4.0);
+        }
+        let _ = take_marked_knob_drawn(ui);
+    }
+    ui.add_space(8.0);
 }
 
 /// The chain old and new as Sound chain boards (changed blocks outlined), then each
@@ -322,6 +403,7 @@ fn chain_compare(
     (old, new): (Option<ChainSetting>, Option<ChainSetting>),
     blocks: &[BlockChange],
     (source, (old_subtitle, new_subtitle)): (&str, (&str, &str)),
+    before_blocks: impl FnOnce(&mut egui::Ui),
 ) {
     let changed_slots: Vec<usize> = blocks.iter().filter_map(|block| block.slot).collect();
     for (side, label, chain, color, subtitle) in [
@@ -345,6 +427,7 @@ fn chain_compare(
         }
         ui.add_space(8.0);
     }
+    before_blocks(ui);
     for block in blocks {
         ui.push_id((salt, "block", block.slot), |ui| {
             show_block(ui, diff, block, (old.as_ref(), new.as_ref()));
@@ -446,15 +529,20 @@ fn show_block(
             } else {
                 Color32::TRANSPARENT
             });
-        let shown = frame.show(ui, |ui| {
-            let marks = KnobMarks {
-                names: if whole { Vec::new() } else { turned.clone() },
-                color,
-            };
-            with_knob_marks(ui, marks, |ui| {
-                let _ = block_knobs(ui, &mut setting, false, 0.0, None);
-            });
-        });
+        // Each side in its own id scope: the same knobs appear old and new.
+        let shown = ui
+            .push_id(side, |ui| {
+                frame.show(ui, |ui| {
+                    let marks = KnobMarks {
+                        names: if whole { Vec::new() } else { turned.clone() },
+                        color,
+                    };
+                    with_knob_marks(ui, marks, |ui| {
+                        let _ = block_knobs(ui, &mut setting, false, 0.0, None);
+                    });
+                })
+            })
+            .inner;
         let _ = ui.interact(
             shown.response.rect,
             ui.scope_id().with((side, "cover")),
