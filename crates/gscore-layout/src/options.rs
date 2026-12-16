@@ -57,6 +57,9 @@ pub struct LayoutOptions {
     /// Write a run of bars where every shown staff rests as one multi-bar rest (a thick
     /// bar with the number of bars above it).
     pub multi_bar_rests: bool,
+    /// Draw the header block atop the first page (title, credits, tunings, tempo). Off
+    /// for a bare excerpt of a few bars (the diff's bar previews).
+    pub header: bool,
     /// A bar never folded into a multi-bar rest: the app passes an empty bar the user just
     /// added while the cursor is in it, so it stays visible and can be filled. `None` for
     /// printing and for anything that only shows the score.
@@ -225,6 +228,7 @@ impl Default for LayoutOptions {
             ignore_bars_per_system: false,
             track_staves: Vec::new(),
             multi_bar_rests: false,
+            header: true,
             editing_measure: None,
         }
     }

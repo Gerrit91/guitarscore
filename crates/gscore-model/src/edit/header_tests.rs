@@ -899,3 +899,50 @@ fn a_time_signature_set_here_leaves_the_following_bar_alone() {
     song.revert(&change).unwrap();
     assert_eq!(signature(&song, 0), 4);
 }
+
+#[test]
+fn clearing_a_note_clears_the_notes_tied_to_it_across_the_barline() {
+    let mut song = bars(2);
+    let string = StringNumber::new(1).unwrap();
+    let other = StringNumber::new(2).unwrap();
+    let fret = |value| crate::Fret::new(value).unwrap();
+    // A note on beat 2 held into the next bar (beats 3, 4 and the next bar's 1 tied), a
+    // chord note on another string in between, and a new note after the tie.
+    let _ = song.set_note(at_measure(0, 1), string, fret(3)).unwrap();
+    let _ = song.set_note(at_measure(0, 2), other, fret(5)).unwrap();
+    let _ = song.set_note_tie(at_measure(1, 0), string, true).unwrap();
+    let _ = song.set_note(at_measure(1, 2), string, fret(7)).unwrap();
+    let before = song.clone();
+    let tied = |song: &Song, position: BeatPosition| {
+        song.beat(position)
+            .unwrap()
+            .notes()
+            .any(|note| note.string().ok() == Some(string))
+    };
+    assert!(tied(&song, at_measure(0, 3)) && tied(&song, at_measure(1, 0)));
+
+    let change = song.clear_note_and_ties(at_measure(0, 1), string).unwrap();
+    for position in [
+        at_measure(0, 1),
+        at_measure(0, 2),
+        at_measure(0, 3),
+        at_measure(1, 0),
+    ] {
+        assert!(
+            !tied(&song, position),
+            "{position} still plays the held note"
+        );
+    }
+    // The other string's note and the note after the tie stay.
+    assert!(
+        song.beat(at_measure(0, 2))
+            .unwrap()
+            .notes()
+            .any(|note| note.string().ok() == Some(other))
+    );
+    assert!(tied(&song, at_measure(1, 2)));
+    assert_eq!(song.beat(at_measure(1, 0)).unwrap().kind(), BeatKind::Rest);
+    // One undo brings the whole tie back.
+    song.revert(&change).unwrap();
+    assert_unchanged(&before, &song);
+}

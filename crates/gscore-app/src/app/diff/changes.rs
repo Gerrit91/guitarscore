@@ -8,21 +8,11 @@ use gscore_model::diff::{BarPair, SoundSwitchChange, TrackDiff};
 use gscore_model::{Song, TrackIndex};
 
 use super::bar::change_lines;
-use super::{BarStatus, DiffAction, DiffTab, field_line, pair_measures, sound};
+use super::{BarStatus, DiffAction, DiffTab, count, field_line, pair_measures, sound};
 
-/// Colours of the change kinds (matching the grid).
-const ADDED: Color32 = Color32::from_rgb(0x63, 0xC2, 0x86);
-const REMOVED: Color32 = Color32::from_rgb(0xE5, 0x70, 0x69);
-const CHANGED: Color32 = Color32::from_rgb(0xE6, 0xAE, 0x4B);
-
-fn status_color(status: BarStatus) -> Color32 {
-    match status {
-        BarStatus::Same => Color32::from_rgb(0x9A, 0xA0, 0xA8),
-        BarStatus::Changed => CHANGED,
-        BarStatus::Inserted => ADDED,
-        BarStatus::Removed => REMOVED,
-    }
-}
+/// Colours of an added and a removed line (the +/− counts' colours).
+const ADDED: Color32 = count::PLUS;
+const REMOVED: Color32 = count::MINUS;
 
 fn track_name(song: &Song, track: usize) -> String {
     song.track(TrackIndex::new(track)).map_or_else(
@@ -142,20 +132,21 @@ fn show_bar_change(
     };
     let status = BarStatus::of(pair);
     let selected = diff.selected_bar == column;
-    let text = RichText::new(format!(
-        "{} \u{00b7} {}",
-        change_bar_label(pair),
-        status.label()
-    ))
-    .color(status_color(status))
-    .strong();
-    if ui
-        .selectable_label(selected, text)
-        .on_hover_text("Show this bar in the grid and the old/new view")
-        .clicked()
-    {
-        actions.push(DiffAction::SelectBar(column));
-    }
+    // "bar 5 +3", like a file in GitHub's list of changes.
+    let lines = count::bar(diff, column);
+    ui.horizontal(|ui| {
+        let text = RichText::new(change_bar_label(pair)).strong();
+        let response = ui
+            .selectable_label(selected, text)
+            .on_hover_text("Show this bar in the grid and the old/new view");
+        ui.ctx().accesskit_node_builder(response.id, |node| {
+            node.set_label(format!("{} {}", change_bar_label(pair), lines.text()));
+        });
+        if response.clicked() {
+            actions.push(DiffAction::SelectBar(column));
+        }
+        lines.show(ui, false);
+    });
     let (old_measure, new_measure) = pair_measures(pair);
     ui.indent(("diff_bar_change", column), |ui| {
         let mut listed = false;
@@ -194,7 +185,7 @@ fn show_bar_change(
                 actions.push(DiffAction::SelectTrack(track_index));
             }
             for line in lines {
-                ui.label(RichText::new(format!("    {line}")).weak());
+                ui.label(RichText::new(format!("    {}", line.text)).weak());
             }
         }
         if !listed {

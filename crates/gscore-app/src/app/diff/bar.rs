@@ -1,7 +1,7 @@
 //! The chosen bar shown old and new, one above the other, with one bar of context on
 //! either side. Changes are highlighted like a code diff: removals red, additions green,
-//! modifications darker red (old value) and darker green (new value). The notation can be
-//! switched between tablature, standard notation and slash notation.
+//! modifications darker red (old value) and darker green (new value). The staves shown
+//! (standard notation, tablature, slash notation) are switched on and off in the header.
 
 use std::sync::Arc;
 
@@ -12,7 +12,7 @@ use gscore_model::{
     BeatIndex, MeasureIndex, Song, SongTextField, TrackIndex, TrackStaves, VoiceIndex,
 };
 
-use super::{DiffNotation, DiffTab, field_line, pair_measures};
+use super::{DiffTab, field_line, pair_measures};
 use crate::app::style;
 use crate::canvas::{self, Arrangement, POINTS_PER_SPACE, Surface};
 
@@ -25,13 +25,13 @@ const MODIFIED_OLD: Color32 = Color32::from_rgb(0x9A, 0x2A, 0x33);
 /// Darker green of the new value of a modification.
 const MODIFIED_NEW: Color32 = Color32::from_rgb(0x1F, 0x78, 0x3D);
 
-/// The cache key of a bar preview: chosen bar, chosen track, width and notation.
+/// The cache key of a bar preview: chosen bar, chosen track, width and staves.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct PreviewKey {
     bar: usize,
     track: usize,
     width: f32,
-    notation: DiffNotation,
+    staves: TrackStaves,
 }
 
 /// What a coloured highlight of the preview means.
@@ -98,6 +98,8 @@ pub(super) struct SidePreview {
     pub(super) layout: Option<Result<Arc<Layout>, String>>,
     /// The coloured highlights.
     pub(super) highlights: Vec<PreviewHighlight>,
+    /// How far up and down the layout draws, in staff spaces.
+    pub(super) span: Option<(f32, f32)>,
 }
 
 /// The chosen bar's old and new preview.
@@ -130,7 +132,7 @@ pub(super) fn ensure_preview(diff: &mut DiffTab, new_song: &Song, fonts: &Fonts,
         bar: diff.selected_bar,
         track: diff.selected_track,
         width: width_key(width),
-        notation: diff.notation,
+        staves: diff.staves,
     };
     if diff
         .preview
@@ -249,6 +251,7 @@ fn side_highlights(
     old_side: bool,
     start: usize,
     end: usize,
+    staves: TrackStaves,
 ) -> Vec<PreviewHighlight> {
     let Some(TrackDiff::Matched { bars, .. }) = track else {
         return Vec::new();
@@ -369,8 +372,94 @@ fn side_highlights(
             }
         }
     }
+    // A note's box sits on its tab string; standard notation and slash notation have no
+    // strings, so there the note's beat column is marked instead (also beside the tab, so
+    // the other staves show where it changed).
+    let columns: Vec<PreviewHighlight> = out
+        .iter()
+        .filter_map(|highlight| match highlight.target {
+            HighlightTarget::String { voice, beat, .. } => Some(PreviewHighlight {
+                measure: highlight.measure,
+                kind: highlight.kind,
+                target: HighlightTarget::Beat { voice, beat },
+            }),
+            HighlightTarget::Bar | HighlightTarget::Beat { .. } => None,
+        })
+        .collect();
+    if !staves.tablature() {
+        out.retain(|highlight| !matches!(highlight.target, HighlightTarget::String { .. }));
+    }
+    if !staves.tablature() || staves.count() > 1 {
+        for column in columns {
+            if !out.contains(&column) {
+                out.push(column);
+            }
+        }
+    }
     out.sort_by_key(|highlight| track_rank(highlight.target));
     out
+}
+
+/// How far up and down `layout` draws anything, in staff spaces: notes on ledger lines,
+/// stems and marks above or below the staves included, so the preview shows them all.
+fn content_span(layout: &Layout, fonts: &Fonts) -> Option<(f32, f32)> {
+    use gscore_layout::DrawOp;
+    let mut top = f32::INFINITY;
+    let mut bottom = f32::NEG_INFINITY;
+    let mut take = |low: f32, high: f32| {
+        if low.is_finite() && high.is_finite() {
+            top = top.min(low);
+            bottom = bottom.max(high);
+        }
+    };
+    for op in &layout.ops {
+        match op {
+            DrawOp::Line {
+                from,
+                to,
+                thickness,
+                ..
+            } => take(
+                from.y.min(to.y) - thickness / 2.0,
+                from.y.max(to.y) + thickness / 2.0,
+            ),
+            DrawOp::Rect { rect, .. } => take(rect.origin.y, rect.origin.y + rect.height),
+            DrawOp::Polygon { points, .. } => {
+                for point in points {
+                    take(point.y, point.y);
+                }
+            }
+            DrawOp::Curve {
+                from,
+                to,
+                control1,
+                control2,
+                ..
+            }
+            | DrawOp::Slur {
+                from,
+                to,
+                control1,
+                control2,
+                ..
+            } => {
+                // The curve stays inside its control points' hull.
+                for point in [from, to, control1, control2] {
+                    take(point.y, point.y);
+                }
+            }
+            DrawOp::Glyph {
+                glyph, at, scale, ..
+            } => {
+                // Font boxes are in staff spaces with y up; the page's y goes down.
+                let bbox = fonts.music.bbox(*glyph);
+                take(at.y - bbox.y_max * scale, at.y - bbox.y_min * scale);
+            }
+            DrawOp::Text { at, size, .. } => take(at.y - size, at.y + size * 0.3),
+            DrawOp::VerticalText { at, size, .. } => take(at.y - size, at.y + size),
+        }
+    }
+    (top.is_finite() && bottom >= top).then_some((top, bottom))
 }
 
 fn build_preview(diff: &DiffTab, new_song: &Song, fonts: &Fonts, key: PreviewKey) -> BarPreview {
@@ -437,7 +526,14 @@ fn build_preview(diff: &DiffTab, new_song: &Song, fonts: &Fonts, key: PreviewKey
         None => (None, None, "No track".to_owned(), Vec::new()),
     };
     let bar_diff = diff.track_bar_diff(diff.selected_track, old_measure, new_measure);
-    let beat_changes = bar_diff.map(change_lines).unwrap_or_default();
+    let beat_changes: Vec<String> = bar_diff
+        .map(|bar| {
+            change_lines(bar)
+                .into_iter()
+                .map(|line| line.text)
+                .collect()
+        })
+        .unwrap_or_default();
     let header_changes = diff
         .song_diff
         .headers
@@ -507,6 +603,7 @@ fn side_preview(
             selected_measure: None,
             layout: None,
             highlights: Vec::new(),
+            span: None,
         };
     };
     let count = song.measure_count();
@@ -519,10 +616,15 @@ fn side_preview(
             selected_measure: None,
             layout: None,
             highlights: Vec::new(),
+            span: None,
         };
     };
-    let layout = range_layout(song, track, start, end, fonts, key.width, key.notation);
-    let highlights = side_highlights(track_diff, old_side, start, end);
+    let layout = range_layout(song, track, start, end, fonts, key.width, key.staves);
+    let highlights = side_highlights(track_diff, old_side, start, end, key.staves);
+    let span = layout
+        .as_ref()
+        .ok()
+        .and_then(|layout| content_span(layout, fonts));
     let context_note = measure.is_none().then(|| {
         format!("Selected bar is not in the {side_name} version; showing the bars around it.")
     });
@@ -533,19 +635,12 @@ fn side_preview(
         selected_measure,
         layout: Some(layout),
         highlights,
-    }
-}
-
-fn staves_for(notation: DiffNotation) -> TrackStaves {
-    match notation {
-        DiffNotation::Tablature => TrackStaves::TAB_ONLY,
-        DiffNotation::Standard => TrackStaves::NOTATION_ONLY,
-        DiffNotation::Slash => TrackStaves::SLASH_ONLY,
+        span,
     }
 }
 
 /// Copies `song` down to the contiguous bars `start..=end`, with the title block cleared,
-/// and lays out `track` of it in `notation` as wide as the preview.
+/// and lays out `track` of it with `staves` as wide as the preview.
 fn range_layout(
     song: &Song,
     track: usize,
@@ -553,7 +648,7 @@ fn range_layout(
     end: usize,
     fonts: &Fonts,
     width: f32,
-    notation: DiffNotation,
+    staves: TrackStaves,
 ) -> Result<Arc<Layout>, String> {
     let count = song.measure_count();
     if start > end || end >= count || track >= song.track_count() {
@@ -592,9 +687,10 @@ fn range_layout(
         copyright: false,
         running_header: false,
         multi_bar_rests: false,
+        header: false,
         ignore_bars_per_system: true,
         notation: true,
-        track_staves: vec![(TrackIndex::new(track), staves_for(notation))],
+        track_staves: vec![(TrackIndex::new(track), staves)],
         ..LayoutOptions::default()
     };
     gscore_layout::layout_track(&copy, TrackIndex::new(track), &options, fonts)
@@ -602,41 +698,73 @@ fn range_layout(
         .map_err(|error| error.to_string())
 }
 
-fn note_line(prefix: &str, change: &NoteChange) -> Vec<String> {
+/// Whether a change line adds, removes or changes something (its colour and its count:
+/// GitHub counts a changed line as one removed and one added).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum LineKind {
+    /// Something new: counts +1.
+    Added,
+    /// Something gone: counts −1.
+    Removed,
+    /// Something different: counts −1 and +1.
+    Changed,
+}
+
+/// One readable line of a bar's changes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct ChangeLine {
+    /// What the line does.
+    pub(super) kind: LineKind,
+    /// The text.
+    pub(super) text: String,
+}
+
+impl ChangeLine {
+    fn new(kind: LineKind, text: String) -> Self {
+        ChangeLine { kind, text }
+    }
+}
+
+fn note_line(prefix: &str, change: &NoteChange) -> Vec<ChangeLine> {
+    let named = |string: &u8, description: &String| {
+        if description.is_empty() {
+            format!("string {string}")
+        } else {
+            description.clone()
+        }
+    };
     match change {
         NoteChange::Added {
             string,
             description,
             ..
-        } => vec![format!(
-            "{prefix}note added: {}",
-            if description.is_empty() {
-                format!("string {string}")
-            } else {
-                description.clone()
-            }
+        } => vec![ChangeLine::new(
+            LineKind::Added,
+            format!("{prefix}note added: {}", named(string, description)),
         )],
         NoteChange::Removed {
             string,
             description,
             ..
-        } => vec![format!(
-            "{prefix}note removed: {}",
-            if description.is_empty() {
-                format!("string {string}")
-            } else {
-                description.clone()
-            }
+        } => vec![ChangeLine::new(
+            LineKind::Removed,
+            format!("{prefix}note removed: {}", named(string, description)),
         )],
         NoteChange::Changed { string, fields } => fields
             .iter()
-            .map(|field| format!("{prefix}string {string}: {}", field_line(field)))
+            .map(|field| {
+                ChangeLine::new(
+                    LineKind::Changed,
+                    format!("{prefix}string {string}: {}", field_line(field)),
+                )
+            })
             .collect(),
     }
 }
 
-/// The readable lines of a bar's beat and note changes (also used by the change list).
-pub(super) fn change_lines(bar: &BarDiff) -> Vec<String> {
+/// The readable lines of a bar's beat and note changes (also used by the change list and
+/// the +/− counts).
+pub(super) fn change_lines(bar: &BarDiff) -> Vec<ChangeLine> {
     let mut lines = Vec::new();
     for voice in &bar.voices {
         let voice_prefix = if voice.voice == 0 {
@@ -652,12 +780,11 @@ pub(super) fn change_lines(bar: &BarDiff) -> Vec<String> {
                     notes,
                     ..
                 } => {
-                    lines.push(format!(
-                        "Beat {}: added {}",
-                        at.index.saturating_add(1),
-                        description
+                    let prefix = format!("{voice_prefix}Beat {}: ", at.index.saturating_add(1));
+                    lines.push(ChangeLine::new(
+                        LineKind::Added,
+                        format!("{prefix}added {description}"),
                     ));
-                    let prefix = format!("Beat {}: ", at.index.saturating_add(1));
                     for note in notes {
                         lines.extend(note_line(&prefix, note));
                     }
@@ -668,12 +795,11 @@ pub(super) fn change_lines(bar: &BarDiff) -> Vec<String> {
                     notes,
                     ..
                 } => {
-                    lines.push(format!(
-                        "Beat {}: removed {}",
-                        at.index.saturating_add(1),
-                        description
+                    let prefix = format!("{voice_prefix}Beat {}: ", at.index.saturating_add(1));
+                    lines.push(ChangeLine::new(
+                        LineKind::Removed,
+                        format!("{prefix}removed {description}"),
                     ));
-                    let prefix = format!("Beat {}: ", at.index.saturating_add(1));
                     for note in notes {
                         lines.extend(note_line(&prefix, note));
                     }
@@ -681,20 +807,29 @@ pub(super) fn change_lines(bar: &BarDiff) -> Vec<String> {
                 BeatChange::Changed { at, beat, notes } => {
                     let prefix = format!("{voice_prefix}Beat {}: ", at.index.saturating_add(1));
                     for field in beat {
-                        lines.push(format!("{prefix}{}", field_line(field)));
+                        lines.push(ChangeLine::new(
+                            LineKind::Changed,
+                            format!("{prefix}{}", field_line(field)),
+                        ));
                     }
                     for note in notes {
                         lines.extend(note_line(&prefix, note));
                     }
                     if beat.is_empty() && notes.is_empty() {
-                        lines.push(format!("{prefix}changed"));
+                        lines.push(ChangeLine::new(
+                            LineKind::Changed,
+                            format!("{prefix}changed"),
+                        ));
                     }
                 }
             }
         }
     }
     if bar.rhythm_changed {
-        lines.push("Rhythm changed".to_owned());
+        lines.push(ChangeLine::new(
+            LineKind::Changed,
+            "Rhythm changed".to_owned(),
+        ));
     }
     lines
 }
@@ -733,21 +868,6 @@ pub(super) fn show(
                     .unwrap_or_default();
                 for note in preview_notes {
                     ui.label(RichText::new(format!("\u{2022} {note}")).weak());
-                }
-                ui.horizontal_wrapped(|ui| {
-                    ui.label(RichText::new("Notation:").weak());
-                    for notation in DiffNotation::ALL {
-                        let selected = diff.notation == notation;
-                        if ui.selectable_label(selected, notation.label()).clicked() && !selected {
-                            diff.notation = notation;
-                            diff.preview = None;
-                        }
-                    }
-                });
-                if let Some(fonts) = fonts
-                    && diff.preview.is_none()
-                {
-                    ensure_preview(diff, new_song, fonts, ui.available_width());
                 }
                 if fonts.is_none() {
                     ui.label("The music font could not be loaded.");
@@ -827,12 +947,20 @@ fn side_section(
     };
     let scale = POINTS_PER_SPACE;
     let width = ui.available_width().max(80.0);
-    let top_units = layout
-        .places
-        .systems
-        .first()
-        .map_or(0.0, |system| (system.top - 2.5).max(0.0));
-    let height_units = (layout.height - top_units).max(5.0);
+    // Everything the layout draws, with half a space of room; without a span (nothing
+    // drawn) the staves' room from the first system.
+    let (top_units, bottom_units) = preview.span.map_or_else(
+        || {
+            let top = layout
+                .places
+                .systems
+                .first()
+                .map_or(0.0, |system| (system.top - 2.5).max(0.0));
+            (top, layout.height)
+        },
+        |(top, bottom)| ((top - 0.5).max(0.0), bottom + 0.5),
+    );
+    let height_units = (bottom_units - top_units).max(5.0);
     let height = (height_units * scale + 8.0).max(48.0);
     let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
     ui.ctx().accesskit_node_builder(response.id, |node| {
@@ -905,14 +1033,21 @@ fn side_section(
         let Some(rect) = rect else {
             continue;
         };
+        // Light washes with a thin edge, so the notes and fret numbers under them stay
+        // readable.
         let color = highlight.kind.color();
-        let (alpha, width) = match highlight.target {
-            HighlightTarget::Bar => (0.10, 1.0),
-            HighlightTarget::Beat { .. } => (0.24, 1.4),
-            HighlightTarget::String { .. } => (0.48, 1.8),
+        let (fill, edge) = match highlight.target {
+            HighlightTarget::Bar => (0.04, 0.30),
+            HighlightTarget::Beat { .. } => (0.10, 0.45),
+            HighlightTarget::String { .. } => (0.16, 0.70),
         };
         let r = to_screen(rect);
-        clip.rect_filled(r, 2.0, color.gamma_multiply(alpha));
-        clip.rect_stroke(r, 2.0, Stroke::new(width, color), egui::StrokeKind::Inside);
+        clip.rect_filled(r, 2.0, color.gamma_multiply(fill));
+        clip.rect_stroke(
+            r,
+            2.0,
+            Stroke::new(1.0, color.gamma_multiply(edge)),
+            egui::StrokeKind::Inside,
+        );
     }
 }

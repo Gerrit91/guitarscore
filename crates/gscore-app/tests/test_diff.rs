@@ -178,6 +178,10 @@ fn opening_a_diff_shows_the_grid_chosen_bar_and_sound_panel() {
     );
     assert!(info.summary.contains("bar"), "{}", info.summary);
     assert!(info.summary.contains("sound changed"), "{}", info.summary);
+    // GitHub-style counts of the change lines: the changed bar's added note, the inserted
+    // bar's lines, the removed bar's, the sound and track lines.
+    assert_eq!(info.counts, "+24 \u{2212}19");
+    assert!(!info.summary.contains("inserted"), "{}", info.summary);
     let document = harness.state().document().unwrap();
     assert!(document.is_read_only());
     assert!(!document.is_dirty());
@@ -329,15 +333,15 @@ fn the_change_list_navigates_to_bars_and_switches_notation() {
     let mut harness = diff_harness(old, new, None, false, false, Keymap::default());
     let start = harness.state().diff_info().unwrap();
     harness.get_by_label_contains("Changes");
-    // An inserted bar in the right-hand list jumps to it.
+    // The inserted bar (bar 5, only additions) in the right-hand list jumps to it.
     let inserted = harness
-        .query_all_by_label_contains("\u{00b7} inserted")
+        .query_all_by_label("bar 5 +13")
         .next()
         .expect("the inserted bar in the change list");
     inserted.scroll_to_me();
     harness.run();
     harness
-        .query_all_by_label_contains("\u{00b7} inserted")
+        .query_all_by_label("bar 5 +13")
         .next()
         .expect("the inserted bar in the change list")
         .click();
@@ -346,11 +350,21 @@ fn the_change_list_navigates_to_bars_and_switches_notation() {
     assert_ne!(after.selected_bar, start.selected_bar);
     // The old side has context around the insertion instead of the missing bar.
     harness.get_by_label_contains("Selected bar is not in the old version");
-    // The chosen bar's notation can be switched.
-    for label in ["Standard notation", "Slash notation", "Tablature"] {
+    // The staves switch on and off like a track's, and the last one cannot go.
+    assert_eq!(harness.state().diff_info().unwrap().notation, "Tablature");
+    for (label, shown) in [
+        ("Standard notation", "Standard notation + Tablature"),
+        (
+            "Slash notation",
+            "Standard notation + Tablature + Slash notation",
+        ),
+        ("Tablature", "Standard notation + Slash notation"),
+        ("Standard notation", "Slash notation"),
+        ("Slash notation", "Slash notation"),
+    ] {
         harness.get_by_label(label).click();
         harness.run();
-        assert_eq!(harness.state().diff_info().unwrap().notation, label);
+        assert_eq!(harness.state().diff_info().unwrap().notation, shown);
         harness.get_by_label("Old bar preview");
         harness.get_by_label("New bar preview");
     }
@@ -398,5 +412,25 @@ fn the_diff_view_matches_its_snapshot() {
         Keymap::default(),
     );
     harness.snapshot("diff_view");
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn the_diff_view_with_standard_notation_matches_its_snapshot() {
+    // Standard notation above the tab: notes below the staff stay in the preview, and the
+    // changed note is marked on its beat in the notation and on its string in the tab.
+    let _gpu = common::lock_gpu();
+    let (old, new, dir) = diff_pair("snapshot-notation");
+    let mut harness = diff_harness(
+        old,
+        new,
+        Some(("before".to_owned(), "after".to_owned())),
+        false,
+        true,
+        Keymap::default(),
+    );
+    harness.get_by_label("Standard notation").click();
+    harness.run();
+    harness.snapshot("diff_view_notation");
     std::fs::remove_dir_all(dir).ok();
 }

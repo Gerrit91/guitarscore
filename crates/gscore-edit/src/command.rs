@@ -46,7 +46,7 @@ pub enum Command {
         /// The fret.
         fret: Fret,
     },
-    /// Remove the note on one string of a beat.
+    /// Remove the note on one string of a beat, with the notes tied to it.
     ClearNote {
         /// The beat.
         at: BeatPosition,
@@ -1940,7 +1940,8 @@ impl Command {
     pub fn apply(&self, song: &mut Song) -> Result<Change, ModelError> {
         match self {
             Command::SetFret { at, string, fret } => song.set_note(*at, *string, *fret),
-            Command::ClearNote { at, string } => song.clear_note(*at, *string),
+            // The notes tied to it go too: they only held it.
+            Command::ClearNote { at, string } => song.clear_note_and_ties(*at, *string),
             Command::SetDuration { at, duration } => song.set_duration(*at, *duration),
             Command::InsertBeat { at, duration } => song.insert_beat(*at, *duration),
             Command::DeleteBeat { at } => song.delete_beat(*at),

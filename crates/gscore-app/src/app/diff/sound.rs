@@ -8,9 +8,8 @@ use gscore_sound_state::diff::{BlockChange, BlockChangeKind};
 
 use super::field_line;
 
-const ADDED: Color32 = Color32::from_rgb(0x63, 0xC2, 0x86);
-const REMOVED: Color32 = Color32::from_rgb(0xE5, 0x70, 0x69);
-const CHANGED: Color32 = Color32::from_rgb(0xE6, 0xAE, 0x4B);
+const ADDED: Color32 = super::count::PLUS;
+const REMOVED: Color32 = super::count::MINUS;
 
 fn slot_prefix(slot: Option<usize>) -> String {
     slot.map_or_else(String::new, |slot| format!("Slot {slot}: "))
@@ -18,7 +17,7 @@ fn slot_prefix(slot: Option<usize>) -> String {
 
 /// The lines describing one block change: the first is the coloured summary, the rest
 /// are the knob changes.
-fn block_lines(block: &BlockChange) -> (String, Color32, Vec<String>) {
+fn block_lines(block: &BlockChange) -> (String, Option<Color32>, Vec<String>) {
     let slot = slot_prefix(block.slot);
     match block.kind {
         BlockChangeKind::Added => {
@@ -27,7 +26,7 @@ fn block_lines(block: &BlockChange) -> (String, Color32, Vec<String>) {
                 .iter()
                 .map(|change| format!("{}: {}", change.what, change.after))
                 .collect();
-            (format!("{slot}{} added", block.label), ADDED, details)
+            (format!("{slot}{} added", block.label), Some(ADDED), details)
         }
         BlockChangeKind::Removed => {
             let details = block
@@ -35,22 +34,30 @@ fn block_lines(block: &BlockChange) -> (String, Color32, Vec<String>) {
                 .iter()
                 .map(|change| format!("{}: {}", change.what, change.before))
                 .collect();
-            (format!("{slot}{} removed", block.label), REMOVED, details)
+            (
+                format!("{slot}{} removed", block.label),
+                Some(REMOVED),
+                details,
+            )
         }
         BlockChangeKind::Replaced => {
             let details = block.changes.iter().map(field_line).collect();
-            (format!("{slot}{} replaced", block.label), CHANGED, details)
+            (format!("{slot}{} replaced", block.label), None, details)
         }
         BlockChangeKind::Changed => {
             let details = block.changes.iter().map(field_line).collect();
-            (format!("{slot}{} changed", block.label), CHANGED, details)
+            (format!("{slot}{} changed", block.label), None, details)
         }
     }
 }
 
 fn show_block(ui: &mut egui::Ui, block: &BlockChange) {
     let (headline, color, details) = block_lines(block);
-    ui.label(RichText::new(format!("\u{2022} {headline}")).color(color));
+    let text = RichText::new(format!("\u{2022} {headline}"));
+    ui.label(match color {
+        Some(color) => text.color(color),
+        None => text,
+    });
     for detail in details {
         ui.label(RichText::new(format!("      {detail}")).weak());
     }
@@ -92,10 +99,7 @@ pub(super) fn show(ui: &mut egui::Ui, sound: &SoundDiff) {
                     ui.label(RichText::new("\u{2022} Track removed").color(REMOVED));
                 }
                 if track.unreadable {
-                    ui.label(
-                        RichText::new("\u{2022} GuitarScore sound settings unreadable")
-                            .color(CHANGED),
-                    );
+                    ui.label("\u{2022} GuitarScore sound settings unreadable");
                 }
                 if let Some(tone) = &track.tone_name {
                     ui.label(format!("\u{2022} Tone: {tone}"));

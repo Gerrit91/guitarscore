@@ -209,7 +209,11 @@ pub(crate) fn layout_with(
         .filter(|part| part.staff.get() == 0)
         .map(|part| part.view)
         .collect();
-    let (header_end, header_texts, mut marks) = header::draw(song, &views, &top.ctx, &mut ops)?;
+    let (header_end, header_texts, mut marks) = if top.ctx.options.header {
+        header::draw(song, &views, &top.ctx, &mut ops)?
+    } else {
+        (top.ctx.options.margin_top, Vec::new(), Vec::new())
+    };
 
     let keys: Vec<i8> = (0..count)
         .map(|index| {

@@ -9,47 +9,19 @@
 
 mod bar;
 mod changes;
+mod count;
 mod grid;
 mod sound;
 
-use egui::{Color32, RichText};
+use egui::RichText;
 use gscore_edit::ActionId;
 use gscore_model::diff::{BarDiff, BarPair, SongDiff, TrackDiff};
-use gscore_model::{FieldChange, Song};
+use gscore_model::{FieldChange, Song, TrackStaves};
 use gscore_sound_state::SoundDiff;
 
 use super::GuitarScoreApp;
+use super::icons::Icon;
 use super::style;
-
-/// How the chosen bar's old and new previews are drawn.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(super) enum DiffNotation {
-    /// Tablature only (compact, the default).
-    #[default]
-    Tablature,
-    /// Standard notation only.
-    Standard,
-    /// Slash notation only.
-    Slash,
-}
-
-impl DiffNotation {
-    /// Every choice, in button order.
-    pub(super) const ALL: [DiffNotation; 3] = [
-        DiffNotation::Tablature,
-        DiffNotation::Standard,
-        DiffNotation::Slash,
-    ];
-
-    /// The button label.
-    pub(super) fn label(self) -> &'static str {
-        match self {
-            DiffNotation::Tablature => "Tablature",
-            DiffNotation::Standard => "Standard notation",
-            DiffNotation::Slash => "Slash notation",
-        }
-    }
-}
 
 /// What the grid, the header and the keys ask the diff tab to do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -118,10 +90,14 @@ pub(super) struct DiffTab {
     pub(super) selected_bar: usize,
     /// The chosen track (index into `song_diff.tracks`).
     pub(super) selected_track: usize,
-    /// How the chosen bar's previews are drawn.
-    pub(super) notation: DiffNotation,
+    /// The staves the chosen bar's previews show (standard notation, tablature, slash
+    /// notation: switched on and off like a track's, at least one on).
+    pub(super) staves: TrackStaves,
     /// Aligned bar columns that are not `Same`.
     changes: Vec<usize>,
+    /// The chosen bar changed since the grid last drew: it scrolls the bar into view
+    /// (a bar chosen in the Changes panel or by Next change may be off screen).
+    pub(super) reveal_bar: std::cell::Cell<bool>,
     /// The chosen bar's old/new preview, cached for the bar, track and width it was made.
     preview: Option<bar::BarPreview>,
 }
@@ -149,9 +125,10 @@ impl DiffTab {
             sound_diff,
             selected_bar,
             selected_track: 0,
-            notation: DiffNotation::default(),
+            staves: TrackStaves::TAB_ONLY,
             changes,
             preview: None,
+            reveal_bar: std::cell::Cell::new(true),
         };
         let tracks = tab.song_diff.tracks.len();
         tab.selected_track = tab.selected_track.clamp(0, tracks.saturating_sub(1));
@@ -232,6 +209,7 @@ impl DiffTab {
             return;
         }
         self.selected_bar = column.min(count.saturating_sub(1));
+        self.reveal_bar.set(true);
         self.choose_changed_track();
     }
 
@@ -265,6 +243,7 @@ impl DiffTab {
                 .unwrap_or_else(|| self.changes.last().copied().unwrap_or(self.selected_bar))
         };
         self.selected_bar = next;
+        self.reveal_bar.set(true);
         self.choose_changed_track();
     }
 
@@ -315,37 +294,18 @@ fn sound_has_changes(sound: &SoundDiff) -> bool {
         })
 }
 
-/// The header's one-line summary of the music and sound differences.
+/// The header's one-line summary of the music and sound differences (after the +/−
+/// counts).
 pub(super) fn summarize(song: &SongDiff, sound: &SoundDiff) -> String {
-    let mut changed = 0_usize;
-    let mut inserted = 0_usize;
-    let mut removed = 0_usize;
-    for pair in song.bars.iter() {
-        match BarStatus::of(*pair) {
-            BarStatus::Same => {}
-            BarStatus::Changed => changed += 1,
-            BarStatus::Inserted => inserted += 1,
-            BarStatus::Removed => removed += 1,
-        }
-    }
+    // The bars as one number: the +/− counts in front of the summary say what changed.
+    let bars = song
+        .bars
+        .iter()
+        .filter(|pair| BarStatus::of(**pair).is_change())
+        .count();
     let mut parts: Vec<String> = Vec::new();
-    if changed > 0 {
-        parts.push(format!(
-            "{changed} bar{} changed",
-            if changed == 1 { "" } else { "s" }
-        ));
-    }
-    if inserted > 0 {
-        parts.push(format!(
-            "{inserted} bar{} inserted",
-            if inserted == 1 { "" } else { "s" }
-        ));
-    }
-    if removed > 0 {
-        parts.push(format!(
-            "{removed} bar{} removed",
-            if removed == 1 { "" } else { "s" }
-        ));
+    if bars > 0 {
+        parts.push(format!("{bars} bar{}", if bars == 1 { "" } else { "s" }));
     }
     let mut tracks_added = 0_usize;
     let mut tracks_removed = 0_usize;
@@ -485,10 +445,11 @@ impl GuitarScoreApp {
             labels: diff.labels.clone(),
             selected_bar: diff.selected_bar,
             selected_track: diff.selected_track,
-            notation: diff.notation.label().to_owned(),
+            notation: staves_label(diff.staves),
             bar_count: diff.bar_count(),
             changed_bars: diff.changes.len(),
             summary: diff.summary(),
+            counts: count::total(diff).text(),
         })
     }
 
@@ -513,44 +474,37 @@ impl GuitarScoreApp {
         let mut actions = Vec::new();
 
         egui::Panel::top("diff_header")
-            .frame(style::panel_frame(ctx))
+            .frame(style::panel_frame(ctx).inner_margin(egui::Margin::symmetric(12, 6)))
             .show(ui, |ui| {
-                ui.add_space(4.0);
-                ui.horizontal_wrapped(|ui| {
+                ui.horizontal(|ui| {
                     ui.label(RichText::new(diff.title()).strong());
                     ui.add_space(8.0);
                     ui.label(RichText::new("Read-only").weak());
-                    ui.add_space(8.0);
-                    let has_changes = diff.has_bar_changes();
-                    if ui
-                        .add_enabled(
+                    ui.add_space(12.0);
+                    staff_switches(ui, diff);
+                    // On the right: the +/− counts of the whole diff, then the steps
+                    // through the changed bars (right to left, so Next is outermost).
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.spacing_mut().item_spacing.x = 6.0;
+                        let has_changes = diff.has_bar_changes();
+                        if step_button(ui, Icon::Redo, "Next change", &key_next, has_changes) {
+                            actions.push(DiffAction::StepChange(true));
+                        }
+                        if step_button(
+                            ui,
+                            Icon::Undo,
+                            "Previous change",
+                            &key_previous,
                             has_changes,
-                            egui::Button::new("Previous change").shortcut_text(key_previous),
-                        )
-                        .on_disabled_hover_text("No changed bars")
-                        .clicked()
-                    {
-                        actions.push(DiffAction::StepChange(false));
-                    }
-                    if ui
-                        .add_enabled(
-                            has_changes,
-                            egui::Button::new("Next change").shortcut_text(key_next),
-                        )
-                        .on_disabled_hover_text("No changed bars")
-                        .clicked()
-                    {
-                        actions.push(DiffAction::StepChange(true));
-                    }
+                        ) {
+                            actions.push(DiffAction::StepChange(false));
+                        }
+                        ui.add_space(10.0);
+                        // This row runs right to left: the counts' last part first.
+                        count::total(diff).show_right_to_left(ui, true);
+                    });
                 });
-                ui.horizontal_wrapped(|ui| {
-                    ui.label(diff.summary());
-                    ui.add_space(10.0);
-                    legend_swatch(ui, Color32::from_rgb(0xF2, 0xB2, 0x1B), "changed");
-                    legend_swatch(ui, Color32::from_rgb(0x2E, 0xA0, 0x43), "inserted");
-                    legend_swatch(ui, Color32::from_rgb(0xD1, 0x3A, 0x43), "removed");
-                });
-                ui.add_space(4.0);
+                ui.label(diff.summary());
             });
         for action in actions.drain(..) {
             diff.apply(action);
@@ -590,11 +544,94 @@ impl GuitarScoreApp {
     }
 }
 
-/// A small coloured square and label in the header's change legend.
-fn legend_swatch(ui: &mut egui::Ui, color: Color32, label: &str) {
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(9.0, 9.0), egui::Sense::hover());
-    ui.painter().rect_filled(rect, 1.5, color);
-    ui.label(RichText::new(label).weak().size(11.0));
+/// A header button with an icon before its text and the keymap's shortcut after it; true
+/// when clicked.
+fn step_button(ui: &mut egui::Ui, icon: Icon, text: &str, key: &str, enabled: bool) -> bool {
+    const ICON: f32 = 14.0;
+    let button = egui::Button::new(format!("      {text}")).shortcut_text(key);
+    let response = ui
+        .add_enabled(enabled, button)
+        .on_disabled_hover_text("No changed bars");
+    // The spaces only make room for the icon; screen readers get the words and the key.
+    ui.ctx().accesskit_node_builder(response.id, |node| {
+        node.set_label(format!("{text} {key}"));
+    });
+    let color = if enabled {
+        ui.style().interact(&response).fg_stroke.color
+    } else {
+        ui.visuals().weak_text_color()
+    };
+    let rect = egui::Rect::from_center_size(
+        egui::pos2(
+            response.rect.left() + ui.spacing().button_padding.x + ICON / 2.0,
+            response.rect.center().y,
+        ),
+        egui::vec2(ICON, ICON),
+    );
+    super::icons::paint(ui.painter(), rect, color, icon);
+    response.clicked()
+}
+
+/// The preview's staves as the app's own staff tiles: standard notation, tablature and
+/// slash notation, each switched on and off, at least one always on.
+fn staff_switches(ui: &mut egui::Ui, diff: &mut DiffTab) {
+    use super::track_panel::look::{NOTATION_FACE, SLASH_FACE, TABLATURE_FACE};
+    let staves = diff.staves;
+    let count = staves.count();
+    ui.spacing_mut().item_spacing.x = 2.0;
+    for (face, label, tip, on, toggle) in [
+        (
+            NOTATION_FACE,
+            "Standard notation",
+            "Show standard notation",
+            staves.notation(),
+            TrackStaves::with_notation as fn(TrackStaves, bool) -> TrackStaves,
+        ),
+        (
+            TABLATURE_FACE,
+            "Tablature",
+            "Show the tablature",
+            staves.tablature(),
+            TrackStaves::with_tablature,
+        ),
+        (
+            SLASH_FACE,
+            "Slash notation",
+            "Show rhythm slashes instead of pitches",
+            staves.slash(),
+            TrackStaves::with_slash,
+        ),
+    ] {
+        let last_one = on && count == 1;
+        let tip = if last_one {
+            format!("{tip}\nAt least one staff must stay on")
+        } else {
+            tip.to_owned()
+        };
+        let response = super::tiles::tile(ui, face, on, !last_one, label, &tip);
+        if response.clicked() && !last_one {
+            let next = toggle(staves, !on);
+            if next != staves {
+                diff.staves = next;
+                diff.clear_preview();
+            }
+        }
+    }
+}
+
+/// The staves shown, for inspection and tests ("Standard notation + Tablature").
+fn staves_label(staves: TrackStaves) -> String {
+    let mut parts = Vec::new();
+    if staves.notation() {
+        parts.push("Standard notation");
+    }
+    if staves.tablature() {
+        parts.push("Tablature");
+    }
+    if staves.slash() {
+        parts.push("Slash notation");
+    }
+    parts.join(" + ")
 }
 
 /// A read-only snapshot of a diff tab's state, for tests and inspection.
@@ -608,7 +645,7 @@ pub struct DiffInfo {
     pub selected_bar: usize,
     /// The chosen track (index into `SongDiff::tracks`).
     pub selected_track: usize,
-    /// The preview's notation ("Tablature", "Standard notation" or "Slash notation").
+    /// The staves the preview shows ("Standard notation + Tablature", ...).
     pub notation: String,
     /// How many aligned bar columns there are.
     pub bar_count: usize,
@@ -616,6 +653,8 @@ pub struct DiffInfo {
     pub changed_bars: usize,
     /// The one-line summary.
     pub summary: String,
+    /// The "+N −M" line counts.
+    pub counts: String,
 }
 
 #[cfg(test)]

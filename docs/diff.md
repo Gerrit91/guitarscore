@@ -156,9 +156,12 @@ that cannot be read shows a notice and opens no tab. A diff tab is never a recen
 never enters the recovery journal, and closing it never asks about unsaved changes.
 
 The diff tab is read-only: edits, saving, playback and recovery ignore or refuse it, and
-closing it leaves both songs unchanged. Its header shows the labels, a summary of changed,
-inserted and removed bars, tracks and sound, a read-only badge, a colour legend, and
-Previous change / Next change buttons. By default those buttons are `Shift+F8` / `F8`;
+closing it leaves both songs unchanged. Its header shows the labels, a read-only badge, the
+staff switches of the bar preview, and on the right the GitHub-style counts of the change
+lines (`+N` green, `−M` red: an added line +1, a removed line −1, a changed line both; every
+line of an inserted bar counts as added, of a removed bar as removed) and Previous change /
+Next change buttons; below, a summary (how many bars, tracks changed or added, layout and
+sound). By default the buttons are `Shift+F8` / `F8`;
 like every shortcut they are looked up from the keymap, so a rebinding in Settings ›
 Editor shows at once.
 
@@ -169,18 +172,23 @@ one) and click Compare.
 - **Song grid:** columns are the aligned bars of the diff; each matched track has an old
   row and a new row, an added track only a new row and a removed track only an old row.
   An inserted or removed bar is a gap on the missing side. Unchanged bars are dimmed
-  (their track colours blended into the grid background) while changed rows are bright
-  (changed: amber, inserted/added: green, removed: red with a light outline), so changes
-  stand out; the ruler names bars by the new number with the old in brackets when
-  different. Clicking a column selects the bar, clicking a row selects the track.
+  (their track colours blended into the grid background) while changes are bright, as in a
+  code diff: a changed bar is red on its old row and green on its new row, an inserted bar
+  green, a removed one red. The ruler names bars by the new number with the old below when
+  different (an inserted bar's number green, a removed one's red; a changed bar's mark half
+  red, half green). Clicking a column selects the bar, clicking a row selects the track; a
+  bar chosen elsewhere (Changes panel, Next change) scrolls into view.
 - **Changes panel:** the right-hand panel lists every change, grouped into clickable bars
-  (with per-track beat/note changes and header changes), song and layout changes, track
+  (each with its `+N −M`, then per-track beat/note changes and header changes), song and layout changes, track
   changes and sound switches, then the decoded sound differences per track (simple fields,
   chain blocks with slot and knob changes, added/removed tones, buses and master chain).
   Clicking a changed bar (or a track line or sound switch) jumps to that bar and track.
 - **Chosen bar:** the selected track's bar is shown old above new with the bars before and
-  after as context, laid out as compact tablature (switch between **Tablature**, **Standard
-  notation** and **Slash notation**). A bar missing on one side shows the surrounding
+  after as context, tablature by default; the header's staff tiles (the track panel's)
+  switch standard notation, tablature and slash notation on and off, at least one stays
+  on. The preview is as tall as everything drawn (notes on ledger lines included). A
+  changed note is boxed on its tab string; in standard and slash notation, which have no
+  strings, its beat column is marked. A bar missing on one side shows the surrounding
   context and a note saying so. Changes are coloured like a code diff: additions green,
   removals red, the old value of a modification darker red and the new value darker green;
   the selected bar is outlined. The bar's beat and note changes and any bar-header changes

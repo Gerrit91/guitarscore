@@ -378,6 +378,68 @@ impl Song {
         }
     }
 
+    /// Removes the note on `string` of the beat at `at` together with the notes tied to it
+    /// (the held rest of that note, later on the same string in the same voice, across
+    /// barlines). Without the note they would hold nothing. Each beat left without a note
+    /// becomes a rest; one undo brings them all back.
+    pub fn clear_note_and_ties(
+        &mut self,
+        at: BeatPosition,
+        string: StringNumber,
+    ) -> Result<Change, ModelError> {
+        let tied = self.ties_after(at, string);
+        let mut changes = vec![self.clear_note(at, string)?];
+        for position in tied {
+            match self.clear_note(position, string) {
+                Ok(change) => changes.push(change),
+                Err(error) => {
+                    self.undo_all(&changes);
+                    return Err(error);
+                }
+            }
+        }
+        Ok(Change::batch(changes))
+    }
+
+    /// The beats after `at` whose note on `string` is tied back to it: walking forward in
+    /// the voice until the first note on that string that is not a tie. Beats that do not
+    /// play the string (a chord on other strings, a rest) are passed over, as
+    /// [`Self::filled_ties_before`] passes over them backwards.
+    fn ties_after(&self, at: BeatPosition, string: StringNumber) -> Vec<BeatPosition> {
+        let Some(staff) = self.staff(at.track, at.staff) else {
+            return Vec::new();
+        };
+        let mut found = Vec::new();
+        let mut measure = at.measure.get();
+        let mut from = at.beat.get().saturating_add(1);
+        while let Some(view) = staff.measure(MeasureIndex::new(measure)) {
+            if let Some(voice) = view.voice(at.voice) {
+                for index in from..voice.beats().len() {
+                    let Some(beat) = voice.beat(BeatIndex::new(index)) else {
+                        continue;
+                    };
+                    let Some(note) = beat
+                        .notes()
+                        .find(|note| note.string().ok().is_some_and(|found| found == string))
+                    else {
+                        continue;
+                    };
+                    if note.kind() != NoteKind::Tie {
+                        return found;
+                    }
+                    found.push(BeatPosition {
+                        measure: MeasureIndex::new(measure),
+                        beat: BeatIndex::new(index),
+                        ..at
+                    });
+                }
+            }
+            measure = measure.saturating_add(1);
+            from = 0;
+        }
+        found
+    }
+
     /// Removes every tie of the beat, each back to the rests its own tie action filled.
     fn remove_beat_tie(&mut self, at: BeatPosition) -> Result<Change, ModelError> {
         let strings: Vec<StringNumber> = self

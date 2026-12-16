@@ -22,8 +22,6 @@ const LABEL_WIDTH: f32 = 190.0;
 const ADDED: Color32 = Color32::from_rgb(0x2E, 0xA0, 0x43);
 /// Colour of a removed bar.
 const REMOVED: Color32 = Color32::from_rgb(0xD1, 0x3A, 0x43);
-/// Colour of a changed bar.
-const CHANGED: Color32 = Color32::from_rgb(0xF2, 0xB2, 0x1B);
 /// The faint mark of a gap (a bar only on the other side).
 const GAP: Color32 = Color32::from_rgb(0x3A, 0x3D, 0x43);
 
@@ -267,23 +265,29 @@ fn dim(color: Color32, background: Color32, color_percent: u32) -> Color32 {
 }
 
 /// The colour of a status cell: unchanged bars are dimmed into the grid background so
-/// changed, inserted and removed bars stand out.
-fn status_color(status: BarStatus, track_color: Color32, background: Color32) -> Color32 {
-    match status {
-        BarStatus::Same => dim(track_color, background, 30),
-        BarStatus::Changed => CHANGED,
-        BarStatus::Inserted => ADDED,
-        BarStatus::Removed => REMOVED,
+/// the changes stand out. As in a code diff, a changed bar is red on its old row (the
+/// version that went) and green on its new row (the one that came).
+fn status_color(
+    status: BarStatus,
+    side: Side,
+    track_color: Color32,
+    background: Color32,
+) -> Color32 {
+    match (status, side) {
+        (BarStatus::Same, _) => dim(track_color, background, 30),
+        (BarStatus::Inserted, _) | (BarStatus::Changed, Side::New) => ADDED,
+        (BarStatus::Removed, _) | (BarStatus::Changed, Side::Old) => REMOVED,
     }
 }
 
-/// The colour of a column's status mark in the ruler.
-pub(super) fn status_mark_color(status: BarStatus) -> Option<Color32> {
+/// The colours of a column's status mark in the ruler, left half and right half: a changed
+/// bar is half red, half green.
+fn status_mark_colors(status: BarStatus) -> Option<(Color32, Color32)> {
     match status {
         BarStatus::Same => None,
-        BarStatus::Changed => Some(CHANGED),
-        BarStatus::Inserted => Some(ADDED),
-        BarStatus::Removed => Some(REMOVED),
+        BarStatus::Changed => Some((REMOVED, ADDED)),
+        BarStatus::Inserted => Some((ADDED, ADDED)),
+        BarStatus::Removed => Some((REMOVED, REMOVED)),
     }
 }
 
@@ -366,6 +370,15 @@ pub(super) fn show(
                 ),
             );
             painter.rect_filled(selected, 0.0, style::TOKENS.accent.gamma_multiply(0.13));
+            // Bring a newly chosen bar into view (only scrolls when it is off screen),
+            // with the track names' column kept clear of it.
+            if diff.reveal_bar.replace(false) {
+                let reveal = Rect::from_min_max(
+                    pos2(selected.left() - LABEL_WIDTH, selected.top()),
+                    pos2(selected.right() + mw, selected.top() + RULER_HEIGHT),
+                );
+                ui.scroll_to_rect(reveal, None);
+            }
         }
 
         // Row stripes.
@@ -395,7 +408,7 @@ pub(super) fn show(
                 );
                 match cell_status(diff, row, column, pair) {
                     Some(status) => {
-                        let color = status_color(status, row.color, tokens.grid);
+                        let color = status_color(status, row.side, row.color, tokens.grid);
                         if cell_has_notes(row, column, old_song, new_song, diff) {
                             painter.rect_filled(cell, 2.0, color);
                             if status != BarStatus::Same {
@@ -455,18 +468,32 @@ pub(super) fn show(
             };
             let status = BarStatus::of(pair);
             let left = matrix_left + column as f32 * mw;
-            let strip_color = status_mark_color(status);
-            if let Some(color) = strip_color {
+            let strip = status_mark_colors(status);
+            if let Some((first, second)) = strip {
+                let middle = left + mw / 2.0;
                 painter.rect_filled(
                     Rect::from_min_max(
                         pos2(left + 2.0, rect.top() + 1.0),
+                        pos2(middle, rect.top() + 5.0),
+                    ),
+                    1.0,
+                    first,
+                );
+                painter.rect_filled(
+                    Rect::from_min_max(
+                        pos2(middle, rect.top() + 1.0),
                         pos2(left + mw - 2.0, rect.top() + 5.0),
                     ),
                     1.0,
-                    color,
+                    second,
                 );
             }
-            let color = strip_color.unwrap_or(visuals.weak_text_color());
+            // An inserted bar's number in green, a removed one's in red; the rest plain.
+            let color = match status {
+                BarStatus::Inserted => ADDED,
+                BarStatus::Removed => REMOVED,
+                BarStatus::Same | BarStatus::Changed => visuals.weak_text_color(),
+            };
             let font = FontId::monospace(9.0);
             match pair {
                 BarPair::Same { old, new } | BarPair::Changed { old, new } => {
@@ -492,7 +519,7 @@ pub(super) fn show(
                     painter.text(
                         pos2(left + mw / 2.0, rect.top() + 14.0),
                         Align2::CENTER_CENTER,
-                        format!("+{}", new.saturating_add(1)),
+                        new.saturating_add(1).to_string(),
                         font,
                         color,
                     );
@@ -501,7 +528,7 @@ pub(super) fn show(
                     painter.text(
                         pos2(left + mw / 2.0, rect.top() + 14.0),
                         Align2::CENTER_CENTER,
-                        format!("\u{2212}{}", old.saturating_add(1)),
+                        old.saturating_add(1).to_string(),
                         font,
                         color,
                     );
