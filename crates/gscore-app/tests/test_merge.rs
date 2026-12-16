@@ -369,3 +369,43 @@ fn the_keys_step_through_the_conflicts_and_take_a_side() {
     assert_eq!(harness.state().merge_info().unwrap().chosen, 0);
     std::fs::remove_dir_all(dir).ok();
 }
+
+#[test]
+fn the_grid_scrolls_to_the_chosen_conflict_in_a_long_song() {
+    // A song of 90 bars, both sides changing bar 80 differently.
+    let dir = temp_dir("long");
+    let paths: Vec<PathBuf> = ["base.gp", "mine.gp", "theirs.gp", "merged.gp"]
+        .iter()
+        .map(|name| dir.join(name))
+        .collect();
+    let mut base = load(&testdata("basic/ornaments.gp"));
+    while base.measure_count() < 90 {
+        let end = MeasureIndex::new(base.measure_count());
+        let _ = base.insert_measure(end).unwrap();
+    }
+    write_song(&paths[0], &base);
+    let mut mine = base.clone();
+    edit_fret(&mut mine, 79, 5);
+    write_song(&paths[1], &mine);
+    let mut theirs = base.clone();
+    edit_fret(&mut theirs, 79, 9);
+    write_song(&paths[2], &theirs);
+    let mut harness = merge_harness(
+        paths[0].clone(),
+        paths[1].clone(),
+        paths[2].clone(),
+        paths[3].clone(),
+    );
+    harness.run();
+    let info = harness.state().merge_info().unwrap();
+    assert_eq!(info.selected_bar, 79);
+    // Bar 80's column (200 points of track names, then 30 per bar) is on screen: the
+    // grid scrolled to it.
+    let column = 200.0 + 79.0 * 30.0 - info.grid_scroll;
+    assert!(
+        column > 200.0 && column + 30.0 < 1200.0,
+        "bar 80 at x {column} (scrolled {})",
+        info.grid_scroll
+    );
+    std::fs::remove_dir_all(dir).ok();
+}

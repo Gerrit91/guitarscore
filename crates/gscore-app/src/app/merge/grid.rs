@@ -63,7 +63,7 @@ pub(super) fn show(
     let visuals = ui.visuals().clone();
     let tokens = style::tokens(ui);
     ui.add_space(4.0);
-    egui::ScrollArea::both().auto_shrink(false).show(ui, |ui| {
+    let scrolled = egui::ScrollArea::both().auto_shrink(false).show(ui, |ui| {
         let (rect, response) = ui.allocate_exact_size(
             vec2(width.max(ui.available_width()), height),
             Sense::hover(),
@@ -103,6 +103,16 @@ pub(super) fn show(
                 ),
             );
             painter.rect_filled(selected, 0.0, style::TOKENS.accent.gamma_multiply(0.12));
+            // Bring the chosen conflict's bar and track into view (only scrolls when they
+            // are off screen), the track names' column kept clear of it.
+            if merge.reveal_bar.replace(false) {
+                let top = rows_top + merge.selected_track as f32 * ROW_HEIGHT;
+                let reveal = Rect::from_min_max(
+                    pos2(selected.left() - LABEL_WIDTH, top - RULER_HEIGHT),
+                    pos2(selected.right() + COLUMN_WIDTH, top + ROW_HEIGHT),
+                );
+                ui.scroll_to_rect(reveal, None);
+            }
         }
         for row in 0..tracks {
             if row % 2 == 1 {
@@ -324,4 +334,5 @@ pub(super) fn show(
             }
         }
     });
+    merge.grid_scroll.set(scrolled.state.offset().x);
 }

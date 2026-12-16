@@ -65,6 +65,10 @@ pub(super) struct MergeTab {
     pub(super) chosen: usize,
     /// The chosen row changed by a key: the table scrolls it into view.
     pub(super) reveal_row: Cell<bool>,
+    /// The chosen conflict changed: the grid scrolls its bar and track into view.
+    pub(super) reveal_bar: Cell<bool>,
+    /// How far the grid is scrolled to the right (for tests).
+    pub(super) grid_scroll: Cell<f32>,
     /// The staves the previews show.
     pub(super) staves: TrackStaves,
     /// Whether the grid of the merged song is shown at the bottom.
@@ -106,6 +110,8 @@ impl MergeTab {
             selected_track: 0,
             chosen: 0,
             reveal_row: Cell::new(false),
+            reveal_bar: Cell::new(true),
+            grid_scroll: Cell::new(0.0),
             staves: TrackStaves::TAB_ONLY,
             grid_shown: true,
             revision: 0,
@@ -160,6 +166,7 @@ impl MergeTab {
     /// Chooses row `row` of the table, and its bar and track in the grid.
     fn select(&mut self, row: usize) {
         self.chosen = row.min(self.conflicts.len().saturating_sub(1));
+        self.reveal_bar.set(true);
         if let Some(conflict) = self.conflicts.get(self.chosen) {
             if let Some(bar) = conflict.bar {
                 self.selected_bar = bar;
@@ -378,6 +385,7 @@ impl GuitarScoreApp {
             selected_bar: merge.selected_bar,
             selected_track: merge.selected_track,
             chosen: merge.chosen,
+            grid_scroll: merge.grid_scroll.get(),
         })
     }
 
@@ -550,7 +558,7 @@ impl GuitarScoreApp {
 }
 
 /// A read-only snapshot of a merge tab's state, for tests.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct MergeInfo {
     pub title: String,
     /// Where Save writes, or (not `output_chosen`) what Save as suggests.
@@ -565,4 +573,6 @@ pub struct MergeInfo {
     pub selected_track: usize,
     /// The chosen row of the conflicts table.
     pub chosen: usize,
+    /// How far the grid is scrolled to the right, in points.
+    pub grid_scroll: f32,
 }
