@@ -434,3 +434,76 @@ fn the_diff_view_with_standard_notation_matches_its_snapshot() {
     harness.snapshot("diff_view_notation");
     std::fs::remove_dir_all(dir).ok();
 }
+
+/// Sets string 1 of beat 1 of `measure` (zero-based) in track 1 to `fret`.
+fn set_fret(song: &mut Song, measure: usize, fret: u8) {
+    let _ = song
+        .set_note(
+            BeatPosition {
+                staff: StaffIndex::new(0),
+                track: TrackIndex::new(0),
+                measure: MeasureIndex::new(measure),
+                voice: VoiceIndex::new(0),
+                beat: BeatIndex::new(0),
+            },
+            StringNumber::new(1).unwrap(),
+            Fret::new(fret).unwrap(),
+        )
+        .unwrap();
+}
+
+fn plays_fret(song: &Song, measure: usize, fret: u8) -> bool {
+    song.beat(BeatPosition {
+        staff: StaffIndex::new(0),
+        track: TrackIndex::new(0),
+        measure: MeasureIndex::new(measure),
+        voice: VoiceIndex::new(0),
+        beat: BeatIndex::new(0),
+    })
+    .is_some_and(|beat| {
+        beat.notes()
+            .any(|note| note.fret().ok().map(|fret| fret.get()) == Some(fret))
+    })
+}
+
+#[test]
+fn a_diff_merges_into_a_song_open_in_another_tab() {
+    // Base: the test song. Theirs (the diff's new side) changes bar 3; mine (open in a tab)
+    // changes bar 1. Merging the diff into mine keeps both.
+    let dir = temp_dir("merge-into");
+    let old_path = dir.join("old.gp");
+    let new_path = dir.join("new.gp");
+    let mine_path = dir.join("mine.gp");
+    let base = load(&testdata("basic/ornaments.gp"));
+    write_song(&old_path, &base);
+    let mut theirs = base.clone();
+    set_fret(&mut theirs, 2, 7);
+    write_song(&new_path, &theirs);
+    let mut mine = base.clone();
+    set_fret(&mut mine, 0, 5);
+    write_song(&mine_path, &mine);
+
+    let opened = mine_path.clone();
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1200.0, 800.0))
+        .build_eframe(move |cc| GuitarScoreApp::new(&cc.egui_ctx, Some(opened.clone())));
+    wait_until_idle(&mut harness);
+    let ctx = harness.ctx.clone();
+    harness
+        .state_mut()
+        .open_diff(old_path.clone(), new_path.clone(), None, &ctx);
+    wait_until_idle(&mut harness);
+    assert!(harness.state().is_diff_tab());
+
+    harness.get_by_label("Merge into\u{2026}").click();
+    harness.run();
+    harness.get_by_label_contains("(mine.gp)").click();
+    wait_until_idle(&mut harness);
+    let info = harness.state().merge_info().expect("a merge tab opened");
+    assert_eq!(info.output_path, mine_path);
+    assert!(info.conflicts.is_empty());
+    let merged = harness.state().document().unwrap().song();
+    assert!(plays_fret(merged, 0, 5), "mine's change is kept");
+    assert!(plays_fret(merged, 2, 7), "the diff's change is merged in");
+    std::fs::remove_dir_all(dir).ok();
+}

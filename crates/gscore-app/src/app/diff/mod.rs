@@ -464,6 +464,28 @@ impl GuitarScoreApp {
         let music = self.view.music_font;
         let zoom = self.view.grid_zoom;
         let fonts = self.fonts.as_ref().ok();
+        // The songs this diff can be merged into: songs open in other tabs, saved as files.
+        let merge_targets: Vec<(super::tab::TabId, String)> = self
+            .tabs
+            .iter()
+            .filter(|tab| {
+                !tab.is_diff()
+                    && !tab.is_merge()
+                    && tab.document.saves_in_place()
+                    && tab.document.reopen_path().is_some()
+            })
+            .map(|tab| {
+                // The title and the file: two copies of one song differ only in the file.
+                let file = tab
+                    .document
+                    .path()
+                    .file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                (tab.id, format!("{} ({file})", tab.display_title()))
+            })
+            .collect();
+        let mut merge_into = None;
         let Some(tab) = self.tabs.get_mut(self.active) else {
             return;
         };
@@ -502,6 +524,8 @@ impl GuitarScoreApp {
                         ui.add_space(10.0);
                         // This row runs right to left: the counts' last part first.
                         count::total(diff).show_right_to_left(ui, true);
+                        ui.add_space(10.0);
+                        merge_menu(ui, &merge_targets, &mut merge_into);
                     });
                 });
                 ui.label(diff.summary());
@@ -541,7 +565,83 @@ impl GuitarScoreApp {
             .show(ui, |ui| {
                 bar::show(ui, diff, new_song, fonts, palette, music);
             });
+        if let Some(target) = merge_into {
+            self.merge_diff_into(target, ctx);
+        }
     }
+
+    /// Merges the active diff into the song of tab `target`: the diff's old song is the
+    /// common base, its new song "theirs", the open song "mine" (as it would be saved,
+    /// unsaved edits included), and the merge writes to that song's file.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn merge_diff_into(&mut self, target: super::tab::TabId, ctx: &egui::Context) {
+        let Some(diff_tab) = self.tabs.get(self.active) else {
+            return;
+        };
+        let Some(diff) = diff_tab.diff.as_deref() else {
+            return;
+        };
+        let base = diff.old_song.clone();
+        let theirs = diff_tab.document.song().clone();
+        let Some(index) = self.tab_index(target) else {
+            self.notice = Some("The song to merge into was closed".to_owned());
+            return;
+        };
+        let Some(mine_tab) = self.tabs.get(index) else {
+            return;
+        };
+        let Some(output) = mine_tab
+            .document
+            .reopen_path()
+            .map(std::path::Path::to_path_buf)
+        else {
+            return;
+        };
+        let (mine, _) = self.song_with_state_checked(mine_tab);
+        if let Err(error) = self.tasks.merge_songs(base, mine, theirs, output, ctx) {
+            self.notice = Some(error);
+        }
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn merge_diff_into(&mut self, _target: super::tab::TabId, _ctx: &egui::Context) {
+        self.notice = Some("Merging is not available in the browser".to_owned());
+    }
+}
+
+/// The "Merge into" menu: the diff's changes (old to new) merged into a song open in
+/// another tab, in a merge view. Disabled while no such song is open.
+fn merge_menu(
+    ui: &mut egui::Ui,
+    targets: &[(super::tab::TabId, String)],
+    chosen: &mut Option<super::tab::TabId>,
+) {
+    if targets.is_empty() {
+        let _ = ui
+            .add_enabled(false, egui::Button::new("Merge into\u{2026}"))
+            .on_disabled_hover_text(
+                "Open the song to merge these changes into in another tab (a saved .gp file)",
+            );
+        return;
+    }
+    ui.menu_button("Merge into\u{2026}", |ui| {
+        ui.label(
+            RichText::new("Merge the changes from old to new into:")
+                .weak()
+                .size(11.0),
+        );
+        for (id, title) in targets {
+            if ui.button(title).clicked() {
+                *chosen = Some(*id);
+                ui.close();
+            }
+        }
+    })
+    .response
+    .on_hover_text(
+        "Merge these changes into a song open in another tab: the old version is the common \
+         base, the new one the other side",
+    );
 }
 
 /// A header button with an icon before its text and the keymap's shortcut after it; true

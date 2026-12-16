@@ -252,6 +252,26 @@ pub(crate) struct MergedLoad {
     pub(crate) name: String,
 }
 
+/// Merges `mine` and `theirs` against `base` into what a merge tab shows.
+#[cfg(not(target_arch = "wasm32"))]
+fn merged_load(base: Song, mine: Song, theirs: Song, output: PathBuf) -> Box<MergedLoad> {
+    let (model, sound, song) = gscore_sound_state::merge_all(&base, &mine, &theirs, &[], &[]);
+    let name = output.file_name().map_or_else(
+        || output.display().to_string(),
+        |name| name.to_string_lossy().into_owned(),
+    );
+    Box::new(MergedLoad {
+        base: Box::new(base),
+        mine: Box::new(mine),
+        theirs: Box::new(theirs),
+        song: Box::new(song),
+        model_conflicts: model.conflicts,
+        sound_conflicts: sound.conflicts,
+        output_path: output,
+        name,
+    })
+}
+
 /// A file's name for a label, or its whole path when it has none.
 fn file_label(path: &std::path::Path) -> String {
     path.file_name().map_or_else(
@@ -665,22 +685,29 @@ impl Tasks {
                 let theirs_song = gscore_session::open(&theirs)
                     .map_err(|error| format!("cannot read {}: {error}", theirs.display()))?
                     .song;
-                let (model, sound, song) =
-                    gscore_sound_state::merge_all(&base_song, &mine_song, &theirs_song, &[], &[]);
-                let name = output.file_name().map_or_else(
-                    || output.display().to_string(),
-                    |name| name.to_string_lossy().into_owned(),
-                );
-                Ok(Box::new(MergedLoad {
-                    base: Box::new(base_song),
-                    mine: Box::new(mine_song),
-                    theirs: Box::new(theirs_song),
-                    song: Box::new(song),
-                    model_conflicts: model.conflicts,
-                    sound_conflicts: sound.conflicts,
-                    output_path: output,
-                    name,
-                }))
+                Ok(merged_load(base_song, mine_song, theirs_song, output))
+            }))
+            .unwrap_or_else(|_| {
+                Err("the merge failed unexpectedly; a crash report was written".to_owned())
+            });
+            Event::Merged { result }
+        })
+    }
+
+    /// Merges three songs already in memory in the background (a diff tab's old and new
+    /// song into a song open in another tab) and reports back with [`Event::Merged`].
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn merge_songs(
+        &mut self,
+        base: Song,
+        mine: Song,
+        theirs: Song,
+        output: PathBuf,
+        ctx: &egui::Context,
+    ) -> Result<(), String> {
+        self.spawn("merge", ctx, move || {
+            let result = catch_unwind(AssertUnwindSafe(|| {
+                Ok(merged_load(base, mine, theirs, output))
             }))
             .unwrap_or_else(|_| {
                 Err("the merge failed unexpectedly; a crash report was written".to_owned())

@@ -165,6 +165,11 @@ sound). By default the buttons are `Shift+F8` / `F8`;
 like every shortcut they are looked up from the keymap, so a rebinding in Settings ›
 Editor shows at once.
 
+**Merge into…** in the header merges the diff's changes into a song open in another tab
+(a saved `.gp` file): the diff's old song is the common base, its new song the other side,
+and the open song (with its unsaved edits) is "mine". The merge view opens and saves to
+that song's file.
+
 The same read-only diff tab opens from the app's **File › Compare with…** dialog: type or
 browse the old and new song paths (it is prefilled with the active tab's file when there is
 one) and click Compare.
