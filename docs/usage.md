@@ -406,6 +406,11 @@ track).
   Bravura and Noto Sans fonts by name (see `docs/development.md` for viewing it), or as a
   PDF on pages with the song's page setup and the fonts embedded when the output ends in
   `.pdf`.
+- **`diff` / `diff-text`:** a readable music-and-sound diff of two `.gp` files (aligned
+  bars, changed bars in ASCII tab, Guitar Pro sound fields, GuitarScore's decoded sound
+  chain, layout/media summaries; non-songs fall back to a unified line diff), and stable
+  per-bar text for git's textconv. Exit codes: 0 equal, 1 different, 2 error. See
+  `docs/diff.md` for git and Subversion setup.
 
 ```bash
 cargo run -p gscore-cli -- commands
@@ -415,6 +420,8 @@ cargo run -p gscore-cli -- edit testdata/basic/steel_guitar_dadgad.gp -o edited.
 cargo run -p gscore-cli -- edit song.gp -o edited.gp --script edits.txt
 cargo run -p gscore-cli -- render testdata/basic/note_lengths.gp -o note_lengths.svg
 cargo run -p gscore-cli -- render testdata/basic/ornaments.gp -o ornaments.pdf
+cargo run -p gscore-cli -- diff old.gp new.gp
+cargo run -p gscore-cli -- diff-text song.gp
 ```
 
 A script has one command per line; blank lines and `#` comments are ignored. Positions are

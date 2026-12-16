@@ -1,9 +1,10 @@
 # M29: diff and merge tabs in version control (plan)
 
-**Status:** planned, 0 %. Step 1 first.
+**Status:** step 1 done 2026-12-16; steps 2–3 planned.
 
-Status: plan, 2026-12-15, branch `m29-tab-diff`. No code yet. `AGENTS.md` section 9
-(M29) points here. Tick the boxes as work lands; add the commit after a ticked box.
+Status: plan, 2026-12-15, branch `m29-tab-diff`. Step 1 (the text diff) landed
+2026-12-16; steps 2 and 3 are next. `AGENTS.md` section 9 (M29) points here. Tick the boxes
+as work lands; add the commit after a ticked box.
 
 ## Why
 
@@ -133,15 +134,15 @@ A0 contract ──┬── A (model diff engine) ──────────
 
 ### A0. The contract
 
-- [ ] `gscore-model/src/diff/mod.rs` with the types above, documented; `diff()` returns
+- [x] `gscore-model/src/diff/mod.rs` with the types above, documented; `diff()` returns
       an empty `SongDiff`. Re-exported from `gscore-model`.
-- [ ] The sound diff types as a stub in the crate B1 creates (or, if B1 has not started,
+- [x] The sound diff types as a stub in the crate B1 creates (or, if B1 has not started,
       in a placeholder module the B track moves).
-- [ ] A test that `diff(song, song)` is empty for every file in `testdata/basic/`.
+- [x] A test that `diff(song, song)` is empty for every file in `testdata/basic/`.
 
 ### A. Model diff engine (`gscore-model`, layer 1, no new dependency)
 
-- [ ] **A1 Bar alignment.** A fingerprint per bar: its header (signature, repeat,
+- [x] **A1 Bar alignment.** A fingerprint per bar: its header (signature, repeat,
       section, ...) and every track's measure content (hash of `BeatContent`s). Longest
       common subsequence over the two fingerprint lists (own code; O(n·m) is fine for
       the few hundred bars of a song, bounded at, say, 4000 bars each, beyond which bars
@@ -150,11 +151,11 @@ A0 contract ──┬── A (model diff engine) ──────────
       Tests: 4 bars inserted in an intro → `Inserted` 5-8, every later bar `Same`;
       bars deleted; one bar changed; a bar moved (reads as removed + inserted);
       repeated identical bars (riffs) align to the nearest, not the first.
-- [ ] **A2 Track matching.** By name (as `TrackIdentity` does, GP3-5 short names
+- [x] **A2 Track matching.** By name (as `TrackIdentity` does, GP3-5 short names
       included), then by position among the unmatched, then instrument; the rest are
       added or removed. A renamed track at the same position with mostly the same bars
       is `renamed`. Tests: added, removed, renamed, reordered tracks.
-- [ ] **A3 Bars, voices, beats, notes.** For each aligned bar pair of a matched track:
+- [x] **A3 Bars, voices, beats, notes.** For each aligned bar pair of a matched track:
       beats keyed by onset within the bar (and voice); an LCS on beats when the rhythm
       differs, `rhythm_changed` set. Beat fields (duration, dots, tuplet, rest, text,
       chord, stroke, ...) and note fields (fret, tie, effects: bends, slides, palm mute,
@@ -162,29 +163,29 @@ A0 contract ──┬── A (model diff engine) ──────────
       `compare.rs` compares. Readable `what` names ("palm mute", not `palm_mute`).
       Tests: one fret changed; effect added; a beat split in two; a note added to a
       chord; a second voice added.
-- [ ] **A4 Song-wide and headers.** Title and other info, tempo, notes text without the
+- [x] **A4 Song-wide and headers.** Title and other info, tempo, notes text without the
       `::GS` lines, lyrics; per aligned bar: section, tempo change, key and time
       signature, repeat, alternate endings, directions, feel, fermata.
-- [ ] **A5 Guitar Pro sound fields.** Per matched track: program/instrument, volume,
+- [x] **A5 Guitar Pro sound fields.** Per matched track: program/instrument, volume,
       pan, tuning, capo, sound entries (the track's sounds) and sound switches along the
       song, by aligned bar ("bar 33: switches to Lead Drive").
-- [ ] **A6 One-line summaries.** Layout (line breaks, page setup, bars per line, multi-
+- [x] **A6 One-line summaries.** Layout (line breaks, page setup, bars per line, multi-
       track systems), score views, linked media and its sync points (count moved, added,
       removed), file metadata Guitar Pro writes itself. Each as one `Summary`.
-- [ ] **A7 Robustness.** Property test: `diff(a, a)` is empty; `diff(a, b)` never panics
+- [x] **A7 Robustness.** Property test: `diff(a, a)` is empty; `diff(a, b)` never panics
       on any pair from `testdata/basic/` (all pairings); a GP5 vs GP7 of the same song
       reports only format-caused differences. Bench: two 300-bar, 8-track songs diff
       in under 200 ms in release (`gscore-cli bench` or a test with a generous bound).
 
 ### B. The sound block moves down (pure refactor first, then its diff)
 
-- [ ] **B1 Choose and create the crate.** Read what `SongState` and its types pull in.
+- [x] **B1 Choose and create the crate.** Read what `SongState` and its types pull in.
       Most likely a new crate `gscore-sound-state` at layer 3 (it needs `gscore-model`,
       `gscore-play`, `gscore-guitar`, `serde`, `serde_json`, `miniz_oxide`,
       `crc32fast`; all already in the workspace). `gscore-session` (layer 4) is the
       alternative if the types fit there without pulling in more. Register it in
       `xtask/src/layers.rs`; check the wasm build (`cargo xtask layers` checks it).
-- [ ] **B2 Move the serialized types and the codec,** not the app logic around them:
+- [x] **B2 Move the serialized types and the codec,** not the app logic around them:
       `SongState`, `TrackState`, `TrackSound`, `Buses`, `ViewState`, `TrackIdentity`,
       `DrumPartSound`, `SoundEngine`, the codec and base64, and the serialized parts of
       `Tone`, `ChainSetting`, `BlockSetting`, `BlockChoice`, `PluginBlock`, `PresetTone`,
@@ -195,10 +196,10 @@ A0 contract ──┬── A (model diff engine) ──────────
       Tests: every existing `song_state` and `chain_settings` test passes unchanged in
       its new place; a golden test of the encoded block for a fixed state (written before
       the move, kept after); share-link round trip tests pass.
-- [ ] **B3 Decode for the diff.** `SongState::of_song(&Song)` (read-only, no app
+- [x] **B3 Decode for the diff.** `SongState::of_song(&Song)` (read-only, no app
       settings needed); a block that does not read is reported as "GuitarScore sound
       settings unreadable", never a failure of the diff.
-- [ ] **B4 Sound diff.** Per paired track: engine, MIDI-out route, plugin instrument
+- [x] **B4 Sound diff.** Per paired track: engine, MIDI-out route, plugin instrument
       (name; its settings blob only "changed"), tone name, string model, chain block by
       block by slot ("slot 3: delay added", "amp: gain 4.5 → 6.0"), output level, drum
       parts, compressor send, playback transpose. Song: buses (reverb, compressor,
@@ -209,7 +210,7 @@ A0 contract ──┬── A (model diff engine) ──────────
 
 ### C. CLI front (`gscore-cli`)
 
-- [ ] **C1 `diff` subcommand and argument forms.** `gscore-cli diff OLD NEW`, plus:
+- [x] **C1 `diff` subcommand and argument forms.** `gscore-cli diff OLD NEW`, plus:
       - Subversion's `diff-cmd` form: `-u`, `-L <label>` twice (and other GNU diff flags
         `svn` may pass, such as `-x` options from `--extensions`, accepted and ignored),
         then the two files. Labels shown in the header.
@@ -221,49 +222,49 @@ A0 contract ──┬── A (model diff engine) ──────────
       non-zero exit of an external diff as an error unless `diff.<driver>.trustExitCode`
       is set; document it, and default to exit 0 in the git form (verify with real git).
       Tests: each argument form parsed; labels kept; exit codes.
-- [ ] **C2 Fallback.** If either side does not read as a song (format detection fails),
+- [x] **C2 Fallback.** If either side does not read as a song (format detection fails),
       print a unified diff of the two as text with `diffy` (new dependency, approved),
       labels as given; binary files (a NUL in the first 8 kB) print
       "Binary files X and Y differ", as GNU diff. A song that is broken (detected but
       fails to read) is an error message plus exit 2, not a text diff of zip bytes.
       Tests: two text files; a text file vs a missing one; two binaries; a damaged `.gp`.
-- [ ] **C3 `diff-text` for git's textconv.** `gscore-cli diff-text FILE`: the song as
+- [x] **C3 `diff-text` for git's textconv.** `gscore-cli diff-text FILE`: the song as
       stable text, one block per bar and track (bar header line, then the bar's beats as
       the words form uses, then the bar's ASCII tab), the sound block decoded as sorted
       `key = value` lines per track, summaries last. Stable: the same song always gives
       the same text, and an edit to one bar changes only that bar's block.
       Tests: stability (read, save as GP7, read again: same text); one-bar edit changes
       one block.
-- [ ] **C4 Windows.** `gscore-cli.exe` is a console program, so `svn diff` output reaches
+- [x] **C4 Windows.** `gscore-cli.exe` is a console program, so `svn diff` output reaches
       the terminal; check the `gscore-win-console` arrangement does not swallow it.
       Cross clippy for Windows and macOS before handover.
 
 ### D. Text rendering (`gscore-cli`, module `diff_text`)
 
-- [ ] **D1 Layout of the output.** Header (labels or file names), one summary line
+- [x] **D1 Layout of the output.** Header (labels or file names), one summary line
       ("3 bars changed, 4 inserted in 2 tracks; sound changed in 1 track"), song-wide
       changes, bar headers, then per track its bars, then sound, then the one-liners.
       Bars named by the new numbering, with the old in brackets when it differs
       ("bar 21 (was 17)"). Show a first golden output to the maintainer before polishing
       (they decide the wording).
-- [ ] **D2 Beat positions in words.** Name a beat by its count in the bar for common
+- [x] **D2 Beat positions in words.** Name a beat by its count in the bar for common
       signatures ("beat 3", "beat 2&", "beat 4e") with the index as fallback for
       tuplets and odd onsets. Ask the maintainer on the first golden output.
-- [ ] **D3 Mini ASCII tab.** `ascii_tab::render` gains a bar range (and stays as it is
+- [x] **D3 Mini ASCII tab.** `ascii_tab::render` gains a bar range (and stays as it is
       for `dump`); a changed bar is drawn old and new side by side, or one above the
       other when wider than the width (default 100 columns, `--width`).
-- [ ] **D4 Sound in words.** From `SoundDiff`: "Lead Guitar: amp gain 4.5 → 6.0; slot 3:
+- [x] **D4 Sound in words.** From `SoundDiff`: "Lead Guitar: amp gain 4.5 → 6.0; slot 3:
       delay added (time 380 ms, mix 25 %)". An added track: one line with its tone name.
-- [ ] **D5 Colour.** Optional `--color auto|always|never` (red removed, green added) only
+- [x] **D5 Colour.** Optional `--color auto|always|never` (red removed, green added) only
       when writing to a terminal; never in the svn/git forms unless `always`.
-- [ ] **D6 Goldens.** Pairs built from `testdata/basic/` in the test with edit commands:
+- [x] **D6 Goldens.** Pairs built from `testdata/basic/` in the test with edit commands:
       a fret change, inserted bars, deleted bars, added track, renamed track, tempo and
       section change, a sound knob change, a chain block added, layout only, identical.
       Files `crates/gscore-cli/tests/golden/diff_*.txt`.
 
 ### E. Documentation and checks
 
-- [ ] **E1 `docs/diff.md`:** what the diff shows; setting it up:
+- [x] **E1 `docs/diff.md`:** what the diff shows; setting it up:
       - `svn`: `diff-cmd = gscore-cli` in `~/.subversion/config` (affects every file:
         the fallback handles text), or per call `svn diff --diff-cmd gscore-cli song.gp`;
         `svn log --diff`.
@@ -272,14 +273,14 @@ A0 contract ──┬── A (model diff engine) ──────────
         diff-text"` (blame, gitk, IDEs); `git log -p`, `git show`. Forge web views show
         neither.
       - TortoiseSVN: from step 2.
-- [ ] **E2 Real-tool test.** An integration test creates a temporary git repository,
+- [x] **E2 Real-tool test.** An integration test creates a temporary git repository,
       commits a test song, edits it with the edit commands, and runs `git diff` with the
       driver set to the built binary; checks the output names the changed bar. The same
       for `svn` (`svnadmin create`, `svn checkout file://`) when `svn` is installed;
       without it the test says so and passes, and the maintainer runs it once by hand.
-- [ ] **E3 `docs/usage.md`** gets the `diff` and `diff-text` commands; `docs/parity.md`
+- [x] **E3 `docs/usage.md`** gets the `diff` and `diff-text` commands; `docs/parity.md`
       a line (Guitar Pro has no diff).
-- [ ] **E4 Handover:** `cargo xtask ci`, cross clippy, a summary for the maintainer with
+- [x] **E4 Handover:** `cargo xtask ci`, cross clippy, a summary for the maintainer with
       the commands to try on a real repository.
 
 **Step 1 done when:** `svn diff --diff-cmd gscore-cli` on a `.gp` file two people changed

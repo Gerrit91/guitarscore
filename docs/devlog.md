@@ -11169,3 +11169,32 @@ keeps title, artist and notices through a GP7 save.
   (including wasm) passes; changed-crate clippy `--no-deps -D warnings` passes. Workspace
   clippy with `-D warnings` is blocked by existing `gscore-model/src/diff/mod.rs`
   (A0 stub) `arithmetic_side_effects`; `cargo check --workspace --all-targets` passes.
+
+## 2026-12-16 — M29 C/D and step 1 integration: text diff, goldens, docs and checks
+
+- Merged track C/D into `m29-tab-diff`: `gscore-cli diff` accepts `OLD NEW`, Subversion's
+  `-u -L ...` form and git's seven-argument external-diff / one-argument unmerged forms,
+  falls back to `diffy` unified text or the binary message for non-songs, and returns GNU
+  diff exit codes (0 equal, 1 different, 2 error; git form defaults to 0 unless
+  `GIT_EXTERNAL_DIFF_TRUST_EXIT_CODE` is set). `gscore-cli diff-text` writes stable
+  per-bar/track text and the decoded sorted sound block. `gscore-layout::ascii_tab` gained
+  `render_range`. `diff_text` renders headers/summaries, fields, beats and notes in words,
+  side-by-side or stacked old/new ASCII tab (`--width`, default 100), sound chains/knobs,
+  summaries and optional colour (`--color auto|always|never`).
+- Integration after merging A and B: bars align by matched tracks (added/removed/renamed
+  tracks no longer shift every bar), measure-1 tempo is no longer a bar fingerprint,
+  layout summaries omit default tracks and track names, and the 10 `diff_*.txt` goldens
+  now come from the real `gscore_model::diff` and `gscore_sound_state::sound_diff` on
+  pairs edited from `testdata/basic/`. Added real-CLI tests (edited song, sound block and
+  unreadable block) and real-tool tests for git and Subversion (`svn diff --force --diff-cmd`
+  because Subversion marks `.gp` as binary; plain text files still use the fallback).
+- `docs/diff.md` describes what is compared and how to set up Subversion and git
+  (`diff-cmd`, `*.gp diff=gscore`, `diff.gscore.command` / `diff.gscore.textconv`);
+  `docs/usage.md` lists `diff` and `diff-text`; `docs/parity.md` notes Guitar Pro has no
+  diff. Step 1 boxes in `docs/milestones/m29-tab-diff.md` are ticked.
+- Checks: `cargo xtask ci` green (fmt, workspace clippy `-D warnings`, all workspace tests
+  in the sandbox, layers including wasm checks). Cross-target clippy for Windows/macOS
+  could not run here (no rustup / non-Linux target std in this environment); `gscore-cli`
+  is a console binary with no `gscore-win-console` dependency. Wording and beat names await
+  the maintainer's review of the goldens; steps 2 (app diff/TortoiseSVN) and 3 (merge)
+  remain.
