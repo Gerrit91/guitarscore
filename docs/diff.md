@@ -49,6 +49,7 @@ Colour is off by default when not writing to a terminal; use `--color always` or
 gscore-cli diff old.gp new.gp
 gscore-cli diff -L before -L after old.gp new.gp
 gscore-cli diff old.gp new.gp --width 80 --color always
+gscore-cli diff old.gp new.gp --tab-only   # header, summary, bar labels and old/new ASCII tab only
 gscore-cli diff-text song.gp
 ```
 

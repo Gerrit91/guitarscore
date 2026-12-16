@@ -11188,6 +11188,9 @@ keeps title, artist and notices through a GP7 save.
   pairs edited from `testdata/basic/`. Added real-CLI tests (edited song, sound block and
   unreadable block) and real-tool tests for git and Subversion (`svn diff --force --diff-cmd`
   because Subversion marks `.gp` as binary; plain text files still use the fallback).
+- `gscore-cli diff --tab-only` shows only the header, summary line, bar labels and the
+  old/new ASCII tab of changed, inserted and removed bars (no beat words, sound or other
+  sections), for large changes.
 - Drum tracks use the program number as a drum kit, not a General MIDI instrument: the
   diff now says `drum kit: Power (16) → Standard (0)` instead of `program: Hammond Organ
   (16) → Piano (0)`; the kit names moved to `gscore-model` and the app's drum-kit picker

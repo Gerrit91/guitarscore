@@ -39,7 +39,10 @@ pub(crate) fn run(arguments: &[OsString], direct: bool) -> Result<CliOutput, Cli
             width,
             color,
             git_form,
-        } => compare(&old, &new, &old_label, &new_label, width, color, git_form),
+            tab_only,
+        } => compare(
+            &old, &new, &old_label, &new_label, width, color, git_form, tab_only,
+        ),
     }
 }
 
@@ -48,6 +51,7 @@ struct SideData {
     present: bool,
 }
 
+#[allow(clippy::too_many_arguments)]
 fn compare(
     old_side: &Side,
     new_side: &Side,
@@ -56,6 +60,7 @@ fn compare(
     width: usize,
     color: ColorChoice,
     git_form: bool,
+    tab_only: bool,
 ) -> Result<CliOutput, CliError> {
     let old = read_side(old_side)?;
     let new = read_side(new_side)?;
@@ -86,6 +91,7 @@ fn compare(
                 new_label: new_label.to_owned(),
                 width,
                 paint,
+                tab_only,
             };
             let text =
                 diff_text::render_diff(&old_song, &new_song, &song_diff, &sound_diff, &options);

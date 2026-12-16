@@ -272,8 +272,13 @@ enum Command {
     /// in small ASCII tab (side by side, or one above the other when wider than --width,
     /// default 100). A file that is not a song falls back to a unified line diff.
     ///
+    /// `--tab-only` prints only the header, summary line, bar labels and old/new ASCII
+    /// tab for changed, inserted and removed bars, leaving out beats in words, sound and
+    /// other sections.
+    ///
     /// Forms accepted: `gscore-cli diff OLD NEW` (`-L LABEL` labels, `--width N`,
-    /// `--color auto|always|never`); Subversion's diff-cmd invocation `-u -L OLD -L NEW
+    /// `--color auto|always|never`, `--tab-only`); Subversion's diff-cmd invocation
+    /// `-u -L OLD -L NEW
     /// OLD NEW` (other GNU diff flags accepted and ignored); and git's external diff:
     /// seven arguments `path old-file old-hex old-mode new-file new-hex new-mode` (with
     /// `/dev/null` or the empty blob for an added or removed file), or one unmerged path.

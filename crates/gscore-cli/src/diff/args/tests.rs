@@ -19,8 +19,39 @@ fn plain_two_file_form_keeps_names_and_auto_color() {
             width: DEFAULT_WIDTH,
             color: ColorChoice::Auto,
             git_form: false,
+            tab_only: false,
         }
     );
+}
+
+#[test]
+fn tab_only_flag_is_recognized_in_both_forms() {
+    let request = parse(&args(&["--tab-only", "old.gp", "new.gp"]), false).unwrap();
+    assert!(matches!(request, Request::Compare { tab_only: true, .. }));
+    let zero = "0000000000000000000000000000000000000000";
+    let hex = "ce013625030ba8dba906f756967f9e9ca394464a";
+    let git = parse(
+        &args(&[
+            "--tab-only",
+            "a.gp",
+            "/dev/null",
+            zero,
+            "100644",
+            "a.gp",
+            hex,
+            "100644",
+        ]),
+        false,
+    )
+    .unwrap();
+    assert!(matches!(
+        git,
+        Request::Compare {
+            tab_only: true,
+            git_form: true,
+            ..
+        }
+    ));
 }
 
 #[test]

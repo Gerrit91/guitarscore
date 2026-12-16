@@ -56,6 +56,7 @@ fn render(old: &Song, new: &Song, song_diff: &SongDiff, sound_diff: &SoundDiff) 
         new_label: "new.gp".to_owned(),
         width: 100,
         paint: Paint::new(ColorChoice::Never.enabled(false)),
+        tab_only: false,
     };
     render_diff(old, new, song_diff, sound_diff, &options)
 }

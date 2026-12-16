@@ -30,6 +30,8 @@ pub(crate) struct RenderOptions {
     pub width: usize,
     /// The ANSI painter.
     pub paint: Paint,
+    /// Show only the header, summary, bar labels and old/new ASCII tab.
+    pub tab_only: bool,
 }
 
 /// Renders a song diff as text. An empty diff still gets the header and a summary line.
@@ -47,27 +49,40 @@ pub(crate) fn render_diff(
     out.push_str(&format!("{}\n", summary_line(diff, sound_diff)));
 
     let mut wrote = false;
-    if changes::push_song_changes(&mut out, &diff.song, &paint) {
-        wrote = true;
-    }
-    if changes::push_header_changes(&mut out, &diff.headers, &paint) {
-        wrote = true;
-    }
-    if changes::push_tracks(
-        &mut out,
-        old_song,
-        new_song,
-        &diff.tracks,
-        options.width,
-        &paint,
-    ) {
-        wrote = true;
-    }
-    if sound::push_sound(&mut out, sound_diff, &paint) {
-        wrote = true;
-    }
-    if changes::push_summaries(&mut out, &diff.summaries, &paint) {
-        wrote = true;
+    if options.tab_only {
+        if changes::push_tab_only(
+            &mut out,
+            old_song,
+            new_song,
+            &diff.tracks,
+            options.width,
+            &paint,
+        ) {
+            wrote = true;
+        }
+    } else {
+        if changes::push_song_changes(&mut out, &diff.song, &paint) {
+            wrote = true;
+        }
+        if changes::push_header_changes(&mut out, &diff.headers, &paint) {
+            wrote = true;
+        }
+        if changes::push_tracks(
+            &mut out,
+            old_song,
+            new_song,
+            &diff.tracks,
+            options.width,
+            &paint,
+        ) {
+            wrote = true;
+        }
+        if sound::push_sound(&mut out, sound_diff, &paint) {
+            wrote = true;
+        }
+        if changes::push_summaries(&mut out, &diff.summaries, &paint) {
+            wrote = true;
+        }
     }
     if wrote {
         // Sections already end in newlines; keep a single final newline.
@@ -251,6 +266,7 @@ mod tests {
             new_label: "b".to_owned(),
             width: 100,
             paint: Paint::new(false),
+            tab_only: false,
         };
         let out = render_diff(
             &song,

@@ -167,6 +167,43 @@ fn editing_a_song_makes_the_cli_diff_name_the_changed_bar() {
 }
 
 #[test]
+fn tab_only_prints_the_header_summary_bar_labels_and_ascii_tab() {
+    let dir = temp_dir("tabonly");
+    let old = dir.join("old.gp");
+    let new = dir.join("new.gp");
+    std::fs::copy(testdata("basic/steel_guitar_dadgad.gp"), &old).unwrap();
+    edit_song(
+        &old,
+        &new,
+        "set_fret track=1 measure=1 beat=1 string=6 fret=7",
+    );
+    let output = run(
+        &gscore(),
+        &[
+            OsString::from("diff"),
+            OsString::from("--tab-only"),
+            old.as_os_str().to_owned(),
+            new.as_os_str().to_owned(),
+        ],
+        None,
+    );
+    assert_eq!(output.status.code(), Some(1));
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(text.contains("1 bar changed in 1 track"), "{text}");
+    assert!(text.contains("Track 1: Steel Guitar"), "{text}");
+    assert!(text.contains("bar 1"), "{text}");
+    assert!(text.contains("old"), "{text}");
+    assert!(text.contains("new"), "{text}");
+    assert!(text.contains("D |--0-------------------------||"), "{text}");
+    assert!(text.contains("D |--7-------------------------||"), "{text}");
+    assert!(!text.contains("beat 1"), "{text}");
+    assert!(!text.contains("fret 0"), "{text}");
+    assert!(!text.contains("Sound:"), "{text}");
+    assert!(!text.contains("Other changes:"), "{text}");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn diff_text_prints_the_decoded_sound_block_and_unreadable_blocks() {
     let dir = temp_dir("soundtext");
     let old_path = dir.join("old.gp");

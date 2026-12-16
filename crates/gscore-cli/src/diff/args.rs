@@ -38,6 +38,8 @@ pub(crate) enum Request {
         color: ColorChoice,
         /// True for git's seven-argument external-diff form.
         git_form: bool,
+        /// Show only the header, summary, bar labels and old/new ASCII tab.
+        tab_only: bool,
     },
     /// Git calls external diff with one path for an unmerged file.
     Unmerged {
@@ -100,6 +102,7 @@ pub(crate) fn parse(args: &[OsString], direct: bool) -> Result<Request, String> 
     let mut labels: Vec<String> = Vec::new();
     let mut width = DEFAULT_WIDTH;
     let mut color: Option<ColorChoice> = None;
+    let mut tab_only = false;
     let mut after_double_dash = false;
     let mut index = 0_usize;
     while let Some(arg) = args.get(index) {
@@ -111,6 +114,10 @@ pub(crate) fn parse(args: &[OsString], direct: bool) -> Result<Request, String> 
         }
         if text == "--" {
             after_double_dash = true;
+            continue;
+        }
+        if text == "--tab-only" {
+            tab_only = true;
             continue;
         }
         if let Some(value) = text.strip_prefix("--width=") {
@@ -179,7 +186,7 @@ pub(crate) fn parse(args: &[OsString], direct: bool) -> Result<Request, String> 
     }
 
     if positionals.len() == 7 && is_git_form(&positionals) {
-        return Ok(parse_git_form(&positionals, labels, width, color));
+        return Ok(parse_git_form(&positionals, labels, width, color, tab_only));
     }
     match positionals.len() {
         1 if !direct => {
@@ -222,6 +229,7 @@ pub(crate) fn parse(args: &[OsString], direct: bool) -> Result<Request, String> 
                 width,
                 color: color.unwrap_or(default_color),
                 git_form: false,
+                tab_only,
             })
         }
         _ => Err("expected two files, or git's seven external-diff arguments".to_owned()),
@@ -305,6 +313,7 @@ fn parse_git_form(
     labels: Vec<String>,
     width: usize,
     color: Option<ColorChoice>,
+    tab_only: bool,
 ) -> Request {
     let get = |index: usize| -> Option<&OsString> { args.get(index) };
     let path_text = get(0)
@@ -332,6 +341,7 @@ fn parse_git_form(
         width,
         color: color.unwrap_or(ColorChoice::Never),
         git_form: true,
+        tab_only,
     }
 }
 

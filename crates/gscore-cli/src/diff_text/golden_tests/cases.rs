@@ -215,6 +215,7 @@ fn color_paints_removed_values_red_and_added_values_green() {
         new_label: "new.gp".to_owned(),
         width: 100,
         paint: Paint::new(ColorChoice::Always.enabled(false)),
+        tab_only: false,
     };
     let out = render_diff(&old, &new, &song_diff, &sound_diff, &options);
     assert!(out.contains("\x1b[31m120 BPM\x1b[0m"), "{out}");

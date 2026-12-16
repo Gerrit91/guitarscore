@@ -8,6 +8,7 @@ use gscore_model::{
 };
 
 use super::style::Paint;
+use super::tab::push_tab;
 use super::{bar_label, field_line};
 use beats::push_bar_diff;
 
@@ -232,6 +233,59 @@ fn sound_switch_line(change: &SoundSwitchChange, paint: &Paint) -> String {
         ),
         (None, None) => format!("{bar}{position}: sound switch"),
     }
+}
+
+/// Appends only the changed/inserted/removed bars' old and new ASCII tablature, with the
+/// track and bar labels: `--tab-only` for larger changes.
+pub(crate) fn push_tab_only(
+    out: &mut String,
+    old_song: &Song,
+    new_song: &Song,
+    tracks: &[TrackDiff],
+    width: usize,
+    paint: &Paint,
+) -> bool {
+    let mut wrote = false;
+    for track in tracks {
+        let TrackDiff::Matched {
+            old,
+            new,
+            renamed,
+            bars,
+            ..
+        } = track
+        else {
+            continue;
+        };
+        if bars.is_empty() {
+            continue;
+        }
+        out.push('\n');
+        let song_name = new_song
+            .track(TrackIndex::new(*new))
+            .map(|track| track.name().to_owned())
+            .unwrap_or_default();
+        let heading = match renamed {
+            Some((before, after)) => {
+                format!("Track {}: {after} (was {before})", new.saturating_add(1))
+            }
+            None if old == new => format!("Track {}: {song_name}", new.saturating_add(1)),
+            None => format!(
+                "Track {} (was {}): {song_name}",
+                new.saturating_add(1),
+                old.saturating_add(1)
+            ),
+        };
+        out.push_str(&format!("{heading}\n"));
+        for bar in bars {
+            out.push_str(&format!("  {}\n", bar_label(bar.old, bar.new)));
+            let old_side = bar.old.map(|bar| (old_song, *old, bar));
+            let new_side = bar.new.map(|bar| (new_song, *new, bar));
+            push_tab(out, old_side, new_side, width, "    ", paint);
+        }
+        wrote = true;
+    }
+    wrote
 }
 
 /// Appends the one-line layout, score view, media and metadata summaries.
