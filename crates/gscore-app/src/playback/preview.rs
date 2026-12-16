@@ -38,6 +38,33 @@ impl Playback {
         self.hear(excerpt)
     }
 
+    /// Plays `excerpt` (a few bars, as a diff's side shows them) in place of the song. A
+    /// playing song, count-in or excerpt stops first.
+    pub fn play_bars(&mut self, excerpt: Sequence) -> Result<Heard, String> {
+        if self.state() != PlayState::Stopped || self.count_in_pending() {
+            self.stop()?;
+        }
+        self.hear(excerpt)
+    }
+
+    /// Whether an excerpt sounds, is about to (the player confirms a start on its own
+    /// thread) or waits for the SoundFont to load. It is over once stopped at its end, or
+    /// when Stop or the song's Play took its place.
+    pub fn excerpt_playing(&self) -> bool {
+        if self.pending_preview.is_some() {
+            return true;
+        }
+        if self.preview.is_none() {
+            return false;
+        }
+        let (state, position) = self.output_state();
+        let end = self
+            .preview_sequence
+            .as_ref()
+            .map_or(0, |excerpt| excerpt.end);
+        state != PlayState::Stopped || position < end
+    }
+
     /// Plays the short phrase of the Sound chain window on the modelled strings of
     /// `kind` with the tone of sound `sound` of `track`, like a beat preview (not while the
     /// song plays).

@@ -360,7 +360,7 @@ pub struct GuitarScoreApp {
     press_time: Option<f64>,
     /// The tab and editor revision whose sound state playback was last given, so an
     /// unchanged song is not handed over again every frame.
-    sound_synced: Option<(tab::TabId, u64)>,
+    sound_synced: Option<(tab::TabId, u64, bool)>,
     /// The open song's linked recording as playback was given it (M27).
     recording: media_recording::RecordingLink,
     /// The browser's SoundFont state last written to the page (`loaded` or `error: …`).

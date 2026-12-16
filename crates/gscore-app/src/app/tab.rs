@@ -50,6 +50,10 @@ pub(super) struct SongSound {
     pub(super) buses: Buses,
 }
 
+/// A tab's sound state, with the revision it was read at and whether it is a diff's old
+/// song's (see `Tab::sound_song`).
+type SoundCache = ((u64, bool), Rc<SongSound>);
+
 #[derive(Debug)]
 pub(super) struct Tab {
     pub(super) id: TabId,
@@ -134,7 +138,7 @@ pub(super) struct Tab {
     /// mixer and the Sound chain window read it every frame; parsing every track's
     /// payload each time would be wasted work, and the revision changes with every edit
     /// and undo.
-    sound: RefCell<Option<(u64, Rc<SongSound>)>>,
+    sound: RefCell<Option<SoundCache>>,
     /// By track: the sound the track panel and sound chain window edit (0 is the track's
     /// own). Choosing one does not change what plays where.
     pub(super) sound_selection: std::collections::BTreeMap<usize, usize>,
@@ -340,15 +344,29 @@ impl Tab {
         self.merge.is_some()
     }
 
-    /// The document's sound state, read again only after the song changed.
+    /// The song whose sound playback is given: the document's, except in a diff tab whose
+    /// old side was played last (its bars are heard with the old song's tones).
+    pub(super) fn sound_song(&self) -> &gscore_model::Song {
+        match self.diff.as_deref() {
+            Some(diff) if diff.heard_old => &diff.old_song,
+            _ => self.document.song(),
+        }
+    }
+
+    /// Whether the sound comes from a diff's old song (see [`Self::sound_song`]).
+    pub(super) fn sound_from_old(&self) -> bool {
+        self.diff.as_deref().is_some_and(|diff| diff.heard_old)
+    }
+
+    /// The sound state of [`Self::sound_song`], read again only after the song changed.
     pub(super) fn sound(&self) -> Rc<SongSound> {
-        let revision = self.document.editor().revision();
+        let revision = (self.document.editor().revision(), self.sound_from_old());
         if let Some((at, sound)) = self.sound.borrow().as_ref()
             && *at == revision
         {
             return Rc::clone(sound);
         }
-        let song = self.document.song();
+        let song = self.sound_song();
         let sound = Rc::new(SongSound {
             tracks: (0..song.track_count())
                 .map(|track| TrackSound::of_song(song, track))

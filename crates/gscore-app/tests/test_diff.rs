@@ -649,3 +649,112 @@ fn a_turned_strings_knob_shows_old_and_new_in_the_sound_view() {
     std::fs::remove_dir_all(dir).ok();
 }
 
+/// The note-ons `excerpt` plays.
+fn note_ons(excerpt: &gscore_play::Sequence) -> usize {
+    excerpt
+        .events
+        .iter()
+        .filter(|event| matches!(event.event, gscore_play::MidiEvent::NoteOn { .. }))
+        .count()
+}
+
+/// A few frames over a fifth of a second, as a person clicks: the synthesizer's thread
+/// takes the commands meanwhile.
+fn settle(harness: &mut Harness<'static, GuitarScoreApp>) {
+    for _ in 0..20 {
+        harness.step();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// Waits until a play pressed while the synthesizer loads has started (or failed).
+fn wait_for_synth(harness: &mut Harness<'static, GuitarScoreApp>) -> bool {
+    let started = Instant::now();
+    while harness.state().playback().is_loading() && harness.state().playback().error().is_none() {
+        if started.elapsed() > Duration::from_secs(10) {
+            return false;
+        }
+        harness.step();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    harness.run_steps(4);
+    true
+}
+
+#[test]
+fn the_play_buttons_play_each_sides_shown_bars() {
+    // Plays a sine-wave SoundFont on the default audio device; skipped where there is none.
+    let _gpu = common::lock_gpu();
+    let (old, new, dir) = diff_pair("play-bars");
+    let font = dir.join("sine.sf2");
+    std::fs::write(&font, gscore_audio::testing::sine_soundfont("Sine")).unwrap();
+    let mut harness = diff_harness(old, new, None, false, false, Keymap::default());
+    harness.state_mut().playback_mut().use_soundfont(font);
+    harness.get_by_label("Play Old").click();
+    harness.run_steps(2);
+    assert!(
+        wait_for_synth(&mut harness),
+        "the synthesizer neither loaded nor failed"
+    );
+    if let Some(error) = harness.state().playback().error() {
+        eprintln!("skipped: no usable audio device ({error})");
+        std::fs::remove_dir_all(dir).ok();
+        return;
+    }
+
+    // The old side: the shown track's bars 2-4 once (their closing repeat not taken), with
+    // the old song's sound.
+    let info = harness.state().diff_info().unwrap();
+    assert_eq!(info.playing, Some(true));
+    assert!(info.sound_from_old);
+    let old_excerpt = harness
+        .state()
+        .playback()
+        .preview_sequence()
+        .unwrap()
+        .clone();
+    assert_eq!(old_excerpt.tracks.len(), 1, "only the shown track");
+    assert_eq!(old_excerpt.measures.len(), 3, "bars 2-4, straight through");
+
+    // Its button now stops it, and the sound is the new song's again.
+    harness.get_by_label("Stop Old").click();
+    settle(&mut harness);
+    let info = harness.state().diff_info().unwrap();
+    assert_eq!(info.playing, None);
+    assert!(!info.sound_from_old);
+    assert!(!harness.state().playback().previewing());
+
+    // The new side has the note added in bar 3.
+    harness.get_by_label("Play New").click();
+    settle(&mut harness);
+    assert_eq!(harness.state().diff_info().unwrap().playing, Some(false));
+    let new_excerpt = harness
+        .state()
+        .playback()
+        .preview_sequence()
+        .unwrap()
+        .clone();
+    assert_eq!(note_ons(&new_excerpt), note_ons(&old_excerpt) + 1);
+
+    // With the band, every track plays.
+    harness.get_by_label("With band").click();
+    harness.run();
+    harness.get_by_label("Stop New").click();
+    settle(&mut harness);
+    harness.get_by_label("Play New").click();
+    settle(&mut harness);
+    let band = harness
+        .state()
+        .playback()
+        .preview_sequence()
+        .unwrap()
+        .clone();
+    assert!(
+        band.tracks.len() > 1,
+        "the whole band: {}",
+        band.tracks.len()
+    );
+    harness.get_by_label("Stop New").click();
+    settle(&mut harness);
+    std::fs::remove_dir_all(dir).ok();
+}

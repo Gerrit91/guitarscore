@@ -13,6 +13,7 @@ use gscore_model::{
 };
 
 use super::{DiffTab, field_line, pair_measures};
+use crate::app::icons::{self, Icon};
 use crate::app::style;
 use crate::canvas::{self, Arrangement, POINTS_PER_SPACE, Surface};
 
@@ -100,6 +101,8 @@ pub(super) struct SidePreview {
     pub(super) highlights: Vec<PreviewHighlight>,
     /// How far up and down the layout draws, in staff spaces.
     pub(super) span: Option<(f32, f32)>,
+    /// The track and the bars shown (`start..=end` of this side's song), for playing them.
+    pub(super) bars: Option<(usize, usize, usize)>,
 }
 
 /// The chosen bar's old and new preview.
@@ -577,6 +580,7 @@ fn side_preview(
             layout: None,
             highlights: Vec::new(),
             span: None,
+            bars: None,
         };
     };
     let count = song.measure_count();
@@ -590,6 +594,7 @@ fn side_preview(
             layout: None,
             highlights: Vec::new(),
             span: None,
+            bars: None,
         };
     };
     let layout = range_layout(song, track, start, end, fonts, key.width, key.staves);
@@ -609,7 +614,47 @@ fn side_preview(
         layout: Some(layout),
         highlights,
         span,
+        bars: Some((track, start, end)),
     }
+}
+
+/// `song` cut down to its bars `start..=end`, starting at the tempo in effect at `start`.
+pub(super) fn bars_copy(song: &Song, start: usize, end: usize) -> Result<Song, String> {
+    let count = song.measure_count();
+    if start > end || end >= count {
+        return Err("the bars are not in this version".to_owned());
+    }
+    let tempo = song.tempo_at(MeasureIndex::new(start));
+    let mut copy = song.clone();
+    while copy.measure_count() > end.saturating_add(1) {
+        let last = copy.measure_count().saturating_sub(1);
+        let _ = copy
+            .delete_measure(MeasureIndex::new(last))
+            .map_err(|error| error.to_string())?;
+    }
+    for _ in 0..start {
+        let _ = copy
+            .delete_measure(MeasureIndex::new(0))
+            .map_err(|error| error.to_string())?;
+    }
+    let _ = copy.set_tempo(tempo).map_err(|error| error.to_string())?;
+    Ok(copy)
+}
+
+/// [`bars_copy`] played straight through once: no repeat signs, endings or jumps (a
+/// repeat whose start is not shown would otherwise go back to the first bar shown).
+pub(super) fn played_bars(song: &Song, start: usize, end: usize) -> Result<Song, String> {
+    let mut copy = bars_copy(song, start, end)?;
+    for measure in 0..copy.measure_count() {
+        let at = MeasureIndex::new(measure);
+        let _ = copy
+            .set_repeat(at, gscore_model::Repeat::default())
+            .map_err(|error| error.to_string())?;
+        let _ = copy
+            .set_directions(at, &[])
+            .map_err(|error| error.to_string())?;
+    }
+    Ok(copy)
 }
 
 /// Copies `song` down to the contiguous bars `start..=end`, with the title block cleared,
@@ -627,18 +672,7 @@ fn range_layout(
     if start > end || end >= count || track >= song.track_count() {
         return Err("the bar or track is not in this version".to_owned());
     }
-    let mut copy = song.clone();
-    while copy.measure_count() > end.saturating_add(1) {
-        let last = copy.measure_count().saturating_sub(1);
-        let _ = copy
-            .delete_measure(MeasureIndex::new(last))
-            .map_err(|error| error.to_string())?;
-    }
-    for _ in 0..start {
-        let _ = copy
-            .delete_measure(MeasureIndex::new(0))
-            .map_err(|error| error.to_string())?;
-    }
+    let mut copy = bars_copy(song, start, end)?;
     for field in [
         SongTextField::Title,
         SongTextField::Subtitle,
@@ -816,7 +850,9 @@ pub(super) fn show(
     palette: &Theme,
     music: MusicFontChoice,
     zoom: f32,
-) {
+) -> Option<BarPlay> {
+    let mut play = None;
+    let sounding = diff.playing;
     ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
         egui::Frame::new()
             .inner_margin(egui::Margin::symmetric(16, 6))
@@ -831,10 +867,16 @@ pub(super) fn show(
                     .as_ref()
                     .map(|preview| (preview.heading.clone(), preview.track_title.clone()));
                 if let Some((heading, track_title)) = heading {
-                    ui.horizontal_wrapped(|ui| {
+                    ui.horizontal(|ui| {
                         ui.label(RichText::new(heading).size(18.0).strong());
                         ui.add_space(8.0);
                         ui.label(RichText::new(track_title).size(13.0));
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.toggle_value(&mut diff.with_band, "With band")
+                                .on_hover_text(
+                                    "Play every track at these bars, not only the one shown",
+                                );
+                        });
                     });
                 }
                 let preview_notes = diff
@@ -854,9 +896,22 @@ pub(super) fn show(
                 };
                 ui.add_space(4.0);
                 let look = (palette, music, zoom, fonts);
-                side_section(ui, "Old", &diff.labels.0, &preview.old, look);
-                ui.add_space(4.0);
-                side_section(ui, "New", &diff.labels.1, &preview.new, look);
+                for (old, side, label, shown) in [
+                    (true, "Old", &diff.labels.0, &preview.old),
+                    (false, "New", &diff.labels.1, &preview.new),
+                ] {
+                    let playing = sounding == Some(old);
+                    if side_section(ui, side, label, shown, playing, look) {
+                        play = Some(if playing {
+                            BarPlay::Stop
+                        } else {
+                            BarPlay::Play { old }
+                        });
+                    }
+                    if old {
+                        ui.add_space(4.0);
+                    }
+                }
                 if !preview.header_changes.is_empty() {
                     ui.add_space(8.0);
                     ui.label(RichText::new("Bar changes").strong());
@@ -880,21 +935,54 @@ pub(super) fn show(
                 }
             });
     });
+    play
 }
 
+/// What a side's play button asked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum BarPlay {
+    /// Play the bars the old (`true`) or new side shows.
+    Play { old: bool },
+    /// Stop the bars playing.
+    Stop,
+}
+
+/// One side's title (with its play button), then its bars. Returns whether the play (or,
+/// while this side plays, stop) button was clicked.
 fn side_section(
     ui: &mut egui::Ui,
     side: &str,
     label: &str,
     preview: &SidePreview,
+    playing: bool,
     (palette, music, zoom, fonts): (&Theme, MusicFontChoice, f32, Option<&Fonts>),
-) {
+) -> bool {
+    let mut clicked = false;
     let title = if preview.range_label.is_empty() {
         format!("{side} \u{2014} {label}")
     } else {
         format!("{side} \u{2014} {label} \u{00b7} {}", preview.range_label)
     };
     ui.horizontal(|ui| {
+        if preview.bars.is_some() {
+            let (icon, text, tip) = if playing {
+                (
+                    Icon::Stop,
+                    format!("Stop {side}"),
+                    "Stop playing these bars".to_owned(),
+                )
+            } else {
+                (
+                    Icon::Play,
+                    format!("Play {side}"),
+                    format!(
+                        "Play these bars as the {} version has them",
+                        side.to_lowercase()
+                    ),
+                )
+            };
+            clicked = icons::toolbar_button(ui, icon, &text, &tip).clicked();
+        }
         ui.label(RichText::new(title).strong());
     });
     if let Some(note) = &preview.context_note {
@@ -909,16 +997,16 @@ fn side_section(
             .show(ui, |ui| {
                 ui.label(RichText::new(reason).weak());
             });
-        return;
+        return clicked;
     }
     let Some(result) = &preview.layout else {
-        return;
+        return clicked;
     };
     let layout = match result {
         Ok(layout) => layout,
         Err(error) => {
             ui.label(format!("The bar could not be drawn: {error}"));
-            return;
+            return clicked;
         }
     };
     let scale = POINTS_PER_SPACE * zoom;
@@ -1035,4 +1123,5 @@ fn side_section(
             egui::StrokeKind::Inside,
         );
     }
+    clicked
 }

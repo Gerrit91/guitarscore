@@ -18,7 +18,7 @@ use egui::RichText;
 use entries::ChangeEntry;
 use gscore_edit::ActionId;
 use gscore_model::diff::{BarDiff, BarPair, SongDiff, TrackDiff};
-use gscore_model::{FieldChange, Song, TrackStaves};
+use gscore_model::{FieldChange, Song, TrackIndex, TrackStaves};
 use gscore_sound_state::{SongState, SoundDiff};
 
 use super::GuitarScoreApp;
@@ -113,6 +113,13 @@ pub(super) struct DiffTab {
     pub(super) unfolded: std::collections::BTreeSet<usize>,
     /// Both songs' decoded sound settings, read once when a sound entry is first shown.
     sound_states: std::cell::OnceCell<(Option<SongState>, Option<SongState>)>,
+    /// The old side's bars were played last: playback has the old song's sound (see
+    /// `Tab::sound_song`) until they end.
+    pub(super) heard_old: bool,
+    /// Which side's bars play (old `true`), while they do.
+    pub(super) playing: Option<bool>,
+    /// Play every track at the shown bars, not only the shown one.
+    pub(super) with_band: bool,
     /// The chosen bar's old/new preview, cached for the bar, track and width it was made.
     preview: Option<bar::BarPreview>,
 }
@@ -148,6 +155,9 @@ impl DiffTab {
             reveal_entry: std::cell::Cell::new(false),
             unfolded: std::collections::BTreeSet::new(),
             sound_states: std::cell::OnceCell::new(),
+            heard_old: false,
+            playing: None,
+            with_band: false,
         };
         let tracks = tab.song_diff.tracks.len();
         tab.selected_track = tab.selected_track.clamp(0, tracks.saturating_sub(1));
@@ -559,6 +569,8 @@ impl GuitarScoreApp {
             changed_bars: diff.changes.len(),
             summary: diff.summary(),
             counts: count::total(diff).text(),
+            playing: diff.playing,
+            sound_from_old: diff.heard_old,
             chosen: {
                 let tab = self.tabs.get(self.active)?;
                 let (kind, what) = entries::columns(diff, tab.document.song(), diff.chosen);
@@ -606,12 +618,20 @@ impl GuitarScoreApp {
             })
             .collect();
         let mut merge_into = None;
+        let mut bar_play = None;
+        // A side's bars that finished (or were stopped elsewhere) no longer play; the
+        // playback then gets the new song's sound again.
+        let sounding = self.playback.excerpt_playing();
         let Some(tab) = self.tabs.get_mut(self.active) else {
             return;
         };
         let Some(diff) = tab.diff.as_deref_mut() else {
             return;
         };
+        if !sounding && diff.playing.is_some() {
+            diff.playing = None;
+            diff.heard_old = false;
+        }
         let new_song = tab.document.song();
         let mut actions = Vec::new();
 
@@ -684,12 +704,80 @@ impl GuitarScoreApp {
             .frame(style::canvas_frame(ctx))
             .show(ui, |ui| match diff.chosen {
                 ChangeEntry::Bar(_) => {
-                    bar::show(ui, diff, new_song, fonts, palette, music, preview_zoom);
+                    bar_play = bar::show(ui, diff, new_song, fonts, palette, music, preview_zoom);
                 }
                 entry => detail::show(ui, diff, new_song, entry),
             });
         if let Some(target) = merge_into {
             self.merge_diff_into(target, ctx);
+        }
+        if let Some(play) = bar_play {
+            self.play_diff_bars(play);
+        }
+    }
+
+    /// Plays the bars one side of the diff shows (the shown track, or every track with
+    /// "With band"), with that side's sound; or stops them.
+    fn play_diff_bars(&mut self, play: bar::BarPlay) {
+        let bar::BarPlay::Play { old } = play else {
+            let _ = self.playback.stop();
+            let mut was_old = false;
+            if let Some(diff) = self
+                .tabs
+                .get_mut(self.active)
+                .and_then(|tab| tab.diff.as_deref_mut())
+            {
+                diff.playing = None;
+                was_old = std::mem::take(&mut diff.heard_old);
+            }
+            // Back to the new song's sound (only sent when it was the old one).
+            if was_old {
+                self.sync_song_sound();
+            }
+            return;
+        };
+        let Some(tab) = self.tabs.get_mut(self.active) else {
+            return;
+        };
+        let new_song = tab.document.song();
+        let Some(diff) = tab.diff.as_deref_mut() else {
+            return;
+        };
+        let Some(preview) = diff.preview.as_ref() else {
+            return;
+        };
+        let side = if old { &preview.old } else { &preview.new };
+        let Some((track, start, end)) = side.bars else {
+            return;
+        };
+        let song = if old { &diff.old_song } else { new_song };
+        let excerpt = bar::played_bars(song, start, end).and_then(|copy| {
+            let only = [TrackIndex::new(track)];
+            let tracks = (!diff.with_band).then_some(&only[..]);
+            gscore_play::Sequence::new(&copy, tracks).map_err(|error| error.to_string())
+        });
+        let excerpt = match excerpt {
+            Ok(excerpt) => excerpt,
+            Err(error) => {
+                self.notice = Some(format!("The bars could not be played: {error}"));
+                return;
+            }
+        };
+        // The side's own sound first: its tones, engines and mix reach playback (sent only
+        // when the side's sound is not the one playback has).
+        let switched = diff.heard_old != old;
+        diff.heard_old = old;
+        diff.playing = Some(old);
+        if switched {
+            self.sync_song_sound();
+        }
+        let heard = self.playback.play_bars(excerpt);
+        match heard {
+            Ok(crate::playback::Heard::Skipped(reason)) => {
+                self.notice = Some(format!("The bars could not be played: {reason}"));
+            }
+            Ok(_) => {}
+            Err(error) => self.notice = Some(format!("The bars could not be played: {error}")),
         }
     }
 
@@ -903,11 +991,15 @@ pub struct DiffInfo {
     pub changed_bars: usize,
     /// The one-line summary.
     pub summary: String,
-    /// The "+N −M" line counts.
     /// The chosen entry of the Changes panel, as its row reads ("Bar 3", "Sound Track 1:
     /// Clean Guitar").
     pub chosen: String,
+    /// The "+N −M" line counts.
     pub counts: String,
+    /// Which side's bars play: `Some(true)` the old side's, `Some(false)` the new side's.
+    pub playing: Option<bool>,
+    /// Whether playback has the old song's sound (its bars were played last).
+    pub sound_from_old: bool,
 }
 
 #[cfg(test)]
@@ -926,7 +1018,7 @@ mod tests {
                 .set_note(
                     gscore_model::BeatPosition {
                         staff: gscore_model::StaffIndex::new(0),
-                        track: gscore_model::TrackIndex::new(0),
+                        track: TrackIndex::new(0),
                         measure: gscore_model::MeasureIndex::new(measure),
                         voice: gscore_model::VoiceIndex::new(0),
                         beat: gscore_model::BeatIndex::new(0),

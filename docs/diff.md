@@ -205,11 +205,15 @@ one) and click Compare.
   switch standard notation, tablature and slash notation on and off, at least one stays
   on. The preview is as tall as everything drawn (notes on ledger lines included). A
   changed note is boxed on its tab string, and its whole beat is framed over every staff
-  shown, reaching exactly as far as the beat's own notes and stems. A bar missing on one side shows the surrounding
-  context and a note saying so. Changes are coloured like a code diff: additions green,
+  shown, reaching exactly as far as the beat's own notes and stems. A bar missing on one
+  side shows the surrounding context and a note saying so. Changes are coloured like a code diff: additions green,
   removals red, the old value of a modification darker red and the new value darker green;
   the selected bar is outlined. The bar's beat and note changes and any bar-header changes
   are listed in words below.
+- Each side's play button plays the bars that side shows, once straight through (repeat
+  signs and jumps in them are not taken), with that side's sound: the old side with the
+  old song's tones and mix. Only the shown track plays; "With band" plays every track.
+  While a side plays its button stops it; the song's own Play and Stop end it too.
 
 ## TortoiseSVN Diff Viewer on Windows
 
