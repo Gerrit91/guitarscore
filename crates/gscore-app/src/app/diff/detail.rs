@@ -128,7 +128,8 @@ pub(super) fn show(
 /// Width of each first-page preview of a layout change, in points.
 const PAGE_PREVIEW_WIDTH: f32 = 260.0;
 
-/// The first page old and new side by side, as each version prints it.
+/// The page where the two versions' lines first differ, old and new side by side, as
+/// each prints it; the differing line is framed on each page.
 fn page_previews(
     ui: &mut egui::Ui,
     diff: &DiffTab,
@@ -137,6 +138,19 @@ fn page_previews(
     music: gscore_layout::MusicFontChoice,
 ) {
     let (old, new) = diff.page_layouts(new_song, fonts);
+    let parting = match (old, new) {
+        (Some(old), Some(new)) => {
+            let old_starts = line_starts(old);
+            let new_starts = line_starts(new);
+            let at = old_starts
+                .iter()
+                .zip(&new_starts)
+                .position(|(a, b)| a != b)
+                .unwrap_or_else(|| old_starts.len().min(new_starts.len()));
+            (at < old_starts.len().max(new_starts.len())).then_some(at)
+        }
+        _ => None,
+    };
     ui.horizontal_top(|ui| {
         for (side, label, layout, color) in [
             ("Old", &diff.labels.0, old, REMOVED),
@@ -147,21 +161,28 @@ fn page_previews(
                 ui.add_space(2.0);
                 match layout {
                     Some(layout) => {
+                        let (page, mark) = preview_page(layout, parting);
                         egui::Frame::new()
                             .stroke(Stroke::new(2.0, color))
                             .show(ui, |ui| {
-                                crate::app::settings_page::paint_first_page(
+                                crate::app::settings_page::paint_page(
                                     ui,
                                     layout,
+                                    page,
                                     PAGE_PREVIEW_WIDTH,
                                     music,
-                                    &format!("{side} first page"),
+                                    &format!("{side} page {}", page.saturating_add(1)),
+                                    &mark.map(|mark| vec![(mark, color)]).unwrap_or_default(),
                                 );
                             });
                         ui.label(
-                            RichText::new(format!("Page 1 of {}", layout.pages.len()))
-                                .small()
-                                .weak(),
+                            RichText::new(format!(
+                                "Page {} of {}",
+                                page.saturating_add(1),
+                                layout.pages.len()
+                            ))
+                            .small()
+                            .weak(),
                         );
                     }
                     None => {
@@ -172,6 +193,60 @@ fn page_previews(
             ui.add_space(16.0);
         }
     });
+}
+
+/// The first bar of each line of a layout.
+fn line_starts(layout: &gscore_layout::Layout) -> Vec<usize> {
+    let mut starts = Vec::new();
+    let mut system = None;
+    for measure in &layout.places.measures {
+        if system != Some(measure.system) {
+            system = Some(measure.system);
+            starts.push(measure.measure.get());
+        }
+    }
+    starts
+}
+
+/// The page holding line `line` of `layout`, and the line's area on it.
+fn preview_page(
+    layout: &gscore_layout::Layout,
+    line: Option<usize>,
+) -> (usize, Option<gscore_layout::Rect>) {
+    let mark = line.and_then(|line| {
+        let system = layout.places.systems.get(line)?;
+        let measures: Vec<_> = layout
+            .places
+            .measures
+            .iter()
+            .filter(|measure| measure.system == line)
+            .collect();
+        let left = measures
+            .iter()
+            .map(|measure| measure.left)
+            .fold(f32::INFINITY, f32::min);
+        let right = measures
+            .iter()
+            .map(|measure| measure.right)
+            .fold(0.0, f32::max);
+        if measures.is_empty() || !left.is_finite() {
+            return None;
+        }
+        let top = system.top - 1.0;
+        Some(gscore_layout::Rect {
+            origin: gscore_layout::Point::new(left, top),
+            width: (right - left).max(0.0),
+            height: (system.tab_bottom() - top + 1.0).max(1.0),
+        })
+    });
+    let page = mark.map_or(0, |mark| {
+        layout
+            .pages
+            .iter()
+            .rposition(|page| page.origin.y <= mark.origin.y)
+            .unwrap_or(0)
+    });
+    (page, mark)
 }
 
 fn summary_rows(before: &str, after: &str) -> Vec<Row> {

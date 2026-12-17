@@ -201,8 +201,9 @@ side, unsaved edits included). The switch button after the diff's title swaps th
   **Previous/Next change** step through the same rows (wrapping) and scroll to them.
 - **Other changes in the centre:** choosing a non-bar row shows it old and new in the
   centre: a table (what, old, new; changed values red and green; a layout summary split
-  into its parts). A layout change first shows the first page old and new side by side,
-  as each prints. A sound row shows the settings outside the chain as a table, then the
+  into its parts). A layout change shows the page where the two versions' lines first
+  differ, old and new side by side as each prints (all tracks), with the differing line
+  framed. A sound row shows the settings outside the chain as a table, then the
   Sound chain board old and new (read-only, changed places outlined red/green), then one
   group per changed place in chain order ("Strings · Strike", "Place 2 · Delay changed"):
   its knobs old and new, a turned knob ringed red (old) or green (new), an added, removed
@@ -210,12 +211,13 @@ side, unsaved edits included). The switch button after the diff's title swaps th
   output level) stay a table. The master chain shows the same way.
 - **Bottom bar:** the two sides' labels, and the zoom (the app's score zoom and keys),
   which scales the old/new bar previews.
-- **Chosen bar:** the selected track's bar is shown old above new with the bars before and
+- **Chosen bar:** the selected track's bar is shown old above new with two bars before and
   after as context, tablature by default; the header's staff tiles (the track panel's)
   switch standard notation, tablature and slash notation on and off, at least one stays
   on. The preview is as tall as everything drawn (notes on ledger lines included). A
   changed note is boxed on its tab string, and its whole beat is framed over every staff
-  shown, reaching exactly as far as the beat's own notes and stems. A bar missing on one
+  shown, reaching exactly as far as the beat's own notes and stems; a beat text change
+  frames the text above the staves instead. A bar missing on one
   side shows the surrounding context and a note saying so. Changes are coloured like a code diff: additions green,
   removals red, the old value of a modification darker red and the new value darker green;
   the selected bar is outlined. The bar's beat and note changes and any bar-header changes
@@ -411,34 +413,39 @@ guitarscore --merge-tool BASE THEIRS MINE MERGED     # TortoiseSVN Merge Tool or
 ```
 
 The desktop app opens a merge tab. The right panel is a table of the conflicts (kind,
-where, the side taken), styled like the diff's Changes table: Up/Down choose a row, F8 and
-Shift+F8 go to the next and previous conflict. The centre shows the chosen conflict:
+where, the side taken), styled like the diff's Changes table: Up/Down just move the
+selection between rows (the table does not otherwise change), F8 and Shift+F8 go to the
+next and previous conflict. A conflict row's fold arrow at its left opens its details
+beneath it, one row per change or value. The centre shows the chosen conflict:
 
-- **A conflict in a bar:** the bar as mine and theirs have it, side by side, every conflict
-  of the bar framed (the side taken solid in the accent colour, the other faint). A click
-  on a framed beat takes that side; so do the checkbox before **Mine** / **Theirs**, and
-  the Left and Right keys (mine is on the left); a ticked box is filled blue. Below: the
-  merged result with a bar of context either side (the conflicts framed orange). A side
-  that removed the bar shows that in red. What each side changed in the bar, in words, folds
-  out under the chosen conflict in the Conflicts panel (**What each side changed**); for a
-  conflict the bar's notes do not show (a song or track value, a line break) it shows
-  each side's value.
-- **Line layout** (a line or page break, bars per line): each side's break in words under
-  its checkbox, then each side's page where it shows, not bars (which would look alike):
-  for a break the page with its bar, for bars per line the first page where the two
-  sides' lines part, the bar or line framed orange. The file's own stored line layout
-  text is no question: it follows the bars' breaks.
+- **A conflict in a bar:** the bar as mine and theirs have it, side by side with a bar
+  of context either side, every conflict of the bar framed (the side taken solid in the
+  accent colour, the other faint). The checkbox comes first in each heading, with the
+  play and **With band** buttons right-aligned. A click on a framed beat takes that side;
+  so do the box, and the Left and Right keys (mine is on the left); a ticked box is filled
+  blue. Below: the merged result with a bar of context either side (the conflicts framed
+  orange). A side that removed the bar shows that in red. The conflict row's fold-out
+  shows what each side changed in the bar in words (only the beat's own change for a beat
+  decision); for a conflict the bar's notes do not show (a song or track value, a line
+  break) it shows each side's value. A bar header conflict (section, tempo, fermata …) is
+  chosen from the rendered bars, without cryptic raw values.
+- **Line layout** (multi-track layout, line or page break, bars per line, page setup): each
+  side's values in words, then each side's page where it shows, not bars (which would
+  look alike): for a break the page with its bar, for bars per line or a whole-score
+  layout the page where the two sides' lines part, the bar or line framed orange. The
+  file's own stored line layout text is no question: it follows the bars' breaks.
 - **Lyrics** of each track are one decision (every track has its own, as in GP7): its
   lines and the syllables on its beats (the beats are compared without them). The values
-  are shown above each side's bar at the first bar where the two sides' syllables differ.
+  are shown above each side's bars at the first bar where the two sides' syllables differ,
+  with a few bars of context so a line that spans bars is not cut off.
 - **Anything else** (a song or track field, a whole track, a track's sound): mine's and
   theirs' value side by side, each under its checkbox, in full: lyrics line by line, a MIDI program with its
   instrument, a track as its name, tuning, program and bars with notes, stored Guitar Pro
-  data as its names and texts. Lines one side has and the other not stand out in orange.
-  A bar header conflict (section, tempo …) shows its values above the bars. A conflict in
-  a chain place or in the strings shows mine's and theirs' board, the checkbox in each
-  heading with that side's values, and under each the block's knobs (or the strings' knob
-  tabs) with every knob either side turned ringed, so both show the same knobs.
+  data as its names and texts. Lines one side has and the other not stand out in yellow.
+  A conflict in a chain place or in the strings shows mine's and theirs' board, the
+  checkbox in each heading with that side's values, and under each the block's knobs (or
+  the strings' knob tabs) with every knob either side turned ringed, so both show the same
+  knobs.
 
 A conflict that belongs to no track (a tempo, section or other song-wide value, a bar
 header field) always previews the first track.

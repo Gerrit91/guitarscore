@@ -91,6 +91,31 @@ pub(crate) fn track_value(track: Option<&gscore_gp::Track>) -> String {
     lines.join("\n")
 }
 
+/// A bar's tempo change, in words (`0` in the file means no change on this bar).
+pub(crate) fn tempo_change_value(value: &i32) -> String {
+    match u32::try_from(*value).ok().filter(|&tempo| tempo > 0) {
+        Some(tempo) => format!("{tempo} BPM"),
+        None => "no tempo change".to_owned(),
+    }
+}
+
+/// A bar's fermatas as stored (`(type, offset, length)`), in words.
+pub(crate) fn fermatas_value(value: &[(String, String, String)]) -> String {
+    if value.is_empty() {
+        return "no fermata".to_owned();
+    }
+    let fermatas: Vec<_> = value
+        .iter()
+        .map(|(kind, offset, _)| {
+            (
+                crate::marks::Fermata::from_gp(kind),
+                crate::marks::fermata_offset(offset),
+            )
+        })
+        .collect();
+    crate::marks::fermatas_text(&fermatas)
+}
+
 /// A bar's break, in words.
 pub(crate) fn line_break_value(value: &gscore_gp::LineBreak) -> String {
     match value {

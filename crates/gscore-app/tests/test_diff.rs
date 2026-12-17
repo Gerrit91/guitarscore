@@ -460,8 +460,20 @@ fn a_layout_change_shows_the_first_page_old_and_new() {
     harness.run();
     harness.get_by_label_contains("Layout layout").click();
     harness.run_steps(6);
-    harness.get_by_label("Old first page");
-    harness.get_by_label("New first page");
+    assert!(
+        harness
+            .query_by(|node| node
+                .label()
+                .is_some_and(|label| label.starts_with("Old page ")))
+            .is_some()
+    );
+    assert!(
+        harness
+            .query_by(|node| node
+                .label()
+                .is_some_and(|label| label.starts_with("New page ")))
+            .is_some()
+    );
     harness.snapshot("diff_layout_pages");
     std::fs::remove_dir_all(dir).ok();
 }
@@ -851,7 +863,7 @@ fn the_play_buttons_play_each_sides_shown_bars() {
         return;
     }
 
-    // The old side: the shown track's bars 2-4 once (their closing repeat not taken), with
+    // The old side: the shown track's bars 1-5 once (their closing repeat not taken), with
     // the old song's sound.
     let info = harness.state().diff_info().unwrap();
     assert_eq!(info.playing, Some(true));
@@ -863,7 +875,7 @@ fn the_play_buttons_play_each_sides_shown_bars() {
         .unwrap()
         .clone();
     assert_eq!(old_excerpt.tracks.len(), 1, "only the shown track");
-    assert_eq!(old_excerpt.measures.len(), 3, "bars 2-4, straight through");
+    assert_eq!(old_excerpt.measures.len(), 5, "bars 1-5, straight through");
 
     // Its button now stops it, and the sound is the new song's again.
     harness.get_by_label("Stop Old").click();
@@ -1094,7 +1106,7 @@ fn the_merge_play_buttons_play_each_sides_bars_with_its_sound() {
         std::fs::remove_dir_all(dir).ok();
         return;
     }
-    // Theirs' bar alone, the shown track, with theirs' sound.
+    // Theirs' bar with its neighbours, the shown track, with theirs' sound.
     let info = harness.state().merge_info().unwrap();
     assert_eq!(info.playing.as_deref(), Some("Theirs"));
     assert_eq!(info.heard, Some(false));
@@ -1105,7 +1117,11 @@ fn the_merge_play_buttons_play_each_sides_bars_with_its_sound() {
         .unwrap()
         .clone();
     assert_eq!(excerpt.tracks.len(), 1, "only the shown track");
-    assert_eq!(excerpt.measures.len(), 1, "the conflict's bar");
+    assert_eq!(
+        excerpt.measures.len(),
+        3,
+        "the conflict's bar and a bar either side"
+    );
     harness.get_by_label("Stop Theirs").click();
     settle(&mut harness);
     let info = harness.state().merge_info().unwrap();

@@ -49,7 +49,7 @@ impl Frame {
     pub(in crate::app) fn wash(measure: usize, target: HighlightTarget, color: Color32) -> Self {
         let (fill, edge) = match target {
             HighlightTarget::Bar => (0.04, 0.30),
-            HighlightTarget::Beat { .. } => (0.10, 0.45),
+            HighlightTarget::Beat { .. } | HighlightTarget::BeatText { .. } => (0.10, 0.45),
             HighlightTarget::String { .. } => (0.16, 0.70),
         };
         Frame {
@@ -158,6 +158,9 @@ pub(in crate::app) fn paint(
                     .places
                     .column_rect(local, VoiceIndex::new(voice), BeatIndex::new(beat))
             }
+            HighlightTarget::BeatText { voice, beat } => look
+                .fonts
+                .and_then(|fonts| beat_text_rect(layout, local, voice, beat, fonts)),
             HighlightTarget::String {
                 voice,
                 beat,
@@ -216,6 +219,8 @@ pub(in crate::app) enum HighlightTarget {
     Bar,
     /// The whole beat column (beat fields changed or a beat was added/removed).
     Beat { voice: usize, beat: usize },
+    /// The beat's text above the staves (only the text changed).
+    BeatText { voice: usize, beat: usize },
     /// One string of a beat (a note was added, removed or changed).
     String {
         voice: usize,
@@ -231,6 +236,65 @@ pub(in crate::app) fn width_key(width: f32) -> f32 {
     } else {
         600.0
     }
+}
+
+/// The beat text above the staves of a beat, in layout coordinates.
+fn beat_text_rect(
+    layout: &Layout,
+    measure: MeasureIndex,
+    voice: usize,
+    beat: usize,
+    fonts: &Fonts,
+) -> Option<gscore_layout::Rect> {
+    use gscore_layout::{ColorToken, DrawOp, TextAnchor};
+    let (x, system) =
+        layout
+            .places
+            .beat_x(measure, VoiceIndex::new(voice), BeatIndex::new(beat))?;
+    let mut nearest: Option<&DrawOp> = None;
+    for op in &layout.ops {
+        let DrawOp::Text {
+            text,
+            at,
+            color: ColorToken::Annotation,
+            ..
+        } = op
+        else {
+            continue;
+        };
+        // Beat text is left-aligned at its column, on the lowest annotation row above
+        // the staff (a tempo mark is higher, a sound switch shares the row).
+        if text.starts_with("= ") || at.y >= system.top || at.y < system.top - 14.0 {
+            continue;
+        }
+        if (at.x - x).abs() > 0.75 {
+            continue;
+        }
+        let closer = match nearest {
+            Some(DrawOp::Text { at: found, .. }) => at.y > found.y,
+            Some(_) => false,
+            None => true,
+        };
+        if closer {
+            nearest = Some(op);
+        }
+    }
+    let DrawOp::Text {
+        text,
+        at,
+        size,
+        anchor: TextAnchor::Start,
+        ..
+    } = nearest?
+    else {
+        return None;
+    };
+    let width = fonts.text.width(text, *size).max(1.0);
+    Some(gscore_layout::Rect {
+        origin: gscore_layout::Point::new(at.x - 0.3, at.y - size - 0.2),
+        width: width + 0.6,
+        height: size * 1.3 + 0.4,
+    })
 }
 
 /// How far up and down the notes inside `rect`'s columns reach, `rect` included: the
@@ -367,9 +431,12 @@ mod tests {
     #![allow(clippy::unwrap_used)]
 
     use gscore_layout::{DrawOp, Fonts, MusicFontChoice};
-    use gscore_model::{MeasureIndex, TrackStaves, testing};
+    use gscore_model::testing::{self, TestNote};
+    use gscore_model::{
+        BeatIndex, BeatPosition, MeasureIndex, StaffIndex, TrackIndex, TrackStaves, VoiceIndex,
+    };
 
-    use super::range_layout;
+    use super::{beat_text_rect, range_layout};
 
     /// The tempo texts a layout draws ("= 140").
     fn tempo_texts(layout: &gscore_layout::Layout) -> Vec<String> {
@@ -397,5 +464,36 @@ mod tests {
         // A bar without a change of its own draws no tempo.
         let later = range_layout(&song, 0, 3, 3, &fonts, 600.0, TrackStaves::default()).unwrap();
         assert!(tempo_texts(&later).is_empty(), "{:?}", tempo_texts(&later));
+    }
+
+    #[test]
+    fn beat_text_has_a_rect_above_the_staff() {
+        let note = [TestNote::new(1, 5)];
+        let mut song =
+            testing::song_with_notes(&[(4, &note), (4, &[]), (4, &[]), (4, &[])]).unwrap();
+        let _ = song
+            .set_beat_text(
+                BeatPosition {
+                    staff: StaffIndex::new(0),
+                    track: TrackIndex::new(0),
+                    measure: MeasureIndex::new(0),
+                    voice: VoiceIndex::new(0),
+                    beat: BeatIndex::new(0),
+                },
+                "Tied note",
+            )
+            .unwrap();
+        let fonts = Fonts::bundled().unwrap();
+        let layout = range_layout(&song, 0, 0, 0, &fonts, 600.0, TrackStaves::default()).unwrap();
+        let rect = beat_text_rect(&layout, MeasureIndex::new(0), 0, 0, &fonts)
+            .expect("a rect for the beat text");
+        assert!(rect.width > 1.0 && rect.height > 0.5, "{rect:?}");
+        assert!(
+            layout.ops.iter().any(|op| matches!(
+                op,
+                DrawOp::Text { text, .. } if text == "Tied note"
+            )),
+            "the layout draws the text"
+        );
     }
 }

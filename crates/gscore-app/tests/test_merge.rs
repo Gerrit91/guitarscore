@@ -17,6 +17,7 @@ use egui_kittest::kittest::Queryable;
 use gscore_app::GuitarScoreApp;
 mod common;
 
+use gscore_model::testing::{self, TestNote};
 use gscore_model::{
     BeatIndex, BeatPosition, Choice, Fret, MeasureIndex, Song, StaffIndex, StringNumber,
     TrackIndex, VoiceIndex,
@@ -611,11 +612,9 @@ fn a_bar_one_side_removed_shows_as_removed() {
     // Where mine's bar would be, it says mine removed it.
     harness.get_by_label("Mine removed this bar");
     // Folded out under the conflict: what each side did to the bar.
-    harness
-        .get_by_label_contains("What each side changed")
-        .click();
+    harness.get_by_label("Show what each side changed").click();
     harness.run();
-    harness.get_by_label("\u{2022} Bar removed");
+    harness.get_by_label_contains("Bar removed");
     assert!(
         harness
             .query_all_by_label_contains("note added: string 1 fret 7")
@@ -632,6 +631,85 @@ fn a_bar_one_side_removed_shows_as_removed() {
 }
 
 #[test]
+fn a_beat_decision_folds_out_only_that_beats_changes_and_stays_open() {
+    let dir = temp_dir("beat-fold");
+    let base_path = dir.join("base.gp");
+    let mine_path = dir.join("mine.gp");
+    let theirs_path = dir.join("theirs.gp");
+    let out = dir.join("merged.gp");
+    let note = [TestNote::new(1, 5)];
+    let base = testing::song_with_notes(&[(4, &note), (4, &note), (4, &note), (4, &note)]).unwrap();
+    write_song(&base_path, &base);
+    let set_fret = |song: &mut Song, beat: usize, string: u8, fret: u8| {
+        let _ = song
+            .set_note(
+                BeatPosition {
+                    staff: StaffIndex::new(0),
+                    track: TrackIndex::new(0),
+                    measure: MeasureIndex::new(0),
+                    voice: VoiceIndex::new(0),
+                    beat: BeatIndex::new(beat),
+                },
+                StringNumber::new(string).unwrap(),
+                Fret::new(fret).unwrap(),
+            )
+            .unwrap();
+    };
+    let mut mine = base.clone();
+    for (beat, fret) in [(0, 6), (1, 7)] {
+        set_fret(&mut mine, beat, 1, fret);
+    }
+    write_song(&mine_path, &mine);
+    let mut theirs = base.clone();
+    for (beat, fret) in [(0, 8), (1, 9)] {
+        set_fret(&mut theirs, beat, 1, fret);
+    }
+    write_song(&theirs_path, &theirs);
+    let mut harness = merge_harness(base_path, mine_path, theirs_path, out);
+    let info = harness.state().merge_info().unwrap();
+    assert_eq!(info.conflicts.len(), 2, "{:?}", info.conflicts);
+    // The arrow opens the details beneath the first row: only beat 1, not the whole bar.
+    harness
+        .query_all_by_label("Show what each side changed")
+        .next()
+        .expect("the fold arrow")
+        .click();
+    harness.run();
+    assert!(
+        harness
+            .query_all_by_label_contains("Mine Beat 1")
+            .next()
+            .is_some(),
+        "the folded changes are shown"
+    );
+    assert!(
+        harness
+            .query_all_by_label_contains("Mine Beat 2")
+            .next()
+            .is_none(),
+        "beat 2's changes are not repeated under beat 1"
+    );
+    // Moving the choice down keeps the unfolded row open and the table in place.
+    harness.key_press(egui::Key::ArrowDown);
+    harness.run();
+    let info = harness.state().merge_info().unwrap();
+    assert_eq!(info.chosen, 1);
+    assert!(
+        harness
+            .query_all_by_label_contains("Mine Beat 1")
+            .next()
+            .is_some(),
+        "the unfolded row stays open"
+    );
+    assert!(
+        harness
+            .query_by_label("Show what each side changed")
+            .is_some()
+    );
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
 fn a_section_a_side_added_is_listed_with_its_bar() {
     // Both change bar 1's note (a conflict); mine also starts a section there.
     let (base, mine, theirs, out, dir) = merge_files("section", true);
@@ -644,17 +722,14 @@ fn a_section_a_side_added_is_listed_with_its_bar() {
         )
         .unwrap();
     write_song(&mine, &mine_song);
-    let mut harness = merge_harness(base, mine, theirs, out);
-    harness
-        .get_by_label_contains("What each side changed")
-        .click();
-    harness.run();
+    let harness = merge_harness(base, mine, theirs, out);
+    let info = harness.state().merge_info().unwrap();
     assert!(
-        harness
-            .query_all_by_label_contains("Chorus")
-            .next()
-            .is_some(),
-        "mine's new section is named"
+        info.auto
+            .iter()
+            .any(|row| row.contains("Bar 1") && row.contains("section")),
+        "{:?}",
+        info.auto
     );
     std::fs::remove_dir_all(dir).ok();
 }

@@ -399,6 +399,45 @@ fn lyrics_added_on_one_side_are_one_conflict_not_one_per_beat() {
 }
 
 #[test]
+fn a_tempo_change_and_a_fermata_conflict_read_in_words() {
+    let mut base = base_song(2);
+    let bar = MeasureIndex::new(1);
+    let _ = base.set_measure_tempo(bar, 120).unwrap();
+    let _ = base
+        .set_fermata(bar, crate::Duration::ZERO, Some(crate::Fermata::Medium))
+        .unwrap();
+    let mut mine = base.clone();
+    let _ = mine.set_measure_tempo(bar, 130).unwrap();
+    let _ = mine
+        .set_fermata(bar, crate::Duration::ZERO, Some(crate::Fermata::Long))
+        .unwrap();
+    let mut theirs = base.clone();
+    let _ = theirs.set_measure_tempo(bar, 140).unwrap();
+    let _ = theirs
+        .set_fermata(bar, crate::Duration::ZERO, Some(crate::Fermata::VeryLong))
+        .unwrap();
+    let merged = merge(&base, &mine, &theirs, &[]);
+    let tempo = merged
+        .conflicts
+        .iter()
+        .find(|conflict| conflict.location.ends_with("tempo change"))
+        .unwrap_or_else(|| panic!("a tempo conflict: {:?}", merged.conflicts));
+    assert_eq!(
+        tempo.values,
+        Some(("130 BPM".to_owned(), "140 BPM".to_owned()))
+    );
+    let fermata = merged
+        .conflicts
+        .iter()
+        .find(|conflict| conflict.location.ends_with("fermata"))
+        .unwrap_or_else(|| panic!("a fermata conflict: {:?}", merged.conflicts));
+    assert_eq!(
+        fermata.values,
+        Some(("Long".to_owned(), "Very long".to_owned()))
+    );
+}
+
+#[test]
 fn lyrics_on_two_tracks_are_decided_separately_and_name_their_first_different_bar() {
     // Four quarter notes in each of two bars on both tracks, so every syllable has a beat.
     let bar = crate::test_support::measure(

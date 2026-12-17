@@ -371,11 +371,16 @@ impl DiffTab {
     ) {
         let (old, new) = self.page_layouts.get_or_init(|| {
             let on_pages = |song: &Song| {
+                if song.track_count() == 0 {
+                    return None;
+                }
                 let options = gscore_layout::LayoutOptions::default()
                     .with_page_setup(&song.page_setup())
                     .on_pages();
+                let tracks: Vec<TrackIndex> =
+                    (0..song.track_count()).map(TrackIndex::new).collect();
                 gscore_layout::LayoutCache::default()
-                    .layout(song, TrackIndex::new(0), &options, fonts)
+                    .layout_tracks(song, &tracks, TrackIndex::new(0), &options, fonts)
                     .ok()
             };
             (on_pages(&self.old_song), on_pages(new_song))

@@ -119,3 +119,49 @@ pub(in crate::app) fn row(
     }
     response
 }
+
+/// A detail row under a main row: `kind` in the kind column, `what` wrapped in the
+/// description column, on the table's stripes. Not clickable; `label` is what screen
+/// readers read.
+pub(in crate::app) fn detail_row(
+    ui: &mut egui::Ui,
+    index: usize,
+    kind: &str,
+    what: &str,
+    what_color: Color32,
+    label: &str,
+) -> egui::Response {
+    let tokens = style::tokens(ui);
+    let width = ui.available_width();
+    let what_left = INDENT + KIND;
+    let font = FontId::proportional(12.0);
+    let galley = ui.painter().layout(
+        what.to_owned(),
+        font,
+        what_color,
+        (width - what_left - 4.0).max(40.0),
+    );
+    let height = (galley.size().y + 4.0).max(ROW);
+    let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
+    ui.ctx().accesskit_node_builder(response.id, |node| {
+        node.set_label(label);
+        node.set_role(egui::Role::Row);
+    });
+    let painter = ui.painter_at(rect);
+    if index % 2 == 1 {
+        painter.rect_filled(rect, 0.0, tokens.control.gamma_multiply(0.35));
+    }
+    painter.text(
+        pos2(rect.left() + INDENT, rect.top() + 4.0),
+        Align2::LEFT_TOP,
+        kind,
+        FontId::proportional(11.0),
+        tokens.text_weak,
+    );
+    painter.galley(
+        pos2(rect.left() + what_left, rect.top() + 2.0),
+        galley,
+        what_color,
+    );
+    response
+}

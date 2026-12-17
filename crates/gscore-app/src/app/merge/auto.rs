@@ -121,6 +121,13 @@ fn covered(change: &AutoChange, conflicts: &[MergeConflict]) -> bool {
     if matches!(place.kind, ConflictKind::Buses | ConflictKind::Master) {
         return conflicts.iter().any(|conflict| conflict.kind == place.kind);
     }
+    // A bar header change merged by itself is only covered by a conflict about a bar
+    // header, not by a beat conflict in the same bar.
+    if place.kind == ConflictKind::BarHeader && place.bar.is_some() && place.track.is_none() {
+        return conflicts
+            .iter()
+            .any(|conflict| conflict.kind == ConflictKind::BarHeader && conflict.bar == place.bar);
+    }
     if place.bar.is_none()
         && place.track.is_none()
         && matches!(
@@ -264,7 +271,7 @@ fn track_name(song: &Song, track: usize) -> String {
 fn fields_detail(fields: &[FieldChange]) -> String {
     fields
         .iter()
-        .map(|field| format!("{}: {} \u{2192} {}", field.what, field.before, field.after))
+        .map(|field| format!("{}: {} -> {}", field.what, field.before, field.after))
         .collect::<Vec<_>>()
         .join("; ")
 }
@@ -405,7 +412,7 @@ fn side_changes(
                 let name = track_name(song, track);
                 let mut what: Vec<String> = Vec::new();
                 if let Some((before, after)) = renamed {
-                    what.push(format!("renamed {before} \u{2192} {after}"));
+                    what.push(format!("renamed {before} -> {after}"));
                 }
                 if !fields.is_empty() {
                     what.push(fields_names(fields));

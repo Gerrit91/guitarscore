@@ -11370,3 +11370,27 @@ keeps title, artist and notices through a GP7 save.
 - Docs: `docs/diff.md` merge section says lyrics are decided per track with the bar
   preview, lists layout/media summaries among automatic merges, and states the first-track
   rule.
+
+## 2026-12-17: merge view review round two — rows, beats, previews and page changes
+
+- Merge conflicts table: each conflict row has the fold arrow at its left (like the diff's
+  Changes table); clicking it opens the details beneath the row as individual table rows
+  (`change_table::detail_row`), and the fold state belongs to the conflict, not the chosen
+  row. Up/Down just moves the selection; an opened row stays open. Beat decisions show only
+  that beat's change (`side_lines` filters to the conflict's beat; a bar header conflict
+  shows only its header).
+- Conflict text differences are yellow (the open-conflict colour), not orange.
+- Merge bar previews: checkbox first, play and With band right-aligned; more context bars
+  (two bars around lyrics conflicts; one around other bar conflicts; the diff previews show
+  two bars either side too). Bar header conflicts show their rendered bars instead of raw
+  header values; tempo and fermata conflict values render in words ("no tempo change",
+  "no fermata") where they are used.
+- Beat text changes frame the beat text itself (`HighlightTarget::BeatText`) instead of
+  the notes when only the text changed, in the diff and merge previews.
+- Diff layout summary page previews lay out all tracks as printed and show the page where
+  the two versions' lines first differ, framing the differing line; the merge layout
+  previews also cover multi-track layout, systems layout and page setup conflicts.
+- Tests: beat fold-out scope and open row (`a_beat_decision_folds_out_only_that_beats_changes_and_stays_open`),
+  beat text highlights (`a_beat_text_change_frames_the_text_not_the_notes`,
+  `beat_text_has_a_rect_above_the_staff`), readable tempo/fermata conflicts; snapshots
+  regenerated for the merge and diff views.

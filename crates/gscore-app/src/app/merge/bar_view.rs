@@ -10,11 +10,11 @@ use egui::{Color32, RichText, ScrollArea};
 use gscore_layout::Layout;
 use gscore_model::{Choice, MergeConflict, Song, TrackStaves};
 
-use super::conflicts::{choice_label, is_lyrics_conflict, kind_label, place};
+use super::conflicts::{OPEN, choice_label, is_lyrics_conflict, kind_label, place};
 use super::{Heard, MergeAction, MergeTab};
 use crate::app::bar_preview::{self, Frame, HighlightTarget, ROOMY, range_layout, width_key};
 use crate::app::diff::bar::{ChangeLine, LineKind, change_lines};
-use crate::app::diff::count::{MINUS, PLUS};
+use crate::app::diff::count::MINUS;
 use crate::app::diff::field_line;
 use crate::app::icons::{self, Icon};
 use crate::app::style;
@@ -137,8 +137,7 @@ impl MergeTab {
     }
 }
 
-/// A side's play button (stop while it plays) and the "With band" toggle.
-fn play_buttons(ui: &mut egui::Ui, merge: &MergeTab, heard: Heard, actions: &mut Vec<MergeAction>) {
+fn play_button(ui: &mut egui::Ui, merge: &MergeTab, heard: Heard, actions: &mut Vec<MergeAction>) {
     let name = match heard {
         Heard::Mine => "Mine",
         Heard::Theirs => "Theirs",
@@ -168,6 +167,14 @@ fn play_buttons(ui: &mut egui::Ui, merge: &MergeTab, heard: Heard, actions: &mut
     if icons::toolbar_button(ui, icon, &text, &tip).clicked() {
         actions.push(MergeAction::Play((!playing).then_some(heard)));
     }
+}
+
+fn band_button(ui: &mut egui::Ui, merge: &MergeTab, heard: Heard, actions: &mut Vec<MergeAction>) {
+    let name = match heard {
+        Heard::Mine => "Mine",
+        Heard::Theirs => "Theirs",
+        Heard::Result => "Result",
+    };
     if icons::toggle_button(
         ui,
         Icon::Band,
@@ -178,6 +185,23 @@ fn play_buttons(ui: &mut egui::Ui, merge: &MergeTab, heard: Heard, actions: &mut
     .clicked()
     {
         actions.push(MergeAction::Band);
+    }
+}
+
+/// A side's play button (stop while it plays) and the "With band" toggle.
+fn play_buttons(
+    ui: &mut egui::Ui,
+    merge: &MergeTab,
+    heard: Heard,
+    actions: &mut Vec<MergeAction>,
+    right_to_left: bool,
+) {
+    if right_to_left {
+        band_button(ui, merge, heard, actions);
+        play_button(ui, merge, heard, actions);
+    } else {
+        play_button(ui, merge, heard, actions);
+        band_button(ui, merge, heard, actions);
     }
 }
 
@@ -212,8 +236,10 @@ fn ensure_preview(merge: &mut MergeTab, song: &Song, fonts: &gscore_layout::Font
         .or_else(|| merge.bar_origins.get(bar).copied())
         .unwrap_or_default();
     let tracks = merge.track_origins.get(track).copied().unwrap_or_default();
-    // Mine and theirs share the width, side by side.
+    // Mine and theirs share the width, side by side. Lyrics and other changes get a few
+    // bars of context either side, so a phrase that spans bars is not cut off.
     let half = (width - 16.0) / 2.0;
+    let context = if is_lyrics_conflict(conflict) { 2 } else { 1 };
     // A side without the bar the original had removed it.
     let removed = |side_bar: Option<usize>, name: &str| {
         (origin.base.is_some() && side_bar.is_none() && !merge.two_way)
@@ -223,7 +249,7 @@ fn ensure_preview(merge: &mut MergeTab, song: &Song, fonts: &gscore_layout::Font
         side(
             merge.side_song(true),
             (origin.mine, tracks.mine),
-            0,
+            context,
             fonts,
             half,
             merge.staves,
@@ -234,7 +260,7 @@ fn ensure_preview(merge: &mut MergeTab, song: &Song, fonts: &gscore_layout::Font
         side(
             merge.side_song(false),
             (origin.theirs, tracks.theirs),
-            0,
+            context,
             fonts,
             half,
             merge.staves,
@@ -244,7 +270,7 @@ fn ensure_preview(merge: &mut MergeTab, song: &Song, fonts: &gscore_layout::Font
     let result = side(
         song,
         (Some(bar), Some(track)),
-        1,
+        context,
         fonts,
         width,
         merge.staves,
@@ -271,10 +297,71 @@ fn bar_conflicts(merge: &MergeTab, bar: usize, track: usize) -> Vec<(usize, &Mer
         .collect()
 }
 
-/// Where a conflict sits in a preview whose first bar is the conflict's bar minus `offset`.
-fn target(conflict: &MergeConflict) -> HighlightTarget {
+/// Where a conflict sits in a preview: a whole beat, its text when only the text changed
+/// on both sides, or the whole bar.
+fn target(merge: &MergeTab, conflict: &MergeConflict) -> HighlightTarget {
     match (conflict.voice, conflict.beat) {
-        (Some(voice), Some(beat)) => HighlightTarget::Beat { voice, beat },
+        (Some(voice), Some(beat)) => {
+            if conflict.kind == gscore_model::ConflictKind::Beat
+                && conflict
+                    .bar
+                    .zip(conflict.track)
+                    .is_some_and(|(bar, track)| {
+                        let bar_origin = merge.bar_origins.get(bar).copied().unwrap_or_default();
+                        let track_origin =
+                            merge.track_origins.get(track).copied().unwrap_or_default();
+                        let (mine_diff, theirs_diff) = merge.side_diffs();
+                        let side_text_only =
+                            |diff: &gscore_model::SongDiff,
+                             side_track: Option<usize>,
+                             side_bar: Option<usize>| {
+                                let Some(bar_diff) =
+                                    diff.tracks.iter().find_map(|track_diff| match track_diff {
+                                        gscore_model::diff::TrackDiff::Matched {
+                                            new,
+                                            bars,
+                                            ..
+                                        } if Some(*new) == side_track => {
+                                            bars.iter().find(|bar| bar.new == side_bar)
+                                        }
+                                        _ => None,
+                                    })
+                                else {
+                                    return false;
+                                };
+                                let Some(beat_change) = bar_diff
+                                    .voices
+                                    .iter()
+                                    .find(|voice_diff| voice_diff.voice == voice)
+                                    .and_then(|voice_diff| {
+                                        voice_diff
+                                            .beats
+                                            .iter()
+                                            .find(|change| change.at().index == beat)
+                                    })
+                                else {
+                                    return false;
+                                };
+                                match beat_change {
+                                    gscore_model::diff::BeatChange::Changed {
+                                        beat, notes, ..
+                                    } => {
+                                        !beat.is_empty()
+                                            && beat.iter().all(|field| field.what == "text")
+                                            && notes.is_empty()
+                                    }
+                                    _ => false,
+                                }
+                            };
+                        side_text_only(mine_diff, track_origin.mine, bar_origin.mine)
+                            && side_text_only(theirs_diff, track_origin.theirs, bar_origin.theirs)
+                    })
+            {
+                HighlightTarget::BeatText { voice, beat }
+            } else {
+                HighlightTarget::Beat { voice, beat }
+            }
+        }
         _ => HighlightTarget::Bar,
     }
 }
@@ -335,11 +422,19 @@ pub(super) fn show(
                     }
                     // How the lines fall: each side's page where they differ, as bars
                     // alone would not show it.
-                    if let (Some(track), Some(fonts)) = (conflict.track, look.fonts)
-                        && is_line_layout(&conflict)
+                    if is_line_layout(&conflict)
+                        && let Some(fonts) = look.fonts
                     {
                         ui.add_space(10.0);
-                        layout_pages(ui, merge, index, &conflict, track, fonts, look.music);
+                        layout_pages(
+                            ui,
+                            merge,
+                            index,
+                            &conflict,
+                            conflict.track,
+                            fonts,
+                            look.music,
+                        );
                     }
                 }
             });
@@ -433,9 +528,9 @@ fn bar_section(
     // A change merged by itself shows its bar; nothing there to decide.
     let decide = merge.chosen < merge.conflicts.len();
     let track = conflict.track.unwrap_or(0);
-    // A bar header value (section, tempo, signature …) or a track's lyrics in words above
-    // the bars, which may not show the whole value.
-    if (conflict.kind == gscore_model::ConflictKind::BarHeader || is_lyrics_conflict(conflict))
+    // A bar header conflict is chosen from the rendered bar itself; lyrics show their
+    // lines above their bars, where a preview may cut the words short.
+    if is_lyrics_conflict(conflict)
         && let Some(values) = conflict.values.clone()
     {
         let shown = conflict.clone();
@@ -464,7 +559,6 @@ fn bar_section(
     } = &preview.result
     {
         ui.horizontal(|ui| {
-            play_buttons(ui, merge, Heard::Result, actions);
             ui.label(
                 RichText::new(format!(
                     "Result \u{00b7} bars {}-{}",
@@ -494,13 +588,16 @@ fn bar_section(
                     ui.label(RichText::new("Own version").color(style::tokens(ui).accent));
                 }
             }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                play_buttons(ui, merge, Heard::Result, actions, true);
+            });
         });
         let local = bar.saturating_sub(*first);
         let frames: Vec<Frame> = in_bar
             .iter()
             .map(|&(index, conflict)| Frame {
                 width: if index == merge.chosen { 2.0 } else { 1.0 },
-                ..Frame::wash(local, target(conflict), CONFLICT)
+                ..Frame::wash(local, target(merge, conflict), CONFLICT)
             })
             .collect();
         match layout {
@@ -562,32 +659,64 @@ pub(super) fn side_lines(
         Choice::Mine => mine_diff,
         Choice::Theirs => theirs_diff,
     };
-    let mut lines: Vec<ChangeLine> = diff
-        .headers
-        .iter()
-        .filter(|header| header.new == Some(side_bar))
-        .flat_map(|header| header.fields.iter())
-        .map(|field| ChangeLine::new(LineKind::Changed, field_line(field)))
-        .collect();
-    if let Some(changed) = diff.tracks.iter().find_map(|track_diff| match track_diff {
-        gscore_model::diff::TrackDiff::Matched { new, bars, .. } if Some(*new) == side_track => {
-            bars.iter().find(|changed| changed.new == Some(side_bar))
+    let beat_scope = if conflict.kind == gscore_model::ConflictKind::Beat {
+        conflict
+            .beat
+            .map(|beat| (conflict.voice.unwrap_or(0), beat))
+    } else {
+        None
+    };
+    let header_only = conflict.kind == gscore_model::ConflictKind::BarHeader;
+    let mut lines: Vec<ChangeLine> = Vec::new();
+    // A bar header decision shows just its header; a beat decision just its beat.
+    if beat_scope.is_none() {
+        lines.extend(
+            diff.headers
+                .iter()
+                .filter(|header| header.new == Some(side_bar))
+                .flat_map(|header| header.fields.iter())
+                .map(|field| ChangeLine::new(LineKind::Changed, field_line(field))),
+        );
+    }
+    if !header_only
+        && let Some(changed) = diff.tracks.iter().find_map(|track_diff| match track_diff {
+            gscore_model::diff::TrackDiff::Matched { new, bars, .. }
+                if Some(*new) == side_track =>
+            {
+                bars.iter().find(|changed| changed.new == Some(side_bar))
+            }
+            _ => None,
+        })
+    {
+        if let Some((voice, beat)) = beat_scope {
+            let mut scoped = changed.clone();
+            scoped.simile = None;
+            scoped.rhythm_changed = false;
+            scoped.voices = changed
+                .voices
+                .iter()
+                .filter_map(|voice_diff| {
+                    if voice_diff.voice != voice {
+                        return None;
+                    }
+                    let beats: Vec<_> = voice_diff
+                        .beats
+                        .iter()
+                        .filter(|change| change.at().index == beat)
+                        .cloned()
+                        .collect();
+                    (!beats.is_empty()).then_some(gscore_model::diff::VoiceDiff {
+                        voice: voice_diff.voice,
+                        beats,
+                    })
+                })
+                .collect();
+            lines.extend(change_lines(&scoped));
+        } else {
+            lines.extend(change_lines(changed));
         }
-        _ => None,
-    }) {
-        lines.extend(change_lines(changed));
     }
     lines
-}
-
-/// One change line, coloured as the diff colours it.
-pub(super) fn line_label(ui: &mut egui::Ui, line: &ChangeLine) {
-    let text = RichText::new(format!("\u{2022} {}", line.text));
-    ui.label(match line.kind {
-        LineKind::Added => text.color(PLUS),
-        LineKind::Removed => text.color(MINUS),
-        LineKind::Changed => text,
-    });
 }
 
 /// A side's title, with (when `clickable`) the checkbox that takes that side for the
@@ -645,7 +774,7 @@ fn sides(
                 };
                 Frame {
                     measure: 0,
-                    target: target(conflict),
+                    target: target(merge, conflict),
                     color,
                     fill,
                     edge,
@@ -672,15 +801,21 @@ fn sides(
                     let title = format!("{name} \u{00b7} bar {}", bar.saturating_add(1));
                     let picked = column
                         .horizontal(|row| {
-                            if let Some(actions) = actions.as_deref_mut() {
-                                let heard = if side == Choice::Mine {
-                                    Heard::Mine
-                                } else {
-                                    Heard::Theirs
-                                };
-                                play_buttons(row, merge, heard, actions);
-                            }
-                            side_check(row, merge, side, &title, clickable)
+                            let picked = side_check(row, merge, side, &title, clickable);
+                            row.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |row| {
+                                    if let Some(actions) = actions.as_deref_mut() {
+                                        let heard = if side == Choice::Mine {
+                                            Heard::Mine
+                                        } else {
+                                            Heard::Theirs
+                                        };
+                                        play_buttons(row, merge, heard, actions, true);
+                                    }
+                                },
+                            );
+                            picked
                         })
                         .inner;
                     if let Some(side) = picked {
@@ -854,7 +989,7 @@ pub(super) fn value_columns(
                                     egui::Label::new(if other.contains(&line) {
                                         rich
                                     } else {
-                                        rich.color(CONFLICT).strong()
+                                        rich.color(OPEN).strong()
                                     })
                                     .wrap(),
                                 );
@@ -866,11 +1001,18 @@ pub(super) fn value_columns(
     clicked
 }
 
-/// Whether a track conflict is about how its bars fall on lines.
+/// Whether a conflict is about how the score or a track falls on lines or pages.
 fn is_line_layout(conflict: &MergeConflict) -> bool {
-    ["line layout", "bars per line", "line break"]
-        .iter()
-        .any(|what| conflict.location.ends_with(what))
+    [
+        "line layout",
+        "bars per line",
+        "line break",
+        "systems layout",
+        "default systems layout",
+        "page setup",
+    ]
+    .iter()
+    .any(|what| conflict.location.ends_with(what))
 }
 
 /// Width of each side's page, in points.
@@ -884,7 +1026,7 @@ fn layout_pages(
     merge: &MergeTab,
     index: usize,
     conflict: &MergeConflict,
-    track: usize,
+    track: Option<usize>,
     fonts: &gscore_layout::Fonts,
     music: gscore_layout::MusicFontChoice,
 ) {

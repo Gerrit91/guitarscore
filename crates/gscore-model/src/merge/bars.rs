@@ -344,8 +344,20 @@ fn bars_equal(mine: &gp::Song, mine_bar: usize, theirs: &gp::Song, theirs_bar: u
 }
 
 macro_rules! merge_header_field {
-    ($resolver:ident, $base:expr, $mine:expr, $theirs:expr, $out:expr, $field:ident, $bar:expr) => {{
-        let value = $resolver.pick_described(
+    ($resolver:ident, $base:expr, $mine:expr, $theirs:expr, $out:expr, $field:ident, $bar:expr) => {
+        merge_header_field!(
+            $resolver,
+            $base,
+            $mine,
+            $theirs,
+            $out,
+            $field,
+            $bar,
+            super::readable::readable_value
+        )
+    };
+    ($resolver:ident, $base:expr, $mine:expr, $theirs:expr, $out:expr, $field:ident, $bar:expr, $render:expr) => {{
+        let value = $resolver.pick_rendered(
             &$base.$field,
             &$mine.$field,
             &$theirs.$field,
@@ -363,6 +375,7 @@ macro_rules! merge_header_field {
                 beat: None,
             },
             detail_pair,
+            $render,
         );
         $out.$field = value;
     }};
@@ -406,7 +419,16 @@ pub(super) fn merge_headers(
                     time_signature,
                     bar
                 );
-                merge_header_field!(resolver, base_h, mine_h, theirs_h, merged, tempo, bar);
+                merge_header_field!(
+                    resolver,
+                    base_h,
+                    mine_h,
+                    theirs_h,
+                    merged,
+                    tempo,
+                    bar,
+                    super::readable::tempo_change_value
+                );
                 merge_header_field!(resolver, base_h, mine_h, theirs_h, merged, marker, bar);
                 merge_header_field!(resolver, base_h, mine_h, theirs_h, merged, repeat_open, bar);
                 merge_header_field!(
@@ -447,7 +469,18 @@ pub(super) fn merge_headers(
                     bar
                 );
                 merge_header_field!(resolver, base_h, mine_h, theirs_h, merged, double_bar, bar);
-                merge_header_field!(resolver, base_h, mine_h, theirs_h, merged, fermatas, bar);
+                merge_header_field!(
+                    resolver,
+                    base_h,
+                    mine_h,
+                    theirs_h,
+                    merged,
+                    fermatas,
+                    bar,
+                    |value: &Vec<(String, String, String)>| {
+                        super::readable::fermatas_value(value)
+                    }
+                );
                 merge_header_field!(resolver, base_h, mine_h, theirs_h, merged, end_tempos, bar);
                 merge_header_field!(resolver, base_h, mine_h, theirs_h, merged, mid_tempos, bar);
                 merge_header_field!(resolver, base_h, mine_h, theirs_h, merged, free_time, bar);

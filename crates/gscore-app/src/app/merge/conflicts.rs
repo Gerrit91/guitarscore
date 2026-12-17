@@ -1,10 +1,12 @@
 //! The merge view's conflicts table (right panel): one row per conflict with its kind,
 //! where it is and the side taken, styled like the diff's Changes table.
 
-use egui::{RichText, ScrollArea};
+use egui::{Color32, RichText, ScrollArea, Sense, Stroke, vec2};
 use gscore_model::{Choice, ConflictKind, MergeConflict, Song, TrackIndex};
 
 use super::{MergeAction, MergeTab};
+use crate::app::diff::bar::LineKind;
+use crate::app::diff::count::{MINUS, PLUS};
 use crate::app::{change_table, style};
 
 /// Draws the conflicts table.
@@ -60,93 +62,159 @@ fn conflicts_rows(
             let right = [(taken.to_owned(), color)];
             let label = format!("{kind} {place} {taken}");
             let selected = merge.chosen == index;
-            let response = change_table::row(ui, index, selected, (kind, &place), &right, &label)
-                .on_hover_text("Show this conflict mine and theirs");
-            if response.clicked() {
+            let response = change_table::row(ui, index, selected, (kind, &place), &right, &label);
+            let rect = response.rect;
+            let painter = ui.painter_at(rect);
+            // The fold arrow of a conflict: its own target, on top of the row's, at the
+            // table's left indent.
+            let open = merge.is_unfolded(index);
+            let describe = if merge.two_way {
+                "how theirs differs"
+            } else {
+                "what each side changed"
+            };
+            let arrow_title = if open {
+                format!("Hide {describe}")
+            } else {
+                format!("Show {describe}")
+            };
+            let arrow_rect =
+                egui::Rect::from_min_size(rect.min, vec2(change_table::INDENT, change_table::ROW));
+            let arrow = ui
+                .interact(arrow_rect, response.id.with("fold"), Sense::click())
+                .on_hover_text(&arrow_title);
+            ui.ctx().accesskit_node_builder(arrow.id, |node| {
+                node.set_label(&arrow_title);
+                node.set_role(egui::Role::Button);
+            });
+            let centre = arrow_rect.center();
+            let arrow_color = if arrow.hovered() {
+                tokens.text
+            } else {
+                tokens.text_weak
+            };
+            let points = if open {
+                vec![
+                    centre + vec2(-4.0, -2.0),
+                    centre + vec2(4.0, -2.0),
+                    centre + vec2(0.0, 3.0),
+                ]
+            } else {
+                vec![
+                    centre + vec2(-2.0, -4.0),
+                    centre + vec2(3.0, 0.0),
+                    centre + vec2(-2.0, 4.0),
+                ]
+            };
+            painter.add(egui::Shape::convex_polygon(
+                points,
+                arrow_color,
+                Stroke::NONE,
+            ));
+            let mut fold_clicked = false;
+            if arrow.clicked() {
+                fold_clicked = true;
+                actions.push(MergeAction::Select(index));
+                actions.push(MergeAction::Fold {
+                    conflict: index,
+                    open: !open,
+                });
+            }
+            let response = response.on_hover_text("Show this conflict mine and theirs");
+            if response.clicked() && !fold_clicked {
                 actions.push(MergeAction::Select(index));
             }
             if selected && merge.reveal_row.get() {
                 response.scroll_to_me(None);
                 merge.reveal_row.set(false);
             }
-            if selected {
+            if open {
                 side_changes(ui, merge, conflict);
             }
         }
     });
 }
 
-/// Under the chosen conflict, folded: what each side changed in its bar (in a two-way
-/// merge, how theirs differs from mine), or, where the bar's notes do not show it (a
-/// song or track value, a line break), each side's value.
+/// Rows of one side's text under its side label.
+fn push_value_rows(ui: &mut egui::Ui, row: &mut usize, side: Choice, text: &str, color: Color32) {
+    for line in text.lines() {
+        let label = format!("{} {line}", choice_label(side));
+        change_table::detail_row(ui, *row, choice_label(side), line, color, &label);
+        *row = row.saturating_add(1);
+    }
+}
+
+/// Under an unfolded conflict, as table rows: what each side changed in its bar (in a
+/// two-way merge, how theirs differs from mine), or, where the bar's notes do not show it
+/// (a song or track value, a line break), each side's value.
 fn side_changes(ui: &mut egui::Ui, merge: &MergeTab, conflict: &MergeConflict) {
-    let title = if merge.two_way {
-        "How theirs differs"
-    } else {
-        "What each side changed"
-    };
-    ui.spacing_mut().item_spacing.y = 2.0;
-    egui::Frame::new()
-        .inner_margin(egui::Margin {
-            left: 16,
-            right: 4,
-            top: 2,
-            bottom: 6,
-        })
-        .show(ui, |ui| {
-            egui::CollapsingHeader::new(RichText::new(title).weak())
-                .id_salt("merge_side_changes")
-                .default_open(false)
-                .show(ui, |ui| {
-                    let sides: &[Choice] = if merge.two_way {
-                        &[Choice::Theirs]
-                    } else {
-                        &[Choice::Mine, Choice::Theirs]
-                    };
-                    for &side in sides {
-                        if !merge.two_way {
-                            ui.label(RichText::new(choice_label(side)).strong());
-                        }
-                        let lines = if conflict.bar.is_some() && !is_lyrics_conflict(conflict) {
-                            super::bar_view::side_lines(merge, conflict, side)
-                        } else {
-                            Vec::new()
-                        };
-                        if lines.is_empty() {
-                            let value = conflict.values.as_ref().map(|(mine, theirs)| match side {
-                                Choice::Mine => mine,
-                                Choice::Theirs => theirs,
-                            });
-                            match value {
-                                Some(value) => {
-                                    if merge.two_way {
-                                        ui.label(RichText::new("Mine").strong());
-                                        let mine = conflict
-                                            .values
-                                            .as_ref()
-                                            .map_or(String::new(), |(mine, _)| mine.clone());
-                                        ui.label(RichText::new(mine).weak());
-                                        ui.label(RichText::new("Theirs").strong());
-                                    }
-                                    ui.label(RichText::new(value).weak());
-                                }
-                                None if conflict.bar.is_some() => {
-                                    ui.label(RichText::new("No change in this bar").weak());
-                                }
-                                // The detail names both sides: once.
-                                None if sides.first() == Some(&side) => {
-                                    ui.label(RichText::new(&conflict.detail).weak());
-                                }
-                                None => {}
-                            }
-                        }
-                        for line in &lines {
-                            super::bar_view::line_label(ui, line);
-                        }
-                    }
-                });
-        });
     ui.spacing_mut().item_spacing.y = 0.0;
+    let tokens = style::tokens(ui);
+    let sides: &[Choice] = if merge.two_way {
+        &[Choice::Theirs]
+    } else {
+        &[Choice::Mine, Choice::Theirs]
+    };
+    let mut row = 0_usize;
+    for &side in sides {
+        let lines = if conflict.bar.is_some() && !is_lyrics_conflict(conflict) {
+            super::bar_view::side_lines(merge, conflict, side)
+        } else {
+            Vec::new()
+        };
+        if !lines.is_empty() {
+            for line in &lines {
+                let color = match line.kind {
+                    LineKind::Added => PLUS,
+                    LineKind::Removed => MINUS,
+                    LineKind::Changed => tokens.text,
+                };
+                let label = format!("{} {}", choice_label(side), line.text);
+                change_table::detail_row(ui, row, choice_label(side), &line.text, color, &label);
+                row = row.saturating_add(1);
+            }
+            continue;
+        }
+        let value = conflict.values.as_ref().map(|(mine, theirs)| match side {
+            Choice::Mine => mine,
+            Choice::Theirs => theirs,
+        });
+        match value {
+            Some(_) if merge.two_way => {
+                if let Some((mine, theirs)) = conflict.values.as_ref() {
+                    push_value_rows(ui, &mut row, Choice::Mine, mine, tokens.text_weak);
+                    push_value_rows(ui, &mut row, Choice::Theirs, theirs, tokens.text_weak);
+                }
+            }
+            Some(value) => push_value_rows(ui, &mut row, side, value, tokens.text_weak),
+            None if conflict.bar.is_some() => {
+                let label = format!("{} No change in this bar", choice_label(side));
+                change_table::detail_row(
+                    ui,
+                    row,
+                    choice_label(side),
+                    "No change in this bar",
+                    tokens.text_weak,
+                    &label,
+                );
+                row = row.saturating_add(1);
+            }
+            // The detail names both sides: once.
+            None if sides.first() == Some(&side) && !conflict.detail.is_empty() => {
+                let label = format!("Detail {}", conflict.detail);
+                change_table::detail_row(
+                    ui,
+                    row,
+                    "Detail",
+                    &conflict.detail,
+                    tokens.text_weak,
+                    &label,
+                );
+                row = row.saturating_add(1);
+            }
+            None => {}
+        }
+    }
 }
 
 /// The changes the merge took by itself, after the conflicts; shown, not decided.
@@ -189,7 +257,7 @@ fn auto_rows(ui: &mut egui::Ui, merge: &MergeTab, song: &Song, actions: &mut Vec
 }
 
 /// The colour of a conflict still to decide.
-pub(super) const OPEN: egui::Color32 = egui::Color32::from_rgb(0xE6, 0xAE, 0x4B);
+pub(super) const OPEN: Color32 = Color32::from_rgb(0xE6, 0xAE, 0x4B);
 
 /// The kind column's word.
 pub(super) fn kind_label(kind: ConflictKind) -> &'static str {

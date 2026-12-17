@@ -33,6 +33,11 @@ pub(super) enum MergeAction {
     SelectTrack(usize),
     /// Choose a row of the conflicts table.
     Select(usize),
+    /// Open (`open`) or close the details under a conflict row.
+    Fold {
+        conflict: usize,
+        open: bool,
+    },
     /// The next (`true`) or previous row; `wrap` goes round at the ends (F8).
     Step {
         forward: bool,
@@ -119,6 +124,8 @@ pub(super) struct MergeTab {
     pub(super) selected_track: usize,
     /// The chosen row of the conflicts table.
     pub(super) chosen: usize,
+    /// The conflicts whose details are folded out under their row, by conflict key.
+    unfolded: std::collections::BTreeSet<String>,
     /// The chosen row changed by a key: the table scrolls it into view.
     pub(super) reveal_row: Cell<bool>,
     /// The chosen conflict changed: the grid scrolls its bar and track into view.
@@ -188,6 +195,7 @@ impl MergeTab {
             selected_bar: 0,
             selected_track: 0,
             chosen: 0,
+            unfolded: std::collections::BTreeSet::new(),
             reveal_row: Cell::new(false),
             reveal_bar: Cell::new(true),
             grid_scroll: Cell::new(0.0),
@@ -395,12 +403,13 @@ impl MergeTab {
         })
     }
 
-    /// Mine's and theirs' track `track` (of the result) laid out on pages, for conflict
-    /// `index`; kept while that conflict is shown.
+    /// Mine's and theirs' pages for conflict `index`: the track `track` (of the result),
+    /// or the whole score (every track as printed) when `track` is `None`; kept while
+    /// that conflict is shown.
     pub(super) fn page_layouts(
         &self,
         index: usize,
-        track: usize,
+        track: Option<usize>,
         fonts: &gscore_layout::Fonts,
     ) -> std::cell::Ref<'_, Option<(usize, PageLayouts)>> {
         if self
@@ -409,20 +418,44 @@ impl MergeTab {
             .as_ref()
             .is_none_or(|(shown, _)| *shown != index)
         {
-            let origin = self.track_origins.get(track).copied().unwrap_or_default();
+            let origin = track
+                .and_then(|track| self.track_origins.get(track).copied())
+                .unwrap_or_default();
             let on_pages = |song: &Song, track: Option<usize>| {
                 let options = gscore_layout::LayoutOptions::default()
                     .with_page_setup(&song.page_setup())
                     .on_pages();
-                gscore_layout::LayoutCache::default()
-                    .layout(song, gscore_model::TrackIndex::new(track?), &options, fonts)
-                    .ok()
-                    .map(std::sync::Arc::new)
+                if let Some(track) = track {
+                    gscore_layout::LayoutCache::default()
+                        .layout(song, gscore_model::TrackIndex::new(track), &options, fonts)
+                        .ok()
+                        .map(std::sync::Arc::new)
+                } else if song.track_count() == 0 {
+                    None
+                } else {
+                    let tracks: Vec<gscore_model::TrackIndex> = (0..song.track_count())
+                        .map(gscore_model::TrackIndex::new)
+                        .collect();
+                    gscore_layout::LayoutCache::default()
+                        .layout_tracks(
+                            song,
+                            &tracks,
+                            gscore_model::TrackIndex::new(0),
+                            &options,
+                            fonts,
+                        )
+                        .ok()
+                        .map(std::sync::Arc::new)
+                }
             };
-            let layouts = (
-                on_pages(&self.mine, origin.mine),
-                on_pages(&self.theirs, origin.theirs),
-            );
+            let layouts = if track.is_some() {
+                (
+                    on_pages(&self.mine, origin.mine),
+                    on_pages(&self.theirs, origin.theirs),
+                )
+            } else {
+                (on_pages(&self.mine, None), on_pages(&self.theirs, None))
+            };
             *self.page_layouts.borrow_mut() = Some((index, layouts));
         }
         self.page_layouts.borrow()
@@ -442,6 +475,11 @@ impl MergeTab {
                 gscore_model::diff(&self.base, &self.theirs),
             )
         })
+    }
+
+    /// Whether conflict `index` has its details folded out under its row.
+    pub(super) fn is_unfolded(&self, index: usize) -> bool {
+        self.conflicts.get(index).is_some() && self.unfolded.contains(&self.key(index))
     }
 
     /// Chooses row `row` of the table, and its bar and track in the grid.
@@ -600,6 +638,17 @@ impl MergeTab {
             }
             MergeAction::Select(row) => {
                 self.select(row);
+                None
+            }
+            MergeAction::Fold { conflict, open } => {
+                if self.conflicts.get(conflict).is_some() {
+                    let key = self.key(conflict);
+                    if open {
+                        self.unfolded.insert(key);
+                    } else {
+                        self.unfolded.remove(&key);
+                    }
+                }
                 None
             }
             MergeAction::Step { forward, wrap } => {

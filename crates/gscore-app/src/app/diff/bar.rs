@@ -205,8 +205,8 @@ fn side_range(
     let last = count.saturating_sub(1);
     if let Some(measure) = selected {
         let measure = measure.min(last);
-        let start = measure.saturating_sub(1);
-        let end = measure.saturating_add(1).min(last);
+        let start = measure.saturating_sub(2);
+        let end = measure.saturating_add(2).min(last);
         return Some((start, end, Some(measure.saturating_sub(start))));
     }
     let mut previous = None;
@@ -238,7 +238,7 @@ fn side_range(
 fn track_rank(target: HighlightTarget) -> u8 {
     match target {
         HighlightTarget::Bar => 0,
-        HighlightTarget::Beat { .. } => 1,
+        HighlightTarget::Beat { .. } | HighlightTarget::BeatText { .. } => 1,
         HighlightTarget::String { .. } => 2,
     }
 }
@@ -303,11 +303,23 @@ fn side_highlights(
                         });
                     }
                     BeatChange::Changed { at, beat, notes } => {
-                        if !beat.is_empty() {
+                        let text_changed = beat.iter().any(|field| field.what == "text");
+                        let other_beat_changed = beat.iter().any(|field| field.what != "text");
+                        if other_beat_changed {
                             out.push(PreviewHighlight {
                                 measure: local,
                                 kind: mod_kind,
                                 target: HighlightTarget::Beat {
+                                    voice: voice.voice,
+                                    beat: at.index,
+                                },
+                            });
+                        }
+                        if text_changed {
+                            out.push(PreviewHighlight {
+                                measure: local,
+                                kind: mod_kind,
+                                target: HighlightTarget::BeatText {
                                     voice: voice.voice,
                                     beat: at.index,
                                 },
@@ -381,7 +393,9 @@ fn side_highlights(
                 kind: highlight.kind,
                 target: HighlightTarget::Beat { voice, beat },
             }),
-            HighlightTarget::Bar | HighlightTarget::Beat { .. } => None,
+            HighlightTarget::Bar
+            | HighlightTarget::Beat { .. }
+            | HighlightTarget::BeatText { .. } => None,
         })
         .collect();
     if !staves.tablature() {
@@ -994,4 +1008,51 @@ fn side_section(
         look,
     );
     clicked
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+
+    use gscore_model::testing::{self, TestNote};
+    use gscore_model::{
+        BeatIndex, BeatPosition, MeasureIndex, StaffIndex, TrackIndex, TrackStaves, VoiceIndex,
+    };
+
+    use super::{HighlightTarget, side_highlights};
+
+    #[test]
+    fn a_beat_text_change_frames_the_text_not_the_notes() {
+        let before = testing::song_with_notes(&[
+            (4, &[TestNote::new(1, 5)]),
+            (4, &[TestNote::new(1, 5)]),
+            (4, &[]),
+            (4, &[]),
+        ])
+        .unwrap();
+        let mut after = before.clone();
+        let at = BeatPosition {
+            staff: StaffIndex::new(0),
+            track: TrackIndex::new(0),
+            measure: MeasureIndex::new(0),
+            voice: VoiceIndex::new(0),
+            beat: BeatIndex::new(0),
+        };
+        let _ = after.set_beat_text(at, "Tied note").unwrap();
+        let diff = gscore_model::diff::diff(&before, &after);
+        let track = diff.tracks.first().unwrap();
+        let highlights = side_highlights(Some(track), false, 0, 0, TrackStaves::default());
+        assert!(
+            highlights.iter().any(
+                |highlight| highlight.target == HighlightTarget::BeatText { voice: 0, beat: 0 }
+            ),
+            "{highlights:?}"
+        );
+        assert!(
+            !highlights
+                .iter()
+                .any(|highlight| matches!(highlight.target, HighlightTarget::Beat { .. })),
+            "the notes did not change: {highlights:?}"
+        );
+    }
 }
