@@ -228,10 +228,7 @@ impl BarHeader {
             .map_or_else(|| "nothing".to_owned(), repeat_text);
         let directions = directions_text(&song.directions(at));
         let feel = song.feel(at).unwrap_or(Feel::None).label().to_owned();
-        let fermata = song.fermata(at).map_or_else(
-            || "nothing".to_owned(),
-            |fermata| fermata.label().to_owned(),
-        );
+        let fermata = crate::marks::fermatas_text(&song.fermatas(at));
         let free_time = describe::yes_no(song.free_time(at).unwrap_or(false));
         let double_bar = describe::yes_no(song.double_bar(at).unwrap_or(false));
         BarHeader {

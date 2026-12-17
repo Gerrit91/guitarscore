@@ -94,7 +94,7 @@ fn starts_clean(staves: Option<&Vec<StaffBar<'_>>>) -> bool {
                 && marks.column_tempos.is_empty()
                 && !marks.repeat.start
                 && marks.ending.is_none()
-                && marks.fermata.is_none()
+                && marks.fermatas.is_empty()
                 && marks.directions.is_empty()
                 && marks.feel.is_none()
                 && !marks.free_time_starts

@@ -209,8 +209,8 @@ pub fn differences(before: &Song, after: &Song) -> Vec<Difference> {
         diff.check(
             &at,
             "fermata",
-            before.fermata(measure),
-            after.fermata(measure),
+            before.fermatas(measure),
+            after.fermatas(measure),
         );
     }
     diff.0

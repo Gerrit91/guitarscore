@@ -25,18 +25,65 @@ pub(crate) fn measure_spans(song: &Song) -> Result<(Vec<MeasureSpan>, u64), Mode
             .transpose()?
             .unwrap_or(four_four);
         let end = tick.saturating_add(ticks(signature.measure_length()));
-        let pause = song.fermata(measure).map_or(0, fermata_hold);
+        // A fermata holds its beat in real time: where that beat ends, the time stops for
+        // the hold; it does not move any tick.
+        let measure_ticks = end.saturating_sub(tick);
+        let feel = song.feel(measure).unwrap_or_default();
+        let mut holds = Vec::new();
+        for (fermata, at) in song.fermatas(measure) {
+            let release = held_until(song, measure, at)?.map_or(measure_ticks, |until| {
+                swing::swing_offset(ticks(until), measure_ticks, feel)
+            });
+            holds.push((
+                tick.saturating_add(release.min(measure_ticks)),
+                fermata_hold(fermata),
+            ));
+        }
+        let pause = holds.iter().map(|&(_, hold)| hold).sum();
         measures.push(MeasureSpan {
             measure,
             start: tick,
             end,
             pause,
+            holds,
             signature,
         });
-        // A fermata holds the end of its measure in real time; it does not move any tick.
         tick = end;
     }
     Ok((measures, tick))
+}
+
+/// Where in `measure` a fermata standing `at` lets go: the end of the shortest beat that
+/// starts there in any track, else the next beat's start; `None` (the measure's end)
+/// without either.
+fn held_until(
+    song: &Song,
+    measure: MeasureIndex,
+    at: Duration,
+) -> Result<Option<Duration>, ModelError> {
+    let mut held: Option<Duration> = None;
+    let mut next: Option<Duration> = None;
+    for track in song.tracks() {
+        let Some(bar) = track.measure(measure) else {
+            continue;
+        };
+        for voice in bar.voices() {
+            let mut onset = Duration::new(0, 1)?;
+            for beat in voice.beats() {
+                if beat.kind() == BeatKind::Empty || beat.is_grace() {
+                    continue;
+                }
+                let end = onset.checked_add(beat.duration()?)?;
+                if onset == at {
+                    held = Some(held.map_or(end, |held| held.min(end)));
+                } else if onset > at {
+                    next = Some(next.map_or(onset, |next| next.min(onset)));
+                }
+                onset = end;
+            }
+        }
+    }
+    Ok(held.or(next))
 }
 
 /// How long a fermata holds, in ticks: a quarter note for the ordinary one.
@@ -101,7 +148,9 @@ impl Timeline {
             tempo.set(tick, bpm);
         }
         for span in &measures {
-            tempo.hold_ticks(span.end, span.pause);
+            for &(tick, hold) in &span.holds {
+                tempo.hold_ticks(tick, hold);
+            }
         }
         Ok(Timeline {
             measures,
@@ -227,6 +276,42 @@ mod tests {
         let sequence = crate::Sequence::new(&song, None).unwrap();
         assert_eq!(sequence.measures[1].start, bar);
         assert_eq!(sequence.micros(), timeline.micros());
+        // It stands on the first beat (a quarter rest): the time stops where that beat ends.
+        assert_eq!(
+            timeline.measures[0].holds,
+            [(u64::from(PPQ), u64::from(PPQ))]
+        );
+        // On the fourth beat it holds where the bar ends; one on each beat holds each.
+        let mut song = testing::song(&[GUITAR_6], 2).unwrap();
+        let fourth = Duration::new(3, 4).unwrap();
+        let _ = song
+            .set_fermata(
+                MeasureIndex::new(0),
+                fourth,
+                Some(gscore_model::Fermata::Medium),
+            )
+            .unwrap();
+        let timeline = Timeline::new(&song).unwrap();
+        assert_eq!(timeline.measures[0].holds, [(bar, u64::from(PPQ))]);
+        let _ = song
+            .set_fermata(
+                MeasureIndex::new(0),
+                Duration::new(1, 4).unwrap(),
+                Some(gscore_model::Fermata::Long),
+            )
+            .unwrap();
+        let timeline = Timeline::new(&song).unwrap();
+        let quarter = u64::from(PPQ);
+        assert_eq!(
+            timeline.measures[0].holds,
+            [(quarter * 2, quarter * 2), (bar, quarter)]
+        );
+        assert_eq!(timeline.measures[0].pause, quarter * 3);
+        assert_eq!(
+            timeline.micros(),
+            5_500_000,
+            "two bars and three beats' hold"
+        );
         // A very short fermata holds a sixteenth of a quarter.
         let song =
             testing::song_with_fermatas(1, &[(0, gscore_model::Fermata::VeryShort)]).unwrap();

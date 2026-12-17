@@ -119,7 +119,9 @@ fn bar_headers_detect_every_header_field() {
         .set_directions(bar, &[Direction::Segno, Direction::DaCapoAlCoda])
         .unwrap();
     after.set_feel(bar, Feel::Eighth).unwrap();
-    after.set_fermata(bar, Some(Fermata::Medium)).unwrap();
+    after
+        .set_fermata(bar, crate::Duration::ZERO, Some(Fermata::Medium))
+        .unwrap();
     after.set_free_time(bar, true).unwrap();
     after.set_double_bar(bar, true).unwrap();
     let diff = diff(&before, &after);

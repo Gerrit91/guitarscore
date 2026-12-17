@@ -1040,6 +1040,18 @@ impl MeasureLayout {
         }
     }
 
+    /// The column starting at `onset` (whole notes into the measure), or else the last one
+    /// before it; `None` without columns.
+    pub(crate) fn column_at(&self, onset: gscore_model::Duration) -> Option<usize> {
+        if let Some(exact) = self.columns.iter().position(|column| column.onset == onset) {
+            return Some(exact);
+        }
+        self.columns
+            .iter()
+            .rposition(|column| column.onset < onset)
+            .or_else(|| (!self.columns.is_empty()).then_some(0))
+    }
+
     /// Each column's dynamic and tempo change, in order.
     pub(crate) fn column_marks(&self) -> impl Iterator<Item = (Option<Dynamic>, Option<u32>)> {
         self.columns.iter().map(|c| (c.dynamic, c.tempo))

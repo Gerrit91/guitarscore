@@ -2009,6 +2009,54 @@ fn the_screen_view_uses_the_whole_window_and_shows_more_bars_when_it_is_wide() {
 }
 
 #[test]
+fn a_fermata_goes_over_the_beat_the_cursor_is_on() {
+    let mut harness = app_with(&testdata("basic/ornaments.gp"));
+    // The last beat of the first bar with several.
+    let beats_in = |song: &gscore_model::Song, bar: usize| {
+        song.track(TrackIndex::new(0))
+            .and_then(|track| track.measure(MeasureIndex::new(bar)))
+            .and_then(|measure| measure.voice(VoiceIndex::new(0)))
+            .map_or(0, |voice| voice.beats().len())
+    };
+    let (measure, beats) = {
+        let song = harness.state().document().unwrap().song();
+        let bar = (0..song.measure_count())
+            .find(|&bar| beats_in(song, bar) > 1)
+            .expect("a bar of several beats");
+        (MeasureIndex::new(bar), beats_in(song, bar))
+    };
+    let last = {
+        let document = harness.state_mut().document_mut().unwrap();
+        let mut cursor = document.editor().cursor();
+        cursor.measure = measure;
+        cursor.beat = BeatIndex::new(beats - 1);
+        document.editor_mut().set_cursor(cursor);
+        document
+            .song()
+            .beat_onset(cursor.position())
+            .unwrap()
+            .unwrap()
+    };
+    assert!(last > gscore_model::Duration::ZERO);
+    harness.run();
+    harness.get_by_label("Fermata").scroll_to_me();
+    harness.run();
+    harness.get_by_label("Fermata").click();
+    harness.run();
+    harness.get_by_label("Long").click();
+    harness.get_by_label("OK").click();
+    harness.run();
+    let song = harness.state().document().unwrap().song().clone();
+    assert_eq!(
+        song.fermatas(measure),
+        [(gscore_model::Fermata::Long, last)],
+        "over the last beat, not the first"
+    );
+    // The tile shows it there, and on the first beat there is none.
+    assert_eq!(song.fermata_at(measure, gscore_model::Duration::ZERO), None);
+}
+
+#[test]
 fn staff_tiles_open_dialogs_for_repeats_barlines_and_breaks() {
     let mut harness = app_with(&testdata("basic/ornaments.gp"));
     let measure = MeasureIndex::new(1);
@@ -2032,7 +2080,7 @@ fn staff_tiles_open_dialogs_for_repeats_barlines_and_breaks() {
         .unwrap()
         .system_break();
     let before_feel = song(&harness).feel(measure);
-    let before_fermata = song(&harness).fermata(measure);
+    let before_fermata = song(&harness).fermatas(measure);
 
     // Start repeat, end repeat and alternative endings have their own tiles.
     harness.get_by_label("Start repeat sign").scroll_to_me();
@@ -2091,8 +2139,9 @@ fn staff_tiles_open_dialogs_for_repeats_barlines_and_breaks() {
     harness.get_by_label("OK").click();
     harness.run();
     assert_eq!(
-        song(&harness).fermata(measure),
-        Some(gscore_model::Fermata::Long)
+        song(&harness).fermatas(measure),
+        [(gscore_model::Fermata::Long, gscore_model::Duration::ZERO)],
+        "over the cursor's beat, the bar's first"
     );
 
     // A double barline.
@@ -2128,7 +2177,7 @@ fn staff_tiles_open_dialogs_for_repeats_barlines_and_breaks() {
     assert_eq!(song(&harness).repeat(measure), Some(before_repeat));
     assert_eq!(song(&harness).double_bar(measure), before_double_bar);
     assert_eq!(song(&harness).feel(measure), before_feel);
-    assert_eq!(song(&harness).fermata(measure), before_fermata);
+    assert_eq!(song(&harness).fermatas(measure), before_fermata);
     assert_eq!(
         song(&harness)
             .track(TrackIndex::new(0))

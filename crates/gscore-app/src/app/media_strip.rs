@@ -3472,7 +3472,7 @@ mod tests {
     #[test]
     fn the_cursor_bar_pins_its_nearest_pass() {
         let (_, sequence) = sequence(4, Some((1, 2)));
-        let second = sequence.measures[3];
+        let second = sequence.measures[3].clone();
         let micros = sequence.tempo.micros_at(second.start) as i64;
         assert_eq!(
             closest_pass(&sequence, 1, micros + 1),

@@ -20,6 +20,7 @@ fn sequence(tempo: TempoMap, bars: u64) -> Sequence {
                 start: bar * 4 * u64::from(PPQ),
                 end: (bar + 1) * 4 * u64::from(PPQ),
                 pause: 0,
+                holds: Vec::new(),
                 signature: TimeSignature::new(4, 4).expect("4/4"),
             })
             .collect(),

@@ -188,21 +188,30 @@ impl Song {
         })
     }
 
-    /// Sets or clears a measure's fermata (one fermata per measure for now).
+    /// Sets or clears the fermata over the beat starting `at` in `measure` (whole notes
+    /// from the measure's start); the measure's other fermatas stay.
     pub fn set_fermata(
         &mut self,
         measure: MeasureIndex,
+        at: crate::Duration,
         fermata: Option<Fermata>,
     ) -> Result<Change, ModelError> {
         self.edit_headers(|inner| {
             let header = header_mut(inner, measure)?;
             let previous = header.fermatas.clone();
-            header.fermatas = match fermata {
-                Some(fermata) => {
-                    vec![(fermata.to_gp().to_owned(), "0/1".to_owned(), String::new())]
-                }
-                None => Vec::new(),
-            };
+            header
+                .fermatas
+                .retain(|(_, offset, _)| crate::marks::fermata_offset(offset) != at);
+            if let Some(fermata) = fermata {
+                header.fermatas.push((
+                    fermata.to_gp().to_owned(),
+                    crate::marks::fermata_offset_text(at),
+                    String::new(),
+                ));
+                header
+                    .fermatas
+                    .sort_by_key(|(_, offset, _)| crate::marks::fermata_offset(offset));
+            }
             Ok(Change {
                 kind: ChangeKind::Fermata { measure, previous },
             })

@@ -11297,3 +11297,15 @@ keeps title, artist and notices through a GP7 save.
   reports 0 new and 0 known losses. Open: maintainer's whole review of the enhanced diff
   view, merge view and snapshots (`diff_view.png`, `merge_view.png`, updated File menu
   snapshots).
+
+## 2026-12-17: a fermata stands over its own beat
+
+- A fermata was a bar's mark: the Fermata tile set it for the bar at offset `0/1`, the
+  score drew it over the bar's first note whatever beat it belonged to, and playback held
+  the bar's end. Now each fermata stands over a beat: the tile puts it over the cursor's
+  beat, the score draws it over that beat's column, playback holds where that beat ends,
+  and a bar may hold several (as in Guitar Pro). Model: `Song::fermatas`, `fermata_at`,
+  `set_fermata(measure, at, …)`, `beat_onset`; command `set_fermata measure=… at=3/4 …`
+  (`at` optional, default 0); `MeasureSpan::holds`.
+- GPIF `<Offset>` is read as quarter notes from the bar's start ("3/1" = the fourth beat
+  of 4/4), as alphaTab reads it; to be confirmed with a GP7-made file.

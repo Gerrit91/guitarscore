@@ -370,33 +370,72 @@ fn a_fermata_is_set_and_undone() {
         vec![measure((4, 4), vec![]), measure((4, 4), vec![])],
     )]))
     .unwrap();
+    let start = crate::Duration::ZERO;
     let before = song.clone();
     let change = song
-        .set_fermata(MeasureIndex::new(1), Some(crate::Fermata::Long))
+        .set_fermata(MeasureIndex::new(1), start, Some(crate::Fermata::Long))
         .unwrap();
     assert_eq!(
-        song.fermata(MeasureIndex::new(1)),
+        song.fermata_at(MeasureIndex::new(1), start),
         Some(crate::Fermata::Long)
     );
     song.revert(&change).unwrap();
     assert_unchanged(&before, &song);
 
     let change = song
-        .set_fermata(MeasureIndex::new(0), Some(crate::Fermata::Short))
+        .set_fermata(MeasureIndex::new(0), start, Some(crate::Fermata::Short))
         .unwrap();
-    let remove = song.set_fermata(MeasureIndex::new(0), None).unwrap();
-    assert_eq!(song.fermata(MeasureIndex::new(0)), None);
+    let remove = song.set_fermata(MeasureIndex::new(0), start, None).unwrap();
+    assert!(song.fermatas(MeasureIndex::new(0)).is_empty());
     song.revert(&remove).unwrap();
     assert_eq!(
-        song.fermata(MeasureIndex::new(0)),
+        song.fermata_at(MeasureIndex::new(0), start),
         Some(crate::Fermata::Short)
     );
     song.revert(&change).unwrap();
     assert_unchanged(&before, &song);
     assert!(
-        song.set_fermata(MeasureIndex::new(9), Some(crate::Fermata::Medium))
+        song.set_fermata(MeasureIndex::new(9), start, Some(crate::Fermata::Medium))
             .is_err()
     );
+}
+
+#[test]
+fn a_bar_holds_a_fermata_on_each_of_several_beats() {
+    let mut song = from_gp(test_song(vec![track(
+        "Guitar",
+        GUITAR_6,
+        vec![measure((4, 4), vec![])],
+    )]))
+    .unwrap();
+    let bar = MeasureIndex::new(0);
+    let last = crate::Duration::new(3, 4).unwrap();
+    let _ = song
+        .set_fermata(bar, last, Some(crate::Fermata::Long))
+        .unwrap();
+    let _ = song
+        .set_fermata(bar, crate::Duration::ZERO, Some(crate::Fermata::Short))
+        .unwrap();
+    assert_eq!(
+        song.fermatas(bar),
+        vec![
+            (crate::Fermata::Short, crate::Duration::ZERO),
+            (crate::Fermata::Long, last)
+        ]
+    );
+    // Guitar Pro counts the offset in quarter notes: the fourth beat is "3/1".
+    let offsets: Vec<&str> = song.inner().measure_headers[0]
+        .fermatas
+        .iter()
+        .map(|(_, offset, _)| offset.as_str())
+        .collect();
+    assert_eq!(offsets, ["0/1", "3/1"]);
+    // Clearing one keeps the other; setting one again replaces it.
+    let _ = song.set_fermata(bar, crate::Duration::ZERO, None).unwrap();
+    let _ = song
+        .set_fermata(bar, last, Some(crate::Fermata::Medium))
+        .unwrap();
+    assert_eq!(song.fermatas(bar), vec![(crate::Fermata::Medium, last)]);
 }
 
 #[test]

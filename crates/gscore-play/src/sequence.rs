@@ -52,7 +52,7 @@ pub struct TimedEvent {
 }
 
 /// Where one played measure lies in time. With repeats, a measure appears several times.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MeasureSpan {
     /// The measure.
     pub measure: MeasureIndex,
@@ -60,8 +60,11 @@ pub struct MeasureSpan {
     pub start: u64,
     /// Tick after the last musical beat (a fermata's hold comes after it).
     pub end: u64,
-    /// Silence after the measure, in ticks: its fermata's hold, or 0.
+    /// How long its fermatas hold in all, in ticks (0 without one).
     pub pause: u64,
+    /// Each fermata's hold: the tick where the time stops (where its beat ends) and for
+    /// how many ticks of the tempo there.
+    pub holds: Vec<(u64, u64)>,
     /// Its time signature.
     pub signature: TimeSignature,
 }
@@ -137,7 +140,7 @@ impl Sequence {
                 }
                 sequence
                     .events
-                    .extend(crate::click::click_events_at(*span, click.volume));
+                    .extend(crate::click::click_events_at(span, click.volume));
             }
             sequence.events.sort_by_key(|e| (e.tick, rank(&e.event)));
         }
@@ -317,7 +320,7 @@ impl Sequence {
     /// The played measure at `tick` (the last one at or after the end).
     pub fn measure_at(&self, tick: u64) -> Option<MeasureSpan> {
         let after = self.measures.partition_point(|m| m.start <= tick);
-        self.measures.get(after.saturating_sub(1)).copied()
+        self.measures.get(after.saturating_sub(1)).cloned()
     }
 
     /// The beat of `at.track` in `at.voice` that is playing at `tick`, for the cursor to

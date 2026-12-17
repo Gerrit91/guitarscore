@@ -78,7 +78,7 @@ pub use grace::{Grace, GraceSpeed};
 pub use instrument::{DRUM_KITS, InstrumentKind, InstrumentSymbol, drum_kit_name, program_name};
 pub use issues::{Issue, IssueKind};
 pub use lyrics::{LYRIC_LINES, LyricLine, LyricSyllable, MAX_LYRIC_LINE_CHARS};
-pub use marks::{Direction, Feel, Fermata};
+pub use marks::{Direction, Feel, Fermata, fermatas_text};
 pub use media::{EmbeddedAudio, EmbeddedSyncPoint};
 pub use merge::{
     BarOrigin, Choice, ConflictKind, Merge, MergeConflict, TrackOrigin, merge as merge_songs,

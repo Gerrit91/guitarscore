@@ -247,7 +247,9 @@ impl Performance {
             tempo.set(tick, bpm);
         }
         for span in &measures {
-            tempo.hold_ticks(span.end, span.pause);
+            for &(tick, hold) in &span.holds {
+                tempo.hold_ticks(tick, hold);
+            }
         }
 
         let mut performance = Performance {

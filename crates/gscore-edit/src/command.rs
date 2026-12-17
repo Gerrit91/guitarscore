@@ -600,10 +600,12 @@ pub enum Command {
         /// The signs, in [`Direction::ALL`] order, each once.
         directions: Vec<Direction>,
     },
-    /// Set or clear a measure's fermata.
+    /// Set or clear the fermata over a beat of a measure.
     SetFermata {
         /// The measure.
         measure: MeasureIndex,
+        /// Where in the measure (from its start, whole notes): over the beat starting there.
+        at: gscore_model::Duration,
         /// The fermata, or `None` to clear it.
         fermata: Option<Fermata>,
     },
@@ -1094,11 +1096,22 @@ impl Command {
             Command::SetTrackVisible { track, visible } => {
                 format!("{id} track={} visible={visible}", one(track.get()))
             }
-            Command::SetFermata { measure, fermata } => format!(
-                "{id} measure={} fermata={}",
-                one(measure.get()),
-                fermata.map_or("none", Fermata::id)
-            ),
+            Command::SetFermata {
+                measure,
+                at,
+                fermata,
+            } => {
+                let place = if *at == gscore_model::Duration::ZERO {
+                    String::new()
+                } else {
+                    format!(" at={}/{}", at.numerator(), at.denominator())
+                };
+                format!(
+                    "{id} measure={}{place} fermata={}",
+                    one(measure.get()),
+                    fermata.map_or("none", Fermata::id)
+                )
+            }
             Command::SetClef {
                 track,
                 measure,
@@ -2150,7 +2163,11 @@ impl Command {
                 double_bar,
             } => song.set_double_bar(*measure, *double_bar),
             Command::SetFeel { measure, feel } => song.set_feel(*measure, *feel),
-            Command::SetFermata { measure, fermata } => song.set_fermata(*measure, *fermata),
+            Command::SetFermata {
+                measure,
+                at,
+                fermata,
+            } => song.set_fermata(*measure, *at, *fermata),
             Command::SetDirections {
                 measure,
                 directions,
