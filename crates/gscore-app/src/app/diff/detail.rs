@@ -468,9 +468,23 @@ fn table(
     let what_width = 150.0;
     let spacing = ui.spacing().item_spacing.x;
     let value_width = ((ui.available_width() - what_width - 2.0 * spacing) / 2.0 - 4.0).max(60.0);
-    let cell = |ui: &mut egui::Ui, width: f32, text: RichText| {
+    // Grid centers each cell in the row; give every cell the row's height so wrapped
+    // values and the one-line labels next to them all start at the top.
+    let height = |ui: &egui::Ui, width: f32, text: &RichText| {
+        egui::WidgetText::from(text.clone())
+            .into_galley(
+                ui,
+                Some(egui::TextWrapMode::Wrap),
+                width,
+                egui::FontSelection::Default,
+            )
+            .size()
+            .y
+    };
+    let min_height = ui.spacing().interact_size.y;
+    let cell = |ui: &mut egui::Ui, width: f32, row_height: f32, text: RichText| {
         ui.allocate_ui_with_layout(
-            egui::vec2(width, 0.0),
+            egui::vec2(width, row_height),
             egui::Layout::top_down(egui::Align::LEFT),
             |ui| {
                 ui.set_width(width);
@@ -483,17 +497,16 @@ fn table(
         .num_columns(3)
         .spacing(egui::vec2(spacing, 6.0))
         .show(ui, |ui| {
-            cell(ui, what_width, RichText::new("").weak());
-            cell(
-                ui,
-                value_width,
-                RichText::new(format!("Old \u{2014} {}", diff.labels.0)).strong(),
-            );
-            cell(
-                ui,
-                value_width,
-                RichText::new(format!("New \u{2014} {}", diff.labels.1)).strong(),
-            );
+            let blank = RichText::new("").weak();
+            let old = RichText::new(format!("Old \u{2014} {}", diff.labels.0)).strong();
+            let new = RichText::new(format!("New \u{2014} {}", diff.labels.1)).strong();
+            let header_height = height(ui, what_width, &blank)
+                .max(height(ui, value_width, &old))
+                .max(height(ui, value_width, &new))
+                .max(min_height);
+            cell(ui, what_width, header_height, blank);
+            cell(ui, value_width, header_height, old);
+            cell(ui, value_width, header_height, new);
             ui.end_row();
             for row in rows {
                 let differs = row.before != row.after;
@@ -506,9 +519,16 @@ fn table(
                         RichText::new(text)
                     }
                 };
-                cell(ui, what_width, RichText::new(&row.what).weak());
-                cell(ui, value_width, value(&row.before, REMOVED));
-                cell(ui, value_width, value(&row.after, ADDED));
+                let what = RichText::new(&row.what).weak();
+                let before = value(&row.before, REMOVED);
+                let after = value(&row.after, ADDED);
+                let row_height = height(ui, what_width, &what)
+                    .max(height(ui, value_width, &before))
+                    .max(height(ui, value_width, &after))
+                    .max(min_height);
+                cell(ui, what_width, row_height, what);
+                cell(ui, value_width, row_height, before);
+                cell(ui, value_width, row_height, after);
                 ui.end_row();
             }
         });
@@ -906,10 +926,13 @@ fn show_block(
 
 #[cfg(test)]
 mod tests {
+    use egui_kittest::kittest::Queryable;
     use gscore_model::testing;
     use gscore_model::{MeasureIndex, SystemBreak, TrackIndex};
 
-    use super::{DiffTab, Summary, changed_break, changed_track_layout, page_preview_width};
+    use super::{
+        DiffTab, Row, Summary, changed_break, changed_track_layout, page_preview_width, table,
+    };
 
     #[test]
     fn page_previews_fill_half_the_width_and_follow_the_zoom() {
@@ -926,6 +949,36 @@ mod tests {
         );
         assert!(page_preview_width(838.0, f32::NAN).is_finite());
         assert!(page_preview_width(f32::NAN, 1.25).is_finite());
+    }
+
+    #[test]
+    fn table_rows_align_wrapped_values_at_the_top() {
+        let song = testing::song(&[testing::GUITAR_6], 1).unwrap();
+        let tab = DiffTab::new(
+            song.clone(),
+            ("old".to_owned(), "new".to_owned()),
+            gscore_model::diff::diff(&song, &song),
+            Default::default(),
+        );
+        let mut harness = egui_kittest::Harness::builder()
+            .with_size(egui::vec2(700.0, 300.0))
+            .build_ui(move |ui| {
+                crate::fonts::install(ui.ctx());
+                let rows = vec![Row::new(
+                    "page",
+                    "page A4 portrait 210 x 297 mm, margins top 15 right 10 bottom 10 left 10 mm, \
+                     scale 100%, page numbers on, copyright on, running header off",
+                    "short",
+                )];
+                table(ui, "test_wrapped_table", &tab, rows);
+            });
+        harness.run();
+        let label = harness.get_by_label("page").rect();
+        let value = harness.get_by_label_contains("page A4 portrait 210").rect();
+        assert!(
+            (label.top() - value.top()).abs() < 1.5,
+            "the label starts at the wrapped value's first line: {label:?} vs {value:?}"
+        );
     }
 
     #[test]

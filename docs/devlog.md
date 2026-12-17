@@ -11497,3 +11497,12 @@ keeps title, artist and notices through a GP7 save.
   Tests: `line_and_beat_boxes_reach_the_notes_outside_the_staff`; merge `Layout` row
   assertions in the line break and bars-per-line tests. Snapshots `diff_layout_pages`,
   `diff_removed_bar`, `merge_line_break`, `merge_removed_bar` regenerated.
+
+## 2026-12-17: diff detail tables top-align wrapped rows
+
+- The diff's detail tables (song, layout, track, sound rows) used an `egui::Grid`, which
+  centers every cell vertically in a row: a one-line label beside a wrapped value sat
+  midway down the row. Each cell now gets the row's measured height and top-aligned text,
+  so labels and the first lines of wrapped values line up. Test:
+  `table_rows_align_wrapped_values_at_the_top`; snapshot `diff_view_sound` regenerated
+  (single-line rows stay the same height, their text starts at the top of the row).
