@@ -81,7 +81,10 @@ impl BarStatus {
 }
 
 /// The old and the new song laid out on pages.
-type PageLayouts = (Option<gscore_layout::Layout>, Option<gscore_layout::Layout>);
+type PageLayouts = (
+    Option<std::sync::Arc<gscore_layout::Layout>>,
+    Option<std::sync::Arc<gscore_layout::Layout>>,
+);
 
 /// One diff tab's state: both songs' diffs, the chosen bar and track, and the cached bar
 /// preview.
@@ -116,9 +119,10 @@ pub(super) struct DiffTab {
     pub(super) unfolded: std::collections::BTreeSet<usize>,
     /// Both songs' decoded sound settings, read once when a sound entry is first shown.
     sound_states: std::cell::OnceCell<(Option<SongState>, Option<SongState>)>,
-    /// The old and the new song laid out on their pages (the first track), for the layout
-    /// change's page previews; made when first shown.
-    page_layouts: std::cell::OnceCell<PageLayouts>,
+    /// The old and the new song laid out on their pages, for the layout change's page
+    /// previews: the key is the track previewed (`usize::MAX` for every track); made when
+    /// first shown.
+    page_layouts: std::cell::RefCell<Option<(usize, PageLayouts)>>,
     /// The old side's bars were played last: playback has the old song's sound (see
     /// `Tab::sound_song`) until they end.
     pub(super) heard_old: bool,
@@ -175,7 +179,7 @@ impl DiffTab {
             reveal_entry: std::cell::Cell::new(false),
             unfolded: std::collections::BTreeSet::new(),
             sound_states: std::cell::OnceCell::new(),
-            page_layouts: std::cell::OnceCell::new(),
+            page_layouts: std::cell::RefCell::new(None),
             heard_old: false,
             playing: None,
             playing_bars: None,
@@ -380,27 +384,46 @@ impl DiffTab {
         &self,
         new_song: &Song,
         fonts: &gscore_layout::Fonts,
-    ) -> (
-        Option<&gscore_layout::Layout>,
-        Option<&gscore_layout::Layout>,
-    ) {
-        let (old, new) = self.page_layouts.get_or_init(|| {
+        track: Option<usize>,
+    ) -> PageLayouts {
+        let key = track.unwrap_or(usize::MAX);
+        let stale = self
+            .page_layouts
+            .borrow()
+            .as_ref()
+            .is_none_or(|(shown, _)| *shown != key);
+        if stale {
             let on_pages = |song: &Song| {
-                if song.track_count() == 0 {
-                    return None;
-                }
                 let options = gscore_layout::LayoutOptions::default()
                     .with_page_setup(&song.page_setup())
                     .on_pages();
-                let tracks: Vec<TrackIndex> =
-                    (0..song.track_count()).map(TrackIndex::new).collect();
-                gscore_layout::LayoutCache::default()
-                    .layout_tracks(song, &tracks, TrackIndex::new(0), &options, fonts)
-                    .ok()
+                if let Some(track) = track {
+                    if track >= song.track_count() {
+                        return None;
+                    }
+                    gscore_layout::LayoutCache::default()
+                        .layout(song, TrackIndex::new(track), &options, fonts)
+                        .ok()
+                        .map(std::sync::Arc::new)
+                } else if song.track_count() == 0 {
+                    None
+                } else {
+                    let tracks: Vec<TrackIndex> =
+                        (0..song.track_count()).map(TrackIndex::new).collect();
+                    gscore_layout::LayoutCache::default()
+                        .layout_tracks(song, &tracks, TrackIndex::new(0), &options, fonts)
+                        .ok()
+                        .map(std::sync::Arc::new)
+                }
             };
-            (on_pages(&self.old_song), on_pages(new_song))
-        });
-        (old.as_ref(), new.as_ref())
+            let layouts = (on_pages(&self.old_song), on_pages(new_song));
+            *self.page_layouts.borrow_mut() = Some((key, layouts));
+        }
+        self.page_layouts
+            .borrow()
+            .as_ref()
+            .map(|(_, layouts)| layouts.clone())
+            .unwrap_or((None, None))
     }
 
     /// Unfolds (`true`) or folds the chosen bar's details in the Changes panel.

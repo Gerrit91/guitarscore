@@ -202,8 +202,9 @@ side, unsaved edits included). The switch button after the diff's title swaps th
 - **Other changes in the centre:** choosing a non-bar row shows it old and new in the
   centre: a table (what, old, new; changed values red and green; a layout summary split
   into its parts). A layout change shows the page where the two versions' lines first
-  differ, old and new side by side as each prints (all tracks), with the differing line
-  framed. A sound row shows the settings outside the chain as a table, then the
+  differ, old and new side by side as each prints; when only one track's own line layout
+  changed, that track is shown alone, at its changed break (else all tracks are shown),
+  with the differing line framed. A sound row shows the settings outside the chain as a table, then the
   Sound chain board old and new (read-only, changed places outlined red/green), then one
   group per changed place in chain order ("Strings · Strike", "Place 2 · Delay changed"):
   its knobs old and new, a turned knob ringed red (old) or green (new), an added, removed

@@ -11470,3 +11470,15 @@ keeps title, artist and notices through a GP7 save.
   `page_previews_fill_half_the_width_and_follow_the_zoom` and the zoom key in
   `a_layout_change_shows_the_first_page_old_and_new`; `diff_layout_pages` snapshot
   regenerated bigger.
+
+## 2026-12-17: layout previews follow a track's own break, not a removed bar's shift
+
+- A layout diff where only a track's own layout changed (e.g. a new line break at bar 91
+  on track 3) previewed every track on its pages: per-track line breaks do not show in
+  the all-track layout, and comparing raw line starts framed a shifted line made by the
+  removed bar 50 (page 15, identical music). `changed_track_layout` now detects a
+  track-only layout change and previews that track alone, labelled with its name;
+  `changed_break` pairs the changed break's bars through the diff's bar alignment and
+  frames that line on both pages (track 3 at bar 91 in the reported files).
+  Tests: `a_tracks_own_line_layout_previews_that_track_at_its_break` and
+  `a_tracks_own_line_layout_change_previews_that_track_at_its_break`.

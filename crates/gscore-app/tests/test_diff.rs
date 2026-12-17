@@ -16,8 +16,8 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable};
 use gscore_app::{GuitarScoreApp, Keymap, ThemeChoice};
 use gscore_model::{
-    BeatIndex, BeatPosition, Fret, MeasureIndex, Song, StaffIndex, StringNumber, TrackIndex,
-    VoiceIndex,
+    BeatIndex, BeatPosition, Fret, MeasureIndex, Song, StaffIndex, StringNumber, SystemBreak,
+    TrackIndex, VoiceIndex,
 };
 use gscore_sound_state::chain_settings::{BlockChoice, BlockSetting, ChainSetting, Tone};
 use gscore_sound_state::settings::{PresetTone, StringSound};
@@ -484,6 +484,39 @@ fn a_layout_change_shows_the_first_page_old_and_new() {
         (after - before * 1.25).abs() < 1e-4,
         "zooming works in a diff: {before} -> {after}"
     );
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn a_tracks_own_line_layout_change_previews_that_track_at_its_break() {
+    let dir = temp_dir("layout-track");
+    let old_path = dir.join("old.gp");
+    let new_path = dir.join("new.gp");
+    let mut old = load(&testdata("basic/multi_staff.gp"));
+    // Removing an earlier bar must not move the preview of the changed break to the
+    // reflow it caused.
+    let _ = old.delete_measure(MeasureIndex::new(1)).unwrap();
+    write_song(&old_path, &old);
+    let mut new = load(&testdata("basic/multi_staff.gp"));
+    let _ = new.delete_measure(MeasureIndex::new(1)).unwrap();
+    let _ = new
+        .set_system_break(TrackIndex::new(2), MeasureIndex::new(4), SystemBreak::Line)
+        .unwrap();
+    write_song(&new_path, &new);
+    let mut harness = diff_harness(
+        old_path,
+        new_path,
+        Some(("before".to_owned(), "after".to_owned())),
+        false,
+        false,
+        Keymap::default(),
+    );
+    harness.get_by_label_contains("Layout layout").click();
+    harness.run_steps(6);
+    // Only track 3's own layout changed: its pages are shown, named for the track.
+    harness.get_by_label("Track 3: Crunch Guitar");
+    harness.get_by_label_contains("Old page ");
+    harness.get_by_label_contains("New page ");
     std::fs::remove_dir_all(dir).ok();
 }
 

@@ -5,10 +5,12 @@
 //! each changed block's knobs old and new with the turned knobs marked red (old) and
 //! green (new). Everything here is read-only.
 
+use std::collections::BTreeSet;
+
 use egui::{Color32, RichText, ScrollArea, Sense, Stroke};
 use gscore_guitar::BLOCKS;
-use gscore_model::Song;
-use gscore_model::diff::TrackDiff;
+use gscore_model::diff::{BarPair, Summary, TrackDiff};
+use gscore_model::{MeasureIndex, Song, TrackIndex};
 use gscore_sound_state::SongState;
 use gscore_sound_state::diff::{BlockChange, BlockChangeKind};
 
@@ -80,7 +82,7 @@ pub(super) fn show(
                             if summary.what == "layout"
                                 && let Some((fonts, music)) = fonts
                             {
-                                page_previews(ui, diff, new_song, fonts, music, zoom);
+                                page_previews(ui, diff, new_song, summary, fonts, music, zoom);
                                 ui.add_space(10.0);
                             }
                             let rows = summary_rows(&summary.before, &summary.after);
@@ -145,20 +147,111 @@ fn page_preview_width(available: f32, zoom: f32) -> f32 {
     (base * zoom).max(60.0)
 }
 
+/// The track whose own layout changed, when only track layout changed (no page setup,
+/// whole-score line layout or song bar width): the first such track that exists in both
+/// songs. `None` previews every track.
+fn track_layout_parts<'a>(parts: &[&'a str]) -> Vec<(usize, &'a str)> {
+    parts
+        .iter()
+        .skip(3)
+        .filter_map(|part| {
+            let rest = part.strip_prefix("track ")?;
+            let (number, _) = rest.split_once(':')?;
+            let index = number.parse::<usize>().ok()?.checked_sub(1)?;
+            Some((index, *part))
+        })
+        .collect()
+}
+
+fn changed_track_layout(summary: &Summary, old_song: &Song, new_song: &Song) -> Option<usize> {
+    let old_parts: Vec<&str> = summary.before.split("; ").collect();
+    let new_parts: Vec<&str> = summary.after.split("; ").collect();
+    let song_wide_unequal = !old_parts
+        .iter()
+        .take(3)
+        .copied()
+        .eq(new_parts.iter().take(3).copied());
+    if song_wide_unequal {
+        return None;
+    }
+    let old_tracks = track_layout_parts(&old_parts);
+    let new_tracks = track_layout_parts(&new_parts);
+    let keys: BTreeSet<usize> = old_tracks
+        .iter()
+        .chain(&new_tracks)
+        .map(|(index, _)| *index)
+        .collect();
+    for index in keys {
+        if index >= old_song.track_count() || index >= new_song.track_count() {
+            continue;
+        }
+        let old = old_tracks
+            .iter()
+            .find(|(at, _)| *at == index)
+            .map(|(_, part)| *part);
+        let new = new_tracks
+            .iter()
+            .find(|(at, _)| *at == index)
+            .map(|(_, part)| *part);
+        if old != new {
+            return Some(index);
+        }
+    }
+    None
+}
+
+/// The old and new measure of the first aligned bar whose line break on `track` differs.
+fn changed_break(diff: &DiffTab, new_song: &Song, track: usize) -> Option<(usize, usize)> {
+    let key = TrackIndex::new(track);
+    let old_track = diff.old_song.track(key)?;
+    let new_track = new_song.track(key)?;
+    for pair in diff.song_diff.bars.iter() {
+        let (old, new) = match *pair {
+            BarPair::Same { old, new } | BarPair::Changed { old, new } => (old, new),
+            BarPair::Inserted { .. } | BarPair::Removed { .. } => continue,
+        };
+        let (Some(old_measure), Some(new_measure)) = (
+            old_track.measure(MeasureIndex::new(old)),
+            new_track.measure(MeasureIndex::new(new)),
+        ) else {
+            continue;
+        };
+        if old_measure.system_break() != new_measure.system_break() {
+            return Some((old, new));
+        }
+    }
+    None
+}
+
+/// The system (line) of `layout` that holds `measure`.
+fn line_of_measure(layout: &gscore_layout::Layout, measure: usize) -> Option<usize> {
+    layout
+        .places
+        .measures
+        .iter()
+        .find(|place| place.measure.get() == measure)
+        .map(|place| place.system)
+}
+
 /// The page where the two versions' lines first differ, old and new side by side, as
-/// each prints it; the differing line is framed on each page, at the score's zoom.
+/// each prints it; the differing line is framed on each page, at the score's zoom. A
+/// change to one track's own layout previews that track alone, at its changed break.
+#[allow(clippy::too_many_arguments)]
 fn page_previews(
     ui: &mut egui::Ui,
     diff: &DiffTab,
     new_song: &Song,
+    summary: &Summary,
     fonts: &gscore_layout::Fonts,
     music: gscore_layout::MusicFontChoice,
     zoom: f32,
 ) {
     let gap = PAGE_GAP;
     let width = page_preview_width(ui.available_width(), zoom);
-    let (old, new) = diff.page_layouts(new_song, fonts);
-    let parting = match (old, new) {
+    let track = changed_track_layout(summary, &diff.old_song, new_song);
+    let focus = track.and_then(|track| changed_break(diff, new_song, track));
+    let (old, new) = diff.page_layouts(new_song, fonts, track);
+    let parting = match (old.as_deref(), new.as_deref()) {
         (Some(old), Some(new)) => {
             let old_starts = line_starts(old);
             let new_starts = line_starts(new);
@@ -171,17 +264,43 @@ fn page_previews(
         }
         _ => None,
     };
+    if let Some(track) = track {
+        ui.label(
+            RichText::new(format!(
+                "Track {}: {}",
+                track.saturating_add(1),
+                track_name(new_song, track)
+            ))
+            .weak(),
+        );
+        ui.add_space(2.0);
+    }
     ui.horizontal_top(|ui| {
-        for (side, label, layout, color) in [
-            ("Old", &diff.labels.0, old, REMOVED),
-            ("New", &diff.labels.1, new, ADDED),
+        for (side, label, layout, color, focus) in [
+            (
+                "Old",
+                &diff.labels.0,
+                old.as_deref(),
+                REMOVED,
+                focus.map(|(old, _)| old),
+            ),
+            (
+                "New",
+                &diff.labels.1,
+                new.as_deref(),
+                ADDED,
+                focus.map(|(_, new)| new),
+            ),
         ] {
             ui.vertical(|ui| {
                 ui.label(RichText::new(format!("{side} \u{2014} {label}")).strong());
                 ui.add_space(2.0);
                 match layout {
                     Some(layout) => {
-                        let (page, mark) = preview_page(layout, parting);
+                        let line = focus
+                            .and_then(|measure| line_of_measure(layout, measure))
+                            .or(parting);
+                        let (page, mark) = preview_page(layout, line);
                         egui::Frame::new()
                             .stroke(Stroke::new(2.0, color))
                             .show(ui, |ui| {
@@ -810,7 +929,10 @@ fn show_block(
 
 #[cfg(test)]
 mod tests {
-    use super::page_preview_width;
+    use gscore_model::testing;
+    use gscore_model::{MeasureIndex, SystemBreak, TrackIndex};
+
+    use super::{DiffTab, Summary, changed_break, changed_track_layout, page_preview_width};
 
     #[test]
     fn page_previews_fill_half_the_width_and_follow_the_zoom() {
@@ -827,5 +949,47 @@ mod tests {
         );
         assert!(page_preview_width(838.0, f32::NAN).is_finite());
         assert!(page_preview_width(f32::NAN, 1.25).is_finite());
+    }
+
+    #[test]
+    fn a_tracks_own_line_layout_previews_that_track_at_its_changed_break() {
+        let old = testing::song(&[testing::GUITAR_6; 4], 7).unwrap();
+        let mut new = old.clone();
+        // An earlier bar may be removed; the break still pairs with its opposite bar.
+        let _ = new.delete_measure(MeasureIndex::new(1)).unwrap();
+        let _ = new
+            .set_system_break(TrackIndex::new(2), MeasureIndex::new(4), SystemBreak::Line)
+            .unwrap();
+        let song_diff = gscore_model::diff::diff(&old, &new);
+        let summary = song_diff
+            .summaries
+            .iter()
+            .find(|summary| summary.what == "layout")
+            .expect("a layout change");
+        assert_eq!(changed_track_layout(summary, &old, &new), Some(2));
+        let tab = DiffTab::new(
+            old,
+            ("old".to_owned(), "new".to_owned()),
+            song_diff,
+            Default::default(),
+        );
+        let expected_old = tab
+            .song_diff
+            .bars
+            .iter()
+            .find_map(|pair| match *pair {
+                gscore_model::diff::BarPair::Same { old, new: 4 }
+                | gscore_model::diff::BarPair::Changed { old, new: 4 } => Some(old),
+                _ => None,
+            })
+            .expect("bar 5 exists in both");
+        assert_eq!(changed_break(&tab, &new, 2), Some((expected_old, 4)));
+        // A song-wide layout change previews every track instead.
+        let wide = Summary {
+            what: "layout",
+            before: "page A; multi-track line starts: none; song bar widths: none".to_owned(),
+            after: "page B; multi-track line starts: none; song bar widths: none".to_owned(),
+        };
+        assert_eq!(changed_track_layout(&wide, &new, &new), None);
     }
 }
