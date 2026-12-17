@@ -11441,9 +11441,10 @@ keeps title, artist and notices through a GP7 save.
 
 ## 2026-12-17: preview contrast, bar numbers, merge cursor, click to seek
 
-- The preview's Play/Stop and "With band" icons are now the accent blue (white on a filled
-  accent when "With band" is on), so they stand out on the canvas; unchecked checkboxes in
-  the merge rows have a lighter fill and a visible outline (`style::check_box`).
+- The preview's Play/Stop and "With band" icons sit in ordinary filled button boxes with
+  the normal text colour (lighter and outlined while "With band" is on), so they stand out
+  on the canvas without using the accent blue; unchecked checkboxes in the merge rows have
+  a lighter fill and a visible outline (`style::check_box`).
 - Diff previews number their bars as each version does (new `LayoutOptions::measure_number_offset`,
   set from the range start in `range_layout`); missing-bar context now shows two bars either
   side of the gap on that side too, matching the two either side of a selected bar.

@@ -995,9 +995,7 @@ fn side_section(
                     ),
                 )
             };
-            clicked.play =
-                icons::toolbar_button_tinted(ui, icon, &text, &tip, style::tokens(ui).accent)
-                    .clicked();
+            clicked.play = icons::boxed_button(ui, icon, &text, &tip).clicked();
             clicked.band = icons::band_toggle(
                 ui,
                 symbols,

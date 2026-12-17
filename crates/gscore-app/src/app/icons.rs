@@ -186,6 +186,25 @@ pub(crate) fn toolbar_button(ui: &mut egui::Ui, icon: Icon, label: &str, tip: &s
     sized_button(ui, icon, label, tip, BUTTON, TOOLBAR_SHRINK)
 }
 
+/// An icon button that always shows a button box (the ordinary control fill, lighter on
+/// hover), like an ordinary button in the app; for controls on the canvas previews.
+pub(crate) fn boxed_button(ui: &mut egui::Ui, icon: Icon, label: &str, tip: &str) -> Response {
+    let (rect, response) = ui.allocate_exact_size(BUTTON, Sense::click());
+    ui.ctx().accesskit_node_builder(response.id, |node| {
+        node.set_label(label);
+        node.set_role(egui::Role::Button);
+    });
+    let visuals = ui.style().interact(&response);
+    ui.painter().rect_filled(rect, 4.0, visuals.weak_bg_fill);
+    paint(
+        ui.painter(),
+        rect.shrink(TOOLBAR_SHRINK),
+        visuals.fg_stroke.color,
+        icon,
+    );
+    response.on_hover_text(tip)
+}
+
 /// A toolbar button whose icon is drawn in `color` (for a state the user should notice,
 /// such as a sync that can now be realigned).
 pub(crate) fn toolbar_button_tinted(
@@ -425,17 +444,22 @@ pub(crate) fn band_toggle(
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, label));
     let visuals = ui.style().interact(&response);
     let enabled = ui.is_enabled();
-    let accent = crate::app::style::tokens(ui).accent;
-    if on && enabled {
-        ui.painter().rect_filled(rect, 4.0, accent);
-    } else if response.hovered() && enabled {
-        ui.painter().rect_filled(rect, 4.0, visuals.weak_bg_fill);
-    }
-    let ink = if on && enabled {
-        crate::app::style::tokens(ui).on_accent
+    let tokens = crate::app::style::tokens(ui);
+    let fill = if on && enabled {
+        tokens.control_active
     } else {
-        accent
+        visuals.weak_bg_fill
     };
+    ui.painter().rect_filled(rect, 4.0, fill);
+    if on && enabled {
+        ui.painter().rect_stroke(
+            rect,
+            4.0,
+            Stroke::new(1.0, tokens.text_weak),
+            egui::StrokeKind::Inside,
+        );
+    }
+    let ink = visuals.fg_stroke.color;
     if count == 0 {
         paint(ui.painter(), rect.shrink(TOOLBAR_SHRINK), ink, Icon::Band);
     } else {
