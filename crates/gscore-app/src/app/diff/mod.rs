@@ -845,8 +845,12 @@ impl GuitarScoreApp {
     }
 
     /// Plays the bars one side of the diff shows (the shown track, or every track with
-    /// "With band"), with that side's sound; or stops them.
+    /// "With band"), with that side's sound; moves them to a clicked beat; or stops them.
     fn play_diff_bars(&mut self, play: bar::BarPlay) {
+        if let bar::BarPlay::Seek { old, spot } = play {
+            self.seek_diff_preview(old, spot);
+            return;
+        }
         let bar::BarPlay::Play { old } = play else {
             let _ = self.playback.stop();
             let mut was_old = false;
@@ -921,6 +925,35 @@ impl GuitarScoreApp {
             }
             Ok(_) => {}
             Err(error) => self.notice = Some(format!("The bars could not be played: {error}")),
+        }
+    }
+
+    /// Moves the diff's playing excerpt to `spot` (a beat clicked in the playing side's
+    /// preview).
+    fn seek_diff_preview(&mut self, old: bool, spot: crate::app::bar_preview::Spot) {
+        let Some(sequence) = self.playback.preview_sequence().cloned() else {
+            return;
+        };
+        let tick = {
+            let Some(tab) = self.tabs.get(self.active) else {
+                return;
+            };
+            let Some(diff) = tab.diff.as_deref() else {
+                return;
+            };
+            let Some(playing) = diff.playing_bars.as_ref() else {
+                return;
+            };
+            if diff.playing != Some(old) || playing.old != old {
+                return;
+            }
+            crate::app::bar_preview::spot_tick(&sequence, &playing.song, playing.track, spot)
+        };
+        let Some(tick) = tick else {
+            return;
+        };
+        if let Err(error) = self.playback.seek_preview(tick) {
+            self.notice = Some(format!("The playback could not move there: {error}"));
         }
     }
 

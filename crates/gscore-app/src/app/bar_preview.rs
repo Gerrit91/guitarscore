@@ -7,7 +7,8 @@ use std::sync::Arc;
 use egui::{Color32, Sense, Stroke, vec2};
 use gscore_layout::{Fonts, Layout, LayoutOptions, MusicFontChoice, Theme};
 use gscore_model::{
-    BeatIndex, MeasureIndex, Song, SongTextField, TrackIndex, TrackStaves, VoiceIndex,
+    BeatIndex, BeatPosition, MeasureIndex, Song, SongTextField, StaffIndex, TrackIndex,
+    TrackStaves, VoiceIndex,
 };
 
 use crate::app::style;
@@ -79,10 +80,27 @@ pub(in crate::app) struct PlaybackCursor {
     pub(in crate::app) next_measure: Option<usize>,
 }
 
+/// A beat of a preview: its local measure in the previewed range, voice and beat.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::app) struct Spot {
+    pub(in crate::app) measure: usize,
+    pub(in crate::app) voice: usize,
+    pub(in crate::app) beat: usize,
+}
+
+/// Where a click in a preview landed.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(in crate::app) struct PreviewHit {
+    /// The clickable frame (a conflict side) clicked, by its `hit`.
+    pub(in crate::app) frame: Option<usize>,
+    /// The score beat clicked, to move playback there while the preview plays.
+    pub(in crate::app) spot: Option<Spot>,
+}
+
 /// Paints `layout` on paper, as tall as `span` (what it draws, in staff spaces), with the
-/// `selected` measure outlined and `frames` over it. Returns the `hit` of the frame
-/// clicked, if any. `label` names the preview for screen readers. `cursor` draws the
-/// playback cursor over the bars.
+/// `selected` measure outlined and `frames` over it. Returns what was clicked: a frame's
+/// `hit`, or the beat under the pointer while `cursor` (playback) is shown. `label` names
+/// the preview for screen readers. `cursor` draws the playback cursor over the bars.
 #[allow(clippy::too_many_arguments)]
 pub(in crate::app) fn paint(
     ui: &mut egui::Ui,
@@ -93,7 +111,7 @@ pub(in crate::app) fn paint(
     frames: &[Frame],
     cursor: Option<PlaybackCursor>,
     look: Look<'_>,
-) -> Option<usize> {
+) -> PreviewHit {
     let scale = POINTS_PER_SPACE * look.zoom;
     let width = ui.available_width().max(80.0);
     // Everything the layout draws, with half a space of room; without a span (nothing
@@ -112,7 +130,8 @@ pub(in crate::app) fn paint(
     let height_units = (bottom_units - top_units).max(5.0);
     let height = (height_units * scale + 8.0).max(48.0);
     let clickable = frames.iter().any(|frame| frame.hit.is_some());
-    let sense = if clickable {
+    let seeking = cursor.is_some();
+    let sense = if clickable || seeking {
         Sense::click()
     } else {
         Sense::hover()
@@ -252,14 +271,48 @@ pub(in crate::app) fn paint(
             .map(to_screen);
         canvas::paint_cursor(&clip, column, None, look.palette);
     }
-    if hovered_hit.is_some() {
+    let over_score = seeking && pointer.is_some_and(|at| inner.contains(at));
+    if hovered_hit.is_some() || over_score {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
-    if response.clicked() {
-        hovered_hit
-    } else {
-        None
+    if !response.clicked() {
+        return PreviewHit::default();
     }
+    if seeking {
+        let spot = response
+            .interact_pointer_pos()
+            .map(|pos| {
+                gscore_layout::Point::new((pos.x - origin.x) / scale, (pos.y - origin.y) / scale)
+            })
+            .and_then(|point| layout.hit(point))
+            .map(|(_, hit)| Spot {
+                measure: hit.measure.get(),
+                voice: hit.voice.get(),
+                beat: hit.beat.get(),
+            });
+        return PreviewHit { frame: None, spot };
+    }
+    PreviewHit {
+        frame: hovered_hit,
+        spot: None,
+    }
+}
+
+/// The excerpt tick where `spot` (a beat of the previewed, played range) starts.
+pub(in crate::app) fn spot_tick(
+    sequence: &gscore_play::Sequence,
+    song: &Song,
+    track: usize,
+    spot: Spot,
+) -> Option<u64> {
+    let at = BeatPosition {
+        staff: StaffIndex::new(0),
+        track: TrackIndex::new(track),
+        measure: MeasureIndex::new(spot.measure),
+        voice: VoiceIndex::new(spot.voice),
+        beat: BeatIndex::new(spot.beat),
+    };
+    sequence.tick_of(song, at)
 }
 
 /// What part of the layout a highlight covers.
@@ -346,6 +399,33 @@ fn beat_text_rect(
         origin: gscore_layout::Point::new(at.x - 0.3, at.y - size - 0.2),
         width: width + 0.6,
         height: size * 1.3 + 0.4,
+    })
+}
+
+/// Where `tick` of a playing excerpt (`sequence`, made from `song`, the playing side's
+/// bars cut down to the preview's range) is in the preview's local measures and beats.
+pub(in crate::app) fn playback_cursor(
+    sequence: &gscore_play::Sequence,
+    song: &Song,
+    track: usize,
+    tick: u64,
+    flowing: bool,
+) -> Option<PlaybackCursor> {
+    let at = BeatPosition {
+        staff: StaffIndex::new(0),
+        track: TrackIndex::new(track),
+        measure: MeasureIndex::new(0),
+        voice: VoiceIndex::new(0),
+        beat: BeatIndex::new(0),
+    };
+    let span = sequence.beat_span_at(song, at, tick)?;
+    let next_measure = sequence.measure_at(span.end).map(|next| next.measure.get());
+    Some(PlaybackCursor {
+        measure: span.at.measure.get(),
+        voice: span.at.voice.get(),
+        beat: span.at.beat.get(),
+        progress: if flowing { span.progress(tick) } else { 0.0 },
+        next_measure,
     })
 }
 
@@ -529,6 +609,7 @@ pub(in crate::app) fn range_layout(
         page_numbers: false,
         copyright: false,
         running_header: false,
+        measure_number_offset: start,
         multi_bar_rests: false,
         header: false,
         ignore_bars_per_system: true,
@@ -659,6 +740,22 @@ mod tests {
             .unwrap();
         let layout = range_layout(&song, 0, 0, 1, &fonts, 600.0, TrackStaves::default()).unwrap();
         assert_eq!(lyric_rects(&layout, &fonts).len(), 2);
+    }
+
+    #[test]
+    fn an_excerpt_numbers_its_bars_as_the_song_does() {
+        let fonts = Fonts::bundled().unwrap();
+        let song = testing::song(&[testing::GUITAR_6], 5).unwrap();
+        let layout = range_layout(&song, 0, 2, 4, &fonts, 600.0, TrackStaves::default()).unwrap();
+        let numbers: Vec<&str> = layout
+            .ops
+            .iter()
+            .filter_map(|op| match op {
+                DrawOp::Text { text, .. } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(numbers, ["3", "4", "5"], "{numbers:?}");
     }
 
     #[test]

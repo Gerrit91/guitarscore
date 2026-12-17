@@ -212,7 +212,8 @@ side, unsaved edits included). The switch button after the diff's title swaps th
 - **Bottom bar:** the two sides' labels, and the zoom (the app's score zoom and keys),
   which scales the old/new bar previews.
 - **Chosen bar:** the selected track's bar is shown old above new with two bars before and
-  after as context, tablature by default; the header's staff tiles (the track panel's)
+  after as context (at an inserted or removed bar, two bars either side of the gap on the
+  side that lacks it), numbered as each version numbers them, tablature by default; the header's staff tiles (the track panel's)
   switch standard notation, tablature and slash notation on and off, at least one stays
   on. The preview is as tall as everything drawn (notes on ledger lines included). A
   changed note is boxed on its tab string, and its whole beat is framed over every staff
@@ -225,7 +226,8 @@ side, unsaved edits included). The switch button after the diff's title swaps th
 - Each side's play button plays the bars that side shows, once straight through (repeat
   signs and jumps in them are not taken), with that side's sound: the old side with the
   old song's tones and mix. While a side plays, a playback cursor follows its beat through
-  that side's preview (the bar lightly tinted, the beat column moving with the beat). Only
+  that side's preview (the bar lightly tinted, the beat column moving with the beat), and
+  clicking a beat there moves playback to it. Only
   the shown track plays; the band toggle beside the play button plays every track and
   shows up to three instrument symbols of that side's score in one button. The bars are
   drawn larger than the score's zoom when both sides still fit on one line that way.
@@ -495,8 +497,9 @@ outlined, in the accent colour on the side taken.
 
 **Play** (and **Stop**) beside Mine, Theirs and Result plays the bars that side shows,
 with that side's own sound: mine's and theirs' bar, the result's bar with one either
-side. **With band** plays every track there, not only the one shown; its icon groups up to
-three instrument symbols of that side's song.
+side. While a side plays, a playback cursor follows its beat in that side's preview and
+clicking a beat there moves playback to it. **With band** plays every track there, not
+only the one shown; its icon groups up to three instrument symbols of that side's song.
 
 After saving a merge started by version control (`--merge`, `--merge-tool`), the status
 line reminds you to mark the file resolved there (`svn resolve --accept=working` or

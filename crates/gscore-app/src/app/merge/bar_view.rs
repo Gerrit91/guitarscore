@@ -168,7 +168,7 @@ fn play_button(ui: &mut egui::Ui, merge: &MergeTab, heard: Heard, actions: &mut 
             ),
         )
     };
-    if icons::toolbar_button(ui, icon, &text, &tip).clicked() {
+    if icons::toolbar_button_tinted(ui, icon, &text, &tip, style::tokens(ui).accent).clicked() {
         actions.push(MergeAction::Play((!playing).then_some(heard)));
     }
 }
@@ -398,19 +398,22 @@ fn target(merge: &MergeTab, conflict: &MergeConflict) -> HighlightTarget {
 }
 
 /// Draws the centre.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn show(
     ui: &mut egui::Ui,
     merge: &mut MergeTab,
     song: &Song,
     look: Look<'_>,
     actions: &mut Vec<MergeAction>,
+    playback: Option<(&gscore_play::Sequence, u64)>,
+    flowing: bool,
 ) {
     ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
         egui::Frame::new()
             .inner_margin(egui::Margin::symmetric(16, 6))
             .show(ui, |ui| {
                 if let Some(change) = merge.auto_row(merge.chosen).cloned() {
-                    auto_section(ui, merge, song, &change, look, actions);
+                    auto_section(ui, merge, song, &change, look, actions, playback, flowing);
                     return;
                 }
                 let Some(conflict) = merge.conflicts.get(merge.chosen).cloned() else {
@@ -430,7 +433,9 @@ pub(super) fn show(
                 ui.add_space(6.0);
                 if conflict.bar.is_some() && !is_line_layout(&conflict) {
                     match look.fonts {
-                        Some(fonts) => bar_section(ui, merge, song, fonts, look, actions),
+                        Some(fonts) => {
+                            bar_section(ui, merge, song, fonts, look, actions, playback, flowing)
+                        }
                         None => {
                             ui.label("The music font could not be loaded.");
                         }
@@ -474,6 +479,7 @@ pub(super) fn show(
 
 /// A change merged by itself: where it is, the side it came from and, in a bar, the bar
 /// as mine, theirs and the result have it.
+#[allow(clippy::too_many_arguments)]
 fn auto_section(
     ui: &mut egui::Ui,
     merge: &mut MergeTab,
@@ -481,6 +487,8 @@ fn auto_section(
     change: &super::auto::AutoChange,
     look: Look<'_>,
     actions: &mut Vec<MergeAction>,
+    playback: Option<(&gscore_play::Sequence, u64)>,
+    flowing: bool,
 ) {
     use super::auto::Source;
     ui.horizontal(|ui| {
@@ -504,7 +512,7 @@ fn auto_section(
     ui.add_space(6.0);
     if change.place.bar.is_some() {
         match look.fonts {
-            Some(fonts) => bar_section(ui, merge, song, fonts, look, actions),
+            Some(fonts) => bar_section(ui, merge, song, fonts, look, actions, playback, flowing),
             None => {
                 ui.label("The music font could not be loaded.");
             }
@@ -534,10 +542,20 @@ pub(super) fn edit_sides(ui: &mut egui::Ui, merge: &mut MergeTab, look: Look<'_>
         return;
     };
     let in_bar = bar_conflicts(merge, bar, track);
-    let _ = sides(ui, merge, preview, &in_bar, look, (false, None));
+    let _ = sides(
+        ui,
+        merge,
+        preview,
+        &in_bar,
+        look,
+        (false, None),
+        None,
+        false,
+    );
 }
 
 /// Mine and theirs side by side, the result below, and what each side changed.
+#[allow(clippy::too_many_arguments)]
 fn bar_section(
     ui: &mut egui::Ui,
     merge: &mut MergeTab,
@@ -545,6 +563,8 @@ fn bar_section(
     fonts: &gscore_layout::Fonts,
     look: Look<'_>,
     actions: &mut Vec<MergeAction>,
+    playback: Option<(&gscore_play::Sequence, u64)>,
+    flowing: bool,
 ) {
     ensure_preview(merge, song, fonts, ui.available_width() / look.zoom);
     let Some(preview) = merge.preview.as_ref() else {
@@ -576,6 +596,8 @@ fn bar_section(
         &in_bar,
         look,
         (decide, Some(&mut *actions)),
+        playback,
+        flowing,
     ) {
         actions.push(MergeAction::Choose { conflict, choice });
     }
@@ -638,21 +660,28 @@ fn bar_section(
                 ..Frame::wash(local, target(merge, conflict), CONFLICT)
             })
             .collect();
+        let cursor = side_cursor(merge, Heard::Result, &preview.result, playback, flowing);
         match layout {
             Ok(layout) => {
-                let _ = bar_preview::paint(
+                let hit = bar_preview::paint(
                     ui,
                     "Result bar preview",
                     layout,
                     *span,
                     Some(local),
                     &frames,
-                    None,
+                    cursor,
                     Look {
                         zoom: look.zoom * scale,
                         ..look
                     },
                 );
+                if let Some(spot) = hit.spot {
+                    actions.push(MergeAction::Seek {
+                        heard: Heard::Result,
+                        spot,
+                    });
+                }
             }
             Err(error) => {
                 ui.label(format!("The result could not be drawn: {error}"));
@@ -810,8 +839,37 @@ fn side_check(
     (response.clicked() && !taken).then_some((index, side))
 }
 
+/// The playback cursor of `side` when `heard`'s bars are playing and match the side's
+/// preview range, else `None`.
+fn side_cursor(
+    merge: &MergeTab,
+    heard: Heard,
+    side: &Side,
+    playback: Option<(&gscore_play::Sequence, u64)>,
+    flowing: bool,
+) -> Option<bar_preview::PlaybackCursor> {
+    let Side::Shown {
+        first, last, track, ..
+    } = side
+    else {
+        return None;
+    };
+    let (sequence, tick) = playback?;
+    let playing = merge.playing_bars.as_ref()?;
+    if merge.playing != Some(heard)
+        || playing.heard != heard
+        || playing.track != *track
+        || playing.start != *first
+        || playing.end != *last
+    {
+        return None;
+    }
+    bar_preview::playback_cursor(sequence, &playing.song, *track, tick, flowing)
+}
+
 /// Mine's and theirs' bar side by side, every conflict of `in_bar` framed (the side taken
 /// solid); with `clickable`, a click on a framed beat returns that conflict and side.
+#[allow(clippy::too_many_arguments)]
 fn sides(
     ui: &mut egui::Ui,
     merge: &MergeTab,
@@ -819,6 +877,8 @@ fn sides(
     in_bar: &[(usize, &MergeConflict)],
     look: Look<'_>,
     (clickable, mut actions): (bool, Option<&mut Vec<MergeAction>>),
+    playback: Option<(&gscore_play::Sequence, u64)>,
+    flowing: bool,
 ) -> Option<(usize, Choice)> {
     let tokens = style::tokens(ui);
     let side_frames = |side: Choice, local: usize| -> Vec<Frame> {
@@ -860,6 +920,12 @@ fn sides(
                 } => {
                     let local = (*bar).saturating_sub(*first);
                     let title = format!("{name} \u{00b7} bar {}", bar.saturating_add(1));
+                    let (heard, symbols) = if side == Choice::Mine {
+                        (Heard::Mine, &preview.mine_symbols)
+                    } else {
+                        (Heard::Theirs, &preview.theirs_symbols)
+                    };
+                    let cursor = side_cursor(merge, heard, shown, playback, flowing);
                     let picked = column
                         .horizontal(|row| {
                             let picked = side_check(row, merge, side, &title, clickable);
@@ -867,11 +933,6 @@ fn sides(
                                 egui::Layout::right_to_left(egui::Align::Center),
                                 |row| {
                                     if let Some(actions) = actions.as_deref_mut() {
-                                        let (heard, symbols) = if side == Choice::Mine {
-                                            (Heard::Mine, &preview.mine_symbols)
-                                        } else {
-                                            (Heard::Theirs, &preview.theirs_symbols)
-                                        };
                                         play_buttons(row, merge, heard, symbols, actions, true);
                                     }
                                 },
@@ -891,14 +952,19 @@ fn sides(
                                 *span,
                                 None,
                                 &side_frames(side, local),
-                                None,
+                                cursor,
                                 Look {
                                     zoom: look.zoom * scale,
                                     ..look
                                 },
                             );
-                            if let Some(hit) = hit {
-                                clicked = Some((hit, side));
+                            if let Some(frame) = hit.frame {
+                                clicked = Some((frame, side));
+                            }
+                            if let Some(spot) = hit.spot
+                                && let Some(actions) = actions.as_deref_mut()
+                            {
+                                actions.push(MergeAction::Seek { heard, spot });
                             }
                         }
                         Err(error) => {

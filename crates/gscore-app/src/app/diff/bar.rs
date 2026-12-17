@@ -8,15 +8,12 @@ use std::sync::Arc;
 use egui::{Color32, RichText, ScrollArea, Stroke};
 use gscore_layout::{Fonts, Layout, MusicFontChoice, Theme};
 use gscore_model::diff::{BarDiff, BarPair, BeatChange, NoteChange, TrackDiff};
-use gscore_model::{
-    BeatIndex, BeatPosition, InstrumentSymbol, MeasureIndex, Song, StaffIndex, TrackIndex,
-    TrackStaves, VoiceIndex,
-};
+use gscore_model::{InstrumentSymbol, Song, TrackIndex, TrackStaves};
 
 use super::{DiffTab, field_line, pair_measures};
 use crate::app::bar_preview::{
-    self, Frame, HighlightTarget, Look, PlaybackCursor, ROOMY, content_span, range_layout,
-    width_key,
+    self, Frame, HighlightTarget, Look, PlaybackCursor, ROOMY, Spot, content_span, playback_cursor,
+    range_layout, width_key,
 };
 use crate::app::icons::{self, Icon};
 use crate::app::style;
@@ -193,9 +190,9 @@ fn measure_at(diff: &DiffTab, column: usize, old_side: bool) -> Option<usize> {
     if old_side { old } else { new }
 }
 
-/// The contiguous range of bars to show on a side: one before and one after the chosen
-/// bar, or the old/new bars around the insertion/removal point when the chosen bar does
-/// not exist on this side. Returns `(start, end, local_selected)`.
+/// The contiguous range of bars to show on a side: two before and two after the chosen
+/// bar, or two bars either side of the insertion/removal gap when the chosen bar does not
+/// exist on this side. Returns `(start, end, local_selected)`.
 fn side_range(
     diff: &DiffTab,
     column: usize,
@@ -229,12 +226,12 @@ fn side_range(
     }
     match (previous, next) {
         (Some(previous), Some(next)) => {
-            let start = previous.min(next);
-            let end = previous.max(next);
+            let start = previous.min(next).saturating_sub(1);
+            let end = previous.max(next).saturating_add(1).min(last);
             Some((start, end, None))
         }
-        (Some(previous), None) => Some((previous.saturating_sub(1), previous, None)),
-        (None, Some(next)) => Some((next, next.saturating_add(1).min(last), None)),
+        (Some(previous), None) => Some((previous.saturating_sub(2), previous, None)),
+        (None, Some(next)) => Some((next, next.saturating_add(2).min(last), None)),
         (None, None) => None,
     }
 }
@@ -902,6 +899,9 @@ pub(super) fn show(
                             BarPlay::Play { old }
                         });
                     }
+                    if let Some(spot) = clicked.seek {
+                        play = Some(BarPlay::Seek { old, spot });
+                    }
                     band |= clicked.band;
                     if old {
                         ui.add_space(4.0);
@@ -943,15 +943,19 @@ pub(super) enum BarPlay {
     Play { old: bool },
     /// Stop the bars playing.
     Stop,
+    /// Move the playing bars to `spot` (a beat clicked in that side's preview).
+    Seek { old: bool, spot: Spot },
 }
 
-/// What was clicked in a side's title row.
+/// What was clicked in a side's title row or preview.
 #[derive(Debug, Default)]
 struct SideClicks {
     /// The play button (or, while this side plays, stop).
     play: bool,
     /// The "With band" toggle.
     band: bool,
+    /// A beat clicked in the preview while this side plays.
+    seek: Option<Spot>,
 }
 
 /// One side's title (with its play button and the "With band" toggle), then its bars.
@@ -991,7 +995,9 @@ fn side_section(
                     ),
                 )
             };
-            clicked.play = icons::toolbar_button(ui, icon, &text, &tip).clicked();
+            clicked.play =
+                icons::toolbar_button_tinted(ui, icon, &text, &tip, style::tokens(ui).accent)
+                    .clicked();
             clicked.band = icons::band_toggle(
                 ui,
                 symbols,
@@ -1056,7 +1062,7 @@ fn side_section(
         zoom,
         fonts,
     };
-    let _ = bar_preview::paint(
+    let hit = bar_preview::paint(
         ui,
         &format!("{side} bar preview"),
         layout,
@@ -1066,34 +1072,8 @@ fn side_section(
         cursor,
         look,
     );
+    clicked.seek = hit.spot;
     clicked
-}
-
-/// Where `tick` of a playing excerpt (`sequence`, made from `song`, the playing side's
-/// bars cut down to the preview's range) is in the preview's local measures and beats.
-pub(super) fn playback_cursor(
-    sequence: &gscore_play::Sequence,
-    song: &Song,
-    track: usize,
-    tick: u64,
-    flowing: bool,
-) -> Option<PlaybackCursor> {
-    let at = BeatPosition {
-        staff: StaffIndex::new(0),
-        track: TrackIndex::new(track),
-        measure: MeasureIndex::new(0),
-        voice: VoiceIndex::new(0),
-        beat: BeatIndex::new(0),
-    };
-    let span = sequence.beat_span_at(song, at, tick)?;
-    let next_measure = sequence.measure_at(span.end).map(|next| next.measure.get());
-    Some(PlaybackCursor {
-        measure: span.at.measure.get(),
-        voice: span.at.voice.get(),
-        beat: span.at.beat.get(),
-        progress: if flowing { span.progress(tick) } else { 0.0 },
-        next_measure,
-    })
 }
 
 #[cfg(test)]
@@ -1107,7 +1087,8 @@ mod tests {
 
     use gscore_play::Sequence;
 
-    use super::{HighlightTarget, playback_cursor, side_highlights};
+    use super::{HighlightTarget, side_highlights};
+    use crate::app::bar_preview::{Spot, playback_cursor, spot_tick};
 
     #[test]
     fn a_beat_text_change_frames_the_text_not_the_notes() {
@@ -1178,5 +1159,19 @@ mod tests {
         let cursor = playback_cursor(&sequence, &song, 0, tick, true).unwrap();
         assert_eq!((cursor.measure, cursor.beat), (1, 3));
         assert_eq!(cursor.next_measure, Some(2));
+        // A clicked beat maps to the tick where that beat starts.
+        assert_eq!(
+            spot_tick(
+                &sequence,
+                &song,
+                0,
+                Spot {
+                    measure: 1,
+                    voice: 0,
+                    beat: 0,
+                }
+            ),
+            Some(second)
+        );
     }
 }

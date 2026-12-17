@@ -116,21 +116,35 @@ pub(crate) fn on_canvas(ui: &mut egui::Ui) {
     widgets.active.weak_bg_fill = pressed;
 }
 
-/// A checkbox that is plain to see when ticked: the box filled in the accent colour with a
-/// white tick. `text` keeps its own colour.
+/// A checkbox that is plain to see either way: the box filled in the accent colour with a
+/// white tick when ticked, and an outlined lighter box when unticked. `text` keeps its own
+/// colour.
 pub(crate) fn check_box(ui: &mut egui::Ui, ticked: &mut bool, text: RichText) -> egui::Response {
     ui.scope(|ui| {
+        let widgets = &mut ui.visuals_mut().widgets;
         if *ticked {
-            let widgets = &mut ui.visuals_mut().widgets;
             for state in [
                 &mut widgets.inactive,
                 &mut widgets.hovered,
                 &mut widgets.active,
             ] {
                 state.bg_fill = TOKENS.accent;
+                state.bg_stroke = Stroke::new(1.5, TOKENS.on_accent);
                 state.fg_stroke = Stroke::new(2.0, TOKENS.on_accent);
             }
             widgets.hovered.bg_fill = TOKENS.accent.lerp_to_gamma(Color32::WHITE, 0.15);
+        } else {
+            for state in [
+                &mut widgets.inactive,
+                &mut widgets.hovered,
+                &mut widgets.active,
+            ] {
+                state.bg_fill = TOKENS.control_active;
+                state.bg_stroke = Stroke::new(1.5, TOKENS.text_weak);
+            }
+            widgets.hovered.bg_fill = TOKENS.control_active.lerp_to_gamma(Color32::WHITE, 0.12);
+            widgets.hovered.bg_stroke = Stroke::new(1.5, TOKENS.text);
+            widgets.active.bg_stroke = Stroke::new(1.5, TOKENS.text);
         }
         ui.checkbox(ticked, text)
     })

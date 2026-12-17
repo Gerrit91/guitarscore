@@ -33,6 +33,9 @@ pub struct LayoutOptions {
     pub fret_bold: bool,
     /// Font size of measure numbers.
     pub measure_number_size: f32,
+    /// Added to a measure's displayed number (1-based within this layout). An excerpt
+    /// of bars `start..=end` sets it to `start` so the numbers are the song's own.
+    pub measure_number_offset: usize,
     /// Horizontal spacing of beats.
     pub spacing: Spacing,
     /// Space between two systems (from the bottom of one staff to the top of the next).
@@ -224,6 +227,7 @@ impl Default for LayoutOptions {
             fret_size: 1.5,
             fret_bold: false,
             measure_number_size: 1.1,
+            measure_number_offset: 0,
             spacing: Spacing::default(),
             system_gap: 6.0,
             notation: true,

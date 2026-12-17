@@ -675,7 +675,12 @@ impl MeasureLayout {
         // The measure number goes above the topmost staff, as in Guitar Pro.
         if tops.numbers {
             ops.push(DrawOp::Text {
-                text: self.index.get().saturating_add(1).to_string(),
+                text: ctx
+                    .options
+                    .measure_number_offset
+                    .saturating_add(self.index.get())
+                    .saturating_add(1)
+                    .to_string(),
                 at: Point::new(x, self.measure_number_baseline(tops)),
                 size: ctx.options.measure_number_size,
                 font: TextFont::Regular,

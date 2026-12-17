@@ -64,6 +64,11 @@ pub(super) enum MergeAction {
     /// Play the bars a side shows (the shown track, or every track with the band), or
     /// stop them (`None`).
     Play(Option<Heard>),
+    /// Move the playing preview to a beat clicked in that side's score.
+    Seek {
+        heard: Heard,
+        spot: crate::app::bar_preview::Spot,
+    },
     /// Play every track, or only the one shown.
     Band,
 }
@@ -74,6 +79,17 @@ pub(super) enum Heard {
     Mine,
     Theirs,
     Result,
+}
+
+/// The bars of one side playing as an excerpt, kept for the playback cursor.
+#[derive(Debug)]
+pub(super) struct PlayingBars {
+    pub(super) heard: Heard,
+    /// The side's song cut down to `start..=end`, as the excerpt was made from it.
+    pub(super) song: Song,
+    pub(super) track: usize,
+    pub(super) start: usize,
+    pub(super) end: usize,
 }
 
 /// The person's part of a merge state, for Undo and Redo.
@@ -150,6 +166,8 @@ pub(super) struct MergeTab {
     own: Vec<own::OwnBar>,
     /// The side whose bars play, if any.
     pub(super) playing: Option<Heard>,
+    /// The playing bars cut down to that side's preview range, for the playback cursor.
+    pub(super) playing_bars: Option<PlayingBars>,
     /// The song whose sound playback has: mine (`Some(true)`), theirs, or the result.
     pub(super) heard: Option<bool>,
     /// The play buttons play every track at the bars shown.
@@ -211,6 +229,7 @@ impl MergeTab {
             preview: None,
             own: Vec::new(),
             playing: None,
+            playing_bars: None,
             heard: None,
             with_band: false,
             editing: None,
@@ -727,7 +746,7 @@ impl MergeTab {
                 None
             }
             // The app plays (see `play_merge_bars`).
-            MergeAction::Play(_) => None,
+            MergeAction::Play(_) | MergeAction::Seek { .. } => None,
         }
     }
 }
@@ -827,9 +846,13 @@ impl GuitarScoreApp {
         let fonts = self.fonts.as_ref().ok();
         let mut do_save = false;
         let mut play = None;
+        let mut seek = None;
         // Bars that finished (or were stopped elsewhere) no longer play; playback then
         // gets the result's sound again.
         let sounding = self.playback.excerpt_playing();
+        let preview_tick = self.playback.preview_tick();
+        let preview_sequence = self.playback.preview_sequence().cloned();
+        let flowing = self.settings.flowing_cursor;
         if !sounding
             && let Some(merge) = self
                 .tabs
@@ -838,7 +861,18 @@ impl GuitarScoreApp {
             && merge.playing.is_some()
         {
             merge.playing = None;
+            merge.playing_bars = None;
             merge.heard = None;
+        }
+        if sounding
+            && let Some(merge) = self
+                .tabs
+                .get(self.active)
+                .and_then(|tab| tab.merge.as_deref())
+            && merge.playing.is_some()
+        {
+            let millis = if flowing { 16 } else { 50 };
+            ctx.request_repaint_after(std::time::Duration::from_millis(millis));
         }
         {
             let Some(tab) = self.tabs.get_mut(self.active) else {
@@ -1010,21 +1044,68 @@ impl GuitarScoreApp {
                         zoom,
                         fonts,
                     };
-                    bar_view::show(ui, merge, document.song(), look, &mut actions);
+                    let playback = preview_tick
+                        .zip(preview_sequence.as_deref())
+                        .map(|(tick, sequence)| (sequence, tick));
+                    bar_view::show(
+                        ui,
+                        merge,
+                        document.song(),
+                        look,
+                        &mut actions,
+                        playback,
+                        flowing,
+                    );
                 });
             for action in actions.drain(..) {
-                if let MergeAction::Play(heard) = action {
-                    play = Some(heard);
-                } else if let Some(error) = merge.apply(document, action) {
-                    self.notice = Some(error);
+                match action {
+                    MergeAction::Play(heard) => play = Some(heard),
+                    MergeAction::Seek { heard, spot } => seek = Some((heard, spot)),
+                    action => {
+                        if let Some(error) = merge.apply(document, action) {
+                            self.notice = Some(error);
+                        }
+                    }
                 }
             }
         }
         if let Some(heard) = play {
             self.play_merge_bars(heard);
         }
+        if let Some((heard, spot)) = seek {
+            self.seek_merge_preview(heard, spot);
+        }
         if do_save {
             self.save_song(ctx);
+        }
+    }
+
+    /// Moves the merge's playing excerpt to `spot` (a beat clicked in that side's
+    /// preview).
+    fn seek_merge_preview(&mut self, heard: Heard, spot: crate::app::bar_preview::Spot) {
+        let Some(sequence) = self.playback.preview_sequence().cloned() else {
+            return;
+        };
+        let tick = {
+            let Some(tab) = self.tabs.get(self.active) else {
+                return;
+            };
+            let Some(merge) = tab.merge.as_deref() else {
+                return;
+            };
+            let Some(playing) = merge.playing_bars.as_ref() else {
+                return;
+            };
+            if merge.playing != Some(heard) || playing.heard != heard {
+                return;
+            }
+            crate::app::bar_preview::spot_tick(&sequence, &playing.song, playing.track, spot)
+        };
+        let Some(tick) = tick else {
+            return;
+        };
+        if let Err(error) = self.playback.seek_preview(tick) {
+            self.notice = Some(format!("The playback could not move there: {error}"));
         }
     }
 
@@ -1040,6 +1121,7 @@ impl GuitarScoreApp {
                 .and_then(|tab| tab.merge.as_deref_mut())
             {
                 merge.playing = None;
+                merge.playing_bars = None;
                 was_side = merge.heard.take().is_some();
             }
             if was_side {
@@ -1062,11 +1144,18 @@ impl GuitarScoreApp {
             Heard::Theirs => merge.side_song(false),
             Heard::Result => result,
         };
-        let excerpt = super::bar_preview::played_bars(song, start, end).and_then(|copy| {
+        let copy = match super::bar_preview::played_bars(song, start, end) {
+            Ok(copy) => copy,
+            Err(error) => {
+                self.notice = Some(format!("The bars could not be played: {error}"));
+                return;
+            }
+        };
+        let excerpt = {
             let only = [TrackIndex::new(track)];
             let tracks = (!merge.with_band).then_some(&only[..]);
             gscore_play::Sequence::new(&copy, tracks).map_err(|error| error.to_string())
-        });
+        };
         let excerpt = match excerpt {
             Ok(excerpt) => excerpt,
             Err(error) => {
@@ -1083,6 +1172,13 @@ impl GuitarScoreApp {
         let switched = merge.heard != side;
         merge.heard = side;
         merge.playing = Some(heard);
+        merge.playing_bars = Some(PlayingBars {
+            heard,
+            song: copy,
+            track,
+            start,
+            end,
+        });
         if switched {
             self.sync_song_sound();
         }

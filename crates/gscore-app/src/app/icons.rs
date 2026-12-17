@@ -425,16 +425,17 @@ pub(crate) fn band_toggle(
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, label));
     let visuals = ui.style().interact(&response);
     let enabled = ui.is_enabled();
+    let accent = crate::app::style::tokens(ui).accent;
     if on && enabled {
-        ui.painter().rect_filled(
-            rect,
-            4.0,
-            ui.visuals().selection.bg_fill.gamma_multiply(0.35),
-        );
+        ui.painter().rect_filled(rect, 4.0, accent);
     } else if response.hovered() && enabled {
         ui.painter().rect_filled(rect, 4.0, visuals.weak_bg_fill);
     }
-    let ink = visuals.fg_stroke.color;
+    let ink = if on && enabled {
+        crate::app::style::tokens(ui).on_accent
+    } else {
+        accent
+    };
     if count == 0 {
         paint(ui.painter(), rect.shrink(TOOLBAR_SHRINK), ink, Icon::Band);
     } else {

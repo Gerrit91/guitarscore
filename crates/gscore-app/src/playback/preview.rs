@@ -178,6 +178,22 @@ impl Playback {
         Some(self.output_state().1)
     }
 
+    /// Moves the excerpt now playing (or paused) to `tick`, keeping it playing; a tick
+    /// past its end is clamped to the end.
+    pub fn seek_preview(&mut self, tick: u64) -> Result<(), String> {
+        let Some(end) = self.preview_sequence.as_ref().map(|excerpt| excerpt.end) else {
+            return Ok(());
+        };
+        if self.pending_preview.is_some() || self.preview.is_none() {
+            return Ok(());
+        }
+        let (state, _) = self.output_state();
+        if state == PlayState::Stopped {
+            return Ok(());
+        }
+        self.transport_all(|player| player.seek(tick.min(end)))
+    }
+
     /// The output's own state and position (an excerpt playing shows here), for tests.
     pub fn output_state(&self) -> (PlayState, u64) {
         self.player

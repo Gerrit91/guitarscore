@@ -11438,3 +11438,16 @@ keeps title, artist and notices through a GP7 save.
   the preset's own (and only a single sound), so a file's own label ("Drum Kit") is kept
   instead of being rewritten as "000 Drum Kit"; test
   `a_sounds_element_with_a_label_of_its_own_is_kept_whole`.
+
+## 2026-12-17: preview contrast, bar numbers, merge cursor, click to seek
+
+- The preview's Play/Stop and "With band" icons are now the accent blue (white on a filled
+  accent when "With band" is on), so they stand out on the canvas; unchecked checkboxes in
+  the merge rows have a lighter fill and a visible outline (`style::check_box`).
+- Diff previews number their bars as each version does (new `LayoutOptions::measure_number_offset`,
+  set from the range start in `range_layout`); missing-bar context now shows two bars either
+  side of the gap on that side too, matching the two either side of a selected bar.
+- Merge previews draw the playback cursor too, and clicking a beat in the playing side's
+  preview in the diff or merge view seeks the excerpt there (`Playback::seek_preview`,
+  `bar_preview::Spot` / `spot_tick`); tests for tick mapping and excerpt numbering; snapshots
+  regenerated.
