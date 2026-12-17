@@ -81,7 +81,7 @@ impl GuitarScoreApp {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 3.0;
             for (index, tab) in self.tabs.iter().enumerate() {
-                let title = tab.document.display_title();
+                let title = tab.display_title();
                 let path = tab.document.path().display().to_string();
                 let outcome = tab_widget(
                     ui,
@@ -542,10 +542,7 @@ mod tests {
     }
 
     fn titles(app: &GuitarScoreApp) -> Vec<String> {
-        app.tabs
-            .iter()
-            .map(|tab| tab.document.display_title())
-            .collect()
+        app.tabs.iter().map(|tab| tab.display_title()).collect()
     }
 
     #[test]

@@ -675,7 +675,12 @@ impl MeasureLayout {
         // The measure number goes above the topmost staff, as in Guitar Pro.
         if tops.numbers {
             ops.push(DrawOp::Text {
-                text: self.index.get().saturating_add(1).to_string(),
+                text: ctx
+                    .options
+                    .measure_number_offset
+                    .saturating_add(self.index.get())
+                    .saturating_add(1)
+                    .to_string(),
                 at: Point::new(x, self.measure_number_baseline(tops)),
                 size: ctx.options.measure_number_size,
                 font: TextFont::Regular,
@@ -809,53 +814,18 @@ impl MeasureLayout {
             }
         }
         // The highest point of each column's notation, so marks above the staff clear it.
-        let mut ceilings = vec![f32::MAX; self.columns.len()];
-        if let Some(notation_top) = tops.notation {
-            let voices = self
-                .columns
-                .iter()
-                .map(|column| column.notation.len())
-                .max()
-                .unwrap_or(0);
-            for voice in 0..voices {
-                let (indices, placed): (Vec<usize>, Vec<BeamPlan<'_>>) = self
-                    .columns
-                    .iter()
-                    .zip(&xs)
-                    .enumerate()
-                    .filter_map(|(index, (column, &x))| {
-                        let item = column.notation.get(voice)?.as_ref()?;
-                        let shift = if voice > 0 {
-                            column.notation_offset
-                        } else {
-                            0.0
-                        };
-                        Some((
-                            index,
-                            BeamPlan {
-                                x: x + shift,
-                                item,
-                                beat: column.beat,
-                            },
-                        ))
-                    })
-                    .unzip();
-                let highest = notation::draw_measure(
-                    &placed,
-                    notation_top,
-                    right,
-                    !tops.show_tab,
-                    joins.notation_bend_to_next,
-                    ctx,
-                    ops,
-                );
-                for (index, y) in indices.into_iter().zip(highest) {
-                    if let Some(slot) = ceilings.get_mut(index) {
-                        *slot = slot.min(y);
-                    }
-                }
-            }
-        }
+        let ceilings = match tops.notation {
+            Some(notation_top) => self.draw_notation(
+                &xs,
+                notation_top,
+                right,
+                !tops.show_tab,
+                joins.notation_bend_to_next,
+                ctx,
+                ops,
+            ),
+            None => vec![f32::MAX; self.columns.len()],
+        };
         // Grace notes sit just left of their column's main note, on both staves.
         for (index, column) in self.columns.iter().enumerate() {
             if let Some(&at) = xs.get(index) {
@@ -883,8 +853,11 @@ impl MeasureLayout {
                     }
                 }
                 self.draw_column_ornaments(&xs, x, right, &lanes, ctx, ops);
-                // The rows below line up with the notation staff's bottom line.
-                let under = notation_top + notation::staff().height() - ctx.staff.height();
+                // The rows below go under the notation staff's bottom line, lower where
+                // notes, ledger lines or stems reach down there.
+                // Moved down by the system's drop, so a run keeps one height across bars.
+                let under = notation_top + notation::staff().height() - ctx.staff.height()
+                    + tops.under_drop;
                 self.draw_under_staff(&xs, x, right, under, false, joins, ctx, ops);
             }
             // A multi-bar rest is drawn on the notation and slash staves too.
@@ -1072,6 +1045,18 @@ impl MeasureLayout {
         }
     }
 
+    /// The column starting at `onset` (whole notes into the measure), or else the last one
+    /// before it; `None` without columns.
+    pub(crate) fn column_at(&self, onset: gscore_model::Duration) -> Option<usize> {
+        if let Some(exact) = self.columns.iter().position(|column| column.onset == onset) {
+            return Some(exact);
+        }
+        self.columns
+            .iter()
+            .rposition(|column| column.onset < onset)
+            .or_else(|| (!self.columns.is_empty()).then_some(0))
+    }
+
     /// Each column's dynamic and tempo change, in order.
     pub(crate) fn column_marks(&self) -> impl Iterator<Item = (Option<Dynamic>, Option<u32>)> {
         self.columns.iter().map(|c| (c.dynamic, c.tempo))
@@ -1190,6 +1175,112 @@ impl MeasureLayout {
             .fold(normal, |baseline, (position, extra)| {
                 baseline.min(notation::y_of(notation_top, position) - HEAD - extra - GAP)
             })
+    }
+
+    /// Draws every voice of the notation staff at `notation_top` with the columns at `xs`
+    /// (`beamed_alone`: no tab under it), returning each column's highest point.
+    #[allow(clippy::too_many_arguments)]
+    fn draw_notation(
+        &self,
+        xs: &[f32],
+        notation_top: f32,
+        right: f32,
+        beamed_alone: bool,
+        bend_to_next: u32,
+        ctx: &Context<'_>,
+        ops: &mut Vec<DrawOp>,
+    ) -> Vec<f32> {
+        let mut ceilings = vec![f32::MAX; self.columns.len()];
+        let voices = self
+            .columns
+            .iter()
+            .map(|column| column.notation.len())
+            .max()
+            .unwrap_or(0);
+        for voice in 0..voices {
+            let (indices, placed): (Vec<usize>, Vec<BeamPlan<'_>>) = self
+                .columns
+                .iter()
+                .zip(xs)
+                .enumerate()
+                .filter_map(|(index, (column, &x))| {
+                    let item = column.notation.get(voice)?.as_ref()?;
+                    let shift = if voice > 0 {
+                        column.notation_offset
+                    } else {
+                        0.0
+                    };
+                    Some((
+                        index,
+                        BeamPlan {
+                            x: x + shift,
+                            item,
+                            beat: column.beat,
+                        },
+                    ))
+                })
+                .unzip();
+            let highest = notation::draw_measure(
+                &placed,
+                notation_top,
+                right,
+                beamed_alone,
+                bend_to_next,
+                ctx,
+                ops,
+            );
+            for (index, y) in indices.into_iter().zip(highest) {
+                if let Some(slot) = ceilings.get_mut(index) {
+                    *slot = slot.min(y);
+                }
+            }
+        }
+        ceilings
+    }
+
+    /// How far this measure's notation reaches below its staff's bottom line as drawn at
+    /// its natural spacing, beams included (0 within the staff).
+    pub(crate) fn notation_ink_depth(&self, show_tab: bool, ctx: &Context<'_>) -> f32 {
+        let (xs, right) = self.column_positions(0.0, 1.0);
+        let mut scratch = Vec::new();
+        let _ = self.draw_notation(&xs, 0.0, right, !show_tab, 0, ctx, &mut scratch);
+        let drawn = crate::draw::ops_span(&scratch, &ctx.fonts.music)
+            .map_or(0.0, |(_, lowest)| lowest - notation::staff().height());
+        drawn.max(self.notation_reach().1).max(0.0)
+    }
+
+    /// How far the P.M. and let ring rows move down under a notation staff that has no tab
+    /// below it, so their labels and dashes clear the notes, ledger lines and stems under
+    /// the staff (0 without such rows, or when the notes stay clear of the first row).
+    pub(crate) fn notation_lanes_drop(&self, ctx: &Context<'_>) -> f32 {
+        if self.under_staff_lanes(false) == 0 {
+            return 0.0;
+        }
+        self.notation_lanes_drop_below(self.notation_ink_depth(false, ctx))
+    }
+
+    /// [`Self::notation_lanes_drop`] for ink reaching `depth` below the bottom line.
+    fn notation_lanes_drop_below(&self, depth: f32) -> f32 {
+        /// From the lowest ink to the first row's baseline: its letters' height and a gap.
+        const CLEARANCE: f32 = 1.6;
+        if self.under_staff_lanes(false) == 0 {
+            return 0.0;
+        }
+        (depth + CLEARANCE - ornaments::ANNOTATION_LANE).max(0.0)
+    }
+
+    /// How far below its notation staff's bottom line this measure's P.M. and let ring
+    /// rows reach when there is no tab and they are moved down by `drop` (0 without them).
+    pub(crate) fn notation_lanes_depth(&self, drop: f32) -> f32 {
+        /// The rows' letters and dashes hang a little below their baseline.
+        const DESCENT: f32 = 0.4;
+        let lanes = self.under_staff_lanes(false);
+        if lanes == 0 {
+            return 0.0;
+        }
+        drop + ornaments::ANNOTATION_LANE
+            + (lanes as f32 - 1.0) * ornaments::ANNOTATION_ROW_GAP
+            + DESCENT
     }
 
     /// How far the notation reaches above its staff's top line and below its bottom line

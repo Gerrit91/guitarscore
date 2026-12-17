@@ -14,8 +14,11 @@
 use std::path::{Path, PathBuf};
 
 use gscore_io::{FileFormat, import_guitar_pro_from_bytes};
-use gscore_model::{Song, TrackColor, TrackIndex, differences, settings_differences};
-use gscore_session::{Backup, SaveError, SaveOptions, backup_path, save, save_with_backup};
+use gscore_model::testing::{self, GUITAR_6};
+use gscore_model::{MeasureIndex, Song, TrackColor, TrackIndex, differences, settings_differences};
+use gscore_session::{
+    Backup, SaveError, SaveOptions, backup_path, export_bytes, save, save_with_backup,
+};
 
 /// A fresh, empty directory for one test.
 fn temp_dir(name: &str) -> PathBuf {
@@ -96,11 +99,11 @@ fn saved_file_reads_back_as_the_same_song() {
 fn tremolo_picking_on_one_note_of_a_chord_is_a_gp7_format_loss() {
     // A chord picked as a whole, or none of it, loses nothing.
     for picked in [0, 3] {
-        let song = gscore_model::testing::chord_with_tremolo_notes(picked).unwrap();
+        let song = testing::chord_with_tremolo_notes(picked).unwrap();
         assert!(gscore_model::gp7_format_losses(&song).is_empty());
         assert!(gscore_session::save_bytes(&song, gp7()).is_ok());
     }
-    let song = gscore_model::testing::chord_with_tremolo_notes(1).unwrap();
+    let song = testing::chord_with_tremolo_notes(1).unwrap();
     match gscore_session::save_bytes(&song, gp7()) {
         Err(SaveError::Losses(losses)) => assert_eq!(losses.len(), 2, "{losses:?}"),
         other => panic!("expected the format-loss question, got {other:?}"),
@@ -169,6 +172,20 @@ fn our_saves_carry_the_mark_and_other_files_do_not() {
     for not_ours in [&b""[..], b"PK\x03\x04 broken", b"FICHIER GUITAR PRO v5.00"] {
         assert!(!gscore_io::written_by_guitarscore(not_ours));
     }
+}
+
+#[test]
+fn the_never_rule_leaves_no_backup_beside_the_file() {
+    // Git's merge driver writes a temporary file in the working copy; a backup beside it
+    // would stay behind as an untracked file.
+    let dir = temp_dir("never");
+    let target = dir.join(".merge_file_abc");
+    std::fs::write(&target, testdata_bytes("basic/note_lengths.gp")).unwrap();
+    let report =
+        save_with_backup(&song("basic/ornaments.gp"), &target, gp7(), Backup::Never).unwrap();
+    assert_eq!(report.backup, None);
+    assert_eq!(file_names(&dir), [".merge_file_abc"]);
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
@@ -266,6 +283,39 @@ fn a_failed_save_leaves_no_files_and_the_original_untouched() {
     // A path without a file name is an error, not a panic.
     assert!(save(&Song::default(), Path::new("/"), gp7()).is_err());
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_gp5_export_reports_the_lyrics_of_other_tracks_it_cannot_keep() {
+    let mut song = testing::song(&[GUITAR_6, GUITAR_6], 1).unwrap();
+    for (track, text) in [(0, "one two"), (1, "alpha beta")] {
+        let _ = song
+            .set_lyric_line(TrackIndex::new(track), 0, MeasureIndex::new(0), text)
+            .unwrap();
+    }
+    let (_, gp7_losses) = export_bytes(&song, FileFormat::Gp).unwrap();
+    assert!(
+        !gp7_losses.iter().any(|loss| loss.what == "lyrics"),
+        "{gp7_losses:?}"
+    );
+    let (gp5, losses) = export_bytes(&song, FileFormat::Gp5).unwrap();
+    let lyrics: Vec<_> = losses.iter().filter(|loss| loss.what == "lyrics").collect();
+    assert_eq!(lyrics.len(), 1, "GP5 keeps one track's lyrics: {losses:?}");
+    assert!(
+        lyrics[0].readable().contains("lyrics"),
+        "{}",
+        lyrics[0].readable()
+    );
+    // Only the lyric track's lyrics survive a GP5 round trip; the losing side is reported.
+    let reread = import_guitar_pro_from_bytes(&gp5).unwrap().song;
+    assert_eq!(
+        reread
+            .lyric_lines(TrackIndex::new(0))
+            .first()
+            .map(|line| line.text.as_str()),
+        Some("one two")
+    );
+    assert!(reread.lyric_lines(TrackIndex::new(1)).is_empty());
 }
 
 /// Overwriting a file keeps the permissions the person gave it (`craft-atomic` stages

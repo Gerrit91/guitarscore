@@ -1,10 +1,11 @@
 # M29: diff and merge tabs in version control (plan)
 
-**Status:** step 1 done 2026-12-16; steps 2–3 planned.
+**Status:** steps 1–3 implemented 2026-12-16 on branch `m29-step2` (whole review pending).
 
 Status: plan, 2026-12-15, branch `m29-tab-diff`. Step 1 (the text diff) landed
-2026-12-16; steps 2 and 3 are next. `AGENTS.md` section 9 (M29) points here. Tick the boxes
-as work lands; add the commit after a ticked box.
+2026-12-16; steps 2 (app diff) and 3 (three-way merge) are implemented on branch
+`m29-step2`. `AGENTS.md` section 9 (M29) points here. Tick the boxes as work lands; add
+the commit after a ticked box.
 
 ## Why
 
@@ -288,43 +289,192 @@ shows in words which bars, beats, notes and sound settings changed, inserted bar
 inserted, and a plain text file in the same commit still diffs normally; `git diff` with
 the driver does the same.
 
-## Step 2: diff in the app (after step 1; plan in detail then)
+## Step 2: diff in the app
 
-- [ ] `guitarscore --diff OLD NEW [--labels A B]`: opens a diff tab, both songs read-only.
-- [ ] The song grid coloured from `SongDiff` (added, removed, changed; inserted bars as
-      gaps on the other side); next/previous change with the keymap (shortcuts shown from
-      the keymap, decision 7).
-- [ ] The chosen bar shown old and new, one above the other, changes marked.
-- [ ] Sound differences in a panel per track (from `SoundDiff`).
-- [ ] TortoiseSVN Diff Viewer for `.gp` (`%base %mine --labels %bname %yname`) and
-      `git difftool` documented; owner check on Windows.
-- [ ] Visual check by the maintainer first (headless snapshots for agents, no windows on
-      the maintainer's screen), then tests and snapshots.
+Status: planned 2026-12-16; implementation on branch `m29-step2`.
 
-## Step 3: three-way merge (after step 2; plan in detail then)
+### S2.1 Command line and the read-only diff tab
 
-- [ ] Model: `merge(base, mine, theirs) -> Merge { song, conflicts }` from two
-      `SongDiff`s against base. Beat by beat; a bar whose rhythm changed on one side
-      and anything changed on the other is one bar conflict. Song-wide headers per bar.
-      Tracks: added on one side kept; removed on one side and changed on the other is a
-      conflict.
-- [ ] Sound: per track sound as one unit, buses and master chain as one unit each.
-- [ ] Writing: the merged file is built on mine's file (keeps what the model does not
-      hold: layout, GP-only data), with the merged content applied through the edit
-      commands; read back and compare (`compare.rs`) before it replaces anything.
-- [ ] CLI: `gscore-cli merge BASE MINE THEIRS [-o OUT] [--path P]`: exit 0 when merged
-      without conflict, 1 with conflicts (mine kept in OUT), 2 on error. git merge driver
-      (`merge.gscore.driver "gscore-cli merge %O %A %B -o %A --path %P"`).
-- [ ] App: a merge view on the grid: conflicts marked, choose mine/theirs per beat or
-      "take my bar"; save writes the result. Entry points: Subversion's conflict files
-      (`.mine`, `.rOLD`, `.rNEW`), `svn` `merge-tool-cmd`, TortoiseSVN's Merge Tool
-      (`%base %theirs %mine %merged`), `git mergetool`. After saving, `svn resolve` is
-      the user's step (the app says so).
-- [ ] Recovery: the merge never overwrites a file without a `.bak`; a panic in merge
-      rolls back (AGENTS.md safety rules).
+- [x] `guitarscore --diff OLD NEW [--labels A B]` opens a diff tab named from the labels
+  (default: the two file names). `guitarscore OLD NEW [--labels A B]` is accepted too, so
+  TortoiseSVN can run `guitarscore %base %mine --labels %bname %yname` (or with
+  `--diff`). One file still opens a song; `--labels` needs a diff.
+- [x] Both files are read and diffed off the UI thread (`SongDiff::diff`,
+  `SoundDiff::sound_diff` via `track_pairings`). A failure shows a notice and opens no tab.
+- [x] A diff tab holds both songs and the two diffs; its `Document` view is read-only (no
+  journal, not reopened or remembered as a recent file, never dirty). Every edit, save,
+  playback and recovery path ignores or refuses a diff tab; closing it never asks.
+- [x] `Tab` keeps `diff: Option<Box<DiffTab>>`; the normal page/panels/grid are replaced by
+  the diff view while a diff tab is active. The tab strip shows the diff title and close
+  button.
 
-## Open (ask the maintainer when reached)
+### S2.2 The diff view
 
-- The wording of the first golden diff (D1) and beat names (D2).
-- git external diff exit code default (C1), after checking real git behaviour.
-- Step 2 and 3 details: write them out here before starting each.
+- [x] **Header:** the two labels, a summary of what changed (bars changed/inserted/removed,
+  tracks, sound), a read-only badge, and Previous/Next change buttons. Their shortcuts are
+  looked up from the keymap (`ActionId::PreviousChange` / `NextChange`, defaults `Shift+F8`
+  and `F8`).
+- [x] **Song grid:** columns are the aligned bars of `SongDiff::bars`; each matched track has
+  an old row and a new row, an added track only a new row, a removed track only an old
+  row. A bar that exists on one side only (inserted/removed) leaves an empty gap on the
+  other side. Cells are coloured by status: same (track colour), changed (amber), inserted
+  /added (green), removed (red); a bar with no notes is outlined. The ruler names aligned
+  bars by the new number, with the old in brackets when different, and marks the change
+  kind. Clicking a column selects the bar; clicking a track row selects the track.
+  Accessible labels give each column its bar and change kind.
+- [x] **Chosen bar:** below the label, the selected track's bar is laid out old (top) and new
+  (bottom) with `gscore-layout` and painted like the score page (compact tablature).
+  A missing side says it is not in that version. Changed beats are highlighted in amber on
+  both sides, and the bar's beat/note changes and bar-header changes are listed in words
+  below. The layout is cached per selection.
+- [x] **Sound differences:** a right-hand panel from `SoundDiff`: per track its changed simple
+  fields and chain block changes (slot, added/removed/replaced/changed, knob changes), plus
+  the song's buses and master chain; added/removed tracks name their tone; an unreadable
+  block says so. `SongDiff` track field changes (tuning, pan, ...) also show per track so
+  the panel covers Guitar Pro sound fields too.
+- [x] **Keymap:** `previous_change` / `next_change` jump to the previous/next changed,
+  inserted or removed bar in a diff tab (wrapping at the ends); elsewhere they do nothing.
+  The actions are in `ACTIONS`, the built-in keymap, `gscore-cli keymap` and tests.
+
+### S2.3 Documentation and tools
+
+- [x] `docs/diff.md`: TortoiseSVN Diff Viewer setup for `.gp` (`%base %mine --labels %bname
+  %yname`, the Windows owner/`gscore-win-console` check) and `git difftool` setup, plus
+  `guitarscore --diff` in the app.
+- [x] `docs/usage.md` lists `--diff`, the app diff tab and the new default keys; `docs/parity.md`
+  notes the diff view (Guitar Pro has no diff).
+
+### S2.4 Tests and visual check
+
+- [x] Unit tests: CLI parsing (`--diff`, labels, two positional files, errors), diff state
+  (change list, next/previous wrapping, selected track), summary text.
+- [x] App headless tests (`egui_kittest`, no windows): opening `--diff` opens a read-only diff
+  tab with both labels; editing keys and Save leave the songs unchanged; two positionals
+  work; errors show a notice; grid click selects a bar and track; next/previous change via
+  keymap moves the chosen bar; inserted/removed bars show gaps in the right rows; sound
+  panel shows changed knob and block; rebinding the change actions updates the header
+  shortcuts.
+- [x] Headless snapshots: a diff view with a changed bar, an inserted bar and a removed bar,
+  and a sound change, in light and dark (or one theme if the page theme drives the bar
+  preview). Regenerate with `UPDATE_SNAPSHOTS=1`; maintainer reviews the PNGs before the
+  final commit. No window is opened on the maintainer's screen.
+  `diff_view.png` was generated headlessly and the first version reviewed by the
+  maintainer 2026-12-16; the enhanced snapshot (change list, context bars, coloured
+  highlights, notation switch) awaits the final whole review.
+
+### S2.5 Follow-up enhancements (maintainer, 2026-12-16)
+
+- [x] Right-hand **Changes** panel lists every change (clickable bars with per-track
+      changes, song/layout, track changes and sound switches, then Sound differences);
+      clicking a bar/track/switch jumps there and updates the chosen bar.
+- [x] Grid unchanged cells are dimmed into the background; changed/inserted/removed cells
+      are bright with an outline, plus a header colour legend.
+- [x] Preview shows one context bar before and after (and surrounding context when the
+      chosen bar is inserted/removed); additions green, removals red, modifications darker
+      red (old) / darker green (new); changed-string highlights too.
+- [x] Notation switch in the preview: Tablature, Standard notation, Slash notation.
+- [x] **File › Compare with…** dialog opens the diff tab without command-line arguments
+      (prefilled with the active file, browse buttons, Compare button).
+
+**Step 2 done when:** `guitarscore --diff old.gp new.gp --labels old new` (or two files)
+opens a read-only diff tab whose grid, chosen-bar old/new view and sound panel show the
+music and sound changes; TortoiseSVN and `git difftool` setups are documented; headless
+tests and snapshots pass and the maintainer has seen the snapshot.
+
+## Step 3: three-way merge
+
+Status: implemented 2026-12-16 on branch `m29-step2`.
+
+### S3.1 Model merge (`gscore-model::merge`)
+
+- [x] `merge(base, mine, theirs, choices) -> Merge { song, conflicts, track_origins }`
+      computes the two `SongDiff`s and aligns bars/tracks to base. Bars/tracks kept,
+      inserted, removed, added use the same alignment as `diff`; mine's Guitar Pro data
+      and layout are the base shell, so unknown fields stay. Choices are indexed by
+      conflict order (stable across re-merges) and select Mine/Theirs.
+- [x] Song fields and bar headers merge field by field; text notes merge without the
+      `::GS` sound block (the sound merge writes it back); track fields/channels merge
+      field by field. Added-on-one-side bars/tracks are carried over; removed on one side
+      and unchanged on the other is removed; removed against changed is a conflict; two
+      different insertions at the same place are a conflict.
+- [x] Measures merge beat by beat when both sides changed: unchanged-side changes apply,
+      different beats combine, the same beat changed differently is a `Beat` conflict.
+      A bar whose rhythm changed on one side and anything changed on the other (or both
+      rhythms changed) is one `BarRhythm` conflict for the bar. Staff metadata merges
+      field by field; missing measures for added tracks get rest-filled empty bars.
+- [x] New `PartialEq` derives on the `gscore-gp` model types (documented in
+      `docs/guitarpro.md`); no reader/writer change.
+- [x] Tests (`merge::tests`): different bars merge, same-beat conflict and Theirs choice,
+      rhythm conflict and choice, header/song fields merge and conflict, inserted/removed
+      bars, added track, removed-vs-changed track conflict/choice.
+
+### S3.2 Sound merge (`gscore-sound-state::merge`)
+
+- [x] `sound_merge(merged_song, base, mine, theirs, origins, choices) -> SoundMerge`:
+      per matched track the `TrackSound` is one unit; three-way merge on clear changes
+      and a `SoundTrack` conflict when both changed differently. Non-three-way origins
+      (added/removed/kept tracks) take the kept side's sound. Mixer buses (reverb,
+      compressor, chorus) are one unit (`Buses` conflict); master chain one unit
+      (`Master`); score views and linked media are opaque units (`SoundBlock`).
+      Unreadable sound blocks become a `SoundBlock` conflict and mine's notes block is
+      kept. `finish_song` re-encodes the state into the merged song's notes.
+- [x] `merge_all` combines model+sound merges and the finished song for CLI and app.
+- [x] Tests: track sound conflict/choice, unchanged-side changes apply, buses conflict,
+      unreadable block keeps mine's notes.
+
+### S3.3 Writing and CLI
+
+- [x] `gscore-cli merge BASE MINE THEIRS [-o OUT] [--path P]`: reads the three songs,
+      merges with default Mine choices, writes OUT (default MINE) using
+      `gscore_session::save` (GP7, `.bak` of the replaced file on the first overwrite,
+      atomic replace, write/read-back comparison; refuses losses), prints merged path or
+      the conflict list with `--path` in messages. Exit codes: 0 clean, 1 conflicts (mine
+      kept in OUT), 2 error. Panics are contained.
+- [x] Integration tests: clean merge combines both sides and exits 0; conflict keeps mine,
+      writes `.bak`, exits 1 and lists the conflict; missing input exits 2; real git
+      merge driver merges two branches cleanly (`merge.gscore.driver "gscore-cli merge
+      %O %A %B -o %A --path %P --no-backup"`).
+
+### S3.4 App merge view and entry points
+
+- [x] `guitarscore --merge BASE MINE THEIRS [-o OUT]` and `guitarscore --merge-tool BASE
+      THEIRS MINE MERGED` (TortoiseSVN placeholder order); startup reads/merges off the
+      UI thread (caught panics -> notice, no tab). Merge tab is read-only except
+      Mine/Theirs choices and Save.
+- [x] Merge view: header with conflict summary, output path and Save merged file (from
+      the keymap's save key), merged-song grid with dimmed track colours and red/orange
+      conflict cells, right-hand Conflicts list (clickable locations, Mine/Theirs per
+      conflict) and Take my bar, central chosen-bar tablature preview with conflicted
+      beats highlighted and in-bar Take my bar. Choosing re-merges (`merge_all` with the
+      choice vector, panic-contained) and replaces the read-only document song.
+- [x] Save writes the output path through the app's normal background save (read-back
+      check, `.bak` only of a file another program wrote last). Ctrl+S / File › Save save
+      the merged result. The merge tab is unsaved until saved and after each new choice:
+      close and quit ask; auto save skips it. (Review fix 2026-12-16: it saved on the UI
+      thread with the CLI backup rule and never asked before closing.)
+- [x] Entry points documented in `docs/diff.md`: git merge driver, `git mergetool`
+      (`--merge-tool "$BASE" "$REMOTE" "$LOCAL" "$MERGED"`), Subversion conflict files
+      and `merge-tool-cmd` wrapper, TortoiseSVN Merge Tool (`%base %theirs %mine
+      %merged`), and `svn resolve` as the user's step afterwards.
+- [x] App tests (`tests/test_merge.rs`): clean merge opens/saves both changes with a
+      backup; conflict shows grid/conflict list, switches to Theirs, Take my bar returns
+      to mine, saves theirs choice with backup; read-only keys; headless snapshot
+      `merge_view.png` generated. Startup parsing tests (`--merge`, `-o`, `--merge-tool`,
+      errors).
+- [x] Docs: `docs/diff.md` merge section; `docs/usage.md` `merge` and app merge commands;
+      `docs/parity.md` merge row; `docs/devlog.md` entry.
+
+**Step 3 done when:** `gscore-cli merge` and the app merge view combine non-conflicting
+changes of both sides, mark and resolve conflicts (Mine/Theirs per beat/conflict, Take my
+bar), write valid Guitar Pro files safely with backups/read-back, and git/SVN/TortoiseSVN
+merge setups are documented.
+
+## Open
+
+- Pending the maintainer's whole review of the diff/merge views and their snapshots
+  (`diff_view.png`, `merge_view.png`, File menu snapshots).
+- Resolved earlier open items: the wording of the golden diff and beat names was accepted
+  with step 1; git's external-diff exit code behaviour was verified and documented;
+  step 2 details were written before starting (`b9d414bb`). The detailed step 3 write-up
+  landed with the implementation (`5b815016`) rather than before starting it; it is now
+  recorded above.

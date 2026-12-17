@@ -13,8 +13,10 @@ use gscore_model::{BeatIndex, BeatPosition, MeasureIndex, VoiceIndex};
 use crate::document::Document;
 use crate::state::MeasureSelection;
 
+use super::diff::DiffTab;
 use super::edit_palette::EditPaletteState;
 use super::grid::{MixerState, RenameTrack};
+use super::merge::MergeTab;
 use super::new_track::NewTrackDialog;
 use super::song_state::{Buses, TrackSound};
 use super::track_panel::TrackPanelState;
@@ -47,6 +49,10 @@ pub(super) struct SongSound {
     /// The song's own buses.
     pub(super) buses: Buses,
 }
+
+/// A tab's sound state, with the revision it was read at and whether it is a diff's old
+/// song's (see `Tab::sound_song`).
+type SoundCache = ((u64, u8), Rc<SongSound>);
 
 #[derive(Debug)]
 pub(super) struct Tab {
@@ -132,13 +138,19 @@ pub(super) struct Tab {
     /// mixer and the Sound chain window read it every frame; parsing every track's
     /// payload each time would be wasted work, and the revision changes with every edit
     /// and undo.
-    sound: RefCell<Option<(u64, Rc<SongSound>)>>,
+    sound: RefCell<Option<SoundCache>>,
     /// By track: the sound the track panel and sound chain window edit (0 is the track's
     /// own). Choosing one does not change what plays where.
     pub(super) sound_selection: std::collections::BTreeMap<usize, usize>,
     /// By track: the sound it is pinned to (the Sound section's speaker), so it plays only
     /// that sound and ignores the song's switches. For this session only, not the file.
     pub(super) sound_pins: std::collections::BTreeMap<usize, usize>,
+    /// The diff data, when this tab compares two songs (M29 step 2). The document holds
+    /// the new song read-only; no edit, save or playback touches a diff tab.
+    pub(super) diff: Option<Box<DiffTab>>,
+    /// The merge data, when this tab is a three-way merge view (M29 step 3). The document
+    /// holds the merged song read-only; Save writes it to the merge output path.
+    pub(super) merge: Option<Box<MergeTab>>,
 }
 
 impl Tab {
@@ -292,18 +304,90 @@ impl Tab {
             sound: RefCell::new(None),
             sound_selection: std::collections::BTreeMap::new(),
             sound_pins: std::collections::BTreeMap::new(),
+            diff: None,
+            merge: None,
         }
     }
 
-    /// The document's sound state, read again only after the song changed.
+    /// A tab for `document` (the new song, read-only) with its diff.
+    pub(super) fn new_diff(id: u64, document: Document, diff: Box<DiffTab>) -> Self {
+        let mut tab = Tab::new(id, document);
+        tab.diff = Some(diff);
+        tab
+    }
+
+    /// A tab for `document` (the merged song, read-only) with its merge state.
+    pub(super) fn new_merge(id: u64, document: Document, merge: Box<MergeTab>) -> Self {
+        let mut tab = Tab::new(id, document);
+        tab.merge = Some(merge);
+        tab
+    }
+
+    /// The tab's title: the diff/merge title for those tabs, else the document's.
+    pub(super) fn display_title(&self) -> String {
+        if let Some(merge) = &self.merge {
+            return merge.title();
+        }
+        match &self.diff {
+            Some(diff) => diff.title(),
+            None => self.document.display_title(),
+        }
+    }
+
+    /// Whether this tab is a read-only diff.
+    pub(super) fn is_diff(&self) -> bool {
+        self.diff.is_some()
+    }
+
+    /// Whether this tab is a merge view.
+    pub(super) fn is_merge(&self) -> bool {
+        self.merge.as_ref().is_some_and(|merge| !merge.is_editing())
+    }
+
+    /// Whether this merge tab holds a bar being edited for an own version (the normal
+    /// editor shows it, with the merge's banner on top).
+    pub(super) fn is_merge_edit(&self) -> bool {
+        self.merge.as_ref().is_some_and(|merge| merge.is_editing())
+    }
+
+    /// The song whose sound playback is given: the document's, except in a diff tab whose
+    /// old side was played last (its bars are heard with the old song's tones).
+    pub(super) fn sound_song(&self) -> &gscore_model::Song {
+        if let Some(diff) = self.diff.as_deref()
+            && diff.heard_old
+        {
+            return &diff.old_song;
+        }
+        if let Some(merge) = self.merge.as_deref()
+            && let Some(mine) = merge.heard
+        {
+            return merge.side_song(mine);
+        }
+        self.document.song()
+    }
+
+    /// Which song the sound comes from (see [`Self::sound_song`]): 0 the document's, 1 a
+    /// diff's old song, 2 a merge's mine, 3 its theirs.
+    pub(super) fn sound_side(&self) -> u8 {
+        if self.diff.as_deref().is_some_and(|diff| diff.heard_old) {
+            return 1;
+        }
+        match self.merge.as_deref().and_then(|merge| merge.heard) {
+            Some(true) => 2,
+            Some(false) => 3,
+            None => 0,
+        }
+    }
+
+    /// The sound state of [`Self::sound_song`], read again only after the song changed.
     pub(super) fn sound(&self) -> Rc<SongSound> {
-        let revision = self.document.editor().revision();
+        let revision = (self.document.editor().revision(), self.sound_side());
         if let Some((at, sound)) = self.sound.borrow().as_ref()
             && *at == revision
         {
             return Rc::clone(sound);
         }
-        let song = self.document.song();
+        let song = self.sound_song();
         let sound = Rc::new(SongSound {
             tracks: (0..song.track_count())
                 .map(|track| TrackSound::of_song(song, track))

@@ -2,6 +2,7 @@
 //! assets or fonts): toolbar actions, so the app does not depend on an icon set.
 
 use egui::{Color32, Painter, Pos2, Rect, Response, Sense, Shape, Stroke, Vec2, pos2, vec2};
+use gscore_model::InstrumentSymbol;
 
 /// The icons the app draws.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -162,10 +163,20 @@ pub(crate) enum Icon {
     FilmStrip,
     /// Choose from a list (a chevron up over a chevron down).
     Choose,
+    /// Swap two sides (an arrow right over an arrow left).
+    Swap,
+    /// Every track together (three stacked track rows, each with its colour square).
+    Band,
 }
 
 /// The size of the compact icon buttons in the panels and the toolbar.
 pub(crate) const BUTTON: Vec2 = vec2(26.0, 22.0);
+/// The size and inner padding of the previews' own boxed buttons: roomier than the
+/// toolbar's compact buttons.
+const PREVIEW_BUTTON: Vec2 = vec2(30.0, 26.0);
+const PREVIEW_PAD: f32 = 5.5;
+/// Space each extra instrument symbol adds to a "With band" button.
+const PREVIEW_SYMBOL_STEP: f32 = 11.0;
 /// How much the toolbar's icons are shrunk inside their button: less than the panels', so
 /// the drawing is a little larger without making the toolbar wider (a wider toolbar pushes
 /// the side groups into the player at narrow window sizes).
@@ -179,6 +190,35 @@ pub(crate) fn button(ui: &mut egui::Ui, icon: Icon, label: &str, tip: &str) -> R
 /// A [`button`] for the toolbar, with a larger drawn icon but the same layout size.
 pub(crate) fn toolbar_button(ui: &mut egui::Ui, icon: Icon, label: &str, tip: &str) -> Response {
     sized_button(ui, icon, label, tip, BUTTON, TOOLBAR_SHRINK)
+}
+
+/// An icon button that always shows a button box (the ordinary control fill, lighter on
+/// hover), and is filled in the accent colour with its icon in the on-accent colour while
+/// `on`, like a chosen notation switch.
+pub(crate) fn boxed_button(
+    ui: &mut egui::Ui,
+    icon: Icon,
+    label: &str,
+    tip: &str,
+    on: bool,
+) -> Response {
+    let (rect, response) = ui.allocate_exact_size(PREVIEW_BUTTON, Sense::click());
+    ui.ctx().accesskit_node_builder(response.id, |node| {
+        node.set_label(label);
+        node.set_role(egui::Role::Button);
+    });
+    let visuals = ui.style().interact(&response);
+    let tokens = crate::app::style::tokens(ui);
+    let enabled = ui.is_enabled();
+    let active = on && enabled;
+    let (fill, ink) = if active {
+        (tokens.accent, tokens.on_accent)
+    } else {
+        (visuals.weak_bg_fill, visuals.fg_stroke.color)
+    };
+    ui.painter().rect_filled(rect, 4.0, fill);
+    paint(ui.painter(), rect.shrink(PREVIEW_PAD), ink, icon);
+    response.on_hover_text(tip)
 }
 
 /// A toolbar button whose icon is drawn in `color` (for a state the user should notice,
@@ -401,6 +441,45 @@ pub(crate) fn toggle_button(
     on: bool,
 ) -> Response {
     sized_toggle(ui, icon, label, tip, on, BUTTON, TOOLBAR_SHRINK)
+}
+
+/// A toggle for "With band": one button showing up to three distinct instrument symbols
+/// of the score (`symbols`), wider when there is more than one. Its label and on state
+/// work as [`toggle_button`].
+pub(crate) fn band_toggle(
+    ui: &mut egui::Ui,
+    symbols: &[InstrumentSymbol],
+    label: &str,
+    tip: &str,
+    on: bool,
+) -> Response {
+    let count = symbols.len().min(3);
+    let shown = count.max(1);
+    let width = PREVIEW_BUTTON.x + (shown.saturating_sub(1) as f32) * PREVIEW_SYMBOL_STEP;
+    let (rect, response) = ui.allocate_exact_size(vec2(width, PREVIEW_BUTTON.y), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, label));
+    let visuals = ui.style().interact(&response);
+    let enabled = ui.is_enabled();
+    let tokens = crate::app::style::tokens(ui);
+    let active = on && enabled;
+    let (fill, ink) = if active {
+        (tokens.accent, tokens.on_accent)
+    } else {
+        (visuals.weak_bg_fill, visuals.fg_stroke.color)
+    };
+    ui.painter().rect_filled(rect, 4.0, fill);
+    let inner = rect.shrink(PREVIEW_PAD);
+    if count == 0 {
+        paint(ui.painter(), inner, ink, Icon::Band);
+    } else {
+        let cell = inner.width() / shown as f32;
+        for (index, symbol) in symbols.iter().take(3).enumerate() {
+            let left = inner.left() + index as f32 * cell;
+            let icon = Rect::from_min_size(pos2(left, inner.top()), vec2(cell, inner.height()));
+            crate::app::instrument::paint(ui.painter(), icon, *symbol, ink);
+        }
+    }
+    response.on_hover_text(tip)
 }
 
 /// A [`toggle_button`] of `size`, its drawing as large as the toolbar's (to stand as high
@@ -1018,6 +1097,38 @@ pub(crate) fn paint(painter: &Painter, rect: Rect, color: Color32, icon: Icon) {
                 let base = center + vec2(0.0, dy);
                 painter.line_segment([base + vec2(-half, 0.0), base + vec2(0.0, tip)], stroke);
                 painter.line_segment([base + vec2(0.0, tip), base + vec2(half, 0.0)], stroke);
+            }
+        }
+        Icon::Swap => {
+            let half = size * 0.38;
+            let head = size * 0.16;
+            for (dy, right) in [(-size * 0.17, true), (size * 0.17, false)] {
+                let y = center.y + dy;
+                let (from, to) = if right {
+                    (center.x - half, center.x + half)
+                } else {
+                    (center.x + half, center.x - half)
+                };
+                painter.line_segment([pos2(from, y), pos2(to, y)], stroke);
+                let back = if right { -head } else { head };
+                painter.line_segment([pos2(to, y), pos2(to + back, y - head)], stroke);
+                painter.line_segment([pos2(to, y), pos2(to + back, y + head)], stroke);
+            }
+        }
+        Icon::Band => {
+            // Three track rows, as the track list draws them: a colour square and a bar.
+            let left = center.x - size * 0.44;
+            let right = center.x + size * 0.44;
+            let square = size * 0.24;
+            let bar = Stroke::new(size * 0.13, color);
+            for dy in [-0.33_f32, 0.0, 0.33] {
+                let y = center.y + dy * size;
+                painter.rect_filled(
+                    Rect::from_center_size(pos2(left + square / 2.0, y), vec2(square, square)),
+                    1.5,
+                    color,
+                );
+                painter.line_segment([pos2(left + square * 1.6, y), pos2(right, y)], bar);
             }
         }
         Icon::Add => {

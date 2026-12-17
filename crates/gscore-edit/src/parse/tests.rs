@@ -423,7 +423,16 @@ fn parses_every_command_and_fills_defaults() {
             "set_fermata measure=3 fermata=long",
             Command::SetFermata {
                 measure: MeasureIndex::new(2),
+                at: gscore_model::Duration::ZERO,
                 fermata: Some(Fermata::Long),
+            },
+        ),
+        (
+            "set_fermata measure=3 at=3/4 fermata=short",
+            Command::SetFermata {
+                measure: MeasureIndex::new(2),
+                at: gscore_model::Duration::new(3, 4).unwrap(),
+                fermata: Some(Fermata::Short),
             },
         ),
         (
@@ -736,6 +745,7 @@ fn every_command_writes_a_line_that_parses_back_to_it() {
             text: "let ring".to_owned(),
         },
         Command::SetLyricLine {
+            track: Some(TrackIndex::new(2)),
             line: 1,
             start: MeasureIndex::new(1),
             text: "love-ly words".to_owned(),
@@ -921,7 +931,13 @@ fn every_command_writes_a_line_that_parses_back_to_it() {
         },
         Command::SetFermata {
             measure: MeasureIndex::new(1),
+            at: gscore_model::Duration::ZERO,
             fermata: Some(Fermata::VeryLong),
+        },
+        Command::SetFermata {
+            measure: MeasureIndex::new(1),
+            at: gscore_model::Duration::new(1, 2).unwrap(),
+            fermata: Some(Fermata::Short),
         },
         Command::SetDirections {
             measure: MeasureIndex::new(1),

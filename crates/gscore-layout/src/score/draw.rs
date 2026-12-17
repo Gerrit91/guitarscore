@@ -119,6 +119,7 @@ pub(super) fn draw_part(
         } else {
             notation_top.unwrap_or(top) + marks::LANES_DROP
         },
+        under_drop: part.under_drop(system.plan_measures.clone()),
     };
     let place_index = drawn.places.systems.len();
     debug_assert_eq!(place_index, system.index);

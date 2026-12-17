@@ -211,8 +211,18 @@ fn bar_header(song: &Song, measure: MeasureIndex, bar: usize) -> String {
     {
         parts.push(format!("feel {}", feel.id()));
     }
-    if let Some(fermata) = song.fermata(measure) {
-        parts.push(format!("fermata {}", fermata.id()));
+    for (fermata, at) in song.fermatas(measure) {
+        // At the bar's start as before; elsewhere with where (whole notes in).
+        if at == Duration::ZERO {
+            parts.push(format!("fermata {}", fermata.id()));
+        } else {
+            parts.push(format!(
+                "fermata {} at {}/{}",
+                fermata.id(),
+                at.numerator(),
+                at.denominator()
+            ));
+        }
     }
     let directions = song.directions(measure);
     if !directions.is_empty() {

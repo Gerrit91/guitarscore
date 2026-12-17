@@ -1,0 +1,532 @@
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)]
+
+use super::*;
+use crate::{
+    BeatIndex, BeatPosition, Fret, MeasureIndex, NoteValue, Song, SongTextField, StaffIndex,
+    StringNumber, TrackColor, TrackIndex, VoiceIndex,
+};
+
+fn base_song(measures: usize) -> Song {
+    let mut song = Song::new_score().unwrap();
+    for index in 1..measures {
+        let _ = song.insert_measure(MeasureIndex::new(index)).unwrap();
+    }
+    song
+}
+
+fn at(measure: usize, beat: usize) -> BeatPosition {
+    BeatPosition {
+        staff: StaffIndex::new(0),
+        track: TrackIndex::new(0),
+        measure: MeasureIndex::new(measure),
+        voice: VoiceIndex::new(0),
+        beat: BeatIndex::new(beat),
+    }
+}
+
+fn set_fret(song: &mut Song, measure: usize, beat: usize, fret: u8) {
+    let _ = song
+        .set_note(
+            at(measure, beat),
+            StringNumber::new(1).unwrap(),
+            Fret::new(fret).unwrap(),
+        )
+        .unwrap();
+}
+
+fn fret_at(song: &Song, measure: usize, beat: usize) -> Option<i16> {
+    let beat = song.beat(at(measure, beat))?;
+    beat.notes()
+        .next()
+        .map(|note| note.fret().map_or(-1, |f| i16::from(f.get())))
+}
+
+#[test]
+fn changes_to_different_bars_merge_without_conflicts() {
+    let mut base = base_song(3);
+    for measure in 0..3 {
+        set_fret(&mut base, measure, 0, 1);
+    }
+    let mut mine = base.clone();
+    let mut theirs = base.clone();
+    set_fret(&mut mine, 0, 0, 5);
+    set_fret(&mut theirs, 2, 0, 7);
+    let merged = merge(&base, &mine, &theirs, &[]);
+    assert!(merged.conflicts.is_empty(), "{:?}", merged.conflicts);
+    assert_eq!(fret_at(&merged.song, 0, 0), Some(5));
+    assert_eq!(fret_at(&merged.song, 1, 0), Some(1));
+    assert_eq!(fret_at(&merged.song, 2, 0), Some(7));
+}
+
+#[test]
+fn same_beat_changed_differently_is_one_conflict_and_choices_resolve_it() {
+    let mut base = base_song(2);
+    set_fret(&mut base, 0, 0, 1);
+    let mut mine = base.clone();
+    let mut theirs = base.clone();
+    set_fret(&mut mine, 0, 0, 5);
+    set_fret(&mut theirs, 0, 0, 7);
+    let merged = merge(&base, &mine, &theirs, &[]);
+    assert_eq!(merged.conflicts.len(), 1);
+    assert_eq!(merged.conflicts[0].kind, ConflictKind::Beat);
+    assert_eq!(merged.conflicts[0].bar, Some(0));
+    assert_eq!(merged.conflicts[0].track, Some(0));
+    assert_eq!(fret_at(&merged.song, 0, 0), Some(5), "mine kept by default");
+    let chosen = merge(&base, &mine, &theirs, &[Choice::Theirs]);
+    assert_eq!(chosen.conflicts.len(), 1);
+    assert_eq!(fret_at(&chosen.song, 0, 0), Some(7));
+}
+
+#[test]
+fn rhythm_change_on_one_side_and_a_change_on_the_other_is_a_bar_conflict() {
+    let mut base = base_song(2);
+    set_fret(&mut base, 0, 0, 1);
+    let mut mine = base.clone();
+    let mut theirs = base.clone();
+    // Mine inserts a beat at the end of bar 1 (rhythm changed).
+    let _ = mine
+        .insert_beat(at(0, 0), NoteValue::new(4, 0, None).unwrap())
+        .unwrap();
+    // Theirs changes a fret in the same bar.
+    set_fret(&mut theirs, 0, 0, 9);
+    let merged = merge(&base, &mine, &theirs, &[]);
+    assert_eq!(merged.conflicts.len(), 1, "{:?}", merged.conflicts);
+    assert_eq!(merged.conflicts[0].kind, ConflictKind::BarRhythm);
+    assert_eq!(
+        fret_at(&merged.song, 0, 1),
+        Some(1),
+        "mine's bar (with the inserted rest before the note) kept"
+    );
+    let chosen = merge(&base, &mine, &theirs, &[Choice::Theirs]);
+    assert_eq!(fret_at(&chosen.song, 0, 0), Some(9), "theirs' bar taken");
+}
+
+#[test]
+fn header_and_song_fields_merge_field_by_field() {
+    let mut base = base_song(3);
+    let _ = base.set_text(SongTextField::Title, "Base").unwrap();
+    let mut mine = base.clone();
+    let mut theirs = base.clone();
+    let _ = mine.set_measure_tempo(MeasureIndex::new(1), 140).unwrap();
+    let _ = theirs
+        .set_section(MeasureIndex::new(1), "Chorus", TrackColor::DEFAULT)
+        .unwrap();
+    let _ = mine.set_text(SongTextField::Artist, "Mine").unwrap();
+    let _ = theirs.set_text(SongTextField::Album, "Theirs").unwrap();
+    let merged = merge(&base, &mine, &theirs, &[]);
+    assert!(merged.conflicts.is_empty(), "{:?}", merged.conflicts);
+    assert_eq!(merged.song.title(), "Base");
+    assert_eq!(merged.song.artist(), "Mine");
+    assert_eq!(merged.song.album(), "Theirs");
+    assert_eq!(merged.song.tempo_change(MeasureIndex::new(1)), Some(140));
+    assert_eq!(
+        merged
+            .song
+            .section(MeasureIndex::new(1))
+            .map(|section| section.title),
+        Some("Chorus".to_owned())
+    );
+}
+
+#[test]
+fn same_song_field_changed_differently_conflicts() {
+    let mut base = base_song(1);
+    let _ = base.set_text(SongTextField::Title, "Base").unwrap();
+    let mut mine = base.clone();
+    let mut theirs = base.clone();
+    let _ = mine.set_text(SongTextField::Title, "Mine").unwrap();
+    let _ = theirs.set_text(SongTextField::Title, "Theirs").unwrap();
+    let merged = merge(&base, &mine, &theirs, &[]);
+    assert_eq!(merged.conflicts.len(), 1);
+    assert_eq!(merged.conflicts[0].kind, ConflictKind::SongField);
+    assert_eq!(merged.song.title(), "Mine");
+    let chosen = merge(&base, &mine, &theirs, &[Choice::Theirs]);
+    assert_eq!(chosen.song.title(), "Theirs");
+}
+
+#[test]
+fn inserted_and_removed_bars_are_carried_over() {
+    let mut base = base_song(3);
+    for measure in 0..3 {
+        set_fret(&mut base, measure, 0, (measure as u8) + 1);
+    }
+    let mut mine = base.clone();
+    let mut theirs = base.clone();
+    let _ = mine.insert_measure(MeasureIndex::new(1)).unwrap();
+    set_fret(&mut mine, 1, 0, 8);
+    let _ = theirs.delete_measure(MeasureIndex::new(2)).unwrap();
+    let merged = merge(&base, &mine, &theirs, &[]);
+    assert!(merged.conflicts.is_empty(), "{:?}", merged.conflicts);
+    assert_eq!(merged.song.measure_count(), 3, "3 + 1 inserted - 1 removed");
+    assert_eq!(fret_at(&merged.song, 0, 0), Some(1));
+    assert_eq!(fret_at(&merged.song, 1, 0), Some(8));
+    assert_eq!(fret_at(&merged.song, 2, 0), Some(2));
+}
+
+#[test]
+fn added_track_is_kept_and_removed_vs_changed_track_conflicts() {
+    let base = base_song(2);
+    let mut mine = base.clone();
+    let theirs = base.clone();
+    let _ = mine.insert_track(TrackIndex::new(1)).unwrap();
+    let _ = mine.rename_track(TrackIndex::new(1), "Lead").unwrap();
+    let merged = merge(&base, &mine, &theirs, &[]);
+    assert!(merged.conflicts.is_empty(), "{:?}", merged.conflicts);
+    assert_eq!(merged.song.track_count(), 2);
+    assert_eq!(
+        merged
+            .song
+            .track(TrackIndex::new(1))
+            .map(|track| track.name().to_owned()),
+        Some("Lead".to_owned())
+    );
+
+    // Theirs removes track 0 while mine changes it: a conflict; mine keeps it by default.
+    let mut base2 = base_song(2);
+    let _ = base2.insert_track(TrackIndex::new(1)).unwrap();
+    let _ = base2.rename_track(TrackIndex::new(1), "Bass").unwrap();
+    set_fret(&mut base2, 0, 0, 3);
+    let mut mine2 = base2.clone();
+    let mut theirs2 = base2.clone();
+    let _ = mine2.rename_track(TrackIndex::new(0), "Renamed").unwrap();
+    let _ = theirs2.delete_track(TrackIndex::new(0)).unwrap();
+    let merged2 = merge(&base2, &mine2, &theirs2, &[]);
+    assert!(
+        merged2
+            .conflicts
+            .iter()
+            .any(|c| c.kind == ConflictKind::TrackStructure),
+        "{:?}",
+        merged2.conflicts
+    );
+    assert_eq!(merged2.song.track_count(), 2);
+    assert_eq!(
+        merged2
+            .song
+            .track(TrackIndex::new(0))
+            .map(|track| track.name().to_owned()),
+        Some("Renamed".to_owned())
+    );
+    let chosen = merge(&base2, &mine2, &theirs2, &[Choice::Theirs]);
+    assert_eq!(chosen.song.track_count(), 1);
+    assert_eq!(
+        chosen
+            .song
+            .track(TrackIndex::new(0))
+            .map(|track| track.name().to_owned()),
+        Some("Bass".to_owned())
+    );
+}
+
+#[test]
+fn each_merged_bar_knows_its_bar_on_every_side() {
+    // Mine inserts a bar after bar 1; theirs changes bar 3. The merged song's bar 4 (base
+    // bar 3) is mine's bar 4 and theirs' bar 3; the inserted bar is mine's alone.
+    let mut base = base_song(3);
+    for measure in 0..3 {
+        set_fret(&mut base, measure, 0, u8::try_from(measure).unwrap() + 1);
+    }
+    let mut mine = base.clone();
+    let _ = mine.insert_measure(MeasureIndex::new(1)).unwrap();
+    let mut theirs = base.clone();
+    set_fret(&mut theirs, 2, 0, 7);
+    let merged = merge(&base, &mine, &theirs, &[]);
+    assert!(merged.conflicts.is_empty(), "{:?}", merged.conflicts);
+    assert_eq!(merged.bar_origins.len(), merged.song.measure_count());
+    assert_eq!(
+        merged.bar_origins[1],
+        BarOrigin {
+            base: None,
+            mine: Some(1),
+            theirs: None
+        }
+    );
+    assert_eq!(
+        merged.bar_origins[3],
+        BarOrigin {
+            base: Some(2),
+            mine: Some(3),
+            theirs: Some(2)
+        }
+    );
+}
+
+#[test]
+fn two_songs_alone_make_every_difference_a_conflict() {
+    // Without the original, a beat only theirs changed is still a question.
+    let mut base = base_song(3);
+    // Each bar its own: a note on string 1 and another on strings 2 to 4.
+    for measure in 0..3 {
+        set_fret(&mut base, measure, 0, 1);
+        for string in 2..5 {
+            let _ = base
+                .set_note(
+                    at(measure, 0),
+                    StringNumber::new(string).unwrap(),
+                    Fret::new(u8::try_from(measure).unwrap() + string).unwrap(),
+                )
+                .unwrap();
+        }
+    }
+    let mut mine = base.clone();
+    set_fret(&mut mine, 0, 0, 5);
+    let mut theirs = base.clone();
+    set_fret(&mut theirs, 2, 0, 7);
+    let merged = merge_two(&mine, &theirs, &[]);
+    assert_eq!(merged.conflicts.len(), 2, "{:?}", merged.conflicts);
+    assert!(
+        merged
+            .conflicts
+            .iter()
+            .all(|conflict| conflict.kind == ConflictKind::Beat),
+        "{:#?}",
+        merged.conflicts
+    );
+    // Mine by default; theirs where chosen.
+    assert_eq!(fret_at(&merged.song, 0, 0), Some(5));
+    assert_eq!(fret_at(&merged.song, 2, 0), Some(1));
+    let chosen = merge_two(&mine, &theirs, &[Choice::Theirs, Choice::Theirs]);
+    assert_eq!(fret_at(&chosen.song, 0, 0), Some(1));
+    assert_eq!(fret_at(&chosen.song, 2, 0), Some(7));
+    // Equal songs have nothing to decide.
+    assert!(merge_two(&mine, &mine.clone(), &[]).conflicts.is_empty());
+}
+
+#[test]
+fn two_songs_alone_ask_about_a_bar_only_one_has() {
+    let mut mine = base_song(3);
+    for measure in 0..3 {
+        set_fret(&mut mine, measure, 0, u8::try_from(measure).unwrap() + 1);
+    }
+    let mut theirs = mine.clone();
+    let _ = theirs.insert_measure(MeasureIndex::new(1)).unwrap();
+    let merged = merge_two(&mine, &theirs, &[]);
+    assert_eq!(merged.conflicts.len(), 1, "{:?}", merged.conflicts);
+    assert_eq!(merged.conflicts[0].kind, ConflictKind::BarStructure);
+    assert_eq!(merged.song.measure_count(), 3, "mine: no extra bar");
+    let taken = merge_two(&mine, &theirs, &[Choice::Theirs]);
+    assert_eq!(taken.song.measure_count(), 4, "theirs' bar taken");
+    // The other way round: a bar only mine has.
+    let merged = merge_two(&theirs, &mine, &[Choice::Theirs]);
+    assert_eq!(merged.song.measure_count(), 3, "mine's extra bar dropped");
+}
+
+#[test]
+fn a_bar_s_music_can_be_taken_from_another_song() {
+    // A one-bar excerpt with an edited note goes back into bar 2 of the song.
+    let mut song = base_song(3);
+    for measure in 0..3 {
+        set_fret(&mut song, measure, 0, 1);
+    }
+    let mut excerpt = base_song(1);
+    set_fret(&mut excerpt, 0, 0, 9);
+    let at = (TrackIndex::new(0), MeasureIndex::new(1));
+    let from = (TrackIndex::new(0), MeasureIndex::new(0));
+    song.take_bar_music(at, &excerpt, from).unwrap();
+    assert_eq!(fret_at(&song, 1, 0), Some(9));
+    assert_eq!(fret_at(&song, 0, 0), Some(1), "other bars stay");
+    assert_eq!(fret_at(&song, 2, 0), Some(1));
+    // A bar that does not exist is refused and nothing changes.
+    let beyond = (TrackIndex::new(0), MeasureIndex::new(5));
+    assert!(song.take_bar_music(beyond, &excerpt, from).is_err());
+}
+
+#[test]
+fn a_conflict_detail_is_plain_words_never_stored_data() {
+    assert_eq!(detail_pair(&120_u32, &140_u32), "mine: 120; theirs: 140");
+    assert_eq!(
+        detail_pair(&Some("Intro".to_owned()), &None),
+        "mine: Intro; theirs: none"
+    );
+    let xml = Some("<Sounds><Sound><Name><![CDATA[Drum Kit]]></Name></Sound></Sounds>".to_owned());
+    assert_eq!(
+        detail_pair(&xml, &None),
+        "mine and theirs set it differently"
+    );
+    assert_eq!(field_label("gpif_sounds"), "Guitar Pro sounds");
+    assert_eq!(field_label("marker"), "section");
+    assert_eq!(field_label("volume"), "volume");
+    assert_eq!(readable::program_value_with(&Some(16), true), "16 (Power)");
+    assert_eq!(readable::program_value_with(&Some(0), true), "0 (Standard)");
+    assert!(readable::program_value_with(&Some(0), false).contains("Piano"));
+}
+
+/// A song of 4 bars with a note on each, and the same with a lyric line from bar 2.
+fn with_and_without_lyrics() -> (Song, Song) {
+    let mut plain = base_song(4);
+    for measure in 0..4 {
+        set_fret(&mut plain, measure, 0, 3);
+    }
+    let mut sung = plain.clone();
+    let _ = sung
+        .set_lyric_line(sung.lyric_track(), 0, MeasureIndex::new(1), "la la la")
+        .unwrap();
+    (plain, sung)
+}
+
+#[test]
+fn lyrics_added_on_one_side_are_one_conflict_not_one_per_beat() {
+    let (plain, sung) = with_and_without_lyrics();
+    let merged = merge_two(&sung, &plain, &[]);
+    assert_eq!(merged.conflicts.len(), 1, "{:?}", merged.conflicts);
+    let conflict = &merged.conflicts[0];
+    assert_eq!(conflict.location, "Track 1: lyrics");
+    let (mine, theirs) = conflict.values.clone().unwrap();
+    assert!(mine.contains("la la la"), "{mine}");
+    assert_eq!(theirs, "no lyrics");
+    assert_eq!(merged.song.lyric_lines(merged.song.lyric_track()).len(), 1);
+    // Theirs' lyrics (none) take the syllables off the beats too.
+    let merged = merge_two(&sung, &plain, &[Choice::Theirs]);
+    assert!(
+        merged
+            .song
+            .lyric_lines(merged.song.lyric_track())
+            .is_empty()
+    );
+    assert!(
+        merged
+            .song
+            .inner()
+            .tracks
+            .iter()
+            .flat_map(|track| &track.measures)
+            .flat_map(|measure| &measure.voices)
+            .flat_map(|voice| &voice.beats)
+            .all(|beat| beat.lyrics.iter().all(String::is_empty))
+    );
+}
+
+#[test]
+fn a_tempo_change_and_a_fermata_conflict_read_in_words() {
+    let mut base = base_song(2);
+    let bar = MeasureIndex::new(1);
+    let _ = base.set_measure_tempo(bar, 120).unwrap();
+    let _ = base
+        .set_fermata(bar, crate::Duration::ZERO, Some(crate::Fermata::Medium))
+        .unwrap();
+    let mut mine = base.clone();
+    let _ = mine.set_measure_tempo(bar, 130).unwrap();
+    let _ = mine
+        .set_fermata(bar, crate::Duration::ZERO, Some(crate::Fermata::Long))
+        .unwrap();
+    let mut theirs = base.clone();
+    let _ = theirs.set_measure_tempo(bar, 140).unwrap();
+    let _ = theirs
+        .set_fermata(bar, crate::Duration::ZERO, Some(crate::Fermata::VeryLong))
+        .unwrap();
+    let merged = merge(&base, &mine, &theirs, &[]);
+    let tempo = merged
+        .conflicts
+        .iter()
+        .find(|conflict| conflict.location.ends_with("tempo change"))
+        .unwrap_or_else(|| panic!("a tempo conflict: {:?}", merged.conflicts));
+    assert_eq!(
+        tempo.values,
+        Some(("130 BPM".to_owned(), "140 BPM".to_owned()))
+    );
+    let fermata = merged
+        .conflicts
+        .iter()
+        .find(|conflict| conflict.location.ends_with("fermata"))
+        .unwrap_or_else(|| panic!("a fermata conflict: {:?}", merged.conflicts));
+    assert_eq!(
+        fermata.values,
+        Some(("Long".to_owned(), "Very long".to_owned()))
+    );
+}
+
+#[test]
+fn lyrics_on_two_tracks_are_decided_separately_and_name_their_first_different_bar() {
+    // Four quarter notes in each of two bars on both tracks, so every syllable has a beat.
+    let bar = crate::test_support::measure(
+        (4, 4),
+        vec![vec![crate::test_support::beat(4, &[(1, 1)]); 4]],
+    );
+    let tracks = (0usize..2)
+        .map(|index| {
+            crate::test_support::track(
+                &format!("Track {}", index.saturating_add(1)),
+                crate::test_support::GUITAR_6,
+                vec![bar.clone(), bar.clone()],
+            )
+        })
+        .collect();
+    let base = crate::interop::from_gp(crate::test_support::song(tracks)).unwrap();
+    let mut mine = base.clone();
+    let mut theirs = base.clone();
+    // Both sides start alike in bar 1 and differ from bar 2 on, track by track.
+    for (song, word) in [(&mut mine, "mine"), (&mut theirs, "theirs")] {
+        for track in 0..2 {
+            let _ = song
+                .set_lyric_line(
+                    TrackIndex::new(track),
+                    0,
+                    MeasureIndex::new(0),
+                    &format!("same same same same {word}"),
+                )
+                .unwrap();
+        }
+    }
+    let merged = merge(&base, &mine, &theirs, &[Choice::Theirs, Choice::Mine]);
+    assert_eq!(merged.conflicts.len(), 2, "{:?}", merged.conflicts);
+    for (index, conflict) in merged.conflicts.iter().enumerate() {
+        assert_eq!(
+            conflict.location,
+            format!("Track {}: lyrics", index.saturating_add(1))
+        );
+        assert_eq!(conflict.track, Some(index));
+        assert_eq!(conflict.bar, Some(1), "bar 1 is the same, bar 2 differs");
+    }
+    let line = |track: TrackIndex| {
+        merged
+            .song
+            .lyric_lines(track)
+            .first()
+            .map(|line| line.text.clone())
+    };
+    assert_eq!(
+        line(TrackIndex::new(0)),
+        Some("same same same same theirs".to_owned()),
+        "track 1 took theirs"
+    );
+    assert_eq!(
+        line(TrackIndex::new(1)),
+        Some("same same same same mine".to_owned()),
+        "track 2 took mine"
+    );
+    let syllables = |track: TrackIndex| -> Vec<String> {
+        merged
+            .song
+            .lyric_syllables(track)
+            .into_iter()
+            .filter(|syllable| syllable.measure.get() == 1)
+            .map(|syllable| syllable.text)
+            .collect()
+    };
+    assert_eq!(syllables(TrackIndex::new(0)), ["theirs"]);
+    assert_eq!(syllables(TrackIndex::new(1)), ["mine"]);
+}
+
+#[test]
+fn lyrics_one_side_added_merge_with_notes_the_other_changed() {
+    let (plain, sung) = with_and_without_lyrics();
+    let mut changed = plain.clone();
+    set_fret(&mut changed, 2, 0, 5);
+    let merged = merge(&plain, &sung, &changed, &[]);
+    assert!(merged.conflicts.is_empty(), "{:?}", merged.conflicts);
+    assert_eq!(
+        merged.song.lyric_lines(merged.song.lyric_track()),
+        sung.lyric_lines(sung.lyric_track())
+    );
+    let merged = merge(&plain, &changed, &sung, &[]);
+    assert!(merged.conflicts.is_empty(), "{:?}", merged.conflicts);
+    assert_eq!(
+        merged.song.lyric_lines(merged.song.lyric_track()),
+        sung.lyric_lines(sung.lyric_track())
+    );
+}

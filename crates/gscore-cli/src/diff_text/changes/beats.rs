@@ -225,6 +225,18 @@ pub(super) fn push_bar_diff(
         _ => heading,
     };
     out.push_str(&format!("{heading}\n"));
+    if let Some((old, new)) = bar.simile {
+        let line = match (old, new) {
+            (None, Some(mark)) => paint.green(&format!("the bar {}", mark.describe())),
+            (Some(mark), None) => paint.red(&format!("the bar no longer {}", mark.describe())),
+            (old, new) => format!(
+                "bar repeat: {} (was {})",
+                paint.green(new.map_or("none", gscore_model::SimileMark::describe)),
+                paint.red(old.map_or("none", gscore_model::SimileMark::describe))
+            ),
+        };
+        out.push_str(&format!("    {line}\n"));
+    }
 
     let signature = bar
         .new

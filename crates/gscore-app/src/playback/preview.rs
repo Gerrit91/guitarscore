@@ -38,6 +38,33 @@ impl Playback {
         self.hear(excerpt)
     }
 
+    /// Plays `excerpt` (a few bars, as a diff's side shows them) in place of the song. A
+    /// playing song, count-in or excerpt stops first.
+    pub fn play_bars(&mut self, excerpt: Sequence) -> Result<Heard, String> {
+        if self.state() != PlayState::Stopped || self.count_in_pending() {
+            self.stop()?;
+        }
+        self.hear(excerpt)
+    }
+
+    /// Whether an excerpt sounds, is about to (the player confirms a start on its own
+    /// thread) or waits for the SoundFont to load. It is over once stopped at its end, or
+    /// when Stop or the song's Play took its place.
+    pub fn excerpt_playing(&self) -> bool {
+        if self.pending_preview.is_some() {
+            return true;
+        }
+        if self.preview.is_none() {
+            return false;
+        }
+        let (state, position) = self.output_state();
+        let end = self
+            .preview_sequence
+            .as_ref()
+            .map_or(0, |excerpt| excerpt.end);
+        state != PlayState::Stopped || position < end
+    }
+
     /// Plays the short phrase of the Sound chain window on the modelled strings of
     /// `kind` with the tone of sound `sound` of `track`, like a beat preview (not while the
     /// song plays).
@@ -138,6 +165,33 @@ impl Playback {
     /// The beat excerpt last played, if any (for tests and diagnostics).
     pub fn preview_sequence(&self) -> Option<&Arc<Sequence>> {
         self.preview_sequence.as_ref()
+    }
+
+    /// The tick of the excerpt now sounding (a diff's bars or a beat preview), if one is
+    /// playing and the synthesizer has started it. `None` while it waits to load or after
+    /// it stopped.
+    pub fn preview_tick(&self) -> Option<u64> {
+        if self.pending_preview.is_some() || !self.excerpt_playing() {
+            return None;
+        }
+        self.preview_sequence.as_ref()?;
+        Some(self.output_state().1)
+    }
+
+    /// Moves the excerpt now playing (or paused) to `tick`, keeping it playing; a tick
+    /// past its end is clamped to the end.
+    pub fn seek_preview(&mut self, tick: u64) -> Result<(), String> {
+        let Some(end) = self.preview_sequence.as_ref().map(|excerpt| excerpt.end) else {
+            return Ok(());
+        };
+        if self.pending_preview.is_some() || self.preview.is_none() {
+            return Ok(());
+        }
+        let (state, _) = self.output_state();
+        if state == PlayState::Stopped {
+            return Ok(());
+        }
+        self.transport_all(|player| player.seek(tick.min(end)))
     }
 
     /// The output's own state and position (an excerpt playing shows here), for tests.

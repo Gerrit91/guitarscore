@@ -46,7 +46,7 @@ pub enum Command {
         /// The fret.
         fret: Fret,
     },
-    /// Remove the note on one string of a beat.
+    /// Remove the note on one string of a beat, with the notes tied to it.
     ClearNote {
         /// The beat.
         at: BeatPosition,
@@ -485,6 +485,9 @@ pub enum Command {
     },
     /// Set one lyric line: where its text starts and the text (an empty text removes it).
     SetLyricLine {
+        /// The track whose lyrics change; `None` is the lyric track GP3-5 files carry
+        /// (command lines written before every track had its own lyrics).
+        track: Option<TrackIndex>,
         /// The line, 0 to 4 (the first is 1 in the command line).
         line: u8,
         /// The measure the first syllable starts at.
@@ -600,10 +603,12 @@ pub enum Command {
         /// The signs, in [`Direction::ALL`] order, each once.
         directions: Vec<Direction>,
     },
-    /// Set or clear a measure's fermata.
+    /// Set or clear the fermata over a beat of a measure.
     SetFermata {
         /// The measure.
         measure: MeasureIndex,
+        /// Where in the measure (from its start, whole notes): over the beat starting there.
+        at: gscore_model::Duration,
         /// The fermata, or `None` to clear it.
         fermata: Option<Fermata>,
     },
@@ -963,8 +968,14 @@ impl Command {
             Command::SetBeatText { at: p, text } => {
                 format!("{id} {} text={}", at(p), crate::parse::encode_text(text))
             }
-            Command::SetLyricLine { line, start, text } => format!(
-                "{id} line={} measure={} text={}",
+            Command::SetLyricLine {
+                track,
+                line,
+                start,
+                text,
+            } => format!(
+                "{id}{} line={} measure={} text={}",
+                track.map_or_else(String::new, |track| format!(" track={}", one(track.get()))),
                 line.saturating_add(1),
                 one(start.get()),
                 crate::parse::encode_text(text)
@@ -1094,11 +1105,22 @@ impl Command {
             Command::SetTrackVisible { track, visible } => {
                 format!("{id} track={} visible={visible}", one(track.get()))
             }
-            Command::SetFermata { measure, fermata } => format!(
-                "{id} measure={} fermata={}",
-                one(measure.get()),
-                fermata.map_or("none", Fermata::id)
-            ),
+            Command::SetFermata {
+                measure,
+                at,
+                fermata,
+            } => {
+                let place = if *at == gscore_model::Duration::ZERO {
+                    String::new()
+                } else {
+                    format!(" at={}/{}", at.numerator(), at.denominator())
+                };
+                format!(
+                    "{id} measure={}{place} fermata={}",
+                    one(measure.get()),
+                    fermata.map_or("none", Fermata::id)
+                )
+            }
             Command::SetClef {
                 track,
                 measure,
@@ -1579,9 +1601,17 @@ impl Command {
             // Typing in the lyrics dialog (shown in the score as it is typed) is one step
             // per line.
             (
-                Command::SetLyricLine { line: first, .. },
-                Command::SetLyricLine { line: second, .. },
-            ) => first == second,
+                Command::SetLyricLine {
+                    track: first_track,
+                    line: first,
+                    ..
+                },
+                Command::SetLyricLine {
+                    track: second_track,
+                    line: second,
+                    ..
+                },
+            ) => first == second && first_track == second_track,
             _ => false,
         }
     }
@@ -1807,8 +1837,14 @@ impl Command {
                 song.beat(*at).is_some()
                     && text.chars().count() <= gscore_model::MAX_BEAT_TEXT_CHARS
             }
-            Command::SetLyricLine { line, start, text } => {
-                *line < gscore_model::LYRIC_LINES
+            Command::SetLyricLine {
+                track,
+                line,
+                start,
+                text,
+            } => {
+                track.is_none_or(|track| track.get() < song.track_count())
+                    && *line < gscore_model::LYRIC_LINES
                     && text.chars().count() <= gscore_model::MAX_LYRIC_LINE_CHARS
                     && (text.is_empty() || start.get() < song.measure_count())
             }
@@ -1940,7 +1976,8 @@ impl Command {
     pub fn apply(&self, song: &mut Song) -> Result<Change, ModelError> {
         match self {
             Command::SetFret { at, string, fret } => song.set_note(*at, *string, *fret),
-            Command::ClearNote { at, string } => song.clear_note(*at, *string),
+            // The notes tied to it go too: they only held it.
+            Command::ClearNote { at, string } => song.clear_note_and_ties(*at, *string),
             Command::SetDuration { at, duration } => song.set_duration(*at, *duration),
             Command::InsertBeat { at, duration } => song.insert_beat(*at, *duration),
             Command::DeleteBeat { at } => song.delete_beat(*at),
@@ -2113,7 +2150,17 @@ impl Command {
             Command::SetBeatTie { at, tie } => song.set_beat_tie(*at, *tie),
             Command::SetGraceBeat { at, grace } => song.set_grace_beat(*at, *grace),
             Command::SetBeatText { at, text } => song.set_beat_text(*at, text),
-            Command::SetLyricLine { line, start, text } => song.set_lyric_line(*line, *start, text),
+            Command::SetLyricLine {
+                track,
+                line,
+                start,
+                text,
+            } => song.set_lyric_line(
+                track.unwrap_or_else(|| song.lyric_track()),
+                *line,
+                *start,
+                text,
+            ),
             Command::SetChordDiagram { at, diagram } => {
                 song.set_chord_diagram(*at, diagram.as_ref())
             }
@@ -2149,7 +2196,11 @@ impl Command {
                 double_bar,
             } => song.set_double_bar(*measure, *double_bar),
             Command::SetFeel { measure, feel } => song.set_feel(*measure, *feel),
-            Command::SetFermata { measure, fermata } => song.set_fermata(*measure, *fermata),
+            Command::SetFermata {
+                measure,
+                at,
+                fermata,
+            } => song.set_fermata(*measure, *at, *fermata),
             Command::SetDirections {
                 measure,
                 directions,

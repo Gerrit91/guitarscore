@@ -105,6 +105,52 @@ pub(crate) fn toggle_button(
     }
 }
 
+/// Widgets drawn on the canvas (its fill is the panels' hover colour): hovered one step
+/// lighter, pressed lighter still, so a hover shows there as it does on a panel.
+pub(crate) fn on_canvas(ui: &mut egui::Ui) {
+    let widgets = &mut ui.visuals_mut().widgets;
+    let pressed = TOKENS.control_active.lerp_to_gamma(TOKENS.text, 0.08);
+    widgets.hovered.bg_fill = TOKENS.control_active;
+    widgets.hovered.weak_bg_fill = TOKENS.control_active;
+    widgets.active.bg_fill = pressed;
+    widgets.active.weak_bg_fill = pressed;
+}
+
+/// A checkbox that is plain to see either way: the box filled in the accent colour with a
+/// white tick when ticked, and an outlined lighter box when unticked. `text` keeps its own
+/// colour.
+pub(crate) fn check_box(ui: &mut egui::Ui, ticked: &mut bool, text: RichText) -> egui::Response {
+    ui.scope(|ui| {
+        let widgets = &mut ui.visuals_mut().widgets;
+        if *ticked {
+            for state in [
+                &mut widgets.inactive,
+                &mut widgets.hovered,
+                &mut widgets.active,
+            ] {
+                state.bg_fill = TOKENS.accent;
+                state.bg_stroke = Stroke::new(1.5, TOKENS.on_accent);
+                state.fg_stroke = Stroke::new(2.0, TOKENS.on_accent);
+            }
+            widgets.hovered.bg_fill = TOKENS.accent.lerp_to_gamma(Color32::WHITE, 0.15);
+        } else {
+            for state in [
+                &mut widgets.inactive,
+                &mut widgets.hovered,
+                &mut widgets.active,
+            ] {
+                state.bg_fill = TOKENS.control_active;
+                state.bg_stroke = Stroke::new(1.5, TOKENS.text_weak);
+            }
+            widgets.hovered.bg_fill = TOKENS.control_active.lerp_to_gamma(Color32::WHITE, 0.12);
+            widgets.hovered.bg_stroke = Stroke::new(1.5, TOKENS.text);
+            widgets.active.bg_stroke = Stroke::new(1.5, TOKENS.text);
+        }
+        ui.checkbox(ticked, text)
+    })
+    .inner
+}
+
 /// The app's tokens (the same in every theme; `ui` keeps call sites uniform).
 pub(crate) fn tokens(_ui: &egui::Ui) -> &'static Tokens {
     &TOKENS

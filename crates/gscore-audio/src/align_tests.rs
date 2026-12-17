@@ -183,7 +183,7 @@ fn a_long_recording_takes_the_coarse_and_fine_passes() {
             });
         }
         for span in &one.measures {
-            let mut span = *span;
+            let mut span = span.clone();
             span.start += copy * length;
             span.end += copy * length;
             sequence.measures.push(span);
@@ -300,7 +300,7 @@ fn long_melody() -> Sequence {
             });
         }
         for span in &one.measures {
-            let mut span = *span;
+            let mut span = span.clone();
             span.start += copy * length;
             span.end += copy * length;
             sequence.measures.push(span);

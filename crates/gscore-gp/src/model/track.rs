@@ -6,7 +6,7 @@
 use crate::model::*;
 
 /// Settings of the track.
-#[derive(serde::Serialize, serde::Deserialize, Debug, Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq)]
 pub struct TrackSettings {
     pub tablature: bool,
     pub notation: bool,
@@ -42,7 +42,7 @@ impl Default for TrackSettings {
     }
 }
 
-#[derive(serde::Serialize, serde::Deserialize, Debug, Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq)]
 pub struct Track {
     pub number: i32,
     pub offset: i32,
@@ -238,7 +238,7 @@ pub fn sound_of_automation(entries: &[SoundEntry], value: &str) -> Option<usize>
 }
 
 /// GuitarScore addition: one staff of a track as the passes over every staff need it.
-#[derive(Debug)]
+#[derive(Debug, PartialEq)]
 pub struct StaffMut<'a> {
     /// The staff's strings, highest first.
     pub strings: &'a [(i8, i8)],
@@ -296,7 +296,7 @@ impl Track {
 }
 
 /// GuitarScore addition: a staff after a track's first (see [`Track::staves`]).
-#[derive(serde::Serialize, serde::Deserialize, Debug, Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq)]
 pub struct Staff {
     /// One per measure header, as the track's own.
     pub measures: Vec<Measure>,

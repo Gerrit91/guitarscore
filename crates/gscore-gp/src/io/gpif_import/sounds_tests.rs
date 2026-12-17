@@ -60,6 +60,31 @@ fn guitar_pro_7_sounds_are_read() {
 }
 
 #[test]
+fn a_sounds_element_with_a_label_of_its_own_is_kept_whole() {
+    let mut song = staff();
+    let own = "<Sounds><Sound><Name>Drum Kit</Name>\
+        <Label><![CDATA[Drum Kit]]></Label><Path>Drums/Drums/Drumkit</Path>\
+        <Role>User</Role><MIDI><LSB>0</LSB><MSB>0</MSB><Program>0</Program></MIDI>\
+        <RSE><SoundbankPatch>Drumkit-Master</SoundbankPatch></RSE></Sound></Sounds>";
+    let Some(track) = song.tracks.first_mut() else {
+        panic!("the file has a track");
+    };
+    track.gpif_sounds = Some(own.to_owned());
+    track.sound_entries.clear();
+    track.percussion_track = true;
+    let bytes = song.write_gp().expect("writes");
+    let mut back = Song::default();
+    back.read_gp(&bytes).expect("reads back");
+    let kept = back
+        .tracks
+        .first()
+        .and_then(|track| track.gpif_sounds.as_deref());
+    assert_eq!(kept, Some(own), "the file's own sound is not regenerated");
+    let xml = back.write_gpif_xml().expect("writes the XML");
+    assert!(!xml.contains("000 Drum Kit"), "its own label is kept");
+}
+
+#[test]
 fn guitar_pro_7_sounds_survive_saving() {
     let song = staff();
     let before = kept(&song);

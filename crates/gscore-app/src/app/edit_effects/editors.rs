@@ -280,11 +280,14 @@ impl EffectsState {
 
     /// Opens the lyrics dialog on the cursor's measure.
     pub(in crate::app) fn open_lyrics(&mut self, snapshot: &PaletteSnapshot) {
-        self.lyrics = Some(LyricsEditor::new(
+        let mut editor = LyricsEditor::new(
             snapshot.lyric_lines.clone(),
             snapshot.measure.get(),
             snapshot.measure_count,
-        ));
+        );
+        editor.track = snapshot.lyric_track;
+        editor.track_name = snapshot.lyric_track_name.clone();
+        self.lyrics = Some(editor);
     }
 
     fn show_lyrics(
@@ -298,6 +301,7 @@ impl EffectsState {
         };
         let outcome = editor.show(ctx);
         let show = |editor: &LyricsEditor| Command::SetLyricLine {
+            track: Some(editor.track),
             line: editor.line(),
             start: gscore_model::MeasureIndex::new(editor.start()),
             text: editor.text().to_owned(),
@@ -318,6 +322,7 @@ impl EffectsState {
                 }
             }
             Outcome::Remove => commands.push(Command::SetLyricLine {
+                track: Some(editor.track),
                 line: editor.line(),
                 start: gscore_model::MeasureIndex::new(editor.start()),
                 text: String::new(),

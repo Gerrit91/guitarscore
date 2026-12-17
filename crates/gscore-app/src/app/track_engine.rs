@@ -97,7 +97,7 @@ impl GuitarScoreApp {
         track: usize,
         index: usize,
     ) -> Option<TrackPlayer> {
-        let song = tab.document.song();
+        let song = tab.sound_song();
         let view = song.track(TrackIndex::new(track))?;
         let sound = song.track_sound_at(TrackIndex::new(track), index)?;
         let own = tab.track_sounds(track).sound(index)?;
@@ -371,7 +371,7 @@ impl GuitarScoreApp {
         let Some(tab) = self.tabs.get(self.active) else {
             return;
         };
-        let song = tab.document.song();
+        let song = tab.sound_song();
         let mut instruments = std::collections::BTreeMap::new();
         for track in 0..song.track_count() {
             let count = tab.track_sounds(track).sound_count();
@@ -672,7 +672,7 @@ impl GuitarScoreApp {
         let Some(tab) = self.tabs.get(self.active) else {
             return;
         };
-        let song = tab.document.song();
+        let song = tab.sound_song();
         let rooms: std::collections::BTreeMap<usize, crate::playback::DrumRoomChoice> = (0..song
             .track_count())
             .filter(|&track| {
@@ -741,7 +741,7 @@ impl GuitarScoreApp {
         let Some(tab) = self.tabs.get(self.active) else {
             return;
         };
-        let song = tab.document.song();
+        let song = tab.sound_song();
         let mut trims: Vec<(usize, f32)> = (0..tab.sound().tracks.len())
             .map(|track| (track, self.track_trim_db_in(tab, track)))
             .collect();
@@ -809,7 +809,7 @@ impl GuitarScoreApp {
         let Some(tab) = self.tabs.get(self.active) else {
             return;
         };
-        let song = tab.document.song();
+        let song = tab.sound_song();
         let mut tones: std::collections::BTreeMap<usize, Tone> = tab
             .sound()
             .tracks
@@ -864,7 +864,7 @@ impl GuitarScoreApp {
         let Some(tab) = self.tabs.get(self.active) else {
             return;
         };
-        let song = tab.document.song();
+        let song = tab.sound_song();
         let sound = tab.sound();
         let routes: Vec<(usize, MidiOutRoute)> = (0..song.track_count())
             .filter_map(|track| {
@@ -886,7 +886,7 @@ impl GuitarScoreApp {
         let Some(tab) = self.tabs.get(self.active) else {
             return;
         };
-        let song = tab.document.song();
+        let song = tab.sound_song();
         let mut engines = Vec::new();
         for track in 0..song.track_count() {
             let count = tab.track_sounds(track).sound_count();
@@ -923,7 +923,7 @@ impl GuitarScoreApp {
         let Some(tab) = self.tabs.get(self.active) else {
             return;
         };
-        let song = tab.document.song();
+        let song = tab.sound_song();
         let pins: Vec<(usize, usize)> = (0..song.track_count())
             .filter_map(|track| Some((track, tab.pinned_sound(track)?)))
             .collect();
@@ -960,7 +960,7 @@ impl GuitarScoreApp {
         let Some(tab) = self.tabs.get(self.active) else {
             return;
         };
-        let song = tab.document.song();
+        let song = tab.sound_song();
         let state = super::media::MediaState::of_song(song);
         let points = state
             .as_ref()
@@ -992,11 +992,12 @@ impl GuitarScoreApp {
         }
     }
 
-    /// Which song's state playback was last given: the open tab and its revision.
-    fn sound_key(&self) -> Option<(super::tab::TabId, u64)> {
+    /// Which song's state playback was last given: the open tab, its revision and (in a
+    /// diff) whether the old side's sound was given.
+    fn sound_key(&self) -> Option<(super::tab::TabId, u64, u8)> {
         self.tabs
             .get(self.active)
-            .map(|tab| (tab.id, tab.document.editor().revision()))
+            .map(|tab| (tab.id, tab.document.editor().revision(), tab.sound_side()))
     }
 
     /// The chain, mixing level, mute and solo `part` of `track` plays: the song's own,

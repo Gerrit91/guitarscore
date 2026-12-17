@@ -89,6 +89,9 @@ pub(crate) struct Tops {
     /// The line the ornament lanes (trill, vibrato, whammy) are measured up from: the tab's
     /// top line, or just below a notation-only staff's.
     pub(crate) lanes: f32,
+    /// How far a notation-only staff's P.M. and let ring rows are moved down to clear the
+    /// notes under it: one value for the whole system, so a run stays level.
+    pub(crate) under_drop: f32,
 }
 
 impl Tops {

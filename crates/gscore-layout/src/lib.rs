@@ -58,7 +58,7 @@ use gscore_model::{MeasureView, Song, SongTextField, StaffIndex, TrackIndex};
 use gscore_io as _;
 
 pub use cache::LayoutCache;
-pub use draw::{ColorToken, DrawOp, Point, Rect, TextAnchor, TextFont};
+pub use draw::{ColorToken, DrawOp, Point, Rect, TextAnchor, TextFont, ops_span};
 pub use error::LayoutError;
 pub use glyph::{Digit, Flag, Glyph};
 use gscore_model::VoiceIndex;

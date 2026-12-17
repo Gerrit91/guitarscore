@@ -80,18 +80,45 @@ fn guitar_score_state_lines_in_notes_are_ignored() {
 fn lyrics_ignore_line_break_kinds_but_not_words() {
     let mut before = rest_bars(1);
     before
-        .set_lyric_line(0, MeasureIndex::new(0), "Last night\r\nI dreamt")
+        .set_lyric_line(
+            before.lyric_track(),
+            0,
+            MeasureIndex::new(0),
+            "Last night\r\nI dreamt",
+        )
         .unwrap();
     let mut after = before.clone();
     after
-        .set_lyric_line(0, MeasureIndex::new(0), "Last night\nI dreamt")
+        .set_lyric_line(
+            after.lyric_track(),
+            0,
+            MeasureIndex::new(0),
+            "Last night\nI dreamt",
+        )
         .unwrap();
-    assert!(diff(&before, &after).song.is_empty());
+    let lyric_fields = |diff: &SongDiff| -> usize {
+        diff.tracks
+            .iter()
+            .map(|track| match track {
+                TrackDiff::Matched { fields, .. } => {
+                    fields.iter().filter(|field| field.what == "lyrics").count()
+                }
+                _ => 0,
+            })
+            .sum()
+    };
+    assert_eq!(lyric_fields(&diff(&before, &after)), 0);
     after
-        .set_lyric_line(0, MeasureIndex::new(0), "Last night\nI dreamed")
+        .set_lyric_line(
+            after.lyric_track(),
+            0,
+            MeasureIndex::new(0),
+            "Last night\nI dreamed",
+        )
         .unwrap();
     let diff = diff(&before, &after);
-    assert!(diff.song.iter().any(|field| field.what == "lyrics"));
+    // Every track has its own lyrics: a track field.
+    assert_eq!(lyric_fields(&diff), 1);
 }
 
 #[test]
@@ -119,7 +146,9 @@ fn bar_headers_detect_every_header_field() {
         .set_directions(bar, &[Direction::Segno, Direction::DaCapoAlCoda])
         .unwrap();
     after.set_feel(bar, Feel::Eighth).unwrap();
-    after.set_fermata(bar, Some(Fermata::Medium)).unwrap();
+    after
+        .set_fermata(bar, crate::Duration::ZERO, Some(Fermata::Medium))
+        .unwrap();
     after.set_free_time(bar, true).unwrap();
     after.set_double_bar(bar, true).unwrap();
     let diff = diff(&before, &after);

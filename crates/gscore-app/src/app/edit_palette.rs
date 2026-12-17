@@ -139,9 +139,11 @@ pub(super) struct PaletteSnapshot {
     pub(super) double_bar: bool,
     pub(super) system_break: SystemBreak,
     pub(super) bars_per_system: Option<u8>,
-    /// The measure's feel and fermata.
+    /// The measure's feel, and the fermata over the cursor's beat.
     pub(super) feel: Feel,
     pub(super) fermata: Option<Fermata>,
+    /// When the cursor's beat starts in its measure (whole notes): where a fermata goes.
+    pub(super) fermata_at: gscore_model::Duration,
     /// The measure's jumps and codas, and the signs the song's other bars carry.
     pub(super) directions: Vec<gscore_model::Direction>,
     pub(super) directions_elsewhere: Vec<gscore_model::Direction>,
@@ -164,8 +166,12 @@ pub(super) struct PaletteSnapshot {
     pub(super) beat_shape: Vec<i8>,
     /// The chord the cursor beat's notes make ("Am"), if they make one.
     pub(super) beat_chord: Option<String>,
-    /// The lyrics lines of the song, for the lyrics dialog.
+    /// The lyric lines of the cursor's track (every track has its own), for the lyrics
+    /// dialog.
     pub(super) lyric_lines: Vec<gscore_model::LyricLine>,
+    /// The cursor's track, whose lyrics the lyrics dialog edits.
+    pub(super) lyric_track: gscore_model::TrackIndex,
+    pub(super) lyric_track_name: String,
     /// How many measures the song has (for the lyrics dialog's start).
     pub(super) measure_count: usize,
     /// The cursor note's effects, and the cursor beat's.
@@ -257,7 +263,7 @@ impl PaletteSnapshot {
                 .collect();
             gscore_model::chord_name(&pitches)
         });
-        let lyric_lines = song.lyric_lines();
+        let lyric_lines = song.lyric_lines(cursor.track);
         let measure_count = song.measure_count();
         let mut note_targets = Vec::new();
         let mut target_states = Vec::new();
@@ -301,6 +307,12 @@ impl PaletteSnapshot {
             .measure_at(cursor.position())
             .and_then(|measure| measure.voice(cursor.voice))
             .is_some_and(|voice| voice.beats().len() == 1);
+        // A fermata stands over the cursor's beat.
+        let fermata_at = song
+            .beat_onset(cursor.position())
+            .ok()
+            .flatten()
+            .unwrap_or(gscore_model::Duration::ZERO);
         let cursor_value = beat
             .as_ref()
             .filter(|beat| match beat.kind() {
@@ -341,7 +353,8 @@ impl PaletteSnapshot {
             system_break: measure_view.map_or(SystemBreak::None, |view| view.system_break()),
             bars_per_system: track.and_then(|track| track.bars_per_system()),
             feel: song.feel(measure).unwrap_or_default(),
-            fermata: song.fermata(measure),
+            fermata: song.fermata_at(measure, fermata_at),
+            fermata_at,
             directions: song.directions(measure),
             directions_elsewhere: directions_elsewhere(song, measure),
             note_exists: note.is_some(),
@@ -354,6 +367,8 @@ impl PaletteSnapshot {
             beat_shape,
             beat_chord,
             lyric_lines,
+            lyric_track: cursor.track,
+            lyric_track_name: track.map_or_else(String::new, |track| track.name().to_owned()),
             measure_count,
             note_state,
             held_bend,
@@ -1136,14 +1151,14 @@ fn beat_buttons(
         if tiles::tile(ui, rest, rests, true, "Rest", &tip).clicked() {
             commands.extend(rest_commands(state, snapshot));
         }
-        // A fermata holds the bar's first note: next to the rest, which it often sits on.
+        // A fermata holds the cursor's beat: next to the rest, which it often sits on.
         if tiles::dialog_tile(
             ui,
             Face::Fermata,
             snapshot.fermata.is_some(),
             true,
             "Fermata",
-            "Put a fermata on this bar",
+            "Put a fermata over this beat",
         )
         .clicked()
         {

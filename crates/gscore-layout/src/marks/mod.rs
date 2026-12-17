@@ -80,8 +80,8 @@ pub(crate) struct MeasureMarks {
     /// Whether free time starts here: "Free time" over it (its time signature is in
     /// parentheses). The following free bars repeat neither.
     pub(crate) free_time_starts: bool,
-    /// The fermata over the measure's first note, if any.
-    pub(crate) fermata: Option<Fermata>,
+    /// The fermatas, each with when its beat starts in the measure (whole notes).
+    pub(crate) fermatas: Vec<(Fermata, gscore_model::Duration)>,
     /// The bar's jumps and codas (segno, coda, fine, D.C., D.S., to coda), targets first.
     pub(crate) directions: Vec<Direction>,
     /// The feel, written where it changes (and at the start unless straight).
@@ -144,12 +144,13 @@ pub(crate) fn plan(
     measures: &[Arc<MeasureLayout>],
     track: gscore_model::TrackIndex,
     staff: gscore_model::StaffIndex,
+    tempo_before: Option<u32>,
 ) -> Vec<MeasureMarks> {
     let brackets = ending_brackets(song);
     let sounds = song.sound_entries(track);
     // The sound in force: the track's own at the start.
     let mut sound = 0_usize;
-    let mut tempo = song.tempo();
+    let mut tempo = tempo_before.unwrap_or_else(|| song.tempo());
     let mut dynamic = Dynamic::DEFAULT;
     let mut previous_feel = Feel::None;
     let mut previous_free = false;
@@ -181,7 +182,7 @@ pub(crate) fn plan(
                 double_bar: song.double_bar(index).unwrap_or(false),
                 free_time: song.free_time(index).unwrap_or(false),
                 free_time_starts: false,
-                fermata: song.fermata(index),
+                fermatas: song.fermatas(index),
                 directions: song.directions(index),
                 beat_effects: measure.has_beat_effects(),
                 lane_ornaments: measure.has_lane_ornaments(),
@@ -338,7 +339,7 @@ impl Rows {
             beat_text: marks
                 .iter()
                 .any(|m| m.beat_text || !m.sound_switches.is_empty()),
-            fermata: marks.iter().any(|m| m.fermata.is_some()),
+            fermata: marks.iter().any(|m| !m.fermatas.is_empty()),
             endings: system && marks.iter().any(|m| m.ending.is_some()),
             directions: system && marks.iter().any(|m| !m.directions.is_empty()),
             tempo: system && marks.iter().any(MeasureMarks::has_tempo),
@@ -584,8 +585,15 @@ pub(crate) fn draw(
         };
         chord::draw(x, rows.chord_bottom(top), diagram, ops);
     }
-    if let Some(fermata) = marks.fermata {
-        let x = xs.first().copied().unwrap_or(placed.content);
+    for &(fermata, at) in &marks.fermatas {
+        // Over the column of the beat it stands on.
+        let x = placed
+            .layout
+            .column_at(at)
+            .and_then(|column| xs.get(column))
+            .or_else(|| xs.first())
+            .copied()
+            .unwrap_or(placed.content);
         let glyph = Glyph::Fermata(fermata);
         let bbox = ctx.fonts.music.bbox(glyph);
         ops.push(DrawOp::Glyph {
@@ -769,8 +777,11 @@ fn dynamic_baseline(
             if tops.show_tab {
                 y
             } else {
-                // Without a tab, the P.M. and let ring rows are under the notation staff.
-                y + layout.under_staff_lanes(false) as f32 * TAB_LANE_GAP
+                // Without a tab, the P.M. and let ring rows are under the notation staff
+                // (moved down past low notes): the dynamic goes under them.
+                let lanes = layout.under_staff_lanes(false) as f32 * TAB_LANE_GAP;
+                let past_lanes = bottom + tops.under_drop + lanes + DYNAMIC_BELOW_STAFF;
+                (y + lanes).max(past_lanes)
             }
         }
         None => {

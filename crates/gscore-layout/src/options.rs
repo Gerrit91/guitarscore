@@ -33,6 +33,9 @@ pub struct LayoutOptions {
     pub fret_bold: bool,
     /// Font size of measure numbers.
     pub measure_number_size: f32,
+    /// Added to a measure's displayed number (1-based within this layout). An excerpt
+    /// of bars `start..=end` sets it to `start` so the numbers are the song's own.
+    pub measure_number_offset: usize,
     /// Horizontal spacing of beats.
     pub spacing: Spacing,
     /// Space between two systems (from the bottom of one staff to the top of the next).
@@ -57,10 +60,17 @@ pub struct LayoutOptions {
     /// Write a run of bars where every shown staff rests as one multi-bar rest (a thick
     /// bar with the number of bars above it).
     pub multi_bar_rests: bool,
+    /// Draw the header block atop the first page (title, credits, tunings, tempo). Off
+    /// for a bare excerpt of a few bars (the diff's bar previews).
+    pub header: bool,
     /// A bar never folded into a multi-bar rest: the app passes an empty bar the user just
     /// added while the cursor is in it, so it stays visible and can be filled. `None` for
     /// printing and for anything that only shows the score.
     pub editing_measure: Option<gscore_model::MeasureIndex>,
+    /// The tempo in force before the first bar laid out, for an excerpt of a song (the
+    /// bar previews): a tempo change on its first bar is then marked as a change. `None`
+    /// starts from the song's tempo, which is not marked (Guitar Pro does not either).
+    pub tempo_before: Option<u32>,
 }
 
 /// With several tracks shown, what happens to a track's staves in a system where it has
@@ -170,6 +180,7 @@ impl LayoutOptions {
             multi_bar_rests: false,
             // Which bar the cursor is in changes no measure's layout.
             editing_measure: None,
+            tempo_before: None,
             ..self.clone()
         }
     }
@@ -216,6 +227,7 @@ impl Default for LayoutOptions {
             fret_size: 1.5,
             fret_bold: false,
             measure_number_size: 1.1,
+            measure_number_offset: 0,
             spacing: Spacing::default(),
             system_gap: 6.0,
             notation: true,
@@ -225,7 +237,9 @@ impl Default for LayoutOptions {
             ignore_bars_per_system: false,
             track_staves: Vec::new(),
             multi_bar_rests: false,
+            header: true,
             editing_measure: None,
+            tempo_before: None,
         }
     }
 }

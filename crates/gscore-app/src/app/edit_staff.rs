@@ -68,6 +68,8 @@ pub(super) struct StaffState {
     pub(super) bars: u8,
     pub(super) feel: Feel,
     pub(super) fermata: Option<Fermata>,
+    /// Where in the bar the fermata goes: the cursor's beat (whole notes in).
+    pub(super) fermata_at: gscore_model::Duration,
     /// The bar's jumps and codas.
     pub(super) directions: Vec<Direction>,
     /// The signs other bars of the song carry (what a jump can go to).
@@ -102,6 +104,7 @@ impl Default for StaffState {
             bars: 4,
             feel: Feel::None,
             fermata: None,
+            fermata_at: gscore_model::Duration::ZERO,
             directions: Vec::new(),
             directions_elsewhere: Vec::new(),
             taps: Vec::new(),
@@ -166,6 +169,7 @@ impl StaffState {
         self.bars = snapshot.bars_per_system.unwrap_or(4);
         self.feel = snapshot.feel;
         self.fermata = snapshot.fermata;
+        self.fermata_at = snapshot.fermata_at;
         self.directions.clone_from(&snapshot.directions);
         self.directions_elsewhere
             .clone_from(&snapshot.directions_elsewhere);
@@ -306,6 +310,7 @@ impl StaffState {
             },
             Dialog::Fermata => Command::SetFermata {
                 measure: target.measure,
+                at: self.fermata_at,
                 fermata: self.fermata,
             },
             Dialog::Directions => Command::SetDirections {

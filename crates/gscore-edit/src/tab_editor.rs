@@ -558,7 +558,9 @@ impl TabEditor {
             | ActionId::TogglePickSlideDown
             | ActionId::TogglePickSlideUp
             | ActionId::TrillOther
-            | ActionId::TremoloOther => Ok(Outcome::Nothing),
+            | ActionId::TremoloOther
+            | ActionId::PreviousChange
+            | ActionId::NextChange => Ok(Outcome::Nothing),
         }
     }
 

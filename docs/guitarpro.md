@@ -24,6 +24,12 @@ Not taken over: upstream's CLI, web server, benches, test files, and the library
 GuitarScore does not use (`analysis`, `convert`, the optimized/MusicXML/MNX/MuseScore
 models; about 21k of 32k lines).
 
+## Changes by GuitarScore
+
+- 2026-12-16 (M29): derived `PartialEq` on the model structs/enums (display/logic neutral)
+  so the three-way merge can compare track, bar, beat and header values; no reader or
+  writer behaviour changed.
+
 ## History
 
 1. 2026-11-01: vendored unchanged as `vendor/guitarpro` to fix the GP7 tuning bug.
@@ -530,3 +536,12 @@ Code comments mark changed spots with "GuitarScore". Each fix could be offered u
     refusing the export. Tests: `own_string_tests`, `trill_tests`, `crash_tests`, and
     `gscore-io`'s `test_gp5_exports.rs` (every test song exports to GP5 and reads back with
     every beat).
+
+58. A file's own RSE sound label is kept (`src/io/gpif_export/mod.rs`, 2026-12-17). The
+    repair for a bare sound an older GuitarScore build wrote treated any single sound with
+    only a path and patch (no pickups or effect chain) as generated and rewrote it from the
+    program's preset, changing a drum file's own `<Label>` "Drum Kit" to "000 Drum Kit".
+    It now completes a bare sound only when its `<Label>` is missing or equals the preset's
+    label (and there is one sound), so a file's own sound is written back verbatim. Tests:
+    `a_sounds_element_with_a_label_of_its_own_is_kept_whole`,
+    `a_bare_generated_sound_is_completed`.

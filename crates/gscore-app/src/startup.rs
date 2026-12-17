@@ -18,13 +18,42 @@ use crate::{GuitarScoreApp, Settings, SettingsStore};
 /// filter (`gscore*=info`) does not cover.
 pub const LOG_TARGET: &str = "gscore_app";
 
-/// What the command line asked for (M26). `guitarscore [FILE] [--control [ADDR]]`.
+/// What the command line asked for (M26). `guitarscore [FILE] [--control [ADDR]]`, or
+/// `guitarscore --diff OLD NEW [--labels A B]` (also as two files) to compare two songs.
 #[derive(Debug, Default)]
 pub struct CommandLine {
     /// The song to open, if one was named.
     pub file: Option<PathBuf>,
+    /// The two songs to compare, when a diff was asked for.
+    pub diff: Option<DiffAsked>,
+    /// The three songs (and output) to merge, when a merge was asked for.
+    pub merge: Option<MergeAsked>,
     /// The automation channel, when `--control` asked for one.
     pub automation: Option<AutomationAsked>,
+}
+
+/// A merge requested on the command line: base, mine, theirs and the output path.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MergeAsked {
+    /// The common base song.
+    pub base: PathBuf,
+    /// Our song (conflicts keep its side).
+    pub mine: PathBuf,
+    /// Their song.
+    pub theirs: PathBuf,
+    /// Where the merged file is written.
+    pub output: PathBuf,
+}
+
+/// A diff requested on the command line: two files and their optional labels.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DiffAsked {
+    /// The old song.
+    pub old: PathBuf,
+    /// The new song.
+    pub new: PathBuf,
+    /// The labels to show for them, when `--labels A B` was given.
+    pub labels: Option<(String, String)>,
 }
 
 /// The automation channel's command-line options.
@@ -47,9 +76,24 @@ pub struct AutomationAsked {
     after_help = "The automation channel is a development tool; release builds do not listen."
 )]
 struct CliArgs {
-    /// The Guitar Pro file to open
+    /// The Guitar Pro file to open, or two files to compare (`OLD NEW`)
     #[arg(value_name = "FILE")]
-    file: Option<PathBuf>,
+    files: Vec<PathBuf>,
+    /// Compare two songs in a read-only diff tab
+    #[arg(long, value_names = ["OLD", "NEW"], num_args = 2)]
+    diff: Option<Vec<PathBuf>>,
+    /// Labels shown for the old and new songs of a diff
+    #[arg(long, value_names = ["OLD", "NEW"], num_args = 2)]
+    labels: Option<Vec<String>>,
+    /// Three-way merge BASE MINE THEIRS in a merge tab
+    #[arg(long, value_names = ["BASE", "MINE", "THEIRS"], num_args = 3)]
+    merge: Option<Vec<PathBuf>>,
+    /// TortoiseSVN Merge Tool's BASE THEIRS MINE MERGED in a merge tab
+    #[arg(long = "merge-tool", value_names = ["BASE", "THEIRS", "MINE", "MERGED"], num_args = 4)]
+    merge_tool: Option<Vec<PathBuf>>,
+    /// Where --merge writes the merged song (default: MINE)
+    #[arg(short = 'o', long, value_name = "OUT")]
+    output: Option<PathBuf>,
     /// Start the automation channel (development builds only), optionally at ADDR
     #[arg(long, value_name = "ADDR", num_args = 0..=1, default_missing_value = "")]
     control: Option<String>,
@@ -94,7 +138,12 @@ fn program_and(
 impl CommandLine {
     fn from_cli(cli: CliArgs) -> Result<Self, String> {
         let CliArgs {
-            mut file,
+            mut files,
+            diff,
+            labels,
+            merge,
+            merge_tool,
+            output,
             control,
             control_token,
             control_file,
@@ -105,22 +154,117 @@ impl CommandLine {
             && !value.is_empty()
             && value.parse::<std::net::SocketAddr>().is_err()
         {
-            if file.is_some() {
+            if !files.is_empty() || diff.is_some() {
                 return Err("--control needs an address such as 127.0.0.1:4317".to_owned());
             }
-            file = Some(PathBuf::from(value));
+            files.push(PathBuf::from(value));
             // `--control` itself was given: the default address.
             address = Some(String::new());
         }
         if address.is_none() && (control_token.is_some() || control_file.is_some()) {
             return Err("--control-token and --control-file need --control".to_owned());
         }
+        let labels = match labels {
+            Some(pair) if pair.len() == 2 => {
+                let mut pair = pair.into_iter();
+                match (pair.next(), pair.next()) {
+                    (Some(old), Some(new)) => Some((old, new)),
+                    _ => None,
+                }
+            }
+            Some(_) => return Err("--labels takes two labels: OLD NEW".to_owned()),
+            None => None,
+        };
+        let pair = match (diff, files.as_slice()) {
+            (Some(pair), []) => match pair.as_slice() {
+                [old, new] => Some((old.clone(), new.clone())),
+                _ => return Err("--diff takes two files: OLD NEW".to_owned()),
+            },
+            (Some(_), _) => {
+                return Err("--diff takes two files; do not also name a file or --diff".to_owned());
+            }
+            (None, [old, new]) => Some((old.clone(), new.clone())),
+            (None, files) if files.len() > 2 => {
+                return Err("too many files: name one file, or two to compare".to_owned());
+            }
+            (None, _) => None,
+        };
+        if labels.is_some() && pair.is_none() {
+            return Err("--labels needs two files to compare (or --diff OLD NEW)".to_owned());
+        }
+        let mut diff = pair.map(|(old, new)| DiffAsked { old, new, labels });
+        let merge = match (merge, merge_tool) {
+            (Some(_), Some(_)) => {
+                return Err("give --merge or --merge-tool, not both".to_owned());
+            }
+            (Some(triple), None) => match triple.as_slice() {
+                [base, mine, theirs] => {
+                    if !files.is_empty() || diff.is_some() {
+                        return Err(
+                            "--merge takes BASE MINE THEIRS; do not also name other files"
+                                .to_owned(),
+                        );
+                    }
+                    Some(MergeAsked {
+                        base: base.clone(),
+                        mine: mine.clone(),
+                        theirs: theirs.clone(),
+                        output: output.clone().unwrap_or_else(|| mine.clone()),
+                    })
+                }
+                _ => return Err("--merge takes BASE MINE THEIRS".to_owned()),
+            },
+            (None, Some(quad)) => match quad.as_slice() {
+                [base, theirs, mine, merged] => {
+                    if !files.is_empty() || diff.is_some() {
+                        return Err(
+                            "--merge-tool takes BASE THEIRS MINE MERGED; do not also name other files"
+                                .to_owned(),
+                        );
+                    }
+                    if output.is_some() {
+                        return Err(
+                            "--merge-tool takes the merged path as its fourth argument".to_owned()
+                        );
+                    }
+                    Some(MergeAsked {
+                        base: base.clone(),
+                        mine: mine.clone(),
+                        theirs: theirs.clone(),
+                        output: merged.clone(),
+                    })
+                }
+                _ => return Err("--merge-tool takes BASE THEIRS MINE MERGED".to_owned()),
+            },
+            (None, None) => {
+                if output.is_some() {
+                    return Err("--output needs --merge".to_owned());
+                }
+                None
+            }
+        };
+        if merge.is_some() {
+            if !files.is_empty() {
+                return Err("--merge cannot be combined with a file to open".to_owned());
+            }
+            diff = None;
+        }
+        let file = if diff.is_none() && merge.is_none() {
+            files.pop()
+        } else {
+            None
+        };
         let automation = address.map(|addr| AutomationAsked {
             addr: (!addr.is_empty()).then_some(addr),
             token: control_token,
             connection_file: control_file,
         });
-        Ok(CommandLine { file, automation })
+        Ok(CommandLine {
+            file,
+            diff,
+            merge,
+            automation,
+        })
     }
 }
 
@@ -293,22 +437,28 @@ impl Automation {
 #[derive(Debug)]
 pub struct Startup {
     file: Option<PathBuf>,
+    diff: Option<DiffAsked>,
+    merge: Option<MergeAsked>,
     settings_store: SettingsStore,
     settings: Settings,
     problem: Option<String>,
 }
 
 impl Startup {
-    /// Prepares the app's state from what [`load_settings`] read and the file named on the
-    /// command line.
+    /// Prepares the app's state from what [`load_settings`] read and the file (or diff or
+    /// merge) named on the command line.
     pub fn new(
         file: Option<PathBuf>,
+        diff: Option<DiffAsked>,
+        merge: Option<MergeAsked>,
         settings_store: SettingsStore,
         settings: Settings,
         problem: Option<String>,
     ) -> Self {
         Self {
             file,
+            diff,
+            merge,
             settings_store,
             settings,
             problem,
@@ -324,6 +474,8 @@ impl Startup {
     pub fn build(self, ctx: &egui::Context) -> GuitarScoreApp {
         let Startup {
             file,
+            diff,
+            merge,
             settings_store,
             settings,
             problem,
@@ -349,9 +501,23 @@ impl Startup {
             settings.soundfont_path.clone(),
             settings.midi_port.clone(),
         );
-        let mut app = GuitarScoreApp::with_settings(
+        let requests = crate::app::StartupRequests {
+            diff: diff.map(|asked| crate::app::DiffRequest {
+                old: asked.old,
+                new: asked.new,
+                labels: asked.labels,
+            }),
+            merge: merge.map(|asked| crate::app::MergeRequest {
+                base: asked.base,
+                mine: asked.mine,
+                theirs: asked.theirs,
+                output: asked.output,
+            }),
+        };
+        let mut app = GuitarScoreApp::with_settings_and_diff(
             ctx,
             file,
+            requests,
             keymap,
             recovery,
             settings,
@@ -563,8 +729,68 @@ mod tests {
     fn bad_arguments_are_refused() {
         assert!(parse(&["--control-token", "x"]).is_err());
         assert!(parse(&["--bogus"]).is_err());
-        assert!(parse(&["one.gp", "two.gp"]).is_err());
+        assert!(parse(&["one.gp", "two.gp", "three.gp"]).is_err());
+        assert!(parse(&["--labels", "a", "b"]).is_err());
+        assert!(parse(&["--diff", "one.gp", "two.gp", "three.gp"]).is_err());
+        assert!(parse(&["--diff", "one.gp", "two.gp", "extra.gp"]).is_err());
+        assert!(parse(&["--merge", "a.gp", "b.gp"]).is_err());
+        assert!(parse(&["--merge", "a.gp", "b.gp", "c.gp", "d.gp"]).is_err());
+        assert!(parse(&["--merge", "a.gp", "b.gp", "c.gp", "--diff", "x.gp", "y.gp"]).is_err());
+        assert!(parse(&["--merge-tool", "a.gp", "b.gp", "c.gp"]).is_err());
+        assert!(parse(&["-o", "out.gp"]).is_err());
         assert!(parse(&["--control-token"]).is_err());
+    }
+
+    #[test]
+    fn diff_takes_two_files_and_optional_labels() {
+        let parsed = parse(&["--diff", "old.gp", "new.gp"]).unwrap();
+        assert!(parsed.file.is_none());
+        let diff = parsed.diff.unwrap();
+        assert_eq!(diff.old, Path::new("old.gp"));
+        assert_eq!(diff.new, Path::new("new.gp"));
+        assert!(diff.labels.is_none());
+
+        let parsed = parse(&["--diff", "old.gp", "new.gp", "--labels", "before", "after"]).unwrap();
+        let diff = parsed.diff.unwrap();
+        assert_eq!(diff.labels, Some(("before".to_owned(), "after".to_owned())));
+
+        // TortoiseSVN's parameter form: two files and labels without --diff.
+        let parsed = parse(&["old.gp", "new.gp", "--labels", "base", "mine"]).unwrap();
+        let diff = parsed.diff.unwrap();
+        assert_eq!(diff.old, Path::new("old.gp"));
+        assert_eq!(diff.labels.as_ref().map(|l| l.0.as_str()), Some("base"));
+        assert!(parsed.file.is_none());
+    }
+
+    #[test]
+    fn merge_and_merge_tool_take_their_three_or_four_paths() {
+        let parsed = parse(&["--merge", "base.gp", "mine.gp", "theirs.gp"]).unwrap();
+        let merge = parsed.merge.unwrap();
+        assert_eq!(merge.base, Path::new("base.gp"));
+        assert_eq!(merge.mine, Path::new("mine.gp"));
+        assert_eq!(merge.theirs, Path::new("theirs.gp"));
+        assert_eq!(merge.output, Path::new("mine.gp"));
+        assert!(parsed.file.is_none());
+
+        let parsed =
+            parse(&["--merge", "base.gp", "mine.gp", "theirs.gp", "-o", "out.gp"]).unwrap();
+        let merge = parsed.merge.unwrap();
+        assert_eq!(merge.output, Path::new("out.gp"));
+
+        // TortoiseSVN Merge Tool's order: base, theirs, mine, merged.
+        let parsed = parse(&[
+            "--merge-tool",
+            "base.gp",
+            "theirs.gp",
+            "mine.gp",
+            "merged.gp",
+        ])
+        .unwrap();
+        let merge = parsed.merge.unwrap();
+        assert_eq!(merge.base, Path::new("base.gp"));
+        assert_eq!(merge.theirs, Path::new("theirs.gp"));
+        assert_eq!(merge.mine, Path::new("mine.gp"));
+        assert_eq!(merge.output, Path::new("merged.gp"));
     }
 
     #[test]

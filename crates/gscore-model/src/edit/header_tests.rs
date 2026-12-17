@@ -370,33 +370,72 @@ fn a_fermata_is_set_and_undone() {
         vec![measure((4, 4), vec![]), measure((4, 4), vec![])],
     )]))
     .unwrap();
+    let start = crate::Duration::ZERO;
     let before = song.clone();
     let change = song
-        .set_fermata(MeasureIndex::new(1), Some(crate::Fermata::Long))
+        .set_fermata(MeasureIndex::new(1), start, Some(crate::Fermata::Long))
         .unwrap();
     assert_eq!(
-        song.fermata(MeasureIndex::new(1)),
+        song.fermata_at(MeasureIndex::new(1), start),
         Some(crate::Fermata::Long)
     );
     song.revert(&change).unwrap();
     assert_unchanged(&before, &song);
 
     let change = song
-        .set_fermata(MeasureIndex::new(0), Some(crate::Fermata::Short))
+        .set_fermata(MeasureIndex::new(0), start, Some(crate::Fermata::Short))
         .unwrap();
-    let remove = song.set_fermata(MeasureIndex::new(0), None).unwrap();
-    assert_eq!(song.fermata(MeasureIndex::new(0)), None);
+    let remove = song.set_fermata(MeasureIndex::new(0), start, None).unwrap();
+    assert!(song.fermatas(MeasureIndex::new(0)).is_empty());
     song.revert(&remove).unwrap();
     assert_eq!(
-        song.fermata(MeasureIndex::new(0)),
+        song.fermata_at(MeasureIndex::new(0), start),
         Some(crate::Fermata::Short)
     );
     song.revert(&change).unwrap();
     assert_unchanged(&before, &song);
     assert!(
-        song.set_fermata(MeasureIndex::new(9), Some(crate::Fermata::Medium))
+        song.set_fermata(MeasureIndex::new(9), start, Some(crate::Fermata::Medium))
             .is_err()
     );
+}
+
+#[test]
+fn a_bar_holds_a_fermata_on_each_of_several_beats() {
+    let mut song = from_gp(test_song(vec![track(
+        "Guitar",
+        GUITAR_6,
+        vec![measure((4, 4), vec![])],
+    )]))
+    .unwrap();
+    let bar = MeasureIndex::new(0);
+    let last = crate::Duration::new(3, 4).unwrap();
+    let _ = song
+        .set_fermata(bar, last, Some(crate::Fermata::Long))
+        .unwrap();
+    let _ = song
+        .set_fermata(bar, crate::Duration::ZERO, Some(crate::Fermata::Short))
+        .unwrap();
+    assert_eq!(
+        song.fermatas(bar),
+        vec![
+            (crate::Fermata::Short, crate::Duration::ZERO),
+            (crate::Fermata::Long, last)
+        ]
+    );
+    // Guitar Pro counts the offset in quarter notes: the fourth beat is "3/1".
+    let offsets: Vec<&str> = song.inner().measure_headers[0]
+        .fermatas
+        .iter()
+        .map(|(_, offset, _)| offset.as_str())
+        .collect();
+    assert_eq!(offsets, ["0/1", "3/1"]);
+    // Clearing one keeps the other; setting one again replaces it.
+    let _ = song.set_fermata(bar, crate::Duration::ZERO, None).unwrap();
+    let _ = song
+        .set_fermata(bar, last, Some(crate::Fermata::Medium))
+        .unwrap();
+    assert_eq!(song.fermatas(bar), vec![(crate::Fermata::Medium, last)]);
 }
 
 #[test]
@@ -898,4 +937,51 @@ fn a_time_signature_set_here_leaves_the_following_bar_alone() {
     assert_eq!(signature(&song, 1), 4, "the next bar keeps its signature");
     song.revert(&change).unwrap();
     assert_eq!(signature(&song, 0), 4);
+}
+
+#[test]
+fn clearing_a_note_clears_the_notes_tied_to_it_across_the_barline() {
+    let mut song = bars(2);
+    let string = StringNumber::new(1).unwrap();
+    let other = StringNumber::new(2).unwrap();
+    let fret = |value| crate::Fret::new(value).unwrap();
+    // A note on beat 2 held into the next bar (beats 3, 4 and the next bar's 1 tied), a
+    // chord note on another string in between, and a new note after the tie.
+    let _ = song.set_note(at_measure(0, 1), string, fret(3)).unwrap();
+    let _ = song.set_note(at_measure(0, 2), other, fret(5)).unwrap();
+    let _ = song.set_note_tie(at_measure(1, 0), string, true).unwrap();
+    let _ = song.set_note(at_measure(1, 2), string, fret(7)).unwrap();
+    let before = song.clone();
+    let tied = |song: &Song, position: BeatPosition| {
+        song.beat(position)
+            .unwrap()
+            .notes()
+            .any(|note| note.string().ok() == Some(string))
+    };
+    assert!(tied(&song, at_measure(0, 3)) && tied(&song, at_measure(1, 0)));
+
+    let change = song.clear_note_and_ties(at_measure(0, 1), string).unwrap();
+    for position in [
+        at_measure(0, 1),
+        at_measure(0, 2),
+        at_measure(0, 3),
+        at_measure(1, 0),
+    ] {
+        assert!(
+            !tied(&song, position),
+            "{position} still plays the held note"
+        );
+    }
+    // The other string's note and the note after the tie stay.
+    assert!(
+        song.beat(at_measure(0, 2))
+            .unwrap()
+            .notes()
+            .any(|note| note.string().ok() == Some(other))
+    );
+    assert!(tied(&song, at_measure(1, 2)));
+    assert_eq!(song.beat(at_measure(1, 0)).unwrap().kind(), BeatKind::Rest);
+    // One undo brings the whole tie back.
+    song.revert(&change).unwrap();
+    assert_unchanged(&before, &song);
 }

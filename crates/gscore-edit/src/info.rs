@@ -348,6 +348,14 @@ const FERMATA: ParamInfo = ParamInfo {
     help: "none, very_short, short, medium, long or very_long",
 };
 
+const FERMATA_AT: ParamInfo = ParamInfo {
+    name: "at",
+    required: false,
+    default: Some("0"),
+    help: "Where in the measure the fermata stands, from its start in whole notes (0, 1/4, \
+           3/4, ...): over the beat starting there",
+};
+
 const EFFECT: ParamInfo = ParamInfo {
     name: "effect",
     required: true,
@@ -1060,6 +1068,13 @@ pub(crate) const SET_LYRIC_LINE: CommandInfo = CommandInfo {
         },
         MEASURE,
         TEXT,
+        ParamInfo {
+            name: "track",
+            required: false,
+            default: Some("the lyric track"),
+            help: "Track, 1-based (every track has its own lyrics); without it the track \
+                   GP3-5 files carry lyrics on",
+        },
     ],
 };
 
@@ -1276,8 +1291,8 @@ pub(crate) const SET_FERMATA: CommandInfo = CommandInfo {
     id: "set_fermata",
     aliases: &["set_fermatas"],
     label: "Set a fermata",
-    help: "Puts a fermata of the chosen length on the measure, or removes it.",
-    params: &[MEASURE, FERMATA],
+    help: "Puts a fermata of the chosen length over a beat of the measure, or removes it.",
+    params: &[MEASURE, FERMATA_AT, FERMATA],
 };
 
 pub(crate) const SET_CLEF: CommandInfo = CommandInfo {

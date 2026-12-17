@@ -1257,6 +1257,21 @@ fn bare_sound(sounds: &str, sound: &gm_sounds::GmSound) -> bool {
         && !sounds.contains("<Pickups>")
         && sounds.contains(&format!("<Path>{}</Path>", sound.path))
         && sounds.contains(&format!("<SoundbankPatch>{}</SoundbankPatch>", sound.patch))
+        && sound_spans(sounds).len() == 1
+        && bare_label_matches(sounds, sound)
+}
+
+/// Whether the sound's `<Label>` (if it has one) is the label of `sound`'s preset, as an
+/// older GuitarScore build wrote it. A file with a label of its own (Guitar Pro's drum kit
+/// says "Drum Kit", not "000 Drum Kit") is the file's sound and is kept verbatim.
+fn bare_label_matches(sounds: &str, sound: &gm_sounds::GmSound) -> bool {
+    let Some(after) = sounds.split("<Label>").nth(1) else {
+        return true;
+    };
+    let Some(text) = after.split("</Label>").next() else {
+        return false;
+    };
+    text.replace("<![CDATA[", "").replace("]]>", "").trim() == sound.label
 }
 
 /// The `<Sounds>` element Guitar Pro writes for `sound`: the preset plus the pickups and

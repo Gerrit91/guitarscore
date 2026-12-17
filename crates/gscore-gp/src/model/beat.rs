@@ -65,7 +65,7 @@ impl BeatStroke {
 }
 
 /// A voice contains multiple beats
-#[derive(serde::Serialize, serde::Deserialize, Debug, Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq)]
 pub struct Voice {
     pub measure_index: i16,
     pub beats: Vec<Beat>,

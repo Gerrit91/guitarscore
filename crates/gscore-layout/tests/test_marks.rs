@@ -129,7 +129,11 @@ fn a_feel_is_written_where_it_changes() {
 fn a_fermata_is_drawn_above_the_measure() {
     let mut song = testing::song(&[testing::GUITAR_6], 2).unwrap();
     let _ = song
-        .set_fermata(MeasureIndex::new(0), Some(Fermata::Long))
+        .set_fermata(
+            MeasureIndex::new(0),
+            gscore_model::Duration::ZERO,
+            Some(Fermata::Long),
+        )
         .unwrap();
     let laid_out = layout(&song);
     assert_eq!(glyph_count(&laid_out, Glyph::Fermata(Fermata::Long)), 1);
@@ -146,6 +150,63 @@ fn a_fermata_is_drawn_above_the_measure() {
         })
         .expect("the fermata glyph");
     assert!(y < laid_out.places.systems[0].top);
+}
+
+/// Where each fermata of the laid-out song is drawn, left to right.
+fn fermata_xs(laid_out: &Layout) -> Vec<f32> {
+    let mut xs: Vec<f32> = laid_out
+        .ops
+        .iter()
+        .filter_map(|op| match op {
+            DrawOp::Glyph {
+                glyph: Glyph::Fermata(_),
+                at,
+                ..
+            } => Some(at.x),
+            _ => None,
+        })
+        .collect();
+    xs.sort_by(f32::total_cmp);
+    xs
+}
+
+#[test]
+fn a_fermata_stands_over_its_own_beat() {
+    // Four quarter notes: a fermata on the fourth beat stands over it, not over the first.
+    let bar = MeasureIndex::new(0);
+    let quarter = |n| gscore_model::Duration::new(n, 4).unwrap();
+    let note = [testing::TestNote::new(1, 3)];
+    let four = || testing::song_with_notes(&[(4, &note), (4, &note), (4, &note), (4, &note)]);
+    let mut first = four().unwrap();
+    let _ = first
+        .set_fermata(bar, gscore_model::Duration::ZERO, Some(Fermata::Medium))
+        .unwrap();
+    let mut last = four().unwrap();
+    let _ = last
+        .set_fermata(bar, quarter(3), Some(Fermata::Medium))
+        .unwrap();
+    let (first_x, last_x) = (fermata_xs(&layout(&first)), fermata_xs(&layout(&last)));
+    assert_eq!((first_x.len(), last_x.len()), (1, 1));
+    // One over each beat: evenly spaced, the fourth beat's where the single one stood.
+    let mut each = four().unwrap();
+    for beat in 0..4 {
+        let _ = each
+            .set_fermata(bar, quarter(beat), Some(Fermata::Medium))
+            .unwrap();
+    }
+    let xs = fermata_xs(&layout(&each));
+    assert_eq!(xs.len(), 4);
+    let steps: Vec<f32> = xs.windows(2).map(|pair| pair[1] - pair[0]).collect();
+    assert!(steps.iter().all(|&step| step > 1.0), "{xs:?}");
+    assert!((xs[0] - first_x[0]).abs() < 0.01, "{xs:?} vs {first_x:?}");
+    assert!((xs[3] - last_x[0]).abs() < 0.01, "{xs:?} vs {last_x:?}");
+    // Both at once: two fermatas in the bar, one over each beat.
+    let _ = last
+        .set_fermata(bar, gscore_model::Duration::ZERO, Some(Fermata::Short))
+        .unwrap();
+    let both = fermata_xs(&layout(&last));
+    assert_eq!(both.len(), 2);
+    assert!((both[0] - first_x[0]).abs() < 0.5 && (both[1] - last_x[0]).abs() < 0.5);
 }
 
 #[test]

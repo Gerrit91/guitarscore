@@ -11208,3 +11208,301 @@ keeps title, artist and notices through a GP7 save.
   is a console binary with no `gscore-win-console` dependency. Wording and beat names await
   the maintainer's review of the goldens; steps 2 (app diff/TortoiseSVN) and 3 (merge)
   remain.
+
+## 2026-12-16 — M29 step 2: diff in the app (branch `m29-step2`)
+
+- `guitarscore --diff OLD NEW [--labels A B]` (and `guitarscore OLD NEW [--labels A B]`
+  for TortoiseSVN) opens a read-only diff tab. Both files are read and diffed off the UI
+  thread (`Tasks::diff`: `gscore_model::diff` + `gscore_sound_state::sound_diff`); a
+  read error shows a notice and opens no tab. The tab's `Document` is `Document::read_only`
+  (no journal, not reopened/recent, never dirty); edit, save, playback and recovery paths
+  ignore or refuse a diff tab, and closing it never asks.
+- The diff view is a new `gscore-app/src/app/diff/` module: header with labels, read-only
+  badge, summary and Previous/Next change buttons (shortcuts from the keymap); aligned song
+  grid from `SongDiff::bars` with old/new rows per matched track, added/removed track single
+  rows, gaps for inserted/removed bars on the missing side, status colours (same track
+  colour, changed amber-yellow, inserted green, removed red), ruler with new and old bar
+  numbers, clickable columns/rows and accessible labels; chosen-bar preview lays out a
+  one-bar song per side with `gscore-layout` (compact tablature, header cropped), highlights
+  changed beats/whole-bar rhythm changes, lists beat/note and bar-header changes in words,
+  and says when a side has no bar or track; right-hand sound panel lists per-track Guitar
+  Pro fields, sound switches, `SoundDiff` fields and block changes by slot with knob names,
+  added/removed tones, unreadable blocks, mixer buses and master chain.
+- `gscore-edit` gains `previous_change` / `next_change` (`ActionId`, `ACTIONS`, default
+  keymap `Shift+F8` / `F8`), handled in a diff tab (wrapping) and harmless elsewhere.
+- Docs (subagent worktree, merged): `docs/diff.md` has Diff in the app, TortoiseSVN Diff
+  Viewer setup on Windows (`.gp` extension, `%base %mine --labels %bname %yname`, registry
+  keys, owner/console and `gscore-win-console` notes) and `git difftool` setup (app and
+  text tool, `trustExitCode` vs `diff.gscore.trustExitCode`, `-d` unsupported);
+  `docs/parity.md` and `docs/usage.md` updated with the app diff and keys.
+- Tests: startup parsing (`--diff`, labels, two files, errors), diff state next/previous
+  wrapping, grid bar titles/colours, `gscore-app/tests/test_diff.rs` headless tests (open a
+  changed+inserted+removed+sound pair from `multi_staff.gp`, read-only guard, F8/Shift+F8
+  change walk and keymap rebind, error notice, column/row clicks, snapshot) and
+  `tests/snapshots/diff_view.png` generated headlessly (1200×800, light theme). `cargo
+  xtask ci` green (fmt, workspace clippy `-D warnings`, workspace tests, layers/wasm).
+- Open: maintainer's visual check of `crates/gscore-app/tests/snapshots/diff_view.png`
+  (and the dark theme if wanted); step 2 milestone box for the visual check left unticked
+  until then. Step 3 (three-way merge) remains.
+
+## 2026-12-16 — M29 step 2 follow-up: change list, context previews, notation switch, Compare with
+
+- Diff view follow-ups (maintainer feedback): right panel now has a **Changes** section
+  listing every bar change (clickable rows, per-track beat/note lines and header changes),
+  song/layout summaries, track changes and clickable sound switches, followed by the
+  Sound differences section. Unchanged grid cells are dimmed (30 % track colour blended
+  into grid background); changed/inserted/removed cells are bright with an outline and a
+  header colour legend.
+- Chosen-bar previews now show one context bar before and after (and context around
+  insertion/removal when the chosen bar is only on one side), with code-diff colours:
+  additions green, removals red, old value of a modification darker red and new value
+  darker green (beat columns plus per-string highlights); the selected measure is
+  outlined. Notation can be switched between Tablature, Standard notation, Slash notation.
+- **File › Compare with…** opens a native dialog (prefilled with the active song's file,
+  browse buttons, Compare) and opens the diff tab without command-line arguments.
+- Tests added: change-list click navigation, notation switch, Compare dialog; snapshot
+  updated (`diff_view.png`).
+
+## 2026-12-16 — M29 step 3: three-way merge (`gscore-model`, `gscore-sound-state`, CLI, app)
+
+- `gscore-model::merge::merge(base, mine, theirs, choices) -> Merge { song, conflicts,
+  track_origins }`: reuses `SongDiff` alignment to plan bars/tracks; keeps mine's Guitar
+  Pro data/layout; merges song fields/headers/track fields/channels field by field, notes
+  without `::GS` block; inserted/removed bars and tracks carried; removed-vs-changed and
+  different simultaneous insertions are conflicts; beat-by-beat measure merge with
+  rhythm-change bar conflicts; choice vector indexed by stable conflict order (Mine
+  default, Theirs resolves). Added `PartialEq` derives on `gscore-gp` model types for
+  comparisons (docs/guitarpro.md). Unit tests 7 pass.
+- `gscore-sound-state::merge`: sound block three-way merge per track as one unit, buses
+  and master chain as units, views/media opaque; unreadable block conflict keeps mine's
+  notes; `merge_all`/`finish_song` re-encode the block. 3 tests pass.
+- `gscore-cli merge BASE MINE THEIRS [-o OUT] [--path P]`: default Mine choices, safe save
+  via `gscore_session::save` (`.bak`, atomic replace, read-back check), stdout conflict
+  list, exits 0 clean / 1 conflicts / 2 error. `tests/test_merge_tools.rs` covers clean
+  merge, conflict + backup, missing input exit 2 and real `git merge` with
+  `merge.gscore.driver` (4 tests pass).
+- App: `guitarscore --merge BASE MINE THEIRS [-o OUT]` and `guitarscore --merge-tool BASE
+  THEIRS MINE MERGED` (TortoiseSVN order); loading/merging runs off the UI thread via
+  `Tasks::merge`; merge tab is read-only (edits/playback blocked, Save routed to
+  `save_merged`), shows merged grid with dimmed track colours and red/orange conflict
+  cells, Conflicts panel with clickable locations and Mine/Theirs buttons + Take my bar,
+  central bar preview with conflict beats highlighted and Take my bar; choices re-merge
+  inside `catch_unwind` and replace the read-only document song; Save writes output via
+  `gscore_session::save` with backup/read-back. `tests/test_merge.rs` 4 tests (clean save,
+  conflict resolution/Take my bar/save backup, read-only, snapshot `merge_view.png`).
+- Docs: `docs/diff.md` three-way merge, git merge driver/mergetool, Subversion/
+  TortoiseSVN setup; `docs/usage.md`, `docs/parity.md`, milestone step 2/3 ticks, devlog.
+- Checks: `cargo xtask ci` green (fmt, workspace clippy `-D warnings`, workspace tests in the
+  CI sandbox, layers including wasm checks); `cargo xtask corpus` on the 6 GP7 test files
+  reports 0 new and 0 known losses. Open: maintainer's whole review of the enhanced diff
+  view, merge view and snapshots (`diff_view.png`, `merge_view.png`, updated File menu
+  snapshots).
+
+## 2026-12-17: a fermata stands over its own beat
+
+- A fermata was a bar's mark: the Fermata tile set it for the bar at offset `0/1`, the
+  score drew it over the bar's first note whatever beat it belonged to, and playback held
+  the bar's end. Now each fermata stands over a beat: the tile puts it over the cursor's
+  beat, the score draws it over that beat's column, playback holds where that beat ends,
+  and a bar may hold several (as in Guitar Pro). Model: `Song::fermatas`, `fermata_at`,
+  `set_fermata(measure, at, …)`, `beat_onset`; command `set_fermata measure=… at=3/4 …`
+  (`at` optional, default 0); `MeasureSpan::holds`.
+- GPIF `<Offset>` is read as quarter notes from the bar's start ("3/1" = the fourth beat
+  of 4/4), as alphaTab reads it; to be confirmed with a GP7-made file.
+
+## 2026-12-17: diff and merge feedback round
+
+- Diff: an inserted or removed bar is one line (**Bar added** / **Bar removed**, counted
+  once) and framed whole in the preview; a bar repeat sign is a change of its own
+  (`BarDiff::simile`, also in the text diff); the sound view groups by place in chain
+  order with knobs old and new and no repeated value tables; a layout change shows the
+  first page old and new (`settings_page::paint_first_page`).
+- Canvas widgets hover one step lighter (`style::on_canvas`): the panels' hover colour
+  was the canvas colour, so hovers on the diff and merge canvas did not show.
+- Merge: conflict details are plain words, never stored Guitar Pro data
+  (`merge::field_label`, `detail_pair`); ticked Mine/Theirs boxes are filled blue
+  (`style::check_box`); "Take … for this bar" removed; sound conflicts show the block's
+  knobs per side; what each side changed folds out under the chosen conflict and names
+  header changes and removed/added bars; a conflict about a whole bar records the bar on
+  each side (`MergeConflict::sides`), so a bar removed on one side shows as removed
+  instead of the next bar.
+- Every conflict can be judged: `MergeConflict::values` holds each side's value in full
+  (`merge/readable.rs`: nested settings as field lines, stored XML as names and texts,
+  lyrics, line layout, MIDI program, whole tracks); the merge view shows them side by
+  side under the checkboxes, bar header values above the bars, line layout with each
+  side's first page. Sound boards: the checkbox in each side's heading, and both sides
+  ring every knob either side turned (a strings conflict showed no knobs on the side that
+  changed no knob).
+- The bars shown side by side in diff and merge mark a tempo change on their first bar
+  (`LayoutOptions::tempo_before`): an excerpt used to start from that bar's tempo, so its
+  own change looked like no change and showed only in the result with its bar before.
+- Lyrics merge as one decision (`merge_lyrics`): the lyric lines as the song reads them,
+  shown with the track that carries them. The beats are compared without their syllables,
+  and the merged song takes the lyric lines, lyric track, GP7 track lyrics and beat
+  syllables from the side the decision took (`copy_lyrics`). Two versions used to make
+  every beat with a new syllable a conflict whose two sides read the same.
+- Line layout conflicts show pages, not bars: a line break conflict (now in words) shows
+  each side's page with that bar framed, bars per line the first page where the sides'
+  lines part (`layout_pages`, `settings_page::paint_page`). The stored GP7 line layout
+  text (`gpif_systems_layout`/`_default`) is no longer a question; export derives it from
+  the breaks. The Conflicts panel fold-out also opens under conflicts without a bar.
+
+## 2026-12-17: merge view review — lyrics per track, layout changes, stable preview track
+
+- Lyrics on every track checked and tested: the layout draws each track's own syllables
+  (`lyrics_are_drawn_for_every_track`), GP7 round-trips two tracks' lyrics
+  (`gp7_files_keep_lyrics_on_several_tracks`), and a GP5 export reports the other tracks'
+  lost lyrics as a format loss (`a_gp5_export_reports_the_lyrics_of_other_tracks_it_cannot_keep`).
+  Model tests cover two tracks' own lines and undo, moving the lyric track when the old
+  one is empty (and synchronizing), and the editor test opens the lyrics dialog on the
+  cursor's track and writes there.
+- Merge lyrics preview: a lyrics conflict now records the first merged bar where the
+  sides' syllables differ (`first_differing_lyric_bar`), keeps the full values above, and
+  shows both sides' bars with their lyrics under them (`conflicting_lyrics_show_each_sides_lines`).
+  Lyrics conflicts no longer count as editable bars for own versions.
+- Layout changes in the merge view: the "Merged by themselves" list now includes the
+  diff's layout, score views, media and file metadata summaries (`summary_detail`,
+  `summary_conflict`), so page setup, bars per line, line breaks and the rest appear as
+  they do in the diff; tested by `layout_changes_are_listed_among_merge_changes_by_themselves`.
+- Non-track conflicts (tempo, section, bar header) always preview the first track instead
+  of whatever was last selected (`selected_track = conflict.track.unwrap_or(0)`); tested by
+  `a_conflict_without_a_track_always_shows_the_first_track`.
+- Docs: `docs/diff.md` merge section says lyrics are decided per track with the bar
+  preview, lists layout/media summaries among automatic merges, and states the first-track
+  rule.
+
+## 2026-12-17: merge view review round two — rows, beats, previews and page changes
+
+- Merge conflicts table: each conflict row has the fold arrow at its left (like the diff's
+  Changes table); clicking it opens the details beneath the row as individual table rows
+  (`change_table::detail_row`), and the fold state belongs to the conflict, not the chosen
+  row. Up/Down just moves the selection; an opened row stays open. Beat decisions show only
+  that beat's change (`side_lines` filters to the conflict's beat; a bar header conflict
+  shows only its header).
+- Conflict text differences are yellow (the open-conflict colour), not orange.
+- Merge bar previews: checkbox first, play and With band right-aligned; more context bars
+  (two bars around lyrics conflicts; one around other bar conflicts; the diff previews show
+  two bars either side too). Bar header conflicts show their rendered bars instead of raw
+  header values; tempo and fermata conflict values render in words ("no tempo change",
+  "no fermata") where they are used.
+- Beat text changes frame the beat text itself (`HighlightTarget::BeatText`) instead of
+  the notes when only the text changed, in the diff and merge previews.
+- Diff layout summary page previews lay out all tracks as printed and show the page where
+  the two versions' lines first differ, framing the differing line; the merge layout
+  previews also cover multi-track layout, systems layout and page setup conflicts.
+- Tests: beat fold-out scope and open row (`a_beat_decision_folds_out_only_that_beats_changes_and_stays_open`),
+  beat text highlights (`a_beat_text_change_frames_the_text_not_the_notes`,
+  `beat_text_has_a_rect_above_the_staff`), readable tempo/fermata conflicts; snapshots
+  regenerated for the merge and diff views.
+
+## 2026-12-17: merge follow-up — direction, Space, note track, highlights, drum program
+
+- A bar or track that only theirs has in a two-way merge from a diff (mine is the diff's
+  new side) is worded as removed in mine, matching the diff: conflict location says
+  "removed in mine"/"added in mine", and the folded changes say **Bar removed** / **Bar
+  added** the same way round.
+- Space toggles the chosen row's folded details in the diff Changes panel and the merge
+  Conflicts table.
+- A conflict that names no track previews the first track with a note in its bar (else the
+  first track), instead of always track 1.
+- Merge preview frames: side previews now frame the conflict's actual bar in the context
+  range (they used measure 0); beat text conflicts in two-way merges also target the text;
+  lyrics conflicts target the lyric syllables in the bar (`HighlightTarget::Lyrics`).
+- Line break conflicts frame the whole line that starts at the bar in the page previews.
+- Changing the MIDI program of a drum track keeps its GP7 drum sound (all kits play the
+  same RSE kit), so a save no longer rewrites the `<Sounds>` label ("Drum Kit" to "000
+  Drum Kit"). Merge track program conflicts name drum kits on drum tracks instead of
+  General MIDI instruments (no more "piano to Hammond organ").
+- Tests: two-way removed bar wording, Space toggles in diff and merge, first track with
+  notes, lyrics and beat text highlight targets, drum program keeps its RSE sound;
+  `merge_line_break` snapshot regenerated.
+
+## 2026-12-17: diff playback cursor, band symbols, compact removed bars, merge edit panels
+
+- Diff playback cursor: `Playback::preview_tick()` exposes the excerpt's tick, and while a
+  diff side plays, `bar_preview::paint` draws the score's playback cursor (bar tint plus
+  gliding beat column) in that side's preview (`PlaybackCursor`, `diff::bar::playback_cursor`);
+  the preview requests repaints while it plays. Snapshot `bar_preview_playback_cursor`.
+- "With band" button: no longer the generic stacked-rows icon; it groups up to three
+  distinct instrument symbols of the side's song (`instrument::song_symbols`,
+  `icons::band_toggle`), widening with the count. Diff and merge snapshots regenerated.
+- Removed-bar preview: the red "Mine removed this bar" box was justified in the scroll
+  area's available height and covered the screen; it now has a fixed 72-point box so the
+  result preview stays visible. Snapshot `merge_removed_bar` added.
+- Lyric conflicts highlight the lyrics in every bar of the preview (context included), not
+  only the conflict's bar (`bar_preview::lyric_rects`).
+- Merge bar edit mode hides the tab strip (Save/tab switching compete with the banner) and
+  the track panel (song title/sounds are not part of the bar's music); `merge_edit`
+  snapshot regenerated.
+- GP7 sound writer: `bare_sound` only repairs a bare sound whose `<Label>` is missing or
+  the preset's own (and only a single sound), so a file's own label ("Drum Kit") is kept
+  instead of being rewritten as "000 Drum Kit"; test
+  `a_sounds_element_with_a_label_of_its_own_is_kept_whole`.
+
+## 2026-12-17: preview contrast, bar numbers, merge cursor, click to seek
+
+- The preview's Play/Stop and "With band" icons sit in ordinary filled button boxes with
+  the normal text colour and a little more padding than the compact toolbar buttons, and
+  turn accent blue with a white icon while playing / when "With band" is on, like the
+  chosen notation switches; unchecked checkboxes in the merge rows have a lighter fill and
+  a visible outline (`style::check_box`).
+- Diff previews number their bars as each version does (new `LayoutOptions::measure_number_offset`,
+  set from the range start in `range_layout`); missing-bar context now shows two bars either
+  side of the gap on that side too, matching the two either side of a selected bar.
+- Merge previews draw the playback cursor too, and clicking a beat in the playing side's
+  preview in the diff or merge view seeks the excerpt there (`Playback::seek_preview`,
+  `bar_preview::Spot` / `spot_tick`); tests for tick mapping and excerpt numbering; snapshots
+  regenerated.
+
+## 2026-12-17: unfolded value conflicts list only the differing lines
+
+- Under an unfolded conflict with full side-by-side values (stored Guitar Pro data, nested
+  settings, lyrics), the detail rows no longer list every line of both sides; `changed_lines`
+  matches identical lines one for one and shows only the lines each side has instead of the
+  other's, so a drum-sound `<Label>` change is two rows, not the whole `<Sounds>` tree.
+  Test: `value_rows_list_only_the_lines_that_differ`.
+
+## 2026-12-17: layout page previews fill the centre and follow the diff zoom
+
+- A diff's layout-change page previews were a fixed 260 points wide and ignored the score
+  zoom. They now take half the centre at 100% (clamped 220–430 points) times the score
+  zoom, inside a scroll area that scrolls both ways when enlarged. Tests:
+  `page_previews_fill_half_the_width_and_follow_the_zoom` and the zoom key in
+  `a_layout_change_shows_the_first_page_old_and_new`; `diff_layout_pages` snapshot
+  regenerated bigger.
+
+## 2026-12-17: layout previews follow a track's own break, not a removed bar's shift
+
+- A layout diff where only a track's own layout changed (e.g. a new line break at bar 91
+  on track 3) previewed every track on its pages: per-track line breaks do not show in
+  the all-track layout, and comparing raw line starts framed a shifted line made by the
+  removed bar 50 (page 15, identical music). `changed_track_layout` now detects a
+  track-only layout change and previews that track alone, labelled with its name;
+  `changed_break` pairs the changed break's bars through the diff's bar alignment and
+  frames that line on both pages (track 3 at bar 91 in the reported files).
+  Tests: `a_tracks_own_line_layout_previews_that_track_at_its_break` and
+  `a_tracks_own_line_layout_change_previews_that_track_at_its_break`.
+
+## 2026-12-17: Layout kind in the merge view, preview frames reach the notes
+
+- Merge conflicts about layout (page setup, multi-track layout, line break, bars per
+  line, track line layout) now say **Layout** in the Conflicts table's Kind column and
+  in the centre heading, as the diff view's Changes panel does; `conflicts.rs` classifies
+  them once (`is_layout_conflict`, `kind_label` takes the conflict).
+- Preview rectangles around lines/bars/beats reach the notes instead of stopping at the
+  staff box: `bar_preview::line_box`/`measure_box` cover all tracks of the line and the
+  ink of their notes (beams, ledger lines, slurs, high/low notes), assigned to the
+  nearest system so neighbouring lines are not included; `ink_extent` includes beams and
+  other note ink too. Used by diff layout page previews and merge layout page previews.
+  Tests: `line_and_beat_boxes_reach_the_notes_outside_the_staff`; merge `Layout` row
+  assertions in the line break and bars-per-line tests. Snapshots `diff_layout_pages`,
+  `diff_removed_bar`, `merge_line_break`, `merge_removed_bar` regenerated.
+
+## 2026-12-17: diff detail tables top-align wrapped rows
+
+- The diff's detail tables (song, layout, track, sound rows) used an `egui::Grid`, which
+  centers every cell vertically in a row: a one-line label beside a wrapped value sat
+  midway down the row. Each cell now gets the row's measured height and top-aligned text,
+  so labels and the first lines of wrapped values line up. Test:
+  `table_rows_align_wrapped_values_at_the_top`; snapshot `diff_view_sound` regenerated
+  (single-line rows stay the same height, their text starts at the top of the row).

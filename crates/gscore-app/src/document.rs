@@ -71,6 +71,17 @@ pub struct Document {
     journal: Option<Journal>,
     /// The journal's error, once reported.
     journal_reported: bool,
+    /// A read-only view (a diff tab's song): never saved, journaled, reopened or edited.
+    read_only: bool,
+    /// A merge tab's result: read-only for editing, but saved to the merge's output file
+    /// and unsaved until it is (closing or quitting asks first).
+    merge_result: bool,
+    /// For a merge result: whether its file is chosen (else the first Save asks where,
+    /// suggesting `path`).
+    merge_output_chosen: bool,
+    /// A bar of a merge being edited for an own version: kept by the merge, never saved
+    /// to a file or on a timer.
+    merge_edit: bool,
 }
 
 impl Document {
@@ -108,6 +119,30 @@ impl Document {
         )
     }
 
+    /// A read-only document holding a diff tab's song: it has no journal, is not reopened
+    /// at the next start, and is never saved.
+    pub fn read_only(path: PathBuf, song: Song, format: FileFormat) -> Self {
+        let mut document = Document::with_editor(
+            path,
+            TabEditor::new(song, TrackIndex::new(0)),
+            format,
+            None,
+            false,
+        );
+        document.read_only = true;
+        document
+    }
+
+    /// A merge tab's merged song, written to `output` by Save. Nothing of it is saved yet:
+    /// until it is, closing the tab or quitting asks first.
+    pub fn merge_result(output: PathBuf, song: Song, output_chosen: bool) -> Self {
+        let mut document = Document::read_only(output, song, FileFormat::Gp);
+        document.merge_result = true;
+        document.merge_output_chosen = output_chosen;
+        document.saved_mark = None;
+        document
+    }
+
     /// A recovered document: `editor` holds the replayed edits (not saved yet).
     /// `reopenable` says whether `path` is a real file to reopen at the next start.
     pub fn recovered(
@@ -142,7 +177,63 @@ impl Document {
             timeline: None,
             journal,
             journal_reported: false,
+            read_only: false,
+            merge_result: false,
+            merge_output_chosen: false,
+            merge_edit: false,
         }
+    }
+
+    /// Whether this is a read-only view (a diff or merge tab's song).
+    pub fn is_read_only(&self) -> bool {
+        self.read_only
+    }
+
+    /// Whether this is a merge tab's result, which Save writes to the merge's output.
+    pub fn is_merge_result(&self) -> bool {
+        self.merge_result
+    }
+
+    /// A bar of a merge, editable, for an own version: like [`Document::unsaved`], but the
+    /// merge keeps it, so it is never saved to a file or on a timer.
+    pub fn merge_edit(path: PathBuf, song: Song, format: FileFormat) -> Self {
+        let mut document = Document::unsaved(path, song, format);
+        document.merge_edit = true;
+        document
+    }
+
+    /// Whether this is a bar of a merge being edited ([`Document::merge_edit`]).
+    pub fn is_merge_edit(&self) -> bool {
+        self.merge_edit
+    }
+
+    /// Whether this merge result's file is chosen: Save writes it without asking.
+    pub fn merge_output_chosen(&self) -> bool {
+        self.merge_result && self.merge_output_chosen
+    }
+
+    /// Whether Save may write this document: every editable one, and a merge result.
+    pub fn may_save(&self) -> bool {
+        !self.read_only || self.merge_result
+    }
+
+    /// Replaces the song of a read-only view (a merge tab after a conflict choice),
+    /// dropping its cached layout/grid/timeline.
+    pub fn replace_read_only_song(&mut self, song: Song) {
+        if !self.read_only {
+            return;
+        }
+        self.editor = TabEditor::new(song, TrackIndex::new(0));
+        // A new conflict choice in a merge is not saved yet; a diff view never is dirty.
+        self.saved_mark = if self.merge_result {
+            None
+        } else {
+            Some(self.editor.content_mark())
+        };
+        self.saving = None;
+        self.layouts = Layouts::default();
+        self.grid = None;
+        self.timeline = None;
     }
 
     /// Hands the edits since the last call to the recovery journal (the writing happens
@@ -199,6 +290,11 @@ impl Document {
         }
     }
 
+    /// The format the song was read in (or is saved in).
+    pub fn format(&self) -> FileFormat {
+        self.format
+    }
+
     /// The file the song came from (or was last saved to).
     pub fn path(&self) -> &Path {
         &self.path
@@ -228,7 +324,7 @@ impl Document {
     /// Whether the song differs from what was opened or last saved. Undoing back to that
     /// state makes it saved again.
     pub fn is_dirty(&self) -> bool {
-        self.saved_mark != Some(self.editor.content_mark())
+        self.may_save() && self.saved_mark != Some(self.editor.content_mark())
     }
 
     /// A save of the current revision starts (in the background): remembers which state
@@ -257,8 +353,11 @@ impl Document {
         }
         self.path = path;
         self.format = FileFormat::Gp;
-        // It is a real file now (a new song saved to disk can be reopened next time).
-        self.reopenable = true;
+        // A merge result saved once keeps going to that file.
+        self.merge_output_chosen = self.merge_result;
+        // It is a real file now (a new song saved to disk can be reopened next time); a
+        // merge tab stays a merge view, not a song to reopen.
+        self.reopenable = !self.read_only;
         // The state that was written: the one the save started from. Without a record of
         // it (a save not started through `save_started`), only the current revision can
         // be vouched for.

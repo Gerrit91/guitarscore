@@ -239,7 +239,7 @@ fn plugin_block_changes(old: Option<&PluginBlock>, new: Option<&PluginBlock>) ->
     changes
 }
 
-fn compare_block(
+pub(crate) fn compare_block(
     slot: Option<usize>,
     old: &BlockSetting,
     new: &BlockSetting,
@@ -490,7 +490,7 @@ fn further_sound_changes(
     changes
 }
 
-fn compare_track_fields(old: &TrackSound, new: &TrackSound) -> Vec<FieldChange> {
+pub(crate) fn compare_track_fields(old: &TrackSound, new: &TrackSound) -> Vec<FieldChange> {
     let mut fields = Vec::new();
     let old_engine = old.engine.unwrap_or(SoundEngine::SoundFont);
     let new_engine = new.engine.unwrap_or(SoundEngine::SoundFont);

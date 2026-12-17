@@ -53,6 +53,8 @@ pub(super) enum Dialog {
     ChangedOnDisk { path: PathBuf },
     /// Take the recording and its sync points away from the song?
     UnlinkAudio,
+    /// Merge a diff's two songs: two versions only, or with the original version?
+    MergeHow,
     /// A document was not closed normally; restore it?
     Recover(Box<FoundSession>),
     /// The browser kept a copy of a song whose page went with unsaved edits; restore it?
@@ -480,6 +482,11 @@ impl GuitarScoreApp {
 
     /// Saves the active tab: to its own file if that is a `.gp` file, otherwise to a new one.
     pub fn save_song(&mut self, ctx: &egui::Context) {
+        // While a merge's bar is edited, Save keeps the edit and returns to the merge.
+        if self.tabs.get(self.active).is_some_and(Tab::is_merge_edit) {
+            self.finish_merge_edit(true);
+            return;
+        }
         let Some(id) = self.tabs.get(self.active).map(|tab| tab.id) else {
             return;
         };
@@ -495,9 +502,30 @@ impl GuitarScoreApp {
     /// once it is saved. While another save is running, nothing starts: its result could
     /// not tell the two apart.
     fn save_tab(&mut self, id: TabId, then: Option<Then>, ctx: &egui::Context) {
+        // A merge's bar being edited is kept as its own version first: Save writes the
+        // merged result, never the bar alone.
+        self.end_merge_edits();
         let Some(tab) = self.tab_index(id).and_then(|index| self.tabs.get(index)) else {
             return;
         };
+        if !tab.document.may_save() {
+            self.status = Some("This diff tab is read-only".to_owned());
+            self.closing_window = false;
+            return;
+        }
+        // A merge is saved once every conflict is decided.
+        if let Some(open) = tab
+            .merge
+            .as_deref()
+            .map(super::merge::MergeTab::open_count)
+            .filter(|&open| open > 0)
+        {
+            self.status = Some(format!(
+                "Decide every conflict before saving the merge: {open} still open"
+            ));
+            self.closing_window = false;
+            return;
+        }
         if self.saving_tab.is_some() {
             self.status =
                 Some("Another save is still running; try again when it is done".to_owned());
@@ -508,9 +536,15 @@ impl GuitarScoreApp {
         self.after_save = then;
         // On the desktop a song must have a real file to be saved to: a shared or new one
         // (its path only a name) asks where. The browser downloads either way.
-        if tab.document.saves_in_place()
-            && (cfg!(target_arch = "wasm32") || tab.document.reopen_path().is_some())
-        {
+        // A merge result goes to the merge's output file once it is chosen; until then
+        // (a merge started from a diff) Save asks where.
+        let in_place = if tab.document.is_merge_result() {
+            tab.document.merge_output_chosen()
+        } else {
+            tab.document.saves_in_place()
+                && (cfg!(target_arch = "wasm32") || tab.document.reopen_path().is_some())
+        };
+        if in_place {
             let path = tab.document.path().to_path_buf();
             // Another program (Guitar Pro, a sync folder) changed the file since it was
             // opened or saved here: ask before overwriting it.
@@ -542,6 +576,14 @@ impl GuitarScoreApp {
         let Some(id) = self.save_as_target() else {
             return;
         };
+        if self
+            .tab_index(id)
+            .and_then(|index| self.tabs.get(index))
+            .is_some_and(|tab| tab.document.is_read_only())
+        {
+            self.status = Some("This diff tab is read-only".to_owned());
+            return;
+        }
         self.saving_tab = Some(id);
         self.after_save = None;
         self.save_as(ctx);
@@ -783,7 +825,18 @@ impl GuitarScoreApp {
             self.abandon_save();
             return;
         };
-        let (song, state_dropped) = self.song_with_state_checked(tab);
+        if !tab.document.may_save() {
+            self.abandon_save();
+            self.status = Some("This diff tab is read-only".to_owned());
+            return;
+        }
+        // A merge result already carries its merged sound block (the merge wrote it); the
+        // tab's own sound state is not the song's to write back.
+        let (song, state_dropped) = if tab.document.is_merge_result() {
+            (tab.document.song().clone(), false)
+        } else {
+            self.song_with_state_checked(tab)
+        };
         // GuitarScore's own settings for the song do not fit in the file: asked first, as
         // for any detail the file cannot keep.
         if state_dropped && !allow_losses {
@@ -884,6 +937,36 @@ impl GuitarScoreApp {
                     }
                     Err(error) => self.notice = Some(error),
                 },
+                #[cfg(not(target_arch = "wasm32"))]
+                Event::PickedCompareFile(picked) => {
+                    if let Some(picked) = picked {
+                        self.compare_open_tab_with(picked.path, ctx);
+                    }
+                }
+                #[cfg(target_arch = "wasm32")]
+                Event::PickedCompareFile(_) => {}
+                #[cfg(not(target_arch = "wasm32"))]
+                Event::PickedMergeOriginal { picked, sides } => {
+                    if let Some(picked) = picked
+                        && let Err(error) = self.tasks.merge_sides(Some(picked.path), *sides, ctx)
+                    {
+                        self.notice = Some(error);
+                    }
+                }
+                #[cfg(target_arch = "wasm32")]
+                Event::PickedMergeOriginal { .. } => {}
+                Event::Diffed { result } => match result {
+                    Ok(diffed) => self.push_diff_tab(*diffed),
+                    Err(error) => {
+                        self.notice = Some(format!("The diff could not be opened: {error}"));
+                    }
+                },
+                Event::Merged { result } => match result {
+                    Ok(loaded) => self.push_merge_tab(*loaded),
+                    Err(error) => {
+                        self.notice = Some(format!("The merge could not be opened: {error}"));
+                    }
+                },
                 Event::FoundRecoverable(sessions) => self.found_recoverable(sessions),
                 Event::Previewed { path, result } => self.recent.previewed(&path, result),
                 Event::Recovered { session, result } => self.recovered(&session, result),
@@ -962,13 +1045,29 @@ impl GuitarScoreApp {
                             self.saving_tab.take().and_then(|id| self.tab_index(id))
                             && let Some(tab) = self.tabs.get_mut(index)
                         {
-                            tab.document.mark_saved(path, revision);
+                            tab.document.mark_saved(path.clone(), revision);
                             tab.disk = disk;
                         }
+                        // A conflict merged for version control still has to be marked
+                        // resolved there: that step is the person's.
+                        let resolve = self
+                            .tabs
+                            .iter()
+                            .find(|tab| tab.document.path() == path)
+                            .and_then(|tab| tab.merge.as_deref())
+                            .filter(|merge| merge.from_tool)
+                            .map(|_| {
+                                let name = crate::tasks::file_label(&path);
+                                format!(
+                                    ". Now mark it resolved: svn resolve --accept=working \
+                                     {name}, or git add {name}"
+                                )
+                            })
+                            .unwrap_or_default();
                         self.status = Some(if self.auto_saving.saving.take().is_some() {
                             format!("{message} automatically")
                         } else {
-                            message
+                            format!("{message}{resolve}")
                         });
                         if let Some(then) = self.after_save.take() {
                             self.go_on(then, ctx);
@@ -1031,6 +1130,7 @@ impl GuitarScoreApp {
         if self.may_close {
             return;
         }
+        self.end_merge_edits();
         let requested = ctx.input(|i| i.viewport().close_requested());
         log::info!(
             target: "gscore_app::close",
@@ -1119,6 +1219,7 @@ impl GuitarScoreApp {
 
     /// Closes `index`, asking first if it has unsaved changes.
     pub(crate) fn close_tab(&mut self, index: usize) {
+        self.end_merge_edits();
         let Some(tab) = self.tabs.get(index) else {
             return;
         };
@@ -1211,6 +1312,7 @@ impl GuitarScoreApp {
                 Some("Another save is still running; try again when it is done".to_owned());
             return;
         }
+        self.end_merge_edits();
         self.pending_saves = self.dirty_tab_ids();
         self.save_next(ctx);
     }
@@ -1263,6 +1365,7 @@ impl GuitarScoreApp {
 
     /// Closes the next tab of a multi-tab close, asking first when it is dirty.
     fn close_next(&mut self) {
+        self.end_merge_edits();
         while let Some(id) = self.pending_close.first().copied() {
             self.pending_close.remove(0);
             let Some(index) = self.tab_index(id) else {
@@ -1293,6 +1396,7 @@ impl GuitarScoreApp {
             #[cfg(not(target_arch = "wasm32"))]
             Dialog::ChangedOnDisk { path } => self.changed_on_disk_dialog(ctx, path),
             Dialog::UnlinkAudio => self.unlink_recording_dialog(ctx),
+            Dialog::MergeHow => self.merge_how_dialog(ctx),
             Dialog::Recover(session) => self.recover_dialog(ctx, *session),
             #[cfg(target_arch = "wasm32")]
             Dialog::RecoverCopy(copy) => self.recover_copy_dialog(ctx, copy),
@@ -1306,7 +1410,7 @@ impl GuitarScoreApp {
         let title = self
             .tab_index(id)
             .and_then(|index| self.tabs.get(index))
-            .map_or_else(String::new, |tab| tab.document.display_title());
+            .map_or_else(String::new, |tab| tab.display_title());
         let reply = alert(
             ctx,
             "Unsaved changes",

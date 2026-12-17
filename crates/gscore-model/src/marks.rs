@@ -201,6 +201,66 @@ impl Fermata {
     }
 }
 
+/// Where a fermata stands, from Guitar Pro's offset: quarter notes from the measure's
+/// start as a fraction ("3/1": the fourth beat of a 4/4 bar, as alphaTab reads it), here
+/// in whole notes; a missing or unreadable offset is the measure's start.
+pub(crate) fn fermata_offset(text: &str) -> crate::Duration {
+    let zero = crate::Duration::ZERO;
+    let Some((numerator, denominator)) = text.trim().split_once('/') else {
+        return zero;
+    };
+    let (Ok(numerator), Ok(denominator)) = (
+        numerator.trim().parse::<u64>(),
+        denominator.trim().parse::<u64>(),
+    ) else {
+        return zero;
+    };
+    crate::Duration::new(numerator, denominator.saturating_mul(4)).unwrap_or(zero)
+}
+
+/// A measure's fermatas in words: "nothing", "Medium" (at the measure's start) or
+/// "Long at 3/4" (three quarter notes in), joined by commas.
+pub fn fermatas_text(fermatas: &[(Fermata, crate::Duration)]) -> String {
+    if fermatas.is_empty() {
+        return "nothing".to_owned();
+    }
+    fermatas
+        .iter()
+        .map(|&(fermata, at)| {
+            if at == crate::Duration::ZERO {
+                fermata.label().to_owned()
+            } else {
+                format!(
+                    "{} at {}/{}",
+                    fermata.label(),
+                    at.numerator(),
+                    at.denominator()
+                )
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// Guitar Pro's offset text for a fermata `at` whole notes from the measure's start.
+pub(crate) fn fermata_offset_text(at: crate::Duration) -> String {
+    let numerator = at.numerator().saturating_mul(4);
+    let denominator = at.denominator().max(1);
+    let common = gcd(numerator, denominator).max(1);
+    format!(
+        "{}/{}",
+        numerator.checked_div(common).unwrap_or(numerator),
+        denominator.checked_div(common).unwrap_or(denominator)
+    )
+}
+
+fn gcd(mut a: u64, mut b: u64) -> u64 {
+    while let Some(rest) = a.checked_rem(b) {
+        (a, b) = (b, rest);
+    }
+    a
+}
+
 /// A navigation sign stored at a measure: a coda or segno to jump to, a fine to stop at, or
 /// a direction to jump from (D.C., D.S., ...).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

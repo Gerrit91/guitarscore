@@ -8,7 +8,7 @@ use crate::model::*;
 pub const MAX_VOICES: usize = 2;
 
 /// A measure header contains metadata for measures over multiple tracks.
-#[derive(serde::Serialize, serde::Deserialize, Debug, Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq)]
 pub struct Measure {
     pub number: usize,
     pub start: i64,

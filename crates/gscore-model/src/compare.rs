@@ -164,9 +164,15 @@ pub fn differences(before: &Song, after: &Song) -> Vec<Difference> {
     // A line break is a syllable break, whichever way it is written: GP3-5 files store
     // Windows' "\r\n", and an XML reader hands a GP6/GP7 file's "\r\n" back as "\n"
     // (Guitar Pro's own GP7 saves included), so the kind of line break is not compared.
-    fn lyrics(song: &Song) -> Vec<crate::lyrics::LyricLine> {
-        let mut lines = song.lyric_lines();
-        for line in &mut lines {
+    fn lyrics(song: &Song) -> Vec<(usize, crate::lyrics::LyricLine)> {
+        let mut lines: Vec<(usize, crate::lyrics::LyricLine)> = (0..song.track_count())
+            .flat_map(|track| {
+                song.lyric_lines(crate::TrackIndex::new(track))
+                    .into_iter()
+                    .map(move |line| (track, line))
+            })
+            .collect();
+        for (_, line) in &mut lines {
             if line.text.contains('\r') {
                 line.text = line.text.replace("\r\n", "\n").replace('\r', "\n");
             }
@@ -209,8 +215,8 @@ pub fn differences(before: &Song, after: &Song) -> Vec<Difference> {
         diff.check(
             &at,
             "fermata",
-            before.fermata(measure),
-            after.fermata(measure),
+            before.fermatas(measure),
+            after.fermatas(measure),
         );
     }
     diff.0
@@ -658,15 +664,15 @@ mod tests {
         let mut after = before.clone();
         let start = MeasureIndex::new(0);
         let _ = before
-            .set_lyric_line(0, start, "Last night\r\nI dreamt\rof")
+            .set_lyric_line(before.lyric_track(), 0, start, "Last night\r\nI dreamt\rof")
             .unwrap();
         let _ = after
-            .set_lyric_line(0, start, "Last night\nI dreamt\nof")
+            .set_lyric_line(after.lyric_track(), 0, start, "Last night\nI dreamt\nof")
             .unwrap();
         assert!(differences(&before, &after).is_empty());
         // Other text still counts.
         let _ = after
-            .set_lyric_line(0, start, "Last night\nI dreamed\nof")
+            .set_lyric_line(after.lyric_track(), 0, start, "Last night\nI dreamed\nof")
             .unwrap();
         assert_eq!(differences(&before, &after).len(), 1);
     }

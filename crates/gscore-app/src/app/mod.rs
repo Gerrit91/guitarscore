@@ -9,12 +9,15 @@ mod about;
 mod alert;
 mod amp_knobs;
 mod autosave;
+mod bar_preview;
 mod bars;
 mod beat_text_editor;
 mod block_icons;
+mod change_table;
 mod chord_editor;
 mod chorus_bus_window;
 mod circle_of_fifths;
+mod compare;
 mod compressor_bus_window;
 #[cfg(not(target_arch = "wasm32"))]
 mod control;
@@ -22,6 +25,7 @@ mod delay_knobs;
 mod design;
 #[cfg(not(target_arch = "wasm32"))]
 mod desktop_menu;
+mod diff;
 mod direction_picker;
 mod edit_dynamics;
 mod edit_effects;
@@ -54,6 +58,7 @@ mod media_recording;
 mod media_strip;
 mod media_video;
 mod media_video_sync;
+mod merge;
 mod messages;
 mod metronome;
 #[cfg(not(target_arch = "wasm32"))]
@@ -135,13 +140,41 @@ use crate::state::{ThemeChoice, ViewState};
 use crate::tasks::Tasks;
 use tab::Tab;
 
+pub use diff::DiffInfo;
 pub(crate) use files::Then;
 pub use host::DesktopHost;
+pub use merge::MergeInfo;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use song_loudness::{Loudness, gain_for as loudness_gain_for};
 pub use video_player::{VideoPlayer, VideoStatus};
 #[cfg(any(target_os = "windows", target_os = "macos"))]
 pub use webview_video::desktop_video_player;
+
+/// A diff requested at startup: two files and their optional labels.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))] // desktop only (file paths)
+#[derive(Debug, Clone)]
+pub(crate) struct DiffRequest {
+    pub(crate) old: PathBuf,
+    pub(crate) new: PathBuf,
+    pub(crate) labels: Option<(String, String)>,
+}
+
+/// A merge requested at startup (`--merge` or `--merge-tool`).
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))] // desktop only (file paths)
+#[derive(Debug, Clone)]
+pub(crate) struct MergeRequest {
+    pub(crate) base: PathBuf,
+    pub(crate) mine: PathBuf,
+    pub(crate) theirs: PathBuf,
+    pub(crate) output: PathBuf,
+}
+
+/// Requests from the command line that open a special read-only tab at startup.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct StartupRequests {
+    pub(crate) diff: Option<DiffRequest>,
+    pub(crate) merge: Option<MergeRequest>,
+}
 
 /// The GuitarScore application.
 #[derive(Debug)]
@@ -329,7 +362,7 @@ pub struct GuitarScoreApp {
     press_time: Option<f64>,
     /// The tab and editor revision whose sound state playback was last given, so an
     /// unchanged song is not handed over again every frame.
-    sound_synced: Option<(tab::TabId, u64)>,
+    sound_synced: Option<(tab::TabId, u64, u8)>,
     /// The open song's linked recording as playback was given it (M27).
     recording: media_recording::RecordingLink,
     /// The browser's SoundFont state last written to the page (`loaded` or `error: …`).
@@ -452,9 +485,54 @@ impl GuitarScoreApp {
         file: Option<PathBuf>,
         keymap: Keymap,
         recovery_dir: Option<PathBuf>,
+        settings: Settings,
+        settings_store: Option<crate::SettingsStore>,
+    ) -> Self {
+        Self::with_settings_inner(
+            ctx,
+            file,
+            StartupRequests::default(),
+            keymap,
+            recovery_dir,
+            settings,
+            settings_store,
+        )
+    }
+
+    /// Like [`Self::with_settings`], and with a diff or merge requested on the command
+    /// line instead of restoring the tabs from last time.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))] // desktop only (file paths)
+    pub(crate) fn with_settings_and_diff(
+        ctx: &egui::Context,
+        file: Option<PathBuf>,
+        requests: StartupRequests,
+        keymap: Keymap,
+        recovery_dir: Option<PathBuf>,
+        settings: Settings,
+        settings_store: Option<crate::SettingsStore>,
+    ) -> Self {
+        Self::with_settings_inner(
+            ctx,
+            file,
+            requests,
+            keymap,
+            recovery_dir,
+            settings,
+            settings_store,
+        )
+    }
+
+    fn with_settings_inner(
+        ctx: &egui::Context,
+        file: Option<PathBuf>,
+        requests: StartupRequests,
+        keymap: Keymap,
+        recovery_dir: Option<PathBuf>,
         mut settings: Settings,
         settings_store: Option<crate::SettingsStore>,
     ) -> Self {
+        let diff = requests.diff;
+        let merge = requests.merge;
         let settings_store = settings_store.unwrap_or_else(crate::settings_file::in_memory);
         crate::fonts::install(ctx);
         style::install(ctx);
@@ -468,6 +546,8 @@ impl GuitarScoreApp {
         let (startup_files, startup_active): (Vec<PathBuf>, Option<PathBuf>) =
             if let Some(file) = file {
                 (vec![file], None)
+            } else if diff.is_some() || merge.is_some() {
+                (Vec::new(), None)
             } else if settings.reopen_last_file {
                 let mut files = settings.open_files.clone();
                 // Settings written by an older version only know the last file.
@@ -632,6 +712,18 @@ impl GuitarScoreApp {
             target: app.settings.speed_trainer_target,
         });
         app.restore_tabs(startup_files, startup_active, ctx);
+        // The command line's diff and merge (a browser has none: its files are not paths).
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            if let Some(diff) = diff {
+                app.open_diff(diff.old, diff.new, diff.labels, ctx);
+            }
+            if let Some(merge) = merge {
+                app.open_merge(merge.base, merge.mine, merge.theirs, merge.output, ctx);
+            }
+        }
+        #[cfg(target_arch = "wasm32")]
+        let _ = (diff, merge);
         app
     }
 
@@ -846,6 +938,9 @@ impl GuitarScoreApp {
                 self.view.music_font = choice;
                 for tab in &mut self.tabs {
                     tab.document.forget_layouts();
+                    if let Some(diff) = tab.diff.as_deref_mut() {
+                        diff.clear_preview();
+                    }
                 }
                 self.recent.forget_preview_keeping_selection();
             }
@@ -1132,11 +1227,11 @@ impl GuitarScoreApp {
     }
 
     fn apply_title(&mut self, ctx: &egui::Context) {
-        let title = self.document().map_or_else(
+        let title = self.tabs.get(self.active).map_or_else(
             || "GuitarScore".to_owned(),
-            |d| {
-                let changed = if d.is_dirty() { "• " } else { "" };
-                format!("{changed}{} — GuitarScore", d.display_title())
+            |tab| {
+                let changed = if tab.document.is_dirty() { "• " } else { "" };
+                format!("{changed}{} — GuitarScore", tab.display_title())
             },
         );
         if title != self.applied_title {
@@ -1156,9 +1251,39 @@ impl GuitarScoreApp {
             .exact_size(title_bar::TITLE_BAR_HEIGHT)
             .resizable(false)
             .show(ui, |ui| self.title_bar(ui, true));
+        // A diff or merge tab is read-only and has its own header, grid and panels.
+        let special_tab = self
+            .tabs
+            .get(self.active)
+            .is_some_and(|tab| tab.is_diff() || tab.is_merge());
+        // Editing a bar of a merge: the banner owns Save and Discard, so the tab strip
+        // (its Save and tab switching) and the track panel (song title, track sounds) are
+        // not offered; the bar edit only touches the bar's music.
+        let merge_edit = self.tabs.get(self.active).is_some_and(Tab::is_merge_edit);
+        if special_tab {
+            if !self.tabs.is_empty() {
+                egui::Panel::top("tabs")
+                    .frame(style::panel_frame(&ctx))
+                    .show(ui, |ui| {
+                        egui::Frame::new()
+                            .inner_margin(egui::Margin::symmetric(6, 2))
+                            .show(ui, |ui| self.tab_bar(ui));
+                    });
+            }
+            if self.tabs.get(self.active).is_some_and(|tab| tab.is_merge()) {
+                self.merge_ui(ui, &ctx);
+            } else {
+                self.diff_ui(ui, &ctx);
+            }
+            return;
+        }
         egui::Panel::top("toolbar")
             .frame(style::chrome_frame(&ctx, 5))
             .show(ui, |ui| self.toolbar(ui));
+        // A merge's bar being edited: its banner (Save, Discard, mine and theirs) on top.
+        if self.tabs.get(self.active).is_some_and(Tab::is_merge_edit) {
+            self.merge_edit_banner(ui, &ctx);
+        }
         egui::Panel::bottom("status")
             .frame(style::chrome_frame(&ctx, 3))
             .show(ui, |ui| self.status_bar(ui));
@@ -1387,7 +1512,7 @@ impl GuitarScoreApp {
         self.view.show_edit_panel = edit;
         self.view.show_track_panel = track;
         self.seen_panels = (edit, track);
-        if self.view.show_track_panel && self.document().is_some() {
+        if !merge_edit && self.view.show_track_panel && self.document().is_some() {
             // Never wider than leaves the edit palette and the score their room: a stored
             // width (or a broken one) must not cover the window and put the edge out of
             // reach. The remembered width is where the panel starts; the room left is how
@@ -1431,7 +1556,7 @@ impl GuitarScoreApp {
         }
         // The tab strip sits below the toolbar, between the side panels: because it is
         // created after them, it spans only the central column.
-        if !self.tabs.is_empty() {
+        if !self.tabs.is_empty() && !merge_edit {
             egui::Panel::top("tabs")
                 .frame(style::panel_frame(&ctx))
                 .show(ui, |ui| {

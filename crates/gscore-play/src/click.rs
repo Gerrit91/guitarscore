@@ -121,12 +121,12 @@ pub(crate) fn sound_event(sound: ClickSound, tick: u64) -> TimedEvent {
 
 /// The clicks of one played measure: one per beat of its time signature, the first accented.
 #[cfg(test)]
-pub(crate) fn click_events(span: MeasureSpan) -> Vec<TimedEvent> {
+pub(crate) fn click_events(span: &MeasureSpan) -> Vec<TimedEvent> {
     click_events_at(span, 1.0)
 }
 
 /// The clicks of one measure at `volume` (0 to 1, scaling their velocity); 0 is silent.
-pub(crate) fn click_events_at(span: MeasureSpan, volume: f32) -> Vec<TimedEvent> {
+pub(crate) fn click_events_at(span: &MeasureSpan, volume: f32) -> Vec<TimedEvent> {
     if !(volume.is_finite() && volume > 0.0) {
         return Vec::new();
     }
@@ -196,9 +196,10 @@ pub fn count_in(
             start,
             end: start.saturating_add(bar),
             pause: 0,
+            holds: Vec::new(),
             signature,
         };
-        events.extend(click_events_at(span, click.volume));
+        events.extend(click_events_at(&span, click.volume));
     }
     events.sort_by_key(|event| (event.tick, event.event.is_note()));
     Ok(Sequence {
@@ -278,7 +279,12 @@ pub fn lead_in(sequence: &Sequence, clicks: &Sequence, start: u64) -> Sequence {
         .map(|span| MeasureSpan {
             start: moved(span.start),
             end: moved(span.end),
-            ..*span
+            holds: span
+                .holds
+                .iter()
+                .map(|&(tick, hold)| (moved(tick), hold))
+                .collect(),
+            ..span.clone()
         })
         .collect();
     let end = moved(sequence.end);
@@ -331,7 +337,7 @@ mod tests {
     fn every_beat_gets_an_accented_or_plain_click() {
         let (measures, _) =
             crate::timeline::measure_spans(&testing::song(&[GUITAR_6], 1).unwrap()).unwrap();
-        let events = click_events(measures[0]);
+        let events = click_events(&measures[0]);
         assert_eq!(events.len(), 8, "four clicks, each with an off");
         assert!(matches!(
             events[0].event,
@@ -353,8 +359,8 @@ mod tests {
     fn the_click_volume_scales_the_velocities_and_zero_is_silent() {
         let (measures, _) =
             crate::timeline::measure_spans(&testing::song(&[GUITAR_6], 1).unwrap()).unwrap();
-        let full = click_events(measures[0]);
-        let quiet = click_events_at(measures[0], 0.5);
+        let full = click_events(&measures[0]);
+        let quiet = click_events_at(&measures[0], 0.5);
         assert_eq!(quiet.len(), full.len());
         for (loud, soft) in full.iter().zip(&quiet) {
             if let (MidiEvent::NoteOn { velocity: a, .. }, MidiEvent::NoteOn { velocity: b, .. }) =
@@ -363,7 +369,7 @@ mod tests {
                 assert!(b < a && b > 0);
             }
         }
-        assert!(click_events_at(measures[0], 0.0).is_empty());
+        assert!(click_events_at(&measures[0], 0.0).is_empty());
     }
 
     #[test]

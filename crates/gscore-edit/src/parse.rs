@@ -508,6 +508,7 @@ fn build(info: &'static CommandInfo, args: &mut Args) -> Result<Command, ParseEr
                 return Err(bad(args.command, "line", &text, "a line from 1 to 5"));
             }
             Ok(Command::SetLyricLine {
+                track: optional_position(args, "track")?.map(TrackIndex::new),
                 line: line.saturating_sub(1),
                 start: MeasureIndex::new(required_position(args, "measure")?),
                 text: text_arg(args, "text")?,
@@ -642,6 +643,7 @@ fn build(info: &'static CommandInfo, args: &mut Args) -> Result<Command, ParseEr
             };
             Ok(Command::SetFermata {
                 measure: MeasureIndex::new(required_position(args, "measure")?),
+                at: fermata_at(args)?,
                 fermata,
             })
         }
@@ -886,6 +888,32 @@ fn note_filter_arg(args: &mut Args) -> Result<NoteFilter, ParseError> {
         },
     };
     Ok(NoteFilter::new(strings, lowest, highest).single_notes(single_notes))
+}
+
+/// Where in its measure a fermata stands: `at=3/4` (whole notes from the start), 0 when
+/// omitted.
+fn fermata_at(args: &mut Args) -> Result<gscore_model::Duration, ParseError> {
+    let Some(text) = args.take("at") else {
+        return Ok(gscore_model::Duration::ZERO);
+    };
+    let (numerator, denominator) = text.split_once('/').unwrap_or((text.as_str(), "1"));
+    match (numerator.trim().parse(), denominator.trim().parse()) {
+        (Ok(numerator), Ok(denominator)) => gscore_model::Duration::new(numerator, denominator)
+            .map_err(|_| {
+                bad(
+                    args.command,
+                    "at",
+                    &text,
+                    "a fraction such as 0, 1/4 or 3/4",
+                )
+            }),
+        _ => Err(bad(
+            args.command,
+            "at",
+            &text,
+            "a fraction such as 0, 1/4 or 3/4",
+        )),
+    }
 }
 
 /// A 1-based position, converted to the model's 0-based index.

@@ -33,6 +33,7 @@ mod issues;
 mod lyrics;
 mod marks;
 mod media;
+pub mod merge;
 mod metadata;
 mod page;
 mod playback;
@@ -77,8 +78,12 @@ pub use grace::{Grace, GraceSpeed};
 pub use instrument::{DRUM_KITS, InstrumentKind, InstrumentSymbol, drum_kit_name, program_name};
 pub use issues::{Issue, IssueKind};
 pub use lyrics::{LYRIC_LINES, LyricLine, LyricSyllable, MAX_LYRIC_LINE_CHARS};
-pub use marks::{Direction, Feel, Fermata};
+pub use marks::{Direction, Feel, Fermata, fermatas_text};
 pub use media::{EmbeddedAudio, EmbeddedSyncPoint};
+pub use merge::{
+    BarOrigin, Choice, ConflictKind, Merge, MergeConflict, TrackOrigin, merge as merge_songs,
+    merge_two,
+};
 pub use metadata::{
     MAX_SONG_NOTES_CHARS, MAX_SONG_TEXT_CHARS, MAX_TEMPO, SONG_TEXT_FIELDS, SongInfo, SongTextField,
 };

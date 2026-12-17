@@ -1,6 +1,7 @@
 //! What playback needs from a song: each track's sound (MIDI program, volume, pan), the
 //! sounding pitch and velocity of notes, tempo changes and repeats.
 
+use crate::Duration;
 use crate::effects::HarmonicKind;
 use crate::error::ModelError;
 use crate::position::{Fret, MeasureIndex, Pitch, StringNumber, TrackIndex};
@@ -374,13 +375,57 @@ impl Song {
         Some(crate::marks::Feel::from_gp(&header.triplet_feel))
     }
 
-    /// The fermata at `measure`, or `None` if it has none or there is no such measure.
-    pub fn fermata(&self, measure: MeasureIndex) -> Option<crate::marks::Fermata> {
-        let header = self.inner().measure_headers.get(measure.get())?;
-        header
+    /// The fermatas of `measure`, each with where it stands: its time from the measure's
+    /// start (whole notes), in order; empty if it has none or there is no such measure.
+    /// A fermata stands over the beat that starts at that time.
+    pub fn fermatas(&self, measure: MeasureIndex) -> Vec<(crate::marks::Fermata, Duration)> {
+        let Some(header) = self.inner().measure_headers.get(measure.get()) else {
+            return Vec::new();
+        };
+        let mut fermatas: Vec<_> = header
             .fermatas
-            .first()
-            .map(|(kind, _, _)| crate::marks::Fermata::from_gp(kind))
+            .iter()
+            .map(|(kind, offset, _)| {
+                (
+                    crate::marks::Fermata::from_gp(kind),
+                    crate::marks::fermata_offset(offset),
+                )
+            })
+            .collect();
+        fermatas.sort_by_key(|&(_, at)| at);
+        fermatas
+    }
+
+    /// The fermata over the beat starting `at` (whole notes from the measure's start).
+    pub fn fermata_at(&self, measure: MeasureIndex, at: Duration) -> Option<crate::marks::Fermata> {
+        self.fermatas(measure)
+            .into_iter()
+            .find(|&(_, offset)| offset == at)
+            .map(|(fermata, _)| fermata)
+    }
+
+    /// When the beat `at` starts in its measure (whole notes; grace notes take no time),
+    /// or `None` if there is no such beat.
+    pub fn beat_onset(&self, at: crate::BeatPosition) -> Result<Option<Duration>, ModelError> {
+        let Some(voice) = self
+            .track(at.track)
+            .and_then(|track| track.on_staff(at.staff))
+            .and_then(|track| track.measure(at.measure))
+            .and_then(|measure| measure.voice(at.voice))
+        else {
+            return Ok(None);
+        };
+        let mut onset = Duration::new(0, 1)?;
+        for beat in voice.beats() {
+            if beat.index() == at.beat {
+                return Ok(Some(onset));
+            }
+            if beat.kind() == crate::BeatKind::Empty || beat.is_grace() {
+                continue;
+            }
+            onset = onset.checked_add(beat.duration()?)?;
+        }
+        Ok(None)
     }
 
     /// The navigation signs at `measure` (codas, segnos, fine and D.C./D.S. directions),

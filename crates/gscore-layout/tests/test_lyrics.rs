@@ -6,6 +6,52 @@ use gscore_layout::{DrawOp, Fonts, LayoutOptions, TextFont, layout_track};
 use gscore_model::testing::{self, TestNote};
 use gscore_model::{MeasureIndex, TrackIndex};
 
+/// The drawn text strings of `song`'s `track`.
+#[allow(clippy::unwrap_used)]
+fn drawn_text(song: &gscore_model::Song, track: usize, fonts: &Fonts) -> Vec<String> {
+    let layout = layout_track(
+        song,
+        TrackIndex::new(track),
+        &LayoutOptions::default(),
+        fonts,
+    )
+    .unwrap();
+    layout
+        .ops
+        .iter()
+        .filter_map(|op| match op {
+            DrawOp::Text { text, .. } => Some(text.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn lyrics_are_drawn_for_every_track() {
+    let beats = [
+        (4, &[TestNote::new(1, 5)][..]),
+        (4, &[TestNote::new(1, 5)][..]),
+        (4, &[]),
+        (4, &[]),
+    ];
+    let mut song = testing::song_with_notes_on_tracks(2, &beats).unwrap();
+    let _first = song
+        .set_lyric_line(TrackIndex::new(0), 0, MeasureIndex::new(0), "one two")
+        .unwrap();
+    let _second = song
+        .set_lyric_line(TrackIndex::new(1), 0, MeasureIndex::new(0), "alpha beta")
+        .unwrap();
+    let fonts = Fonts::bundled().unwrap();
+    let first = drawn_text(&song, 0, &fonts);
+    let second = drawn_text(&song, 1, &fonts);
+    assert!(first.contains(&"one".to_owned()), "{first:?}");
+    assert!(first.contains(&"two".to_owned()), "{first:?}");
+    assert!(!first.contains(&"alpha".to_owned()), "{first:?}");
+    assert!(second.contains(&"alpha".to_owned()), "{second:?}");
+    assert!(second.contains(&"beta".to_owned()), "{second:?}");
+    assert!(!second.contains(&"one".to_owned()), "{second:?}");
+}
+
 #[test]
 fn lyric_syllables_are_drawn_under_the_staff() {
     let mut song = testing::song_with_notes(&[
@@ -16,7 +62,7 @@ fn lyric_syllables_are_drawn_under_the_staff() {
     ])
     .unwrap();
     let _line = song
-        .set_lyric_line(0, MeasureIndex::new(0), "Hel lo world")
+        .set_lyric_line(song.lyric_track(), 0, MeasureIndex::new(0), "Hel lo world")
         .unwrap();
     let fonts = Fonts::bundled().unwrap();
     let layout =
@@ -52,7 +98,7 @@ fn placed(options: &LayoutOptions) -> (Vec<(f32, TextFont)>, Vec<f32>) {
     ])
     .unwrap();
     let _line = song
-        .set_lyric_line(0, MeasureIndex::new(0), "Hel lo+you")
+        .set_lyric_line(song.lyric_track(), 0, MeasureIndex::new(0), "Hel lo+you")
         .unwrap();
     let fonts = Fonts::bundled().unwrap();
     let layout = layout_track(&song, TrackIndex::new(0), options, &fonts).unwrap();

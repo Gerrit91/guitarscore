@@ -36,8 +36,9 @@ impl Song {
             let track = track_mut(inner, at)?;
             let previous = track.midi_program_gpif;
             track.midi_program_gpif = Some(i32::from(program));
-            // Another instrument: the GP7 sound chosen for the old one no longer fits.
-            let previous_rse = if playing == Some(program) {
+            // Another instrument: the GP7 sound chosen for the old one no longer fits. A
+            // drum kit keeps its sound: every kit plays the same GP7 drum kit.
+            let previous_rse = if playing == Some(program) || track.percussion_track {
                 None
             } else {
                 Some(RseSound::take(track))

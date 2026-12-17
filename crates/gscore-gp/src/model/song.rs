@@ -10,7 +10,7 @@ use crate::model::*;
 /// embedded backing track (**GP8** feature). Derived from `<Automation
 /// Type="SyncPoint">` in the GPIF; `frame_offset` is an absolute audio-frame
 /// offset, so `frame_offset / sample_rate` yields a playback timestamp.
-#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Default)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Default, PartialEq)]
 pub struct SyncPoint {
     /// The automation's own bar and position in it (the score's side of the anchor).
     pub bar: i32,
@@ -23,7 +23,7 @@ pub struct SyncPoint {
     pub frame_offset: Option<i64>,
 }
 
-#[derive(serde::Serialize, serde::Deserialize, Debug, Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq)]
 pub struct Song {
     pub version: Version,
     pub clipboard: Option<Clipboard>,

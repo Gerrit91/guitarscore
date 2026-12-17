@@ -124,6 +124,13 @@ pub(crate) fn track_fields(
     let Some(new_track) = after.track(TrackIndex::new(new)) else {
         return out;
     };
+    // Every track has its own lyrics, as in GP7.
+    describe::push(
+        &mut out,
+        "lyrics",
+        describe::text_or_nothing(&super::content::lyrics_text(before, TrackIndex::new(old))),
+        describe::text_or_nothing(&super::content::lyrics_text(after, TrackIndex::new(new))),
+    );
     if renamed.is_none() && old_track.name() != new_track.name() {
         describe::push(
             &mut out,

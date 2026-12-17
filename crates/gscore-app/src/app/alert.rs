@@ -20,6 +20,8 @@ pub(super) enum AlertIcon {
     /// A grid of four app tiles, the last one filled: an app joins the applications menu.
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     Launcher,
+    /// Two lines joining into one: two versions merged.
+    Merge,
 }
 
 /// One answer: its text and whether it is the main one (accent color, Enter).
@@ -146,7 +148,26 @@ fn paint_icon(painter: &Painter, rect: Rect, icon: AlertIcon, accent: Color32) {
         AlertIcon::Restore => paint_restore(painter, rect, accent),
         AlertIcon::Update => paint_update(painter, rect, accent),
         AlertIcon::Launcher => paint_launcher(painter, rect, accent),
+        AlertIcon::Merge => paint_merge(painter, rect, accent),
     }
+}
+
+/// Two lines from the top corners joining in the middle and going on down as one, a dot
+/// at each start and at the end.
+fn paint_merge(painter: &Painter, rect: Rect, accent: Color32) {
+    let stroke = Stroke::new(3.5, accent);
+    let w = rect.width();
+    let left = rect.left_top() + vec2(w * 0.22, w * 0.18);
+    let right = rect.right_top() + vec2(-w * 0.22, w * 0.18);
+    let join = rect.center() + vec2(0.0, w * 0.08);
+    let end = Pos2::new(rect.center().x, rect.bottom() - w * 0.16);
+    painter.line_segment([left, join], stroke);
+    painter.line_segment([right, join], stroke);
+    painter.line_segment([join, end], stroke);
+    for point in [left, right] {
+        painter.circle_filled(point, w * 0.09, accent);
+    }
+    painter.circle_filled(end, w * 0.11, accent);
 }
 
 /// Four rounded tiles in a square, outlined, the lower right one filled.
