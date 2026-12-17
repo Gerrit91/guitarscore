@@ -14,12 +14,7 @@ pub(crate) fn readable_value<T: Debug>(value: &T) -> String {
     }
 }
 
-/// Lyrics, one line each with the bar it starts at.
-pub(crate) fn lyrics_value(lyrics: &gscore_gp::Lyrics) -> String {
-    lyric_lines(&lyrics.lines)
-}
-
-/// A track's own lyric lines (`(line, start bar from 1, text)`).
+/// Lyric lines (`(line, start bar from 1, text)`), one each with the bar it starts at.
 pub(crate) fn lyric_lines(lines: &[(u8, u16, String)]) -> String {
     let lines: Vec<String> = lines
         .iter()
@@ -342,11 +337,10 @@ mod tests {
 
     #[test]
     fn lyrics_and_line_layout_read_in_words() {
-        let lyrics = gscore_gp::Lyrics {
-            track_choice: 0,
-            lines: vec![(0, 3, "Hel-lo world".to_owned())],
-        };
-        assert_eq!(lyrics_value(&lyrics), "Line 1 (from bar 3): Hel-lo world");
+        assert_eq!(
+            lyric_lines(&[(0, 3, "Hel-lo world".to_owned())]),
+            "Line 1 (from bar 3): Hel-lo world"
+        );
         assert_eq!(
             systems_value(&Some("4 4 3".to_owned())),
             "3 lines: 4, 4, 3 bars"

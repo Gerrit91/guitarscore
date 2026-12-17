@@ -660,6 +660,10 @@ fn merge_measure(
             bnorm.start = None;
             mnorm.start = None;
             tnorm.start = None;
+            // The syllables follow the lyrics decision (`copy_lyrics`).
+            bnorm.lyrics.clear();
+            mnorm.lyrics.clear();
+            tnorm.lyrics.clear();
             let beat = if let Some(choice) = resolver.auto(&bnorm, &mnorm, &tnorm) {
                 match choice {
                     super::Choice::Mine => mine_b.clone(),

@@ -64,6 +64,10 @@ pub struct LayoutOptions {
     /// added while the cursor is in it, so it stays visible and can be filled. `None` for
     /// printing and for anything that only shows the score.
     pub editing_measure: Option<gscore_model::MeasureIndex>,
+    /// The tempo in force before the first bar laid out, for an excerpt of a song (the
+    /// bar previews): a tempo change on its first bar is then marked as a change. `None`
+    /// starts from the song's tempo, which is not marked (Guitar Pro does not either).
+    pub tempo_before: Option<u32>,
 }
 
 /// With several tracks shown, what happens to a track's staves in a system where it has
@@ -173,6 +177,7 @@ impl LayoutOptions {
             multi_bar_rests: false,
             // Which bar the cursor is in changes no measure's layout.
             editing_measure: None,
+            tempo_before: None,
             ..self.clone()
         }
     }
@@ -230,6 +235,7 @@ impl Default for LayoutOptions {
             multi_bar_rests: false,
             header: true,
             editing_measure: None,
+            tempo_before: None,
         }
     }
 }

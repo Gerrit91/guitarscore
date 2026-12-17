@@ -351,9 +351,51 @@ pub(in crate::app) fn range_layout(
         ignore_bars_per_system: true,
         notation: true,
         track_staves: vec![(TrackIndex::new(track), staves)],
+        // A tempo change on the first bar shown is marked, as in the whole song.
+        tempo_before: start
+            .checked_sub(1)
+            .map(|before| song.tempo_at(MeasureIndex::new(before))),
         ..LayoutOptions::default()
     };
     gscore_layout::layout_track(&copy, TrackIndex::new(track), &options, fonts)
         .map(Arc::new)
         .map_err(|error| error.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use gscore_layout::{DrawOp, Fonts, MusicFontChoice};
+    use gscore_model::{MeasureIndex, TrackStaves, testing};
+
+    use super::range_layout;
+
+    /// The tempo texts a layout draws ("= 140").
+    fn tempo_texts(layout: &gscore_layout::Layout) -> Vec<String> {
+        layout
+            .ops
+            .iter()
+            .filter_map(|op| match op {
+                DrawOp::Text { text, .. } if text.starts_with("= ") => Some(text.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn an_excerpt_shows_the_tempo_change_on_its_first_bar() {
+        let mut song = testing::song(&[testing::GUITAR_6], 4).unwrap();
+        let _ = song.set_measure_tempo(MeasureIndex::new(2), 140).unwrap();
+        let fonts = Fonts::with_music(MusicFontChoice::default()).unwrap();
+        let alone = range_layout(&song, 0, 2, 2, &fonts, 600.0, TrackStaves::default()).unwrap();
+        assert!(
+            tempo_texts(&alone).iter().any(|text| text.contains("140")),
+            "{:?}",
+            tempo_texts(&alone)
+        );
+        // A bar without a change of its own draws no tempo.
+        let later = range_layout(&song, 0, 3, 3, &fonts, 600.0, TrackStaves::default()).unwrap();
+        assert!(tempo_texts(&later).is_empty(), "{:?}", tempo_texts(&later));
+    }
 }

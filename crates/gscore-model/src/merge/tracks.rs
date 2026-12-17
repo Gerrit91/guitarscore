@@ -625,9 +625,7 @@ pub(super) fn merge_track(
         merge_track_attr!(gpif_systems_layout, super::readable::systems_value);
         merge_track_attr!(gpif_systems_default);
         merge_track_attr!(gpif_bypassed_automations);
-        merge_track_attr!(gpif_lyrics, |lines: &Vec<(u8, u16, String)>| {
-            super::readable::lyric_lines(lines)
-        });
+        // gpif_lyrics follows the lyrics decision (`copy_lyrics`).
         merge_track_attr!(gpif_instrument_set);
         merge_track_attr!(sound_entries);
         merge_track_attr!(sound_state);

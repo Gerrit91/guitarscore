@@ -11333,3 +11333,11 @@ keeps title, artist and notices through a GP7 save.
   side's first page. Sound boards: the checkbox in each side's heading, and both sides
   ring every knob either side turned (a strings conflict showed no knobs on the side that
   changed no knob).
+- The bars shown side by side in diff and merge mark a tempo change on their first bar
+  (`LayoutOptions::tempo_before`): an excerpt used to start from that bar's tempo, so its
+  own change looked like no change and showed only in the result with its bar before.
+- Lyrics merge as one decision (`merge_lyrics`): the lyric lines as the song reads them,
+  shown with the track that carries them. The beats are compared without their syllables,
+  and the merged song takes the lyric lines, lyric track, GP7 track lyrics and beat
+  syllables from the side the decision took (`copy_lyrics`). Two versions used to make
+  every beat with a new syllable a conflict whose two sides read the same.

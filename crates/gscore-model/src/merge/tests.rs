@@ -352,3 +352,59 @@ fn a_conflict_detail_is_plain_words_never_stored_data() {
     assert_eq!(field_label("marker"), "section");
     assert_eq!(field_label("volume"), "volume");
 }
+
+/// A song of 4 bars with a note on each, and the same with a lyric line from bar 2.
+fn with_and_without_lyrics() -> (Song, Song) {
+    let mut plain = base_song(4);
+    for measure in 0..4 {
+        set_fret(&mut plain, measure, 0, 3);
+    }
+    let mut sung = plain.clone();
+    let _ = sung
+        .set_lyric_line(0, MeasureIndex::new(1), "la la la")
+        .unwrap();
+    (plain, sung)
+}
+
+#[test]
+fn lyrics_added_on_one_side_are_one_conflict_not_one_per_beat() {
+    let (plain, sung) = with_and_without_lyrics();
+    let merged = merge_two(&sung, &plain, &[]);
+    assert_eq!(merged.conflicts.len(), 1, "{:?}", merged.conflicts);
+    let conflict = &merged.conflicts[0];
+    assert_eq!(conflict.location, "lyrics");
+    let (mine, theirs) = conflict.values.clone().unwrap();
+    assert!(
+        mine.contains("la la la") && mine.contains("on the track"),
+        "{mine}"
+    );
+    assert_eq!(theirs, "no lyrics");
+    assert_eq!(merged.song.lyric_lines().len(), 1);
+    // Theirs' lyrics (none) take the syllables off the beats too.
+    let merged = merge_two(&sung, &plain, &[Choice::Theirs]);
+    assert!(merged.song.lyric_lines().is_empty());
+    assert!(
+        merged
+            .song
+            .inner()
+            .tracks
+            .iter()
+            .flat_map(|track| &track.measures)
+            .flat_map(|measure| &measure.voices)
+            .flat_map(|voice| &voice.beats)
+            .all(|beat| beat.lyrics.iter().all(String::is_empty))
+    );
+}
+
+#[test]
+fn lyrics_one_side_added_merge_with_notes_the_other_changed() {
+    let (plain, sung) = with_and_without_lyrics();
+    let mut changed = plain.clone();
+    set_fret(&mut changed, 2, 0, 5);
+    let merged = merge(&plain, &sung, &changed, &[]);
+    assert!(merged.conflicts.is_empty(), "{:?}", merged.conflicts);
+    assert_eq!(merged.song.lyric_lines(), sung.lyric_lines());
+    let merged = merge(&plain, &changed, &sung, &[]);
+    assert!(merged.conflicts.is_empty(), "{:?}", merged.conflicts);
+    assert_eq!(merged.song.lyric_lines(), sung.lyric_lines());
+}

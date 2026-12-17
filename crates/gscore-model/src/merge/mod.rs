@@ -372,6 +372,9 @@ fn merge_with(mut resolver: Resolver<'_>, base: &Song, mine: &Song, theirs: &Son
     // 1. Song-wide fields.
     let mut out = mine_gp.clone();
     merge_song_fields(&mut resolver, base_gp, mine_gp, theirs_gp, &mut out);
+    // The lyrics are one decision: their lines, the syllables on the beats and the track
+    // that carries them (the beats are compared without their syllables).
+    let lyrics_from = merge_lyrics(&mut resolver, base, mine, theirs);
 
     // 2. Tracks and bars (which maps which side bars/tracks survive).
     let merged_tracks =
@@ -409,6 +412,17 @@ fn merge_with(mut resolver: Resolver<'_>, base: &Song, mine: &Song, theirs: &Son
     }
     out.measure_headers = headers;
     out.tracks = tracks_out;
+    let lyrics_side = match lyrics_from {
+        Choice::Mine => mine_gp,
+        Choice::Theirs => theirs_gp,
+    };
+    copy_lyrics(
+        &mut out,
+        lyrics_side,
+        lyrics_from,
+        &track_origins,
+        &bar_origins,
+    );
     out.channels = if channels.is_empty() {
         out.channels.clone()
     } else {
@@ -449,6 +463,107 @@ fn merge_with(mut resolver: Resolver<'_>, base: &Song, mine: &Song, theirs: &Son
         conflicts: resolver.conflicts,
         track_origins,
         bar_origins,
+    }
+}
+
+/// A song's lyric lines (as written in the file or rebuilt from the beats' syllables),
+/// with the start bar counted from 1.
+fn lyrics_whole(song: &Song) -> Vec<(u8, u16, String)> {
+    song.lyric_lines()
+        .into_iter()
+        .map(|line| {
+            let start = u16::try_from(line.start.get().saturating_add(1)).unwrap_or(u16::MAX);
+            (line.line, start, line.text)
+        })
+        .collect()
+}
+
+/// A song's lyrics in words, with the track that carries them.
+fn lyrics_shown(song: &Song) -> String {
+    let lines = lyrics_whole(song);
+    let text = readable::lyric_lines(&lines);
+    match song.inner().tracks.get(song.lyric_track().get()) {
+        Some(track) if !lines.is_empty() => format!("{text}\non the track {:?}", track.name),
+        _ => text,
+    }
+}
+
+/// Decides the lyrics as a whole and returns the side they come from.
+fn merge_lyrics(resolver: &mut Resolver<'_>, base: &Song, mine: &Song, theirs: &Song) -> Choice {
+    let (base_whole, mine_whole, theirs_whole) =
+        (lyrics_whole(base), lyrics_whole(mine), lyrics_whole(theirs));
+    let before = resolver.conflicts.len();
+    let picked = resolver.pick_described(
+        &base_whole,
+        &mine_whole,
+        &theirs_whole,
+        || ConflictInfo {
+            kind: ConflictKind::SongField,
+            location: "lyrics".to_owned(),
+            detail: String::new(),
+            bar: None,
+            track: None,
+            voice: None,
+            beat: None,
+        },
+        |_, _| "mine and theirs have different lyrics".to_owned(),
+    );
+    if resolver.conflicts.len() > before
+        && let Some(conflict) = resolver.conflicts.last_mut()
+    {
+        conflict.values = Some((lyrics_shown(mine), lyrics_shown(theirs)));
+    }
+    if picked != mine_whole && picked == theirs_whole {
+        Choice::Theirs
+    } else {
+        Choice::Mine
+    }
+}
+
+/// Gives the merged song the lyrics of `side` (the song `from` names): its lyric lines and
+/// lyric track, each track's GP7 lyric lines, and the syllables on the beats of every bar
+/// and track the side has (a bar or track only the other side has keeps none).
+fn copy_lyrics(
+    out: &mut gp::Song,
+    side: &gp::Song,
+    from: Choice,
+    track_origins: &[TrackOrigin],
+    bar_origins: &[BarOrigin],
+) {
+    let side_index = |origin_mine: Option<usize>, origin_theirs: Option<usize>| match from {
+        Choice::Mine => origin_mine,
+        Choice::Theirs => origin_theirs,
+    };
+    out.lyrics = side.lyrics.clone();
+    // The lyric track by its place in the merged song.
+    let side_choice = usize::from(side.lyrics.track_choice);
+    if let Some(merged) = track_origins
+        .iter()
+        .position(|origin| side_index(origin.mine, origin.theirs) == Some(side_choice))
+    {
+        out.lyrics.track_choice = u8::try_from(merged).unwrap_or(0);
+    }
+    for (track_out, origin) in out.tracks.iter_mut().zip(track_origins) {
+        let side_track = side_index(origin.mine, origin.theirs).and_then(|t| side.tracks.get(t));
+        track_out.gpif_lyrics = side_track
+            .map(|t| t.gpif_lyrics.clone())
+            .unwrap_or_default();
+        for (measure_out, bar) in track_out.measures.iter_mut().zip(bar_origins) {
+            let side_measure = side_track
+                .zip(side_index(bar.mine, bar.theirs))
+                .and_then(|(t, b)| t.measures.get(b));
+            for (voice_index, voice) in measure_out.voices.iter_mut().enumerate() {
+                let side_voice = side_measure.and_then(|m| m.voices.get(voice_index));
+                let same_beats = side_voice.is_some_and(|v| v.beats.len() == voice.beats.len());
+                for (beat_index, beat) in voice.beats.iter_mut().enumerate() {
+                    beat.lyrics = side_voice
+                        .filter(|_| same_beats)
+                        .and_then(|v| v.beats.get(beat_index))
+                        .map(|b| b.lyrics.clone())
+                        .unwrap_or_default();
+                }
+            }
+        }
     }
 }
 
@@ -598,16 +713,6 @@ fn merge_song_fields(
         out,
         triplet_feel,
         "triplet feel"
-    );
-    merge_field!(
-        resolver,
-        base,
-        mine,
-        theirs,
-        out,
-        lyrics,
-        "lyrics",
-        readable::lyrics_value
     );
     merge_field!(
         resolver,
