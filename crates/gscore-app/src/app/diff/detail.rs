@@ -437,7 +437,7 @@ fn chain_compare(
 
 /// A Sound chain board that cannot be changed: drawn as the window draws it, with a cover
 /// over it that takes the clicks, and the places in `changed` outlined in `color`.
-fn read_only_board(
+pub(in crate::app) fn read_only_board(
     ui: &mut egui::Ui,
     chain: &ChainSetting,
     source: (&str, &str),

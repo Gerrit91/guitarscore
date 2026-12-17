@@ -142,16 +142,18 @@ pub(super) fn choice_label(choice: Choice) -> &'static str {
 /// model's own words for the rest.
 pub(super) fn place(song: &Song, conflict: &MergeConflict) -> String {
     let Some(bar) = conflict.bar else {
+        // A track's sound: "Lead Guitar · chain place 2".
+        if conflict.kind == ConflictKind::SoundTrack
+            && let (Some(track), Some((_, what))) =
+                (conflict.track, conflict.location.split_once(": "))
+        {
+            return format!("{} \u{00b7} {what}", track_label(song, track));
+        }
         return capitalized(&conflict.location);
     };
     let mut parts = vec![format!("Bar {}", bar.saturating_add(1))];
     if let Some(track) = conflict.track {
-        let name = song
-            .track(TrackIndex::new(track))
-            .map(|view| view.name().to_owned())
-            .filter(|name| !name.trim().is_empty())
-            .unwrap_or_else(|| format!("Track {}", track.saturating_add(1)));
-        parts.push(name);
+        parts.push(track_label(song, track));
     }
     if let Some(beat) = conflict.beat {
         let voice = conflict.voice.unwrap_or(0);
@@ -171,6 +173,14 @@ pub(super) fn place(song: &Song, conflict: &MergeConflict) -> String {
         }
     }
     parts.join(" \u{00b7} ")
+}
+
+/// A track's name, or "Track N" for one without.
+fn track_label(song: &Song, track: usize) -> String {
+    song.track(TrackIndex::new(track))
+        .map(|view| view.name().to_owned())
+        .filter(|name| !name.trim().is_empty())
+        .unwrap_or_else(|| format!("Track {}", track.saturating_add(1)))
 }
 
 fn capitalized(text: &str) -> String {

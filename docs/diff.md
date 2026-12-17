@@ -382,8 +382,11 @@ Where both sides changed the same beat differently, or a bar's rhythm changed on
 and anything changed on the other, that bar is a conflict and mine is kept (the beat's
 other side is one choice). Song-wide fields and bar headers merge field by field; a track
 removed on one side and changed on the other is a conflict. GuitarScore's sound block
-merges per track as one unit, the mixer buses as one unit and the master chain as one
-unit, and linked media/views as units.
+merges per track in blocks: the strings (with the preset), each place of the effect
+chain, the chain's output level, and the track's other sound settings (engine, MIDI
+route, transposition, ...) each by themselves, so one side's delay and the other side's
+reverb combine. When a side has no tone of its own or the string kinds differ, the tone
+is one unit. The mixer buses, the master chain and linked media/views merge as units.
 
 ```sh
 gscore-cli merge BASE MINE THEIRS [-o OUT] [--path PATH]
@@ -444,7 +447,17 @@ side left the original alone, or what both changed the same way. Each row says w
 (song field, track, bar header, a bar's notes or rhythm, an added or removed bar or
 track) and which side it came from (Mine, Theirs, Both). Choosing one shows that bar as
 mine, theirs and the result have it, and what each side changed; there is nothing to
-decide. The grid marks those bars blue in its ruler. Sound changes are not listed yet.
+decide. The grid marks those bars blue in its ruler. Sound changes are listed per track
+(its sound settings, each changed chain place), with the mixer buses and the master
+chain.
+
+A sound conflict shows mine's and theirs' values with a box each; one about a chain
+place or the strings also shows both sides' Sound chain board (read-only), the place
+outlined, in the accent colour on the side taken.
+
+**Play** (and **Stop**) beside Mine, Theirs and Result plays the bars that side shows,
+with that side's own sound: mine's and theirs' bar, the result's bar with one either
+side. **With band** plays every track there, not only the one shown.
 
 After saving a merge started by version control (`--merge`, `--merge-tool`), the status
 line reminds you to mark the file resolved there (`svn resolve --accept=working` or

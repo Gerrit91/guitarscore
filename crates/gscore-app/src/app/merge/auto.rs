@@ -5,6 +5,7 @@
 
 use gscore_model::diff::{BarPair, FieldChange, SongDiff, TrackDiff};
 use gscore_model::{BarOrigin, ConflictKind, MergeConflict, Song, TrackIndex, TrackOrigin};
+use gscore_sound_state::{SoundDiff, chain_place};
 
 /// Which side a change came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,14 +60,17 @@ impl Origins<'_> {
 /// conflict, in the order of the song: song fields, tracks, then bar by bar.
 pub(super) fn collect(
     diffs: &(SongDiff, SongDiff),
+    sounds: &(SoundDiff, SoundDiff),
     origins: &Origins<'_>,
     conflicts: &[MergeConflict],
     song: &Song,
 ) -> Vec<AutoChange> {
     let mut changes: Vec<AutoChange> = Vec::new();
-    for (mine, diff) in [(true, &diffs.0), (false, &diffs.1)] {
+    for (mine, diff, sound) in [(true, &diffs.0, &sounds.0), (false, &diffs.1, &sounds.1)] {
         let from = if mine { Source::Mine } else { Source::Theirs };
-        for change in side_changes(mine, diff, origins, song) {
+        let mut side = side_changes(mine, diff, origins, song);
+        side.extend(sound_changes(mine, sound, origins));
+        for change in side {
             if covered(&change, conflicts) {
                 continue;
             }
@@ -102,6 +106,21 @@ fn order(place: &MergeConflict) -> (u8, usize, usize) {
 /// Whether a conflict is about the same thing (then the change is the conflict's).
 fn covered(change: &AutoChange, conflicts: &[MergeConflict]) -> bool {
     let place = &change.place;
+    if place.kind == ConflictKind::SoundTrack {
+        // A chain place by its conflict; the rest of a track's sound by any of its sound
+        // conflicts but the chain places'.
+        return conflicts.iter().any(|conflict| {
+            conflict.kind == ConflictKind::SoundTrack
+                && conflict.track == place.track
+                && match chain_place(place) {
+                    Some(at) => chain_place(conflict) == Some(at),
+                    None => chain_place(conflict).is_none(),
+                }
+        });
+    }
+    if matches!(place.kind, ConflictKind::Buses | ConflictKind::Master) {
+        return conflicts.iter().any(|conflict| conflict.kind == place.kind);
+    }
     conflicts
         .iter()
         .any(|conflict| match (place.bar, place.track) {
@@ -298,6 +317,65 @@ fn side_changes(
                 }
             }
         }
+    }
+    changes
+}
+
+/// One side's changes of the sound settings, placed in the merged song: per track its
+/// settings (strings, tone, engine, ...) as one row and each chain place as one, then the
+/// mixer buses and the master chain.
+fn sound_changes(mine: bool, diff: &SoundDiff, origins: &Origins<'_>) -> Vec<AutoChange> {
+    let mut changes = Vec::new();
+    for track_diff in &diff.tracks {
+        let (Some(_), Some(new)) = (track_diff.old, track_diff.new) else {
+            continue;
+        };
+        let Some(track) = origins.track(mine, new) else {
+            continue;
+        };
+        let number = track.saturating_add(1);
+        if !track_diff.fields.is_empty() {
+            changes.push(change(
+                "Sound",
+                ConflictKind::SoundTrack,
+                format!("Track {number}: {}", fields_names(&track_diff.fields)),
+                fields_detail(&track_diff.fields),
+                (None, Some(track)),
+            ));
+        }
+        for block in &track_diff.blocks {
+            let Some(slot) = block.slot else {
+                continue;
+            };
+            changes.push(change(
+                "Sound",
+                ConflictKind::SoundTrack,
+                format!("Track {number}: chain place {slot} ({})", block.label),
+                fields_detail(&block.changes),
+                (None, Some(track)),
+            ));
+        }
+    }
+    if !diff.buses.is_empty() {
+        changes.push(change(
+            "Buses",
+            ConflictKind::Buses,
+            "mixer buses".to_owned(),
+            fields_detail(&diff.buses),
+            (None, None),
+        ));
+    }
+    for block in &diff.master {
+        let place = block
+            .slot
+            .map_or_else(String::new, |slot| format!(" place {slot}"));
+        changes.push(change(
+            "Master",
+            ConflictKind::Master,
+            format!("master chain{place} ({})", block.label),
+            fields_detail(&block.changes),
+            (None, None),
+        ));
     }
     changes
 }

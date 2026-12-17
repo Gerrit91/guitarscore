@@ -888,3 +888,131 @@ fn a_decision_stays_with_its_conflict_when_a_bar_is_taken_before_it() {
     assert!(plays_fret(harness.state().document().unwrap().song(), 5, 7));
     std::fs::remove_dir_all(dir).ok();
 }
+
+#[test]
+fn a_sound_conflict_is_one_chain_place_shown_on_both_boards() {
+    let _gpu = common::lock_gpu();
+    // The original's amp drive 0.3; mine turns it to 0.5, theirs to 0.8 and the palm
+    // mute (the strings) too: the amp's place is the one conflict, the strings merge.
+    let dir = temp_dir("merge-sound");
+    let song = load(&testdata("basic/ornaments.gp"));
+    let original = dir.join("original.gp");
+    let old_path = dir.join("theirs.gp");
+    let new_path = dir.join("mine.gp");
+    write_song(&original, &with_tone(&song, 0.5, 0.3));
+    write_song(&new_path, &with_tone(&song, 0.5, 0.5));
+    write_song(&old_path, &with_tone(&song, 0.9, 0.8));
+    let mut harness = diff_harness(old_path, new_path, None, false, true, Keymap::default());
+    let ctx = harness.ctx.clone();
+    harness.state_mut().merge_diff(Some(original), &ctx);
+    wait_until_idle(&mut harness);
+    let info = harness.state().merge_info().expect("a merge tab opened");
+    assert_eq!(info.conflicts.len(), 1, "{:#?}", info.conflicts);
+    let conflict = &info.conflicts[0];
+    assert_eq!(gscore_sound_state::chain_place(conflict), Some(1));
+    assert!(harness.query_all_by_label_contains("chain place 1").count() >= 1);
+    // Both values with a box each; theirs taken.
+    harness
+        .get_by_label_contains("Theirs for conflict 0")
+        .click();
+    harness.run();
+    let info = harness.state().merge_info().unwrap();
+    assert_eq!(info.decided, [true]);
+    let state = SongState::of_song(harness.state().document().unwrap().song())
+        .unwrap()
+        .unwrap();
+    let tone = state.track(0).unwrap().sound.tone.clone().unwrap();
+    assert_eq!(tone.chain.blocks[0].drive, 0.8, "theirs' amp");
+    assert_eq!(
+        tone.sound.palm_mute, 0.9,
+        "theirs' strings, merged by themselves"
+    );
+    assert!(
+        info.auto
+            .iter()
+            .any(|row| row.starts_with("Theirs Sound Jazz Guitar")),
+        "{:?}",
+        info.auto
+    );
+    harness.run();
+    harness.snapshot("merge_sound");
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn the_merge_play_buttons_play_each_sides_bars_with_its_sound() {
+    // Plays a sine-wave SoundFont on the default audio device; skipped where there is none.
+    let _gpu = common::lock_gpu();
+    let dir = temp_dir("merge-play");
+    let song = load(&testdata("basic/multi_staff.gp"));
+    let original = dir.join("original.gp");
+    let old_path = dir.join("theirs.gp");
+    let new_path = dir.join("mine.gp");
+    write_song(&original, &song);
+    let mut mine = song.clone();
+    set_fret(&mut mine, 1, 5);
+    write_song(&new_path, &mine);
+    let mut theirs = song.clone();
+    set_fret(&mut theirs, 1, 9);
+    write_song(&old_path, &theirs);
+    let font = dir.join("sine.sf2");
+    std::fs::write(&font, gscore_audio::testing::sine_soundfont("Sine")).unwrap();
+    let mut harness = diff_harness(old_path, new_path, None, false, false, Keymap::default());
+    harness.state_mut().playback_mut().use_soundfont(font);
+    let ctx = harness.ctx.clone();
+    harness.state_mut().merge_diff(Some(original), &ctx);
+    wait_until_idle(&mut harness);
+    assert_eq!(harness.state().merge_info().unwrap().conflicts.len(), 1);
+    harness.get_by_label("Play Theirs").click();
+    harness.run_steps(2);
+    assert!(
+        wait_for_synth(&mut harness),
+        "the synthesizer neither loaded nor failed"
+    );
+    if let Some(error) = harness.state().playback().error() {
+        eprintln!("skipped: no usable audio device ({error})");
+        std::fs::remove_dir_all(dir).ok();
+        return;
+    }
+    // Theirs' bar alone, the shown track, with theirs' sound.
+    let info = harness.state().merge_info().unwrap();
+    assert_eq!(info.playing.as_deref(), Some("Theirs"));
+    assert_eq!(info.heard, Some(false));
+    let excerpt = harness
+        .state()
+        .playback()
+        .preview_sequence()
+        .unwrap()
+        .clone();
+    assert_eq!(excerpt.tracks.len(), 1, "only the shown track");
+    assert_eq!(excerpt.measures.len(), 1, "the conflict's bar");
+    harness.get_by_label("Stop Theirs").click();
+    settle(&mut harness);
+    let info = harness.state().merge_info().unwrap();
+    assert_eq!(info.playing, None);
+    assert_eq!(info.heard, None, "the result's sound again");
+
+    // The result with the band: its bars with one either side, every track.
+    harness.get_by_label("With band (Result)").click();
+    harness.run();
+    harness.get_by_label("Play Result").click();
+    settle(&mut harness);
+    let info = harness.state().merge_info().unwrap();
+    assert_eq!(info.playing.as_deref(), Some("Result"));
+    assert_eq!(info.heard, None);
+    let band = harness
+        .state()
+        .playback()
+        .preview_sequence()
+        .unwrap()
+        .clone();
+    assert!(
+        band.tracks.len() > 1,
+        "the whole band: {}",
+        band.tracks.len()
+    );
+    assert_eq!(band.measures.len(), 3, "bars 1-3");
+    harness.get_by_label("Stop Result").click();
+    settle(&mut harness);
+    std::fs::remove_dir_all(dir).ok();
+}

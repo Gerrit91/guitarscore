@@ -1,12 +1,223 @@
-//! Three-way merge of GuitarScore's own sound block: per track the track's sound as one
-//! unit, the mixer buses as one unit, the master chain as one unit, and the views/media
-//! payloads. Conflicts keep mine unless [`Choice::Theirs`] is chosen for that conflict.
+//! Three-way merge of GuitarScore's own sound block: per track the track's sound in
+//! blocks (the strings, each place of the effect chain, the chain's output level, and the
+//! rest of the track's sound settings; the tone as one unit when a side has none of its
+//! own or the string kinds differ), the mixer buses as one unit, the master chain as one
+//! unit, and the views/media payloads. Conflicts keep mine unless [`Choice::Theirs`] is
+//! chosen for that conflict.
 
 use gscore_model::{Choice, ConflictKind, MergeConflict, Song, TrackOrigin};
 
+use gscore_model::FieldChange;
+
+use crate::chain_settings::{BlockChoice, BlockSetting};
+use crate::describe::{Unit, block_label, block_summary, string_sound_changes, with_unit};
+use crate::diff::{compare_block, compare_track_fields};
+use crate::settings::PresetTone;
 use crate::state::{
     Buses, SongState, TrackIdentity, TrackSound, TrackState, encode, is_state_line,
 };
+
+/// Where a conflict about one place of a track's effect chain says its place: the
+/// location ends in "chain place N" (one-based).
+const CHAIN_PLACE: &str = "chain place ";
+
+/// The one-based chain place a sound conflict is about, if it is about one (its location
+/// may name the block after the number).
+pub fn chain_place(conflict: &MergeConflict) -> Option<usize> {
+    if conflict.kind != ConflictKind::SoundTrack {
+        return None;
+    }
+    let (_, place) = conflict.location.rsplit_once(CHAIN_PLACE)?;
+    let digits: String = place.chars().take_while(char::is_ascii_digit).collect();
+    digits.parse().ok()
+}
+
+/// Whether a sound conflict is about a track's strings.
+pub fn is_strings(conflict: &MergeConflict) -> bool {
+    conflict.kind == ConflictKind::SoundTrack && conflict.location.ends_with(": strings")
+}
+
+/// "mine: …; theirs: …" from the fields that differ, mine's value before and theirs'
+/// after (the form the merge view shows as two values).
+fn values_detail(changes: &[FieldChange]) -> String {
+    let side = |mine: bool| {
+        changes
+            .iter()
+            .map(|change| {
+                let value = if mine { &change.before } else { &change.after };
+                format!("{} {value}", change.what)
+            })
+            .collect::<Vec<_>>()
+            .join(", ")
+            .replace("; ", ", ")
+    };
+    format!("mine: {}; theirs: {}", side(true), side(false))
+}
+
+/// A block's name, or that the place is empty.
+fn block_name(block: &BlockSetting) -> String {
+    if block.choice == BlockChoice::Empty {
+        "empty".to_owned()
+    } else {
+        block_label(block)
+    }
+}
+
+/// The detail of a conflict about one chain place: the blocks, then what differs.
+fn block_detail(mine: &BlockSetting, theirs: &BlockSetting) -> String {
+    match compare_block(None, mine, theirs) {
+        Some(change) if mine.choice == theirs.choice && !change.changes.is_empty() => {
+            let name = block_name(mine);
+            let side = |mine: bool| {
+                let values = change
+                    .changes
+                    .iter()
+                    .map(|field| {
+                        let value = if mine { &field.before } else { &field.after };
+                        format!("{} {value}", field.what)
+                    })
+                    .collect::<Vec<_>>()
+                    .join(", ")
+                    .replace("; ", ", ");
+                format!("{name}: {values}")
+            };
+            format!("mine: {}; theirs: {}", side(true), side(false))
+        }
+        _ => format!(
+            "mine: {}; theirs: {}",
+            summary(mine).replace("; ", ", "),
+            summary(theirs).replace("; ", ", ")
+        ),
+    }
+}
+
+fn summary(block: &BlockSetting) -> String {
+    if block.choice == BlockChoice::Empty {
+        "empty".to_owned()
+    } else {
+        block_summary(block)
+    }
+}
+
+/// Merges one track's sound present on all three sides, block by block.
+fn merge_track_sound(
+    resolver: &mut Resolver<'_>,
+    index: usize,
+    (base, mine, theirs): (&TrackSound, &TrackSound, &TrackSound),
+) -> TrackSound {
+    let number = index.saturating_add(1);
+    let at = |what: &str| format!("Track {number}: {what}");
+    let track = Some(index);
+    // Everything but the tone, as one unit.
+    let rest = |sound: &TrackSound| TrackSound {
+        tone: None,
+        ..sound.clone()
+    };
+    let (base_rest, mine_rest, theirs_rest) = (rest(base), rest(mine), rest(theirs));
+    let mut merged = resolver.pick(&base_rest, &mine_rest, &theirs_rest, || ConflictInfo {
+        kind: ConflictKind::SoundTrack,
+        location: at("sound settings"),
+        detail: values_detail(&compare_track_fields(&mine_rest, &theirs_rest)),
+        track,
+    });
+    // The tone in blocks when every side has one of the same kind.
+    let tones = (base.tone.as_ref(), mine.tone.as_ref(), theirs.tone.as_ref());
+    merged.tone = match tones {
+        (Some(base_tone), Some(mine_tone), Some(theirs_tone))
+            if base_tone.kind == mine_tone.kind && mine_tone.kind == theirs_tone.kind =>
+        {
+            Some(merge_tone(
+                resolver,
+                (base_tone, mine_tone, theirs_tone),
+                &at,
+                track,
+            ))
+        }
+        _ => resolver.pick(&base.tone, &mine.tone, &theirs.tone, || ConflictInfo {
+            kind: ConflictKind::SoundTrack,
+            location: at("tone"),
+            detail: format!(
+                "mine: {}; theirs: {}",
+                tone_name(mine.tone.as_ref()),
+                tone_name(theirs.tone.as_ref())
+            ),
+            track,
+        }),
+    };
+    merged
+}
+
+fn tone_name(tone: Option<&PresetTone>) -> String {
+    tone.map_or_else(
+        || "the built-in tone".to_owned(),
+        |tone| format!("own {} tone", tone.kind),
+    )
+}
+
+/// Merges a tone: the strings (with the preset program), each chain place and the output
+/// level each by themselves.
+fn merge_tone(
+    resolver: &mut Resolver<'_>,
+    (base, mine, theirs): (&PresetTone, &PresetTone, &PresetTone),
+    at: &dyn Fn(&str) -> String,
+    track: Option<usize>,
+) -> PresetTone {
+    let strings = |tone: &PresetTone| (tone.program, tone.sound);
+    let (program, sound) = resolver.pick(&strings(base), &strings(mine), &strings(theirs), || {
+        let mut changes = Vec::new();
+        if mine.program != theirs.program {
+            changes.push(FieldChange {
+                what: "program",
+                before: mine.program.to_string(),
+                after: theirs.program.to_string(),
+            });
+        }
+        changes.extend(string_sound_changes(&mine.sound, &theirs.sound));
+        ConflictInfo {
+            kind: ConflictKind::SoundTrack,
+            location: at("strings"),
+            detail: values_detail(&changes),
+            track,
+        }
+    });
+    let mut chain = mine.chain.clone();
+    for (place, slot) in chain.blocks.iter_mut().enumerate() {
+        let (Some(base_block), Some(mine_block), Some(theirs_block)) = (
+            base.chain.blocks.get(place),
+            mine.chain.blocks.get(place),
+            theirs.chain.blocks.get(place),
+        ) else {
+            continue;
+        };
+        *slot = resolver.pick(base_block, mine_block, theirs_block, || ConflictInfo {
+            kind: ConflictKind::SoundTrack,
+            location: at(&format!("{CHAIN_PLACE}{}", place.saturating_add(1))),
+            detail: block_detail(mine_block, theirs_block),
+            track,
+        });
+    }
+    chain.output_db = resolver.pick(
+        &base.chain.output_db,
+        &mine.chain.output_db,
+        &theirs.chain.output_db,
+        || ConflictInfo {
+            kind: ConflictKind::SoundTrack,
+            location: at("output level"),
+            detail: format!(
+                "mine: {}; theirs: {}",
+                with_unit(mine.chain.output_db, Unit::Db),
+                with_unit(theirs.chain.output_db, Unit::Db)
+            ),
+            track,
+        },
+    );
+    PresetTone {
+        program,
+        kind: mine.kind.clone(),
+        sound,
+        chain,
+    }
+}
 
 /// The result of merging the sound block.
 #[derive(Debug, Clone, Default)]
@@ -143,15 +354,11 @@ fn sound_merge_with(
             let base_sound = track_sound(&base_state, origin.base);
             let mine_sound = track_sound(&mine_state, origin.mine);
             let theirs_sound = track_sound(&theirs_state, origin.theirs);
-            let name = merged_song
-                .track(gscore_model::TrackIndex::new(index))
-                .map_or_else(String::new, |track| track.name().to_owned());
-            resolver.pick(&base_sound, &mine_sound, &theirs_sound, || ConflictInfo {
-                kind: ConflictKind::SoundTrack,
-                location: format!("Track {}: sound settings", index.saturating_add(1)),
-                detail: format!("mine and theirs changed the sound of {name:?} differently"),
-                track: Some(index),
-            })
+            merge_track_sound(
+                &mut resolver,
+                index,
+                (&base_sound, &mine_sound, &theirs_sound),
+            )
         } else if origin.mine.is_some() {
             track_sound(&mine_state, origin.mine)
         } else {
@@ -291,9 +498,11 @@ mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
     use super::*;
-    use crate::settings::ReverbBus;
+    use crate::chain_settings::{BlockChoice, BlockSetting, ChainSetting};
+    use crate::settings::{PresetTone, ReverbBus, StringSound, default_string_model};
     use crate::state::{Buses, TrackSound, TrackState};
     use gscore_model::TrackOrigin;
+    use gscore_play::StringKind;
 
     fn song_with(tracks: Vec<TrackState>, buses: Buses) -> Song {
         let base = Song::new_score().unwrap();
@@ -320,7 +529,7 @@ mod tests {
     }
 
     #[test]
-    fn a_track_sound_is_one_unit_and_the_choice_decides_conflicts() {
+    fn the_track_settings_beside_the_tone_are_one_unit_and_the_choice_decides() {
         let base = song_with(vec![], Buses::default());
         let mine = song_with(
             vec![track_sound(TrackSound {
@@ -434,5 +643,97 @@ mod tests {
         assert_eq!(merged.conflicts[0].kind, ConflictKind::SoundBlock);
         let song = finish_song(&base, &mine, &merged);
         assert!(song.notes().any(|line| line.starts_with("::GS1:")));
+    }
+
+    fn toned(sustain: f32, blocks: [(usize, BlockChoice, f32); 2]) -> TrackSound {
+        let mut sound = StringSound::from(default_string_model(StringKind::Steel));
+        sound.sustain = sustain;
+        let mut chain = ChainSetting::default();
+        for (place, choice, mix) in blocks {
+            let mut block = BlockSetting::of(choice);
+            block.mix = mix;
+            chain.blocks[place] = block;
+        }
+        TrackSound {
+            tone: Some(PresetTone {
+                program: 27,
+                kind: "steel".to_owned(),
+                sound,
+                chain,
+            }),
+            ..TrackSound::default()
+        }
+    }
+
+    fn merged_tone(merged: &SoundMerge) -> PresetTone {
+        merged
+            .state
+            .as_ref()
+            .unwrap()
+            .track(0)
+            .unwrap()
+            .sound
+            .tone
+            .clone()
+            .unwrap()
+    }
+
+    #[test]
+    fn a_tone_merges_block_by_block() {
+        let song = |sound: TrackSound| song_with(vec![track_sound(sound)], Buses::default());
+        let base = song(toned(
+            8.0,
+            [(1, BlockChoice::Delay, 0.2), (3, BlockChoice::Reverb, 0.2)],
+        ));
+        // Mine turns the delay and the strings; theirs the reverb: no conflict.
+        let mine = song(toned(
+            9.0,
+            [(1, BlockChoice::Delay, 0.4), (3, BlockChoice::Reverb, 0.2)],
+        ));
+        let theirs = song(toned(
+            8.0,
+            [(1, BlockChoice::Delay, 0.2), (3, BlockChoice::Reverb, 0.6)],
+        ));
+        let merged = sound_merge(&mine, &base, &mine, &theirs, &origin(), &[]);
+        assert!(merged.conflicts.is_empty(), "{:?}", merged.conflicts);
+        let tone = merged_tone(&merged);
+        assert_eq!(tone.sound.sustain, 9.0);
+        assert_eq!(tone.chain.blocks[1].mix, 0.4);
+        assert_eq!(tone.chain.blocks[3].mix, 0.6);
+
+        // Both turn the delay: that place is the one conflict, named by its place.
+        let theirs = song(toned(
+            8.0,
+            [(1, BlockChoice::Delay, 0.7), (3, BlockChoice::Reverb, 0.6)],
+        ));
+        let merged = sound_merge(&mine, &base, &mine, &theirs, &origin(), &[]);
+        assert_eq!(merged.conflicts.len(), 1, "{:?}", merged.conflicts);
+        let conflict = &merged.conflicts[0];
+        assert_eq!(chain_place(conflict), Some(2));
+        assert!(
+            conflict.detail.starts_with("mine: Delay"),
+            "{}",
+            conflict.detail
+        );
+        assert!(
+            conflict.detail.contains("; theirs: Delay"),
+            "{}",
+            conflict.detail
+        );
+        assert_eq!(merged_tone(&merged).chain.blocks[1].mix, 0.4);
+        assert_eq!(merged_tone(&merged).chain.blocks[3].mix, 0.6);
+        let chosen = sound_merge(&mine, &base, &mine, &theirs, &origin(), &[Choice::Theirs]);
+        let tone = merged_tone(&chosen);
+        assert_eq!(tone.chain.blocks[1].mix, 0.7);
+        assert_eq!(tone.sound.sustain, 9.0, "the strings stay mine's change");
+
+        // Both change the strings: one conflict about the strings.
+        let theirs = song(toned(
+            10.0,
+            [(1, BlockChoice::Delay, 0.2), (3, BlockChoice::Reverb, 0.2)],
+        ));
+        let merged = sound_merge(&mine, &base, &mine, &theirs, &origin(), &[]);
+        assert_eq!(merged.conflicts.len(), 1, "{:?}", merged.conflicts);
+        assert!(is_strings(&merged.conflicts[0]));
     }
 }

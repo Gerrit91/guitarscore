@@ -16,5 +16,7 @@ pub mod settings;
 pub mod state;
 
 pub use diff::{BlockChange, BlockChangeKind, SoundDiff, TrackSoundDiff, sound_diff};
-pub use merge::{SoundMerge, finish_song, merge_all, merge_all_two, sound_merge};
+pub use merge::{
+    SoundMerge, chain_place, finish_song, is_strings, merge_all, merge_all_two, sound_merge,
+};
 pub use state::{SongState, UNREADABLE_MESSAGE, UnreadableSoundSettings, sound_text};

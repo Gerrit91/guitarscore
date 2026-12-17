@@ -10,7 +10,7 @@
 pub(in crate::app) mod bar;
 mod changes;
 pub(in crate::app) mod count;
-mod detail;
+pub(in crate::app) mod detail;
 mod entries;
 mod grid;
 

@@ -52,7 +52,7 @@ pub(super) struct SongSound {
 
 /// A tab's sound state, with the revision it was read at and whether it is a diff's old
 /// song's (see `Tab::sound_song`).
-type SoundCache = ((u64, bool), Rc<SongSound>);
+type SoundCache = ((u64, u8), Rc<SongSound>);
 
 #[derive(Debug)]
 pub(super) struct Tab {
@@ -353,20 +353,35 @@ impl Tab {
     /// The song whose sound playback is given: the document's, except in a diff tab whose
     /// old side was played last (its bars are heard with the old song's tones).
     pub(super) fn sound_song(&self) -> &gscore_model::Song {
-        match self.diff.as_deref() {
-            Some(diff) if diff.heard_old => &diff.old_song,
-            _ => self.document.song(),
+        if let Some(diff) = self.diff.as_deref()
+            && diff.heard_old
+        {
+            return &diff.old_song;
         }
+        if let Some(merge) = self.merge.as_deref()
+            && let Some(mine) = merge.heard
+        {
+            return merge.side_song(mine);
+        }
+        self.document.song()
     }
 
-    /// Whether the sound comes from a diff's old song (see [`Self::sound_song`]).
-    pub(super) fn sound_from_old(&self) -> bool {
-        self.diff.as_deref().is_some_and(|diff| diff.heard_old)
+    /// Which song the sound comes from (see [`Self::sound_song`]): 0 the document's, 1 a
+    /// diff's old song, 2 a merge's mine, 3 its theirs.
+    pub(super) fn sound_side(&self) -> u8 {
+        if self.diff.as_deref().is_some_and(|diff| diff.heard_old) {
+            return 1;
+        }
+        match self.merge.as_deref().and_then(|merge| merge.heard) {
+            Some(true) => 2,
+            Some(false) => 3,
+            None => 0,
+        }
     }
 
     /// The sound state of [`Self::sound_song`], read again only after the song changed.
     pub(super) fn sound(&self) -> Rc<SongSound> {
-        let revision = (self.document.editor().revision(), self.sound_from_old());
+        let revision = (self.document.editor().revision(), self.sound_side());
         if let Some((at, sound)) = self.sound.borrow().as_ref()
             && *at == revision
         {

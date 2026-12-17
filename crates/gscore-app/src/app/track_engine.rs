@@ -994,14 +994,10 @@ impl GuitarScoreApp {
 
     /// Which song's state playback was last given: the open tab, its revision and (in a
     /// diff) whether the old side's sound was given.
-    fn sound_key(&self) -> Option<(super::tab::TabId, u64, bool)> {
-        self.tabs.get(self.active).map(|tab| {
-            (
-                tab.id,
-                tab.document.editor().revision(),
-                tab.sound_from_old(),
-            )
-        })
+    fn sound_key(&self) -> Option<(super::tab::TabId, u64, u8)> {
+        self.tabs
+            .get(self.active)
+            .map(|tab| (tab.id, tab.document.editor().revision(), tab.sound_side()))
     }
 
     /// The chain, mixing level, mute and solo `part` of `track` plays: the song's own,

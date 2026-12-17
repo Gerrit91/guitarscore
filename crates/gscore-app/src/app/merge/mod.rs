@@ -9,6 +9,7 @@ mod bar_view;
 mod conflicts;
 mod grid;
 mod own;
+mod sound_view;
 
 use std::cell::Cell;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -51,6 +52,19 @@ pub(super) enum MergeAction {
     Redo,
     /// Edit the chosen conflict's bar (one track) for an own version.
     Edit,
+    /// Play the bars a side shows (the shown track, or every track with the band), or
+    /// stop them (`None`).
+    Play(Option<Heard>),
+    /// Play every track, or only the one shown.
+    Band,
+}
+
+/// Which song's bars play, with its own sound.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Heard {
+    Mine,
+    Theirs,
+    Result,
 }
 
 /// The person's part of a merge state, for Undo and Redo.
@@ -117,8 +131,19 @@ pub(super) struct MergeTab {
     preview: Option<bar_view::MergePreview>,
     /// The person's own versions of bars, written into every merge result.
     own: Vec<own::OwnBar>,
+    /// The side whose bars play, if any.
+    pub(super) playing: Option<Heard>,
+    /// The song whose sound playback has: mine (`Some(true)`), theirs, or the result.
+    pub(super) heard: Option<bool>,
+    /// The play buttons play every track at the bars shown.
+    pub(super) with_band: bool,
     /// The bar being edited, the merged result parked meanwhile.
     editing: Option<own::Editing>,
+    /// Mine's and theirs' decoded sound blocks, for the boards of a sound conflict.
+    sound_states: std::cell::OnceCell<sound_view::SideStates>,
+    /// The sound settings' changes from the original to mine and to theirs.
+    sound_diffs:
+        std::cell::OnceCell<(gscore_sound_state::SoundDiff, gscore_sound_state::SoundDiff)>,
     /// Base to mine and base to theirs, for what each side changed in a bar.
     side_diffs: std::cell::OnceCell<(gscore_model::SongDiff, gscore_model::SongDiff)>,
 }
@@ -164,8 +189,13 @@ impl MergeTab {
             revision: 0,
             preview: None,
             own: Vec::new(),
+            playing: None,
+            heard: None,
+            with_band: false,
             editing: None,
             side_diffs: std::cell::OnceCell::new(),
+            sound_states: std::cell::OnceCell::new(),
+            sound_diffs: std::cell::OnceCell::new(),
         };
         merge.refresh_auto(&loaded.song);
         merge.select(0);
@@ -179,6 +209,7 @@ impl MergeTab {
         } else {
             auto::collect(
                 self.side_diffs(),
+                self.sound_diffs(),
                 &auto::Origins {
                     bars: &self.bar_origins,
                     tracks: &self.track_origins,
@@ -343,6 +374,23 @@ impl MergeTab {
     /// The song of `old`er base, mine (`Some(true)`) or theirs.
     pub(super) fn side_song(&self, mine: bool) -> &Song {
         if mine { &self.mine } else { &self.theirs }
+    }
+
+    /// The sound settings' changes from the original to mine and to theirs.
+    fn sound_diffs(&self) -> &(gscore_sound_state::SoundDiff, gscore_sound_state::SoundDiff) {
+        self.sound_diffs.get_or_init(|| {
+            let (mine, theirs) = self.side_diffs();
+            (
+                gscore_sound_state::sound_diff(&self.base, &self.mine, &mine.track_pairings()),
+                gscore_sound_state::sound_diff(&self.base, &self.theirs, &theirs.track_pairings()),
+            )
+        })
+    }
+
+    /// Mine's and theirs' decoded sound blocks.
+    pub(super) fn sound_states(&self) -> &sound_view::SideStates {
+        self.sound_states
+            .get_or_init(|| sound_view::side_states(self))
     }
 
     /// Base to mine and base to theirs.
@@ -594,6 +642,12 @@ impl MergeTab {
                 self.remerge(document)
             }
             MergeAction::Edit => self.begin_edit(document),
+            MergeAction::Band => {
+                self.with_band = !self.with_band;
+                None
+            }
+            // The app plays (see `play_merge_bars`).
+            MergeAction::Play(_) => None,
         }
     }
 }
@@ -665,6 +719,8 @@ impl GuitarScoreApp {
                     )
                 })
                 .collect(),
+            playing: merge.playing.map(|heard| format!("{heard:?}")),
+            heard: merge.heard,
             decided: (0..merge.conflicts.len())
                 .map(|index| merge.is_decided(index))
                 .collect(),
@@ -690,6 +746,20 @@ impl GuitarScoreApp {
         let zoom = self.view.zoom();
         let fonts = self.fonts.as_ref().ok();
         let mut do_save = false;
+        let mut play = None;
+        // Bars that finished (or were stopped elsewhere) no longer play; playback then
+        // gets the result's sound again.
+        let sounding = self.playback.excerpt_playing();
+        if !sounding
+            && let Some(merge) = self
+                .tabs
+                .get_mut(self.active)
+                .and_then(|tab| tab.merge.as_deref_mut())
+            && merge.playing.is_some()
+        {
+            merge.playing = None;
+            merge.heard = None;
+        }
         {
             let Some(tab) = self.tabs.get_mut(self.active) else {
                 return;
@@ -862,13 +932,85 @@ impl GuitarScoreApp {
                     bar_view::show(ui, merge, document.song(), look, &mut actions);
                 });
             for action in actions.drain(..) {
-                if let Some(error) = merge.apply(document, action) {
+                if let MergeAction::Play(heard) = action {
+                    play = Some(heard);
+                } else if let Some(error) = merge.apply(document, action) {
                     self.notice = Some(error);
                 }
             }
         }
+        if let Some(heard) = play {
+            self.play_merge_bars(heard);
+        }
         if do_save {
             self.save_song(ctx);
+        }
+    }
+
+    /// Plays the bars a side of the chosen row shows, with that side's sound (the shown
+    /// track, or every track with the band); `None` stops them.
+    fn play_merge_bars(&mut self, heard: Option<Heard>) {
+        let Some(heard) = heard else {
+            let _ = self.playback.stop();
+            let mut was_side = false;
+            if let Some(merge) = self
+                .tabs
+                .get_mut(self.active)
+                .and_then(|tab| tab.merge.as_deref_mut())
+            {
+                merge.playing = None;
+                was_side = merge.heard.take().is_some();
+            }
+            if was_side {
+                self.sync_song_sound();
+            }
+            return;
+        };
+        let Some(tab) = self.tabs.get_mut(self.active) else {
+            return;
+        };
+        let result = tab.document.song();
+        let Some(merge) = tab.merge.as_deref_mut() else {
+            return;
+        };
+        let Some((track, start, end)) = merge.shown_bars(heard) else {
+            return;
+        };
+        let song = match heard {
+            Heard::Mine => merge.side_song(true),
+            Heard::Theirs => merge.side_song(false),
+            Heard::Result => result,
+        };
+        let excerpt = super::bar_preview::played_bars(song, start, end).and_then(|copy| {
+            let only = [gscore_model::TrackIndex::new(track)];
+            let tracks = (!merge.with_band).then_some(&only[..]);
+            gscore_play::Sequence::new(&copy, tracks).map_err(|error| error.to_string())
+        });
+        let excerpt = match excerpt {
+            Ok(excerpt) => excerpt,
+            Err(error) => {
+                self.notice = Some(format!("The bars could not be played: {error}"));
+                return;
+            }
+        };
+        // The side's own sound first (sent only when playback has another song's).
+        let side = match heard {
+            Heard::Mine => Some(true),
+            Heard::Theirs => Some(false),
+            Heard::Result => None,
+        };
+        let switched = merge.heard != side;
+        merge.heard = side;
+        merge.playing = Some(heard);
+        if switched {
+            self.sync_song_sound();
+        }
+        match self.playback.play_bars(excerpt) {
+            Ok(crate::playback::Heard::Skipped(reason)) => {
+                self.notice = Some(format!("The bars could not be played: {reason}"));
+            }
+            Ok(_) => {}
+            Err(error) => self.notice = Some(format!("The bars could not be played: {error}")),
         }
     }
 
@@ -1030,6 +1172,10 @@ pub struct MergeInfo {
     pub decided: Vec<bool>,
     /// The changes merged by themselves: "Mine Notes Bar 3 · Guitar".
     pub auto: Vec<String>,
+    /// The side whose bars play ("Mine", "Theirs", "Result").
+    pub playing: Option<String>,
+    /// Whose sound playback has: mine (`Some(true)`), theirs, or the result (`None`).
+    pub heard: Option<bool>,
     /// For each conflict, whether an own version decides it.
     pub own: Vec<bool>,
 }

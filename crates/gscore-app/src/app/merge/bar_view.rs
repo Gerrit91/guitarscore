@@ -8,10 +8,10 @@ use std::sync::Arc;
 
 use egui::{Color32, RichText, ScrollArea};
 use gscore_layout::Layout;
-use gscore_model::{Choice, ConflictKind, MergeConflict, Song, TrackStaves};
+use gscore_model::{Choice, MergeConflict, Song, TrackStaves};
 
 use super::conflicts::{choice_label, kind_label, place};
-use super::{MergeAction, MergeTab};
+use super::{Heard, MergeAction, MergeTab};
 use crate::app::bar_preview::{self, Frame, HighlightTarget, ROOMY, range_layout, width_key};
 use crate::app::diff::bar::{LineKind, change_lines};
 use crate::app::diff::count::{MINUS, PLUS};
@@ -114,6 +114,69 @@ fn side(
         last,
         bar,
         track,
+    }
+}
+
+impl MergeTab {
+    /// The track and bars (`first..=last` of that side's song) a side of the chosen row
+    /// shows, for playing them.
+    pub(super) fn shown_bars(&self, heard: Heard) -> Option<(usize, usize, usize)> {
+        let preview = self.preview.as_ref()?;
+        let side = match heard {
+            Heard::Mine => &preview.mine,
+            Heard::Theirs => &preview.theirs,
+            Heard::Result => &preview.result,
+        };
+        match side {
+            Side::Shown {
+                first, last, track, ..
+            } => Some((*track, *first, *last)),
+            Side::Absent(_) => None,
+        }
+    }
+}
+
+/// A side's play button (stop while it plays) and the "With band" toggle.
+fn play_buttons(ui: &mut egui::Ui, merge: &MergeTab, heard: Heard, actions: &mut Vec<MergeAction>) {
+    let name = match heard {
+        Heard::Mine => "Mine",
+        Heard::Theirs => "Theirs",
+        Heard::Result => "Result",
+    };
+    let playing = merge.playing == Some(heard);
+    let (icon, text, tip) = if playing {
+        (
+            Icon::Stop,
+            format!("Stop {name}"),
+            "Stop playing these bars".to_owned(),
+        )
+    } else {
+        (
+            Icon::Play,
+            format!("Play {name}"),
+            format!(
+                "Play these bars as {} has them, with its sound",
+                match heard {
+                    Heard::Mine => "mine",
+                    Heard::Theirs => "theirs",
+                    Heard::Result => "the result",
+                }
+            ),
+        )
+    };
+    if icons::toolbar_button(ui, icon, &text, &tip).clicked() {
+        actions.push(MergeAction::Play((!playing).then_some(heard)));
+    }
+    if icons::toggle_button(
+        ui,
+        Icon::Band,
+        &format!("With band ({name})"),
+        "With band: play every track at these bars, not only the one shown",
+        merge.with_band,
+    )
+    .clicked()
+    {
+        actions.push(MergeAction::Band);
     }
 }
 
@@ -261,11 +324,14 @@ pub(super) fn show(
                             ui.label("The music font could not be loaded.");
                         }
                     }
-                } else if let Some(side) = values(ui, &conflict, taken, index) {
-                    actions.push(MergeAction::Choose {
-                        conflict: index,
-                        choice: side,
-                    });
+                } else {
+                    if let Some(side) = values(ui, &conflict, taken, index) {
+                        actions.push(MergeAction::Choose {
+                            conflict: index,
+                            choice: side,
+                        });
+                    }
+                    super::sound_view::boards(ui, merge, &conflict);
                 }
             });
     });
@@ -299,6 +365,7 @@ fn auto_section(
             ui.label(format!("\u{2022} {line}"));
         }
     }
+    super::sound_view::boards(ui, merge, &change.place);
     ui.add_space(6.0);
     if change.place.bar.is_some() {
         match look.fonts {
@@ -332,7 +399,7 @@ pub(super) fn edit_sides(ui: &mut egui::Ui, merge: &mut MergeTab, look: Look<'_>
         return;
     };
     let in_bar = bar_conflicts(merge, bar, track);
-    let _ = sides(ui, merge, preview, &in_bar, look, false);
+    let _ = sides(ui, merge, preview, &in_bar, look, (false, None));
 }
 
 /// Mine and theirs side by side, the result below, and what each side changed.
@@ -358,7 +425,14 @@ fn bar_section(
     let decide = merge.chosen < merge.conflicts.len();
     let track = conflict.track.unwrap_or(merge.selected_track);
     let in_bar = bar_conflicts(merge, bar, track);
-    if let Some((conflict, choice)) = sides(ui, merge, preview, &in_bar, look, decide) {
+    if let Some((conflict, choice)) = sides(
+        ui,
+        merge,
+        preview,
+        &in_bar,
+        look,
+        (decide, Some(&mut *actions)),
+    ) {
         actions.push(MergeAction::Choose { conflict, choice });
     }
     ui.add_space(8.0);
@@ -372,6 +446,7 @@ fn bar_section(
     } = &preview.result
     {
         ui.horizontal(|ui| {
+            play_buttons(ui, merge, Heard::Result, actions);
             ui.label(
                 RichText::new(format!(
                     "Result \u{00b7} bars {}-{}",
@@ -516,7 +591,7 @@ fn sides(
     preview: &MergePreview,
     in_bar: &[(usize, &MergeConflict)],
     look: Look<'_>,
-    clickable: bool,
+    (clickable, mut actions): (bool, Option<&mut Vec<MergeAction>>),
 ) -> Option<(usize, Choice)> {
     let tokens = style::tokens(ui);
     let side_frames = |side: Choice| -> Vec<Frame> {
@@ -556,7 +631,20 @@ fn sides(
                     ..
                 } => {
                     let title = format!("{name} \u{00b7} bar {}", bar.saturating_add(1));
-                    if let Some(side) = side_check(column, merge, side, &title, clickable) {
+                    let picked = column
+                        .horizontal(|row| {
+                            if let Some(actions) = actions.as_deref_mut() {
+                                let heard = if side == Choice::Mine {
+                                    Heard::Mine
+                                } else {
+                                    Heard::Theirs
+                                };
+                                play_buttons(row, merge, heard, actions);
+                            }
+                            side_check(row, merge, side, &title, clickable)
+                        })
+                        .inner;
+                    if let Some(side) = picked {
                         clicked = Some(side);
                     }
                     match layout {
@@ -640,10 +728,6 @@ fn values(
                 ui.end_row();
             }
         });
-    if conflict.kind == ConflictKind::SoundTrack {
-        ui.add_space(6.0);
-        ui.label(RichText::new("The whole sound of the track comes from the side taken.").weak());
-    }
     clicked
 }
 
