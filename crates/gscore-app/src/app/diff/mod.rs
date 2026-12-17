@@ -124,10 +124,24 @@ pub(super) struct DiffTab {
     pub(super) heard_old: bool,
     /// Which side's bars play (old `true`), while they do.
     pub(super) playing: Option<bool>,
+    /// The playing bars cut down to the side's preview range, for the playback cursor.
+    pub(super) playing_bars: Option<PlayingBars>,
     /// Play every track at the shown bars, not only the shown one.
     pub(super) with_band: bool,
     /// The chosen bar's old/new preview, cached for the bar, track and width it was made.
     preview: Option<bar::BarPreview>,
+}
+
+/// The bars of one side playing as an excerpt, kept for the playback cursor.
+#[derive(Debug)]
+pub(super) struct PlayingBars {
+    /// Old side (`true`) or new side.
+    pub(super) old: bool,
+    /// The side's song cut down to `start..=end`, as the excerpt was made from it.
+    pub(super) song: Song,
+    pub(super) track: usize,
+    pub(super) start: usize,
+    pub(super) end: usize,
 }
 
 impl DiffTab {
@@ -164,6 +178,7 @@ impl DiffTab {
             page_layouts: std::cell::OnceCell::new(),
             heard_old: false,
             playing: None,
+            playing_bars: None,
             with_band: false,
         };
         let tracks = tab.song_diff.tracks.len();
@@ -650,6 +665,9 @@ impl GuitarScoreApp {
         // A side's bars that finished (or were stopped elsewhere) no longer play; the
         // playback then gets the new song's sound again.
         let sounding = self.playback.excerpt_playing();
+        let preview_tick = self.playback.preview_tick();
+        let preview_sequence = self.playback.preview_sequence().cloned();
+        let flowing = self.settings.flowing_cursor;
         let Some(tab) = self.tabs.get_mut(self.active) else {
             return;
         };
@@ -658,7 +676,13 @@ impl GuitarScoreApp {
         };
         if !sounding && diff.playing.is_some() {
             diff.playing = None;
+            diff.playing_bars = None;
             diff.heard_old = false;
+        }
+        if diff.playing.is_some() && sounding {
+            // Keep the playback cursor gliding through the bars.
+            let millis = if flowing { 16 } else { 50 };
+            ctx.request_repaint_after(std::time::Duration::from_millis(millis));
         }
         let new_song = tab.document.song();
         let mut actions = Vec::new();
@@ -749,8 +773,20 @@ impl GuitarScoreApp {
                 style::on_canvas(ui);
                 match diff.chosen {
                     ChangeEntry::Bar(_) => {
-                        bar_play =
-                            bar::show(ui, diff, new_song, fonts, palette, music, preview_zoom);
+                        let playback = preview_tick
+                            .zip(preview_sequence.as_deref())
+                            .map(|(tick, sequence)| (sequence, tick));
+                        bar_play = bar::show(
+                            ui,
+                            diff,
+                            new_song,
+                            fonts,
+                            palette,
+                            music,
+                            preview_zoom,
+                            playback,
+                            flowing,
+                        );
                     }
                     entry => {
                         detail::show(ui, diff, new_song, entry, fonts.map(|fonts| (fonts, music)))
@@ -820,6 +856,7 @@ impl GuitarScoreApp {
                 .and_then(|tab| tab.diff.as_deref_mut())
             {
                 diff.playing = None;
+                diff.playing_bars = None;
                 was_old = std::mem::take(&mut diff.heard_old);
             }
             // Back to the new song's sound (only sent when it was the old one).
@@ -843,11 +880,18 @@ impl GuitarScoreApp {
             return;
         };
         let song = if old { &diff.old_song } else { new_song };
-        let excerpt = crate::app::bar_preview::played_bars(song, start, end).and_then(|copy| {
+        let copy = match crate::app::bar_preview::played_bars(song, start, end) {
+            Ok(copy) => copy,
+            Err(error) => {
+                self.notice = Some(format!("The bars could not be played: {error}"));
+                return;
+            }
+        };
+        let excerpt = {
             let only = [TrackIndex::new(track)];
             let tracks = (!diff.with_band).then_some(&only[..]);
             gscore_play::Sequence::new(&copy, tracks).map_err(|error| error.to_string())
-        });
+        };
         let excerpt = match excerpt {
             Ok(excerpt) => excerpt,
             Err(error) => {
@@ -860,6 +904,13 @@ impl GuitarScoreApp {
         let switched = diff.heard_old != old;
         diff.heard_old = old;
         diff.playing = Some(old);
+        diff.playing_bars = Some(PlayingBars {
+            old,
+            song: copy,
+            track,
+            start,
+            end,
+        });
         if switched {
             self.sync_song_sound();
         }

@@ -1272,5 +1272,19 @@ mod tests {
         assert!(!super::super::bare_sound(&full, sound));
         // Another preset's patch is left alone.
         assert!(!super::super::bare_sound(&bare, gm_sound(30, false)));
+        // A file's own label ("Drum Kit", not the generated "000 Drum Kit") means its
+        // sound is the file's, not one an older build wrote: it is kept verbatim.
+        let own_label = "<Sounds><Sound><Name>Drum Kit</Name>\
+             <Label><![CDATA[Drum Kit]]></Label><Path>Drums/Drums/Drumkit</Path>\
+             <Role>User</Role><MIDI><LSB>0</LSB><MSB>0</MSB><Program>0</Program></MIDI>\
+             <RSE><SoundbankPatch>Drumkit-Master</SoundbankPatch></RSE></Sound></Sounds>";
+        assert!(!super::super::bare_sound(own_label, gm_sound(0, true)));
+        // What an older GuitarScore build wrote for the kit (its generated label, no
+        // effect chain) is still completed.
+        let old_drum = "<Sounds><Sound><Name>Drum Kit</Name>\
+             <Label><![CDATA[000 Drum Kit]]></Label><Path>Drums/Drums/Drumkit</Path>\
+             <Role>User</Role><MIDI><LSB>0</LSB><MSB>0</MSB><Program>0</Program></MIDI>\
+             <RSE><SoundbankPatch>Drumkit-Master</SoundbankPatch></RSE></Sound></Sounds>";
+        assert!(super::super::bare_sound(old_drum, gm_sound(0, true)));
     }
 }

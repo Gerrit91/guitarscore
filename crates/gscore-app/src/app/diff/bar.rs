@@ -8,11 +8,15 @@ use std::sync::Arc;
 use egui::{Color32, RichText, ScrollArea, Stroke};
 use gscore_layout::{Fonts, Layout, MusicFontChoice, Theme};
 use gscore_model::diff::{BarDiff, BarPair, BeatChange, NoteChange, TrackDiff};
-use gscore_model::{Song, TrackIndex, TrackStaves};
+use gscore_model::{
+    BeatIndex, BeatPosition, InstrumentSymbol, MeasureIndex, Song, StaffIndex, TrackIndex,
+    TrackStaves, VoiceIndex,
+};
 
 use super::{DiffTab, field_line, pair_measures};
 use crate::app::bar_preview::{
-    self, Frame, HighlightTarget, Look, ROOMY, content_span, range_layout, width_key,
+    self, Frame, HighlightTarget, Look, PlaybackCursor, ROOMY, content_span, range_layout,
+    width_key,
 };
 use crate::app::icons::{self, Icon};
 use crate::app::style;
@@ -787,6 +791,7 @@ pub(in crate::app) fn change_lines(bar: &BarDiff) -> Vec<ChangeLine> {
 }
 
 /// Draws the chosen bar's heading, notation switcher, old/new previews and change lines.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn show(
     ui: &mut egui::Ui,
     diff: &mut DiffTab,
@@ -795,6 +800,8 @@ pub(super) fn show(
     palette: &Theme,
     music: MusicFontChoice,
     zoom: f32,
+    playback: Option<(&gscore_play::Sequence, u64)>,
+    flowing: bool,
 ) -> Option<BarPlay> {
     let mut play = None;
     let sounding = diff.playing;
@@ -831,18 +838,63 @@ pub(super) fn show(
                     return;
                 }
                 let with_band = diff.with_band;
+                let old_symbols = crate::app::instrument::song_symbols(&diff.old_song);
+                let new_symbols = crate::app::instrument::song_symbols(new_song);
                 let Some(preview) = diff.preview.as_ref() else {
                     return;
                 };
+                let side_cursor = |old: bool, shown: &SidePreview| -> Option<PlaybackCursor> {
+                    if diff.playing != Some(old) {
+                        return None;
+                    }
+                    let (sequence, tick) = playback?;
+                    let playing = diff.playing_bars.as_ref()?;
+                    let (track, start, end) = shown.bars?;
+                    if playing.old != old
+                        || playing.track != track
+                        || playing.start != start
+                        || playing.end != end
+                    {
+                        return None;
+                    }
+                    playback_cursor(sequence, &playing.song, track, tick, flowing)
+                };
+                let cursors = [
+                    side_cursor(true, &preview.old),
+                    side_cursor(false, &preview.new),
+                ];
                 ui.add_space(4.0);
                 let look = (palette, music, zoom * preview.scale, fonts);
                 let mut band = false;
-                for (old, side, label, shown) in [
-                    (true, "Old", &diff.labels.0, &preview.old),
-                    (false, "New", &diff.labels.1, &preview.new),
+                for (old, side, label, shown, symbols, cursor) in [
+                    (
+                        true,
+                        "Old",
+                        &diff.labels.0,
+                        &preview.old,
+                        &old_symbols,
+                        cursors[0],
+                    ),
+                    (
+                        false,
+                        "New",
+                        &diff.labels.1,
+                        &preview.new,
+                        &new_symbols,
+                        cursors[1],
+                    ),
                 ] {
                     let playing = sounding == Some(old);
-                    let clicked = side_section(ui, side, label, shown, (playing, with_band), look);
+                    let clicked = side_section(
+                        ui,
+                        side,
+                        label,
+                        shown,
+                        (playing, with_band),
+                        symbols,
+                        cursor,
+                        look,
+                    );
                     if clicked.play {
                         play = Some(if playing {
                             BarPlay::Stop
@@ -904,12 +956,15 @@ struct SideClicks {
 
 /// One side's title (with its play button and the "With band" toggle), then its bars.
 /// `playing`: this side's bars play; `with_band`: every track plays.
+#[allow(clippy::too_many_arguments)]
 fn side_section(
     ui: &mut egui::Ui,
     side: &str,
     label: &str,
     preview: &SidePreview,
     (playing, with_band): (bool, bool),
+    symbols: &[InstrumentSymbol],
+    cursor: Option<PlaybackCursor>,
     (palette, music, zoom, fonts): (&Theme, MusicFontChoice, f32, Option<&Fonts>),
 ) -> SideClicks {
     let mut clicked = SideClicks::default();
@@ -937,9 +992,9 @@ fn side_section(
                 )
             };
             clicked.play = icons::toolbar_button(ui, icon, &text, &tip).clicked();
-            clicked.band = icons::toggle_button(
+            clicked.band = icons::band_toggle(
                 ui,
-                Icon::Band,
+                symbols,
                 &format!("With band ({side})"),
                 "With band: play every track at these bars, not only the one shown",
                 with_band,
@@ -1008,9 +1063,37 @@ fn side_section(
         preview.span,
         preview.selected_measure,
         &frames,
+        cursor,
         look,
     );
     clicked
+}
+
+/// Where `tick` of a playing excerpt (`sequence`, made from `song`, the playing side's
+/// bars cut down to the preview's range) is in the preview's local measures and beats.
+pub(super) fn playback_cursor(
+    sequence: &gscore_play::Sequence,
+    song: &Song,
+    track: usize,
+    tick: u64,
+    flowing: bool,
+) -> Option<PlaybackCursor> {
+    let at = BeatPosition {
+        staff: StaffIndex::new(0),
+        track: TrackIndex::new(track),
+        measure: MeasureIndex::new(0),
+        voice: VoiceIndex::new(0),
+        beat: BeatIndex::new(0),
+    };
+    let span = sequence.beat_span_at(song, at, tick)?;
+    let next_measure = sequence.measure_at(span.end).map(|next| next.measure.get());
+    Some(PlaybackCursor {
+        measure: span.at.measure.get(),
+        voice: span.at.voice.get(),
+        beat: span.at.beat.get(),
+        progress: if flowing { span.progress(tick) } else { 0.0 },
+        next_measure,
+    })
 }
 
 #[cfg(test)]
@@ -1022,7 +1105,9 @@ mod tests {
         BeatIndex, BeatPosition, MeasureIndex, StaffIndex, TrackIndex, TrackStaves, VoiceIndex,
     };
 
-    use super::{HighlightTarget, side_highlights};
+    use gscore_play::Sequence;
+
+    use super::{HighlightTarget, playback_cursor, side_highlights};
 
     #[test]
     fn a_beat_text_change_frames_the_text_not_the_notes() {
@@ -1057,5 +1142,41 @@ mod tests {
                 .any(|highlight| matches!(highlight.target, HighlightTarget::Beat { .. })),
             "the notes did not change: {highlights:?}"
         );
+    }
+
+    #[test]
+    fn the_playback_cursor_follows_the_playing_measure_and_beat() {
+        let song = testing::song(&[testing::GUITAR_6], 3).unwrap();
+        let sequence = Sequence::new(&song, Some(&[TrackIndex::new(0)])).unwrap();
+        let at = |measure: usize| BeatPosition {
+            staff: StaffIndex::new(0),
+            track: TrackIndex::new(0),
+            measure: MeasureIndex::new(measure),
+            voice: VoiceIndex::new(0),
+            beat: BeatIndex::new(0),
+        };
+        let second = sequence.tick_of(&song, at(1)).unwrap();
+        let cursor = playback_cursor(&sequence, &song, 0, second, true).unwrap();
+        assert_eq!((cursor.measure, cursor.beat), (1, 0));
+        assert!(cursor.progress.abs() < 1e-3);
+        let span = sequence.beat_span_at(&song, at(1), second).unwrap();
+        let later = second + (span.end - span.start) / 2;
+        let cursor = playback_cursor(&sequence, &song, 0, later, true).unwrap();
+        assert_eq!(cursor.measure, 1);
+        assert!((cursor.progress - 0.5).abs() < 1e-2, "{}", cursor.progress);
+        let steady = playback_cursor(&sequence, &song, 0, later, false).unwrap();
+        assert_eq!(
+            steady.progress, 0.0,
+            "without a flowing cursor it holds on the beat"
+        );
+        // On a measure's last beat the next measure is the one glided to.
+        let last = BeatPosition {
+            beat: BeatIndex::new(3),
+            ..at(1)
+        };
+        let tick = sequence.tick_of(&song, last).unwrap();
+        let cursor = playback_cursor(&sequence, &song, 0, tick, true).unwrap();
+        assert_eq!((cursor.measure, cursor.beat), (1, 3));
+        assert_eq!(cursor.next_measure, Some(2));
     }
 }

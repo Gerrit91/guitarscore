@@ -224,9 +224,11 @@ side, unsaved edits included). The switch button after the diff's title swaps th
   are listed in words below.
 - Each side's play button plays the bars that side shows, once straight through (repeat
   signs and jumps in them are not taken), with that side's sound: the old side with the
-  old song's tones and mix. Only the shown track plays; the band toggle beside the play
-  button plays every track. The bars are drawn larger than the score's zoom when both sides
-  still fit on one line that way.
+  old song's tones and mix. While a side plays, a playback cursor follows its beat through
+  that side's preview (the bar lightly tinted, the beat column moving with the beat). Only
+  the shown track plays; the band toggle beside the play button plays every track and
+  shows up to three instrument symbols of that side's score in one button. The bars are
+  drawn larger than the score's zoom when both sides still fit on one line that way.
   While a side plays its button stops it; the song's own Play and Stop end it too.
 
 ## TortoiseSVN Diff Viewer on Windows
@@ -425,13 +427,13 @@ details too. The centre shows the chosen conflict:
   play and **With band** buttons right-aligned. A click on a framed beat takes that side;
   so do the box, and the Left and Right keys (mine is on the left); a ticked box is filled
   blue. Below: the merged result with a bar of context either side (the conflicts framed
-  orange). A side that removed the bar shows that in red. The conflict row's fold-out
+  orange). A side that removed the bar shows that in a short red box saying so. The conflict row's fold-out
   shows what each side changed in the bar in words (only the beat's own change for a beat
   decision); for a conflict the bar's notes do not show (a song or track value, a line
   break) it shows each side's value. A bar header conflict (section, tempo, fermata …) is
   chosen from the rendered bars, without cryptic raw values. A beat text change frames
-  the beat text instead of the notes; a lyrics conflict frames the lyrics instead of the
-  whole bar.
+  the beat text instead of the notes; a lyrics conflict frames the lyrics in every bar
+  shown instead of the whole bar.
 - **Line layout** (multi-track layout, line or page break, bars per line, page setup): each
   side's values in words, then each side's page where it shows, not bars (which would
   look alike): for a break the page with its bar, for bars per line or a whole-score
@@ -460,8 +462,10 @@ with mine's and theirs' bar for reference. **Save** (or the Save key) keeps the 
 as the conflict's choice ("Own" in the table, **Own version** in the view) and returns to
 the merge; **Discard** returns without it. The own version stays in the result through
 other choices until mine or theirs is taken for that bar again. Only the bar's music is
-kept: changes to its tempo or time signature are not. Closing the tab or quitting during
-an edit keeps the edit, then asks about the merge as usual.
+kept: changes to its tempo or time signature are not. The tab strip (whose Save and tab
+switching would compete with the banner) and the track panel (song title, track sounds)
+are not shown during the edit; the banner's Save/Discard are the only way out. Closing the
+tab or quitting during an edit keeps the edit, then asks about the merge as usual.
 
 The header switches the staves shown (as in the diff) and the small grid of the merged
 song at the bottom (bars with conflicts marked: orange while open, green once decided).
@@ -491,7 +495,8 @@ outlined, in the accent colour on the side taken.
 
 **Play** (and **Stop**) beside Mine, Theirs and Result plays the bars that side shows,
 with that side's own sound: mine's and theirs' bar, the result's bar with one either
-side. **With band** plays every track there, not only the one shown.
+side. **With band** plays every track there, not only the one shown; its icon groups up to
+three instrument symbols of that side's song.
 
 After saving a merge started by version control (`--merge`, `--merge-tool`), the status
 line reminds you to mark the file resolved there (`svn resolve --accept=working` or

@@ -167,6 +167,17 @@ impl Playback {
         self.preview_sequence.as_ref()
     }
 
+    /// The tick of the excerpt now sounding (a diff's bars or a beat preview), if one is
+    /// playing and the synthesizer has started it. `None` while it waits to load or after
+    /// it stopped.
+    pub fn preview_tick(&self) -> Option<u64> {
+        if self.pending_preview.is_some() || !self.excerpt_playing() {
+            return None;
+        }
+        self.preview_sequence.as_ref()?;
+        Some(self.output_state().1)
+    }
+
     /// The output's own state and position (an excerpt playing shows here), for tests.
     pub fn output_state(&self) -> (PlayState, u64) {
         self.player

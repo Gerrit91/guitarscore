@@ -481,12 +481,35 @@ fn a_conflicting_bar_can_be_edited_into_an_own_version() {
     assert!(!document.is_read_only());
     assert_eq!(document.song().measure_count(), 1);
     assert_eq!(document.song().track_count(), 1);
+    // The banner owns Save and Discard: no tab strip and no track panel (song title,
+    // track sounds) while a bar of the merge is edited.
+    assert!(
+        harness
+            .query_by(|node| node
+                .label()
+                .is_some_and(|label| label.starts_with("Tab 1:")))
+            .is_none(),
+        "no tab strip in a merge bar edit"
+    );
+    assert!(
+        harness.query_by_label("Song tab").is_none()
+            && harness.query_by_label("Track tab").is_none(),
+        "no track panel in a merge bar edit"
+    );
     harness.get_by_label("Discard").click();
     harness.run();
     let info = harness.state().merge_info().unwrap();
     assert!(!info.editing);
     assert_eq!(info.own, [false]);
     assert!(has_fret(harness.state().document().unwrap().song(), 0, 5));
+    assert!(
+        harness
+            .query_by(|node| node
+                .label()
+                .is_some_and(|label| label.starts_with("Tab 1:")))
+            .is_some(),
+        "the tab strip is back in the merge view"
+    );
 
     // An edit saved with the Save key becomes the conflict's own version.
     harness.get_by_label("Edit bar").click();
@@ -527,6 +550,32 @@ fn a_conflicting_bar_can_be_edited_into_an_own_version() {
     assert!(!info.editing);
     assert_eq!(info.own, [true]);
     assert!(has_fret(harness.state().document().unwrap().song(), 0, 3));
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn a_removed_bar_conflict_matches_its_snapshot() {
+    let _gpu = common::lock_gpu();
+    let (base, mine, theirs, out, dir) = merge_files("removed-snapshot", false);
+    let mut mine_song = load(&mine);
+    let _ = mine_song.delete_measure(MeasureIndex::new(2)).unwrap();
+    write_song(&mine, &mine_song);
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1200.0, 800.0))
+        .wgpu()
+        .build_eframe(move |cc| {
+            let mut app = GuitarScoreApp::new(&cc.egui_ctx, None);
+            app.open_merge(
+                base.clone(),
+                mine.clone(),
+                theirs.clone(),
+                out.clone(),
+                &cc.egui_ctx,
+            );
+            app
+        });
+    wait_until_idle(&mut harness);
+    harness.snapshot("merge_removed_bar");
     std::fs::remove_dir_all(dir).ok();
 }
 

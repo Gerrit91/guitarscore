@@ -11416,3 +11416,25 @@ keeps title, artist and notices through a GP7 save.
 - Tests: two-way removed bar wording, Space toggles in diff and merge, first track with
   notes, lyrics and beat text highlight targets, drum program keeps its RSE sound;
   `merge_line_break` snapshot regenerated.
+
+## 2026-12-17: diff playback cursor, band symbols, compact removed bars, merge edit panels
+
+- Diff playback cursor: `Playback::preview_tick()` exposes the excerpt's tick, and while a
+  diff side plays, `bar_preview::paint` draws the score's playback cursor (bar tint plus
+  gliding beat column) in that side's preview (`PlaybackCursor`, `diff::bar::playback_cursor`);
+  the preview requests repaints while it plays. Snapshot `bar_preview_playback_cursor`.
+- "With band" button: no longer the generic stacked-rows icon; it groups up to three
+  distinct instrument symbols of the side's song (`instrument::song_symbols`,
+  `icons::band_toggle`), widening with the count. Diff and merge snapshots regenerated.
+- Removed-bar preview: the red "Mine removed this bar" box was justified in the scroll
+  area's available height and covered the screen; it now has a fixed 72-point box so the
+  result preview stays visible. Snapshot `merge_removed_bar` added.
+- Lyric conflicts highlight the lyrics in every bar of the preview (context included), not
+  only the conflict's bar (`bar_preview::lyric_rects`).
+- Merge bar edit mode hides the tab strip (Save/tab switching compete with the banner) and
+  the track panel (song title/sounds are not part of the bar's music); `merge_edit`
+  snapshot regenerated.
+- GP7 sound writer: `bare_sound` only repairs a bare sound whose `<Label>` is missing or
+  the preset's own (and only a single sound), so a file's own label ("Drum Kit") is kept
+  instead of being rewritten as "000 Drum Kit"; test
+  `a_sounds_element_with_a_label_of_its_own_is_kept_whole`.

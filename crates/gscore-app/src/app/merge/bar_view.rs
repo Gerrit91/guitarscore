@@ -31,6 +31,10 @@ pub(super) struct MergePreview {
     mine: Side,
     theirs: Side,
     result: Side,
+    /// Up to three instrument symbols of each side's song, for the "With band" button.
+    mine_symbols: Vec<gscore_model::InstrumentSymbol>,
+    theirs_symbols: Vec<gscore_model::InstrumentSymbol>,
+    result_symbols: Vec<gscore_model::InstrumentSymbol>,
 }
 
 /// What a preview was laid out for: the conflict, the merge it shows, the width and the
@@ -169,15 +173,21 @@ fn play_button(ui: &mut egui::Ui, merge: &MergeTab, heard: Heard, actions: &mut 
     }
 }
 
-fn band_button(ui: &mut egui::Ui, merge: &MergeTab, heard: Heard, actions: &mut Vec<MergeAction>) {
+fn band_button(
+    ui: &mut egui::Ui,
+    merge: &MergeTab,
+    heard: Heard,
+    symbols: &[gscore_model::InstrumentSymbol],
+    actions: &mut Vec<MergeAction>,
+) {
     let name = match heard {
         Heard::Mine => "Mine",
         Heard::Theirs => "Theirs",
         Heard::Result => "Result",
     };
-    if icons::toggle_button(
+    if icons::band_toggle(
         ui,
-        Icon::Band,
+        symbols,
         &format!("With band ({name})"),
         "With band: play every track at these bars, not only the one shown",
         merge.with_band,
@@ -193,15 +203,16 @@ fn play_buttons(
     ui: &mut egui::Ui,
     merge: &MergeTab,
     heard: Heard,
+    symbols: &[gscore_model::InstrumentSymbol],
     actions: &mut Vec<MergeAction>,
     right_to_left: bool,
 ) {
     if right_to_left {
-        band_button(ui, merge, heard, actions);
+        band_button(ui, merge, heard, symbols, actions);
         play_button(ui, merge, heard, actions);
     } else {
         play_button(ui, merge, heard, actions);
-        band_button(ui, merge, heard, actions);
+        band_button(ui, merge, heard, symbols, actions);
     }
 }
 
@@ -285,6 +296,9 @@ fn ensure_preview(merge: &mut MergeTab, song: &Song, fonts: &gscore_layout::Font
         mine,
         theirs,
         result,
+        mine_symbols: crate::app::instrument::song_symbols(merge.side_song(true)),
+        theirs_symbols: crate::app::instrument::song_symbols(merge.side_song(false)),
+        result_symbols: crate::app::instrument::song_symbols(song),
     });
 }
 
@@ -606,7 +620,14 @@ fn bar_section(
                 }
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                play_buttons(ui, merge, Heard::Result, actions, true);
+                play_buttons(
+                    ui,
+                    merge,
+                    Heard::Result,
+                    &preview.result_symbols,
+                    actions,
+                    true,
+                );
             });
         });
         let local = bar.saturating_sub(*first);
@@ -626,6 +647,7 @@ fn bar_section(
                     *span,
                     Some(local),
                     &frames,
+                    None,
                     Look {
                         zoom: look.zoom * scale,
                         ..look
@@ -845,12 +867,12 @@ fn sides(
                                 egui::Layout::right_to_left(egui::Align::Center),
                                 |row| {
                                     if let Some(actions) = actions.as_deref_mut() {
-                                        let heard = if side == Choice::Mine {
-                                            Heard::Mine
+                                        let (heard, symbols) = if side == Choice::Mine {
+                                            (Heard::Mine, &preview.mine_symbols)
                                         } else {
-                                            Heard::Theirs
+                                            (Heard::Theirs, &preview.theirs_symbols)
                                         };
-                                        play_buttons(row, merge, heard, actions, true);
+                                        play_buttons(row, merge, heard, symbols, actions, true);
                                     }
                                 },
                             );
@@ -869,6 +891,7 @@ fn sides(
                                 *span,
                                 None,
                                 &side_frames(side, local),
+                                None,
                                 Look {
                                     zoom: look.zoom * scale,
                                     ..look
@@ -895,10 +918,16 @@ fn sides(
                             .corner_radius(4.0)
                             .inner_margin(egui::Margin::same(12))
                             .show(column, |ui| {
-                                ui.set_min_size(egui::vec2(ui.available_width(), 72.0));
-                                ui.centered_and_justified(|ui| {
-                                    ui.label(RichText::new(reason).color(MINUS).strong());
-                                });
+                                // A fixed height: justified in the scroll area's room it
+                                // would cover the rest of the window and push the result
+                                // preview off screen.
+                                ui.allocate_ui_with_layout(
+                                    egui::vec2(ui.available_width(), 72.0),
+                                    egui::Layout::centered_and_justified(egui::Direction::TopDown),
+                                    |ui| {
+                                        ui.label(RichText::new(reason).color(MINUS).strong());
+                                    },
+                                );
                             });
                     } else {
                         column.label(RichText::new(reason).weak());

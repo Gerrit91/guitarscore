@@ -6,7 +6,7 @@
 //! type and General MIDI program.
 
 use egui::{Color32, Painter, Pos2, Rect, Shape, Stroke, pos2};
-use gscore_model::{InstrumentKind, InstrumentSymbol, TrackSound, TrackView};
+use gscore_model::{InstrumentKind, InstrumentSymbol, Song, TrackIndex, TrackSound, TrackView};
 
 use super::vector_icon::{self, Part};
 
@@ -73,6 +73,25 @@ pub(crate) fn derived(track: &TrackView<'_>, sound: Option<TrackSound>) -> Instr
         InstrumentKind::Drums => InstrumentSymbol::Drums,
         InstrumentKind::Other => InstrumentSymbol::Other,
     }
+}
+
+/// Up to three distinct instrument symbols used by the tracks of `song`, in track order.
+pub(crate) fn song_symbols(song: &Song) -> Vec<InstrumentSymbol> {
+    let mut symbols = Vec::new();
+    for index in 0..song.track_count() {
+        let track = TrackIndex::new(index);
+        let Some(view) = song.track(track) else {
+            continue;
+        };
+        let symbol = derived(&view, song.track_sound(track));
+        if !symbols.contains(&symbol) {
+            symbols.push(symbol);
+            if symbols.len() == 3 {
+                break;
+            }
+        }
+    }
+    symbols
 }
 
 /// Draws in a symbol's own coordinates: the symbol's box is -0.5 to 0.5 on both axes,
@@ -398,7 +417,7 @@ mod tests {
     #[test]
     fn a_chosen_symbol_wins_and_a_drum_kit_is_drums() {
         let mut song = testing::song(&[testing::GUITAR_6], 8).unwrap();
-        let track = gscore_model::TrackIndex::new(0);
+        let track = TrackIndex::new(0);
         let _ = song.set_track_program(track, 29).unwrap();
         let view = song.track(track).unwrap();
         assert_eq!(
@@ -421,6 +440,35 @@ mod tests {
             derived(&view, song.track_sound(track)),
             InstrumentSymbol::Banjo
         );
+    }
+
+    #[test]
+    fn a_band_icon_groups_three_distinct_instruments_in_track_order() {
+        let mut song = testing::song(&[testing::GUITAR_6; 5], 1).unwrap();
+        for (index, symbol) in [
+            InstrumentSymbol::ElectricGuitar,
+            InstrumentSymbol::ElectricGuitar,
+            InstrumentSymbol::Drums,
+            InstrumentSymbol::Bass,
+            InstrumentSymbol::Voice,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let _ = song
+                .set_track_symbol(TrackIndex::new(index), Some(symbol))
+                .unwrap();
+        }
+        assert_eq!(
+            song_symbols(&song),
+            vec![
+                InstrumentSymbol::ElectricGuitar,
+                InstrumentSymbol::Drums,
+                InstrumentSymbol::Bass
+            ],
+            "up to three distinct symbols, in track order"
+        );
+        assert!(song_symbols(&testing::song(&[], 1).unwrap()).is_empty());
     }
 
     /// Every symbol at the sizes the app uses (18 and 24 px) and large, light and dark,

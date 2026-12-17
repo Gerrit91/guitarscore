@@ -66,9 +66,24 @@ impl Frame {
     }
 }
 
+/// Where playback is in a preview, for the moving cursor.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(in crate::app) struct PlaybackCursor {
+    /// The local measure in the previewed range.
+    pub(in crate::app) measure: usize,
+    pub(in crate::app) voice: usize,
+    pub(in crate::app) beat: usize,
+    /// How far through that beat (0 to 1), for a cursor that glides.
+    pub(in crate::app) progress: f32,
+    /// The local measure played next, when it continues on the same line.
+    pub(in crate::app) next_measure: Option<usize>,
+}
+
 /// Paints `layout` on paper, as tall as `span` (what it draws, in staff spaces), with the
 /// `selected` measure outlined and `frames` over it. Returns the `hit` of the frame
-/// clicked, if any. `label` names the preview for screen readers.
+/// clicked, if any. `label` names the preview for screen readers. `cursor` draws the
+/// playback cursor over the bars.
+#[allow(clippy::too_many_arguments)]
 pub(in crate::app) fn paint(
     ui: &mut egui::Ui,
     label: &str,
@@ -76,6 +91,7 @@ pub(in crate::app) fn paint(
     span: Option<(f32, f32)>,
     selected: Option<usize>,
     frames: &[Frame],
+    cursor: Option<PlaybackCursor>,
     look: Look<'_>,
 ) -> Option<usize> {
     let scale = POINTS_PER_SPACE * look.zoom;
@@ -153,48 +169,54 @@ pub(in crate::app) fn paint(
     let mut hovered_hit = None;
     for frame in frames {
         let local = MeasureIndex::new(frame.measure);
-        let rect = match frame.target {
-            HighlightTarget::Bar => layout.places.measure_rect(local),
-            HighlightTarget::Beat { voice, beat } => {
-                layout
-                    .places
-                    .column_rect(local, VoiceIndex::new(voice), BeatIndex::new(beat))
-            }
+        let rects: Vec<gscore_layout::Rect> = match frame.target {
+            HighlightTarget::Bar => layout.places.measure_rect(local).into_iter().collect(),
+            HighlightTarget::Beat { voice, beat } => layout
+                .places
+                .column_rect(local, VoiceIndex::new(voice), BeatIndex::new(beat))
+                .into_iter()
+                .collect(),
             HighlightTarget::BeatText { voice, beat } => look
                 .fonts
-                .and_then(|fonts| beat_text_rect(layout, local, voice, beat, fonts)),
+                .and_then(|fonts| beat_text_rect(layout, local, voice, beat, fonts))
+                .into_iter()
+                .collect(),
             HighlightTarget::Lyrics => look
                 .fonts
-                .and_then(|fonts| lyric_rect(layout, local, fonts)),
+                .map(|fonts| lyric_rects(layout, fonts))
+                .unwrap_or_default(),
             HighlightTarget::String {
                 voice,
                 beat,
                 string,
-            } => layout.places.cursor_rect(
-                local,
-                VoiceIndex::new(voice),
-                BeatIndex::new(beat),
-                string,
-            ),
+            } => layout
+                .places
+                .cursor_rect(local, VoiceIndex::new(voice), BeatIndex::new(beat), string)
+                .into_iter()
+                .collect(),
         };
-        let Some(mut rect) = rect else {
+        if rects.is_empty() {
             continue;
-        };
-        // A beat or a bar is framed over its staves and, beyond them, exactly as far as
-        // its own notes reach (ledger lines, stems): nothing else of the preview.
-        if !matches!(
-            frame.target,
-            HighlightTarget::String { .. }
-                | HighlightTarget::BeatText { .. }
-                | HighlightTarget::Lyrics
-        ) && let Some(fonts) = look.fonts
-        {
-            let (top, bottom) = ink_extent(layout, rect, &fonts.music);
-            rect.height = bottom - top;
-            rect.origin.y = top;
         }
-        let r = to_screen(rect);
-        let hovered = frame.hit.is_some() && pointer.is_some_and(|at| r.contains(at));
+        let mut screen_rects = Vec::with_capacity(rects.len());
+        for mut rect in rects {
+            // A beat or a bar is framed over its staves and, beyond them, exactly as far
+            // as its own notes reach (ledger lines, stems): nothing else of the preview.
+            if !matches!(
+                frame.target,
+                HighlightTarget::String { .. }
+                    | HighlightTarget::BeatText { .. }
+                    | HighlightTarget::Lyrics
+            ) && let Some(fonts) = look.fonts
+            {
+                let (top, bottom) = ink_extent(layout, rect, &fonts.music);
+                rect.height = bottom - top;
+                rect.origin.y = top;
+            }
+            screen_rects.push(to_screen(rect));
+        }
+        let hovered = frame.hit.is_some()
+            && pointer.is_some_and(|at| screen_rects.iter().any(|r| r.contains(at)));
         if hovered {
             hovered_hit = frame.hit;
         }
@@ -203,13 +225,32 @@ pub(in crate::app) fn paint(
         } else {
             frame.fill
         };
-        clip.rect_filled(r, 2.0, frame.color.gamma_multiply(fill));
-        clip.rect_stroke(
-            r,
-            2.0,
-            Stroke::new(frame.width, frame.color.gamma_multiply(frame.edge)),
-            egui::StrokeKind::Inside,
-        );
+        for r in screen_rects {
+            clip.rect_filled(r, 2.0, frame.color.gamma_multiply(fill));
+            clip.rect_stroke(
+                r,
+                2.0,
+                Stroke::new(frame.width, frame.color.gamma_multiply(frame.edge)),
+                egui::StrokeKind::Inside,
+            );
+        }
+    }
+    if let Some(cursor) = cursor {
+        let measure = MeasureIndex::new(cursor.measure);
+        if let Some(bar) = layout.places.measure_rect(measure).map(to_screen) {
+            canvas::paint_cursor_bar(&clip, bar, look.palette);
+        }
+        let column = layout
+            .places
+            .glide_rect(
+                measure,
+                VoiceIndex::new(cursor.voice),
+                BeatIndex::new(cursor.beat),
+                cursor.progress,
+                cursor.next_measure.map(MeasureIndex::new),
+            )
+            .map(to_screen);
+        canvas::paint_cursor(&clip, column, None, look.palette);
     }
     if hovered_hit.is_some() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
@@ -306,6 +347,23 @@ fn beat_text_rect(
         width: width + 0.6,
         height: size * 1.3 + 0.4,
     })
+}
+
+/// The lyric syllables of every measure in `layout`, in layout coordinates: one rect per
+/// measure that has lyrics, so a lyrics conflict highlights them across all the bars shown.
+fn lyric_rects(layout: &Layout, fonts: &Fonts) -> Vec<gscore_layout::Rect> {
+    let mut measures: Vec<usize> = layout
+        .places
+        .measures
+        .iter()
+        .map(|place| place.measure.get())
+        .collect();
+    measures.sort_unstable();
+    measures.dedup();
+    measures
+        .into_iter()
+        .filter_map(|measure| lyric_rect(layout, MeasureIndex::new(measure), fonts))
+        .collect()
 }
 
 /// The lyric syllables drawn in `measure`, in layout coordinates.
@@ -497,7 +555,10 @@ mod tests {
         BeatIndex, BeatPosition, MeasureIndex, StaffIndex, TrackIndex, TrackStaves, VoiceIndex,
     };
 
-    use super::{beat_text_rect, lyric_rect, range_layout};
+    use super::{
+        Look, PlaybackCursor, beat_text_rect, content_span, lyric_rect, lyric_rects, paint,
+        range_layout,
+    };
 
     /// The tempo texts a layout draws ("= 140").
     fn tempo_texts(layout: &gscore_layout::Layout) -> Vec<String> {
@@ -573,5 +634,72 @@ mod tests {
             lyric_rect(&layout, MeasureIndex::new(0), &fonts).expect("a rect for the bar's lyrics");
         assert!(rect.width > 1.0 && rect.height > 0.5, "{rect:?}");
         assert!(lyric_rect(&layout, MeasureIndex::new(1), &fonts).is_none());
+        assert_eq!(
+            lyric_rects(&layout, &fonts).len(),
+            1,
+            "only the bar with lyrics gets a rect"
+        );
+        // Lyrics in another bar get their own rect too, so a lyrics conflict highlights
+        // both.
+        let _ = song
+            .set_note(
+                BeatPosition {
+                    staff: StaffIndex::new(0),
+                    track: TrackIndex::new(0),
+                    measure: MeasureIndex::new(1),
+                    voice: VoiceIndex::new(0),
+                    beat: BeatIndex::new(0),
+                },
+                gscore_model::StringNumber::new(1).unwrap(),
+                gscore_model::Fret::new(5).unwrap(),
+            )
+            .unwrap();
+        let _ = song
+            .set_lyric_line(TrackIndex::new(0), 1, MeasureIndex::new(1), "World")
+            .unwrap();
+        let layout = range_layout(&song, 0, 0, 1, &fonts, 600.0, TrackStaves::default()).unwrap();
+        assert_eq!(lyric_rects(&layout, &fonts).len(), 2);
+    }
+
+    #[test]
+    fn the_playback_cursor_matches_its_snapshot() {
+        let _gpu = crate::test_support::lock_gpu();
+        let note = [TestNote::new(1, 5)];
+        let song =
+            testing::song_with_notes(&[(4, &note), (4, &note), (4, &note), (4, &note)]).unwrap();
+        let fonts = Fonts::bundled().unwrap();
+        let layout = range_layout(&song, 0, 0, 0, &fonts, 600.0, TrackStaves::default()).unwrap();
+        let span = content_span(&layout, &fonts);
+        let mut harness = egui_kittest::Harness::builder()
+            .with_size(egui::vec2(620.0, 160.0))
+            .wgpu()
+            .build_ui(move |ui| {
+                crate::fonts::install(ui.ctx());
+                let look = Look {
+                    palette: &gscore_layout::Theme::LIGHT,
+                    music: MusicFontChoice::default(),
+                    zoom: 1.0,
+                    fonts: Some(&fonts),
+                };
+                let cursor = PlaybackCursor {
+                    measure: 0,
+                    voice: 0,
+                    beat: 1,
+                    progress: 0.5,
+                    next_measure: None,
+                };
+                let _ = paint(
+                    ui,
+                    "Cursor preview",
+                    &layout,
+                    span,
+                    Some(0),
+                    &[],
+                    Some(cursor),
+                    look,
+                );
+            });
+        harness.run();
+        harness.snapshot("bar_preview_playback_cursor");
     }
 }

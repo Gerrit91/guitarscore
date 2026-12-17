@@ -2,6 +2,7 @@
 //! assets or fonts): toolbar actions, so the app does not depend on an icon set.
 
 use egui::{Color32, Painter, Pos2, Rect, Response, Sense, Shape, Stroke, Vec2, pos2, vec2};
+use gscore_model::InstrumentSymbol;
 
 /// The icons the app draws.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -405,6 +406,47 @@ pub(crate) fn toggle_button(
     on: bool,
 ) -> Response {
     sized_toggle(ui, icon, label, tip, on, BUTTON, TOOLBAR_SHRINK)
+}
+
+/// A toggle for "With band": one button showing up to three distinct instrument symbols
+/// of the score (`symbols`), wider when there is more than one. Its label and on state
+/// work as [`toggle_button`].
+pub(crate) fn band_toggle(
+    ui: &mut egui::Ui,
+    symbols: &[InstrumentSymbol],
+    label: &str,
+    tip: &str,
+    on: bool,
+) -> Response {
+    let count = symbols.len().min(3);
+    let shown = count.max(1);
+    let width = BUTTON.x + (shown.saturating_sub(1) as f32) * 9.0;
+    let (rect, response) = ui.allocate_exact_size(vec2(width, BUTTON.y), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, label));
+    let visuals = ui.style().interact(&response);
+    let enabled = ui.is_enabled();
+    if on && enabled {
+        ui.painter().rect_filled(
+            rect,
+            4.0,
+            ui.visuals().selection.bg_fill.gamma_multiply(0.35),
+        );
+    } else if response.hovered() && enabled {
+        ui.painter().rect_filled(rect, 4.0, visuals.weak_bg_fill);
+    }
+    let ink = visuals.fg_stroke.color;
+    if count == 0 {
+        paint(ui.painter(), rect.shrink(TOOLBAR_SHRINK), ink, Icon::Band);
+    } else {
+        let inner = rect.shrink2(vec2(3.0, 3.5));
+        let cell = inner.width() / shown as f32;
+        for (index, symbol) in symbols.iter().take(3).enumerate() {
+            let left = inner.left() + index as f32 * cell;
+            let icon = Rect::from_min_size(pos2(left, inner.top()), vec2(cell, inner.height()));
+            crate::app::instrument::paint(ui.painter(), icon, *symbol, ink);
+        }
+    }
+    response.on_hover_text(tip)
 }
 
 /// A [`toggle_button`] of `size`, its drawing as large as the toolbar's (to stand as high

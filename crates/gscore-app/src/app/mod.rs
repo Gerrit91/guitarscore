@@ -1256,6 +1256,10 @@ impl GuitarScoreApp {
             .tabs
             .get(self.active)
             .is_some_and(|tab| tab.is_diff() || tab.is_merge());
+        // Editing a bar of a merge: the banner owns Save and Discard, so the tab strip
+        // (its Save and tab switching) and the track panel (song title, track sounds) are
+        // not offered; the bar edit only touches the bar's music.
+        let merge_edit = self.tabs.get(self.active).is_some_and(Tab::is_merge_edit);
         if special_tab {
             if !self.tabs.is_empty() {
                 egui::Panel::top("tabs")
@@ -1508,7 +1512,7 @@ impl GuitarScoreApp {
         self.view.show_edit_panel = edit;
         self.view.show_track_panel = track;
         self.seen_panels = (edit, track);
-        if self.view.show_track_panel && self.document().is_some() {
+        if !merge_edit && self.view.show_track_panel && self.document().is_some() {
             // Never wider than leaves the edit palette and the score their room: a stored
             // width (or a broken one) must not cover the window and put the edge out of
             // reach. The remembered width is where the panel starts; the room left is how
@@ -1552,7 +1556,7 @@ impl GuitarScoreApp {
         }
         // The tab strip sits below the toolbar, between the side panels: because it is
         // created after them, it spans only the central column.
-        if !self.tabs.is_empty() {
+        if !self.tabs.is_empty() && !merge_edit {
             egui::Panel::top("tabs")
                 .frame(style::panel_frame(&ctx))
                 .show(ui, |ui| {
