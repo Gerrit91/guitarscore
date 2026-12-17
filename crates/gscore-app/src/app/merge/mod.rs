@@ -452,9 +452,9 @@ impl MergeTab {
             if let Some(bar) = conflict.bar {
                 self.selected_bar = bar;
             }
-            if let Some(track) = conflict.track {
-                self.selected_track = track;
-            }
+            // A conflict that belongs to no track is shown on the first track, whatever
+            // was selected in the grid before.
+            self.selected_track = conflict.track.unwrap_or(0);
         }
         self.preview = None;
     }
@@ -626,11 +626,12 @@ impl MergeTab {
                 self.checkpoint();
                 self.decide(conflict, choice);
                 // Taking a side drops an own version of that bar.
-                if let Some((Some(bar), Some(track))) = self
+                let own_place = self
                     .conflicts
                     .get(conflict)
-                    .map(|conflict| (conflict.bar, conflict.track))
-                {
+                    .filter(|conflict| MergeTab::can_edit(conflict))
+                    .and_then(|conflict| conflict.bar.zip(conflict.track));
+                if let Some((bar, track)) = own_place {
                     self.drop_own(bar, track);
                 }
                 self.chosen = conflict;

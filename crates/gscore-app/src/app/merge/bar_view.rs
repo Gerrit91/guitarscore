@@ -10,7 +10,7 @@ use egui::{Color32, RichText, ScrollArea};
 use gscore_layout::Layout;
 use gscore_model::{Choice, MergeConflict, Song, TrackStaves};
 
-use super::conflicts::{choice_label, kind_label, place};
+use super::conflicts::{choice_label, is_lyrics_conflict, kind_label, place};
 use super::{Heard, MergeAction, MergeTab};
 use crate::app::bar_preview::{self, Frame, HighlightTarget, ROOMY, range_layout, width_key};
 use crate::app::diff::bar::{ChangeLine, LineKind, change_lines};
@@ -187,7 +187,7 @@ fn ensure_preview(merge: &mut MergeTab, song: &Song, fonts: &gscore_layout::Font
         merge.preview = None;
         return;
     };
-    let track = conflict.track.unwrap_or(merge.selected_track);
+    let track = conflict.track.unwrap_or(0);
     let key = PreviewKey {
         row: merge.chosen,
         revision: merge.revision,
@@ -432,10 +432,10 @@ fn bar_section(
     };
     // A change merged by itself shows its bar; nothing there to decide.
     let decide = merge.chosen < merge.conflicts.len();
-    let track = conflict.track.unwrap_or(merge.selected_track);
-    // A bar header value (section, tempo, signature …) in words above the bars, which may
-    // not show it.
-    if conflict.kind == gscore_model::ConflictKind::BarHeader
+    let track = conflict.track.unwrap_or(0);
+    // A bar header value (section, tempo, signature …) or a track's lyrics in words above
+    // the bars, which may not show the whole value.
+    if (conflict.kind == gscore_model::ConflictKind::BarHeader || is_lyrics_conflict(conflict))
         && let Some(values) = conflict.values.clone()
     {
         let shown = conflict.clone();
@@ -540,7 +540,7 @@ pub(super) fn side_lines(
         .sides
         .or_else(|| merge.bar_origins.get(bar).copied())
         .unwrap_or_default();
-    let track = conflict.track.unwrap_or(merge.selected_track);
+    let track = conflict.track.unwrap_or(0);
     let tracks = merge.track_origins.get(track).copied().unwrap_or_default();
     let (side_bar, side_track) = match side {
         Choice::Mine => (origin.mine, tracks.mine),

@@ -378,19 +378,29 @@ fn merge_with(mut resolver: Resolver<'_>, base: &Song, mine: &Song, theirs: &Son
         tracks::plan_tracks(&mut resolver, base, mine, theirs, &mine_diff, &theirs_diff);
     let merged_bars = bars::plan_bars(&mut resolver, base, mine, theirs, &mine_diff, &theirs_diff);
     let track_origins: Vec<TrackOrigin> = merged_tracks.iter().map(|item| item.origin).collect();
-    // Each track's lyrics are one decision: their lines and the syllables on the track's
-    // beats (the beats are compared without their syllables).
-    let lyrics_from: Vec<Choice> = track_origins
-        .iter()
-        .enumerate()
-        .map(|(track, origin)| merge_lyrics(&mut resolver, track, origin, base, mine, theirs))
-        .collect();
     let bar_origins: Vec<BarOrigin> = merged_bars
         .iter()
         .map(|&item| BarOrigin {
             base: item.base(),
             mine: item.mine(),
             theirs: item.theirs(),
+        })
+        .collect();
+    // Each track's lyrics are one decision: their lines and the syllables on the track's
+    // beats (the beats are compared without their syllables).
+    let lyrics_from: Vec<Choice> = track_origins
+        .iter()
+        .enumerate()
+        .map(|(track, origin)| {
+            merge_lyrics(
+                &mut resolver,
+                track,
+                origin,
+                base,
+                mine,
+                theirs,
+                &bar_origins,
+            )
         })
         .collect();
 
@@ -489,6 +499,7 @@ fn merge_lyrics(
     base: &Song,
     mine: &Song,
     theirs: &Song,
+    bar_origins: &[BarOrigin],
 ) -> Choice {
     let (base_whole, mine_whole, theirs_whole) = (
         lyrics_whole(base, origin.base),
@@ -503,7 +514,7 @@ fn merge_lyrics(
             kind: ConflictKind::TrackField,
             location: format!("Track {}: lyrics", track.saturating_add(1)),
             detail: String::new(),
-            bar: None,
+            bar: first_differing_lyric_bar(mine, origin, theirs, bar_origins),
             track: Some(track),
             voice: None,
             beat: None,
@@ -516,6 +527,45 @@ fn merge_lyrics(
     } else {
         Choice::Mine
     }
+}
+
+/// The first merged bar where mine's and theirs' syllables of a track differ (or, when
+/// they differ only in text that is not sung, the first bar with any syllable).
+fn first_differing_lyric_bar(
+    mine: &Song,
+    origin: &TrackOrigin,
+    theirs: &Song,
+    bar_origins: &[BarOrigin],
+) -> Option<usize> {
+    let bar_syllables = |song: &Song, track: Option<usize>, bar: Option<usize>| {
+        let (Some(track), Some(bar)) = (track, bar) else {
+            return Vec::new();
+        };
+        if track >= song.track_count() || bar >= song.measure_count() {
+            return Vec::new();
+        }
+        let mut syllables: Vec<(u8, usize, String)> = song
+            .lyric_syllables(crate::TrackIndex::new(track))
+            .into_iter()
+            .filter(|syllable| syllable.measure.get() == bar)
+            .map(|syllable| (syllable.line, syllable.beat.get(), syllable.text))
+            .collect();
+        syllables.sort();
+        syllables
+    };
+    let mut first_with_lyrics = None;
+    for (merged, bar_origin) in bar_origins.iter().enumerate() {
+        let mine_syllables = bar_syllables(mine, origin.mine, bar_origin.mine);
+        let theirs_syllables = bar_syllables(theirs, origin.theirs, bar_origin.theirs);
+        if mine_syllables.is_empty() && theirs_syllables.is_empty() {
+            continue;
+        }
+        first_with_lyrics.get_or_insert(merged);
+        if mine_syllables != theirs_syllables {
+            return Some(merged);
+        }
+    }
+    first_with_lyrics
 }
 
 /// Gives each merged track the lyrics of the side its decision took (`from`, by merged

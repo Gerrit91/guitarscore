@@ -3,6 +3,21 @@
 Branch `m29-step2`, not pushed. Plan and earlier steps: `docs/milestones/m29-tab-diff.md`.
 User-facing behaviour: `docs/diff.md` (merge section). Change notes: `docs/devlog.md`.
 
+## Follow-up done 2026-12-17 (after this handover)
+
+- Verified and tested lyrics on every track: layout draws each track's syllables, GP7
+  keeps two tracks' lyrics, a GP5 export reports the other tracks' lyrics as a format
+  loss; model tests cover per-track lines/undo, moving the lyric track, synchronizing;
+  the editor test checks the dialog writes to the cursor's track.
+- Owner point 1 done: a lyrics conflict names the first bar where the sides' syllables
+  differ, shows the values above, and previews both sides' bars with their lyrics.
+- Owner point 2 done: the diff's layout, score views, media and file metadata summaries
+  are listed under "Merged by themselves"; tested with page setup and bars per line.
+- Owner point 3 decided (owner, 2026-12-17): a conflict that belongs to no track always
+  previews the first track. Implemented and tested.
+- `docs/diff.md` and `docs/devlog.md` updated. Still open: owner look, Windows/macOS
+  cross clippy, GP7 fermata position check, merge the branch into main.
+
 ## State
 
 | Commit | What | CI |

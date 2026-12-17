@@ -399,6 +399,78 @@ fn lyrics_added_on_one_side_are_one_conflict_not_one_per_beat() {
 }
 
 #[test]
+fn lyrics_on_two_tracks_are_decided_separately_and_name_their_first_different_bar() {
+    // Four quarter notes in each of two bars on both tracks, so every syllable has a beat.
+    let bar = crate::test_support::measure(
+        (4, 4),
+        vec![vec![crate::test_support::beat(4, &[(1, 1)]); 4]],
+    );
+    let tracks = (0usize..2)
+        .map(|index| {
+            crate::test_support::track(
+                &format!("Track {}", index.saturating_add(1)),
+                crate::test_support::GUITAR_6,
+                vec![bar.clone(), bar.clone()],
+            )
+        })
+        .collect();
+    let base = crate::interop::from_gp(crate::test_support::song(tracks)).unwrap();
+    let mut mine = base.clone();
+    let mut theirs = base.clone();
+    // Both sides start alike in bar 1 and differ from bar 2 on, track by track.
+    for (song, word) in [(&mut mine, "mine"), (&mut theirs, "theirs")] {
+        for track in 0..2 {
+            let _ = song
+                .set_lyric_line(
+                    TrackIndex::new(track),
+                    0,
+                    MeasureIndex::new(0),
+                    &format!("same same same same {word}"),
+                )
+                .unwrap();
+        }
+    }
+    let merged = merge(&base, &mine, &theirs, &[Choice::Theirs, Choice::Mine]);
+    assert_eq!(merged.conflicts.len(), 2, "{:?}", merged.conflicts);
+    for (index, conflict) in merged.conflicts.iter().enumerate() {
+        assert_eq!(
+            conflict.location,
+            format!("Track {}: lyrics", index.saturating_add(1))
+        );
+        assert_eq!(conflict.track, Some(index));
+        assert_eq!(conflict.bar, Some(1), "bar 1 is the same, bar 2 differs");
+    }
+    let line = |track: TrackIndex| {
+        merged
+            .song
+            .lyric_lines(track)
+            .first()
+            .map(|line| line.text.clone())
+    };
+    assert_eq!(
+        line(TrackIndex::new(0)),
+        Some("same same same same theirs".to_owned()),
+        "track 1 took theirs"
+    );
+    assert_eq!(
+        line(TrackIndex::new(1)),
+        Some("same same same same mine".to_owned()),
+        "track 2 took mine"
+    );
+    let syllables = |track: TrackIndex| -> Vec<String> {
+        merged
+            .song
+            .lyric_syllables(track)
+            .into_iter()
+            .filter(|syllable| syllable.measure.get() == 1)
+            .map(|syllable| syllable.text)
+            .collect()
+    };
+    assert_eq!(syllables(TrackIndex::new(0)), ["theirs"]);
+    assert_eq!(syllables(TrackIndex::new(1)), ["mine"]);
+}
+
+#[test]
 fn lyrics_one_side_added_merge_with_notes_the_other_changed() {
     let (plain, sung) = with_and_without_lyrics();
     let mut changed = plain.clone();

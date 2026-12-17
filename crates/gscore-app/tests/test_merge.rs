@@ -687,14 +687,96 @@ fn conflicting_lyrics_show_each_sides_lines() {
         .expect("the lyrics row")
         .click();
     harness.run();
-    // Both sides' lines, each under its box.
+    // Both sides' lines, each under its box, above each side's bar at the first bar
+    // where the syllables differ.
     harness.get_by_label_contains("Mine sings this");
     harness.get_by_label_contains("Theirs sings that");
+    harness.get_by_label("Mine bar preview");
+    harness.get_by_label("Theirs bar preview");
+    harness.get_by_label("Result bar preview");
     harness
         .get_by_label_contains(&format!("Theirs for conflict {lyrics}"))
         .click();
     harness.run();
     assert!(harness.state().merge_info().unwrap().decided[lyrics]);
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn layout_changes_are_listed_among_merge_changes_by_themselves() {
+    let (base, mine, theirs, out, dir) = merge_files("layout-auto", false);
+    let mut mine_song = load(&mine);
+    let mut setup = mine_song.page_setup();
+    setup.width_mm = 216;
+    setup.height_mm = 279;
+    let _ = mine_song.set_page_setup(setup).unwrap();
+    write_song(&mine, &mine_song);
+    let mut theirs_song = load(&theirs);
+    let _ = theirs_song
+        .set_bars_per_system(TrackIndex::new(0), Some(2))
+        .unwrap();
+    write_song(&theirs, &theirs_song);
+    let harness = merge_harness(base, mine, theirs, out);
+    let info = harness.state().merge_info().unwrap();
+    assert!(
+        info.auto
+            .iter()
+            .any(|row| row.starts_with("Mine Layout Layout")),
+        "{:?}",
+        info.auto
+    );
+    assert!(
+        info.auto
+            .iter()
+            .any(|row| row.starts_with("Theirs Layout Layout")),
+        "{:?}",
+        info.auto
+    );
+    let merged = harness.state().document().unwrap().song();
+    assert_eq!(merged.page_setup().width_mm, 216);
+    assert_eq!(merged.page_setup().height_mm, 279);
+    assert_eq!(
+        merged
+            .track(TrackIndex::new(0))
+            .map(|track| track.bars_per_system()),
+        Some(Some(2))
+    );
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn a_conflict_without_a_track_always_shows_the_first_track() {
+    let dir = temp_dir("stable-track");
+    let base = dir.join("base.gp");
+    let mine = dir.join("mine.gp");
+    let theirs = dir.join("theirs.gp");
+    let out = dir.join("merged.gp");
+    std::fs::copy(testdata("basic/multi_staff.gp"), &base).unwrap();
+    let base_song = load(&base);
+    for (path, tempo) in [(&mine, 140), (&theirs, 160)] {
+        let mut side = base_song.clone();
+        let _ = side.set_measure_tempo(MeasureIndex::new(1), tempo).unwrap();
+        write_song(path, &side);
+    }
+    std::fs::copy(&base, &out).unwrap();
+    let mut harness = merge_harness(base, mine, theirs, out);
+    let info = harness.state().merge_info().unwrap();
+    assert_eq!(info.conflicts.len(), 1, "{:?}", info.conflicts);
+    assert_eq!(info.conflicts[0].track, None);
+    harness
+        .get_by_label("Merge track row 2: Rhythm Guitar")
+        .click();
+    harness.run();
+    assert_eq!(harness.state().merge_info().unwrap().selected_track, 1);
+    // Choosing the conflict again brings the first track back (the next row at the end
+    // stays on it and selects it anew).
+    harness.key_press(egui::Key::ArrowDown);
+    harness.run();
+    let info = harness.state().merge_info().unwrap();
+    assert_eq!(info.selected_track, 0);
+    assert_eq!(info.selected_bar, 1);
+    harness.get_by_label("Mine bar preview");
+    harness.get_by_label("Theirs bar preview");
     std::fs::remove_dir_all(dir).ok();
 }
 

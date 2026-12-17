@@ -428,8 +428,9 @@ Shift+F8 go to the next and previous conflict. The centre shows the chosen confl
   for a break the page with its bar, for bars per line the first page where the two
   sides' lines part, the bar or line framed orange. The file's own stored line layout
   text is no question: it follows the bars' breaks.
-- **Lyrics** are one decision: the lines, the track that carries them and the syllables
-  on its beats (the beats are compared without them).
+- **Lyrics** of each track are one decision (every track has its own, as in GP7): its
+  lines and the syllables on its beats (the beats are compared without them). The values
+  are shown above each side's bar at the first bar where the two sides' syllables differ.
 - **Anything else** (a song or track field, a whole track, a track's sound): mine's and
   theirs' value side by side, each under its checkbox, in full: lyrics line by line, a MIDI program with its
   instrument, a track as its name, tuning, program and bars with notes, stored Guitar Pro
@@ -438,6 +439,9 @@ Shift+F8 go to the next and previous conflict. The centre shows the chosen confl
   a chain place or in the strings shows mine's and theirs' board, the checkbox in each
   heading with that side's values, and under each the block's knobs (or the strings' knob
   tabs) with every knob either side turned ringed, so both show the same knobs.
+
+A conflict that belongs to no track (a tempo, section or other song-wide value, a bar
+header field) always previews the first track.
 
 The pencil after **Result** (for a conflict in one bar of one track) writes your own version instead of
 mine or theirs: the merge tab holds that bar alone in the normal editor, under a banner
@@ -463,10 +467,10 @@ before it keeps it.
 Below the conflicts, **Merged by themselves** lists every change the merge took without
 a question (only with the original version): what mine or theirs changed where the other
 side left the original alone, or what both changed the same way. Each row says where
-(song field, track, bar header, a bar's notes or rhythm, an added or removed bar or
-track) and which side it came from (Mine, Theirs, Both). Choosing one shows that bar as
-mine, theirs and the result have it, and what each side changed; there is nothing to
-decide. The grid marks those bars blue in its ruler. Sound changes are listed per track
+(song field, layout, media or file metadata summary, track, bar header, a bar's notes or
+rhythm, an added or removed bar or track) and which side it came from (Mine, Theirs,
+Both). Choosing one shows that bar as mine, theirs and the result have it, and what each
+side changed; there is nothing to decide. The grid marks those bars blue in its ruler. Sound changes are listed per track
 (its sound settings, each changed chain place), with the mixer buses and the master
 chain.
 

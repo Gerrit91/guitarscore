@@ -891,6 +891,31 @@ fn lyrics_show_in_the_score_while_typed_and_cancel_takes_them_back() {
 }
 
 #[test]
+fn the_lyrics_dialog_writes_to_the_cursor_track() {
+    let mut harness = app_with(&testdata("basic/multi_staff.gp"));
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::ArrowDown);
+    harness.run();
+    let track = harness.state().document().unwrap().editor().cursor().track;
+    assert_eq!(track, TrackIndex::new(1));
+    type_char(&mut harness, "L", Modifiers::SHIFT);
+    harness.get_by_label("Close Lyrics \u{00b7} Rhythm Guitar");
+    harness.get_by_label("Lyric text").click();
+    harness.run();
+    harness.get_by_label("Lyric text").type_text("second track");
+    harness.run();
+    harness.get_by_label("Apply").click_accesskit();
+    harness.run();
+    let song = harness.state().document().unwrap().song();
+    assert!(song.lyric_lines(TrackIndex::new(0)).is_empty());
+    assert_eq!(
+        song.lyric_lines(TrackIndex::new(1))
+            .first()
+            .map(|line| line.text.as_str()),
+        Some("second track")
+    );
+}
+
+#[test]
 fn the_player_tells_whether_the_bar_is_full() {
     // A window wide enough for the whole readout (a narrow one shows the time only, so the
     // toolbar leaves the room to its own buttons).

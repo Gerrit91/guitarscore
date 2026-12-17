@@ -107,7 +107,7 @@ fn side_changes(ui: &mut egui::Ui, merge: &MergeTab, conflict: &MergeConflict) {
                         if !merge.two_way {
                             ui.label(RichText::new(choice_label(side)).strong());
                         }
-                        let lines = if conflict.bar.is_some() {
+                        let lines = if conflict.bar.is_some() && !is_lyrics_conflict(conflict) {
                             super::bar_view::side_lines(merge, conflict, side)
                         } else {
                             Vec::new()
@@ -214,6 +214,12 @@ pub(super) fn choice_label(choice: Choice) -> &'static str {
     }
 }
 
+/// Whether `conflict` is about a track's lyrics (which are decided as a whole, even though
+/// the conflict also names the first bar where the sides' syllables differ).
+pub(super) fn is_lyrics_conflict(conflict: &MergeConflict) -> bool {
+    conflict.kind == ConflictKind::TrackField && conflict.location.ends_with("lyrics")
+}
+
 /// Where a conflict is, in words: "Bar 5 · Clean Guitar · beat 2" for one in a bar, the
 /// model's own words for the rest.
 pub(super) fn place(song: &Song, conflict: &MergeConflict) -> String {
@@ -242,8 +248,11 @@ pub(super) fn place(song: &Song, conflict: &MergeConflict) -> String {
                 beat.saturating_add(1)
             )
         });
-    } else if conflict.kind == ConflictKind::BarHeader {
-        // The header field: the model's location ends in it ("bar 3: tempo").
+    } else if matches!(
+        conflict.kind,
+        ConflictKind::BarHeader | ConflictKind::TrackField
+    ) {
+        // The header or track field: the model's location ends in it ("bar 3: tempo").
         if let Some((_, field)) = conflict.location.rsplit_once(": ") {
             parts.push(field.to_owned());
         }

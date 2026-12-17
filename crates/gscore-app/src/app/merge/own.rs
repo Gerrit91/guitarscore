@@ -71,6 +71,9 @@ impl MergeTab {
 
     /// Whether `conflict` is decided by an own version of its bar and track.
     pub(super) fn own_covers(&self, conflict: &MergeConflict) -> bool {
+        if !Self::can_edit(conflict) {
+            return false;
+        }
         let (Some(bar), Some(track)) = (conflict.bar, conflict.track) else {
             return false;
         };
@@ -78,9 +81,12 @@ impl MergeTab {
             .is_some_and(|key| self.own.iter().any(|own| own.key == key))
     }
 
-    /// Whether `conflict` can be edited: it lies in one bar of one track.
+    /// Whether `conflict` can be edited: it lies in one bar of one track, and is about the
+    /// bar's music (a track's lyrics name a bar only to preview them).
     pub(super) fn can_edit(conflict: &MergeConflict) -> bool {
-        conflict.bar.is_some() && conflict.track.is_some()
+        conflict.bar.is_some()
+            && conflict.track.is_some()
+            && conflict.kind != gscore_model::ConflictKind::TrackField
     }
 
     /// Drops the own version of merged bar `bar`, track `track` (mine or theirs was
@@ -123,6 +129,9 @@ impl MergeTab {
             return None;
         }
         let conflict = self.conflicts.get(self.chosen)?;
+        if !Self::can_edit(conflict) {
+            return Some("Only a conflict in one bar of one track can be edited".to_owned());
+        }
         let (Some(bar), Some(track)) = (conflict.bar, conflict.track) else {
             return Some("Only a conflict in one bar of one track can be edited".to_owned());
         };

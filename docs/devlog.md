@@ -11346,3 +11346,27 @@ keeps title, artist and notices through a GP7 save.
   lines part (`layout_pages`, `settings_page::paint_page`). The stored GP7 line layout
   text (`gpif_systems_layout`/`_default`) is no longer a question; export derives it from
   the breaks. The Conflicts panel fold-out also opens under conflicts without a bar.
+
+## 2026-12-17: merge view review — lyrics per track, layout changes, stable preview track
+
+- Lyrics on every track checked and tested: the layout draws each track's own syllables
+  (`lyrics_are_drawn_for_every_track`), GP7 round-trips two tracks' lyrics
+  (`gp7_files_keep_lyrics_on_several_tracks`), and a GP5 export reports the other tracks'
+  lost lyrics as a format loss (`a_gp5_export_reports_the_lyrics_of_other_tracks_it_cannot_keep`).
+  Model tests cover two tracks' own lines and undo, moving the lyric track when the old
+  one is empty (and synchronizing), and the editor test opens the lyrics dialog on the
+  cursor's track and writes there.
+- Merge lyrics preview: a lyrics conflict now records the first merged bar where the
+  sides' syllables differ (`first_differing_lyric_bar`), keeps the full values above, and
+  shows both sides' bars with their lyrics under them (`conflicting_lyrics_show_each_sides_lines`).
+  Lyrics conflicts no longer count as editable bars for own versions.
+- Layout changes in the merge view: the "Merged by themselves" list now includes the
+  diff's layout, score views, media and file metadata summaries (`summary_detail`,
+  `summary_conflict`), so page setup, bars per line, line breaks and the rest appear as
+  they do in the diff; tested by `layout_changes_are_listed_among_merge_changes_by_themselves`.
+- Non-track conflicts (tempo, section, bar header) always preview the first track instead
+  of whatever was last selected (`selected_track = conflict.track.unwrap_or(0)`); tested by
+  `a_conflict_without_a_track_always_shows_the_first_track`.
+- Docs: `docs/diff.md` merge section says lyrics are decided per track with the bar
+  preview, lists layout/media summaries among automatic merges, and states the first-track
+  rule.

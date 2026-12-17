@@ -3,7 +3,7 @@
 //! view lists them after the conflicts, so a person sees everything that came in, not only
 //! what had to be decided.
 
-use gscore_model::diff::{BarPair, FieldChange, SongDiff, TrackDiff};
+use gscore_model::diff::{BarPair, FieldChange, SongDiff, Summary, TrackDiff};
 use gscore_model::{BarOrigin, ConflictKind, MergeConflict, Song, TrackIndex, TrackOrigin};
 use gscore_sound_state::{SoundDiff, chain_place};
 
@@ -121,6 +121,21 @@ fn covered(change: &AutoChange, conflicts: &[MergeConflict]) -> bool {
     if matches!(place.kind, ConflictKind::Buses | ConflictKind::Master) {
         return conflicts.iter().any(|conflict| conflict.kind == place.kind);
     }
+    if place.bar.is_none()
+        && place.track.is_none()
+        && matches!(
+            place.location.as_str(),
+            "layout" | "score views" | "media" | "file metadata"
+        )
+    {
+        return conflicts.iter().any(|conflict| {
+            summary_conflict(&place.location, conflict)
+                || (conflict.bar.is_none()
+                    && conflict.track.is_none()
+                    && conflict.kind == place.kind
+                    && conflict.location == place.location)
+        });
+    }
     conflicts
         .iter()
         .any(|conflict| match (place.bar, place.track) {
@@ -135,6 +150,108 @@ fn covered(change: &AutoChange, conflicts: &[MergeConflict]) -> bool {
                 }
             }
         })
+}
+
+/// Whether `conflict` decides part of a diff summary category ("layout", "score views",
+/// "media", "file metadata"), so the category is not listed as merged by itself.
+fn summary_conflict(category: &str, conflict: &MergeConflict) -> bool {
+    let location = conflict.location.as_str();
+    match category {
+        "layout" => {
+            matches!(
+                location,
+                "page setup"
+                    | "systems layout"
+                    | "default systems layout"
+                    | "stylesheet"
+                    | "layout configuration"
+            ) || location.ends_with(": line break")
+                || location.ends_with(": line layout")
+                || location.ends_with(": bars per line")
+        }
+        "score views" => matches!(
+            location,
+            "score views metadata" | "Score views" | "GuitarScore sound settings"
+        ),
+        "media" => matches!(
+            location,
+            "sync points"
+                | "backing track audio"
+                | "backing track audio path"
+                | "audio tracks"
+                | "backing track"
+                | "backing track enabled"
+                | "backing track padding"
+                | "Linked media"
+                | "GuitarScore sound settings"
+        ),
+        "file metadata" => matches!(
+            location,
+            "date"
+                | "transcriber"
+                | "comments"
+                | "tempo name"
+                | "page header"
+                | "page footer"
+                | "first page header"
+                | "first page footer"
+                | "words and music"
+                | "hide tempo"
+                | "anacrusis"
+        ),
+        _ => false,
+    }
+}
+
+/// The changed parts of a summary as "name: old -> new" bullets (a summary joins its parts
+/// with "; ", as the diff view's table splits them).
+fn summary_detail(summary: &Summary) -> String {
+    let parts = |text: &str| -> Vec<(String, String)> {
+        text.split("; ")
+            .filter(|part| !part.is_empty())
+            .map(|part| match part.split_once(": ") {
+                Some((name, value)) => (name.to_owned(), value.to_owned()),
+                None => (
+                    part.split_whitespace().next().unwrap_or(part).to_owned(),
+                    part.to_owned(),
+                ),
+            })
+            .collect()
+    };
+    let before = parts(&summary.before);
+    let after = parts(&summary.after);
+    let mut names: Vec<String> = before.iter().map(|(name, _)| name.clone()).collect();
+    for (name, _) in &after {
+        if !names.contains(name) {
+            names.push(name.clone());
+        }
+    }
+    let value = |list: &[(String, String)], name: &str| {
+        list.iter()
+            .find(|(other, _)| other == name)
+            .map(|(_, value)| value.clone())
+            .unwrap_or_default()
+    };
+    let changed: Vec<String> = names
+        .iter()
+        .filter_map(|name| {
+            let old = value(&before, name);
+            let new = value(&after, name);
+            if old == new {
+                return None;
+            }
+            Some(match (old.is_empty(), new.is_empty()) {
+                (true, _) => format!("{name}: {new}"),
+                (_, true) => format!("{name}: {old} -> nothing"),
+                (false, false) => format!("{name}: {old} -> {new}"),
+            })
+        })
+        .collect();
+    if changed.is_empty() {
+        summary.line()
+    } else {
+        changed.join("; ")
+    }
 }
 
 fn track_name(song: &Song, track: usize) -> String {
@@ -200,6 +317,15 @@ fn side_changes(
             ConflictKind::SongField,
             field.what.to_owned(),
             fields_detail(std::slice::from_ref(field)),
+            (None, None),
+        ));
+    }
+    for summary in &diff.summaries {
+        changes.push(change(
+            "Layout",
+            ConflictKind::SongField,
+            summary.what.to_owned(),
+            summary_detail(summary),
             (None, None),
         ));
     }

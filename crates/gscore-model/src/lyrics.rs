@@ -615,8 +615,8 @@ mod tests {
 
     use super::*;
 
-    fn song_of(count: usize) -> Song {
-        let measures = (0..count)
+    fn song_of_tracks(track_count: usize, count: usize) -> Song {
+        let measures: Vec<_> = (0..count)
             .map(|_| {
                 crate::test_support::measure(
                     (4, 4),
@@ -629,12 +629,20 @@ mod tests {
                 )
             })
             .collect();
-        crate::interop::from_gp(crate::test_support::song(vec![crate::test_support::track(
-            "Guitar",
-            crate::test_support::GUITAR_6,
-            measures,
-        )]))
-        .unwrap()
+        let tracks = (0..track_count)
+            .map(|index| {
+                crate::test_support::track(
+                    &format!("Track {}", index.saturating_add(1)),
+                    crate::test_support::GUITAR_6,
+                    measures.clone(),
+                )
+            })
+            .collect();
+        crate::interop::from_gp(crate::test_support::song(tracks)).unwrap()
+    }
+
+    fn song_of(count: usize) -> Song {
+        song_of_tracks(1, count)
     }
 
     #[test]
@@ -730,6 +738,143 @@ mod tests {
         let after = crate::interop::from_gp(reread).unwrap();
         assert_eq!(after.lyric_syllables(TrackIndex::new(0)), before);
         assert_eq!(after.lyric_lines(after.lyric_track()).len(), 2);
+    }
+
+    #[test]
+    fn every_track_keeps_and_undoes_its_own_lyric_lines() {
+        let mut song = song_of_tracks(2, 2);
+        let first = song
+            .set_lyric_line(TrackIndex::new(0), 0, MeasureIndex::new(0), "one two")
+            .unwrap();
+        let second = song
+            .set_lyric_line(TrackIndex::new(1), 0, MeasureIndex::new(0), "alpha beta")
+            .unwrap();
+        assert_eq!(
+            song.lyric_lines(TrackIndex::new(0))
+                .first()
+                .map(|line| line.text.as_str()),
+            Some("one two")
+        );
+        assert_eq!(
+            song.lyric_lines(TrackIndex::new(1))
+                .first()
+                .map(|line| line.text.as_str()),
+            Some("alpha beta")
+        );
+        assert_eq!(
+            song.tracks_with_lyrics(),
+            vec![TrackIndex::new(0), TrackIndex::new(1)]
+        );
+        let texts = |track: TrackIndex| -> Vec<String> {
+            song.lyric_syllables(track)
+                .into_iter()
+                .map(|syllable| syllable.text)
+                .collect()
+        };
+        assert_eq!(texts(TrackIndex::new(0)), ["one", "two"]);
+        assert_eq!(texts(TrackIndex::new(1)), ["alpha", "beta"]);
+
+        song.revert(&second).unwrap();
+        assert_eq!(
+            song.lyric_lines(TrackIndex::new(0))
+                .first()
+                .map(|line| line.text.as_str()),
+            Some("one two")
+        );
+        assert!(song.lyric_lines(TrackIndex::new(1)).is_empty());
+        assert!(song.lyric_syllables(TrackIndex::new(1)).is_empty());
+        song.revert(&first).unwrap();
+        assert!(song.tracks_with_lyrics().is_empty());
+        assert!(song.lyric_syllables(TrackIndex::new(0)).is_empty());
+    }
+
+    #[test]
+    fn an_empty_lyric_track_moves_to_the_first_track_that_gets_lyrics() {
+        let mut song = song_of_tracks(2, 1);
+        assert_eq!(song.lyric_track(), TrackIndex::new(0));
+        let change = song
+            .set_lyric_line(TrackIndex::new(1), 0, MeasureIndex::new(0), "alpha beta")
+            .unwrap();
+        assert_eq!(song.lyric_track(), TrackIndex::new(1));
+        assert_eq!(
+            song.lyric_lines(TrackIndex::new(1))
+                .first()
+                .map(|line| line.text.as_str()),
+            Some("alpha beta")
+        );
+        assert!(song.lyric_syllables(TrackIndex::new(1)).len() == 2);
+
+        // Now the lyric track has lyrics: another track keeps its own typed lines.
+        let second = song
+            .set_lyric_line(TrackIndex::new(0), 0, MeasureIndex::new(0), "one two")
+            .unwrap();
+        assert_eq!(song.lyric_track(), TrackIndex::new(1));
+        assert_eq!(
+            song.lyric_lines(TrackIndex::new(0))
+                .first()
+                .map(|line| line.text.as_str()),
+            Some("one two")
+        );
+
+        song.revert(&second).unwrap();
+        assert!(song.lyric_lines(TrackIndex::new(0)).is_empty());
+        assert_eq!(
+            song.lyric_lines(TrackIndex::new(1))
+                .first()
+                .map(|line| line.text.as_str()),
+            Some("alpha beta")
+        );
+        song.revert(&change).unwrap();
+        assert_eq!(song.lyric_track(), TrackIndex::new(0));
+        assert!(song.tracks_with_lyrics().is_empty());
+        assert!(song.lyric_syllables(TrackIndex::new(1)).is_empty());
+    }
+
+    #[test]
+    fn synchronizing_moves_the_lyric_track_to_the_first_track_with_lyrics() {
+        let mut song = song_of_tracks(2, 1);
+        if let Some(track) = song.inner_mut().tracks.get_mut(1) {
+            track.gpif_lyrics = vec![(0, 1, "la la".to_owned())];
+        }
+        assert_eq!(song.lyric_track(), TrackIndex::new(0));
+        song.synchronize_lyrics();
+        assert_eq!(song.lyric_track(), TrackIndex::new(1));
+        assert_eq!(
+            song.lyric_syllables(TrackIndex::new(1))
+                .into_iter()
+                .map(|syllable| syllable.text)
+                .collect::<Vec<_>>(),
+            ["la", "la"]
+        );
+    }
+
+    #[test]
+    fn gp7_files_keep_lyrics_on_several_tracks() {
+        let mut song = song_of_tracks(2, 1);
+        let _first = song
+            .set_lyric_line(TrackIndex::new(0), 0, MeasureIndex::new(0), "one two")
+            .unwrap();
+        let _second = song
+            .set_lyric_line(TrackIndex::new(1), 0, MeasureIndex::new(0), "alpha beta")
+            .unwrap();
+        let before = (
+            song.lyric_syllables(TrackIndex::new(0)),
+            song.lyric_syllables(TrackIndex::new(1)),
+        );
+        let bytes = song.inner().write_gp().unwrap();
+        let mut reread = gscore_gp::Song::default();
+        reread.read_gp(&bytes).unwrap();
+        let after = crate::interop::from_gp(reread).unwrap();
+        assert_eq!(after.lyric_syllables(TrackIndex::new(0)), before.0);
+        assert_eq!(after.lyric_syllables(TrackIndex::new(1)), before.1);
+        assert_eq!(
+            after.lyric_lines(TrackIndex::new(0)),
+            song.lyric_lines(TrackIndex::new(0))
+        );
+        assert_eq!(
+            after.lyric_lines(TrackIndex::new(1)),
+            song.lyric_lines(TrackIndex::new(1))
+        );
     }
 
     #[test]
