@@ -16,6 +16,7 @@ use gscore_sound_state::diff::{BlockChange, BlockChangeKind};
 
 use super::entries::{self, ChangeEntry, track_name};
 use super::{DiffTab, count};
+use crate::app::bar_preview::line_box;
 use crate::app::sound_chain::{BoardExtras, block_knobs, board, board_box_rects};
 use crate::app::string_sound::{
     KnobMarks, StringsTab, sound_knobs, take_marked_knob_drawn, with_knob_marks,
@@ -300,7 +301,7 @@ fn page_previews(
                         let line = focus
                             .and_then(|measure| line_of_measure(layout, measure))
                             .or(parting);
-                        let (page, mark) = preview_page(layout, line);
+                        let (page, mark) = preview_page(layout, line, &fonts.music);
                         egui::Frame::new()
                             .stroke(Stroke::new(2.0, color))
                             .show(ui, |ui| {
@@ -351,33 +352,9 @@ fn line_starts(layout: &gscore_layout::Layout) -> Vec<usize> {
 fn preview_page(
     layout: &gscore_layout::Layout,
     line: Option<usize>,
+    music: &gscore_layout::MusicFont,
 ) -> (usize, Option<gscore_layout::Rect>) {
-    let mark = line.and_then(|line| {
-        let system = layout.places.systems.get(line)?;
-        let measures: Vec<_> = layout
-            .places
-            .measures
-            .iter()
-            .filter(|measure| measure.system == line)
-            .collect();
-        let left = measures
-            .iter()
-            .map(|measure| measure.left)
-            .fold(f32::INFINITY, f32::min);
-        let right = measures
-            .iter()
-            .map(|measure| measure.right)
-            .fold(0.0, f32::max);
-        if measures.is_empty() || !left.is_finite() {
-            return None;
-        }
-        let top = system.top - 1.0;
-        Some(gscore_layout::Rect {
-            origin: gscore_layout::Point::new(left, top),
-            width: (right - left).max(0.0),
-            height: (system.tab_bottom() - top + 1.0).max(1.0),
-        })
-    });
+    let mark = line.and_then(|line| line_box(layout, line, music));
     let page = mark.map_or(0, |mark| {
         layout
             .pages

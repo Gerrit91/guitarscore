@@ -990,6 +990,14 @@ fn a_line_layout_conflict_shows_each_sides_lines_and_first_page() {
     harness.run();
     harness.get_by_label("at most 4 bars per line");
     harness.get_by_label("at most 2 bars per line");
+    assert!(
+        harness
+            .query_by(|node| node.label().is_some_and(|label| {
+                label.starts_with("Layout ") && label.contains("bars per line")
+            }))
+            .is_some(),
+        "the conflict row says Layout"
+    );
     // Both start their first line alike: the page shown is where the lines part.
     harness.get_by_label("Mine page 1");
     harness.get_by_label("Theirs page 1");
@@ -1045,6 +1053,15 @@ fn a_line_break_conflict_shows_the_page_with_its_bar_not_bars() {
     harness.run();
     harness.get_by_label("a new line starts at this bar");
     harness.get_by_label("a new page starts at this bar");
+    // Layout changes are marked Layout in the merge view as in the diff view.
+    assert!(
+        harness
+            .query_by(|node| node.label().is_some_and(|label| {
+                label.starts_with("Layout ") && label.contains("line break")
+            }))
+            .is_some(),
+        "the conflict row says Layout"
+    );
     // The page with bar 60 on each side, not the first page.
     for side in ["Mine", "Theirs"] {
         assert!(

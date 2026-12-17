@@ -10,9 +10,13 @@ use egui::{Color32, RichText, ScrollArea};
 use gscore_layout::Layout;
 use gscore_model::{Choice, MergeConflict, Song, TrackStaves};
 
-use super::conflicts::{OPEN, choice_label, is_lyrics_conflict, kind_label, place};
+use super::conflicts::{
+    OPEN, choice_label, is_layout_conflict, is_lyrics_conflict, kind_label, place,
+};
 use super::{Heard, MergeAction, MergeTab};
-use crate::app::bar_preview::{self, Frame, HighlightTarget, ROOMY, range_layout, width_key};
+use crate::app::bar_preview::{
+    self, Frame, HighlightTarget, ROOMY, line_box, measure_box, range_layout, width_key,
+};
 use crate::app::diff::bar::{ChangeLine, LineKind, change_lines};
 use crate::app::diff::count::MINUS;
 use crate::app::diff::field_line;
@@ -426,12 +430,12 @@ pub(super) fn show(
                 let index = merge.chosen;
                 let taken = merge.taken(index);
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new(kind_label(conflict.kind)).size(18.0).strong());
+                    ui.label(RichText::new(kind_label(&conflict)).size(18.0).strong());
                     ui.add_space(8.0);
                     ui.label(RichText::new(place(song, &conflict)).size(13.0));
                 });
                 ui.add_space(6.0);
-                if conflict.bar.is_some() && !is_line_layout(&conflict) {
+                if conflict.bar.is_some() && !is_layout_conflict(&conflict) {
                     match look.fonts {
                         Some(fonts) => {
                             bar_section(ui, merge, song, fonts, look, actions, playback, flowing)
@@ -458,7 +462,7 @@ pub(super) fn show(
                     }
                     // How the lines fall: each side's page where they differ, as bars
                     // alone would not show it.
-                    if is_line_layout(&conflict)
+                    if is_layout_conflict(&conflict)
                         && let Some(fonts) = look.fonts
                     {
                         ui.add_space(10.0);
@@ -1135,20 +1139,6 @@ pub(super) fn value_columns(
     clicked
 }
 
-/// Whether a conflict is about how the score or a track falls on lines or pages.
-fn is_line_layout(conflict: &MergeConflict) -> bool {
-    [
-        "line layout",
-        "bars per line",
-        "line break",
-        "systems layout",
-        "default systems layout",
-        "page setup",
-    ]
-    .iter()
-    .any(|what| conflict.location.ends_with(what))
-}
-
 /// Width of each side's page, in points.
 const PAGE_WIDTH: f32 = 340.0;
 
@@ -1192,7 +1182,6 @@ fn layout_pages(
                     ui.label(RichText::new("The pages could not be laid out.").weak());
                     return;
                 };
-                let places = &layout.places;
                 let whole_line = conflict.location.ends_with("line break");
                 let mark = match bars {
                     Some(origin) => {
@@ -1201,19 +1190,20 @@ fn layout_pages(
                             Choice::Theirs => origin.theirs,
                         };
                         bar.and_then(|bar| {
-                            let measure = places
-                                .measures
-                                .iter()
-                                .find(|measure| measure.measure.get() == bar)?;
                             if whole_line {
-                                line_mark(places, measure.system)
+                                let system = layout
+                                    .places
+                                    .measures
+                                    .iter()
+                                    .find(|measure| measure.measure.get() == bar)?
+                                    .system;
+                                line_box(layout, system, &fonts.music)
                             } else {
-                                let system = places.systems.get(measure.system)?;
-                                Some(line_area(system, measure.left, measure.right))
+                                measure_box(layout, bar, &fonts.music)
                             }
                         })
                     }
-                    None => line_mark(places, parting),
+                    None => line_box(layout, parting, &fonts.music),
                 };
                 let page = mark.map_or(0, |mark| {
                     layout
@@ -1264,32 +1254,6 @@ fn line_starts(layout: &Layout) -> Vec<usize> {
         }
     }
     starts
-}
-
-/// The area of line `system_index` of `places`, all its bars and staves.
-fn line_mark(places: &gscore_layout::Places, system_index: usize) -> Option<gscore_layout::Rect> {
-    let line: Vec<_> = places
-        .measures
-        .iter()
-        .filter(|measure| measure.system == system_index)
-        .collect();
-    let left = line.iter().map(|m| m.left).fold(f32::INFINITY, f32::min);
-    let right = line.iter().map(|m| m.right).fold(0.0, f32::max);
-    places
-        .systems
-        .get(system_index)
-        .filter(|_| !line.is_empty() && left.is_finite())
-        .map(|system| line_area(system, left, right))
-}
-
-/// The area of a line from `left` to `right`, its staves from top to bottom.
-fn line_area(system: &gscore_layout::SystemPlace, left: f32, right: f32) -> gscore_layout::Rect {
-    let top = system.top - 1.0;
-    gscore_layout::Rect {
-        origin: gscore_layout::Point { x: left, y: top },
-        width: (right - left).max(0.0),
-        height: (system.tab_bottom() - top + 1.0).max(1.0),
-    }
 }
 
 /// A value without the quotes around a text.

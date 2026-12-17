@@ -204,7 +204,8 @@ side, unsaved edits included). The switch button after the diff's title swaps th
   into its parts). A layout change shows the page where the two versions' lines first
   differ, old and new side by side as each prints; when only one track's own line layout
   changed, that track is shown alone, at its changed break (else all tracks are shown),
-  with the differing line framed. A sound row shows the settings outside the chain as a table, then the
+  with the differing line framed across every track, reaching as far as its notes
+  (beams and high or low notes included). A sound row shows the settings outside the chain as a table, then the
   Sound chain board old and new (read-only, changed places outlined red/green), then one
   group per changed place in chain order ("Strings · Strike", "Place 2 · Delay changed"):
   its knobs old and new, a turned knob ringed red (old) or green (new), an added, removed
@@ -220,7 +221,7 @@ side, unsaved edits included). The switch button after the diff's title swaps th
   on. The preview is as tall as everything drawn (notes on ledger lines included). A
   changed note is boxed on its tab string, and its whole beat is framed over every staff
   shown, reaching exactly as far as the beat's own notes and stems; a beat text change
-  frames the text above the staves instead. A bar missing on one
+  frames the text above the staves instead; frames reach the notes' beams too. A bar missing on one
   side shows the surrounding context and a note saying so. Changes are coloured like a code diff: additions green,
   removals red, the old value of a modification darker red and the new value darker green;
   the selected bar is outlined. The bar's beat and note changes and any bar-header changes
@@ -439,11 +440,13 @@ setting, lyrics) it lists only the lines each side has that the other does not.
   chosen from the rendered bars, without cryptic raw values. A beat text change frames
   the beat text instead of the notes; a lyrics conflict frames the lyrics in every bar
   shown instead of the whole bar.
-- **Line layout** (multi-track layout, line or page break, bars per line, page setup): each
-  side's values in words, then each side's page where it shows, not bars (which would
-  look alike): for a break the page with its bar, for bars per line or a whole-score
-  layout the page where the two sides' lines part, the bar or line framed orange. The
-  file's own stored line layout text is no question: it follows the bars' breaks.
+- **Layout** (multi-track layout, line or page break, bars per line, page setup; marked
+  **Layout** in the conflicts table and heading, like the diff view): each side's values
+  in words, then each side's page where it shows, not bars (which would look alike): for
+  a break the page with its bar, for bars per line or a whole-score layout the page where
+  the two sides' lines part, the bar or line framed orange across every track and
+  reaching as far as its notes. The file's own stored line layout text is no question: it
+  follows the bars' breaks.
 - **Lyrics** of each track are one decision (every track has its own, as in GP7): its
   lines and the syllables on its beats (the beats are compared without them). The values
   are shown above each side's bars at the first bar where the two sides' syllables differ,

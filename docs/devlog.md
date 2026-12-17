@@ -11482,3 +11482,18 @@ keeps title, artist and notices through a GP7 save.
   frames that line on both pages (track 3 at bar 91 in the reported files).
   Tests: `a_tracks_own_line_layout_previews_that_track_at_its_break` and
   `a_tracks_own_line_layout_change_previews_that_track_at_its_break`.
+
+## 2026-12-17: Layout kind in the merge view, preview frames reach the notes
+
+- Merge conflicts about layout (page setup, multi-track layout, line break, bars per
+  line, track line layout) now say **Layout** in the Conflicts table's Kind column and
+  in the centre heading, as the diff view's Changes panel does; `conflicts.rs` classifies
+  them once (`is_layout_conflict`, `kind_label` takes the conflict).
+- Preview rectangles around lines/bars/beats reach the notes instead of stopping at the
+  staff box: `bar_preview::line_box`/`measure_box` cover all tracks of the line and the
+  ink of their notes (beams, ledger lines, slurs, high/low notes), assigned to the
+  nearest system so neighbouring lines are not included; `ink_extent` includes beams and
+  other note ink too. Used by diff layout page previews and merge layout page previews.
+  Tests: `line_and_beat_boxes_reach_the_notes_outside_the_staff`; merge `Layout` row
+  assertions in the line break and bars-per-line tests. Snapshots `diff_layout_pages`,
+  `diff_removed_bar`, `merge_line_break`, `merge_removed_bar` regenerated.

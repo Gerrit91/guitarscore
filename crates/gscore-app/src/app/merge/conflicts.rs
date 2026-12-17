@@ -49,7 +49,7 @@ fn conflicts_rows(
         ui.spacing_mut().item_spacing.y = 0.0;
         let tokens = style::tokens(ui);
         for (index, conflict) in merge.conflicts.iter().enumerate() {
-            let kind = kind_label(conflict.kind);
+            let kind = kind_label(conflict);
             let place = place(song, conflict);
             let (taken, color) = if merge.own_covers(conflict) {
                 ("Own", tokens.accent)
@@ -288,9 +288,27 @@ fn auto_rows(ui: &mut egui::Ui, merge: &MergeTab, song: &Song, actions: &mut Vec
 /// The colour of a conflict still to decide.
 pub(super) const OPEN: Color32 = Color32::from_rgb(0xE6, 0xAE, 0x4B);
 
-/// The kind column's word.
-pub(super) fn kind_label(kind: ConflictKind) -> &'static str {
-    match kind {
+/// Whether a conflict changes how the score or a track falls on lines or pages.
+pub(super) fn is_layout_conflict(conflict: &MergeConflict) -> bool {
+    [
+        "line layout",
+        "bars per line",
+        "line break",
+        "systems layout",
+        "default systems layout",
+        "page setup",
+    ]
+    .iter()
+    .any(|what| conflict.location.ends_with(what))
+}
+
+/// The kind column's word: layout changes are "Layout" as in the diff view, whatever
+/// model field carries them.
+pub(super) fn kind_label(conflict: &MergeConflict) -> &'static str {
+    if is_layout_conflict(conflict) {
+        return "Layout";
+    }
+    match conflict.kind {
         ConflictKind::SongField => "Song",
         ConflictKind::BarHeader => "Bar",
         ConflictKind::BarRhythm => "Rhythm",

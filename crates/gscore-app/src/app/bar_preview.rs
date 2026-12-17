@@ -5,7 +5,10 @@
 use std::sync::Arc;
 
 use egui::{Color32, Sense, Stroke, vec2};
-use gscore_layout::{Fonts, Layout, LayoutOptions, MusicFontChoice, Theme};
+use gscore_layout::{
+    ColorToken, DrawOp, Fonts, Layout, LayoutOptions, MusicFont, MusicFontChoice, Point, Theme,
+    ops_span,
+};
 use gscore_model::{
     BeatIndex, BeatPosition, MeasureIndex, Song, SongTextField, StaffIndex, TrackIndex,
     TrackStaves, VoiceIndex,
@@ -281,9 +284,7 @@ pub(in crate::app) fn paint(
     if seeking {
         let spot = response
             .interact_pointer_pos()
-            .map(|pos| {
-                gscore_layout::Point::new((pos.x - origin.x) / scale, (pos.y - origin.y) / scale)
-            })
+            .map(|pos| Point::new((pos.x - origin.x) / scale, (pos.y - origin.y) / scale))
             .and_then(|point| layout.hit(point))
             .map(|(_, hit)| Spot {
                 measure: hit.measure.get(),
@@ -396,7 +397,7 @@ fn beat_text_rect(
     };
     let width = fonts.text.width(text, *size).max(1.0);
     Some(gscore_layout::Rect {
-        origin: gscore_layout::Point::new(at.x - 0.3, at.y - size - 0.2),
+        origin: Point::new(at.x - 0.3, at.y - size - 0.2),
         width: width + 0.6,
         height: size * 1.3 + 0.4,
     })
@@ -474,7 +475,7 @@ fn lyric_rect(
         }
         let width = fonts.text.width(text, *size).max(0.6);
         let rect = gscore_layout::Rect {
-            origin: gscore_layout::Point::new(at.x - width / 2.0 - 0.15, at.y - size - 0.15),
+            origin: Point::new(at.x - width / 2.0 - 0.15, at.y - size - 0.15),
             width: width + 0.3,
             height: size * 1.3 + 0.3,
         };
@@ -485,7 +486,7 @@ fn lyric_rect(
                 let x1 = (old.origin.x + old.width).max(rect.origin.x + rect.width);
                 let y1 = (old.origin.y + old.height).max(rect.origin.y + rect.height);
                 gscore_layout::Rect {
-                    origin: gscore_layout::Point::new(x0, y0),
+                    origin: Point::new(x0, y0),
                     width: x1 - x0,
                     height: y1 - y0,
                 }
@@ -496,42 +497,267 @@ fn lyric_rect(
     found
 }
 
+/// Only the music itself: notes, rests, stems, beams, ledger lines, slides, bends and
+/// slurs, plus tablature fret numbers; staff lines, barlines, labels and text do not
+/// extend a rectangle.
+fn is_note_ink(op: &DrawOp) -> bool {
+    let color = match op {
+        DrawOp::Line { color, .. }
+        | DrawOp::Rect { color, .. }
+        | DrawOp::Polygon { color, .. }
+        | DrawOp::Curve { color, .. }
+        | DrawOp::Slur { color, .. }
+        | DrawOp::Glyph { color, .. }
+        | DrawOp::Text { color, .. }
+        | DrawOp::VerticalText { color, .. } => *color,
+    };
+    matches!(color, ColorToken::Notation | ColorToken::FretNumber)
+}
+
+/// The horizontal extent of a draw operation, in layout coordinates.
+fn op_x_bounds(op: &DrawOp, music: &MusicFont) -> (f32, f32) {
+    let bounds = |points: &[Point]| {
+        points
+            .iter()
+            .fold((f32::INFINITY, f32::NEG_INFINITY), |(low, high), point| {
+                (low.min(point.x), high.max(point.x))
+            })
+    };
+    match op {
+        DrawOp::Line {
+            from,
+            to,
+            thickness,
+            ..
+        } => {
+            let half = thickness.abs() / 2.0;
+            (from.x.min(to.x) - half, from.x.max(to.x) + half)
+        }
+        DrawOp::Rect { rect, .. } => (rect.origin.x, rect.origin.x + rect.width),
+        DrawOp::Polygon { points, .. } => bounds(points),
+        DrawOp::Curve {
+            from,
+            to,
+            control1,
+            control2,
+            thickness,
+            ..
+        } => {
+            let (low, high) = bounds(&[*from, *to, *control1, *control2]);
+            let half = thickness.abs() / 2.0;
+            (low - half, high + half)
+        }
+        DrawOp::Slur {
+            from,
+            to,
+            control1,
+            control2,
+            thickness,
+            ..
+        } => {
+            let (low, high) = bounds(&[*from, *to, *control1, *control2]);
+            let half = thickness.abs() / 2.0;
+            (low - half, high + half)
+        }
+        DrawOp::Glyph {
+            glyph, at, scale, ..
+        } => {
+            let bbox = music.bbox(*glyph);
+            (at.x + bbox.x_min * scale, at.x + bbox.x_max * scale)
+        }
+        DrawOp::Text { at, size, .. } => {
+            // Fret numbers are centered; a generous width covers two digits.
+            let half = size.abs().max(0.5) * 1.5;
+            (at.x - half, at.x + half)
+        }
+        DrawOp::VerticalText { at, size, .. } => (at.x - size.abs(), at.x),
+    }
+}
+
+/// The staves of every track in `system`, top to bottom.
+fn staff_bounds(layout: &Layout, system: usize) -> Option<(f32, f32)> {
+    let mut top = f32::INFINITY;
+    let mut bottom = f32::NEG_INFINITY;
+    for track in &layout.tracks {
+        if let Some(places) = track.places.systems.get(system) {
+            top = top.min(places.top);
+            bottom = bottom.max(places.tab_bottom());
+        }
+    }
+    if let Some(places) = layout.places.systems.get(system) {
+        top = top.min(places.top);
+        bottom = bottom.max(places.tab_bottom());
+    }
+    (top.is_finite() && bottom.is_finite()).then_some((top, bottom))
+}
+
+/// Which system a point at height `y` is nearest: inside its staves, or the one whose
+/// staves it is closest to.
+fn nearest_system(systems: &[Option<(f32, f32)>], y: f32) -> Option<usize> {
+    let distance = |(top, bottom): (f32, f32)| {
+        if y < top {
+            top - y
+        } else if y > bottom {
+            y - bottom
+        } else {
+            0.0
+        }
+    };
+    systems
+        .iter()
+        .enumerate()
+        .filter_map(|(index, bounds)| bounds.map(|bounds| (index, distance(bounds))))
+        .min_by(|(a_index, a), (b_index, b)| a.total_cmp(b).then(a_index.cmp(b_index)))
+        .map(|(index, _)| index)
+}
+
+fn all_staff_bounds(layout: &Layout) -> Vec<Option<(f32, f32)>> {
+    let mut count = layout.places.systems.len();
+    for track in &layout.tracks {
+        count = count.max(track.places.systems.len());
+    }
+    (0..count)
+        .map(|system| staff_bounds(layout, system))
+        .collect()
+}
+
+/// The horizontal and vertical extent of the notes of `system` inside `x_range`.
+fn note_ink_span(
+    layout: &Layout,
+    system: usize,
+    x_range: (f32, f32),
+    music: &MusicFont,
+) -> Option<(f32, f32, f32, f32)> {
+    let systems = all_staff_bounds(layout);
+    let (mut left, mut right) = (f32::INFINITY, f32::NEG_INFINITY);
+    let (mut top, mut bottom) = (f32::INFINITY, f32::NEG_INFINITY);
+    for op in &layout.ops {
+        if !is_note_ink(op) {
+            continue;
+        }
+        let (op_left, op_right) = op_x_bounds(op, music);
+        if op_right < x_range.0 || op_left > x_range.1 {
+            continue;
+        }
+        let Some((op_top, op_bottom)) = ops_span(std::slice::from_ref(op), music) else {
+            continue;
+        };
+        let middle = (op_top + op_bottom) / 2.0;
+        if nearest_system(&systems, middle) != Some(system) {
+            continue;
+        }
+        left = left.min(op_left);
+        right = right.max(op_right);
+        top = top.min(op_top);
+        bottom = bottom.max(op_bottom);
+    }
+    (left.is_finite() && right.is_finite() && top.is_finite() && bottom.is_finite())
+        .then_some((left, right, top, bottom))
+}
+
+/// A rectangle around a line of `system` on the page, across every track shown, reaching
+/// as far as the notes drawn on that line (beams and high or low notes included).
+pub(in crate::app) fn line_box(
+    layout: &Layout,
+    system: usize,
+    music: &MusicFont,
+) -> Option<gscore_layout::Rect> {
+    let mut left = f32::INFINITY;
+    let mut right = f32::NEG_INFINITY;
+    for measure in layout
+        .places
+        .measures
+        .iter()
+        .filter(|measure| measure.system == system)
+    {
+        left = left.min(measure.left);
+        right = right.max(measure.right);
+    }
+    if !left.is_finite() || !right.is_finite() {
+        return None;
+    }
+    let (staff_top, staff_bottom) = staff_bounds(layout, system)?;
+    let mut top = staff_top;
+    let mut bottom = staff_bottom;
+    if let Some((ink_left, ink_right, ink_top, ink_bottom)) =
+        note_ink_span(layout, system, (left, right), music)
+    {
+        left = left.min(ink_left);
+        right = right.max(ink_right);
+        top = top.min(ink_top);
+        bottom = bottom.max(ink_bottom);
+    }
+    let pad = 0.4;
+    Some(gscore_layout::Rect {
+        origin: Point::new(left - pad, top - pad),
+        width: (right - left).max(0.0) + 2.0 * pad,
+        height: (bottom - top).max(0.0) + 2.0 * pad,
+    })
+}
+
+/// A rectangle around one bar of the score, across every track shown, reaching as far as
+/// its notes do.
+pub(in crate::app) fn measure_box(
+    layout: &Layout,
+    measure: usize,
+    music: &MusicFont,
+) -> Option<gscore_layout::Rect> {
+    let place = layout.places.measure(MeasureIndex::new(measure))?;
+    let (staff_top, staff_bottom) = staff_bounds(layout, place.system)?;
+    let (mut left, mut right) = (place.left, place.right);
+    let mut top = staff_top;
+    let mut bottom = staff_bottom;
+    if let Some((ink_left, ink_right, ink_top, ink_bottom)) =
+        note_ink_span(layout, place.system, (left, right), music)
+    {
+        left = left.min(ink_left);
+        right = right.max(ink_right);
+        top = top.min(ink_top);
+        bottom = bottom.max(ink_bottom);
+    }
+    let pad = 0.4;
+    Some(gscore_layout::Rect {
+        origin: Point::new(left - pad, top - pad),
+        width: (right - left).max(0.0) + 2.0 * pad,
+        height: (bottom - top).max(0.0) + 2.0 * pad,
+    })
+}
+
 /// How far up and down the notes inside `rect`'s columns reach, `rect` included: the
-/// glyphs standing in it (noteheads, accidentals, flags, rests) and its stems. Ledger lines
-/// lie within their heads' height; beams, staff lines, the dashes of a let ring row and
-/// text do not count.
+/// noteheads, accidentals, flags, rests, stems, beams, slurs and other note ink.
 pub(in crate::app) fn ink_extent(
     layout: &Layout,
     rect: gscore_layout::Rect,
-    music: &gscore_layout::MusicFont,
+    music: &MusicFont,
 ) -> (f32, f32) {
-    use gscore_layout::DrawOp;
     /// A head or its stem may stand a little past the column's edge.
     const LEDGER: f32 = 0.6;
-    let (left, right) = (rect.origin.x - LEDGER, rect.origin.x + rect.width + LEDGER);
-    let inside = |x: f32| x >= left && x <= right;
-    let ink: Vec<DrawOp> = layout
-        .ops
+    let (mut top, mut bottom) = (rect.origin.y, rect.origin.y + rect.height);
+    let system = layout
+        .places
+        .systems
         .iter()
-        .filter(|op| match op {
-            DrawOp::Glyph { at, .. } => inside(at.x),
-            DrawOp::Line { from, to, .. } => {
-                (from.x - to.x).abs() < 0.01 && inside(from.x) && from.y != to.y
-            }
-            _ => false,
-        })
-        .cloned()
-        .collect();
-    let (top, bottom) = (rect.origin.y, rect.origin.y + rect.height);
-    gscore_layout::ops_span(&ink, music).map_or((top, bottom), |(ink_top, ink_bottom)| {
-        (top.min(ink_top), bottom.max(ink_bottom))
-    })
+        .position(|places| (rect.origin.y - (places.top - 1.0)).abs() < 0.01)
+        .or_else(|| {
+            layout.places.systems.iter().position(|places| {
+                rect.origin.y >= places.top - 1.0 && rect.origin.y <= places.tab_bottom() + 1.0
+            })
+        });
+    let Some(system) = system else {
+        return (top, bottom);
+    };
+    let x_range = (rect.origin.x - LEDGER, rect.origin.x + rect.width + LEDGER);
+    if let Some((_, _, ink_top, ink_bottom)) = note_ink_span(layout, system, x_range, music) {
+        top = top.min(ink_top);
+        bottom = bottom.max(ink_bottom);
+    }
+    (top, bottom)
 }
 
 /// How far up and down `layout` draws anything, in staff spaces: notes on ledger lines,
 /// stems and marks above or below the staves included, so the preview shows them all.
 pub(in crate::app) fn content_span(layout: &Layout, fonts: &Fonts) -> Option<(f32, f32)> {
-    gscore_layout::ops_span(&layout.ops, &fonts.music)
+    ops_span(&layout.ops, &fonts.music)
 }
 
 /// [`bars_copy`] played straight through once: no repeat signs, endings or jumps (a
@@ -637,8 +863,8 @@ mod tests {
     };
 
     use super::{
-        Look, PlaybackCursor, beat_text_rect, content_span, lyric_rect, lyric_rects, paint,
-        range_layout,
+        Look, PlaybackCursor, beat_text_rect, content_span, ink_extent, line_box, lyric_rect,
+        lyric_rects, paint, range_layout,
     };
 
     /// The tempo texts a layout draws ("= 140").
@@ -756,6 +982,36 @@ mod tests {
             })
             .collect();
         assert_eq!(numbers, ["3", "4", "5"], "{numbers:?}");
+    }
+
+    #[test]
+    fn line_and_beat_boxes_reach_the_notes_outside_the_staff() {
+        let high = [TestNote::new(1, 24)];
+        let song = testing::song_with_notes(&[(4, &high), (4, &high), (4, &[]), (4, &[])]).unwrap();
+        let fonts = Fonts::bundled().unwrap();
+        let layout = range_layout(&song, 0, 0, 0, &fonts, 600.0, TrackStaves::default()).unwrap();
+        let system = layout.places.systems.first().expect("a system");
+        let staff_top = system.top;
+        let staff_bottom = system.tab_bottom();
+        let rect = line_box(&layout, 0, &fonts.music).expect("the line's box");
+        assert!(
+            rect.origin.y < staff_top - 1.0,
+            "a high note or its beam reaches above the old staff-only box: {rect:?} vs {staff_top}"
+        );
+        assert!(
+            rect.origin.y + rect.height > staff_bottom,
+            "the box covers the whole line: {rect:?} vs {staff_bottom}"
+        );
+        let measure = layout
+            .places
+            .measure_rect(MeasureIndex::new(0))
+            .expect("bar 0");
+        let (top, bottom) = ink_extent(&layout, measure, &fonts.music);
+        assert!(
+            top < staff_top - 1.0,
+            "a beat frame reaches the high note too: {top} vs {staff_top}"
+        );
+        assert!(bottom >= staff_bottom, "{bottom} vs {staff_bottom}");
     }
 
     #[test]
