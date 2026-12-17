@@ -310,7 +310,7 @@ pub(super) fn show(
                     ui.label(RichText::new(place(song, &conflict)).size(13.0));
                 });
                 ui.add_space(6.0);
-                if conflict.bar.is_some() {
+                if conflict.bar.is_some() && !is_line_layout(&conflict) {
                     match look.fonts {
                         Some(fonts) => bar_section(ui, merge, song, fonts, look, actions),
                         None => {
@@ -333,12 +333,13 @@ pub(super) fn show(
                             choice: side,
                         });
                     }
-                    // How a track's lines fall: each side's first page.
+                    // How the lines fall: each side's page where they differ, as bars
+                    // alone would not show it.
                     if let (Some(track), Some(fonts)) = (conflict.track, look.fonts)
                         && is_line_layout(&conflict)
                     {
                         ui.add_space(10.0);
-                        first_pages(ui, merge, index, track, fonts, look.music);
+                        layout_pages(ui, merge, index, &conflict, track, fonts, look.music);
                     }
                 }
             });
@@ -867,19 +868,22 @@ pub(super) fn value_columns(
 
 /// Whether a track conflict is about how its bars fall on lines.
 fn is_line_layout(conflict: &MergeConflict) -> bool {
-    ["line layout", "bars per line"]
+    ["line layout", "bars per line", "line break"]
         .iter()
         .any(|what| conflict.location.ends_with(what))
 }
 
-/// Width of each side's first page, in points.
-const PAGE_WIDTH: f32 = 260.0;
+/// Width of each side's page, in points.
+const PAGE_WIDTH: f32 = 340.0;
 
-/// Mine's and theirs' first page of `track`, side by side.
-fn first_pages(
+/// Each side's page where the conflict shows: for a line break the page with its bar,
+/// marked; for a track's line layout the first page where the two sides' lines part,
+/// with that line marked.
+fn layout_pages(
     ui: &mut egui::Ui,
     merge: &MergeTab,
     index: usize,
+    conflict: &MergeConflict,
     track: usize,
     fonts: &gscore_layout::Fonts,
     music: gscore_layout::MusicFontChoice,
@@ -888,32 +892,120 @@ fn first_pages(
     let Some((_, (mine, theirs))) = layouts.as_ref() else {
         return;
     };
+    let bars = conflict.bar.and_then(|bar| {
+        conflict
+            .sides
+            .or_else(|| merge.bar_origins.get(bar).copied())
+    });
+    // Where the two sides' lines first start on different bars.
+    let parting = match (mine, theirs) {
+        (Some(mine), Some(theirs)) => {
+            let (mine, theirs) = (line_starts(mine), line_starts(theirs));
+            mine.iter()
+                .zip(&theirs)
+                .position(|(a, b)| a != b)
+                .unwrap_or_else(|| mine.len().min(theirs.len()))
+        }
+        _ => 0,
+    };
     ui.horizontal_top(|ui| {
         for (side, layout) in [(Choice::Mine, mine), (Choice::Theirs, theirs)] {
             ui.vertical(|ui| {
-                ui.label(RichText::new(choice_label(side)).strong());
-                match layout {
-                    Some(layout) => {
-                        egui::Frame::new()
-                            .stroke(egui::Stroke::new(1.0, style::tokens(ui).text_weak))
-                            .show(ui, |ui| {
-                                crate::app::settings_page::paint_first_page(
-                                    ui,
-                                    layout,
-                                    PAGE_WIDTH,
-                                    music,
-                                    &format!("{} first page", choice_label(side)),
-                                );
-                            });
+                let Some(layout) = layout else {
+                    ui.label(RichText::new(choice_label(side)).strong());
+                    ui.label(RichText::new("The pages could not be laid out.").weak());
+                    return;
+                };
+                let places = &layout.places;
+                let mark = match bars {
+                    Some(origin) => {
+                        let bar = match side {
+                            Choice::Mine => origin.mine,
+                            Choice::Theirs => origin.theirs,
+                        };
+                        bar.and_then(|bar| {
+                            let measure = places
+                                .measures
+                                .iter()
+                                .find(|measure| measure.measure.get() == bar)?;
+                            let system = places.systems.get(measure.system)?;
+                            Some(line_area(system, measure.left, measure.right))
+                        })
                     }
                     None => {
-                        ui.label(RichText::new("The pages could not be laid out.").weak());
+                        let line = places
+                            .measures
+                            .iter()
+                            .filter(|measure| measure.system == parting)
+                            .collect::<Vec<_>>();
+                        let left = line.iter().map(|m| m.left).fold(f32::INFINITY, f32::min);
+                        let right = line.iter().map(|m| m.right).fold(0.0, f32::max);
+                        places
+                            .systems
+                            .get(parting)
+                            .filter(|_| !line.is_empty())
+                            .map(|system| line_area(system, left, right))
                     }
-                }
+                };
+                let page = mark.map_or(0, |mark| {
+                    layout
+                        .pages
+                        .iter()
+                        .rposition(|page| page.origin.y <= mark.origin.y)
+                        .unwrap_or(0)
+                });
+                ui.label(
+                    RichText::new(format!(
+                        "{} \u{00b7} page {} of {}",
+                        choice_label(side),
+                        page.saturating_add(1),
+                        layout.pages.len()
+                    ))
+                    .strong(),
+                );
+                egui::Frame::new()
+                    .stroke(egui::Stroke::new(1.0, style::tokens(ui).text_weak))
+                    .show(ui, |ui| {
+                        crate::app::settings_page::paint_page(
+                            ui,
+                            layout,
+                            page,
+                            PAGE_WIDTH,
+                            music,
+                            &format!("{} page {}", choice_label(side), page.saturating_add(1)),
+                            &mark
+                                .map(|mark| (mark, CONFLICT))
+                                .into_iter()
+                                .collect::<Vec<_>>(),
+                        );
+                    });
             });
             ui.add_space(16.0);
         }
     });
+}
+
+/// The first bar of each line of a layout.
+fn line_starts(layout: &Layout) -> Vec<usize> {
+    let mut starts: Vec<usize> = Vec::new();
+    let mut system = None;
+    for measure in &layout.places.measures {
+        if system != Some(measure.system) {
+            system = Some(measure.system);
+            starts.push(measure.measure.get());
+        }
+    }
+    starts
+}
+
+/// The area of a line from `left` to `right`, its staves from top to bottom.
+fn line_area(system: &gscore_layout::SystemPlace, left: f32, right: f32) -> gscore_layout::Rect {
+    let top = system.top - 1.0;
+    gscore_layout::Rect {
+        origin: gscore_layout::Point { x: left, y: top },
+        width: (right - left).max(0.0),
+        height: (system.tab_bottom() - top + 1.0).max(1.0),
+    }
 }
 
 /// A value without the quotes around a text.

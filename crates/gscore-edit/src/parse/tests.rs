@@ -745,6 +745,7 @@ fn every_command_writes_a_line_that_parses_back_to_it() {
             text: "let ring".to_owned(),
         },
         Command::SetLyricLine {
+            track: Some(TrackIndex::new(2)),
             line: 1,
             start: MeasureIndex::new(1),
             text: "love-ly words".to_owned(),

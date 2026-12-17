@@ -665,7 +665,9 @@ fn conflicting_lyrics_show_each_sides_lines() {
     let (base, mine, theirs, out, dir) = merge_files("lyrics", true);
     for (path, text) in [(&mine, "Mine sings this"), (&theirs, "Theirs sings that")] {
         let mut song = load(path);
-        let _ = song.set_lyric_line(0, MeasureIndex::new(0), text).unwrap();
+        let _ = song
+            .set_lyric_line(song.lyric_track(), 0, MeasureIndex::new(0), text)
+            .unwrap();
         write_song(path, &song);
     }
     let mut harness = merge_harness(base, mine, theirs, out);
@@ -718,7 +720,74 @@ fn a_line_layout_conflict_shows_each_sides_lines_and_first_page() {
     harness.run();
     harness.get_by_label("at most 4 bars per line");
     harness.get_by_label("at most 2 bars per line");
-    harness.get_by_label("Mine first page");
-    harness.get_by_label("Theirs first page");
+    // Both start their first line alike: the page shown is where the lines part.
+    harness.get_by_label("Mine page 1");
+    harness.get_by_label("Theirs page 1");
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn a_line_break_conflict_shows_the_page_with_its_bar_not_bars() {
+    let _gpu = common::lock_gpu();
+    let (base, mine, theirs, out, dir) = merge_files("line-break", false);
+    // Enough bars for several pages; mine and theirs break differently at bar 60.
+    let mut song = load(&base);
+    while song.measure_count() < 80 {
+        let _ = song
+            .insert_measure(MeasureIndex::new(song.measure_count()))
+            .unwrap();
+    }
+    write_song(&base, &song);
+    std::fs::copy(&base, &out).unwrap();
+    for (path, kind) in [
+        (&mine, gscore_model::SystemBreak::Line),
+        (&theirs, gscore_model::SystemBreak::Page),
+    ] {
+        let mut side = song.clone();
+        let _ = side
+            .set_system_break(TrackIndex::new(0), MeasureIndex::new(59), kind)
+            .unwrap();
+        write_song(path, &side);
+    }
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1200.0, 900.0))
+        .wgpu()
+        .build_eframe(move |cc| {
+            let mut app = GuitarScoreApp::new(&cc.egui_ctx, None);
+            app.open_merge(
+                base.clone(),
+                mine.clone(),
+                theirs.clone(),
+                out.clone(),
+                &cc.egui_ctx,
+            );
+            app
+        });
+    wait_until_idle(&mut harness);
+    harness
+        .query_by(|node| {
+            node.label().is_some_and(|label| {
+                label.to_lowercase().contains("line break") && label.ends_with("Open")
+            })
+        })
+        .expect("the line break row")
+        .click();
+    harness.run();
+    harness.get_by_label("a new line starts at this bar");
+    harness.get_by_label("a new page starts at this bar");
+    // The page with bar 60 on each side, not the first page.
+    for side in ["Mine", "Theirs"] {
+        assert!(
+            harness
+                .query_by(|node| node
+                    .label()
+                    .is_some_and(|label| label.starts_with(&format!("{side} page "))))
+                .is_some()
+        );
+        assert!(harness.query_by_label(&format!("{side} page 1")).is_none());
+    }
+    // No bars side by side: they would look alike.
+    assert!(harness.query_by_label("Result bar preview").is_none());
+    harness.snapshot("merge_line_break");
     std::fs::remove_dir_all(dir).ok();
 }

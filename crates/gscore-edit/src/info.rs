@@ -1068,6 +1068,13 @@ pub(crate) const SET_LYRIC_LINE: CommandInfo = CommandInfo {
         },
         MEASURE,
         TEXT,
+        ParamInfo {
+            name: "track",
+            required: false,
+            default: Some("the lyric track"),
+            help: "Track, 1-based (every track has its own lyrics); without it the track \
+                   GP3-5 files carry lyrics on",
+        },
     ],
 };
 

@@ -69,15 +69,16 @@ fn conflicts_rows(
                 response.scroll_to_me(None);
                 merge.reveal_row.set(false);
             }
-            if selected && conflict.bar.is_some() {
+            if selected {
                 side_changes(ui, merge, conflict);
             }
         }
     });
 }
 
-/// Under the chosen bar conflict, folded: what each side changed in that bar (in a
-/// two-way merge, how theirs differs from mine).
+/// Under the chosen conflict, folded: what each side changed in its bar (in a two-way
+/// merge, how theirs differs from mine), or, where the bar's notes do not show it (a
+/// song or track value, a line break), each side's value.
 fn side_changes(ui: &mut egui::Ui, merge: &MergeTab, conflict: &MergeConflict) {
     let title = if merge.two_way {
         "How theirs differs"
@@ -106,9 +107,38 @@ fn side_changes(ui: &mut egui::Ui, merge: &MergeTab, conflict: &MergeConflict) {
                         if !merge.two_way {
                             ui.label(RichText::new(choice_label(side)).strong());
                         }
-                        let lines = super::bar_view::side_lines(merge, conflict, side);
+                        let lines = if conflict.bar.is_some() {
+                            super::bar_view::side_lines(merge, conflict, side)
+                        } else {
+                            Vec::new()
+                        };
                         if lines.is_empty() {
-                            ui.label(RichText::new("No change in this bar").weak());
+                            let value = conflict.values.as_ref().map(|(mine, theirs)| match side {
+                                Choice::Mine => mine,
+                                Choice::Theirs => theirs,
+                            });
+                            match value {
+                                Some(value) => {
+                                    if merge.two_way {
+                                        ui.label(RichText::new("Mine").strong());
+                                        let mine = conflict
+                                            .values
+                                            .as_ref()
+                                            .map_or(String::new(), |(mine, _)| mine.clone());
+                                        ui.label(RichText::new(mine).weak());
+                                        ui.label(RichText::new("Theirs").strong());
+                                    }
+                                    ui.label(RichText::new(value).weak());
+                                }
+                                None if conflict.bar.is_some() => {
+                                    ui.label(RichText::new("No change in this bar").weak());
+                                }
+                                // The detail names both sides: once.
+                                None if sides.first() == Some(&side) => {
+                                    ui.label(RichText::new(&conflict.detail).weak());
+                                }
+                                None => {}
+                            }
                         }
                         for line in &lines {
                             super::bar_view::line_label(ui, line);

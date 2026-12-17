@@ -811,7 +811,7 @@ fn the_lyrics_and_chord_diagram_dialogs_create_them() {
     harness.get_by_label("Apply").click_accesskit();
     harness.run();
     let song = harness.state().document().unwrap().song();
-    let lines = song.lyric_lines();
+    let lines = song.lyric_lines(song.lyric_track());
     assert_eq!(lines.len(), 1, "{lines:?}");
     assert_eq!(lines[0].text, "one two");
     assert_eq!(

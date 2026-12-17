@@ -11341,3 +11341,8 @@ keeps title, artist and notices through a GP7 save.
   and the merged song takes the lyric lines, lyric track, GP7 track lyrics and beat
   syllables from the side the decision took (`copy_lyrics`). Two versions used to make
   every beat with a new syllable a conflict whose two sides read the same.
+- Line layout conflicts show pages, not bars: a line break conflict (now in words) shows
+  each side's page with that bar framed, bars per line the first page where the sides'
+  lines part (`layout_pages`, `settings_page::paint_page`). The stored GP7 line layout
+  text (`gpif_systems_layout`/`_default`) is no longer a question; export derives it from
+  the breaks. The Conflicts panel fold-out also opens under conflicts without a bar.

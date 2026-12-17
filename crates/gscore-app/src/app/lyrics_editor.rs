@@ -21,6 +21,9 @@ pub(super) struct LyricsEditor {
     shown: (u8, usize, String),
     /// The undo depth before the first change shown, to take them all back on Cancel.
     undo_start: Option<usize>,
+    /// The track whose lyrics are edited (every track has its own), and its name.
+    pub(super) track: gscore_model::TrackIndex,
+    pub(super) track_name: String,
 }
 
 impl LyricsEditor {
@@ -40,6 +43,8 @@ impl LyricsEditor {
             lines,
             measure_count,
             undo_start: None,
+            track: gscore_model::TrackIndex::new(0),
+            track_name: String::new(),
         }
     }
 
@@ -100,7 +105,12 @@ impl LyricsEditor {
             .current_pos(pos)
             .frame(style::window_frame(ctx))
             .show(ctx, |ui| {
-                if style::window_title_bar(ui, "Lyrics", &mut self.pos) {
+                let title = if self.track_name.trim().is_empty() {
+                    "Lyrics".to_owned()
+                } else {
+                    format!("Lyrics \u{00b7} {}", self.track_name)
+                };
+                if style::window_title_bar(ui, &title, &mut self.pos) {
                     outcome = Outcome::Cancel;
                 }
                 egui::Frame::new()

@@ -35,20 +35,6 @@ pub(crate) fn lyric_lines(lines: &[(u8, u16, String)]) -> String {
     }
 }
 
-/// Guitar Pro's stored bars per line (`<SystemsLayout>`, numbers by spaces).
-pub(crate) fn systems_value(layout: &Option<String>) -> String {
-    match layout.as_deref().map(str::trim) {
-        None | Some("") => "laid out by width".to_owned(),
-        Some(text) => {
-            let counts: Vec<&str> = text.split_whitespace().collect();
-            let mut out = format!("{} lines: ", counts.len());
-            out.push_str(&counts.join(", "));
-            out.push_str(" bars");
-            out
-        }
-    }
-}
-
 /// A whole track, for a conflict about having it: its name, strings and tuning, MIDI
 /// program and how many bars hold notes; `None` says the side does not have it.
 pub(crate) fn track_value(track: Option<&gscore_gp::Track>) -> String {
@@ -103,6 +89,17 @@ pub(crate) fn track_value(track: Option<&gscore_gp::Track>) -> String {
         track.measures.len()
     ));
     lines.join("\n")
+}
+
+/// A bar's break, in words.
+pub(crate) fn line_break_value(value: &gscore_gp::LineBreak) -> String {
+    match value {
+        gscore_gp::LineBreak::None => "no break: the bar goes where it fits",
+        gscore_gp::LineBreak::Break => "a new line starts at this bar",
+        gscore_gp::LineBreak::Protect => "the bar stays on the line of the bar before",
+        gscore_gp::LineBreak::Page => "a new page starts at this bar",
+    }
+    .to_owned()
 }
 
 /// GuitarScore's most bars on one line of a track.
@@ -342,10 +339,9 @@ mod tests {
             "Line 1 (from bar 3): Hel-lo world"
         );
         assert_eq!(
-            systems_value(&Some("4 4 3".to_owned())),
-            "3 lines: 4, 4, 3 bars"
+            line_break_value(&gscore_gp::LineBreak::Page),
+            "a new page starts at this bar"
         );
-        assert_eq!(systems_value(&None), "laid out by width");
         assert!(program_value(&Some(25)).starts_with("25 ("));
         let track = gscore_gp::Track {
             name: "Lead".to_owned(),

@@ -420,10 +420,18 @@ Shift+F8 go to the next and previous conflict. The centre shows the chosen confl
   the Left and Right keys (mine is on the left); a ticked box is filled blue. Below: the
   merged result with a bar of context either side (the conflicts framed orange). A side
   that removed the bar shows that in red. What each side changed in the bar, in words, folds
-  out under the chosen conflict in the Conflicts panel (**What each side changed**).
+  out under the chosen conflict in the Conflicts panel (**What each side changed**); for a
+  conflict the bar's notes do not show (a song or track value, a line break) it shows
+  each side's value.
+- **Line layout** (a line or page break, bars per line): each side's break in words under
+  its checkbox, then each side's page where it shows, not bars (which would look alike):
+  for a break the page with its bar, for bars per line the first page where the two
+  sides' lines part, the bar or line framed orange. The file's own stored line layout
+  text is no question: it follows the bars' breaks.
+- **Lyrics** are one decision: the lines, the track that carries them and the syllables
+  on its beats (the beats are compared without them).
 - **Anything else** (a song or track field, a whole track, a track's sound): mine's and
-  theirs' value side by side, each under its checkbox, in full: lyrics line by line, line
-  layout as bars per line (with each side's first page), a MIDI program with its
+  theirs' value side by side, each under its checkbox, in full: lyrics line by line, a MIDI program with its
   instrument, a track as its name, tuning, program and bars with notes, stored Guitar Pro
   data as its names and texts. Lines one side has and the other not stand out in orange.
   A bar header conflict (section, tempo …) shows its values above the bars. A conflict in

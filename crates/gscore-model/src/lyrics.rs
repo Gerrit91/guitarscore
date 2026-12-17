@@ -40,8 +40,9 @@ pub struct LyricSyllable {
 }
 
 impl Song {
-    /// The track the lyrics belong to (the file's choice; the first track when it names
-    /// none or one that is not there).
+    /// The track GP3-5 files carry lyrics on (they hold one track's): the file's choice,
+    /// the first track when it names none or one that is not there. Its typed lines are
+    /// kept in the song's lyrics; every other track keeps its own (as GP7 does).
     pub fn lyric_track(&self) -> TrackIndex {
         let choice = usize::from(self.inner().lyrics.track_choice);
         if choice < self.track_count() {
@@ -51,13 +52,19 @@ impl Song {
         }
     }
 
-    /// The lyric lines with text, in line order. GP3-5 store the lines per measure; GP6/GP7
-    /// store a syllable on each beat, from which the lines are rebuilt here.
-    pub fn lyric_lines(&self) -> Vec<LyricLine> {
-        let stored: Vec<LyricLine> = self
-            .inner()
-            .lyrics
-            .lines
+    /// The tracks that have lyrics, in track order.
+    pub fn tracks_with_lyrics(&self) -> Vec<TrackIndex> {
+        (0..self.track_count())
+            .map(TrackIndex::new)
+            .filter(|&track| !self.lyric_lines(track).is_empty())
+            .collect()
+    }
+
+    /// The lyric lines of `track` with text, in line order. GP3-5 store the lines per
+    /// measure; GP6/GP7 store a syllable on each beat, from which the lines are rebuilt
+    /// here.
+    pub fn lyric_lines(&self, track: TrackIndex) -> Vec<LyricLine> {
+        let stored: Vec<LyricLine> = stored_lines(self.inner(), track, self.lyric_track())
             .iter()
             .filter(|(_, _, text)| !text.is_empty())
             .map(|(line, start, text)| LyricLine {
@@ -69,7 +76,7 @@ impl Song {
         // GP6/GP7: rebuild each line from its per-beat syllables; a line with a stored
         // text (GP3-5, or one edited here) keeps that text.
         let mut rebuilt: Vec<LyricLine> = Vec::new();
-        for (measure, _, lyrics) in beat_lyrics(self, self.lyric_track()) {
+        for (measure, _, lyrics) in beat_lyrics(self, track) {
             for (line, text) in lyrics.iter().enumerate() {
                 let Ok(line) = u8::try_from(line) else {
                     continue;
@@ -98,12 +105,8 @@ impl Song {
         rebuilt
     }
 
-    /// The syllables of the lyrics at `track`: each line's syllables placed on beats. Empty
-    /// if `track` is not the lyric track.
+    /// The syllables of `track`'s lyrics: each line's syllables placed on beats.
     pub fn lyric_syllables(&self, track: TrackIndex) -> Vec<LyricSyllable> {
-        if track != self.lyric_track() {
-            return Vec::new();
-        }
         let on_beats = beat_lyrics(self, track);
         if on_beats
             .iter()
@@ -129,7 +132,7 @@ impl Song {
         }
         let count = self.measure_count();
         let mut placed = Vec::new();
-        for line in self.lyric_lines() {
+        for line in self.lyric_lines(track) {
             for (measure, beat, text) in
                 place_tokens(self, track, line.start, lyric_tokens(&line.text), count)
             {
@@ -144,15 +147,25 @@ impl Song {
         placed
     }
 
-    /// Copies the lyrics between the two places Guitar Pro keeps them: the per-measure
-    /// lines (GP3-5) and the per-beat syllables (GP6/GP7). Export calls this so a file in
-    /// either format keeps its lyrics in the other.
+    /// Copies each track's lyrics between the two places Guitar Pro keeps them: the typed
+    /// lines (GP3-5 per measure, GP7 per track) and the per-beat syllables (GP6/GP7).
+    /// Export calls this so a file in either format keeps its lyrics in the other. GP3-5
+    /// hold one track's lyrics: when the lyric track has none, the first track with
+    /// lyrics becomes it.
     pub fn synchronize_lyrics(&mut self) {
-        let lines = self.lyric_lines();
-        if lines.is_empty() {
-            return;
+        let with_lyrics = self.tracks_with_lyrics();
+        if let Some(&first) = with_lyrics.first()
+            && !with_lyrics.contains(&self.lyric_track())
+        {
+            move_lyric_track(self.inner_mut(), first);
         }
-        let track = self.lyric_track();
+        for track in with_lyrics {
+            self.synchronize_track_lyrics(track);
+        }
+    }
+
+    fn synchronize_track_lyrics(&mut self, track: TrackIndex) {
+        let lines = self.lyric_lines(track);
         let count = self.measure_count();
         let mut placed: Vec<(u8, MeasureIndex, BeatIndex, String)> = Vec::new();
         for entry in &lines {
@@ -164,20 +177,24 @@ impl Song {
         }
         // GP6/GP7 lyrics already sit on their beats, where Guitar Pro put them: keep them
         // (placing the joined text again could move syllables), and only fill in the
-        // per-measure lines GP3-5 need.
+        // typed lines.
         let on_beats = has_beat_syllables(self, track);
-        let track_choice = u8::try_from(track.get()).unwrap_or(0);
+        let lyric_track = self.lyric_track();
         let inner = self.inner_mut();
-        inner.lyrics.lines.clear();
-        for entry in &lines {
-            inner.lyrics.lines.push((
-                entry.line,
-                u16::try_from(entry.start.get().saturating_add(1)).unwrap_or(u16::MAX),
-                entry.text.clone(),
-            ));
+        let mut typed: Vec<(u8, u16, String)> = lines
+            .iter()
+            .map(|entry| {
+                (
+                    entry.line,
+                    u16::try_from(entry.start.get().saturating_add(1)).unwrap_or(u16::MAX),
+                    entry.text.clone(),
+                )
+            })
+            .collect();
+        typed.sort_by_key(|(line, _, _)| *line);
+        if let Some(stored) = stored_lines_mut(inner, track, lyric_track) {
+            *stored = typed;
         }
-        inner.lyrics.lines.sort_by_key(|(line, _, _)| *line);
-        inner.lyrics.track_choice = track_choice;
         if on_beats {
             return;
         }
@@ -210,11 +227,12 @@ impl Song {
         }
     }
 
-    /// Sets one lyric line: where its text starts and the text itself. An empty text
-    /// removes the line. The syllables are written to the beats too, so GP6/GP7 keep them.
-    /// Returns the change for undo.
+    /// Sets one lyric line of `track`: where its text starts and the text itself. An empty
+    /// text removes the line. The syllables are written to the beats too, so GP6/GP7 keep
+    /// them. Returns the change for undo.
     pub fn set_lyric_line(
         &mut self,
+        track: TrackIndex,
         line: u8,
         start: MeasureIndex,
         text: &str,
@@ -232,8 +250,10 @@ impl Song {
         if !text.is_empty() && start.get() >= self.measure_count() {
             return Err(ModelError::Invalid(format!("{start}: no such measure")));
         }
-        let track = self.lyric_track();
-        let mut lines = self.lyric_lines();
+        if track.get() >= self.track_count() {
+            return Err(ModelError::Invalid(format!("the song has no {track}")));
+        }
+        let mut lines = self.lyric_lines(track);
         lines.retain(|entry| entry.line != line);
         if !text.is_empty() {
             lines.push(LyricLine {
@@ -260,14 +280,13 @@ impl Song {
                 placed.push((entry.line, measure, beat, text));
             }
         }
-        let previous_track = self.inner().lyrics.track_choice;
-        let previous = self
+        let previous_lyrics = self.inner().lyrics.clone();
+        let previous_track_lines = self
             .inner()
-            .lyrics
-            .lines
-            .iter()
-            .find(|(number, _, _)| *number == line)
-            .map(|(_, measure, text)| (*measure, text.clone()));
+            .tracks
+            .get(track.get())
+            .map(|gp_track| gp_track.gpif_lyrics.clone())
+            .unwrap_or_default();
         // Everything whose beat lyrics this edit may change, to put back on undo.
         let mut affected: BTreeSet<(usize, usize)> = placed
             .iter()
@@ -291,13 +310,22 @@ impl Song {
                 Some((at, self.beat(at)?.lyrics().to_vec()))
             })
             .collect();
+        // GP3-5 hold one track's lyrics: while the lyric track has none, the track that
+        // gets lyrics becomes it, so such a save keeps them.
+        let lyric_track = self.lyric_track();
+        let lyric_track = if track != lyric_track && self.lyric_lines(lyric_track).is_empty() {
+            move_lyric_track(self.inner_mut(), track);
+            track
+        } else {
+            lyric_track
+        };
 
         let text = text.to_owned();
         let start_measure = u16::try_from(start.get().saturating_add(1)).unwrap_or(u16::MAX);
-        let track_choice = u8::try_from(track.get()).unwrap_or(0);
         let inner = self.inner_mut();
-        set_line(&mut inner.lyrics, line, start_measure, &text);
-        inner.lyrics.track_choice = track_choice;
+        if let Some(stored) = stored_lines_mut(inner, track, lyric_track) {
+            set_line(stored, line, start_measure, &text);
+        }
         let Some(gp_track) = inner.tracks.get_mut(track.get()) else {
             return Err(ModelError::Invalid(format!("the song has no {track}")));
         };
@@ -336,44 +364,101 @@ impl Song {
             }
         }
         Ok(crate::edit::Change::lyric_line(
-            line,
-            previous,
-            previous_track,
+            track,
+            previous_lyrics,
+            previous_track_lines,
             previous_beats,
         ))
     }
 }
 
+/// The typed lines of track `track` of a Guitar Pro song, wherever it keeps them.
+pub(crate) fn typed_lines(song: &gscore_gp::Song, track: usize) -> Vec<(u8, u16, String)> {
+    let choice = usize::from(song.lyrics.track_choice);
+    let lyric_track = if choice < song.tracks.len() {
+        choice
+    } else {
+        0
+    };
+    stored_lines(song, TrackIndex::new(track), TrackIndex::new(lyric_track)).to_vec()
+}
+
+/// Where `track`'s typed lines are kept: the song's lyrics for the lyric track (GP3-5
+/// and GP7's first track with lyrics), the track's own otherwise.
+fn stored_lines(
+    song: &gscore_gp::Song,
+    track: TrackIndex,
+    lyric_track: TrackIndex,
+) -> &[(u8, u16, String)] {
+    if track == lyric_track {
+        &song.lyrics.lines
+    } else {
+        song.tracks
+            .get(track.get())
+            .map_or(&[], |gp_track| gp_track.gpif_lyrics.as_slice())
+    }
+}
+
+fn stored_lines_mut(
+    song: &mut gscore_gp::Song,
+    track: TrackIndex,
+    lyric_track: TrackIndex,
+) -> Option<&mut Vec<(u8, u16, String)>> {
+    if track == lyric_track {
+        Some(&mut song.lyrics.lines)
+    } else {
+        song.tracks
+            .get_mut(track.get())
+            .map(|gp_track| &mut gp_track.gpif_lyrics)
+    }
+}
+
+/// Makes `track` the lyric track: its own typed lines become the song's, and the old
+/// lyric track's (the song's) become that track's own.
+pub(crate) fn move_lyric_track(song: &mut gscore_gp::Song, track: TrackIndex) {
+    let old = usize::from(song.lyrics.track_choice);
+    if old == track.get() {
+        return;
+    }
+    let incoming = song
+        .tracks
+        .get_mut(track.get())
+        .map(|gp_track| std::mem::take(&mut gp_track.gpif_lyrics))
+        .unwrap_or_default();
+    let outgoing = std::mem::replace(&mut song.lyrics.lines, incoming);
+    if let Some(gp_track) = song.tracks.get_mut(old) {
+        gp_track.gpif_lyrics = outgoing;
+    }
+    song.lyrics.track_choice = u8::try_from(track.get()).unwrap_or(0);
+}
+
 /// Puts `text` on `line`, creating the line entry when it is missing.
-pub(crate) fn set_line(lyrics: &mut GpLyrics, line: u8, start: u16, text: &str) {
-    if let Some(entry) = lyrics
-        .lines
-        .iter_mut()
-        .find(|(number, _, _)| *number == line)
-    {
+pub(crate) fn set_line(lines: &mut Vec<(u8, u16, String)>, line: u8, start: u16, text: &str) {
+    if let Some(entry) = lines.iter_mut().find(|(number, _, _)| *number == line) {
         entry.1 = start;
         entry.2 = text.to_owned();
         return;
     }
     if !text.is_empty() {
-        lyrics.lines.push((line, start, text.to_owned()));
-        lyrics.lines.sort_by_key(|(number, _, _)| *number);
+        lines.push((line, start, text.to_owned()));
+        lines.sort_by_key(|(number, _, _)| *number);
     }
 }
 
-/// Restores a lyric line after undo, including the syllables on the beats.
+/// Restores `track`'s lyrics after undo: the song's lyrics and the track's own lines as
+/// they were, and the syllables on its beats.
 pub(crate) fn restore_line(
     song: &mut Song,
-    line: u8,
-    previous: &Option<(u16, String)>,
-    previous_track: u8,
+    track: TrackIndex,
+    previous_lyrics: &GpLyrics,
+    previous_track_lines: &[(u8, u16, String)],
     previous_beats: &[(BeatPosition, Vec<String>)],
 ) {
     // The edit (or several merged into one undo step) may have written syllables on any
-    // beat of the lyric track: clear them all, then put back every beat that had lyrics.
-    let track = song.lyric_track();
+    // beat of the track: clear them all, then put back every beat that had lyrics.
     let lyrics = song.inner_mut();
     if let Some(gp_track) = lyrics.tracks.get_mut(track.get()) {
+        gp_track.gpif_lyrics = previous_track_lines.to_vec();
         for measure in &mut gp_track.measures {
             for voice in &mut measure.voices {
                 for beat in &mut voice.beats {
@@ -382,11 +467,7 @@ pub(crate) fn restore_line(
             }
         }
     }
-    lyrics.lyrics.track_choice = previous_track;
-    match previous {
-        Some((start, text)) => set_line(&mut lyrics.lyrics, line, *start, text),
-        None => lyrics.lyrics.lines.retain(|(number, _, _)| *number != line),
-    }
+    lyrics.lyrics = previous_lyrics.clone();
     for (at, texts) in previous_beats {
         let Some(beat) = lyrics
             .tracks
@@ -571,7 +652,12 @@ mod tests {
         let mut song = song_of(2);
         assert_eq!(song.lyric_track(), TrackIndex::new(0));
         let _change = song
-            .set_lyric_line(0, MeasureIndex::new(0), "one two three four five")
+            .set_lyric_line(
+                song.lyric_track(),
+                0,
+                MeasureIndex::new(0),
+                "one two three four five",
+            )
             .unwrap();
         let placed = song.lyric_syllables(TrackIndex::new(0));
         assert_eq!(placed.len(), 5);
@@ -615,11 +701,11 @@ mod tests {
     fn a_lyric_line_undoes_to_its_previous_text() {
         let mut song = song_of(2);
         let change = song
-            .set_lyric_line(1, MeasureIndex::new(0), "first")
+            .set_lyric_line(song.lyric_track(), 1, MeasureIndex::new(0), "first")
             .unwrap();
-        assert_eq!(song.lyric_lines().len(), 1);
+        assert_eq!(song.lyric_lines(song.lyric_track()).len(), 1);
         song.revert(&change).unwrap();
-        assert!(song.lyric_lines().is_empty());
+        assert!(song.lyric_lines(song.lyric_track()).is_empty());
         assert!(
             song.lyric_syllables(TrackIndex::new(0)).is_empty(),
             "the beats are cleared too"
@@ -630,10 +716,10 @@ mod tests {
     fn beats_and_gp7_files_keep_the_lyrics() {
         let mut song = song_of(1);
         let _change = song
-            .set_lyric_line(0, MeasureIndex::new(0), "Hel lo")
+            .set_lyric_line(song.lyric_track(), 0, MeasureIndex::new(0), "Hel lo")
             .unwrap();
         let _second = song
-            .set_lyric_line(1, MeasureIndex::new(0), "second line")
+            .set_lyric_line(song.lyric_track(), 1, MeasureIndex::new(0), "second line")
             .unwrap();
         let before = song.lyric_syllables(TrackIndex::new(0));
         assert_eq!(before.len(), 4);
@@ -643,7 +729,7 @@ mod tests {
         reread.read_gp(&bytes).unwrap();
         let after = crate::interop::from_gp(reread).unwrap();
         assert_eq!(after.lyric_syllables(TrackIndex::new(0)), before);
-        assert_eq!(after.lyric_lines().len(), 2);
+        assert_eq!(after.lyric_lines(after.lyric_track()).len(), 2);
     }
 
     #[test]
@@ -755,7 +841,7 @@ mod tests {
     fn editing_one_line_leaves_the_other_lines_on_their_beats() {
         let mut song = song_with_beat_syllables();
         let _change = song
-            .set_lyric_line(1, MeasureIndex::new(0), "a b c")
+            .set_lyric_line(song.lyric_track(), 1, MeasureIndex::new(0), "a b c")
             .unwrap();
         let line_of = |song: &Song, line: u8| {
             placed(song)
@@ -782,14 +868,19 @@ mod tests {
             ]
         );
         // Both lines are still listed.
-        assert_eq!(song.lyric_lines().len(), 2);
+        assert_eq!(song.lyric_lines(song.lyric_track()).len(), 2);
     }
 
     #[test]
     fn a_tab_leaves_a_beat_without_a_syllable() {
         let mut song = song_of(1);
         let _change = song
-            .set_lyric_line(0, MeasureIndex::new(0), "one\ttwo three")
+            .set_lyric_line(
+                song.lyric_track(),
+                0,
+                MeasureIndex::new(0),
+                "one\ttwo three",
+            )
             .unwrap();
         assert_eq!(
             placed(&song),
@@ -806,12 +897,14 @@ mod tests {
         // The lyrics dialog merges what is typed into one step: undo must also clear the
         // beats the later edits wrote, not only those of the first.
         let mut song = song_of(2);
-        let first = song.set_lyric_line(0, MeasureIndex::new(0), "a").unwrap();
+        let first = song
+            .set_lyric_line(song.lyric_track(), 0, MeasureIndex::new(0), "a")
+            .unwrap();
         let _later = song
-            .set_lyric_line(0, MeasureIndex::new(0), "a b c d e f")
+            .set_lyric_line(song.lyric_track(), 0, MeasureIndex::new(0), "a b c d e f")
             .unwrap();
         song.revert(&first).unwrap();
         assert!(placed(&song).is_empty(), "{:?}", placed(&song));
-        assert!(song.lyric_lines().is_empty());
+        assert!(song.lyric_lines(song.lyric_track()).is_empty());
     }
 }

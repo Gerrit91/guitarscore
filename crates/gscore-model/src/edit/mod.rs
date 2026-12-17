@@ -56,16 +56,16 @@ pub struct Change {
 impl Change {
     /// The change of one lyric line, for [`Song::set_lyric_line`].
     pub(crate) fn lyric_line(
-        line: u8,
-        previous: Option<(u16, String)>,
-        previous_track: u8,
+        track: TrackIndex,
+        previous_lyrics: gscore_gp::Lyrics,
+        previous_track_lines: Vec<(u8, u16, String)>,
         previous_beats: Vec<(BeatPosition, Vec<String>)>,
     ) -> Self {
         Change {
             kind: ChangeKind::LyricLine {
-                line,
-                previous,
-                previous_track,
+                track,
+                previous_lyrics: Box::new(previous_lyrics),
+                previous_track_lines,
                 previous_beats,
             },
         }
@@ -313,9 +313,11 @@ enum ChangeKind {
     },
     /// A lyric line changed; `previous` is its starting measure and text before.
     LyricLine {
-        line: u8,
-        previous: Option<(u16, String)>,
-        previous_track: u8,
+        track: TrackIndex,
+        /// The song's lyrics (the lyric track's lines and which track that is).
+        previous_lyrics: Box<gscore_gp::Lyrics>,
+        /// The track's own typed lines.
+        previous_track_lines: Vec<(u8, u16, String)>,
         previous_beats: Vec<(BeatPosition, Vec<String>)>,
     },
     /// A beat's chord diagram changed.
@@ -563,12 +565,16 @@ impl Change {
                 previous.len()
             }
             ChangeKind::LyricLine {
-                previous,
+                previous_lyrics,
+                previous_track_lines,
                 previous_beats,
                 ..
-            } => previous
-                .as_ref()
-                .map_or(0, |(_, text)| text.len())
+            } => previous_lyrics
+                .lines
+                .iter()
+                .chain(previous_track_lines)
+                .map(|(_, _, text)| text.len().saturating_add(size_of::<(u8, u16, String)>()))
+                .sum::<usize>()
                 .saturating_add(
                     previous_beats
                         .iter()
@@ -1164,12 +1170,18 @@ impl Song {
                 Ok(())
             }),
             ChangeKind::LyricLine {
-                line,
-                previous,
-                previous_track,
+                track,
+                previous_lyrics,
+                previous_track_lines,
                 previous_beats,
             } => {
-                crate::lyrics::restore_line(self, *line, previous, *previous_track, previous_beats);
+                crate::lyrics::restore_line(
+                    self,
+                    *track,
+                    previous_lyrics,
+                    previous_track_lines,
+                    previous_beats,
+                );
                 Ok(())
             }
             ChangeKind::ChordDiagram { at, previous } => self.edit_measure_at(*at, |measure| {

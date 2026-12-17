@@ -185,18 +185,36 @@ pub(in crate::app) fn paint_first_page(
     music: MusicFontChoice,
     label: &str,
 ) {
-    let Some(page) = layout.pages.first() else {
+    paint_page(ui, layout, 0, width, music, label, &[]);
+}
+
+/// Paints page `page` of `layout` (laid out on pages) `width` points wide, with a frame
+/// in its colour around each of `marks` (in layout coordinates, staff spaces).
+pub(in crate::app) fn paint_page(
+    ui: &mut Ui,
+    layout: &Layout,
+    page: usize,
+    width: f32,
+    music: MusicFontChoice,
+    label: &str,
+    marks: &[(gscore_layout::Rect, egui::Color32)],
+) {
+    let Some(shown) = layout.pages.get(page) else {
         return;
     };
-    let zoom = width / (page.width * POINTS_PER_SPACE);
-    let height = page.height * POINTS_PER_SPACE * zoom;
+    let zoom = width / (shown.width * POINTS_PER_SPACE);
+    let scale = POINTS_PER_SPACE * zoom;
+    let height = shown.height * scale;
     let (rect, response) = ui.allocate_exact_size(egui::vec2(width, height), Sense::hover());
     ui.ctx().accesskit_node_builder(response.id, |node| {
         node.set_label(label);
     });
+    // The layout stacks its pages: shift the shown one up to the top.
+    let origin = rect.min - egui::vec2(shown.origin.x, shown.origin.y) * scale;
+    let painter = ui.painter_at(rect);
     canvas::paint(
-        &ui.painter_at(rect),
-        rect.min,
+        &painter,
+        origin,
         layout,
         &Arrangement::new(layout, 1),
         &Theme::LIGHT,
@@ -205,6 +223,17 @@ pub(in crate::app) fn paint_first_page(
         canvas::Surface::Pages,
         music,
     );
+    for (mark, color) in marks {
+        let min = origin + egui::vec2(mark.origin.x, mark.origin.y) * scale;
+        let area = egui::Rect::from_min_size(min, egui::vec2(mark.width, mark.height) * scale);
+        painter.rect_filled(area, 2.0, color.gamma_multiply(0.15));
+        painter.rect_stroke(
+            area,
+            2.0,
+            egui::Stroke::new(2.0, *color),
+            egui::StrokeKind::Outside,
+        );
+    }
 }
 
 /// Tells the browser's smoke test what the preview shows (its pages and the drawing

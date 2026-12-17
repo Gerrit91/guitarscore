@@ -35,9 +35,9 @@ fn notes_text(song: &Song) -> String {
     lines.join("\n")
 }
 
-/// The lyric lines joined into a comparable text, with line breaks normalized.
-fn lyrics_text(song: &Song) -> String {
-    song.lyric_lines()
+/// `track`'s lyric lines joined into a comparable text, with line breaks normalized.
+pub(crate) fn lyrics_text(song: &Song, track: crate::TrackIndex) -> String {
+    song.lyric_lines(track)
         .into_iter()
         .map(|line| {
             let text = if line.text.contains('\r') {
@@ -84,12 +84,6 @@ pub(crate) fn compare_song(before: &Song, after: &Song) -> Vec<FieldChange> {
         "tempo",
         format!("{} BPM", before.tempo()),
         format!("{} BPM", after.tempo()),
-    );
-    describe::push(
-        &mut out,
-        "lyrics",
-        describe::text_or_nothing(&lyrics_text(before)),
-        describe::text_or_nothing(&lyrics_text(after)),
     );
     let old_mix = before.master_mix();
     let new_mix = after.master_mix();

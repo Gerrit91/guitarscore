@@ -166,8 +166,12 @@ pub(super) struct PaletteSnapshot {
     pub(super) beat_shape: Vec<i8>,
     /// The chord the cursor beat's notes make ("Am"), if they make one.
     pub(super) beat_chord: Option<String>,
-    /// The lyrics lines of the song, for the lyrics dialog.
+    /// The lyric lines of the cursor's track (every track has its own), for the lyrics
+    /// dialog.
     pub(super) lyric_lines: Vec<gscore_model::LyricLine>,
+    /// The cursor's track, whose lyrics the lyrics dialog edits.
+    pub(super) lyric_track: gscore_model::TrackIndex,
+    pub(super) lyric_track_name: String,
     /// How many measures the song has (for the lyrics dialog's start).
     pub(super) measure_count: usize,
     /// The cursor note's effects, and the cursor beat's.
@@ -259,7 +263,7 @@ impl PaletteSnapshot {
                 .collect();
             gscore_model::chord_name(&pitches)
         });
-        let lyric_lines = song.lyric_lines();
+        let lyric_lines = song.lyric_lines(cursor.track);
         let measure_count = song.measure_count();
         let mut note_targets = Vec::new();
         let mut target_states = Vec::new();
@@ -363,6 +367,8 @@ impl PaletteSnapshot {
             beat_shape,
             beat_chord,
             lyric_lines,
+            lyric_track: cursor.track,
+            lyric_track_name: track.map_or_else(String::new, |track| track.name().to_owned()),
             measure_count,
             note_state,
             held_bend,

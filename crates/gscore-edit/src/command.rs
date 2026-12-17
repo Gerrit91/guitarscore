@@ -485,6 +485,9 @@ pub enum Command {
     },
     /// Set one lyric line: where its text starts and the text (an empty text removes it).
     SetLyricLine {
+        /// The track whose lyrics change; `None` is the lyric track GP3-5 files carry
+        /// (command lines written before every track had its own lyrics).
+        track: Option<TrackIndex>,
         /// The line, 0 to 4 (the first is 1 in the command line).
         line: u8,
         /// The measure the first syllable starts at.
@@ -965,8 +968,14 @@ impl Command {
             Command::SetBeatText { at: p, text } => {
                 format!("{id} {} text={}", at(p), crate::parse::encode_text(text))
             }
-            Command::SetLyricLine { line, start, text } => format!(
-                "{id} line={} measure={} text={}",
+            Command::SetLyricLine {
+                track,
+                line,
+                start,
+                text,
+            } => format!(
+                "{id}{} line={} measure={} text={}",
+                track.map_or_else(String::new, |track| format!(" track={}", one(track.get()))),
                 line.saturating_add(1),
                 one(start.get()),
                 crate::parse::encode_text(text)
@@ -1592,9 +1601,17 @@ impl Command {
             // Typing in the lyrics dialog (shown in the score as it is typed) is one step
             // per line.
             (
-                Command::SetLyricLine { line: first, .. },
-                Command::SetLyricLine { line: second, .. },
-            ) => first == second,
+                Command::SetLyricLine {
+                    track: first_track,
+                    line: first,
+                    ..
+                },
+                Command::SetLyricLine {
+                    track: second_track,
+                    line: second,
+                    ..
+                },
+            ) => first == second && first_track == second_track,
             _ => false,
         }
     }
@@ -1820,8 +1837,14 @@ impl Command {
                 song.beat(*at).is_some()
                     && text.chars().count() <= gscore_model::MAX_BEAT_TEXT_CHARS
             }
-            Command::SetLyricLine { line, start, text } => {
-                *line < gscore_model::LYRIC_LINES
+            Command::SetLyricLine {
+                track,
+                line,
+                start,
+                text,
+            } => {
+                track.is_none_or(|track| track.get() < song.track_count())
+                    && *line < gscore_model::LYRIC_LINES
                     && text.chars().count() <= gscore_model::MAX_LYRIC_LINE_CHARS
                     && (text.is_empty() || start.get() < song.measure_count())
             }
@@ -2127,7 +2150,17 @@ impl Command {
             Command::SetBeatTie { at, tie } => song.set_beat_tie(*at, *tie),
             Command::SetGraceBeat { at, grace } => song.set_grace_beat(*at, *grace),
             Command::SetBeatText { at, text } => song.set_beat_text(*at, text),
-            Command::SetLyricLine { line, start, text } => song.set_lyric_line(*line, *start, text),
+            Command::SetLyricLine {
+                track,
+                line,
+                start,
+                text,
+            } => song.set_lyric_line(
+                track.unwrap_or_else(|| song.lyric_track()),
+                *line,
+                *start,
+                text,
+            ),
             Command::SetChordDiagram { at, diagram } => {
                 song.set_chord_diagram(*at, diagram.as_ref())
             }

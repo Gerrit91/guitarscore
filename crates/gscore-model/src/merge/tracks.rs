@@ -622,8 +622,28 @@ pub(super) fn merge_track(
         merge_track_attr!(gpif_channel_strip);
         merge_track_attr!(gpif_audio_engine);
         merge_track_attr!(gpif_playback);
-        merge_track_attr!(gpif_systems_layout, super::readable::systems_value);
-        merge_track_attr!(gpif_systems_default);
+        // The file's own line layout text, kept only to write an unchanged layout back:
+        // what shows are the bars' line breaks, decided bar by bar. Never a question;
+        // the side that changed it, else mine.
+        for (base_value, mine_value, theirs_value, out_value) in [
+            (
+                &base_track.gpif_systems_layout,
+                &mine_track.gpif_systems_layout,
+                &theirs_track.gpif_systems_layout,
+                &mut out.gpif_systems_layout,
+            ),
+            (
+                &base_track.gpif_systems_default,
+                &mine_track.gpif_systems_default,
+                &theirs_track.gpif_systems_default,
+                &mut out.gpif_systems_default,
+            ),
+        ] {
+            *out_value = match resolver.auto(base_value, mine_value, theirs_value) {
+                Some(Choice::Theirs) => theirs_value.clone(),
+                _ => mine_value.clone(),
+            };
+        }
         merge_track_attr!(gpif_bypassed_automations);
         // gpif_lyrics follows the lyrics decision (`copy_lyrics`).
         merge_track_attr!(gpif_instrument_set);

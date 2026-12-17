@@ -508,6 +508,7 @@ fn build(info: &'static CommandInfo, args: &mut Args) -> Result<Command, ParseEr
                 return Err(bad(args.command, "line", &text, "a line from 1 to 5"));
             }
             Ok(Command::SetLyricLine {
+                track: optional_position(args, "track")?.map(TrackIndex::new),
                 line: line.saturating_sub(1),
                 start: MeasureIndex::new(required_position(args, "measure")?),
                 text: text_arg(args, "text")?,

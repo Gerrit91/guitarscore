@@ -1101,7 +1101,7 @@ fn two_tracks_with_lyrics(on: usize) -> Song {
     let mut song = two_tracks();
     song.inner_mut().lyrics.track_choice = u8::try_from(on).unwrap();
     let _ = song
-        .set_lyric_line(0, MeasureIndex::new(0), "la la")
+        .set_lyric_line(song.lyric_track(), 0, MeasureIndex::new(0), "la la")
         .unwrap();
     assert_eq!(song.lyric_track(), TrackIndex::new(on));
     song
@@ -1113,7 +1113,7 @@ fn lyrics_go_with_their_deleted_track_and_come_back_on_undo() {
     let mut song = two_tracks_with_lyrics(1);
     let before = song.clone();
     let change = song.delete_track(TrackIndex::new(1)).unwrap();
-    assert!(song.lyric_lines().is_empty());
+    assert!(song.lyric_lines(song.lyric_track()).is_empty());
     song.revert(&change).unwrap();
     assert_unchanged(&before, &song);
     assert_eq!(song.lyric_track(), TrackIndex::new(1));
@@ -1122,7 +1122,7 @@ fn lyrics_go_with_their_deleted_track_and_come_back_on_undo() {
     let mut song = two_tracks_with_lyrics(1);
     let change = song.delete_track(TrackIndex::new(0)).unwrap();
     assert_eq!(song.inner().lyrics.track_choice, 0);
-    assert_eq!(song.lyric_lines().len(), 1);
+    assert_eq!(song.lyric_lines(song.lyric_track()).len(), 1);
     song.revert(&change).unwrap();
     assert_eq!(song.inner().lyrics.track_choice, 1);
 }
@@ -1146,5 +1146,5 @@ fn lyrics_follow_their_track_when_tracks_are_inserted_moved_or_copied() {
     assert_eq!(song.inner().lyrics.track_choice, 2);
     song.revert(&change).unwrap();
     assert_eq!(song.inner().lyrics.track_choice, 1);
-    assert_eq!(song.lyric_lines().len(), 1);
+    assert_eq!(song.lyric_lines(song.lyric_track()).len(), 1);
 }

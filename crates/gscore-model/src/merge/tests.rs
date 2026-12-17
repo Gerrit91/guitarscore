@@ -361,7 +361,7 @@ fn with_and_without_lyrics() -> (Song, Song) {
     }
     let mut sung = plain.clone();
     let _ = sung
-        .set_lyric_line(0, MeasureIndex::new(1), "la la la")
+        .set_lyric_line(sung.lyric_track(), 0, MeasureIndex::new(1), "la la la")
         .unwrap();
     (plain, sung)
 }
@@ -372,17 +372,19 @@ fn lyrics_added_on_one_side_are_one_conflict_not_one_per_beat() {
     let merged = merge_two(&sung, &plain, &[]);
     assert_eq!(merged.conflicts.len(), 1, "{:?}", merged.conflicts);
     let conflict = &merged.conflicts[0];
-    assert_eq!(conflict.location, "lyrics");
+    assert_eq!(conflict.location, "Track 1: lyrics");
     let (mine, theirs) = conflict.values.clone().unwrap();
-    assert!(
-        mine.contains("la la la") && mine.contains("on the track"),
-        "{mine}"
-    );
+    assert!(mine.contains("la la la"), "{mine}");
     assert_eq!(theirs, "no lyrics");
-    assert_eq!(merged.song.lyric_lines().len(), 1);
+    assert_eq!(merged.song.lyric_lines(merged.song.lyric_track()).len(), 1);
     // Theirs' lyrics (none) take the syllables off the beats too.
     let merged = merge_two(&sung, &plain, &[Choice::Theirs]);
-    assert!(merged.song.lyric_lines().is_empty());
+    assert!(
+        merged
+            .song
+            .lyric_lines(merged.song.lyric_track())
+            .is_empty()
+    );
     assert!(
         merged
             .song
@@ -403,8 +405,14 @@ fn lyrics_one_side_added_merge_with_notes_the_other_changed() {
     set_fret(&mut changed, 2, 0, 5);
     let merged = merge(&plain, &sung, &changed, &[]);
     assert!(merged.conflicts.is_empty(), "{:?}", merged.conflicts);
-    assert_eq!(merged.song.lyric_lines(), sung.lyric_lines());
+    assert_eq!(
+        merged.song.lyric_lines(merged.song.lyric_track()),
+        sung.lyric_lines(sung.lyric_track())
+    );
     let merged = merge(&plain, &changed, &sung, &[]);
     assert!(merged.conflicts.is_empty(), "{:?}", merged.conflicts);
-    assert_eq!(merged.song.lyric_lines(), sung.lyric_lines());
+    assert_eq!(
+        merged.song.lyric_lines(merged.song.lyric_track()),
+        sung.lyric_lines(sung.lyric_track())
+    );
 }

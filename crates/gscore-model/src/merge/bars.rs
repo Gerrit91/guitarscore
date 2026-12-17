@@ -583,8 +583,11 @@ fn merge_measure(
     let mut merged = mine.clone();
     // Measure-level fields (other than header copies and the beats).
     macro_rules! merge_measure_field {
-        ($field:ident) => {{
-            let value = resolver.pick_described(
+        ($field:ident) => {
+            merge_measure_field!($field, super::readable::readable_value)
+        };
+        ($field:ident, $render:expr) => {{
+            let value = resolver.pick_rendered(
                 &base.$field,
                 &mine.$field,
                 &theirs.$field,
@@ -603,11 +606,12 @@ fn merge_measure(
                     beat: None,
                 },
                 detail_pair,
+                $render,
             );
             merged.$field = value;
         }};
     }
-    merge_measure_field!(line_break);
+    merge_measure_field!(line_break, super::readable::line_break_value);
     merge_measure_field!(simile_mark);
     merge_measure_field!(clef);
     merge_measure_field!(has_clef);
