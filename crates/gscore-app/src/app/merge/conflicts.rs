@@ -18,42 +18,98 @@ pub(super) fn show(
         egui::Frame::new()
             .inner_margin(egui::Margin::symmetric(8, 8))
             .show(ui, |ui| {
-                ui.label(RichText::new(format!("Conflicts ({})", merge.conflicts.len())).strong());
-                ui.add_space(4.0);
-                if merge.conflicts.is_empty() {
-                    ui.label(RichText::new("No conflicts: ready to save.").weak());
-                    return;
-                }
-                change_table::header(ui, ("Kind", "Where", "Taken"));
-                ui.spacing_mut().item_spacing.y = 0.0;
-                let tokens = style::tokens(ui);
-                for (index, conflict) in merge.conflicts.iter().enumerate() {
-                    let kind = kind_label(conflict.kind);
-                    let place = place(song, conflict);
-                    let (taken, color) = if merge.own_covers(conflict) {
-                        ("Own", tokens.accent)
-                    } else {
-                        match merge.taken(index) {
-                            Some(choice) => (choice_label(choice), tokens.text_weak),
-                            None => ("Open", OPEN),
-                        }
-                    };
-                    let right = [(taken.to_owned(), color)];
-                    let label = format!("{kind} {place} {taken}");
-                    let selected = merge.chosen == index;
-                    let response =
-                        change_table::row(ui, index, selected, (kind, &place), &right, &label)
-                            .on_hover_text("Show this conflict mine and theirs");
-                    if response.clicked() {
-                        actions.push(MergeAction::Select(index));
-                    }
-                    if selected && merge.reveal_row.get() {
-                        response.scroll_to_me(None);
-                        merge.reveal_row.set(false);
-                    }
-                }
+                conflicts_rows(ui, merge, song, actions);
+                auto_rows(ui, merge, song, actions);
             });
     });
+}
+
+/// The conflicts, one row each.
+fn conflicts_rows(
+    ui: &mut egui::Ui,
+    merge: &MergeTab,
+    song: &Song,
+    actions: &mut Vec<MergeAction>,
+) {
+    let what = if merge.two_way {
+        "Differences"
+    } else {
+        "Conflicts"
+    };
+    ui.label(RichText::new(format!("{what} ({})", merge.conflicts.len())).strong());
+    ui.add_space(4.0);
+    if merge.conflicts.is_empty() {
+        ui.label(RichText::new("Nothing to decide: ready to save.").weak());
+        return;
+    }
+    ui.scope(|ui| {
+        change_table::header(ui, ("Kind", "Where", "Taken"));
+        ui.spacing_mut().item_spacing.y = 0.0;
+        let tokens = style::tokens(ui);
+        for (index, conflict) in merge.conflicts.iter().enumerate() {
+            let kind = kind_label(conflict.kind);
+            let place = place(song, conflict);
+            let (taken, color) = if merge.own_covers(conflict) {
+                ("Own", tokens.accent)
+            } else {
+                match merge.taken(index) {
+                    Some(choice) => (choice_label(choice), tokens.text_weak),
+                    None => ("Open", OPEN),
+                }
+            };
+            let right = [(taken.to_owned(), color)];
+            let label = format!("{kind} {place} {taken}");
+            let selected = merge.chosen == index;
+            let response = change_table::row(ui, index, selected, (kind, &place), &right, &label)
+                .on_hover_text("Show this conflict mine and theirs");
+            if response.clicked() {
+                actions.push(MergeAction::Select(index));
+            }
+            if selected && merge.reveal_row.get() {
+                response.scroll_to_me(None);
+                merge.reveal_row.set(false);
+            }
+        }
+    });
+}
+
+/// The changes the merge took by itself, after the conflicts; shown, not decided.
+fn auto_rows(ui: &mut egui::Ui, merge: &MergeTab, song: &Song, actions: &mut Vec<MergeAction>) {
+    if merge.two_way {
+        return;
+    }
+    ui.add_space(12.0);
+    ui.label(RichText::new(format!("Merged by themselves ({})", merge.auto.len())).strong())
+        .on_hover_text(
+            "What one side changed where the other left the original alone, or both \
+             changed the same way: taken without a question",
+        );
+    ui.add_space(4.0);
+    if merge.auto.is_empty() {
+        ui.label(RichText::new("Nothing else changed.").weak());
+        return;
+    }
+    change_table::header(ui, ("Kind", "Where", "From"));
+    ui.spacing_mut().item_spacing.y = 0.0;
+    let tokens = style::tokens(ui);
+    let first = merge.conflicts.len();
+    for (offset, change) in merge.auto.iter().enumerate() {
+        let row = first.saturating_add(offset);
+        let place = place(song, &change.place);
+        let from = change.from.label();
+        let right = [(from.to_owned(), tokens.text_weak)];
+        let label = format!("{} {place} from {from}", change.kind);
+        let selected = merge.chosen == row;
+        let response = change_table::row(ui, row, selected, (change.kind, &place), &right, &label)
+            .on_hover_text("Show this change");
+        if response.clicked() {
+            actions.push(MergeAction::Select(row));
+        }
+        if selected && merge.reveal_row.get() {
+            response.scroll_to_me(None);
+            merge.reveal_row.set(false);
+        }
+    }
 }
 
 /// The colour of a conflict still to decide.

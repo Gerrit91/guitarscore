@@ -1,0 +1,303 @@
+//! The changes a three-way merge took by itself: what mine or theirs changed from the
+//! original where the other side left it alone (or both made the same change). The merge
+//! view lists them after the conflicts, so a person sees everything that came in, not only
+//! what had to be decided.
+
+use gscore_model::diff::{BarPair, FieldChange, SongDiff, TrackDiff};
+use gscore_model::{BarOrigin, ConflictKind, MergeConflict, Song, TrackIndex, TrackOrigin};
+
+/// Which side a change came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Source {
+    Mine,
+    Theirs,
+    Both,
+}
+
+impl Source {
+    pub(super) fn label(self) -> &'static str {
+        match self {
+            Source::Mine => "Mine",
+            Source::Theirs => "Theirs",
+            Source::Both => "Both",
+        }
+    }
+}
+
+/// One change merged by itself: where it is (in the merged song) and what it is, as a
+/// conflict would say it, and the side it came from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct AutoChange {
+    /// The table's kind word ("Notes", "Rhythm", "Bar", "Bars", "Track", "Song").
+    pub(super) kind: &'static str,
+    /// Where it is; `detail` says what changed.
+    pub(super) place: MergeConflict,
+    pub(super) from: Source,
+}
+
+/// The merge's bars and tracks, mapped from each side.
+pub(super) struct Origins<'a> {
+    pub(super) bars: &'a [BarOrigin],
+    pub(super) tracks: &'a [TrackOrigin],
+}
+
+impl Origins<'_> {
+    fn bar(&self, mine: bool, bar: usize) -> Option<usize> {
+        self.bars
+            .iter()
+            .position(|origin| (if mine { origin.mine } else { origin.theirs }) == Some(bar))
+    }
+
+    fn track(&self, mine: bool, track: usize) -> Option<usize> {
+        self.tracks
+            .iter()
+            .position(|origin| (if mine { origin.mine } else { origin.theirs }) == Some(track))
+    }
+}
+
+/// Every change of `diffs` (original to mine, original to theirs) the merge took without a
+/// conflict, in the order of the song: song fields, tracks, then bar by bar.
+pub(super) fn collect(
+    diffs: &(SongDiff, SongDiff),
+    origins: &Origins<'_>,
+    conflicts: &[MergeConflict],
+    song: &Song,
+) -> Vec<AutoChange> {
+    let mut changes: Vec<AutoChange> = Vec::new();
+    for (mine, diff) in [(true, &diffs.0), (false, &diffs.1)] {
+        let from = if mine { Source::Mine } else { Source::Theirs };
+        for change in side_changes(mine, diff, origins, song) {
+            if covered(&change, conflicts) {
+                continue;
+            }
+            let mut change = AutoChange { from, ..change };
+            // The same change on both sides is one row.
+            if let Some(same) = changes
+                .iter_mut()
+                .find(|other| other.kind == change.kind && other.place == change.place)
+            {
+                same.from = Source::Both;
+                continue;
+            }
+            change.from = from;
+            changes.push(change);
+        }
+    }
+    changes.sort_by_key(|change| order(&change.place));
+    changes
+}
+
+/// Song fields first, then whole tracks, then bars in order (a bar's whole-bar rows before
+/// its tracks).
+fn order(place: &MergeConflict) -> (u8, usize, usize) {
+    match (place.bar, place.track) {
+        (None, None) if place.kind == ConflictKind::SongField => (0, 0, 0),
+        (None, None) => (1, 0, 0),
+        (None, Some(track)) => (2, track, 0),
+        (Some(bar), None) => (3, bar, 0),
+        (Some(bar), Some(track)) => (3, bar, track.saturating_add(1)),
+    }
+}
+
+/// Whether a conflict is about the same thing (then the change is the conflict's).
+fn covered(change: &AutoChange, conflicts: &[MergeConflict]) -> bool {
+    let place = &change.place;
+    conflicts
+        .iter()
+        .any(|conflict| match (place.bar, place.track) {
+            (Some(bar), track) => {
+                conflict.bar == Some(bar)
+                    && (track.is_none() || conflict.track.is_none_or(|row| Some(row) == track))
+            }
+            (None, Some(track)) => conflict.bar.is_none() && conflict.track == Some(track),
+            (None, None) => {
+                conflict.bar.is_none() && conflict.track.is_none() && {
+                    conflict.kind == place.kind && conflict.location == place.location
+                }
+            }
+        })
+}
+
+fn track_name(song: &Song, track: usize) -> String {
+    song.track(TrackIndex::new(track))
+        .map(|view| view.name().to_owned())
+        .filter(|name| !name.trim().is_empty())
+        .unwrap_or_else(|| format!("Track {}", track.saturating_add(1)))
+}
+
+fn fields_detail(fields: &[FieldChange]) -> String {
+    fields
+        .iter()
+        .map(|field| format!("{}: {} \u{2192} {}", field.what, field.before, field.after))
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
+fn fields_names(fields: &[FieldChange]) -> String {
+    let mut names: Vec<&str> = Vec::new();
+    for field in fields {
+        if !names.contains(&field.what) {
+            names.push(field.what);
+        }
+    }
+    names.join(", ")
+}
+
+fn change(
+    kind: &'static str,
+    conflict_kind: ConflictKind,
+    location: String,
+    detail: String,
+    (bar, track): (Option<usize>, Option<usize>),
+) -> AutoChange {
+    AutoChange {
+        kind,
+        place: MergeConflict {
+            kind: conflict_kind,
+            location,
+            detail,
+            bar,
+            track,
+            voice: None,
+            beat: None,
+        },
+        from: Source::Mine,
+    }
+}
+
+/// One side's changes from the original, placed in the merged song.
+fn side_changes(
+    mine: bool,
+    diff: &SongDiff,
+    origins: &Origins<'_>,
+    song: &Song,
+) -> Vec<AutoChange> {
+    let mut changes = Vec::new();
+    for field in &diff.song {
+        changes.push(change(
+            "Song",
+            ConflictKind::SongField,
+            field.what.to_owned(),
+            fields_detail(std::slice::from_ref(field)),
+            (None, None),
+        ));
+    }
+    for pair in diff.bars.iter() {
+        match *pair {
+            BarPair::Inserted { new } => {
+                if let Some(bar) = origins.bar(mine, new) {
+                    changes.push(change(
+                        "Bars",
+                        ConflictKind::BarStructure,
+                        "bar added".to_owned(),
+                        String::new(),
+                        (Some(bar), None),
+                    ));
+                }
+            }
+            BarPair::Removed { old } => changes.push(change(
+                "Bars",
+                ConflictKind::BarStructure,
+                format!("bar {} of the original removed", old.saturating_add(1)),
+                String::new(),
+                (None, None),
+            )),
+            BarPair::Same { .. } | BarPair::Changed { .. } => {}
+        }
+    }
+    for header in &diff.headers {
+        let Some(bar) = header.new.and_then(|new| origins.bar(mine, new)) else {
+            continue;
+        };
+        if header.old.is_none() || header.fields.is_empty() {
+            continue;
+        }
+        changes.push(change(
+            "Bar",
+            ConflictKind::BarHeader,
+            format!(
+                "bar {}: {}",
+                bar.saturating_add(1),
+                fields_names(&header.fields)
+            ),
+            fields_detail(&header.fields),
+            (Some(bar), None),
+        ));
+    }
+    for track_diff in &diff.tracks {
+        match track_diff {
+            TrackDiff::Added { new, name, .. } => {
+                if let Some(track) = origins.track(mine, *new) {
+                    changes.push(change(
+                        "Track",
+                        ConflictKind::TrackStructure,
+                        format!("track added: {name}"),
+                        String::new(),
+                        (None, Some(track)),
+                    ));
+                }
+            }
+            TrackDiff::Removed { name, .. } => changes.push(change(
+                "Track",
+                ConflictKind::TrackStructure,
+                format!("track removed: {name}"),
+                String::new(),
+                (None, None),
+            )),
+            TrackDiff::Matched {
+                new,
+                renamed,
+                fields,
+                sound_changes,
+                bars,
+                ..
+            } => {
+                let Some(track) = origins.track(mine, *new) else {
+                    continue;
+                };
+                let name = track_name(song, track);
+                let mut what: Vec<String> = Vec::new();
+                if let Some((before, after)) = renamed {
+                    what.push(format!("renamed {before} \u{2192} {after}"));
+                }
+                if !fields.is_empty() {
+                    what.push(fields_names(fields));
+                }
+                if !sound_changes.is_empty() {
+                    what.push("sound changes".to_owned());
+                }
+                if !what.is_empty() {
+                    changes.push(change(
+                        "Track",
+                        ConflictKind::TrackField,
+                        format!("{name}: {}", what.join(", ")),
+                        fields_detail(fields),
+                        (None, Some(track)),
+                    ));
+                }
+                for bar_diff in bars {
+                    // Added and removed bars are rows of their own.
+                    let (Some(_), Some(new_bar)) = (bar_diff.old, bar_diff.new) else {
+                        continue;
+                    };
+                    let Some(bar) = origins.bar(mine, new_bar) else {
+                        continue;
+                    };
+                    let rhythm = bar_diff.rhythm_changed;
+                    changes.push(change(
+                        if rhythm { "Rhythm" } else { "Notes" },
+                        if rhythm {
+                            ConflictKind::BarRhythm
+                        } else {
+                            ConflictKind::Beat
+                        },
+                        format!("bar {}, {name}", bar.saturating_add(1)),
+                        String::new(),
+                        (Some(bar), Some(track)),
+                    ));
+                }
+            }
+        }
+    }
+    changes
+}

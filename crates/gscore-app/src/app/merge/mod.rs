@@ -4,6 +4,7 @@
 //! and the merged result below; for anything else, the two values. A small grid of the
 //! merged song can be shown at the bottom. Saving writes the merged file safely.
 
+mod auto;
 mod bar_view;
 mod conflicts;
 mod grid;
@@ -90,6 +91,9 @@ pub(super) struct MergeTab {
     pub(super) model_conflicts: usize,
     pub(super) sound_conflicts: usize,
     pub(super) conflicts: Vec<MergeConflict>,
+    /// The changes merged by themselves (three-way merges only), listed after the
+    /// conflicts: table row `conflicts.len() + i` is `auto[i]`.
+    auto: Vec<auto::AutoChange>,
     /// Where each merged bar and track came from on base, mine and theirs.
     pub(super) bar_origins: Vec<BarOrigin>,
     pub(super) track_origins: Vec<TrackOrigin>,
@@ -146,6 +150,7 @@ impl MergeTab {
             model_conflicts: loaded.model_conflicts.len(),
             sound_conflicts: loaded.sound_conflicts.len(),
             conflicts,
+            auto: Vec::new(),
             bar_origins: loaded.bar_origins,
             track_origins: loaded.track_origins,
             selected_bar: 0,
@@ -162,8 +167,44 @@ impl MergeTab {
             editing: None,
             side_diffs: std::cell::OnceCell::new(),
         };
+        merge.refresh_auto(&loaded.song);
         merge.select(0);
         merge
+    }
+
+    /// Lists again what the merge took by itself (after a re-merge).
+    fn refresh_auto(&mut self, song: &Song) {
+        self.auto = if self.two_way {
+            Vec::new()
+        } else {
+            auto::collect(
+                self.side_diffs(),
+                &auto::Origins {
+                    bars: &self.bar_origins,
+                    tracks: &self.track_origins,
+                },
+                &self.conflicts,
+                song,
+            )
+        };
+    }
+
+    /// How many rows the table has: the conflicts, then the changes merged by themselves.
+    pub(super) fn row_count(&self) -> usize {
+        self.conflicts.len().saturating_add(self.auto.len())
+    }
+
+    /// Where table row `row` is: a conflict, or a change merged by itself.
+    pub(super) fn row(&self, row: usize) -> Option<&MergeConflict> {
+        self.conflicts
+            .get(row)
+            .or_else(|| self.auto_row(row).map(|change| &change.place))
+    }
+
+    /// The change merged by itself at table row `row`, if it is one.
+    fn auto_row(&self, row: usize) -> Option<&auto::AutoChange> {
+        row.checked_sub(self.conflicts.len())
+            .and_then(|index| self.auto.get(index))
     }
 
     pub(super) fn title(&self) -> String {
@@ -316,9 +357,9 @@ impl MergeTab {
 
     /// Chooses row `row` of the table, and its bar and track in the grid.
     fn select(&mut self, row: usize) {
-        self.chosen = row.min(self.conflicts.len().saturating_sub(1));
+        self.chosen = row.min(self.row_count().saturating_sub(1));
         self.reveal_bar.set(true);
-        if let Some(conflict) = self.conflicts.get(self.chosen) {
+        if let Some(conflict) = self.row(self.chosen).cloned() {
             if let Some(bar) = conflict.bar {
                 self.selected_bar = bar;
             }
@@ -435,8 +476,9 @@ impl MergeTab {
         self.choices = self.derived_choices();
         self.revision = self.revision.wrapping_add(1);
         self.preview = None;
-        self.chosen = self.chosen.min(self.conflicts.len().saturating_sub(1));
         let mut song = song?;
+        self.refresh_auto(&song);
+        self.chosen = self.chosen.min(self.row_count().saturating_sub(1));
         let failed = self.write_own(&mut song);
         document.replace_read_only_song(song);
         failed
@@ -449,12 +491,11 @@ impl MergeTab {
                 let count = document.song().measure_count();
                 if count > 0 {
                     self.selected_bar = bar.min(count.saturating_sub(1));
-                    // The first conflict in that bar becomes the chosen row.
-                    if let Some(row) = self
-                        .conflicts
-                        .iter()
-                        .position(|conflict| conflict.bar == Some(self.selected_bar))
-                    {
+                    // The first conflict (or else change) in that bar becomes the chosen row.
+                    if let Some(row) = (0..self.row_count()).find(|&row| {
+                        self.row(row)
+                            .is_some_and(|conflict| conflict.bar == Some(self.selected_bar))
+                    }) {
                         self.select(row);
                     }
                 }
@@ -473,7 +514,7 @@ impl MergeTab {
                 None
             }
             MergeAction::Step { forward, wrap } => {
-                let count = self.conflicts.len();
+                let count = self.row_count();
                 if count == 0 {
                     return None;
                 }
@@ -612,6 +653,18 @@ impl GuitarScoreApp {
             chosen: merge.chosen,
             grid_scroll: merge.grid_scroll.get(),
             editing: merge.is_editing(),
+            auto: merge
+                .auto
+                .iter()
+                .map(|change| {
+                    format!(
+                        "{} {} {}",
+                        change.from.label(),
+                        change.kind,
+                        conflicts::place(tab.document.song(), &change.place)
+                    )
+                })
+                .collect(),
             decided: (0..merge.conflicts.len())
                 .map(|index| merge.is_decided(index))
                 .collect(),
@@ -975,6 +1028,8 @@ pub struct MergeInfo {
     pub editing: bool,
     /// For each conflict, whether it is decided (a side taken or an own version).
     pub decided: Vec<bool>,
+    /// The changes merged by themselves: "Mine Notes Bar 3 · Guitar".
+    pub auto: Vec<String>,
     /// For each conflict, whether an own version decides it.
     pub own: Vec<bool>,
 }

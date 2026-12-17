@@ -119,7 +119,7 @@ fn side(
 
 /// Lays out the chosen conflict's previews unless they are laid out for this width.
 fn ensure_preview(merge: &mut MergeTab, song: &Song, fonts: &gscore_layout::Fonts, width: f32) {
-    let Some(conflict) = merge.conflicts.get(merge.chosen) else {
+    let Some(conflict) = merge.row(merge.chosen) else {
         merge.preview = None;
         return;
     };
@@ -214,6 +214,10 @@ pub(super) fn show(
         egui::Frame::new()
             .inner_margin(egui::Margin::symmetric(16, 6))
             .show(ui, |ui| {
+                if let Some(change) = merge.auto_row(merge.chosen).cloned() {
+                    auto_section(ui, merge, song, &change, look, actions);
+                    return;
+                }
                 let Some(conflict) = merge.conflicts.get(merge.chosen).cloned() else {
                     ui.label(RichText::new("No conflicts").size(18.0).strong());
                     ui.label(
@@ -267,6 +271,45 @@ pub(super) fn show(
     });
 }
 
+/// A change merged by itself: where it is, the side it came from and, in a bar, the bar
+/// as mine, theirs and the result have it.
+fn auto_section(
+    ui: &mut egui::Ui,
+    merge: &mut MergeTab,
+    song: &Song,
+    change: &super::auto::AutoChange,
+    look: Look<'_>,
+    actions: &mut Vec<MergeAction>,
+) {
+    use super::auto::Source;
+    ui.horizontal(|ui| {
+        ui.label(RichText::new(change.kind).size(18.0).strong());
+        ui.add_space(8.0);
+        ui.label(RichText::new(place(song, &change.place)).size(13.0));
+    });
+    let from = match change.from {
+        Source::Mine => "Taken from mine: theirs left it as in the original",
+        Source::Theirs => "Taken from theirs: mine left it as in the original",
+        Source::Both => "Both made this change the same way",
+    };
+    ui.label(RichText::new(from).weak());
+    if !change.place.detail.is_empty() {
+        ui.add_space(4.0);
+        for line in change.place.detail.split("; ") {
+            ui.label(format!("\u{2022} {line}"));
+        }
+    }
+    ui.add_space(6.0);
+    if change.place.bar.is_some() {
+        match look.fonts {
+            Some(fonts) => bar_section(ui, merge, song, fonts, look, actions),
+            None => {
+                ui.label("The music font could not be loaded.");
+            }
+        }
+    }
+}
+
 /// Mine's and theirs' bar side by side above the editor while the chosen conflict's bar
 /// is edited (for reference: no clicks).
 pub(super) fn edit_sides(ui: &mut egui::Ui, merge: &mut MergeTab, look: Look<'_>) {
@@ -305,15 +348,17 @@ fn bar_section(
     let Some(preview) = merge.preview.as_ref() else {
         return;
     };
-    let Some(conflict) = merge.conflicts.get(merge.chosen) else {
+    let Some(conflict) = merge.row(merge.chosen) else {
         return;
     };
     let Some(bar) = conflict.bar else {
         return;
     };
+    // A change merged by itself shows its bar; nothing there to decide.
+    let decide = merge.chosen < merge.conflicts.len();
     let track = conflict.track.unwrap_or(merge.selected_track);
     let in_bar = bar_conflicts(merge, bar, track);
-    if let Some((conflict, choice)) = sides(ui, merge, preview, &in_bar, look, true) {
+    if let Some((conflict, choice)) = sides(ui, merge, preview, &in_bar, look, decide) {
         actions.push(MergeAction::Choose { conflict, choice });
     }
     ui.add_space(8.0);
@@ -335,7 +380,7 @@ fn bar_section(
                 ))
                 .strong(),
             );
-            if MergeTab::can_edit(conflict) {
+            if decide && MergeTab::can_edit(conflict) {
                 let own = merge.own_covers(conflict);
                 if icons::toggle_button(
                     ui,

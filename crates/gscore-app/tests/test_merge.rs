@@ -170,18 +170,19 @@ fn a_clean_merge_opens_shows_both_changes_and_saves() {
     assert_eq!(info.title, "Merge: merged.gp");
     assert!(info.conflicts.is_empty());
     harness.get_by_label("Merge grid");
-    assert!(
-        harness
-            .query_all_by_label_contains("No conflicts")
-            .next()
-            .is_some()
-    );
-    assert!(
-        harness
-            .query_all_by_label_contains("Conflicts")
-            .next()
-            .is_some()
-    );
+    harness.get_by_label_contains("No conflicts");
+    harness.get_by_label("Conflicts (0)");
+    // Both changes are listed as merged by themselves, each from its side.
+    harness.get_by_label("Merged by themselves (2)");
+    let auto = &info.auto;
+    assert_eq!(auto.len(), 2, "{auto:?}");
+    assert!(auto[0].starts_with("Mine Notes Bar 1"), "{auto:?}");
+    assert!(auto[1].starts_with("Theirs Notes Bar 3"), "{auto:?}");
+    // Choosing one shows its bar and where it came from.
+    harness.get_by_label_contains("Notes Bar 3").click();
+    harness.run();
+    harness.get_by_label_contains("Taken from theirs");
+    harness.get_by_label("Result bar preview");
     // Nothing of the merge is saved yet.
     assert!(harness.state().document().unwrap().is_dirty());
     harness.get_by_label_contains("Save merged file").click();
@@ -319,6 +320,37 @@ fn the_merge_view_matches_its_snapshot() {
         });
     wait_until_idle(&mut harness);
     harness.snapshot("merge_view");
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn a_change_merged_by_itself_matches_its_snapshot() {
+    let _gpu = common::lock_gpu();
+    // A conflict in bar 1, and theirs alone changed bar 3.
+    let (base, mine, theirs, out, dir) = merge_files("auto-snapshot", true);
+    let mut theirs_song = load(&theirs);
+    edit_fret(&mut theirs_song, 2, 7);
+    write_song(&theirs, &theirs_song);
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1200.0, 800.0))
+        .wgpu()
+        .build_eframe(move |cc| {
+            let mut app = GuitarScoreApp::new(&cc.egui_ctx, None);
+            app.open_merge(
+                base.clone(),
+                mine.clone(),
+                theirs.clone(),
+                out.clone(),
+                &cc.egui_ctx,
+            );
+            app
+        });
+    wait_until_idle(&mut harness);
+    // F8 steps on from the conflict to the change.
+    harness.key_press(egui::Key::F8);
+    wait_until_idle(&mut harness);
+    harness.get_by_label_contains("Taken from theirs");
+    harness.snapshot("merge_auto");
     std::fs::remove_dir_all(dir).ok();
 }
 

@@ -14,6 +14,8 @@ const COLUMN_WIDTH: f32 = 30.0;
 const LABEL_WIDTH: f32 = 200.0;
 const CONFLICT: Color32 = Color32::from_rgb(0xE8, 0x54, 0x3D);
 const CONFLICT_ROW: Color32 = Color32::from_rgb(0xF2, 0x8B, 0x4B);
+/// A bar changed by one side and merged by itself.
+const MERGED: Color32 = Color32::from_rgb(0x5B, 0x9B, 0xD5);
 /// A conflict that is decided.
 const DECIDED: Color32 = Color32::from_rgb(0x4F, 0xA8, 0x72);
 
@@ -219,6 +221,19 @@ pub(super) fn show(
                     ),
                     1.0,
                     if open { CONFLICT } else { DECIDED },
+                );
+            } else if merge
+                .auto
+                .iter()
+                .any(|change| change.place.bar == Some(column))
+            {
+                painter.rect_filled(
+                    Rect::from_min_max(
+                        pos2(left + 2.0, rect.top() + 1.0),
+                        pos2(left + COLUMN_WIDTH - 2.0, rect.top() + 4.0),
+                    ),
+                    1.0,
+                    MERGED,
                 );
             }
             painter.text(

@@ -438,6 +438,14 @@ also as buttons in the header) take back decisions and own versions one at a tim
 decision belongs to its conflict, not to its place in the list: taking or dropping a bar
 before it keeps it.
 
+Below the conflicts, **Merged by themselves** lists every change the merge took without
+a question (only with the original version): what mine or theirs changed where the other
+side left the original alone, or what both changed the same way. Each row says where
+(song field, track, bar header, a bar's notes or rhythm, an added or removed bar or
+track) and which side it came from (Mine, Theirs, Both). Choosing one shows that bar as
+mine, theirs and the result have it, and what each side changed; there is nothing to
+decide. The grid marks those bars blue in its ruler. Sound changes are not listed yet.
+
 After saving a merge started by version control (`--merge`, `--merge-tool`), the status
 line reminds you to mark the file resolved there (`svn resolve --accept=working` or
 `git add`); the app does not run either.
