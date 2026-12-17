@@ -410,13 +410,14 @@ Shift+F8 go to the next and previous conflict. The centre shows the chosen confl
 
 - **A conflict in a bar:** the bar as mine and theirs have it, side by side, every conflict
   of the bar framed (the side taken solid in the accent colour, the other faint). A click
-  on a framed beat takes that side; so do **Take mine** / **Take theirs**, and the Left
-  and Right keys (mine is on the left). **Take mine/theirs for this bar** decides all of a
+  on a framed beat takes that side; so do the checkbox before **Mine** / **Theirs**, and
+  the Left and Right keys (mine is on the left). **Take mine/theirs for this bar** decides all of a
   bar's conflicts at once. Below: the merged result with a bar of context either side
   (the conflicts framed orange), then what each side changed in the bar, in words.
-- **Anything else** (a song or track field, a track's sound): mine's and theirs' values.
+- **Anything else** (a song or track field, a track's sound): mine's and theirs' values,
+  each with its checkbox.
 
-**Edit bar…** (for a conflict in one bar of one track) writes your own version instead of
+The pencil after **Result** (for a conflict in one bar of one track) writes your own version instead of
 mine or theirs: the merge tab holds that bar alone in the normal editor, under a banner
 with mine's and theirs' bar for reference. **Save** (or the Save key) keeps the edited bar
 as the conflict's choice ("Own" in the table, **Own version** in the view) and returns to

@@ -15,6 +15,7 @@ use super::{MergeAction, MergeTab};
 use crate::app::bar_preview::{self, Frame, HighlightTarget, ROOMY, range_layout, width_key};
 use crate::app::diff::bar::{LineKind, change_lines};
 use crate::app::diff::count::{MINUS, PLUS};
+use crate::app::icons::{self, Icon};
 use crate::app::style;
 
 pub(super) use crate::app::bar_preview::Look;
@@ -222,72 +223,32 @@ pub(super) fn show(
                 };
                 let index = merge.chosen;
                 let choice = merge.choices.get(index).copied().unwrap_or_default();
-                let own = merge.own_covers(&conflict);
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(kind_label(conflict.kind)).size(18.0).strong());
                     ui.add_space(8.0);
                     ui.label(RichText::new(place(song, &conflict)).size(13.0));
                 });
-                ui.add_space(2.0);
-                ui.horizontal(|ui| {
-                    for side in [Choice::Mine, Choice::Theirs] {
-                        let text = format!("Take {}", choice_label(side).to_lowercase());
-                        let response = ui
-                            .selectable_label(!own && choice == side, text)
-                            .on_hover_text("Keep this side's version in the result");
-                        let label = format!(
-                            "{} for conflict {index} {}",
-                            choice_label(side),
-                            conflict.location
-                        );
-                        ui.ctx().accesskit_node_builder(response.id, |node| {
-                            node.set_label(label.as_str());
-                            node.set_role(egui::Role::Button);
-                        });
-                        if response.clicked() {
-                            actions.push(MergeAction::Choose {
-                                conflict: index,
-                                choice: side,
-                            });
-                        }
-                    }
-                    if MergeTab::can_edit(&conflict) {
-                        let text = if own {
-                            "Own version"
-                        } else {
-                            "Edit bar\u{2026}"
-                        };
-                        if ui
-                            .selectable_label(own, text)
-                            .on_hover_text(
-                                "Write your own version of this bar in the editor; it is \
-                                 then this conflict's choice",
-                            )
-                            .clicked()
-                        {
-                            actions.push(MergeAction::Edit);
-                        }
-                    }
-                    if let Some(bar) = conflict.bar {
-                        let track = conflict.track.unwrap_or(merge.selected_track);
-                        if bar_conflicts(merge, bar, track).len() > 1 {
-                            ui.separator();
-                            for side in [Choice::Mine, Choice::Theirs] {
-                                let text = format!(
-                                    "Take {} for this bar",
-                                    choice_label(side).to_lowercase()
-                                );
-                                if ui
-                                    .button(text)
-                                    .on_hover_text("Decide every conflict of this bar this way")
-                                    .clicked()
-                                {
-                                    actions.push(MergeAction::TakeBar(side));
-                                }
+                // A bar with several conflicts can be decided at once.
+                let several = conflict.bar.is_some_and(|bar| {
+                    let track = conflict.track.unwrap_or(merge.selected_track);
+                    bar_conflicts(merge, bar, track).len() > 1
+                });
+                if several {
+                    ui.add_space(2.0);
+                    ui.horizontal(|ui| {
+                        for side in [Choice::Mine, Choice::Theirs] {
+                            let text =
+                                format!("Take {} for this bar", choice_label(side).to_lowercase());
+                            if ui
+                                .button(text)
+                                .on_hover_text("Decide every conflict of this bar this way")
+                                .clicked()
+                            {
+                                actions.push(MergeAction::TakeBar(side));
                             }
                         }
-                    }
-                });
+                    });
+                }
                 ui.add_space(6.0);
                 if conflict.bar.is_some() {
                     match look.fonts {
@@ -296,8 +257,11 @@ pub(super) fn show(
                             ui.label("The music font could not be loaded.");
                         }
                     }
-                } else {
-                    values(ui, &conflict, choice);
+                } else if let Some(side) = values(ui, &conflict, choice, index) {
+                    actions.push(MergeAction::Choose {
+                        conflict: index,
+                        choice: side,
+                    });
                 }
             });
     });
@@ -362,14 +326,37 @@ fn bar_section(
         ..
     } = &preview.result
     {
-        ui.label(
-            RichText::new(format!(
-                "Result \u{00b7} bars {}-{}",
-                first.saturating_add(1),
-                last.saturating_add(1)
-            ))
-            .strong(),
-        );
+        ui.horizontal(|ui| {
+            ui.label(
+                RichText::new(format!(
+                    "Result \u{00b7} bars {}-{}",
+                    first.saturating_add(1),
+                    last.saturating_add(1)
+                ))
+                .strong(),
+            );
+            if MergeTab::can_edit(conflict) {
+                let own = merge.own_covers(conflict);
+                if icons::toggle_button(
+                    ui,
+                    Icon::Rename,
+                    "Edit bar",
+                    &format!(
+                        "Write your own version of bar {} in the editor; it is then this \
+                         conflict's choice",
+                        bar.saturating_add(1)
+                    ),
+                    own,
+                )
+                .clicked()
+                {
+                    actions.push(MergeAction::Edit);
+                }
+                if own {
+                    ui.label(RichText::new("Own version").color(style::tokens(ui).accent));
+                }
+            }
+        });
         let local = bar.saturating_sub(*first);
         let frames: Vec<Frame> = in_bar
             .iter()
@@ -443,6 +430,40 @@ fn bar_section(
     });
 }
 
+/// A side's title, with (when `clickable`) the checkbox that takes that side for the
+/// chosen conflict: ticked while it is taken (not while an own version decides it).
+/// Returns the conflict and side when the box is ticked.
+fn side_check(
+    ui: &mut egui::Ui,
+    merge: &MergeTab,
+    side: Choice,
+    title: &str,
+    clickable: bool,
+) -> Option<(usize, Choice)> {
+    let title = RichText::new(title).strong();
+    if !clickable {
+        ui.label(title);
+        return None;
+    }
+    let index = merge.chosen;
+    let conflict = merge.conflicts.get(index)?;
+    let taken = !merge.own_covers(conflict)
+        && merge.choices.get(index).copied().unwrap_or_default() == side;
+    let mut ticked = taken;
+    let response = ui
+        .checkbox(&mut ticked, title)
+        .on_hover_text("Keep this side's version in the result");
+    let label = format!(
+        "{} for conflict {index} {}",
+        choice_label(side),
+        conflict.location
+    );
+    ui.ctx().accesskit_node_builder(response.id, |node| {
+        node.set_label(label.as_str());
+    });
+    (response.clicked() && !taken).then_some((index, side))
+}
+
 /// Mine's and theirs' bar side by side, every conflict of `in_bar` framed (the side taken
 /// solid); with `clickable`, a click on a framed beat returns that conflict and side.
 fn sides(
@@ -491,10 +512,10 @@ fn sides(
                     bar,
                     ..
                 } => {
-                    column.label(
-                        RichText::new(format!("{name} \u{00b7} bar {}", bar.saturating_add(1)))
-                            .strong(),
-                    );
+                    let title = format!("{name} \u{00b7} bar {}", bar.saturating_add(1));
+                    if let Some(side) = side_check(column, merge, side, &title, clickable) {
+                        clicked = Some(side);
+                    }
                     match layout {
                         Ok(layout) => {
                             let hit = bar_preview::paint(
@@ -519,7 +540,9 @@ fn sides(
                     }
                 }
                 Side::Absent(reason) => {
-                    column.label(RichText::new(name).strong());
+                    if let Some(side) = side_check(column, merge, side, name, clickable) {
+                        clicked = Some(side);
+                    }
                     column.label(RichText::new(reason).weak());
                 }
             }
@@ -529,23 +552,42 @@ fn sides(
 }
 
 /// A conflict outside the bars: mine's and theirs' values, the side taken marked.
-fn values(ui: &mut egui::Ui, conflict: &MergeConflict, choice: Choice) {
+fn values(
+    ui: &mut egui::Ui,
+    conflict: &MergeConflict,
+    choice: Choice,
+    index: usize,
+) -> Option<Choice> {
     let tokens = style::tokens(ui);
+    let mut clicked = None;
     let parsed = conflict
         .detail
         .strip_prefix("mine: ")
         .and_then(|rest| rest.split_once("; theirs: "));
     let Some((mine, theirs)) = parsed else {
         ui.label(&conflict.detail);
-        return;
+        return None;
     };
     egui::Grid::new("merge_values")
         .num_columns(2)
         .spacing([16.0, 6.0])
         .show(ui, |ui| {
             for (side, value) in [(Choice::Mine, mine), (Choice::Theirs, theirs)] {
-                let name = RichText::new(choice_label(side)).weak();
-                ui.label(name);
+                let mut ticked = side == choice;
+                let response = ui
+                    .checkbox(&mut ticked, choice_label(side))
+                    .on_hover_text("Keep this side's value in the result");
+                let label = format!(
+                    "{} for conflict {index} {}",
+                    choice_label(side),
+                    conflict.location
+                );
+                ui.ctx().accesskit_node_builder(response.id, |node| {
+                    node.set_label(label.as_str());
+                });
+                if response.clicked() && side != choice {
+                    clicked = Some(side);
+                }
                 let value = RichText::new(unquoted(value));
                 ui.label(if side == choice {
                     value.color(tokens.accent).strong()
@@ -559,6 +601,7 @@ fn values(ui: &mut egui::Ui, conflict: &MergeConflict, choice: Choice) {
         ui.add_space(6.0);
         ui.label(RichText::new("The whole sound of the track comes from the side taken.").weak());
     }
+    clicked
 }
 
 /// A value without the quotes around a text.

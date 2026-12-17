@@ -429,7 +429,7 @@ fn a_conflicting_bar_can_be_edited_into_an_own_version() {
     let mut harness = merge_harness(base, mine, theirs, out);
 
     // Edit bar opens the bar alone, editable, under the banner; Discard changes nothing.
-    harness.get_by_label("Edit bar\u{2026}").click();
+    harness.get_by_label("Edit bar").click();
     harness.run();
     let info = harness.state().merge_info().unwrap();
     assert!(info.editing);
@@ -445,7 +445,7 @@ fn a_conflicting_bar_can_be_edited_into_an_own_version() {
     assert!(has_fret(harness.state().document().unwrap().song(), 0, 5));
 
     // An edit saved with the Save key becomes the conflict's own version.
-    harness.get_by_label("Edit bar\u{2026}").click();
+    harness.get_by_label("Edit bar").click();
     harness.run();
     type_text(&mut harness, "7");
     harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::S);
@@ -471,7 +471,7 @@ fn a_conflicting_bar_can_be_edited_into_an_own_version() {
     assert!(has_fret(harness.state().document().unwrap().song(), 0, 9));
 
     // Closing the tab during an edit keeps the edit and asks about the merge.
-    harness.get_by_label("Edit bar\u{2026}").click();
+    harness.get_by_label("Edit bar").click();
     harness.run();
     type_text(&mut harness, "3");
     harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::W);
@@ -505,7 +505,7 @@ fn editing_a_bar_matches_its_snapshot() {
             app
         });
     wait_until_idle(&mut harness);
-    harness.get_by_label("Edit bar\u{2026}").click();
+    harness.get_by_label("Edit bar").click();
     harness.run();
     wait_until_idle(&mut harness);
     harness.snapshot("merge_edit");
