@@ -345,6 +345,18 @@ impl GuitarScoreApp {
         // A diff tab's change navigation, and its read-only guard: only window, tab and
         // view actions run there; edits, playback and cursor moves do nothing.
         if let Action::Plain(id) = action {
+            // In a merge tab Undo and Redo take back decisions.
+            if matches!(id, ActionId::Undo | ActionId::Redo)
+                && self.tabs.get(self.active).is_some_and(|tab| tab.is_merge())
+            {
+                self.apply_merge_action(if id == ActionId::Undo {
+                    super::merge::MergeAction::Undo
+                } else {
+                    super::merge::MergeAction::Redo
+                });
+                ctx.request_repaint();
+                return;
+            }
             if matches!(id, ActionId::PreviousChange | ActionId::NextChange)
                 && self.tabs.get(self.active).is_some_and(|tab| tab.is_merge())
             {

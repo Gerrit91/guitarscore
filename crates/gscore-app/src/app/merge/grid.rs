@@ -14,6 +14,8 @@ const COLUMN_WIDTH: f32 = 30.0;
 const LABEL_WIDTH: f32 = 200.0;
 const CONFLICT: Color32 = Color32::from_rgb(0xE8, 0x54, 0x3D);
 const CONFLICT_ROW: Color32 = Color32::from_rgb(0xF2, 0x8B, 0x4B);
+/// A conflict that is decided.
+const DECIDED: Color32 = Color32::from_rgb(0x4F, 0xA8, 0x72);
 
 pub(super) fn default_height(song: &Song) -> f32 {
     let rows = song.track_count() as f32;
@@ -140,13 +142,19 @@ pub(super) fn show(
                 let bar_conflicts: Vec<_> = merge
                     .conflicts
                     .iter()
-                    .filter(|conflict| {
+                    .enumerate()
+                    .filter(|(_, conflict)| {
                         conflict.bar == Some(column)
                             && conflict.track.is_none_or(|track| track == row)
                     })
                     .collect();
-                if let Some(conflict) = bar_conflicts.first() {
-                    let cell_color = if conflict.track == Some(row) {
+                if let Some((_, conflict)) = bar_conflicts.first() {
+                    let decided = bar_conflicts
+                        .iter()
+                        .all(|(index, _)| merge.is_decided(*index));
+                    let cell_color = if decided {
+                        DECIDED
+                    } else if conflict.track == Some(row) {
                         CONFLICT_ROW
                     } else {
                         CONFLICT
@@ -200,13 +208,17 @@ pub(super) fn show(
             let left = matrix_left + column as f32 * COLUMN_WIDTH;
             let conflicts = merge.bar_conflicts(column);
             if conflicts > 0 {
+                let open = (0..merge.conflicts.len()).any(|index| {
+                    merge.conflicts.get(index).and_then(|c| c.bar) == Some(column)
+                        && !merge.is_decided(index)
+                });
                 painter.rect_filled(
                     Rect::from_min_max(
                         pos2(left + 2.0, rect.top() + 1.0),
                         pos2(left + COLUMN_WIDTH - 2.0, rect.top() + 5.0),
                     ),
                     1.0,
-                    CONFLICT,
+                    if open { CONFLICT } else { DECIDED },
                 );
             }
             painter.text(

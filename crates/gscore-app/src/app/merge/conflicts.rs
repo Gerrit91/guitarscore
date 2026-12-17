@@ -30,10 +30,14 @@ pub(super) fn show(
                 for (index, conflict) in merge.conflicts.iter().enumerate() {
                     let kind = kind_label(conflict.kind);
                     let place = place(song, conflict);
-                    let choice = merge.choices.get(index).copied().unwrap_or_default();
-                    let own = merge.own_covers(conflict);
-                    let taken = if own { "Own" } else { choice_label(choice) };
-                    let color = if own { tokens.accent } else { tokens.text_weak };
+                    let (taken, color) = if merge.own_covers(conflict) {
+                        ("Own", tokens.accent)
+                    } else {
+                        match merge.taken(index) {
+                            Some(choice) => (choice_label(choice), tokens.text_weak),
+                            None => ("Open", OPEN),
+                        }
+                    };
                     let right = [(taken.to_owned(), color)];
                     let label = format!("{kind} {place} {taken}");
                     let selected = merge.chosen == index;
@@ -51,6 +55,9 @@ pub(super) fn show(
             });
     });
 }
+
+/// The colour of a conflict still to decide.
+pub(super) const OPEN: egui::Color32 = egui::Color32::from_rgb(0xE6, 0xAE, 0x4B);
 
 /// The kind column's word.
 pub(super) fn kind_label(kind: ConflictKind) -> &'static str {

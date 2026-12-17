@@ -222,7 +222,7 @@ pub(super) fn show(
                     return;
                 };
                 let index = merge.chosen;
-                let choice = merge.choices.get(index).copied().unwrap_or_default();
+                let taken = merge.taken(index);
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(kind_label(conflict.kind)).size(18.0).strong());
                     ui.add_space(8.0);
@@ -257,7 +257,7 @@ pub(super) fn show(
                             ui.label("The music font could not be loaded.");
                         }
                     }
-                } else if let Some(side) = values(ui, &conflict, choice, index) {
+                } else if let Some(side) = values(ui, &conflict, taken, index) {
                     actions.push(MergeAction::Choose {
                         conflict: index,
                         choice: side,
@@ -447,8 +447,7 @@ fn side_check(
     }
     let index = merge.chosen;
     let conflict = merge.conflicts.get(index)?;
-    let taken = !merge.own_covers(conflict)
-        && merge.choices.get(index).copied().unwrap_or_default() == side;
+    let taken = merge.taken(index) == Some(side);
     let mut ticked = taken;
     let response = ui
         .checkbox(&mut ticked, title)
@@ -479,8 +478,7 @@ fn sides(
         in_bar
             .iter()
             .map(|&(index, conflict)| {
-                let taken = !merge.own_covers(conflict)
-                    && merge.choices.get(index).copied().unwrap_or_default() == side;
+                let taken = merge.taken(index) == Some(side);
                 let (color, fill, edge, width) = if taken {
                     (tokens.accent, 0.16, 1.0, 2.0)
                 } else {
@@ -555,7 +553,7 @@ fn sides(
 fn values(
     ui: &mut egui::Ui,
     conflict: &MergeConflict,
-    choice: Choice,
+    taken: Option<Choice>,
     index: usize,
 ) -> Option<Choice> {
     let tokens = style::tokens(ui);
@@ -573,7 +571,7 @@ fn values(
         .spacing([16.0, 6.0])
         .show(ui, |ui| {
             for (side, value) in [(Choice::Mine, mine), (Choice::Theirs, theirs)] {
-                let mut ticked = side == choice;
+                let mut ticked = taken == Some(side);
                 let response = ui
                     .checkbox(&mut ticked, choice_label(side))
                     .on_hover_text("Keep this side's value in the result");
@@ -585,11 +583,11 @@ fn values(
                 ui.ctx().accesskit_node_builder(response.id, |node| {
                     node.set_label(label.as_str());
                 });
-                if response.clicked() && side != choice {
+                if response.clicked() && taken != Some(side) {
                     clicked = Some(side);
                 }
                 let value = RichText::new(unquoted(value));
-                ui.label(if side == choice {
+                ui.label(if taken == Some(side) {
                     value.color(tokens.accent).strong()
                 } else {
                     value

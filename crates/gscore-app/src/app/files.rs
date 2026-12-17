@@ -513,6 +513,19 @@ impl GuitarScoreApp {
             self.closing_window = false;
             return;
         }
+        // A merge is saved once every conflict is decided.
+        if let Some(open) = tab
+            .merge
+            .as_deref()
+            .map(super::merge::MergeTab::open_count)
+            .filter(|&open| open > 0)
+        {
+            self.status = Some(format!(
+                "Decide every conflict before saving the merge: {open} still open"
+            ));
+            self.closing_window = false;
+            return;
+        }
         if self.saving_tab.is_some() {
             self.status =
                 Some("Another save is still running; try again when it is done".to_owned());
@@ -1032,13 +1045,29 @@ impl GuitarScoreApp {
                             self.saving_tab.take().and_then(|id| self.tab_index(id))
                             && let Some(tab) = self.tabs.get_mut(index)
                         {
-                            tab.document.mark_saved(path, revision);
+                            tab.document.mark_saved(path.clone(), revision);
                             tab.disk = disk;
                         }
+                        // A conflict merged for version control still has to be marked
+                        // resolved there: that step is the person's.
+                        let resolve = self
+                            .tabs
+                            .iter()
+                            .find(|tab| tab.document.path() == path)
+                            .and_then(|tab| tab.merge.as_deref())
+                            .filter(|merge| merge.from_tool)
+                            .map(|_| {
+                                let name = crate::tasks::file_label(&path);
+                                format!(
+                                    ". Now mark it resolved: svn resolve --accept=working \
+                                     {name}, or git add {name}"
+                                )
+                            })
+                            .unwrap_or_default();
                         self.status = Some(if self.auto_saving.saving.take().is_some() {
                             format!("{message} automatically")
                         } else {
-                            message
+                            format!("{message}{resolve}")
                         });
                         if let Some(then) = self.after_save.take() {
                             self.go_on(then, ctx);

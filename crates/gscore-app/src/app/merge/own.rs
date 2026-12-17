@@ -156,12 +156,13 @@ impl MergeTab {
         if !(save && changed) {
             return None;
         }
+        self.checkpoint();
         self.own.retain(|own| own.key != editing.key);
         self.own.push(OwnBar {
             key: editing.key,
             music,
         });
-        self.remerge(document, self.choices.clone())
+        self.remerge(document)
     }
 }
 

@@ -32,14 +32,35 @@ pub(super) enum MergeAction {
     /// Choose a row of the conflicts table.
     Select(usize),
     /// The next (`true`) or previous row; `wrap` goes round at the ends (F8).
-    Step { forward: bool, wrap: bool },
+    Step {
+        forward: bool,
+        wrap: bool,
+    },
     /// Decide one conflict.
-    Choose { conflict: usize, choice: Choice },
+    Choose {
+        conflict: usize,
+        choice: Choice,
+    },
     /// Decide every conflict of the shown bar and track the same way.
     TakeBar(Choice),
+    /// Decide every conflict still open the same way.
+    TakeRest(Choice),
+    /// Take back the last decision (or own version), or do it again.
+    Undo,
+    Redo,
     /// Edit the chosen conflict's bar (one track) for an own version.
     Edit,
 }
+
+/// The person's part of a merge state, for Undo and Redo.
+#[derive(Debug, Clone)]
+struct Snapshot {
+    decisions: Vec<(String, Choice)>,
+    own: Vec<own::OwnBar>,
+}
+
+/// How many steps Undo goes back at most.
+const HISTORY: usize = 500;
 
 /// One merge tab's state: the three source songs, every conflict and choice, and the
 /// output path.
@@ -54,8 +75,18 @@ pub(super) struct MergeTab {
     pub(super) labels: (String, String),
     /// Merged without the original version: every difference is a conflict.
     pub(super) two_way: bool,
-    /// Choices for all conflicts: first the model conflicts, then the sound conflicts.
+    /// Started by version control (`--merge`, `--merge-tool`): after a save, the file
+    /// still has to be marked resolved there.
+    pub(super) from_tool: bool,
+    /// The side each conflict has in the result, by position: first the model conflicts,
+    /// then the sound conflicts. Mine stands in for a conflict not decided yet.
     pub(super) choices: Vec<Choice>,
+    /// The person's decisions, each under its conflict's key ([`MergeTab::key`]), so a
+    /// decision stays with its conflict when other choices add or remove bars.
+    decisions: Vec<(String, Choice)>,
+    /// Earlier states of the decisions and own versions (Undo), and undone ones (Redo).
+    history: Vec<Snapshot>,
+    future: Vec<Snapshot>,
     pub(super) model_conflicts: usize,
     pub(super) sound_conflicts: usize,
     pub(super) conflicts: Vec<MergeConflict>,
@@ -107,7 +138,11 @@ impl MergeTab {
             name: loaded.name,
             labels: loaded.labels,
             two_way: loaded.two_way,
+            from_tool: loaded.output_chosen,
             choices: vec![Choice::Mine; total],
+            decisions: Vec::new(),
+            history: Vec::new(),
+            future: Vec::new(),
             model_conflicts: loaded.model_conflicts.len(),
             sound_conflicts: loaded.sound_conflicts.len(),
             conflicts,
@@ -135,10 +170,6 @@ impl MergeTab {
         format!("Merge: {}", self.name)
     }
 
-    pub(super) fn conflict_count(&self) -> usize {
-        self.conflicts.len()
-    }
-
     pub(super) fn bar_conflicts(&self, bar: usize) -> usize {
         self.conflicts
             .iter()
@@ -147,14 +178,125 @@ impl MergeTab {
     }
 
     pub(super) fn summary(&self) -> String {
-        match (self.conflicts.len(), self.two_way) {
-            (0, false) => "No conflicts: both sides' changes were merged".to_owned(),
-            (0, true) => "The two songs are the same".to_owned(),
-            (1, false) => "1 conflict: choose mine or theirs".to_owned(),
-            (1, true) => "1 difference: choose mine or theirs".to_owned(),
-            (count, false) => format!("{count} conflicts: choose mine or theirs for each"),
-            (count, true) => format!("{count} differences: choose mine or theirs for each"),
+        let what = if self.two_way {
+            "difference"
+        } else {
+            "conflict"
+        };
+        let open = self.open_count();
+        match (self.conflicts.len(), open) {
+            (0, _) if self.two_way => "The two songs are the same".to_owned(),
+            (0, _) => "No conflicts: both sides' changes were merged".to_owned(),
+            (1, 0) => format!("The {what} is decided: ready to save"),
+            (count, 0) => format!("All {count} {what}s decided: ready to save"),
+            (1, _) => format!("1 {what} to decide"),
+            (count, open) if open == count => format!("{count} {what}s to decide"),
+            (count, open) => format!("{open} of {count} {what}s still to decide"),
         }
+    }
+
+    /// The key a decision of conflict `index` is kept under: for song fields and bar or
+    /// track structure (listed first, as many whatever is chosen) its place in the list;
+    /// for the rest, the bar and track it is in on mine and theirs and what it is about.
+    fn key(&self, index: usize) -> String {
+        let Some(conflict) = self.conflicts.get(index) else {
+            return format!("#{index}");
+        };
+        use gscore_model::ConflictKind as Kind;
+        if matches!(
+            conflict.kind,
+            Kind::SongField | Kind::TrackStructure | Kind::BarStructure
+        ) {
+            return format!("#{index}");
+        }
+        let bar = conflict
+            .bar
+            .and_then(|bar| self.bar_origins.get(bar))
+            .map(|origin| (origin.mine, origin.theirs));
+        let track = conflict
+            .track
+            .and_then(|track| self.track_origins.get(track))
+            .map(|origin| (origin.mine, origin.theirs));
+        let what = if conflict.bar.is_some() || conflict.track.is_some() {
+            conflict
+                .location
+                .rsplit_once(": ")
+                .map_or("", |(_, what)| what)
+        } else {
+            conflict.location.as_str()
+        };
+        format!(
+            "{:?}|{bar:?}|{track:?}|{:?}|{:?}|{what}",
+            conflict.kind, conflict.voice, conflict.beat
+        )
+    }
+
+    /// The decision for conflict `index`, if the person made one.
+    fn decision(&self, index: usize) -> Option<Choice> {
+        let key = self.key(index);
+        self.decisions
+            .iter()
+            .find(|(decided, _)| *decided == key)
+            .map(|(_, choice)| *choice)
+    }
+
+    /// Whether conflict `index` is decided: a side taken or an own version written.
+    pub(super) fn is_decided(&self, index: usize) -> bool {
+        self.decision(index).is_some()
+            || self
+                .conflicts
+                .get(index)
+                .is_some_and(|conflict| self.own_covers(conflict))
+    }
+
+    /// The side conflict `index` was decided for (not for an own version).
+    pub(super) fn taken(&self, index: usize) -> Option<Choice> {
+        let conflict = self.conflicts.get(index)?;
+        if self.own_covers(conflict) {
+            return None;
+        }
+        self.decision(index)
+    }
+
+    /// How many conflicts are still to decide.
+    pub(super) fn open_count(&self) -> usize {
+        (0..self.conflicts.len())
+            .filter(|&index| !self.is_decided(index))
+            .count()
+    }
+
+    /// Decides conflict `index` for `choice`.
+    fn decide(&mut self, index: usize, choice: Choice) {
+        let key = self.key(index);
+        match self
+            .decisions
+            .iter_mut()
+            .find(|(decided, _)| *decided == key)
+        {
+            Some(slot) => slot.1 = choice,
+            None => self.decisions.push((key, choice)),
+        }
+    }
+
+    /// Keeps the current decisions and own versions for Undo (before a change).
+    fn checkpoint(&mut self) {
+        self.history.push(Snapshot {
+            decisions: self.decisions.clone(),
+            own: self.own.clone(),
+        });
+        if self.history.len() > HISTORY {
+            let _ = self.history.remove(0);
+        }
+        self.future.clear();
+    }
+
+    /// Whether Undo and Redo have a step.
+    pub(super) fn can_undo(&self) -> bool {
+        !self.history.is_empty()
+    }
+
+    pub(super) fn can_redo(&self) -> bool {
+        !self.future.is_empty()
     }
 
     /// The song of `old`er base, mine (`Some(true)`) or theirs.
@@ -242,26 +384,62 @@ impl MergeTab {
         ))
     }
 
-    /// Merges again with `candidate` choices; on success they become the tab's.
-    fn remerge(&mut self, document: &mut Document, candidate: Vec<Choice>) -> Option<String> {
-        match self.recompute(&candidate) {
-            Ok((song, conflicts, model_count, sound_count, bars, tracks)) => {
-                self.choices = candidate;
-                self.conflicts = conflicts;
-                self.model_conflicts = model_count;
-                self.sound_conflicts = sound_count;
-                self.bar_origins = bars;
-                self.track_origins = tracks;
-                self.revision = self.revision.wrapping_add(1);
-                self.preview = None;
-                self.chosen = self.chosen.min(self.conflicts.len().saturating_sub(1));
-                let mut song = song;
-                let failed = self.write_own(&mut song);
-                document.replace_read_only_song(song);
-                failed
+    /// Every conflict's side from the decisions (mine for one not decided).
+    fn derived_choices(&self) -> Vec<Choice> {
+        (0..self.conflicts.len())
+            .map(|index| self.decision(index).unwrap_or_default())
+            .collect()
+    }
+
+    /// Merges again with the decisions. A decision can add or remove conflicts (a bar
+    /// kept or dropped), so this repeats until the conflicts stay the same. On failure
+    /// the previous state is kept and the message returned.
+    fn remerge(&mut self, document: &mut Document) -> Option<String> {
+        let previous = (
+            self.conflicts.clone(),
+            self.model_conflicts,
+            self.sound_conflicts,
+            self.bar_origins.clone(),
+            self.track_origins.clone(),
+        );
+        let mut song = None;
+        for _ in 0..6 {
+            let candidate = self.derived_choices();
+            let (merged, conflicts, model_count, sound_count, bars, tracks) =
+                match self.recompute(&candidate) {
+                    Ok(result) => result,
+                    Err(error) => {
+                        (
+                            self.conflicts,
+                            self.model_conflicts,
+                            self.sound_conflicts,
+                            self.bar_origins,
+                            self.track_origins,
+                        ) = previous;
+                        return Some(error);
+                    }
+                };
+            let keys: Vec<String> = (0..self.conflicts.len()).map(|i| self.key(i)).collect();
+            self.conflicts = conflicts;
+            self.model_conflicts = model_count;
+            self.sound_conflicts = sound_count;
+            self.bar_origins = bars;
+            self.track_origins = tracks;
+            let stable = keys.len() == self.conflicts.len()
+                && (0..self.conflicts.len()).all(|i| keys.get(i) == Some(&self.key(i)));
+            song = Some(merged);
+            if stable {
+                break;
             }
-            Err(error) => Some(error),
         }
+        self.choices = self.derived_choices();
+        self.revision = self.revision.wrapping_add(1);
+        self.preview = None;
+        self.chosen = self.chosen.min(self.conflicts.len().saturating_sub(1));
+        let mut song = song?;
+        let failed = self.write_own(&mut song);
+        document.replace_read_only_song(song);
+        failed
     }
 
     /// Applies an action; returns a message on failure (the previous state is kept).
@@ -312,13 +490,11 @@ impl MergeTab {
                 None
             }
             MergeAction::Choose { conflict, choice } => {
-                if conflict >= self.choices.len() {
+                if conflict >= self.conflicts.len() {
                     return None;
                 }
-                let mut candidate = self.choices.clone();
-                if let Some(slot) = candidate.get_mut(conflict) {
-                    *slot = choice;
-                }
+                self.checkpoint();
+                self.decide(conflict, choice);
                 // Taking a side drops an own version of that bar.
                 if let Some((Some(bar), Some(track))) = self
                     .conflicts
@@ -328,25 +504,53 @@ impl MergeTab {
                     self.drop_own(bar, track);
                 }
                 self.chosen = conflict;
-                self.remerge(document, candidate)
+                self.remerge(document)
             }
             MergeAction::TakeBar(choice) => {
                 let (bar, track) = (self.selected_bar, self.selected_track);
-                let mut candidate = self.choices.clone();
-                let mut any = false;
-                for (index, conflict) in self.conflicts.iter().enumerate() {
-                    if conflict.bar == Some(bar) && conflict.track.is_none_or(|row| row == track) {
-                        if let Some(slot) = candidate.get_mut(index) {
-                            *slot = choice;
-                        }
-                        any = true;
-                    }
-                }
-                if !any {
+                let in_bar: Vec<usize> = (0..self.conflicts.len())
+                    .filter(|&index| {
+                        self.conflicts.get(index).is_some_and(|conflict| {
+                            conflict.bar == Some(bar)
+                                && conflict.track.is_none_or(|row| row == track)
+                        })
+                    })
+                    .collect();
+                if in_bar.is_empty() {
                     return None;
                 }
+                self.checkpoint();
+                for index in in_bar {
+                    self.decide(index, choice);
+                }
                 self.drop_own(bar, track);
-                self.remerge(document, candidate)
+                self.remerge(document)
+            }
+            MergeAction::TakeRest(choice) => {
+                let open: Vec<usize> = (0..self.conflicts.len())
+                    .filter(|&index| !self.is_decided(index))
+                    .collect();
+                if open.is_empty() {
+                    return None;
+                }
+                self.checkpoint();
+                for index in open {
+                    self.decide(index, choice);
+                }
+                self.remerge(document)
+            }
+            MergeAction::Undo | MergeAction::Redo => {
+                let (from, to) = if action == MergeAction::Undo {
+                    (&mut self.history, &mut self.future)
+                } else {
+                    (&mut self.future, &mut self.history)
+                };
+                let snapshot = from.pop()?;
+                to.push(Snapshot {
+                    decisions: std::mem::replace(&mut self.decisions, snapshot.decisions),
+                    own: std::mem::replace(&mut self.own, snapshot.own),
+                });
+                self.remerge(document)
             }
             MergeAction::Edit => self.begin_edit(document),
         }
@@ -408,6 +612,9 @@ impl GuitarScoreApp {
             chosen: merge.chosen,
             grid_scroll: merge.grid_scroll.get(),
             editing: merge.is_editing(),
+            decided: (0..merge.conflicts.len())
+                .map(|index| merge.is_decided(index))
+                .collect(),
             own: merge
                 .conflicts
                 .iter()
@@ -420,6 +627,8 @@ impl GuitarScoreApp {
     /// the chosen conflict in the centre and the merged song's grid at the bottom.
     pub(super) fn merge_ui(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let key_save = super::toolbar::menu_shortcut(&self.keymap, gscore_edit::ActionId::Save);
+        let key_undo = super::toolbar::menu_shortcut(&self.keymap, gscore_edit::ActionId::Undo);
+        let key_redo = super::toolbar::menu_shortcut(&self.keymap, gscore_edit::ActionId::Redo);
         let palette = self
             .view
             .theme
@@ -459,6 +668,31 @@ impl GuitarScoreApp {
                         {
                             merge.grid_shown = !merge.grid_shown;
                         }
+                        ui.add_space(6.0);
+                        ui.add_enabled_ui(merge.can_undo(), |ui| {
+                            if icons::button(
+                                ui,
+                                Icon::Undo,
+                                "Undo",
+                                &format!("Take back the last decision ({key_undo})"),
+                            )
+                            .clicked()
+                            {
+                                actions.push(MergeAction::Undo);
+                            }
+                        });
+                        ui.add_enabled_ui(merge.can_redo(), |ui| {
+                            if icons::button(
+                                ui,
+                                Icon::Redo,
+                                "Redo",
+                                &format!("Make the decision again ({key_redo})"),
+                            )
+                            .clicked()
+                            {
+                                actions.push(MergeAction::Redo);
+                            }
+                        });
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             let hover = if document.merge_output_chosen() {
                                 format!(
@@ -468,9 +702,16 @@ impl GuitarScoreApp {
                             } else {
                                 "Choose where to save the merged song".to_owned()
                             };
+                            let open = merge.open_count();
                             if ui
-                                .add(egui::Button::new("Save merged file").shortcut_text(&key_save))
+                                .add_enabled(
+                                    open == 0,
+                                    egui::Button::new("Save merged file").shortcut_text(&key_save),
+                                )
                                 .on_hover_text(hover)
+                                .on_disabled_hover_text(format!(
+                                    "Decide every conflict first: {open} still open"
+                                ))
                                 .clicked()
                             {
                                 do_save = true;
@@ -478,13 +719,27 @@ impl GuitarScoreApp {
                         });
                     });
                     ui.horizontal(|ui| {
-                        let count = merge.conflict_count();
-                        let color = if count == 0 {
+                        let open = merge.open_count();
+                        let color = if open == 0 {
                             Color32::from_rgb(0x63, 0xC2, 0x86)
                         } else {
-                            Color32::from_rgb(0xE6, 0xAE, 0x4B)
+                            conflicts::OPEN
                         };
                         ui.label(RichText::new(merge.summary()).color(color));
+                        if open > 0 {
+                            ui.add_space(6.0);
+                            for side in [Choice::Mine, Choice::Theirs] {
+                                let text =
+                                    format!("{} for the rest", conflicts::choice_label(side));
+                                if ui
+                                    .small_button(text)
+                                    .on_hover_text("Decide every conflict still open this way")
+                                    .clicked()
+                                {
+                                    actions.push(MergeAction::TakeRest(side));
+                                }
+                            }
+                        }
                         ui.add_space(10.0);
                         let (mine, theirs) = &merge.labels;
                         let sides = if merge.two_way {
@@ -718,6 +973,8 @@ pub struct MergeInfo {
     pub grid_scroll: f32,
     /// Whether a bar is being edited for an own version.
     pub editing: bool,
+    /// For each conflict, whether it is decided (a side taken or an own version).
+    pub decided: Vec<bool>,
     /// For each conflict, whether an own version decides it.
     pub own: Vec<bool>,
 }

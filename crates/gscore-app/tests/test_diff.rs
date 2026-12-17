@@ -826,3 +826,65 @@ fn the_play_buttons_play_each_sides_shown_bars() {
     settle(&mut harness);
     std::fs::remove_dir_all(dir).ok();
 }
+
+#[test]
+fn a_decision_stays_with_its_conflict_when_a_bar_is_taken_before_it() {
+    // Two versions: theirs (old) has an extra bar 2; bar 5 differs in both.
+    let dir = temp_dir("merge-keys");
+    let old_path = dir.join("old.gp");
+    let new_path = dir.join("new.gp");
+    let base = load(&testdata("basic/ornaments.gp"));
+    let mut mine = base.clone();
+    set_fret(&mut mine, 4, 5);
+    write_song(&new_path, &mine);
+    let mut theirs = base.clone();
+    set_fret(&mut theirs, 4, 7);
+    let _ = theirs.insert_measure(MeasureIndex::new(1)).unwrap();
+    write_song(&old_path, &theirs);
+    let mut harness = plain_diff_harness(old_path, new_path);
+    let ctx = harness.ctx.clone();
+    harness.state_mut().merge_diff(None, &ctx);
+    wait_until_idle(&mut harness);
+    let info = harness.state().merge_info().unwrap();
+    let kinds: Vec<_> = info.conflicts.iter().map(|c| c.kind).collect();
+    let beat = info
+        .conflicts
+        .iter()
+        .position(|c| c.kind == gscore_model::ConflictKind::Beat)
+        .unwrap_or_else(|| panic!("a beat conflict: {kinds:?}"));
+    let bar = info
+        .conflicts
+        .iter()
+        .position(|c| c.kind == gscore_model::ConflictKind::BarStructure)
+        .unwrap_or_else(|| panic!("a bar conflict: {kinds:?}"));
+    // Theirs for the beat in bar 5, then theirs' extra bar: bar 5 becomes bar 6 and keeps
+    // its decision.
+    let go_to = |harness: &mut Harness<'static, GuitarScoreApp>, row: usize| {
+        while harness.state().merge_info().unwrap().chosen != row {
+            harness.key_press(egui::Key::F8);
+            harness.run();
+        }
+    };
+    go_to(&mut harness, beat);
+    harness.key_press(egui::Key::ArrowRight);
+    harness.run();
+    assert!(harness.state().merge_info().unwrap().decided[beat]);
+    go_to(&mut harness, bar);
+    harness.key_press(egui::Key::ArrowRight);
+    harness.run();
+    let info = harness.state().merge_info().unwrap();
+    let beat_now = info
+        .conflicts
+        .iter()
+        .position(|c| c.kind == gscore_model::ConflictKind::Beat)
+        .unwrap();
+    assert_eq!(
+        info.conflicts[beat_now].bar,
+        Some(5),
+        "bar 5 moved to bar 6"
+    );
+    assert!(info.decided[beat_now], "{:#?}", info);
+    assert_eq!(info.choices[beat_now], gscore_model::Choice::Theirs);
+    assert!(plays_fret(harness.state().document().unwrap().song(), 5, 7));
+    std::fs::remove_dir_all(dir).ok();
+}

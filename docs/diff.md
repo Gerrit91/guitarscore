@@ -427,7 +427,22 @@ kept: changes to its tempo or time signature are not. Closing the tab or quittin
 an edit keeps the edit, then asks about the merge as usual.
 
 The header switches the staves shown (as in the diff) and the small grid of the merged
-song at the bottom (bars with conflicts marked). A choice re-merges at once. **Save merged file** (or Ctrl+S) writes the result to the merge
+song at the bottom (bars with conflicts marked: orange while open, green once decided).
+A choice re-merges at once.
+
+Every conflict starts **open** ("Open" in the table; the result shows mine there until
+it is decided). **Save merged file** stays disabled until each one is decided: a side
+taken or an own version written. **Mine for the rest** / **Theirs for the rest** in the
+header decide every open one at once. **Undo** and **Redo** (the app's keys for them,
+also as buttons in the header) take back decisions and own versions one at a time. A
+decision belongs to its conflict, not to its place in the list: taking or dropping a bar
+before it keeps it.
+
+After saving a merge started by version control (`--merge`, `--merge-tool`), the status
+line reminds you to mark the file resolved there (`svn resolve --accept=working` or
+`git add`); the app does not run either.
+
+**Save merged file** (or Ctrl+S) writes the result to the merge
 output path like any save in the app (in the background, read back and checked; a `.bak`
 only of a file another program wrote last). Until it is saved, and again after each new
 choice, the tab counts as unsaved: closing it or quitting asks first. The normal editing

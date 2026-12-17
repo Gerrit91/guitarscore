@@ -266,7 +266,18 @@ fn closing_an_unsaved_merge_asks_first() {
     harness.run();
     assert_eq!(harness.state().tab_count(), 1);
 
-    // Saved, it closes without a question ...
+    // Save waits until the conflict is decided ...
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::S);
+    wait_until_idle(&mut harness);
+    assert!(
+        harness.state().document().unwrap().is_dirty(),
+        "not saved yet"
+    );
+    assert_eq!(harness.state().merge_info().unwrap().decided, [false]);
+    harness.get_by_label_contains("Mine for conflict 0").click();
+    harness.run();
+    assert_eq!(harness.state().merge_info().unwrap().decided, [true]);
+    // ... and once saved, it closes without a question ...
     harness.get_by_label_contains("Save merged file").click();
     wait_until_idle(&mut harness);
     assert!(!harness.state().document().unwrap().is_dirty());
@@ -509,5 +520,48 @@ fn editing_a_bar_matches_its_snapshot() {
     harness.run();
     wait_until_idle(&mut harness);
     harness.snapshot("merge_edit");
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn conflicts_start_open_and_decisions_can_be_undone() {
+    // Two conflicting bars: bar 1 and bar 3.
+    let (base, mine, theirs, out, dir) = merge_files("decide", true);
+    let mut mine_song = load(&mine);
+    edit_fret(&mut mine_song, 2, 4);
+    write_song(&mine, &mine_song);
+    let mut theirs_song = load(&theirs);
+    edit_fret(&mut theirs_song, 2, 8);
+    write_song(&theirs, &theirs_song);
+    let mut harness = merge_harness(base, mine, theirs, out);
+    let decided =
+        |harness: &Harness<'static, GuitarScoreApp>| harness.state().merge_info().unwrap().decided;
+    assert_eq!(decided(&harness), [false, false]);
+    harness.get_by_label("2 conflicts to decide");
+
+    // The first taken from theirs, the rest from mine.
+    harness.key_press(egui::Key::ArrowRight);
+    harness.run();
+    assert_eq!(decided(&harness), [true, false]);
+    harness.get_by_label("Mine for the rest").click();
+    harness.run();
+    let info = harness.state().merge_info().unwrap();
+    assert_eq!(info.decided, [true, true]);
+    assert_eq!(info.choices, [Choice::Theirs, Choice::Mine]);
+    harness.get_by_label("All 2 conflicts decided: ready to save");
+
+    // Undo goes back a decision at a time; Redo does it again.
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+    harness.run();
+    assert_eq!(decided(&harness), [true, false]);
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+    harness.run();
+    assert_eq!(decided(&harness), [false, false]);
+    assert!(has_fret(harness.state().document().unwrap().song(), 0, 5));
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Y);
+    harness.run();
+    let info = harness.state().merge_info().unwrap();
+    assert_eq!(info.decided, [true, false]);
+    assert!(has_fret(harness.state().document().unwrap().song(), 0, 9));
     std::fs::remove_dir_all(dir).ok();
 }
