@@ -135,18 +135,47 @@ fn conflicts_rows(
     });
 }
 
-/// Rows of one side's text under its side label.
-fn push_value_rows(ui: &mut egui::Ui, row: &mut usize, side: Choice, text: &str, color: Color32) {
-    for line in text.lines() {
-        let label = format!("{} {line}", choice_label(side));
-        change_table::detail_row(ui, *row, choice_label(side), line, color, &label);
-        *row = row.saturating_add(1);
+/// The lines of `own` not matched by a line of `other` (one-for-one, in order): what one
+/// side's value has instead of the other's.
+fn changed_lines<'a>(own: &'a str, other: &str) -> Vec<&'a str> {
+    let mut remaining: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
+    for line in other.lines() {
+        let count = remaining.get(line).copied().unwrap_or(0);
+        remaining.insert(line, count.saturating_add(1));
+    }
+    let mut changed = Vec::new();
+    for line in own.lines() {
+        match remaining.get_mut(line) {
+            Some(count) if *count > 0 => *count = count.saturating_sub(1),
+            _ => changed.push(line),
+        }
+    }
+    changed
+}
+
+/// Rows of the lines that differ between the two sides' full values (not every unchanged
+/// line of nested settings or stored Guitar Pro data).
+fn push_value_rows(
+    ui: &mut egui::Ui,
+    row: &mut usize,
+    (mine, theirs): &(String, String),
+    color: Color32,
+) {
+    for (side, own, other) in [
+        (Choice::Mine, mine.as_str(), theirs.as_str()),
+        (Choice::Theirs, theirs.as_str(), mine.as_str()),
+    ] {
+        for line in changed_lines(own, other) {
+            let label = format!("{} {line}", choice_label(side));
+            change_table::detail_row(ui, *row, choice_label(side), line, color, &label);
+            *row = row.saturating_add(1);
+        }
     }
 }
 
 /// Under an unfolded conflict, as table rows: what each side changed in its bar (in a
 /// two-way merge, how theirs differs from mine), or, where the bar's notes do not show it
-/// (a song or track value, a line break), each side's value.
+/// (a song or track value, a line break), the lines in which the two sides' values differ.
 fn side_changes(ui: &mut egui::Ui, merge: &MergeTab, conflict: &MergeConflict) {
     ui.spacing_mut().item_spacing.y = 0.0;
     let tokens = style::tokens(ui);
@@ -156,6 +185,7 @@ fn side_changes(ui: &mut egui::Ui, merge: &MergeTab, conflict: &MergeConflict) {
         &[Choice::Mine, Choice::Theirs]
     };
     let mut row = 0_usize;
+    let mut values_shown = false;
     for &side in sides {
         let lines = if conflict.bar.is_some() && !is_lyrics_conflict(conflict) {
             super::bar_view::side_lines(merge, conflict, side)
@@ -180,13 +210,12 @@ fn side_changes(ui: &mut egui::Ui, merge: &MergeTab, conflict: &MergeConflict) {
             Choice::Theirs => theirs,
         });
         match value {
-            Some(_) if merge.two_way => {
-                if let Some((mine, theirs)) = conflict.values.as_ref() {
-                    push_value_rows(ui, &mut row, Choice::Mine, mine, tokens.text_weak);
-                    push_value_rows(ui, &mut row, Choice::Theirs, theirs, tokens.text_weak);
+            Some(_) => {
+                if !values_shown && let Some(values) = conflict.values.as_ref() {
+                    push_value_rows(ui, &mut row, values, tokens.text);
                 }
+                values_shown = true;
             }
-            Some(value) => push_value_rows(ui, &mut row, side, value, tokens.text_weak),
             None if conflict.bar.is_some() => {
                 let label = format!("{} No change in this bar", choice_label(side));
                 change_table::detail_row(
@@ -341,4 +370,22 @@ fn capitalized(text: &str) -> String {
     chars.next().map_or_else(String::new, |first| {
         first.to_uppercase().chain(chars).collect()
     })
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::changed_lines;
+
+    #[test]
+    fn value_rows_list_only_the_lines_that_differ() {
+        let mine = "Sounds\n  Sound\n    Name: Drum Kit\n    Label: Drum Kit\n    Pickups\n      Volumes: 1 1";
+        let theirs = "Sounds\n  Sound\n    Name: Drum Kit\n    Label: 000 Drum Kit\n    Pickups\n      Volumes: 1 1";
+        assert_eq!(changed_lines(mine, theirs), ["    Label: Drum Kit"]);
+        assert_eq!(changed_lines(theirs, mine), ["    Label: 000 Drum Kit"]);
+        // Duplicate lines are matched one for one, in order.
+        assert_eq!(changed_lines("A\nB\nB", "A\nB"), ["B"]);
+        assert!(changed_lines("A\nB", "A\nB").is_empty());
+    }
 }

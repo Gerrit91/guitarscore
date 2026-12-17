@@ -995,7 +995,7 @@ fn side_section(
                     ),
                 )
             };
-            clicked.play = icons::boxed_button(ui, icon, &text, &tip).clicked();
+            clicked.play = icons::boxed_button(ui, icon, &text, &tip, playing).clicked();
             clicked.band = icons::band_toggle(
                 ui,
                 symbols,

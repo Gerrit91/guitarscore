@@ -11442,9 +11442,10 @@ keeps title, artist and notices through a GP7 save.
 ## 2026-12-17: preview contrast, bar numbers, merge cursor, click to seek
 
 - The preview's Play/Stop and "With band" icons sit in ordinary filled button boxes with
-  the normal text colour (lighter and outlined while "With band" is on), so they stand out
-  on the canvas without using the accent blue; unchecked checkboxes in the merge rows have
-  a lighter fill and a visible outline (`style::check_box`).
+  the normal text colour and a little more padding than the compact toolbar buttons, and
+  turn accent blue with a white icon while playing / when "With band" is on, like the
+  chosen notation switches; unchecked checkboxes in the merge rows have a lighter fill and
+  a visible outline (`style::check_box`).
 - Diff previews number their bars as each version does (new `LayoutOptions::measure_number_offset`,
   set from the range start in `range_layout`); missing-bar context now shows two bars either
   side of the gap on that side too, matching the two either side of a selected bar.
@@ -11452,3 +11453,11 @@ keeps title, artist and notices through a GP7 save.
   preview in the diff or merge view seeks the excerpt there (`Playback::seek_preview`,
   `bar_preview::Spot` / `spot_tick`); tests for tick mapping and excerpt numbering; snapshots
   regenerated.
+
+## 2026-12-17: unfolded value conflicts list only the differing lines
+
+- Under an unfolded conflict with full side-by-side values (stored Guitar Pro data, nested
+  settings, lyrics), the detail rows no longer list every line of both sides; `changed_lines`
+  matches identical lines one for one and shows only the lines each side has instead of the
+  other's, so a drum-sound `<Label>` change is two rows, not the whole `<Sounds>` tree.
+  Test: `value_rows_list_only_the_lines_that_differ`.

@@ -171,6 +171,12 @@ pub(crate) enum Icon {
 
 /// The size of the compact icon buttons in the panels and the toolbar.
 pub(crate) const BUTTON: Vec2 = vec2(26.0, 22.0);
+/// The size and inner padding of the previews' own boxed buttons: roomier than the
+/// toolbar's compact buttons.
+const PREVIEW_BUTTON: Vec2 = vec2(30.0, 26.0);
+const PREVIEW_PAD: f32 = 5.5;
+/// Space each extra instrument symbol adds to a "With band" button.
+const PREVIEW_SYMBOL_STEP: f32 = 11.0;
 /// How much the toolbar's icons are shrunk inside their button: less than the panels', so
 /// the drawing is a little larger without making the toolbar wider (a wider toolbar pushes
 /// the side groups into the player at narrow window sizes).
@@ -187,21 +193,31 @@ pub(crate) fn toolbar_button(ui: &mut egui::Ui, icon: Icon, label: &str, tip: &s
 }
 
 /// An icon button that always shows a button box (the ordinary control fill, lighter on
-/// hover), like an ordinary button in the app; for controls on the canvas previews.
-pub(crate) fn boxed_button(ui: &mut egui::Ui, icon: Icon, label: &str, tip: &str) -> Response {
-    let (rect, response) = ui.allocate_exact_size(BUTTON, Sense::click());
+/// hover), and is filled in the accent colour with its icon in the on-accent colour while
+/// `on`, like a chosen notation switch.
+pub(crate) fn boxed_button(
+    ui: &mut egui::Ui,
+    icon: Icon,
+    label: &str,
+    tip: &str,
+    on: bool,
+) -> Response {
+    let (rect, response) = ui.allocate_exact_size(PREVIEW_BUTTON, Sense::click());
     ui.ctx().accesskit_node_builder(response.id, |node| {
         node.set_label(label);
         node.set_role(egui::Role::Button);
     });
     let visuals = ui.style().interact(&response);
-    ui.painter().rect_filled(rect, 4.0, visuals.weak_bg_fill);
-    paint(
-        ui.painter(),
-        rect.shrink(TOOLBAR_SHRINK),
-        visuals.fg_stroke.color,
-        icon,
-    );
+    let tokens = crate::app::style::tokens(ui);
+    let enabled = ui.is_enabled();
+    let active = on && enabled;
+    let (fill, ink) = if active {
+        (tokens.accent, tokens.on_accent)
+    } else {
+        (visuals.weak_bg_fill, visuals.fg_stroke.color)
+    };
+    ui.painter().rect_filled(rect, 4.0, fill);
+    paint(ui.painter(), rect.shrink(PREVIEW_PAD), ink, icon);
     response.on_hover_text(tip)
 }
 
@@ -439,31 +455,23 @@ pub(crate) fn band_toggle(
 ) -> Response {
     let count = symbols.len().min(3);
     let shown = count.max(1);
-    let width = BUTTON.x + (shown.saturating_sub(1) as f32) * 9.0;
-    let (rect, response) = ui.allocate_exact_size(vec2(width, BUTTON.y), Sense::click());
+    let width = PREVIEW_BUTTON.x + (shown.saturating_sub(1) as f32) * PREVIEW_SYMBOL_STEP;
+    let (rect, response) = ui.allocate_exact_size(vec2(width, PREVIEW_BUTTON.y), Sense::click());
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, label));
     let visuals = ui.style().interact(&response);
     let enabled = ui.is_enabled();
     let tokens = crate::app::style::tokens(ui);
-    let fill = if on && enabled {
-        tokens.control_active
+    let active = on && enabled;
+    let (fill, ink) = if active {
+        (tokens.accent, tokens.on_accent)
     } else {
-        visuals.weak_bg_fill
+        (visuals.weak_bg_fill, visuals.fg_stroke.color)
     };
     ui.painter().rect_filled(rect, 4.0, fill);
-    if on && enabled {
-        ui.painter().rect_stroke(
-            rect,
-            4.0,
-            Stroke::new(1.0, tokens.text_weak),
-            egui::StrokeKind::Inside,
-        );
-    }
-    let ink = visuals.fg_stroke.color;
+    let inner = rect.shrink(PREVIEW_PAD);
     if count == 0 {
-        paint(ui.painter(), rect.shrink(TOOLBAR_SHRINK), ink, Icon::Band);
+        paint(ui.painter(), inner, ink, Icon::Band);
     } else {
-        let inner = rect.shrink2(vec2(3.0, 3.5));
         let cell = inner.width() / shown as f32;
         for (index, symbol) in symbols.iter().take(3).enumerate() {
             let left = inner.left() + index as f32 * cell;

@@ -420,8 +420,9 @@ The desktop app opens a merge tab. The right panel is a table of the conflicts (
 where, the side taken), styled like the diff's Changes table: Up/Down just move the
 selection between rows (the table does not otherwise change), F8 and Shift+F8 go to the
 next and previous conflict. A conflict row's fold arrow at its left opens its details
-beneath it, one row per change or value; **Space** opens or closes the chosen row's
-details too. The centre shows the chosen conflict:
+beneath it, one row per change; for a value conflict (stored Guitar Pro data, a nested
+setting, lyrics) it lists only the lines each side has that the other does not.
+**Space** opens or closes the chosen row's details too. The centre shows the chosen conflict:
 
 - **A conflict in a bar:** the bar as mine and theirs have it, side by side with a bar
   of context either side, every conflict of the bar framed (the side taken solid in the

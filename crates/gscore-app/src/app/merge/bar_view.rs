@@ -168,7 +168,7 @@ fn play_button(ui: &mut egui::Ui, merge: &MergeTab, heard: Heard, actions: &mut 
             ),
         )
     };
-    if icons::boxed_button(ui, icon, &text, &tip).clicked() {
+    if icons::boxed_button(ui, icon, &text, &tip, playing).clicked() {
         actions.push(MergeAction::Play((!playing).then_some(heard)));
     }
 }
