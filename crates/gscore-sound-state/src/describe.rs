@@ -532,7 +532,7 @@ pub(crate) fn string_sound_entries(sound: &StringSound) -> Vec<(&'static str, St
 }
 
 /// The differences between two string models, knob by knob.
-pub(crate) fn string_sound_changes(old: &StringSound, new: &StringSound) -> Vec<FieldChange> {
+pub fn string_sound_changes(old: &StringSound, new: &StringSound) -> Vec<FieldChange> {
     let old_entries = string_sound_entries(old);
     let new_entries = string_sound_entries(new);
     let mut changes = Vec::new();

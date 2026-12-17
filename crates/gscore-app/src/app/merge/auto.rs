@@ -179,6 +179,8 @@ fn change(
             track,
             voice: None,
             beat: None,
+            sides: None,
+            values: None,
         },
         from: Source::Mine,
     }

@@ -12,6 +12,7 @@
 //! conflict. Song-wide fields and bar headers are merged field by field.
 
 mod bars;
+mod readable;
 #[cfg(test)]
 mod tests;
 mod tracks;
@@ -80,6 +81,13 @@ pub struct MergeConflict {
     pub voice: Option<usize>,
     /// Zero-based beat within the voice, for a beat conflict.
     pub beat: Option<usize>,
+    /// For a conflict about a whole bar (removed or inserted on one side): that bar on
+    /// each side, whatever is chosen. `bar` is where the result has it, or would have it
+    /// while the side without it is taken.
+    pub sides: Option<BarOrigin>,
+    /// Each side's value in full, readable (several lines for nested settings, lyrics or
+    /// stored Guitar Pro data): mine's, then theirs'. `None` where `detail` says it all.
+    pub values: Option<(String, String)>,
 }
 
 /// Where one track of the merged song came from on each side.
@@ -175,12 +183,34 @@ impl<'a> Resolver<'a> {
             track: info.track,
             voice: info.voice,
             beat: info.beat,
+            sides: None,
+            values: None,
         });
         self.next = self.next.saturating_add(1);
         choice
     }
 
-    /// A three-way choice whose detail line is built from the values when they conflict.
+    /// [`decide`](Self::decide) with each side's value in full.
+    pub(super) fn decide_values(&mut self, info: ConflictInfo, values: (String, String)) -> Choice {
+        let choice = self.decide(info);
+        if let Some(conflict) = self.conflicts.last_mut() {
+            conflict.values = Some(values);
+        }
+        choice
+    }
+
+    /// [`decide`](Self::decide) for a conflict about a whole bar, which is `sides` on each
+    /// side.
+    pub(super) fn decide_bar(&mut self, info: ConflictInfo, sides: BarOrigin) -> Choice {
+        let choice = self.decide(info);
+        if let Some(conflict) = self.conflicts.last_mut() {
+            conflict.sides = Some(sides);
+        }
+        choice
+    }
+
+    /// A three-way choice whose detail line is built from the values when they conflict;
+    /// each side's value is kept readable in full.
     pub(super) fn pick_described<T: Clone + PartialEq + Debug>(
         &mut self,
         base: &T,
@@ -188,6 +218,19 @@ impl<'a> Resolver<'a> {
         theirs: &T,
         meta: impl FnOnce() -> ConflictInfo,
         detail: impl FnOnce(&T, &T) -> String,
+    ) -> T {
+        self.pick_rendered(base, mine, theirs, meta, detail, readable::readable_value)
+    }
+
+    /// [`pick_described`](Self::pick_described) with each side's value written by `render`.
+    pub(super) fn pick_rendered<T: Clone + PartialEq>(
+        &mut self,
+        base: &T,
+        mine: &T,
+        theirs: &T,
+        meta: impl FnOnce() -> ConflictInfo,
+        detail: impl FnOnce(&T, &T) -> String,
+        render: impl Fn(&T) -> String,
     ) -> T {
         if let Some(choice) = self.auto(base, mine, theirs) {
             match choice {
@@ -197,7 +240,11 @@ impl<'a> Resolver<'a> {
         } else {
             let mut info = meta();
             info.detail = detail(mine, theirs);
-            match self.decide(info) {
+            let choice = self.decide(info);
+            if let Some(conflict) = self.conflicts.last_mut() {
+                conflict.values = Some((render(mine), render(theirs)));
+            }
+            match choice {
                 Choice::Mine => mine.clone(),
                 Choice::Theirs => theirs.clone(),
             }
@@ -205,23 +252,79 @@ impl<'a> Resolver<'a> {
     }
 }
 
-/// A short readable value for conflict details.
-pub(super) fn short_debug<T: Debug>(value: &T) -> String {
-    let text = format!("{value:?}");
-    let mut out: String = text.chars().take(80).collect();
-    if text.chars().count() > 80 {
-        out.push('\u{2026}');
-    }
-    out
+/// The readable name of a merged Guitar Pro field, as conflict places show it.
+pub(crate) fn field_label(field: &str) -> String {
+    let named = match field {
+        "marker" => "section",
+        "repeat_open" => "start repeat",
+        "repeat_close" => "end repeat",
+        "repeat_alternative" => "alternative ending",
+        "double_bar" => "double barline",
+        "end_tempos" | "mid_tempos" => "tempo change",
+        "free_time" => "free time",
+        "x_properties" => "Guitar Pro extra settings",
+        "simile_mark" => "bar repeat sign",
+        "line_break" => "line break",
+        "has_clef" | "clef_ottava" => "clef",
+        "sound_changes" => "mixer changes",
+        "sound_switches" => "sound changes",
+        "layout_second" => "layout",
+        "percussion_track" => "drum track",
+        "twelve_stringed_guitar_track" => "12-string guitar",
+        "banjo_track" => "banjo",
+        "port" => "MIDI port",
+        "staff_kept" | "kept" => "staves shown",
+        "gpif_diagram_ids" => "chord diagrams",
+        "indicate_tuning" => "tuning shown",
+        "use_rse" | "rse" => "Guitar Pro sound (RSE)",
+        "settings" => "track settings",
+        "midi_program_gpif" => "MIDI program",
+        "transpose_chromatic" | "transpose_octave" | "transpose_sound" => "transpose",
+        "has_tuning" => "tuning",
+        "instrument_type" | "instrument_name" | "gpif_instrument_set" => "instrument",
+        "tuning_label" => "tuning name",
+        "bars_per_system" => "bars per line",
+        "symbol" => "instrument symbol",
+        "gpif_sounds" | "sound_entries" => "Guitar Pro sounds",
+        "gpif_channel_strip" => "Guitar Pro channel strip",
+        "gpif_audio_engine" => "Guitar Pro audio engine",
+        "gpif_playback" => "Guitar Pro playback",
+        "gpif_systems_layout" | "gpif_systems_default" => "line layout",
+        "gpif_bypassed_automations" => "Guitar Pro automations",
+        "gpif_lyrics" => "lyrics",
+        "sound_state" => "GuitarScore sound",
+        "effect_channel" => "effect channel",
+        "fret_count" => "frets",
+        other => return other.replace('_', " "),
+    };
+    named.to_owned()
 }
 
 /// "mine: ...; theirs: ...".
 pub(super) fn detail_pair<T: Debug>(mine: &T, theirs: &T) -> String {
-    format!(
-        "mine: {}; theirs: {}",
-        short_debug(mine),
-        short_debug(theirs)
-    )
+    let (mine, theirs) = (readable(mine), readable(theirs));
+    match (mine, theirs) {
+        (Some(mine), Some(theirs)) => format!("mine: {mine}; theirs: {theirs}"),
+        // Stored Guitar Pro data (XML, nested settings): its text says nothing to a person.
+        _ => "mine and theirs set it differently".to_owned(),
+    }
+}
+
+/// A value short and plain enough to show: numbers, words, a short list; `None` for stored
+/// XML or nested settings. `Some("x")` reads as `x`, `None` as "none".
+fn readable<T: Debug>(value: &T) -> Option<String> {
+    let text = format!("{value:?}");
+    let text = match text
+        .strip_prefix("Some(")
+        .and_then(|rest| rest.strip_suffix(')'))
+    {
+        Some(inner) => inner.to_owned(),
+        None if text == "None" => "none".to_owned(),
+        None => text,
+    };
+    let plain = text.trim_matches('"');
+    let structured = plain.contains('<') || plain.contains('{') || plain.contains("\\n");
+    (!structured && plain.chars().count() <= 60).then(|| plain.to_owned())
 }
 
 /// Whether a notes line is part of GuitarScore's own stored sound block (kept and merged
@@ -350,8 +453,20 @@ fn merge_with(mut resolver: Resolver<'_>, base: &Song, mine: &Song, theirs: &Son
 }
 
 macro_rules! merge_field {
-    ($resolver:ident, $base:expr, $mine:expr, $theirs:expr, $out:expr, $field:ident, $label:expr) => {{
-        let value = $resolver.pick_described(
+    ($resolver:ident, $base:expr, $mine:expr, $theirs:expr, $out:expr, $field:ident, $label:expr) => {
+        merge_field!(
+            $resolver,
+            $base,
+            $mine,
+            $theirs,
+            $out,
+            $field,
+            $label,
+            readable::readable_value
+        )
+    };
+    ($resolver:ident, $base:expr, $mine:expr, $theirs:expr, $out:expr, $field:ident, $label:expr, $render:expr) => {{
+        let value = $resolver.pick_rendered(
             &$base.$field,
             &$mine.$field,
             &$theirs.$field,
@@ -365,6 +480,7 @@ macro_rules! merge_field {
                 beat: None,
             },
             detail_pair,
+            $render,
         );
         $out.$field = value;
     }};
@@ -483,7 +599,16 @@ fn merge_song_fields(
         triplet_feel,
         "triplet feel"
     );
-    merge_field!(resolver, base, mine, theirs, out, lyrics, "lyrics");
+    merge_field!(
+        resolver,
+        base,
+        mine,
+        theirs,
+        out,
+        lyrics,
+        "lyrics",
+        readable::lyrics_value
+    );
     merge_field!(
         resolver,
         base,

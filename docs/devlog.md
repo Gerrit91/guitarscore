@@ -11309,3 +11309,27 @@ keeps title, artist and notices through a GP7 save.
   (`at` optional, default 0); `MeasureSpan::holds`.
 - GPIF `<Offset>` is read as quarter notes from the bar's start ("3/1" = the fourth beat
   of 4/4), as alphaTab reads it; to be confirmed with a GP7-made file.
+
+## 2026-12-17: diff and merge feedback round
+
+- Diff: an inserted or removed bar is one line (**Bar added** / **Bar removed**, counted
+  once) and framed whole in the preview; a bar repeat sign is a change of its own
+  (`BarDiff::simile`, also in the text diff); the sound view groups by place in chain
+  order with knobs old and new and no repeated value tables; a layout change shows the
+  first page old and new (`settings_page::paint_first_page`).
+- Canvas widgets hover one step lighter (`style::on_canvas`): the panels' hover colour
+  was the canvas colour, so hovers on the diff and merge canvas did not show.
+- Merge: conflict details are plain words, never stored Guitar Pro data
+  (`merge::field_label`, `detail_pair`); ticked Mine/Theirs boxes are filled blue
+  (`style::check_box`); "Take … for this bar" removed; sound conflicts show the block's
+  knobs per side; what each side changed folds out under the chosen conflict and names
+  header changes and removed/added bars; a conflict about a whole bar records the bar on
+  each side (`MergeConflict::sides`), so a bar removed on one side shows as removed
+  instead of the next bar.
+- Every conflict can be judged: `MergeConflict::values` holds each side's value in full
+  (`merge/readable.rs`: nested settings as field lines, stored XML as names and texts,
+  lyrics, line layout, MIDI program, whole tracks); the merge view shows them side by
+  side under the checkboxes, bar header values above the bars, line layout with each
+  side's first page. Sound boards: the checkbox in each side's heading, and both sides
+  ring every knob either side turned (a strings conflict showed no knobs on the side that
+  changed no knob).

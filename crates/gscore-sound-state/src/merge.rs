@@ -249,6 +249,8 @@ impl Resolver<'_> {
             track: info.track,
             voice: None,
             beat: None,
+            sides: None,
+            values: None,
         });
         self.next = self.next.saturating_add(1);
         choice

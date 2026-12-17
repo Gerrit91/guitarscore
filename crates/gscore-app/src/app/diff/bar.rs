@@ -460,23 +460,35 @@ fn build_preview(diff: &DiffTab, new_song: &Song, fonts: &Fonts, key: PreviewKey
         None => (None, None, "No track".to_owned(), Vec::new()),
     };
     let bar_diff = diff.track_bar_diff(diff.selected_track, old_measure, new_measure);
-    let beat_changes: Vec<String> = bar_diff
-        .map(|bar| {
-            change_lines(bar)
-                .into_iter()
-                .map(|line| line.text)
-                .collect()
-        })
-        .unwrap_or_default();
-    let header_changes = diff
-        .song_diff
-        .headers
-        .iter()
-        .filter(|header| {
-            header.old == old_measure && header.new == new_measure && !header.fields.is_empty()
-        })
-        .flat_map(|header| header.fields.iter().map(field_line))
-        .collect::<Vec<_>>();
+    // A whole bar added or removed is one line, not one per note and header field.
+    let whole = match pair {
+        Some(BarPair::Inserted { .. }) => Some("Bar added"),
+        Some(BarPair::Removed { .. }) => Some("Bar removed"),
+        _ => None,
+    };
+    let beat_changes: Vec<String> = match whole {
+        Some(line) => vec![line.to_owned()],
+        None => bar_diff
+            .map(|bar| {
+                change_lines(bar)
+                    .into_iter()
+                    .map(|line| line.text)
+                    .collect()
+            })
+            .unwrap_or_default(),
+    };
+    let header_changes = if whole.is_some() {
+        Vec::new()
+    } else {
+        diff.song_diff
+            .headers
+            .iter()
+            .filter(|header| {
+                header.old == old_measure && header.new == new_measure && !header.fields.is_empty()
+            })
+            .flat_map(|header| header.fields.iter().map(field_line))
+            .collect::<Vec<_>>()
+    };
 
     let old = side_preview(
         diff,
@@ -557,7 +569,32 @@ fn side_preview(
         };
     };
     let layout = range_layout(song, track, start, end, fonts, key.width, key.staves);
-    let highlights = side_highlights(track_diff, old_side, start, end, key.staves);
+    // A bar only this side has (removed on the old side, added on the new) is framed whole.
+    let whole_bars: Vec<usize> = (start..=end)
+        .filter(|&measure| {
+            diff.song_diff.bars.iter().any(|pair| match *pair {
+                BarPair::Removed { old } => old_side && old == measure,
+                BarPair::Inserted { new } => !old_side && new == measure,
+                BarPair::Same { .. } | BarPair::Changed { .. } => false,
+            })
+        })
+        .collect();
+    let mut highlights: Vec<PreviewHighlight> =
+        side_highlights(track_diff, old_side, start, end, key.staves)
+            .into_iter()
+            .filter(|highlight| !whole_bars.contains(&start.saturating_add(highlight.measure)))
+            .collect();
+    for measure in &whole_bars {
+        highlights.push(PreviewHighlight {
+            measure: measure.saturating_sub(start),
+            kind: if old_side {
+                HighlightKind::Removed
+            } else {
+                HighlightKind::Added
+            },
+            target: HighlightTarget::Bar,
+        });
+    }
     let span = layout
         .as_ref()
         .ok()
@@ -599,7 +636,7 @@ pub(in crate::app) struct ChangeLine {
 }
 
 impl ChangeLine {
-    fn new(kind: LineKind, text: String) -> Self {
+    pub(in crate::app) fn new(kind: LineKind, text: String) -> Self {
         ChangeLine { kind, text }
     }
 }
@@ -645,6 +682,25 @@ fn note_line(prefix: &str, change: &NoteChange) -> Vec<ChangeLine> {
 /// the +/− counts).
 pub(in crate::app) fn change_lines(bar: &BarDiff) -> Vec<ChangeLine> {
     let mut lines = Vec::new();
+    if let Some((old, new)) = bar.simile {
+        lines.push(match (old, new) {
+            (None, Some(mark)) => {
+                ChangeLine::new(LineKind::Added, format!("The bar {}", mark.describe()))
+            }
+            (Some(mark), None) => ChangeLine::new(
+                LineKind::Removed,
+                format!("The bar no longer {}", mark.describe()),
+            ),
+            (old, new) => ChangeLine::new(
+                LineKind::Changed,
+                format!(
+                    "Bar repeat: {} \u{2192} {}",
+                    old.map_or("none", gscore_model::SimileMark::describe),
+                    new.map_or("none", gscore_model::SimileMark::describe)
+                ),
+            ),
+        });
+    }
     for voice in &bar.voices {
         let voice_prefix = if voice.voice == 0 {
             String::new()
@@ -902,7 +958,25 @@ fn side_section(
     let frames: Vec<Frame> = preview
         .highlights
         .iter()
-        .map(|highlight| Frame::wash(highlight.measure, highlight.target, highlight.kind.color()))
+        .map(|highlight| {
+            let wash = Frame::wash(highlight.measure, highlight.target, highlight.kind.color());
+            // A bar added or removed whole is framed plainly in its colour.
+            if highlight.target == HighlightTarget::Bar
+                && matches!(
+                    highlight.kind,
+                    HighlightKind::Added | HighlightKind::Removed
+                )
+            {
+                Frame {
+                    fill: 0.08,
+                    edge: 1.0,
+                    width: 2.0,
+                    ..wash
+                }
+            } else {
+                wash
+            }
+        })
         .collect();
     let look = Look {
         palette,

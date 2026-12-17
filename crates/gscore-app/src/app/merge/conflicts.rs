@@ -69,8 +69,54 @@ fn conflicts_rows(
                 response.scroll_to_me(None);
                 merge.reveal_row.set(false);
             }
+            if selected && conflict.bar.is_some() {
+                side_changes(ui, merge, conflict);
+            }
         }
     });
+}
+
+/// Under the chosen bar conflict, folded: what each side changed in that bar (in a
+/// two-way merge, how theirs differs from mine).
+fn side_changes(ui: &mut egui::Ui, merge: &MergeTab, conflict: &MergeConflict) {
+    let title = if merge.two_way {
+        "How theirs differs"
+    } else {
+        "What each side changed"
+    };
+    ui.spacing_mut().item_spacing.y = 2.0;
+    egui::Frame::new()
+        .inner_margin(egui::Margin {
+            left: 16,
+            right: 4,
+            top: 2,
+            bottom: 6,
+        })
+        .show(ui, |ui| {
+            egui::CollapsingHeader::new(RichText::new(title).weak())
+                .id_salt("merge_side_changes")
+                .default_open(false)
+                .show(ui, |ui| {
+                    let sides: &[Choice] = if merge.two_way {
+                        &[Choice::Theirs]
+                    } else {
+                        &[Choice::Mine, Choice::Theirs]
+                    };
+                    for &side in sides {
+                        if !merge.two_way {
+                            ui.label(RichText::new(choice_label(side)).strong());
+                        }
+                        let lines = super::bar_view::side_lines(merge, conflict, side);
+                        if lines.is_empty() {
+                            ui.label(RichText::new("No change in this bar").weak());
+                        }
+                        for line in &lines {
+                            super::bar_view::line_label(ui, line);
+                        }
+                    }
+                });
+        });
+    ui.spacing_mut().item_spacing.y = 0.0;
 }
 
 /// The changes the merge took by itself, after the conflicts; shown, not decided.

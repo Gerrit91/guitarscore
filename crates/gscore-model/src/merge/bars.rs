@@ -124,18 +124,25 @@ pub(super) fn plan_bars(
                 });
             } else {
                 let bar = out.len();
-                let choice = resolver.decide(ConflictInfo {
-                    kind: ConflictKind::BarStructure,
-                    location: format!(
-                        "bar {}: both sides inserted different bars",
-                        bar.saturating_add(1)
-                    ),
-                    detail: "mine and theirs inserted bars at the same place".to_owned(),
-                    bar: Some(bar),
-                    track: None,
-                    voice: None,
-                    beat: None,
-                });
+                let choice = resolver.decide_bar(
+                    ConflictInfo {
+                        kind: ConflictKind::BarStructure,
+                        location: format!(
+                            "bar {}: both sides inserted different bars",
+                            bar.saturating_add(1)
+                        ),
+                        detail: "mine and theirs inserted bars at the same place".to_owned(),
+                        bar: Some(bar),
+                        track: None,
+                        voice: None,
+                        beat: None,
+                    },
+                    super::BarOrigin {
+                        base: None,
+                        mine: Some(mine_bar),
+                        theirs: Some(theirs_bar),
+                    },
+                );
                 match choice {
                     super::Choice::Mine => out.push(BarItem::MineOnly {
                         base: None,
@@ -158,15 +165,22 @@ pub(super) fn plan_bars(
             // Two songs alone: a bar only theirs has is a question.
             if resolver.two_way {
                 let bar = out.len();
-                let choice = resolver.decide(ConflictInfo {
-                    kind: ConflictKind::BarStructure,
-                    location: format!("bar {}: only in theirs", bar.saturating_add(1)),
-                    detail: "theirs has this bar; mine does not".to_owned(),
-                    bar: Some(bar),
-                    track: None,
-                    voice: None,
-                    beat: None,
-                });
+                let choice = resolver.decide_bar(
+                    ConflictInfo {
+                        kind: ConflictKind::BarStructure,
+                        location: format!("bar {}: only in theirs", bar.saturating_add(1)),
+                        detail: "theirs has this bar; mine does not".to_owned(),
+                        bar: Some(bar),
+                        track: None,
+                        voice: None,
+                        beat: None,
+                    },
+                    super::BarOrigin {
+                        base: None,
+                        mine: None,
+                        theirs: Some(theirs_bar),
+                    },
+                );
                 if choice == super::Choice::Mine {
                     continue;
                 }
@@ -191,18 +205,25 @@ pub(super) fn plan_bars(
             (None, Some(t)) => {
                 if base_bar_changed(theirs_diff, base_bar) {
                     let bar = out.len();
-                    let choice = resolver.decide(ConflictInfo {
-                        kind: ConflictKind::BarStructure,
-                        location: format!(
-                            "bar {}: removed on mine, changed on theirs",
-                            bar.saturating_add(1)
-                        ),
-                        detail: "mine deleted this bar; theirs changed it".to_owned(),
-                        bar: Some(bar),
-                        track: None,
-                        voice: None,
-                        beat: None,
-                    });
+                    let choice = resolver.decide_bar(
+                        ConflictInfo {
+                            kind: ConflictKind::BarStructure,
+                            location: format!(
+                                "bar {}: removed on mine, changed on theirs",
+                                bar.saturating_add(1)
+                            ),
+                            detail: "mine deleted this bar; theirs changed it".to_owned(),
+                            bar: Some(bar),
+                            track: None,
+                            voice: None,
+                            beat: None,
+                        },
+                        super::BarOrigin {
+                            base: Some(base_bar),
+                            mine: None,
+                            theirs: Some(t),
+                        },
+                    );
                     if choice == super::Choice::Theirs {
                         out.push(BarItem::TheirsOnly {
                             base: Some(base_bar),
@@ -213,15 +234,22 @@ pub(super) fn plan_bars(
             }
             (Some(m), None) if resolver.two_way => {
                 let bar = out.len();
-                let choice = resolver.decide(ConflictInfo {
-                    kind: ConflictKind::BarStructure,
-                    location: format!("bar {}: only in mine", bar.saturating_add(1)),
-                    detail: "mine has this bar; theirs does not".to_owned(),
-                    bar: Some(bar),
-                    track: None,
-                    voice: None,
-                    beat: None,
-                });
+                let choice = resolver.decide_bar(
+                    ConflictInfo {
+                        kind: ConflictKind::BarStructure,
+                        location: format!("bar {}: only in mine", bar.saturating_add(1)),
+                        detail: "mine has this bar; theirs does not".to_owned(),
+                        bar: Some(bar),
+                        track: None,
+                        voice: None,
+                        beat: None,
+                    },
+                    super::BarOrigin {
+                        base: Some(base_bar),
+                        mine: Some(m),
+                        theirs: None,
+                    },
+                );
                 if choice == super::Choice::Mine {
                     out.push(BarItem::MineOnly {
                         base: Some(base_bar),
@@ -232,18 +260,25 @@ pub(super) fn plan_bars(
             (Some(m), None) => {
                 if base_bar_changed(mine_diff, base_bar) {
                     let bar = out.len();
-                    let choice = resolver.decide(ConflictInfo {
-                        kind: ConflictKind::BarStructure,
-                        location: format!(
-                            "bar {}: changed on mine, removed on theirs",
-                            bar.saturating_add(1)
-                        ),
-                        detail: "theirs deleted this bar; mine changed it".to_owned(),
-                        bar: Some(bar),
-                        track: None,
-                        voice: None,
-                        beat: None,
-                    });
+                    let choice = resolver.decide_bar(
+                        ConflictInfo {
+                            kind: ConflictKind::BarStructure,
+                            location: format!(
+                                "bar {}: changed on mine, removed on theirs",
+                                bar.saturating_add(1)
+                            ),
+                            detail: "theirs deleted this bar; mine changed it".to_owned(),
+                            bar: Some(bar),
+                            track: None,
+                            voice: None,
+                            beat: None,
+                        },
+                        super::BarOrigin {
+                            base: Some(base_bar),
+                            mine: Some(m),
+                            theirs: None,
+                        },
+                    );
                     if choice == super::Choice::Mine {
                         out.push(BarItem::MineOnly {
                             base: Some(base_bar),
@@ -319,7 +354,7 @@ macro_rules! merge_header_field {
                 location: format!(
                     "bar {}: {}",
                     $bar.saturating_add(1),
-                    stringify!($field).replace('_', " ")
+                    crate::merge::field_label(stringify!($field))
                 ),
                 detail: String::new(),
                 bar: Some($bar),
@@ -559,7 +594,7 @@ fn merge_measure(
                         "bar {}, Track {}: {}",
                         merged_bar.saturating_add(1),
                         merged_track.saturating_add(1),
-                        stringify!($field).replace('_', " ")
+                        crate::merge::field_label(stringify!($field))
                     ),
                     detail: String::new(),
                     bar: Some(merged_bar),

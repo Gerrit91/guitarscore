@@ -180,7 +180,7 @@ fn opening_a_diff_shows_the_grid_chosen_bar_and_sound_panel() {
     assert!(info.summary.contains("sound changed"), "{}", info.summary);
     // GitHub-style counts of the change lines: the changed bar's added note, the inserted
     // bar's lines, the removed bar's, the sound and track lines.
-    assert_eq!(info.counts, "+24 \u{2212}19");
+    assert_eq!(info.counts, "+12 \u{2212}3");
     assert!(!info.summary.contains("inserted"), "{}", info.summary);
     let document = harness.state().document().unwrap();
     assert!(document.is_read_only());
@@ -195,7 +195,7 @@ fn opening_a_diff_shows_the_grid_chosen_bar_and_sound_panel() {
     harness.run();
     assert!(
         harness
-            .query_all_by_label_contains("Place 1: Amp added")
+            .query_all_by_label_contains("Place 1 \u{00b7} Amp added")
             .next()
             .is_some(),
         "the added Amp is in the sound view"
@@ -405,7 +405,7 @@ fn compare_with_diffs_the_open_song_against_the_chosen_one_and_switches_sides() 
     // The chosen file is the old side, the open song the new one.
     let info = harness.state().diff_info().unwrap();
     assert_eq!(info.labels, ("old.gp".to_owned(), "new.gp".to_owned()));
-    assert_eq!(info.counts, "+24 \u{2212}19");
+    assert_eq!(info.counts, "+12 \u{2212}3");
 
     // Switch sides: the same changes the other way round, in the same tab.
     let tabs = harness.state().tab_count();
@@ -413,7 +413,7 @@ fn compare_with_diffs_the_open_song_against_the_chosen_one_and_switches_sides() 
     harness.run();
     let info = harness.state().diff_info().unwrap();
     assert_eq!(info.labels, ("new.gp".to_owned(), "old.gp".to_owned()));
-    assert_eq!(info.counts, "+19 \u{2212}24");
+    assert_eq!(info.counts, "+3 \u{2212}12");
     assert_eq!(harness.state().tab_count(), tabs);
     std::fs::remove_dir_all(dir).ok();
 }
@@ -431,6 +431,65 @@ fn the_diff_view_matches_its_snapshot() {
         Keymap::default(),
     );
     harness.snapshot("diff_view");
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn a_layout_change_shows_the_first_page_old_and_new() {
+    let _gpu = common::lock_gpu();
+    let dir = temp_dir("layout-pages");
+    let old_path = dir.join("old.gp");
+    let new_path = dir.join("new.gp");
+    let old = load(&testdata("basic/multi_staff.gp"));
+    write_song(&old_path, &old);
+    // The new version prints the score larger.
+    let mut new = old.clone();
+    let mut setup = new.page_setup();
+    setup.scale_percent = setup.scale_percent.saturating_add(40);
+    let _ = new.set_page_setup(setup).unwrap();
+    write_song(&new_path, &new);
+    let mut harness = diff_harness(
+        old_path,
+        new_path,
+        Some(("before".to_owned(), "after".to_owned())),
+        false,
+        true,
+        Keymap::default(),
+    );
+    harness.set_size(egui::vec2(1200.0, 1000.0));
+    harness.run();
+    harness.get_by_label_contains("Layout layout").click();
+    harness.run_steps(6);
+    harness.get_by_label("Old first page");
+    harness.get_by_label("New first page");
+    harness.snapshot("diff_layout_pages");
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn a_removed_bar_is_one_line_framed_whole() {
+    let _gpu = common::lock_gpu();
+    let (old, new, dir) = diff_pair("removed-bar");
+    let mut harness = diff_harness(
+        old,
+        new,
+        Some(("before".to_owned(), "after".to_owned())),
+        false,
+        true,
+        Keymap::default(),
+    );
+    // The third bar row: bar 10 of the old song, removed.
+    harness.get_by_label_contains("10 (old)").click();
+    harness.run();
+    harness.get_by_label("\u{2022} Bar removed");
+    assert!(
+        harness
+            .query_all_by_label_contains("note removed")
+            .next()
+            .is_none(),
+        "no line per removed note"
+    );
+    harness.snapshot("diff_removed_bar");
     std::fs::remove_dir_all(dir).ok();
 }
 
@@ -651,12 +710,29 @@ fn merge_with_the_original_takes_one_sided_changes_by_themselves() {
 fn with_tone(song: &Song, palm_mute: f32, drive: f32) -> Song {
     let mut amp = BlockSetting::of(BlockChoice::Amp);
     amp.drive = drive;
-    let mut chain = ChainSetting::default();
-    if let Some(first) = chain.blocks.first_mut() {
-        *first = amp;
-    }
+    with_chain(song, palm_mute, vec![amp])
+}
+
+/// `song` with a steel-string tone: the palm mute knob and these chain blocks from place 1.
+fn with_chain(song: &Song, palm_mute: f32, blocks: Vec<BlockSetting>) -> Song {
     let mut sound = StringSound::from(gscore_guitar::GuitarModel::Steel.strings());
     sound.palm_mute = palm_mute;
+    with_sound(song, sound, blocks)
+}
+
+/// The steel strings with `change` made to their knobs.
+fn steel(change: impl FnOnce(&mut StringSound)) -> StringSound {
+    let mut sound = StringSound::from(gscore_guitar::GuitarModel::Steel.strings());
+    change(&mut sound);
+    sound
+}
+
+/// `song` with a steel-string tone of these strings and chain blocks from place 1.
+fn with_sound(song: &Song, sound: StringSound, blocks: Vec<BlockSetting>) -> Song {
+    let mut chain = ChainSetting::default();
+    for (place, block) in chain.blocks.iter_mut().zip(blocks) {
+        *place = block;
+    }
     let tone = Tone {
         kind: gscore_play::StringKind::Steel,
         sound,
@@ -691,8 +767,16 @@ fn a_turned_strings_knob_shows_old_and_new_in_the_sound_view() {
     let old_path = dir.join("old.gp");
     let new_path = dir.join("new.gp");
     let base = load(&testdata("basic/multi_staff.gp"));
-    write_song(&old_path, &with_tone(&base, 0.3, 0.4));
-    write_song(&new_path, &with_tone(&base, 0.7, 0.6));
+    // Two places change besides the strings: the Amp's drive and the Delay's mix.
+    let chain = |drive: f32, mix: f32| {
+        let mut amp = BlockSetting::of(BlockChoice::Amp);
+        amp.drive = drive;
+        let mut delay = BlockSetting::of(BlockChoice::Delay);
+        delay.mix = mix;
+        vec![amp, delay]
+    };
+    write_song(&old_path, &with_chain(&base, 0.3, chain(0.4, 0.2)));
+    write_song(&new_path, &with_chain(&base, 0.7, chain(0.6, 0.5)));
     let mut harness = diff_harness(
         old_path,
         new_path,
@@ -706,14 +790,11 @@ fn a_turned_strings_knob_shows_old_and_new_in_the_sound_view() {
     harness.get_by_label_contains("Sound Track 1").click();
     harness.run();
     harness.snapshot("diff_view_strings");
-    // The palm mute is on the strings' Strike tab: that tab is drawn old and new.
-    harness.get_by_label_contains("Strings: Strike");
-    assert!(
-        harness
-            .query_all_by_label_contains("Place 1: Amp changed")
-            .next()
-            .is_some()
-    );
+    // One group per place, in chain order: the strings' Strike tab (the palm mute), the
+    // Amp, the Delay, each drawn old and new.
+    harness.get_by_label_contains("Strings \u{00b7} Strike");
+    harness.get_by_label("Place 1 \u{00b7} Amp changed");
+    harness.get_by_label("Place 2 \u{00b7} Delay changed");
     std::fs::remove_dir_all(dir).ok();
 }
 
@@ -936,6 +1017,45 @@ fn a_sound_conflict_is_one_chain_place_shown_on_both_boards() {
     );
     harness.run();
     harness.snapshot("merge_sound");
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn a_strings_conflict_shows_every_turned_knob_on_both_sides() {
+    let _gpu = common::lock_gpu();
+    // Mine turns the palm mute, theirs the pick noise: each side shows both knobs.
+    let dir = temp_dir("merge-strings");
+    let song = load(&testdata("basic/ornaments.gp"));
+    let original = dir.join("original.gp");
+    let old_path = dir.join("theirs.gp");
+    let new_path = dir.join("mine.gp");
+    write_song(&original, &with_sound(&song, steel(|_| {}), Vec::new()));
+    write_song(
+        &new_path,
+        &with_sound(&song, steel(|sound| sound.palm_mute = 0.8), Vec::new()),
+    );
+    write_song(
+        &old_path,
+        &with_sound(&song, steel(|sound| sound.pick_noise = 0.1), Vec::new()),
+    );
+    let mut harness = diff_harness(old_path, new_path, None, false, true, Keymap::default());
+    harness.set_size(egui::vec2(1200.0, 1400.0));
+    let ctx = harness.ctx.clone();
+    harness.state_mut().merge_diff(Some(original), &ctx);
+    wait_until_idle(&mut harness);
+    let info = harness.state().merge_info().expect("a merge tab opened");
+    assert_eq!(info.conflicts.len(), 1, "{:#?}", info.conflicts);
+    assert!(gscore_sound_state::is_strings(&info.conflicts[0]));
+    harness.get_by_label_contains("Mine for conflict 0").click();
+    harness.run();
+    // The palm mute and the pick noise are on the Strike tab: shown for mine and theirs.
+    assert_eq!(
+        harness
+            .query_all_by_label_contains("Strings \u{00b7} Strike")
+            .count(),
+        2
+    );
+    harness.snapshot("merge_strings");
     std::fs::remove_dir_all(dir).ok();
 }
 

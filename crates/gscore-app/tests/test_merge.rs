@@ -597,3 +597,128 @@ fn conflicts_start_open_and_decisions_can_be_undone() {
     assert!(has_fret(harness.state().document().unwrap().song(), 0, 9));
     std::fs::remove_dir_all(dir).ok();
 }
+
+#[test]
+fn a_bar_one_side_removed_shows_as_removed() {
+    // Theirs changes bar 3; mine removes it.
+    let (base, mine, theirs, out, dir) = merge_files("removed-bar", false);
+    let mut mine_song = load(&mine);
+    let _ = mine_song.delete_measure(MeasureIndex::new(2)).unwrap();
+    write_song(&mine, &mine_song);
+    let mut harness = merge_harness(base, mine, theirs, out);
+    let info = harness.state().merge_info().unwrap();
+    assert_eq!(info.conflicts.len(), 1, "{:?}", info.conflicts);
+    // Where mine's bar would be, it says mine removed it.
+    harness.get_by_label("Mine removed this bar");
+    // Folded out under the conflict: what each side did to the bar.
+    harness
+        .get_by_label_contains("What each side changed")
+        .click();
+    harness.run();
+    harness.get_by_label("\u{2022} Bar removed");
+    assert!(
+        harness
+            .query_all_by_label_contains("note added: string 1 fret 7")
+            .next()
+            .is_some()
+            || harness
+                .query_all_by_label_contains("fret 7")
+                .next()
+                .is_some(),
+        "theirs' change is listed"
+    );
+    assert!(harness.query_by_label("No change in this bar").is_none());
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn a_section_a_side_added_is_listed_with_its_bar() {
+    // Both change bar 1's note (a conflict); mine also starts a section there.
+    let (base, mine, theirs, out, dir) = merge_files("section", true);
+    let mut mine_song = load(&mine);
+    let _ = mine_song
+        .set_section(
+            MeasureIndex::new(0),
+            "Chorus",
+            gscore_model::TrackColor::new(0xE0_40_40),
+        )
+        .unwrap();
+    write_song(&mine, &mine_song);
+    let mut harness = merge_harness(base, mine, theirs, out);
+    harness
+        .get_by_label_contains("What each side changed")
+        .click();
+    harness.run();
+    assert!(
+        harness
+            .query_all_by_label_contains("Chorus")
+            .next()
+            .is_some(),
+        "mine's new section is named"
+    );
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn conflicting_lyrics_show_each_sides_lines() {
+    // Bar 1's note is a conflict too (merge_files); the lyrics differ on both sides.
+    let (base, mine, theirs, out, dir) = merge_files("lyrics", true);
+    for (path, text) in [(&mine, "Mine sings this"), (&theirs, "Theirs sings that")] {
+        let mut song = load(path);
+        let _ = song.set_lyric_line(0, MeasureIndex::new(0), text).unwrap();
+        write_song(path, &song);
+    }
+    let mut harness = merge_harness(base, mine, theirs, out);
+    let info = harness.state().merge_info().unwrap();
+    let lyrics = info
+        .conflicts
+        .iter()
+        .position(|conflict| conflict.location.ends_with("lyrics"))
+        .unwrap_or_else(|| panic!("a lyrics conflict: {:?}", info.conflicts));
+    // Its row in the Conflicts panel.
+    harness
+        .query_by(|node| {
+            node.label().is_some_and(|label| {
+                label.to_lowercase().contains("lyrics") && label.ends_with("Open")
+            })
+        })
+        .expect("the lyrics row")
+        .click();
+    harness.run();
+    // Both sides' lines, each under its box.
+    harness.get_by_label_contains("Mine sings this");
+    harness.get_by_label_contains("Theirs sings that");
+    harness
+        .get_by_label_contains(&format!("Theirs for conflict {lyrics}"))
+        .click();
+    harness.run();
+    assert!(harness.state().merge_info().unwrap().decided[lyrics]);
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn a_line_layout_conflict_shows_each_sides_lines_and_first_page() {
+    let (base, mine, theirs, out, dir) = merge_files("line-layout", true);
+    for (path, bars) in [(&mine, 4), (&theirs, 2)] {
+        let mut song = load(path);
+        let _ = song
+            .set_bars_per_system(TrackIndex::new(0), Some(bars))
+            .unwrap();
+        write_song(path, &song);
+    }
+    let mut harness = merge_harness(base, mine, theirs, out);
+    harness
+        .query_by(|node| {
+            node.label().is_some_and(|label| {
+                label.to_lowercase().contains("bars per line") && label.ends_with("Open")
+            })
+        })
+        .expect("the bars per line row")
+        .click();
+    harness.run();
+    harness.get_by_label("at most 4 bars per line");
+    harness.get_by_label("at most 2 bars per line");
+    harness.get_by_label("Mine first page");
+    harness.get_by_label("Theirs first page");
+    std::fs::remove_dir_all(dir).ok();
+}

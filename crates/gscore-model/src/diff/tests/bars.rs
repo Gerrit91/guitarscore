@@ -107,3 +107,27 @@ fn repeated_identical_bars_align_nearest_to_the_change() {
     assert_eq!(pairs[4], BarPair::Same { old: 3, new: 4 });
     assert_eq!(pairs[5], BarPair::Same { old: 4, new: 5 });
 }
+
+#[test]
+fn a_bar_repeat_mark_is_a_change_of_its_own() {
+    let old = bar_song(&[0, 1, 2]);
+    let mut new = old.clone();
+    let _ = new
+        .set_simile_mark(
+            TrackIndex::new(0),
+            MeasureIndex::new(1),
+            Some(crate::SimileMark::Simple),
+        )
+        .unwrap();
+    let diff = diff(&old, &new);
+    assert_eq!(diff.bars.0[1], BarPair::Changed { old: 1, new: 1 });
+    let TrackDiff::Matched { bars, .. } = &diff.tracks[0] else {
+        panic!("{:?}", diff.tracks[0]);
+    };
+    assert_eq!(bars.len(), 1, "{bars:#?}");
+    assert_eq!(
+        bars[0].simile,
+        Some((None, Some(crate::SimileMark::Simple)))
+    );
+    assert!(bars[0].voices.is_empty() && !bars[0].rhythm_changed);
+}

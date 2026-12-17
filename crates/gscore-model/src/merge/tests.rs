@@ -335,3 +335,20 @@ fn a_bar_s_music_can_be_taken_from_another_song() {
     let beyond = (TrackIndex::new(0), MeasureIndex::new(5));
     assert!(song.take_bar_music(beyond, &excerpt, from).is_err());
 }
+
+#[test]
+fn a_conflict_detail_is_plain_words_never_stored_data() {
+    assert_eq!(detail_pair(&120_u32, &140_u32), "mine: 120; theirs: 140");
+    assert_eq!(
+        detail_pair(&Some("Intro".to_owned()), &None),
+        "mine: Intro; theirs: none"
+    );
+    let xml = Some("<Sounds><Sound><Name><![CDATA[Drum Kit]]></Name></Sound></Sounds>".to_owned());
+    assert_eq!(
+        detail_pair(&xml, &None),
+        "mine and theirs set it differently"
+    );
+    assert_eq!(field_label("gpif_sounds"), "Guitar Pro sounds");
+    assert_eq!(field_label("marker"), "section");
+    assert_eq!(field_label("volume"), "volume");
+}

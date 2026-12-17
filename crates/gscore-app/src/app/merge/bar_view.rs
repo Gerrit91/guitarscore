@@ -13,8 +13,9 @@ use gscore_model::{Choice, MergeConflict, Song, TrackStaves};
 use super::conflicts::{choice_label, kind_label, place};
 use super::{Heard, MergeAction, MergeTab};
 use crate::app::bar_preview::{self, Frame, HighlightTarget, ROOMY, range_layout, width_key};
-use crate::app::diff::bar::{LineKind, change_lines};
+use crate::app::diff::bar::{ChangeLine, LineKind, change_lines};
 use crate::app::diff::count::{MINUS, PLUS};
+use crate::app::diff::field_line;
 use crate::app::icons::{self, Icon};
 use crate::app::style;
 
@@ -205,28 +206,41 @@ fn ensure_preview(merge: &mut MergeTab, song: &Song, fonts: &gscore_layout::Font
         merge.preview = None;
         return;
     };
-    let origin = merge.bar_origins.get(bar).copied().unwrap_or_default();
+    // A whole-bar conflict knows its bar on each side, kept in the result or not.
+    let origin = conflict
+        .sides
+        .or_else(|| merge.bar_origins.get(bar).copied())
+        .unwrap_or_default();
     let tracks = merge.track_origins.get(track).copied().unwrap_or_default();
     // Mine and theirs share the width, side by side.
     let half = (width - 16.0) / 2.0;
-    let mine = side(
-        merge.side_song(true),
-        (origin.mine, tracks.mine),
-        0,
-        fonts,
-        half,
-        merge.staves,
-        "mine",
-    );
-    let theirs = side(
-        merge.side_song(false),
-        (origin.theirs, tracks.theirs),
-        0,
-        fonts,
-        half,
-        merge.staves,
-        "theirs",
-    );
+    // A side without the bar the original had removed it.
+    let removed = |side_bar: Option<usize>, name: &str| {
+        (origin.base.is_some() && side_bar.is_none() && !merge.two_way)
+            .then(|| Side::Absent(format!("{name} removed this bar")))
+    };
+    let mine = removed(origin.mine, "Mine").unwrap_or_else(|| {
+        side(
+            merge.side_song(true),
+            (origin.mine, tracks.mine),
+            0,
+            fonts,
+            half,
+            merge.staves,
+            "mine",
+        )
+    });
+    let theirs = removed(origin.theirs, "Theirs").unwrap_or_else(|| {
+        side(
+            merge.side_song(false),
+            (origin.theirs, tracks.theirs),
+            0,
+            fonts,
+            half,
+            merge.staves,
+            "theirs",
+        )
+    });
     let result = side(
         song,
         (Some(bar), Some(track)),
@@ -295,27 +309,6 @@ pub(super) fn show(
                     ui.add_space(8.0);
                     ui.label(RichText::new(place(song, &conflict)).size(13.0));
                 });
-                // A bar with several conflicts can be decided at once.
-                let several = conflict.bar.is_some_and(|bar| {
-                    let track = conflict.track.unwrap_or(merge.selected_track);
-                    bar_conflicts(merge, bar, track).len() > 1
-                });
-                if several {
-                    ui.add_space(2.0);
-                    ui.horizontal(|ui| {
-                        for side in [Choice::Mine, Choice::Theirs] {
-                            let text =
-                                format!("Take {} for this bar", choice_label(side).to_lowercase());
-                            if ui
-                                .button(text)
-                                .on_hover_text("Decide every conflict of this bar this way")
-                                .clicked()
-                            {
-                                actions.push(MergeAction::TakeBar(side));
-                            }
-                        }
-                    });
-                }
                 ui.add_space(6.0);
                 if conflict.bar.is_some() {
                     match look.fonts {
@@ -325,13 +318,28 @@ pub(super) fn show(
                         }
                     }
                 } else {
-                    if let Some(side) = values(ui, &conflict, taken, index) {
+                    // Each side with its box in its heading, as the bars have it: a sound
+                    // place as its boards, any other value in words.
+                    let picked = if super::sound_view::has_boards(&conflict) {
+                        super::sound_view::boards(ui, merge, &conflict, Some(index))
+                    } else if let Some(sides) = &conflict.values {
+                        value_columns(ui, &conflict, sides, taken, Some(index))
+                    } else {
+                        values(ui, &conflict, taken, index)
+                    };
+                    if let Some(side) = picked {
                         actions.push(MergeAction::Choose {
                             conflict: index,
                             choice: side,
                         });
                     }
-                    super::sound_view::boards(ui, merge, &conflict);
+                    // How a track's lines fall: each side's first page.
+                    if let (Some(track), Some(fonts)) = (conflict.track, look.fonts)
+                        && is_line_layout(&conflict)
+                    {
+                        ui.add_space(10.0);
+                        first_pages(ui, merge, index, track, fonts, look.music);
+                    }
                 }
             });
     });
@@ -365,7 +373,7 @@ fn auto_section(
             ui.label(format!("\u{2022} {line}"));
         }
     }
-    super::sound_view::boards(ui, merge, &change.place);
+    let _ = super::sound_view::boards(ui, merge, &change.place, None);
     ui.add_space(6.0);
     if change.place.bar.is_some() {
         match look.fonts {
@@ -424,6 +432,15 @@ fn bar_section(
     // A change merged by itself shows its bar; nothing there to decide.
     let decide = merge.chosen < merge.conflicts.len();
     let track = conflict.track.unwrap_or(merge.selected_track);
+    // A bar header value (section, tempo, signature …) in words above the bars, which may
+    // not show it.
+    if conflict.kind == gscore_model::ConflictKind::BarHeader
+        && let Some(values) = conflict.values.clone()
+    {
+        let shown = conflict.clone();
+        let _ = value_columns(ui, &shown, &values, merge.taken(merge.chosen), None);
+        ui.add_space(8.0);
+    }
     let in_bar = bar_conflicts(merge, bar, track);
     if let Some((conflict, choice)) = sides(
         ui,
@@ -505,48 +522,70 @@ fn bar_section(
             }
         }
     }
-    ui.add_space(8.0);
-    // What each side changed in the bar, from the common version; without one, how
-    // theirs differs from mine (mine stands in for the original).
-    let (mine_diff, theirs_diff) = merge.side_diffs();
-    let two_way = merge.two_way;
-    ui.columns(2, |columns| {
-        for (column, (name, shown, diff)) in columns.iter_mut().zip([
-            ("Mine", &preview.mine, mine_diff),
-            ("Theirs", &preview.theirs, theirs_diff),
-        ]) {
-            let heading = match (two_way, name) {
-                (true, "Mine") => continue,
-                (true, _) => "How theirs differs from mine".to_owned(),
-                (false, _) => format!("What {} changed", name.to_lowercase()),
-            };
-            column.label(RichText::new(heading).strong());
-            let Side::Shown { bar, track, .. } = shown else {
-                continue;
-            };
-            let lines = diff
-                .tracks
-                .iter()
-                .find_map(|track_diff| match track_diff {
-                    gscore_model::diff::TrackDiff::Matched { new, bars, .. } if new == track => {
-                        bars.iter().find(|changed| changed.new == Some(*bar))
-                    }
-                    _ => None,
-                })
-                .map(change_lines)
-                .unwrap_or_default();
-            if lines.is_empty() {
-                column.label(RichText::new("Nothing in this bar").weak());
-            }
-            for line in lines {
-                let text = RichText::new(format!("\u{2022} {}", line.text));
-                column.label(match line.kind {
-                    LineKind::Added => text.color(PLUS),
-                    LineKind::Removed => text.color(MINUS),
-                    LineKind::Changed => text,
-                });
-            }
+}
+
+/// What `side` changed in the conflict's bar, from the common version (in a two-way
+/// merge, theirs from mine): a removed or added bar as one line, else its bar header
+/// changes, then its beat and note changes.
+pub(super) fn side_lines(
+    merge: &MergeTab,
+    conflict: &MergeConflict,
+    side: Choice,
+) -> Vec<ChangeLine> {
+    let Some(bar) = conflict.bar else {
+        return Vec::new();
+    };
+    let origin = conflict
+        .sides
+        .or_else(|| merge.bar_origins.get(bar).copied())
+        .unwrap_or_default();
+    let track = conflict.track.unwrap_or(merge.selected_track);
+    let tracks = merge.track_origins.get(track).copied().unwrap_or_default();
+    let (side_bar, side_track) = match side {
+        Choice::Mine => (origin.mine, tracks.mine),
+        Choice::Theirs => (origin.theirs, tracks.theirs),
+    };
+    match (origin.base, side_bar) {
+        (Some(_), None) => {
+            return vec![ChangeLine::new(LineKind::Removed, "Bar removed".to_owned())];
         }
+        (None, Some(_)) => return vec![ChangeLine::new(LineKind::Added, "Bar added".to_owned())],
+        (None, None) => return Vec::new(),
+        (Some(_), Some(_)) => {}
+    }
+    let Some(side_bar) = side_bar else {
+        return Vec::new();
+    };
+    let (mine_diff, theirs_diff) = merge.side_diffs();
+    let diff = match side {
+        Choice::Mine => mine_diff,
+        Choice::Theirs => theirs_diff,
+    };
+    let mut lines: Vec<ChangeLine> = diff
+        .headers
+        .iter()
+        .filter(|header| header.new == Some(side_bar))
+        .flat_map(|header| header.fields.iter())
+        .map(|field| ChangeLine::new(LineKind::Changed, field_line(field)))
+        .collect();
+    if let Some(changed) = diff.tracks.iter().find_map(|track_diff| match track_diff {
+        gscore_model::diff::TrackDiff::Matched { new, bars, .. } if Some(*new) == side_track => {
+            bars.iter().find(|changed| changed.new == Some(side_bar))
+        }
+        _ => None,
+    }) {
+        lines.extend(change_lines(changed));
+    }
+    lines
+}
+
+/// One change line, coloured as the diff colours it.
+pub(super) fn line_label(ui: &mut egui::Ui, line: &ChangeLine) {
+    let text = RichText::new(format!("\u{2022} {}", line.text));
+    ui.label(match line.kind {
+        LineKind::Added => text.color(PLUS),
+        LineKind::Removed => text.color(MINUS),
+        LineKind::Changed => text,
     });
 }
 
@@ -569,8 +608,7 @@ fn side_check(
     let conflict = merge.conflicts.get(index)?;
     let taken = merge.taken(index) == Some(side);
     let mut ticked = taken;
-    let response = ui
-        .checkbox(&mut ticked, title)
+    let response = style::check_box(ui, &mut ticked, title)
         .on_hover_text("Keep this side's version in the result");
     let label = format!(
         "{} for conflict {index} {}",
@@ -674,7 +712,22 @@ fn sides(
                     if let Some(side) = side_check(column, merge, side, name, clickable) {
                         clicked = Some(side);
                     }
-                    column.label(RichText::new(reason).weak());
+                    if reason.ends_with("removed this bar") {
+                        // Where the bar would be: a red frame that says it is gone.
+                        egui::Frame::new()
+                            .stroke(egui::Stroke::new(2.0, MINUS))
+                            .fill(MINUS.gamma_multiply(0.08))
+                            .corner_radius(4.0)
+                            .inner_margin(egui::Margin::same(12))
+                            .show(column, |ui| {
+                                ui.set_min_size(egui::vec2(ui.available_width(), 72.0));
+                                ui.centered_and_justified(|ui| {
+                                    ui.label(RichText::new(reason).color(MINUS).strong());
+                                });
+                            });
+                    } else {
+                        column.label(RichText::new(reason).weak());
+                    }
                 }
             }
         }
@@ -695,18 +748,22 @@ fn values(
         .detail
         .strip_prefix("mine: ")
         .and_then(|rest| rest.split_once("; theirs: "));
-    let Some((mine, theirs)) = parsed else {
-        ui.label(&conflict.detail);
-        return None;
-    };
+    // Values that cannot be put in words (stored Guitar Pro data): the detail says so
+    // once, and the boxes still decide.
+    let (mine, theirs) = parsed.unwrap_or_else(|| {
+        if !conflict.detail.is_empty() {
+            ui.label(RichText::new(&conflict.detail).weak());
+            ui.add_space(4.0);
+        }
+        ("", "")
+    });
     egui::Grid::new("merge_values")
         .num_columns(2)
         .spacing([16.0, 6.0])
         .show(ui, |ui| {
             for (side, value) in [(Choice::Mine, mine), (Choice::Theirs, theirs)] {
                 let mut ticked = taken == Some(side);
-                let response = ui
-                    .checkbox(&mut ticked, choice_label(side))
+                let response = style::check_box(ui, &mut ticked, RichText::new(choice_label(side)))
                     .on_hover_text("Keep this side's value in the result");
                 let label = format!(
                     "{} for conflict {index} {}",
@@ -729,6 +786,134 @@ fn values(
             }
         });
     clicked
+}
+
+/// Mine's and theirs' values side by side, each under its heading (with the box that takes
+/// it when `index` is the conflict to decide); the lines one side has and the other not
+/// stand out in the conflict colour. Returns the side whose box was ticked.
+pub(super) fn value_columns(
+    ui: &mut egui::Ui,
+    conflict: &MergeConflict,
+    (mine, theirs): &(String, String),
+    taken: Option<Choice>,
+    index: Option<usize>,
+) -> Option<Choice> {
+    let tokens = style::tokens(ui);
+    let mut clicked = None;
+    ui.columns(2, |columns| {
+        for (column, (side, text, other)) in columns
+            .iter_mut()
+            .zip([(Choice::Mine, mine, theirs), (Choice::Theirs, theirs, mine)])
+        {
+            let title = RichText::new(choice_label(side)).strong();
+            match index {
+                Some(index) => {
+                    let mut ticked = taken == Some(side);
+                    let response = style::check_box(column, &mut ticked, title)
+                        .on_hover_text("Keep this side's value in the result");
+                    let label = format!(
+                        "{} for conflict {index} {}",
+                        choice_label(side),
+                        conflict.location
+                    );
+                    column.ctx().accesskit_node_builder(response.id, |node| {
+                        node.set_label(label.as_str());
+                    });
+                    if response.clicked() && taken != Some(side) {
+                        clicked = Some(side);
+                    }
+                }
+                None => {
+                    column.label(title);
+                }
+            }
+            column.add_space(4.0);
+            let other: Vec<&str> = other.lines().collect();
+            let edge = if taken == Some(side) {
+                tokens.accent
+            } else {
+                tokens.text_weak.gamma_multiply(0.5)
+            };
+            egui::Frame::new()
+                .stroke(egui::Stroke::new(
+                    if taken == Some(side) { 2.0 } else { 1.0 },
+                    edge,
+                ))
+                .corner_radius(4.0)
+                .inner_margin(egui::Margin::same(8))
+                .show(column, |ui| {
+                    ui.set_width(ui.available_width());
+                    ScrollArea::vertical()
+                        .id_salt(("merge_value", side == Choice::Mine))
+                        .max_height(360.0)
+                        .show(ui, |ui| {
+                            for line in text.lines() {
+                                let rich = RichText::new(line);
+                                ui.add(
+                                    egui::Label::new(if other.contains(&line) {
+                                        rich
+                                    } else {
+                                        rich.color(CONFLICT).strong()
+                                    })
+                                    .wrap(),
+                                );
+                            }
+                        });
+                });
+        }
+    });
+    clicked
+}
+
+/// Whether a track conflict is about how its bars fall on lines.
+fn is_line_layout(conflict: &MergeConflict) -> bool {
+    ["line layout", "bars per line"]
+        .iter()
+        .any(|what| conflict.location.ends_with(what))
+}
+
+/// Width of each side's first page, in points.
+const PAGE_WIDTH: f32 = 260.0;
+
+/// Mine's and theirs' first page of `track`, side by side.
+fn first_pages(
+    ui: &mut egui::Ui,
+    merge: &MergeTab,
+    index: usize,
+    track: usize,
+    fonts: &gscore_layout::Fonts,
+    music: gscore_layout::MusicFontChoice,
+) {
+    let layouts = merge.page_layouts(index, track, fonts);
+    let Some((_, (mine, theirs))) = layouts.as_ref() else {
+        return;
+    };
+    ui.horizontal_top(|ui| {
+        for (side, layout) in [(Choice::Mine, mine), (Choice::Theirs, theirs)] {
+            ui.vertical(|ui| {
+                ui.label(RichText::new(choice_label(side)).strong());
+                match layout {
+                    Some(layout) => {
+                        egui::Frame::new()
+                            .stroke(egui::Stroke::new(1.0, style::tokens(ui).text_weak))
+                            .show(ui, |ui| {
+                                crate::app::settings_page::paint_first_page(
+                                    ui,
+                                    layout,
+                                    PAGE_WIDTH,
+                                    music,
+                                    &format!("{} first page", choice_label(side)),
+                                );
+                            });
+                    }
+                    None => {
+                        ui.label(RichText::new("The pages could not be laid out.").weak());
+                    }
+                }
+            });
+            ui.add_space(16.0);
+        }
+    });
 }
 
 /// A value without the quotes around a text.

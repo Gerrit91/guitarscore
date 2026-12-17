@@ -189,6 +189,8 @@ pub struct BarDiff {
     pub voices: Vec<VoiceDiff>,
     /// Whether the rhythm (beat count, onsets or durations) changed.
     pub rhythm_changed: bool,
+    /// The bar-repetition (simile) mark, old and new, when it changed.
+    pub simile: Option<(Option<crate::SimileMark>, Option<crate::SimileMark>)>,
 }
 
 /// What changed in one voice of a bar.

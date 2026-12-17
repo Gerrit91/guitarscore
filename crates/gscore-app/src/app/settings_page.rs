@@ -146,7 +146,7 @@ const PREVIEW_WIDTH: f32 = 230.0;
 fn preview_panel(ui: &mut Ui, layout: Option<&Layout>, valid: bool, music: MusicFontChoice) {
     ui.label(RichText::new("Preview").weak());
     let page = layout.and_then(|layout| layout.pages.first().map(|page| (layout, *page)));
-    let Some((layout, page)) = page.filter(|_| valid) else {
+    let Some((layout, _)) = page.filter(|_| valid) else {
         report_preview(None);
         let (rect, _) = ui.allocate_exact_size(
             egui::vec2(PREVIEW_WIDTH, PREVIEW_WIDTH * 297.0 / 210.0),
@@ -167,14 +167,33 @@ fn preview_panel(ui: &mut Ui, layout: Option<&Layout>, valid: bool, music: Music
         );
         return;
     };
-    let zoom = PREVIEW_WIDTH / (page.width * POINTS_PER_SPACE);
-    let height = page.height * POINTS_PER_SPACE * zoom;
-    let (rect, response) =
-        ui.allocate_exact_size(egui::vec2(PREVIEW_WIDTH, height), Sense::hover());
-    ui.ctx().accesskit_node_builder(response.id, |node| {
-        node.set_label("Page preview");
-    });
+    paint_first_page(ui, layout, PREVIEW_WIDTH, music, "Page preview");
     report_preview(Some(layout));
+    ui.label(
+        RichText::new(format!("Page 1 of {}", layout.pages.len()))
+            .small()
+            .weak(),
+    );
+}
+
+/// Paints the first page of `layout` on paper `width` points wide; `label` names it for
+/// screen readers.
+pub(in crate::app) fn paint_first_page(
+    ui: &mut Ui,
+    layout: &Layout,
+    width: f32,
+    music: MusicFontChoice,
+    label: &str,
+) {
+    let Some(page) = layout.pages.first() else {
+        return;
+    };
+    let zoom = width / (page.width * POINTS_PER_SPACE);
+    let height = page.height * POINTS_PER_SPACE * zoom;
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(width, height), Sense::hover());
+    ui.ctx().accesskit_node_builder(response.id, |node| {
+        node.set_label(label);
+    });
     canvas::paint(
         &ui.painter_at(rect),
         rect.min,
@@ -185,11 +204,6 @@ fn preview_panel(ui: &mut Ui, layout: Option<&Layout>, valid: bool, music: Music
         rect,
         canvas::Surface::Pages,
         music,
-    );
-    ui.label(
-        RichText::new(format!("Page 1 of {}", layout.pages.len()))
-            .small()
-            .weak(),
     );
 }
 

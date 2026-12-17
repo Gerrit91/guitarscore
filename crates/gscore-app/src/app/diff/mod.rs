@@ -80,6 +80,9 @@ impl BarStatus {
     }
 }
 
+/// The old and the new song laid out on pages.
+type PageLayouts = (Option<gscore_layout::Layout>, Option<gscore_layout::Layout>);
+
 /// One diff tab's state: both songs' diffs, the chosen bar and track, and the cached bar
 /// preview.
 #[derive(Debug)]
@@ -113,6 +116,9 @@ pub(super) struct DiffTab {
     pub(super) unfolded: std::collections::BTreeSet<usize>,
     /// Both songs' decoded sound settings, read once when a sound entry is first shown.
     sound_states: std::cell::OnceCell<(Option<SongState>, Option<SongState>)>,
+    /// The old and the new song laid out on their pages (the first track), for the layout
+    /// change's page previews; made when first shown.
+    page_layouts: std::cell::OnceCell<PageLayouts>,
     /// The old side's bars were played last: playback has the old song's sound (see
     /// `Tab::sound_song`) until they end.
     pub(super) heard_old: bool,
@@ -155,6 +161,7 @@ impl DiffTab {
             reveal_entry: std::cell::Cell::new(false),
             unfolded: std::collections::BTreeSet::new(),
             sound_states: std::cell::OnceCell::new(),
+            page_layouts: std::cell::OnceCell::new(),
             heard_old: false,
             playing: None,
             with_band: false,
@@ -352,6 +359,30 @@ impl DiffTab {
         (old.as_ref(), new.as_ref())
     }
 
+    /// The old and the new song laid out on their pages, as printed (`None`: it could not be
+    /// laid out).
+    pub(super) fn page_layouts(
+        &self,
+        new_song: &Song,
+        fonts: &gscore_layout::Fonts,
+    ) -> (
+        Option<&gscore_layout::Layout>,
+        Option<&gscore_layout::Layout>,
+    ) {
+        let (old, new) = self.page_layouts.get_or_init(|| {
+            let on_pages = |song: &Song| {
+                let options = gscore_layout::LayoutOptions::default()
+                    .with_page_setup(&song.page_setup())
+                    .on_pages();
+                gscore_layout::LayoutCache::default()
+                    .layout(song, TrackIndex::new(0), &options, fonts)
+                    .ok()
+            };
+            (on_pages(&self.old_song), on_pages(new_song))
+        });
+        (old.as_ref(), new.as_ref())
+    }
+
     /// Unfolds (`true`) or folds the chosen bar's details in the Changes panel.
     pub(super) fn fold_chosen(&mut self, open: bool) {
         if let ChangeEntry::Bar(column) = self.chosen {
@@ -384,7 +415,7 @@ pub(super) fn pair_measures(pair: BarPair) -> (Option<usize>, Option<usize>) {
 }
 
 /// `what: before → after`, as the change lines show a field.
-pub(super) fn field_line(change: &FieldChange) -> String {
+pub(in crate::app) fn field_line(change: &FieldChange) -> String {
     format!("{}: {} -> {}", change.what, change.before, change.after)
 }
 
@@ -700,11 +731,17 @@ impl GuitarScoreApp {
 
         egui::CentralPanel::default()
             .frame(style::canvas_frame(ctx))
-            .show(ui, |ui| match diff.chosen {
-                ChangeEntry::Bar(_) => {
-                    bar_play = bar::show(ui, diff, new_song, fonts, palette, music, preview_zoom);
+            .show(ui, |ui| {
+                style::on_canvas(ui);
+                match diff.chosen {
+                    ChangeEntry::Bar(_) => {
+                        bar_play =
+                            bar::show(ui, diff, new_song, fonts, palette, music, preview_zoom);
+                    }
+                    entry => {
+                        detail::show(ui, diff, new_song, entry, fonts.map(|fonts| (fonts, music)))
+                    }
                 }
-                entry => detail::show(ui, diff, new_song, entry),
             });
         if ask_merge && self.dialog.is_none() {
             self.dialog = Some(super::files::Dialog::MergeHow);

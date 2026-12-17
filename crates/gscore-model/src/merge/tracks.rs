@@ -140,18 +140,24 @@ pub(super) fn plan_tracks(
                 let theirs_name = theirs_m
                     .as_ref()
                     .map_or_else(String::new, |t| t.name.clone());
-                let choice = resolver.decide(ConflictInfo {
-                    kind: ConflictKind::TrackStructure,
-                    location: format!(
-                        "Track {}: both sides added different tracks",
-                        track.saturating_add(1)
+                let choice = resolver.decide_values(
+                    ConflictInfo {
+                        kind: ConflictKind::TrackStructure,
+                        location: format!(
+                            "Track {}: both sides added different tracks",
+                            track.saturating_add(1)
+                        ),
+                        detail: format!("mine: {mine_name:?}; theirs: {theirs_name:?}"),
+                        bar: None,
+                        track: Some(track),
+                        voice: None,
+                        beat: None,
+                    },
+                    (
+                        super::readable::track_value(mine_gp.tracks.get(mine_track)),
+                        super::readable::track_value(theirs_gp.tracks.get(theirs_track)),
                     ),
-                    detail: format!("mine: {mine_name:?}; theirs: {theirs_name:?}"),
-                    bar: None,
-                    track: Some(track),
-                    voice: None,
-                    beat: None,
-                });
+                );
                 let origin = match choice {
                     Choice::Mine => TrackOrigin {
                         base: None,
@@ -184,15 +190,21 @@ pub(super) fn plan_tracks(
                     .tracks
                     .get(theirs_track)
                     .map_or_else(String::new, |t| t.name.clone());
-                let choice = resolver.decide(ConflictInfo {
-                    kind: ConflictKind::TrackStructure,
-                    location: format!("Track {}: only in theirs", track.saturating_add(1)),
-                    detail: format!("theirs has the track {name:?}; mine does not"),
-                    bar: None,
-                    track: Some(track),
-                    voice: None,
-                    beat: None,
-                });
+                let choice = resolver.decide_values(
+                    ConflictInfo {
+                        kind: ConflictKind::TrackStructure,
+                        location: format!("Track {}: only in theirs", track.saturating_add(1)),
+                        detail: format!("theirs has the track {name:?}; mine does not"),
+                        bar: None,
+                        track: Some(track),
+                        voice: None,
+                        beat: None,
+                    },
+                    (
+                        super::readable::track_value(None),
+                        super::readable::track_value(theirs_gp.tracks.get(theirs_track)),
+                    ),
+                );
                 if choice == Choice::Mine {
                     continue;
                 }
@@ -222,18 +234,24 @@ pub(super) fn plan_tracks(
             (None, Some(t)) => {
                 if base_track_changed(theirs_diff, base_track) {
                     let track = out.len();
-                    let choice = resolver.decide(ConflictInfo {
-                        kind: ConflictKind::TrackStructure,
-                        location: format!(
-                            "Track {}: removed on mine, changed on theirs",
-                            track.saturating_add(1)
+                    let choice = resolver.decide_values(
+                        ConflictInfo {
+                            kind: ConflictKind::TrackStructure,
+                            location: format!(
+                                "Track {}: removed on mine, changed on theirs",
+                                track.saturating_add(1)
+                            ),
+                            detail: "mine deleted this track; theirs changed it".to_owned(),
+                            bar: None,
+                            track: Some(track),
+                            voice: None,
+                            beat: None,
+                        },
+                        (
+                            super::readable::track_value(None),
+                            super::readable::track_value(theirs_gp.tracks.get(t)),
                         ),
-                        detail: "mine deleted this track; theirs changed it".to_owned(),
-                        bar: None,
-                        track: Some(track),
-                        voice: None,
-                        beat: None,
-                    });
+                    );
                     if choice == Choice::Theirs {
                         out.push(TrackItem {
                             origin: TrackOrigin {
@@ -251,15 +269,21 @@ pub(super) fn plan_tracks(
                     .tracks
                     .get(m)
                     .map_or_else(String::new, |t| t.name.clone());
-                let choice = resolver.decide(ConflictInfo {
-                    kind: ConflictKind::TrackStructure,
-                    location: format!("Track {}: only in mine", track.saturating_add(1)),
-                    detail: format!("mine has the track {name:?}; theirs does not"),
-                    bar: None,
-                    track: Some(track),
-                    voice: None,
-                    beat: None,
-                });
+                let choice = resolver.decide_values(
+                    ConflictInfo {
+                        kind: ConflictKind::TrackStructure,
+                        location: format!("Track {}: only in mine", track.saturating_add(1)),
+                        detail: format!("mine has the track {name:?}; theirs does not"),
+                        bar: None,
+                        track: Some(track),
+                        voice: None,
+                        beat: None,
+                    },
+                    (
+                        super::readable::track_value(mine_gp.tracks.get(m)),
+                        super::readable::track_value(None),
+                    ),
+                );
                 if choice == Choice::Mine {
                     out.push(TrackItem {
                         origin: TrackOrigin {
@@ -273,18 +297,24 @@ pub(super) fn plan_tracks(
             (Some(m), None) => {
                 if base_track_changed(mine_diff, base_track) {
                     let track = out.len();
-                    let choice = resolver.decide(ConflictInfo {
-                        kind: ConflictKind::TrackStructure,
-                        location: format!(
-                            "Track {}: changed on mine, removed on theirs",
-                            track.saturating_add(1)
+                    let choice = resolver.decide_values(
+                        ConflictInfo {
+                            kind: ConflictKind::TrackStructure,
+                            location: format!(
+                                "Track {}: changed on mine, removed on theirs",
+                                track.saturating_add(1)
+                            ),
+                            detail: "theirs deleted this track; mine changed it".to_owned(),
+                            bar: None,
+                            track: Some(track),
+                            voice: None,
+                            beat: None,
+                        },
+                        (
+                            super::readable::track_value(mine_gp.tracks.get(m)),
+                            super::readable::track_value(None),
                         ),
-                        detail: "theirs deleted this track; mine changed it".to_owned(),
-                        bar: None,
-                        track: Some(track),
-                        voice: None,
-                        beat: None,
-                    });
+                    );
                     if choice == Choice::Mine {
                         out.push(TrackItem {
                             origin: TrackOrigin {
@@ -303,8 +333,20 @@ pub(super) fn plan_tracks(
 }
 
 macro_rules! merge_track_field {
-    ($resolver:ident, $base:expr, $mine:expr, $theirs:expr, $out:expr, $field:ident, $track:expr) => {{
-        let value = $resolver.pick_described(
+    ($resolver:ident, $base:expr, $mine:expr, $theirs:expr, $out:expr, $field:ident, $track:expr) => {
+        merge_track_field!(
+            $resolver,
+            $base,
+            $mine,
+            $theirs,
+            $out,
+            $field,
+            $track,
+            super::readable::readable_value
+        )
+    };
+    ($resolver:ident, $base:expr, $mine:expr, $theirs:expr, $out:expr, $field:ident, $track:expr, $render:expr) => {{
+        let value = $resolver.pick_rendered(
             &$base.$field,
             &$mine.$field,
             &$theirs.$field,
@@ -313,7 +355,7 @@ macro_rules! merge_track_field {
                 location: format!(
                     "Track {}: {}",
                     $track.saturating_add(1),
-                    stringify!($field).replace('_', " ")
+                    crate::merge::field_label(stringify!($field))
                 ),
                 detail: String::new(),
                 bar: None,
@@ -322,6 +364,7 @@ macro_rules! merge_track_field {
                 beat: None,
             },
             detail_pair,
+            $render,
         );
         $out.$field = value;
     }};
@@ -346,7 +389,7 @@ fn merge_channel(
                     location: format!(
                         "Track {}: channel {}",
                         merged_track.saturating_add(1),
-                        stringify!($field).replace('_', " ")
+                        crate::merge::field_label(stringify!($field))
                     ),
                     detail: String::new(),
                     bar: None,
@@ -411,7 +454,7 @@ fn merged_staves(
                                 "Track {}: staff {} {}",
                                 merged_track.saturating_add(1),
                                 out.len().saturating_add(1),
-                                stringify!($field).replace('_', " ")
+                                crate::merge::field_label(stringify!($field))
                             ),
                             detail: String::new(),
                             bar: None,
@@ -532,6 +575,18 @@ pub(super) fn merge_track(
                     merged_track
                 );
             };
+            ($field:ident, $render:expr) => {
+                merge_track_field!(
+                    resolver,
+                    base_track,
+                    mine_track,
+                    theirs_track,
+                    out,
+                    $field,
+                    merged_track,
+                    $render
+                );
+            };
         }
         merge_track_attr!(offset);
         merge_track_attr!(solo);
@@ -553,7 +608,7 @@ pub(super) fn merge_track(
         merge_track_attr!(use_rse);
         merge_track_attr!(rse);
         merge_track_attr!(settings);
-        merge_track_attr!(midi_program_gpif);
+        merge_track_attr!(midi_program_gpif, super::readable::program_value);
         merge_track_attr!(transpose_chromatic);
         merge_track_attr!(transpose_octave);
         merge_track_attr!(transpose_sound);
@@ -561,16 +616,18 @@ pub(super) fn merge_track(
         merge_track_attr!(instrument_type);
         merge_track_attr!(instrument_name);
         merge_track_attr!(tuning_label);
-        merge_track_attr!(bars_per_system);
+        merge_track_attr!(bars_per_system, super::readable::bars_per_line_value);
         merge_track_attr!(symbol);
         merge_track_attr!(gpif_sounds);
         merge_track_attr!(gpif_channel_strip);
         merge_track_attr!(gpif_audio_engine);
         merge_track_attr!(gpif_playback);
-        merge_track_attr!(gpif_systems_layout);
+        merge_track_attr!(gpif_systems_layout, super::readable::systems_value);
         merge_track_attr!(gpif_systems_default);
         merge_track_attr!(gpif_bypassed_automations);
-        merge_track_attr!(gpif_lyrics);
+        merge_track_attr!(gpif_lyrics, |lines: &Vec<(u8, u16, String)>| {
+            super::readable::lyric_lines(lines)
+        });
         merge_track_attr!(gpif_instrument_set);
         merge_track_attr!(sound_entries);
         merge_track_attr!(sound_state);

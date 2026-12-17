@@ -306,11 +306,21 @@ fn bar_diff(
             }
         }
     }
+    // The simile mark of the first staff: Guitar Pro keeps it per bar of a track.
+    let simile_of = |song: &Song, track, bar: Option<usize>| {
+        bar.and_then(|bar| measure_of(song, track, 0, bar))
+            .and_then(|measure| measure.simile_mark())
+    };
+    let (old_simile, new_simile) = (
+        simile_of(before, old_track, old_bar),
+        simile_of(after, new_track, new_bar),
+    );
     BarDiff {
         old: old_bar,
         new: new_bar,
         voices,
         rhythm_changed,
+        simile: (old_simile != new_simile).then_some((old_simile, new_simile)),
     }
 }
 
@@ -328,7 +338,7 @@ pub(crate) fn compare_bars(
             BarPair::Same { .. } => {}
             BarPair::Changed { old, new } => {
                 let diff = bar_diff(before, after, old_track, Some(old), new_track, Some(new));
-                if !diff.voices.is_empty() || diff.rhythm_changed {
+                if !diff.voices.is_empty() || diff.rhythm_changed || diff.simile.is_some() {
                     out.push(diff);
                 }
             }

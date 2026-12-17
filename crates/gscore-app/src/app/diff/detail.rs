@@ -42,7 +42,13 @@ impl Row {
 }
 
 /// Draws the chosen non-bar `entry` old and new.
-pub(super) fn show(ui: &mut egui::Ui, diff: &DiffTab, new_song: &Song, entry: ChangeEntry) {
+pub(super) fn show(
+    ui: &mut egui::Ui,
+    diff: &DiffTab,
+    new_song: &Song,
+    entry: ChangeEntry,
+    fonts: Option<(&gscore_layout::Fonts, gscore_layout::MusicFontChoice)>,
+) {
     ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
         egui::Frame::new()
             .inner_margin(egui::Margin::symmetric(16, 8))
@@ -69,6 +75,13 @@ pub(super) fn show(ui: &mut egui::Ui, diff: &DiffTab, new_song: &Song, entry: Ch
                     }
                     ChangeEntry::Summary(index) => {
                         if let Some(summary) = diff.song_diff.summaries.get(index) {
+                            // A layout change shows the pages first, then its values.
+                            if summary.what == "layout"
+                                && let Some((fonts, music)) = fonts
+                            {
+                                page_previews(ui, diff, new_song, fonts, music);
+                                ui.add_space(10.0);
+                            }
                             let rows = summary_rows(&summary.before, &summary.after);
                             table(ui, "diff_detail_summary", diff, rows);
                         }
@@ -112,6 +125,55 @@ pub(super) fn show(ui: &mut egui::Ui, diff: &DiffTab, new_song: &Song, entry: Ch
 
 /// A layout/media summary's parts ("; "-separated) side by side, matched by their name
 /// (the text before ": ", or the first word), so the one changed part stands out.
+/// Width of each first-page preview of a layout change, in points.
+const PAGE_PREVIEW_WIDTH: f32 = 260.0;
+
+/// The first page old and new side by side, as each version prints it.
+fn page_previews(
+    ui: &mut egui::Ui,
+    diff: &DiffTab,
+    new_song: &Song,
+    fonts: &gscore_layout::Fonts,
+    music: gscore_layout::MusicFontChoice,
+) {
+    let (old, new) = diff.page_layouts(new_song, fonts);
+    ui.horizontal_top(|ui| {
+        for (side, label, layout, color) in [
+            ("Old", &diff.labels.0, old, REMOVED),
+            ("New", &diff.labels.1, new, ADDED),
+        ] {
+            ui.vertical(|ui| {
+                ui.label(RichText::new(format!("{side} \u{2014} {label}")).strong());
+                ui.add_space(2.0);
+                match layout {
+                    Some(layout) => {
+                        egui::Frame::new()
+                            .stroke(Stroke::new(2.0, color))
+                            .show(ui, |ui| {
+                                crate::app::settings_page::paint_first_page(
+                                    ui,
+                                    layout,
+                                    PAGE_PREVIEW_WIDTH,
+                                    music,
+                                    &format!("{side} first page"),
+                                );
+                            });
+                        ui.label(
+                            RichText::new(format!("Page 1 of {}", layout.pages.len()))
+                                .small()
+                                .weak(),
+                        );
+                    }
+                    None => {
+                        ui.label(RichText::new("The pages could not be laid out.").weak());
+                    }
+                }
+            });
+            ui.add_space(16.0);
+        }
+    });
+}
+
 fn summary_rows(before: &str, after: &str) -> Vec<Row> {
     fn parts(text: &str) -> Vec<(String, String)> {
         text.split("; ")
@@ -278,16 +340,34 @@ fn show_sound(ui: &mut egui::Ui, diff: &DiffTab, new_song: &Song, index: usize) 
     if let Some(tone) = &track.tone_name {
         ui.label(format!("Tone: {tone}"));
     }
+    let (old, new) = diff.sound_states(new_song);
+    // The strings' own knobs (the board's first box), old and new.
+    let strings = |state: Option<&SongState>, number: Option<usize>| {
+        let tone = state?.track(number?)?.sound.tone.as_ref()?;
+        Some(match kind_from_id(&tone.kind) {
+            Some(kind) => tone.sound.for_kind(kind),
+            None => tone.sound,
+        })
+    };
+    let sounds = (strings(old, track.old), strings(new, track.new));
+    // The strings' knobs are drawn below, ringed, in their place: the table keeps the rest.
+    let knobs: Vec<&str> = match sounds {
+        (Some(old), Some(new)) => gscore_sound_state::string_sound_changes(&old, &new)
+            .iter()
+            .map(|change| change.what)
+            .collect(),
+        _ => Vec::new(),
+    };
     let rows: Vec<Row> = track
         .fields
         .iter()
+        .filter(|field| !knobs.contains(&field.what))
         .map(|field| Row::new(field.what, &field.before, &field.after))
         .collect();
     if !rows.is_empty() {
         table(ui, ("diff_detail_sound", index), diff, rows);
         ui.add_space(10.0);
     }
-    let (old, new) = diff.sound_states(new_song);
     let chain = |state: Option<&SongState>, number: Option<usize>| {
         let number = number?;
         state?
@@ -307,15 +387,6 @@ fn show_sound(ui: &mut egui::Ui, diff: &DiffTab, new_song: &Song, index: usize) 
         tone.map_or("Old", |field| field.before.as_str()),
         tone.map_or("New", |field| field.after.as_str()),
     );
-    // The strings' own knobs (the board's first box), old and new.
-    let strings = |state: Option<&SongState>, number: Option<usize>| {
-        let tone = state?.track(number?)?.sound.tone.as_ref()?;
-        Some(match kind_from_id(&tone.kind) {
-            Some(kind) => tone.sound.for_kind(kind),
-            None => tone.sound,
-        })
-    };
-    let sounds = (strings(old, track.old), strings(new, track.new));
     let turned: Vec<String> = track
         .fields
         .iter()
@@ -369,7 +440,7 @@ fn strings_compare(
             continue;
         }
         ui.separator();
-        ui.label(RichText::new(format!("Strings: {}", tab.label())).strong());
+        ui.label(RichText::new(format!("Strings \u{00b7} {}", tab.label())).strong());
         ui.add_space(4.0);
         for (side, label, sound, color) in [
             ("Old", &diff.labels.0, old, REMOVED),
@@ -392,6 +463,79 @@ fn strings_compare(
         let _ = take_marked_knob_drawn(ui);
     }
     ui.add_space(8.0);
+}
+
+/// The strings box's knob tabs of `sound` that hold a knob named in `names`, each with its
+/// tab name: those knobs ringed in `color`. For one side of a merge.
+pub(in crate::app) fn marked_strings_tabs(
+    ui: &mut egui::Ui,
+    salt: impl std::hash::Hash + std::fmt::Debug + Copy,
+    sound: StringSound,
+    names: &[String],
+    color: Color32,
+) {
+    let marks = || KnobMarks {
+        names: names.to_vec(),
+        color,
+    };
+    for tab in StringsTab::ALL {
+        if tab == StringsTab::Kind {
+            continue;
+        }
+        let _ = take_marked_knob_drawn(ui);
+        let mut probe = ui.new_child(
+            egui::UiBuilder::new()
+                .id_salt(("marked_strings_probe", salt, tab))
+                .max_rect(ui.max_rect())
+                .invisible(),
+        );
+        with_knob_marks(&mut probe, marks(), |ui| {
+            let (mut sound, mut shown) = (sound, tab);
+            let _ = sound_knobs(ui, &mut sound, &mut shown, false);
+        });
+        if !take_marked_knob_drawn(ui) {
+            continue;
+        }
+        ui.label(RichText::new(format!("Strings \u{00b7} {}", tab.label())).weak());
+        let shown = ui.push_id(("marked_strings", salt, tab), |ui| {
+            with_knob_marks(ui, marks(), |ui| {
+                let (mut sound, mut shown) = (sound, tab);
+                let _ = sound_knobs(ui, &mut sound, &mut shown, false);
+            });
+        });
+        let _ = ui.interact(
+            shown.response.rect,
+            ui.scope_id().with(("marked_strings_cover", salt, tab)),
+            Sense::click_and_drag(),
+        );
+        let _ = take_marked_knob_drawn(ui);
+    }
+}
+
+/// A chain block's knobs, read-only, the ones named in `names` ringed in `color`. For one
+/// side of a merge.
+pub(in crate::app) fn marked_block_knobs(
+    ui: &mut egui::Ui,
+    salt: impl std::hash::Hash + std::fmt::Debug + Copy,
+    mut setting: BlockSetting,
+    names: &[String],
+    color: Color32,
+) {
+    let shown = ui.push_id(("marked_block", salt), |ui| {
+        let marks = KnobMarks {
+            names: names.to_vec(),
+            color,
+        };
+        with_knob_marks(ui, marks, |ui| {
+            let _ = block_knobs(ui, &mut setting, false, 0.0, None);
+        });
+    });
+    let _ = ui.interact(
+        shown.response.rect,
+        ui.scope_id().with(("marked_block_cover", salt)),
+        Sense::click_and_drag(),
+    );
+    let _ = take_marked_knob_drawn(ui);
 }
 
 /// The chain old and new as Sound chain boards (changed blocks outlined), then each
@@ -487,7 +631,7 @@ fn show_block(
 ) {
     let place = block
         .slot
-        .map_or_else(String::new, |slot| format!("Place {slot}: "));
+        .map_or_else(String::new, |slot| format!("Place {slot} \u{00b7} "));
     let verb = match block.kind {
         BlockChangeKind::Added => "added",
         BlockChangeKind::Removed => "removed",
@@ -511,11 +655,17 @@ fn show_block(
         .map(|change| change.what.to_owned())
         .collect();
     let whole = block.kind != BlockChangeKind::Changed;
-    for (side, setting, color) in [("Old", at(old), REMOVED), ("New", at(new), ADDED)] {
+    // Whether the knobs show the change: then a table of the same values says it twice.
+    let mut shown_in_knobs = false;
+    let _ = take_marked_knob_drawn(ui);
+    for (side, label, setting, color) in [
+        ("Old", &diff.labels.0, at(old), REMOVED),
+        ("New", &diff.labels.1, at(new), ADDED),
+    ] {
         let Some(mut setting) = setting else {
             continue;
         };
-        ui.label(RichText::new(side).weak());
+        ui.label(RichText::new(format!("{side} \u{2014} {label}")).weak());
         let frame = egui::Frame::new()
             .inner_margin(egui::Margin::same(4))
             .corner_radius(6.0)
@@ -540,6 +690,7 @@ fn show_block(
                     with_knob_marks(ui, marks, |ui| {
                         let _ = block_knobs(ui, &mut setting, false, 0.0, None);
                     });
+                    shown_in_knobs |= whole || take_marked_knob_drawn(ui);
                 })
             })
             .inner;
@@ -550,11 +701,14 @@ fn show_block(
         );
         ui.add_space(4.0);
     }
-    let rows: Vec<Row> = block
-        .changes
-        .iter()
-        .map(|change| Row::new(change.what, &change.before, &change.after))
-        .collect();
-    table(ui, ("diff_block", block.slot), diff, rows);
+    if !shown_in_knobs {
+        // A plugin's parameters or the output level: no knob of this board shows them.
+        let rows: Vec<Row> = block
+            .changes
+            .iter()
+            .map(|change| Row::new(change.what, &change.before, &change.after))
+            .collect();
+        table(ui, ("diff_block", block.slot), diff, rows);
+    }
     ui.add_space(8.0);
 }

@@ -81,6 +81,15 @@ impl SimileMark {
         }
     }
 
+    /// What the mark says, as a sentence part: "repeats the bar before it".
+    pub fn describe(self) -> &'static str {
+        match self {
+            SimileMark::Simple => "repeats the bar before it",
+            SimileMark::FirstOfDouble => "with the next, repeats the two bars before them",
+            SimileMark::SecondOfDouble => "second of two bars repeating the two before them",
+        }
+    }
+
     /// The mark named by `id`.
     pub fn from_id(id: &str) -> Option<Self> {
         [

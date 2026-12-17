@@ -114,6 +114,18 @@ pub(super) fn bar(diff: &DiffTab, column: usize) -> LineCount {
     let Some(pair) = diff.pair(column) else {
         return count;
     };
+    // A whole bar added or removed is one line, not one per note.
+    match pair {
+        BarPair::Inserted { .. } => {
+            count.add(LineKind::Added);
+            return count;
+        }
+        BarPair::Removed { .. } => {
+            count.add(LineKind::Removed);
+            return count;
+        }
+        BarPair::Same { .. } | BarPair::Changed { .. } => {}
+    }
     let status = BarStatus::of(pair);
     let (old, new) = pair_measures(pair);
     for header in &diff.song_diff.headers {

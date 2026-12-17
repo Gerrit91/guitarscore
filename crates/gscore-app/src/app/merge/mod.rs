@@ -43,8 +43,6 @@ pub(super) enum MergeAction {
         conflict: usize,
         choice: Choice,
     },
-    /// Decide every conflict of the shown bar and track the same way.
-    TakeBar(Choice),
     /// Decide every conflict still open the same way.
     TakeRest(Choice),
     /// Take back the last decision (or own version), or do it again.
@@ -76,6 +74,12 @@ struct Snapshot {
 
 /// How many steps Undo goes back at most.
 const HISTORY: usize = 500;
+
+/// Mine's and theirs' laid out on pages (`None`: the track is not there, or it failed).
+type PageLayouts = (
+    Option<std::sync::Arc<gscore_layout::Layout>>,
+    Option<std::sync::Arc<gscore_layout::Layout>>,
+);
 
 /// One merge tab's state: the three source songs, every conflict and choice, and the
 /// output path.
@@ -144,6 +148,9 @@ pub(super) struct MergeTab {
     /// The sound settings' changes from the original to mine and to theirs.
     sound_diffs:
         std::cell::OnceCell<(gscore_sound_state::SoundDiff, gscore_sound_state::SoundDiff)>,
+    /// The first page of mine's and theirs' track for the conflict shown (a line layout
+    /// conflict), made when first shown.
+    page_layouts: std::cell::RefCell<Option<(usize, PageLayouts)>>,
     /// Base to mine and base to theirs, for what each side changed in a bar.
     side_diffs: std::cell::OnceCell<(gscore_model::SongDiff, gscore_model::SongDiff)>,
 }
@@ -196,6 +203,7 @@ impl MergeTab {
             side_diffs: std::cell::OnceCell::new(),
             sound_states: std::cell::OnceCell::new(),
             sound_diffs: std::cell::OnceCell::new(),
+            page_layouts: std::cell::RefCell::new(None),
         };
         merge.refresh_auto(&loaded.song);
         merge.select(0);
@@ -385,6 +393,39 @@ impl MergeTab {
                 gscore_sound_state::sound_diff(&self.base, &self.theirs, &theirs.track_pairings()),
             )
         })
+    }
+
+    /// Mine's and theirs' track `track` (of the result) laid out on pages, for conflict
+    /// `index`; kept while that conflict is shown.
+    pub(super) fn page_layouts(
+        &self,
+        index: usize,
+        track: usize,
+        fonts: &gscore_layout::Fonts,
+    ) -> std::cell::Ref<'_, Option<(usize, PageLayouts)>> {
+        if self
+            .page_layouts
+            .borrow()
+            .as_ref()
+            .is_none_or(|(shown, _)| *shown != index)
+        {
+            let origin = self.track_origins.get(track).copied().unwrap_or_default();
+            let on_pages = |song: &Song, track: Option<usize>| {
+                let options = gscore_layout::LayoutOptions::default()
+                    .with_page_setup(&song.page_setup())
+                    .on_pages();
+                gscore_layout::LayoutCache::default()
+                    .layout(song, gscore_model::TrackIndex::new(track?), &options, fonts)
+                    .ok()
+                    .map(std::sync::Arc::new)
+            };
+            let layouts = (
+                on_pages(&self.mine, origin.mine),
+                on_pages(&self.theirs, origin.theirs),
+            );
+            *self.page_layouts.borrow_mut() = Some((index, layouts));
+        }
+        self.page_layouts.borrow()
     }
 
     /// Mine's and theirs' decoded sound blocks.
@@ -593,26 +634,6 @@ impl MergeTab {
                     self.drop_own(bar, track);
                 }
                 self.chosen = conflict;
-                self.remerge(document)
-            }
-            MergeAction::TakeBar(choice) => {
-                let (bar, track) = (self.selected_bar, self.selected_track);
-                let in_bar: Vec<usize> = (0..self.conflicts.len())
-                    .filter(|&index| {
-                        self.conflicts.get(index).is_some_and(|conflict| {
-                            conflict.bar == Some(bar)
-                                && conflict.track.is_none_or(|row| row == track)
-                        })
-                    })
-                    .collect();
-                if in_bar.is_empty() {
-                    return None;
-                }
-                self.checkpoint();
-                for index in in_bar {
-                    self.decide(index, choice);
-                }
-                self.drop_own(bar, track);
                 self.remerge(document)
             }
             MergeAction::TakeRest(choice) => {
@@ -923,6 +944,7 @@ impl GuitarScoreApp {
             egui::CentralPanel::default()
                 .frame(style::canvas_frame(ctx))
                 .show(ui, |ui| {
+                    style::on_canvas(ui);
                     let look = bar_view::Look {
                         palette,
                         music,

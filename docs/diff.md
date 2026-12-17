@@ -159,7 +159,8 @@ The diff tab is read-only: edits, saving, playback and recovery ignore or refuse
 closing it leaves both songs unchanged. Its header shows the labels, a read-only badge, the
 staff switches of the bar preview, and on the right the GitHub-style counts of the change
 lines (`+N` green, `−M` red: an added line +1, a removed line −1, a changed line both; every
-line of an inserted bar counts as added, of a removed bar as removed) and Previous change /
+line of a changed bar counts; an inserted bar is one added line, a removed bar one removed
+line) and Previous change /
 Next change buttons; below, a summary (how many bars, tracks changed or added, layout and
 sound). By default the buttons are `Shift+F8` / `F8`;
 like every shortcut they are looked up from the keymap, so a rebinding in Settings ›
@@ -195,16 +196,18 @@ side, unsaved edits included). The switch button after the diff's title swaps th
   song's info, each layout/media summary, each changed track, each track's sound, the
   mixer buses, the master chain. The chosen row is selected as in the app's other tables
   (accent fill and bar). A bar row's arrow folds out its per-track beat/note and header
-  changes. **Up/Down** step through the rows, **Right/Left** unfold/fold the chosen bar;
+  changes (a bar repeat sign included); an inserted or removed bar is the one line **Bar
+  added** / **Bar removed**, and the preview frames the whole bar green or red. **Up/Down** step through the rows, **Right/Left** unfold/fold the chosen bar;
   **Previous/Next change** step through the same rows (wrapping) and scroll to them.
 - **Other changes in the centre:** choosing a non-bar row shows it old and new in the
   centre: a table (what, old, new; changed values red and green; a layout summary split
-  into its parts). A sound row shows the Sound chain board old and new (read-only, changed
-  places outlined red/green), and for each changed block its knobs old and new: a turned
-  knob ringed red (old) or green (new); an added, removed or replaced block framed in its
-  colour; then its values as a table. A turned knob of the strings themselves (the board's
-  first box: strike, palm mute, string, pickup, output) shows its knob tab old and new the
-  same way. The master chain shows the same way.
+  into its parts). A layout change first shows the first page old and new side by side,
+  as each prints. A sound row shows the settings outside the chain as a table, then the
+  Sound chain board old and new (read-only, changed places outlined red/green), then one
+  group per changed place in chain order ("Strings · Strike", "Place 2 · Delay changed"):
+  its knobs old and new, a turned knob ringed red (old) or green (new), an added, removed
+  or replaced block framed in its colour. Values no knob shows (a plugin's parameters, the
+  output level) stay a table. The master chain shows the same way.
 - **Bottom bar:** the two sides' labels, and the zoom (the app's score zoom and keys),
   which scales the old/new bar previews.
 - **Chosen bar:** the selected track's bar is shown old above new with the bars before and
@@ -414,11 +417,19 @@ Shift+F8 go to the next and previous conflict. The centre shows the chosen confl
 - **A conflict in a bar:** the bar as mine and theirs have it, side by side, every conflict
   of the bar framed (the side taken solid in the accent colour, the other faint). A click
   on a framed beat takes that side; so do the checkbox before **Mine** / **Theirs**, and
-  the Left and Right keys (mine is on the left). **Take mine/theirs for this bar** decides all of a
-  bar's conflicts at once. Below: the merged result with a bar of context either side
-  (the conflicts framed orange), then what each side changed in the bar, in words.
-- **Anything else** (a song or track field, a track's sound): mine's and theirs' values,
-  each with its checkbox.
+  the Left and Right keys (mine is on the left); a ticked box is filled blue. Below: the
+  merged result with a bar of context either side (the conflicts framed orange). A side
+  that removed the bar shows that in red. What each side changed in the bar, in words, folds
+  out under the chosen conflict in the Conflicts panel (**What each side changed**).
+- **Anything else** (a song or track field, a whole track, a track's sound): mine's and
+  theirs' value side by side, each under its checkbox, in full: lyrics line by line, line
+  layout as bars per line (with each side's first page), a MIDI program with its
+  instrument, a track as its name, tuning, program and bars with notes, stored Guitar Pro
+  data as its names and texts. Lines one side has and the other not stand out in orange.
+  A bar header conflict (section, tempo …) shows its values above the bars. A conflict in
+  a chain place or in the strings shows mine's and theirs' board, the checkbox in each
+  heading with that side's values, and under each the block's knobs (or the strings' knob
+  tabs) with every knob either side turned ringed, so both show the same knobs.
 
 The pencil after **Result** (for a conflict in one bar of one track) writes your own version instead of
 mine or theirs: the merge tab holds that bar alone in the normal editor, under a banner

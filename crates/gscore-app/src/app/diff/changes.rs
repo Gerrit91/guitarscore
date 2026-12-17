@@ -196,6 +196,21 @@ fn show_bar_details(
     actions: &mut Vec<DiffAction>,
 ) {
     let status = BarStatus::of(pair);
+    // A whole bar added or removed is one line, not one per note.
+    match status {
+        BarStatus::Inserted => {
+            ui.label(line_text("\u{2022} Bar added".to_owned(), LineKind::Added));
+            return;
+        }
+        BarStatus::Removed => {
+            ui.label(line_text(
+                "\u{2022} Bar removed".to_owned(),
+                LineKind::Removed,
+            ));
+            return;
+        }
+        _ => {}
+    }
     let selected = diff.selected_bar == column;
     let (old_measure, new_measure) = pair_measures(pair);
     let mut listed = false;
