@@ -13,6 +13,7 @@
 mod controls;
 mod drawer;
 mod header;
+mod mixer;
 mod sections;
 mod tiles;
 mod widgets;
@@ -127,6 +128,10 @@ pub(super) struct PracticeState {
     /// The video's picture width once its edges were dragged; `None` sizes it from the
     /// screen.
     pub(super) video_width: Option<f32>,
+    /// The start (the recent songs) is shown over the song that stays open, which it was
+    /// called up from (the drawer's Songs tile): Back, or that song again, returns to it at
+    /// once; another song that opens ends it.
+    songs: Option<super::tab::TabId>,
 }
 
 impl GuitarScoreApp {
@@ -164,18 +169,28 @@ impl GuitarScoreApp {
         self.view.set_zoom(kept);
     }
 
-    /// The rect the Sound chain window covers as a sheet (a phone, or a phone on its side),
-    /// and how much of its bottom the floating drawer hides; `None` where it is a window.
+    /// The rect the Sound chain window covers as a sheet, and how much of its bottom the
+    /// floating drawer hides; `None` outside the practice view. Every window opened from
+    /// the practice view is a sheet, whatever the screen's size: a phone has no room for
+    /// windows beside the score, and a tablet's practice view keeps to one thing at a time.
     pub(super) fn practice_sheet(&self) -> Option<(Rect, f32)> {
         self.practice_cover()
-            .filter(|(cover, _)| super::sound_chain::is_sheet(*cover))
     }
 
-    /// Whether a sheet covers the practice view (the Sound chain or the settings window,
-    /// on a phone).
-    fn practice_sheet_shown(&self, ctx: &egui::Context) -> bool {
-        (self.sound_chain.is_some() && self.practice_sheet().is_some())
-            || (self.settings_window.is_some() && self.settings_sheet(ctx).is_some())
+    /// What a window opened from the practice view covers as a sheet: everything but the
+    /// drawer (the bar at the bottom, or the floating card's height); `None` outside it.
+    pub(super) fn practice_window_sheet(&self) -> Option<Rect> {
+        self.practice_cover()
+            .map(|(cover, hidden)| cover.with_max_y((cover.max.y - hidden).max(cover.min.y)))
+    }
+
+    /// Whether a sheet covers the practice view (one of its windows is open).
+    fn practice_sheet_shown(&self) -> bool {
+        self.practice_cover().is_some()
+            && (self.sound_chain.is_some()
+                || self.settings_window.is_some()
+                || self.tuner.is_some()
+                || self.share_dialog.is_some())
     }
 
     /// Shows or minimizes the practice view's video. A minimized video is silent (the page
@@ -195,6 +210,18 @@ impl GuitarScoreApp {
             self.practice.video_sound_kept = true;
         } else if show && std::mem::take(&mut self.practice.video_sound_kept) {
             self.hear_only(true);
+        }
+    }
+
+    /// Shows the start (the recent songs) over the song that is open, which stays open
+    /// (`true`), or returns to that song. Playback stops: the player is not shown there.
+    pub(super) fn show_practice_songs(&mut self, show: bool) {
+        self.practice.songs = None;
+        if show && let Some(tab) = self.tabs.get(self.active) {
+            self.practice.songs = Some(tab.id);
+            self.practice.drawer = false;
+            self.practice.page = None;
+            self.stop_playback();
         }
     }
 
@@ -239,7 +266,13 @@ impl GuitarScoreApp {
     /// The practice view: the header, the controls and the score between them.
     pub(super) fn practice_ui(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
-        let has_song = self.document().is_some();
+        // Another song came to the front (one opened from the start): it is shown.
+        let front = self.tabs.get(self.active).map(|tab| tab.id);
+        if self.practice.songs.is_some() && self.practice.songs != front {
+            self.practice.songs = None;
+        }
+        // The start shown over the open song is drawn as without one.
+        let has_song = self.document().is_some() && self.practice.songs.is_none();
         // On the desktop the window has no system bar: its own, with only the title and
         // the window buttons, moves it, maximizes, minimizes and closes it.
         let mut top = ctx.content_rect().top();
@@ -304,7 +337,7 @@ impl GuitarScoreApp {
             )
         });
         // The chip would cover a sheet's close button: it waits while one is shown.
-        if has_song && !self.practice_sheet_shown(&ctx) {
+        if has_song && !self.practice_sheet_shown() {
             self.practice_chip_floating(&ctx, top);
         }
         egui::CentralPanel::default()
@@ -319,6 +352,23 @@ impl GuitarScoreApp {
         let ctx = ui.ctx().clone();
         // The score keeps at least a third of what is left above the panel.
         let room = (bottom - ctx.content_rect().top()) * 2.0 / 3.0;
+        // On a small screen only the tracks' volumes, mutes and solos, a row each.
+        if ctx.content_rect().width() < NARROW {
+            let tracks = self
+                .document()
+                .map_or(0, |document| document.song().track_count());
+            let margin = egui::Margin::symmetric(12, 8);
+            let height = (mixer::rows_height(tracks) + margin.sum().y)
+                .min(room.max(TARGET + margin.sum().y));
+            return egui::Panel::bottom("practice_simple_mixer")
+                .resizable(false)
+                .exact_size(height)
+                .frame(style::panel_frame(&ctx).inner_margin(margin))
+                .show(ui, |ui| self.practice_simple_mixer(ui))
+                .response
+                .rect
+                .top();
+        }
         let max = room.clamp(super::grid::MIXER_MIN_HEIGHT, super::grid::MIXER_MAX_HEIGHT);
         let kept = self.view.grid_mixer;
         self.view.grid_mixer = true;
@@ -350,7 +400,9 @@ impl GuitarScoreApp {
     /// screen, at the practice view's own zoom (a pinch changes only that), with the
     /// design mode's handles left out.
     fn practice_page(&mut self, ui: &mut egui::Ui) {
-        if self.tabs.get(self.active).is_none() && self.tasks.open_progress().is_none() {
+        if self.practice.songs.is_some()
+            || (self.tabs.get(self.active).is_none() && self.tasks.open_progress().is_none())
+        {
             self.practice_start(ui);
             return;
         }
@@ -373,14 +425,28 @@ impl GuitarScoreApp {
         }
     }
 
-    /// No song open: the recent songs as large rows (the browser keeps copies of them, so
-    /// they open without the file picker, also offline), and the way to open another.
+    /// No song open, or the start called up over the one open: the way back to that song,
+    /// the recent songs as large rows (the browser keeps copies of them, so they open
+    /// without the file picker, also offline), and the way to open another.
     fn practice_start(&mut self, ui: &mut egui::Ui) {
         let tokens = style::tokens(ui);
         let ctx = ui.ctx().clone();
         let recent = self.settings.recent_files.clone();
+        // The song the start was called up over, by its name.
+        let current = self
+            .practice
+            .songs
+            .and_then(|_| self.tabs.get(self.active))
+            .map(|tab| {
+                let path = tab.document.path();
+                path.file_name().map_or_else(
+                    || path.display().to_string(),
+                    |name| name.to_string_lossy().into_owned(),
+                )
+            });
         let mut open = None;
         let mut pick = false;
+        let mut back = false;
         egui::ScrollArea::vertical()
             .auto_shrink(false)
             .show(ui, |ui| {
@@ -388,6 +454,23 @@ impl GuitarScoreApp {
                     .inner_margin(egui::Margin::symmetric(16, 16))
                     .show(ui, |ui| {
                         ui.spacing_mut().item_spacing.y = 10.0;
+                        if let Some(name) = &current {
+                            let row = ui.add_sized(
+                                vec2(ui.available_width(), 52.0),
+                                egui::Button::new(
+                                    RichText::new(format!("Back to {name}"))
+                                        .size(15.0)
+                                        .color(tokens.on_accent),
+                                )
+                                .fill(tokens.accent)
+                                .corner_radius(8.0)
+                                .truncate(),
+                            );
+                            if row.clicked() {
+                                back = true;
+                            }
+                            ui.add_space(6.0);
+                        }
                         ui.label(
                             RichText::new("Recent songs")
                                 .font(FontId::new(
@@ -437,11 +520,17 @@ impl GuitarScoreApp {
                                 .frame(false),
                         );
                         if full.clicked() {
+                            self.practice.songs = None;
                             self.set_practice_view(PracticeChoice::Off);
                         }
                     });
             });
+        if back {
+            self.show_practice_songs(false);
+        }
         if let Some(path) = open {
+            // The song open already comes back at once; another shows once it is open.
+            self.show_practice_songs(false);
             self.open(path, &ctx);
         }
         if pick {
@@ -536,6 +625,21 @@ mod tests {
         app.practice_drag(Some(3), false, true);
         assert_eq!(app.selection(), None);
         assert!(!app.playback.loop_selection());
+    }
+
+    #[test]
+    fn the_start_shows_over_the_open_song_until_back_or_another_song() {
+        let mut app = practising(4);
+        app.show_practice_songs(true);
+        assert!(app.practice.songs.is_some());
+        assert_eq!(app.tabs.len(), 1, "the song stays open");
+        app.show_practice_songs(false);
+        assert!(app.practice.songs.is_none(), "back to the song");
+        // Without a song there is nothing to come back to.
+        let mut empty = practising(4);
+        empty.tabs.clear();
+        empty.show_practice_songs(true);
+        assert!(empty.practice.songs.is_none());
     }
 
     #[test]

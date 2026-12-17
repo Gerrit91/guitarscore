@@ -61,6 +61,7 @@ pub(super) enum Item {
     Hear,
     Sections,
     ReturnOnStop,
+    Songs,
 }
 
 /// The rows of tiles, each with how many columns it spans; a row is only as wide as the
@@ -88,13 +89,14 @@ const LAYOUT: &[&[(Item, usize)]] = &[
         (Item::Tuner, 1),
     ],
     &[
+        (Item::Songs, 1),
         (Item::Settings, 1),
         (Item::Save, 1),
         (Item::Open, 1),
         (Item::OpenLink, 1),
-        (Item::FullInterface, 1),
     ],
     &[
+        (Item::FullInterface, 1),
         (Item::Print, 1),
         (Item::DarkScore, 1),
         (Item::ScreenOn, 1),
@@ -164,10 +166,7 @@ impl GuitarScoreApp {
             Item::Sections => self.document().is_some_and(|document| {
                 !super::sections::song_sections(document.song()).is_empty()
             }),
-            Item::ByWidth => {
-                cfg!(target_arch = "wasm32")
-                    && PracticeChoice::parse(&self.settings.practice_view) != PracticeChoice::Auto
-            }
+            Item::ByWidth => cfg!(target_arch = "wasm32"),
             Item::Loop
             | Item::Speed
             | Item::Trainer
@@ -188,7 +187,8 @@ impl GuitarScoreApp {
             | Item::Print
             | Item::FullInterface
             | Item::DarkScore
-            | Item::ReturnOnStop => true,
+            | Item::ReturnOnStop
+            | Item::Songs => true,
         }
     }
 
@@ -289,16 +289,14 @@ impl GuitarScoreApp {
                 let Some(track) = self.tabs.get(self.active).map(|tab| tab.track) else {
                     return;
                 };
-                let open = self.sound_chain.is_some();
-                let look = Tile::switch(ui, open);
-                let label = format!("Sound chain of {}", self.track_name(track));
-                if tile_button(ui, rect, Icon::StompBox, &label, &label, &look).clicked() {
-                    self.practice.drawer = false;
-                    if open {
-                        self.sound_chain = None;
-                    } else {
-                        self.open_sound_chain(track);
-                    }
+                let label = format!(
+                    "Sound of {}: its instrument and tone",
+                    self.track_name(track)
+                );
+                if tile_button(ui, rect, Icon::StompBox, "Sound", &label, &Tile::default())
+                    .clicked()
+                {
+                    self.practice.page = Some(item);
                 }
             }
             Item::Staves => {
@@ -491,17 +489,39 @@ impl GuitarScoreApp {
                 }
             }
             Item::ByWidth => {
+                // A switch that stays: off keeps this view whatever the width.
+                let auto =
+                    PracticeChoice::parse(&self.settings.practice_view) == PracticeChoice::Auto;
+                let look = Tile::switch(ui, auto);
                 if tile_button(
                     ui,
                     rect,
                     Icon::FitWidth,
                     "Choose by screen width",
-                    "Choose by screen width",
+                    "Choose by screen width: on a wide screen the full interface shows",
+                    &look,
+                )
+                .clicked()
+                {
+                    self.set_practice_view(if auto {
+                        PracticeChoice::On
+                    } else {
+                        PracticeChoice::Auto
+                    });
+                }
+            }
+            Item::Songs => {
+                if tile_button(
+                    ui,
+                    rect,
+                    Icon::Songs,
+                    "Songs",
+                    "Songs: the recent songs; this one stays open",
                     &Tile::default(),
                 )
                 .clicked()
                 {
-                    self.set_practice_view(PracticeChoice::Auto);
+                    self.show_practice_songs(true);
                 }
             }
         }
@@ -572,6 +592,7 @@ impl GuitarScoreApp {
                     self.settings.practice_zoom = zoomed;
                 }
                 Item::Staves => self.practice_staves(ui),
+                Item::Sound => self.practice_sound(ui, width),
                 Item::Sections => {
                     if self.practice_sections(ui) {
                         // Back to the tiles: the score shows the section chosen.
@@ -584,6 +605,29 @@ impl GuitarScoreApp {
             }
         });
         ui.add_space(4.0);
+    }
+
+    /// The shown track's sound: what plays it and its tone or instrument from a list, as
+    /// tall as the screen leaves room for; a button opens the whole Sound chain.
+    fn practice_sound(&mut self, ui: &mut egui::Ui, width: f32) {
+        let Some(track) = self.tabs.get(self.active).map(|tab| tab.track) else {
+            return;
+        };
+        // The list's rows: as many as fit above the player and the page's other rows.
+        let height = ui.ctx().content_rect().height();
+        let visible = ((height - 320.0) / 22.0).floor().clamp(3.0, 8.0) as usize;
+        self.sound_choice(ui, track, visible);
+        ui.add_space(6.0);
+        let open = ui.add_sized(
+            vec2(width, TARGET),
+            egui::Button::new(format!("Sound chain of {}…", self.track_name(track)))
+                .corner_radius(8.0),
+        );
+        if open.clicked() {
+            self.practice.page = None;
+            self.practice.drawer = false;
+            self.open_sound_chain(track);
+        }
     }
 
     /// The song's transposition in semitones, and as the tile and its page write it.
@@ -754,6 +798,7 @@ fn page_title(item: Item) -> &'static str {
         Item::Transpose => "Transpose",
         Item::Size => "Score size",
         Item::Staves => "Staves",
+        Item::Sound => "Sound",
         Item::Sections => "Sections",
         _ => "",
     }

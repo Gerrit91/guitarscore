@@ -154,6 +154,40 @@ fn a_window_tile_puts_the_drawer_away_and_a_second_tap_shuts_its_window() {
 }
 
 #[test]
+fn the_tuner_is_a_sheet_over_the_practice_view_on_a_tablet_too() {
+    let mut harness = practice(egui::vec2(1180.0, 820.0));
+    harness.get_by_role_and_label(Role::Button, "Tuner").click();
+    harness.run_steps(4);
+    let close = harness.get_by_label("Close Tuner").rect();
+    assert!(
+        close.right() > 1100.0,
+        "the sheet is as wide as the screen: {close:?}"
+    );
+    assert!(close.top() < 80.0, "the sheet starts at the top: {close:?}");
+}
+
+#[test]
+fn the_songs_tile_shows_the_start_over_the_song_and_back_returns() {
+    let mut harness = practice(egui::vec2(390.0, 844.0));
+    if harness.query_by_label("More controls").is_some() {
+        harness.get_by_label("More controls").click();
+        harness.run_steps(4);
+    }
+    harness.get_by_label("Songs").click();
+    harness.run_steps(4);
+    assert!(harness.query_by_label("Recent songs").is_some());
+    assert!(
+        harness.query_by_label("Play").is_none(),
+        "no player over the start"
+    );
+    assert_eq!(harness.state().tab_count(), 1, "the song stays open");
+    harness.get_by_label_contains("Back to multi_staff").click();
+    harness.run_steps(4);
+    assert!(harness.query_by_label("Recent songs").is_none());
+    assert!(harness.query_by_label("Play").is_some());
+}
+
+#[test]
 fn the_speed_tile_changes_the_playback_speed() {
     let mut harness = practice(egui::vec2(1180.0, 820.0));
     let before = harness.state().playback().speed();
@@ -202,13 +236,25 @@ fn the_player_sits_in_the_drawer_under_its_tiles_with_the_drawers_button() {
 }
 
 #[test]
-fn on_a_phone_the_sound_chain_covers_all_but_the_drawer() {
-    for size in [egui::vec2(390.0, 844.0), egui::vec2(844.0, 390.0)] {
+fn the_sound_chain_covers_all_but_the_drawer() {
+    // Every window of the practice view is a sheet, on a tablet too.
+    for size in [
+        egui::vec2(390.0, 844.0),
+        egui::vec2(844.0, 390.0),
+        egui::vec2(1180.0, 820.0),
+    ] {
         let mut harness = practice(size);
+        if harness.query_by_label("More controls").is_some() {
+            harness.get_by_label("More controls").click();
+            harness.run_steps(4);
+        }
+        // The Sound tile's page, then its way to the whole chain.
+        harness.get_by_label("Sound").click();
+        harness.run_steps(4);
         harness
             .query_all_by_label_contains("Sound chain of")
             .next()
-            .expect("the drawer's Sound tile")
+            .expect("the Sound page's Sound chain button")
             .click();
         harness.run_steps(6);
         // The sheet starts at the top left corner, under the desktop's title bar.
@@ -217,7 +263,8 @@ fn on_a_phone_the_sound_chain_covers_all_but_the_drawer() {
             .next()
             .expect("the board's source")
             .rect();
-        assert!(source.left() < 100.0, "{size:?}: {source:?}");
+        // (On a wide screen the board is centred in the sheet, its margin at most 120.)
+        assert!(source.left() < 160.0, "{size:?}: {source:?}");
         assert!(source.top() < 200.0, "{size:?}: {source:?}");
         // The drawer and its player are still there, and open again over it.
         assert!(harness.query_by_label("Play").is_some());
@@ -380,17 +427,26 @@ fn the_desktops_title_bar_leads_back_to_the_full_interface() {
 }
 
 #[test]
-fn on_a_phone_the_mixers_sends_are_behind_a_button() {
+fn on_a_phone_the_mixer_is_volume_mute_and_solo() {
     let mut harness = practice(egui::vec2(390.0, 760.0));
     harness.get_by_label("Mixer").click();
     harness.run_steps(6);
-    assert!(harness.query_by_label("Pan Rhythm Guitar").is_some());
+    assert!(harness.query_by_label("Mute Rhythm Guitar").is_some());
+    assert!(harness.query_by_label("Solo Rhythm Guitar").is_some());
+    assert!(harness.query_by_label("Pan Rhythm Guitar").is_none());
     assert!(harness.query_by_label("Reverb Rhythm Guitar").is_none());
-    harness.get_by_label("Sends Rhythm Guitar").click();
-    harness.run_steps(6);
+    harness.get_by_label("Mute Rhythm Guitar").click();
+    harness.run_steps(4);
     assert!(
-        harness.query_by_label("Reverb Rhythm Guitar").is_some(),
-        "the sends open over the strip"
+        harness
+            .state()
+            .document()
+            .and_then(|document| document
+                .song()
+                .tracks()
+                .find(|track| track.name() == "Rhythm Guitar"))
+            .is_some_and(|track| track.is_muted()),
+        "the row's mute mutes the track"
     );
     // On a wide screen the strips show them all.
     let mut wide = practice(egui::vec2(1180.0, 820.0));

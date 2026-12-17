@@ -1123,6 +1123,99 @@ fn tone_presets_section(
     }
 }
 
+impl GuitarScoreApp {
+    /// The practice view's Sound page for `index`, the shown track: what plays it (the
+    /// MIDI synth or modelled strings) and its tone presets (or General MIDI programs),
+    /// `visible` rows at once, as the track panel's Sound and Tone presets sections choose
+    /// them; the chain's blocks are the Sound chain window's.
+    pub(super) fn sound_choice(&mut self, ui: &mut egui::Ui, index: usize, visible: usize) {
+        let Some(panel) = self.sound_panel(index) else {
+            ui.label(RichText::new("This track has no sound settings").weak());
+            return;
+        };
+        let Some(tab) = self.tabs.get_mut(self.active) else {
+            return;
+        };
+        let selected = tab.selected_sound(index);
+        let mut picker = std::mem::take(&mut tab.track_panel.tone_picker);
+        let mut actions = SoundActions::default();
+        let mut commands = Vec::new();
+        let player = &panel.player;
+        let pm = match player.engine {
+            gscore_play::TrackEngine::Modelled(kind) => gscore_play::TrackEngine::Modelled(kind),
+            _ => gscore_play::TrackEngine::Modelled(
+                player.preset_kind.unwrap_or(gscore_play::StringKind::Steel),
+            ),
+        };
+        if let Some(engine) =
+            super::tone_picker::source_switch(ui, player.engine, pm, player.strings)
+        {
+            actions.engine = Some(engine);
+        }
+        ui.add_space(6.0);
+        if player.engine == gscore_play::TrackEngine::MidiOut {
+            ui.label(RichText::new("A hardware synthesizer plays this track").weak());
+        } else {
+            ui.label(RichText::new(&panel.tone_name).strong());
+            let (rows, what, salt) = match player.engine {
+                gscore_play::TrackEngine::Modelled(_) => (
+                    super::tone_picker::tone_rows(
+                        panel.current.as_ref(),
+                        panel.default_tone.as_deref(),
+                        &panel.saved,
+                    ),
+                    "tone presets",
+                    "practice_tone_picker",
+                ),
+                _ => (
+                    super::tone_picker::general_midi_rows(player.program, player.drums),
+                    "programs",
+                    "practice_program_picker",
+                ),
+            };
+            let picked =
+                super::tone_picker::picker_rows(ui, salt, what, &rows, &mut picker, visible, None);
+            if let Some(delete) = picked.delete {
+                actions.delete_preset = Some(delete);
+            }
+            if let Some(choice) = picked.choice {
+                if let Some(program) = super::tone_picker::choice_program(&choice) {
+                    let track = TrackIndex::new(index);
+                    let command = if selected == 0 {
+                        Command::SetTrackProgram { track, program }
+                    } else {
+                        Command::SetTrackSoundProgram {
+                            track,
+                            sound: selected.saturating_add(1),
+                            program,
+                        }
+                    };
+                    commands.push(command);
+                } else if let Some(tone) = tone_of_choice(&choice, &panel.saved) {
+                    actions.tone = Some((choice, tone));
+                }
+            }
+        }
+        for command in commands {
+            self.apply_command(command, false);
+        }
+        if let Some(engine) = actions.engine {
+            self.set_track_engine(index, engine);
+            // Another table is shown now: a filter typed for the old one would hide all.
+            picker = super::tone_picker::TonePickerState::new();
+        }
+        if let Some((choice, tone)) = actions.tone {
+            self.choose_track_tone(index, choice, tone);
+        }
+        if let Some((kind, name)) = actions.delete_preset {
+            self.delete_saved_tone(&kind, &name);
+        }
+        if let Some(tab) = self.tabs.get_mut(self.active) {
+            tab.track_panel.tone_picker = picker;
+        }
+    }
+}
+
 /// The tone a picker row chooses, from the built-in library or the user's saved tones.
 fn tone_of_choice(
     choice: &super::tone_picker::PickerChoice,

@@ -305,6 +305,25 @@ pub(crate) fn window_frame(ctx: &egui::Context) -> Frame {
         .inner_margin(Margin::same(0))
 }
 
+/// One of the app's windows as a sheet over `cover` (the practice view's room above its
+/// drawer): fixed there and as large, neither moved nor resized.
+pub(crate) fn sheet_window(window: egui::Window<'_>, cover: egui::Rect) -> egui::Window<'_> {
+    window
+        .resizable(false)
+        .movable(false)
+        .fixed_pos(cover.min)
+        // The outline, a point on either side.
+        .fixed_size(cover.size() - vec2(2.0, 2.0))
+}
+
+/// The content's width and side margin in a [`sheet_window`] over `cover`: no wider than
+/// `width` (its width as a window) and centred, at least 16 points from either edge.
+pub(crate) fn sheet_content(cover: egui::Rect, width: f32) -> (f32, i8) {
+    let inside = cover.width() - 2.0;
+    let side = ((inside - width) / 2.0).clamp(16.0, 120.0).floor();
+    ((inside - 2.0 * side).min(width).max(0.0), side as i8)
+}
+
 /// Where a floating window of `size` starts: centered in the app, and never so high that
 /// its title bar would sit over the toolbar (a tall window like the Sound chain's).
 pub(crate) fn centered_window_pos(ctx: &egui::Context, size: egui::Vec2) -> egui::Pos2 {

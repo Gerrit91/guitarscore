@@ -233,10 +233,13 @@ impl GuitarScoreApp {
         }
     }
 
-    /// What the settings window covers where its usual size does not fit the screen: the
-    /// whole of it, or in the practice view all but the drawer. `None`: a window of its
-    /// own size.
+    /// What the settings window covers where its usual size does not fit the screen (the
+    /// whole of it), and always in the practice view (all but the drawer). `None`: a
+    /// window of its own size.
     pub(super) fn settings_sheet(&self, ctx: &egui::Context) -> Option<egui::Rect> {
+        if let Some(cover) = self.practice_window_sheet() {
+            return Some(cover);
+        }
         // Outside the practice view, below the window's own title bar (on the desktop), so
         // the window can still be moved and closed.
         let screen = ctx.content_rect();
@@ -245,9 +248,7 @@ impl GuitarScoreApp {
         } else {
             screen
         };
-        let cover = self.practice_cover().map_or(below_bar, |(cover, hidden)| {
-            cover.with_max_y(cover.max.y - hidden)
-        });
+        let cover = below_bar;
         let room = SETTINGS_SIZE + egui::vec2(2.0 * 8.0, 2.0 * 8.0);
         (cover.width() < room.x || cover.height() < room.y).then_some(cover)
     }

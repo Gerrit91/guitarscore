@@ -167,6 +167,9 @@ pub(crate) enum Icon {
     Swap,
     /// Every track together (three stacked track rows, each with its colour square).
     Band,
+    /// Two sheets of music, one behind the other: the songs to open (the practice view's
+    /// start).
+    Songs,
 }
 
 /// The size of the compact icon buttons in the panels and the toolbar.
@@ -1578,6 +1581,27 @@ pub(crate) fn paint(painter: &Painter, rect: Rect, color: Color32, icon: Icon) {
                         color,
                     );
                 }
+            }
+        }
+        Icon::Songs => {
+            // A sheet with its staff lines, a second one peeking out behind it.
+            let front = Rect::from_center_size(
+                center + vec2(size * 0.08, size * 0.06),
+                vec2(size * 0.56, size * 0.7),
+            );
+            let back = front.translate(vec2(-size * 0.16, -size * 0.12));
+            painter.line_segment([back.left_bottom(), back.left_top()], stroke);
+            painter.line_segment([back.left_top(), back.right_top()], stroke);
+            painter.rect_stroke(front, size * 0.04, stroke, egui::StrokeKind::Middle);
+            for row in 0..3 {
+                let y = front.top() + front.height() * (0.3 + row as f32 * 0.2);
+                painter.line_segment(
+                    [
+                        pos2(front.left() + size * 0.1, y),
+                        pos2(front.right() - size * 0.1, y),
+                    ],
+                    stroke,
+                );
             }
         }
         Icon::Sections => {

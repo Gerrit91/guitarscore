@@ -11506,3 +11506,22 @@ keeps title, artist and notices through a GP7 save.
   so labels and the first lines of wrapped values line up. Test:
   `table_rows_align_wrapped_values_at_the_top`; snapshot `diff_view_sound` regenerated
   (single-line rows stay the same height, their text starts at the top of the row).
+
+## 2026-12-17: practice view on a phone: Songs, simple mixer, sheets, Sound page
+
+Landed (`app/practice/`):
+- A Songs tile shows the start (recent songs) over the open song, which stays open: Back
+  to it, or the same song in the list, returns at once without a reload; another song
+  that opens takes over. Playback stops while the start shows.
+- Below 900 points the practice mixer is one row per track: colour, name, volume (its
+  gain under the slider), mute and solo (`practice/mixer.rs`); pan, sends, meters and the
+  sound button stay in the full strips, shown on a wider practice view.
+- Every window opened from the practice view is a sheet over all but the drawer, at any
+  size: Settings, the Sound chain, the Tuner, Open a link (`style::sheet_window`).
+- The Sound tile opens a drawer page: what plays the track (MIDI synth or modelled
+  strings) and its tone presets or General MIDI programs, the track panel's picker
+  (`GuitarScoreApp::sound_choice`), and a button to the whole Sound chain.
+- "Choose by screen width" is a switch that stays in the drawer instead of vanishing
+  once tapped.
+
+Open: steel guitar buzz on high frets, the reload's decode and pluck preparation time.

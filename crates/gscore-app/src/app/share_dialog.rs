@@ -175,73 +175,78 @@ impl GuitarScoreApp {
         // side of the window, 16 inside it.
         let width = CONTENT_WIDTH.min(ctx.content_rect().width() - 2.0 * 8.0 - 2.0 * 16.0 - 2.0);
         let mut pos = Some(style::centered_window_pos(ctx, vec2(width + 32.0, 420.0)));
-        egui::Window::new(title)
+        // In the practice view a sheet over all but the drawer.
+        let sheet = self.practice_window_sheet();
+        let (width, side) = sheet.map_or((width, 16), |cover| {
+            style::sheet_content(cover, CONTENT_WIDTH)
+        });
+        let window = egui::Window::new(title)
             .title_bar(false)
             .collapsible(false)
             .resizable(false)
-            .fixed_pos(pos.unwrap_or_default())
-            .frame(style::window_frame(ctx))
-            .show(ctx, |ui| {
-                if style::window_title_bar(ui, title, &mut pos) {
-                    close = true;
-                }
-                egui::Frame::new()
-                    .inner_margin(Margin::symmetric(16, 12))
-                    .show(ui, |ui| {
-                        ui.set_width(width);
-                        match &mut dialog {
-                            ShareDialog::Make(make) => {
-                                if let Some(shown) = shown {
-                                    make.shown = shown.min(make.tracks.len().saturating_sub(1));
-                                }
-                                changed |= make_body(ui, make, &mut close);
+            .frame(style::window_frame(ctx));
+        let window = match sheet {
+            Some(cover) => style::sheet_window(window, cover),
+            None => window.fixed_pos(pos.unwrap_or_default()),
+        };
+        window.show(ctx, |ui| {
+            if style::window_title_bar(ui, title, &mut pos) {
+                close = true;
+            }
+            egui::Frame::new()
+                .inner_margin(Margin::symmetric(side, 12))
+                .show(ui, |ui| {
+                    ui.set_width(width);
+                    match &mut dialog {
+                        ShareDialog::Make(make) => {
+                            if let Some(shown) = shown {
+                                make.shown = shown.min(make.tracks.len().saturating_sub(1));
                             }
-                            ShareDialog::Open {
-                                text,
-                                problem,
-                                focused,
-                            } => {
-                                ui.label("Paste a GuitarScore share link to open its song.");
-                                ui.add_space(6.0);
-                                let field = ui.add(
-                                    egui::TextEdit::singleline(text)
-                                        .hint_text("https://…/guitarscore/#s=…")
-                                        .desired_width(f32::INFINITY),
-                                );
-                                if !*focused {
-                                    field.request_focus();
-                                    *focused = true;
-                                }
-                                if (field.has_focus() || field.lost_focus())
-                                    && ui.input(|input| input.key_pressed(egui::Key::Enter))
+                            changed |= make_body(ui, make, &mut close);
+                        }
+                        ShareDialog::Open {
+                            text,
+                            problem,
+                            focused,
+                        } => {
+                            ui.label("Paste a GuitarScore share link to open its song.");
+                            ui.add_space(6.0);
+                            let field = ui.add(
+                                egui::TextEdit::singleline(text)
+                                    .hint_text("https://…/guitarscore/#s=…")
+                                    .desired_width(f32::INFINITY),
+                            );
+                            if !*focused {
+                                field.request_focus();
+                                *focused = true;
+                            }
+                            if (field.has_focus() || field.lost_focus())
+                                && ui.input(|input| input.key_pressed(egui::Key::Enter))
+                            {
+                                open = true;
+                            }
+                            if let Some(problem) = problem {
+                                ui.add_space(4.0);
+                                ui.colored_label(ui.visuals().error_fg_color, problem.as_str());
+                            }
+                            ui.add_space(8.0);
+                            let row = vec2(ui.available_width(), ui.spacing().interact_size.y);
+                            let buttons = egui::Layout::right_to_left(egui::Align::Center);
+                            ui.allocate_ui_with_layout(row, buttons, |ui| {
+                                if ui
+                                    .add_enabled(!text.trim().is_empty(), egui::Button::new("Open"))
+                                    .clicked()
                                 {
                                     open = true;
                                 }
-                                if let Some(problem) = problem {
-                                    ui.add_space(4.0);
-                                    ui.colored_label(ui.visuals().error_fg_color, problem.as_str());
+                                if ui.button("Cancel").clicked() {
+                                    close = true;
                                 }
-                                ui.add_space(8.0);
-                                let row = vec2(ui.available_width(), ui.spacing().interact_size.y);
-                                let buttons = egui::Layout::right_to_left(egui::Align::Center);
-                                ui.allocate_ui_with_layout(row, buttons, |ui| {
-                                    if ui
-                                        .add_enabled(
-                                            !text.trim().is_empty(),
-                                            egui::Button::new("Open"),
-                                        )
-                                        .clicked()
-                                    {
-                                        open = true;
-                                    }
-                                    if ui.button("Cancel").clicked() {
-                                        close = true;
-                                    }
-                                });
-                            }
+                            });
                         }
-                    });
-            });
+                    }
+                });
+        });
         if ctx.input(|input| input.key_pressed(egui::Key::Escape)) {
             close = true;
         }
