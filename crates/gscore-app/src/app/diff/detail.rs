@@ -48,8 +48,9 @@ pub(super) fn show(
     new_song: &Song,
     entry: ChangeEntry,
     fonts: Option<(&gscore_layout::Fonts, gscore_layout::MusicFontChoice)>,
+    zoom: f32,
 ) {
-    ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+    ScrollArea::both().auto_shrink(false).show(ui, |ui| {
         egui::Frame::new()
             .inner_margin(egui::Margin::symmetric(16, 8))
             .show(ui, |ui| {
@@ -79,7 +80,7 @@ pub(super) fn show(
                             if summary.what == "layout"
                                 && let Some((fonts, music)) = fonts
                             {
-                                page_previews(ui, diff, new_song, fonts, music);
+                                page_previews(ui, diff, new_song, fonts, music, zoom);
                                 ui.add_space(10.0);
                             }
                             let rows = summary_rows(&summary.before, &summary.after);
@@ -125,18 +126,37 @@ pub(super) fn show(
 
 /// A layout/media summary's parts ("; "-separated) side by side, matched by their name
 /// (the text before ": ", or the first word), so the one changed part stands out.
-/// Width of each first-page preview of a layout change, in points.
-const PAGE_PREVIEW_WIDTH: f32 = 260.0;
+/// Space between the old and new page previews, in points.
+const PAGE_GAP: f32 = 16.0;
+
+/// Width of each page preview: half the centre at 100% (within limits), scaled by the
+/// score's zoom.
+fn page_preview_width(available: f32, zoom: f32) -> f32 {
+    let base = if available.is_finite() {
+        ((available - PAGE_GAP) / 2.0 - 4.0).clamp(220.0, 430.0)
+    } else {
+        220.0
+    };
+    let zoom = if zoom.is_finite() && zoom > 0.0 {
+        zoom
+    } else {
+        1.0
+    };
+    (base * zoom).max(60.0)
+}
 
 /// The page where the two versions' lines first differ, old and new side by side, as
-/// each prints it; the differing line is framed on each page.
+/// each prints it; the differing line is framed on each page, at the score's zoom.
 fn page_previews(
     ui: &mut egui::Ui,
     diff: &DiffTab,
     new_song: &Song,
     fonts: &gscore_layout::Fonts,
     music: gscore_layout::MusicFontChoice,
+    zoom: f32,
 ) {
+    let gap = PAGE_GAP;
+    let width = page_preview_width(ui.available_width(), zoom);
     let (old, new) = diff.page_layouts(new_song, fonts);
     let parting = match (old, new) {
         (Some(old), Some(new)) => {
@@ -169,7 +189,7 @@ fn page_previews(
                                     ui,
                                     layout,
                                     page,
-                                    PAGE_PREVIEW_WIDTH,
+                                    width,
                                     music,
                                     &format!("{side} page {}", page.saturating_add(1)),
                                     &mark.map(|mark| vec![(mark, color)]).unwrap_or_default(),
@@ -190,7 +210,7 @@ fn page_previews(
                     }
                 }
             });
-            ui.add_space(16.0);
+            ui.add_space(gap);
         }
     });
 }
@@ -786,4 +806,26 @@ fn show_block(
         table(ui, ("diff_block", block.slot), diff, rows);
     }
     ui.add_space(8.0);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::page_preview_width;
+
+    #[test]
+    fn page_previews_fill_half_the_width_and_follow_the_zoom() {
+        let base = page_preview_width(838.0, 1.0);
+        assert!((base - 407.0).abs() < 0.1, "{base}");
+        assert!((page_preview_width(838.0, 1.25) - base * 1.25).abs() < 0.1);
+        assert!(
+            page_preview_width(100.0, 1.0) >= 220.0,
+            "not tinier than its floor"
+        );
+        assert!(
+            page_preview_width(2000.0, 1.0) <= 430.0,
+            "capped on a wide screen"
+        );
+        assert!(page_preview_width(838.0, f32::NAN).is_finite());
+        assert!(page_preview_width(f32::NAN, 1.25).is_finite());
+    }
 }

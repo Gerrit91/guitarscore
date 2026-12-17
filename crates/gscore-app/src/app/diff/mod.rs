@@ -788,9 +788,14 @@ impl GuitarScoreApp {
                             flowing,
                         );
                     }
-                    entry => {
-                        detail::show(ui, diff, new_song, entry, fonts.map(|fonts| (fonts, music)))
-                    }
+                    entry => detail::show(
+                        ui,
+                        diff,
+                        new_song,
+                        entry,
+                        fonts.map(|fonts| (fonts, music)),
+                        preview_zoom,
+                    ),
                 }
             });
         if ask_merge && self.dialog.is_none() {

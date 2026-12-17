@@ -11461,3 +11461,12 @@ keeps title, artist and notices through a GP7 save.
   matches identical lines one for one and shows only the lines each side has instead of the
   other's, so a drum-sound `<Label>` change is two rows, not the whole `<Sounds>` tree.
   Test: `value_rows_list_only_the_lines_that_differ`.
+
+## 2026-12-17: layout page previews fill the centre and follow the diff zoom
+
+- A diff's layout-change page previews were a fixed 260 points wide and ignored the score
+  zoom. They now take half the centre at 100% (clamped 220–430 points) times the score
+  zoom, inside a scroll area that scrolls both ways when enlarged. Tests:
+  `page_previews_fill_half_the_width_and_follow_the_zoom` and the zoom key in
+  `a_layout_change_shows_the_first_page_old_and_new`; `diff_layout_pages` snapshot
+  regenerated bigger.

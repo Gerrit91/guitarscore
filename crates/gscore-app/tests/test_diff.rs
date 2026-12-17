@@ -475,6 +475,15 @@ fn a_layout_change_shows_the_first_page_old_and_new() {
             .is_some()
     );
     harness.snapshot("diff_layout_pages");
+    // Zooming with the score's zoom reaches the page previews too.
+    let before = harness.state().view().zoom();
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Equals);
+    harness.run_steps(6);
+    let after = harness.state().view().zoom();
+    assert!(
+        (after - before * 1.25).abs() < 1e-4,
+        "zooming works in a diff: {before} -> {after}"
+    );
     std::fs::remove_dir_all(dir).ok();
 }
 

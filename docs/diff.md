@@ -210,7 +210,8 @@ side, unsaved edits included). The switch button after the diff's title swaps th
   or replaced block framed in its colour. Values no knob shows (a plugin's parameters, the
   output level) stay a table. The master chain shows the same way.
 - **Bottom bar:** the two sides' labels, and the zoom (the app's score zoom and keys),
-  which scales the old/new bar previews.
+  which scales the old/new bar previews and the layout change's page previews (which take
+  half the centre each at 100%, and scroll in both directions when zoomed larger).
 - **Chosen bar:** the selected track's bar is shown old above new with two bars before and
   after as context (at an inserted or removed bar, two bars either side of the gap on the
   side that lacks it), numbered as each version numbers them, tablature by default; the header's staff tiles (the track panel's)
