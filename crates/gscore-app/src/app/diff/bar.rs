@@ -238,7 +238,9 @@ fn side_range(
 fn track_rank(target: HighlightTarget) -> u8 {
     match target {
         HighlightTarget::Bar => 0,
-        HighlightTarget::Beat { .. } | HighlightTarget::BeatText { .. } => 1,
+        HighlightTarget::Beat { .. }
+        | HighlightTarget::BeatText { .. }
+        | HighlightTarget::Lyrics => 1,
         HighlightTarget::String { .. } => 2,
     }
 }
@@ -395,7 +397,8 @@ fn side_highlights(
             }),
             HighlightTarget::Bar
             | HighlightTarget::Beat { .. }
-            | HighlightTarget::BeatText { .. } => None,
+            | HighlightTarget::BeatText { .. }
+            | HighlightTarget::Lyrics => None,
         })
         .collect();
     if !staves.tablature() {

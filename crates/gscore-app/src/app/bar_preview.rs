@@ -49,7 +49,9 @@ impl Frame {
     pub(in crate::app) fn wash(measure: usize, target: HighlightTarget, color: Color32) -> Self {
         let (fill, edge) = match target {
             HighlightTarget::Bar => (0.04, 0.30),
-            HighlightTarget::Beat { .. } | HighlightTarget::BeatText { .. } => (0.10, 0.45),
+            HighlightTarget::Beat { .. }
+            | HighlightTarget::BeatText { .. }
+            | HighlightTarget::Lyrics => (0.10, 0.45),
             HighlightTarget::String { .. } => (0.16, 0.70),
         };
         Frame {
@@ -161,6 +163,9 @@ pub(in crate::app) fn paint(
             HighlightTarget::BeatText { voice, beat } => look
                 .fonts
                 .and_then(|fonts| beat_text_rect(layout, local, voice, beat, fonts)),
+            HighlightTarget::Lyrics => look
+                .fonts
+                .and_then(|fonts| lyric_rect(layout, local, fonts)),
             HighlightTarget::String {
                 voice,
                 beat,
@@ -177,8 +182,12 @@ pub(in crate::app) fn paint(
         };
         // A beat or a bar is framed over its staves and, beyond them, exactly as far as
         // its own notes reach (ledger lines, stems): nothing else of the preview.
-        if !matches!(frame.target, HighlightTarget::String { .. })
-            && let Some(fonts) = look.fonts
+        if !matches!(
+            frame.target,
+            HighlightTarget::String { .. }
+                | HighlightTarget::BeatText { .. }
+                | HighlightTarget::Lyrics
+        ) && let Some(fonts) = look.fonts
         {
             let (top, bottom) = ink_extent(layout, rect, &fonts.music);
             rect.height = bottom - top;
@@ -221,6 +230,8 @@ pub(in crate::app) enum HighlightTarget {
     Beat { voice: usize, beat: usize },
     /// The beat's text above the staves (only the text changed).
     BeatText { voice: usize, beat: usize },
+    /// The lyric syllables under (or between) the staves in the measure.
+    Lyrics,
     /// One string of a beat (a note was added, removed or changed).
     String {
         voice: usize,
@@ -295,6 +306,56 @@ fn beat_text_rect(
         width: width + 0.6,
         height: size * 1.3 + 0.4,
     })
+}
+
+/// The lyric syllables drawn in `measure`, in layout coordinates.
+fn lyric_rect(
+    layout: &Layout,
+    measure: MeasureIndex,
+    fonts: &Fonts,
+) -> Option<gscore_layout::Rect> {
+    use gscore_layout::{ColorToken, DrawOp, TextAnchor, TextFont};
+    let area = layout.places.measure_rect(measure)?;
+    let (left, right) = (area.origin.x, area.origin.x + area.width);
+    let mut found: Option<gscore_layout::Rect> = None;
+    for op in &layout.ops {
+        let DrawOp::Text {
+            text,
+            at,
+            size,
+            font: TextFont::Bold,
+            anchor: TextAnchor::Middle,
+            color: ColorToken::Notation,
+        } = op
+        else {
+            continue;
+        };
+        // Lyrics are the bold 1.05-size syllables centered on their beat's column.
+        if (*size - 1.05).abs() > 0.01 || at.x < left - 0.5 || at.x > right + 0.5 {
+            continue;
+        }
+        let width = fonts.text.width(text, *size).max(0.6);
+        let rect = gscore_layout::Rect {
+            origin: gscore_layout::Point::new(at.x - width / 2.0 - 0.15, at.y - size - 0.15),
+            width: width + 0.3,
+            height: size * 1.3 + 0.3,
+        };
+        found = Some(match found {
+            Some(old) => {
+                let x0 = old.origin.x.min(rect.origin.x);
+                let y0 = old.origin.y.min(rect.origin.y);
+                let x1 = (old.origin.x + old.width).max(rect.origin.x + rect.width);
+                let y1 = (old.origin.y + old.height).max(rect.origin.y + rect.height);
+                gscore_layout::Rect {
+                    origin: gscore_layout::Point::new(x0, y0),
+                    width: x1 - x0,
+                    height: y1 - y0,
+                }
+            }
+            None => rect,
+        });
+    }
+    found
 }
 
 /// How far up and down the notes inside `rect`'s columns reach, `rect` included: the
@@ -436,7 +497,7 @@ mod tests {
         BeatIndex, BeatPosition, MeasureIndex, StaffIndex, TrackIndex, TrackStaves, VoiceIndex,
     };
 
-    use super::{beat_text_rect, range_layout};
+    use super::{beat_text_rect, lyric_rect, range_layout};
 
     /// The tempo texts a layout draws ("= 140").
     fn tempo_texts(layout: &gscore_layout::Layout) -> Vec<String> {
@@ -495,5 +556,22 @@ mod tests {
             )),
             "the layout draws the text"
         );
+    }
+
+    #[test]
+    fn lyrics_have_a_rect_in_their_measure() {
+        let note = [TestNote::new(1, 5)];
+        let mut song =
+            testing::song_with_notes(&[(4, &note), (4, &note), (4, &[]), (4, &[])]).unwrap();
+        let _ = song
+            .set_lyric_line(TrackIndex::new(0), 0, MeasureIndex::new(0), "Hel lo")
+            .unwrap();
+        let _ = song.insert_measure(MeasureIndex::new(1)).unwrap();
+        let fonts = Fonts::bundled().unwrap();
+        let layout = range_layout(&song, 0, 0, 1, &fonts, 600.0, TrackStaves::default()).unwrap();
+        let rect =
+            lyric_rect(&layout, MeasureIndex::new(0), &fonts).expect("a rect for the bar's lyrics");
+        assert!(rect.width > 1.0 && rect.height > 0.5, "{rect:?}");
+        assert!(lyric_rect(&layout, MeasureIndex::new(1), &fonts).is_none());
     }
 }

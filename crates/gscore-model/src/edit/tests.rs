@@ -1086,6 +1086,31 @@ fn another_instrument_drops_the_gp7_sound_and_undo_brings_it_back() {
     song.revert(&change).unwrap();
     assert_eq!(rse_sounds(&song), [kept.clone(), kept.clone()]);
 
+    // Another kit program on a drum track keeps its GP7 drum sound.
+    let mut drums = two_tracks();
+    if let Some(track) = drums.inner_mut().tracks.get_mut(1) {
+        track.percussion_track = true;
+        track.gpif_sounds = Some(sounds.to_owned());
+    }
+    let change = drums.set_track_program(TrackIndex::new(1), 8).unwrap();
+    assert_eq!(
+        drums
+            .inner()
+            .tracks
+            .get(1)
+            .and_then(|track| track.gpif_sounds.as_deref()),
+        Some(sounds)
+    );
+    drums.revert(&change).unwrap();
+    assert_eq!(
+        drums
+            .inner()
+            .tracks
+            .get(1)
+            .and_then(|track| track.gpif_sounds.as_deref()),
+        Some(sounds)
+    );
+
     // A new track does not take its neighbour's sound.
     let change = song.insert_track(TrackIndex::new(1)).unwrap();
     assert_eq!(

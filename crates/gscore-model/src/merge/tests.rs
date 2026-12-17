@@ -351,6 +351,9 @@ fn a_conflict_detail_is_plain_words_never_stored_data() {
     assert_eq!(field_label("gpif_sounds"), "Guitar Pro sounds");
     assert_eq!(field_label("marker"), "section");
     assert_eq!(field_label("volume"), "volume");
+    assert_eq!(readable::program_value_with(&Some(16), true), "16 (Power)");
+    assert_eq!(readable::program_value_with(&Some(0), true), "0 (Standard)");
+    assert!(readable::program_value_with(&Some(0), false).contains("Piano"));
 }
 
 /// A song of 4 bars with a note on each, and the same with a lyric line from bar 2.

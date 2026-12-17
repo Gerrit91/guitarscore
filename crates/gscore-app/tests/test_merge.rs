@@ -706,6 +706,32 @@ fn a_beat_decision_folds_out_only_that_beats_changes_and_stays_open() {
             .query_by_label("Show what each side changed")
             .is_some()
     );
+    // Space opens the chosen row too, and the first row stays open with beat 2 added.
+    harness.key_press(egui::Key::Space);
+    harness.run();
+    assert!(
+        harness
+            .query_all_by_label_contains("Mine Beat 2")
+            .next()
+            .is_some(),
+        "Space opened the chosen row"
+    );
+    harness.key_press(egui::Key::Space);
+    harness.run();
+    assert!(
+        harness
+            .query_all_by_label_contains("Mine Beat 2")
+            .next()
+            .is_none(),
+        "Space closed it again"
+    );
+    assert!(
+        harness
+            .query_all_by_label_contains("Mine Beat 1")
+            .next()
+            .is_some(),
+        "the first row remains open"
+    );
     std::fs::remove_dir_all(dir).ok();
 }
 
@@ -852,6 +878,44 @@ fn a_conflict_without_a_track_always_shows_the_first_track() {
     assert_eq!(info.selected_bar, 1);
     harness.get_by_label("Mine bar preview");
     harness.get_by_label("Theirs bar preview");
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn a_conflict_without_a_track_previews_the_first_track_with_notes_in_that_bar() {
+    let dir = temp_dir("notes-track");
+    let base_path = dir.join("base.gp");
+    let mine_path = dir.join("mine.gp");
+    let theirs_path = dir.join("theirs.gp");
+    let out = dir.join("merged.gp");
+    let mut base = testing::song(&[testing::GUITAR_6, testing::GUITAR_6], 2).unwrap();
+    let _ = base
+        .set_note(
+            BeatPosition {
+                staff: StaffIndex::new(0),
+                track: TrackIndex::new(1),
+                measure: MeasureIndex::new(1),
+                voice: VoiceIndex::new(0),
+                beat: BeatIndex::new(0),
+            },
+            StringNumber::new(1).unwrap(),
+            Fret::new(5).unwrap(),
+        )
+        .unwrap();
+    write_song(&base_path, &base);
+    for (path, tempo) in [(&mine_path, 140), (&theirs_path, 160)] {
+        let mut side = base.clone();
+        let _ = side.set_measure_tempo(MeasureIndex::new(1), tempo).unwrap();
+        write_song(path, &side);
+    }
+    let harness = merge_harness(base_path, mine_path, theirs_path, out);
+    let info = harness.state().merge_info().unwrap();
+    assert_eq!(info.conflicts.len(), 1, "{:?}", info.conflicts);
+    assert_eq!(info.conflicts[0].track, None);
+    assert_eq!(
+        info.selected_track, 1,
+        "track 1 rests in that bar; track 2 has the note"
+    );
     std::fs::remove_dir_all(dir).ok();
 }
 

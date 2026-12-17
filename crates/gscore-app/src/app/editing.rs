@@ -102,12 +102,13 @@ impl GuitarScoreApp {
             let key = |input: &mut egui::InputState, key: egui::Key| {
                 input.consume_key(egui::Modifiers::NONE, key)
             };
-            let (up, down, left, right) = ctx.input_mut(|input| {
+            let (up, down, left, right, space) = ctx.input_mut(|input| {
                 (
                     key(input, egui::Key::ArrowUp),
                     key(input, egui::Key::ArrowDown),
                     key(input, egui::Key::ArrowLeft),
                     key(input, egui::Key::ArrowRight),
+                    key(input, egui::Key::Space),
                 )
             });
             if up || down {
@@ -116,7 +117,10 @@ impl GuitarScoreApp {
             if left || right {
                 diff.fold_chosen(right);
             }
-            if up || down || left || right {
+            if space {
+                diff.toggle_chosen_fold();
+            }
+            if up || down || left || right || space {
                 ctx.request_repaint();
             }
         }
@@ -126,12 +130,13 @@ impl GuitarScoreApp {
             let key = |input: &mut egui::InputState, key: egui::Key| {
                 input.consume_key(egui::Modifiers::NONE, key)
             };
-            let (up, down, left, right) = ctx.input_mut(|input| {
+            let (up, down, left, right, space) = ctx.input_mut(|input| {
                 (
                     key(input, egui::Key::ArrowUp),
                     key(input, egui::Key::ArrowDown),
                     key(input, egui::Key::ArrowLeft),
                     key(input, egui::Key::ArrowRight),
+                    key(input, egui::Key::Space),
                 )
             });
             if up || down {
@@ -150,7 +155,10 @@ impl GuitarScoreApp {
                 };
                 self.apply_merge_action(super::merge::MergeAction::Choose { conflict, choice });
             }
-            if up || down || left || right {
+            if space && let Some(conflict) = self.merge_chosen() {
+                self.apply_merge_action(super::merge::MergeAction::ToggleFold { conflict });
+            }
+            if up || down || left || right || space {
                 ctx.request_repaint();
             }
         }

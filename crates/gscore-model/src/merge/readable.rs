@@ -72,7 +72,7 @@ pub(crate) fn track_value(track: Option<&gscore_gp::Track>) -> String {
     }
     lines.push(format!(
         "MIDI program {}",
-        program_value(&track.midi_program_gpif)
+        program_value_with(&track.midi_program_gpif, track.percussion_track)
     ));
     let with_notes = track
         .measures
@@ -135,9 +135,13 @@ pub(crate) fn bars_per_line_value(bars: &Option<u8>) -> String {
     }
 }
 
-/// A MIDI program with its General MIDI instrument: `25 (Acoustic Guitar (steel))`.
-pub(crate) fn program_value(program: &Option<i32>) -> String {
+/// A MIDI program with its General MIDI instrument: `25 (Acoustic Guitar (steel))`, or a
+/// drum kit for a drum track.
+pub(crate) fn program_value_with(program: &Option<i32>, percussion: bool) -> String {
     match program.and_then(|program| u8::try_from(program).ok()) {
+        Some(number) if percussion => {
+            format!("{number} ({})", crate::drum_kit_name(number))
+        }
         Some(number) => format!("{number} ({})", crate::program_name(number)),
         None => "none".to_owned(),
     }
@@ -367,7 +371,7 @@ mod tests {
             line_break_value(&gscore_gp::LineBreak::Page),
             "a new page starts at this bar"
         );
-        assert!(program_value(&Some(25)).starts_with("25 ("));
+        assert!(program_value_with(&Some(25), false).starts_with("25 ("));
         let track = gscore_gp::Track {
             name: "Lead".to_owned(),
             strings: vec![(1, 64), (2, 59), (3, 55), (4, 50), (5, 45), (6, 40)],

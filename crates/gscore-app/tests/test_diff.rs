@@ -537,11 +537,17 @@ fn the_arrow_keys_step_through_the_changes_panel() {
         info.selected_bar, 4,
         "a bar row also chooses the bar in the grid"
     );
-    // Right unfolds the bar's details, Left folds them again.
+    // Right unfolds the bar's details, Left folds them again; Space toggles them too.
     harness.key_press(egui::Key::ArrowRight);
     harness.run();
     harness.get_by_label("Hide the details");
     harness.key_press(egui::Key::ArrowLeft);
+    harness.run();
+    assert!(harness.query_by_label("Hide the details").is_none());
+    harness.key_press(egui::Key::Space);
+    harness.run();
+    harness.get_by_label("Hide the details");
+    harness.key_press(egui::Key::Space);
     harness.run();
     assert!(harness.query_by_label("Hide the details").is_none());
     // Past the bars come the other changes; Up at the first row stays there.
@@ -690,6 +696,49 @@ fn merge_asks_and_two_versions_make_every_difference_a_choice() {
     assert!(!info.output_chosen);
     assert_eq!(info.output_path, new_path);
     harness.get_by_label("Output: chosen when saving");
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn a_two_way_merge_of_a_removed_bar_shows_it_removed_not_added() {
+    let dir = temp_dir("merge-two-removed");
+    let old_path = dir.join("old.gp");
+    let new_path = dir.join("new.gp");
+    let old = load(&testdata("basic/ornaments.gp"));
+    write_song(&old_path, &old);
+    let mut new = old.clone();
+    let _ = new.delete_measure(MeasureIndex::new(2)).unwrap();
+    write_song(&new_path, &new);
+    let mut harness = plain_diff_harness(old_path, new_path);
+    harness.get_by_label("Merge\u{2026}").click();
+    harness.run();
+    harness.get_by_label("Two versions only").click();
+    wait_until_idle(&mut harness);
+    let info = harness.state().merge_info().unwrap();
+    assert!(info.two_way);
+    let bar = info
+        .conflicts
+        .iter()
+        .position(|conflict| conflict.kind == gscore_model::ConflictKind::BarStructure)
+        .unwrap_or_else(|| panic!("a bar conflict: {:?}", info.conflicts));
+    assert!(
+        info.conflicts[bar].location.contains("removed in mine"),
+        "{}",
+        info.conflicts[bar].location
+    );
+    harness
+        .query_by(|node| {
+            node.label().is_some_and(|label| {
+                label.to_lowercase().contains("bar 3") && label.ends_with("Open")
+            })
+        })
+        .expect("the bar conflict row")
+        .click();
+    harness.run();
+    harness.get_by_label("Show how theirs differs").click();
+    harness.run();
+    harness.get_by_label_contains("Bar removed");
+    assert!(harness.query_by_label_contains("Bar added").is_none());
     std::fs::remove_dir_all(dir).ok();
 }
 

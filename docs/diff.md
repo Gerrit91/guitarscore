@@ -197,7 +197,7 @@ side, unsaved edits included). The switch button after the diff's title swaps th
   mixer buses, the master chain. The chosen row is selected as in the app's other tables
   (accent fill and bar). A bar row's arrow folds out its per-track beat/note and header
   changes (a bar repeat sign included); an inserted or removed bar is the one line **Bar
-  added** / **Bar removed**, and the preview frames the whole bar green or red. **Up/Down** step through the rows, **Right/Left** unfold/fold the chosen bar;
+  added** / **Bar removed**, and the preview frames the whole bar green or red. **Up/Down** step through the rows, **Right/Left** unfold/fold the chosen bar and **Space** toggles it too;
   **Previous/Next change** step through the same rows (wrapping) and scroll to them.
 - **Other changes in the centre:** choosing a non-bar row shows it old and new in the
   centre: a table (what, old, new; changed values red and green; a layout summary split
@@ -416,7 +416,8 @@ The desktop app opens a merge tab. The right panel is a table of the conflicts (
 where, the side taken), styled like the diff's Changes table: Up/Down just move the
 selection between rows (the table does not otherwise change), F8 and Shift+F8 go to the
 next and previous conflict. A conflict row's fold arrow at its left opens its details
-beneath it, one row per change or value. The centre shows the chosen conflict:
+beneath it, one row per change or value; **Space** opens or closes the chosen row's
+details too. The centre shows the chosen conflict:
 
 - **A conflict in a bar:** the bar as mine and theirs have it, side by side with a bar
   of context either side, every conflict of the bar framed (the side taken solid in the
@@ -428,7 +429,9 @@ beneath it, one row per change or value. The centre shows the chosen conflict:
   shows what each side changed in the bar in words (only the beat's own change for a beat
   decision); for a conflict the bar's notes do not show (a song or track value, a line
   break) it shows each side's value. A bar header conflict (section, tempo, fermata …) is
-  chosen from the rendered bars, without cryptic raw values.
+  chosen from the rendered bars, without cryptic raw values. A beat text change frames
+  the beat text instead of the notes; a lyrics conflict frames the lyrics instead of the
+  whole bar.
 - **Line layout** (multi-track layout, line or page break, bars per line, page setup): each
   side's values in words, then each side's page where it shows, not bars (which would
   look alike): for a break the page with its bar, for bars per line or a whole-score
@@ -448,7 +451,8 @@ beneath it, one row per change or value. The centre shows the chosen conflict:
   knobs.
 
 A conflict that belongs to no track (a tempo, section or other song-wide value, a bar
-header field) always previews the first track.
+header field) previews the first track that has a note in that bar (else the first
+track), so a resting vocal track is skipped.
 
 The pencil after **Result** (for a conflict in one bar of one track) writes your own version instead of
 mine or theirs: the merge tab holds that bar alone in the normal editor, under a banner

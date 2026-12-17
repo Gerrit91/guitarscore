@@ -11394,3 +11394,25 @@ keeps title, artist and notices through a GP7 save.
   beat text highlights (`a_beat_text_change_frames_the_text_not_the_notes`,
   `beat_text_has_a_rect_above_the_staff`), readable tempo/fermata conflicts; snapshots
   regenerated for the merge and diff views.
+
+## 2026-12-17: merge follow-up — direction, Space, note track, highlights, drum program
+
+- A bar or track that only theirs has in a two-way merge from a diff (mine is the diff's
+  new side) is worded as removed in mine, matching the diff: conflict location says
+  "removed in mine"/"added in mine", and the folded changes say **Bar removed** / **Bar
+  added** the same way round.
+- Space toggles the chosen row's folded details in the diff Changes panel and the merge
+  Conflicts table.
+- A conflict that names no track previews the first track with a note in its bar (else the
+  first track), instead of always track 1.
+- Merge preview frames: side previews now frame the conflict's actual bar in the context
+  range (they used measure 0); beat text conflicts in two-way merges also target the text;
+  lyrics conflicts target the lyric syllables in the bar (`HighlightTarget::Lyrics`).
+- Line break conflicts frame the whole line that starts at the bar in the page previews.
+- Changing the MIDI program of a drum track keeps its GP7 drum sound (all kits play the
+  same RSE kit), so a save no longer rewrites the `<Sounds>` label ("Drum Kit" to "000
+  Drum Kit"). Merge track program conflicts name drum kits on drum tracks instead of
+  General MIDI instruments (no more "piano to Hammond organ").
+- Tests: two-way removed bar wording, Space toggles in diff and merge, first track with
+  notes, lyrics and beat text highlight targets, drum program keeps its RSE sound;
+  `merge_line_break` snapshot regenerated.

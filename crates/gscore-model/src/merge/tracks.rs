@@ -193,8 +193,8 @@ pub(super) fn plan_tracks(
                 let choice = resolver.decide_values(
                     ConflictInfo {
                         kind: ConflictKind::TrackStructure,
-                        location: format!("Track {}: only in theirs", track.saturating_add(1)),
-                        detail: format!("theirs has the track {name:?}; mine does not"),
+                        location: format!("Track {}: removed in mine", track.saturating_add(1)),
+                        detail: format!("mine removed the track {name:?}; theirs still has it"),
                         bar: None,
                         track: Some(track),
                         voice: None,
@@ -272,8 +272,8 @@ pub(super) fn plan_tracks(
                 let choice = resolver.decide_values(
                     ConflictInfo {
                         kind: ConflictKind::TrackStructure,
-                        location: format!("Track {}: only in mine", track.saturating_add(1)),
-                        detail: format!("mine has the track {name:?}; theirs does not"),
+                        location: format!("Track {}: added in mine", track.saturating_add(1)),
+                        detail: format!("mine added the track {name:?}; theirs does not have it"),
                         bar: None,
                         track: Some(track),
                         voice: None,
@@ -608,7 +608,10 @@ pub(super) fn merge_track(
         merge_track_attr!(use_rse);
         merge_track_attr!(rse);
         merge_track_attr!(settings);
-        merge_track_attr!(midi_program_gpif, super::readable::program_value);
+        let percussion = mine_track.percussion_track || theirs_track.percussion_track;
+        merge_track_attr!(midi_program_gpif, |value: &Option<i32>| {
+            super::readable::program_value_with(value, percussion)
+        });
         merge_track_attr!(transpose_chromatic);
         merge_track_attr!(transpose_octave);
         merge_track_attr!(transpose_sound);

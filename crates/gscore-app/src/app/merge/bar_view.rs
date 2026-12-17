@@ -211,7 +211,7 @@ fn ensure_preview(merge: &mut MergeTab, song: &Song, fonts: &gscore_layout::Font
         merge.preview = None;
         return;
     };
-    let track = conflict.track.unwrap_or(0);
+    let track = super::preview_track(song, conflict);
     let key = PreviewKey {
         row: merge.chosen,
         revision: merge.revision,
@@ -245,17 +245,21 @@ fn ensure_preview(merge: &mut MergeTab, song: &Song, fonts: &gscore_layout::Font
         (origin.base.is_some() && side_bar.is_none() && !merge.two_way)
             .then(|| Side::Absent(format!("{name} removed this bar")))
     };
-    let mine = removed(origin.mine, "Mine").unwrap_or_else(|| {
-        side(
-            merge.side_song(true),
-            (origin.mine, tracks.mine),
-            context,
-            fonts,
-            half,
-            merge.staves,
-            "mine",
-        )
-    });
+    let mine = if merge.two_way && origin.mine.is_none() && origin.theirs.is_some() {
+        Side::Absent("Mine removed this bar".to_owned())
+    } else {
+        removed(origin.mine, "Mine").unwrap_or_else(|| {
+            side(
+                merge.side_song(true),
+                (origin.mine, tracks.mine),
+                context,
+                fonts,
+                half,
+                merge.staves,
+                "mine",
+            )
+        })
+    };
     let theirs = removed(origin.theirs, "Theirs").unwrap_or_else(|| {
         side(
             merge.side_song(false),
@@ -300,6 +304,9 @@ fn bar_conflicts(merge: &MergeTab, bar: usize, track: usize) -> Vec<(usize, &Mer
 /// Where a conflict sits in a preview: a whole beat, its text when only the text changed
 /// on both sides, or the whole bar.
 fn target(merge: &MergeTab, conflict: &MergeConflict) -> HighlightTarget {
+    if is_lyrics_conflict(conflict) {
+        return HighlightTarget::Lyrics;
+    }
     match (conflict.voice, conflict.beat) {
         (Some(voice), Some(beat)) => {
             if conflict.kind == gscore_model::ConflictKind::Beat
@@ -353,8 +360,18 @@ fn target(merge: &MergeTab, conflict: &MergeConflict) -> HighlightTarget {
                                     _ => false,
                                 }
                             };
-                        side_text_only(mine_diff, track_origin.mine, bar_origin.mine)
-                            && side_text_only(theirs_diff, track_origin.theirs, bar_origin.theirs)
+                        // In a two-way merge mine stands in for the base, so only theirs
+                        // has a change from it.
+                        if merge.two_way {
+                            side_text_only(theirs_diff, track_origin.theirs, bar_origin.theirs)
+                        } else {
+                            side_text_only(mine_diff, track_origin.mine, bar_origin.mine)
+                                && side_text_only(
+                                    theirs_diff,
+                                    track_origin.theirs,
+                                    bar_origin.theirs,
+                                )
+                        }
                     })
             {
                 HighlightTarget::BeatText { voice, beat }
@@ -527,7 +544,7 @@ fn bar_section(
     };
     // A change merged by itself shows its bar; nothing there to decide.
     let decide = merge.chosen < merge.conflicts.len();
-    let track = conflict.track.unwrap_or(0);
+    let track = super::preview_track(song, conflict);
     // A bar header conflict is chosen from the rendered bar itself; lyrics show their
     // lines above their bars, where a preview may cut the words short.
     if is_lyrics_conflict(conflict)
@@ -645,9 +662,29 @@ pub(super) fn side_lines(
     };
     match (origin.base, side_bar) {
         (Some(_), None) => {
-            return vec![ChangeLine::new(LineKind::Removed, "Bar removed".to_owned())];
+            // In a two-way merge mine (the diff's new side) stands in for the base, so
+            // a bar only theirs has is one mine removed.
+            let removed = !merge.two_way;
+            return vec![ChangeLine::new(
+                if removed {
+                    LineKind::Removed
+                } else {
+                    LineKind::Added
+                },
+                if removed { "Bar removed" } else { "Bar added" }.to_owned(),
+            )];
         }
-        (None, Some(_)) => return vec![ChangeLine::new(LineKind::Added, "Bar added".to_owned())],
+        (None, Some(_)) => {
+            let added = !merge.two_way;
+            return vec![ChangeLine::new(
+                if added {
+                    LineKind::Added
+                } else {
+                    LineKind::Removed
+                },
+                if added { "Bar added" } else { "Bar removed" }.to_owned(),
+            )];
+        }
         (None, None) => return Vec::new(),
         (Some(_), Some(_)) => {}
     }
@@ -762,7 +799,7 @@ fn sides(
     (clickable, mut actions): (bool, Option<&mut Vec<MergeAction>>),
 ) -> Option<(usize, Choice)> {
     let tokens = style::tokens(ui);
-    let side_frames = |side: Choice| -> Vec<Frame> {
+    let side_frames = |side: Choice, local: usize| -> Vec<Frame> {
         in_bar
             .iter()
             .map(|&(index, conflict)| {
@@ -773,7 +810,7 @@ fn sides(
                     (tokens.text_weak, 0.04, 0.6, 1.0)
                 };
                 Frame {
-                    measure: 0,
+                    measure: local,
                     target: target(merge, conflict),
                     color,
                     fill,
@@ -796,8 +833,10 @@ fn sides(
                     span,
                     scale,
                     bar,
+                    first,
                     ..
                 } => {
+                    let local = (*bar).saturating_sub(*first);
                     let title = format!("{name} \u{00b7} bar {}", bar.saturating_add(1));
                     let picked = column
                         .horizontal(|row| {
@@ -829,7 +868,7 @@ fn sides(
                                 layout,
                                 *span,
                                 None,
-                                &side_frames(side),
+                                &side_frames(side, local),
                                 Look {
                                     zoom: look.zoom * scale,
                                     ..look
@@ -1059,6 +1098,7 @@ fn layout_pages(
                     return;
                 };
                 let places = &layout.places;
+                let whole_line = conflict.location.ends_with("line break");
                 let mark = match bars {
                     Some(origin) => {
                         let bar = match side {
@@ -1070,24 +1110,15 @@ fn layout_pages(
                                 .measures
                                 .iter()
                                 .find(|measure| measure.measure.get() == bar)?;
-                            let system = places.systems.get(measure.system)?;
-                            Some(line_area(system, measure.left, measure.right))
+                            if whole_line {
+                                line_mark(places, measure.system)
+                            } else {
+                                let system = places.systems.get(measure.system)?;
+                                Some(line_area(system, measure.left, measure.right))
+                            }
                         })
                     }
-                    None => {
-                        let line = places
-                            .measures
-                            .iter()
-                            .filter(|measure| measure.system == parting)
-                            .collect::<Vec<_>>();
-                        let left = line.iter().map(|m| m.left).fold(f32::INFINITY, f32::min);
-                        let right = line.iter().map(|m| m.right).fold(0.0, f32::max);
-                        places
-                            .systems
-                            .get(parting)
-                            .filter(|_| !line.is_empty())
-                            .map(|system| line_area(system, left, right))
-                    }
+                    None => line_mark(places, parting),
                 };
                 let page = mark.map_or(0, |mark| {
                     layout
@@ -1140,6 +1171,22 @@ fn line_starts(layout: &Layout) -> Vec<usize> {
     starts
 }
 
+/// The area of line `system_index` of `places`, all its bars and staves.
+fn line_mark(places: &gscore_layout::Places, system_index: usize) -> Option<gscore_layout::Rect> {
+    let line: Vec<_> = places
+        .measures
+        .iter()
+        .filter(|measure| measure.system == system_index)
+        .collect();
+    let left = line.iter().map(|m| m.left).fold(f32::INFINITY, f32::min);
+    let right = line.iter().map(|m| m.right).fold(0.0, f32::max);
+    places
+        .systems
+        .get(system_index)
+        .filter(|_| !line.is_empty() && left.is_finite())
+        .map(|system| line_area(system, left, right))
+}
+
 /// The area of a line from `left` to `right`, its staves from top to bottom.
 fn line_area(system: &gscore_layout::SystemPlace, left: f32, right: f32) -> gscore_layout::Rect {
     let top = system.top - 1.0;
@@ -1156,4 +1203,83 @@ fn unquoted(value: &str) -> &str {
         .strip_prefix('"')
         .and_then(|inner| inner.strip_suffix('"'))
         .unwrap_or(value)
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use gscore_model::testing::{self, TestNote};
+    use gscore_model::{
+        BeatIndex, BeatPosition, ConflictKind, MeasureIndex, StaffIndex, TrackIndex, VoiceIndex,
+    };
+
+    use super::{HighlightTarget, MergeTab, target};
+
+    fn merged_tab(mine: &gscore_model::Song, theirs: &gscore_model::Song) -> MergeTab {
+        let (model, sound, song) = gscore_sound_state::merge::merge_all_two(mine, theirs, &[], &[]);
+        MergeTab::new(crate::tasks::MergedLoad {
+            base: Box::new(mine.clone()),
+            mine: Box::new(mine.clone()),
+            theirs: Box::new(theirs.clone()),
+            song: Box::new(song),
+            model_conflicts: model.conflicts,
+            sound_conflicts: sound.conflicts,
+            bar_origins: model.bar_origins,
+            track_origins: model.track_origins,
+            output_path: std::path::PathBuf::from("merged.gp"),
+            output_chosen: false,
+            name: "merged.gp".to_owned(),
+            labels: ("mine".to_owned(), "theirs".to_owned()),
+            two_way: true,
+        })
+    }
+
+    #[test]
+    fn a_text_only_beat_conflict_targets_the_beat_text_in_a_two_way_merge() {
+        let note = [TestNote::new(1, 5)];
+        let base = testing::song_with_notes(&[(4, &note), (4, &note), (4, &[]), (4, &[])]).unwrap();
+        let at = BeatPosition {
+            staff: StaffIndex::new(0),
+            track: TrackIndex::new(0),
+            measure: MeasureIndex::new(0),
+            voice: VoiceIndex::new(0),
+            beat: BeatIndex::new(0),
+        };
+        let mut mine = base.clone();
+        let _ = mine.set_beat_text(at, "Mine").unwrap();
+        let mut theirs = base.clone();
+        let _ = theirs.set_beat_text(at, "Theirs").unwrap();
+        let merge = merged_tab(&mine, &theirs);
+        let conflict = merge
+            .conflicts
+            .iter()
+            .find(|conflict| conflict.kind == ConflictKind::Beat)
+            .unwrap_or_else(|| panic!("a beat conflict: {:?}", merge.conflicts));
+        assert_eq!(
+            target(&merge, conflict),
+            HighlightTarget::BeatText { voice: 0, beat: 0 }
+        );
+    }
+
+    #[test]
+    fn a_lyrics_conflict_targets_the_lyrics() {
+        let note = [TestNote::new(1, 5)];
+        let base = testing::song_with_notes(&[(4, &note), (4, &note), (4, &[]), (4, &[])]).unwrap();
+        let mut mine = base.clone();
+        let _ = mine
+            .set_lyric_line(TrackIndex::new(0), 0, MeasureIndex::new(0), "mine words")
+            .unwrap();
+        let mut theirs = base.clone();
+        let _ = theirs
+            .set_lyric_line(TrackIndex::new(0), 0, MeasureIndex::new(0), "theirs words")
+            .unwrap();
+        let merge = merged_tab(&mine, &theirs);
+        let conflict = merge
+            .conflicts
+            .iter()
+            .find(|conflict| conflict.location.ends_with("lyrics"))
+            .unwrap_or_else(|| panic!("a lyrics conflict: {:?}", merge.conflicts));
+        assert_eq!(target(&merge, conflict), HighlightTarget::Lyrics);
+    }
 }

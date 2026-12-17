@@ -16,7 +16,9 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
 
 use egui::{Color32, RichText};
-use gscore_model::{BarOrigin, Choice, MergeConflict, Song, TrackOrigin, TrackStaves};
+use gscore_model::{
+    BarOrigin, Choice, MeasureIndex, MergeConflict, Song, TrackIndex, TrackOrigin, TrackStaves,
+};
 use gscore_sound_state::merge::{merge_all, merge_all_two};
 
 use super::super::document::Document;
@@ -37,6 +39,10 @@ pub(super) enum MergeAction {
     Fold {
         conflict: usize,
         open: bool,
+    },
+    /// Open or close the details under a conflict row (the Space key).
+    ToggleFold {
+        conflict: usize,
     },
     /// The next (`true`) or previous row; `wrap` goes round at the ends (F8).
     Step {
@@ -214,7 +220,7 @@ impl MergeTab {
             page_layouts: std::cell::RefCell::new(None),
         };
         merge.refresh_auto(&loaded.song);
-        merge.select(0);
+        merge.select(0, &loaded.song);
         merge
     }
 
@@ -427,23 +433,16 @@ impl MergeTab {
                     .on_pages();
                 if let Some(track) = track {
                     gscore_layout::LayoutCache::default()
-                        .layout(song, gscore_model::TrackIndex::new(track), &options, fonts)
+                        .layout(song, TrackIndex::new(track), &options, fonts)
                         .ok()
                         .map(std::sync::Arc::new)
                 } else if song.track_count() == 0 {
                     None
                 } else {
-                    let tracks: Vec<gscore_model::TrackIndex> = (0..song.track_count())
-                        .map(gscore_model::TrackIndex::new)
-                        .collect();
+                    let tracks: Vec<TrackIndex> =
+                        (0..song.track_count()).map(TrackIndex::new).collect();
                     gscore_layout::LayoutCache::default()
-                        .layout_tracks(
-                            song,
-                            &tracks,
-                            gscore_model::TrackIndex::new(0),
-                            &options,
-                            fonts,
-                        )
+                        .layout_tracks(song, &tracks, TrackIndex::new(0), &options, fonts)
                         .ok()
                         .map(std::sync::Arc::new)
                 }
@@ -483,16 +482,14 @@ impl MergeTab {
     }
 
     /// Chooses row `row` of the table, and its bar and track in the grid.
-    fn select(&mut self, row: usize) {
+    fn select(&mut self, row: usize, song: &Song) {
         self.chosen = row.min(self.row_count().saturating_sub(1));
         self.reveal_bar.set(true);
         if let Some(conflict) = self.row(self.chosen).cloned() {
             if let Some(bar) = conflict.bar {
                 self.selected_bar = bar;
             }
-            // A conflict that belongs to no track is shown on the first track, whatever
-            // was selected in the grid before.
-            self.selected_track = conflict.track.unwrap_or(0);
+            self.selected_track = preview_track(song, &conflict);
         }
         self.preview = None;
     }
@@ -607,6 +604,9 @@ impl MergeTab {
         self.refresh_auto(&song);
         self.chosen = self.chosen.min(self.row_count().saturating_sub(1));
         let failed = self.write_own(&mut song);
+        if let Some(conflict) = self.row(self.chosen).cloned() {
+            self.selected_track = preview_track(&song, &conflict);
+        }
         document.replace_read_only_song(song);
         failed
     }
@@ -623,7 +623,7 @@ impl MergeTab {
                         self.row(row)
                             .is_some_and(|conflict| conflict.bar == Some(self.selected_bar))
                     }) {
-                        self.select(row);
+                        self.select(row, document.song());
                     }
                 }
                 None
@@ -637,7 +637,7 @@ impl MergeTab {
                 None
             }
             MergeAction::Select(row) => {
-                self.select(row);
+                self.select(row, document.song());
                 None
             }
             MergeAction::Fold { conflict, open } => {
@@ -647,6 +647,15 @@ impl MergeTab {
                         self.unfolded.insert(key);
                     } else {
                         self.unfolded.remove(&key);
+                    }
+                }
+                None
+            }
+            MergeAction::ToggleFold { conflict } => {
+                if self.conflicts.get(conflict).is_some() {
+                    let key = self.key(conflict);
+                    if !self.unfolded.remove(&key) {
+                        self.unfolded.insert(key);
                     }
                 }
                 None
@@ -664,7 +673,7 @@ impl MergeTab {
                     (false, true) => count - 1,
                     (false, false) => 0,
                 };
-                self.select(row);
+                self.select(row, document.song());
                 self.reveal_row.set(true);
                 None
             }
@@ -1054,7 +1063,7 @@ impl GuitarScoreApp {
             Heard::Result => result,
         };
         let excerpt = super::bar_preview::played_bars(song, start, end).and_then(|copy| {
-            let only = [gscore_model::TrackIndex::new(track)];
+            let only = [TrackIndex::new(track)];
             let tracks = (!merge.with_band).then_some(&only[..]);
             gscore_play::Sequence::new(&copy, tracks).map_err(|error| error.to_string())
         });
@@ -1109,7 +1118,7 @@ impl GuitarScoreApp {
                 let track_name = editing
                     .result()
                     .song()
-                    .track(gscore_model::TrackIndex::new(editing.track))
+                    .track(TrackIndex::new(editing.track))
                     .map(|view| view.name().to_owned())
                     .filter(|name| !name.trim().is_empty())
                     .unwrap_or_else(|| format!("Track {}", editing.track.saturating_add(1)));
@@ -1218,6 +1227,24 @@ impl GuitarScoreApp {
         let merge = self.tabs.get(self.active)?.merge.as_deref()?;
         (merge.chosen < merge.conflicts.len()).then_some(merge.chosen)
     }
+}
+
+/// The track whose preview shows a conflict that names no track: the first track with a
+/// note in the conflict's bar (else the first track), so a resting vocal track is skipped.
+pub(super) fn preview_track(song: &Song, conflict: &MergeConflict) -> usize {
+    if let Some(track) = conflict.track {
+        return track;
+    }
+    let Some(bar) = conflict.bar else {
+        return 0;
+    };
+    (0..song.track_count())
+        .find(|&track| {
+            song.track(TrackIndex::new(track))
+                .and_then(|view| view.measure(MeasureIndex::new(bar)))
+                .is_some_and(|measure| measure.has_notes())
+        })
+        .unwrap_or(0)
 }
 
 /// A read-only snapshot of a merge tab's state, for tests.

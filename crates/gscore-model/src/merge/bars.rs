@@ -168,8 +168,8 @@ pub(super) fn plan_bars(
                 let choice = resolver.decide_bar(
                     ConflictInfo {
                         kind: ConflictKind::BarStructure,
-                        location: format!("bar {}: only in theirs", bar.saturating_add(1)),
-                        detail: "theirs has this bar; mine does not".to_owned(),
+                        location: format!("bar {}: removed in mine", bar.saturating_add(1)),
+                        detail: "mine removed this bar; theirs still has it".to_owned(),
                         bar: Some(bar),
                         track: None,
                         voice: None,
@@ -237,8 +237,8 @@ pub(super) fn plan_bars(
                 let choice = resolver.decide_bar(
                     ConflictInfo {
                         kind: ConflictKind::BarStructure,
-                        location: format!("bar {}: only in mine", bar.saturating_add(1)),
-                        detail: "mine has this bar; theirs does not".to_owned(),
+                        location: format!("bar {}: added in mine", bar.saturating_add(1)),
+                        detail: "mine added this bar; theirs does not have it".to_owned(),
                         bar: Some(bar),
                         track: None,
                         voice: None,

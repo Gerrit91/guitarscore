@@ -399,6 +399,15 @@ impl DiffTab {
         }
     }
 
+    /// Opens or closes the chosen bar's details in the Changes panel (the Space key).
+    pub(super) fn toggle_chosen_fold(&mut self) {
+        if let ChangeEntry::Bar(column) = self.chosen
+            && !self.unfolded.remove(&column)
+        {
+            self.unfolded.insert(column);
+        }
+    }
+
     /// The one-line summary of what changed.
     pub(super) fn summary(&self) -> String {
         summarize(&self.song_diff, &self.sound_diff)
