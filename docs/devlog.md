@@ -11525,3 +11525,17 @@ Landed (`app/practice/`):
   once tapped.
 
 Open: steel guitar buzz on high frets, the reload's decode and pluck preparation time.
+
+## 2026-12-18: practice view: master and click rows, tuner and settings pages, Songs folder
+
+- The small-screen practice mixer has a Click row (volume; M switches the click off) and a
+  Master row (the song's master volume) after the tracks.
+- The tuner is a drawer page (the window stays for the full interface); its tone stops
+  once the page is left or the drawer shut (`practice_tuner_kept`).
+- The Settings tile opens a drawer page with the click's volume and sound; "All
+  settings…" opens the full settings as a sheet.
+- The Open a song and Open a link tiles are gone: the Songs tile (now the folder icon)
+  leads to the start, which has both. Sheets cover the start too.
+- The video's picture steps aside while the start shows over the song (before, it fell
+  back to its floating window over the list). Test:
+  `the_practice_video_hides_behind_the_songs_start`.

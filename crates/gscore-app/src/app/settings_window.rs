@@ -226,13 +226,6 @@ impl GuitarScoreApp {
         }
     }
 
-    /// Closes the settings window as its close button does.
-    pub(super) fn close_settings_window(&mut self) {
-        if self.settings_window.take().is_some() {
-            self.save_settings();
-        }
-    }
-
     /// What the settings window covers where its usual size does not fit the screen (the
     /// whole of it), and always in the practice view (all but the drawer). `None`: a
     /// window of its own size.

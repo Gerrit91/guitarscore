@@ -1026,6 +1026,11 @@ impl GuitarScoreApp {
             .or_else(|| self.inbox.latest().map(|message| message.text.as_str()))
     }
 
+    /// Whether the tuner is open (its window, or the practice view's drawer page).
+    pub fn tuner_open(&self) -> bool {
+        self.tuner.is_some()
+    }
+
     /// Whether the list of messages under the bell is open.
     pub fn messages_open(&self) -> bool {
         self.inbox.open

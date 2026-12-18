@@ -113,7 +113,7 @@ pub(super) struct PracticeState {
     /// F3); the full interface's own choice of grid or mixer stays as it was.
     pub(super) mixer: bool,
     /// What a window drawn as a sheet may cover this frame (everything but the drawer),
-    /// and how much of its bottom the floating drawer hides; `None` without a song.
+    /// and how much of its bottom the floating drawer hides.
     pub(super) cover: Option<(Rect, f32)>,
     /// Where the song's video plays this frame: a corner of the score and the side of the
     /// player it is (on a phone above the bottom bar, else below the track's chip); `None`
@@ -225,6 +225,17 @@ impl GuitarScoreApp {
         }
     }
 
+    /// Whether the start (the recent songs) is shown over the open song: the video steps
+    /// aside for it.
+    pub(super) fn practice_songs_shown(&self) -> bool {
+        self.practice.shown && self.practice.songs.is_some()
+    }
+
+    /// Whether the tuner's drawer page is open (the tuner sounds only there).
+    pub(super) fn practice_tuner_kept(&self) -> bool {
+        self.practice.drawer && self.practice.page == Some(drawer::Item::Tuner)
+    }
+
     /// Switches between the practice view and the full interface (F2).
     pub fn toggle_practice_view(&mut self) {
         let choice = if self.practice.shown {
@@ -270,6 +281,10 @@ impl GuitarScoreApp {
         let front = self.tabs.get(self.active).map(|tab| tab.id);
         if self.practice.songs.is_some() && self.practice.songs != front {
             self.practice.songs = None;
+        }
+        // The tuner is a page of the drawer: its tone stops once the page is left.
+        if self.tuner.is_some() && !self.practice_tuner_kept() {
+            self.close_tuner();
         }
         // The start shown over the open song is drawn as without one.
         let has_song = self.document().is_some() && self.practice.songs.is_none();
@@ -326,7 +341,7 @@ impl GuitarScoreApp {
             video_bottom = card.top();
         }
         cover.max.y = cover.max.y.max(cover.min.y);
-        self.practice.cover = has_song.then_some((cover, hidden));
+        self.practice.cover = Some((cover, hidden));
         // The video sits in the bottom right corner, clear of the bottom bar (a phone) or
         // of the floating drawer (a wider screen), until it is dragged elsewhere.
         let right = ctx.content_rect().right() - 12.0;
@@ -352,14 +367,16 @@ impl GuitarScoreApp {
         let ctx = ui.ctx().clone();
         // The score keeps at least a third of what is left above the panel.
         let room = (bottom - ctx.content_rect().top()) * 2.0 / 3.0;
-        // On a small screen only the tracks' volumes, mutes and solos, a row each.
+        // On a small screen only the tracks' volumes, mutes and solos, a row each, then
+        // the click and the master.
         if ctx.content_rect().width() < NARROW {
-            let tracks = self
+            let rows = self
                 .document()
-                .map_or(0, |document| document.song().track_count());
+                .map_or(0, |document| document.song().track_count())
+                + mixer::EXTRA_ROWS;
             let margin = egui::Margin::symmetric(12, 8);
-            let height = (mixer::rows_height(tracks) + margin.sum().y)
-                .min(room.max(TARGET + margin.sum().y));
+            let height =
+                (mixer::rows_height(rows) + margin.sum().y).min(room.max(TARGET + margin.sum().y));
             return egui::Panel::bottom("practice_simple_mixer")
                 .resizable(false)
                 .exact_size(height)
@@ -446,6 +463,7 @@ impl GuitarScoreApp {
             });
         let mut open = None;
         let mut pick = false;
+        let mut link = false;
         let mut back = false;
         egui::ScrollArea::vertical()
             .auto_shrink(false)
@@ -512,6 +530,14 @@ impl GuitarScoreApp {
                         if button.clicked() {
                             pick = true;
                         }
+                        let button = ui.add_sized(
+                            vec2(ui.available_width(), 48.0),
+                            egui::Button::new(RichText::new("Open a link…").size(15.0))
+                                .corner_radius(8.0),
+                        );
+                        if button.clicked() {
+                            link = true;
+                        }
                         // Without a song there is no drawer: the way back to the full
                         // interface stays here.
                         let full = ui.add_sized(
@@ -535,6 +561,9 @@ impl GuitarScoreApp {
         }
         if pick {
             self.ask_open(&ctx);
+        }
+        if link {
+            self.ask_open_share_link();
         }
     }
 }

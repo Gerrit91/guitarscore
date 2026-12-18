@@ -925,6 +925,11 @@ impl GuitarScoreApp {
             self.video.keys = false;
             self.video.layer = None;
             None
+        } else if self.practice_songs_shown() {
+            // The start over the song covers the practice view: the video steps aside.
+            self.video.keys = false;
+            self.video.layer = None;
+            None
         } else if let Some(rect) = self.video.dock_picture {
             // The grid panel's right pane drew the picture; its controls are egui and sit
             // under it, so their tooltips open below it, beside the native view.
