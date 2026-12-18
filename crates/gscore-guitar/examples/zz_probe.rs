@@ -271,19 +271,39 @@ fn band_ratio(x: &[f32], from: f32, to: f32, top: (f64, f64)) -> f64 {
     let a = (from * RATE) as usize;
     let b = ((to * RATE) as usize).min(x.len());
     let n = (b - a).next_power_of_two();
-    let mut d: Vec<(f64, f64)> = (0..n).map(|i| {
-        let v = if a + i < b { f64::from(x[a + i]) * (0.5 - 0.5 * (2.0 * std::f64::consts::PI * i as f64 / (b - a) as f64).cos()) } else { 0.0 };
-        (v, 0.0)
-    }).collect();
+    let mut d: Vec<(f64, f64)> = (0..n)
+        .map(|i| {
+            let v = if a + i < b {
+                f64::from(x[a + i])
+                    * (0.5 - 0.5 * (2.0 * std::f64::consts::PI * i as f64 / (b - a) as f64).cos())
+            } else {
+                0.0
+            };
+            (v, 0.0)
+        })
+        .collect();
     fft(&mut d);
     let bin = RATE as f64 / n as f64;
-    let band = |lo: f64, hi: f64| (1..n / 2).filter(|k| { let f = *k as f64 * bin; f >= lo && f < hi }).map(|k| d[k].0 * d[k].0 + d[k].1 * d[k].1).sum::<f64>() + 1e-30;
+    let band = |lo: f64, hi: f64| {
+        (1..n / 2)
+            .filter(|k| {
+                let f = *k as f64 * bin;
+                f >= lo && f < hi
+            })
+            .map(|k| d[k].0 * d[k].0 + d[k].1 * d[k].1)
+            .sum::<f64>()
+            + 1e-30
+    };
     10.0 * (band(top.0, top.1) / band(200.0, 1500.0)).log10()
 }
 
 fn main() {
     if std::env::var("LOADTIME").is_ok() {
-        for set in [PluckSet::SteelPick, PluckSet::NylonFinger, PluckSet::ElectricPick] {
+        for set in [
+            PluckSet::SteelPick,
+            PluckSet::NylonFinger,
+            PluckSet::ElectricPick,
+        ] {
             let t = std::time::Instant::now();
             let _ = PluckBank::load(set, 48_000).unwrap();
             println!("{set:?}: {:.2} s", t.elapsed().as_secs_f32());
@@ -302,22 +322,32 @@ fn main() {
             }
             Err(_) => PluckBank::shared(PluckSet::SteelPick, 48_000).unwrap(),
         };
-        for (name, open, fret) in [("D12", 146.83f32, 12u8), ("D5", 146.83, 5), ("A12", 110.0, 12), ("A5", 110.0, 5), ("G12", 196.0, 12), ("E12", 329.63, 12)] {
+        for (name, open, fret) in [
+            ("D12", 146.83f32, 12u8),
+            ("D5", 146.83, 5),
+            ("A12", 110.0, 12),
+            ("A5", 110.0, 5),
+            ("G12", 196.0, 12),
+            ("E12", 329.63, 12),
+        ] {
             let (p, amp, speed) = bank.choose(open, fret, 0.62).unwrap();
             let f = open * (f32::from(fret) / 12.0).exp2();
             let tone = bank.tone(bank.fret_for(open, fret, 0.62), 0.62, p, speed);
             let _ = tone;
-            for (stage, colour, model) in [
-                ("bare", PluckColour::default(), GuitarModel::Steel.strings()),
-            ] {
+            for (stage, colour, model) in
+                [("bare", PluckColour::default(), GuitarModel::Steel.strings())]
+            {
                 let mut voice = StringVoice::new(RATE, 25.0, model);
                 voice.set_open(open);
                 voice.pluck_recorded_onset(f, amp, speed, p, colour);
                 let pre = (PRE_SECONDS * RATE) as usize;
                 let mut out = vec![0.0f32; pre + (0.7 * RATE) as usize];
-                for b in out.chunks_mut(64) { voice.render(b); }
+                for b in out.chunks_mut(64) {
+                    voice.render(b);
+                }
                 let bytes: Vec<u8> = out[pre..].iter().flat_map(|v| v.to_le_bytes()).collect();
-                let path = format!("/tmp/claude-1000/s/469364891356/scratchpad/st_{name}_{stage}.f32");
+                let path =
+                    format!("/tmp/claude-1000/s/469364891356/scratchpad/st_{name}_{stage}.f32");
                 std::fs::write(&path, bytes).unwrap();
                 println!("{path},{f}");
             }
@@ -328,7 +358,10 @@ fn main() {
         for item in spec.split(';') {
             let f: Vec<&str> = item.split(',').collect();
             let b = std::fs::read(f[0]).unwrap();
-            let x: Vec<f32> = b.chunks(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
+            let x: Vec<f32> = b
+                .chunks(4)
+                .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+                .collect();
             let f0: f64 = f[1].parse().unwrap();
             let seg = &x[4800..28800.min(x.len())];
             let lvl = |hz: f64| {
@@ -337,15 +370,26 @@ fn main() {
                 for (i, v) in seg.iter().enumerate() {
                     let w = 0.5 - 0.5 * (2.0 * std::f64::consts::PI * i as f64 / n).cos();
                     let a = 2.0 * std::f64::consts::PI * hz * i as f64 / RATE as f64;
-                    re += f64::from(*v) * w * a.cos(); im += f64::from(*v) * w * a.sin();
+                    re += f64::from(*v) * w * a.cos();
+                    im += f64::from(*v) * w * a.sin();
                 }
                 10.0 * (re * re + im * im + 1e-30).log10()
             };
-            let peak = |k: f64| { let mut best = f64::MIN; let mut c = -60.0; while c <= 60.0 { best = best.max(lvl(f0 * k * (c / 1200.0f64).exp2())); c += 2.0; } best };
+            let peak = |k: f64| {
+                let mut best = f64::MIN;
+                let mut c = -60.0;
+                while c <= 60.0 {
+                    best = best.max(lvl(f0 * k * (c / 1200.0f64).exp2()));
+                    c += 2.0;
+                }
+                best
+            };
             let parts: Vec<f64> = (1..=8).map(|k| peak(k as f64)).collect();
             let top = parts.iter().copied().fold(f64::MIN, f64::max);
             print!("{}: ", f[0]);
-            for (k, l) in parts.iter().enumerate() { print!(" {}:{:.0}", k + 1, l - top); }
+            for (k, l) in parts.iter().enumerate() {
+                print!(" {}:{:.0}", k + 1, l - top);
+            }
             println!();
         }
         return;
@@ -365,20 +409,34 @@ fn main() {
                     for (i, v) in seg.iter().enumerate() {
                         let w = 0.5 - 0.5 * (2.0 * std::f64::consts::PI * i as f64 / n).cos();
                         let a = 2.0 * std::f64::consts::PI * hz * i as f64 / RATE as f64;
-                        re += f64::from(*v) * w * a.cos(); im += f64::from(*v) * w * a.sin();
+                        re += f64::from(*v) * w * a.cos();
+                        im += f64::from(*v) * w * a.sin();
                     }
                     10.0 * (re * re + im * im + 1e-30).log10()
                 };
                 let peak = |k: f64| {
                     let mut best = (f64::MIN, 0.0);
                     let mut c = -60.0;
-                    while c <= 60.0 { let hz = f64::from(f0) * k * (c / 1200.0f64).exp2(); let l = lvl(hz); if l > best.0 { best = (l, c); } c += 2.0; }
+                    while c <= 60.0 {
+                        let hz = f64::from(f0) * k * (c / 1200.0f64).exp2();
+                        let l = lvl(hz);
+                        if l > best.0 {
+                            best = (l, c);
+                        }
+                        c += 2.0;
+                    }
                     best
                 };
                 let parts: Vec<(f64, f64)> = (1..=8).map(|k| peak(k as f64)).collect();
                 let top = parts.iter().map(|p| p.0).fold(f64::MIN, f64::max);
-                print!("{name} {fret:2} (speed {:+.1} st, bright {:.0}): ", 12.0 * speed.log2(), p.brightness);
-                for (k, (l, c)) in parts.iter().enumerate() { print!(" {}:{:.0}dB{:+.0}c", k + 1, l - top, c); }
+                print!(
+                    "{name} {fret:2} (speed {:+.1} st, bright {:.0}): ",
+                    12.0 * speed.log2(),
+                    p.brightness
+                );
+                for (k, (l, c)) in parts.iter().enumerate() {
+                    print!(" {}:{:.0}dB{:+.0}c", k + 1, l - top, c);
+                }
                 println!();
             }
         }
@@ -401,7 +459,15 @@ fn main() {
                         let att = band_ratio(&x, 0.0, 0.03, (3000.0, 12000.0));
                         let ring = band_ratio(&x, 0.03, 0.1, (3000.0, 6000.0));
                         let (rough, _) = measure(&x, f0);
-                        println!("{tuning} {v} {si} {open} {fret} {:.2} {:.1} {:.1} {:.1} {:.1} {:.1}", 12.0 * speed.log2(), att, ring, rough, p.attack_top, p.brightness);
+                        println!(
+                            "{tuning} {v} {si} {open} {fret} {:.2} {:.1} {:.1} {:.1} {:.1} {:.1}",
+                            12.0 * speed.log2(),
+                            att,
+                            ring,
+                            rough,
+                            p.attack_top,
+                            p.brightness
+                        );
                     }
                 }
             }
@@ -417,13 +483,19 @@ fn main() {
                 ("drop D", [329.63f32, 246.94, 196.0, 146.83, 110.0, 73.42]),
             ] {
                 for v in [0.37f32, 0.62, 0.87] {
-                    println!("== {set:?} {tuning} v{v}: attack top of the take played (dB), * = sped/slowed over 5 semitones");
+                    println!(
+                        "== {set:?} {tuning} v{v}: attack top of the take played (dB), * = sped/slowed over 5 semitones"
+                    );
                     for open in strings {
                         print!("{open:7.2}:");
                         for fret in 0..=20u8 {
                             let (p, _, speed) = bank.choose(open, fret, v).unwrap();
                             let shift = (12.0 * speed.log2()).abs();
-                            print!(" {:4.0}{}", p.attack_top, if shift > 5.0 { "*" } else { " " });
+                            print!(
+                                " {:4.0}{}",
+                                p.attack_top,
+                                if shift > 5.0 { "*" } else { " " }
+                            );
                         }
                         println!();
                     }
@@ -590,7 +662,12 @@ fn main() {
     if let Ok(spec) = std::env::var("WAVV") {
         for item in spec.split(';') {
             let f: Vec<&str> = item.split(',').collect();
-            let x = render_set(PluckSet::SteelPick, f[0].parse().unwrap(), f[1].parse().unwrap(), f[2].parse().unwrap());
+            let x = render_set(
+                PluckSet::SteelPick,
+                f[0].parse().unwrap(),
+                f[1].parse().unwrap(),
+                f[2].parse().unwrap(),
+            );
             let bytes: Vec<u8> = x.iter().flat_map(|v| v.to_le_bytes()).collect();
             std::fs::write(f[3], bytes).unwrap();
         }
@@ -606,7 +683,12 @@ fn main() {
         return;
     }
     if std::env::var("ROUGH").is_ok() {
-        for set in [PluckSet::SteelPick, PluckSet::SteelFinger, PluckSet::NylonPick, PluckSet::NylonFinger] {
+        for set in [
+            PluckSet::SteelPick,
+            PluckSet::SteelFinger,
+            PluckSet::NylonPick,
+            PluckSet::NylonFinger,
+        ] {
             let bank = PluckBank::shared(set, 48_000).unwrap();
             for open in [82.41f32, 110.0, 146.83, 196.0, 246.94, 329.63] {
                 print!("{set:?} {open:7.2}:");
@@ -616,7 +698,8 @@ fn main() {
                             if (speed - 1.0).abs() < 1e-3 {
                                 print!(
                                     " {fret}/{v}:{:+.1}/{:.1}{}",
-                                    p.attack_top, p.roughness,
+                                    p.attack_top,
+                                    p.roughness,
                                     if p.rough { "R" } else { "" }
                                 );
                             }
