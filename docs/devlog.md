@@ -11506,3 +11506,11 @@ keeps title, artist and notices through a GP7 save.
   so labels and the first lines of wrapped values line up. Test:
   `table_rows_align_wrapped_values_at_the_top`; snapshot `diff_view_sound` regenerated
   (single-line rows stay the same height, their text starts at the top of the row).
+
+## 2026-12-18: fix flaky merge/diff test wait helper (CI failure)
+
+- `closing_an_unsaved_merge_asks_first` failed on the CI runner: `wait_until_idle` checked
+  `is_busy()` before kittest processed the queued click, so a click that starts a background
+  save was followed by only 60 fixed frames instead of waiting for the job. The helper in
+  `test_merge.rs` and `test_diff.rs` now processes a frame first, then waits while busy.
+  Tests: `cargo test -p gscore-app --test test_merge`, `--test test_diff`.

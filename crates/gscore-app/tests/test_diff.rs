@@ -119,12 +119,17 @@ fn diff_pair(name: &str) -> (PathBuf, PathBuf, PathBuf) {
 
 fn wait_until_idle(harness: &mut Harness<'static, GuitarScoreApp>) {
     let started = Instant::now();
-    while harness.state().is_busy() {
+    // A queued click only starts its background job on the next frame: process it first,
+    // then wait for the job to finish, rather than racing a fixed number of frames.
+    loop {
+        harness.step();
+        if !harness.state().is_busy() {
+            break;
+        }
         assert!(
             started.elapsed() < Duration::from_secs(30),
-            "opening the diff timed out"
+            "waiting for the diff timed out"
         );
-        harness.step();
         std::thread::sleep(Duration::from_millis(5));
     }
     harness.run_steps(60);
