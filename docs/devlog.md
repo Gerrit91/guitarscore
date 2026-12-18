@@ -11636,3 +11636,11 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
   highest frets (19-20), a take moved 15-20 semitones.
 - Test: `an_acoustic_string_plays_one_take_up_the_neck`. `a_beat_excerpt_plays_with_its_tracks_tone`
   listens from 0.2 s (a silent string's pick sound, slowed, lasted past 0.1 s).
+
+## 2026-12-18: fix flaky merge/diff test wait helper (CI failure)
+
+- `closing_an_unsaved_merge_asks_first` failed on the CI runner: `wait_until_idle` checked
+  `is_busy()` before kittest processed the queued click, so a click that starts a background
+  save was followed by only 60 fixed frames instead of waiting for the job. The helper in
+  `test_merge.rs` and `test_diff.rs` now processes a frame first, then waits while busy.
+  Tests: `cargo test -p gscore-app --test test_merge`, `--test test_diff`.
