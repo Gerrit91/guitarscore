@@ -11539,3 +11539,6 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
 - The video's picture steps aside while the start shows over the song (before, it fell
   back to its floating window over the list). Test:
   `the_practice_video_hides_behind_the_songs_start`.
+- The Settings and Share Link sheets reach the screen's bottom like the Sound chain's,
+  the floating drawer over them and their content kept above it (they stopped above the
+  drawer, the score showing below, and read as windows). `practice_window_sheet` is gone.

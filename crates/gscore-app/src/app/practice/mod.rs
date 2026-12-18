@@ -177,13 +177,6 @@ impl GuitarScoreApp {
         self.practice_cover()
     }
 
-    /// What a window opened from the practice view covers as a sheet: everything but the
-    /// drawer (the bar at the bottom, or the floating card's height); `None` outside it.
-    pub(super) fn practice_window_sheet(&self) -> Option<Rect> {
-        self.practice_cover()
-            .map(|(cover, hidden)| cover.with_max_y((cover.max.y - hidden).max(cover.min.y)))
-    }
-
     /// Whether a sheet covers the practice view (one of its windows is open).
     fn practice_sheet_shown(&self) -> bool {
         self.practice_cover().is_some()

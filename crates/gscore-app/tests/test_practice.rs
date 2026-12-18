@@ -169,6 +169,21 @@ fn the_settings_page_has_the_click_and_opens_every_setting_as_a_sheet() {
         close.right() > 1100.0,
         "the sheet is as wide as the screen: {close:?}"
     );
+    // It reaches the screen's bottom, as the Sound chain does: the floating drawer lies
+    // over it, and the score does not show below it.
+    let sheet = harness
+        .get_by_role_and_label(Role::Window, "Settings")
+        .rect();
+    assert!(
+        sheet.bottom() > 812.0,
+        "the sheet reaches the screen's bottom: {sheet:?}"
+    );
+    let done = harness.get_by_label("Done").rect();
+    let drawer = harness.get_by_label("More controls").rect();
+    assert!(
+        done.bottom() < drawer.top(),
+        "the buttons stay above the drawer: {done:?} {drawer:?}"
+    );
     assert!(
         harness.query_by_label("More controls").is_some(),
         "the drawer is put away"

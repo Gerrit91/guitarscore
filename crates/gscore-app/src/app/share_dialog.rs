@@ -175,10 +175,12 @@ impl GuitarScoreApp {
         // side of the window, 16 inside it.
         let width = CONTENT_WIDTH.min(ctx.content_rect().width() - 2.0 * 8.0 - 2.0 * 16.0 - 2.0);
         let mut pos = Some(style::centered_window_pos(ctx, vec2(width + 32.0, 420.0)));
-        // In the practice view a sheet over all but the drawer.
-        let sheet = self.practice_window_sheet();
-        let (width, side) = sheet.map_or((width, 16), |cover| {
-            style::sheet_content(cover, CONTENT_WIDTH)
+        // In the practice view a sheet over the screen, down to its bottom (the drawer
+        // floats over it); its content stays clear of the drawer.
+        let sheet = self.practice_sheet();
+        let (width, side, hidden) = sheet.map_or((width, 16, 0.0), |(cover, hidden)| {
+            let (width, side) = style::sheet_content(cover, CONTENT_WIDTH);
+            (width, side, hidden.max(0.0))
         });
         let window = egui::Window::new(title)
             .title_bar(false)
@@ -186,7 +188,7 @@ impl GuitarScoreApp {
             .resizable(false)
             .frame(style::window_frame(ctx));
         let window = match sheet {
-            Some(cover) => style::sheet_window(window, cover),
+            Some((cover, _)) => style::sheet_window(window, cover),
             None => window.fixed_pos(pos.unwrap_or_default()),
         };
         window.show(ctx, |ui| {
@@ -197,6 +199,10 @@ impl GuitarScoreApp {
                 .inner_margin(Margin::symmetric(side, 12))
                 .show(ui, |ui| {
                     ui.set_width(width);
+                    // A sheet's content stops above the floating drawer; the sheet still
+                    // reaches the screen's bottom (what the drawer covers is left empty).
+                    let bottom = ui.max_rect().bottom();
+                    ui.set_max_height((ui.available_height() - hidden).max(0.0));
                     match &mut dialog {
                         ShareDialog::Make(make) => {
                             if let Some(shown) = shown {
@@ -244,6 +250,9 @@ impl GuitarScoreApp {
                                 }
                             });
                         }
+                    }
+                    if sheet.is_some() {
+                        ui.add_space((bottom - ui.min_rect().bottom()).max(0.0));
                     }
                 });
         });
