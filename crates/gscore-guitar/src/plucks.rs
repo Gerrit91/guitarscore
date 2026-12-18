@@ -767,7 +767,79 @@ impl PluckBank {
                 pluck.rough = pluck.roughness > median + ROUGH_DB;
             }
         }
+        self.mark_rattles();
         self.aim_at_recordings();
+    }
+
+    /// Marks rough each take whose attack's top ([`RecordedPluck::attack_top`]) stands more
+    /// than [`RATTLE_DB`] over its neighbours' of the same strength: the same fret on the
+    /// strings either side and the frets either side on its own string (the median). Its
+    /// string rattled or the pick scraped as it was played. The set's own middle cannot
+    /// tell: a low string's attack has far more top against its middle than a high one's
+    /// (2026-12-18: the steel's G-string fret-12 mf take, 15 dB over its neighbours, heard
+    /// "plucked with teeth"; the low E's fret-12 ff 19).
+    fn mark_rattles(&mut self) {
+        let mut order: Vec<usize> = (0..self.strings.len()).collect();
+        order.sort_by(|a, b| {
+            let open = |i: &usize| self.strings.get(*i).map_or(0.0, |s| s.open);
+            open(a).total_cmp(&open(b))
+        });
+        let mut marks = Vec::new();
+        for (place, index) in order.iter().enumerate() {
+            let Some(string) = self.strings.get(*index) else {
+                continue;
+            };
+            let mut frets: Vec<u8> = string.entries.iter().map(|(at, ..)| *at).collect();
+            frets.sort_unstable();
+            frets.dedup();
+            for (entry, (fret, velocity, pluck)) in string.entries.iter().enumerate() {
+                let top_of = |s: &BankString, at: u8| {
+                    s.entries
+                        .iter()
+                        .find(|(f, v, _)| *f == at && (v - velocity).abs() < 1e-3)
+                        .map(|(_, _, each)| each.attack_top)
+                };
+                let mut around: Vec<f32> = Vec::new();
+                for side in [place.checked_sub(1), place.checked_add(1)]
+                    .into_iter()
+                    .flatten()
+                {
+                    if let Some(other) = order.get(side).and_then(|i| self.strings.get(*i)) {
+                        around.extend(top_of(other, *fret));
+                    }
+                }
+                if let Some(at) = frets.iter().position(|each| each == fret) {
+                    for side in [at.checked_sub(1), at.checked_add(1)].into_iter().flatten() {
+                        if let Some(next) = frets.get(side) {
+                            around.extend(top_of(string, *next));
+                        }
+                    }
+                }
+                if around.len() < 2 {
+                    continue;
+                }
+                around.sort_by(f32::total_cmp);
+                let middle = around.len() / 2;
+                let median = if around.len().is_multiple_of(2) {
+                    0.5 * (around.get(middle.saturating_sub(1)).copied().unwrap_or(0.0)
+                        + around.get(middle).copied().unwrap_or(0.0))
+                } else {
+                    around.get(middle).copied().unwrap_or(0.0)
+                };
+                if pluck.attack_top > median + RATTLE_DB {
+                    marks.push((*index, entry));
+                }
+            }
+        }
+        for (index, entry) in marks {
+            if let Some((_, _, pluck)) = self
+                .strings
+                .get_mut(index)
+                .and_then(|string| string.entries.get_mut(entry))
+            {
+                pluck.rough = true;
+            }
+        }
     }
 
     /// Sets each take's [`RecordedPluck::aim`]. Played on the string model, the steel's
@@ -989,13 +1061,12 @@ impl PluckBank {
         } else {
             return None;
         };
-        let string = self.nearest_string(open)?;
         let velocity = if velocity.is_finite() {
             velocity.clamp(0.0, 1.0)
         } else {
             0.0
         };
-        let on_string = Self::fret_on(string, open, fret);
+        let (string, on_string) = self.source(open, fret, velocity)?;
         let (nearest_fret, recorded_velocity, pluck) = Self::take_for(string, on_string, velocity)?;
         let semitones = f32::from(fret) - f32::from(nearest_fret);
         let speed = open / string.open * (semitones / 12.0).exp2();
@@ -1031,11 +1102,98 @@ impl PluckBank {
         }
     }
 
-    /// [`PluckBank::tone`]'s fret for a note at `fret` on a string open at `open` Hz: the
-    /// fret of the set's string whose takes [`PluckBank::choose`] chooses from.
-    pub fn fret_for(&self, open: f32, fret: u8) -> u8 {
-        self.nearest_string(open)
-            .map_or(fret, |string| Self::fret_on(string, open, fret))
+    /// [`PluckBank::tone`]'s fret for a note at `fret` on a string open at `open` Hz played
+    /// at `velocity`: the fret of the set's string whose takes [`PluckBank::choose`]
+    /// chooses from.
+    pub fn fret_for(&self, open: f32, fret: u8, velocity: f32) -> u8 {
+        let velocity = if velocity.is_finite() {
+            velocity.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        self.source(open, fret, velocity)
+            .map_or(fret, |(_, on_string)| on_string)
+    }
+
+    /// The set's string whose takes play a note at `fret` on a string open at `open` Hz
+    /// played at `velocity`, and the fret on it of the note's pitch: the string nearest
+    /// by open pitch; but where its take for the note is rough, the neighbouring string
+    /// (within [`NEIGHBOUR_SEMITONES`]) when a clean take of the note's strength lies
+    /// nearer the note there than on its own string (2026-12-18: a string tuned to G#
+    /// took the steel's G-string fret-12 mf take for its frets 12-15, which rattled as
+    /// it was picked, "plucked with teeth"; its own string's next mf take was at fret 5,
+    /// the B string's at fret 12, one semitone off).
+    fn source(&self, open: f32, fret: u8, velocity: f32) -> Option<(&BankString, u8)> {
+        let string = self.nearest_string(open)?;
+        let on_string = Self::fret_on(string, open, fret);
+        let regular = Self::nearest_frets(string, on_string)
+            .next()
+            .and_then(|at| Self::strength_at(string, at, velocity, false));
+        if !regular.is_some_and(|(_, _, pluck)| pluck.rough) {
+            return Some((string, on_string));
+        }
+        let own = Self::stand_in(string, on_string, velocity).map(|at| at.abs_diff(on_string));
+        let distance = |s: &BankString| (s.open / open).ln().abs();
+        let neighbour = self
+            .strings
+            .iter()
+            .filter(|other| !std::ptr::eq(*other, string))
+            .filter(|other| 12.0 * distance(other) / std::f32::consts::LN_2 <= NEIGHBOUR_SEMITONES)
+            .min_by(|a, b| distance(a).total_cmp(&distance(b)))
+            .and_then(|other| {
+                let at = Self::fret_on(other, open, fret);
+                Self::stand_in(other, at, velocity).map(|found| (other, at, found.abs_diff(at)))
+            });
+        match (own, neighbour) {
+            (Some(own), Some((other, at, there))) if there < own => Some((other, at)),
+            (None, Some((other, at, _))) => Some((other, at)),
+            _ => Some((string, on_string)),
+        }
+    }
+
+    /// The frets of `string` with takes, nearest `fret` first (the lower of two as near),
+    /// walked outward without collecting them: this runs on the audio thread at every
+    /// note.
+    fn nearest_frets(string: &BankString, fret: u8) -> impl Iterator<Item = u8> + '_ {
+        let farthest = string
+            .entries
+            .iter()
+            .map(|(at, ..)| at.abs_diff(fret))
+            .max()
+            .unwrap_or(0);
+        (0..=farthest)
+            .flat_map(move |distance| {
+                let lower = fret.checked_sub(distance);
+                let upper = (distance > 0).then(|| fret.checked_add(distance)).flatten();
+                lower.into_iter().chain(upper)
+            })
+            .filter(|at| string.entries.iter().any(|(entry, ..)| entry == at))
+    }
+
+    /// Of `string`'s takes at fret `at`, the strength nearest `velocity` (of the clean
+    /// ones when `clean`).
+    fn strength_at(
+        string: &BankString,
+        at: u8,
+        velocity: f32,
+        clean: bool,
+    ) -> Option<(u8, &f32, &RecordedPluck)> {
+        string
+            .entries
+            .iter()
+            .filter(|(entry_fret, _, pluck)| *entry_fret == at && (!clean || !pluck.rough))
+            .min_by(|a, b| (a.1 - velocity).abs().total_cmp(&(b.1 - velocity).abs()))
+            .map(|(at, recorded, pluck)| (*at, recorded, pluck))
+    }
+
+    /// The nearest fret of `string` (within [`STAND_IN_FRETS`] of `fret`) whose take of
+    /// the strength nearest `velocity` is clean.
+    fn stand_in(string: &BankString, fret: u8, velocity: f32) -> Option<u8> {
+        Self::nearest_frets(string, fret)
+            .take_while(|at| at.abs_diff(fret) <= STAND_IN_FRETS)
+            .find(|at| {
+                Self::strength_at(string, *at, velocity, false).is_some_and(|(_, _, p)| !p.rough)
+            })
     }
 
     /// The take of `string` for a note at `fret` played at `velocity`: of the nearest fret
@@ -1050,34 +1208,10 @@ impl PluckBank {
         fret: u8,
         velocity: f32,
     ) -> Option<(u8, &f32, &RecordedPluck)> {
-        // The frets with takes, nearest first (the lower of two as near), walked outward
-        // from `fret` without collecting them: this runs on the audio thread at every note.
-        let farthest = string
-            .entries
-            .iter()
-            .map(|(at, ..)| at.abs_diff(fret))
-            .max()?;
-        let frets = || {
-            (0..=farthest)
-                .flat_map(move |distance| {
-                    let lower = fret.checked_sub(distance);
-                    let upper = (distance > 0).then(|| fret.checked_add(distance)).flatten();
-                    lower.into_iter().chain(upper)
-                })
-                .filter(|at| string.entries.iter().any(|(entry, ..)| entry == at))
-        };
-        let nearest = |at: u8, clean: bool| {
-            string
-                .entries
-                .iter()
-                .filter(|(entry_fret, _, pluck)| *entry_fret == at && (!clean || !pluck.rough))
-                .min_by(|a, b| (a.1 - velocity).abs().total_cmp(&(b.1 - velocity).abs()))
-                .map(|(at, recorded, pluck)| (*at, recorded, pluck))
-        };
-        let own = |at: u8| nearest(at, false).filter(|(_, _, pluck)| !pluck.rough);
-        frets()
-            .take_while(|at| at.abs_diff(fret) <= STAND_IN_FRETS)
-            .find_map(own)
+        let frets = || Self::nearest_frets(string, fret);
+        let nearest = |at: u8, clean: bool| Self::strength_at(string, at, velocity, clean);
+        Self::stand_in(string, fret, velocity)
+            .and_then(|at| nearest(at, false))
             .or_else(|| frets().find_map(|at| nearest(at, true)))
             .or_else(|| nearest(frets().next()?, false))
     }
@@ -1261,6 +1395,13 @@ fn brightening_at(brightening: &[f32; TONE_SHIFTS.len()], shifted: f32) -> f32 {
         })
         .unwrap_or(0.0)
 }
+/// How far a take's attack's top may stand over its neighbours' before it counts as
+/// rattling (dB, see [`PluckBank::mark_rattles`]): the clean takes of the acoustics'
+/// sets lie within 11 of theirs, the rattling ones 14-19 over.
+const RATTLE_DB: f32 = 12.0;
+/// How far (semitones, open pitch) a neighbouring string of the set may be to stand in
+/// for a rough take (see [`PluckBank::source`]): the next string up or down.
+const NEIGHBOUR_SEMITONES: f32 = 5.0;
 /// How far from a note's fret a take of its own strength may stand in for a rough one
 /// (frets).
 const STAND_IN_FRETS: u8 = 7;
@@ -1577,8 +1718,8 @@ mod tests {
                 );
             }
             // On its own strings, a note keeps its fret's takes.
-            assert_eq!(bank.fret_for(low_e, 7), 7);
-            assert_eq!(bank.fret_for(open, 10), 10 - below.round() as u8);
+            assert_eq!(bank.fret_for(low_e, 7, 0.8), 7);
+            assert_eq!(bank.fret_for(open, 10, 0.8), 10 - below.round() as u8);
         }
     }
 
@@ -1888,7 +2029,13 @@ mod dynamics_tests {
             rough,
             [
                 "ElectricPick 330 Hz fret 5 at 0.37",
+                // Rattled as they were picked (see `PluckBank::mark_rattles`).
+                "SteelPick 82 Hz fret 12 at 0.87",
+                "SteelPick 196 Hz fret 12 at 0.62",
                 "SteelPick 330 Hz fret 5 at 0.62",
+                "NylonFinger 82 Hz fret 12 at 0.62",
+                "NylonFinger 110 Hz fret 5 at 0.62",
+                "NylonFinger 196 Hz fret 5 at 0.62",
                 "NylonFinger 330 Hz fret 0 at 0.62",
             ]
         );

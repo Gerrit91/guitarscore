@@ -11582,3 +11582,20 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
 - The acoustic takes' tone limit is 24 dB (the steel's D-string fret-5 mf take a fret up
   stood 10 dB over its neighbours at 18).
 - Test: `the_highs_die_alike_at_every_pitch` (without the evening, 20-40 dB).
+
+## 2026-12-18: takes that rattled as they were picked are passed over
+
+- The buzz heard on a string tuned to G# at frets 13-15 ("plucked with teeth") was in the
+  attack of the steel's G-string fret-12 mf take: a burst at 9-12 kHz and strong 3-7 kHz
+  partials in its first 30 ms (the evening fixes above touched only what rings after).
+  Its attack's top stood 15 dB over its same-strength neighbours.
+- `PluckBank::mark_rattles` marks rough each take whose attack's top stands more than
+  12 dB over the median of its same-strength neighbours (same fret on the strings either
+  side, the frets either side on its own string). New: steel pick low E fret 12 ff and G
+  fret 12 mf; nylon finger low E fret 12 mf, A and G fret 5 mf (the electric's and the
+  bass's none).
+- Where a note's regular take is rough, `PluckBank::source` takes the neighbouring string's
+  clean take of the note's strength (within 5 semitones of open pitch) when it lies nearer
+  the note than its own string's stand-in. The G# string now plays the B string's takes
+  from fret 9 up (at most 3 semitones off, against 7-10 on its own string). `fret_for`
+  takes the velocity to follow the same choice.
