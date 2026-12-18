@@ -1433,9 +1433,10 @@ const TONE_PROBE_DB: f32 = 6.0;
 /// nylon's finger takes, cut alike, lie within about this of theirs.
 const AIM_TOLERANCE_DB: f32 = 2.0;
 /// The most a take's tone is evened along the fretboard (dB either way). At 12 the
-/// steel's D-string fret-5 take, played a fret up, stayed 10 dB brighter than the frets
-/// around it once evened to its recording (2026-12-18).
-const MAX_TONE_DB: f32 = 18.0;
+/// steel's D-string fret-5 mf take (12 dB brighter on the string than recorded), played a
+/// fret up, stayed 10 dB brighter than the frets around it once evened to its recording;
+/// at 18 still 10 once the string's highs died alike at every pitch (2026-12-18).
+const MAX_TONE_DB: f32 = 24.0;
 
 /// The brightness of a pluck rendered from its start (its attack [`PRE_SECONDS`] in) over
 /// [`TONE_WINDOW`]: its top (from [`crate::TONE_CORNER`] to 6 kHz, where a borrowed take's ring was heard
@@ -1946,7 +1947,9 @@ mod dynamics_tests {
             let median = sorted[sorted.len() / 2];
             let far: Vec<String> = offsets
                 .iter()
-                .filter(|(off, ..)| (off - median).abs() > AIM_TOLERANCE_DB + 1.0)
+                // 2 dB more: a take's tone reach is measured with a 6 dB tone, and a take
+                // evened by far more lands up to that short of its aim.
+                .filter(|(off, ..)| (off - median).abs() > AIM_TOLERANCE_DB + 2.0)
                 .map(|(off, open, fret, velocity)| {
                     format!(
                         "{open} Hz fret {fret} at {velocity}: {:+.1} dB",

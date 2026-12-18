@@ -11562,3 +11562,23 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
 - Not changed: the takes still differ between strings as recorded (the steel's G takes at
   fret 12 about 24 dB brighter than its B takes). A buzz rule from the recordings (a take
   that brightens as it rings) also caught open strings and was dropped.
+
+## 2026-12-18: a string's highs die alike at every pitch
+
+- The steel buzz was the string model's: its loop reads the delay line at a fraction of a
+  sample (third-order Lagrange), which takes the highs down on every pass by an amount
+  that depends on the fraction (none near a whole sample, 0.23 dB a pass at 8 kHz
+  halfway). A few cents moved a note's 4-8 kHz from falling 23 dB over a second to 41.
+  The stiffness moved the fraction with the open string: an A#4 from strings tuned
+  196-208 Hz lost 26 dB, from every other one 33-39 (the computed pluck alike).
+- Each loop now has an `Evening` after its stiffness allpasses: a symmetric five-tap
+  `1 - b (1 - cos w)²` (2 samples' delay, taken off the line) whose `b` brings the
+  interpolation at 8 kHz to a halfway read's, matching within 0.01 dB a pass from 3 to
+  8 kHz. Every pitch's highs die as a halfway read gives, as most notes' did: the A#4
+  falls 37-42 dB over ±50 cents and 39 from every open string. Set once per update (the
+  target delay); worked out every sample it made the strings 48 % slower. The strings'
+  benchmark is about 8 % slower (315 to 340 ms a second of audio, on a loaded machine;
+  both over the 250 ms budget there).
+- The acoustic takes' tone limit is 24 dB (the steel's D-string fret-5 mf take a fret up
+  stood 10 dB over its neighbours at 18).
+- Test: `the_highs_die_alike_at_every_pitch` (without the evening, 20-40 dB).

@@ -901,6 +901,46 @@ fn above_the_treble_corner_the_top_rings_about_as_long_as_the_highs() {
     );
 }
 
+/// A note's highs die as fast whatever its pitch: its period falling near a whole number
+/// of samples, the delay line's interpolation took nothing off them, and they rang up to
+/// 18 dB longer over a second than a few cents away (2026-12-18: the steel's G string at
+/// frets 13-16, heard as a buzz).
+#[test]
+fn the_highs_die_alike_at_every_pitch() {
+    // How many dB a steel A#4's harmonics 9 to 17 (4.2-7.9 kHz) lose in about a second, the
+    // note moved by `cents` (the inharmonicity off, so they lie on the harmonics).
+    let fall = |cents: f32| {
+        let model = StringModel {
+            inharmonicity: 0.0,
+            // One vibration: the second, detuned, beats with it at the top.
+            second: 0.0,
+            pluck: PluckStyle::Computed,
+            ..GuitarModel::Steel.strings()
+        };
+        let f = 466.16 * (cents / 1200.0).exp2();
+        let mut voice = StringVoice::new(RATE, 20.0, model);
+        voice.pluck(pick(f));
+        let out = render(&mut voice, 1.2, |_| {});
+        // Each harmonic's own fall, averaged in dB (the pick leaves some far louder than
+        // others, which pitch moves).
+        let (early, late) = (seconds(&out, 0.05, 0.25), seconds(&out, 1.0, 1.2));
+        (9..=17)
+            .map(|n| {
+                let at = f * n as f32;
+                10.0 * (power_at(early, at) / power_at(late, at).max(1e-30)).log10()
+            })
+            .sum::<f64>()
+            / 9.0
+    };
+    let falls: Vec<f64> = (-5..=5).map(|step| fall(step as f32 * 10.0)).collect();
+    let least = falls.iter().copied().fold(f64::INFINITY, f64::min);
+    let most = falls.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    assert!(
+        most - least < 6.0,
+        "the highs fall {least:.1} to {most:.1} dB over 100 cents: {falls:.1?}"
+    );
+}
+
 /// A low E of `strings` plucked (palm-muted or not), rendered for 0.5 seconds.
 fn low_e(strings: StringModel, palm_mute: bool) -> Vec<f32> {
     let mut voice = StringVoice::new(RATE, 20.0, strings);

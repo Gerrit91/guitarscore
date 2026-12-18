@@ -86,6 +86,18 @@ impl DelayLine {
         }
     }
 
+    /// How loud the interpolation leaves a tone read at `taps` (1 at a whole sample, less
+    /// toward half one: the four weights pass the highs least there), for the tone whose
+    /// `basis` is `(cos k w, sin k w)` for `k` 0 to 3.
+    pub(crate) fn loudness(taps: &Taps, basis: &[(f32, f32); 4]) -> f32 {
+        let (mut re, mut im) = (0.0_f32, 0.0_f32);
+        for (weight, (cos, sin)) in taps.weights.iter().zip(basis) {
+            re += weight * cos;
+            im -= weight * sin;
+        }
+        (re * re + im * im).sqrt()
+    }
+
     /// The signal at `taps`, interpolated.
     #[inline]
     pub(crate) fn read_at(&self, taps: &Taps) -> f32 {
