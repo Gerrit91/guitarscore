@@ -10,6 +10,23 @@
 //! comma-separated list of set names (`electric-palm-light,electric-palm-heavy`), writes
 //! only those; the others stay as they are.
 //!
+//! With `--brightness` first, the acoustic sets in `OUT` are not cut again: each take only gets
+//! the brightness its note rang with in the recording
+//! ([`PluckEntry::recorded_brightness`]), and its samples stay as they are. It prints each
+//! take's brightness as recorded and as played on the string model.
+//!
+//! With `--played` first, nothing is cut: how each take of the acoustic sets in `OUT` plays
+//! at its own note is written to `played.txt` there (cutting an acoustic set writes it
+//! too). A test holds playback to it: when the string model changes, the sets are cut
+//! again.
+//!
+//! With `--fidelity` first, nothing is written: each take of the acoustic sets in `OUT` is
+//! played at its own note on the string model and its first partials
+//! ([`partial_levels`]) are set beside its recording's. A take that
+//! strays from its recording is listed; a set cut on an older string model strays most
+//! (2026-12-18: the steel's A-string fret-12 takes, cut before five model changes,
+//! rang their 7th partial 17 dB above the recording).
+//!
 //! A palm-mute set ([`PluckSet::palm_weight`]) is cut from a string muted as hard as its
 //! takes were and keeps [`PALM_DIRECT_KEEP`] of its real attack: a chug is mostly over
 //! by then, so it plays as recorded. It is scaled as its ringing set
@@ -51,8 +68,9 @@ use stats_alloc as _;
 use std::path::{Path, PathBuf};
 
 use gscore_guitar::{
-    Attack, GuitarModel, LOOP_TOP, PRE_SECONDS, Pluck, PluckEntry, PluckFile, PluckSet,
-    PluckString, StringModel, StringVoice, resample,
+    Attack, GuitarModel, LOOP_TOP, PRE_SECONDS, Pluck, PluckBank, PluckColour, PluckEntry,
+    PluckFile, PluckSet, PluckString, StringModel, StringVoice, partial_levels, resample,
+    ring_brightness,
 };
 
 const RATE: u32 = 48_000;
@@ -409,7 +427,7 @@ fn recorded(
             loop_top: LOOP_TOP,
             ..gscore_guitar::RecordedPluck::default()
         };
-        v.pluck_recorded_onset_palm(f, 1.0, 1.0, &pluck, gscore_guitar::PluckColour::default());
+        v.pluck_recorded_onset_palm(f, 1.0, 1.0, &pluck, PluckColour::default());
     } else {
         v.pluck_recorded(f, 1.0, e, d);
     }
@@ -658,7 +676,7 @@ fn reference_gain(model: StringModel, strings: &[PluckString], top: f32) -> f32 
         loop_top: top,
         strings: strings.to_vec(),
     };
-    let bank = gscore_guitar::PluckBank::from_file(&file, RATE).unwrap();
+    let bank = PluckBank::from_file(&file, RATE).unwrap();
     let (pluck, amplitude, speed) = bank.choose(REFERENCE, 0, REFERENCE_VELOCITY).unwrap();
     let window = |out: &[f32], offset: usize| {
         let from = offset + (REFERENCE_FROM * RATE_F) as usize;
@@ -679,13 +697,7 @@ fn reference_gain(model: StringModel, strings: &[PluckString], top: f32) -> f32 
     let pre = (PRE_SECONDS * RATE_F) as usize;
     let mut played = StringVoice::new(RATE_F, 60.0, model);
     played.set_open(REFERENCE);
-    played.pluck_recorded_onset(
-        REFERENCE,
-        amplitude,
-        speed,
-        pluck,
-        gscore_guitar::PluckColour::default(),
-    );
+    played.pluck_recorded_onset(REFERENCE, amplitude, speed, pluck, PluckColour::default());
     let played = render(played, frames + pre);
     window(&computed, 0) / window(&played, pre).max(1e-9)
 }
@@ -706,8 +718,221 @@ fn preset(set: PluckSet) -> StringModel {
     }
 }
 
+/// The first sample of `audio` above 5 % of the note's peak (the note about `at` seconds
+/// in) and above the noise before it.
+fn onset_of(audio: &[f32], at: f32) -> usize {
+    let from = ((at - 0.1) * RATE_F) as usize;
+    let loudest = |part: &[f32]| part.iter().fold(0.0_f32, |m, v| m.max(v.abs()));
+    let peak = loudest(&audio[from..from + 24_000]);
+    // Above the noise too: the acoustic's pickup is 15 dB noisier than the
+    // electric's DI, and a soft note's 5 % lies within its noise.
+    let noise = loudest(&audio[from - 4_800..from]);
+    from + audio[from..]
+        .iter()
+        .position(|v| v.abs() > (0.05 * peak).max(2.0 * noise))
+        .unwrap()
+}
+
+/// How bright the note at `onset` rang in `audio`, as playback measures a take on the
+/// string ([`ring_brightness`]): lined up as playback lines a take up, on the first point
+/// where its sound reaches a fifth of its peak (its largest swing within a millisecond, in
+/// the 80 ms from 10 ms before the onset found).
+fn recorded_brightness(audio: &[f32], onset: usize) -> f32 {
+    let smooth = 48;
+    let from = onset - (0.010 * RATE_F) as usize;
+    let until = onset + (0.080 * RATE_F) as usize;
+    let envelope: Vec<f32> = (from..until)
+        .map(|at| {
+            audio[at..at + smooth]
+                .iter()
+                .fold(0.0_f32, |m, v| m.max(v.abs()))
+        })
+        .collect();
+    let peak = envelope.iter().fold(0.0_f32, |m, v| m.max(*v));
+    let attack = from + envelope.iter().position(|v| *v >= 0.2 * peak).unwrap_or(0);
+    let pre = (PRE_SECONDS * RATE_F) as usize;
+    ring_brightness(&audio[attack - pre..attack + RATE as usize], RATE_F)
+}
+
+/// Whether `set`'s takes keep how bright they rang in their recordings: the acoustics',
+/// whose loop part is the recording's own up to 6 kHz ([`loop_top`]), so the string rings
+/// what was recorded there. The electric's and the bass's highs are the string model's
+/// (their loop part ends at [`LOOP_TOP`]): their tones were set on it.
+fn measures_brightness(set: PluckSet) -> bool {
+    retunes(set)
+}
+
+/// Gives each take of the sets in `out` the brightness its note rang with in its recording,
+/// leaving its samples as they are, and prints it beside how bright the take plays.
+fn measure_brightness(notes: &[Note], out: &Path, wanted: impl Fn(PluckSet) -> bool) {
+    let mut cache: Vec<(PathBuf, Vec<f32>)> = Vec::new();
+    for set in PluckSet::ALL
+        .into_iter()
+        .filter(|set| wanted(*set) && measures_brightness(*set))
+    {
+        let path = out.join(set.file_name());
+        let mut file = PluckFile::decode(&std::fs::read(&path).unwrap()).unwrap();
+        let mut bank = PluckBank::from_file(&file, RATE).unwrap();
+        bank.measure_loudness(preset(set), RATE);
+        for note in notes.iter().filter(|note| note.set == set) {
+            if !cache.iter().any(|(path, _)| *path == note.recording) {
+                cache.push((note.recording.clone(), read_wav(&note.recording)));
+            }
+            let audio = &cache
+                .iter()
+                .find(|(path, _)| *path == note.recording)
+                .unwrap()
+                .1;
+            let recorded = recorded_brightness(audio, onset_of(audio, note.at));
+            let entry = file
+                .strings
+                .iter_mut()
+                .find(|s| (s.open / note.open - 1.0).abs() < 0.01)
+                .and_then(|s| {
+                    s.entries
+                        .iter_mut()
+                        .find(|e| e.fret == note.fret && (e.velocity - note.velocity).abs() < 1e-3)
+                })
+                .unwrap_or_else(|| panic!("{set:?}: no take for {:?}", note.recording));
+            entry.recorded_brightness = Some(recorded);
+            let (pluck, _, speed) = bank.choose(note.open, note.fret, note.velocity).unwrap();
+            println!(
+                "{:?} {:>7.2} Hz fret {:>2} velocity {:.2}: recorded {:>6.1} dB, played {:>6.1} dB ({:+.1}){}",
+                set,
+                note.open,
+                note.fret,
+                note.velocity,
+                recorded,
+                pluck.brightness,
+                pluck.brightness - recorded,
+                if (speed - 1.0).abs() > 1e-3 || pluck.rough {
+                    " (rough: another take plays)"
+                } else {
+                    ""
+                }
+            );
+        }
+        std::fs::write(&path, file.encode()).unwrap();
+        println!("{set:?} -> {}", path.display());
+    }
+}
+
+/// The file beside the sets that lists how each acoustic take plays at its own note as it
+/// was cut ([`PluckBank::played_partials`]): a test holds playback to it.
+const PLAYED_FILE: &str = "played.txt";
+
+/// Writes how each take of `set` (in `out`) plays now into [`PLAYED_FILE`] there, in place
+/// of the set's lines.
+fn write_played(out: &Path, set: PluckSet) {
+    let file = PluckFile::decode(&std::fs::read(out.join(set.file_name())).unwrap()).unwrap();
+    let bank = PluckBank::load_from(&file, set, RATE).unwrap();
+    let name = set.file_name().trim_end_matches(".gspk");
+    let path = out.join(PLAYED_FILE);
+    let old = std::fs::read_to_string(&path).unwrap_or_else(|_| {
+        "# How each acoustic take plays at its own note as its set was cut: set, open string \
+         (Hz), fret, strength, then its first partials (dB, the loudest 0).\n\
+         # Written by `examples/plucks.rs`; a test holds playback to it.\n"
+            .to_owned()
+    });
+    let mut lines: Vec<String> = old
+        .lines()
+        .filter(|line| line.split_whitespace().next() != Some(name))
+        .map(str::to_owned)
+        .collect();
+    for (open, fret, velocity, levels) in bank.played_partials(set.instrument().strings(), RATE) {
+        let levels: Vec<String> = levels.iter().map(|l| format!("{l:.1}")).collect();
+        lines.push(format!(
+            "{name} {open:.2} {fret} {velocity:.2} {}",
+            levels.join(" ")
+        ));
+    }
+    std::fs::write(&path, lines.join("\n") + "\n").unwrap();
+    println!("{set:?}: how its takes play -> {}", path.display());
+}
+
+/// Plays each take of the acoustic sets in `out` at its own note and prints how far its
+/// partials stray from its recording's (see the module docs).
+fn fidelity(notes: &[Note], out: &Path, wanted: impl Fn(PluckSet) -> bool) {
+    let mut cache: Vec<(PathBuf, Vec<f32>)> = Vec::new();
+    for set in PluckSet::ALL
+        .into_iter()
+        .filter(|set| wanted(*set) && retunes(*set))
+    {
+        let file = PluckFile::decode(&std::fs::read(out.join(set.file_name())).unwrap()).unwrap();
+        let bank = PluckBank::load_from(&file, set, RATE).unwrap();
+        let mut strays = Vec::new();
+        for note in notes.iter().filter(|note| note.set == set) {
+            if !cache.iter().any(|(path, _)| *path == note.recording) {
+                cache.push((note.recording.clone(), read_wav(&note.recording)));
+            }
+            let audio = &cache
+                .iter()
+                .find(|(path, _)| *path == note.recording)
+                .unwrap()
+                .1;
+            let onset = onset_of(audio, note.at);
+            let f = note.open * (f32::from(note.fret) / 12.0).exp2();
+            let recorded = partial_levels(&audio[onset..], f, RATE_F);
+            let (pluck, amp, speed) = bank.choose(note.open, note.fret, note.velocity).unwrap();
+            let mut voice = StringVoice::new(RATE_F, 25.0, preset(set));
+            voice.set_open(note.open);
+            voice.pluck_recorded_onset(f, amp, speed, pluck, PluckColour::default());
+            let pre = (PRE_SECONDS * RATE_F) as usize;
+            let mut played = vec![0.0_f32; pre + RATE as usize];
+            for block in played.chunks_mut(64) {
+                voice.render(block);
+            }
+            let played = partial_levels(&played[pre..], f, RATE_F);
+            let off: Vec<f64> = played
+                .iter()
+                .zip(&recorded)
+                .map(|(p, r)| f64::from(p - r))
+                .collect();
+            let worst = off
+                .iter()
+                .copied()
+                .fold(0.0_f64, |m, d| if d.abs() > m.abs() { d } else { m });
+            let mean = (off.iter().map(|d| d * d).sum::<f64>() / off.len() as f64).sqrt();
+            strays.push(mean);
+            println!(
+                "{set:?} {:>7.2} Hz fret {:>2} velocity {:.2}: {mean:>5.1} dB rms, worst {worst:+5.1} dB{}  [{}]",
+                note.open,
+                note.fret,
+                note.velocity,
+                if pluck.rough || (speed - 1.0).abs() > 1e-3 {
+                    " (another take plays)"
+                } else {
+                    ""
+                },
+                off.iter()
+                    .map(|d| format!("{d:+.0}"))
+                    .collect::<Vec<_>>()
+                    .join(" "),
+            );
+        }
+        strays.sort_by(f64::total_cmp);
+        println!(
+            "{set:?}: median {:.1} dB rms, worst {:.1} dB rms",
+            strays[strays.len() / 2],
+            strays.last().copied().unwrap_or(0.0)
+        );
+    }
+}
+
 fn main() {
-    let args: Vec<String> = std::env::args().collect();
+    let mut args: Vec<String> = std::env::args().collect();
+    let brightness_only = args.get(1).is_some_and(|arg| arg == "--brightness");
+    if brightness_only {
+        args.remove(1);
+    }
+    let fidelity_only = args.get(1).is_some_and(|arg| arg == "--fidelity");
+    if fidelity_only {
+        args.remove(1);
+    }
+    let played_only = args.get(1).is_some_and(|arg| arg == "--played");
+    if played_only {
+        args.remove(1);
+    }
     let recordings = PathBuf::from(args.get(1).expect("the recordings folder"));
     let here = Path::new(env!("CARGO_MANIFEST_DIR")).join("data/plucks");
     let out = args.get(2).map_or_else(|| here.clone(), PathBuf::from);
@@ -716,6 +941,23 @@ fn main() {
         .map(|list| list.split(',').map(|name| set_of(name.trim())).collect());
     let wanted = |set: PluckSet| only.as_ref().is_none_or(|only| only.contains(&set));
     let notes = manifest(&here.join("manifest.txt"), &recordings);
+    if brightness_only {
+        measure_brightness(&notes, &out, wanted);
+        return;
+    }
+    if fidelity_only {
+        fidelity(&notes, &out, wanted);
+        return;
+    }
+    if played_only {
+        for set in PluckSet::ALL
+            .into_iter()
+            .filter(|set| wanted(*set) && retunes(*set))
+        {
+            write_played(&out, set);
+        }
+        return;
+    }
     let pre = (PRE_SECONDS * RATE_F) as usize;
     let mut cache: Vec<(PathBuf, Vec<f32>)> = Vec::new();
     // Each set's scale, for the palm-mute sets that take their ringing set's.
@@ -742,17 +984,7 @@ fn main() {
                 .find(|(path, _)| *path == note.recording)
                 .unwrap()
                 .1;
-            let from = ((note.at - 0.1) * RATE_F) as usize;
-            let loudest = |part: &[f32]| part.iter().fold(0.0_f32, |m, v| m.max(v.abs()));
-            let peak = loudest(&audio[from..from + 24_000]);
-            // Above the noise too: the acoustic's pickup is 15 dB noisier than the
-            // electric's DI, and a soft note's 5 % lies within its noise.
-            let noise = loudest(&audio[from - 4_800..from]);
-            let onset = from
-                + audio[from..]
-                    .iter()
-                    .position(|v| v.abs() > (0.05 * peak).max(2.0 * noise))
-                    .unwrap();
+            let onset = onset_of(audio, note.at);
             let start = onset - pre;
             let segment = &audio[start..start + N];
             let nominal = note.open * (f32::from(note.fret) / 12.0).exp2();
@@ -831,6 +1063,8 @@ fn main() {
                 velocity: note.velocity,
                 excitation: e,
                 direct: d,
+                recorded_brightness: measures_brightness(set)
+                    .then(|| recorded_brightness(audio, onset)),
             };
             match strings
                 .iter_mut()
@@ -886,5 +1120,8 @@ fn main() {
             bytes.len() / 1024,
             path.display()
         );
+        if retunes(set) && wanted(set) {
+            write_played(&out, set);
+        }
     }
 }

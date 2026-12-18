@@ -67,9 +67,6 @@ const ROW_STEP: f32 = BOARD_HEIGHT - 10.0;
 /// four boxes still fits), and the room kept between the window and the screen's edges.
 const MIN_WIDTH: f32 = 310.0;
 const SCREEN_GUTTER: f32 = 8.0;
-/// In the practice view the window is a sheet on a narrow screen, and on one less tall
-/// than this (a phone on its side).
-const SHEET_BELOW_HEIGHT: f32 = 600.0;
 /// The window's frame around its content: the content's margins on either side.
 const FRAME_WIDTH: f32 = 32.0;
 /// The board's [`SoundChainWindow::selected`] value for the input trim's box.
@@ -2232,12 +2229,6 @@ impl Placement {
     }
 }
 
-/// Whether the window is a sheet over `cover` (the practice view's room above the drawer):
-/// on a narrow screen, and on one not tall enough for it (a phone on its side).
-pub(super) fn is_sheet(cover: Rect) -> bool {
-    content_width(cover.width()) < WIDTH || cover.height() < SHEET_BELOW_HEIGHT
-}
-
 /// The width of the window's content on a screen `screen` points wide: its usual width,
 /// or on a narrower screen (a phone) what is left between the edges.
 fn content_width(screen: f32) -> f32 {
@@ -3140,8 +3131,8 @@ impl GuitarScoreApp {
         // On a narrow screen (a phone) the window is as wide as the screen leaves, starts
         // near the top and stays on the screen; what does not fit below scrolls.
         let screen = ctx.content_rect();
-        // In the practice view on a phone (or a phone on its side) the window is a sheet:
-        // it covers everything but the drawer, which stays on top of it.
+        // In the practice view the window is a sheet: it covers everything but the drawer,
+        // which stays on top of it.
         let sheet = self.practice_sheet();
         let place = match sheet {
             Some((cover, hidden)) => Placement::sheet(cover, hidden),

@@ -349,7 +349,7 @@ output callback ← mixer (song tracks + monitor strip)
    yes).
 6. **Browser order.** Does B10's reference tone land first, or does M28 replace the stub
    directly?
-7. **Registration.** Add M28 to `AGENTS.md` section 9 and `docs/gaps.md` once approved, and
+7. **Registration.** Add M28 to `docs/milestones/README.md` and `docs/gaps.md` once approved, and
    with which "done when" wording.
 8. **Permissions text.** Reword the macOS `NSMicrophoneUsageDescription` (recording is out
    of scope), and decide whether Windows needs a manifest capability now or only after an

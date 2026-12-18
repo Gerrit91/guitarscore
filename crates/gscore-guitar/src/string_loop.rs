@@ -21,6 +21,40 @@ const DISPERSION_TOP: f32 = 5_000.0;
 const DISPERSION_STEPS: usize = 30;
 /// The frequency the high decay time is measured at, Hz.
 const BRILLIANCE_AT: f32 = 2_000.0;
+/// Where the loop's [`Evening`] matches its line's interpolation to the read halfway
+/// between two samples, Hz (or 40 % of the sample rate): matched there, it matches within
+/// 0.01 dB a pass at every fraction from 3 to 8 kHz (and gives up to 1 dB a pass too little
+/// at 16 kHz, where the loss filter has taken nearly everything).
+const EVEN_AT: f32 = 8_000.0;
+/// The samples [`Evening`] delays everything by (its middle tap).
+const EVENING_DELAY: f32 = 2.0;
+
+/// Takes off the highs what the line's interpolation leaves on them: read at a fraction
+/// near a whole sample, the interpolation passes the highs untouched, read halfway between
+/// two it takes them down (0.23 dB a pass at 8 kHz at 48 kHz), and a note's highs rang up
+/// to 18 dB longer over a second where its period fell near a whole number of samples
+/// (2026-12-18: the steel's G string at frets 13-16 and a string tuned to G# at 14, heard
+/// as a buzz; a few cents moved a note from one to the other). Every pitch's highs now die
+/// as a read halfway gives, as most notes' did. A symmetric five-tap filter, `1 - b (1 -
+/// cos w)²` (no phase but its delay of [`EVENING_DELAY`]), whose loss grows with frequency
+/// as the interpolation's does.
+#[derive(Debug, Clone, Copy, Default)]
+struct Evening {
+    /// The last four inputs, newest first.
+    history: [f32; 4],
+    b: f32,
+}
+
+impl Evening {
+    #[inline]
+    fn process(&mut self, x: f32) -> f32 {
+        let [x1, x2, x3, x4] = self.history;
+        let b = self.b;
+        let y = (1.0 - 1.5 * b) * x2 + b * (x1 + x3) - 0.25 * b * (x + x4);
+        self.history = [x, x1, x2, x3];
+        y
+    }
+}
 /// The most the loop may amplify per pass: the loop's zero-frequency mode must decay, so a
 /// loss filter may not take more off the fundamental than this leaves room for. When the
 /// brilliance asked for would need more, the highs are relaxed instead (see
@@ -124,6 +158,14 @@ pub(crate) struct Loop {
     steep_design: Option<SteepShelf>,
     stiffness: [Allpass; MAX_STIFFNESS_STAGES],
     stages: usize,
+    /// The interpolation's evening, and what it is set from: `(cos k w, sin k w)` at
+    /// [`EVEN_AT`], how loud a read halfway leaves that tone, and `1 / (1 - cos w)²`, at
+    /// the sample rate they were made for.
+    evening: Evening,
+    even_rate: f32,
+    even_basis: [(f32, f32); 4],
+    even_halfway: f32,
+    even_scale: f32,
     gain: f32,
     delay: f32,
     /// The line's read position for `taps_for`, the delay it was worked out for (so a
@@ -190,6 +232,11 @@ impl Loop {
             steep_design: None,
             stiffness: [Allpass::default(); MAX_STIFFNESS_STAGES],
             stages: 0,
+            evening: Evening::default(),
+            even_rate: 0.0,
+            even_basis: [(1.0, 0.0); 4],
+            even_halfway: 1.0,
+            even_scale: 0.0,
             gain: 0.0,
             delay: MIN_DELAY,
             delay_target: MIN_DELAY,
@@ -359,8 +406,26 @@ impl Loop {
             self.stiffness_step = (tuning.stiffness - now) / glide as f32;
             self.stiffness_left = glide;
         }
-        let filters = loss_delay + self.stages as f32 * allpass_delay(tuning.stiffness, w);
+        let filters =
+            loss_delay + self.stages as f32 * allpass_delay(tuning.stiffness, w) + EVENING_DELAY;
+        if sample_rate.to_bits() != self.even_rate.to_bits() {
+            self.even_rate = sample_rate;
+            let even = TAU * EVEN_AT.min(0.4 * sample_rate) / sample_rate;
+            let mut k = 0.0_f32;
+            self.even_basis = [(); 4].map(|()| {
+                let basis = ((k * even).cos(), (k * even).sin());
+                k += 1.0;
+                basis
+            });
+            self.even_halfway =
+                DelayLine::loudness(&self.line.taps(MIN_DELAY + 0.5), &self.even_basis);
+            self.even_scale = 1.0 / (1.0 - even.cos()).powi(2).max(1e-6);
+        }
         let target = (sample_rate / frequency - filters).clamp(MIN_DELAY, self.line.max_delay());
+        // For the delay it goes to: a glide (a block's, or a bend's) moves the fraction
+        // little between updates, and worked out every sample it made the strings half
+        // as slow again.
+        self.evening.b = self.evening_for(&self.line.taps(target));
         self.delay_target = target;
         // The period the loop really has: shorter than the pitch's when the line cannot hold
         // it (a pitch below the voice's lowest), and a strike longer than that would pile
@@ -454,6 +519,7 @@ impl Loop {
         for stage in self.stiffness.iter_mut().take(self.stages) {
             y = stage.process(y);
         }
+        y = self.evening.process(y);
         if !y.is_finite() {
             return None;
         }
@@ -522,6 +588,9 @@ impl Loop {
     /// `factor`, the level divided by it (exact: the whole loop alike, at one instant).
     fn rescale(&mut self, factor: f32) {
         self.line.scale(factor);
+        for value in &mut self.evening.history {
+            *value *= factor;
+        }
         self.loss.scale(factor);
         if let Some(steep) = &mut self.steep {
             steep.scale(factor);
@@ -573,6 +642,19 @@ impl Loop {
         }
         for stage in &mut self.stiffness {
             stage.reset();
+        }
+        self.evening.history = [0.0; 4];
+    }
+
+    /// The [`Evening`] for a line read at `taps`: what brings the interpolation's loudness
+    /// at [`EVEN_AT`] down to a read halfway's.
+    fn evening_for(&self, taps: &Taps) -> f32 {
+        let loudness = DelayLine::loudness(taps, &self.even_basis);
+        let b = (1.0 - self.even_halfway / loudness.max(1e-6)) * self.even_scale;
+        if b.is_finite() {
+            b.clamp(0.0, 0.25)
+        } else {
+            0.0
         }
     }
 }

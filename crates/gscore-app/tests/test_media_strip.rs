@@ -3275,6 +3275,48 @@ fn the_practice_view_shows_a_small_video_driven_from_the_drawer() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// The practice view's Songs tile shows the start over the song: the video's picture
+/// steps aside (no floating window over the list) and comes back with the song.
+#[test]
+fn the_practice_video_hides_behind_the_songs_start() {
+    let (mut harness, dir) = linked(false);
+    let fake = FakeVideo::new(5_000_000);
+    let state = fake.state.clone();
+    harness.state_mut().set_video_player(Some(Box::new(fake)));
+    link_video(&mut harness);
+    harness.set_size(egui::vec2(390.0, 760.0));
+    harness
+        .state_mut()
+        .set_practice_view(gscore_app::PracticeChoice::On);
+    harness.run_steps(6);
+    if harness.query_by_label("Close Notifications").is_some() {
+        harness.get_by_label("Close Notifications").click();
+        harness.run_steps(2);
+    }
+    assert!(state.lock().unwrap().shown, "the video shows over the song");
+    if harness.query_by_label("More controls").is_some() {
+        harness.get_by_label("More controls").click();
+        harness.run_steps(3);
+    }
+    harness.get_by_label("Songs").click();
+    harness.run_steps(4);
+    assert!(
+        !state.lock().unwrap().shown,
+        "the video stays behind the start"
+    );
+    assert!(
+        harness.query_by_label("Sync Video Here").is_none(),
+        "no video window"
+    );
+    harness.get_by_label("Back to note_lengths.gp").click();
+    harness.run_steps(4);
+    assert!(
+        state.lock().unwrap().shown,
+        "the video is back with the song"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// On a wider screen the practice view's video sits in the bottom right corner too (above
 /// the floating drawer), and its grip moves it.
 #[test]

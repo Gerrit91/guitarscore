@@ -4,7 +4,7 @@
 
 Status: plan, 2026-12-15, branch `m29-tab-diff`. Step 1 (the text diff) landed
 2026-12-16; steps 2 (app diff) and 3 (three-way merge) are implemented on branch
-`m29-step2`. `AGENTS.md` section 9 (M29) points here. Tick the boxes as work lands; add
+`m29-step2`. `docs/milestones/README.md` (M29) points here. Tick the boxes as work lands; add
 the commit after a ticked box.
 
 ## Why

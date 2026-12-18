@@ -3,7 +3,7 @@
 //! may run one model command, move the cursor, or ask the application for something
 //! (play, save) that the editor itself cannot do.
 //!
-//! The ids are the ones the keymap file binds keys to (AGENTS.md section 7).
+//! The ids are the ones the keymap file binds keys to (`docs/workflow.md`).
 
 use std::fmt;
 

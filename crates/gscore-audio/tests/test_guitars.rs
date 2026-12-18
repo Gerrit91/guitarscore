@@ -486,7 +486,9 @@ fn a_beat_excerpt_plays_with_its_tracks_tone() {
         engine.set_track_model(silenced, Some(silent));
         engine.load(Arc::clone(&excerpt));
         engine.play();
-        rms(seconds(&render(&mut engine, 0.5), 0.1, 0.5))
+        // From 0.2 s: a silent string's pick still sounds (a recorded pluck's direct part
+        // is not the string's), and a take slowed down lasts past 0.1 s.
+        rms(seconds(&render(&mut engine, 0.5), 0.2, 0.5))
     };
     assert!(level(0) > 0.01, "the first track's tone does not apply");
     assert!(level(1) < 1e-4, "the second track's does");

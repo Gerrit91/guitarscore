@@ -175,73 +175,87 @@ impl GuitarScoreApp {
         // side of the window, 16 inside it.
         let width = CONTENT_WIDTH.min(ctx.content_rect().width() - 2.0 * 8.0 - 2.0 * 16.0 - 2.0);
         let mut pos = Some(style::centered_window_pos(ctx, vec2(width + 32.0, 420.0)));
-        egui::Window::new(title)
+        // In the practice view a sheet over the screen, down to its bottom (the drawer
+        // floats over it); its content stays clear of the drawer.
+        let sheet = self.practice_sheet();
+        let (width, side, hidden) = sheet.map_or((width, 16, 0.0), |(cover, hidden)| {
+            let (width, side) = style::sheet_content(cover, CONTENT_WIDTH);
+            (width, side, hidden.max(0.0))
+        });
+        let window = egui::Window::new(title)
             .title_bar(false)
             .collapsible(false)
             .resizable(false)
-            .fixed_pos(pos.unwrap_or_default())
-            .frame(style::window_frame(ctx))
-            .show(ctx, |ui| {
-                if style::window_title_bar(ui, title, &mut pos) {
-                    close = true;
-                }
-                egui::Frame::new()
-                    .inner_margin(Margin::symmetric(16, 12))
-                    .show(ui, |ui| {
-                        ui.set_width(width);
-                        match &mut dialog {
-                            ShareDialog::Make(make) => {
-                                if let Some(shown) = shown {
-                                    make.shown = shown.min(make.tracks.len().saturating_sub(1));
-                                }
-                                changed |= make_body(ui, make, &mut close);
+            .frame(style::window_frame(ctx));
+        let window = match sheet {
+            Some((cover, _)) => style::sheet_window(window, cover),
+            None => window.fixed_pos(pos.unwrap_or_default()),
+        };
+        window.show(ctx, |ui| {
+            if style::window_title_bar(ui, title, &mut pos) {
+                close = true;
+            }
+            egui::Frame::new()
+                .inner_margin(Margin::symmetric(side, 12))
+                .show(ui, |ui| {
+                    ui.set_width(width);
+                    // A sheet's content stops above the floating drawer; the sheet still
+                    // reaches the screen's bottom (what the drawer covers is left empty).
+                    let bottom = ui.max_rect().bottom();
+                    ui.set_max_height((ui.available_height() - hidden).max(0.0));
+                    match &mut dialog {
+                        ShareDialog::Make(make) => {
+                            if let Some(shown) = shown {
+                                make.shown = shown.min(make.tracks.len().saturating_sub(1));
                             }
-                            ShareDialog::Open {
-                                text,
-                                problem,
-                                focused,
-                            } => {
-                                ui.label("Paste a GuitarScore share link to open its song.");
-                                ui.add_space(6.0);
-                                let field = ui.add(
-                                    egui::TextEdit::singleline(text)
-                                        .hint_text("https://…/guitarscore/#s=…")
-                                        .desired_width(f32::INFINITY),
-                                );
-                                if !*focused {
-                                    field.request_focus();
-                                    *focused = true;
-                                }
-                                if (field.has_focus() || field.lost_focus())
-                                    && ui.input(|input| input.key_pressed(egui::Key::Enter))
+                            changed |= make_body(ui, make, &mut close);
+                        }
+                        ShareDialog::Open {
+                            text,
+                            problem,
+                            focused,
+                        } => {
+                            ui.label("Paste a GuitarScore share link to open its song.");
+                            ui.add_space(6.0);
+                            let field = ui.add(
+                                egui::TextEdit::singleline(text)
+                                    .hint_text("https://…/guitarscore/#s=…")
+                                    .desired_width(f32::INFINITY),
+                            );
+                            if !*focused {
+                                field.request_focus();
+                                *focused = true;
+                            }
+                            if (field.has_focus() || field.lost_focus())
+                                && ui.input(|input| input.key_pressed(egui::Key::Enter))
+                            {
+                                open = true;
+                            }
+                            if let Some(problem) = problem {
+                                ui.add_space(4.0);
+                                ui.colored_label(ui.visuals().error_fg_color, problem.as_str());
+                            }
+                            ui.add_space(8.0);
+                            let row = vec2(ui.available_width(), ui.spacing().interact_size.y);
+                            let buttons = egui::Layout::right_to_left(egui::Align::Center);
+                            ui.allocate_ui_with_layout(row, buttons, |ui| {
+                                if ui
+                                    .add_enabled(!text.trim().is_empty(), egui::Button::new("Open"))
+                                    .clicked()
                                 {
                                     open = true;
                                 }
-                                if let Some(problem) = problem {
-                                    ui.add_space(4.0);
-                                    ui.colored_label(ui.visuals().error_fg_color, problem.as_str());
+                                if ui.button("Cancel").clicked() {
+                                    close = true;
                                 }
-                                ui.add_space(8.0);
-                                let row = vec2(ui.available_width(), ui.spacing().interact_size.y);
-                                let buttons = egui::Layout::right_to_left(egui::Align::Center);
-                                ui.allocate_ui_with_layout(row, buttons, |ui| {
-                                    if ui
-                                        .add_enabled(
-                                            !text.trim().is_empty(),
-                                            egui::Button::new("Open"),
-                                        )
-                                        .clicked()
-                                    {
-                                        open = true;
-                                    }
-                                    if ui.button("Cancel").clicked() {
-                                        close = true;
-                                    }
-                                });
-                            }
+                            });
                         }
-                    });
-            });
+                    }
+                    if sheet.is_some() {
+                        ui.add_space((bottom - ui.min_rect().bottom()).max(0.0));
+                    }
+                });
+        });
         if ctx.input(|input| input.key_pressed(egui::Key::Escape)) {
             close = true;
         }

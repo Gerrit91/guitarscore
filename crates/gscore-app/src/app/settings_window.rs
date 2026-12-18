@@ -226,17 +226,14 @@ impl GuitarScoreApp {
         }
     }
 
-    /// Closes the settings window as its close button does.
-    pub(super) fn close_settings_window(&mut self) {
-        if self.settings_window.take().is_some() {
-            self.save_settings();
+    /// What the settings window covers where its usual size does not fit the screen (the
+    /// whole of it), and always in the practice view (the screen down to its bottom, as
+    /// the Sound chain does), with how much of its bottom the floating drawer hides.
+    /// `None`: a window of its own size.
+    pub(super) fn settings_sheet(&self, ctx: &egui::Context) -> Option<(egui::Rect, f32)> {
+        if let Some(sheet) = self.practice_sheet() {
+            return Some(sheet);
         }
-    }
-
-    /// What the settings window covers where its usual size does not fit the screen: the
-    /// whole of it, or in the practice view all but the drawer. `None`: a window of its
-    /// own size.
-    pub(super) fn settings_sheet(&self, ctx: &egui::Context) -> Option<egui::Rect> {
         // Outside the practice view, below the window's own title bar (on the desktop), so
         // the window can still be moved and closed.
         let screen = ctx.content_rect();
@@ -245,11 +242,9 @@ impl GuitarScoreApp {
         } else {
             screen
         };
-        let cover = self.practice_cover().map_or(below_bar, |(cover, hidden)| {
-            cover.with_max_y(cover.max.y - hidden)
-        });
+        let cover = below_bar;
         let room = SETTINGS_SIZE + egui::vec2(2.0 * 8.0, 2.0 * 8.0);
-        (cover.width() < room.x || cover.height() < room.y).then_some(cover)
+        (cover.width() < room.x || cover.height() < room.y).then_some((cover, 0.0))
     }
 
     /// The settings window, if it is open.
@@ -310,18 +305,20 @@ impl GuitarScoreApp {
         let mut apply_page = false;
         let mut chosen_music = None;
         // Where its usual size does not fit (a phone), it covers the screen (in the
-        // practice view, all but the drawer) and is neither moved nor resized.
+        // practice view always, the drawer floating over it) and is neither moved nor
+        // resized. Its content keeps the window's width, centred, and its bottom stays
+        // clear of the floating drawer.
         let sheet = self.settings_sheet(ctx);
+        let (margin, hidden) = sheet.map_or((Margin::symmetric(16, 12), 0.0), |(cover, hidden)| {
+            let (_, side) = style::sheet_content(cover, SETTINGS_SIZE.x);
+            (Margin::symmetric(side, 12), hidden.max(0.0))
+        });
         let shown = egui::Window::new("Settings")
             .title_bar(false)
             .collapsible(false)
             .frame(style::window_frame(ctx));
         let shown = match sheet {
-            Some(cover) => shown
-                .resizable(false)
-                .fixed_pos(cover.min)
-                // The outline, a point on either side.
-                .fixed_size(cover.size() - egui::vec2(2.0, 2.0)),
+            Some((cover, _)) => style::sheet_window(shown, cover),
             None => shown
                 .resizable(true)
                 .default_size(SETTINGS_SIZE)
@@ -332,7 +329,11 @@ impl GuitarScoreApp {
             if style::window_title_bar(ui, "Settings", &mut window.pos) {
                 close = true;
             }
-            let escape = style::dialog_body(ui, Margin::symmetric(16, 12), |ui| {
+            let escape = style::dialog_body(ui, margin, |ui| {
+                // A sheet's content stops above the floating drawer; the sheet still
+                // reaches the screen's bottom (what the drawer covers is left empty).
+                let bottom = ui.max_rect().bottom();
+                ui.set_max_height((ui.available_height() - hidden).max(0.0));
                 ui.horizontal_wrapped(|ui| {
                     for (tab, label) in [
                         (SettingsTab::Song, "Song"),
@@ -387,6 +388,9 @@ impl GuitarScoreApp {
                             #[cfg(target_arch = "wasm32")]
                             SettingsTab::Audio => self.audio_tab(ui, &mut window),
                         });
+                }
+                if sheet.is_some() {
+                    ui.add_space((bottom - ui.min_rect().bottom()).max(0.0));
                 }
             });
             close |= escape;

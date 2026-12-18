@@ -167,24 +167,14 @@ impl GuitarScoreApp {
 
     /// The tuner window, while it is open.
     pub(super) fn show_tuner(&mut self, ctx: &egui::Context) {
+        // The practice view shows the tuner as a page in its drawer, not as a window.
+        if self.practice.shown {
+            return;
+        }
+        let strings = self.shown_open_strings();
         let Some(mut tuner) = self.tuner.take() else {
             return;
         };
-        // The shown track's open strings, for quick choices (empty without a tuning).
-        let strings: Vec<(u8, u8)> = self
-            .tabs
-            .get(self.active)
-            .and_then(|tab| {
-                tab.document
-                    .song()
-                    .track(TrackIndex::new(tab.track))
-                    .and_then(|track| track.tuning().ok().flatten())
-            })
-            .unwrap_or_default()
-            .into_iter()
-            .map(|string| (string.string.get(), string.pitch.get()))
-            .collect();
-        // A device that failed after it was opened.
         // A device that failed after it was opened.
         tuner.tone.remember_error();
 
@@ -195,139 +185,27 @@ impl GuitarScoreApp {
             .get_or_insert_with(|| style::centered_window_pos(ctx, size));
         let mut outcome = Outcome::Open;
         let mut request = None;
+        let (width, side) = (WIDTH, 16);
         egui::Window::new(title)
             .title_bar(false)
             .collapsible(false)
             .resizable(false)
-            .current_pos(pos)
             .frame(style::window_frame(ctx))
+            .current_pos(pos)
             .show(ctx, |ui| {
                 if style::window_title_bar(ui, title, &mut tuner.pos) {
                     outcome = Outcome::Cancel;
                 }
                 egui::Frame::new()
-                    .inner_margin(Margin::symmetric(16, 12))
+                    .inner_margin(Margin::symmetric(side, 12))
                     .show(ui, |ui| {
-                        ui.set_width(WIDTH);
+                        ui.set_width(width);
                         let playing = tuner.tone.playing();
-                        picture(ui, tuner.note, playing);
-                        ui.add_space(8.0);
-                        ui.vertical_centered(|ui| {
-                            ui.label(
-                                RichText::new(note_name(tuner.note))
-                                    .size(34.0)
-                                    .strong()
-                                    .color(style::tokens(ui).text),
-                            );
-                            ui.label(
-                                RichText::new(format!("{:.2} Hz", frequency(tuner.note)))
-                                    .size(14.0)
-                                    .color(style::tokens(ui).text_weak),
-                            );
-                        });
-                        ui.add_space(8.0);
-                        let mut note = tuner.note;
-                        ui.horizontal(|ui| {
-                            ui.label(RichText::new("Note").color(style::tokens(ui).text_weak));
-                            if ui
-                                .add_enabled(note > LOWEST_NOTE, egui::Button::new("−"))
-                                .on_hover_text("A semitone lower")
-                                .clicked()
-                            {
-                                note = semitone(note, -1);
-                            }
-                            let combo = egui::ComboBox::from_id_salt("tuner_note")
-                                .selected_text(note_name(note))
-                                .width(WIDTH - 140.0)
-                                .show_ui(ui, |ui| {
-                                    for candidate in (LOWEST_NOTE..=HIGHEST_NOTE).rev() {
-                                        ui.selectable_value(
-                                            &mut note,
-                                            candidate,
-                                            format!(
-                                                "{} — {:.2} Hz",
-                                                note_name(candidate),
-                                                frequency(candidate)
-                                            ),
-                                        );
-                                    }
-                                });
-                            ui.ctx().accesskit_node_builder(combo.response.id, |node| {
-                                node.set_label("Note to play");
-                            });
-                            if ui
-                                .add_enabled(note < HIGHEST_NOTE, egui::Button::new("+"))
-                                .on_hover_text("A semitone higher")
-                                .clicked()
-                            {
-                                note = semitone(note, 1);
-                            }
-                        });
-                        if note != tuner.note {
-                            tuner.note = note;
-                            request = Some(ToneRequest::Play(note));
+                        let (asked, close) = body(ui, &mut tuner, width, &strings, true);
+                        request = asked;
+                        if close {
+                            outcome = Outcome::Cancel;
                         }
-                        if !strings.is_empty() {
-                            ui.add_space(4.0);
-                            ui.label(
-                                RichText::new("Open string of the shown track")
-                                    .small()
-                                    .color(style::tokens(ui).text_weak),
-                            );
-                            ui.horizontal_wrapped(|ui| {
-                                ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
-                                for (number, pitch) in &strings {
-                                    let label = format!("{number}: {}", note_name(*pitch));
-                                    if ui
-                                        .add(
-                                            egui::Button::new(label)
-                                                .small()
-                                                .selected(tuner.note == *pitch),
-                                        )
-                                        .on_hover_text(format!(
-                                            "{} — {:.2} Hz",
-                                            note_name(*pitch),
-                                            frequency(*pitch)
-                                        ))
-                                        .clicked()
-                                    {
-                                        tuner.note = *pitch;
-                                        request = Some(ToneRequest::Play(*pitch));
-                                    }
-                                }
-                            });
-                        }
-                        if let Some(error) = tuner.tone.error() {
-                            ui.add_space(4.0);
-                            ui.colored_label(ui.visuals().error_fg_color, error);
-                        }
-                        ui.add_space(6.0);
-                        ui.separator();
-                        ui.add_space(4.0);
-                        ui.allocate_ui_with_layout(
-                            vec2(ui.available_width(), 30.0),
-                            Layout::right_to_left(Align::Center),
-                            |ui| {
-                                let button =
-                                    |text: &str| egui::Button::new(text).min_size(vec2(96.0, 28.0));
-                                if ui.add(button("Close")).clicked() {
-                                    outcome = Outcome::Cancel;
-                                }
-                                let tokens = style::tokens(ui);
-                                let text = if playing { "Stop" } else { "Play" };
-                                let tone =
-                                    egui::Button::new(RichText::new(text).color(tokens.on_accent))
-                                        .fill(tokens.accent)
-                                        .min_size(vec2(96.0, 28.0));
-                                if ui.add(tone).clicked() {
-                                    request = Some(if playing {
-                                        ToneRequest::Stop
-                                    } else {
-                                        ToneRequest::Play(tuner.note)
-                                    });
-                                }
-                            },
-                        );
                         if outcome == Outcome::Open {
                             // A focused button already takes Space as its click.
                             let focused = ui.memory(|memory| memory.focused().is_some());
@@ -361,6 +239,172 @@ impl GuitarScoreApp {
     }
 }
 
+/// The tuner's controls across `width`: the wave, the note and its frequency, the note's
+/// stepper, the shown track's open strings and Play or Stop; in the `window` also Close.
+/// Returns the tone asked for and whether Close was pressed.
+fn body(
+    ui: &mut egui::Ui,
+    tuner: &mut TunerState,
+    width: f32,
+    strings: &[(u8, u8)],
+    window: bool,
+) -> (Option<ToneRequest>, bool) {
+    let mut request = None;
+    let mut close = false;
+    let playing = tuner.tone.playing();
+    picture(ui, tuner.note, playing, if window { 104.0 } else { 64.0 });
+    ui.add_space(8.0);
+    ui.vertical_centered(|ui| {
+        ui.label(
+            RichText::new(note_name(tuner.note))
+                .size(34.0)
+                .strong()
+                .color(style::tokens(ui).text),
+        );
+        ui.label(
+            RichText::new(format!("{:.2} Hz", frequency(tuner.note)))
+                .size(14.0)
+                .color(style::tokens(ui).text_weak),
+        );
+    });
+    ui.add_space(8.0);
+    let mut note = tuner.note;
+    ui.horizontal(|ui| {
+        ui.label(RichText::new("Note").color(style::tokens(ui).text_weak));
+        if ui
+            .add_enabled(note > LOWEST_NOTE, egui::Button::new("−"))
+            .on_hover_text("A semitone lower")
+            .clicked()
+        {
+            note = semitone(note, -1);
+        }
+        let combo = egui::ComboBox::from_id_salt("tuner_note")
+            .selected_text(note_name(note))
+            .width((width - 140.0).max(80.0))
+            .show_ui(ui, |ui| {
+                for candidate in (LOWEST_NOTE..=HIGHEST_NOTE).rev() {
+                    ui.selectable_value(
+                        &mut note,
+                        candidate,
+                        format!("{} — {:.2} Hz", note_name(candidate), frequency(candidate)),
+                    );
+                }
+            });
+        ui.ctx().accesskit_node_builder(combo.response.id, |node| {
+            node.set_label("Note to play");
+        });
+        if ui
+            .add_enabled(note < HIGHEST_NOTE, egui::Button::new("+"))
+            .on_hover_text("A semitone higher")
+            .clicked()
+        {
+            note = semitone(note, 1);
+        }
+    });
+    if note != tuner.note {
+        tuner.note = note;
+        request = Some(ToneRequest::Play(note));
+    }
+    if !strings.is_empty() {
+        ui.add_space(4.0);
+        ui.label(
+            RichText::new("Open string of the shown track")
+                .small()
+                .color(style::tokens(ui).text_weak),
+        );
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
+            for (number, pitch) in strings {
+                let label = format!("{number}: {}", note_name(*pitch));
+                if ui
+                    .add(
+                        egui::Button::new(label)
+                            .small()
+                            .selected(tuner.note == *pitch),
+                    )
+                    .on_hover_text(format!(
+                        "{} — {:.2} Hz",
+                        note_name(*pitch),
+                        frequency(*pitch)
+                    ))
+                    .clicked()
+                {
+                    tuner.note = *pitch;
+                    request = Some(ToneRequest::Play(*pitch));
+                }
+            }
+        });
+    }
+    if let Some(error) = tuner.tone.error() {
+        ui.add_space(4.0);
+        ui.colored_label(ui.visuals().error_fg_color, error);
+    }
+    ui.add_space(6.0);
+    ui.separator();
+    ui.add_space(4.0);
+    ui.allocate_ui_with_layout(
+        vec2(ui.available_width(), 30.0),
+        Layout::right_to_left(Align::Center),
+        |ui| {
+            let button = |text: &str| egui::Button::new(text).min_size(vec2(96.0, 28.0));
+            if window && ui.add(button("Close")).clicked() {
+                close = true;
+            }
+            let tokens = style::tokens(ui);
+            let text = if playing { "Stop" } else { "Play" };
+            let tone = egui::Button::new(RichText::new(text).color(tokens.on_accent))
+                .fill(tokens.accent)
+                .min_size(vec2(96.0, 28.0));
+            if ui.add(tone).clicked() {
+                request = Some(if playing {
+                    ToneRequest::Stop
+                } else {
+                    ToneRequest::Play(tuner.note)
+                });
+            }
+        },
+    );
+    (request, close)
+}
+
+impl GuitarScoreApp {
+    /// The tuner as the practice view's drawer page, across `width`: it starts with the
+    /// page, and its tone stops when the page is left (see [`Self::practice_tuner_kept`]).
+    pub(super) fn tuner_page(&mut self, ui: &mut egui::Ui, width: f32) {
+        self.open_tuner();
+        let strings = self.shown_open_strings();
+        let Some(mut tuner) = self.tuner.take() else {
+            return;
+        };
+        tuner.tone.remember_error();
+        let (request, _) = body(ui, &mut tuner, width, &strings, false);
+        match request {
+            Some(ToneRequest::Play(note)) => tuner
+                .tone
+                .play_and_remember(note, self.playback.output_device()),
+            Some(ToneRequest::Stop) => tuner.tone.stop(),
+            None => {}
+        }
+        self.tuner = Some(tuner);
+    }
+
+    /// The shown track's open strings, for quick choices (empty without a tuning).
+    fn shown_open_strings(&self) -> Vec<(u8, u8)> {
+        self.tabs
+            .get(self.active)
+            .and_then(|tab| {
+                tab.document
+                    .song()
+                    .track(TrackIndex::new(tab.track))
+                    .and_then(|track| track.tuning().ok().flatten())
+            })
+            .unwrap_or_default()
+            .into_iter()
+            .map(|string| (string.string.get(), string.pitch.get()))
+            .collect()
+    }
+}
+
 /// How many cycles of the wave the picture shows for `note`: one and a half at the
 /// lowest note up to nine at the highest, evenly per octave, so a higher note reads as a
 /// denser wave.
@@ -373,9 +417,9 @@ fn cycles(note: u8) -> f32 {
 /// The picture: the reference tone as a sine wave across the panel. Its density follows
 /// the pitch; while the tone sounds it is drawn in the accent color and moves, silent it
 /// rests in a muted gray. It fades out at both ends.
-fn picture(ui: &mut egui::Ui, note: u8, playing: bool) {
+fn picture(ui: &mut egui::Ui, note: u8, playing: bool, height: f32) {
     let tokens = style::tokens(ui);
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 104.0), Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, 8.0, tokens.control);
     let inner = rect.shrink2(vec2(18.0, 16.0));

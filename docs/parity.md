@@ -53,7 +53,7 @@ stays 2026-11-14).
 
 ## Future Milestones
 
-Milestones and their status: `AGENTS.md` section 9; each milestone's open items are in
+Milestones and their status: `docs/milestones/README.md`; each milestone's open items are in
 its file in `docs/milestones/`, ideas without a milestone in `docs/milestones/backlog.md`.
 
 ## Testing Policy

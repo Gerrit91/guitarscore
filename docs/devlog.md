@@ -11506,3 +11506,133 @@ keeps title, artist and notices through a GP7 save.
   so labels and the first lines of wrapped values line up. Test:
   `table_rows_align_wrapped_values_at_the_top`; snapshot `diff_view_sound` regenerated
   (single-line rows stay the same height, their text starts at the top of the row).
+
+## 2026-12-17: practice view on a phone: Songs, simple mixer, sheets, Sound page
+
+Landed (`app/practice/`):
+- A Songs tile shows the start (recent songs) over the open song, which stays open: Back
+  to it, or the same song in the list, returns at once without a reload; another song
+  that opens takes over. Playback stops while the start shows.
+- Below 900 points the practice mixer is one row per track: colour, name, volume (its
+  gain under the slider), mute and solo (`practice/mixer.rs`); pan, sends, meters and the
+  sound button stay in the full strips, shown on a wider practice view.
+- Every window opened from the practice view is a sheet over all but the drawer, at any
+  size: Settings, the Sound chain, the Tuner, Open a link (`style::sheet_window`).
+- The Sound tile opens a drawer page: what plays the track (MIDI synth or modelled
+  strings) and its tone presets or General MIDI programs, the track panel's picker
+  (`GuitarScoreApp::sound_choice`), and a button to the whole Sound chain.
+- "Choose by screen width" is a switch that stays in the drawer instead of vanishing
+  once tapped.
+
+Open: steel guitar buzz on high frets, the reload's decode and pluck preparation time.
+
+## 2026-12-18: practice view: master and click rows, tuner and settings pages, Songs folder
+
+- The small-screen practice mixer has a Click row (volume; M switches the click off) and a
+  Master row (the song's master volume) after the tracks.
+- The tuner is a drawer page (the window stays for the full interface); its tone stops
+  once the page is left or the drawer shut (`practice_tuner_kept`).
+- The Settings tile opens a drawer page with the click's volume and sound; "All
+  settings…" opens the full settings as a sheet.
+- The Open a song and Open a link tiles are gone: the Songs tile (now the folder icon)
+  leads to the start, which has both. Sheets cover the start too.
+- The video's picture steps aside while the start shows over the song (before, it fell
+  back to its floating window over the list). Test:
+  `the_practice_video_hides_behind_the_songs_start`.
+- The Settings and Share Link sheets reach the screen's bottom like the Sound chain's,
+  the floating drawer over them and their content kept above it (they stopped above the
+  drawer, the score showing below, and read as windows). `practice_window_sheet` is gone.
+
+## 2026-12-18: acoustic takes ring as bright as they were recorded
+
+- A steel melody on a B string tuned to G# buzzed at frets 14 and 15: the note borrows the
+  steel pick set's G-string fret-12 mf take, which rang 9 dB brighter on the string model
+  than in its recording (the set's takes strayed from 31 dB darker to 24 dB brighter, the
+  middle half 11 dB apart; the nylon's finger takes within 2.3 dB).
+- Pluck files are version 4: each take keeps how bright its note rang in the recording
+  (`PluckEntry::recorded_brightness`, measured as playback measures a take on the string,
+  `ring_brightness`). The acoustic sets got it with `plucks --brightness`, which measures
+  without cutting again (every take's samples unchanged, checked); the electric and bass
+  sets stay version 3 (their highs are the string model's).
+- `PluckBank::tone` evens each take to its `aim`: its own brightness brought to within
+  2 dB of its recording's plus its set's median offset (the set's colour on the string
+  stays). The tone's limit is 18 dB (was 12: the D string's fret-5 take a fret up stayed
+  10 dB over its neighbours). The note heard rings 5 dB darker above 2 kHz.
+- Tests: `a_take_rings_as_bright_as_it_was_recorded`, `a_set_reads_back_as_written`.
+- Not changed: the takes still differ between strings as recorded (the steel's G takes at
+  fret 12 about 24 dB brighter than its B takes). A buzz rule from the recordings (a take
+  that brightens as it rings) also caught open strings and was dropped.
+
+## 2026-12-18: a string's highs die alike at every pitch
+
+- The steel buzz was the string model's: its loop reads the delay line at a fraction of a
+  sample (third-order Lagrange), which takes the highs down on every pass by an amount
+  that depends on the fraction (none near a whole sample, 0.23 dB a pass at 8 kHz
+  halfway). A few cents moved a note's 4-8 kHz from falling 23 dB over a second to 41.
+  The stiffness moved the fraction with the open string: an A#4 from strings tuned
+  196-208 Hz lost 26 dB, from every other one 33-39 (the computed pluck alike).
+- Each loop now has an `Evening` after its stiffness allpasses: a symmetric five-tap
+  `1 - b (1 - cos w)²` (2 samples' delay, taken off the line) whose `b` brings the
+  interpolation at 8 kHz to a halfway read's, matching within 0.01 dB a pass from 3 to
+  8 kHz. Every pitch's highs die as a halfway read gives, as most notes' did: the A#4
+  falls 37-42 dB over ±50 cents and 39 from every open string. Set once per update (the
+  target delay); worked out every sample it made the strings 48 % slower. The strings'
+  benchmark is about 8 % slower (315 to 340 ms a second of audio, on a loaded machine;
+  both over the 250 ms budget there).
+- The acoustic takes' tone limit is 24 dB (the steel's D-string fret-5 mf take a fret up
+  stood 10 dB over its neighbours at 18).
+- Test: `the_highs_die_alike_at_every_pitch` (without the evening, 20-40 dB).
+
+## 2026-12-18: takes that rattled as they were picked are passed over
+
+- The buzz heard on a string tuned to G# at frets 13-15 ("plucked with teeth") was in the
+  attack of the steel's G-string fret-12 mf take: a burst at 9-12 kHz and strong 3-7 kHz
+  partials in its first 30 ms (the evening fixes above touched only what rings after).
+  Its attack's top stood 15 dB over its same-strength neighbours.
+- `PluckBank::mark_rattles` marks rough each take whose attack's top stands more than
+  12 dB over the median of its same-strength neighbours (same fret on the strings either
+  side, the frets either side on its own string). New: steel pick low E fret 12 ff and G
+  fret 12 mf; nylon finger low E fret 12 mf, A and G fret 5 mf (the electric's and the
+  bass's none).
+- Where a note's regular take is rough, `PluckBank::source` takes the neighbouring string's
+  clean take of the note's strength (within 5 semitones of open pitch) when it lies nearer
+  the note than its own string's stand-in. The G# string now plays the B string's takes
+  from fret 9 up (at most 3 semitones off, against 7-10 on its own string). `fret_for`
+  takes the velocity to follow the same choice.
+
+## 2026-12-18: the acoustic takes cut again on today's string model
+
+- From fret 9 up the steel's A string (and a string tuned to B, which plays the A
+  string's takes) sounded broken: its fret-12 takes, cut 2026-12-01 and played on a
+  string model changed five times since, rang their 7th and 8th partials 18-29 dB above the
+  recording (the D and B strings' fret-12 takes 15-19 dB). A take is cut by dividing the
+  recording by the model's response: a changed model leaves it off its recording.
+- Cut again: steel pick, steel finger, nylon finger (the nylon pick gained nothing, kept).
+  The A string's fret-12 takes now stray 2-5 dB rms from their recording (were 9-13); the
+  steel pick's median 5.0 dB (6.1).
+- `examples/plucks.rs --fidelity` sets each acoustic take, played at its own note, beside
+  its recording (`partial_levels`); `--played` (and every cut) writes how each take plays
+  to `data/plucks/played.txt`. Test `the_acoustic_takes_play_as_they_were_cut` holds
+  playback to it within 2 dB: a change of the string model fails it until the sets are
+  cut again.
+- `RATTLE_DB` 11 (was 12): the steel's open high E ff (a click at the top) and two nylon
+  finger fret-5 takes are passed over too.
+- Tried and dropped: a neighbouring string's take for notes more than 2 semitones from
+  their own string's take (the fretboard audit grew from 154 to 217 uneven notes).
+
+## 2026-12-18: an acoustic string plays one take up the whole neck
+
+- Cut again, the steel's A string still sounded like another guitar from fret 9 up: its
+  fret-5 and fret-12 recordings differ where the pick sat on the string (the pick stays
+  put, the string shortens: dull partials at the 5th-6th at fret 5, at the 3rd and 8th at
+  fret 12), and the take changed in one step at fret 9.
+- `PluckBank::home`: the steel and nylon sets play each string's fret-5 take (each
+  strength its own; a rough one's stand-in) at every fret, moved to the note's pitch. A
+  string, and a chord across the strings, stays alike up the neck. The electric and the
+  bass keep the nearest fret's take.
+- `TONE_SHIFTS` -7 to +15 semitones, every semitone; measured only for the takes that
+  play (the electric and bass to 5). Loading the steel pick set 0.49 s (was 0.67).
+- The fretboard audit: 67 notes standing out from their neighbours (197). Left: the
+  highest frets (19-20), a take moved 15-20 semitones.
+- Test: `an_acoustic_string_plays_one_take_up_the_neck`. `a_beat_excerpt_plays_with_its_tracks_tone`
+  listens from 0.2 s (a silent string's pick sound, slowed, lasted past 0.1 s).
