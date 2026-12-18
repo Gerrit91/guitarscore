@@ -11599,3 +11599,23 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
   the note than its own string's stand-in. The G# string now plays the B string's takes
   from fret 9 up (at most 3 semitones off, against 7-10 on its own string). `fret_for`
   takes the velocity to follow the same choice.
+
+## 2026-12-18: the acoustic takes cut again on today's string model
+
+- From fret 9 up the steel's A string (and a string tuned to B, which plays the A
+  string's takes) sounded broken: its fret-12 takes, cut 2026-12-01 and played on a
+  string model changed five times since, rang their 7th and 8th partials 18-29 dB above the
+  recording (the D and B strings' fret-12 takes 15-19 dB). A take is cut by dividing the
+  recording by the model's response: a changed model leaves it off its recording.
+- Cut again: steel pick, steel finger, nylon finger (the nylon pick gained nothing, kept).
+  The A string's fret-12 takes now stray 2-5 dB rms from their recording (were 9-13); the
+  steel pick's median 5.0 dB (6.1).
+- `examples/plucks.rs --fidelity` sets each acoustic take, played at its own note, beside
+  its recording (`partial_levels`); `--played` (and every cut) writes how each take plays
+  to `data/plucks/played.txt`. Test `the_acoustic_takes_play_as_they_were_cut` holds
+  playback to it within 2 dB: a change of the string model fails it until the sets are
+  cut again.
+- `RATTLE_DB` 11 (was 12): the steel's open high E ff (a click at the top) and two nylon
+  finger fret-5 takes are passed over too.
+- Tried and dropped: a neighbouring string's take for notes more than 2 semitones from
+  their own string's take (the fretboard audit grew from 154 to 217 uneven notes).

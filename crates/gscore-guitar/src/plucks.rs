@@ -523,7 +523,13 @@ impl PluckBank {
     /// Each pluck's attack is measured on its instrument's strings (see
     /// [`PluckBank::measure_onsets`]).
     pub fn load(set: PluckSet, sample_rate: u32) -> Option<PluckBank> {
-        let mut bank = PluckBank::from_file(&PluckFile::decode(set.bytes())?, sample_rate)?;
+        PluckBank::load_from(&PluckFile::decode(set.bytes())?, set, sample_rate)
+    }
+
+    /// `file`, as `set`, at `sample_rate`, measured as [`PluckBank::load`] measures the
+    /// embedded set (the pluck tool, on a set it has just cut).
+    pub fn load_from(file: &PluckFile, set: PluckSet, sample_rate: u32) -> Option<PluckBank> {
+        let mut bank = PluckBank::from_file(file, sample_rate)?;
         let mut model = set.instrument().strings();
         if let Some(weight) = set.palm_weight() {
             model.palm_mute = weight;
@@ -537,6 +543,44 @@ impl PluckBank {
     /// Whether this is a palm-mute set (see [`PluckSet::palm_weight`]).
     pub fn is_palm(&self) -> bool {
         self.palm
+    }
+
+    /// Each take of the set as it plays on strings of `model` at its own note: its string's
+    /// open pitch, its fret, its strength and the levels of its first [`PLAYED_PARTIALS`]
+    /// partials ([`partial_levels`]). The pluck tool writes them as it cuts a set
+    /// (`data/plucks/played.txt`); a test holds playback to them, so a set left cut on an
+    /// older string model is found. (2026-12-18: the steel's takes, cut before five
+    /// changes of the string model, played up to 29 dB off their recordings in the 7th and
+    /// 8th partials: the A string sounded broken from fret 9 up.) Renders every take.
+    pub fn played_partials(
+        &self,
+        model: crate::StringModel,
+        sample_rate: u32,
+    ) -> Vec<(f32, u8, f32, [f32; PLAYED_PARTIALS])> {
+        let rate = sample_rate as f32;
+        let pre = (PRE_SECONDS * rate) as usize;
+        let length = pre.saturating_add((PARTIALS_WINDOW.1 * rate) as usize);
+        let mut played = Vec::new();
+        for string in &self.strings {
+            for (fret, velocity, pluck) in &string.entries {
+                let frequency = string.open * (f32::from(*fret) / 12.0).exp2();
+                let mut voice = crate::StringVoice::new(rate, 25.0, model);
+                voice.set_open(string.open);
+                strike(&mut voice, self.palm, frequency, pluck);
+                let mut out = vec![0.0_f32; length];
+                for block in out.chunks_mut(64) {
+                    voice.render(block);
+                }
+                let heard = out.get(pre..).unwrap_or_default();
+                played.push((
+                    string.open,
+                    *fret,
+                    *velocity,
+                    partial_levels(heard, frequency, rate),
+                ));
+            }
+        }
+        played
     }
 
     /// Measures where each pluck's attack really is, played on strings of `model`: the
@@ -1396,9 +1440,10 @@ fn brightening_at(brightening: &[f32; TONE_SHIFTS.len()], shifted: f32) -> f32 {
         .unwrap_or(0.0)
 }
 /// How far a take's attack's top may stand over its neighbours' before it counts as
-/// rattling (dB, see [`PluckBank::mark_rattles`]): the clean takes of the acoustics'
-/// sets lie within 11 of theirs, the rattling ones 14-19 over.
-const RATTLE_DB: f32 = 12.0;
+/// rattling (dB, see [`PluckBank::mark_rattles`]): the rattling takes of the acoustics'
+/// sets stand 14-19 over theirs; at 12 the steel's open high E ff (11.2 over, a click at
+/// the top in its first 15 ms) still played (2026-12-18).
+const RATTLE_DB: f32 = 11.0;
 /// How far (semitones, open pitch) a neighbouring string of the set may be to stand in
 /// for a rough take (see [`PluckBank::source`]): the next string up or down.
 const NEIGHBOUR_SEMITONES: f32 = 5.0;
@@ -1617,6 +1662,51 @@ pub fn ring_brightness(out: &[f32], rate: f32) -> f32 {
     10.0 * (top.max(1e-30) / middle.max(1e-30)).log10()
 }
 
+/// How many partials [`PluckBank::played_partials`] measures.
+pub const PLAYED_PARTIALS: usize = 8;
+/// The part of a note [`partial_levels`] measures (seconds after its attack): the ring,
+/// past the attack.
+const PARTIALS_WINDOW: (f32, f32) = (0.1, 0.6);
+
+/// The levels (dB, the loudest 0) of the first [`PLAYED_PARTIALS`] partials of `note`
+/// (from its attack, at `frequency`) over [`PARTIALS_WINDOW`], from its spectrum
+/// (Hann-windowed): each the strongest bin within 20 cents of its harmonic (a stiff
+/// string's partials lie a little sharp).
+pub fn partial_levels(note: &[f32], frequency: f32, rate: f32) -> [f32; PLAYED_PARTIALS] {
+    let at = |seconds: f32| (seconds * rate) as usize;
+    let window = note
+        .get(at(PARTIALS_WINDOW.0)..at(PARTIALS_WINDOW.1).min(note.len()))
+        .unwrap_or_default();
+    let size = window.len().max(2).next_power_of_two();
+    let fft = crate::fft::Fft::new(size);
+    let length = window.len().max(1) as f32;
+    let mut data: Vec<crate::fft::Complex> = (0..size)
+        .map(|index| {
+            let value = window.get(index).map_or(0.0, |x| {
+                x * (0.5 - 0.5 * (std::f32::consts::TAU * index as f32 / length).cos())
+            });
+            crate::fft::Complex::new(value, 0.0)
+        })
+        .collect();
+    fft.forward(&mut data);
+    let bin = |hz: f32| hz / rate * size as f32;
+    let mut levels = [0.0_f32; PLAYED_PARTIALS];
+    for (k, level) in levels.iter_mut().enumerate() {
+        let harmonic = frequency * (k as f32 + 1.0);
+        let low = bin(harmonic * (-20.0_f32 / 1200.0).exp2()).floor() as usize;
+        let high = (bin(harmonic * (20.0_f32 / 1200.0).exp2()).ceil() as usize).min(size / 2);
+        let power = data
+            .get(low..=high.max(low))
+            .unwrap_or_default()
+            .iter()
+            .map(|value| value.re * value.re + value.im * value.im)
+            .fold(0.0_f32, f32::max);
+        *level = 10.0 * power.max(1e-30).log10();
+    }
+    let top = levels.iter().copied().fold(f32::MIN, f32::max);
+    levels.map(|level| level - top)
+}
+
 /// How long after its attack a pluck's loudness is measured (seconds).
 const LOUDNESS_SECONDS: f32 = 0.3;
 /// How far a pluck is evened out to the set's loudness curve, at most (dB), against
@@ -1833,9 +1923,66 @@ mod dynamics_tests {
     #![allow(clippy::unwrap_used)]
 
     use super::{
-        AIM_TOLERANCE_DB, MAX_TONE_DB, PRE_SECONDS, PluckBank, PluckFile, PluckSet, TONE_WINDOW,
-        ring_brightness,
+        AIM_TOLERANCE_DB, MAX_TONE_DB, PLAYED_PARTIALS, PRE_SECONDS, PluckBank, PluckFile,
+        PluckSet, TONE_WINDOW, ring_brightness,
     };
+
+    /// Each acoustic take plays at its own note as it did when its set was cut
+    /// (`data/plucks/played.txt`, see [`PluckBank::played_partials`]): a take is cut by
+    /// dividing its recording by the string model's response, so a change of the string
+    /// model leaves the takes off their recordings until they are cut again. (2026-12-18:
+    /// cut before five changes of the model, the steel's fret-12 takes rang their 7th and 8th
+    /// partials up to 29 dB above the recording, and the A string sounded broken from fret 9
+    /// up.) The partials far down (below -40 dB) may move further.
+    #[test]
+    fn the_acoustic_takes_play_as_they_were_cut() {
+        let listed = include_str!("../data/plucks/played.txt");
+        let mut sets = 0;
+        for set in PluckSet::ALL {
+            let name = set.file_name().trim_end_matches(".gspk");
+            let rows: Vec<Vec<f32>> = listed
+                .lines()
+                .filter(|line| line.split_whitespace().next() == Some(name))
+                .map(|line| {
+                    line.split_whitespace()
+                        .skip(1)
+                        .map(|value| value.parse().unwrap())
+                        .collect()
+                })
+                .collect();
+            if rows.is_empty() {
+                continue;
+            }
+            sets += 1;
+            let bank = PluckBank::load(set, 48_000).unwrap();
+            let played = bank.played_partials(set.instrument().strings(), 48_000);
+            assert_eq!(played.len(), rows.len(), "{set:?}: takes listed");
+            for (open, fret, velocity, levels) in played {
+                let row = rows
+                    .iter()
+                    .find(|row| {
+                        row.len() == 3 + PLAYED_PARTIALS
+                            && (row[0] - open).abs() < 0.01
+                            && row[1] == f32::from(fret)
+                            && (row[2] - velocity).abs() < 0.01
+                    })
+                    .unwrap_or_else(|| {
+                        panic!("{set:?} {open} Hz fret {fret} at {velocity}: not listed")
+                    });
+                for (k, (now, cut)) in levels.iter().zip(&row[3..]).enumerate() {
+                    let tolerance = if cut.min(*now) < -40.0 { 6.0 } else { 2.0 };
+                    assert!(
+                        (now - cut).abs() < tolerance,
+                        "{set:?} {open} Hz fret {fret} at {velocity}: partial {} plays at {now:.1} dB, \
+                         {cut:.1} dB as cut; has the string model changed? Then cut the acoustic \
+                         sets again (examples/plucks.rs) and listen",
+                        k + 1
+                    );
+                }
+            }
+        }
+        assert_eq!(sets, 4, "the four acoustic sets are listed");
+    }
 
     /// Each dynamic from mp to ff is louder than the one below it, by a step a listener
     /// takes for one dynamic, on every string of every set (2026-11-29: f played softer
@@ -2032,10 +2179,12 @@ mod dynamics_tests {
                 // Rattled as they were picked (see `PluckBank::mark_rattles`).
                 "SteelPick 82 Hz fret 12 at 0.87",
                 "SteelPick 196 Hz fret 12 at 0.62",
+                "SteelPick 330 Hz fret 0 at 0.87",
                 "SteelPick 330 Hz fret 5 at 0.62",
                 "NylonFinger 82 Hz fret 12 at 0.62",
                 "NylonFinger 110 Hz fret 5 at 0.62",
                 "NylonFinger 196 Hz fret 5 at 0.62",
+                "NylonFinger 247 Hz fret 5 at 0.87",
                 "NylonFinger 330 Hz fret 0 at 0.62",
             ]
         );
