@@ -50,7 +50,7 @@ pub const NEUTRAL_TONE: f32 = 12_000.0;
 pub const NEUTRAL_RESONANCE: f32 = 0.5;
 
 const MAGIC: &[u8; 4] = b"GSPK";
-const VERSION: u16 = 3;
+const VERSION: u16 = 4;
 
 /// The recorded pluck sets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -193,6 +193,15 @@ pub struct RecordedPluck {
     pub rough: bool,
     /// Its set's loop top, Hz ([`PluckFile::loop_top`]).
     pub loop_top: f32,
+    /// How bright its recording rang ([`PluckEntry::recorded_brightness`]).
+    pub recorded_brightness: Option<f32>,
+    /// The brightness playback evens it to at its own fret (dB, as
+    /// [`RecordedPluck::brightness`]; see [`PluckBank::tone`]): its own, brought to within
+    /// [`AIM_TOLERANCE_DB`] of how bright it rang in its recording, by as much as its set's
+    /// takes ring brighter on the string than they were recorded (the median: the set's
+    /// own colour on the string model stays). As its own where its recording was not
+    /// measured.
+    pub aim: f32,
 }
 
 /// One pluck of a set, as the file keeps it (at its own rates).
@@ -206,6 +215,12 @@ pub struct PluckEntry {
     /// [`PluckFile::direct_rate`].
     pub excitation: Vec<f32>,
     pub direct: Vec<f32>,
+    /// How bright the note rang in its recording, measured as [`ring_brightness`] measures
+    /// it on a string (dB; `None` in a file of version 3 or before). Played on the string
+    /// model, a take may ring far brighter than it was recorded (2026-12-18: the steel's
+    /// G string at fret 12, mf, 11 dB, heard as a buzz on a B string at frets 14 and 15);
+    /// playback evens it to this (see [`PluckBank::tone`]).
+    pub recorded_brightness: Option<f32>,
 }
 
 /// One string of a set: its open pitch and its plucks.
@@ -245,6 +260,7 @@ impl PluckFile {
                 out.extend_from_slice(&entry.velocity.to_le_bytes());
                 encode_samples(&mut out, &entry.excitation);
                 encode_samples(&mut out, &entry.direct);
+                out.extend_from_slice(&entry.recorded_brightness.unwrap_or(f32::NAN).to_le_bytes());
             }
         }
         out
@@ -278,11 +294,19 @@ impl PluckFile {
                 let velocity = reader.f32()?;
                 let excitation = reader.snippet(version >= 3)?;
                 let direct = reader.snippet(version >= 3)?;
+                // Not measured: NaN.
+                let recorded_brightness = if version >= 4 {
+                    let bytes = reader.take(4)?.try_into().ok()?;
+                    Some(f32::from_le_bytes(bytes)).filter(|value| value.is_finite())
+                } else {
+                    None
+                };
                 entries.push(PluckEntry {
                     fret,
                     velocity,
                     excitation,
                     direct,
+                    recorded_brightness,
                 });
             }
             strings.push(PluckString { open, entries });
@@ -679,7 +703,7 @@ impl PluckBank {
             out
         };
         let attack = (PRE_SECONDS * rate) as usize;
-        let brightness_of = |out: &[f32]| tone_brightness(out, rate);
+        let brightness_of = |out: &[f32]| ring_brightness(out, rate);
         let played = |pluck: &RecordedPluck, open: f32, frequency: f32, speed: f32, tone: f32| {
             brightness_of(&render(pluck, open, frequency, speed, tone))
         };
@@ -743,6 +767,39 @@ impl PluckBank {
                 pluck.rough = pluck.roughness > median + ROUGH_DB;
             }
         }
+        self.aim_at_recordings();
+    }
+
+    /// Sets each take's [`RecordedPluck::aim`]. Played on the string model, the steel's
+    /// pick takes rang from 31 dB darker to 24 dB brighter than they were recorded, 11 dB
+    /// apart between the middle half of them (2026-12-18: the G string's fret-12 mf take
+    /// 9 dB brighter than the set's, heard as a buzz on a B string at frets 14 and 15);
+    /// the nylon's finger takes within 2.3 dB.
+    fn aim_at_recordings(&mut self) {
+        let mut offsets: Vec<f32> = self
+            .strings
+            .iter()
+            .flat_map(|string| &string.entries)
+            .filter(|(_, _, pluck)| !pluck.rough)
+            .filter_map(|(_, _, pluck)| Some(pluck.brightness - pluck.recorded_brightness?))
+            .collect();
+        offsets.sort_by(f32::total_cmp);
+        let offset = offsets.get(offsets.len() / 2).copied();
+        for (_, _, pluck) in self
+            .strings
+            .iter_mut()
+            .flat_map(|string| &mut string.entries)
+        {
+            pluck.aim = match (pluck.recorded_brightness, offset) {
+                (Some(recorded), Some(offset)) => {
+                    let heard = recorded + offset;
+                    pluck
+                        .brightness
+                        .clamp(heard - AIM_TOLERANCE_DB, heard + AIM_TOLERANCE_DB)
+                }
+                _ => pluck.brightness,
+            };
+        }
     }
 
     /// The tone (dB above [`crate::TONE_CORNER`], [`crate::PluckColour::tone`]) that brings
@@ -754,7 +811,8 @@ impl PluckBank {
     /// rose by about 1 dB a fret between (2026-12-02, after a riff's high E at fret 3
     /// was heard harsh on every model). The brightness wanted runs in a
     /// straight line between the takes on either side of the fret (the same strength's),
-    /// so every recorded fret keeps its own sound and the frets between move evenly.
+    /// each at its [`RecordedPluck::aim`], so every recorded fret keeps its own sound as it
+    /// was recorded and the frets between move evenly.
     pub fn tone(&self, fret: u8, velocity: f32, pluck: &RecordedPluck, speed: f32) -> f32 {
         let Some(string) = self.strings.iter().find(|string| {
             string
@@ -783,7 +841,7 @@ impl PluckBank {
                 .filter(|(entry_fret, ..)| *entry_fret == at)
                 .min_by(|a, b| (a.1 - velocity).abs().total_cmp(&(b.1 - velocity).abs()))
                 .filter(|(_, _, each)| !each.rough)
-                .map(|(_, _, each)| each.brightness)
+                .map(|(_, _, each)| each.aim)
         };
         let take = anchor;
         let frets = string
@@ -903,6 +961,8 @@ impl PluckBank {
                                 tone_reach: 1.0,
                                 rough: false,
                                 loop_top: file.loop_top,
+                                recorded_brightness: entry.recorded_brightness,
+                                aim: 0.0,
                             },
                         )
                     })
@@ -1368,15 +1428,21 @@ fn roughness(samples: &[f32], partials: &[f32], frequency: f32, rate: f32) -> f3
 
 /// The tone a take is played with to see how much of it the brightness measured shows (dB).
 const TONE_PROBE_DB: f32 = 6.0;
-/// The most a take's tone is evened along the fretboard (dB either way).
-const MAX_TONE_DB: f32 = 12.0;
+/// How far a take may ring from its recording's brightness (with its set's colour on the
+/// string, see [`RecordedPluck::aim`]) before it is evened to it (dB either way): the
+/// nylon's finger takes, cut alike, lie within about this of theirs.
+const AIM_TOLERANCE_DB: f32 = 2.0;
+/// The most a take's tone is evened along the fretboard (dB either way). At 12 the
+/// steel's D-string fret-5 take, played a fret up, stayed 10 dB brighter than the frets
+/// around it once evened to its recording (2026-12-18).
+const MAX_TONE_DB: f32 = 18.0;
 
 /// The brightness of a pluck rendered from its start (its attack [`PRE_SECONDS`] in) over
 /// [`TONE_WINDOW`]: its top (from [`crate::TONE_CORNER`] to 6 kHz, where a borrowed take's ring was heard
 /// harsh) against its middle (0.2-1.5 kHz), dB, from the spectrum of the window
 /// (Hann-windowed): the middle stands up to 60 dB over the top, more than band filters
 /// keep apart (their leak hid the top, 2026-12-02).
-fn tone_brightness(out: &[f32], rate: f32) -> f32 {
+pub fn ring_brightness(out: &[f32], rate: f32) -> f32 {
     let at = |seconds: f32| ((PRE_SECONDS + seconds) * rate) as usize;
     let window = out
         .get(at(TONE_WINDOW.0)..at(TONE_WINDOW.1))
@@ -1442,6 +1508,7 @@ mod tests {
             velocity,
             excitation: vec![value; 4],
             direct: vec![-value; 8],
+            recorded_brightness: Some(value - 20.0),
         }
     }
 
@@ -1473,6 +1540,12 @@ mod tests {
         assert_eq!((first.fret, first.velocity), (12, 0.6));
         assert!((first.excitation[0] - 0.3).abs() < 1e-4);
         assert!((first.direct[7] + 0.3).abs() < 1e-4);
+        assert_eq!(first.recorded_brightness, Some(0.3 - 20.0));
+        // A take whose recording was not measured reads back so.
+        let mut unmeasured = file.clone();
+        unmeasured.strings[1].entries[0].recorded_brightness = None;
+        let back = PluckFile::decode(&unmeasured.encode()).unwrap();
+        assert_eq!(back.strings[1].entries[0].recorded_brightness, None);
         assert!(PluckFile::decode(b"GSPK").is_none());
         assert!(PluckFile::decode(&[]).is_none());
         let mut truncated = file.encode();
@@ -1617,7 +1690,10 @@ mod tests {
 mod dynamics_tests {
     #![allow(clippy::unwrap_used)]
 
-    use super::{PRE_SECONDS, PluckBank, PluckFile, PluckSet, TONE_WINDOW, tone_brightness};
+    use super::{
+        AIM_TOLERANCE_DB, MAX_TONE_DB, PRE_SECONDS, PluckBank, PluckFile, PluckSet, TONE_WINDOW,
+        ring_brightness,
+    };
 
     /// Each dynamic from mp to ff is louder than the one below it, by a step a listener
     /// takes for one dynamic, on every string of every set (2026-11-29: f played softer
@@ -1710,7 +1786,7 @@ mod dynamics_tests {
                         for block in out.chunks_mut(64) {
                             voice.render(block);
                         }
-                        tone_brightness(&out, rate)
+                        ring_brightness(&out, rate)
                     })
                     .collect();
                 (open, values)
@@ -1815,5 +1891,70 @@ mod dynamics_tests {
                 "NylonFinger 330 Hz fret 0 at 0.62",
             ]
         );
+    }
+
+    /// Played at its own fret, each take of the acoustics' sets rings as bright as it
+    /// was recorded, by as much as its set's takes ring brighter on the string than they
+    /// were recorded (2026-12-18: the steel's G string at fret 12, mf, rang 9 dB above
+    /// that, heard as a buzz on a B string at frets 14 and 15).
+    #[test]
+    fn a_take_rings_as_bright_as_it_was_recorded() {
+        let rate = 48_000.0_f32;
+        for set in [
+            PluckSet::SteelPick,
+            PluckSet::SteelFinger,
+            PluckSet::NylonPick,
+            PluckSet::NylonFinger,
+        ] {
+            let model = set.instrument().strings();
+            let bank = PluckBank::load(set, 48_000).unwrap();
+            let heard = |open: f32, fret: u8, velocity: f32| {
+                let (pluck, _, speed) = bank.choose(open, fret, velocity).unwrap();
+                let tone = bank.tone(fret, velocity, pluck, speed);
+                let mut voice = crate::StringVoice::new(rate, 25.0, model);
+                voice.set_open(open);
+                let colour = crate::PluckColour {
+                    tone,
+                    ..crate::PluckColour::default()
+                };
+                let frequency = open * (f32::from(fret) / 12.0).exp2();
+                voice.pluck_recorded_onset(frequency, 1.0, speed, pluck, colour);
+                let mut out = vec![0.0_f32; ((PRE_SECONDS + TONE_WINDOW.1) * rate) as usize];
+                for block in out.chunks_mut(64) {
+                    voice.render(block);
+                }
+                (ring_brightness(&out, rate), tone)
+            };
+            let mut offsets = Vec::new();
+            for string in &bank.strings {
+                for (fret, velocity, pluck) in &string.entries {
+                    if pluck.rough {
+                        continue;
+                    }
+                    let recorded = pluck.recorded_brightness.unwrap();
+                    let (played, tone) = heard(string.open, *fret, *velocity);
+                    // A take recorded darker than the tone can bring it is evened as far
+                    // as it goes (the steel's A string at fret 12, soft, 24 dB darker in its
+                    // recording than on the string).
+                    if tone.abs() < MAX_TONE_DB - 0.01 {
+                        offsets.push((played - recorded, string.open, *fret, *velocity));
+                    }
+                }
+            }
+            let mut sorted: Vec<f32> = offsets.iter().map(|(off, ..)| *off).collect();
+            sorted.sort_by(f32::total_cmp);
+            let median = sorted[sorted.len() / 2];
+            let far: Vec<String> = offsets
+                .iter()
+                .filter(|(off, ..)| (off - median).abs() > AIM_TOLERANCE_DB + 1.0)
+                .map(|(off, open, fret, velocity)| {
+                    format!(
+                        "{open} Hz fret {fret} at {velocity}: {:+.1} dB",
+                        off - median
+                    )
+                })
+                .collect();
+            assert!(far.is_empty(), "{set:?} from their recordings: {far:#?}");
+        }
     }
 }

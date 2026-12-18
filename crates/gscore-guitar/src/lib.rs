@@ -68,7 +68,7 @@ pub use phaser::PhaserKnobs;
 pub use pickup::{Pickup, positions as pickup_positions};
 pub use plucks::{
     LOOP_TOP, NEUTRAL_LOW_CUT, NEUTRAL_RESONANCE, NEUTRAL_TONE, PRE_SECONDS, PluckBank, PluckEntry,
-    PluckFile, PluckSet, PluckString, RecordedPluck, resample,
+    PluckFile, PluckSet, PluckString, RecordedPluck, resample, ring_brightness,
 };
 pub use reverb::{BUILT_IN_ROOM, built_in_room};
 pub use string::{

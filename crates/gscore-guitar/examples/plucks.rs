@@ -10,6 +10,11 @@
 //! comma-separated list of set names (`electric-palm-light,electric-palm-heavy`), writes
 //! only those; the others stay as they are.
 //!
+//! With `--brightness` first, the acoustic sets in `OUT` are not cut again: each take only gets
+//! the brightness its note rang with in the recording
+//! ([`PluckEntry::recorded_brightness`]), and its samples stay as they are. It prints each
+//! take's brightness as recorded and as played on the string model.
+//!
 //! A palm-mute set ([`PluckSet::palm_weight`]) is cut from a string muted as hard as its
 //! takes were and keeps [`PALM_DIRECT_KEEP`] of its real attack: a chug is mostly over
 //! by then, so it plays as recorded. It is scaled as its ringing set
@@ -51,8 +56,8 @@ use stats_alloc as _;
 use std::path::{Path, PathBuf};
 
 use gscore_guitar::{
-    Attack, GuitarModel, LOOP_TOP, PRE_SECONDS, Pluck, PluckEntry, PluckFile, PluckSet,
-    PluckString, StringModel, StringVoice, resample,
+    Attack, GuitarModel, LOOP_TOP, PRE_SECONDS, Pluck, PluckBank, PluckEntry, PluckFile, PluckSet,
+    PluckString, StringModel, StringVoice, resample, ring_brightness,
 };
 
 const RATE: u32 = 48_000;
@@ -658,7 +663,7 @@ fn reference_gain(model: StringModel, strings: &[PluckString], top: f32) -> f32 
         loop_top: top,
         strings: strings.to_vec(),
     };
-    let bank = gscore_guitar::PluckBank::from_file(&file, RATE).unwrap();
+    let bank = PluckBank::from_file(&file, RATE).unwrap();
     let (pluck, amplitude, speed) = bank.choose(REFERENCE, 0, REFERENCE_VELOCITY).unwrap();
     let window = |out: &[f32], offset: usize| {
         let from = offset + (REFERENCE_FROM * RATE_F) as usize;
@@ -706,8 +711,111 @@ fn preset(set: PluckSet) -> StringModel {
     }
 }
 
+/// The first sample of `audio` above 5 % of the note's peak (the note about `at` seconds
+/// in) and above the noise before it.
+fn onset_of(audio: &[f32], at: f32) -> usize {
+    let from = ((at - 0.1) * RATE_F) as usize;
+    let loudest = |part: &[f32]| part.iter().fold(0.0_f32, |m, v| m.max(v.abs()));
+    let peak = loudest(&audio[from..from + 24_000]);
+    // Above the noise too: the acoustic's pickup is 15 dB noisier than the
+    // electric's DI, and a soft note's 5 % lies within its noise.
+    let noise = loudest(&audio[from - 4_800..from]);
+    from + audio[from..]
+        .iter()
+        .position(|v| v.abs() > (0.05 * peak).max(2.0 * noise))
+        .unwrap()
+}
+
+/// How bright the note at `onset` rang in `audio`, as playback measures a take on the
+/// string ([`ring_brightness`]): lined up as playback lines a take up, on the first point
+/// where its sound reaches a fifth of its peak (its largest swing within a millisecond, in
+/// the 80 ms from 10 ms before the onset found).
+fn recorded_brightness(audio: &[f32], onset: usize) -> f32 {
+    let smooth = 48;
+    let from = onset - (0.010 * RATE_F) as usize;
+    let until = onset + (0.080 * RATE_F) as usize;
+    let envelope: Vec<f32> = (from..until)
+        .map(|at| {
+            audio[at..at + smooth]
+                .iter()
+                .fold(0.0_f32, |m, v| m.max(v.abs()))
+        })
+        .collect();
+    let peak = envelope.iter().fold(0.0_f32, |m, v| m.max(*v));
+    let attack = from + envelope.iter().position(|v| *v >= 0.2 * peak).unwrap_or(0);
+    let pre = (PRE_SECONDS * RATE_F) as usize;
+    ring_brightness(&audio[attack - pre..attack + RATE as usize], RATE_F)
+}
+
+/// Whether `set`'s takes keep how bright they rang in their recordings: the acoustics',
+/// whose loop part is the recording's own up to 6 kHz ([`loop_top`]), so the string rings
+/// what was recorded there. The electric's and the bass's highs are the string model's
+/// (their loop part ends at [`LOOP_TOP`]): their tones were set on it.
+fn measures_brightness(set: PluckSet) -> bool {
+    retunes(set)
+}
+
+/// Gives each take of the sets in `out` the brightness its note rang with in its recording,
+/// leaving its samples as they are, and prints it beside how bright the take plays.
+fn measure_brightness(notes: &[Note], out: &Path, wanted: impl Fn(PluckSet) -> bool) {
+    let mut cache: Vec<(PathBuf, Vec<f32>)> = Vec::new();
+    for set in PluckSet::ALL
+        .into_iter()
+        .filter(|set| wanted(*set) && measures_brightness(*set))
+    {
+        let path = out.join(set.file_name());
+        let mut file = PluckFile::decode(&std::fs::read(&path).unwrap()).unwrap();
+        let mut bank = PluckBank::from_file(&file, RATE).unwrap();
+        bank.measure_loudness(preset(set), RATE);
+        for note in notes.iter().filter(|note| note.set == set) {
+            if !cache.iter().any(|(path, _)| *path == note.recording) {
+                cache.push((note.recording.clone(), read_wav(&note.recording)));
+            }
+            let audio = &cache
+                .iter()
+                .find(|(path, _)| *path == note.recording)
+                .unwrap()
+                .1;
+            let recorded = recorded_brightness(audio, onset_of(audio, note.at));
+            let entry = file
+                .strings
+                .iter_mut()
+                .find(|s| (s.open / note.open - 1.0).abs() < 0.01)
+                .and_then(|s| {
+                    s.entries
+                        .iter_mut()
+                        .find(|e| e.fret == note.fret && (e.velocity - note.velocity).abs() < 1e-3)
+                })
+                .unwrap_or_else(|| panic!("{set:?}: no take for {:?}", note.recording));
+            entry.recorded_brightness = Some(recorded);
+            let (pluck, _, speed) = bank.choose(note.open, note.fret, note.velocity).unwrap();
+            println!(
+                "{:?} {:>7.2} Hz fret {:>2} velocity {:.2}: recorded {:>6.1} dB, played {:>6.1} dB ({:+.1}){}",
+                set,
+                note.open,
+                note.fret,
+                note.velocity,
+                recorded,
+                pluck.brightness,
+                pluck.brightness - recorded,
+                if (speed - 1.0).abs() > 1e-3 || pluck.rough {
+                    " (rough: another take plays)"
+                } else {
+                    ""
+                }
+            );
+        }
+        std::fs::write(&path, file.encode()).unwrap();
+        println!("{set:?} -> {}", path.display());
+    }
+}
+
 fn main() {
-    let args: Vec<String> = std::env::args().collect();
+    let mut args: Vec<String> = std::env::args().collect();
+    let brightness_only = args.get(1).is_some_and(|arg| arg == "--brightness");
+    if brightness_only {
+        args.remove(1);
+    }
     let recordings = PathBuf::from(args.get(1).expect("the recordings folder"));
     let here = Path::new(env!("CARGO_MANIFEST_DIR")).join("data/plucks");
     let out = args.get(2).map_or_else(|| here.clone(), PathBuf::from);
@@ -716,6 +824,10 @@ fn main() {
         .map(|list| list.split(',').map(|name| set_of(name.trim())).collect());
     let wanted = |set: PluckSet| only.as_ref().is_none_or(|only| only.contains(&set));
     let notes = manifest(&here.join("manifest.txt"), &recordings);
+    if brightness_only {
+        measure_brightness(&notes, &out, wanted);
+        return;
+    }
     let pre = (PRE_SECONDS * RATE_F) as usize;
     let mut cache: Vec<(PathBuf, Vec<f32>)> = Vec::new();
     // Each set's scale, for the palm-mute sets that take their ringing set's.
@@ -742,17 +854,7 @@ fn main() {
                 .find(|(path, _)| *path == note.recording)
                 .unwrap()
                 .1;
-            let from = ((note.at - 0.1) * RATE_F) as usize;
-            let loudest = |part: &[f32]| part.iter().fold(0.0_f32, |m, v| m.max(v.abs()));
-            let peak = loudest(&audio[from..from + 24_000]);
-            // Above the noise too: the acoustic's pickup is 15 dB noisier than the
-            // electric's DI, and a soft note's 5 % lies within its noise.
-            let noise = loudest(&audio[from - 4_800..from]);
-            let onset = from
-                + audio[from..]
-                    .iter()
-                    .position(|v| v.abs() > (0.05 * peak).max(2.0 * noise))
-                    .unwrap();
+            let onset = onset_of(audio, note.at);
             let start = onset - pre;
             let segment = &audio[start..start + N];
             let nominal = note.open * (f32::from(note.fret) / 12.0).exp2();
@@ -831,6 +933,8 @@ fn main() {
                 velocity: note.velocity,
                 excitation: e,
                 direct: d,
+                recorded_brightness: measures_brightness(set)
+                    .then(|| recorded_brightness(audio, onset)),
             };
             match strings
                 .iter_mut()

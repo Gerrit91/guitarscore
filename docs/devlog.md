@@ -11542,3 +11542,23 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
 - The Settings and Share Link sheets reach the screen's bottom like the Sound chain's,
   the floating drawer over them and their content kept above it (they stopped above the
   drawer, the score showing below, and read as windows). `practice_window_sheet` is gone.
+
+## 2026-12-18: acoustic takes ring as bright as they were recorded
+
+- A steel melody on a B string tuned to G# buzzed at frets 14 and 15: the note borrows the
+  steel pick set's G-string fret-12 mf take, which rang 9 dB brighter on the string model
+  than in its recording (the set's takes strayed from 31 dB darker to 24 dB brighter, the
+  middle half 11 dB apart; the nylon's finger takes within 2.3 dB).
+- Pluck files are version 4: each take keeps how bright its note rang in the recording
+  (`PluckEntry::recorded_brightness`, measured as playback measures a take on the string,
+  `ring_brightness`). The acoustic sets got it with `plucks --brightness`, which measures
+  without cutting again (every take's samples unchanged, checked); the electric and bass
+  sets stay version 3 (their highs are the string model's).
+- `PluckBank::tone` evens each take to its `aim`: its own brightness brought to within
+  2 dB of its recording's plus its set's median offset (the set's colour on the string
+  stays). The tone's limit is 18 dB (was 12: the D string's fret-5 take a fret up stayed
+  10 dB over its neighbours). The note heard rings 5 dB darker above 2 kHz.
+- Tests: `a_take_rings_as_bright_as_it_was_recorded`, `a_set_reads_back_as_written`.
+- Not changed: the takes still differ between strings as recorded (the steel's G takes at
+  fret 12 about 24 dB brighter than its B takes). A buzz rule from the recordings (a take
+  that brightens as it rings) also caught open strings and was dropped.
