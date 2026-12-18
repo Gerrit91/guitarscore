@@ -3,7 +3,7 @@
 Known shortfalls of the current state, most important first. Rewritten 2026-11-06 after
 the v0.1.0 release, sound section updated 2026-11-13 for v0.2.0 (items 2, 4, the
 benchmark and the browser's crashes and updates again later that day); the history behind each item is in `docs/devlog.md`. Planned work is
-in AGENTS.md section 9.
+in `docs/milestones/README.md`.
 
 ## Sound and playback
 

@@ -1,6 +1,6 @@
 # Milestones
 
-One file per milestone; the list with each one's status is `AGENTS.md` section 9.
+One file per milestone; the list with each one's status is below.
 
 - `mNN-<topic>.md` is the milestone itself: status (a rough percentage until the
   maintainer calls it done), what is missing as check boxes, then the goal, steps,
@@ -15,6 +15,50 @@ One file per milestone; the list with each one's status is `AGENTS.md` section 9
   (`docs/play-along.md`, `docs/automation.md`, `docs/usage.md`, `docs/web.md`), stay in
   `docs/`.
 
-When a milestone changes status, update its file and its row in `AGENTS.md` section 9.
-A new milestone gets a file here and a row there; the text goes in the file, not in
+When a milestone changes status, update its file and its row below.
+A new milestone gets a file here and a row below; the text goes in the file, not in
 `AGENTS.md`.
+
+## Status
+
+Headless editing and saving came before the UI (maintainer decision, 2026-11-01): features
+are built and tested through the command layer and the CLI first, and the UI drives the
+same commands. Every milestone's status was reviewed with the maintainer on
+2026-12-15/16; percentages are rough until the maintainer calls a milestone done. This
+table was `AGENTS.md` section 9 until 2026-12-18.
+
+| Milestone | Status | File |
+|---|---|---|
+| M0 Foundation | done 2026-11-01 | `m00-foundation.md` |
+| M1 Song model | done 2026-11-01 | `m01-model.md` |
+| M2 Import | done 2026-11-01 | `m02-import.md` |
+| M3 Safe save | done 2026-11-01 | `m03-save.md` |
+| M4 Commands with undo | done 2026-11-01 | `m04-commands.md` |
+| M5 Headless layout | done 2026-11-01 | `m05-layout.md` |
+| M6 The app | done 2026-11-01 | `m06-app.md` |
+| M7 MIDI output | done 2026-11-01 | `m07-midi.md` |
+| M8 Keyboard editing | done 2026-11-01 | `m08-keyboard-editing.md` |
+| M9 Internal synthesizer | done 2026-11-02 | `m09-synth.md` |
+| M10 Performance budgets | done 2026-11-02 | `m10-performance.md` |
+| M11 Recovery | done 2026-11-02 | `m11-recovery.md` |
+| M12 App shell and settings | done 2026-11-02 | `m12-app-shell.md` |
+| M13 Track and song grid, mixer | done 2026-11-02 | `m13-grid-mixer.md` |
+| M14 Edit palette | done 2026-11-02 | `m14-edit-palette.md` |
+| M15 Track panel | done 2026-11-02 | `m15-track-panel.md` |
+| M16 App design | done 2026-11-03 | `m16-app-design.md` |
+| M17 Layout polish | done 2026-11-05 | `m17-layout-polish.md` |
+| M18 Playback | ~95 % | `m18-playback.md` |
+| M19 SoundFonts | done 2026-12-15 | `m19-soundfonts.md` |
+| M20 Release | ~95 % (v0.1.0 2026-11-06) | `m20-release.md` |
+| M21 Pages, multi-track scores, print | ~80 % | `m21-pages.md` |
+| M22 Modelled guitar sound | done 2026-12-15 | `m22-modelled-sound.md` |
+| M23 Step entry and MIDI input | ~90 % | `m23-step-entry.md` |
+| M24 Plugin hosting | done 2026-12-16 | `m24-plugins.md` |
+| M25 Practice on phones and tablets | ~90 % | `m25-practice-mobile.md` |
+| M26 craft-libs, automation channel | done 2026-12-03 (~98 %) | `m26-craft-libs-automation.md` |
+| M27 Play along with a recording or video | done 2026-12-16 | `m27-play-along.md` |
+| M28 Real audio input | proposed, 0 % | `m28-audio-input.md` |
+| M29 Diff and merge tabs in version control | step 1 done 2026-12-16; steps 2–3 planned | `m29-tab-diff.md` |
+| M30 Sound automation (numbered after it was built) | ~90 % | `m30-sound-automation.md` |
+
+Ideas without a milestone: `docs/milestones/backlog.md`.

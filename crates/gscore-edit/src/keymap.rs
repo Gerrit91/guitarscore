@@ -37,7 +37,7 @@ use crate::action::{ACTIONS, Action, ActionId, Letter};
 /// The step-entry context: its bindings only work, and win, while step entry is on.
 pub const STEP_ENTRY: &str = "StepEntry";
 
-/// The built-in keymap, one binding per line. Keys are the project's (AGENTS.md section 7);
+/// The built-in keymap, one binding per line. Keys are the project's (`docs/workflow.md`);
 /// actions without a key there stay unbound.
 pub const DEFAULT_KEYMAP: &str = "\
 # GuitarScore's built-in keymap: one binding per line, `<chord> = <action id>`.
@@ -100,7 +100,7 @@ Shift+9 = enter_fret
 Insert = insert_beat
 # Guitar Pro's Edit Section: the title and colour of the section the bar starts.
 Shift+Insert = edit_section
-# Guitar Pro also has Ctrl+Shift+Insert, but ours is Paste Around (AGENTS.md section 7).
+# Guitar Pro also has Ctrl+Shift+Insert, but ours is Paste Around (`docs/workflow.md`).
 Cmd+Alt+N = add_track
 Delete = delete
 Cmd+Insert = insert_measure
