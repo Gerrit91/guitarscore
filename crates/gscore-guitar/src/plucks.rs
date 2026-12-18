@@ -509,6 +509,15 @@ pub struct PluckBank {
     /// A palm-mute set (see [`PluckSet::palm_weight`]): its takes are measured, and play,
     /// on a palm-muted string.
     palm: bool,
+    /// The fret whose takes play every note of a string (each strength its own), moved to
+    /// the note's pitch, instead of the take of the nearest recorded fret: the acoustics'
+    /// ([`HOME_FRET`]). Two recordings of one string differ where the pick sat on it (the
+    /// pick stays put, the string shortens: at fret 12 the dull partials lie an octave
+    /// lower in the series than at fret 5), so the take changing at fret 9 sounded like
+    /// another guitar (2026-12-18, the steel's A string). One take per string keeps a
+    /// string, and a chord across the strings, alike up the neck. `None`: the nearest
+    /// fret's take (the electric's and the bass's).
+    home: Option<u8>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -530,6 +539,12 @@ impl PluckBank {
     /// embedded set (the pluck tool, on a set it has just cut).
     pub fn load_from(file: &PluckFile, set: PluckSet, sample_rate: u32) -> Option<PluckBank> {
         let mut bank = PluckBank::from_file(file, sample_rate)?;
+        if matches!(
+            set.instrument(),
+            crate::GuitarModel::Steel | crate::GuitarModel::Nylon
+        ) {
+            bank.home = Some(HOME_FRET);
+        }
         let mut model = set.instrument().strings();
         if let Some(weight) = set.palm_weight() {
             model.palm_mute = weight;
@@ -731,6 +746,7 @@ impl PluckBank {
     /// the loading, never on the audio thread.
     fn measure_tone(&mut self, model: crate::StringModel, sample_rate: u32) {
         let rate = sample_rate as f32;
+        let whole_neck = self.home.is_some();
         let length = ((PRE_SECONDS + TONE_WINDOW.1.max(ROUGH_LONGEST)) * rate) as usize;
         let render = |pluck: &RecordedPluck, open: f32, frequency: f32, speed: f32, tone: f32| {
             let mut voice = crate::StringVoice::new(rate, 25.0, model);
@@ -780,11 +796,6 @@ impl PluckBank {
                     frequency,
                     rate,
                 );
-                let own = pluck.brightness;
-                pluck.brightening = TONE_SHIFTS.map(|semitones| {
-                    let speed = (semitones / 12.0).exp2();
-                    played(pluck, open, frequency * speed, speed, 0.0) - own
-                });
                 let lifted = played(pluck, open, frequency, 1.0, -TONE_PROBE_DB);
                 let reach = (pluck.brightness - lifted) / TONE_PROBE_DB;
                 pluck.tone_reach = if reach.is_finite() {
@@ -813,6 +824,41 @@ impl PluckBank {
         }
         self.mark_rattles();
         self.aim_at_recordings();
+        // How the takes that play move in brightness sped up and slowed down, once the
+        // rough ones are known: a set playing one take per string ([`PluckBank::home`])
+        // plays few of its takes, moved anywhere along the neck; a set playing the nearest
+        // fret's take plays each moved at most 5 semitones (where its own string's next take
+        // is farther, that is rough). What is never played is not measured (each shift a
+        // render of every take: most of the set's loading).
+        let mut playing: Vec<(usize, u8)> = Vec::new();
+        for (index, string) in self.strings.iter().enumerate() {
+            for (at, velocity, _) in &string.entries {
+                let fret = match self.home {
+                    Some(home) => Self::take_for(string, home, *velocity).map(|(fret, ..)| fret),
+                    None => Some(*at),
+                };
+                if let Some(fret) = fret.filter(|fret| !playing.contains(&(index, *fret))) {
+                    playing.push((index, fret));
+                }
+            }
+        }
+        for (index, string) in self.strings.iter_mut().enumerate() {
+            let open = string.open;
+            for (fret, _, pluck) in &mut string.entries {
+                if !playing.contains(&(index, *fret)) {
+                    continue;
+                }
+                let frequency = open * (f32::from(*fret) / 12.0).exp2();
+                let own = pluck.brightness;
+                pluck.brightening = TONE_SHIFTS.map(|semitones| {
+                    if !whole_neck && semitones.abs() > NEAREST_SHIFTS {
+                        return f32::NAN;
+                    }
+                    let speed = (semitones / 12.0).exp2();
+                    played(pluck, open, frequency * speed, speed, 0.0) - own
+                });
+            }
+        }
     }
 
     /// Marks rough each take whose attack's top ([`RecordedPluck::attack_top`]) stands more
@@ -1091,11 +1137,13 @@ impl PluckBank {
             medians: Vec::new(),
             median_top: 0.0,
             palm: false,
+            home: None,
         })
     }
 
     /// The pluck for a note on the string whose open pitch is `open` (Hz), at `fret`,
-    /// played at `velocity` (0 to 1): the nearest string, fret and strength the set has,
+    /// played at `velocity` (0 to 1): the nearest string, fret (the acoustics': the
+    /// string's [`PluckBank::home`] fret, whatever the note's) and strength the set has,
     /// the amplitude that scales it to the note's strength, and the speed that brings it
     /// from the note it was recorded on to this one (see
     /// [`crate::StringVoice::pluck_recorded_at`]).
@@ -1111,7 +1159,9 @@ impl PluckBank {
             0.0
         };
         let (string, on_string) = self.source(open, fret, velocity)?;
-        let (nearest_fret, recorded_velocity, pluck) = Self::take_for(string, on_string, velocity)?;
+        let home = self.home.unwrap_or(on_string);
+        let (nearest_fret, recorded_velocity, pluck) = Self::take_for(string, home, velocity)?;
+
         let semitones = f32::from(fret) - f32::from(nearest_fret);
         let speed = open / string.open * (semitones / 12.0).exp2();
         Some((
@@ -1161,7 +1211,8 @@ impl PluckBank {
 
     /// The set's string whose takes play a note at `fret` on a string open at `open` Hz
     /// played at `velocity`, and the fret on it of the note's pitch: the string nearest
-    /// by open pitch; but where its take for the note is rough, the neighbouring string
+    /// by open pitch (always, where the set plays one take per string, [`PluckBank::home`]);
+    /// but where its take for the note is rough, the neighbouring string
     /// (within [`NEIGHBOUR_SEMITONES`]) when a clean take of the note's strength lies
     /// nearer the note there than on its own string (2026-12-18: a string tuned to G#
     /// took the steel's G-string fret-12 mf take for its frets 12-15, which rattled as
@@ -1170,6 +1221,9 @@ impl PluckBank {
     fn source(&self, open: f32, fret: u8, velocity: f32) -> Option<(&BankString, u8)> {
         let string = self.nearest_string(open)?;
         let on_string = Self::fret_on(string, open, fret);
+        if self.home.is_some() {
+            return Some((string, on_string));
+        }
         let regular = Self::nearest_frets(string, on_string)
             .next()
             .and_then(|at| Self::strength_at(string, at, velocity, false));
@@ -1404,7 +1458,10 @@ const TONE_WINDOW: (f32, f32) = (0.03, 0.10);
 /// steel's A-string fret-12 take at -2 by about 10 dB, and its fret 10 rang that much
 /// brighter than frets 9 and 11 (2026-12-02, after the stretch tuning moved the note 2
 /// cents).
-pub(crate) const TONE_SHIFTS: [f32; 10] = [-5.0, -4.0, -3.0, -2.0, -1.0, 1.0, 2.0, 3.0, 4.0, 5.0];
+pub(crate) const TONE_SHIFTS: [f32; 22] = [
+    -7.0, -6.0, -5.0, -4.0, -3.0, -2.0, -1.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0,
+    11.0, 12.0, 13.0, 14.0, 15.0,
+];
 
 /// How much brighter than at its own speed a take rings `shifted` semitones faster, from
 /// its measured `brightening` (0 at its own speed, straight between the shifts measured,
@@ -1417,6 +1474,7 @@ fn brightening_at(brightening: &[f32; TONE_SHIFTS.len()], shifted: f32) -> f32 {
         .iter()
         .copied()
         .zip(brightening.iter().copied())
+        .filter(|(_, value)| value.is_finite())
         .collect();
     points.push((0.0, 0.0));
     points.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -1447,6 +1505,12 @@ const RATTLE_DB: f32 = 11.0;
 /// How far (semitones, open pitch) a neighbouring string of the set may be to stand in
 /// for a rough take (see [`PluckBank::source`]): the next string up or down.
 const NEIGHBOUR_SEMITONES: f32 = 5.0;
+/// How far (semitones) the tone of a set playing the nearest fret's take is measured
+/// moved (see [`TONE_SHIFTS`]).
+const NEAREST_SHIFTS: f32 = 5.0;
+/// The fret whose takes an acoustic set plays all along each string (see
+/// [`PluckBank::home`]).
+const HOME_FRET: u8 = 5;
 /// How far from a note's fret a take of its own strength may stand in for a rough one
 /// (frets).
 const STAND_IN_FRETS: u8 = 7;
@@ -2149,6 +2213,33 @@ mod dynamics_tests {
             found >= 1,
             "the steel's soft high E at fret 5 is found rough"
         );
+    }
+
+    /// An acoustic string plays one take up the whole neck, each strength its own (see
+    /// [`PluckBank::home`]); the electric's takes change with the nearest recorded fret.
+    #[test]
+    fn an_acoustic_string_plays_one_take_up_the_neck() {
+        for set in [PluckSet::SteelPick, PluckSet::NylonFinger] {
+            let bank = PluckBank::load(set, 48_000).unwrap();
+            for open in [
+                82.41_f32, 110.0, 146.83, 196.0, 246.94, 329.63, 69.3, 123.47,
+            ] {
+                for velocity in [0.37, 0.62, 0.87] {
+                    let (first, ..) = bank.choose(open, 0, velocity).unwrap();
+                    for fret in 1..=20 {
+                        let (pluck, ..) = bank.choose(open, fret, velocity).unwrap();
+                        assert!(
+                            std::ptr::eq(first, pluck),
+                            "{set:?} {open} Hz at {velocity}: fret {fret} plays another take"
+                        );
+                    }
+                }
+            }
+        }
+        let electric = PluckBank::load(PluckSet::ElectricPick, 48_000).unwrap();
+        let (low, ..) = electric.choose(110.0, 3, 0.62).unwrap();
+        let (high, ..) = electric.choose(110.0, 12, 0.62).unwrap();
+        assert!(!std::ptr::eq(low, high));
     }
 
     /// Exactly the takes heard rough are passed over; every other take plays at its own

@@ -11619,3 +11619,20 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
   finger fret-5 takes are passed over too.
 - Tried and dropped: a neighbouring string's take for notes more than 2 semitones from
   their own string's take (the fretboard audit grew from 154 to 217 uneven notes).
+
+## 2026-12-18: an acoustic string plays one take up the whole neck
+
+- Cut again, the steel's A string still sounded like another guitar from fret 9 up: its
+  fret-5 and fret-12 recordings differ where the pick sat on the string (the pick stays
+  put, the string shortens: dull partials at the 5th-6th at fret 5, at the 3rd and 8th at
+  fret 12), and the take changed in one step at fret 9.
+- `PluckBank::home`: the steel and nylon sets play each string's fret-5 take (each
+  strength its own; a rough one's stand-in) at every fret, moved to the note's pitch. A
+  string, and a chord across the strings, stays alike up the neck. The electric and the
+  bass keep the nearest fret's take.
+- `TONE_SHIFTS` -7 to +15 semitones, every semitone; measured only for the takes that
+  play (the electric and bass to 5). Loading the steel pick set 0.49 s (was 0.67).
+- The fretboard audit: 67 notes standing out from their neighbours (197). Left: the
+  highest frets (19-20), a take moved 15-20 semitones.
+- Test: `an_acoustic_string_plays_one_take_up_the_neck`. `a_beat_excerpt_plays_with_its_tracks_tone`
+  listens from 0.2 s (a silent string's pick sound, slowed, lasted past 0.1 s).
