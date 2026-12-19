@@ -52,6 +52,7 @@ table was `AGENTS.md` section 9 until 2026-12-18.
 | M20 Release | ~95 % (v0.1.0 2026-11-06) | `m20-release.md` |
 | M21 Pages, multi-track scores, print | ~80 % | `m21-pages.md` |
 | M22 Modelled guitar sound | done 2026-12-15 | `m22-modelled-sound.md` |
+| M22.2 Guitar synthesis and instrument character | exploratory, ~5 % (2026-12-18) | [Plan](m22.2-guitar-synthesis.md), [research](m22.2-research-guitar-synthesis.md), [first experiment](m22.2-evaluation-first-listen.md) |
 | M23 Step entry and MIDI input | ~90 % | `m23-step-entry.md` |
 | M24 Plugin hosting | done 2026-12-16 | `m24-plugins.md` |
 | M25 Practice on phones and tablets | ~90 % | `m25-practice-mobile.md` |

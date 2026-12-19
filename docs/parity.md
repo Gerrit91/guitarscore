@@ -5,6 +5,10 @@ Updated 2026-12-16 (M29: text diff, app diff view, three-way merge; earlier 2026
 media sync markers, tabs and app fixes; the notation, layout and mixer work up to Stems
 stays 2026-11-14).
 
+Guitar playback quality (2026-12-18) remains at M22. The
+[M22.2 plan](milestones/m22.2-guitar-synthesis.md) covers steel and electric timbre,
+intonation and transitions. Listening comparisons are pending.
+
 ## Implemented Features
 
 | Feature | Status |

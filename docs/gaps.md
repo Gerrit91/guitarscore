@@ -13,6 +13,9 @@ in `docs/milestones/README.md`.
    set to the MIDI synth still play through a SoundFont (`rustysynth`; release archives
    bundle FluidR3 GM, the browser GeneralUser GS 2.0.3). Design:
    `docs/milestones/m22-design-guitar-modelling.md`.
+   - Steel and electric still have audible pitch, buzz, string balance and fret
+     transition problems. [M22.2](milestones/m22.2-guitar-synthesis.md) plans a
+     comparison of synthesis approaches with limited recording time (2026-12-18).
    - The built-in tones: one per guitar and bass program, under fixed names, 16 in all,
      each with its own settings.
    - Guitar Pro's RSE sounds: no mapping table ships (`cargo xtask tones rse` can make one);
