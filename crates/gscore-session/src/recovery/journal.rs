@@ -20,6 +20,8 @@ use super::{
 
 /// Jobs queued before entries wait in the journal's own buffer.
 const QUEUE: usize = 256;
+/// Limit the backlog if the disk stops accepting writes.
+const MAX_PENDING: usize = 16 * 1024 * 1024;
 
 /// Distinguishes folders created in the same second by the same process.
 static NEXT_FOLDER: AtomicU64 = AtomicU64::new(0);
@@ -69,6 +71,9 @@ pub struct Journal {
     error: Arc<Mutex<Option<String>>>,
     /// Lines not yet handed to the thread (its queue was full).
     pending: String,
+    pending_source: Option<PathBuf>,
+    /// Once an edit is missing, later commands cannot safely replay on that prefix.
+    overflowed: bool,
     /// Entries the thread has written and synced to disk.
     written: Arc<AtomicUsize>,
     entries: usize,
@@ -104,7 +109,22 @@ impl Journal {
         base: &[u8],
         options: RecoveryOptions,
     ) -> Result<Self, String> {
-        let failed = |what: &str, e: std::io::Error| format!("recovery journal: {what}: {e}");
+        let dir = Self::folder(root);
+        let files = Self::initialize(&dir, source, base)?;
+        Self::spawn(dir, options, move |_| Ok(files))
+    }
+
+    /// Starts recording immediately. The writer serializes the untouched new score
+    /// and creates its recovery files before consuming the first queued edit.
+    pub fn start_new(root: &Path, song: Song, options: RecoveryOptions) -> Result<Self, String> {
+        Self::spawn(Self::folder(root), options, move |dir| {
+            let bytes = export_to_bytes(&song, FileFormat::Gp)
+                .map_err(|error| format!("cannot prepare the recovery score: {error}"))?;
+            Self::initialize(dir, None, &bytes)
+        })
+    }
+
+    fn folder(root: &Path) -> PathBuf {
         let seconds = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |d| d.as_secs());
@@ -113,20 +133,38 @@ impl Journal {
             std::process::id(),
             NEXT_FOLDER.fetch_add(1, Ordering::Relaxed)
         );
-        let dir = root.join(folder);
-        std::fs::create_dir_all(&dir).map_err(|e| failed("cannot create the folder", e))?;
+        root.join(folder)
+    }
+
+    fn initialize(dir: &Path, source: Option<&Path>, base: &[u8]) -> Result<(File, File), String> {
+        let failed = |what: &str, e: std::io::Error| format!("recovery journal: {what}: {e}");
+        std::fs::create_dir_all(dir).map_err(|e| failed("cannot create the folder", e))?;
         let lock = File::create(dir.join(LOCK)).map_err(|e| failed("cannot create the lock", e))?;
         lock.try_lock()
             .map_err(|e| format!("recovery journal: cannot lock {}: {e}", dir.display()))?;
-        write_atomic(&dir, META, meta_text(source).as_bytes())
+        write_atomic(dir, META, meta_text(source).as_bytes())
             .map_err(|e| failed("cannot write the metadata", e))?;
-        write_atomic(&dir, BASE, base).map_err(|e| failed("cannot write the base", e))?;
+        write_atomic(dir, BASE, base).map_err(|e| failed("cannot write the base", e))?;
         let journal = OpenOptions::new()
             .create(true)
             .append(true)
             .open(dir.join(JOURNAL))
             .map_err(|e| failed("cannot create the journal", e))?;
 
+        log::info!(
+            target: "gscore_session::recovery",
+            "journaling {} in {}",
+            source.map_or_else(|| "a new song".to_owned(), |path| path.display().to_string()),
+            dir.display()
+        );
+        Ok((lock, journal))
+    }
+
+    fn spawn(
+        dir: PathBuf,
+        options: RecoveryOptions,
+        initialize: impl FnOnce(&Path) -> Result<(File, File), String> + Send + 'static,
+    ) -> Result<Self, String> {
         let (jobs, receiver) = mpsc::sync_channel(QUEUE);
         let error = Arc::new(Mutex::new(None));
         let thread_error = Arc::clone(&error);
@@ -141,21 +179,20 @@ impl Journal {
                     error: &thread_error,
                     written: &thread_written,
                 };
-                writer.run(lock, journal, &receiver);
+                match initialize(&thread_dir) {
+                    Ok((lock, journal)) => writer.run(lock, journal, &receiver),
+                    Err(error) => writer.report(error),
+                }
             })
-            .map_err(|e| failed("cannot start the writer", e))?;
-        log::info!(
-            target: "gscore_session::recovery",
-            "journaling {} in {}",
-            source.map_or_else(|| "a new song".to_owned(), |path| path.display().to_string()),
-            dir.display()
-        );
+            .map_err(|e| format!("recovery journal: cannot start the writer: {e}"))?;
         Ok(Journal {
             dir,
             jobs: Some(jobs),
             thread: Some(thread),
             error,
             pending: String::new(),
+            pending_source: None,
+            overflowed: false,
             written,
             entries: 0,
             snapshot_entries: 0,
@@ -188,13 +225,16 @@ impl Journal {
     /// Records `commands` (as [`gscore_edit::TabEditor::take_applied`] returns them); `song`
     /// is the song after them, for the periodic snapshot.
     pub fn record(&mut self, commands: &[Recorded], song: &Song) {
-        if commands.is_empty() {
+        self.flush();
+        if commands.is_empty() || self.overflowed {
             return;
         }
         for entry in commands {
-            self.pending.push_str(&journal_line(&entry.to_line()));
+            if !self.append(&journal_line(&entry.to_line())) {
+                self.flush();
+                return;
+            }
         }
-        self.entries = self.entries.saturating_add(commands.len());
         self.flush();
         let since = self.entries.saturating_sub(self.snapshot_entries);
         let every = self.options.snapshot_every.max(1);
@@ -208,10 +248,16 @@ impl Journal {
     /// Records that the document was saved to `path`: there is nothing to recover until
     /// the next edit.
     pub fn saved(&mut self, path: &Path) {
-        self.pending.push_str(&journal_line(SAVED));
-        self.entries = self.entries.saturating_add(1);
+        if !self.append(&journal_line(SAVED)) {
+            return;
+        }
+        self.update_source(path);
+    }
+
+    /// Records a Save As destination even if newer edits still need recovery.
+    pub fn update_source(&mut self, path: &Path) {
+        self.pending_source = Some(path.to_path_buf());
         self.flush();
-        self.send(Job::Source(path.to_path_buf()));
     }
 
     /// Records where the user is (`text`: the app's own description, at most 4 KiB), so a
@@ -235,6 +281,9 @@ impl Journal {
     /// Writes a snapshot of `song` now (for example after a contained panic).
     pub fn snapshot(&mut self, song: &Song) {
         self.flush();
+        if self.overflowed || !self.pending.is_empty() {
+            return;
+        }
         self.snapshot_entries = self.entries;
         self.last_snapshot = Instant::now();
         self.send(Job::Snapshot {
@@ -266,19 +315,51 @@ impl Journal {
         );
     }
 
+    /// Whether a later frame should retry handing edits to the writer.
+    pub fn needs_flush(&self) -> bool {
+        !self.pending.is_empty() || self.pending_source.is_some()
+    }
+
+    fn append(&mut self, line: &str) -> bool {
+        if self.overflowed {
+            return false;
+        }
+        if self.pending.len().saturating_add(line.len()) > MAX_PENDING {
+            self.overflowed = true;
+            self.report(
+                "Recovery buffer full. Save the song and reopen it to restart recovery".to_owned(),
+            );
+            return false;
+        }
+        self.pending.push_str(line);
+        self.entries = self.entries.saturating_add(1);
+        true
+    }
+
     /// Hands buffered lines to the thread, unless its queue is full.
     fn flush(&mut self) {
-        if self.pending.is_empty() {
-            return;
-        }
         let Some(jobs) = &self.jobs else {
             return;
         };
-        let lines = std::mem::take(&mut self.pending);
-        match jobs.try_send(JobBox(Job::Append(lines))) {
-            Ok(()) => {}
-            Err(TrySendError::Full(JobBox(Job::Append(lines)))) => self.pending = lines,
-            Err(_) => self.report("the writer stopped".to_owned()),
+        if !self.pending.is_empty() {
+            let lines = std::mem::take(&mut self.pending);
+            match jobs.try_send(JobBox(Job::Append(lines))) {
+                Ok(()) => {}
+                Err(TrySendError::Full(JobBox(Job::Append(lines)))) => {
+                    self.pending = lines;
+                    return;
+                }
+                Err(_) => self.report("the writer stopped".to_owned()),
+            }
+        }
+        if let Some(path) = self.pending_source.take() {
+            match jobs.try_send(JobBox(Job::Source(path))) {
+                Ok(()) => {}
+                Err(TrySendError::Full(JobBox(Job::Source(path)))) => {
+                    self.pending_source = Some(path)
+                }
+                Err(_) => self.report("the writer stopped".to_owned()),
+            }
         }
     }
 
@@ -308,6 +389,9 @@ impl Drop for Journal {
             if !self.pending.is_empty() {
                 let lines = std::mem::take(&mut self.pending);
                 let _ = jobs.send(JobBox(Job::Append(lines)));
+            }
+            if let Some(path) = self.pending_source.take() {
+                let _ = jobs.send(JobBox(Job::Source(path)));
             }
             drop(jobs);
         }
@@ -444,4 +528,54 @@ fn write_snapshot(dir: &Path, song: &Song, entries: usize) -> Result<(), String>
     write_atomic(dir, SNAPSHOT_SONG, &bytes).map_err(|e| e.to_string())?;
     let info = format!("entries={entries}\nchecksum={}\n", checksum(&bytes));
     write_atomic(dir, SNAPSHOT_INFO, info.as_bytes()).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn stalled_writer() -> (Journal, Receiver<JobBox>) {
+        let (jobs, receiver) = mpsc::sync_channel(1);
+        let journal = Journal {
+            dir: PathBuf::new(),
+            jobs: Some(jobs),
+            thread: None,
+            error: Arc::default(),
+            pending: String::new(),
+            pending_source: None,
+            overflowed: false,
+            written: Arc::default(),
+            entries: 0,
+            snapshot_entries: 0,
+            last_snapshot: Instant::now(),
+            options: RecoveryOptions::default(),
+            place: String::new(),
+        };
+        (journal, receiver)
+    }
+
+    #[test]
+    fn overflow_reports_the_gap_and_preserves_a_replayable_prefix() {
+        let (mut journal, _receiver) = stalled_writer();
+        assert!(journal.append("first\n"));
+        assert!(!journal.append(&"x".repeat(MAX_PENDING)));
+        assert!(journal.error().is_some());
+        assert!(!journal.append("later\n"));
+        assert_eq!(journal.pending, "first\n");
+    }
+
+    #[test]
+    fn idle_record_retries_the_last_batch_in_order() {
+        let (mut journal, receiver) = stalled_writer();
+        let song = Song::new_score().unwrap();
+        journal.place("busy");
+        journal.saved(Path::new("new.gp"));
+        assert!(journal.needs_flush());
+        assert!(matches!(receiver.try_recv(), Ok(JobBox(Job::Place(_)))));
+        journal.record(&[], &song);
+        assert!(matches!(receiver.try_recv(), Ok(JobBox(Job::Append(_)))));
+        journal.record(&[], &song);
+        assert!(matches!(receiver.try_recv(), Ok(JobBox(Job::Source(_)))));
+        assert!(!journal.needs_flush());
+    }
 }

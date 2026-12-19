@@ -54,7 +54,8 @@ pub enum Strike<'a> {
 }
 
 /// Plays a note at `frequency` on a string of `model` open at `open` (Hz), struck as
-/// `strike`, and measures it (sample rate `rate`). `None` when it did not sound.
+/// `strike`, and measures it (sample rate `rate`). Returns `None` for silence or
+/// a rate outside the voice's supported range (8–384 kHz).
 pub fn measure(
     model: StringModel,
     open: f32,
@@ -62,6 +63,10 @@ pub fn measure(
     strike: Strike<'_>,
     rate: f32,
 ) -> Option<NoteTuning> {
+    // The analysis windows and the voice must use exactly the same clock.
+    if !(8_000.0..=384_000.0).contains(&rate) {
+        return None;
+    }
     let mut voice = StringVoice::new(rate, 20.0, model);
     voice.set_open(open);
     let lead = match strike {

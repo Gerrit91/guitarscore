@@ -248,8 +248,8 @@ pub struct GuitarScoreApp {
     pending_close: Vec<tab::TabId>,
     /// Tabs "Save All" still has to save, in order.
     pending_saves: Vec<tab::TabId>,
-    /// The dirty tabs already asked about during this window close (saved, or their
-    /// changes discarded). They stay open, so the window closes with every tab still
+    /// Tabs explicitly discarded during this window close. They stay open,
+    /// so the window closes with every tab still
     /// remembered for the next start.
     close_handled: Vec<tab::TabId>,
     /// Unsaved changes were dealt with: the window may close.
@@ -1845,6 +1845,10 @@ impl GuitarScoreApp {
         for tab in &mut self.tabs {
             if let Some(error) = tab.document.record_changes() {
                 journal_error.get_or_insert(error);
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            if tab.document.journal_needs_flush() {
+                ctx.request_repaint_after(std::time::Duration::from_millis(100));
             }
             tab.record_place();
         }

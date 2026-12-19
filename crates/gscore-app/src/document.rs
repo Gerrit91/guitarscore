@@ -108,6 +108,17 @@ impl Document {
         )
     }
 
+    /// Protects a new desktop song without giving its placeholder path a file on disk.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn journal_new_song(
+        &mut self,
+        root: &Path,
+        options: gscore_session::RecoveryOptions,
+    ) -> Result<(), String> {
+        self.journal = Some(Journal::start_new(root, self.song().clone(), options)?);
+        Ok(())
+    }
+
     /// A document whose edits are recorded in `journal`.
     pub fn with_journal(path: PathBuf, song: Song, format: FileFormat, journal: Journal) -> Self {
         Document::with_editor(
@@ -252,6 +263,11 @@ impl Document {
         ))
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn journal_needs_flush(&self) -> bool {
+        self.journal.as_ref().is_some_and(Journal::needs_flush)
+    }
+
     /// Tells the recovery journal where the user is (`place`: a `FilePosition` as JSON), so
     /// a recovered document opens there. Cheap when nothing changed.
     pub fn record_place(&mut self, place: &str) {
@@ -341,15 +357,24 @@ impl Document {
         self.format == FileFormat::Gp
     }
 
-    /// Records that `revision` of the song was saved to `path` (as `.gp`). The journal
-    /// learns of it only if nothing changed while saving: later edits are not saved yet
-    /// and must stay recoverable.
+    /// Records that `revision` was saved to `path`. Later edits stay recoverable
+    /// under the new path, even if they arrived during the first Save As.
     pub fn mark_saved(&mut self, path: PathBuf, revision: u64) {
         let _ = self.record_changes();
-        if revision == self.editor.revision()
-            && let Some(journal) = &mut self.journal
-        {
-            journal.saved(&path);
+        // Replacing a merge result clears the pending save. Its fresh editor can
+        // have the very same revision as the editor whose song went to disk.
+        self.saved_mark = self
+            .saving
+            .take()
+            .filter(|(started, _)| *started == revision)
+            .map(|(_, mark)| mark);
+        if let Some(journal) = &mut self.journal {
+            if self.saved_mark.is_some() && revision == self.editor.revision() {
+                journal.saved(&path);
+            } else {
+                #[cfg(not(target_arch = "wasm32"))]
+                journal.update_source(&path);
+            }
         }
         self.path = path;
         self.format = FileFormat::Gp;
@@ -358,15 +383,6 @@ impl Document {
         // It is a real file now (a new song saved to disk can be reopened next time); a
         // merge tab stays a merge view, not a song to reopen.
         self.reopenable = !self.read_only;
-        // The state that was written: the one the save started from. Without a record of
-        // it (a save not started through `save_started`), only the current revision can
-        // be vouched for.
-        let saving = self.saving.take();
-        self.saved_mark = match saving {
-            Some((started, mark)) if started == revision => Some(mark),
-            _ if revision == self.editor.revision() => Some(self.editor.content_mark()),
-            _ => None,
-        };
     }
 
     /// The title to show: the song's title, or the file name.

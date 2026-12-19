@@ -45,6 +45,30 @@ const ATTACK: f32 = 20.0;
 const HEARD_EXCEPTIONS: [(&str, f32); 1] = [("ElectricPick key 33 fret 8 velocity 0.85", 7.0)];
 const COMPUTED_ATTACK: f32 = 4.0;
 
+#[test]
+fn invalid_sample_rates_are_rejected_before_allocating() {
+    for rate in [
+        f32::INFINITY,
+        f32::NAN,
+        f32::MAX,
+        -1.0,
+        0.0,
+        7999.0,
+        384001.0,
+    ] {
+        assert!(
+            measure(
+                GuitarModel::Bass.strings(),
+                55.0,
+                55.0,
+                Strike::Computed(0.85),
+                rate
+            )
+            .is_none()
+        );
+    }
+}
+
 fn opens(instrument: GuitarModel) -> &'static [u8] {
     match instrument {
         GuitarModel::Bass => &[21, 23, 28, 33, 38, 43],

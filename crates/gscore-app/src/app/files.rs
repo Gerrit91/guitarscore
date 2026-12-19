@@ -148,13 +148,27 @@ impl GuitarScoreApp {
                     let _ = song.set_text(SongTextField::Title, &title);
                 }
                 let _ = song.set_tempo(tempo);
-                self.push_tab(Document::unsaved(
+                let document = Document::unsaved(
                     PathBuf::from(UNTITLED),
                     song,
                     gscore_session::FileFormat::Gpx,
-                ));
-                self.status = Some("New song".to_owned());
+                );
                 self.notice = None;
+                #[cfg(not(target_arch = "wasm32"))]
+                let document = {
+                    let mut document = document;
+                    if let Some(root) = &self.recovery_dir
+                        && let Err(error) =
+                            document.journal_new_song(root, self.settings.recovery_options())
+                    {
+                        self.notice = Some(format!(
+                            "{error}. Edits are not protected against a crash; save often."
+                        ));
+                    }
+                    document
+                };
+                self.push_tab(document);
+                self.status = Some("New song".to_owned());
             }
             Err(error) => self.notice = Some(format!("Could not create a song: {error}")),
         }
@@ -1069,9 +1083,7 @@ impl GuitarScoreApp {
                         } else {
                             format!("{message}{resolve}")
                         });
-                        if let Some(then) = self.after_save.take() {
-                            self.go_on(then, ctx);
-                        }
+                        self.continue_after_save(ctx);
                     }
                     Err(SaveFailure::Losses(_)) if self.auto_saving.saving.is_some() => {
                         self.auto_save_skipped("has details Guitar Pro 7 cannot store as they are");
@@ -1267,6 +1279,24 @@ impl GuitarScoreApp {
         }
     }
 
+    /// A successful write only covers the edits present when it started.
+    fn continue_after_save(&mut self, ctx: &egui::Context) {
+        let Some(then) = self.after_save.take() else {
+            return;
+        };
+        if let Then::CloseTab(id) = then
+            && let Some(index) = self.tab_index(id)
+            && self
+                .tabs
+                .get(index)
+                .is_some_and(|tab| tab.document.is_dirty())
+        {
+            self.dialog = Some(Dialog::Unsaved(then));
+            return;
+        }
+        self.go_on(then, ctx);
+    }
+
     /// Goes on with what waited for unsaved changes to be dealt with.
     pub(super) fn go_on(&mut self, then: Then, ctx: &egui::Context) {
         match then {
@@ -1282,7 +1312,15 @@ impl GuitarScoreApp {
         // stay open until then: the open files are remembered at exit, and one removed
         // here would not be reopened at the next start.
         if self.closing_window {
-            self.close_handled.push(id);
+            // Only a deliberate discard exempts a dirty tab. A saved tab can
+            // become dirty again while another tab's save runs.
+            if self
+                .tabs
+                .iter()
+                .any(|tab| tab.id == id && tab.document.is_dirty())
+            {
+                self.close_handled.push(id);
+            }
             if let Some(next) = self.first_dirty_tab() {
                 self.dialog = Some(Dialog::Unsaved(Then::CloseTab(next)));
             } else {
@@ -1622,6 +1660,93 @@ mod tests {
     use crate::Keymap;
     use crate::Settings;
     use crate::settings::{FilePosition, FileSelection};
+
+    #[test]
+    fn new_songs_recover_edits_before_and_after_first_save() {
+        for (saved, during) in [(false, false), (true, false), (true, true)] {
+            let root = std::env::temp_dir().join(format!(
+                "gscore-new-{}-{saved}-{during}",
+                std::process::id()
+            ));
+            let mut app = app_with_tabs(0);
+            app.recovery_dir = Some(root.clone());
+            app.create_new_song("First draft".to_owned(), 137);
+            let document = &mut app.tabs[0].document;
+            assert!(document.is_journaled());
+            assert!(!document.saves_in_place());
+            let path = root.join("first.gp");
+            let revision = saved.then(|| document.save_started());
+            if let Some(revision) = revision
+                && !during
+            {
+                document.mark_saved(path.clone(), revision);
+            }
+            document
+                .editor_mut()
+                .perform(gscore_edit::Action::Digit(5), 0)
+                .unwrap();
+            if let Some(revision) = revision
+                && during
+            {
+                document.mark_saved(path.clone(), revision);
+            }
+            assert!(document.record_changes().is_none());
+            // Drop without closing, as on an unclean exit.
+            drop(app);
+            let sessions = gscore_session::find_sessions(&root);
+            assert_eq!(sessions.len(), 1);
+            let restored = gscore_session::recover(&sessions[0]).unwrap();
+            assert_eq!(restored.source, saved.then_some(path));
+            assert_eq!(restored.editor.song().title(), "First draft");
+            assert_eq!(restored.editor.song().tempo(), 137);
+            assert_eq!((restored.replayed, restored.lost), (1, 0));
+            std::fs::remove_dir_all(root).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_late_save_cannot_mark_a_replacement_merge_clean() {
+        let song = gscore_model::Song::new_score().unwrap();
+        let mut document = Document::merge_result("merge.gp".into(), song.clone(), true);
+        let revision = document.save_started();
+        let mut replacement = song;
+        let _ = replacement.set_tempo(177).unwrap();
+        document.replace_read_only_song(replacement);
+        assert_eq!(document.editor().revision(), revision);
+        document.mark_saved("merge.gp".into(), revision);
+        assert!(document.is_dirty());
+        let revision = document.save_started();
+        document.mark_saved("merge.gp".into(), revision);
+        assert!(!document.is_dirty());
+    }
+
+    #[test]
+    fn an_edit_during_save_asks_again_before_closing() {
+        let ctx = egui::Context::default();
+        for window in [false, true] {
+            let mut app = app_with_tabs(1);
+            app.closing_window = window;
+            let tab = &mut app.tabs[0];
+            let id = tab.id;
+            app.after_save = Some(Then::CloseTab(id));
+            tab.document
+                .editor_mut()
+                .perform(gscore_edit::Action::Digit(2), 0)
+                .unwrap();
+            let revision = tab.document.save_started();
+            tab.document
+                .editor_mut()
+                .perform(gscore_edit::Action::Digit(3), 1000)
+                .unwrap();
+            tab.document.mark_saved("song.gp".into(), revision);
+            app.continue_after_save(&ctx);
+            assert!(
+                matches!(app.dialog, Some(Dialog::Unsaved(Then::CloseTab(asked))) if asked == id)
+            );
+            assert!(app.tabs[0].document.is_dirty());
+            assert!(!app.may_close);
+        }
+    }
 
     /// Save All takes exactly the tabs with unsaved changes, in tab order.
     #[test]

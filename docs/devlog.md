@@ -11644,3 +11644,12 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
   save was followed by only 60 fixed frames instead of waiting for the job. The helper in
   `test_merge.rs` and `test_diff.rs` now processes a frame first, then waits while busy.
   Tests: `cargo test -p gscore-app --test test_merge`, `--test test_diff`.
+
+## 2026-12-19 — Desktop recovery, save races and tuning
+
+- Design: the app hands the initial new song to the session writer. It serializes
+  the base before replayable edits from the same queue. Idle frames retry full queues
+  and a 16 MiB backlog limit protects memory. Save As updates the recovery path even
+  when later edits prevent a saved marker.
+- Close checks for newer edits. Replacing a merge invalidates its pending save mark.
+  Tuning rejects unsupported rates before allocation. Added regressions for all five fixes.
