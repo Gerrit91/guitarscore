@@ -5,18 +5,41 @@ use crate::AudioInputSettings;
 use egui::{ComboBox, DragValue, RichText};
 use gscore_audio::{InputDevice, SAMPLE_RATES, capture::MAX_CHANNELS};
 
+#[derive(Debug)]
+pub(in crate::app) struct InputPicker(Scan<InputDevice>);
+
+impl Default for InputPicker {
+    fn default() -> Self {
+        Self(Scan::new("gscore-input-search", || {
+            gscore_audio::input_devices().map_err(|error| error.to_string())
+        }))
+    }
+}
+
+impl InputPicker {
+    pub(in crate::app) fn show(
+        &mut self,
+        ui: &mut Ui,
+        input: &mut AudioInputSettings,
+        compact: bool,
+    ) {
+        self.0.poll(ui.ctx());
+        device_picker(ui, input, &mut self.0, compact);
+    }
+}
+
 pub(super) fn preferences(
     ui: &mut Ui,
     input: &mut AudioInputSettings,
-    devices: &mut Scan<InputDevice>,
+    devices: &mut InputPicker,
 ) -> bool {
-    devices.poll(ui.ctx());
     let before = input.clone();
     ui.heading("Audio input");
     ui.label(
-        RichText::new("Preferences only. Live tuning and monitoring are not available yet.").weak(),
+        RichText::new("Start listening in the tuner. Audio monitoring is not available yet.")
+            .weak(),
     );
-    device_picker(ui, input, devices);
+    devices.show(ui, input, false);
     egui::Grid::new("audio_input_preferences")
         .num_columns(2)
         .show(ui, |ui| {
@@ -109,7 +132,12 @@ fn choice<T: Copy + PartialEq>(
         .accesskit_node_builder(response.response.id, |node| node.set_label(label));
 }
 
-fn device_picker(ui: &mut Ui, input: &mut AudioInputSettings, devices: &mut Scan<InputDevice>) {
+fn device_picker(
+    ui: &mut Ui,
+    input: &mut AudioInputSettings,
+    devices: &mut Scan<InputDevice>,
+    compact: bool,
+) {
     let current = devices
         .found
         .iter()
@@ -121,9 +149,9 @@ fn device_picker(ui: &mut Ui, input: &mut AudioInputSettings, devices: &mut Scan
         .unwrap_or("None")
         .to_owned();
     ui.horizontal_wrapped(|ui| {
-        ui.label("Input device");
+        ui.label(if compact { "Input" } else { "Input device" });
         let response = ComboBox::from_id_salt("audio_input_device")
-            .width(280.0)
+            .width(if compact { 232.0 } else { 280.0 })
             .truncate()
             .selected_text(selected)
             .show_ui(ui, |ui| {
@@ -152,7 +180,11 @@ fn device_picker(ui: &mut Ui, input: &mut AudioInputSettings, devices: &mut Scan
         if ui
             .add_enabled(
                 !devices.searching(),
-                egui::Button::new("Refresh audio inputs"),
+                egui::Button::new(if compact {
+                    "Refresh"
+                } else {
+                    "Refresh audio inputs"
+                }),
             )
             .clicked()
         {

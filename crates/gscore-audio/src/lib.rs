@@ -80,6 +80,8 @@ pub mod testing;
 mod transport;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod tuner;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod tuner_input;
 #[cfg(target_arch = "wasm32")]
 mod tuner_web;
 mod wav;

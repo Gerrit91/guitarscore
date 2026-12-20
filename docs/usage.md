@@ -65,10 +65,19 @@ the strings (below the lowest open string, above the highest fret) stops that ed
 with the reason in the window. **Only the sound** does what the toolbar's fork does: the song
 plays higher or lower while everything written stays as it is.
 
-**Tools** also holds the tuner (the tuning fork's old place in the toolbar is now the
-sound-wave button): a reference tone for tuning by ear. The tuning dialog (Track panel ›
-Tuning) has a small play button beside every string that sounds its open note, and the same
-button stops it again.
+Open **Tools → Tuner** to play a reference tone or, in the desktop window, tune
+from an audio input. Choose **Listen**, select an input and press **Start listening**.
+Grant microphone access if prompted. Play one string at a time. **Chromatic** follows
+the nearest note. Select a numbered string to keep its open pitch as the target even
+when the instrument is more than a semitone away. The scale runs from 50 cents flat
+to 50 cents sharp. The number shows the full difference and the tuner marks notes
+within three cents as in tune.
+
+If the level stays empty, check the device and channel in **Audio I/O…**. That
+button closes the tuner and opens input settings. **Stop listening**, switching
+to **Play a tone** or closing the window stops capture. No audio is saved or sent
+to the speakers. The browser and practice drawer offer reference tones only.
+The tuning dialog (Track panel → Tuning) also has a play button beside each string.
 
 Change any key in Settings → Editor; the changes are kept in the settings (`config.toml`).
 Letters and punctuation follow your keyboard layout (`+` is `+` wherever the layout puts
@@ -98,8 +107,9 @@ that is not connected then plays through the system default and says so.
 On desktop, open **Settings → Audio I/O → Audio & MIDI input** to choose an input
 device. Use **Refresh audio inputs** after connecting an interface. Choose the channel
 your instrument uses, or **Mix all channels** for a mono mix. You can also save a
-sample rate, buffer size, reference A, monitor level and mute preference. These audio
-preferences do not start a stream. Live tuning and monitoring are still in development.
+sample rate, buffer size, reference A, monitor level and mute preference. The tuner
+uses the chosen A4 for listening and playing a tone. Monitor controls are saved
+for future use. Changing preferences does not start a stream.
 The MIDI input controls below them work independently.
 
 ### Modelled guitars and basses

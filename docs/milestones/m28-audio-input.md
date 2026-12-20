@@ -1,16 +1,17 @@
 # M28: real audio input — planning document (workstream D)
 
-**Status (2026-12-20):** Steps 1–2 partial, step 3 implemented. `gscore-cli audio-inputs` lists native
+**Status (2026-12-20):** Desktop tuner connected to native capture. `gscore-cli audio-inputs` lists native
 input names and IDs. Input settings round-trip through TOML and synthetic stereo
 callbacks exercise channel selection, mono mixing, peak measurement and buffering.
 Desktop Settings → Audio I/O → Audio & MIDI input exposes the preferences and
-rescans devices on request. Permission handling, opening streams, automatic hot
-plug detection and the visible meter remain.
+rescans devices on request. The desktop tuner shows a level, note, frequency
+and cents. Real-device checks, automatic reconnection, a Settings meter, the
+capo option, monitoring and browser capture remain.
 
 **Design:** `gscore-audio` owns host discovery and returns names and IDs to
 `gscore-cli`. Both directions share host selection and ALSA filtering, with cpal
 checking the requested direction. The CLI reports enumeration errors separately
-from an empty list. Device selection and monitoring policy remain open.
+from an empty list. The tuner requires explicit device selection.
 
 `gscore-app` stores the device ID and display name in `[audio_input]`. Channel 1
 is the default and 0 averages all channels. The host chooses the buffer size by
@@ -23,8 +24,8 @@ always requires a separate action.
 width and allocates 128 blocks of 64 mono samples. The producer marks each block
 started before writing it and finished afterwards. The reader checks for overwrite
 after copying and substitutes silence on a race. Each end has one owner. A slow
-reader skips overwritten blocks and counts losses. The callback returns a peak
-for a future meter. Tests supply samples directly without opening a device.
+reader skips overwritten blocks and counts losses. The tuner worker measures
+the peak of the blocks it reads. Tests supply samples without opening a device.
 
 **Detector (step 3).** `gscore_audio::pitch_detector::detect` accepts a normalized
 mono window and reference A4. Use 4096 samples at 44.1/48 kHz or 8192 at
@@ -36,9 +37,14 @@ two-note combinations and may miss a string with a very weak fundamental. A
 steady 60 Hz hum can still register as a note. Test these thresholds on real
 instruments before tuning them further.
 
-The result contains Hz, MIDI note number and signed cents. The UI can use
-`gscore_model::Pitch` for names as it does for the reference tone. The detector
-does not yet drive the tuner window.
+**Listening (step 4).** The desktop tuner owns a `gscore_audio::tuner_input::Listener`
+only after Start listening. Its native worker opens the selected device and
+processes overlapping windows about every 32 ms. A bounded channel carries
+meter readings or errors to the UI. Dropping the listener signals the worker to
+close the device. Permission denial, device loss and two seconds without data
+stop the session until the user retries. The UI uses `gscore_model::Pitch` for
+names. A fixed target adds the difference in semitones to the detected cents.
+The initial in-tune tolerance is ±3 cents.
 
 Original plan from `docs/milestones/round-2026-12-07.md` (2026-12-07) follows.
 

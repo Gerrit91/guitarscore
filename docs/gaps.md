@@ -7,11 +7,10 @@ in `docs/milestones/README.md`.
 
 ## Sound and playback
 
-**Live input (M28, 2026-12-20).** The CLI lists devices, settings persist and
-simulated input exercises buffering, peak measurement and pitch detection.
-Desktop settings include a device picker and channel selection. Permissions,
-live capture, a visible meter, listening in the tuner and monitoring remain.
-Detector thresholds still need testing on real guitars and basses.
+**Live input (M28, 2026-12-20).** The desktop tuner listens to a selected input.
+Real-device checks of permission prompts, unplugging and pitch accuracy remain.
+Reconnection is manual. Monitoring, a Settings meter, capo targets and browser
+capture are pending.
 
 1. **Modelled guitars and basses** (M22, done 2026-12-15: good enough to compose with, the
    maintainer's verdict). Guitar and bass tracks play by default through physically

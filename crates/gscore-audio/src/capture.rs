@@ -99,6 +99,14 @@ impl Capture {
     /// Accept complete interleaved frames and return their mono peak (0–1).
     /// A malformed or oversized callback returns `None` without changing the ring.
     pub fn push(&mut self, input: &[f32]) -> Option<f32> {
+        self.push_converted(input, |x| x)
+    }
+
+    pub(crate) fn push_converted<T: Copy>(
+        &mut self,
+        input: &[T],
+        convert: impl Fn(T) -> f32,
+    ) -> Option<f32> {
         let width = usize::from(self.channels);
         let frames = input.len().checked_div(width)?;
         if frames > MAX_FRAMES as usize || !input.len().is_multiple_of(width) {
@@ -107,8 +115,11 @@ impl Capture {
         let mut peak = 0.0_f32;
         for frame in input.chunks_exact(width) {
             let mono = match self.channel {
-                Some(i) => clean(*frame.get(i)?),
-                None => frame.iter().copied().map(clean).sum::<f32>() / f32::from(self.channels),
+                Some(i) => clean(convert(*frame.get(i)?)),
+                None => {
+                    frame.iter().copied().map(&convert).map(clean).sum::<f32>()
+                        / f32::from(self.channels)
+                }
             };
             peak = peak.max(mono.abs());
             *self.partial.get_mut(self.filled)? = mono;
@@ -132,6 +143,12 @@ impl Capture {
 }
 
 impl CaptureReader {
+    /// Poll from an analysis worker without adding silence between callbacks.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn poll(&mut self) -> Option<Samples> {
+        (self.next != self.ring.finished.load(SeqCst)).then(|| self.read())
+    }
+
     /// Read a block, returning silence on starvation or an overwrite during the copy.
     pub fn read(&mut self) -> Samples {
         let pending = self.ring.finished.load(SeqCst).wrapping_sub(self.next);

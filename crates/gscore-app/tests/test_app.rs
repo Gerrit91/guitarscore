@@ -1005,6 +1005,28 @@ fn the_first_start_asks_about_updates_and_remembers_a_no() {
 }
 
 #[test]
+fn tuner_listening_offers_the_track_strings_and_input_settings() {
+    let mut harness = app_with(Some(testdata("basic/steel_guitar_dadgad.gp")));
+    harness.get_by_label("Tuner").click();
+    harness.run();
+    harness.get_by_label("Listen").click();
+    harness.run();
+    harness.get_by_label("Chromatic");
+    harness.get_by_label("6: D2").click();
+    harness.run();
+    harness.get_by_label("Start listening");
+    harness.get_by_label("Play a tone").click();
+    harness.run();
+    harness.get_by_label("Note to play");
+    harness.get_by_label("Listen").click();
+    harness.run();
+    harness.get_by_label("Audio I/O…").click();
+    harness.run();
+    assert!(!harness.state().tuner_open());
+    harness.get_by_label("Audio input channel");
+}
+
+#[test]
 fn the_track_dialogs_match_their_snapshots() {
     let _gpu = common::lock_gpu();
     let mut harness = Harness::builder()

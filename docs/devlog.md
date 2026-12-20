@@ -11693,3 +11693,13 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
   A4 window at 48 kHz and 456/790 µs per B0 window at 48/96 kHz. Whole engine
   389.2 ms per second. Ran the example separately because `cargo xtask bench`
   stopped at modelled strings (300.726 ms against the 250 ms budget).
+
+## 2026-12-20 — M28 desktop tuner listening
+
+- Added explicit Start/Stop, native input worker, level and cents display,
+  chromatic and open-string targets, and shared reference A for tuner tones.
+  Checked synthetic integer stereo input, silence, cancellation, errors, DADGAD
+  controls and snapshots. No real microphone or guitar tested.
+- Release engine example measured 335 µs for one second of capture and
+  56–760 µs per detector window. Whole engine 396.294 ms per second.
+  `cargo xtask bench` stopped at modelled strings (301.170 ms against 250 ms).

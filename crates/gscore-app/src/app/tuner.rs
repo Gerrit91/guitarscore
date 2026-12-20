@@ -1,4 +1,4 @@
-//! The tuner: a reference tone (a sine wave) for tuning a guitar by ear.
+//! The tuner: desktop listening and a reference tone for tuning by ear.
 //!
 //! The window shows the tone as a wave (denser for higher notes, moving while it sounds),
 //! the chosen note and its frequency,
@@ -12,6 +12,9 @@ use gscore_model::{Pitch, TrackIndex};
 use super::GuitarScoreApp;
 use super::shape_editor::Outcome;
 use super::style;
+
+#[cfg(not(target_arch = "wasm32"))]
+mod listen;
 
 /// The dialog's content width and height.
 const WIDTH: f32 = 380.0;
@@ -36,6 +39,7 @@ enum ToneRequest {
 /// tuning dialog's play buttons (one per string).
 #[derive(Debug, Default)]
 pub(super) struct Tone {
+    reference: Option<f32>,
     /// The tone generator, once it was started.
     player: Option<gscore_audio::TunerPlayer>,
     /// The audio output the generator plays through (`None`: the default).
@@ -45,6 +49,10 @@ pub(super) struct Tone {
 }
 
 impl Tone {
+    fn hz(&self, note: u8) -> f32 {
+        frequency(note) * (self.reference.unwrap_or(CONCERT_A) / CONCERT_A)
+    }
+
     /// Plays `note` (a MIDI note number), starting the output the first time and retuning
     /// it afterwards. Returns the reason when it cannot sound.
     pub(super) fn play(&mut self, note: u8, device: Option<&str>) -> Option<String> {
@@ -68,7 +76,7 @@ impl Tone {
         let Some(player) = &self.player else {
             return Some("the tone did not start".to_owned());
         };
-        match player.play(frequency(note)) {
+        match player.play(self.hz(note)) {
             Ok(()) => None,
             Err(error) => Some(error.to_string()),
         }
@@ -118,6 +126,8 @@ pub(super) struct TunerState {
     note: u8,
     /// The tone it plays.
     tone: Tone,
+    #[cfg(not(target_arch = "wasm32"))]
+    listen: Option<listen::Listening>,
 }
 
 impl Default for TunerState {
@@ -127,6 +137,8 @@ impl Default for TunerState {
             // A4: the usual reference.
             note: CONCERT_A_NOTE,
             tone: Tone::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            listen: None,
         }
     }
 }
@@ -169,6 +181,10 @@ impl GuitarScoreApp {
     pub(super) fn show_tuner(&mut self, ctx: &egui::Context) {
         // The practice view shows the tuner as a page in its drawer, not as a window.
         if self.practice.shown {
+            #[cfg(not(target_arch = "wasm32"))]
+            if let Some(tuner) = &mut self.tuner {
+                tuner.listen = None;
+            }
             return;
         }
         let strings = self.shown_open_strings();
@@ -177,6 +193,7 @@ impl GuitarScoreApp {
         };
         // A device that failed after it was opened.
         tuner.tone.remember_error();
+        tuner.tone.reference = Some(self.settings.audio_input.reference_a);
 
         let title = "Tuner";
         let size = vec2(WIDTH + 32.0, HEIGHT);
@@ -200,6 +217,34 @@ impl GuitarScoreApp {
                     .inner_margin(Margin::symmetric(side, 12))
                     .show(ui, |ui| {
                         ui.set_width(width);
+                        #[cfg(not(target_arch = "wasm32"))]
+                        {
+                            ui.horizontal(|ui| {
+                                if ui
+                                    .selectable_label(tuner.listen.is_none(), "Play a tone")
+                                    .clicked()
+                                {
+                                    tuner.listen = None;
+                                }
+                                if ui
+                                    .selectable_label(tuner.listen.is_some(), "Listen")
+                                    .clicked()
+                                    && tuner.listen.is_none()
+                                {
+                                    tuner.tone = Tone::default();
+                                    tuner.listen = Some(listen::Listening::default());
+                                }
+                            });
+                            ui.add_space(6.0);
+                            if let Some(listen) = &mut tuner.listen {
+                                if listen.show(ui, self, &strings)
+                                    || ui.input(|i| i.key_pressed(egui::Key::Escape))
+                                {
+                                    outcome = Outcome::Cancel;
+                                }
+                                return;
+                            }
+                        }
                         let playing = tuner.tone.playing();
                         let (asked, close) = body(ui, &mut tuner, width, &strings, true);
                         request = asked;
@@ -262,7 +307,7 @@ fn body(
                 .color(style::tokens(ui).text),
         );
         ui.label(
-            RichText::new(format!("{:.2} Hz", frequency(tuner.note)))
+            RichText::new(format!("{:.2} Hz", tuner.tone.hz(tuner.note)))
                 .size(14.0)
                 .color(style::tokens(ui).text_weak),
         );
@@ -286,7 +331,11 @@ fn body(
                     ui.selectable_value(
                         &mut note,
                         candidate,
-                        format!("{} — {:.2} Hz", note_name(candidate), frequency(candidate)),
+                        format!(
+                            "{} — {:.2} Hz",
+                            note_name(candidate),
+                            tuner.tone.hz(candidate)
+                        ),
                     );
                 }
             });
@@ -325,7 +374,7 @@ fn body(
                     .on_hover_text(format!(
                         "{} — {:.2} Hz",
                         note_name(*pitch),
-                        frequency(*pitch)
+                        tuner.tone.hz(*pitch)
                     ))
                     .clicked()
                 {
@@ -377,6 +426,7 @@ impl GuitarScoreApp {
             return;
         };
         tuner.tone.remember_error();
+        tuner.tone.reference = Some(self.settings.audio_input.reference_a);
         let (request, _) = body(ui, &mut tuner, width, &strings, false);
         match request {
             Some(ToneRequest::Play(note)) => tuner

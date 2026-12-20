@@ -19,6 +19,8 @@ use crate::state::ThemeChoice;
 
 #[cfg(not(target_arch = "wasm32"))]
 mod input;
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) use input::InputPicker;
 
 /// The settings window's default size; it opens centered.
 const SETTINGS_SIZE: egui::Vec2 = egui::vec2(780.0, 580.0);
@@ -73,7 +75,7 @@ pub(super) struct SettingsWindow {
     #[cfg(not(target_arch = "wasm32"))]
     outputs: OutputScan,
     #[cfg(not(target_arch = "wasm32"))]
-    inputs: Scan<gscore_audio::InputDevice>,
+    inputs: InputPicker,
     #[cfg(not(target_arch = "wasm32"))]
     show_inputs: bool,
 }
@@ -96,9 +98,7 @@ impl SettingsWindow {
             #[cfg(not(target_arch = "wasm32"))]
             outputs: OutputScan::default(),
             #[cfg(not(target_arch = "wasm32"))]
-            inputs: Scan::new("gscore-input-search", || {
-                gscore_audio::input_devices().map_err(|error| error.to_string())
-            }),
+            inputs: InputPicker::default(),
             #[cfg(not(target_arch = "wasm32"))]
             show_inputs: false,
         }
@@ -245,6 +245,17 @@ impl GuitarScoreApp {
         self.open_settings_window();
         if let Some(window) = &mut self.settings_window {
             window.tab = SettingsTab::Audio;
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn open_input_settings(&mut self) {
+        if self.settings_window.is_none() {
+            self.open_settings_window();
+        }
+        if let Some(window) = &mut self.settings_window {
+            window.tab = SettingsTab::Audio;
+            window.show_inputs = true;
         }
     }
 

@@ -545,7 +545,11 @@ impl GuitarScoreApp {
                     ui.separator();
                     if ui
                         .button("Tuner…")
-                        .on_hover_text("A reference tone for tuning by ear")
+                        .on_hover_text(if cfg!(target_arch = "wasm32") {
+                            "A reference tone for tuning by ear"
+                        } else {
+                            "Listen to an instrument or play a reference tone"
+                        })
                         .clicked()
                     {
                         self.open_tuner();

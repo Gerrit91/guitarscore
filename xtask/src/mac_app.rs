@@ -168,7 +168,7 @@ fn info_plist(executable: &str, identifier: &str, name: &str, version: &str) -> 
         ),
         (
             "NSMicrophoneUsageDescription",
-            "<string>GuitarScore records and tunes from the audio input you choose.</string>"
+            "<string>GuitarScore uses the audio input you choose to tune your instrument.</string>"
                 .to_owned(),
         ),
     ];
