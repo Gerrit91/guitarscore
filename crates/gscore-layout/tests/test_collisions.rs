@@ -16,8 +16,11 @@ use common::collide::{collisions, measure_at};
 use gscore_layout::{Fonts, LayoutOptions, layout_track, layout_tracks};
 use gscore_model::TrackIndex;
 
+/// Every file in `testdata/`, each track alone (with notation, tab alone, on pages) and
+/// all tracks together: nothing runs into anything. `COLLIDE_SPOTS=<dir>` writes a picture
+/// of the first collision of each kind there.
 #[test]
-fn explore_corpus() {
+fn the_test_files_draw_nothing_on_top_of_each_other() {
     let fonts = Fonts::bundled().unwrap();
     let mut total = 0;
     let spots = std::env::var("COLLIDE_SPOTS").ok();
@@ -70,6 +73,10 @@ fn explore_corpus() {
         }
     }
     println!("TOTAL {total}");
+    assert_eq!(
+        total, 0,
+        "{total} collisions in the test files (listed above)"
+    );
 }
 
 use common::build::{Build, at_on, value};

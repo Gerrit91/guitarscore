@@ -14,6 +14,9 @@ use crate::staff::Staff;
 
 /// Normal stem length (one octave).
 const STEM_LENGTH: f32 = 3.5;
+/// Half a notehead's height, and the gap between a flag and a head moved under it.
+const HEAD_HALF: f32 = 0.5;
+const FLAG_GAP: f32 = 0.2;
 /// Gap between a beam and the stems of grace notes under it.
 const GRACE_BEAM_GAP: f32 = 0.3;
 /// Gap between an accidental and its notehead.
@@ -576,6 +579,19 @@ pub(crate) fn draw_measure(
                 .unwrap_or_else(|| mean_position(std::iter::once(chord)) < MIDDLE as f32);
             let mut stem = stem_for(chord, p.x, up, top, ctx);
             stem.to = free_end(chord, up, top);
+            // A flag hangs down the right of an up stem: it clears a head moved there
+            // (the upper head of a second).
+            if up && let Some(flag) = Flag::new(chord.beams(), true) {
+                let hang = -ctx.fonts.music.bbox(Glyph::Flag(flag)).y_min;
+                let moved = chord
+                    .heads
+                    .iter()
+                    .zip(chord.shifted(true))
+                    .filter(|&(_, shifted)| shifted)
+                    .map(|(head, _)| y_of(top, head.position) - HEAD_HALF - FLAG_GAP - hang)
+                    .fold(stem.to, f32::min);
+                stem.to = moved;
+            }
             if let Some(slot) = stems.get_mut(i) {
                 *slot = Some(stem);
             }
