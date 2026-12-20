@@ -1,4 +1,4 @@
-//! Choosing the audio output device: the devices this machine offers, and opening the one
+//! Listing audio inputs and outputs, and opening the output
 //! the user chose (by cpal's [`cpal::DeviceId`], kept as text in the settings), with the
 //! system's default output as the fallback when it is gone.
 //!
@@ -12,9 +12,9 @@ use cpal::traits::{DeviceTrait, HostTrait};
 
 use gscore_play::PlayError;
 
-/// An audio output the user can choose.
+/// A device listed by the audio host.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct OutputDevice {
+pub struct AudioDevice {
     /// cpal's id as text (`<host>:<device>`): stable across restarts, and what the
     /// settings keep.
     pub id: String,
@@ -22,47 +22,69 @@ pub struct OutputDevice {
     pub name: String,
 }
 
+/// An audio output the user can choose.
+pub type OutputDevice = AudioDevice;
+
+/// An audio input the user can choose.
+pub type InputDevice = AudioDevice;
+
+#[derive(Clone, Copy)]
+enum Direction {
+    Input,
+    Output,
+}
+
+/// List capture devices without starting a stream. Run off the UI thread because
+/// probing hardware can be slow. An empty list means no selectable input was found.
+pub fn input_devices() -> Result<Vec<InputDevice>, PlayError> {
+    devices(Direction::Input)
+        .map_err(|e| PlayError::Device(format!("Cannot list audio inputs: {e}")))
+}
+
 /// The audio outputs of this machine, in the host's order. Asking a host can take a while
 /// (ALSA probes every card), so call it off the UI thread. A device without an id cannot
 /// be chosen again later and is left out; a failing host lists none.
 pub fn output_devices() -> Vec<OutputDevice> {
+    devices(Direction::Output).unwrap_or_default()
+}
+
+fn devices(direction: Direction) -> Result<Vec<AudioDevice>, cpal::Error> {
     #[cfg(target_os = "linux")]
     {
         let pulse = cpal::host_from_id(cpal::HostId::PulseAudio)
-            .map(|host| list(&host))
+            .and_then(|host| list(&host, direction))
             .unwrap_or_default();
         if !pulse.is_empty() {
-            return pulse;
+            return Ok(pulse);
         }
-        list(&default_host())
-            .into_iter()
-            .filter(|device| useful_alsa(&device.id))
-            .map(|mut device| {
-                // ALSA names a card's main output "<card>, " (an empty second part).
-                device.name = device.name.trim_end_matches([',', ' ']).to_owned();
-                device
-            })
-            .collect()
+        let mut devices = list(&default_host(), direction)?;
+        devices.retain(|device| useful_alsa(&device.id));
+        for device in &mut devices {
+            // ALSA may leave the second part of a card name empty.
+            device.name = device.name.trim_end_matches([',', ' ']).to_owned();
+        }
+        Ok(devices)
     }
     #[cfg(not(target_os = "linux"))]
     {
-        list(&default_host())
+        list(&default_host(), direction)
     }
 }
 
-fn list(host: &cpal::Host) -> Vec<OutputDevice> {
-    let Ok(devices) = host.output_devices() else {
-        return Vec::new();
+fn list(host: &cpal::Host, direction: Direction) -> Result<Vec<AudioDevice>, cpal::Error> {
+    let devices = match direction {
+        Direction::Input => host.input_devices()?,
+        Direction::Output => host.output_devices()?,
     };
-    devices
+    Ok(devices
         .filter_map(|device| {
             let id = device.id().ok()?.to_string();
-            Some(OutputDevice {
+            Some(AudioDevice {
                 name: name_of(&device, &id),
                 id,
             })
         })
-        .collect()
+        .collect())
 }
 
 /// Whether an ALSA entry (`alsa:<pcm>`) is worth offering: a card's own outputs
@@ -156,6 +178,16 @@ pub(crate) fn name_of(device: &cpal::Device, fallback: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn listed_inputs_have_reusable_ids_and_names() {
+        if let Ok(inputs) = input_devices() {
+            for input in inputs {
+                assert!(input.id.parse::<cpal::DeviceId>().is_ok(), "{input:?}");
+                assert!(!input.name.trim().is_empty(), "{input:?}");
+            }
+        }
+    }
 
     #[test]
     fn listing_the_outputs_never_panics_and_gives_ids_that_parse() {

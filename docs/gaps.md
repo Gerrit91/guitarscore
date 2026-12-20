@@ -7,6 +7,9 @@ in `docs/milestones/README.md`.
 
 ## Sound and playback
 
+**Live input (M28, 2026-12-20).** The CLI lists input devices. Selecting an
+input, metering, listening in the tuner and monitoring are still pending.
+
 1. **Modelled guitars and basses** (M22, done 2026-12-15: good enough to compose with, the
    maintainer's verdict). Guitar and bass tracks play by default through physically
    modelled strings and an effect chain; every other instrument, the drums, and every track

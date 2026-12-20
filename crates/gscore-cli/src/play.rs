@@ -216,6 +216,23 @@ pub(crate) fn export_stems(
     ))
 }
 
+/// Lists native audio inputs without starting capture.
+pub(crate) fn audio_inputs() -> Result<String, CliError> {
+    let inputs = gscore_audio::input_devices().map_err(|e| CliError::Failed(e.to_string()))?;
+    Ok(input_list(&inputs))
+}
+
+fn input_list(inputs: &[gscore_audio::InputDevice]) -> String {
+    if inputs.is_empty() {
+        return "No audio inputs found. Check your system's input devices.\n".to_owned();
+    }
+    let mut out = String::from("Audio inputs (name and ID):\n");
+    for input in inputs {
+        out.push_str(&format!("  {}\t{}\n", input.name, input.id));
+    }
+    out
+}
+
 /// Lists the MIDI output ports.
 pub(crate) fn ports() -> Result<String, CliError> {
     let ports = midi_output_ports().map_err(|e| CliError::Failed(e.to_string()))?;
@@ -365,5 +382,27 @@ fn run<P: Player>(
     match error(player) {
         Some(error) => Err(CliError::Failed(error)),
         None => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::input_list;
+    use gscore_audio::InputDevice;
+
+    #[test]
+    fn empty_input_list_explains_what_to_check() {
+        assert!(input_list(&[]).contains("No audio inputs found"));
+    }
+
+    #[test]
+    fn identically_named_inputs_keep_their_ids_in_host_order() {
+        let inputs = ["host:2", "host:1"].map(|id| InputDevice {
+            name: "USB interface".to_owned(),
+            id: id.to_owned(),
+        });
+        assert!(
+            input_list(&inputs).ends_with("  USB interface\thost:2\n  USB interface\thost:1\n")
+        );
     }
 }

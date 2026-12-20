@@ -11661,3 +11661,9 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
   alone. This keeps one allocation and the same file-opening and recovery behavior.
 - Verified with `cargo xtask ci`, Clippy on Windows MSVC and both macOS targets,
   and Windows x64 release builds of the app and CLI via `cargo xwin`.
+
+## 2026-12-20 — M28 input discovery
+
+- Added `gscore-cli audio-inputs` using the audio host selection shared with
+  outputs. Tested empty and duplicate names and checked native device IDs.
+  The local ALSA scan listed four logical endpoints. No capture or guitar required.

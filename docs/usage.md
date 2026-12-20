@@ -166,6 +166,7 @@ command line). Without any SoundFont, `play` uses the first MIDI port. With Flui
 ```bash
 fluidsynth -a pipewire -m alsa_seq -is /usr/share/soundfonts/FluidR3_GM.sf2
 gscore-cli ports                                          # list MIDI outputs
+gscore-cli audio-inputs                                   # list input names and IDs without capture
 gscore-cli play testdata/basic/note_lengths.gp --port FLUID
 ```
 

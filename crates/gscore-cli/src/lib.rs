@@ -143,6 +143,8 @@ enum Command {
     },
     /// List the MIDI output ports `play` can use
     Ports,
+    /// List audio input names and device IDs without starting capture
+    AudioInputs,
     /// Play a song with the built-in synthesizer or to a MIDI output port
     ///
     /// Plays the song and returns when it has finished. By default the built-in
@@ -655,6 +657,7 @@ where
             steady,
         } => sync::run(&file, &recording, &pins, steady),
         Command::Ports => play::ports(),
+        Command::AudioInputs => play::audio_inputs(),
         Command::Play {
             file,
             port,

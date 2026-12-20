@@ -1,12 +1,15 @@
 # M28: real audio input — planning document (workstream D)
 
-**Status:** proposed, not scheduled, 0 %. Whether it becomes the next milestone is the
-maintainer's decision.
+**Status (2026-12-20):** Step 1 started. `gscore-cli audio-inputs` lists native
+input names and IDs. Settings, a fake capture source and permission handling remain
+in step 1. No capture stream opens.
 
-Status: planning document, 2026-12-07. No code. Workstream D of
-`docs/milestones/round-2026-12-07.md`: guitar into a real tuner and through the app's sound chains.
-Registration as M28 in `AGENTS.md` and `docs/gaps.md` is the coordinator's/maintainer's
-decision; this note only says what the milestone would be.
+**Design:** `gscore-audio` owns host discovery and returns names and IDs to
+`gscore-cli`. Both directions share host selection and ALSA filtering, with cpal
+checking the requested direction. The CLI reports enumeration errors separately
+from an empty list. Device selection and monitoring policy remain open.
+
+Original plan from `docs/milestones/round-2026-12-07.md` (2026-12-07) follows.
 
 ## Why
 
@@ -349,8 +352,7 @@ output callback ← mixer (song tracks + monitor strip)
    yes).
 6. **Browser order.** Does B10's reference tone land first, or does M28 replace the stub
    directly?
-7. **Registration.** Add M28 to `docs/milestones/README.md` and `docs/gaps.md` once approved, and
-   with which "done when" wording.
+7. **Registration.** Listed in the milestone index and gaps as started (2026-12-20).
 8. **Permissions text.** Reword the macOS `NSMicrophoneUsageDescription` (recording is out
    of scope), and decide whether Windows needs a manifest capability now or only after an
    installer exists.
