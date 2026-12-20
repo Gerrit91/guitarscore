@@ -1,13 +1,28 @@
 # M28: real audio input — planning document (workstream D)
 
-**Status (2026-12-20):** Step 1 started. `gscore-cli audio-inputs` lists native
-input names and IDs. Settings, a fake capture source and permission handling remain
-in step 1. No capture stream opens.
+**Status (2026-12-20):** Steps 1–2 partial. `gscore-cli audio-inputs` lists native
+input names and IDs. Input settings round-trip through TOML and synthetic stereo
+callbacks exercise channel selection, mono mixing, peak measurement and buffering.
+Permission handling, opening streams, hot plug and the visible meter remain.
 
 **Design:** `gscore-audio` owns host discovery and returns names and IDs to
 `gscore-cli`. Both directions share host selection and ALSA filtering, with cpal
 checking the requested direction. The CLI reports enumeration errors separately
 from an empty list. Device selection and monitoring policy remain open.
+
+`gscore-app` stores the device ID and display name in `[audio_input]`. Channel 1
+is the default and 0 averages all channels. The host chooses the buffer size by
+default. The input prefers the output rate. Provisional limits are 64 channels,
+8192 frames per callback and A4 from 415 to 466 Hz (default 440). The monitor
+strip defaults to muted at unity gain. Starting capture or enabling monitoring
+always requires a separate action.
+
+`gscore_audio::capture::prepare` checks the channel against the actual interface
+width and allocates 128 blocks of 64 mono samples. The producer marks each block
+started before writing it and finished afterwards. The reader checks for overwrite
+after copying and substitutes silence on a race. Each end has one owner. A slow
+reader skips overwritten blocks and counts losses. The callback returns a peak
+for a future meter. Tests supply samples directly without opening a device.
 
 Original plan from `docs/milestones/round-2026-12-07.md` (2026-12-07) follows.
 

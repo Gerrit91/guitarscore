@@ -13,6 +13,7 @@ mod midi_in;
 #[cfg(not(target_arch = "wasm32"))]
 mod midi_out;
 // The metronome's own click (the synth engine plays it in a browser too).
+pub mod capture;
 mod chains;
 mod click;
 mod compensation;

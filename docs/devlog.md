@@ -11667,3 +11667,13 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
 - Added `gscore-cli audio-inputs` using the audio host selection shared with
   outputs. Tested empty and duplicate names and checked native device IDs.
   The local ALSA scan listed four logical endpoints. No capture or guitar required.
+
+## 2026-12-20 — M28 settings and simulated capture
+
+- Added local input preferences and a bounded mono ring. Synthetic callbacks test
+  channel choice, mix, peak, hostile values, partial blocks, starvation and overwrite.
+  Settings tests cover TOML round trips, wrong types and out-of-range values.
+- Release `engine_bench --check` measured 0.401 ms to mix, write and read one
+  second of stereo input at 48 kHz. Whole engine 466.659 ms (500 ms budget).
+  `cargo xtask bench` stopped before that example on the separate modelled strings
+  check (338.647 ms against 250 ms). Ran the engine example directly.

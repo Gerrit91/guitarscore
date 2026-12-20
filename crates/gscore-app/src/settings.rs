@@ -450,6 +450,8 @@ pub struct Settings {
     pub output_device: Option<String>,
     /// That output's name when it was chosen, shown while it is not connected.
     pub output_device_name: Option<String>,
+    /// Local input preferences. Listening and monitoring always start off.
+    pub audio_input: crate::AudioInputSettings,
     /// How each kind of modelled string sounds (the Sound chain window's strings).
     pub string_sounds: StringSounds,
     /// Chains (with their string sound) saved under a name, by the Sound chain window.
@@ -573,6 +575,7 @@ impl Default for Settings {
             sample_rate: None,
             output_device: None,
             output_device_name: None,
+            audio_input: crate::AudioInputSettings::default(),
             string_sounds: StringSounds::default(),
             string_chains: crate::chain_settings::StringChains::default(),
             reverb_bus: ReverbBus::default(),
@@ -710,6 +713,7 @@ impl Settings {
     /// Makes the loaded values safe: finite zoom and sizes, a sane autosave interval, and
     /// no nonsense window rectangles.
     pub fn sanitize(&mut self) {
+        self.audio_input.sanitize();
         // An id this build does not know, or a font it does not bundle (the browser's build
         // has Bravura only), falls back to Bravura.
         self.music_font = gscore_layout::MusicFontChoice::from_id(&self.music_font)

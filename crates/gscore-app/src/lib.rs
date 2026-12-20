@@ -9,6 +9,7 @@ pub(crate) use gscore_sound_state::base64;
 mod browser_save;
 mod canvas;
 pub use gscore_sound_state::chain_settings;
+mod audio_input;
 #[cfg(any(target_os = "windows", test))]
 mod clipboard_keys;
 #[cfg(not(target_arch = "wasm32"))]
@@ -25,6 +26,7 @@ mod playback;
 mod plugins;
 mod recording_store;
 mod rse_sound;
+pub use audio_input::AudioInputSettings;
 mod settings;
 mod settings_file;
 #[cfg(target_arch = "wasm32")]

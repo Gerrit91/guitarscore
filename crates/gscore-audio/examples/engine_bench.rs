@@ -154,7 +154,22 @@ fn second(engine: &mut SynthEngine, kit: gscore_play::Channel) -> Duration {
     start.elapsed()
 }
 
+fn capture_bench() {
+    let (mut capture, mut reader) = gscore_audio::capture::prepare(2, 0).unwrap();
+    let stereo = [0.5, -0.25].repeat(BLOCK);
+    let start = Instant::now();
+    for _ in 0..RATE as usize / BLOCK {
+        std::hint::black_box(capture.push(std::hint::black_box(&stereo)));
+        std::hint::black_box(reader.read());
+    }
+    println!(
+        "Capture (one second, stereo mix, ring write and read): {:?}",
+        start.elapsed()
+    );
+}
+
 fn main() {
+    capture_bench();
     let check = std::env::args().any(|arg| arg == "--check");
     let bank = SoundBank::read(&mut sine_soundfont("Test Sine").as_slice()).expect("the font");
     let song = song();

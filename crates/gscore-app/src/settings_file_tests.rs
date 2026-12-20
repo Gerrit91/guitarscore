@@ -23,6 +23,16 @@ fn every_setting_can_be_written_as_toml_and_read_back() {
     let settings = Settings {
         recent_files: vec![PathBuf::from("/songs/ä song.gp")],
         output_device: Some("Device".to_owned()),
+        audio_input: crate::AudioInputSettings {
+            device: Some("alsa:sysdefault".into()),
+            name: Some("Interface".into()),
+            channel: 2,
+            sample_rate: Some(48_000),
+            buffer_frames: Some(128),
+            monitor_level: 0.25,
+            monitor_muted: false,
+            reference_a: 442.0,
+        },
         update_checked_at: Some(1_764_000_000),
         ..Settings::default()
     };
@@ -30,6 +40,30 @@ fn every_setting_can_be_written_as_toml_and_read_back() {
     let text = document.to_string();
     let back: Settings = toml_edit::de::from_str(&text).expect("read back");
     assert_eq!(back, settings);
+    let (mut writer, mut reader) = back.audio_input.prepare_capture(2).unwrap();
+    assert_eq!(
+        writer.push(&[0.0, -0.5].repeat(gscore_audio::BLOCK)),
+        Some(0.5)
+    );
+    assert_eq!(reader.read(), [-0.5; gscore_audio::BLOCK]);
+    assert!(back.audio_input.prepare_capture(1).is_err());
+}
+
+#[test]
+fn malformed_input_preferences_preserve_other_settings() {
+    let dir = temp_dir("invalid-input");
+    std::fs::write(
+        dir.join(gscore_session::SETTINGS_FILE),
+        "schema_version = 1\nzoom = 1.25\n[audio_input]\nchannel = 'left'\n",
+    )
+    .unwrap();
+    let (store, problem) = open_in(&dir);
+    assert_eq!(store.get().zoom, 1.25);
+    assert_eq!(
+        store.get().audio_input,
+        crate::AudioInputSettings::default()
+    );
+    assert!(problem.is_some());
 }
 
 #[test]
