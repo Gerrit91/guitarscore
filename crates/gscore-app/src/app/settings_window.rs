@@ -17,6 +17,9 @@ use super::style;
 use crate::playback::Output;
 use crate::state::ThemeChoice;
 
+#[cfg(not(target_arch = "wasm32"))]
+mod input;
+
 /// The settings window's default size; it opens centered.
 const SETTINGS_SIZE: egui::Vec2 = egui::vec2(780.0, 580.0);
 /// Smallest size the user may drag it to.
@@ -69,6 +72,10 @@ pub(super) struct SettingsWindow {
     /// The audio outputs, for the Audio I/O tab.
     #[cfg(not(target_arch = "wasm32"))]
     outputs: OutputScan,
+    #[cfg(not(target_arch = "wasm32"))]
+    inputs: Scan<gscore_audio::InputDevice>,
+    #[cfg(not(target_arch = "wasm32"))]
+    show_inputs: bool,
 }
 
 impl SettingsWindow {
@@ -88,12 +95,18 @@ impl SettingsWindow {
             soundfonts: SoundFontScan::default(),
             #[cfg(not(target_arch = "wasm32"))]
             outputs: OutputScan::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            inputs: Scan::new("gscore-input-search", || {
+                gscore_audio::input_devices().map_err(|error| error.to_string())
+            }),
+            #[cfg(not(target_arch = "wasm32"))]
+            show_inputs: false,
         }
     }
 }
 
 /// A list found on a background thread (never on the UI thread): the SoundFonts in the
-/// usual folders (reading directories) or the audio outputs (asking the sound system can
+/// usual folders (reading directories) or the audio devices (asking the sound system can
 /// take a while). Searched once when the Audio I/O tab is first shown, and again on
 /// "Search again".
 #[derive(Debug)]
@@ -102,13 +115,14 @@ struct Scan<T> {
     /// What the last search found.
     found: Vec<T>,
     /// The search that is running.
-    pending: Option<Receiver<Vec<T>>>,
+    pending: Option<Receiver<Result<Vec<T>, String>>>,
+    error: Option<String>,
     /// Whether a search was started yet.
     started: bool,
     /// The thread's name.
     name: &'static str,
     /// The search.
-    search: fn() -> Vec<T>,
+    search: fn() -> Result<Vec<T>, String>,
 }
 
 /// The SoundFonts on disk.
@@ -116,10 +130,9 @@ type SoundFontScan = Scan<PathBuf>;
 
 impl Default for SoundFontScan {
     fn default() -> Self {
-        Scan::new(
-            "gscore-soundfont-search",
-            gscore_audio::available_soundfonts,
-        )
+        Scan::new("gscore-soundfont-search", || {
+            Ok(gscore_audio::available_soundfonts())
+        })
     }
 }
 
@@ -134,14 +147,18 @@ type OutputScan = Scan<gscore_audio::OutputDevice>;
 #[cfg(not(target_arch = "wasm32"))]
 impl Default for OutputScan {
     fn default() -> Self {
-        Scan::new("gscore-output-search", gscore_audio::output_devices)
+        Scan::new(
+            "gscore-output-search",
+            || Ok(gscore_audio::output_devices()),
+        )
     }
 }
 
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 impl<T: Send + 'static> Scan<T> {
-    fn new(name: &'static str, search: fn() -> Vec<T>) -> Self {
+    fn new(name: &'static str, search: fn() -> Result<Vec<T>, String>) -> Self {
         Scan {
+            error: None,
             found: Vec::new(),
             pending: None,
             started: false,
@@ -158,32 +175,37 @@ impl<T: Send + 'static> Scan<T> {
         let Some(receiver) = &self.pending else {
             return;
         };
-        match receiver.try_recv() {
-            Ok(found) => {
-                self.found = found;
-                self.pending = None;
-            }
-            Err(TryRecvError::Disconnected) => self.pending = None,
-            Err(TryRecvError::Empty) => {}
+        let result = match receiver.try_recv() {
+            Ok(result) => result,
+            Err(TryRecvError::Disconnected) => Err("Search interrupted. Try again.".to_owned()),
+            Err(TryRecvError::Empty) => return,
+        };
+        self.pending = None;
+        match result {
+            Ok(found) => self.found = found,
+            Err(error) => self.error = Some(error),
         }
     }
 
     /// Searches again in the background.
     fn start(&mut self, ctx: &egui::Context) {
         self.started = true;
+        self.error = None;
         let (sender, receiver) = mpsc::sync_channel(1);
         let ctx = ctx.clone();
         let search = self.search;
         let spawned = std::thread::Builder::new()
             .name(self.name.to_owned())
             .spawn(move || {
-                // A panic only means nothing is offered; the other choices still work.
-                let found = catch_unwind(search).unwrap_or_default();
+                let found = catch_unwind(search)
+                    .unwrap_or_else(|_| Err("Search failed. Try again.".to_owned()));
                 let _ = sender.send(found);
                 ctx.request_repaint();
             });
-        // Without a thread, nothing is listed; the other choices still work.
-        self.pending = spawned.is_ok().then_some(receiver);
+        match spawned {
+            Ok(_) => self.pending = Some(receiver),
+            Err(error) => self.error = Some(format!("Cannot start search: {error}")),
+        }
     }
 
     fn searching(&self) -> bool {
@@ -374,8 +396,23 @@ impl GuitarScoreApp {
                     // Its notes take the room left, its buttons stay at the bottom.
                     song_tab(ui, &mut window, &mut apply, &mut close);
                 } else {
+                    let scroll_id = ("settings_tab", format!("{tab:?}"));
+                    #[cfg(not(target_arch = "wasm32"))]
+                    let scroll_id = if tab == SettingsTab::Audio {
+                        ui.horizontal(|ui| {
+                            ui.selectable_value(&mut window.show_inputs, false, "Output");
+                            ui.selectable_value(
+                                &mut window.show_inputs,
+                                true,
+                                "Audio & MIDI input",
+                            );
+                        });
+                        ("settings_audio", window.show_inputs.to_string())
+                    } else {
+                        scroll_id
+                    };
                     egui::ScrollArea::vertical()
-                        .id_salt(("settings_tab", format!("{tab:?}")))
+                        .id_salt(scroll_id)
                         .auto_shrink([false, false])
                         .show(ui, |ui| match tab {
                             SettingsTab::Song | SettingsTab::Page => {}
@@ -463,8 +500,16 @@ impl GuitarScoreApp {
     /// The audio I/O tab: the output, a SoundFont for the synthesizer, and MIDI ports.
     #[cfg(not(target_arch = "wasm32"))]
     fn audio_tab(&mut self, ui: &mut Ui, window: &mut SettingsWindow) {
+        if window.show_inputs {
+            if input::preferences(ui, &mut self.settings.audio_input, &mut window.inputs) {
+                self.save_settings();
+            }
+            ui.separator();
+            ui.heading("MIDI");
+            self.midi_input_settings(ui);
+            return;
+        }
         window.soundfonts.poll(ui.ctx());
-        ui.heading("Output");
         let current = self.playback.soundfont().map(std::path::Path::to_path_buf);
         let mut available = window.soundfonts.found.clone();
         if let Some(current) = &current
@@ -610,9 +655,6 @@ impl GuitarScoreApp {
         self.guitar_sound(ui);
         self.plugins_section(ui);
         self.song_loudness_setting(ui);
-        ui.separator();
-        ui.heading("Input");
-        self.midi_input_settings(ui);
     }
 
     /// The MIDI input (M23): which port, which channel, a MIDI guitar's strings, and

@@ -3750,6 +3750,18 @@ fn the_audio_tab_is_last_and_named_audio_io() {
     harness.run();
     harness.get_by_label("SoundFont file");
     harness.get_by_label("MIDI");
+    harness.get_by_label("Audio & MIDI input").click();
+    harness.run();
+    harness.get_by_label("Audio input device");
+    harness.get_by_label("Refresh inputs");
+    harness.get_by_label("Audio input channel").click();
+    harness.run();
+    harness.get_by_label("Channel 2").click();
+    harness.run();
+    assert_eq!(harness.state().settings().audio_input.channel, 2);
+    harness.get_by_label("Output").click();
+    harness.run();
+    harness.get_by_label("SoundFont file");
 }
 
 #[test]

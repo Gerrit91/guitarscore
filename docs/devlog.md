@@ -11677,3 +11677,9 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
   second of stereo input at 48 kHz. Whole engine 466.659 ms (500 ms budget).
   `cargo xtask bench` stopped before that example on the separate modelled strings
   check (338.647 ms against 250 ms). Ran the engine example directly.
+
+## 2026-12-20 — M28 desktop input settings
+
+- Split Audio I/O into Output and Audio & MIDI input. The device picker scans
+  off the UI thread and retains missing selections. Channel, rate, buffer, A4
+  and monitor preferences are editable without starting capture.

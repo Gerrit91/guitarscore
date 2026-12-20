@@ -95,6 +95,13 @@ interface, a Bluetooth speaker; on Linux as PulseAudio or PipeWire names them). 
 again" lists outputs plugged in since. The choice takes effect at the next play; an output
 that is not connected then plays through the system default and says so.
 
+On desktop, open **Settings → Audio I/O → Audio & MIDI input** to choose an input
+device. Use **Refresh audio inputs** after connecting an interface. Choose the channel
+your instrument uses, or **Mix all channels** for a mono mix. You can also save a
+sample rate, buffer size, reference A, monitor level and mute preference. These audio
+preferences do not start a stream. Live tuning and monitoring are still in development.
+The MIDI input controls below them work independently.
+
 ### Modelled guitars and basses
 
 Guitar and bass tracks (General MIDI programs 24 to 39) are played by modelled strings

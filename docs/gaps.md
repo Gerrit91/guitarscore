@@ -8,7 +8,8 @@ in `docs/milestones/README.md`.
 ## Sound and playback
 
 **Live input (M28, 2026-12-20).** The CLI lists devices, settings persist and
-simulated input exercises the buffer and peak meter. The device picker, permissions,
+simulated input exercises the buffer and peak meter. Desktop settings include a device
+picker and channel selection. Permissions,
 live capture, visible meter, listening in the tuner and monitoring remain.
 
 1. **Modelled guitars and basses** (M22, done 2026-12-15: good enough to compose with, the

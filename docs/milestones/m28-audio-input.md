@@ -3,7 +3,9 @@
 **Status (2026-12-20):** Steps 1–2 partial. `gscore-cli audio-inputs` lists native
 input names and IDs. Input settings round-trip through TOML and synthetic stereo
 callbacks exercise channel selection, mono mixing, peak measurement and buffering.
-Permission handling, opening streams, hot plug and the visible meter remain.
+Desktop Settings → Audio I/O → Audio & MIDI input exposes the preferences and
+rescans devices on request. Permission handling, opening streams, automatic hot
+plug detection and the visible meter remain.
 
 **Design:** `gscore-audio` owns host discovery and returns names and IDs to
 `gscore-cli`. Both directions share host selection and ALSA filtering, with cpal
