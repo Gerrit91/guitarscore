@@ -921,7 +921,7 @@ impl GuitarScoreApp {
                             self.settings.add_recent(recent);
                             self.save_settings();
                         } else {
-                            let song = with_song_state(*opened.song);
+                            let song = with_song_state(opened.song);
                             let (document, problem) = match opened.journal {
                                 Ok(Some(journal)) => (
                                     Document::with_journal(path, song, opened.format, journal),

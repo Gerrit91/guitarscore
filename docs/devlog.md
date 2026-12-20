@@ -11653,3 +11653,11 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
   when later edits prevent a saved marker.
 - Close checks for newer edits. Replacing a merge invalidates its pending save mark.
   Tuning rejects unsupported rates before allocation. Added regressions for all five fixes.
+
+## 2026-12-20 — Windows file-open event
+
+- The larger recovery journal pushed `Event::Opened` over Clippy's size threshold
+  on Windows. Box the whole successful open result in place of boxing the song
+  alone. This keeps one allocation and the same file-opening and recovery behavior.
+- Verified with `cargo xtask ci`, Clippy on Windows MSVC and both macOS targets,
+  and Windows x64 release builds of the app and CLI via `cargo xwin`.

@@ -123,9 +123,8 @@ pub(crate) enum Event {
     Opened {
         /// The file.
         path: PathBuf,
-        /// The song (boxed: it is large and events are moved around), its format and its
-        /// recovery journal, or why it could not be opened.
-        result: Result<Opened, String>,
+        /// Box the song and journal together so neither inflates every queued event.
+        result: Result<Box<Opened>, String>,
     },
     /// Two songs were read and compared, or why they could not be.
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))] // desktop only (file paths)
@@ -210,7 +209,7 @@ impl Picked {
 #[derive(Debug)]
 pub(crate) struct Opened {
     /// The song.
-    pub(crate) song: Box<Song>,
+    pub(crate) song: Song,
     /// Its format.
     pub(crate) format: FileFormat,
     /// Its recovery journal, or why there is none (`Ok(None)`: no recovery directory).
@@ -670,15 +669,17 @@ impl Tasks {
                     |done, total| shared.set(done, total),
                     || shared.cancelled(),
                 )
-                .map(|(imported, bytes)| Opened {
-                    song: Box::new(imported.song),
-                    format: imported.format,
-                    journal: recovery
-                        .map(|root| {
-                            Journal::start_with_options(&root, Some(&path), &bytes, options)
-                        })
-                        .transpose(),
-                    disk,
+                .map(|(imported, bytes)| {
+                    Box::new(Opened {
+                        song: imported.song,
+                        format: imported.format,
+                        journal: recovery
+                            .map(|root| {
+                                Journal::start_with_options(&root, Some(&path), &bytes, options)
+                            })
+                            .transpose(),
+                        disk,
+                    })
                 })
                 .map_err(|e| e.to_string())
             }))
@@ -869,12 +870,12 @@ impl Tasks {
         self.deliver(
             Event::Opened {
                 path,
-                result: Ok(Opened {
-                    song: Box::new(imported.song),
+                result: Ok(Box::new(Opened {
+                    song: imported.song,
                     format: imported.format,
                     journal: Ok(None),
                     disk: None,
-                }),
+                })),
             },
             ctx,
         );
@@ -892,11 +893,13 @@ impl Tasks {
         let source = path.clone();
         keep_song(&path, &bytes);
         let result = catch_unwind(AssertUnwindSafe(|| {
-            gscore_session::open_bytes(&source, bytes).map(|(imported, _)| Opened {
-                song: Box::new(imported.song),
-                format: imported.format,
-                journal: Ok(None),
-                disk: None,
+            gscore_session::open_bytes(&source, bytes).map(|(imported, _)| {
+                Box::new(Opened {
+                    song: imported.song,
+                    format: imported.format,
+                    journal: Ok(None),
+                    disk: None,
+                })
             })
         }))
         .map(|result| result.map_err(|error| error.to_string()))
@@ -983,11 +986,13 @@ impl Tasks {
             let event = match file.bytes_async().await {
                 Ok(bytes) => match catch_unwind(AssertUnwindSafe(|| {
                     keep_song(&path, &bytes);
-                    gscore_session::open_bytes(&path, bytes).map(|(imported, _)| Opened {
-                        song: Box::new(imported.song),
-                        format: imported.format,
-                        journal: Ok(None),
-                        disk: None,
+                    gscore_session::open_bytes(&path, bytes).map(|(imported, _)| {
+                        Box::new(Opened {
+                            song: imported.song,
+                            format: imported.format,
+                            journal: Ok(None),
+                            disk: None,
+                        })
                     })
                 })) {
                     Ok(Ok(opened)) => Event::Opened {
