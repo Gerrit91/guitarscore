@@ -830,6 +830,58 @@ fn the_bent_pitches_of_a_chord_stand_clear() {
     );
 }
 
+/// A trill on a high note with a sharp, and a tap on a low chord with string numbers:
+/// the trill stands above the sharp, the circled T above the circled numbers.
+#[test]
+fn ornaments_stand_above_sharps_and_string_numbers() {
+    let mut b = Build::new(&[gscore_model::testing::GUITAR_6], 2);
+    let trill = NoteEffect::Trill(Some(Trill {
+        fret: Some(20),
+        speed: TrillSpeed::Sixteenth,
+    }));
+    for m in 0..2 {
+        b.note(m, 0, 1, 18);
+        b.note_effect(m, 0, 1, trill.clone());
+        b.chord(m, 1, NOTE_SPOTS[3]);
+        for &(string, _) in NOTE_SPOTS[3] {
+            b.note_effect(m, 1, string, NoteEffect::StringNumber(true));
+        }
+        b.note_effect(m, 1, 5, NoteEffect::LeftHandTap(true));
+        b.note_effect(m, 1, 5, trill.clone());
+    }
+    check(
+        &b.song,
+        &LayoutOptions::default(),
+        "trill and tap over chords",
+    );
+}
+
+/// Fingering on every note of a chord with a second: the signs of the two heads stand
+/// side by side, not on each other.
+#[test]
+fn fingerings_in_a_second_stand_apart() {
+    let mut b = Build::new(&[gscore_model::testing::GUITAR_6], 2);
+    for m in 0..2 {
+        b.chord(m, 0, SECOND);
+        b.chord(m, 1, SECOND);
+        for &(string, _) in SECOND {
+            b.note_effect(
+                m,
+                0,
+                string,
+                NoteEffect::Finger(Hand::Left, Some(Finger::Ring)),
+            );
+            b.note_effect(
+                m,
+                1,
+                string,
+                NoteEffect::Finger(Hand::Right, Some(Finger::Index)),
+            );
+        }
+    }
+    check(&b.song, &LayoutOptions::default(), "fingering in a second");
+}
+
 #[test]
 #[ignore = "writes pictures for a visual check"]
 fn render_samples() {

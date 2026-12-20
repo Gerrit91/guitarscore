@@ -935,6 +935,8 @@ fn draw_heads(x: f32, chord: &Chord, up: bool, top: f32, ctx: &Context<'_>, ops:
     };
     let chord_left = x - head_width / 2.0 - second_left - chord_paren;
     let (accidental_offsets, _) = chord.accidental_columns(font);
+    // The fingering signs placed so far: left, right, top, bottom.
+    let mut fingers: Vec<(f32, f32, f32, f32)> = Vec::new();
     for (index, head) in chord.heads.iter().enumerate() {
         let glyph = chord.head_glyph(head);
         let width = font.advance(glyph);
@@ -999,10 +1001,19 @@ fn draw_heads(x: f32, chord: &Chord, up: bool, top: f32, ctx: &Context<'_>, ops:
             });
             left_edge = accidental_x;
         }
-        // Fingering signs sit just left of the head (and of its accidental).
+        // Fingering signs sit just left of the head (and of its accidental), and left of
+        // another head's sign they would run into (in a second).
         let cap = ctx.fonts.text.cap_height * super::FINGER_SIZE;
         let mut finger_x = left_edge - super::FINGER_GAP;
         for finger in [head.finger_left, head.finger_right].into_iter().flatten() {
+            let width = ctx.fonts.text.width(finger, super::FINGER_SIZE);
+            let (low, high) = (y - cap / 2.0, y + cap / 2.0);
+            while let Some(&(left, _, _, _)) = fingers.iter().find(|&&(left, right, t, b)| {
+                left < finger_x && right > finger_x - width && t < high && b > low
+            }) {
+                finger_x = left - super::FINGER_GAP;
+            }
+            fingers.push((finger_x - width, finger_x, low, high));
             ops.push(DrawOp::Text {
                 text: finger.to_owned(),
                 at: Point::new(finger_x, y + cap / 2.0),
@@ -1011,7 +1022,7 @@ fn draw_heads(x: f32, chord: &Chord, up: bool, top: f32, ctx: &Context<'_>, ops:
                 anchor: TextAnchor::End,
                 color: ColorToken::Notation,
             });
-            finger_x -= ctx.fonts.text.width(finger, super::FINGER_SIZE) + super::FINGER_GAP;
+            finger_x -= width + super::FINGER_GAP;
         }
     }
     // The dots: one column right of the whole chord (also of a head moved right of an

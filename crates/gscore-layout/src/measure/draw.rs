@@ -1396,10 +1396,11 @@ impl MeasureLayout {
                     .max(highest.saturating_sub(TOP_LINE) as f32 / 2.0 + notation::BEND_LINE_REACH);
             }
             // Circled string numbers above the staff.
-            top = notation::string_number_spots(chord)
+            let numbers = notation::string_number_spots(chord)
                 .into_iter()
                 .map(|(_, y)| -y + ornaments::CIRCLE_RADIUS)
-                .fold(top, f32::max);
+                .fold(f32::MIN, f32::max);
+            top = top.max(numbers);
             // A hammer-on's slur and its letter stand above a chord whose stem points down;
             // with the stem up, the slur is under the notes and the letter above the stem.
             if chord.heads.iter().any(|head| head.hammer) {
@@ -1410,26 +1411,28 @@ impl MeasureLayout {
                 });
             }
             // An accidental reaches higher than its head (a sharp on a high note).
-            top = top.max(
-                chord
-                    .heads
-                    .iter()
-                    .filter_map(|head| {
-                        let above = match head.accidental? {
-                            crate::glyph::Glyph::Flat => FLAT_ABOVE,
-                            _ => ACCIDENTAL_ABOVE,
-                        };
-                        Some(head.position.saturating_sub(TOP_LINE) as f32 / 2.0 + above)
-                    })
-                    .fold(f32::MIN, f32::max),
-            );
-            // A trill or tap stands above the chord (and above an accent over it).
+            let accidentals = chord
+                .heads
+                .iter()
+                .filter_map(|head| {
+                    let above = match head.accidental? {
+                        crate::glyph::Glyph::Flat => FLAT_ABOVE,
+                        _ => ACCIDENTAL_ABOVE,
+                    };
+                    Some(head.position.saturating_sub(TOP_LINE) as f32 / 2.0 + above)
+                })
+                .fold(f32::MIN, f32::max);
+            top = top.max(accidentals);
+            // A trill or tap stands above the chord (and above an accent over it, its
+            // accidentals and its string numbers).
             let marks_above =
                 !chord.stem_up() && (chord.marks.accent.is_some() || chord.marks.staccato);
-            let ink = high.position.saturating_sub(TOP_LINE) as f32 / 2.0
+            let ink = (high.position.saturating_sub(TOP_LINE) as f32 / 2.0
                 + HEAD
                 + if stem_up { STEM } else { 0.0 }
-                + if marks_above { 1.0 } else { 0.0 };
+                + if marks_above { 1.0 } else { 0.0 })
+            .max(accidentals)
+            .max(numbers);
             top = top.max(notation::ornaments_reach(chord, ink));
             let bottom = -(low.position as f32) / 2.0 + HEAD + if stem_down { STEM } else { 0.0 };
             above = above.max(top);

@@ -161,6 +161,16 @@ pub(super) fn draw_articulations(
     if let Some(stem) = stem.filter(|stem| stem.up) {
         ceiling = ceiling.min(stem.to.min(stem.from));
     }
+    // A sharp or flat reaches higher than its head; circled string numbers stand above
+    // low notes.
+    for head in &chord.heads {
+        if let Some(accidental) = head.accidental {
+            ceiling = ceiling.min(y_of(top, head.position) - font.bbox(accidental).y_max);
+        }
+    }
+    for (_, y) in super::draw::string_number_spots(chord) {
+        ceiling = ceiling.min(top + y - CIRCLE_RADIUS);
+    }
     if chord.marks.trill {
         let glyph = Glyph::Trill;
         let bbox = font.bbox(glyph);
