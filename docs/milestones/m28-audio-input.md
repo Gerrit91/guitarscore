@@ -1,6 +1,6 @@
 # M28: real audio input — planning document (workstream D)
 
-**Status (2026-12-20):** Steps 1–2 partial. `gscore-cli audio-inputs` lists native
+**Status (2026-12-20):** Steps 1–2 partial, step 3 implemented. `gscore-cli audio-inputs` lists native
 input names and IDs. Input settings round-trip through TOML and synthetic stereo
 callbacks exercise channel selection, mono mixing, peak measurement and buffering.
 Desktop Settings → Audio I/O → Audio & MIDI input exposes the preferences and
@@ -25,6 +25,20 @@ started before writing it and finished afterwards. The reader checks for overwri
 after copying and substitutes silence on a race. Each end has one owner. A slow
 reader skips overwritten blocks and counts losses. The callback returns a peak
 for a future meter. Tests supply samples directly without opening a device.
+
+**Detector (step 3).** `gscore_audio::pitch_detector::detect` accepts a normalized
+mono window and reference A4. Use 4096 samples at 44.1/48 kHz or 8192 at
+88.2/96 kHz. A worker can maintain an overlapping window as capture blocks arrive.
+YIN finds the first likely period at coarse intervals, then a full-rate search
+and parabolic interpolation refine it. The detector requires an AC RMS of 0.001
+and at least 2% of signal power at the candidate fundamental. This rejects some
+two-note combinations and may miss a string with a very weak fundamental. A
+steady 60 Hz hum can still register as a note. Test these thresholds on real
+instruments before tuning them further.
+
+The result contains Hz, MIDI note number and signed cents. The UI can use
+`gscore_model::Pitch` for names as it does for the reference tone. The detector
+does not yet drive the tuner window.
 
 Original plan from `docs/milestones/round-2026-12-07.md` (2026-12-07) follows.
 

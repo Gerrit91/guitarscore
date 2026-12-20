@@ -11683,3 +11683,13 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
 - Split Audio I/O into Output and Audio & MIDI input. The device picker scans
   off the UI thread and retains missing selections. Channel, rate, buffer, A4
   and monitor preferences are editable without starting capture.
+
+## 2026-12-20 — M28 single-note pitch detector
+
+- Added allocation-free YIN analysis with full-rate period refinement and a
+  fundamental power check. Eight synthetic tests include a 268-case chromatic
+  sweep, two-note rejection and a low B through simulated stereo capture.
+- CI and web smoke passed. Release `engine_bench --check` averaged 56 µs per
+  A4 window at 48 kHz and 456/790 µs per B0 window at 48/96 kHz. Whole engine
+  389.2 ms per second. Ran the example separately because `cargo xtask bench`
+  stopped at modelled strings (300.726 ms against the 250 ms budget).

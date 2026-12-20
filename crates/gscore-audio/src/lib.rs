@@ -72,6 +72,7 @@ pub use recording::{decode_recording, decode_recording_bytes};
 mod synth;
 #[cfg(not(target_arch = "wasm32"))]
 pub use output_device::{InputDevice, OutputDevice, input_devices, output_devices};
+pub mod pitch_detector;
 #[cfg(not(target_arch = "wasm32"))]
 mod synth_player;
 #[cfg(feature = "test-support")]

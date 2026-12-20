@@ -8,7 +8,8 @@ stays 2026-11-14).
 ## Implemented Features
 
 Audio input (M28, 2026-12-20) has device discovery with `gscore-cli audio-inputs`,
-desktop preferences in Audio I/O → Audio & MIDI input and simulated capture tests.
+desktop preferences in Audio I/O → Audio & MIDI input and a single-note pitch
+detector tested with simulated audio.
 The tuner still plays a reference tone only.
 
 | Feature | Status |

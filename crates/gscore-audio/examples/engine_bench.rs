@@ -168,8 +168,27 @@ fn capture_bench() {
     );
 }
 
+fn detector_bench() {
+    use gscore_audio::pitch_detector::{detect, window_size};
+    use std::hint::black_box;
+    for (rate, hz) in [(48_000, 440.0), (48_000, 30.8677), (96_000, 30.8677)] {
+        let samples: Vec<_> = (0..window_size(rate).unwrap())
+            .map(|i| (std::f64::consts::TAU * hz * i as f64 / f64::from(rate)).sin() as f32)
+            .collect();
+        let start = Instant::now();
+        for _ in 0..100 {
+            black_box(detect(black_box(&samples), rate, 440.0).expect("known sine"));
+        }
+        println!(
+            "Tuner ({hz} Hz, {rate} samples/s), mean per window: {:?}",
+            start.elapsed() / 100
+        );
+    }
+}
+
 fn main() {
     capture_bench();
+    detector_bench();
     let check = std::env::args().any(|arg| arg == "--check");
     let bank = SoundBank::read(&mut sine_soundfont("Test Sine").as_slice()).expect("the font");
     let song = song();
