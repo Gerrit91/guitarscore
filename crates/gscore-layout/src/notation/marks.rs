@@ -39,6 +39,8 @@ const ARPEGGIO_STEP: f32 = 0.45;
 pub(super) const ARPEGGIO_ROOM: f32 = ARPEGGIO_GAP + ARPEGGIO_AMPLITUDE + 0.3;
 /// Baseline of the `tr` and the circled T above a chord.
 const UPPER_LANE: f32 = 2.2;
+/// Gap between a chord's highest ink and a trill or tap above it.
+const ORNAMENT_GAP: f32 = 0.3;
 /// Slides into and out of a note: length and drop of the line, and its gap to the head.
 const SLIDE_REACH: f32 = 0.9;
 const SLIDE_DROP: f32 = 0.5;
@@ -136,25 +138,49 @@ pub(super) fn draw_articulations(
         });
         highest = highest.min(y - bbox.y_max);
     }
+    // The trill and the tap's circled T go in the lane above the staff, or higher, above
+    // the chord's highest head, its up stem and the marks above it; a tap above a trill.
+    let mut ceiling = highest.min(y_of(top, high.position) - 0.5);
+    if let Some(stem) = stem.filter(|stem| stem.up) {
+        ceiling = ceiling.min(stem.to.min(stem.from));
+    }
     if chord.marks.trill {
         let glyph = Glyph::Trill;
         let bbox = font.bbox(glyph);
+        let bottom = (top - UPPER_LANE).min(ceiling - ORNAMENT_GAP);
         ops.push(DrawOp::Glyph {
             glyph,
-            at: Point::new(
-                x - (bbox.x_min + bbox.x_max) / 2.0,
-                top - UPPER_LANE + bbox.y_min,
-            ),
+            at: Point::new(x - (bbox.x_min + bbox.x_max) / 2.0, bottom + bbox.y_min),
             scale: 1.0,
             color: ColorToken::Notation,
         });
-        highest = highest.min(top - UPPER_LANE - bbox.y_max + bbox.y_min);
+        ceiling = bottom - (bbox.y_max - bbox.y_min);
+        highest = highest.min(ceiling);
     }
     if chord.marks.tap {
-        draw_circled_symbol("T", x, top - UPPER_LANE, CIRCLE_RADIUS, ctx, ops);
-        highest = highest.min(top - UPPER_LANE - CIRCLE_RADIUS);
+        let center = (top - UPPER_LANE).min(ceiling - ORNAMENT_GAP - CIRCLE_RADIUS);
+        draw_circled_symbol("T", x, center, CIRCLE_RADIUS, ctx, ops);
+        highest = highest.min(center - CIRCLE_RADIUS);
     }
     highest
+}
+
+/// How far above the staff's top line a chord's trill and tap reach, when the chord's own
+/// ink (heads, an up stem, the marks above it) reaches `notes` above it; 0 without them.
+pub(crate) fn ornaments_reach(chord: &Chord, notes: f32) -> f32 {
+    // Bravura's trill glyph is 1.6 spaces tall.
+    const TRILL_HEIGHT: f32 = 1.6;
+    let mut reach = notes;
+    let mut any = false;
+    if chord.marks.trill {
+        reach = (reach + ORNAMENT_GAP).max(UPPER_LANE) + TRILL_HEIGHT;
+        any = true;
+    }
+    if chord.marks.tap {
+        reach = (reach + ORNAMENT_GAP).max(UPPER_LANE - CIRCLE_RADIUS) + 2.0 * CIRCLE_RADIUS;
+        any = true;
+    }
+    if any { reach } else { 0.0 }
 }
 
 /// `y` (a staccato dot's middle, a staff space from its head) moved on to the middle of a

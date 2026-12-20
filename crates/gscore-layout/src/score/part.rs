@@ -212,7 +212,9 @@ impl<'a> Part<'a> {
                     crate::ornaments::BENT_VIBRATO_REACH + VIBRATO_CLEARANCE
                 } else {
                     NOTES_ABOVE_TAB
-                };
+                }
+                // The tab's lane marks (a tap, a trill, stacked) stand clear of the notes.
+                .max(layout.lane_stack_reach(&self.ctx) + VIBRATO_CLEARANCE);
                 let notes = layout.notation_reach().1 + above_tab;
                 let dynamics = marks.get(index).map_or(0.0, |marks| {
                     crate::marks::dynamics_depth(layout, marks, &self.ctx)
@@ -470,7 +472,7 @@ impl<'a> Part<'a> {
                 .get(measures)
                 .unwrap_or_default()
                 .iter()
-                .map(|measure| measure.tab_lane_reach())
+                .map(|measure| measure.tab_lane_reach(&self.ctx))
                 .fold(0.0_f32, f32::max);
             (above.max(lanes), below)
         } else {

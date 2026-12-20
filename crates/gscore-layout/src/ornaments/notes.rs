@@ -14,10 +14,9 @@ use gscore_model::{AccentKind, Bend, BendKind, HarmonicKind, Vibrato};
 
 // Rows above the staff, measured up from the top line. Measure numbers take the band up
 // to about 1.6 staff spaces, so ornaments start above it and never collide with them.
-/// Baseline of accents, staccato, trill, tremolo and "PH".
+/// Baseline of the lowest lane: accents, staccato, trill, tap, "PH" (stacked upwards from
+/// here when a column has several, see [`LaneMark`]).
 const ACCENT_LANE: f32 = 2.2;
-/// Baseline of a trill or tremolo (the same row as accents).
-const ORNAMENT_LANE: f32 = ACCENT_LANE;
 /// Middle of a vibrato wiggle.
 const WIGGLE_CENTER: f32 = 3.0;
 /// Where a vibrato starts before its note and stops before the next one.
@@ -133,33 +132,8 @@ impl Fret {
             // measure draws (see `MeasureLayout::bend_arrows`).
             return;
         }
-        if ctx.notation.is_none() {
-            if let Some(accent) = self.marks.accent {
-                draw_accent(x, top, accent, ops);
-            }
-            if self.marks.staccato {
-                draw_staccato(x, top, ctx, ops);
-            }
-        }
-        self.draw_lane_marks(x, top, ctx, ops);
-        // Guitar Pro writes `tr` above the tab too (and above the notation staff, which the
-        // notation draws itself).
-        if self.marks.trill.is_some() {
-            draw_glyph_centered(Glyph::Trill, x, top - ORNAMENT_LANE, 1.0, ctx, ops);
-        }
-        if self.marks.left_hand_tap {
-            draw_circled_symbol("T", x, top - ORNAMENT_LANE, CIRCLE_RADIUS, ctx, ops);
-        }
-        if self.marks.pick_slide.is_some() {
-            ops.push(DrawOp::Text {
-                text: "P.S.".to_owned(),
-                at: Point::new(x, top - ORNAMENT_LANE),
-                size: 0.9,
-                font: TextFont::Regular,
-                anchor: TextAnchor::Middle,
-                color: ColorToken::Annotation,
-            });
-        }
+        // The marks of the lowest lane (accents, staccato, trill, tap, ...) are drawn once
+        // for the whole column, stacked (see `draw_lane_stack`).
         // A bend up from the unbent pitch is a bend arrow, which the measure draws over
         // the whole held note (see `MeasureLayout::bend_arrows`).
         if let Some(bend) = self.marks.bend {
@@ -350,67 +324,214 @@ impl Fret {
             }
         }
     }
+}
 
-    /// The trill and the pinch harmonic's "PH" in the lane above `top`: above the tab, or
-    /// above a notation staff shown without a tab.
-    pub(crate) fn draw_lane_marks(
-        &self,
-        x: f32,
-        top: f32,
-        _ctx: &Context<'_>,
-        ops: &mut Vec<DrawOp>,
-    ) {
-        if self.tie_destination {
-            return;
+/// A mark in the lowest lane above the tab (or above a notation staff shown without a
+/// tab). A column carrying several stacks them upwards in this order, the staccato dot
+/// nearest the staff, so none is drawn over another.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum LaneMark {
+    Staccato,
+    Accent,
+    HeavyAccent,
+    /// A pinch harmonic's "PH".
+    Pinch,
+    /// A pick slide's "P.S.".
+    PickSlide,
+    /// A left-hand tap's circled "T".
+    Tap,
+    Trill,
+}
+
+/// Gap between two marks stacked in the lane.
+const LANE_STACK_GAP: f32 = 0.3;
+/// Gap between the top of the lane's marks and a vibrato over them.
+const VIBRATO_OVER_MARKS: f32 = 0.25;
+/// How far below its middle line a vibrato wiggle reaches.
+const WIGGLE_HALF: f32 = 0.5;
+
+impl LaneMark {
+    /// How far its ink reaches below and above its lane line.
+    fn extent(self, ctx: &Context<'_>) -> (f32, f32) {
+        let cap = ctx.fonts.text.cap_height;
+        match self {
+            LaneMark::Staccato => {
+                let bbox = ctx.fonts.music.bbox(Glyph::AugmentationDot);
+                let half = (bbox.y_max - bbox.y_min) / 2.0;
+                (half, half)
+            }
+            LaneMark::Accent => (0.0, cap * ACCENT_SIZE),
+            LaneMark::HeavyAccent => (0.0, cap * HEAVY_ACCENT_SIZE),
+            LaneMark::Pinch => (0.0, cap * PINCH_SIZE),
+            LaneMark::PickSlide => (0.0, cap * PICK_SLIDE_SIZE),
+            LaneMark::Tap => (CIRCLE_RADIUS, CIRCLE_RADIUS),
+            LaneMark::Trill => {
+                let bbox = ctx.fonts.music.bbox(Glyph::Trill);
+                (0.0, bbox.y_max - bbox.y_min)
+            }
         }
-        if self
-            .marks
-            .harmonic
-            .is_some_and(|harmonic| harmonic.kind == HarmonicKind::Pinch)
-        {
+    }
+
+    /// Draws the mark centered on `x` on its lane line `lane` (a page y).
+    fn draw(self, x: f32, lane: f32, ctx: &Context<'_>, ops: &mut Vec<DrawOp>) {
+        let text = |text: &str, size: f32, font: TextFont, color: ColorToken| DrawOp::Text {
+            text: text.to_owned(),
+            at: Point::new(x, lane),
+            size,
+            font,
+            anchor: TextAnchor::Middle,
+            color,
+        };
+        match self {
+            LaneMark::Staccato => {
+                let glyph = Glyph::AugmentationDot;
+                let bbox = ctx.fonts.music.bbox(glyph);
+                // The dot's middle on the lane line.
+                ops.push(DrawOp::Glyph {
+                    glyph,
+                    at: Point::new(
+                        x - (bbox.x_min + bbox.x_max) / 2.0,
+                        lane + bbox.middle_above_origin(),
+                    ),
+                    scale: 1.0,
+                    color: ColorToken::Notation,
+                });
+            }
+            LaneMark::Accent => ops.push(text(
+                ">",
+                ACCENT_SIZE,
+                TextFont::Regular,
+                ColorToken::Notation,
+            )),
+            // Guitar Pro writes a heavy accent as a downward wedge.
+            LaneMark::HeavyAccent => ops.push(text(
+                "v",
+                HEAVY_ACCENT_SIZE,
+                TextFont::Bold,
+                ColorToken::Notation,
+            )),
             // Guitar Pro labels a pinch harmonic "PH" above the staff.
-            ops.push(DrawOp::Text {
-                text: "PH".to_owned(),
-                at: Point::new(x, top - ACCENT_LANE),
-                size: 1.0,
-                font: TextFont::Regular,
-                anchor: TextAnchor::Middle,
-                color: ColorToken::Notation,
-            });
+            LaneMark::Pinch => ops.push(text(
+                "PH",
+                PINCH_SIZE,
+                TextFont::Regular,
+                ColorToken::Notation,
+            )),
+            LaneMark::PickSlide => ops.push(text(
+                "P.S.",
+                PICK_SLIDE_SIZE,
+                TextFont::Regular,
+                ColorToken::Annotation,
+            )),
+            LaneMark::Tap => draw_circled_symbol("T", x, lane, CIRCLE_RADIUS, ctx, ops),
+            LaneMark::Trill => draw_glyph_centered(Glyph::Trill, x, lane, 1.0, ctx, ops),
         }
     }
 }
 
-fn draw_accent(x: f32, top: f32, accent: AccentKind, ops: &mut Vec<DrawOp>) {
-    let (text, size, font) = match accent {
-        AccentKind::Normal => (">", 1.2, TextFont::Regular),
-        // Guitar Pro writes a heavy accent as a downward wedge.
-        AccentKind::Heavy => ("v", 1.4, TextFont::Bold),
-    };
-    ops.push(DrawOp::Text {
-        text: text.to_owned(),
-        at: Point::new(x, top - ACCENT_LANE),
-        size,
-        font,
-        anchor: TextAnchor::Middle,
-        color: ColorToken::Notation,
-    });
+const ACCENT_SIZE: f32 = 1.2;
+const HEAVY_ACCENT_SIZE: f32 = 1.4;
+const PINCH_SIZE: f32 = 1.0;
+const PICK_SLIDE_SIZE: f32 = 0.9;
+
+/// The lane marks of a column's notes, lowest first, each once. `articulations`: whether
+/// accents and staccato go in the lane (without a notation staff, which otherwise writes
+/// them by its heads); `only_pinch`: just the pinch harmonic's label (above a notation
+/// staff shown without a tab, whose notation writes the others).
+pub(crate) fn lane_marks<'a>(
+    frets: impl IntoIterator<Item = &'a Fret>,
+    articulations: bool,
+    only_pinch: bool,
+) -> Vec<LaneMark> {
+    let mut marks = Vec::new();
+    for fret in frets {
+        if fret.tie_destination {
+            continue;
+        }
+        let note = &fret.marks;
+        if note
+            .harmonic
+            .is_some_and(|harmonic| harmonic.kind == HarmonicKind::Pinch)
+        {
+            marks.push(LaneMark::Pinch);
+        }
+        if only_pinch {
+            continue;
+        }
+        if articulations {
+            match note.accent {
+                Some(AccentKind::Normal) => marks.push(LaneMark::Accent),
+                Some(AccentKind::Heavy) => marks.push(LaneMark::HeavyAccent),
+                None => {}
+            }
+            if note.staccato {
+                marks.push(LaneMark::Staccato);
+            }
+        }
+        // Guitar Pro writes `tr` above the tab too (and above the notation staff, which
+        // the notation draws itself).
+        if note.trill.is_some() {
+            marks.push(LaneMark::Trill);
+        }
+        if note.left_hand_tap {
+            marks.push(LaneMark::Tap);
+        }
+        if note.pick_slide.is_some() {
+            marks.push(LaneMark::PickSlide);
+        }
+    }
+    marks.sort();
+    marks.dedup();
+    marks
 }
 
-fn draw_staccato(x: f32, top: f32, ctx: &Context<'_>, ops: &mut Vec<DrawOp>) {
-    let glyph = Glyph::AugmentationDot;
-    let bbox = ctx.fonts.music.bbox(glyph);
-    // Put the dot's middle at the accent lane.
-    let at = Point::new(
-        x - (bbox.x_min + bbox.x_max) / 2.0,
-        top - ACCENT_LANE + bbox.middle_above_origin(),
-    );
-    ops.push(DrawOp::Glyph {
-        glyph,
-        at,
-        scale: 1.0,
-        color: ColorToken::Notation,
-    });
+/// The lane line of each of `marks` above `top`, stacked from the lowest lane up: as far
+/// above `top` as each line is.
+fn lane_lines(marks: &[LaneMark], ctx: &Context<'_>) -> Vec<f32> {
+    let mut lines = Vec::with_capacity(marks.len());
+    let mut above_previous: Option<f32> = None;
+    for mark in marks {
+        let (below, above) = mark.extent(ctx);
+        let line = match above_previous {
+            None => ACCENT_LANE,
+            Some(previous_top) => previous_top + LANE_STACK_GAP + below,
+        };
+        lines.push(line);
+        above_previous = Some(line + above);
+    }
+    lines
+}
+
+/// Draws a column's lane marks at `x`, stacked above `top` (the tab's top line, or the
+/// lane line of a notation staff without a tab).
+pub(crate) fn draw_lane_stack(
+    x: f32,
+    top: f32,
+    marks: &[LaneMark],
+    ctx: &Context<'_>,
+    ops: &mut Vec<DrawOp>,
+) {
+    for (mark, line) in marks.iter().zip(lane_lines(marks, ctx)) {
+        mark.draw(x, top - line, ctx, ops);
+    }
+}
+
+/// How far above `top` the stacked lane marks reach (their top); 0 without any.
+pub(crate) fn lane_stack_reach(marks: &[LaneMark], ctx: &Context<'_>) -> f32 {
+    marks
+        .iter()
+        .zip(lane_lines(marks, ctx))
+        .map(|(mark, line)| line + mark.extent(ctx).1)
+        .fold(0.0, f32::max)
+}
+
+/// How much higher a vibrato goes over lane marks reaching `reach` above the lane line,
+/// so its wiggle passes over them.
+pub(crate) fn vibrato_lift(reach: f32) -> f32 {
+    if reach <= 0.0 {
+        return 0.0;
+    }
+    (reach + VIBRATO_OVER_MARKS - (WIGGLE_CENTER - WIGGLE_HALF)).max(0.0)
 }
 
 /// Draws a vibrato above the notes from the one at `x` to the end of their space,

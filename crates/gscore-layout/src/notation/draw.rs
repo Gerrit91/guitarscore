@@ -42,6 +42,10 @@ pub(crate) struct KeySigLayout {
     on_tab: bool,
     /// Room from its left edge to its right edge.
     pub(crate) width: f32,
+    /// How far its accidentals reach above the top line of the staff they stand on (a
+    /// sharp on the top line or above it stands out over the staff), negative when they
+    /// stay inside it.
+    pub(crate) reach: f32,
 }
 
 impl KeySigLayout {
@@ -97,10 +101,22 @@ impl KeySigLayout {
             .iter()
             .map(|(glyph, _)| ctx.fonts.music.advance(*glyph))
             .sum();
+        let reach = glyphs
+            .iter()
+            .map(|(glyph, position)| {
+                let y = if on_tab {
+                    tab_key_y(0.0, *position, &ctx.staff)
+                } else {
+                    y_of(0.0, *position)
+                };
+                ctx.fonts.music.bbox(*glyph).y_max - y
+            })
+            .fold(f32::NEG_INFINITY, f32::max);
         Some(KeySigLayout {
             glyphs,
             on_tab,
             width,
+            reach,
         })
     }
 

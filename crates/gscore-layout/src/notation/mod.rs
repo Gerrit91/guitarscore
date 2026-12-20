@@ -36,7 +36,7 @@ pub(crate) use draw::{
 };
 pub(crate) use marks::{
     BEND_LINE_REACH, BarlineEnd, HAMMER_LETTER_REACH, HAMMER_REACH, draw_arrow, draw_barline_link,
-    draw_bend_over_barline,
+    draw_bend_over_barline, ornaments_reach,
 };
 pub(crate) use pitch::{Alter, Clef};
 pub(crate) use rhythm::{draw_tab_rhythm, rhythm_depth};

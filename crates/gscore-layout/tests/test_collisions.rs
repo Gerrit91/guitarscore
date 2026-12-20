@@ -1,0 +1,630 @@
+//! No two things the layout draws (notes, symbols, text) run into each other: a generic
+//! check over every drawn glyph and text, on the files in `testdata/` and on songs made
+//! of unusual things.
+
+#![allow(
+    clippy::panic,
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects
+)]
+
+mod common;
+
+use common::collide::{collisions, measure_at};
+use gscore_layout::{Fonts, LayoutOptions, layout_track, layout_tracks};
+use gscore_model::TrackIndex;
+
+#[test]
+fn explore_corpus() {
+    let fonts = Fonts::bundled().unwrap();
+    let mut total = 0;
+    let spots = std::env::var("COLLIDE_SPOTS").ok();
+    let mut seen = std::collections::HashSet::new();
+    for file in common::TESTDATA {
+        let song = common::open(file);
+        let tracks: Vec<TrackIndex> = (0..song.tracks().len()).map(TrackIndex::new).collect();
+        let mut variants: Vec<(String, gscore_layout::Layout)> = Vec::new();
+        for &track in &tracks {
+            for (name, options) in [
+                ("default", LayoutOptions::default()),
+                (
+                    "tab only",
+                    LayoutOptions {
+                        notation: false,
+                        ..LayoutOptions::default()
+                    },
+                ),
+                ("pages", LayoutOptions::default().on_pages()),
+            ] {
+                variants.push((
+                    format!("track {} {name}", track.get()),
+                    layout_track(&song, track, &options, &fonts).unwrap(),
+                ));
+            }
+        }
+        variants.push((
+            "all tracks".into(),
+            layout_tracks(&song, &tracks, tracks[0], &LayoutOptions::default(), &fonts).unwrap(),
+        ));
+        for (name, layout) in &variants {
+            for c in collisions(layout, &fonts) {
+                total += 1;
+                let bar = measure_at(layout, c.a.left.max(c.b.left), c.a.top.max(c.b.top));
+                println!("{file} {name} bar {bar:?}: {c}");
+                if let Some(dir) = &spots {
+                    let kind = format!("{:?}-{:?}", c.a.ink, c.b.ink);
+                    let kind: String = kind
+                        .chars()
+                        .filter(|ch| ch.is_alphanumeric() || *ch == '-')
+                        .take(60)
+                        .collect();
+                    if seen.insert(kind.clone()) {
+                        let path = format!("{dir}/{}-{kind}.svg", seen.len());
+                        std::fs::write(&path, common::collide::spot_svg(layout, &c)).unwrap();
+                        println!("  -> {path}");
+                    }
+                }
+            }
+        }
+    }
+    println!("TOTAL {total}");
+}
+
+use common::build::{Build, at_on, value};
+use gscore_model::{
+    AccentKind, BeatEffect, BendKind, BendPoint, BendShape, Direction, Dynamic, Fermata, Finger,
+    Fret, Grace, GraceSpeed, Hand, Harmonic, HarmonicKind, MeasureIndex, NoteEffect, OctaveSign,
+    Repeat, SlapKind, SlideKind, Song, Stroke, StrokeDirection, TrackColor, TremoloSpeed, Trill,
+    TrillSpeed, Vibrato, WhammyShape,
+};
+
+/// Every note effect alone, each with its arguments.
+fn note_effects() -> Vec<NoteEffect> {
+    vec![
+        NoteEffect::Hammer(true),
+        NoteEffect::Bend(Some(BendShape::up(4).unwrap())),
+        NoteEffect::Bend(Some(
+            BendShape::new(
+                BendKind::Release,
+                vec![
+                    BendPoint {
+                        position: 0,
+                        value: 6,
+                    },
+                    BendPoint {
+                        position: 6,
+                        value: 6,
+                    },
+                    BendPoint {
+                        position: 12,
+                        value: 0,
+                    },
+                ],
+            )
+            .unwrap(),
+        )),
+        NoteEffect::Slide(SlideKind::ShiftSlideTo, true),
+        NoteEffect::Slide(SlideKind::IntoFromBelow, true),
+        NoteEffect::Slide(SlideKind::OutDownwards, true),
+        NoteEffect::Harmonic(Some(Harmonic {
+            kind: HarmonicKind::Natural,
+            node: None,
+        })),
+        NoteEffect::Harmonic(Some(Harmonic {
+            kind: HarmonicKind::Artificial,
+            node: Some(12),
+        })),
+        NoteEffect::Harmonic(Some(Harmonic {
+            kind: HarmonicKind::Pinch,
+            node: Some(12),
+        })),
+        NoteEffect::Harmonic(Some(Harmonic {
+            kind: HarmonicKind::Tapped,
+            node: Some(12),
+        })),
+        NoteEffect::Ghost(true),
+        NoteEffect::Accent(Some(AccentKind::Normal)),
+        NoteEffect::Accent(Some(AccentKind::Heavy)),
+        NoteEffect::PalmMute(true),
+        NoteEffect::LetRing(true),
+        NoteEffect::Staccato(true),
+        NoteEffect::Trill(Some(Trill {
+            fret: Some(15),
+            speed: TrillSpeed::Sixteenth,
+        })),
+        NoteEffect::TremoloPicking(Some(TremoloSpeed::ThirtySecond)),
+        NoteEffect::LeftHandTap(true),
+        NoteEffect::StringNumber(true),
+        NoteEffect::Finger(Hand::Left, Some(Finger::Ring)),
+        NoteEffect::Finger(Hand::Right, Some(Finger::Index)),
+        NoteEffect::Vibrato(Some(Vibrato::Wide)),
+        NoteEffect::Grace(Some(Grace {
+            fret: Fret::new(14).unwrap(),
+            speed: GraceSpeed::Normal,
+            on_beat: false,
+            dead: false,
+            hammer: false,
+        })),
+    ]
+}
+
+/// Every beat effect alone.
+fn beat_effects() -> Vec<BeatEffect> {
+    vec![
+        BeatEffect::PickStroke(Some(StrokeDirection::Down)),
+        BeatEffect::PickStroke(Some(StrokeDirection::Up)),
+        BeatEffect::BrushStroke(Some(Stroke::brush(StrokeDirection::Down))),
+        BeatEffect::Slap(Some(SlapKind::Tapping)),
+        BeatEffect::Slap(Some(SlapKind::Popping)),
+        BeatEffect::FadeIn(true),
+        BeatEffect::Whammy(Some(
+            WhammyShape::new(vec![
+                BendPoint {
+                    position: 0,
+                    value: 0,
+                },
+                BendPoint {
+                    position: 12,
+                    value: -12,
+                },
+            ])
+            .unwrap(),
+        )),
+        BeatEffect::Vibrato(Some(Vibrato::Slight)),
+        BeatEffect::Arpeggio(Some(Stroke::arpeggio(StrokeDirection::Up))),
+        BeatEffect::DeadSlapped(true),
+        BeatEffect::Rasgueado(true),
+        BeatEffect::FadeOut(true),
+        BeatEffect::VolumeSwell(true),
+        BeatEffect::Octave(Some(OctaveSign::Ottava)),
+        BeatEffect::Octave(Some(OctaveSign::QuindicesimaBassa)),
+    ]
+}
+
+/// Places to try a note: high with a sharp above the staff, low with ledger lines below,
+/// a two-digit chord, an open chord, a cluster with seconds.
+const NOTE_SPOTS: [&[(u8, u8)]; 5] = [
+    &[(1, 18)],
+    &[(6, 1)],
+    &[(1, 15), (2, 17), (3, 16)],
+    &[(1, 0), (2, 1), (3, 0), (4, 2), (5, 3)],
+    &[(2, 3), (3, 5), (4, 7)],
+];
+
+fn with_spots(build: &mut Build, measure: usize) {
+    for (beat, notes) in NOTE_SPOTS.iter().take(4).enumerate() {
+        build.chord(measure, beat, notes);
+    }
+}
+
+/// Unusual songs, by name.
+fn unusual_songs() -> Vec<(String, Song)> {
+    let mut songs = Vec::new();
+    let guitar = gscore_model::testing::GUITAR_6;
+
+    // Every note effect on each kind of note, one bar per effect.
+    let effects = note_effects();
+    let mut b = Build::new(&[guitar], effects.len());
+    for (m, effect) in effects.iter().enumerate() {
+        with_spots(&mut b, m);
+        for (beat, notes) in NOTE_SPOTS.iter().take(4).enumerate() {
+            for &(string, _) in notes.iter() {
+                b.note_effect(m, beat, string, effect.clone());
+            }
+        }
+    }
+    songs.push(("note effects".into(), b.song));
+
+    // Pairs of note effects on the same eighths.
+    let mut pairs = Vec::new();
+    for (i, x) in effects.iter().enumerate() {
+        for y in effects.iter().skip(i + 1) {
+            pairs.push((x.clone(), y.clone()));
+        }
+    }
+    let bars = pairs.len().div_ceil(8);
+    let mut b = Build::new(&[guitar], bars);
+    for m in 0..bars {
+        b.even(m, 8, 8);
+    }
+    for (i, (x, y)) in pairs.iter().enumerate() {
+        let (m, beat) = (i / 8, i % 8);
+        let notes = NOTE_SPOTS[i % NOTE_SPOTS.len()];
+        b.chord(m, beat, notes);
+        for &(string, _) in notes {
+            // Some pairs do not go together (the model refuses them); skip those.
+            for effect in [x, y] {
+                let _ = b.song.set_note_effect(
+                    at_on(0, m, beat),
+                    gscore_model::StringNumber::new(string).unwrap(),
+                    effect.clone(),
+                );
+            }
+        }
+    }
+    songs.push(("note effect pairs".into(), b.song));
+
+    // Every beat effect, on each kind of note.
+    let beat_fx = beat_effects();
+    let mut b = Build::new(&[guitar], beat_fx.len());
+    for (m, effect) in beat_fx.iter().enumerate() {
+        with_spots(&mut b, m);
+        for beat in 0..4 {
+            let _ = b.song.set_beat_effect(at_on(0, m, beat), effect.clone());
+        }
+    }
+    songs.push(("beat effects".into(), b.song));
+
+    // Beat effects next to each other on sixteenths, with note effects too.
+    let mut b = Build::new(&[guitar], 4);
+    for m in 0..4 {
+        b.even(m, 16, 16);
+        for beat in 0..16 {
+            let notes = NOTE_SPOTS[(beat + m) % NOTE_SPOTS.len()];
+            b.chord(m, beat, notes);
+            let _ = b.song.set_beat_effect(
+                at_on(0, m, beat),
+                beat_fx[(beat * 3 + m) % beat_fx.len()].clone(),
+            );
+            let _ = b.song.set_note_effect(
+                at_on(0, m, beat),
+                gscore_model::StringNumber::new(notes[0].0).unwrap(),
+                effects[(beat * 5 + m) % effects.len()].clone(),
+            );
+        }
+    }
+    songs.push(("dense effects".into(), b.song));
+
+    // A dynamic change on every sixteenth, high and low notes, beat texts.
+    let mut b = Build::new(&[guitar], 2);
+    let dynamics = [
+        Dynamic::Ppp,
+        Dynamic::Fff,
+        Dynamic::Mf,
+        Dynamic::Ff,
+        Dynamic::Mp,
+        Dynamic::Pp,
+        Dynamic::F,
+        Dynamic::P,
+    ];
+    for m in 0..2 {
+        b.even(m, 16, 16);
+        for beat in 0..16 {
+            b.chord(m, beat, NOTE_SPOTS[beat % 2]);
+            let _ = b
+                .song
+                .set_dynamic(at_on(0, m, beat), dynamics[beat % dynamics.len()])
+                .unwrap();
+            if m == 1 {
+                let _ = b
+                    .song
+                    .set_beat_text(at_on(0, m, beat), "cresc. molto")
+                    .unwrap();
+            }
+        }
+    }
+    songs.push(("dynamics and texts".into(), b.song));
+
+    // Everything a bar can carry on one bar, at a line start and in the middle of a line.
+    let mut b = Build::new(&[guitar], 8);
+    for m in [0, 2, 5] {
+        let measure = MeasureIndex::new(m);
+        let _ = b
+            .song
+            .set_section(
+                measure,
+                "A very long section name indeed",
+                TrackColor::DEFAULT,
+            )
+            .unwrap();
+        let _ = b.song.set_measure_tempo(measure, 240 - m as u32).unwrap();
+        let _ = b
+            .song
+            .set_key_signature(measure, if m == 2 { -7 } else { 7 }, false)
+            .unwrap();
+        let _ = b.song.set_time_signature(measure, 7, 8).unwrap();
+        let _ = b
+            .song
+            .set_repeat(
+                measure,
+                Repeat {
+                    start: true,
+                    end_repeats: None,
+                    endings: 0,
+                },
+            )
+            .unwrap();
+        let _ = b
+            .song
+            .set_directions(
+                measure,
+                &[Direction::Segno, Direction::DaSegnoSegnoAlDoubleCoda],
+            )
+            .unwrap();
+        let _ = b
+            .song
+            .set_fermata(measure, gscore_model::Duration::ZERO, Some(Fermata::Long));
+    }
+    for m in [1, 4, 7] {
+        let measure = MeasureIndex::new(m);
+        let _ = b.song.set_repeat(
+            measure,
+            Repeat {
+                start: false,
+                end_repeats: Some(12),
+                endings: 0,
+            },
+        );
+        let _ = b.song.set_directions(
+            measure,
+            &[Direction::Coda, Direction::DaCapoAlFine, Direction::Fine],
+        );
+    }
+    for m in 0..8 {
+        b.chord(m, 0, &[(1, 20), (2, 20)]);
+        b.chord(m, 1, &[(6, 0)]);
+    }
+    songs.push(("crowded bars".into(), b.song));
+
+    // Lyrics with long syllables on sixteenths, and chord names on eighths.
+    let mut b = Build::new(&[guitar], 2);
+    b.even(0, 16, 16).even(1, 8, 8);
+    for beat in 0..16 {
+        b.chord(0, beat, NOTE_SPOTS[beat % NOTE_SPOTS.len()]);
+    }
+    for beat in 0..8 {
+        b.chord(1, beat, NOTE_SPOTS[3]);
+        let diagram = gscore_model::ChordDiagram {
+            name: format!("C#m7b5add{beat}"),
+            string_count: 6,
+            fret_count: 5,
+            base_fret: 1,
+            frets: vec![(1, 0), (2, 1), (3, 0), (4, 2), (5, 3), (6, -1)],
+        };
+        let _ = b.song.set_chord_diagram(at_on(0, 1, beat), Some(&diagram));
+    }
+    let _ = b.song.set_lyric_line(
+        TrackIndex::new(0),
+        0,
+        MeasureIndex::new(0),
+        "Extraordinarily un-be-liev-able wonderful-ly mis-un-der-stand-ings everywhere-and-ever",
+    );
+    songs.push(("lyrics and chords".into(), b.song));
+
+    // Rhythms: tuplets, dots, the shortest values, rests between.
+    let mut b = Build::new(&[guitar], 4);
+    b.rhythm(
+        0,
+        &[
+            value(8, 0, Some((3, 2))),
+            value(8, 0, Some((3, 2))),
+            value(8, 0, Some((3, 2))),
+            value(16, 0, Some((5, 4))),
+            value(16, 0, Some((5, 4))),
+            value(16, 0, Some((5, 4))),
+            value(16, 0, Some((5, 4))),
+            value(16, 0, Some((5, 4))),
+            value(4, 2, None),
+            value(16, 0, None),
+        ],
+    );
+    b.rhythm(1, &[value(64, 0, None); 16]);
+    b.rhythm(2, &[value(128, 0, None); 16]);
+    b.rhythm(
+        3,
+        &[
+            value(2, 1, None),
+            value(8, 0, Some((7, 4))),
+            value(8, 0, Some((7, 4))),
+            value(8, 0, Some((7, 4))),
+        ],
+    );
+    for (m, n) in [(0, 10), (1, 16), (2, 16), (3, 4)] {
+        for beat in 0..n {
+            if beat % 3 != 2 {
+                b.chord(m, beat, NOTE_SPOTS[beat % NOTE_SPOTS.len()]);
+            }
+        }
+    }
+    songs.push(("rhythms".into(), b.song));
+
+    // Extended ranges: 7- and 8-string guitars, bass, very high frets.
+    for (name, tuning) in [
+        ("7-string", gscore_model::testing::GUITAR_7),
+        ("8-string", gscore_model::testing::GUITAR_8),
+        ("bass", gscore_model::testing::BASS_4),
+    ] {
+        let mut b = Build::new(&[tuning], 2);
+        b.even(0, 8, 8).even(1, 16, 16);
+        let strings = tuning.len() as u8;
+        for beat in 0..8 {
+            b.note(0, beat, strings - (beat as u8 % 2), (beat as u8) * 3);
+            b.note(0, beat, 1, 24 - beat as u8);
+        }
+        for beat in 0..16 {
+            b.note(1, beat, (beat as u8 % strings) + 1, 20 + (beat as u8 % 5));
+        }
+        songs.push((name.into(), b.song));
+    }
+    songs
+}
+
+#[test]
+fn explore_unusual() {
+    let fonts = Fonts::bundled().unwrap();
+    let spots = std::env::var("COLLIDE_SPOTS").ok();
+    let mut seen = std::collections::HashSet::new();
+    let mut total = 0;
+    for (song_name, song) in unusual_songs() {
+        let tracks: Vec<TrackIndex> = (0..song.track_count()).map(TrackIndex::new).collect();
+        for (name, options) in [
+            ("default", LayoutOptions::default()),
+            (
+                "tab only",
+                LayoutOptions {
+                    notation: false,
+                    ..LayoutOptions::default()
+                },
+            ),
+        ] {
+            let layout = layout_tracks(&song, &tracks, tracks[0], &options, &fonts).unwrap();
+            for c in collisions(&layout, &fonts) {
+                total += 1;
+                let bar = measure_at(&layout, c.a.left.max(c.b.left), c.a.top.max(c.b.top));
+                println!("{song_name} | {name} | bar {bar:?}: {c}");
+                if let Some(dir) = &spots {
+                    let kind = format!("{song_name}-{:?}-{:?}", c.a.ink, c.b.ink);
+                    let kind: String = kind
+                        .chars()
+                        .filter(|ch| ch.is_alphanumeric() || *ch == '-')
+                        .take(70)
+                        .collect();
+                    if seen.insert(kind.clone()) {
+                        let path = format!("{dir}/u{}-{kind}.svg", seen.len());
+                        std::fs::write(&path, common::collide::spot_svg(&layout, &c)).unwrap();
+                    }
+                }
+            }
+        }
+    }
+    println!("TOTAL {total}");
+}
+
+/// Lays out `song` (all its tracks) with `options` and fails on any collision.
+fn check(song: &Song, options: &LayoutOptions, what: &str) {
+    let fonts = Fonts::bundled().unwrap();
+    let tracks: Vec<TrackIndex> = (0..song.track_count()).map(TrackIndex::new).collect();
+    let layout = layout_tracks(song, &tracks, tracks[0], options, &fonts).unwrap();
+    common::collide::assert_no_collisions(&layout, what);
+}
+
+fn tab_only() -> LayoutOptions {
+    LayoutOptions {
+        notation: false,
+        ..LayoutOptions::default()
+    }
+}
+
+/// A key signature whose sharps stand out over the staff (F# on the top line, G# above
+/// it), on the first bar and on a key change behind a start repeat: the measure number
+/// stands above them, and a section name above the number.
+#[test]
+fn a_measure_number_clears_the_sharps_of_its_key_signature() {
+    let mut b = Build::new(&[gscore_model::testing::GUITAR_6], 6);
+    for m in 0..6 {
+        b.note(m, 0, 3, 2);
+    }
+    let _ = b
+        .song
+        .set_key_signature(MeasureIndex::new(0), 4, false)
+        .unwrap();
+    let _ = b
+        .song
+        .set_key_signature(MeasureIndex::new(3), 7, false)
+        .unwrap();
+    let _ = b
+        .song
+        .set_repeat(
+            MeasureIndex::new(3),
+            Repeat {
+                start: true,
+                end_repeats: None,
+                endings: 0,
+            },
+        )
+        .unwrap();
+    let _ = b
+        .song
+        .set_section(MeasureIndex::new(3), "Chorus", TrackColor::DEFAULT)
+        .unwrap();
+    check(&b.song, &LayoutOptions::default(), "sharp keys");
+}
+
+/// Writes pictures of sample songs to `$COLLIDE_SPOTS` for looking at (not a check).
+#[test]
+#[ignore = "writes pictures for a visual check"]
+fn render_samples() {
+    let Ok(dir) = std::env::var("COLLIDE_SPOTS") else {
+        return;
+    };
+    let fonts = Fonts::bundled().unwrap();
+    let mut b = Build::new(&[gscore_model::testing::GUITAR_6], 2);
+    b.even(0, 8, 8).even(1, 4, 4);
+    let combos: [&[NoteEffect]; 8] = [
+        &[
+            NoteEffect::Accent(Some(AccentKind::Normal)),
+            NoteEffect::Staccato(true),
+        ],
+        &[
+            NoteEffect::Accent(Some(AccentKind::Heavy)),
+            NoteEffect::Trill(Some(Trill {
+                fret: Some(5),
+                speed: TrillSpeed::Sixteenth,
+            })),
+        ],
+        &[
+            NoteEffect::Harmonic(Some(Harmonic {
+                kind: HarmonicKind::Pinch,
+                node: None,
+            })),
+            NoteEffect::Vibrato(Some(Vibrato::Wide)),
+        ],
+        &[
+            NoteEffect::LeftHandTap(true),
+            NoteEffect::Staccato(true),
+            NoteEffect::Accent(Some(AccentKind::Normal)),
+        ],
+        &[
+            NoteEffect::Accent(Some(AccentKind::Normal)),
+            NoteEffect::Vibrato(Some(Vibrato::Slight)),
+        ],
+        &[NoteEffect::Staccato(true)],
+        &[
+            NoteEffect::Harmonic(Some(Harmonic {
+                kind: HarmonicKind::Pinch,
+                node: None,
+            })),
+            NoteEffect::Accent(Some(AccentKind::Heavy)),
+            NoteEffect::Staccato(true),
+            NoteEffect::Trill(Some(Trill {
+                fret: None,
+                speed: TrillSpeed::Sixteenth,
+            })),
+        ],
+        &[NoteEffect::Accent(Some(AccentKind::Normal))],
+    ];
+    for (beat, effects) in combos.iter().enumerate() {
+        b.chord(0, beat, &[(2, 5), (3, 7)]);
+        for effect in *effects {
+            b.note_effect(0, beat, 2, effect.clone());
+        }
+    }
+    for beat in 0..4 {
+        b.note(1, beat, 1, 12);
+        b.note_effect(
+            1,
+            beat,
+            1,
+            NoteEffect::Bend(Some(BendShape::up(4).unwrap())),
+        );
+        b.note_effect(1, beat, 1, NoteEffect::Accent(Some(AccentKind::Normal)));
+    }
+    let _ = b.song.set_beat_effect(
+        at_on(0, 0, 3),
+        BeatEffect::PickStroke(Some(StrokeDirection::Down)),
+    );
+    for (name, options) in [("tab", tab_only()), ("both", LayoutOptions::default())] {
+        let layout = layout_tracks(
+            &b.song,
+            &[TrackIndex::new(0)],
+            TrackIndex::new(0),
+            &options,
+            &fonts,
+        )
+        .unwrap();
+        let svg = gscore_layout::to_svg(&layout, &gscore_layout::Theme::LIGHT, 1.5);
+        std::fs::write(format!("{dir}/sample-{name}.svg"), svg).unwrap();
+    }
+}

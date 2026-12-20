@@ -115,6 +115,9 @@ pub(crate) struct MeasureLayout {
     /// The key signature when it changes here (or starts the score), on the staff that
     /// carries it.
     key_signature: Option<KeySigLayout>,
+    /// The height of the measure number's digits, which a key signature standing out over
+    /// the staff lifts.
+    number_height: f32,
     time_signature: Option<TimeSigLayout>,
     /// Free time: the measure's time signature is written in parentheses.
     free_time: bool,
@@ -235,6 +238,14 @@ enum Item {
 }
 
 impl Column {
+    /// The column's fret numbers (its notes on the tab).
+    pub(crate) fn frets(&self) -> impl Iterator<Item = &Fret> {
+        self.items.iter().filter_map(|item| match item {
+            Item::Fret(fret) => Some(fret),
+            Item::Rest { .. } => None,
+        })
+    }
+
     /// Its space in a line stretched by `stretch`: at least 1 multiplies the space; below
     /// 1 (a squeezed line) only the room beyond the floor shrinks, by that factor.
     fn advance(&self, stretch: f32) -> f32 {
@@ -709,6 +720,7 @@ impl MeasureLayout {
             clef_change,
             clef_width,
             key_signature,
+            number_height: ctx.fonts.text.cap_height * ctx.options.measure_number_size,
             time_signature,
             free_time,
             simile: measure.simile_mark(),

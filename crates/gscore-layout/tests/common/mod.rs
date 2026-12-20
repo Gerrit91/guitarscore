@@ -10,6 +10,9 @@
     clippy::arithmetic_side_effects
 )]
 
+pub(crate) mod build;
+pub(crate) mod collide;
+
 use std::path::PathBuf;
 
 use gscore_layout::{Fonts, Layout, LayoutOptions, layout_track};
