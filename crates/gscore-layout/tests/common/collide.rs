@@ -1,10 +1,11 @@
 //! A generic collision check: the ink boxes of every glyph and text a layout draws, and
 //! the pairs of them that overlap.
 //!
-//! Lines, rectangles, polygons and curves are left out (stems, beams, staff lines, the
-//! paper masks behind fret numbers and slurs all touch notes by design); glyphs are
-//! boxed by the music font's bounding boxes and texts by the text metrics (cap height
-//! above the baseline, a descent below it only where a letter reaches down).
+//! Filled rectangles (beams) count; lines, polygons and curves are left out (stems,
+//! staff lines and slurs touch notes by design), and so do the paper masks behind fret
+//! numbers. Glyphs are boxed by the music font's bounding boxes and texts by the text
+//! metrics (cap height above the baseline, a descent below it only where a letter
+//! reaches down).
 
 use gscore_layout::{ColorToken, DrawOp, Fonts, Glyph, Layout, TextAnchor};
 
@@ -17,8 +18,13 @@ const EPSILON: f32 = 0.08;
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Ink {
     Glyph(Glyph),
-    Text { text: String, color: ColorToken },
+    Text {
+        text: String,
+        color: ColorToken,
+    },
     VerticalText(String),
+    /// A filled rectangle: a beam, a multi-bar rest's bar.
+    Rect(ColorToken),
 }
 
 /// One drawn thing's box, in page coordinates (y down).
@@ -109,6 +115,18 @@ pub(crate) fn ink_boxes(layout: &Layout, fonts: &Fonts) -> Vec<InkBox> {
                     bottom,
                 });
             }
+            DrawOp::Rect { rect, color }
+                if !matches!(color, ColorToken::Paper | ColorToken::Cursor) =>
+            {
+                boxes.push(InkBox {
+                    ink: Ink::Rect(*color),
+                    op,
+                    left: rect.origin.x,
+                    top: rect.origin.y,
+                    right: rect.origin.x + rect.width,
+                    bottom: rect.origin.y + rect.height,
+                });
+            }
             DrawOp::VerticalText { text, at, size, .. } => {
                 let length = fonts.text.width(text, *size);
                 boxes.push(InkBox {
@@ -133,6 +151,8 @@ fn expected(a: &InkBox, b: &InkBox) -> bool {
         // The same mark at the same place, drawn once per note of a chord (a chord's
         // "P.M." or trill), or a unison of two voices sharing its notehead: one ink.
         (x, y) if x == y && (a.left - b.left).abs() < 0.01 && (a.top - b.top).abs() < 0.01 => true,
+        // Beam pieces meet at their stems, and stack.
+        (Ink::Rect(_), Ink::Rect(_)) => true,
         // A metronome mark's note and its dot.
         (
             Ink::Glyph(MetronomeQuarter | Metronome8th | Metronome16th | Metronome32nd),

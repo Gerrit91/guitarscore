@@ -40,6 +40,10 @@ pub(crate) const BENT_VIBRATO_REACH: f32 = WIGGLE_CENTER + VIBRATO_OVER_BEND + 0
 /// arrowhead, so the arrow rising past the strings above never runs through the next
 /// beat's numbers there (a bend on the B string before a note on the high E).
 pub(crate) const BEND_END_GAP: f32 = 1.5;
+/// How far below its string a release's arrow ends, and how far below the tab's bottom
+/// line at most.
+const RELEASE_DROP: f32 = 2.2;
+const RELEASE_BELOW_TAB: f32 = 1.2;
 /// Shortest bend, from the number to the arrow.
 const BEND_MIN: f32 = 1.5;
 /// Room between a bend's arrowhead and its dashed hold line.
@@ -631,7 +635,10 @@ fn draw_bend(
     if end_x <= start.x {
         return None;
     }
-    let end = Point::new(end_x, if up { top - 2.2 } else { line_y + 2.2 });
+    // A release on the lowest string stops just under the tab, so its amount stays clear
+    // of the rhythm's beams below.
+    let low = (line_y + RELEASE_DROP).min(top + ctx.staff.height() + RELEASE_BELOW_TAB);
+    let end = Point::new(end_x, if up { top - 2.2 } else { low });
     // A quarter ellipse: it leaves the number level and enters the arrowhead's base
     // straight up (or down), at a right angle to the base.
     let base = arrow_base(end, up);

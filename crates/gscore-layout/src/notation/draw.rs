@@ -14,6 +14,8 @@ use crate::staff::Staff;
 
 /// Normal stem length (one octave).
 const STEM_LENGTH: f32 = 3.5;
+/// Gap between a beam and the stems of grace notes under it.
+const GRACE_BEAM_GAP: f32 = 0.3;
 /// Gap between an accidental and its notehead.
 const ACCIDENTAL_GAP: f32 = 0.25;
 /// Ledger lines start two positions outside the staff.
@@ -154,6 +156,9 @@ pub(crate) struct BeamPlan<'m> {
     pub(crate) x: f32,
     pub(crate) item: &'m NotationItem,
     pub(crate) beat: BeatSpot,
+    /// The top of the grace notes before the item, below the staff's top line (negative
+    /// above it): a beam running over them rises clear of their stems.
+    pub(crate) grace_top: Option<f32>,
 }
 
 /// The staff positions of the ledger lines a head at `position` needs (lines between the
@@ -526,6 +531,27 @@ pub(crate) fn draw_measure(
                 if up { a.min(b) } else { a.max(b) }
             },
         );
+        // Beyond two beams the stems grow by the room each further beam takes, so a stack
+        // of 64ths' beams stays clear of the heads.
+        let levels = chords.iter().map(|(_, c)| c.beams()).max().unwrap_or(0);
+        let engraving = ctx.fonts.music.engraving();
+        let extra = f32::from(levels.saturating_sub(2))
+            * (engraving.beam_thickness + engraving.beam_spacing);
+        let beam_y = if up { beam_y - extra } else { beam_y + extra };
+        // Grace notes before a chord inside the group sit under the beam: it rises over
+        // their stems (those before the first chord stand left of it).
+        let stack = f32::from(levels) * engraving.beam_thickness
+            + f32::from(levels.saturating_sub(1)) * engraving.beam_spacing;
+        let beam_y = if up {
+            chords
+                .iter()
+                .skip(1)
+                .filter_map(|&(i, _)| placed.get(i)?.grace_top)
+                .map(|grace| top + grace - GRACE_BEAM_GAP - stack)
+                .fold(beam_y, f32::min)
+        } else {
+            beam_y
+        };
         for &(i, chord) in &chords {
             if let Some(p) = placed.get(i) {
                 let mut stem = stem_for(chord, p.x, up, top, ctx);

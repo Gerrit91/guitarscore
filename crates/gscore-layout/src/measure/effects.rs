@@ -153,8 +153,22 @@ impl MeasureLayout {
             0.0
         };
         lanes
+            .max(self.whammy_reach())
             .max(self.lane_stack_reach(ctx))
             .max(self.raised_beat_lane_reach(ctx))
+    }
+
+    /// How far a whammy line's labels reach above its lane line (0 without one).
+    pub(crate) fn whammy_reach(&self) -> f32 {
+        if self
+            .columns
+            .iter()
+            .any(|column| column.marks.whammy.is_some())
+        {
+            ornaments::WHAMMY_REACH
+        } else {
+            0.0
+        }
     }
 
     /// Over a tab alone: how far a beat effect reaches above the tab's top line where it

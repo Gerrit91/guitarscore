@@ -543,6 +543,183 @@ fn a_measure_number_clears_the_sharps_of_its_key_signature() {
 }
 
 /// Writes pictures of sample songs to `$COLLIDE_SPOTS` for looking at (not a check).
+/// A beat text over a high note with a sharp (A#5 on the high E string's 18th fret):
+/// the text stands above the sharp, which reaches higher than the head.
+#[test]
+fn a_beat_text_clears_the_sharp_of_a_high_note() {
+    let mut b = Build::new(&[gscore_model::testing::GUITAR_6], 2);
+    for m in 0..2 {
+        b.note(m, 0, 1, 18);
+        let _ = b
+            .song
+            .set_beat_text(at_on(0, m, 0), "Left hand tap")
+            .unwrap();
+    }
+    check(&b.song, &LayoutOptions::default(), "beat text over a sharp");
+}
+
+/// A dive bomb on the whammy bar, named by a beat text: over a tab alone the text stands
+/// above the whammy line's amounts.
+#[test]
+fn a_beat_text_clears_the_amounts_of_a_whammy_line() {
+    let mut b = Build::new(&[gscore_model::testing::GUITAR_6], 2);
+    let dive = WhammyShape::new(vec![
+        BendPoint {
+            position: 0,
+            value: 0,
+        },
+        BendPoint {
+            position: 6,
+            value: -12,
+        },
+        BendPoint {
+            position: 12,
+            value: 0,
+        },
+    ])
+    .unwrap();
+    for m in 0..2 {
+        b.note(m, 0, 6, 0);
+        b.beat_effect(m, 0, BeatEffect::Whammy(Some(dive.clone())));
+        let _ = b.song.set_beat_text(at_on(0, m, 0), "Dive bomb").unwrap();
+    }
+    check(&b.song, &tab_only(), "whammy with a beat text");
+}
+
+/// The dynamic changing on every 16th: a dynamic moves a little right of the one before,
+/// or into a second row under it, never onto it.
+#[test]
+fn dynamics_on_every_sixteenth_stay_apart() {
+    let mut b = Build::new(&[gscore_model::testing::GUITAR_6], 2);
+    let dynamics = [
+        Dynamic::Fff,
+        Dynamic::Ppp,
+        Dynamic::Mf,
+        Dynamic::Mp,
+        Dynamic::P,
+    ];
+    for m in 0..2 {
+        b.even(m, 16, 16);
+        for beat in 0..16 {
+            b.note(m, beat, 1, 5);
+            let _ = b
+                .song
+                .set_dynamic(at_on(0, m, beat), dynamics[beat % dynamics.len()])
+                .unwrap();
+        }
+    }
+    check(&b.song, &LayoutOptions::default(), "dynamics on 16ths");
+    check(&b.song, &tab_only(), "dynamics on 16ths over a tab alone");
+}
+
+/// A low note pulls the beam of high eighths with their stems down below the staff: the
+/// dynamic under them and the tab's marks above it clear the beam, not just the stems.
+#[test]
+fn marks_under_the_staff_clear_a_low_beam() {
+    let mut b = Build::new(&[gscore_model::testing::GUITAR_6], 2);
+    for m in 0..2 {
+        b.even(m, 8, 8);
+        for beat in 0..8 {
+            if beat % 2 == 0 {
+                b.note(m, beat, 1, 17);
+            } else {
+                b.note(m, beat, 3, 0);
+            }
+        }
+        let _ = b.song.set_dynamic(at_on(0, m, 2), Dynamic::Fff).unwrap();
+        b.note_effect(
+            m,
+            2,
+            1,
+            NoteEffect::Harmonic(Some(Harmonic {
+                kind: HarmonicKind::Pinch,
+                node: Some(12),
+            })),
+        );
+    }
+    check(
+        &b.song,
+        &LayoutOptions::default(),
+        "dynamic under a low beam",
+    );
+}
+
+/// 64ths and 128ths: their stems grow with the beams, so the stacked beams stay clear of
+/// the heads on the staff and of the fret numbers over a tab alone.
+#[test]
+fn stacked_beams_of_short_notes_clear_the_notes() {
+    let mut b = Build::new(&[gscore_model::testing::GUITAR_6], 3);
+    b.rhythm(0, &[value(64, 0, None); 16]);
+    b.rhythm(1, &[value(128, 0, None); 16]);
+    for m in 0..2 {
+        for beat in 0..16 {
+            b.chord(m, beat, NOTE_SPOTS[beat % 4]);
+        }
+    }
+    check(&b.song, &LayoutOptions::default(), "128ths");
+    check(&b.song, &tab_only(), "128ths over a tab alone");
+}
+
+/// High grace notes before the second of two low beamed eighths: the beam rises over the
+/// graces' stems and flags.
+#[test]
+fn a_beam_rises_over_grace_notes_inside_its_group() {
+    let mut b = Build::new(&[gscore_model::testing::GUITAR_6], 2);
+    for m in 0..2 {
+        b.even(m, 8, 8);
+        for beat in 0..8 {
+            b.chord(m, beat, NOTE_SPOTS[1]);
+        }
+        b.note(m, 1, 1, 17);
+        b.note_effect(
+            m,
+            1,
+            1,
+            NoteEffect::Grace(Some(Grace {
+                fret: Fret::new(18).unwrap(),
+                speed: GraceSpeed::Normal,
+                on_beat: false,
+                dead: false,
+                hammer: false,
+            })),
+        );
+    }
+    check(&b.song, &LayoutOptions::default(), "graces under a beam");
+}
+
+/// A bend let down on the lowest string over a tab alone: its arrow stops just under the
+/// tab, so the amount stays clear of the rhythm's beams.
+#[test]
+fn a_release_on_the_lowest_string_clears_the_rhythm() {
+    let mut b = Build::new(&[gscore_model::testing::GUITAR_6], 2);
+    let release = BendShape::new(
+        BendKind::Release,
+        vec![
+            BendPoint {
+                position: 0,
+                value: 6,
+            },
+            BendPoint {
+                position: 6,
+                value: 6,
+            },
+            BendPoint {
+                position: 12,
+                value: 0,
+            },
+        ],
+    )
+    .unwrap();
+    for m in 0..2 {
+        b.even(m, 8, 8);
+        for beat in 0..8 {
+            b.note(m, beat, 6, 1);
+        }
+        b.note_effect(m, 2, 6, NoteEffect::Bend(Some(release.clone())));
+    }
+    check(&b.song, &tab_only(), "release on the low E");
+}
+
 #[test]
 #[ignore = "writes pictures for a visual check"]
 fn render_samples() {

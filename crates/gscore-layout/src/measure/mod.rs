@@ -238,6 +238,22 @@ enum Item {
 }
 
 impl Column {
+    /// The top of the column's grace notes on the notation staff (their up stems), below
+    /// the staff's top line (negative above it); `None` without grace notes there.
+    pub(crate) fn grace_top(&self) -> Option<f32> {
+        /// The staff position of the top line.
+        const TOP_LINE: i32 = 8;
+        let high = self
+            .graces
+            .iter()
+            .filter_map(|grace| grace.position)
+            .max()?;
+        Some(
+            -(high.saturating_sub(TOP_LINE) as f32 / 2.0)
+                - graces::STEM_LENGTH * graces::GRACE_SCALE,
+        )
+    }
+
     /// The column's fret numbers (its notes on the tab).
     pub(crate) fn frets(&self) -> impl Iterator<Item = &Fret> {
         self.items.iter().filter_map(|item| match item {
@@ -289,6 +305,7 @@ impl MeasureLayout {
                     x,
                     item: column.slash.first()?.as_ref()?,
                     beat: column.beat,
+                    grace_top: None,
                 };
                 // An empty tie continuation writes no number to reach.
                 let lowest = column
@@ -697,6 +714,7 @@ impl MeasureLayout {
                         x: 0.0,
                         item: column.slash.first()?.as_ref()?,
                         beat: column.beat,
+                        grace_top: None,
                     })
                 })
                 .collect();

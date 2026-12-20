@@ -207,18 +207,24 @@ impl<'a> Part<'a> {
             .iter()
             .enumerate()
             .map(|(index, layout)| {
-                // A vibrato over a bend stands higher above the tab than the other marks.
-                let above_tab = if layout.has_vibrato_over_bend() {
-                    crate::ornaments::BENT_VIBRATO_REACH + VIBRATO_CLEARANCE
-                } else {
-                    NOTES_ABOVE_TAB
-                }
-                // The tab's lane marks (a tap, a trill, stacked) stand clear of the notes.
-                .max(layout.lane_stack_reach(&self.ctx) + VIBRATO_CLEARANCE);
-                let notes = layout.notation_reach().1 + above_tab;
+                // The tab's own marks above it: its lane marks (a tap, a trill, "PH",
+                // stacked), a whammy line's amounts, a vibrato over a bend.
+                let tab_marks = layout
+                    .lane_stack_reach(&self.ctx)
+                    .max(layout.whammy_reach())
+                    .max(if layout.has_vibrato_over_bend() {
+                        crate::ornaments::BENT_VIBRATO_REACH
+                    } else {
+                        0.0
+                    });
+                let above_tab = NOTES_ABOVE_TAB.max(tab_marks + VIBRATO_CLEARANCE);
+                // The notes as drawn: a beam may hang lower than its stems' own length.
+                let notes = layout.notation_ink_depth(true, &self.ctx) + above_tab;
+                // A dynamic's letters hang a little below its baseline.
+                const DYNAMIC_OVER_TAB_MARKS: f32 = 0.7;
                 let dynamics = marks.get(index).map_or(0.0, |marks| {
                     crate::marks::dynamics_depth(layout, marks, &self.ctx)
-                        + crate::marks::DYNAMIC_ABOVE_TAB
+                        + crate::marks::DYNAMIC_ABOVE_TAB.max(tab_marks + DYNAMIC_OVER_TAB_MARKS)
                 });
                 notes.max(dynamics)
             })
@@ -333,6 +339,7 @@ impl<'a> Part<'a> {
                     layout,
                     marks.get(index).unwrap_or(&empty),
                     self.ctx.notation.is_some(),
+                    &self.ctx,
                 )
             })
             .fold(0.0, f32::max)

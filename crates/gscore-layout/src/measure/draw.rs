@@ -809,6 +809,7 @@ impl MeasureLayout {
                             x,
                             item: column.slash.get(voice)?.as_ref()?,
                             beat: column.beat,
+                            grace_top: None,
                         })
                     })
                     .collect();
@@ -1249,6 +1250,7 @@ impl MeasureLayout {
                             x: x + shift,
                             item,
                             beat: column.beat,
+                            grace_top: (voice == 0).then(|| column.grace_top()).flatten(),
                         },
                     ))
                 })
@@ -1280,6 +1282,31 @@ impl MeasureLayout {
         let drawn = crate::draw::ops_span(&scratch, &ctx.fonts.music)
             .map_or(0.0, |(_, lowest)| lowest - notation::staff().height());
         drawn.max(self.notation_reach().1).max(0.0)
+    }
+
+    /// The beams drawn under this measure's notation staff with its columns at `xs`:
+    /// their left and right ends and how far below the staff's bottom line they reach.
+    pub(crate) fn beams_below(
+        &self,
+        xs: &[f32],
+        show_tab: bool,
+        ctx: &Context<'_>,
+    ) -> Vec<(f32, f32, f32)> {
+        let right = xs.last().map_or(0.0, |last| last + 10.0);
+        let mut scratch = Vec::new();
+        let _ = self.draw_notation(xs, 0.0, right, !show_tab, 0, ctx, &mut scratch);
+        let bottom_line = notation::staff().height();
+        scratch
+            .iter()
+            .filter_map(|op| match op {
+                DrawOp::Rect { rect, .. } if rect.origin.y + rect.height > bottom_line => Some((
+                    rect.origin.x,
+                    rect.origin.x + rect.width,
+                    rect.origin.y + rect.height - bottom_line,
+                )),
+                _ => None,
+            })
+            .collect()
     }
 
     /// How far the P.M. and let ring rows move down under a notation staff that has no tab
@@ -1325,6 +1352,10 @@ impl MeasureLayout {
         const HEAD: f32 = 0.5;
         // A grace note's H/P: its gap over the stem and its letters' height.
         const GRACE_LETTER: f32 = 0.4 + 0.75;
+        // How far a sharp or natural, and a flat, reach above their head's middle
+        // (Bravura's boxes).
+        const ACCIDENTAL_ABOVE: f32 = 1.4;
+        const FLAT_ABOVE: f32 = 1.76;
         // A key signature standing out over the staff lifts the measure number over it.
         let mut above = self
             .key_number_rise()
@@ -1367,6 +1398,20 @@ impl MeasureLayout {
                     high.position.saturating_sub(TOP_LINE) as f32 / 2.0 + notation::HAMMER_REACH
                 });
             }
+            // An accidental reaches higher than its head (a sharp on a high note).
+            top = top.max(
+                chord
+                    .heads
+                    .iter()
+                    .filter_map(|head| {
+                        let above = match head.accidental? {
+                            crate::glyph::Glyph::Flat => FLAT_ABOVE,
+                            _ => ACCIDENTAL_ABOVE,
+                        };
+                        Some(head.position.saturating_sub(TOP_LINE) as f32 / 2.0 + above)
+                    })
+                    .fold(f32::MIN, f32::max),
+            );
             // A trill or tap stands above the chord (and above an accent over it).
             let marks_above =
                 !chord.stem_up() && (chord.marks.accent.is_some() || chord.marks.staccato);

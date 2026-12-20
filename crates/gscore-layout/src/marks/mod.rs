@@ -699,30 +699,108 @@ fn draw_dynamics(
     ctx: &Context<'_>,
     ops: &mut Vec<DrawOp>,
 ) {
-    for &(column, dynamic) in &placed.marks.dynamics {
-        let Some(&x) = xs.get(column) else {
-            continue;
-        };
-        let y = dynamic_baseline(placed.layout, column, dynamic, xs, tops, ctx);
-        let glyph = Glyph::Dynamic(dynamic);
+    if placed.marks.dynamics.is_empty() {
+        return;
+    }
+    let beams = match tops.notation {
+        Some(_) => placed.layout.beams_below(xs, tops.show_tab, ctx),
+        None => Vec::new(),
+    };
+    for spot in dynamic_spots(&placed.marks.dynamics, xs, ctx) {
+        let y = dynamic_baseline(
+            placed.layout,
+            spot.column,
+            spot.dynamic,
+            xs,
+            &beams,
+            tops,
+            ctx,
+        ) + spot.row as f32 * DYNAMIC_ROW;
+        let glyph = Glyph::Dynamic(spot.dynamic);
         let bbox = ctx.fonts.music.bbox(glyph);
         ops.push(DrawOp::Glyph {
             glyph,
-            at: Point::new(x - (bbox.x_min + bbox.x_max) / 2.0, y),
+            at: Point::new(spot.left - bbox.x_min, y),
             scale: 1.0,
             color: ColorToken::Notation,
         });
     }
 }
 
+/// Gap between two dynamics side by side.
+const DYNAMIC_GAP: f32 = 0.3;
+/// How far a dynamic may move right of its note to clear the one before it.
+const DYNAMIC_NUDGE: f32 = 1.0;
+/// From one row of dynamics to the second, under it.
+const DYNAMIC_ROW: f32 = 2.6;
+
+/// Where a dynamic is drawn: its left edge, and its row (0, or 1 under it).
+#[derive(Debug, Clone, Copy)]
+struct DynamicSpot {
+    column: usize,
+    dynamic: Dynamic,
+    left: f32,
+    row: usize,
+}
+
+/// Where the dynamics under the columns at `xs` go: centered under their notes, moved a
+/// little right of the one before when they would touch it, or into a second row under
+/// the first when changes come from note to note too fast for one row.
+fn dynamic_spots(dynamics: &[(usize, Dynamic)], xs: &[f32], ctx: &Context<'_>) -> Vec<DynamicSpot> {
+    let mut ends = [f32::MIN; 2];
+    let mut spots = Vec::with_capacity(dynamics.len());
+    for &(column, dynamic) in dynamics {
+        let Some(&x) = xs.get(column) else {
+            continue;
+        };
+        let bbox = ctx.fonts.music.bbox(Glyph::Dynamic(dynamic));
+        let width = bbox.x_max - bbox.x_min;
+        let natural = x - width / 2.0;
+        let shift = |row: usize| {
+            ends.get(row)
+                .map_or(0.0, |end| (end + DYNAMIC_GAP - natural).max(0.0))
+        };
+        let row = if shift(0) <= DYNAMIC_NUDGE {
+            0
+        } else if shift(1) <= DYNAMIC_NUDGE || shift(1) < shift(0) {
+            1
+        } else {
+            0
+        };
+        let left = natural + shift(row);
+        if let Some(end) = ends.get_mut(row) {
+            *end = left + width;
+        }
+        spots.push(DynamicSpot {
+            column,
+            dynamic,
+            left,
+            row,
+        });
+    }
+    spots
+}
+
+/// Whether the dynamics of `marks` at the measure's natural spacing need a second row.
+fn dynamic_rows(layout: &MeasureLayout, marks: &MeasureMarks, ctx: &Context<'_>) -> usize {
+    let (xs, _) = layout.column_positions(0.0, 1.0);
+    dynamic_spots(&marks.dynamics, &xs, ctx)
+        .iter()
+        .map(|spot| spot.row)
+        .max()
+        .unwrap_or(0)
+}
+
 /// How far below the notation staff's bottom line the baseline of `dynamic` under
 /// `column` goes (columns at `xs`): below the lowest ink of every column the mark spans,
-/// accidentals and downward stems included, and at least [`DYNAMIC_BELOW_STAFF`].
+/// accidentals, downward stems and the `beams` under it (see
+/// [`MeasureLayout::beams_below`]) included, and at least [`DYNAMIC_BELOW_STAFF`].
 fn dynamic_depth(
     layout: &MeasureLayout,
     column: usize,
     dynamic: Dynamic,
     xs: &[f32],
+    beams: &[(f32, f32, f32)],
     ctx: &Context<'_>,
 ) -> f32 {
     let bbox = ctx.fonts.music.bbox(Glyph::Dynamic(dynamic));
@@ -736,6 +814,13 @@ fn dynamic_depth(
         .enumerate()
         .filter(|&(_, &at)| at + COLUMN_RIGHT_REACH > left && at - COLUMN_LEFT_REACH < right)
         .filter_map(|(index, _)| layout.column_depth(index))
+        // A beam joining notes further off may hang lower than the stems the mark spans.
+        .chain(
+            beams
+                .iter()
+                .filter(|&&(from, to, _)| from < right && to > left)
+                .map(|&(_, _, depth)| depth),
+        )
         .fold(f32::MIN, f32::max);
     DYNAMIC_BELOW_STAFF.max(deepest + DYNAMIC_CLEARANCE + bbox.y_max)
 }
@@ -752,10 +837,16 @@ pub(crate) fn dynamics_depth(
         return 0.0;
     }
     let (xs, _) = layout.column_positions(0.0, 1.0);
-    marks
-        .dynamics
+    if marks.dynamics.is_empty() {
+        return 0.0;
+    }
+    let beams = layout.beams_below(&xs, true, ctx);
+    dynamic_spots(&marks.dynamics, &xs, ctx)
         .iter()
-        .map(|&(column, dynamic)| dynamic_depth(layout, column, dynamic, &xs, ctx))
+        .map(|spot| {
+            dynamic_depth(layout, spot.column, spot.dynamic, &xs, &beams, ctx)
+                + spot.row as f32 * DYNAMIC_ROW
+        })
         .fold(0.0, f32::max)
 }
 
@@ -767,13 +858,14 @@ fn dynamic_baseline(
     column: usize,
     dynamic: Dynamic,
     xs: &[f32],
+    beams: &[(f32, f32, f32)],
     tops: Tops,
     ctx: &Context<'_>,
 ) -> f32 {
     match tops.notation {
         Some(notation_top) => {
             let bottom = notation_top + crate::notation::staff().height();
-            let y = bottom + dynamic_depth(layout, column, dynamic, xs, ctx);
+            let y = bottom + dynamic_depth(layout, column, dynamic, xs, beams, ctx);
             if tops.show_tab {
                 y
             } else {
@@ -798,7 +890,12 @@ fn dynamic_baseline(
 
 /// How far under a tab staff's bottom line its own ink reaches: the low fret numbers, the
 /// rhythm, the P.M. and let ring rows, and dynamics when no notation staff carries them.
-pub(crate) fn below_tab_depth(layout: &MeasureLayout, marks: &MeasureMarks, notation: bool) -> f32 {
+pub(crate) fn below_tab_depth(
+    layout: &MeasureLayout,
+    marks: &MeasureMarks,
+    notation: bool,
+    ctx: &Context<'_>,
+) -> f32 {
     /// Half a fret number hangs below the bottom line.
     const FRET_HALF: f32 = 0.7;
     // A tab without notation writes its tuplets in the first row.
@@ -812,7 +909,12 @@ pub(crate) fn below_tab_depth(layout: &MeasureLayout, marks: &MeasureMarks, nota
     if notation || marks.dynamics.is_empty() {
         rows
     } else {
-        rhythm + TAB_FIRST_LANE + lanes as f32 * TAB_LANE_GAP + TAB_DYNAMIC_DROP + 0.5
+        rhythm
+            + TAB_FIRST_LANE
+            + lanes as f32 * TAB_LANE_GAP
+            + TAB_DYNAMIC_DROP
+            + 0.5
+            + dynamic_rows(layout, marks, ctx) as f32 * DYNAMIC_ROW
     }
 }
 

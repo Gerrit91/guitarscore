@@ -26,6 +26,13 @@ const LEGATO_BASE: f32 = 1.9;
 const LEGATO_ARCH: f32 = 1.0;
 /// Whammy line heights above the top line: high and low end.
 const WHAMMY_HEIGHTS: (f32, f32) = (3.4, 2.1);
+/// Gap between the whammy line's high end and its labels' baseline, and their size.
+const WHAMMY_LABEL_GAP: f32 = 0.5;
+const WHAMMY_LABEL_SIZE: f32 = 0.9;
+/// How far above its lane line a whammy line's labels reach (their top).
+pub(crate) const WHAMMY_REACH: f32 = WHAMMY_HEIGHTS.0
+    + WHAMMY_LABEL_GAP
+    + WHAMMY_LABEL_SIZE * crate::metrics::TextMetrics::NOTO_SANS.cap_height;
 /// Whammy line: start after the note, stop before the next one, shortest length.
 const WHAMMY_INSET: (f32, f32, f32) = (0.8, 0.8, 1.5);
 /// Baseline of the first under-staff annotation row, below the bottom staff line.
@@ -387,8 +394,8 @@ pub(crate) fn draw_whammy(
         };
         ops.push(DrawOp::Text {
             text: whammy_label(point.value),
-            at: Point::new(at(point.position, point.value).x, high - 0.5),
-            size: 0.9,
+            at: Point::new(at(point.position, point.value).x, high - WHAMMY_LABEL_GAP),
+            size: WHAMMY_LABEL_SIZE,
             font: TextFont::Regular,
             anchor,
             color: ColorToken::Annotation,
