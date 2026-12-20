@@ -727,6 +727,109 @@ fn a_release_on_the_lowest_string_clears_the_rhythm() {
     check(&b.song, &tab_only(), "release on the low E");
 }
 
+/// A grace note of `fret`, before the beat.
+fn grace(fret: u8) -> NoteEffect {
+    NoteEffect::Grace(Some(Grace {
+        fret: Fret::new(fret).unwrap(),
+        speed: GraceSpeed::Normal,
+        on_beat: false,
+        dead: false,
+        hammer: false,
+    }))
+}
+
+/// D4 over C4 (a second) over A3: the B and G strings.
+const SECOND: &[(u8, u8)] = &[(2, 3), (3, 5), (4, 7)];
+
+/// Circled string numbers on every note of a chord, high and low: they stack outwards
+/// beyond the chord, never on each other or on a head.
+#[test]
+fn the_string_numbers_of_a_chord_stack() {
+    let mut b = Build::new(&[gscore_model::testing::GUITAR_6], 2);
+    for m in 0..2 {
+        for (beat, notes) in NOTE_SPOTS.iter().take(4).enumerate() {
+            b.chord(m, beat, notes);
+            for &(string, _) in *notes {
+                b.note_effect(m, beat, string, NoteEffect::StringNumber(true));
+            }
+        }
+    }
+    check(
+        &b.song,
+        &LayoutOptions::default(),
+        "string numbers on chords",
+    );
+}
+
+/// Ghost notes on a chord with a second: the moved head and its parentheses stand clear of
+/// the other head's parentheses.
+#[test]
+fn ghost_notes_in_a_second_keep_their_parentheses_apart() {
+    let mut b = Build::new(&[gscore_model::testing::GUITAR_6], 2);
+    for m in 0..2 {
+        b.even(m, 8, 8);
+        for beat in 0..8 {
+            b.chord(m, beat, SECOND);
+            for &(string, _) in SECOND {
+                b.note_effect(m, beat, string, NoteEffect::Ghost(true));
+            }
+        }
+    }
+    check(&b.song, &LayoutOptions::default(), "ghost seconds");
+}
+
+/// Tremolo picking on spread chords: the strokes go on the stem past the heads, clear of
+/// the beam.
+#[test]
+fn tremolo_strokes_clear_the_heads_of_a_spread_chord() {
+    let mut b = Build::new(&[gscore_model::testing::GUITAR_6], 2);
+    for m in 0..2 {
+        b.even(m, 8, 8);
+        for beat in 0..8 {
+            let notes = NOTE_SPOTS[3 - beat % 2 * 3];
+            b.chord(m, beat, notes);
+            b.note_effect(
+                m,
+                beat,
+                notes[0].0,
+                NoteEffect::TremoloPicking(Some(TremoloSpeed::ThirtySecond)),
+            );
+        }
+    }
+    check(&b.song, &LayoutOptions::default(), "tremolo on chords");
+}
+
+/// A chord bent up a whole step whose bent pitches are a second apart, before a chord
+/// with grace notes: the small notes at the bent pitches stand side by side, ahead of the
+/// graces.
+#[test]
+fn the_bent_pitches_of_a_chord_stand_clear() {
+    let mut b = Build::new(&[gscore_model::testing::GUITAR_6], 2);
+    for m in 0..2 {
+        b.even(m, 4, 4);
+        for beat in 0..4 {
+            b.chord(m, beat, SECOND);
+        }
+        for beat in [0, 2] {
+            for &(string, _) in SECOND {
+                b.note_effect(
+                    m,
+                    beat,
+                    string,
+                    NoteEffect::Bend(Some(BendShape::up(4).unwrap())),
+                );
+            }
+        }
+        b.note_effect(m, 1, 2, grace(1));
+        b.note_effect(m, 3, 3, grace(2));
+    }
+    check(
+        &b.song,
+        &LayoutOptions::default(),
+        "bent chords before graces",
+    );
+}
+
 #[test]
 #[ignore = "writes pictures for a visual check"]
 fn render_samples() {

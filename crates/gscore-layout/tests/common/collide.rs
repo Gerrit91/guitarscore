@@ -151,6 +151,22 @@ fn expected(a: &InkBox, b: &InkBox) -> bool {
         // The same mark at the same place, drawn once per note of a chord (a chord's
         // "P.M." or trill), or a unison of two voices sharing its notehead: one ink.
         (x, y) if x == y && (a.left - b.left).abs() < 0.01 && (a.top - b.top).abs() < 0.01 => true,
+        // The parentheses of a chord's ghost notes in thirds, one column of them: they
+        // read as one tall parenthesis.
+        (Ink::Glyph(x), Ink::Glyph(y))
+            if x == y
+                && matches!(x, ParenthesisLeft | ParenthesisRight)
+                && (a.left - b.left).abs() < 0.01 =>
+        {
+            true
+        }
+        // Diamond heads a third apart touch at their tips, as engraved.
+        (Ink::Glyph(NoteheadHarmonic), Ink::Glyph(NoteheadHarmonic))
+            if (a.left - b.left).abs() < 0.01
+                && a.bottom.min(b.bottom) - a.top.max(b.top) < 0.2 =>
+        {
+            true
+        }
         // Beam pieces meet at their stems, and stack.
         (Ink::Rect(_), Ink::Rect(_)) => true,
         // A metronome mark's note and its dot.

@@ -810,6 +810,7 @@ impl MeasureLayout {
                             item: column.slash.get(voice)?.as_ref()?,
                             beat: column.beat,
                             grace_top: None,
+                            grace_left: 0.0,
                         })
                     })
                     .collect();
@@ -1251,6 +1252,11 @@ impl MeasureLayout {
                             item,
                             beat: column.beat,
                             grace_top: (voice == 0).then(|| column.grace_top()).flatten(),
+                            grace_left: if voice == 0 && !column.graces.is_empty() {
+                                column.main_left + column.grace_width
+                            } else {
+                                0.0
+                            },
                         },
                     ))
                 })
@@ -1389,6 +1395,11 @@ impl MeasureLayout {
                 top = top
                     .max(highest.saturating_sub(TOP_LINE) as f32 / 2.0 + notation::BEND_LINE_REACH);
             }
+            // Circled string numbers above the staff.
+            top = notation::string_number_spots(chord)
+                .into_iter()
+                .map(|(_, y)| -y + ornaments::CIRCLE_RADIUS)
+                .fold(top, f32::max);
             // A hammer-on's slur and its letter stand above a chord whose stem points down;
             // with the stem up, the slur is under the notes and the letter above the stem.
             if chord.heads.iter().any(|head| head.hammer) {
@@ -1487,7 +1498,22 @@ impl MeasureLayout {
                 NotationItem::Rest { .. } => None,
             })
             .reduce(f32::max);
-        [head, stem, accidental]
+        // Circled string numbers below the staff.
+        let numbers = self
+            .columns
+            .get(index)?
+            .notation
+            .iter()
+            .flatten()
+            .filter_map(|item| match item {
+                NotationItem::Chord(chord) => notation::string_number_spots(chord)
+                    .into_iter()
+                    .map(|(_, y)| y - notation::staff().height() + ornaments::CIRCLE_RADIUS)
+                    .reduce(f32::max),
+                NotationItem::Rest { .. } => None,
+            })
+            .reduce(f32::max);
+        [head, stem, accidental, numbers]
             .into_iter()
             .flatten()
             .reduce(f32::max)

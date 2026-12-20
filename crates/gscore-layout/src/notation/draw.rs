@@ -17,6 +17,8 @@ const STEM_LENGTH: f32 = 3.5;
 /// Half a notehead's height, and the gap between a flag and a head moved under it.
 const HEAD_HALF: f32 = 0.5;
 const FLAG_GAP: f32 = 0.2;
+/// Gap above and below a tremolo's strokes on a beamed stem.
+const TREMOLO_GAP: f32 = 0.25;
 /// Gap between a beam and the stems of grace notes under it.
 const GRACE_BEAM_GAP: f32 = 0.3;
 /// Gap between an accidental and its notehead.
@@ -162,6 +164,9 @@ pub(crate) struct BeamPlan<'m> {
     /// The top of the grace notes before the item, below the staff's top line (negative
     /// above it): a beam running over them rises clear of their stems.
     pub(crate) grace_top: Option<f32>,
+    /// How far left of `x` the grace notes before the item start (0 without them): a
+    /// bend from the chord before ends ahead of them.
+    pub(crate) grace_left: f32,
 }
 
 /// The staff positions of the ledger lines a head at `position` needs (lines between the
@@ -545,6 +550,29 @@ pub(crate) fn draw_measure(
         // their stems (those before the first chord stand left of it).
         let stack = f32::from(levels) * engraving.beam_thickness
             + f32::from(levels.saturating_sub(1)) * engraving.beam_spacing;
+        // A tremolo's strokes fit between the head nearest the beam and the beams.
+        let tremolo = Glyph::Tremolo3;
+        let room = {
+            let bbox = ctx.fonts.music.bbox(tremolo);
+            bbox.y_max - bbox.y_min + 2.0 * TREMOLO_GAP
+        };
+        let beam_y = chords
+            .iter()
+            .filter(|(_, chord)| chord.marks.tremolo.is_some())
+            .filter_map(|(_, chord)| {
+                let near = if up {
+                    chord.heads.last()
+                } else {
+                    chord.heads.first()
+                }?;
+                let head = y_of(top, near.position);
+                Some(if up {
+                    head - HEAD_HALF - room - stack
+                } else {
+                    head + HEAD_HALF + room + stack
+                })
+            })
+            .fold(beam_y, |a, b| if up { a.min(b) } else { a.max(b) });
         let beam_y = if up {
             chords
                 .iter()
@@ -664,20 +692,58 @@ fn draw_string_numbers(
     ctx: &Context<'_>,
     ops: &mut Vec<DrawOp>,
 ) {
-    let height = super::staff().height();
     for p in placed {
         let NotationItem::Chord(chord) = p.item else {
             continue;
         };
-        for head in &chord.heads {
-            let Some(number) = head.string_number else {
-                continue;
-            };
-            let above = head.position <= MIDDLE;
-            let y = if above { top - 2.4 } else { top + height + 1.4 };
-            draw_circled_symbol(&number.to_string(), p.x, y, CIRCLE_RADIUS, ctx, ops);
+        for (number, y) in string_number_spots(chord) {
+            draw_circled_symbol(&number.to_string(), p.x, top + y, CIRCLE_RADIUS, ctx, ops);
         }
     }
+}
+
+/// Where a chord's circled string numbers go, as (number, middle below the staff's top
+/// line): above the staff for low notes, below it for high ones, beyond the chord's
+/// outermost head on that side, and a chord's several numbers stacked outwards (the
+/// highest string nearest the staff).
+pub(crate) fn string_number_spots(chord: &Chord) -> Vec<(u8, f32)> {
+    /// The first circle's middle above the top line, and below the bottom line.
+    const ABOVE: f32 = 2.4;
+    const BELOW: f32 = 1.4;
+    /// From a head's middle to the middle of a circle beyond it.
+    const FROM_HEAD: f32 = 1.2;
+    /// From one circle's middle to the next one's.
+    const STEP: f32 = 2.0 * CIRCLE_RADIUS + 0.2;
+    let height = super::staff().height();
+    let mut numbers: Vec<(u8, bool)> = chord
+        .heads
+        .iter()
+        .filter_map(|head| Some((head.string_number?, head.position <= MIDDLE)))
+        .collect();
+    numbers.sort_unstable();
+    numbers.dedup();
+    let highest = chord
+        .heads
+        .last()
+        .map_or(0.0, |head| y_of(0.0, head.position));
+    let lowest = chord
+        .heads
+        .first()
+        .map_or(height, |head| y_of(0.0, head.position));
+    let mut above = (-ABOVE).min(highest - FROM_HEAD);
+    let mut below = (height + BELOW).max(lowest + FROM_HEAD);
+    numbers
+        .into_iter()
+        .map(|(number, up)| {
+            let y = if up { above } else { below };
+            if up {
+                above -= STEP;
+            } else {
+                below += STEP;
+            }
+            (number, y)
+        })
+        .collect()
 }
 
 /// A wavy line from a pick-slide note's head to the next chord's head on the same staff.
@@ -857,7 +923,7 @@ fn draw_heads(x: f32, chord: &Chord, up: bool, top: f32, ctx: &Context<'_>, ops:
         .iter()
         .map(|head| font.advance(chord.head_glyph(head)))
         .fold(0.0, f32::max);
-    let (second_left, _) = chord.second_reach(head_width, up);
+    let (second_left, _) = chord.second_reach(chord.second_shift(head_width, font), up);
     let chord_paren = if chord
         .heads
         .iter()
@@ -873,7 +939,8 @@ fn draw_heads(x: f32, chord: &Chord, up: bool, top: f32, ctx: &Context<'_>, ops:
         let glyph = chord.head_glyph(head);
         let width = font.advance(glyph);
         let shift = if shifted.get(index).copied().unwrap_or(false) {
-            if up { width } else { -width }
+            let by = chord.second_shift(width, font);
+            if up { by } else { -by }
         } else {
             0.0
         };
@@ -950,7 +1017,7 @@ fn draw_heads(x: f32, chord: &Chord, up: bool, top: f32, ctx: &Context<'_>, ops:
     // The dots: one column right of the whole chord (also of a head moved right of an
     // up-stem), one dot per space (see `Chord::dot_positions`).
     if chord.dots > 0 {
-        let (_, second_right) = chord.second_reach(head_width, up);
+        let (_, second_right) = chord.second_reach(chord.second_shift(head_width, font), up);
         let start = x + head_width / 2.0 + second_right + chord_paren + DOT_GAP;
         for position in chord.dot_positions() {
             let mut dot_x = start;

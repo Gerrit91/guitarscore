@@ -306,6 +306,7 @@ impl MeasureLayout {
                     item: column.slash.first()?.as_ref()?,
                     beat: column.beat,
                     grace_top: None,
+                    grace_left: 0.0,
                 };
                 // An empty tie continuation writes no number to reach.
                 let lowest = column
@@ -715,6 +716,7 @@ impl MeasureLayout {
                         item: column.slash.first()?.as_ref()?,
                         beat: column.beat,
                         grace_top: None,
+                        grace_left: 0.0,
                     })
                 })
                 .collect();

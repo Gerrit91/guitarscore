@@ -124,9 +124,26 @@ pub(super) fn draw_articulations(
             _ => Glyph::Tremolo3,
         };
         let bbox = font.bbox(glyph);
-        // On the stem between the heads and the beam, or above a stemless head.
+        // On the stem between the heads and the beam (from the head nearest the stem's
+        // end: a spread chord's stem runs past its other heads), or above a stemless head.
         let (stem_x, middle) = match stem {
-            Some(stem) => (stem.x, stem.from + (stem.to - stem.from) * 0.5),
+            Some(stem) => {
+                // Half a head's height.
+                const HEAD_HALF: f32 = 0.5;
+                let near = if stem.up { high } else { lowest };
+                let head = y_of(top, near.position) + if stem.up { -HEAD_HALF } else { HEAD_HALF };
+                // The inside of the beams (or the flag) at the stem's end.
+                let engraving = font.engraving();
+                let levels = chord.beams();
+                let stack = f32::from(levels) * engraving.beam_thickness
+                    + f32::from(levels.saturating_sub(1)) * engraving.beam_spacing;
+                let inner = if stem.up {
+                    stem.to + stack
+                } else {
+                    stem.to - stack
+                };
+                (stem.x, head + (inner - head) * 0.5)
+            }
             None => (x, y_of(top, high.position) - 1.6),
         };
         let y = middle + (bbox.y_min + bbox.y_max) / 2.0;
@@ -402,7 +419,11 @@ pub(super) fn draw_links(
         }
     }
     draw_legato_runs(&chords, stems, top, ops);
-    draw_bends(&chords, top, right, bend_to_next, ctx, ops);
+    let graces: Vec<f32> = chords
+        .iter()
+        .map(|&(i, _, _)| placed.get(i).map_or(0.0, |p| p.grace_left))
+        .collect();
+    draw_bends(&chords, &graces, top, right, bend_to_next, ctx, ops);
 }
 
 /// Size of the H and P letters over a slur, and their gap to it.
@@ -500,6 +521,7 @@ pub(crate) const BEND_LINE_REACH: f32 = BEND_PEAK_RISE + 0.5;
 /// within one note goes up to the bent pitch and down to its own pitch again.
 fn draw_bends(
     chords: &[(usize, f32, &Chord)],
+    graces: &[f32],
     top: f32,
     right: f32,
     bend_to_next: u32,
@@ -510,6 +532,8 @@ fn draw_bends(
     let half = |chord: &Chord, head: &Head| font.advance(chord.head_glyph(head)) / 2.0;
     let small_half = font.advance(Glyph::NoteheadBlack) / 2.0 * BEND_TARGET_SCALE;
     for (n, &(_, x, chord)) in chords.iter().enumerate() {
+        // The small notes at the bent pitches, drawn once the chord's are all known.
+        let mut targets: Vec<(f32, i32, Option<Glyph>)> = Vec::new();
         for head in &chord.heads {
             let Some(bend) = head.bend else { continue };
             let y = y_of(top, head.position);
@@ -532,14 +556,23 @@ fn draw_bends(
                 } else {
                     0.0
                 };
-                let before = accidental_room(next, ctx) + paren;
+                // A head moved left of a down stem (in a second) stands before the others.
+                let width = next
+                    .heads
+                    .iter()
+                    .map(|h| font.advance(next.head_glyph(h)))
+                    .fold(0.0, f32::max);
+                let (moved, _) = next.second_reach(next.second_shift(width, font), next.stem_up());
+                let before = accidental_room(next, ctx) + paren + moved;
                 // Marks before the next head start left of the head itself.
                 let head = if before > 0.0 {
                     next.heads.first().map_or(0.0, |h| half(next, h)) + 0.2
                 } else {
                     0.0
                 };
-                next_x - before - head
+                // Its grace notes start further left still.
+                let grace = graces.get(n.saturating_add(1)).copied().unwrap_or(0.0);
+                next_x - (before + head).max(grace)
             });
             let end_x = (next_beat.unwrap_or(right) - BEND_TARGET_LEAD).max(x + BEND_REACH);
             // Where a line leaves a head (its upper right) and reaches one (its upper left).
@@ -575,7 +608,7 @@ fn draw_bends(
                 if bend.peak_pitch != head.pitch && bend.peak_pitch != bend.end_pitch {
                     let peak_x = x + (end_x - x) / 2.0;
                     let peak_y = y_of(top, bend.peak);
-                    draw_bend_target(peak_x, bend.peak, bend.peak_accidental, top, ctx, ops);
+                    targets.push((peak_x, bend.peak, bend.peak_accidental));
                     draw_bend_line(from, reach(peak_x, peak_y, small_half), ops);
                     from = leave(peak_x, peak_y, small_half);
                 }
@@ -599,7 +632,7 @@ fn draw_bends(
                         draw_slides_out_from(head, head_out, y, ops);
                     }
                     None => {
-                        draw_bend_target(end_x, bend.end, bend.end_accidental, top, ctx, ops);
+                        targets.push((end_x, bend.end, bend.end_accidental));
                         draw_bend_line(from, reach(end_x, end_y, small_half), ops);
                         draw_slides_out_from(head, end_x + small_half + SLIDE_GAP, end_y, ops);
                     }
@@ -629,7 +662,7 @@ fn draw_bends(
                         draw_slides_out_from(head, head_out, y, ops);
                     } else {
                         let peak_y = y_of(top, bend.peak);
-                        draw_bend_target(end_x, bend.peak, bend.peak_accidental, top, ctx, ops);
+                        targets.push((end_x, bend.peak, bend.peak_accidental));
                         draw_bend_line(here, reach(end_x, peak_y, small_half), ops);
                         draw_slides_out_from(head, end_x + small_half + SLIDE_GAP, peak_y, ops);
                     }
@@ -638,9 +671,9 @@ fn draw_bends(
                 (true, true, _) => {
                     let peak_x = x + (end_x - x) / 2.0;
                     let peak_y = y_of(top, bend.peak);
-                    draw_bend_target(peak_x, bend.peak, bend.peak_accidental, top, ctx, ops);
+                    targets.push((peak_x, bend.peak, bend.peak_accidental));
                     draw_bend_line(here, reach(peak_x, peak_y, small_half), ops);
-                    draw_bend_target(end_x, bend.own, None, top, ctx, ops);
+                    targets.push((end_x, bend.own, None));
                     draw_bend_line(
                         leave(peak_x, peak_y, small_half),
                         reach(end_x, y_of(top, bend.own), small_half),
@@ -651,7 +684,7 @@ fn draw_bends(
                 }
                 // The release of a bend held into this tied note.
                 (false, true, true) => {
-                    draw_bend_target(end_x, bend.own, None, top, ctx, ops);
+                    targets.push((end_x, bend.own, None));
                     draw_bend_line(here, reach(end_x, y_of(top, bend.own), small_half), ops);
                     let own_y = y_of(top, bend.own);
                     draw_slides_out_from(head, end_x + small_half + SLIDE_GAP, own_y, ops);
@@ -660,6 +693,39 @@ fn draw_bends(
                 (false, _, _) => draw_slides_out_from(head, head_out, y, ops),
             }
         }
+        draw_bend_targets(&targets, top, ctx, ops);
+    }
+}
+
+/// Draws a chord's small notes at its bent pitches (x, staff position, accidental): two
+/// a second apart at one place stand side by side, the upper one right of the lower.
+fn draw_bend_targets(
+    targets: &[(f32, i32, Option<Glyph>)],
+    top: f32,
+    ctx: &Context<'_>,
+    ops: &mut Vec<DrawOp>,
+) {
+    let width = ctx.fonts.music.advance(Glyph::NoteheadBlack) * BEND_TARGET_SCALE;
+    let mut sorted: Vec<(f32, i32, Option<Glyph>)> = targets.to_vec();
+    sorted.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+    sorted.dedup_by(|a, b| (a.0 - b.0).abs() < 0.01 && a.1 == b.1);
+    let mut moved: Vec<(f32, i32)> = Vec::new();
+    for pair in sorted.windows(2) {
+        if let [low, high] = pair
+            && (low.0 - high.0).abs() < 0.01
+            && high.1.saturating_sub(low.1) <= 1
+            && !moved.contains(&(low.0, low.1))
+        {
+            moved.push((high.0, high.1));
+        }
+    }
+    for &(x, position, accidental) in &sorted {
+        let shift = if moved.contains(&(x, position)) {
+            width
+        } else {
+            0.0
+        };
+        draw_bend_target(x + shift, position, accidental, top, ctx, ops);
     }
 }
 
