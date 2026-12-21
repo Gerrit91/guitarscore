@@ -37,6 +37,8 @@ fn every_setting_can_be_written_as_toml_and_read_back() {
             buffer_frames: Some(128),
             monitor_level: 0.25,
             reference_a: 442.0,
+            trim_db: -6.5,
+            warn_feedback: false,
         },
         update_checked_at: Some(1_764_000_000),
         ..Settings::default()

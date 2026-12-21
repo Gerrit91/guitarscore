@@ -102,14 +102,25 @@ and selected channel. A speaker or HDMI monitor source carries playback audio.
 Choose a microphone or instrument input instead. **Audio I/O…** closes the tuner
 and opens input settings. The level moves even when the tuner has no clear pitch.
 
-**Mute monitor** starts on every time. To hear the dry instrument, turn the volume
-down, switch off **Mute monitor** and confirm with **Unmute monitor**. If you’re
-using a microphone, consider headphones to avoid loud feedback from speakers.
-The input and output must support a common sample rate.
-The monitor mutes itself after sustained loud input. Switch it back on only
-after checking the input gain and output routing. Muting leaves the meter and
-tuning active. Switching to **Play a tone** or closing the
-window stops capture and monitoring. No audio is saved.
+To hear your instrument through a track's sound (desktop), click the loudspeaker
+in that track's row of the track grid. Guitar and bass tracks have one. Your input
+then plays through the track's sound chain: amp, cabinet, effects and plugin
+effects, with their knobs as you set them. Clicking another track's loudspeaker
+moves monitoring there. Clicking the lit one stops it. The first time in a session
+the app asks you to start at low volume and use headphones with a microphone;
+**Settings → Audio I/O → Feedback warning** turns that question off.
+
+The Mixer's **Input** strip (after the metronome) has the input's meter, a trim
+before the chain (−24 to +24 dB), the monitor's level, the latency and a mute.
+Muting the input closes it: the tuner and the monitor hear nothing. Direct
+monitoring on an audio interface has no latency at all.
+
+The tuner sits in front of the sound chains. Its **Mute monitor** is on each time
+it opens, so tuning is not heard through the chain; switch it off to hear the
+monitored track while tuning. With no monitored track nothing is heard.
+The input and output must support a common sample rate. The monitor mutes itself
+after sustained loud input; click the loudspeaker again after checking the input
+gain and output routing. Which track is monitored is not saved. No audio is saved.
 The browser and practice drawer offer reference tones only.
 The tuning dialog (Track panel → Tuning) also has a play button beside each string.
 

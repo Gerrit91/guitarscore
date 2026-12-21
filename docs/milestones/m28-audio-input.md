@@ -7,7 +7,9 @@ Desktop Settings → Audio I/O → Audio & MIDI input exposes the preferences an
 rescans inputs automatically. Test input runs a meter without playback. The desktop
 tuner shows a level, note, frequency and cents and offers dry monitoring.
 A lost input (unplugged, busy, silent) is reopened every two seconds and capo targets
-are optional (2026-12-21). Real-device checks, effects and browser capture remain.
+are optional (2026-12-21). Monitoring through a track's sound chain (step 5) is built
+on branch `m28-monitor-chain`: grid loudspeaker, Mixer Input strip, tuner passthrough.
+Real-device checks and browser capture remain.
 
 **Design:** `gscore-audio` owns host discovery and returns names and IDs to
 `gscore-cli`. Both directions share host selection and ALSA filtering, with cpal

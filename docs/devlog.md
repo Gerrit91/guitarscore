@@ -11766,3 +11766,18 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
 - Tests: error classification, a missing ALSA device is lost, an out-of-range
   reference is not, reconnect timing, capo arithmetic, `tuner_waiting` snapshot.
   Unplugging a real interface is not checked yet.
+
+## 2026-12-21 — Monitoring through a track's sound chain (M28 step 5)
+
+- Grid loudspeaker on stringed tracks picks the monitored track; the input runs
+  through its chain (built-in blocks and plugins, own host process, shared
+  parameters) on the monitor's own output stream. Knob edits are heard live.
+- One app-level live input feeds the tuner and the monitor; it opens while the
+  tuner listens or a track is monitored and reconnects a lost device.
+- Mixer Input strip: meter, trim (±24 dB), monitor level, latency, mute (closes
+  the input). The tuner's Mute monitor is now a passthrough in front of the chain.
+- Confirmation once per session; Audio I/O can turn it off.
+- Monitor callback: block-based, chains swapped from the worker and freed there,
+  drift backlog shed after a second; `test_monitor_no_alloc` (stats_alloc) shows
+  no allocation while running, swapping chains and taking knobs.
+- Not checked on hardware yet: latency figures, plugin chains live, drift.

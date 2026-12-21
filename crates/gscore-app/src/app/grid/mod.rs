@@ -125,6 +125,19 @@ pub(super) enum GridAction {
     Rename { track: usize },
     /// Show the track in the score's current view, or leave it out (the row's eye).
     ToggleShown { track: usize },
+    /// Hear the input through this track's chain, or stop (the row's loudspeaker).
+    /// Desktop only, as the next three.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    ToggleMonitor { track: usize },
+    /// Mute or unmute the input (the Mixer's Input strip): muted, it is closed.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    InputMute(bool),
+    /// Gain before the monitored chain, in dB (a setting).
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    InputTrim(f32),
+    /// The monitor's output level, 0 to 1 (a setting).
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    MonitorLevel(f32),
     /// Show a track in the track panel.
     ShowTrack { track: usize },
     /// Set the metronome's click volume (0 to 1).
@@ -217,6 +230,7 @@ impl GuitarScoreApp {
         let video_shown = !self.video.hidden;
         // Read before the document's tab is borrowed mutably.
         let recording_loaded = self.loaded_recording().is_some();
+        let (monitored, input_view) = self.input_view();
         let Some(tab) = self.tabs.get_mut(self.active) else {
             return;
         };
@@ -474,6 +488,9 @@ impl GuitarScoreApp {
                 track_column: self.view.grid_track_column(),
                 stripes: self.settings.grid_stripes,
                 reveal: tab.grid_reveal.take(),
+                monitor_available: input_view.is_some(),
+                monitored,
+                input: input_view,
             },
             &levels,
             &comp_sends,
@@ -492,6 +509,46 @@ impl GuitarScoreApp {
                 self.apply_grid_action(action);
             }
         }
+    }
+
+    /// The monitored track and the Mixer's Input strip (desktop; none in the browser).
+    #[cfg(not(target_arch = "wasm32"))]
+    fn input_view(&self) -> (Option<usize>, Option<strips::InputView>) {
+        use super::live_input::InputState;
+        let input = &self.settings.audio_input;
+        let live = &self.live_input;
+        let monitored = self
+            .tabs
+            .get(self.active)
+            .and_then(|tab| live.monitored(tab.id));
+        let state = live.state(input);
+        let rate = live.latest().map_or(48_000, |meter| meter.rate).max(1);
+        let latency = live.latency().map(|latency| strips::LatencyView {
+            total_ms: latency.total().as_secs_f32() * 1000.0,
+            input_ms: latency.input.as_secs_f32() * 1000.0,
+            plugins_ms: latency.chain_frames as f32 * 1000.0 / rate as f32,
+        });
+        (
+            monitored,
+            Some(strips::InputView {
+                configured: input.device.is_some(),
+                muted: live.muted,
+                peak: if live.listening() {
+                    live.latest().map_or(0.0, |meter| meter.peak)
+                } else {
+                    0.0
+                },
+                trim_db: input.trim_db,
+                level: input.monitor_level,
+                latency,
+                waiting: matches!(state, InputState::Lost | InputState::Failed),
+            }),
+        )
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn input_view(&self) -> (Option<usize>, Option<strips::InputView>) {
+        (None, None)
     }
 
     /// Shows the mixer in the bottom panel instead of the measure grid, and back (the
@@ -597,6 +654,28 @@ impl GuitarScoreApp {
                 tab.document.editor_mut().set_selection(None);
             }
             GridAction::ToggleShown { track } => self.toggle_track_shown(track),
+            #[cfg(not(target_arch = "wasm32"))]
+            GridAction::ToggleMonitor { track } => self.toggle_monitor(track),
+            #[cfg(not(target_arch = "wasm32"))]
+            GridAction::InputMute(muted) => self.live_input.muted = muted,
+            #[cfg(not(target_arch = "wasm32"))]
+            // Saved once the drag settles (the settings store waits for that).
+            #[cfg(not(target_arch = "wasm32"))]
+            GridAction::InputTrim(db) => {
+                self.settings.audio_input.trim_db = db.clamp(-24.0, 24.0);
+                self.save_settings();
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            GridAction::MonitorLevel(level) => {
+                self.settings.audio_input.monitor_level = level.clamp(0.0, 1.0);
+                self.save_settings();
+            }
+            // The browser has no audio input.
+            #[cfg(target_arch = "wasm32")]
+            GridAction::ToggleMonitor { .. }
+            | GridAction::InputMute(_)
+            | GridAction::InputTrim(_)
+            | GridAction::MonitorLevel(_) => {}
             GridAction::Rename { track } => {
                 let (name, short_name) = self
                     .tabs
@@ -1058,6 +1137,12 @@ pub(super) struct GridView {
     stripes: bool,
     /// A bar to scroll into sight this frame, if it is out of it.
     reveal: Option<usize>,
+    /// The rows offer the input monitor's loudspeaker (desktop).
+    monitor_available: bool,
+    /// The track the input is monitored through.
+    monitored: Option<usize>,
+    /// The Mixer's Input strip (desktop).
+    input: Option<strips::InputView>,
 }
 
 impl GridView {

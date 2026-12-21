@@ -53,6 +53,8 @@ mod master_chain_window;
 mod media;
 pub(crate) use media::Heard;
 pub(crate) use media::MediaState;
+#[cfg(not(target_arch = "wasm32"))]
+mod live_input;
 mod media_gp8;
 mod media_link;
 mod media_marks;
@@ -225,6 +227,9 @@ pub struct GuitarScoreApp {
     /// The MIDI input notes are entered from (M23).
     #[cfg(not(target_arch = "wasm32"))]
     midi_inputs: midi_input::MidiInputs,
+    /// The audio input shared by the tuner and the monitor (M28).
+    #[cfg(not(target_arch = "wasm32"))]
+    live_input: live_input::LiveInput,
     /// The automation channel (M26), while `--control` asked for one.
     #[cfg(not(target_arch = "wasm32"))]
     control: Option<control::Control>,
@@ -598,6 +603,8 @@ impl GuitarScoreApp {
             playback: Playback::default(),
             #[cfg(not(target_arch = "wasm32"))]
             midi_inputs: midi_input::MidiInputs::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            live_input: live_input::LiveInput::default(),
             #[cfg(not(target_arch = "wasm32"))]
             control: None,
             keymap,
@@ -1717,6 +1724,8 @@ impl GuitarScoreApp {
         }
         #[cfg(not(target_arch = "wasm32"))]
         self.poll_midi_input(&ctx);
+        #[cfg(not(target_arch = "wasm32"))]
+        self.poll_live_input(&ctx);
         // A count-in that has finished starts the song it was counting in.
         self.poll_count_in();
         // Another tab may hold other choices of what plays its tracks, their MIDI-out
@@ -1818,6 +1827,8 @@ impl GuitarScoreApp {
         self.show_about(&ctx);
         self.show_logs(&ctx);
         self.show_tuner(&ctx);
+        #[cfg(not(target_arch = "wasm32"))]
+        self.show_monitor_confirmation(&ctx);
         self.show_note_tools(&ctx);
         self.show_transpose(&ctx);
         self.show_palm_mutes(&ctx);

@@ -160,6 +160,22 @@ impl CaptureReader {
         (self.next != self.ring.finished.load(SeqCst)).then(|| self.read())
     }
 
+    /// Complete blocks written and not read yet.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn pending(&self) -> usize {
+        self.ring
+            .finished
+            .load(SeqCst)
+            .wrapping_sub(self.next)
+            .min(BLOCKS)
+    }
+
+    /// Skips `blocks` of the pending ones (a monitor sheds latency that built up).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn skip(&mut self, blocks: usize) {
+        self.next = self.next.wrapping_add(blocks.min(self.pending()));
+    }
+
     /// Read a block, returning silence on starvation or an overwrite during the copy.
     pub fn read(&mut self) -> Samples {
         let pending = self.ring.finished.load(SeqCst).wrapping_sub(self.next);

@@ -2902,6 +2902,7 @@ dependencies = [
  "log",
  "midir",
  "rustysynth",
+ "stats_alloc",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",

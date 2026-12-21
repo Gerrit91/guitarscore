@@ -1,147 +1,30 @@
-//! Desktop tuner listening controls. Entering Listen opens the configured input. An
-//! input that goes away (unplugged, busy, silent) is opened again every two seconds
-//! until it is back; a refused permission or unusable settings wait for Retry. The same
-//! input only: another device would change the level and the sound.
+//! Desktop tuner listening controls. The tuner reads the app's live input
+//! ([`super::super::live_input`]): it opens while the tuner listens, and a lost input is
+//! opened again every two seconds. The tuner sits in front of the sound chains: its
+//! switch decides whether the input goes on into the monitored track's chain while it
+//! listens (off each time the tuner opens).
 
 use egui::{Align, Layout, RichText, Sense, Stroke, Ui, pos2, vec2};
-use gscore_audio::tuner_input::{Listener, Meter, Monitor};
+use gscore_audio::tuner_input::Meter;
 
+use super::super::live_input::InputState;
 use super::{GuitarScoreApp, note_name, offsets, style};
-use crate::AudioInputSettings;
 
 mod readout;
 
-/// Seconds between attempts to open a lost input again.
-const RECONNECT_EVERY: f64 = 2.0;
-
-const MONITOR_HELP: &str = "Unmute to hear your instrument through the selected output. Muting keeps the tuner and level meter active.\n\nStart at low volume. If you’re using a microphone, consider headphones to avoid loud feedback from speakers.";
+const PASSTHROUGH_HELP: &str = "While the tuner listens, your input does not reach the monitored track\u{2019}s sound chain. Switch the mute off to hear it while tuning.\n\nChoose the monitored track with the loudspeaker in the track grid. Without one, nothing is heard either way.";
 
 #[derive(Debug, Default)]
 pub(super) struct Listening {
-    monitor: Option<Monitor>,
-    confirm_monitor: bool,
-    session: Option<(Listener, AudioInputSettings)>,
     readout: readout::Readout,
     target: Option<(u8, u8)>,
-    error: Option<String>,
-    /// The input went away: when the last attempt failed and why.
-    lost: Option<(f64, String)>,
     /// Tune with the shown track's capo in place: string targets are raised by its fret.
     with_capo: bool,
+    /// The input goes on into the monitored chain while the tuner listens.
+    passthrough: bool,
 }
 
 impl Listening {
-    fn stop(&mut self) {
-        self.monitor = None;
-        self.confirm_monitor = false;
-        self.session = None;
-        self.readout = readout::Readout::default();
-    }
-
-    fn poll(&mut self, ui: &Ui, input: &AudioInputSettings) {
-        let now = ui.input(|i| i.time);
-        let Some((listener, active)) = &self.session else {
-            if self.lost.is_some() {
-                ui.ctx().request_repaint_after_secs(RECONNECT_EVERY as f32);
-            }
-            return;
-        };
-        if active != input {
-            self.stop();
-            self.lost = None;
-            self.error = Some("Input settings changed.".into());
-            return;
-        }
-        ui.ctx().request_repaint_after_secs(0.033);
-        match listener.poll() {
-            Ok(meter) => {
-                if meter.is_some() {
-                    self.lost = None;
-                }
-                self.readout.update(now, meter);
-            }
-            Err(stopped) => {
-                self.stop();
-                if stopped.lost {
-                    self.lost = Some((now, stopped.message));
-                } else {
-                    self.lost = None;
-                    self.error = Some(stopped.message);
-                }
-            }
-        }
-    }
-
-    /// Whether the input should be opened now: on entering Listen, and every
-    /// [`RECONNECT_EVERY`] seconds while it is lost. Errors wait for Retry.
-    fn due(&self, now: f64) -> bool {
-        self.session.is_none()
-            && self.error.is_none()
-            && self
-                .lost
-                .as_ref()
-                .is_none_or(|(at, _)| now - at >= RECONNECT_EVERY)
-    }
-
-    fn start(&mut self, input: &AudioInputSettings, output_rate: Option<u32>) {
-        self.error = None;
-        match input.listen(output_rate) {
-            Ok(listener) => self.session = Some((listener, input.clone())),
-            Err(error) => {
-                self.lost = None;
-                self.error = Some(error);
-            }
-        }
-    }
-
-    fn monitor_controls(&mut self, ui: &mut Ui, output: Option<&str>) {
-        if let Some(error) = self.monitor.as_ref().and_then(Monitor::error) {
-            self.error = Some(error.to_owned());
-            self.monitor = None;
-        }
-        let loopback = self
-            .session
-            .as_ref()
-            .and_then(|(_, input)| input.device.as_deref())
-            .is_some_and(|id| id.ends_with(".monitor"));
-        let mut muted = self.monitor.is_none();
-        if ui
-            .add_enabled(
-                self.readout.meter.is_some() && !loopback,
-                style::switch(&mut muted, "Mute monitor"),
-            )
-            .on_hover_text(MONITOR_HELP)
-            .on_disabled_hover_text(MONITOR_HELP)
-            .changed()
-        {
-            self.monitor = None;
-            self.error = None;
-            self.confirm_monitor = !muted && !self.confirm_monitor;
-        }
-        let Some((listener, input)) = &self.session else {
-            return;
-        };
-        if loopback {
-            ui.label(
-                "Speaker loopback selected. Choose a microphone or instrument input in Audio I/O.",
-            );
-        } else if self.confirm_monitor {
-            ui.label("Start at low volume. If you’re using a microphone, consider headphones to avoid loud feedback from speakers.");
-            ui.horizontal(|ui| {
-                if ui.button("Unmute monitor").clicked() {
-                    self.confirm_monitor = false;
-                    match listener.monitor(output.map(str::to_owned), input.monitor_level) {
-                        Ok(monitor) => self.monitor = Some(monitor),
-                        Err(error) => self.error = Some(error),
-                    }
-                }
-                if ui.button("Keep muted").clicked() {
-                    self.confirm_monitor = false;
-                }
-            });
-        }
-    }
-
     pub(super) fn show(
         &mut self,
         ui: &mut Ui,
@@ -149,17 +32,15 @@ impl Listening {
         strings: &[(u8, u8)],
         capo: u8,
     ) -> bool {
-        let input = &app.settings.audio_input;
-        let output_rate = app
-            .playback
-            .device_sample_rate()
-            .or(app.playback.sample_rate());
-        if input.device.is_some() && self.due(ui.input(|i| i.time)) {
-            self.start(input, output_rate);
+        app.live_input.tuner_listening(self.passthrough);
+        let state = app.live_input.state(&app.settings.audio_input);
+        if app.live_input.listening() {
+            self.readout
+                .update(ui.input(|i| i.time), app.live_input.fresh());
+        } else {
+            self.readout = readout::Readout::default();
         }
-        self.poll(ui, input);
-        // While a lost input is opened again it is not listening yet.
-        let active = self.session.is_some() && self.lost.is_none();
+        let input = &app.settings.audio_input;
         ui.label(
             input
                 .name
@@ -178,7 +59,6 @@ impl Listening {
             settings = ui.button("Audio I/O…").clicked();
         });
         if settings {
-            self.stop();
             app.open_input_settings();
             return true;
         }
@@ -195,7 +75,7 @@ impl Listening {
                 corrections.get(i).copied().unwrap_or_default(),
             ))
         });
-        display(ui, self.readout.meter, target, active, self.lost.is_some());
+        display(ui, self.readout.meter, target, state);
         ui.add_space(4.0);
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
@@ -224,31 +104,51 @@ impl Listening {
         if capo > 0 && !strings.is_empty() {
             ui.checkbox(&mut self.with_capo, format!("Capo on fret {capo}"))
                 .on_hover_text(format!(
-                    "Tune with the capo in place: each string’s target is {capo} \
+                    "Tune with the capo in place: each string\u{2019}s target is {capo} \
                      semitones higher. Off: tune the open strings without it."
                 ));
         }
         offsets::editor(ui, app, strings);
-        let input = &app.settings.audio_input;
-        self.monitor_controls(ui, app.playback.output_device());
-        if let Some(error) = &self.error {
-            ui.colored_label(ui.visuals().error_fg_color, error);
-        } else if let Some((_, why)) = &self.lost {
-            ui.colored_label(
-                ui.visuals().warn_fg_color,
-                format!("{why} Listening resumes when it is back."),
-            );
-        } else if let Some(meter) = self.readout.meter {
-            let mut text = format!("Listening at {} Hz", meter.rate);
-            if meter.peak == 0.0 && meter.reading.is_none() {
-                text.push_str(" · Check system mic mute and gain");
+        let mut muted = !self.passthrough;
+        if ui
+            .add(style::switch(&mut muted, "Mute monitor"))
+            .on_hover_text(PASSTHROUGH_HELP)
+            .changed()
+        {
+            self.passthrough = !muted;
+        }
+        let problem = app.live_input.problem().map(str::to_owned);
+        match state {
+            InputState::Failed => {
+                ui.colored_label(ui.visuals().error_fg_color, problem.unwrap_or_default());
             }
-            if meter.dropped != 0 {
-                text.push_str(&format!(" · {} dropped blocks", meter.dropped));
+            InputState::Lost => {
+                ui.colored_label(
+                    ui.visuals().warn_fg_color,
+                    format!(
+                        "{} Listening resumes when it is back.",
+                        problem.unwrap_or_default()
+                    ),
+                );
             }
-            ui.label(RichText::new(text).weak());
-        } else {
-            ui.label(RichText::new("Audio stays on this device and is never saved.").weak());
+            _ => {
+                if let Some(error) = &app.live_input.monitor_error {
+                    ui.colored_label(ui.visuals().error_fg_color, error);
+                } else if let Some(meter) = self.readout.meter {
+                    let mut text = format!("Listening at {} Hz", meter.rate);
+                    if meter.peak == 0.0 && meter.reading.is_none() {
+                        text.push_str(" · Check system mic mute and gain");
+                    }
+                    if meter.dropped != 0 {
+                        text.push_str(&format!(" · {} dropped blocks", meter.dropped));
+                    }
+                    ui.label(RichText::new(text).weak());
+                } else {
+                    ui.label(
+                        RichText::new("Audio stays on this device and is never saved.").weak(),
+                    );
+                }
+            }
         }
         ui.separator();
         let mut close = false;
@@ -258,11 +158,11 @@ impl Listening {
             Layout::right_to_left(Align::Center),
             |ui| {
                 close = ui.button("Close").clicked();
-                if self.session.is_none() && input.device.is_some() && ui.button("Retry").clicked()
+                if matches!(state, InputState::Failed | InputState::Lost)
+                    && ui.button("Retry").clicked()
                 {
                     ui.ctx().request_repaint();
-                    self.lost = None;
-                    self.start(input, output_rate);
+                    app.live_input.retry();
                 }
             },
         );
@@ -284,17 +184,21 @@ fn offset(reading: gscore_audio::pitch_detector::Reading, target: Option<(u8, f3
 #[path = "listen_tests.rs"]
 mod tests;
 
-fn display(ui: &mut Ui, meter: Option<Meter>, target: Option<(u8, f32)>, active: bool, lost: bool) {
+fn display(ui: &mut Ui, meter: Option<Meter>, target: Option<(u8, f32)>, state: InputState) {
     let tokens = style::tokens(ui);
     let reading = meter.and_then(|m| m.reading);
     let cents = reading.map(|r| offset(r, target));
     let title = match reading {
         Some(r) => format!("{}   {:.2} Hz", note_name(r.note), r.frequency),
-        None if lost => "Waiting for the input".into(),
-        None if !active => "Not listening".into(),
-        None if meter.is_none() => "Opening input…".into(),
-        None if meter.is_some_and(|m| m.peak > 0.0) => "No clear pitch".into(),
-        None => "No signal".into(),
+        None => match state {
+            InputState::Lost => "Waiting for the input".into(),
+            InputState::Muted => "Input muted".into(),
+            InputState::NoDevice => "No input selected".into(),
+            InputState::Failed => "Not listening".into(),
+            InputState::Open if meter.is_none() => "Opening input…".into(),
+            InputState::Open if meter.is_some_and(|m| m.peak > 0.0) => "No clear pitch".into(),
+            InputState::Open => "No signal".into(),
+        },
     };
     ui.vertical_centered(|ui| {
         ui.label(RichText::new(title).size(26.0).strong());
@@ -312,9 +216,17 @@ fn display(ui: &mut Ui, meter: Option<Meter>, target: Option<(u8, f32)>, active:
                     .unwrap_or_default();
                 format!("{state}{goal}   {c:+.1} cents")
             }
-            None if lost => "Plug it back in or choose another input in Audio I/O".into(),
-            None if !active => "Check your input in Audio I/O or play a reference tone".into(),
-            None => "Play one string at a time".into(),
+            None => match state {
+                InputState::Lost => "Plug it back in or choose another input in Audio I/O".into(),
+                InputState::Muted => "Unmute the Input strip in the Mixer to tune".into(),
+                InputState::NoDevice => {
+                    "Choose an input in Audio I/O or play a reference tone".into()
+                }
+                InputState::Failed => {
+                    "Check your input in Audio I/O or play a reference tone".into()
+                }
+                InputState::Open => "Play one string at a time".into(),
+            },
         };
         ui.label(detail);
     });

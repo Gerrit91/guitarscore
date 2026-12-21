@@ -930,6 +930,32 @@ impl Playback {
         }
     }
 
+    /// The chain the input monitor plays through for the song's `track`: what its own
+    /// sound was given last (sound automation lanes aside). `None` before the track was
+    /// given one (no song loaded, or the synthesizer not running).
+    pub fn monitor_chain(&self, track: usize) -> Option<ChainSetting> {
+        let target = self
+            .tone_targets
+            .iter()
+            .find(|target| target.song_track == track && target.sound_index == 0)?;
+        self.sent_tones
+            .get(&target.track)
+            .map(|sent| sent.chain.clone())
+    }
+
+    /// The engine's chain for the monitor's `setting` of `track`. Its plugins are
+    /// started on their own and share the track's parameter values.
+    pub fn monitor_spec(
+        &mut self,
+        track: usize,
+        setting: &ChainSetting,
+    ) -> (ChainSpec, gscore_audio::ChainKnobs) {
+        (
+            self.chain_spec(Some(ChainOwner::Track(track)), setting),
+            setting.chain_knobs(),
+        )
+    }
+
     /// Gives `track` its own string sound (`None`: its kind's).
     fn send_track_model(&mut self, track: usize, sound: Option<StringSound>) {
         if let Some(player) = sound_player!(self)

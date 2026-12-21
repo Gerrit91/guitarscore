@@ -1,0 +1,143 @@
+//! The monitor's callback side, fed from a capture ring without devices.
+
+use super::*;
+struct Rig {
+    writer: crate::capture::Capture,
+    engine: Engine,
+    apply: SyncSender<Apply>,
+    retired: Receiver<Box<Chain>>,
+    controls: Arc<Controls>,
+}
+
+fn rig(settings: MonitorSettings) -> Rig {
+    let (writer, reader) = crate::capture::prepare(1, 1).unwrap();
+    let controls = Arc::new(Controls::new(settings));
+    let (apply, applies) = mpsc::sync_channel(APPLIES);
+    let (retire, retired) = mpsc::sync_channel(RETIRED);
+    let engine = Engine::new(
+        reader.live(),
+        48_000,
+        Arc::new(AtomicU8::new(0)),
+        Arc::new(AtomicBool::new(false)),
+        Arc::clone(&controls),
+        applies,
+        retire,
+    );
+    Rig {
+        writer,
+        engine,
+        apply,
+        retired,
+        controls,
+    }
+}
+
+/// An empty chain at `db`: only its output level acts.
+fn gain_chain(db: f32) -> Option<Box<Chain>> {
+    let knobs = ChainKnobs {
+        output_db: db,
+        ..ChainKnobs::default()
+    };
+    prepare_chain(&ChainSpec::default(), &knobs, 48_000)
+}
+
+fn block(rig: &mut Rig) -> Vec<(f32, f32)> {
+    (0..BLOCK).map(|_| rig.engine.frame()).collect()
+}
+
+#[test]
+fn silent_until_a_chain_arrives_then_an_empty_chain_passes_the_input_dry() {
+    let mut rig = rig(MonitorSettings {
+        level: 0.5,
+        ..MonitorSettings::default()
+    });
+    rig.writer.push(&[0.2; BLOCK]).unwrap();
+    assert!(block(&mut rig).iter().all(|&s| s == (0.0, 0.0)));
+    rig.apply.send(Apply::Chain(None)).unwrap();
+    rig.writer.push(&[0.2; BLOCK]).unwrap();
+    assert!(block(&mut rig).iter().all(|&(l, r)| l == 0.1 && r == 0.1));
+}
+
+#[test]
+fn the_chain_shapes_the_sound_and_a_new_one_replaces_it_off_the_audio_thread() {
+    let mut rig = rig(MonitorSettings::default());
+    rig.apply.send(Apply::Chain(gain_chain(-6.0206))).unwrap();
+    rig.writer.push(&[0.2; BLOCK * 8]).unwrap();
+    for _ in 0..7 {
+        block(&mut rig);
+    }
+    let (left, _) = *block(&mut rig).last().unwrap();
+    assert!((left - 0.1).abs() < 0.002, "{left}");
+    rig.apply.send(Apply::Chain(gain_chain(6.0206))).unwrap();
+    rig.writer.push(&[0.2; BLOCK * 8]).unwrap();
+    for _ in 0..7 {
+        block(&mut rig);
+    }
+    let (left, _) = *block(&mut rig).last().unwrap();
+    assert!((left - 0.4).abs() < 0.004, "{left}");
+    assert!(
+        rig.retired.try_recv().is_ok(),
+        "the replaced chain goes back"
+    );
+}
+
+#[test]
+fn trim_raises_the_input_and_passthrough_off_silences_it_without_tripping_the_guard() {
+    let mut rig = rig(MonitorSettings {
+        trim_db: 6.0206,
+        ..MonitorSettings::default()
+    });
+    rig.apply.send(Apply::Chain(None)).unwrap();
+    rig.writer.push(&[0.1; BLOCK]).unwrap();
+    let (left, _) = block(&mut rig)[0];
+    assert!((left - 0.2).abs() < 0.001, "{left}");
+    rig.controls.passthrough.store(false, Relaxed);
+    for _ in 0..200 {
+        rig.writer.push(&[0.9; BLOCK]).unwrap();
+        assert!(block(&mut rig).iter().all(|&s| s == (0.0, 0.0)));
+    }
+    assert_eq!(rig.engine.state.load(Relaxed), 0);
+}
+
+#[test]
+fn loud_signal_trips_and_stays_muted() {
+    let mut rig = rig(MonitorSettings::default());
+    rig.apply.send(Apply::Chain(None)).unwrap();
+    rig.writer.push(&[0.9; 8192]).unwrap();
+    for _ in 0..4800 {
+        let (left, right) = rig.engine.frame();
+        assert!(left.abs() <= crate::limiter::CEILING && right.abs() <= crate::limiter::CEILING);
+    }
+    assert_eq!(rig.engine.state.load(Relaxed), LOUD);
+    assert_eq!(rig.engine.frame(), (0.0, 0.0));
+}
+
+#[test]
+fn latency_that_built_up_between_the_clocks_is_shed() {
+    let mut rig = rig(MonitorSettings::default());
+    rig.apply.send(Apply::Chain(None)).unwrap();
+    // The input ran 40 blocks ahead, then both keep pace.
+    rig.writer.push(&[0.0; BLOCK * 40]).unwrap();
+    for _ in 0..(48_000 / BLOCK + 2) {
+        rig.writer.push(&[0.0; BLOCK]).unwrap();
+        block(&mut rig);
+    }
+    assert!(
+        rig.engine.source.pending() <= SLACK + 1,
+        "{}",
+        rig.engine.source.pending()
+    );
+}
+
+#[test]
+fn trim_and_level_refuse_what_is_not_a_number() {
+    let controls = Controls::new(MonitorSettings {
+        level: f32::NAN,
+        trim_db: f32::INFINITY,
+        passthrough: true,
+    });
+    assert_eq!(f32::from_bits(controls.level.load(Relaxed)), 0.0);
+    assert_eq!(f32::from_bits(controls.trim.load(Relaxed)), 1.0);
+    controls.set_trim_db(100.0);
+    assert!((f32::from_bits(controls.trim.load(Relaxed)) - 15.849).abs() < 0.01);
+}

@@ -21,6 +21,10 @@ pub struct AudioInputSettings {
     pub monitor_level: f32,
     /// Tuner reference frequency for A4 in Hz.
     pub reference_a: f32,
+    /// Gain before the monitored track's chain, in dB (−24 to +24).
+    pub trim_db: f32,
+    /// Ask once per session before monitoring starts (feedback, loud speakers).
+    pub warn_feedback: bool,
 }
 
 impl Default for AudioInputSettings {
@@ -33,6 +37,8 @@ impl Default for AudioInputSettings {
             buffer_frames: None,
             monitor_level: 1.0,
             reference_a: 440.0,
+            trim_db: 0.0,
+            warn_feedback: true,
         }
     }
 }
@@ -58,6 +64,20 @@ impl AudioInputSettings {
         if !(415.0..=466.0).contains(&self.reference_a) {
             self.reference_a = Self::default().reference_a;
         }
+        if !(-24.0..=24.0).contains(&self.trim_db) {
+            self.trim_db = Self::default().trim_db;
+        }
+    }
+
+    /// Whether `other` opens the same stream: device, channel, rate, buffer and reference
+    /// A. The monitor's trim and level, and the warning, are changed while it runs.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    pub(crate) fn same_stream(&self, other: &Self) -> bool {
+        self.device == other.device
+            && self.channel == other.channel
+            && self.sample_rate == other.sample_rate
+            && self.buffer_frames == other.buffer_frames
+            && self.reference_a == other.reference_a
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -90,6 +110,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn trim_level_and_warning_do_not_reopen_the_stream() {
+        let open = AudioInputSettings {
+            device: Some("alsa:x".into()),
+            ..AudioInputSettings::default()
+        };
+        let mut changed = AudioInputSettings {
+            trim_db: 6.0,
+            monitor_level: 0.3,
+            warn_feedback: false,
+            ..open.clone()
+        };
+        assert!(open.same_stream(&changed));
+        changed.channel = 2;
+        assert!(!open.same_stream(&changed));
+    }
+
+    #[test]
     fn unsafe_preferences_reset() {
         let mut settings = AudioInputSettings {
             device: Some(" ".into()),
@@ -99,6 +136,8 @@ mod tests {
             buffer_frames: Some(0),
             monitor_level: f32::NAN,
             reference_a: f32::INFINITY,
+            trim_db: f32::NAN,
+            warn_feedback: true,
         };
         settings.sanitize();
         assert_eq!(settings, AudioInputSettings::default());

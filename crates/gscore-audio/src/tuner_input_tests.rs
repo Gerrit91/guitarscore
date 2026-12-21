@@ -149,7 +149,10 @@ fn virtual_monitor_round_trip() {
     };
     assert_eq!(measure(), 0.0);
     let monitor = source
-        .monitor(Some("pulseaudio:gs-output".into()), 1.0)
+        .monitor(
+            Some("pulseaudio:gs-output".into()),
+            MonitorSettings::default(),
+        )
         .unwrap();
     let audible = measure();
     assert_eq!(monitor.error(), None);
@@ -226,7 +229,7 @@ fn dropping_the_listener_requests_worker_shutdown() {
     let stop = Arc::new(AtomicBool::new(false));
     let (sender, updates) = mpsc::sync_channel(1);
     let listener = Listener {
-        feed: Arc::new(Feed::new()),
+        feed: Arc::new(Feed::default()),
         stop: Arc::clone(&stop),
         updates,
     };

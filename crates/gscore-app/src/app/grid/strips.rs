@@ -199,6 +199,14 @@ pub(super) fn strips(
                     actions,
                 );
                 metronome_strip(ui, view.metronome, height, state, actions);
+                // The input last, beside the master section (desktop only).
+                if let Some(input) = view.input {
+                    let monitored = view
+                        .monitored
+                        .and_then(|track| rows.get(track))
+                        .map(|row| row.name.as_str());
+                    input_strip(ui, input, monitored, height, state, actions);
+                }
             });
         });
 }
@@ -1175,6 +1183,195 @@ fn part_mute_solo(
     }
 }
 
+/// What the Mixer's Input strip shows (M28): the input monitored through a track's chain.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct InputView {
+    /// An input is chosen in Audio I/O.
+    pub(super) configured: bool,
+    /// The strip's mute: the input is closed.
+    pub(super) muted: bool,
+    /// The input's peak (0 to 1), before the trim.
+    pub(super) peak: f32,
+    /// Gain before the chain, in dB.
+    pub(super) trim_db: f32,
+    /// The monitor's output level, 0 to 1.
+    pub(super) level: f32,
+    /// The monitor's latency, once it plays.
+    pub(super) latency: Option<LatencyView>,
+    /// The input is lost or refused.
+    pub(super) waiting: bool,
+}
+
+/// The monitor's latency, in milliseconds.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct LatencyView {
+    pub(super) total_ms: f32,
+    pub(super) input_ms: f32,
+    pub(super) plugins_ms: f32,
+}
+
+/// The trim knob's value (0 to 127, 64 is 0 dB) for `db`.
+fn trim_value(db: f32) -> u8 {
+    (db / 0.375 + 64.0).round().clamp(0.0, 127.0) as u8
+}
+
+/// The trim in dB for the knob's `value`.
+fn trim_db(value: u8) -> f32 {
+    (f32::from(value) - 64.0) * 0.375
+}
+
+/// The Input strip: trim and latency on top, the monitor level's fader beside the input's
+/// meter, mute, and which track's chain it plays through.
+fn input_strip(
+    ui: &mut egui::Ui,
+    input: InputView,
+    monitored: Option<&str>,
+    height: f32,
+    state: &mut MixerState,
+    actions: &mut Vec<GridAction>,
+) {
+    /// The id of the input's controls, past the other fixed strips' (master, metronome,
+    /// buses, media rows: `usize::MAX` down to `usize::MAX - 6`).
+    const INPUT: usize = usize::MAX - 7;
+    let (rect, _) = ui.allocate_exact_size(vec2(state.width(STRIP_WIDTH), height), Sense::hover());
+    let visuals = ui.visuals().clone();
+    ui.painter().line_segment(
+        [rect.left_top(), rect.left_bottom()],
+        Stroke::new(1.0, visuals.weak_text_color().gamma_multiply(0.3)),
+    );
+    let inner = rect.shrink2(vec2(8.0, 6.0));
+    let (top, fader_area, bottom) = layout(inner);
+    let mut strip = ui.new_child(UiBuilder::new().max_rect(inner));
+    // Trim, with its value and the latency beside it.
+    let knob_rect = Rect::from_min_size(
+        pos2(top.left() + 4.0, top.top() + 2.0),
+        vec2(KNOB_SIZE, KNOB_SIZE),
+    );
+    let knob = mixer::knob(
+        &mut strip,
+        knob_rect,
+        trim_value(input.trim_db),
+        ("input_trim", INPUT),
+        "Input trim",
+        &format!(
+            "Trim {:+.1} dB before the sound chain — drag up or down (double-click: 0 dB)",
+            input.trim_db
+        ),
+        64,
+        false,
+    );
+    if let Some((value, _)) = knob.change {
+        actions.push(GridAction::InputTrim(trim_db(value)));
+    }
+    let painter = strip.painter().clone();
+    let text_left = knob_rect.right() + 8.0;
+    painter.text(
+        pos2(text_left, knob_rect.top()),
+        Align2::LEFT_TOP,
+        format!("Trim {:+.1} dB", input.trim_db),
+        FontId::proportional(10.0),
+        visuals.text_color(),
+    );
+    let latency_text = input.latency.map_or_else(
+        || "Latency —".to_owned(),
+        |latency| format!("Latency {:.0} ms", latency.total_ms),
+    );
+    let latency_rect = Rect::from_min_size(
+        pos2(text_left, knob_rect.top() + 14.0),
+        vec2((top.right() - text_left).max(1.0), 14.0),
+    );
+    painter.text(
+        latency_rect.left_top(),
+        Align2::LEFT_TOP,
+        latency_text,
+        FontId::proportional(10.0),
+        visuals.weak_text_color(),
+    );
+    let tip = match input.latency {
+        Some(latency) => format!(
+            "From the input to the speaker: {:.1} ms\nInput device {:.1} ms, plugins {:.1} ms, \
+             the rest buffering and output.\nDirect monitoring on the interface has none.",
+            latency.total_ms, latency.input_ms, latency.plugins_ms
+        ),
+        None => "Shown while a track is monitored".to_owned(),
+    };
+    strip
+        .interact(
+            latency_rect,
+            strip.scope_id().with("input_latency"),
+            Sense::hover(),
+        )
+        .on_hover_text(tip);
+    // The monitor's level, beside the input's meter.
+    let level = level_to_value(input.level);
+    fader(
+        &mut strip,
+        fader_area,
+        INPUT,
+        level,
+        Reading::estimated(input.peak, 64),
+        127,
+        "Monitor level",
+        |value, _| actions.push(GridAction::MonitorLevel(f32::from(value) / 127.0)),
+    );
+    let db_rect = Rect::from_min_size(
+        pos2(bottom.left(), bottom.top()),
+        vec2(bottom.width(), 16.0),
+    );
+    mixer::db_field(
+        &mut strip,
+        db_rect,
+        &mut state.editing_db,
+        INPUT,
+        level,
+        127,
+        false,
+        "Monitor level",
+        |value| actions.push(GridAction::MonitorLevel(f32::from(value) / 127.0)),
+    );
+    // As wide as the other strips' mute (their buttons row less the stomp box, halved).
+    let buttons = Rect::from_min_size(
+        pos2(bottom.left(), bottom.top() + 18.0),
+        vec2(bottom.width(), 20.0),
+    );
+    let (buttons, _, _) = buttons_and_stomp(buttons, false);
+    let mute = Rect::from_min_size(
+        buttons.min,
+        vec2((buttons.width() - 4.0) / 2.0, buttons.height()),
+    );
+    if strip
+        .put(mute, style::mute_button(input.muted))
+        .on_hover_text(if input.muted {
+            "The input is closed: the tuner and the monitor hear nothing. Click to open it"
+        } else {
+            "Mute the input: closes it for the tuner and the monitor"
+        })
+        .clicked()
+    {
+        actions.push(GridAction::InputMute(!input.muted));
+    }
+    let preset = if !input.configured {
+        "No input in Audio I/O".to_owned()
+    } else if input.waiting {
+        "Waiting for the input".to_owned()
+    } else {
+        monitored.map_or_else(
+            || "No track monitored".to_owned(),
+            |name| format!("Through {name}"),
+        )
+    };
+    labels(
+        &mut strip,
+        bottom,
+        "Input",
+        &preset,
+        Symbol::Icon(icons::Icon::Volume),
+        visuals.selection.bg_fill,
+        input.configured && !input.muted,
+        0.0,
+    );
+}
+
 /// The metronome's own strip: only its click volume, on a fader like the tracks' (the
 /// switch stays in the toolbar). Full volume is the click as loud as it comes.
 fn metronome_strip(
@@ -2128,7 +2325,8 @@ mod tests {
     use gscore_model::MASTER_UNITY;
 
     use super::{
-        Reading, TRACK_UNITY, buttons_and_stomp, fader_fraction, gain_fraction, volume_at_fraction,
+        InputView, LatencyView, MixerState, Reading, STRIP_WIDTH, TRACK_UNITY, buttons_and_stomp,
+        fader_fraction, gain_fraction, input_strip, trim_db, trim_value, volume_at_fraction,
     };
 
     #[test]
@@ -2166,6 +2364,50 @@ mod tests {
         assert!(editor.right() <= stomp.left());
         assert!(buttons_with.right() <= editor.left());
         assert!(buttons_with.width() < buttons.width());
+    }
+
+    #[test]
+    fn the_trim_knob_covers_24_db_either_way_with_0_db_in_the_middle() {
+        assert_eq!(trim_value(0.0), 64);
+        assert_eq!(trim_db(64), 0.0);
+        assert_eq!(trim_value(-24.0), 0);
+        assert_eq!(trim_value(30.0), 127);
+        assert!((trim_db(trim_value(6.0)) - 6.0).abs() < 0.2);
+    }
+
+    #[test]
+    fn mixer_input_strip() {
+        let _gpu = crate::test_support::lock_gpu();
+        let input = InputView {
+            configured: true,
+            muted: false,
+            peak: 0.35,
+            trim_db: 4.5,
+            level: 0.8,
+            latency: Some(LatencyView {
+                total_ms: 14.2,
+                input_ms: 3.1,
+                plugins_ms: 0.0,
+            }),
+            waiting: false,
+        };
+        let mut harness = egui_kittest::Harness::builder()
+            .with_size(vec2(STRIP_WIDTH, 420.0))
+            .wgpu()
+            .build_ui(move |ui| {
+                let mut state = MixerState::default();
+                let mut actions = Vec::new();
+                input_strip(
+                    ui,
+                    input,
+                    Some("Clean Guitar"),
+                    420.0,
+                    &mut state,
+                    &mut actions,
+                );
+            });
+        harness.run();
+        harness.snapshot("mixer_input_strip");
     }
 
     #[test]

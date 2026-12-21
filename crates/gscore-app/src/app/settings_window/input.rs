@@ -178,9 +178,20 @@ pub(super) fn preferences(
                 }
             });
             ui.end_row();
+            ui.label("Feedback warning");
+            ui.checkbox(
+                &mut input.warn_feedback,
+                "Ask once per session before monitoring",
+            )
+            .on_hover_text(
+                "Before you first hear your input through a track\u{2019}s sound chain, \
+                     remind you to start at low volume and use headphones. Turn off in a \
+                     studio where feedback is under control.",
+            );
+            ui.end_row();
         });
     let changed = *input != before;
-    if changed {
+    if !input.same_stream(&before) {
         devices.stop();
     }
     devices.test_level(ui, input, output_rate);

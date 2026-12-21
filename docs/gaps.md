@@ -11,8 +11,9 @@ in `docs/milestones/README.md`.
 and can play it dry through a matching-rate output. Settings has a level test.
 Real-device checks of permission prompts, unplugging, latency, clock drift and
 pitch accuracy as strings fade remain. A lost input is reopened every two seconds
-(the same device only); the Settings level test still stops. Effects and browser
-capture are pending. String offsets are shared by instruments with identical
+(the same device only); the Settings level test still stops. The input can be
+monitored through a stringed track's sound chain, plugins included; latency and
+clock drift on real hardware are unmeasured. Browser capture is pending. String offsets are shared by instruments with identical
 open-string tunings. Separate guitar presets are unavailable.
 
 1. **Modelled guitars and basses** (M22, done 2026-12-15: good enough to compose with, the

@@ -3,7 +3,7 @@
 
 use std::collections::VecDeque;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering::Relaxed};
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
@@ -14,9 +14,19 @@ use crate::capture::{self, Capture, CaptureReader};
 use crate::pitch_detector::{self, Reading};
 
 mod monitor;
-pub use monitor::Monitor;
+#[cfg(feature = "test-support")]
+#[doc(hidden)]
+pub use monitor::TestRig;
+pub use monitor::{Monitor, MonitorLatency, MonitorSettings};
 
-type Feed = std::sync::OnceLock<(CaptureReader, u32)>;
+/// What a monitor needs from the open input.
+#[derive(Debug, Default)]
+struct Feed {
+    /// A reader at the live edge and the input rate, once the stream plays.
+    source: std::sync::OnceLock<(CaptureReader, u32)>,
+    /// How long the newest captured frames took to reach the callback, in µs.
+    latency_us: AtomicU32,
+}
 
 /// Requested input. A missing device never falls back to another microphone.
 #[derive(Debug)]
@@ -111,7 +121,7 @@ impl Listener {
     pub fn start(request: Request) -> Result<Self, String> {
         let stop = Arc::new(AtomicBool::new(false));
         let cancelled = Arc::clone(&stop);
-        let feed = Arc::new(Feed::new());
+        let feed = Arc::new(Feed::default());
         let published = Arc::clone(&feed);
         let (sender, updates) = mpsc::sync_channel(1);
         std::thread::Builder::new()
@@ -136,6 +146,11 @@ impl Listener {
             updates,
             feed,
         })
+    }
+
+    /// Whether the stream plays (a monitor can start).
+    pub fn ready(&self) -> bool {
+        self.feed.source.get().is_some()
     }
 
     /// Take a pending update without blocking the UI.
@@ -216,6 +231,7 @@ fn build<T: SizedSample>(
     config: cpal::StreamConfig,
     mut writer: Capture,
     fault: Arc<AtomicU8>,
+    feed: Arc<Feed>,
 ) -> Result<cpal::Stream, cpal::Error>
 where
     f32: FromSample<T>,
@@ -223,7 +239,11 @@ where
     let errors = Arc::clone(&fault);
     device.build_input_stream(
         config,
-        move |data: &[T], _| {
+        move |data: &[T], info: &cpal::InputCallbackInfo| {
+            let stamp = info.timestamp();
+            let late = stamp.callback.duration_since(stamp.capture);
+            feed.latency_us
+                .store(u32::try_from(late.as_micros()).unwrap_or(u32::MAX), Relaxed);
             if fault.load(Relaxed) == 0
                 && !matches!(
                     catch_unwind(AssertUnwindSafe(
@@ -249,7 +269,7 @@ fn run(
     request: Request,
     stop: &AtomicBool,
     sender: &mpsc::SyncSender<Result<Meter, Stopped>>,
-    feed: &Feed,
+    feed: &Arc<Feed>,
 ) -> Result<(), Stopped> {
     if request
         .frames
@@ -281,14 +301,15 @@ fn run(
         return Ok(());
     }
     let errors = Arc::clone(&fault);
+    let late = Arc::clone(feed);
     let stream = match supported.sample_format() {
-        SampleFormat::F32 => build::<f32>(&device, cfg, writer, errors),
-        SampleFormat::F64 => build::<f64>(&device, cfg, writer, errors),
-        SampleFormat::I16 => build::<i16>(&device, cfg, writer, errors),
-        SampleFormat::I24 => build::<cpal::I24>(&device, cfg, writer, errors),
-        SampleFormat::I32 => build::<i32>(&device, cfg, writer, errors),
-        SampleFormat::U16 => build::<u16>(&device, cfg, writer, errors),
-        SampleFormat::U8 => build::<u8>(&device, cfg, writer, errors),
+        SampleFormat::F32 => build::<f32>(&device, cfg, writer, errors, late),
+        SampleFormat::F64 => build::<f64>(&device, cfg, writer, errors, late),
+        SampleFormat::I16 => build::<i16>(&device, cfg, writer, errors, late),
+        SampleFormat::I24 => build::<cpal::I24>(&device, cfg, writer, errors, late),
+        SampleFormat::I32 => build::<i32>(&device, cfg, writer, errors, late),
+        SampleFormat::U16 => build::<u16>(&device, cfg, writer, errors, late),
+        SampleFormat::U8 => build::<u8>(&device, cfg, writer, errors, late),
         format => {
             return Err(Stopped::fatal(format!(
                 "Unsupported input format {format}. Choose another input."
@@ -300,7 +321,7 @@ fn run(
         return Ok(());
     }
     stream.play().map_err(explain)?;
-    let _ = feed.set((reader.live(), cfg.sample_rate));
+    let _ = feed.source.set((reader.live(), cfg.sample_rate));
     let mut analysis = Analysis::new(reader, cfg.sample_rate, request.reference)?;
     let mut last = Instant::now();
     while !stop.load(Relaxed) {
