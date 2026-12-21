@@ -131,7 +131,7 @@ pub(super) fn editor(ui: &mut egui::Ui, app: &mut GuitarScoreApp, strings: &[(u8
                     changed |= response.changed();
                 }
             });
-        if ui.small_button("Reset offsets").clicked() {
+        if ui.button("Reset offsets").clicked() {
             offsets.fill(0.0);
             changed = true;
         }

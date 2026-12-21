@@ -135,7 +135,7 @@ impl Listening {
                 format!("Channel {}", input.channel)
             };
             ui.label(format!("{channel}   ·   A4 = {} Hz", input.reference_a));
-            settings = ui.small_button("Audio I/O…").clicked();
+            settings = ui.button("Audio I/O…").clicked();
         });
         if settings {
             self.stop();
@@ -157,11 +157,7 @@ impl Listening {
             ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
             ui.spacing_mut().button_padding.x = 4.0;
             if ui
-                .add(
-                    egui::Button::new("Chromatic")
-                        .small()
-                        .selected(self.target.is_none()),
-                )
+                .add(egui::Button::new("Chromatic").selected(self.target.is_none()))
                 .clicked()
             {
                 self.target = None;
@@ -174,11 +170,7 @@ impl Listening {
                     corrections.get(i).copied().unwrap_or_default(),
                 );
                 if ui
-                    .add(
-                        egui::Button::new(label)
-                            .small()
-                            .selected(self.target == target),
-                    )
+                    .add(egui::Button::new(label).selected(self.target == target))
                     .clicked()
                 {
                     self.target = target;

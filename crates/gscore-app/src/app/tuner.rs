@@ -406,7 +406,7 @@ fn body(
                 let cents = corrections.get(i).copied().unwrap_or_default();
                 let label = offsets::label(number, pitch, cents);
                 if ui
-                    .add(egui::Button::new(label).small().selected(active == Some(i)))
+                    .add(egui::Button::new(label).selected(active == Some(i)))
                     .on_hover_text(format!(
                         "{} — {:.2} Hz",
                         note_name(pitch),

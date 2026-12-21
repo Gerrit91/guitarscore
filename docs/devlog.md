@@ -11736,3 +11736,8 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
   offsets by tuning and MIDI note. Chromatic remains unchanged.
 - Reviewed the expanded and collapsed panel offscreen. Tested decimal input,
   switching modes, reset, settings round trip, meter arithmetic and reference A.
+
+## 2026-12-21 — Tuner button spacing
+
+- Restored standard vertical padding on Chromatic, string buttons, Audio I/O
+  and Reset offsets. Reviewed both tabs offscreen with and without a string offset.
