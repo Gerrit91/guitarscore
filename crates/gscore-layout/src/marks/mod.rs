@@ -548,7 +548,10 @@ pub(crate) fn draw(
         let row = if rows.beat_text_second { row } else { 0 };
         ops.push(DrawOp::Text {
             text: text.to_owned(),
-            at: Point::new(x, rows.baseline(rows.beat_text_row() + row, top)),
+            at: Point::new(
+                x,
+                rows.baseline(rows.beat_text_row().saturating_add(row), top),
+            ),
             size: 1.0,
             font: TextFont::Regular,
             anchor: TextAnchor::Start,
