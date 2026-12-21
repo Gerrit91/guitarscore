@@ -78,6 +78,50 @@ gain tops out at −12 dB and a sustained loud input latches mute until the user
 confirms again. Independent clocks can still drift. The guard cannot prevent all
 feedback. Measure latency and drift on hardware before expanding the routing.
 
+## Step 5 plan: monitoring through a track's chain (decided 2026-12-21)
+
+Owner decisions:
+
+- **Which chain.** Stringed tracks (tracks with a tuning) get a loudspeaker icon in the
+  grid. Clicking it monitors the input through that track's sound chain; clicking
+  another track's icon moves monitoring there; clicking the lit icon switches it off.
+  Drums, media rows and tracks without a tuning have no icon.
+- **Signal path.** Input (Mixer Input strip, with its own mute) → the tuner reads it →
+  the tuner's passthrough → the monitored track's chain → output.
+- **Controls.** An "Input" strip in the Mixer: input mute, input meter, trim before the
+  chain, monitor fader, the monitored track's name and the latency (input buffer +
+  plugins + output buffer). Muting the input there closes it: the tuner cannot read it
+  then and says so. The input starts unmuted at every start; nothing opens until the
+  tuner listens or a track is monitored. Which track is monitored is never saved.
+- **Tuner.** The tuner sits in front of the chains. Its switch is a passthrough: while
+  the tuner is open, the input does not reach the chain by default (most users never
+  touch it); switched on, the input goes on into the monitored track's chain while
+  tuning. With no monitored track nothing is heard either way. The tuner's dry monitor
+  and its own confirmation go away; closing the tuner lets the input through again.
+- **Routing.** The monitor keeps its own output stream (as the dry monitor today); the
+  system mixes it with the song. Works while the song is stopped.
+- **Plugins.** Plugin effect blocks run in the monitor too (their own host process, the
+  same parameters as the track's), and the strip shows the latency they add.
+- **Safety.** The first loudspeaker click after the app starts asks to confirm (low
+  volume, headphones); later clicks switch at once. A setting in Audio I/O turns the
+  warning off for studio setups. The loud-input guard stays and says why it muted.
+
+Building blocks:
+
+1. `gscore-audio`: one shared input session (`tuner_input::Listener` grows into it) that
+   the tuner and the monitor both read, opened while the tuner listens or a track is
+   monitored, with the reconnect from 2026-12-21.
+2. `gscore-audio`: the monitor output runs a `Chain` on the mono input
+   (`Chain::process`). Chains are prepared on the monitor's worker and swapped in whole,
+   knob changes are applied in place, the replaced chain is freed off the callback.
+   Trim, fader and input mute are atomics. No allocation or locks in the callback.
+3. `gscore-app` `Playback`: a monitored track; whatever `send_chain`/`send_chain_knobs`
+   send for that track also goes to the monitor (plugins resolved by `chain_spec`).
+4. Grid loudspeaker icon, Mixer Input strip, tuner mute in front of the chains,
+   confirmation once per session, the Audio I/O setting.
+5. Tests: chain applied to a known input, switching track swaps the chain, input mute,
+   guard, no allocation in the callback, snapshots for the grid icon and the strip.
+
 Original plan from `docs/milestones/round-2026-12-07.md` (2026-12-07) follows.
 
 ## Why
