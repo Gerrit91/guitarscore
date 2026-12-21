@@ -84,7 +84,7 @@ fn snapshot(name: &str, reading: Option<Reading>) {
     let mut harness = egui_kittest::Harness::builder()
         .with_size(vec2(396.0, 174.0))
         .wgpu()
-        .build_ui(|ui| display(ui, Some(meter), Some((40, 0.0)), true));
+        .build_ui(|ui| display(ui, Some(meter), Some((40, 0.0)), true, false));
     harness.run();
     harness.snapshot(name);
 }
@@ -104,4 +104,38 @@ fn tuner_meter_listening() {
             cents: -15.3,
         }),
     );
+}
+
+#[test]
+fn a_lost_input_is_opened_again_every_two_seconds_but_an_error_waits_for_retry() {
+    let mut listening = Listening::default();
+    assert!(listening.due(0.0), "entering Listen opens the input");
+    listening.lost = Some((10.0, "Input unavailable.".into()));
+    assert!(!listening.due(11.0));
+    assert!(listening.due(12.0));
+    listening.lost = None;
+    listening.error = Some("Microphone access denied.".into());
+    assert!(!listening.due(100.0), "a refusal is not retried by itself");
+}
+
+#[test]
+fn a_capo_raises_the_string_target_and_a_reading_at_the_capo_is_in_tune() {
+    // Low E with a capo on fret 3 sounds G2.
+    assert_eq!(capoed(40, 3), 43);
+    assert_eq!(capoed(40, 0), 40);
+    assert_eq!(capoed(126, 5), 127);
+    let g = meter(43, 1.5).reading.unwrap();
+    assert!((offset(g, Some((capoed(40, 3), 0.0))) - 1.5).abs() < 0.001);
+    assert!((offset(g, Some((40, 0.0))) - 301.5).abs() < 0.001);
+}
+
+#[test]
+fn tuner_meter_waiting_for_a_lost_input() {
+    let _gpu = crate::test_support::lock_gpu();
+    let mut harness = egui_kittest::Harness::builder()
+        .with_size(vec2(396.0, 174.0))
+        .wgpu()
+        .build_ui(|ui| display(ui, None, Some((40, 0.0)), false, true));
+    harness.run();
+    harness.snapshot("tuner_waiting");
 }

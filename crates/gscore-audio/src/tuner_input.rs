@@ -48,12 +48,56 @@ pub struct Meter {
     pub dropped: usize,
 }
 
+/// Why a tuner session ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Stopped {
+    /// One line for the user.
+    pub message: String,
+    /// The device went away, stopped sending or is busy: opening the same input
+    /// again may succeed. Permission, settings and format problems are not lost.
+    pub lost: bool,
+}
+
+impl Stopped {
+    fn lost(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+            lost: true,
+        }
+    }
+
+    fn fatal(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+            lost: false,
+        }
+    }
+}
+
+impl std::fmt::Display for Stopped {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl From<String> for Stopped {
+    fn from(message: String) -> Self {
+        Self::fatal(message)
+    }
+}
+
+impl From<&str> for Stopped {
+    fn from(message: &str) -> Self {
+        Self::fatal(message)
+    }
+}
+
 /// A live tuner session. Dropping it requests shutdown without waiting for device I/O.
 #[derive(Debug)]
 pub struct Listener {
     stop: Arc<AtomicBool>,
     feed: Arc<Feed>,
-    updates: mpsc::Receiver<Result<Meter, String>>,
+    updates: mpsc::Receiver<Result<Meter, Stopped>>,
 }
 
 impl Drop for Listener {
@@ -76,7 +120,11 @@ impl Listener {
                 let result = catch_unwind(AssertUnwindSafe(|| {
                     run(request, &cancelled, &sender, &published)
                 }))
-                .unwrap_or_else(|_| Err("Audio input failed. Check the device and retry.".into()));
+                .unwrap_or_else(|_| {
+                    Err(Stopped::fatal(
+                        "Audio input failed. Check the device and retry.",
+                    ))
+                });
                 if let Err(error) = result {
                     // The stream has already closed. Never discard an error behind a meter update.
                     let _ = sender.send(Err(error));
@@ -91,12 +139,12 @@ impl Listener {
     }
 
     /// Take a pending update without blocking the UI.
-    pub fn poll(&self) -> Result<Option<Meter>, String> {
+    pub fn poll(&self) -> Result<Option<Meter>, Stopped> {
         match self.updates.try_recv() {
             Ok(result) => result.map(Some),
             Err(mpsc::TryRecvError::Empty) => Ok(None),
             Err(mpsc::TryRecvError::Disconnected) => {
-                Err("Audio input stopped. Reconnect and retry.".into())
+                Err(Stopped::lost("Audio input stopped. Reconnect and retry."))
             }
         }
     }
@@ -113,17 +161,23 @@ fn denied() -> String {
     format!("Microphone access denied. Check {place}.")
 }
 
-fn explain(error: cpal::Error) -> String {
+fn explain(error: cpal::Error) -> Stopped {
     match error.kind() {
-        ErrorKind::PermissionDenied => denied(),
+        ErrorKind::PermissionDenied => Stopped::fatal(denied()),
         ErrorKind::UnsupportedConfig => {
-            "Unsupported input settings. Try automatic buffer size and sample rate.".into()
+            Stopped::fatal("Unsupported input settings. Try automatic buffer size and sample rate.")
         }
-        _ => format!("Check the selected audio input. {error}"),
+        ErrorKind::DeviceNotAvailable | ErrorKind::DeviceBusy | ErrorKind::HostUnavailable => {
+            Stopped::lost(format!("Input unavailable. {error}"))
+        }
+        _ => Stopped::fatal(format!("Check the selected audio input. {error}")),
     }
 }
 
-fn config(device: &cpal::Device, request: &Request) -> Result<cpal::SupportedStreamConfig, String> {
+fn config(
+    device: &cpal::Device,
+    request: &Request,
+) -> Result<cpal::SupportedStreamConfig, Stopped> {
     let default = device.default_input_config().map_err(explain)?;
     let usable = |c: &cpal::SupportedStreamConfig| {
         c.channels() >= request.channel
@@ -182,7 +236,8 @@ where
             }
         },
         move |error| match error.kind() {
-            ErrorKind::RealtimeDenied | ErrorKind::Xrun => {}
+            // A stream on a named device keeps running after a route change.
+            ErrorKind::RealtimeDenied | ErrorKind::Xrun | ErrorKind::DeviceChanged => {}
             ErrorKind::PermissionDenied => errors.store(DENIED, Relaxed),
             _ => errors.store(FAILED, Relaxed),
         },
@@ -193,9 +248,9 @@ where
 fn run(
     request: Request,
     stop: &AtomicBool,
-    sender: &mpsc::SyncSender<Result<Meter, String>>,
+    sender: &mpsc::SyncSender<Result<Meter, Stopped>>,
     feed: &Feed,
-) -> Result<(), String> {
+) -> Result<(), Stopped> {
     if request
         .frames
         .is_some_and(|n| !(1..=capture::MAX_FRAMES).contains(&n))
@@ -209,7 +264,7 @@ fn run(
         .input_devices()
         .map_err(explain)?
         .find(|d| d.id().ok().as_ref() == Some(&id))
-        .ok_or("Input unavailable. Reconnect it or choose another input.")?;
+        .ok_or_else(|| Stopped::lost("Input unavailable. Reconnect it or choose another input."))?;
     let supported = config(&device, &request)?;
     let mut cfg = supported.config();
     if let Some(frames) = request.frames {
@@ -219,8 +274,8 @@ fn run(
         // roughly 10 ms so the meter and optional monitor stay responsive.
         cfg.buffer_size = cpal::BufferSize::Fixed(cfg.sample_rate / 100);
     }
-    let (writer, reader) =
-        capture::prepare(cfg.channels, request.channel).map_err(|e| e.to_string())?;
+    let (writer, reader) = capture::prepare(cfg.channels, request.channel)
+        .map_err(|e| Stopped::fatal(e.to_string()))?;
     let fault = Arc::new(AtomicU8::new(0));
     if stop.load(Relaxed) {
         return Ok(());
@@ -235,9 +290,9 @@ fn run(
         SampleFormat::U16 => build::<u16>(&device, cfg, writer, errors),
         SampleFormat::U8 => build::<u8>(&device, cfg, writer, errors),
         format => {
-            return Err(format!(
+            return Err(Stopped::fatal(format!(
                 "Unsupported input format {format}. Choose another input."
-            ));
+            )));
         }
     }
     .map_err(explain)?;
@@ -251,17 +306,17 @@ fn run(
     while !stop.load(Relaxed) {
         match fault.load(Relaxed) {
             0 => {}
-            DENIED => return Err(denied()),
+            DENIED => return Err(Stopped::fatal(denied())),
             BAD_BUFFER => {
                 return Err("Invalid audio buffer. Try a smaller buffer in Audio I/O.".into());
             }
-            _ => return Err("Audio input stopped. Reconnect the device and retry.".into()),
+            _ => return Err(Stopped::lost("Audio input stopped. Reconnect the device.")),
         }
         if let Some(meter) = analysis.update() {
             last = Instant::now();
             let _ = sender.try_send(Ok(meter));
         } else if last.elapsed() > Duration::from_secs(2) {
-            return Err("No data from this input. Check the device and retry.".into());
+            return Err(Stopped::lost("No data from this input. Check the device."));
         }
         std::thread::sleep(Duration::from_millis(32));
     }

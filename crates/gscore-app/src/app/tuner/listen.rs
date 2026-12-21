@@ -1,4 +1,7 @@
-//! Desktop tuner listening controls. Entering Listen opens the configured input once.
+//! Desktop tuner listening controls. Entering Listen opens the configured input. An
+//! input that goes away (unplugged, busy, silent) is opened again every two seconds
+//! until it is back; a refused permission or unusable settings wait for Retry. The same
+//! input only: another device would change the level and the sound.
 
 use egui::{Align, Layout, RichText, Sense, Stroke, Ui, pos2, vec2};
 use gscore_audio::tuner_input::{Listener, Meter, Monitor};
@@ -7,6 +10,9 @@ use super::{GuitarScoreApp, note_name, offsets, style};
 use crate::AudioInputSettings;
 
 mod readout;
+
+/// Seconds between attempts to open a lost input again.
+const RECONNECT_EVERY: f64 = 2.0;
 
 const MONITOR_HELP: &str = "Unmute to hear your instrument through the selected output. Muting keeps the tuner and level meter active.\n\nStart at low volume. If you’re using a microphone, consider headphones to avoid loud feedback from speakers.";
 
@@ -18,6 +24,10 @@ pub(super) struct Listening {
     readout: readout::Readout,
     target: Option<(u8, u8)>,
     error: Option<String>,
+    /// The input went away: when the last attempt failed and why.
+    lost: Option<(f64, String)>,
+    /// Tune with the shown track's capo in place: string targets are raised by its fret.
+    with_capo: bool,
 }
 
 impl Listening {
@@ -29,29 +39,58 @@ impl Listening {
     }
 
     fn poll(&mut self, ui: &Ui, input: &AudioInputSettings) {
+        let now = ui.input(|i| i.time);
         let Some((listener, active)) = &self.session else {
+            if self.lost.is_some() {
+                ui.ctx().request_repaint_after_secs(RECONNECT_EVERY as f32);
+            }
             return;
         };
         if active != input {
             self.stop();
+            self.lost = None;
             self.error = Some("Input settings changed.".into());
             return;
         }
         ui.ctx().request_repaint_after_secs(0.033);
         match listener.poll() {
-            Ok(meter) => self.readout.update(ui.input(|i| i.time), meter),
-            Err(error) => {
+            Ok(meter) => {
+                if meter.is_some() {
+                    self.lost = None;
+                }
+                self.readout.update(now, meter);
+            }
+            Err(stopped) => {
                 self.stop();
-                self.error = Some(error);
+                if stopped.lost {
+                    self.lost = Some((now, stopped.message));
+                } else {
+                    self.lost = None;
+                    self.error = Some(stopped.message);
+                }
             }
         }
+    }
+
+    /// Whether the input should be opened now: on entering Listen, and every
+    /// [`RECONNECT_EVERY`] seconds while it is lost. Errors wait for Retry.
+    fn due(&self, now: f64) -> bool {
+        self.session.is_none()
+            && self.error.is_none()
+            && self
+                .lost
+                .as_ref()
+                .is_none_or(|(at, _)| now - at >= RECONNECT_EVERY)
     }
 
     fn start(&mut self, input: &AudioInputSettings, output_rate: Option<u32>) {
         self.error = None;
         match input.listen(output_rate) {
             Ok(listener) => self.session = Some((listener, input.clone())),
-            Err(error) => self.error = Some(error),
+            Err(error) => {
+                self.lost = None;
+                self.error = Some(error);
+            }
         }
     }
 
@@ -108,18 +147,19 @@ impl Listening {
         ui: &mut Ui,
         app: &mut GuitarScoreApp,
         strings: &[(u8, u8)],
+        capo: u8,
     ) -> bool {
         let input = &app.settings.audio_input;
         let output_rate = app
             .playback
             .device_sample_rate()
             .or(app.playback.sample_rate());
-        // Permission failures and lost devices must wait for an explicit retry.
-        if self.session.is_none() && self.error.is_none() && input.device.is_some() {
+        if input.device.is_some() && self.due(ui.input(|i| i.time)) {
             self.start(input, output_rate);
         }
         self.poll(ui, input);
-        let active = self.session.is_some();
+        // While a lost input is opened again it is not listening yet.
+        let active = self.session.is_some() && self.lost.is_none();
         ui.label(
             input
                 .name
@@ -147,11 +187,15 @@ impl Listening {
         }
         ui.add_space(5.0);
         let corrections = offsets::values(app, strings);
+        let raise = if self.with_capo { capo } else { 0 };
         let target = self.target.and_then(|string| {
             let i = strings.iter().position(|&s| s == string)?;
-            Some((string.1, corrections.get(i).copied().unwrap_or_default()))
+            Some((
+                capoed(string.1, raise),
+                corrections.get(i).copied().unwrap_or_default(),
+            ))
         });
-        display(ui, self.readout.meter, target, active);
+        display(ui, self.readout.meter, target, active, self.lost.is_some());
         ui.add_space(4.0);
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
@@ -166,7 +210,7 @@ impl Listening {
                 let target = Some((number, pitch));
                 let label = offsets::label(
                     number,
-                    pitch,
+                    capoed(pitch, raise),
                     corrections.get(i).copied().unwrap_or_default(),
                 );
                 if ui
@@ -177,11 +221,23 @@ impl Listening {
                 }
             }
         });
+        if capo > 0 && !strings.is_empty() {
+            ui.checkbox(&mut self.with_capo, format!("Capo on fret {capo}"))
+                .on_hover_text(format!(
+                    "Tune with the capo in place: each string’s target is {capo} \
+                     semitones higher. Off: tune the open strings without it."
+                ));
+        }
         offsets::editor(ui, app, strings);
         let input = &app.settings.audio_input;
         self.monitor_controls(ui, app.playback.output_device());
         if let Some(error) = &self.error {
             ui.colored_label(ui.visuals().error_fg_color, error);
+        } else if let Some((_, why)) = &self.lost {
+            ui.colored_label(
+                ui.visuals().warn_fg_color,
+                format!("{why} Listening resumes when it is back."),
+            );
         } else if let Some(meter) = self.readout.meter {
             let mut text = format!("Listening at {} Hz", meter.rate);
             if meter.peak == 0.0 && meter.reading.is_none() {
@@ -202,14 +258,21 @@ impl Listening {
             Layout::right_to_left(Align::Center),
             |ui| {
                 close = ui.button("Close").clicked();
-                if !active && input.device.is_some() && ui.button("Retry").clicked() {
+                if self.session.is_none() && input.device.is_some() && ui.button("Retry").clicked()
+                {
                     ui.ctx().request_repaint();
+                    self.lost = None;
                     self.start(input, output_rate);
                 }
             },
         );
         close
     }
+}
+
+/// An open string's note with a capo on fret `capo`.
+fn capoed(pitch: u8, capo: u8) -> u8 {
+    pitch.saturating_add(capo).min(127)
 }
 
 fn offset(reading: gscore_audio::pitch_detector::Reading, target: Option<(u8, f32)>) -> f32 {
@@ -221,12 +284,13 @@ fn offset(reading: gscore_audio::pitch_detector::Reading, target: Option<(u8, f3
 #[path = "listen_tests.rs"]
 mod tests;
 
-fn display(ui: &mut Ui, meter: Option<Meter>, target: Option<(u8, f32)>, active: bool) {
+fn display(ui: &mut Ui, meter: Option<Meter>, target: Option<(u8, f32)>, active: bool, lost: bool) {
     let tokens = style::tokens(ui);
     let reading = meter.and_then(|m| m.reading);
     let cents = reading.map(|r| offset(r, target));
     let title = match reading {
         Some(r) => format!("{}   {:.2} Hz", note_name(r.note), r.frequency),
+        None if lost => "Waiting for the input".into(),
         None if !active => "Not listening".into(),
         None if meter.is_none() => "Opening input…".into(),
         None if meter.is_some_and(|m| m.peak > 0.0) => "No clear pitch".into(),
@@ -248,6 +312,7 @@ fn display(ui: &mut Ui, meter: Option<Meter>, target: Option<(u8, f32)>, active:
                     .unwrap_or_default();
                 format!("{state}{goal}   {c:+.1} cents")
             }
+            None if lost => "Plug it back in or choose another input in Audio I/O".into(),
             None if !active => "Check your input in Audio I/O or play a reference tone".into(),
             None => "Play one string at a time".into(),
         };

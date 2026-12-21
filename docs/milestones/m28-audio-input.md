@@ -6,7 +6,8 @@ callbacks exercise channel selection, mono mixing, peak measurement and bufferin
 Desktop Settings → Audio I/O → Audio & MIDI input exposes the preferences and
 rescans inputs automatically. Test input runs a meter without playback. The desktop
 tuner shows a level, note, frequency and cents and offers dry monitoring.
-Real-device checks, automatic reconnection, capo targets, effects and browser capture remain.
+A lost input (unplugged, busy, silent) is reopened every two seconds and capo targets
+are optional (2026-12-21). Real-device checks, effects and browser capture remain.
 
 **Design:** `gscore-audio` owns host discovery and returns names and IDs to
 `gscore-cli`. Both directions share host selection and ALSA filtering, with cpal
@@ -58,6 +59,16 @@ own correction, including unisons. Subtract the correction from the measured
 deviation and multiply the reference frequency by `2^(cents/1200)`. Leave
 chromatic readings, score data and song playback unchanged. Direct note choices
 use a separate offset per tuning and MIDI note. Never add both corrections.
+
+**Reconnection and capo (2026-12-21).** `Listener::poll` returns `Stopped { message,
+lost }`. Lost covers a device missing at open, cpal `DeviceNotAvailable`, `DeviceBusy`
+and `HostUnavailable`, a stream error and two seconds without data. The tuner reopens
+the same input every two seconds while lost and shows "Waiting for the input"; it never
+picks another device, and the monitor stays muted until confirmed again. Permission,
+settings and format failures are not lost and wait for Retry. `DeviceChanged` is
+ignored: a stream on a named device keeps running. With a capo on the shown track,
+"Capo on fret N" (off by default, not saved) raises the string targets by the capo;
+string offsets stay keyed by the open strings.
 
 **Dry monitoring (step 5, partial).** The tuner owns an optional monitor handle.
 A second reader starts at the live end of the capture ring, independent of the

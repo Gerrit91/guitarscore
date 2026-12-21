@@ -75,6 +75,15 @@ to 50 cents sharp. The number shows the full difference and the tuner marks note
 within three cents as in tune. The display briefly holds the last clear pitch
 as a string fades. A new string can replace it immediately.
 
+With a capo on the shown track, **Capo on fret N** raises every numbered string's
+target by the capo's frets, for tuning with the capo in place. It starts off: a capo
+does not change what an open string sounds like.
+
+If the input is unplugged, busy or stops sending, the tuner shows **Waiting for the
+input** and opens the same input again every two seconds until it is back. It never
+switches to another device. The monitor stays muted after a reconnect. A refused
+microphone permission or settings the input cannot use wait for **Retry**.
+
 For a compensated fretboard, expand **String offsets** in **Listen**. Click a value
 to type cents or drag it in tenths of a cent (−50 to +50). Then select a numbered
 string. For example, −2.5 makes the meter center 2.5 cents below the usual pitch

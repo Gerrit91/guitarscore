@@ -11754,3 +11754,15 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
   to 101. Inspected ornaments and chord bends. Release edit and layout took
   1.498 ms for all tracks of multi_staff. The concurrent benchmark missed the
   modelled strings budget (612.773 ms against 250 ms).
+
+## 2026-12-21 — Tuner reconnects a lost input; capo targets
+
+- `tuner_input::Listener::poll` reports `Stopped { message, lost }`. A missing,
+  busy or silent input is reopened every two seconds, same device only; the
+  monitor stays muted. Permission and settings failures still wait for Retry.
+  Route changes (`DeviceChanged`) no longer stop the stream.
+- "Capo on fret N" in Listen raises string targets by the shown track's capo.
+- macOS microphone text names monitoring and says nothing is recorded.
+- Tests: error classification, a missing ALSA device is lost, an out-of-range
+  reference is not, reconnect timing, capo arithmetic, `tuner_waiting` snapshot.
+  Unplugging a real interface is not checked yet.

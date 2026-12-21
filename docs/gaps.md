@@ -10,7 +10,8 @@ in `docs/milestones/README.md`.
 **Live input (M28, 2026-12-21).** The desktop tuner opens the selected input automatically
 and can play it dry through a matching-rate output. Settings has a level test.
 Real-device checks of permission prompts, unplugging, latency, clock drift and
-pitch accuracy as strings fade remain. Reconnection is manual. Effects, capo targets and browser
+pitch accuracy as strings fade remain. A lost input is reopened every two seconds
+(the same device only); the Settings level test still stops. Effects and browser
 capture are pending. String offsets are shared by instruments with identical
 open-string tunings. Separate guitar presets are unavailable.
 

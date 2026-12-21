@@ -56,9 +56,9 @@ impl InputPicker {
             match test.poll() {
                 Ok(Some(meter)) => self.peak = Some(meter.peak),
                 Ok(None) => {}
-                Err(error) => {
+                Err(stopped) => {
                     self.stop();
-                    self.error = Some(error);
+                    self.error = Some(stopped.message);
                 }
             }
         }
