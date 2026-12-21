@@ -3861,6 +3861,35 @@ fn the_audio_tab_is_last_and_named_audio_io() {
         Some(32)
     );
     harness.get_by_label("Shown while monitoring a track");
+    harness.get_by_label("Monitor output buffer knob");
+    harness.get_by_label("Monitor output buffer size").click();
+    harness.run();
+    harness.get_by_label("128 frames · 2.67 ms").click();
+    harness.run();
+    let input = harness.state().settings().audio_input;
+    assert_eq!(input.monitor_buffer_frames, Some(128));
+    assert_eq!(input.buffer_frames, Some(32));
+    let knob = harness
+        .get_by_label("Monitor output buffer knob")
+        .rect()
+        .center();
+    harness.hover_at(knob);
+    harness.step();
+    harness.drag_at(knob);
+    harness.step();
+    let smaller = knob + egui::vec2(0.0, 28.0);
+    harness.hover_at(smaller);
+    harness.step();
+    assert_eq!(
+        harness.state().settings().audio_input.monitor_buffer_frames,
+        Some(128)
+    );
+    harness.drop_at(smaller);
+    harness.run_steps(3);
+    assert_eq!(
+        harness.state().settings().audio_input.monitor_buffer_frames,
+        Some(64)
+    );
     harness.get_by_label("Output").click();
     harness.run();
     harness.get_by_label("SoundFont file");

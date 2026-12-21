@@ -37,6 +37,7 @@ impl Readout {
                 input: self.input.checked_div(self.count).unwrap_or(sample.input),
                 after: self.after.checked_div(self.count).unwrap_or(sample.after),
                 chain_frames: sample.chain_frames,
+                output_frames: sample.output_frames,
             };
             *self = Self {
                 shown: Some(average),
@@ -58,6 +59,7 @@ mod tests {
             input: Duration::from_millis(ms),
             after: Duration::from_millis(10),
             chain_frames: 0,
+            output_frames: 128,
         };
         display.update(0.0, Some(sample(2)));
         display.update(0.2, Some(sample(6)));

@@ -1,6 +1,27 @@
 //! The monitor's callback side, fed from a capture ring without devices.
 
 use super::*;
+
+#[test]
+fn monitor_buffer_overrides_device_defaults_only_when_requested() {
+    use cpal::BufferSize;
+    let pulse = Some("pulseaudio:example");
+    assert_eq!(
+        output_buffer(None, 48_000, None).unwrap(),
+        BufferSize::Default
+    );
+    assert_eq!(
+        output_buffer(pulse, 48_000, None).unwrap(),
+        BufferSize::Fixed(480)
+    );
+    for output in [None, pulse, Some("alsa:device")] {
+        assert_eq!(
+            output_buffer(output, 48_000, Some(128)).unwrap(),
+            BufferSize::Fixed(128)
+        );
+        assert!(output_buffer(output, 48_000, Some(u32::MAX)).is_err());
+    }
+}
 struct Rig {
     writer: crate::capture::Capture,
     engine: Engine,
@@ -168,6 +189,7 @@ fn latency_that_built_up_between_the_clocks_is_shed() {
 fn trim_and_level_refuse_what_is_not_a_number() {
     let controls = Controls::new(MonitorSettings {
         level: f32::NAN,
+        buffer_frames: None,
         trim_db: f32::INFINITY,
         passthrough: true,
     });

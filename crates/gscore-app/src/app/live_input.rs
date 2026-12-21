@@ -39,6 +39,7 @@ pub(super) struct LiveInput {
     /// The monitored track and the tab whose song it is in.
     monitored: Option<(TabId, usize)>,
     monitor: Option<Monitor>,
+    monitor_buffer: Option<u32>,
     latency: latency::Readout,
     /// The chain the monitor was given last.
     sent: Option<ChainSetting>,
@@ -255,7 +256,16 @@ impl GuitarScoreApp {
             self.live_input.monitored = None;
             return;
         }
+        if self.live_input.monitor.is_some()
+            && self.live_input.monitor_buffer != input.monitor_buffer_frames
+        {
+            // Drop only the output. Give its worker a frame to release the device.
+            self.live_input.monitor = None;
+            self.live_input.sent = None;
+            return;
+        }
         let settings = MonitorSettings {
+            buffer_frames: input.monitor_buffer_frames,
             level: input.monitor_level,
             trim_db: input.trim_db,
             passthrough: self.live_input.tuner.unwrap_or(true),
@@ -270,6 +280,7 @@ impl GuitarScoreApp {
             match listener.monitor(self.playback.output_device().map(str::to_owned), settings) {
                 Ok(monitor) => {
                     self.live_input.monitor = Some(monitor);
+                    self.live_input.monitor_buffer = settings.buffer_frames;
                     self.live_input.sent = None;
                 }
                 Err(error) => {

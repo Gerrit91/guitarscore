@@ -11801,3 +11801,10 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
 - Average latency over half a second for Settings and Mixer and limit changes
   to the observed buffer display to twice a second. Reset on stream loss.
 - Checked removal of a plugin reporting 96 frames while an amp remains.
+
+## 2026-12-21 — Monitor output buffer
+
+- Added a stepped knob and menu in Audio I/O, with Automatic as the default.
+  Settings shows the observed output callback size. Checked the UI offscreen,
+  release after dragging from 128 to 64 frames, independent input selection,
+  saved preferences and host buffer requests. Hardware latency remains unverified.

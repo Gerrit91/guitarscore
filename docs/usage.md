@@ -159,7 +159,14 @@ size, reference A and monitor level. The tuner uses the chosen A4 for listening
 and playing a tone. Changing preferences does not start a stream. **Buffer size**
 shows the duration of one requested input buffer when the rate is known. While
 the input is open, “now” shows the actual frames per callback and their duration.
-The output uses a separate buffer. **Monitor latency** estimates the total delay
+**Monitor output buffer** controls the separate output stream for track monitoring.
+Choose a size or drag the knob up or down and release to apply. Double-click the
+knob to return to **Automatic**. Start at 128 frames and try 64 if the sound is
+clean. Raise the size if you hear crackles or gaps. Changing it briefly restarts
+the monitor. Song playback and input capture keep their own buffers. While
+monitoring, “now” shows the callback size the output driver delivers.
+
+**Monitor latency** estimates the total delay
 while monitoring a track, with a breakdown for input, plugins, and buffering
 plus output. The estimate depends on driver timestamps and can miss hardware delay.
 The MIDI input controls below them work independently.

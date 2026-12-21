@@ -17,6 +17,8 @@ pub struct AudioInputSettings {
     pub sample_rate: Option<u32>,
     /// Requested frames per callback. None uses the backend's automatic size.
     pub buffer_frames: Option<u32>,
+    /// Requested frames per monitor output callback. None uses the backend default.
+    pub monitor_buffer_frames: Option<u32>,
     /// Fraction of the maximum monitor gain, from silence to 1.
     pub monitor_level: f32,
     /// Tuner reference frequency for A4 in Hz.
@@ -35,6 +37,7 @@ impl Default for AudioInputSettings {
             channel: 0,
             sample_rate: None,
             buffer_frames: None,
+            monitor_buffer_frames: None,
             monitor_level: 1.0,
             reference_a: 440.0,
             trim_db: 0.0,
@@ -58,6 +61,9 @@ impl AudioInputSettings {
             .sample_rate
             .filter(|r| gscore_audio::SAMPLE_RATES.contains(r));
         self.buffer_frames = self.buffer_frames.filter(|n| (1..=MAX_FRAMES).contains(n));
+        self.monitor_buffer_frames = self
+            .monitor_buffer_frames
+            .filter(|n| (32..=MAX_FRAMES).contains(n) && n.is_power_of_two());
         if !(0.0..=1.0).contains(&self.monitor_level) {
             self.monitor_level = Self::default().monitor_level;
         }
@@ -118,6 +124,7 @@ mod tests {
         let mut changed = AudioInputSettings {
             trim_db: 6.0,
             monitor_level: 0.3,
+            monitor_buffer_frames: Some(128),
             warn_feedback: false,
             ..open.clone()
         };
@@ -134,6 +141,7 @@ mod tests {
             channel: u16::MAX,
             sample_rate: Some(u32::MAX),
             buffer_frames: Some(0),
+            monitor_buffer_frames: Some(u32::MAX),
             monitor_level: f32::NAN,
             reference_a: f32::INFINITY,
             trim_db: f32::NAN,

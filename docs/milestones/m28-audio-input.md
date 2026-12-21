@@ -81,6 +81,12 @@ gain tops out at −12 dB and a sustained loud input latches mute until the user
 confirms again. Independent clocks can still drift. The guard cannot prevent all
 feedback. Measure latency and drift on hardware before expanding the routing.
 
+**Monitor output buffer (2026-12-21).** The app stores `monitor_buffer_frames`
+separately from the input request. Releasing the knob or selecting a size restarts
+only the monitor output and resends its chain. The audio worker requests 32–8192
+frames in powers of two. Automatic keeps the previous host policy. The callback
+publishes its actual frame count through an atomic for the latency readout.
+
 ## Step 5 plan: monitoring through a track's chain (decided 2026-12-21)
 
 Owner decisions:

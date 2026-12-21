@@ -5,6 +5,8 @@ use crate::AudioInputSettings;
 use egui::{ComboBox, DragValue, RichText};
 use gscore_audio::{InputDevice, SAMPLE_RATES, capture::MAX_CHANNELS, tuner_input::MonitorLatency};
 
+mod buffer;
+
 #[derive(Debug)]
 pub(super) struct InputPicker {
     devices: Scan<InputDevice>,
@@ -13,6 +15,7 @@ pub(super) struct InputPicker {
     error: Option<String>,
     peak: Option<f32>,
     shown_buffer: Option<(u32, u32, f64)>,
+    output_dial: Option<u8>,
 }
 
 impl Default for InputPicker {
@@ -26,6 +29,7 @@ impl Default for InputPicker {
             error: None,
             peak: None,
             shown_buffer: None,
+            output_dial: None,
         }
     }
 }
@@ -216,23 +220,26 @@ pub(super) fn preferences(
                 }
             });
             ui.end_row();
-            ui.label("Buffer size").on_hover_text(
+            let rate = input.sample_rate.or(used.map(|(rate, _)| rate)).or(output_rate);
+            ui.label("Input buffer").on_hover_text(
                 "Duration of one input buffer. The audio driver may use a different size. Monitoring also includes processing and output buffering.",
             );
             ui.horizontal(|ui| {
-                let rate = input.sample_rate.or(used.map(|(rate, _)| rate)).or(output_rate);
-                choice(
-                    ui,
-                    "Input buffer size",
-                    &mut input.buffer_frames,
-                    std::iter::once(None)
-                        .chain([32, 64, 128, 256, 512, 1024, 2048, 4096, 8192].map(Some)),
-                    |frames| {
-                        frames.map_or_else(|| "Automatic".to_owned(), |n| frames_text(n, rate))
-                    },
-                );
+                buffer::picker(ui, "Input buffer size", &mut input.buffer_frames, rate);
                 if input.buffer_frames.is_none() || used.is_some() {
                     in_use(ui, devices.buffer(ui.input(|i| i.time), used));
+                }
+            });
+            ui.end_row();
+            ui.label("Monitor output buffer").on_hover_text(
+                "Only affects track monitoring. Smaller buffers reduce delay but may cause clicks. Try 128 frames first, then 64 if stable. Changing this briefly restarts monitoring.",
+            );
+            ui.horizontal(|ui| {
+                buffer::output(ui, &mut input.monitor_buffer_frames, &mut devices.output_dial, rate);
+                if let (Some(latency), Some((hz, _))) = (latency, live)
+                    && latency.output_frames > 0
+                {
+                    in_use(ui, Some(frames_text(latency.output_frames, Some(hz))));
                 }
             });
             ui.end_row();
@@ -390,6 +397,7 @@ mod tests {
             input: Duration::from_millis(4),
             after: Duration::from_millis(12),
             chain_frames: 96,
+            output_frames: 128,
         };
         assert_eq!(
             latency_text(latency, 48_000),

@@ -37,6 +37,8 @@ const SLACK: usize = 2;
 /// How the monitor starts.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MonitorSettings {
+    /// Requested output callback size in frames. None keeps the host's automatic policy.
+    pub buffer_frames: Option<u32>,
     /// Output level, 0 to 1 (linear).
     pub level: f32,
     /// Gain before the chain, in dB (−24 to +24).
@@ -48,6 +50,7 @@ pub struct MonitorSettings {
 impl Default for MonitorSettings {
     fn default() -> Self {
         Self {
+            buffer_frames: None,
             level: 1.0,
             trim_db: 0.0,
             passthrough: true,
@@ -65,6 +68,7 @@ struct Controls {
     latency_us: AtomicU32,
     /// Frames the chain adds (its plugins).
     chain_frames: AtomicU32,
+    output_frames: AtomicU32,
 }
 
 impl Controls {
@@ -75,6 +79,7 @@ impl Controls {
             passthrough: AtomicBool::new(settings.passthrough),
             latency_us: AtomicU32::new(0),
             chain_frames: AtomicU32::new(0),
+            output_frames: AtomicU32::new(0),
         };
         controls.set_level(settings.level);
         controls.set_trim_db(settings.trim_db);
@@ -124,6 +129,8 @@ pub struct MonitorLatency {
     pub after: Duration,
     /// The chain's own share (plugins), in frames.
     pub chain_frames: u32,
+    /// Frames in the most recent output callback, which may differ from the request.
+    pub output_frames: u32,
 }
 
 impl MonitorLatency {
@@ -208,6 +215,7 @@ impl Monitor {
             input: Duration::from_micros(self.input_latency.latency_us.load(Relaxed).into()),
             after: Duration::from_micros(after.into()),
             chain_frames: self.controls.chain_frames.load(Relaxed),
+            output_frames: self.controls.output_frames.load(Relaxed),
         })
     }
 }
@@ -254,7 +262,7 @@ impl Listener {
             .name("gscore-input-monitor".into())
             .spawn(move || {
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    play(engine, worker, output.as_deref())
+                    play(engine, worker, output.as_deref(), settings.buffer_frames)
                 }))
                 .unwrap_or_else(|_| Err("Monitor failed. Check the audio output.".into()));
                 if let Err(message) = result {
@@ -324,7 +332,29 @@ impl Worker {
     }
 }
 
-fn play(engine: Engine, worker: Worker, output: Option<&str>) -> Result<(), String> {
+fn output_buffer(
+    output: Option<&str>,
+    rate: u32,
+    frames: Option<u32>,
+) -> Result<cpal::BufferSize, String> {
+    match frames {
+        Some(n) if (32..=crate::capture::MAX_FRAMES).contains(&n) && n.is_power_of_two() => {
+            Ok(cpal::BufferSize::Fixed(n))
+        }
+        Some(_) => Err("Invalid monitor buffer. Choose Automatic in Audio I/O.".into()),
+        None if output.is_some_and(|id| id.starts_with("pulseaudio:")) => {
+            Ok(cpal::BufferSize::Fixed(rate / 100))
+        }
+        None => Ok(cpal::BufferSize::Default),
+    }
+}
+
+fn play(
+    engine: Engine,
+    worker: Worker,
+    output: Option<&str>,
+    frames: Option<u32>,
+) -> Result<(), String> {
     let (device, missing) = crate::output_device::open_output(output).map_err(|e| e.to_string())?;
     if missing.is_some() {
         return Err("Selected output unavailable. Choose a connected output.".into());
@@ -346,9 +376,13 @@ fn play(engine: Engine, worker: Worker, output: Option<&str>) -> Result<(), Stri
     if !(1..=64).contains(&cfg.channels) {
         return Err("Invalid output channel count.".into());
     }
-    if output.is_some_and(|id| id.starts_with("pulseaudio:")) {
-        cfg.buffer_size = cpal::BufferSize::Fixed(cfg.sample_rate / 100);
-    }
+    cfg.buffer_size = output_buffer(output, rate, frames)?;
+    let explain = |error: cpal::Error| match frames {
+        Some(n) => {
+            format!("Monitor output with {n} frames failed. Try Automatic in Audio I/O. {error}")
+        }
+        None => error.to_string(),
+    };
     let stream = match supported.sample_format() {
         SampleFormat::F32 => engine.build::<f32>(&device, cfg),
         SampleFormat::F64 => engine.build::<f64>(&device, cfg),
@@ -359,9 +393,9 @@ fn play(engine: Engine, worker: Worker, output: Option<&str>) -> Result<(), Stri
         SampleFormat::U8 => engine.build::<u8>(&device, cfg),
         other => return Err(format!("Unsupported monitor output format {other}.")),
     }
-    .map_err(|e| e.to_string())?;
+    .map_err(explain)?;
     if worker.running() {
-        stream.play().map_err(|e| e.to_string())?;
+        stream.play().map_err(explain)?;
     }
     worker.serve();
     Ok(())
@@ -441,6 +475,10 @@ impl Engine {
             move |data: &mut [T], info: &cpal::OutputCallbackInfo| {
                 let stamp = info.timestamp();
                 let output = stamp.playback.duration_since(stamp.callback);
+                self.controls.output_frames.store(
+                    u32::try_from(data.len() / channels).unwrap_or(u32::MAX),
+                    Relaxed,
+                );
                 for frame in data.chunks_mut(channels) {
                     let (left, right) = self.frame();
                     match frame {
