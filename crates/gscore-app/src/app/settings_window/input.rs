@@ -441,7 +441,7 @@ mod tests {
             let mut output = ctx.run_ui(raw, |ui| picker.test_level(ui, &input, None));
             output.textures_delta.clear();
         };
-        let started = std::time::Instant::now();
+        let started = crate::Instant::now();
         let mut time = 0.0;
         while picker.waiting.is_none() {
             assert!(started.elapsed() < Duration::from_secs(20), "never lost");
