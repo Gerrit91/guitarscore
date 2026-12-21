@@ -342,47 +342,80 @@ impl GuitarScoreApp {
         }
         live.monitored = Some((tab, track));
         // Unmuting by choosing a track would surprise; the mute stays as it is.
+        // Before the first play the track's tone is not known yet: read the song.
+        if let Some(tab) = self.tabs.get(self.active)
+            && let Err(error) = self.playback.follow_song(tab.document.song())
+        {
+            self.status = Some(error);
+        }
     }
 
-    /// The once-per-session confirmation before monitoring starts.
+    /// The once-per-session confirmation before monitoring starts: the app's own alert,
+    /// naming the input and the track, with a way to the input settings.
     pub(super) fn show_monitor_confirmation(&mut self, ctx: &egui::Context) {
+        use super::alert::{AlertIcon, Answer, Reply, alert};
+
         let Some(track) = self.live_input.confirming else {
             return;
         };
         let name = self.track_name(track);
-        let mut answer = None;
-        let modal = egui::Modal::new(egui::Id::unique("monitor_confirmation"))
-            .frame(super::style::window_frame(ctx));
-        modal.show(ctx, |ui| {
-            ui.set_width(360.0);
-            ui.heading("Hear your instrument");
-            ui.add_space(6.0);
-            ui.label(format!(
-                "Your input plays through the sound chain of \u{201c}{name}\u{201d}. Start at \
-                 low volume. With a microphone, use headphones: speakers can feed back \
-                 loudly."
-            ));
-            ui.add_space(4.0);
-            ui.label(
-                egui::RichText::new(
-                    "Asked once per session. Audio I/O settings can turn this off.",
-                )
-                .weak(),
-            );
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                if ui.button("Monitor").clicked() {
-                    answer = Some(true);
-                }
-                if ui.button("Cancel").clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-                    answer = Some(false);
-                }
-            });
-        });
-        match answer {
-            Some(true) => self.start_monitoring(track),
-            Some(false) => self.live_input.confirming = None,
-            None => {}
+        let input = &self.settings.audio_input;
+        let device = input
+            .name
+            .clone()
+            .or_else(|| input.device.clone())
+            .unwrap_or_default();
+        let channel = if input.channel == 0 {
+            "all channels mixed".to_owned()
+        } else {
+            format!("channel {}", input.channel)
+        };
+        let reply = alert(
+            ctx,
+            "Monitoring",
+            AlertIcon::Warning,
+            "Hear your instrument?",
+            |ui| {
+                ui.label(format!(
+                    "\u{201c}{device}\u{201d} ({channel}) plays through the sound chain of \
+                     \u{201c}{name}\u{201d}."
+                ));
+                ui.add_space(4.0);
+                ui.label(
+                    "Start at low volume. With a microphone, use headphones: speakers can \
+                     feed back loudly.",
+                );
+                ui.add_space(4.0);
+                ui.label(
+                    egui::RichText::new(
+                        "Asked once per session; the audio input settings can turn this off.",
+                    )
+                    .weak(),
+                );
+            },
+            &[
+                Answer {
+                    text: "Input settings…",
+                    main: false,
+                },
+                Answer {
+                    text: "Cancel",
+                    main: false,
+                },
+                Answer {
+                    text: "Monitor",
+                    main: true,
+                },
+            ],
+        );
+        match reply {
+            Reply::Open => {}
+            Reply::Answer(0) => {
+                self.live_input.confirming = None;
+                self.open_input_settings();
+            }
+            Reply::Answer(2) => self.start_monitoring(track),
+            Reply::Answer(_) | Reply::Closed => self.live_input.confirming = None,
         }
     }
 
@@ -418,6 +451,62 @@ mod tests {
         assert!(!live.due(100.0), "a refusal is not retried by itself");
         live.retry();
         assert!(live.due(100.0));
+    }
+
+    /// A harness on a song with a guitar, an input chosen and the question asked for its
+    /// first track.
+    fn asked() -> egui_kittest::Harness<'static, GuitarScoreApp> {
+        let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../testdata/basic/note_lengths.gp");
+        let mut harness = egui_kittest::Harness::builder()
+            .with_size(egui::vec2(1000.0, 700.0))
+            .wgpu()
+            .build_eframe(|cc| GuitarScoreApp::new(&cc.egui_ctx, Some(path)));
+        let started = crate::Instant::now();
+        while harness.state().is_busy() {
+            assert!(started.elapsed() < std::time::Duration::from_secs(30));
+            harness.step();
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let app = harness.state_mut();
+        app.settings.audio_input.device = Some("alsa:test".into());
+        app.settings.audio_input.name = Some("USB Audio Interface".into());
+        app.settings.audio_input.channel = 1;
+        // Muted: the test opens no real input.
+        app.live_input.muted = true;
+        app.toggle_monitor(0);
+        harness.run();
+        harness
+    }
+
+    #[test]
+    fn the_monitor_question_names_the_input_and_opens_its_settings() {
+        use egui_kittest::kittest::Queryable as _;
+
+        let _gpu = crate::test_support::lock_gpu();
+        let mut harness = asked();
+        harness.get_by_label_contains("USB Audio Interface");
+        harness.snapshot("monitor_confirmation");
+        harness.get_by_label("Input settings…").click();
+        harness.run();
+        let app = harness.state();
+        assert_eq!(app.live_input.confirming, None);
+        assert_eq!(
+            app.live_input.monitored, None,
+            "settings do not start monitoring"
+        );
+        assert!(app.settings_window.as_ref().is_some_and(|w| w.show_inputs));
+
+        let mut harness = asked();
+        harness.get_by_label("Monitor").click();
+        harness.run();
+        let app = harness.state();
+        assert_eq!(app.live_input.monitored.map(|(_, track)| track), Some(0));
+        assert!(app.live_input.confirmed, "asked once per session");
+        assert!(
+            app.playback.monitor_chain(0).is_some(),
+            "the track's chain is known before anything played"
+        );
     }
 
     #[test]

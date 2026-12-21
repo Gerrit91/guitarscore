@@ -74,8 +74,9 @@ pub(super) struct SettingsWindow {
     outputs: OutputScan,
     #[cfg(not(target_arch = "wasm32"))]
     inputs: input::InputPicker,
+    /// The Audio I/O tab shows the input page.
     #[cfg(not(target_arch = "wasm32"))]
-    show_inputs: bool,
+    pub(super) show_inputs: bool,
 }
 
 impl SettingsWindow {

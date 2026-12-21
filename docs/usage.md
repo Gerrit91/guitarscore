@@ -107,7 +107,8 @@ in that track's row of the track grid. Guitar and bass tracks have one. Your inp
 then plays through the track's sound chain: amp, cabinet, effects and plugin
 effects, with their knobs as you set them. Clicking another track's loudspeaker
 moves monitoring there. Clicking the lit one stops it. The first time in a session
-the app asks you to start at low volume and use headphones with a microphone;
+the app names the input it will use and asks you to start at low volume and use
+headphones with a microphone; **Input settings…** there opens the input page, and
 **Settings → Audio I/O → Feedback warning** turns that question off.
 
 The Mixer's **Input** strip (after the metronome) has the input's meter, a trim

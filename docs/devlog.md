@@ -11776,7 +11776,11 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
   tuner listens or a track is monitored and reconnects a lost device.
 - Mixer Input strip: meter, trim (±24 dB), monitor level, latency, mute (closes
   the input). The tuner's Mute monitor is now a passthrough in front of the chain.
-- Confirmation once per session; Audio I/O can turn it off.
+- Confirmation once per session (the app's alert, naming the input and its
+  channel, with a way to the input settings); Audio I/O can turn it off.
+- The monitored chain is worked out as playback does (`wanted_tone`), and starting
+  monitoring reads the song when nothing is loaded: it is heard before the first
+  play, not only after a mix change sent the chains.
 - Monitor callback: block-based, chains swapped from the worker and freed there,
   drift backlog shed after a second; `test_monitor_no_alloc` (stats_alloc) shows
   no allocation while running, swapping chains and taking knobs.
