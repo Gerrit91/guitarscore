@@ -76,6 +76,9 @@ web-sys = { version = "0.3", features = [
 [dev-dependencies]
 gscore-audio = { path = ".", features = ["test-support"] }
 gscore-model = { path = "../gscore-model", features = ["test-support"] }
+# Counts allocations in the monitor's no-allocation test (test only; MIT; already a
+# dev-dependency of gscore-guitar for the same purpose).
+stats_alloc = "0.1.10"
 
 [lints]
 workspace = true

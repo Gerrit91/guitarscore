@@ -11754,3 +11754,70 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
   to 101. Inspected ornaments and chord bends. Release edit and layout took
   1.498 ms for all tracks of multi_staff. The concurrent benchmark missed the
   modelled strings budget (612.773 ms against 250 ms).
+
+## 2026-12-21 — Tuner reconnects a lost input; capo targets
+
+- `tuner_input::Listener::poll` reports `Stopped { message, lost }`. A missing,
+  busy or silent input is reopened every two seconds, same device only; the
+  monitor stays muted. Permission and settings failures still wait for Retry.
+  Route changes (`DeviceChanged`) no longer stop the stream.
+- "Capo on fret N" in Listen raises string targets by the shown track's capo.
+- macOS microphone text names monitoring and says nothing is recorded.
+- Tests: error classification, a missing ALSA device is lost, an out-of-range
+  reference is not, reconnect timing, capo arithmetic, `tuner_waiting` snapshot.
+  Unplugging a real interface is not checked yet.
+
+## 2026-12-21 — Monitoring through a track's sound chain (M28 step 5)
+
+- Grid loudspeaker on stringed tracks picks the monitored track; the input runs
+  through its chain (built-in blocks and plugins, own host process, shared
+  parameters) on the monitor's own output stream. Knob edits are heard live.
+- One app-level live input feeds the tuner and the monitor; it opens while the
+  tuner listens or a track is monitored and reconnects a lost device.
+- Mixer Input strip: meter, trim (±24 dB), monitor level, latency, mute (closes
+  the input). The tuner's Mute monitor is now a passthrough in front of the chain.
+- Confirmation once per session (the app's alert, naming the input and its
+  channel, with a way to the input settings); Audio I/O can turn it off.
+- The monitored chain is worked out as playback does (`wanted_tone`), and starting
+  monitoring reads the song when nothing is loaded: it is heard before the first
+  play, not only after a mix change sent the chains.
+- Monitor callback: block-based, chains swapped from the worker and freed there,
+  drift backlog shed after a second; `test_monitor_no_alloc` (stats_alloc) shows
+  no allocation while running, swapping chains and taking knobs.
+- Not checked on hardware yet: latency figures, plugin chains live, drift.
+
+## 2026-12-21 — Tuner dot motion
+
+- The maintainer reported good tuning with an interface. The dot now eases
+  between readings over 125 ms and resets on a new scale or signal loss.
+  The numeric readout keeps its 150 ms cadence. Tested with simulated pitches.
+- Restored microphone feedback advice in the tuner tooltip alongside track routing.
+
+## 2026-12-21 — Monitor latency in Audio I/O
+
+- Show one input buffer in milliseconds, the observed callback size even for
+  fixed requests, and estimated monitor latency split by stage. Checked the
+  32-frame setting at 48 kHz offscreen and tested the plugin calculation.
+- Average latency over half a second for Settings and Mixer and limit changes
+  to the observed buffer display to twice a second. Reset on stream loss.
+- Checked removal of a plugin reporting 96 frames while an amp remains.
+
+## 2026-12-21 — Monitor output buffer
+
+- Added a stepped knob and menu in Audio I/O, with Automatic as the default.
+  Settings shows the observed output callback size. Checked the UI offscreen,
+  release after dragging from 128 to 64 frames, independent input selection,
+  saved preferences and host buffer requests. Hardware latency remains unverified.
+
+## 2026-12-21 — Monitor gain and Mixer speaker
+
+- Extended monitor gain to 400% after effects and before limiting. Matched the
+  Input fader to the mixer dB scale. Reused the grid speaker on stringed strips.
+- Fixed a missing-glyph panic when clicking without an input. Simplified the
+  startup confirmation and automatic mute notice. Reviewed Mixer and alert snapshots.
+- Mirrored track sends in the monitor stream. Fixed the built-in chorus falling
+  through to an empty bus in playback and export. Tested the callback for allocations
+  and checked reverb pre-delay, return mute and limiter behavior.
+- CI and web smoke passed. Separate release runs after CI missed both budgets
+  per second of audio (modelled strings 416.566 ms vs 250 ms, whole engine
+  537.951 ms vs 500 ms). Capture took 428 µs. These are not live latency tests.

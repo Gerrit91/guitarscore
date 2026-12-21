@@ -49,6 +49,67 @@ fn quiet_right_only_audio_has_a_meter_even_without_a_pitch() {
     assert!(meter.reading.is_none());
 }
 
+#[test]
+fn a_missing_or_busy_device_is_lost_but_a_refusal_is_not() {
+    for kind in [
+        ErrorKind::DeviceNotAvailable,
+        ErrorKind::DeviceBusy,
+        ErrorKind::HostUnavailable,
+    ] {
+        assert!(explain(cpal::Error::new(kind)).lost, "{kind:?}");
+    }
+    for kind in [ErrorKind::PermissionDenied, ErrorKind::UnsupportedConfig] {
+        assert!(!explain(cpal::Error::new(kind)).lost, "{kind:?}");
+    }
+}
+
+#[test]
+fn an_unplugged_device_is_reported_as_lost() {
+    let listener = Listener::start(Request {
+        device: "alsa:gscore-no-such-device".into(),
+        channel: 0,
+        rate: None,
+        output_rate: None,
+        frames: None,
+        reference: 440.0,
+    })
+    .unwrap();
+    let started = Instant::now();
+    let stopped = loop {
+        match listener.poll() {
+            Err(stopped) => break stopped,
+            Ok(_) if started.elapsed() < Duration::from_secs(20) => {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Ok(_) => panic!("no answer for a missing device"),
+        }
+    };
+    // Without ALSA at all the host is unavailable, which is lost as well.
+    assert!(stopped.lost, "{stopped:?}");
+}
+
+#[test]
+fn settings_out_of_range_are_not_retried() {
+    let listener = Listener::start(Request {
+        device: "alsa:default".into(),
+        channel: 0,
+        rate: None,
+        output_rate: None,
+        frames: None,
+        reference: 500.0,
+    })
+    .unwrap();
+    let started = Instant::now();
+    let stopped = loop {
+        if let Err(stopped) = listener.poll() {
+            break stopped;
+        }
+        assert!(started.elapsed() < Duration::from_secs(5));
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    assert!(!stopped.lost);
+}
+
 /// Run only on an isolated Pulse server with two null sinks. Feed a quiet tone
 /// to gs-sine and observe the gs-output sink through its own loopback.
 #[test]
@@ -88,7 +149,10 @@ fn virtual_monitor_round_trip() {
     };
     assert_eq!(measure(), 0.0);
     let monitor = source
-        .monitor(Some("pulseaudio:gs-output".into()), 1.0)
+        .monitor(
+            Some("pulseaudio:gs-output".into()),
+            MonitorSettings::default(),
+        )
         .unwrap();
     let audible = measure();
     assert_eq!(monitor.error(), None);
@@ -165,7 +229,7 @@ fn dropping_the_listener_requests_worker_shutdown() {
     let stop = Arc::new(AtomicBool::new(false));
     let (sender, updates) = mpsc::sync_channel(1);
     let listener = Listener {
-        feed: Arc::new(Feed::new()),
+        feed: Arc::new(Feed::default()),
         stop: Arc::clone(&stop),
         updates,
     };
@@ -195,7 +259,7 @@ fn invalid_device_never_opens_the_default_input() {
 
 #[test]
 fn denial_explains_where_to_grant_access() {
-    let message = explain(cpal::Error::new(ErrorKind::PermissionDenied));
+    let message = explain(cpal::Error::new(ErrorKind::PermissionDenied)).message;
     assert!(message.contains("denied"));
     assert!(message.contains("Check"));
 }

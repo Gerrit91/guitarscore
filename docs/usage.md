@@ -75,6 +75,15 @@ to 50 cents sharp. The number shows the full difference and the tuner marks note
 within three cents as in tune. The display briefly holds the last clear pitch
 as a string fades. A new string can replace it immediately.
 
+With a capo on the shown track, **Capo on fret N** raises every numbered string's
+target by the capo's frets, for tuning with the capo in place. It starts off: a capo
+does not change what an open string sounds like.
+
+If the input is unplugged, busy or stops sending, the tuner shows **Waiting for the
+input** and opens the same input again every two seconds until it is back. It never
+switches to another device. The monitor stays muted after a reconnect. A refused
+microphone permission or settings the input cannot use wait for **Retry**.
+
 For a compensated fretboard, expand **String offsets** in **Listen**. Click a value
 to type cents or drag it in tenths of a cent (−50 to +50). Then select a numbered
 string. For example, −2.5 makes the meter center 2.5 cents below the usual pitch
@@ -93,14 +102,36 @@ and selected channel. A speaker or HDMI monitor source carries playback audio.
 Choose a microphone or instrument input instead. **Audio I/O…** closes the tuner
 and opens input settings. The level moves even when the tuner has no clear pitch.
 
-**Mute monitor** starts on every time. To hear the dry instrument, turn the volume
-down, switch off **Mute monitor** and confirm with **Unmute monitor**. If you’re
-using a microphone, consider headphones to avoid loud feedback from speakers.
-The input and output must support a common sample rate.
-The monitor mutes itself after sustained loud input. Switch it back on only
-after checking the input gain and output routing. Muting leaves the meter and
-tuning active. Switching to **Play a tone** or closing the
-window stops capture and monitoring. No audio is saved.
+To hear your instrument through a track's sound (desktop), click the loudspeaker
+in the track grid or above the Mixer strip's mute button. Guitar and bass tracks have one. Your input
+then plays through the track's sound chain: amp, cabinet, effects and plugin
+effects, with their knobs as you set them. Clicking another track's loudspeaker
+moves monitoring there. Clicking the lit one stops it. The first time in a session
+the app names the input it will use and asks you to start at low volume and use
+headphones with a microphone; **Input settings…** there opens the input page, and
+**Settings → Audio I/O → Feedback warning** turns that question off.
+
+The Mixer's **Input** strip (after the metronome) has the input's meter, a trim
+before the chain (−24 to +24 dB), the monitor's level, the latency and a mute.
+To play louder over a backing track, raise the **Input** fader after the effects.
+Try +6 dB (200% in Settings) and double-click the fader to reset to 0 dB (100%).
+The boost reaches about +12 dB (400%) before the safety limiter. It leaves the
+amp drive and song playback unchanged.
+
+The track's **Reverb**, **Chorus** and **Comp** knobs also send your live sound
+to separate copies of the song's effects, even with playback stopped. The bus
+levels and mutes control both copies. The live compressor responds only to your
+playing. The Mixer bus meters show song playback.
+
+Muting the input closes it: the tuner and the monitor hear nothing. Direct
+monitoring on an audio interface bypasses the software chain.
+
+The tuner sits in front of the sound chains. Its **Mute monitor** is on each time
+it opens, so tuning is not heard through the chain; switch it off to hear the
+monitored track while tuning. With no monitored track nothing is heard.
+The input and output must support a common sample rate. The monitor mutes itself
+after sustained loud input; click the loudspeaker again after checking the input
+gain and output routing. Which track is monitored is not saved. No audio is saved.
 The browser and practice drawer offer reference tones only.
 The tuning dialog (Track panel → Tuning) also has a play button beside each string.
 
@@ -135,7 +166,19 @@ channels**. For a multichannel interface you can select the channel your instrum
 uses. **Test input** measures the level without playback. Leaving the input page
 or changing the configuration ends the test. You can save the sample rate, buffer
 size, reference A and monitor level. The tuner uses the chosen A4 for listening
-and playing a tone. Changing preferences does not start a stream.
+and playing a tone. Changing preferences does not start a stream. **Buffer size**
+shows the duration of one requested input buffer when the rate is known. While
+the input is open, “now” shows the actual frames per callback and their duration.
+**Monitor output buffer** controls the separate output stream for track monitoring.
+Choose a size or drag the knob up or down and release to apply. Double-click the
+knob to return to **Automatic**. Start at 128 frames and try 64 if the sound is
+clean. Raise the size if you hear crackles or gaps. Changing it briefly restarts
+the monitor. Song playback and input capture keep their own buffers. While
+monitoring, “now” shows the callback size the output driver delivers.
+
+**Monitor latency** estimates the total delay
+while monitoring a track, with a breakdown for input, plugins, and buffering
+plus output. The estimate depends on driver timestamps and can miss hardware delay.
 The MIDI input controls below them work independently.
 
 ### Modelled guitars and basses

@@ -6,7 +6,10 @@ callbacks exercise channel selection, mono mixing, peak measurement and bufferin
 Desktop Settings → Audio I/O → Audio & MIDI input exposes the preferences and
 rescans inputs automatically. Test input runs a meter without playback. The desktop
 tuner shows a level, note, frequency and cents and offers dry monitoring.
-Real-device checks, automatic reconnection, capo targets, effects and browser capture remain.
+A lost input (unplugged, busy, silent) is reopened every two seconds and capo targets
+are optional (2026-12-21). Monitoring through a track's sound chain (step 5) is built
+on branch `m28-monitor-chain`: grid loudspeaker, Mixer Input strip, tuner passthrough.
+Real-device checks and browser capture remain.
 
 **Design:** `gscore-audio` owns host discovery and returns names and IDs to
 `gscore-cli`. Both directions share host selection and ALSA filtering, with cpal
@@ -48,7 +51,8 @@ close the device. Permission denial, device loss and two seconds without data
 stop the session until the user retries. The UI uses `gscore_model::Pitch` for
 names. A fixed target adds the difference in semitones to the detected cents.
 The initial in-tune tolerance is ±3 cents. The UI requires two estimates within
-40 cents among the last three. It refreshes every 150 ms, ignores changes under
+40 cents among the last three. The dot eases to each new position over 125 ms
+and jumps directly to a new scale. The text refreshes every 150 ms, ignores changes under
 one cent and holds the last clear pitch for up to 650 ms during gaps. A new
 confirmed pitch replaces it on the next refresh. Monitoring runs independently.
 
@@ -59,6 +63,16 @@ deviation and multiply the reference frequency by `2^(cents/1200)`. Leave
 chromatic readings, score data and song playback unchanged. Direct note choices
 use a separate offset per tuning and MIDI note. Never add both corrections.
 
+**Reconnection and capo (2026-12-21).** `Listener::poll` returns `Stopped { message,
+lost }`. Lost covers a device missing at open, cpal `DeviceNotAvailable`, `DeviceBusy`
+and `HostUnavailable`, a stream error and two seconds without data. The tuner reopens
+the same input every two seconds while lost and shows "Waiting for the input"; it never
+picks another device, and the monitor stays muted until confirmed again. Permission,
+settings and format failures are not lost and wait for Retry. `DeviceChanged` is
+ignored: a stream on a named device keeps running. With a capo on the shown track,
+"Capo on fret N" (off by default, not saved) raises the string targets by the capo;
+string offsets stay keyed by the open strings.
+
 **Dry monitoring (step 5, partial).** The tuner owns an optional monitor handle.
 A second reader starts at the live end of the capture ring, independent of the
 tuner's cursor. A worker opens a separate output stream at the input rate and
@@ -66,6 +80,59 @@ refuses missing selected outputs. No song or effect chain is involved. Monitor
 gain tops out at −12 dB and a sustained loud input latches mute until the user
 confirms again. Independent clocks can still drift. The guard cannot prevent all
 feedback. Measure latency and drift on hardware before expanding the routing.
+
+**Monitor output buffer (2026-12-21).** The app stores `monitor_buffer_frames`
+separately from the input request. Releasing the knob or selecting a size restarts
+only the monitor output and resends its chain. The audio worker requests 32–8192
+frames in powers of two. Automatic keeps the previous host policy. The callback
+publishes its actual frame count through an atomic for the latency readout.
+
+## Step 5 plan: monitoring through a track's chain (decided 2026-12-21)
+
+Owner decisions:
+
+- **Which chain.** Stringed tracks (tracks with a tuning) get a loudspeaker icon in the
+  grid. Clicking it monitors the input through that track's sound chain; clicking
+  another track's icon moves monitoring there; clicking the lit icon switches it off.
+  Drums, media rows and tracks without a tuning have no icon.
+- **Signal path.** Input (Mixer Input strip, with its own mute) → the tuner reads it →
+  the tuner's passthrough → the monitored track's chain → parallel sends and
+  dry signal → monitor level → limiter.
+  The grid and Mixer share the speaker action. The Input fader stores linear gain
+  from 0 to 4, with 1 still the default, so old preferences keep the same loudness.
+- **Controls.** An "Input" strip in the Mixer: input mute, input meter, trim before the
+  chain, monitor fader, the monitored track's name and the latency (input buffer +
+  plugins + output buffer). Muting the input there closes it: the tuner cannot read it
+  then and says so. The input starts unmuted at every start; nothing opens until the
+  tuner listens or a track is monitored. Which track is monitored is never saved.
+- **Tuner.** The tuner sits in front of the chains. Its switch is a passthrough: while
+  the tuner is open, the input does not reach the chain by default (most users never
+  touch it); switched on, the input goes on into the monitored track's chain while
+  tuning. With no monitored track nothing is heard either way. The tuner's dry monitor
+  and its own confirmation go away; closing the tuner lets the input through again.
+- **Routing.** The monitor keeps its own output stream (as the dry monitor today); the
+  system mixes it with the song. Works while the song is stopped.
+- **Plugins.** Plugin effect blocks run in the monitor too (their own host process, the
+  same parameters as the track's), and the strip shows the latency they add.
+- **Safety.** The first loudspeaker click after the app starts asks to confirm (low
+  volume, headphones); later clicks switch at once. A setting in Audio I/O turns the
+  warning off for studio setups. The loud-input guard stays and says why it muted.
+
+Building blocks:
+
+1. `gscore-audio`: one shared input session (`tuner_input::Listener` grows into it) that
+   the tuner and the monitor both read, opened while the tuner listens or a track is
+   monitored, with the reconnect from 2026-12-21.
+2. `gscore-audio`: the monitor output runs a `Chain` on the mono input
+   (`Chain::process`). Chains are prepared on the monitor's worker and swapped in whole,
+   knob changes are applied in place, the replaced chain is freed off the callback.
+   Trim, fader and input mute are atomics. No allocation or locks in the callback.
+3. `gscore-app` `Playback`: a monitored track; whatever `send_chain`/`send_chain_knobs`
+   send for that track also goes to the monitor (plugins resolved by `chain_spec`).
+4. Grid loudspeaker icon, Mixer Input strip, tuner mute in front of the chains,
+   confirmation once per session, the Audio I/O setting.
+5. Tests: chain applied to a known input, switching track swaps the chain, input mute,
+   guard, no allocation in the callback, snapshots for the grid icon and the strip.
 
 Original plan from `docs/milestones/round-2026-12-07.md` (2026-12-07) follows.
 
@@ -226,9 +293,13 @@ output callback ← mixer (song tracks + monitor strip)
   notes. The **modelled string engine** does not either: it generates a string from an
   excitation, and feeding it live audio is the research step excluded above. Plugin
   **instruments** take notes, not audio (M24), so they are not an input processor.
-- **Buses.** v1 sends the monitor strip to the master only. Sends to the reverb/compressor/
-  chorus buses are a later addition if the maintainer wants them; the buses already exist,
-  so this is a routing decision, not new DSP.
+- **Buses (2026-12-21).** The monitor mirrors the track's reverb, compressor and
+  chorus sends in its own stream. Each effect is prepared on the monitor worker
+  on first use. Send, level, mute and built-in knob changes keep the effect alive.
+  The dry path stays independent of playback buffering and bus plugin delay.
+  Monitor gain applies to the combined sound. Playback faders, pan, master
+  processing and bus meters remain independent. This costs extra DSP and the
+  compressor responds only to the live instrument.
 - **Feedback guard.** Monitoring is off by default. Turning it on with the speakers warns
   about feedback; a fast detector on the input (sustained level above a threshold for a
   short time, for example 100 ms, with hysteresis) ducks or mutes the monitor and shows

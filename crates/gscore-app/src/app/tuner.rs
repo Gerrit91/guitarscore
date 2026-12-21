@@ -198,6 +198,8 @@ impl GuitarScoreApp {
             return;
         }
         let strings = self.shown_open_strings();
+        #[cfg(not(target_arch = "wasm32"))]
+        let capo = self.shown_capo();
         let Some(mut tuner) = self.tuner.take() else {
             return;
         };
@@ -247,7 +249,7 @@ impl GuitarScoreApp {
                             });
                             ui.add_space(6.0);
                             if let Some(listen) = &mut tuner.listen {
-                                if listen.show(ui, self, &strings)
+                                if listen.show(ui, self, &strings, capo)
                                     || ui.input(|i| i.key_pressed(egui::Key::Escape))
                                 {
                                     outcome = Outcome::Cancel;
@@ -474,6 +476,20 @@ impl GuitarScoreApp {
             None => {}
         }
         self.tuner = Some(tuner);
+    }
+
+    /// The shown track's capo fret (0 without one).
+    #[cfg(not(target_arch = "wasm32"))]
+    fn shown_capo(&self) -> u8 {
+        self.tabs
+            .get(self.active)
+            .and_then(|tab| {
+                tab.document
+                    .song()
+                    .track(TrackIndex::new(tab.track))
+                    .and_then(|track| track.capo().ok())
+            })
+            .unwrap_or_default()
     }
 
     /// The shown track's open strings, for quick choices (empty without a tuning).

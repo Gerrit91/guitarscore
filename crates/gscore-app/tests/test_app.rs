@@ -1070,6 +1070,7 @@ fn tuner_listening_offers_the_track_strings_and_input_settings() {
     harness.get_by_label("Chromatic");
     harness.get_by_label("Mute monitor").hover();
     harness.run_steps(45);
+    harness.get_by_label_contains("monitored track");
     harness.get_by_label_contains("loud feedback");
     assert!(harness.query_by_label("Audio input device").is_none());
     harness.get_by_label("6: D2").click();
@@ -3847,6 +3848,48 @@ fn the_audio_tab_is_last_and_named_audio_io() {
     harness.get_by_label("Channel 2").click();
     harness.run();
     assert_eq!(harness.state().settings().audio_input.channel, 2);
+    harness.get_by_label("Input sample rate").click();
+    harness.run();
+    harness.get_by_label("48 kHz").click();
+    harness.run();
+    harness.get_by_label("Input buffer size").click();
+    harness.run();
+    harness.get_by_label("32 frames · 0.67 ms").click();
+    harness.run();
+    assert_eq!(
+        harness.state().settings().audio_input.buffer_frames,
+        Some(32)
+    );
+    harness.get_by_label("Shown while monitoring a track");
+    harness.get_by_label("Monitor output buffer knob");
+    harness.get_by_label("Monitor output buffer size").click();
+    harness.run();
+    harness.get_by_label("128 frames · 2.67 ms").click();
+    harness.run();
+    let input = harness.state().settings().audio_input;
+    assert_eq!(input.monitor_buffer_frames, Some(128));
+    assert_eq!(input.buffer_frames, Some(32));
+    let knob = harness
+        .get_by_label("Monitor output buffer knob")
+        .rect()
+        .center();
+    harness.hover_at(knob);
+    harness.step();
+    harness.drag_at(knob);
+    harness.step();
+    let smaller = knob + egui::vec2(0.0, 28.0);
+    harness.hover_at(smaller);
+    harness.step();
+    assert_eq!(
+        harness.state().settings().audio_input.monitor_buffer_frames,
+        Some(128)
+    );
+    harness.drop_at(smaller);
+    harness.run_steps(3);
+    assert_eq!(
+        harness.state().settings().audio_input.monitor_buffer_frames,
+        Some(64)
+    );
     harness.get_by_label("Output").click();
     harness.run();
     harness.get_by_label("SoundFont file");

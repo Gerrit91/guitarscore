@@ -141,6 +141,17 @@ pub enum Bus {
 }
 
 impl Bus {
+    /// Return gain including the wet reverb's make-up level.
+    pub(crate) fn return_gain(self, level: u8, muted: bool) -> f32 {
+        if muted {
+            0.0
+        } else if self == Self::Reverb {
+            volume_gain(level) * 10.0_f32.powf(REVERB_RETURN_DB / 20.0)
+        } else {
+            volume_gain(level)
+        }
+    }
+
     /// Every bus, in the order the mixer runs them.
     pub(crate) const ALL: [Bus; 3] = [Bus::Reverb, Bus::Compressor, Bus::Chorus];
 
@@ -1720,13 +1731,7 @@ impl Mixer {
         let (mut peak_left, mut peak_right) = (0.0_f32, 0.0_f32);
         if played {
             let (level, muted) = state.mix;
-            let gain = if muted {
-                0.0
-            } else if bus == Bus::Reverb {
-                volume_gain(level) * 10.0_f32.powf(REVERB_RETURN_DB / 20.0)
-            } else {
-                volume_gain(level)
-            };
+            let gain = bus.return_gain(level, muted);
             let [out_left, out_right] = &state.output;
             for (((l, r), bl), br) in left
                 .iter_mut()

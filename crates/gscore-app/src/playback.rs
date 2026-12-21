@@ -1560,6 +1560,20 @@ impl Playback {
         self.play_rate_limited()
     }
 
+    /// Reads `song`'s tracks and tones (what plays each one), without loading or playing
+    /// anything, when nothing is loaded: the input monitor takes a track's chain from them
+    /// before the first play. While a sequence is loaded or previewed it already has them.
+    pub fn follow_song(&mut self, song: &Song) -> Result<(), String> {
+        if self.sequence.is_some() || self.preview.is_some() || self.lead.is_some() {
+            return Ok(());
+        }
+        self.build_sequence(song)?;
+        // As after a mix change with nothing connected: the next play builds it again.
+        self.primary_sequence = None;
+        self.midi_sequences.clear();
+        Ok(())
+    }
+
     /// Gives the synthesizer the song's chains now, without playing, so the plugins in
     /// them start: a plugin's editor asked for before the first play needs it running.
     /// The sequence is loaded stopped at its start, as after Stop. Nothing happens with

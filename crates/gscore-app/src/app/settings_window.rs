@@ -74,8 +74,9 @@ pub(super) struct SettingsWindow {
     outputs: OutputScan,
     #[cfg(not(target_arch = "wasm32"))]
     inputs: input::InputPicker,
+    /// The Audio I/O tab shows the input page.
     #[cfg(not(target_arch = "wasm32"))]
-    show_inputs: bool,
+    pub(super) show_inputs: bool,
 }
 
 impl SettingsWindow {
@@ -518,7 +519,15 @@ impl GuitarScoreApp {
                 .playback
                 .device_sample_rate()
                 .or(self.playback.sample_rate());
-            if input::preferences(ui, &mut self.settings.audio_input, &mut window.inputs, rate) {
+            let live = self.live_input.stream_info();
+            if input::preferences(
+                ui,
+                &mut self.settings.audio_input,
+                &mut window.inputs,
+                rate,
+                live,
+                self.live_input.latency(),
+            ) {
                 self.save_settings();
             }
             ui.separator();

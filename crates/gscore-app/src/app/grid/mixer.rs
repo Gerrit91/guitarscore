@@ -417,7 +417,7 @@ pub(in crate::app) fn send_knob(
 /// A round knob over 0-127, dragged up and down. `fill` paints an arc from the minimum up to
 /// the value (for amounts); without it only the pointer shows (for pan).
 #[allow(clippy::too_many_arguments)]
-fn knob(
+pub(in crate::app) fn knob(
     ui: &mut egui::Ui,
     rect: Rect,
     value: u8,

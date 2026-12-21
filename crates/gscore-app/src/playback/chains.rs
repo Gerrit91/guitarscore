@@ -852,6 +852,65 @@ impl Playback {
             .collect()
     }
 
+    /// What `target` should play: the tone the song gave it, or its kind's default (a
+    /// SoundFont track: only its chain).
+    fn wanted_tone(&self, target: &ToneTarget) -> SentTone {
+        // The tone that came with the song, if it is for the strings that play it.
+        let own = if target.sound_index == 0 {
+            self.tones.get(&target.song_track)
+        } else {
+            self.lane_tones
+                .get(&(target.song_track, target.sound_index))
+        }
+        .filter(|tone| Some(tone.kind) == target.kind)
+        .cloned();
+        match target.kind {
+            // The SoundFont plays it: only the chain the song gave it (the defaults
+            // are the modelled strings'); no string sound.
+            None => SentTone {
+                sound: None,
+                chain: if target.sound_index == 0 {
+                    self.tones.get(&target.song_track)
+                } else {
+                    self.lane_tones
+                        .get(&(target.song_track, target.sound_index))
+                }
+                .map(|tone| tone.chain.clone())
+                .unwrap_or_else(|| {
+                    // A drum track with no tone of its own runs the drum bus: a
+                    // light compressor that glues the kit together.
+                    // Any other track the SoundFont plays runs its program's
+                    // built-in chain.
+                    if target.drums {
+                        self.drum_bus_chain()
+                    } else {
+                        crate::chain_settings::default_soundfont_chain(target.program)
+                    }
+                }),
+            },
+            Some(kind) => {
+                let default = own.is_none();
+                let mut tone = own.unwrap_or_else(|| {
+                    self.track_default_tone(target.song_track, target.program, kind)
+                });
+                if default {
+                    // The tone's loudness is part of the tone (its output level was
+                    // measured when it was added); only the machine's string level
+                    // for the kind is matched, so a tone saved on other strings is
+                    // not weak or loud beside the rest.
+                    let target_level = self.string_sounds.get(kind).level;
+                    crate::tone_library::normalize_string_level(&mut tone, target_level);
+                }
+                // Every tone brings its own string sound (a built-in one may differ
+                // from the kind's settings); only a SoundFont track stays without one.
+                SentTone {
+                    sound: Some(tone.sound),
+                    chain: tone.chain,
+                }
+            }
+        }
+    }
+
     /// Sends each modelled track of the loaded sequence what differs between its tone and
     /// what it was last given.
     fn send_tones(&mut self) {
@@ -859,60 +918,7 @@ impl Playback {
             return;
         }
         for target in self.tone_targets.clone() {
-            // The tone that came with the song, if it is for the strings that play it.
-            let own = if target.sound_index == 0 {
-                self.tones.get(&target.song_track)
-            } else {
-                self.lane_tones
-                    .get(&(target.song_track, target.sound_index))
-            }
-            .filter(|tone| Some(tone.kind) == target.kind)
-            .cloned();
-            let wanted = match target.kind {
-                // The SoundFont plays it: only the chain the song gave it (the defaults
-                // are the modelled strings'); no string sound.
-                None => SentTone {
-                    sound: None,
-                    chain: if target.sound_index == 0 {
-                        self.tones.get(&target.song_track)
-                    } else {
-                        self.lane_tones
-                            .get(&(target.song_track, target.sound_index))
-                    }
-                    .map(|tone| tone.chain.clone())
-                    .unwrap_or_else(|| {
-                        // A drum track with no tone of its own runs the drum bus: a
-                        // light compressor that glues the kit together.
-                        // Any other track the SoundFont plays runs its program's
-                        // built-in chain.
-                        if target.drums {
-                            self.drum_bus_chain()
-                        } else {
-                            crate::chain_settings::default_soundfont_chain(target.program)
-                        }
-                    }),
-                },
-                Some(kind) => {
-                    let default = own.is_none();
-                    let mut tone = own.unwrap_or_else(|| {
-                        self.track_default_tone(target.song_track, target.program, kind)
-                    });
-                    if default {
-                        // The tone's loudness is part of the tone (its output level was
-                        // measured when it was added); only the machine's string level
-                        // for the kind is matched, so a tone saved on other strings is
-                        // not weak or loud beside the rest.
-                        let target_level = self.string_sounds.get(kind).level;
-                        crate::tone_library::normalize_string_level(&mut tone, target_level);
-                    }
-                    // Every tone brings its own string sound (a built-in one may differ
-                    // from the kind's settings); only a SoundFont track stays without one.
-                    SentTone {
-                        sound: Some(tone.sound),
-                        chain: tone.chain,
-                    }
-                }
-            };
+            let wanted = self.wanted_tone(&target);
             let sent = self.sent_tones.get(&target.track).cloned();
             if sent.as_ref() == Some(&wanted) {
                 continue;
@@ -928,6 +934,39 @@ impl Playback {
             }
             self.sent_tones.insert(target.track, wanted);
         }
+    }
+
+    /// The chain the input monitor plays through for the song's `track`: the one its own
+    /// sound plays (sound automation lanes aside), worked out as playback does, so it is
+    /// there before anything played. `None` while no sequence was built for the song.
+    pub fn monitor_chain(&self, track: usize) -> Option<ChainSetting> {
+        let target = self
+            .tone_targets
+            .iter()
+            .find(|target| target.song_track == track && target.sound_index == 0)?;
+        // What the running synthesizer has (a plugin's state it reported back), else the
+        // tone: without the synthesizer nothing is sent, so what was sent may be old.
+        let sent = self
+            .synth_running()
+            .then(|| self.sent_tones.get(&target.track))
+            .flatten();
+        Some(
+            sent.map_or_else(|| self.wanted_tone(target), Clone::clone)
+                .chain,
+        )
+    }
+
+    /// The engine's chain for the monitor's `setting` of `track`. Its plugins are
+    /// started on their own and share the track's parameter values.
+    pub fn monitor_spec(
+        &mut self,
+        track: usize,
+        setting: &ChainSetting,
+    ) -> (ChainSpec, gscore_audio::ChainKnobs) {
+        (
+            self.chain_spec(Some(ChainOwner::Track(track)), setting),
+            setting.chain_knobs(),
+        )
     }
 
     /// Gives `track` its own string sound (`None`: its kind's).
@@ -1128,6 +1167,12 @@ impl Playback {
         self.send_master_chain();
     }
 
+    /// An independent instance of the playback bus for low-latency monitoring.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn monitor_bus_spec(&mut self, block: &BlockSetting) -> ChainSpec {
+        self.bus_parts(block, None).0
+    }
+
     /// The chain a bus runs, as the engine takes it, and its knob values. A bus runs one
     /// block: a reverb or a room, a compressor, or nothing.
     fn bus_parts(
@@ -1143,6 +1188,7 @@ impl Playback {
         let prepared = match block.choice {
             BlockChoice::Empty => None,
             BlockChoice::Reverb => Some(BlockKind::Reverb),
+            BlockChoice::Chorus => Some(BlockKind::Chorus),
             BlockChoice::Compressor => Some(BlockKind::Compressor),
             // A bus never runs a display: it holds a reverb, a room, a compressor or
             // nothing (see the buses' `sanitized`).
@@ -1173,7 +1219,6 @@ impl Playback {
             BlockChoice::Amp
             | BlockChoice::Drive
             | BlockChoice::Eq
-            | BlockChoice::Chorus
             | BlockChoice::Delay
             | BlockChoice::Gate
             | BlockChoice::Tremolo
@@ -1640,6 +1685,14 @@ mod tests {
         assert!(instruments[0].source.key().starts_with("instrument#"));
         playback.set_track_instruments(std::collections::BTreeMap::new());
         assert!(playback.export_buses().instruments.is_empty());
+    }
+
+    #[test]
+    fn the_default_chorus_bus_prepares_a_chorus() {
+        let mut playback = Playback::default();
+        let block = playback.chorus_bus().block;
+        let (spec, _) = playback.bus_parts(&block, None);
+        assert!(matches!(spec.blocks.first(), Some(Some(BlockKind::Chorus))));
     }
 
     #[test]

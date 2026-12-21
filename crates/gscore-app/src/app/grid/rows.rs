@@ -40,6 +40,9 @@ pub(super) struct TrackRow {
     pub(super) drums: bool,
     /// Whether the score's current view shows the track (its eye).
     pub(super) shown: bool,
+    /// A stringed track (a tuning, not drums): the input can be monitored through its
+    /// chain (the loudspeaker).
+    pub(super) stringed: bool,
     /// The instrument's full name, for the row's tooltip.
     description: String,
     sound: Option<TrackSound>,
@@ -93,6 +96,11 @@ pub(super) fn track_rows(document: &Document, shown: &[usize]) -> Vec<TrackRow> 
                 .track_sound(track.index())
                 .is_some_and(|sound| sound.percussion),
             shown: shown.contains(&track.index().get()),
+            stringed: track.tuning().ok().flatten().is_some()
+                && !document
+                    .song()
+                    .track_sound(track.index())
+                    .is_some_and(|sound| sound.percussion),
             description: track
                 .instrument_name()
                 .map_or_else(|| track.name().to_owned(), str::to_owned),
@@ -446,6 +454,58 @@ pub(super) fn level_to_value(volume: f32) -> u8 {
     (volume.clamp(0.0, 1.0) * 127.0).round().clamp(0.0, 127.0) as u8
 }
 
+/// A stringed track's loudspeaker: lit (accent) while the input is monitored through its
+/// chain; a click moves monitoring here, or stops it on the lit one.
+pub(super) fn monitor_speaker(
+    ui: &mut egui::Ui,
+    painter: &egui::Painter,
+    rect: Rect,
+    index: usize,
+    row: &TrackRow,
+    view: GridView,
+    actions: &mut Vec<GridAction>,
+) {
+    let on = view.monitored == Some(index);
+    let response = ui.interact(
+        rect,
+        ui.scope_id().with(("track_monitor", index)),
+        Sense::click(),
+    );
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(
+            egui::Role::CheckBox,
+            true,
+            on,
+            format!("Hear your input through {}", row.name),
+        )
+    });
+    let visuals = ui.visuals();
+    if response.hovered() {
+        painter.rect_filled(rect, 3.0, visuals.widgets.hovered.weak_bg_fill);
+    }
+    let ink = if on {
+        style::tokens(ui).accent
+    } else {
+        visuals.weak_text_color().gamma_multiply(0.6)
+    };
+    icons::paint(
+        painter,
+        Rect::from_center_size(rect.center(), vec2(EYE_SIZE, EYE_SIZE)),
+        ink,
+        icons::Icon::Speaker,
+    );
+    if response
+        .on_hover_text(if on {
+            "You hear your input through this track\u{2019}s sound chain: click to stop"
+        } else {
+            "Hear your input (guitar, bass) through this track\u{2019}s sound chain"
+        })
+        .clicked()
+    {
+        actions.push(GridAction::ToggleMonitor { track: index });
+    }
+}
+
 /// One track row: click to show the track, right-click for track commands.
 #[allow(clippy::too_many_arguments)]
 fn track_header(
@@ -534,9 +594,23 @@ fn track_header(
     {
         actions.push(GridAction::OpenSoundChain { track: index });
     }
+    // The loudspeaker, left of the stomp box (desktop): hear the input through this
+    // track's chain. Every row keeps its place, so the eyes stay in one column.
+    let eye_right = if view.monitor_available {
+        let speaker = Rect::from_center_size(
+            pos2(stomp.left() - EYE_SIZE / 2.0 - 3.0, rect.center().y),
+            vec2(EYE_SIZE + 4.0, ROW_HEIGHT - 4.0),
+        );
+        if row.stringed {
+            monitor_speaker(ui, &painter, speaker, index, row, view, actions);
+        }
+        speaker.left()
+    } else {
+        stomp.left()
+    };
     // The eye, left of the stomp box: whether the score's view shows the track.
     let eye = Rect::from_center_size(
-        pos2(stomp.left() - EYE_SIZE / 2.0 - 3.0, rect.center().y),
+        pos2(eye_right - EYE_SIZE / 2.0 - 3.0, rect.center().y),
         vec2(EYE_SIZE + 4.0, ROW_HEIGHT - 4.0),
     );
     let name_rect = Rect::from_min_max(

@@ -3,7 +3,7 @@
 
 use std::collections::VecDeque;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering::Relaxed};
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
@@ -14,9 +14,21 @@ use crate::capture::{self, Capture, CaptureReader};
 use crate::pitch_detector::{self, Reading};
 
 mod monitor;
-pub use monitor::Monitor;
+#[cfg(feature = "test-support")]
+#[doc(hidden)]
+pub use monitor::TestRig;
+pub use monitor::{Monitor, MonitorLatency, MonitorSend, MonitorSettings};
 
-type Feed = std::sync::OnceLock<(CaptureReader, u32)>;
+/// What a monitor needs from the open input.
+#[derive(Debug, Default)]
+struct Feed {
+    /// A reader at the live edge and the input rate, once the stream plays.
+    source: std::sync::OnceLock<(CaptureReader, u32)>,
+    /// How long the newest captured frames took to reach the callback, in µs.
+    latency_us: AtomicU32,
+    /// Frames the newest callback delivered (the buffer the device chose), 0 before one.
+    frames: AtomicU32,
+}
 
 /// Requested input. A missing device never falls back to another microphone.
 #[derive(Debug)]
@@ -48,12 +60,56 @@ pub struct Meter {
     pub dropped: usize,
 }
 
+/// Why a tuner session ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Stopped {
+    /// One line for the user.
+    pub message: String,
+    /// The device went away, stopped sending or is busy: opening the same input
+    /// again may succeed. Permission, settings and format problems are not lost.
+    pub lost: bool,
+}
+
+impl Stopped {
+    fn lost(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+            lost: true,
+        }
+    }
+
+    fn fatal(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+            lost: false,
+        }
+    }
+}
+
+impl std::fmt::Display for Stopped {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl From<String> for Stopped {
+    fn from(message: String) -> Self {
+        Self::fatal(message)
+    }
+}
+
+impl From<&str> for Stopped {
+    fn from(message: &str) -> Self {
+        Self::fatal(message)
+    }
+}
+
 /// A live tuner session. Dropping it requests shutdown without waiting for device I/O.
 #[derive(Debug)]
 pub struct Listener {
     stop: Arc<AtomicBool>,
     feed: Arc<Feed>,
-    updates: mpsc::Receiver<Result<Meter, String>>,
+    updates: mpsc::Receiver<Result<Meter, Stopped>>,
 }
 
 impl Drop for Listener {
@@ -67,7 +123,7 @@ impl Listener {
     pub fn start(request: Request) -> Result<Self, String> {
         let stop = Arc::new(AtomicBool::new(false));
         let cancelled = Arc::clone(&stop);
-        let feed = Arc::new(Feed::new());
+        let feed = Arc::new(Feed::default());
         let published = Arc::clone(&feed);
         let (sender, updates) = mpsc::sync_channel(1);
         std::thread::Builder::new()
@@ -76,7 +132,11 @@ impl Listener {
                 let result = catch_unwind(AssertUnwindSafe(|| {
                     run(request, &cancelled, &sender, &published)
                 }))
-                .unwrap_or_else(|_| Err("Audio input failed. Check the device and retry.".into()));
+                .unwrap_or_else(|_| {
+                    Err(Stopped::fatal(
+                        "Audio input failed. Check the device and retry.",
+                    ))
+                });
                 if let Err(error) = result {
                     // The stream has already closed. Never discard an error behind a meter update.
                     let _ = sender.send(Err(error));
@@ -90,13 +150,26 @@ impl Listener {
         })
     }
 
+    /// The rate the stream runs at and the frames per callback it delivers (the buffer
+    /// size), once it plays: what "Match output" and "Automatic" turned out to be.
+    pub fn stream_info(&self) -> Option<(u32, Option<u32>)> {
+        let (_, rate) = self.feed.source.get()?;
+        let frames = self.feed.frames.load(Relaxed);
+        Some((*rate, (frames != 0).then_some(frames)))
+    }
+
+    /// Whether the stream plays (a monitor can start).
+    pub fn ready(&self) -> bool {
+        self.feed.source.get().is_some()
+    }
+
     /// Take a pending update without blocking the UI.
-    pub fn poll(&self) -> Result<Option<Meter>, String> {
+    pub fn poll(&self) -> Result<Option<Meter>, Stopped> {
         match self.updates.try_recv() {
             Ok(result) => result.map(Some),
             Err(mpsc::TryRecvError::Empty) => Ok(None),
             Err(mpsc::TryRecvError::Disconnected) => {
-                Err("Audio input stopped. Reconnect and retry.".into())
+                Err(Stopped::lost("Audio input stopped. Reconnect and retry."))
             }
         }
     }
@@ -113,17 +186,23 @@ fn denied() -> String {
     format!("Microphone access denied. Check {place}.")
 }
 
-fn explain(error: cpal::Error) -> String {
+fn explain(error: cpal::Error) -> Stopped {
     match error.kind() {
-        ErrorKind::PermissionDenied => denied(),
+        ErrorKind::PermissionDenied => Stopped::fatal(denied()),
         ErrorKind::UnsupportedConfig => {
-            "Unsupported input settings. Try automatic buffer size and sample rate.".into()
+            Stopped::fatal("Unsupported input settings. Try automatic buffer size and sample rate.")
         }
-        _ => format!("Check the selected audio input. {error}"),
+        ErrorKind::DeviceNotAvailable | ErrorKind::DeviceBusy | ErrorKind::HostUnavailable => {
+            Stopped::lost(format!("Input unavailable. {error}"))
+        }
+        _ => Stopped::fatal(format!("Check the selected audio input. {error}")),
     }
 }
 
-fn config(device: &cpal::Device, request: &Request) -> Result<cpal::SupportedStreamConfig, String> {
+fn config(
+    device: &cpal::Device,
+    request: &Request,
+) -> Result<cpal::SupportedStreamConfig, Stopped> {
     let default = device.default_input_config().map_err(explain)?;
     let usable = |c: &cpal::SupportedStreamConfig| {
         c.channels() >= request.channel
@@ -162,14 +241,24 @@ fn build<T: SizedSample>(
     config: cpal::StreamConfig,
     mut writer: Capture,
     fault: Arc<AtomicU8>,
+    feed: Arc<Feed>,
 ) -> Result<cpal::Stream, cpal::Error>
 where
     f32: FromSample<T>,
 {
     let errors = Arc::clone(&fault);
+    let channels = usize::from(config.channels).max(1);
     device.build_input_stream(
         config,
-        move |data: &[T], _| {
+        move |data: &[T], info: &cpal::InputCallbackInfo| {
+            let stamp = info.timestamp();
+            let late = stamp.callback.duration_since(stamp.capture);
+            feed.latency_us
+                .store(u32::try_from(late.as_micros()).unwrap_or(u32::MAX), Relaxed);
+            feed.frames.store(
+                u32::try_from(data.len() / channels).unwrap_or(u32::MAX),
+                Relaxed,
+            );
             if fault.load(Relaxed) == 0
                 && !matches!(
                     catch_unwind(AssertUnwindSafe(
@@ -182,7 +271,8 @@ where
             }
         },
         move |error| match error.kind() {
-            ErrorKind::RealtimeDenied | ErrorKind::Xrun => {}
+            // A stream on a named device keeps running after a route change.
+            ErrorKind::RealtimeDenied | ErrorKind::Xrun | ErrorKind::DeviceChanged => {}
             ErrorKind::PermissionDenied => errors.store(DENIED, Relaxed),
             _ => errors.store(FAILED, Relaxed),
         },
@@ -193,9 +283,9 @@ where
 fn run(
     request: Request,
     stop: &AtomicBool,
-    sender: &mpsc::SyncSender<Result<Meter, String>>,
-    feed: &Feed,
-) -> Result<(), String> {
+    sender: &mpsc::SyncSender<Result<Meter, Stopped>>,
+    feed: &Arc<Feed>,
+) -> Result<(), Stopped> {
     if request
         .frames
         .is_some_and(|n| !(1..=capture::MAX_FRAMES).contains(&n))
@@ -209,7 +299,7 @@ fn run(
         .input_devices()
         .map_err(explain)?
         .find(|d| d.id().ok().as_ref() == Some(&id))
-        .ok_or("Input unavailable. Reconnect it or choose another input.")?;
+        .ok_or_else(|| Stopped::lost("Input unavailable. Reconnect it or choose another input."))?;
     let supported = config(&device, &request)?;
     let mut cfg = supported.config();
     if let Some(frames) = request.frames {
@@ -219,25 +309,26 @@ fn run(
         // roughly 10 ms so the meter and optional monitor stay responsive.
         cfg.buffer_size = cpal::BufferSize::Fixed(cfg.sample_rate / 100);
     }
-    let (writer, reader) =
-        capture::prepare(cfg.channels, request.channel).map_err(|e| e.to_string())?;
+    let (writer, reader) = capture::prepare(cfg.channels, request.channel)
+        .map_err(|e| Stopped::fatal(e.to_string()))?;
     let fault = Arc::new(AtomicU8::new(0));
     if stop.load(Relaxed) {
         return Ok(());
     }
     let errors = Arc::clone(&fault);
+    let late = Arc::clone(feed);
     let stream = match supported.sample_format() {
-        SampleFormat::F32 => build::<f32>(&device, cfg, writer, errors),
-        SampleFormat::F64 => build::<f64>(&device, cfg, writer, errors),
-        SampleFormat::I16 => build::<i16>(&device, cfg, writer, errors),
-        SampleFormat::I24 => build::<cpal::I24>(&device, cfg, writer, errors),
-        SampleFormat::I32 => build::<i32>(&device, cfg, writer, errors),
-        SampleFormat::U16 => build::<u16>(&device, cfg, writer, errors),
-        SampleFormat::U8 => build::<u8>(&device, cfg, writer, errors),
+        SampleFormat::F32 => build::<f32>(&device, cfg, writer, errors, late),
+        SampleFormat::F64 => build::<f64>(&device, cfg, writer, errors, late),
+        SampleFormat::I16 => build::<i16>(&device, cfg, writer, errors, late),
+        SampleFormat::I24 => build::<cpal::I24>(&device, cfg, writer, errors, late),
+        SampleFormat::I32 => build::<i32>(&device, cfg, writer, errors, late),
+        SampleFormat::U16 => build::<u16>(&device, cfg, writer, errors, late),
+        SampleFormat::U8 => build::<u8>(&device, cfg, writer, errors, late),
         format => {
-            return Err(format!(
+            return Err(Stopped::fatal(format!(
                 "Unsupported input format {format}. Choose another input."
-            ));
+            )));
         }
     }
     .map_err(explain)?;
@@ -245,23 +336,23 @@ fn run(
         return Ok(());
     }
     stream.play().map_err(explain)?;
-    let _ = feed.set((reader.live(), cfg.sample_rate));
+    let _ = feed.source.set((reader.live(), cfg.sample_rate));
     let mut analysis = Analysis::new(reader, cfg.sample_rate, request.reference)?;
     let mut last = Instant::now();
     while !stop.load(Relaxed) {
         match fault.load(Relaxed) {
             0 => {}
-            DENIED => return Err(denied()),
+            DENIED => return Err(Stopped::fatal(denied())),
             BAD_BUFFER => {
                 return Err("Invalid audio buffer. Try a smaller buffer in Audio I/O.".into());
             }
-            _ => return Err("Audio input stopped. Reconnect the device and retry.".into()),
+            _ => return Err(Stopped::lost("Audio input stopped. Reconnect the device.")),
         }
         if let Some(meter) = analysis.update() {
             last = Instant::now();
             let _ = sender.try_send(Ok(meter));
         } else if last.elapsed() > Duration::from_secs(2) {
-            return Err("No data from this input. Check the device and retry.".into());
+            return Err(Stopped::lost("No data from this input. Check the device."));
         }
         std::thread::sleep(Duration::from_millis(32));
     }
