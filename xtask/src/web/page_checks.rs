@@ -411,7 +411,7 @@ pub(super) fn close_settings(browser: &mut Browser) -> Result<(), String> {
 /// oscillator must stop), and closes the window.
 pub(super) fn tuner_plays_a_reference_tone(
     browser: &mut Browser,
-    out: &std::path::Path,
+    out: &Path,
 ) -> Result<String, String> {
     click(browser, 1180, 52)?;
     std::thread::sleep(Duration::from_millis(700));
@@ -470,7 +470,7 @@ const OSCILLATOR_MICROPHONE: &str = "(() => { navigator.mediaDevices.getUserMedi
 /// processing. Closes the window (Escape).
 pub(super) fn tuner_listens_to_a_microphone(
     browser: &mut Browser,
-    out: &std::path::Path,
+    out: &Path,
 ) -> Result<String, String> {
     browser.eval(REFUSING_MICROPHONE)?;
     click(browser, 1180, 52)?;
