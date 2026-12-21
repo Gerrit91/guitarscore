@@ -412,8 +412,9 @@ pub(super) fn close_settings(browser: &mut Browser) -> Result<(), String> {
 pub(super) fn tuner_plays_a_reference_tone(browser: &mut Browser) -> Result<String, String> {
     click(browser, 1180, 52)?;
     std::thread::sleep(Duration::from_millis(700));
-    // The tuner window is 412x430, centred; its Play/Stop button is at the bottom right.
-    click(browser, 679, 544)?;
+    // The bottom row follows the reference offset and string controls.
+    let button_y = 576;
+    click(browser, 679, button_y)?;
     let check = "new Promise((resolve) => { const started = Date.now(); \
          const poll = () => { const probe = globalThis.smokeAudio; \
          const play = (probe?.oscillators ?? []).find((o) => o.started); \
@@ -430,7 +431,7 @@ pub(super) fn tuner_plays_a_reference_tone(browser: &mut Browser) -> Result<Stri
         return Err(result);
     }
     // Play is now Stop; the tone must stop. Then Close.
-    click(browser, 679, 544)?;
+    click(browser, 679, button_y)?;
     std::thread::sleep(Duration::from_millis(400));
     let stopped = "(() => { const probe = globalThis.smokeAudio; \
          const play = (probe?.oscillators ?? []).find((o) => o.started); \
@@ -440,7 +441,7 @@ pub(super) fn tuner_plays_a_reference_tone(browser: &mut Browser) -> Result<Stri
     if result != "ok" {
         return Err(result);
     }
-    click(browser, 779, 544)?;
+    click(browser, 779, button_y)?;
     std::thread::sleep(Duration::from_millis(300));
     Ok(result)
 }

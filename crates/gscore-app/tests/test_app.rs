@@ -1005,6 +1005,46 @@ fn the_first_start_asks_about_updates_and_remembers_a_no() {
 }
 
 #[test]
+fn tuner_offsets_follow_the_string_across_modes_and_reset() {
+    let mut harness = app_with(Some(testdata("basic/steel_guitar_dadgad.gp")));
+    harness.get_by_label("Tuner").click();
+    harness.run();
+    harness.get_by_label("String offsets").click();
+    harness.run();
+    let label = "String 6 offset in cents";
+    harness.get_by_label(label).click();
+    harness.run();
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    harness.get_by_label(label).type_text("-2.5");
+    harness.key_press(egui::Key::Enter);
+    harness.run();
+    harness.get_by_label("6: D2 -2.5¢").click();
+    harness.run();
+    harness.get_by_label("Play a tone").click();
+    harness.run();
+    harness.get_by_label("6: D2 -2.5¢");
+    let reference = "Reference offset in cents";
+    harness.get_by_label(reference).click();
+    harness.run();
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    harness.get_by_label(reference).type_text("10");
+    harness.key_press(egui::Key::Enter);
+    harness.run();
+    harness.get_by_label("442.55 Hz");
+    harness.get_by_label("Reset").click();
+    harness.run();
+    harness.get_by_label("440.00 Hz");
+    assert!(harness.state().settings().tuner_references.is_empty());
+    harness.get_by_label("6: D2 -2.5¢");
+    harness.get_by_label("Listen").click();
+    harness.run();
+    harness.get_by_label("Reset offsets").click();
+    harness.run();
+    harness.get_by_label("6: D2");
+    assert!(harness.state().settings().tuner_offsets.is_empty());
+}
+
+#[test]
 fn tuner_listening_offers_the_track_strings_and_input_settings() {
     let mut harness = app_with(Some(testdata("basic/steel_guitar_dadgad.gp")));
     harness.get_by_label("Tuner").click();

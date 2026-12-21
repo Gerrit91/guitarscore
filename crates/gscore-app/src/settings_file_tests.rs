@@ -23,6 +23,12 @@ fn every_setting_can_be_written_as_toml_and_read_back() {
     let settings = Settings {
         recent_files: vec![PathBuf::from("/songs/ä song.gp")],
         output_device: Some("Device".to_owned()),
+        tuner_references: [("64-59-55-50-45-40/69".into(), 3.5)].into(),
+        tuner_offsets: [(
+            "64-59-55-50-45-40".into(),
+            vec![0.0, -2.5, 0.0, 0.0, 0.0, 1.0],
+        )]
+        .into(),
         audio_input: crate::AudioInputSettings {
             device: Some("alsa:sysdefault".into()),
             name: Some("Interface".into()),

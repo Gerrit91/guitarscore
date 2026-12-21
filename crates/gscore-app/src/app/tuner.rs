@@ -15,6 +15,7 @@ use super::style;
 
 #[cfg(not(target_arch = "wasm32"))]
 mod listen;
+mod offsets;
 
 /// The dialog's content width and height.
 const WIDTH: f32 = 380.0;
@@ -40,6 +41,7 @@ enum ToneRequest {
 #[derive(Debug, Default)]
 pub(super) struct Tone {
     reference: Option<f32>,
+    cents: f32,
     /// The tone generator, once it was started.
     player: Option<gscore_audio::TunerPlayer>,
     /// The audio output the generator plays through (`None`: the default).
@@ -50,7 +52,13 @@ pub(super) struct Tone {
 
 impl Tone {
     fn hz(&self, note: u8) -> f32 {
-        frequency(note) * (self.reference.unwrap_or(CONCERT_A) / CONCERT_A)
+        self.adjusted_hz(note, self.cents)
+    }
+
+    fn adjusted_hz(&self, note: u8, cents: f32) -> f32 {
+        frequency(note)
+            * (self.reference.unwrap_or(CONCERT_A) / CONCERT_A)
+            * 2.0_f32.powf(cents / 1200.0)
     }
 
     /// Plays `note` (a MIDI note number), starting the output the first time and retuning
@@ -124,6 +132,7 @@ pub(super) struct TunerState {
     pos: Option<Pos2>,
     /// The note whose frequency is played (a MIDI note number).
     note: u8,
+    string: Option<u8>,
     /// The tone it plays.
     tone: Tone,
     #[cfg(not(target_arch = "wasm32"))]
@@ -136,6 +145,7 @@ impl Default for TunerState {
             pos: None,
             // A4: the usual reference.
             note: CONCERT_A_NOTE,
+            string: None,
             tone: Tone::default(),
             #[cfg(not(target_arch = "wasm32"))]
             listen: Some(listen::Listening::default()),
@@ -246,7 +256,7 @@ impl GuitarScoreApp {
                             }
                         }
                         let playing = tuner.tone.playing();
-                        let (asked, close) = body(ui, &mut tuner, width, &strings, true);
+                        let (asked, close) = body(ui, &mut tuner, width, &strings, self, true);
                         request = asked;
                         if close {
                             outcome = Outcome::Cancel;
@@ -292,11 +302,28 @@ fn body(
     tuner: &mut TunerState,
     width: f32,
     strings: &[(u8, u8)],
+    app: &mut GuitarScoreApp,
     window: bool,
 ) -> (Option<ToneRequest>, bool) {
     let mut request = None;
     let mut close = false;
     let playing = tuner.tone.playing();
+    let active = tuner
+        .string
+        .and_then(|number| strings.iter().position(|&s| s == (number, tuner.note)));
+    let cents = match active {
+        Some(i) => offsets::values(app, strings)
+            .get(i)
+            .copied()
+            .unwrap_or_default(),
+        None => offsets::reference(app, strings, tuner.note),
+    };
+    if tuner.tone.cents != cents {
+        tuner.tone.cents = cents;
+        if playing {
+            request = Some(ToneRequest::Play(tuner.note));
+        }
+    }
     picture(ui, tuner.note, playing, if window { 104.0 } else { 64.0 });
     ui.add_space(8.0);
     ui.vertical_centered(|ui| {
@@ -314,6 +341,7 @@ fn body(
     });
     ui.add_space(8.0);
     let mut note = tuner.note;
+    let mut picked = false;
     ui.horizontal(|ui| {
         ui.label(RichText::new("Note").color(style::tokens(ui).text_weak));
         if ui
@@ -328,15 +356,20 @@ fn body(
             .width((width - 140.0).max(80.0))
             .show_ui(ui, |ui| {
                 for candidate in (LOWEST_NOTE..=HIGHEST_NOTE).rev() {
-                    ui.selectable_value(
-                        &mut note,
-                        candidate,
-                        format!(
-                            "{} — {:.2} Hz",
-                            note_name(candidate),
-                            tuner.tone.hz(candidate)
-                        ),
-                    );
+                    picked |= ui
+                        .selectable_value(
+                            &mut note,
+                            candidate,
+                            format!(
+                                "{} — {:.2} Hz",
+                                note_name(candidate),
+                                tuner.tone.adjusted_hz(
+                                    candidate,
+                                    offsets::reference(app, strings, candidate)
+                                )
+                            ),
+                        )
+                        .clicked();
                 }
             });
         ui.ctx().accesskit_node_builder(combo.response.id, |node| {
@@ -350,10 +383,16 @@ fn body(
             note = semitone(note, 1);
         }
     });
-    if note != tuner.note {
+    if note != tuner.note || (picked && tuner.string.is_some()) {
+        tuner.string = None;
+        tuner.tone.cents = offsets::reference(app, strings, note);
         tuner.note = note;
         request = Some(ToneRequest::Play(note));
     }
+    if window {
+        offsets::reference_editor(ui, app, strings, note, active);
+    }
+    let corrections = offsets::values(app, strings);
     if !strings.is_empty() {
         ui.add_space(4.0);
         ui.label(
@@ -363,23 +402,22 @@ fn body(
         );
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
-            for (number, pitch) in strings {
-                let label = format!("{number}: {}", note_name(*pitch));
+            for (i, &(number, pitch)) in strings.iter().enumerate() {
+                let cents = corrections.get(i).copied().unwrap_or_default();
+                let label = offsets::label(number, pitch, cents);
                 if ui
-                    .add(
-                        egui::Button::new(label)
-                            .small()
-                            .selected(tuner.note == *pitch),
-                    )
+                    .add(egui::Button::new(label).small().selected(active == Some(i)))
                     .on_hover_text(format!(
                         "{} — {:.2} Hz",
-                        note_name(*pitch),
-                        tuner.tone.hz(*pitch)
+                        note_name(pitch),
+                        tuner.tone.adjusted_hz(pitch, cents)
                     ))
                     .clicked()
                 {
-                    tuner.note = *pitch;
-                    request = Some(ToneRequest::Play(*pitch));
+                    tuner.note = pitch;
+                    tuner.string = Some(number);
+                    tuner.tone.cents = cents;
+                    request = Some(ToneRequest::Play(pitch));
                 }
             }
         });
@@ -427,7 +465,7 @@ impl GuitarScoreApp {
         };
         tuner.tone.remember_error();
         tuner.tone.reference = Some(self.settings.audio_input.reference_a);
-        let (request, _) = body(ui, &mut tuner, width, &strings, false);
+        let (request, _) = body(ui, &mut tuner, width, &strings, self, false);
         match request {
             Some(ToneRequest::Play(note)) => tuner
                 .tone
@@ -514,6 +552,17 @@ fn picture(ui: &mut egui::Ui, note: u8, playing: bool, height: f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn corrected_string_tones_respect_reference_a() {
+        let tone = Tone {
+            reference: Some(442.0),
+            cents: -2.5,
+            ..Tone::default()
+        };
+        assert!((1200.0 * (tone.hz(69) / 442.0).log2() + 2.5).abs() < 0.001);
+        assert!((tone.adjusted_hz(69, 0.0) - 442.0).abs() < 0.001);
+    }
 
     #[test]
     fn concert_a_is_440_hertz_and_the_octave_doubles_it() {

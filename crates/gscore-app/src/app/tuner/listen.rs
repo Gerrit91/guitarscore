@@ -3,7 +3,7 @@
 use egui::{Align, Layout, RichText, Sense, Stroke, Ui, pos2, vec2};
 use gscore_audio::tuner_input::{Listener, Meter, Monitor};
 
-use super::{GuitarScoreApp, note_name, style};
+use super::{GuitarScoreApp, note_name, offsets, style};
 use crate::AudioInputSettings;
 
 mod readout;
@@ -146,12 +146,12 @@ impl Listening {
             self.target = None;
         }
         ui.add_space(5.0);
-        display(
-            ui,
-            self.readout.meter,
-            self.target.map(|(_, pitch)| pitch),
-            active,
-        );
+        let corrections = offsets::values(app, strings);
+        let target = self.target.and_then(|string| {
+            let i = strings.iter().position(|&s| s == string)?;
+            Some((string.1, corrections.get(i).copied().unwrap_or_default()))
+        });
+        display(ui, self.readout.meter, target, active);
         ui.add_space(4.0);
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
@@ -166,9 +166,13 @@ impl Listening {
             {
                 self.target = None;
             }
-            for &(number, pitch) in strings {
+            for (i, &(number, pitch)) in strings.iter().enumerate() {
                 let target = Some((number, pitch));
-                let label = format!("{number}: {}", note_name(pitch));
+                let label = offsets::label(
+                    number,
+                    pitch,
+                    corrections.get(i).copied().unwrap_or_default(),
+                );
                 if ui
                     .add(
                         egui::Button::new(label)
@@ -181,6 +185,8 @@ impl Listening {
                 }
             }
         });
+        offsets::editor(ui, app, strings);
+        let input = &app.settings.audio_input;
         self.monitor_controls(ui, app.playback.output_device());
         if let Some(error) = &self.error {
             ui.colored_label(ui.visuals().error_fg_color, error);
@@ -209,15 +215,16 @@ impl Listening {
     }
 }
 
-fn offset(reading: gscore_audio::pitch_detector::Reading, target: Option<u8>) -> f32 {
-    reading.cents + 100.0 * (f32::from(reading.note) - f32::from(target.unwrap_or(reading.note)))
+fn offset(reading: gscore_audio::pitch_detector::Reading, target: Option<(u8, f32)>) -> f32 {
+    let (note, cents) = target.unwrap_or((reading.note, 0.0));
+    reading.cents + 100.0 * (f32::from(reading.note) - f32::from(note)) - cents
 }
 
 #[cfg(test)]
 #[path = "listen_tests.rs"]
 mod tests;
 
-fn display(ui: &mut Ui, meter: Option<Meter>, target: Option<u8>, active: bool) {
+fn display(ui: &mut Ui, meter: Option<Meter>, target: Option<(u8, f32)>, active: bool) {
     let tokens = style::tokens(ui);
     let reading = meter.and_then(|m| m.reading);
     let cents = reading.map(|r| offset(r, target));
@@ -240,7 +247,7 @@ fn display(ui: &mut Ui, meter: Option<Meter>, target: Option<u8>, active: bool) 
                     "Sharp"
                 };
                 let goal = target
-                    .map(|p| format!(" for {}", note_name(p)))
+                    .map(|(p, _)| format!(" for {}", note_name(p)))
                     .unwrap_or_default();
                 format!("{state}{goal}   {c:+.1} cents")
             }

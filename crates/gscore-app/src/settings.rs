@@ -450,8 +450,12 @@ pub struct Settings {
     pub output_device: Option<String>,
     /// That output's name when it was chosen, shown while it is not connected.
     pub output_device_name: Option<String>,
-    /// Local input preferences. Listening and monitoring always start off.
+    /// Local input preferences. Opening the desktop tuner starts listening muted.
     pub audio_input: crate::AudioInputSettings,
+    /// Tuner corrections in cents, keyed by the ordered open-string MIDI pitches.
+    pub tuner_offsets: std::collections::BTreeMap<String, Vec<f32>>,
+    /// Independent reference-tone corrections by tuning and MIDI note.
+    pub tuner_references: std::collections::BTreeMap<String, f32>,
     /// How each kind of modelled string sounds (the Sound chain window's strings).
     pub string_sounds: StringSounds,
     /// Chains (with their string sound) saved under a name, by the Sound chain window.
@@ -576,6 +580,8 @@ impl Default for Settings {
             output_device: None,
             output_device_name: None,
             audio_input: crate::AudioInputSettings::default(),
+            tuner_offsets: Default::default(),
+            tuner_references: Default::default(),
             string_sounds: StringSounds::default(),
             string_chains: crate::chain_settings::StringChains::default(),
             reverb_bus: ReverbBus::default(),
@@ -714,6 +720,13 @@ impl Settings {
     /// no nonsense window rectangles.
     pub fn sanitize(&mut self) {
         self.audio_input.sanitize();
+        self.tuner_references
+            .retain(|key, cents| key.len() <= 36 && (-50.0..=50.0).contains(&*cents));
+        self.tuner_offsets.retain(|key, values| {
+            key.len() <= 32
+                && (1..=8).contains(&values.len())
+                && values.iter().all(|v| (-50.0..=50.0).contains(v))
+        });
         // An id this build does not know, or a font it does not bundle (the browser's build
         // has Bravura only), falls back to Bravura.
         self.music_font = gscore_layout::MusicFontChoice::from_id(&self.music_font)

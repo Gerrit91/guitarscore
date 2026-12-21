@@ -52,6 +52,13 @@ The initial in-tune tolerance is ±3 cents. The UI requires two estimates within
 one cent and holds the last clear pitch for up to 650 ms during gaps. A new
 confirmed pitch replaces it on the next refresh. Monitoring runs independently.
 
+**String offsets (2026-12-21).** The desktop Listen panel edits local cent
+offsets keyed by the ordered open-string pitches. Each numbered string has its
+own correction, including unisons. Subtract the correction from the measured
+deviation and multiply the reference frequency by `2^(cents/1200)`. Leave
+chromatic readings, score data and song playback unchanged. Direct note choices
+use a separate offset per tuning and MIDI note. Never add both corrections.
+
 **Dry monitoring (step 5, partial).** The tuner owns an optional monitor handle.
 A second reader starts at the live end of the capture ring, independent of the
 tuner's cursor. A worker opens a separate output stream at the input rate and

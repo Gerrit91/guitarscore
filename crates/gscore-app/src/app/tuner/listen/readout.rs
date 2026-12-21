@@ -51,7 +51,7 @@ impl Readout {
 }
 
 fn distance(a: Reading, b: Reading) -> f32 {
-    (super::offset(a, Some(b.note)) - b.cents).abs()
+    super::offset(a, Some((b.note, b.cents))).abs()
 }
 
 // Require two nearby estimates. A stray octave or a missing frame shouldn't

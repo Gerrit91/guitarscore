@@ -68,7 +68,9 @@ fn a_fixed_string_keeps_the_offset_when_the_nearest_note_changes() {
         cents: -25.0,
     };
     assert_eq!(offset(reading, None), -25.0);
-    assert_eq!(offset(reading, Some(40)), 75.0);
+    assert_eq!(offset(reading, Some((40, 0.0))), 75.0);
+    assert_eq!(offset(reading, Some((40, 2.5))), 72.5);
+    assert_eq!(offset(reading, Some((41, -25.0))), 0.0);
 }
 
 fn snapshot(name: &str, reading: Option<Reading>) {
@@ -82,7 +84,7 @@ fn snapshot(name: &str, reading: Option<Reading>) {
     let mut harness = egui_kittest::Harness::builder()
         .with_size(vec2(396.0, 174.0))
         .wgpu()
-        .build_ui(|ui| display(ui, Some(meter), Some(40), true));
+        .build_ui(|ui| display(ui, Some(meter), Some((40, 0.0)), true));
     harness.run();
     harness.snapshot(name);
 }

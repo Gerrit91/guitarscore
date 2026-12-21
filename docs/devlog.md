@@ -11728,3 +11728,11 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
 - Release engine check passed at 388.600 ms per second, 347 µs for capture
   and 57–742 µs per detector window. `cargo xtask bench` stopped at modelled
   strings (297.583 ms against 250 ms).
+
+## 2026-12-21 — Tuner string offsets
+
+- Added a collapsed editor for local offsets per tuning. Numbered targets and
+  their reference tones share the correction. The note picker has independent
+  offsets by tuning and MIDI note. Chromatic remains unchanged.
+- Reviewed the expanded and collapsed panel offscreen. Tested decimal input,
+  switching modes, reset, settings round trip, meter arithmetic and reference A.

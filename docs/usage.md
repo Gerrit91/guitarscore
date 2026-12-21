@@ -75,6 +75,19 @@ to 50 cents sharp. The number shows the full difference and the tuner marks note
 within three cents as in tune. The display briefly holds the last clear pitch
 as a string fades. A new string can replace it immediately.
 
+For a compensated fretboard, expand **String offsets** in **Listen**. Click a value
+to type cents or drag it in tenths of a cent (−50 to +50). Then select a numbered
+string. For example, −2.5 makes the meter center 2.5 cents below the usual pitch
+and lowers that string’s reference tone by the same amount. **Chromatic** stays
+in equal temperament. GuitarScore remembers offsets locally
+for every track with the same open-string tuning. **Reset offsets** clears that
+tuning. This leaves the score and song playback unchanged.
+
+In **Play a tone**, choose a note from the picker to adjust its reference tone
+independently. The cent control follows your selection. With a numbered string
+selected it edits that string’s offset instead. **Reset** clears only the selected
+note or string. Both use the A4 setting as their starting point.
+
 If the level stays at **Silence**, check the system microphone mute, input gain
 and selected channel. A speaker or HDMI monitor source carries playback audio.
 Choose a microphone or instrument input instead. **Audio I/O…** closes the tuner
