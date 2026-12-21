@@ -506,9 +506,16 @@ fn run_headless(browser: &std::ffi::OsString, out: &Path, port: u16) -> TaskResu
     browser.screenshot(&out.join("smoke-settings-page.png"))?;
     page_checks::close_settings(&mut browser)?;
     println!("web: the settings page preview has ink ({ink})");
-    let tone = page_checks::tuner_plays_a_reference_tone(&mut browser)
+    let tone = page_checks::tuner_plays_a_reference_tone(&mut browser, out)
         .map_err(|e| format!("the browser's tuner: {e}{}", console_log(browser.events())))?;
     println!("web: the tuner played a reference tone ({tone})");
+    let heard = page_checks::tuner_listens_to_a_microphone(&mut browser, out).map_err(|e| {
+        format!(
+            "the browser tuner's microphone: {e}{}",
+            console_log(browser.events())
+        )
+    })?;
+    println!("web: the tuner read a fake microphone and explained a refusal ({heard})");
     page_checks::crash_screen_offers_the_copies(&mut browser).map_err(|e| {
         format!(
             "the browser's crash screen: {e}{}",

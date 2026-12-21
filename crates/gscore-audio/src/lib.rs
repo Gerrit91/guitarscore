@@ -72,6 +72,9 @@ pub use recording::{decode_recording, decode_recording_bytes};
 mod synth;
 #[cfg(not(target_arch = "wasm32"))]
 pub use output_device::{InputDevice, OutputDevice, input_devices, output_devices};
+pub mod input_reading;
+#[cfg(target_arch = "wasm32")]
+mod microphone_web;
 pub mod pitch_detector;
 #[cfg(not(target_arch = "wasm32"))]
 mod synth_player;
@@ -84,6 +87,8 @@ pub mod tuner;
 pub mod tuner_input;
 #[cfg(target_arch = "wasm32")]
 mod tuner_web;
+#[cfg(target_arch = "wasm32")]
+pub use microphone_web::Microphone;
 mod wav;
 
 pub use chains::{

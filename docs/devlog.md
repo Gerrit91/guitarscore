@@ -11821,3 +11821,18 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
 - CI and web smoke passed. Separate release runs after CI missed both budgets
   per second of audio (modelled strings 416.566 ms vs 250 ms, whole engine
   537.951 ms vs 500 ms). Capture took 428 µs. These are not live latency tests.
+
+## 2026-12-21 — Browser tuner listens through the microphone (M28 step 6)
+
+- `gscore_audio::Microphone` (wasm): `getUserMedia` with the browser's voice
+  processing off into an `AnalyserNode`; the UI thread runs the shared pitch detector
+  on its newest window about every 32 ms. `Meter`/`Stopped` moved to `input_reading`.
+- The tuner's Listen page works in the browser behind **Use microphone**; no input
+  choice, no monitor switch. Refusal waits for Retry; a lost microphone is asked for
+  again every two seconds. Closing the tuner stops the microphone.
+- Smoke test: a refusing `getUserMedia` shows the reason; an oscillator at 110 Hz
+  reads A2 (−0.00 cents), asked for without voice processing. The tone check's Play
+  button moved down with the new Play a tone | Listen row.
+- `engine_bench` times the monitor (one second through a five-block chain and a
+  reverb send: 38.9 ms). The Settings level test reconnects a lost input as the tuner
+  does. Browser monitoring is not needed for now (maintainer).

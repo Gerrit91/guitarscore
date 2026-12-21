@@ -409,11 +409,16 @@ pub(super) fn close_settings(browser: &mut Browser) -> Result<(), String> {
 /// Opens the tuner (its toolbar button), plays the reference tone, checks it is A4 within a
 /// cent in the page's AudioContext ([`AUDIO_PROBE`] records the oscillator), stops it (the
 /// oscillator must stop), and closes the window.
-pub(super) fn tuner_plays_a_reference_tone(browser: &mut Browser) -> Result<String, String> {
+pub(super) fn tuner_plays_a_reference_tone(
+    browser: &mut Browser,
+    out: &std::path::Path,
+) -> Result<String, String> {
     click(browser, 1180, 52)?;
     std::thread::sleep(Duration::from_millis(700));
-    // The bottom row follows the reference offset and string controls.
-    let button_y = 576;
+    browser.screenshot(&out.join("smoke-tuner-tone.png"))?;
+    // The bottom row follows the Play a tone | Listen row, the reference offset and the
+    // string controls.
+    let button_y = 616;
     click(browser, 679, button_y)?;
     let check = "new Promise((resolve) => { const started = Date.now(); \
          const poll = () => { const probe = globalThis.smokeAudio; \
@@ -445,6 +450,74 @@ pub(super) fn tuner_plays_a_reference_tone(browser: &mut Browser) -> Result<Stri
     std::thread::sleep(Duration::from_millis(300));
     Ok(result)
 }
+
+/// A `getUserMedia` that refuses, as a browser does when the user blocks the microphone.
+const REFUSING_MICROPHONE: &str = "(() => { navigator.mediaDevices.getUserMedia = () => \
+    Promise.reject(new DOMException('blocked', 'NotAllowedError')); return 'ok'; })()";
+
+/// A `getUserMedia` whose stream is an oscillator at 110 Hz (A2, the open fifth string),
+/// recording the constraints it was asked with.
+const OSCILLATOR_MICROPHONE: &str = "(() => { navigator.mediaDevices.getUserMedia = \
+    async (constraints) => { globalThis.smokeMicrophone = { constraints }; \
+      const context = new AudioContext(); const oscillator = context.createOscillator(); \
+      oscillator.frequency.value = 110; const sink = context.createMediaStreamDestination(); \
+      oscillator.connect(sink); oscillator.start(); await context.resume(); \
+      return sink.stream; }; return 'ok'; })()";
+
+/// Opens the tuner, switches to Listen and clicks Use microphone with a refusing
+/// microphone: the reason must be the refusal. Then, with an oscillator for a microphone,
+/// Retry must read A2 within a few cents, asked for without the browser's voice
+/// processing. Closes the window (Escape).
+pub(super) fn tuner_listens_to_a_microphone(
+    browser: &mut Browser,
+    out: &std::path::Path,
+) -> Result<String, String> {
+    browser.eval(REFUSING_MICROPHONE)?;
+    click(browser, 1180, 52)?;
+    std::thread::sleep(Duration::from_millis(700));
+    click(browser, LISTEN.0, LISTEN.1)?;
+    std::thread::sleep(Duration::from_millis(500));
+    browser.screenshot(&out.join("smoke-tuner-listen.png"))?;
+    click(browser, USE_MICROPHONE.0, USE_MICROPHONE.1)?;
+    let refused = "new Promise((resolve) => { const started = Date.now(); \
+         const poll = () => { const problem = globalThis.guitarscoreTunerProblem; \
+         if (problem) return resolve(problem.includes('refused') ? 'ok' : 'said: ' + problem); \
+         if (Date.now() - started > 5000) return resolve('no reason was given'); \
+         setTimeout(poll, 100); }; poll(); })";
+    let result = browser.eval(refused)?;
+    browser.screenshot(&out.join("smoke-tuner-refused.png"))?;
+    if result != "ok" {
+        return Err(format!("a refused microphone: {result}"));
+    }
+    browser.eval(OSCILLATOR_MICROPHONE)?;
+    click(browser, RETRY.0, RETRY.1)?;
+    let heard = "new Promise((resolve) => { const started = Date.now(); \
+         const poll = () => { const reading = globalThis.guitarscoreTunerReading; \
+         if (reading && reading.note === 45 && Math.abs(reading.cents) < 5) { \
+           const audio = globalThis.smokeMicrophone?.constraints?.audio ?? {}; \
+           if (audio.echoCancellation !== false || audio.noiseSuppression !== false || \
+               audio.autoGainControl !== false) \
+             return resolve('asked with voice processing: ' + JSON.stringify(audio)); \
+           return resolve('ok, A2 ' + reading.cents.toFixed(2) + ' cents, ' + \
+             reading.frequency.toFixed(2) + ' Hz'); } \
+         if (Date.now() - started > 10000) \
+           return resolve('no A2: ' + JSON.stringify(reading) + ' problem: ' + \
+             globalThis.guitarscoreTunerProblem); \
+         setTimeout(poll, 100); }; poll(); })";
+    let result = browser.eval(heard)?;
+    browser.screenshot(&out.join("smoke-tuner-heard.png"))?;
+    close_settings(browser)?;
+    if result.starts_with("ok") {
+        Ok(result)
+    } else {
+        Err(result)
+    }
+}
+
+/// The tuner's Listen tab, Use microphone and Retry buttons in the smoke test's window.
+const LISTEN: (i32, i32) = (568, 230);
+const USE_MICROPHONE: (i32, i32) = (509, 310);
+const RETRY: (i32, i32) = (750, 590);
 
 /// Dispatches a left click at the page point `(x, y)` on the editor's canvas.
 fn click(browser: &mut Browser, x: i32, y: i32) -> Result<(), String> {

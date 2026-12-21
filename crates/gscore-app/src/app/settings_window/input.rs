@@ -1,5 +1,6 @@
 //! Desktop audio input preferences. Discovery never starts capture.
 
+use super::super::live_input::RECONNECT_EVERY;
 use super::{Scan, Ui};
 use crate::AudioInputSettings;
 use egui::{ComboBox, DragValue, RichText};
@@ -12,6 +13,9 @@ pub(super) struct InputPicker {
     devices: Scan<InputDevice>,
     next_scan: f64,
     test: Option<gscore_audio::tuner_input::Listener>,
+    /// The test's input went away: when, and why. It is opened again every two seconds,
+    /// as the tuner's is, until Stop test.
+    waiting: Option<(f64, String)>,
     error: Option<String>,
     peak: Option<f32>,
     shown_buffer: Option<(u32, u32, f64)>,
@@ -26,6 +30,7 @@ impl Default for InputPicker {
             }),
             next_scan: 0.0,
             test: None,
+            waiting: None,
             error: None,
             peak: None,
             shown_buffer: None,
@@ -38,8 +43,14 @@ impl InputPicker {
     pub(super) fn stop(&mut self) {
         self.shown_buffer = None;
         self.test = None;
+        self.waiting = None;
         self.peak = None;
         self.error = None;
+    }
+
+    /// Whether the test runs (or waits for its input to come back).
+    fn testing(&self) -> bool {
+        self.test.is_some() || self.waiting.is_some()
     }
 
     // Keep an actual callback size visible long enough to read, even when it varies.
@@ -74,19 +85,45 @@ impl InputPicker {
     }
 
     fn test_level(&mut self, ui: &mut Ui, input: &AudioInputSettings, output_rate: Option<u32>) {
+        let now = ui.input(|i| i.time);
+        if self.test.is_none()
+            && let Some((since, _)) = &self.waiting
+        {
+            if now - since >= RECONNECT_EVERY {
+                match input.listen(output_rate) {
+                    // The message stays until the input delivers again.
+                    Ok(test) => self.test = Some(test),
+                    Err(error) => {
+                        self.waiting = None;
+                        self.error = Some(error);
+                    }
+                }
+            } else {
+                ui.ctx().request_repaint_after_secs(RECONNECT_EVERY as f32);
+            }
+        }
         if let Some(test) = &self.test {
             ui.ctx().request_repaint_after_secs(0.033);
             match test.poll() {
-                Ok(Some(meter)) => self.peak = Some(meter.peak),
+                Ok(Some(meter)) => {
+                    self.waiting = None;
+                    self.peak = Some(meter.peak);
+                }
                 Ok(None) => {}
                 Err(stopped) => {
-                    self.stop();
-                    self.error = Some(stopped.message);
+                    self.test = None;
+                    self.peak = None;
+                    if stopped.lost {
+                        self.waiting = Some((now, stopped.message));
+                    } else {
+                        self.waiting = None;
+                        self.error = Some(stopped.message);
+                    }
                 }
             }
         }
         ui.horizontal(|ui| {
-            let label = if self.test.is_some() {
+            let label = if self.testing() {
                 "Stop test"
             } else {
                 "Test input"
@@ -95,7 +132,7 @@ impl InputPicker {
                 .add_enabled(input.device.is_some(), egui::Button::new(label))
                 .clicked()
             {
-                let running = self.test.is_some();
+                let running = self.testing();
                 self.stop();
                 if !running {
                     match input.listen(output_rate) {
@@ -109,6 +146,11 @@ impl InputPicker {
         });
         if let Some(error) = &self.error {
             ui.colored_label(ui.visuals().error_fg_color, error);
+        } else if let Some((_, why)) = &self.waiting {
+            ui.colored_label(
+                ui.visuals().warn_fg_color,
+                format!("{why} The test resumes when it is back."),
+            );
         } else if self.peak == Some(0.0) {
             ui.label("If the level stays silent, check the system microphone mute and input gain.");
         }
@@ -377,8 +419,50 @@ fn device_picker(ui: &mut Ui, input: &mut AudioInputSettings, devices: &mut Scan
 
 #[cfg(test)]
 mod tests {
-    use super::{MonitorLatency, frames_text, latency_text, rate_text};
+    use super::{InputPicker, MonitorLatency, frames_text, latency_text, rate_text};
     use std::time::Duration;
+
+    #[test]
+    fn a_level_test_whose_input_goes_away_waits_for_it_and_tries_again() {
+        let input = crate::AudioInputSettings {
+            device: Some("alsa:gscore-no-such-device".into()),
+            ..crate::AudioInputSettings::default()
+        };
+        let mut picker = InputPicker {
+            test: Some(input.listen(None).unwrap()),
+            ..InputPicker::default()
+        };
+        let ctx = egui::Context::default();
+        let frame = |picker: &mut InputPicker, time: f64| {
+            let mut raw = egui::RawInput::default();
+            raw.time = Some(time);
+            let mut output = ctx.run_ui(raw, |ui| picker.test_level(ui, &input, None));
+            output.textures_delta.clear();
+        };
+        let started = std::time::Instant::now();
+        let mut time = 0.0;
+        while picker.waiting.is_none() {
+            assert!(started.elapsed() < Duration::from_secs(20), "never lost");
+            assert!(picker.error.is_none(), "{:?}", picker.error);
+            time += 0.01;
+            frame(&mut picker, time);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(
+            picker.test.is_none() && picker.testing(),
+            "still a test, waiting"
+        );
+        frame(&mut picker, time + 1.0);
+        assert!(picker.test.is_none(), "not before two seconds");
+        frame(&mut picker, time + 2.0);
+        assert!(picker.test.is_some(), "opened again");
+        assert!(
+            picker.waiting.is_some(),
+            "the reason stays until it delivers"
+        );
+        picker.stop();
+        assert!(!picker.testing());
+    }
 
     #[test]
     fn automatic_choices_read_as_the_rate_and_buffer_in_use() {

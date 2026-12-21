@@ -13,7 +13,6 @@ use super::GuitarScoreApp;
 use super::shape_editor::Outcome;
 use super::style;
 
-#[cfg(not(target_arch = "wasm32"))]
 mod listen;
 mod offsets;
 
@@ -135,7 +134,6 @@ pub(super) struct TunerState {
     string: Option<u8>,
     /// The tone it plays.
     tone: Tone,
-    #[cfg(not(target_arch = "wasm32"))]
     listen: Option<listen::Listening>,
 }
 
@@ -147,8 +145,9 @@ impl Default for TunerState {
             note: CONCERT_A_NOTE,
             string: None,
             tone: Tone::default(),
-            #[cfg(not(target_arch = "wasm32"))]
-            listen: Some(listen::Listening::default()),
+            // A browser asks for the microphone only after Use microphone: it opens on
+            // the tone until then ([`GuitarScoreApp::open_tuner`]).
+            listen: (!cfg!(target_arch = "wasm32")).then(listen::Listening::default),
         }
     }
 }
@@ -176,7 +175,13 @@ impl GuitarScoreApp {
     /// Opens the tuner window (or brings it up again).
     pub(super) fn open_tuner(&mut self) {
         if self.tuner.is_none() {
-            self.tuner = Some(TunerState::default());
+            #[cfg_attr(not(target_arch = "wasm32"), allow(unused_mut))]
+            let mut tuner = TunerState::default();
+            #[cfg(target_arch = "wasm32")]
+            if self.live_input.allowed() {
+                tuner.listen = Some(listen::Listening::default());
+            }
+            self.tuner = Some(tuner);
         }
     }
 
@@ -191,14 +196,12 @@ impl GuitarScoreApp {
     pub(super) fn show_tuner(&mut self, ctx: &egui::Context) {
         // The practice view shows the tuner as a page in its drawer, not as a window.
         if self.practice.shown {
-            #[cfg(not(target_arch = "wasm32"))]
             if let Some(tuner) = &mut self.tuner {
                 tuner.listen = None;
             }
             return;
         }
         let strings = self.shown_open_strings();
-        #[cfg(not(target_arch = "wasm32"))]
         let capo = self.shown_capo();
         let Some(mut tuner) = self.tuner.take() else {
             return;
@@ -229,7 +232,6 @@ impl GuitarScoreApp {
                     .inner_margin(Margin::symmetric(side, 12))
                     .show(ui, |ui| {
                         ui.set_width(width);
-                        #[cfg(not(target_arch = "wasm32"))]
                         {
                             ui.horizontal(|ui| {
                                 if ui
@@ -479,7 +481,6 @@ impl GuitarScoreApp {
     }
 
     /// The shown track's capo fret (0 without one).
-    #[cfg(not(target_arch = "wasm32"))]
     fn shown_capo(&self) -> u8 {
         self.tabs
             .get(self.active)

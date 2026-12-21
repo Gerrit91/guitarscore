@@ -65,8 +65,8 @@ the strings (below the lowest open string, above the highest fret) stops that ed
 with the reason in the window. **Only the sound** does what the toolbar's fork does: the song
 plays higher or lower while everything written stays as it is.
 
-Open **Tools → Tuner** to play a reference tone or, in the desktop window, tune
-from an audio input. Choose the device in **Settings → Audio I/O → Audio & MIDI input**.
+Open **Tools → Tuner** to play a reference tone or tune from an audio input (in a
+browser: the microphone, see below). Choose the device in **Settings → Audio I/O → Audio & MIDI input**.
 The desktop tuner starts listening to that input when you open it or select **Listen**.
 Grant microphone access if prompted. Play one string at a time. **Chromatic** follows
 the nearest note. Select a numbered string to keep its open pitch as the target even
@@ -132,7 +132,12 @@ monitored track while tuning. With no monitored track nothing is heard.
 The input and output must support a common sample rate. The monitor mutes itself
 after sustained loud input; click the loudspeaker again after checking the input
 gain and output routing. Which track is monitored is not saved. No audio is saved.
-The browser and practice drawer offer reference tones only.
+In a browser the tuner's **Listen** page listens through your microphone: click **Use
+microphone** and allow it when the browser asks (the page must be on https). The
+browser's voice processing is switched off, so the pitch and level are the
+instrument's own. The microphone stays on only while the tuner listens; there is no
+input choice (the browser's default microphone) and no monitoring. The practice
+drawer's tuner offers reference tones only.
 The tuning dialog (Track panel → Tuning) also has a play button beside each string.
 
 Change any key in Settings → Editor; the changes are kept in the settings (`config.toml`).

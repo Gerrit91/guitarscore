@@ -186,9 +186,64 @@ fn detector_bench() {
     }
 }
 
+/// The live input monitor (M28): one second of a guitar's input through a full chain
+/// (drive, amp, cabinet, delay, reverb) and a reverb send, in the monitor's 64-frame
+/// blocks at 48 kHz, as its output callback renders it.
+fn monitor_bench() {
+    use gscore_audio::tuner_input::{MonitorSend, MonitorSettings, TestRig};
+    use std::hint::black_box;
+    const CHUNK: usize = 64 * 64;
+    let mut rig = TestRig::new(MonitorSettings::default()).unwrap();
+    let spec = ChainSpec {
+        blocks: [
+            Some(BlockKind::Drive),
+            Some(BlockKind::Amp),
+            Some(BlockKind::Impulse(built_in_cabinet())),
+            Some(BlockKind::Delay),
+            Some(BlockKind::Reverb),
+        ],
+    };
+    rig.set_chain(&spec, &ChainKnobs::default());
+    rig.set_bus(
+        MonitorSend {
+            bus: Bus::Reverb,
+            amount: 80,
+            level: 100,
+            muted: false,
+            block: Default::default(),
+        },
+        ChainSpec {
+            blocks: [Some(BlockKind::Reverb), None, None, None, None],
+        },
+    );
+    let input: Vec<f32> = (0..CHUNK)
+        .map(|i| 0.3 * (std::f32::consts::TAU * 110.0 * i as f32 / 48_000.0).sin())
+        .collect();
+    // Takes the chain and the bus before the clock starts.
+    rig.push(&input);
+    rig.render(CHUNK);
+    let mut times: Vec<Duration> = (0..RUNS)
+        .map(|_| {
+            let start = Instant::now();
+            for _ in 0..48_000 / CHUNK + 1 {
+                rig.push(black_box(&input));
+                black_box(rig.render(CHUNK));
+            }
+            start.elapsed()
+        })
+        .collect();
+    rig.free_retired();
+    times.sort();
+    println!(
+        "Monitor (one second of input, drive/amp/cab/delay/reverb + reverb send): {:.3} ms",
+        times[RUNS / 2].as_secs_f64() * 1000.0
+    );
+}
+
 fn main() {
     capture_bench();
     detector_bench();
+    monitor_bench();
     let check = std::env::args().any(|arg| arg == "--check");
     let bank = SoundBank::read(&mut sine_soundfont("Test Sine").as_slice()).expect("the font");
     let song = song();

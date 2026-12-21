@@ -9,7 +9,33 @@ tuner shows a level, note, frequency and cents and offers dry monitoring.
 A lost input (unplugged, busy, silent) is reopened every two seconds and capo targets
 are optional (2026-12-21). Monitoring through a track's sound chain (step 5) is built
 on branch `m28-monitor-chain`: grid loudspeaker, Mixer Input strip, tuner passthrough.
-Real-device checks and browser capture remain.
+Monitoring is merged into main (93f5333e). On branch `m28-browser-tuner`: the browser
+tuner listens through the microphone (step 6), the monitor has a bench entry, and the
+Settings level test reconnects like the tuner. Browser monitoring (step 7) is not needed
+for now (maintainer, 2026-12-21). Real-device checks remain.
+
+**Browser tuner (step 6, 2026-12-21).** `gscore_audio::Microphone` asks `getUserMedia`
+for the default microphone with echo cancellation, noise suppression and automatic gain
+off, and feeds an `AnalyserNode` (not connected to the output) in its own
+`AudioContext`. The UI thread reads the newest window about every 32 ms and runs the
+same `pitch_detector::track` as the desktop worker; `Meter` and `Stopped` live in the
+shared `input_reading` module. The app's `live_input_web.rs` stands in for the
+desktop's live input: the tuner opens on Play a tone until **Use microphone** is
+clicked (never a prompt by itself), then listens; closing the tuner stops the tracks.
+A refusal (`NotAllowedError`) waits for Retry; a missing or busy microphone and an
+ended track are lost and asked for again every two seconds. The smoke test stubs
+`getUserMedia` with a refusal, then with a 110 Hz oscillator, and reads A2 through
+`globalThis.guitarscoreTunerReading` and the reason through
+`globalThis.guitarscoreTunerProblem`. The practice drawer's tuner page stays tone only.
+
+**Bench (step 8).** `engine_bench` times the monitor: one second of input through
+drive, amp, cabinet, delay and reverb plus a reverb send, 38.9 ms on the maintainer's
+machine (2026-12-21), beside the capture ring and the detector.
+
+**Loopback latency.** `virtual_monitor_round_trip` (opt-in, an isolated Pulse server
+with two null sinks) checks the monitor is heard. A measured round trip (a click out,
+captured back) needs a loopback cable or a scripted virtual pair and sample-accurate
+timing across two streams; not built.
 
 **Design:** `gscore-audio` owns host discovery and returns names and IDs to
 `gscore-cli`. Both directions share host selection and ALSA filtering, with cpal
