@@ -1045,6 +1045,24 @@ fn tuner_offsets_follow_the_string_across_modes_and_reset() {
 }
 
 #[test]
+fn collapsing_string_offsets_restores_the_tuner_height() {
+    let mut harness = app_with(Some(testdata("basic/steel_guitar_dadgad.gp")));
+    harness.get_by_label("Tuner").click();
+    harness.run();
+    // Measure relative to the header because the window can move to fit the screen.
+    let height = |h: &Harness<'_, GuitarScoreApp>| {
+        h.get_by_label("Close").rect().top() - h.get_by_label("Listen").rect().top()
+    };
+    let initial = height(&harness);
+    harness.get_by_label("String offsets").click();
+    harness.run();
+    assert!(height(&harness) > initial);
+    harness.get_by_label("String offsets").click();
+    harness.run();
+    assert_eq!(height(&harness), initial);
+}
+
+#[test]
 fn tuner_listening_offers_the_track_strings_and_input_settings() {
     let mut harness = app_with(Some(testdata("basic/steel_guitar_dadgad.gp")));
     harness.get_by_label("Tuner").click();

@@ -11741,3 +11741,8 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
 
 - Restored standard vertical padding on Chromatic, string buttons, Audio I/O
   and Reset offsets. Reviewed both tabs offscreen with and without a string offset.
+
+## 2026-12-21 — Tuner height after collapsing string offsets
+
+- Sized the Close and Retry row to its controls. An expand-collapse regression
+  test and offscreen render confirm the tuner returns to its original height.

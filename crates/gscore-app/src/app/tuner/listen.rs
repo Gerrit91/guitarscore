@@ -196,13 +196,18 @@ impl Listening {
         }
         ui.separator();
         let mut close = false;
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            close = ui.button("Close").clicked();
-            if !active && input.device.is_some() && ui.button("Retry").clicked() {
-                ui.ctx().request_repaint();
-                self.start(input, output_rate);
-            }
-        });
+        // A full-height footer would retain the space of the expanded offsets.
+        ui.allocate_ui_with_layout(
+            vec2(ui.available_width(), ui.spacing().interact_size.y),
+            Layout::right_to_left(Align::Center),
+            |ui| {
+                close = ui.button("Close").clicked();
+                if !active && input.device.is_some() && ui.button("Retry").clicked() {
+                    ui.ctx().request_repaint();
+                    self.start(input, output_rate);
+                }
+            },
+        );
         close
     }
 }
