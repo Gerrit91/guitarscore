@@ -17,6 +17,8 @@ use super::tab::TabId;
 use crate::AudioInputSettings;
 use crate::chain_settings::ChainSetting;
 
+mod latency;
+
 /// Seconds between attempts to open a lost input again.
 pub(super) const RECONNECT_EVERY: f64 = 2.0;
 
@@ -37,6 +39,7 @@ pub(super) struct LiveInput {
     /// The monitored track and the tab whose song it is in.
     monitored: Option<(TabId, usize)>,
     monitor: Option<Monitor>,
+    latency: latency::Readout,
     /// The chain the monitor was given last.
     sent: Option<ChainSetting>,
     /// Why monitoring stopped by itself (loud input, output failed).
@@ -67,6 +70,7 @@ pub(super) enum InputState {
 
 impl LiveInput {
     fn close(&mut self) {
+        self.latency = latency::Readout::default();
         self.monitor = None;
         self.sent = None;
         self.session = None;
@@ -148,7 +152,8 @@ impl LiveInput {
 
     /// The monitor's latency, once it plays.
     pub(super) fn latency(&self) -> Option<MonitorLatency> {
-        self.monitor.as_ref().and_then(Monitor::latency)
+        self.monitor.as_ref()?;
+        self.latency.shown
     }
 }
 
@@ -230,6 +235,9 @@ impl GuitarScoreApp {
             }
         }
         self.keep_monitor(&input);
+        let live = &mut self.live_input;
+        live.latency
+            .update(now, live.monitor.as_ref().and_then(Monitor::latency));
     }
 
     /// Starts, feeds or stops the monitor for the monitored track.

@@ -526,6 +526,7 @@ impl GuitarScoreApp {
                 &mut window.inputs,
                 rate,
                 live,
+                self.live_input.latency(),
             ) {
                 self.save_settings();
             }

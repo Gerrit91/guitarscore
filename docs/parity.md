@@ -12,7 +12,7 @@ and shares one arrow across strings bent alike. See `docs/gaps.md` for limits.
 
 Audio input (M28, 2026-12-21) has device discovery with `gscore-cli audio-inputs`,
 desktop setup and testing in Audio I/O → Audio & MIDI input and a desktop tuner with
-automatic listening, a moving pitch indicator, a level meter, optional track monitoring,
+automatic listening, a moving pitch indicator, a level meter, optional track monitoring with latency estimates,
 chromatic or open-string targets, cent offsets for strings and reference tones,
 and adjustable A4. Browser and
 practice drawer tuning still use reference tones only.

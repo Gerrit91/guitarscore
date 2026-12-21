@@ -114,7 +114,7 @@ headphones with a microphone; **Input settings…** there opens the input page, 
 The Mixer's **Input** strip (after the metronome) has the input's meter, a trim
 before the chain (−24 to +24 dB), the monitor's level, the latency and a mute.
 Muting the input closes it: the tuner and the monitor hear nothing. Direct
-monitoring on an audio interface has no latency at all.
+monitoring on an audio interface bypasses the software chain.
 
 The tuner sits in front of the sound chains. Its **Mute monitor** is on each time
 it opens, so tuning is not heard through the chain; switch it off to hear the
@@ -156,10 +156,12 @@ channels**. For a multichannel interface you can select the channel your instrum
 uses. **Test input** measures the level without playback. Leaving the input page
 or changing the configuration ends the test. You can save the sample rate, buffer
 size, reference A and monitor level. The tuner uses the chosen A4 for listening
-and playing a tone. Changing preferences does not start a stream. Beside **Match
-output** and **Automatic**, "now …" shows the rate and the buffer (frames per callback
-and milliseconds) the input really uses while it is open: during Test input, in the
-tuner or while monitoring.
+and playing a tone. Changing preferences does not start a stream. **Buffer size**
+shows the duration of one requested input buffer when the rate is known. While
+the input is open, “now” shows the actual frames per callback and their duration.
+The output uses a separate buffer. **Monitor latency** estimates the total delay
+while monitoring a track, with a breakdown for input, plugins, and buffering
+plus output. The estimate depends on driver timestamps and can miss hardware delay.
 The MIDI input controls below them work independently.
 
 ### Modelled guitars and basses

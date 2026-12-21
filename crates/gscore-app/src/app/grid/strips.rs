@@ -1289,8 +1289,8 @@ fn input_strip(
     );
     let tip = match input.latency {
         Some(latency) => format!(
-            "From the input to the speaker: {:.1} ms\nInput device {:.1} ms, plugins {:.1} ms, \
-             the rest buffering and output.\nDirect monitoring on the interface has none.",
+            "Estimated monitor latency: {:.1} ms\nInput device {:.1} ms, plugins {:.1} ms, \
+             the rest buffering and output.\nOnly active external plugins report chain delay. Built-in effects can change the attack.",
             latency.total_ms, latency.input_ms, latency.plugins_ms
         ),
         None => "Shown while a track is monitored".to_owned(),

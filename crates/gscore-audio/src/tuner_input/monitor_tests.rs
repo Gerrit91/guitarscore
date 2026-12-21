@@ -82,6 +82,41 @@ fn the_chain_shapes_the_sound_and_a_new_one_replaces_it_off_the_audio_thread() {
 }
 
 #[test]
+fn removing_a_plugin_clears_its_delay_even_if_an_amp_remains() {
+    use gscore_guitar::{BlockKind, External, ExternalBlock, ExternalSource};
+
+    struct Plugin;
+    impl ExternalBlock for Plugin {
+        fn process(&mut self, _: &mut [f32], _: &mut [f32]) {}
+        fn reset(&mut self) {}
+        fn latency(&self) -> u32 {
+            96
+        }
+    }
+    impl ExternalSource for Plugin {
+        fn key(&self) -> &str {
+            "test-latency"
+        }
+        fn instance(&self, _: u32) -> Option<Box<dyn ExternalBlock>> {
+            Some(Box::new(Plugin))
+        }
+    }
+
+    let mut rig = rig(MonitorSettings::default());
+    let mut spec = ChainSpec::default();
+    spec.blocks[0] = Some(BlockKind::Amp);
+    spec.blocks[1] = Some(BlockKind::External(External(Arc::new(Plugin))));
+    for expected in [96, 0] {
+        let chain = prepare_chain(&spec, &ChainKnobs::default(), 48_000);
+        rig.apply.send(Apply::Chain(chain)).unwrap();
+        rig.writer.push(&[0.0; BLOCK]).unwrap();
+        block(&mut rig);
+        assert_eq!(rig.engine.chain.as_deref().unwrap().latency(), expected);
+        spec.blocks[1] = None;
+    }
+}
+
+#[test]
 fn trim_raises_the_input_and_passthrough_off_silences_it_without_tripping_the_guard() {
     let mut rig = rig(MonitorSettings {
         trim_db: 6.0206,

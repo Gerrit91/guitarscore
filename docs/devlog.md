@@ -11792,3 +11792,12 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
   between readings over 125 ms and resets on a new scale or signal loss.
   The numeric readout keeps its 150 ms cadence. Tested with simulated pitches.
 - Restored microphone feedback advice in the tuner tooltip alongside track routing.
+
+## 2026-12-21 — Monitor latency in Audio I/O
+
+- Show one input buffer in milliseconds, the observed callback size even for
+  fixed requests, and estimated monitor latency split by stage. Checked the
+  32-frame setting at 48 kHz offscreen and tested the plugin calculation.
+- Average latency over half a second for Settings and Mixer and limit changes
+  to the observed buffer display to twice a second. Reset on stream loss.
+- Checked removal of a plugin reporting 96 frames while an amp remains.

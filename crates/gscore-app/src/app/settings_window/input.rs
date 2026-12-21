@@ -3,7 +3,7 @@
 use super::{Scan, Ui};
 use crate::AudioInputSettings;
 use egui::{ComboBox, DragValue, RichText};
-use gscore_audio::{InputDevice, SAMPLE_RATES, capture::MAX_CHANNELS};
+use gscore_audio::{InputDevice, SAMPLE_RATES, capture::MAX_CHANNELS, tuner_input::MonitorLatency};
 
 #[derive(Debug)]
 pub(super) struct InputPicker {
@@ -12,6 +12,7 @@ pub(super) struct InputPicker {
     test: Option<gscore_audio::tuner_input::Listener>,
     error: Option<String>,
     peak: Option<f32>,
+    shown_buffer: Option<(u32, u32, f64)>,
 }
 
 impl Default for InputPicker {
@@ -24,15 +25,33 @@ impl Default for InputPicker {
             test: None,
             error: None,
             peak: None,
+            shown_buffer: None,
         }
     }
 }
 
 impl InputPicker {
     pub(super) fn stop(&mut self) {
+        self.shown_buffer = None;
         self.test = None;
         self.peak = None;
         self.error = None;
+    }
+
+    // Keep an actual callback size visible long enough to read, even when it varies.
+    fn buffer(&mut self, now: f64, used: Option<(u32, Option<u32>)>) -> Option<String> {
+        let Some((rate, Some(frames))) = used else {
+            self.shown_buffer = None;
+            return None;
+        };
+        let shown = match self.shown_buffer {
+            Some((hz, n, until)) if hz == rate && now < until => n,
+            _ => {
+                self.shown_buffer = Some((rate, frames, now + 0.5));
+                frames
+            }
+        };
+        Some(frames_text(shown, Some(rate)))
     }
 
     fn show(&mut self, ui: &mut Ui, input: &mut AudioInputSettings) {
@@ -97,15 +116,25 @@ fn rate_text(rate: u32) -> String {
     format!("{} kHz", f64::from(rate) / 1000.0)
 }
 
-/// "480 frames · 10.0 ms".
-fn frames_text(frames: u32, rate: u32) -> String {
+fn frames_text(frames: u32, rate: Option<u32>) -> String {
+    let Some(rate) = rate.filter(|&hz| hz > 0) else {
+        return format!("{frames} frames");
+    };
+    let ms = f64::from(frames) * 1000.0 / f64::from(rate);
+    format!("{frames} frames · {ms:.2} ms")
+}
+
+fn latency_text(latency: MonitorLatency, rate: u32) -> String {
+    let total = latency.total().as_secs_f64() * 1000.0;
+    let input = latency.input.as_secs_f64() * 1000.0;
+    let plugins = f64::from(latency.chain_frames) * 1000.0 / f64::from(rate);
+    let rest = (total - input - plugins).max(0.0);
     format!(
-        "{frames} frames · {:.1} ms",
-        f64::from(frames) * 1000.0 / f64::from(rate.max(1))
+        "≈ {total:.1} ms  ·  Input {input:.1}  ·  Plugins {plugins:.1}  ·  Buffering and output {rest:.1}"
     )
 }
 
-/// What an automatic choice turned out to be, beside it: "now …" while the input is open.
+/// What the open input actually uses, which may differ from the request.
 fn in_use(ui: &mut Ui, now: Option<String>) {
     match now {
         Some(text) => {
@@ -127,6 +156,7 @@ pub(super) fn preferences(
     devices: &mut InputPicker,
     output_rate: Option<u32>,
     live: Option<(u32, Option<u32>)>,
+    latency: Option<MonitorLatency>,
 ) -> bool {
     let before = input.clone();
     ui.heading("Audio input");
@@ -186,8 +216,11 @@ pub(super) fn preferences(
                 }
             });
             ui.end_row();
-            ui.label("Buffer size");
+            ui.label("Buffer size").on_hover_text(
+                "Duration of one input buffer. The audio driver may use a different size. Monitoring also includes processing and output buffering.",
+            );
             ui.horizontal(|ui| {
+                let rate = input.sample_rate.or(used.map(|(rate, _)| rate)).or(output_rate);
                 choice(
                     ui,
                     "Input buffer size",
@@ -195,16 +228,22 @@ pub(super) fn preferences(
                     std::iter::once(None)
                         .chain([32, 64, 128, 256, 512, 1024, 2048, 4096, 8192].map(Some)),
                     |frames| {
-                        frames.map_or_else(|| "Automatic".to_owned(), |n| format!("{n} frames"))
+                        frames.map_or_else(|| "Automatic".to_owned(), |n| frames_text(n, rate))
                     },
                 );
-                if input.buffer_frames.is_none() {
-                    in_use(
-                        ui,
-                        used.and_then(|(rate, frames)| frames.map(|n| frames_text(n, rate))),
-                    );
+                if input.buffer_frames.is_none() || used.is_some() {
+                    in_use(ui, devices.buffer(ui.input(|i| i.time), used));
                 }
             });
+            ui.end_row();
+            ui.label("Monitor latency");
+            if let (Some(latency), Some((rate, _))) = (latency, live.filter(|(rate, _)| *rate > 0)) {
+                ui.label(latency_text(latency, rate)).on_hover_text(
+                    "Estimated from driver timestamps, queued audio and active external plugins. Built-in effects can change the attack without adding reported delay. Hardware may add further delay.",
+                );
+            } else {
+                ui.weak("Shown while monitoring a track");
+            }
             ui.end_row();
             ui.label("Reference A");
             let response = ui.add(
@@ -331,13 +370,30 @@ fn device_picker(ui: &mut Ui, input: &mut AudioInputSettings, devices: &mut Scan
 
 #[cfg(test)]
 mod tests {
-    use super::{frames_text, rate_text};
+    use super::{MonitorLatency, frames_text, latency_text, rate_text};
+    use std::time::Duration;
 
     #[test]
     fn automatic_choices_read_as_the_rate_and_buffer_in_use() {
         assert_eq!(rate_text(48_000), "48 kHz");
         assert_eq!(rate_text(44_100), "44.1 kHz");
-        assert_eq!(frames_text(480, 48_000), "480 frames · 10.0 ms");
-        assert_eq!(frames_text(256, 0), "256 frames · 256000.0 ms");
+        assert_eq!(frames_text(480, Some(48_000)), "480 frames · 10.00 ms");
+        assert_eq!(frames_text(32, Some(48_000)), "32 frames · 0.67 ms");
+        assert_eq!(frames_text(32, Some(44_100)), "32 frames · 0.73 ms");
+        assert_eq!(frames_text(256, Some(0)), "256 frames");
+        assert_eq!(frames_text(32, None), "32 frames");
+    }
+
+    #[test]
+    fn monitor_estimate_counts_plugins_only_once() {
+        let latency = MonitorLatency {
+            input: Duration::from_millis(4),
+            after: Duration::from_millis(12),
+            chain_frames: 96,
+        };
+        assert_eq!(
+            latency_text(latency, 48_000),
+            "≈ 16.0 ms  ·  Input 4.0  ·  Plugins 2.0  ·  Buffering and output 10.0"
+        );
     }
 }
