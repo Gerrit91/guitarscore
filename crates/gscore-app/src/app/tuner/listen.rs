@@ -1,15 +1,15 @@
 //! Desktop tuner listening controls and pitch display. Only Start opens an input.
 
 use egui::{Align, Layout, RichText, Sense, Stroke, Ui, pos2, vec2};
-use gscore_audio::tuner_input::{Listener, Meter, Request};
+use gscore_audio::tuner_input::{Listener, Meter, Monitor};
 
 use super::{GuitarScoreApp, note_name, style};
 use crate::AudioInputSettings;
-use crate::app::settings_window::InputPicker;
 
 #[derive(Debug, Default)]
 pub(super) struct Listening {
-    picker: InputPicker,
+    monitor: Option<Monitor>,
+    confirm_monitor: bool,
     session: Option<(Listener, AudioInputSettings)>,
     meter: Option<Meter>,
     target: Option<(u8, u8)>,
@@ -18,6 +18,8 @@ pub(super) struct Listening {
 
 impl Listening {
     fn stop(&mut self) {
+        self.monitor = None;
+        self.confirm_monitor = false;
         self.session = None;
         self.meter = None;
     }
@@ -42,20 +44,55 @@ impl Listening {
     }
 
     fn start(&mut self, input: &AudioInputSettings, output_rate: Option<u32>) {
-        let Some(device) = input.device.clone() else {
-            return;
-        };
         self.error = None;
-        match Listener::start(Request {
-            device,
-            channel: input.channel,
-            rate: input.sample_rate,
-            output_rate,
-            frames: input.buffer_frames,
-            reference: input.reference_a,
-        }) {
+        match input.listen(output_rate) {
             Ok(listener) => self.session = Some((listener, input.clone())),
             Err(error) => self.error = Some(error),
+        }
+    }
+
+    fn monitor_controls(&mut self, ui: &mut Ui, output: Option<&str>) {
+        if let Some(error) = self.monitor.as_ref().and_then(Monitor::error) {
+            self.error = Some(error.to_owned());
+            self.monitor = None;
+        }
+        let Some((listener, input)) = &self.session else {
+            let mut muted = true;
+            ui.add_enabled(false, style::switch(&mut muted, "Mute monitor"));
+            return;
+        };
+        let loopback = input
+            .device
+            .as_deref()
+            .is_some_and(|id| id.ends_with(".monitor"));
+        let mut muted = self.monitor.is_none();
+        if ui
+            .add_enabled(
+                self.meter.is_some() && !loopback,
+                style::switch(&mut muted, "Mute monitor"),
+            )
+            .changed()
+        {
+            self.monitor = None;
+            self.error = None;
+            self.confirm_monitor = !muted && !self.confirm_monitor;
+        }
+        if loopback {
+            ui.label("Speaker loopback selected. Choose a microphone in Audio I/O.");
+        } else if self.confirm_monitor {
+            ui.label("Speakers can feed back into the microphone. Use headphones and start at low volume.");
+            ui.horizontal(|ui| {
+                if ui.button("Unmute with headphones").clicked() {
+                    self.confirm_monitor = false;
+                    match listener.monitor(output.map(str::to_owned), input.monitor_level) {
+                        Ok(monitor) => self.monitor = Some(monitor),
+                        Err(error) => self.error = Some(error),
+                    }
+                }
+                if ui.button("Keep muted").clicked() {
+                    self.confirm_monitor = false;
+                }
+            });
         }
     }
 
@@ -67,14 +104,14 @@ impl Listening {
     ) -> bool {
         self.poll(ui, &app.settings.audio_input);
         let active = self.session.is_some();
-        let input = &mut app.settings.audio_input;
-        let before = input.device.clone();
-        ui.add_enabled_ui(!active, |ui| self.picker.show(ui, input, true));
-        if input.device != before {
-            self.error = None;
-            app.save_settings();
-        }
         let input = &app.settings.audio_input;
+        ui.label(
+            input
+                .name
+                .as_deref()
+                .or(input.device.as_deref())
+                .unwrap_or("No input selected"),
+        );
         let mut settings = false;
         ui.horizontal(|ui| {
             let channel = if input.channel == 0 {
@@ -124,16 +161,20 @@ impl Listening {
                 }
             }
         });
+        self.monitor_controls(ui, app.playback.output_device());
         if let Some(error) = &self.error {
             ui.colored_label(ui.visuals().error_fg_color, error);
         } else if let Some(meter) = self.meter {
             let mut text = format!("Listening at {} Hz", meter.rate);
+            if meter.peak == 0.0 {
+                text.push_str(" · Check system mic mute and gain");
+            }
             if meter.dropped != 0 {
                 text.push_str(&format!(" · {} dropped blocks", meter.dropped));
             }
             ui.label(RichText::new(text).weak());
         } else if input.device.is_none() {
-            ui.label(RichText::new("Choose an input to start listening.").weak());
+            ui.label(RichText::new("Choose an input in Audio I/O settings.").weak());
         } else {
             ui.label(RichText::new("Audio stays on this device and is never saved.").weak());
         }
@@ -184,6 +225,7 @@ fn display(ui: &mut Ui, meter: Option<Meter>, target: Option<u8>, active: bool) 
         Some(r) => format!("{}   {:.2} Hz", note_name(r.note), r.frequency),
         None if !active => "Ready".into(),
         None if meter.is_none() => "Opening input…".into(),
+        None if meter.is_some_and(|m| m.peak > 0.0) => "No clear pitch".into(),
         None => "No signal".into(),
     };
     ui.vertical_centered(|ui| {
@@ -236,15 +278,5 @@ fn display(ui: &mut Ui, meter: Option<Meter>, target: Option<u8>, active: bool) 
         let x = scale.center().x + scale.width() * c.clamp(-50.0, 50.0) / 100.0;
         painter.circle_filled(pos2(x, scale.center().y), 7.0, tokens.accent);
     }
-    ui.horizontal(|ui| {
-        ui.label("Level");
-        let (bar, _) = ui.allocate_exact_size(vec2(ui.available_width(), 7.0), Sense::hover());
-        let peak = meter.map_or(0.0, |m| m.peak);
-        ui.painter().rect_filled(bar, 3.0, tokens.control);
-        if peak > 0.001 {
-            let mut fill = bar;
-            fill.max.x = bar.left() + bar.width() * (1.0 + peak.log10() / 3.0).clamp(0.0, 1.0);
-            ui.painter().rect_filled(fill, 3.0, tokens.accent);
-        }
-    });
+    ui.horizontal(|ui| crate::app::input_level::show(ui, meter.map(|m| m.peak)));
 }

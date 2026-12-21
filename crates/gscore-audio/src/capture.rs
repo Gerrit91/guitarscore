@@ -1,4 +1,4 @@
-//! Mono capture from interleaved samples. One writer and one reader per ring.
+//! Mono capture from interleaved samples. One writer and independent reader cursors.
 //! Construction allocates. Neither side waits for the other or allocates thereafter.
 
 use std::sync::Arc;
@@ -143,6 +143,17 @@ impl Capture {
 }
 
 impl CaptureReader {
+    /// Begin a new monitor at the live edge. Never replay pre-unmute audio.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn live(&self) -> Self {
+        Self {
+            ring: Arc::clone(&self.ring),
+            next: self.ring.finished.load(SeqCst),
+            dropped: 0,
+            underruns: 0,
+        }
+    }
+
     /// Poll from an analysis worker without adding silence between callbacks.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn poll(&mut self) -> Option<Samples> {

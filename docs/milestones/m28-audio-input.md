@@ -1,23 +1,24 @@
 # M28: real audio input — planning document (workstream D)
 
-**Status (2026-12-20):** Desktop tuner connected to native capture. `gscore-cli audio-inputs` lists native
+**Status (2026-12-21):** Desktop tuner connected to native capture. `gscore-cli audio-inputs` lists native
 input names and IDs. Input settings round-trip through TOML and synthetic stereo
 callbacks exercise channel selection, mono mixing, peak measurement and buffering.
 Desktop Settings → Audio I/O → Audio & MIDI input exposes the preferences and
-rescans devices on request. The desktop tuner shows a level, note, frequency
-and cents. Real-device checks, automatic reconnection, a Settings meter, the
-capo option, monitoring and browser capture remain.
+rescans inputs automatically. Test input runs a meter without playback. The desktop
+tuner shows a level, note, frequency and cents and offers dry monitoring.
+Real-device checks, automatic reconnection, capo targets, effects and browser capture remain.
 
 **Design:** `gscore-audio` owns host discovery and returns names and IDs to
 `gscore-cli`. Both directions share host selection and ALSA filtering, with cpal
 checking the requested direction. The CLI reports enumeration errors separately
 from an empty list. The tuner requires explicit device selection.
 
-`gscore-app` stores the device ID and display name in `[audio_input]`. Channel 1
-is the default and 0 averages all channels. The host chooses the buffer size by
-default. The input prefers the output rate. Provisional limits are 64 channels,
+`gscore-app` stores the device ID and display name in `[audio_input]`. Selecting a new
+device defaults to averaging all channels (0). Previously saved channels are kept.
+Automatic buffering requests 10 ms on PulseAudio and uses the host default
+elsewhere. The input prefers the output rate. Provisional limits are 64 channels,
 8192 frames per callback and A4 from 415 to 466 Hz (default 440). The monitor
-strip defaults to muted at unity gain. Starting capture or enabling monitoring
+starts muted every session. Starting capture or enabling monitoring
 always requires a separate action.
 
 `gscore_audio::capture::prepare` checks the channel against the actual interface
@@ -45,6 +46,14 @@ close the device. Permission denial, device loss and two seconds without data
 stop the session until the user retries. The UI uses `gscore_model::Pitch` for
 names. A fixed target adds the difference in semitones to the detected cents.
 The initial in-tune tolerance is ±3 cents.
+
+**Dry monitoring (step 5, partial).** The tuner owns an optional monitor handle.
+A second reader starts at the live end of the capture ring, independent of the
+tuner's cursor. A worker opens a separate output stream at the input rate and
+refuses missing selected outputs. No song or effect chain is involved. Monitor
+gain tops out at −12 dB and a sustained loud input latches mute until the user
+confirms again. Independent clocks can still drift. The guard cannot prevent all
+feedback. Measure latency and drift on hardware before expanding the routing.
 
 Original plan from `docs/milestones/round-2026-12-07.md` (2026-12-07) follows.
 

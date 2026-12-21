@@ -1012,6 +1012,8 @@ fn tuner_listening_offers_the_track_strings_and_input_settings() {
     harness.get_by_label("Listen").click();
     harness.run();
     harness.get_by_label("Chromatic");
+    harness.get_by_label("Mute monitor");
+    assert!(harness.query_by_label("Audio input device").is_none());
     harness.get_by_label("6: D2").click();
     harness.run();
     harness.get_by_label("Start listening");
@@ -3775,6 +3777,9 @@ fn the_audio_tab_is_last_and_named_audio_io() {
     harness.get_by_label("Audio & MIDI input").click();
     harness.run();
     harness.get_by_label("Audio input device");
+    harness.get_by_label("Test input");
+    assert!(harness.query_by_label("Refresh audio inputs").is_none());
+    assert_eq!(harness.state().settings().audio_input.channel, 0);
     harness.get_by_label("Refresh inputs");
     harness.get_by_label("Audio input channel").click();
     harness.run();

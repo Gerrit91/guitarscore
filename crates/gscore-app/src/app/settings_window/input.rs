@@ -1,30 +1,94 @@
 //! Desktop audio input preferences. Discovery never starts capture.
 
-use super::{Scan, Ui, style};
+use super::{Scan, Ui};
 use crate::AudioInputSettings;
 use egui::{ComboBox, DragValue, RichText};
 use gscore_audio::{InputDevice, SAMPLE_RATES, capture::MAX_CHANNELS};
 
 #[derive(Debug)]
-pub(in crate::app) struct InputPicker(Scan<InputDevice>);
+pub(super) struct InputPicker {
+    devices: Scan<InputDevice>,
+    next_scan: f64,
+    test: Option<gscore_audio::tuner_input::Listener>,
+    error: Option<String>,
+    peak: Option<f32>,
+}
 
 impl Default for InputPicker {
     fn default() -> Self {
-        Self(Scan::new("gscore-input-search", || {
-            gscore_audio::input_devices().map_err(|error| error.to_string())
-        }))
+        Self {
+            devices: Scan::new("gscore-input-search", || {
+                gscore_audio::input_devices().map_err(|error| error.to_string())
+            }),
+            next_scan: 0.0,
+            test: None,
+            error: None,
+            peak: None,
+        }
     }
 }
 
 impl InputPicker {
-    pub(in crate::app) fn show(
-        &mut self,
-        ui: &mut Ui,
-        input: &mut AudioInputSettings,
-        compact: bool,
-    ) {
-        self.0.poll(ui.ctx());
-        device_picker(ui, input, &mut self.0, compact);
+    pub(super) fn stop(&mut self) {
+        self.test = None;
+        self.peak = None;
+        self.error = None;
+    }
+
+    fn show(&mut self, ui: &mut Ui, input: &mut AudioInputSettings) {
+        let now = ui.input(|i| i.time);
+        if now >= self.next_scan && !self.devices.searching() && self.devices.error.is_none() {
+            self.devices.start(ui.ctx());
+            self.next_scan = now + 2.0;
+        }
+        self.devices.poll(ui.ctx());
+        ui.ctx().request_repaint_after_secs(2.0);
+        let previous = input.device.clone();
+        device_picker(ui, input, &mut self.devices);
+        if previous != input.device {
+            input.channel = 0;
+        }
+    }
+
+    fn test_level(&mut self, ui: &mut Ui, input: &AudioInputSettings, output_rate: Option<u32>) {
+        if let Some(test) = &self.test {
+            ui.ctx().request_repaint_after_secs(0.033);
+            match test.poll() {
+                Ok(Some(meter)) => self.peak = Some(meter.peak),
+                Ok(None) => {}
+                Err(error) => {
+                    self.stop();
+                    self.error = Some(error);
+                }
+            }
+        }
+        ui.horizontal(|ui| {
+            let label = if self.test.is_some() {
+                "Stop test"
+            } else {
+                "Test input"
+            };
+            if ui
+                .add_enabled(input.device.is_some(), egui::Button::new(label))
+                .clicked()
+            {
+                let running = self.test.is_some();
+                self.stop();
+                if !running {
+                    match input.listen(output_rate) {
+                        Ok(test) => self.test = Some(test),
+                        Err(error) => self.error = Some(error),
+                    }
+                }
+                ui.ctx().request_repaint();
+            }
+            crate::app::input_level::show(ui, self.peak);
+        });
+        if let Some(error) = &self.error {
+            ui.colored_label(ui.visuals().error_fg_color, error);
+        } else if self.peak == Some(0.0) {
+            ui.label("If the level stays silent, check the system microphone mute and input gain.");
+        }
     }
 }
 
@@ -32,14 +96,22 @@ pub(super) fn preferences(
     ui: &mut Ui,
     input: &mut AudioInputSettings,
     devices: &mut InputPicker,
+    output_rate: Option<u32>,
 ) -> bool {
     let before = input.clone();
     ui.heading("Audio input");
     ui.label(
-        RichText::new("Start listening in the tuner. Audio monitoring is not available yet.")
+        RichText::new("Test input measures the level without playback. The tuner starts muted.")
             .weak(),
     );
-    devices.show(ui, input, false);
+    devices.show(ui, input);
+    if input
+        .device
+        .as_deref()
+        .is_some_and(|id| id.ends_with(".monitor"))
+    {
+        ui.label("This source captures speaker output. Choose a microphone or interface to hear an instrument.");
+    }
     egui::Grid::new("audio_input_preferences")
         .num_columns(2)
         .show(ui, |ui| {
@@ -80,9 +152,7 @@ pub(super) fn preferences(
                 &mut input.buffer_frames,
                 std::iter::once(None)
                     .chain([32, 64, 128, 256, 512, 1024, 2048, 4096, 8192].map(Some)),
-                |frames| {
-                    frames.map_or_else(|| "Device default".to_owned(), |n| format!("{n} frames"))
-                },
+                |frames| frames.map_or_else(|| "Automatic".to_owned(), |n| format!("{n} frames")),
             );
             ui.end_row();
             ui.label("Reference A");
@@ -106,11 +176,15 @@ pub(super) fn preferences(
                 if response.changed() {
                     input.monitor_level = percent / 100.0;
                 }
-                ui.add(style::switch(&mut input.monitor_muted, "Mute monitor"));
             });
             ui.end_row();
         });
-    *input != before
+    let changed = *input != before;
+    if changed {
+        devices.stop();
+    }
+    devices.test_level(ui, input, output_rate);
+    changed
 }
 
 fn choice<T: Copy + PartialEq>(
@@ -132,12 +206,7 @@ fn choice<T: Copy + PartialEq>(
         .accesskit_node_builder(response.response.id, |node| node.set_label(label));
 }
 
-fn device_picker(
-    ui: &mut Ui,
-    input: &mut AudioInputSettings,
-    devices: &mut Scan<InputDevice>,
-    compact: bool,
-) {
+fn device_picker(ui: &mut Ui, input: &mut AudioInputSettings, devices: &mut Scan<InputDevice>) {
     let current = devices
         .found
         .iter()
@@ -149,9 +218,9 @@ fn device_picker(
         .unwrap_or("None")
         .to_owned();
     ui.horizontal_wrapped(|ui| {
-        ui.label(if compact { "Input" } else { "Input device" });
+        ui.label("Input device");
         let response = ComboBox::from_id_salt("audio_input_device")
-            .width(if compact { 232.0 } else { 280.0 })
+            .width(280.0)
             .truncate()
             .selected_text(selected)
             .show_ui(ui, |ui| {
@@ -177,21 +246,11 @@ fn device_picker(
             .accesskit_node_builder(response.response.id, |node| {
                 node.set_label("Audio input device")
             });
-        if ui
-            .add_enabled(
-                !devices.searching(),
-                egui::Button::new(if compact {
-                    "Refresh"
-                } else {
-                    "Refresh audio inputs"
-                }),
-            )
-            .clicked()
-        {
+        if devices.error.is_some() && ui.button("Retry search").clicked() {
             devices.start(ui.ctx());
         }
     });
-    let message = if devices.searching() {
+    let message = if devices.searching() && devices.found.is_empty() {
         "Searching for audio inputs…"
     } else if let Some(error) = &devices.error {
         error.as_str()
@@ -199,9 +258,9 @@ fn device_picker(
         if devices.found.iter().any(|d| &d.id == id) {
             return;
         }
-        "Saved device unavailable. Reconnect it and refresh audio inputs."
+        "Saved device unavailable. Reconnect it or choose another input."
     } else if devices.found.is_empty() {
-        "No audio inputs found. Connect a device and refresh audio inputs."
+        "No audio inputs found. Connect a device to see it here."
     } else {
         return;
     };

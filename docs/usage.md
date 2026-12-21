@@ -66,17 +66,27 @@ with the reason in the window. **Only the sound** does what the toolbar's fork d
 plays higher or lower while everything written stays as it is.
 
 Open **Tools → Tuner** to play a reference tone or, in the desktop window, tune
-from an audio input. Choose **Listen**, select an input and press **Start listening**.
+from an audio input. Choose the device in **Settings → Audio I/O → Audio & MIDI input**.
+Back in the tuner, choose **Listen** and press **Start listening**.
 Grant microphone access if prompted. Play one string at a time. **Chromatic** follows
 the nearest note. Select a numbered string to keep its open pitch as the target even
 when the instrument is more than a semitone away. The scale runs from 50 cents flat
 to 50 cents sharp. The number shows the full difference and the tuner marks notes
 within three cents as in tune.
 
-If the level stays empty, check the device and channel in **Audio I/O…**. That
-button closes the tuner and opens input settings. **Stop listening**, switching
-to **Play a tone** or closing the window stops capture. No audio is saved or sent
-to the speakers. The browser and practice drawer offer reference tones only.
+If the level stays at **Silence**, check the system microphone mute, input gain
+and selected channel. A speaker or HDMI monitor source carries playback audio.
+Choose a microphone or instrument input instead. **Audio I/O…** closes the tuner
+and opens input settings. The level moves even when the tuner has no clear pitch.
+
+**Mute monitor** starts on every time. To hear the dry instrument, connect
+headphones, turn the volume down and switch off **Mute monitor**. Confirm the
+headphone prompt. The input and output must support a common sample rate.
+The monitor mutes itself after sustained loud input. Switch it back on only
+after checking the input gain and output routing. Muting leaves the meter and
+tuning active. **Stop listening**, switching to **Play a tone** or closing the
+window stops capture and monitoring. No audio is saved.
+The browser and practice drawer offer reference tones only.
 The tuning dialog (Track panel → Tuning) also has a play button beside each string.
 
 Change any key in Settings → Editor; the changes are kept in the settings (`config.toml`).
@@ -105,11 +115,12 @@ again" lists outputs plugged in since. The choice takes effect at the next play;
 that is not connected then plays through the system default and says so.
 
 On desktop, open **Settings → Audio I/O → Audio & MIDI input** to choose an input
-device. Use **Refresh audio inputs** after connecting an interface. Choose the channel
-your instrument uses, or **Mix all channels** for a mono mix. You can also save a
-sample rate, buffer size, reference A, monitor level and mute preference. The tuner
-uses the chosen A4 for listening and playing a tone. Monitor controls are saved
-for future use. Changing preferences does not start a stream.
+device. This list refreshes automatically. A new selection defaults to **Mix all
+channels**. For a multichannel interface you can select the channel your instrument
+uses. **Test input** measures the level without playback. Leaving the input page
+or changing the configuration ends the test. You can save the sample rate, buffer
+size, reference A and monitor level. The tuner uses the chosen A4 for listening
+and playing a tone. Changing preferences does not start a stream.
 The MIDI input controls below them work independently.
 
 ### Modelled guitars and basses

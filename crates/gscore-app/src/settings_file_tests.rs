@@ -30,7 +30,6 @@ fn every_setting_can_be_written_as_toml_and_read_back() {
             sample_rate: Some(48_000),
             buffer_frames: Some(128),
             monitor_level: 0.25,
-            monitor_muted: false,
             reference_a: 442.0,
         },
         update_checked_at: Some(1_764_000_000),

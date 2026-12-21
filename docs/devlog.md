@@ -11703,3 +11703,15 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
 - Release engine example measured 335 µs for one second of capture and
   56–760 µs per detector window. Whole engine 396.294 ms per second.
   `cargo xtask bench` stopped at modelled strings (301.170 ms against 250 ms).
+
+## 2026-12-21 — Input setup and muted tuner monitoring
+
+- Moved input selection to Settings with automatic scans, a silent input test
+  and mono mix for newly chosen sources. Both meters show quiet levels down
+  to −96 dBFS. The tuner starts muted and requires confirmation for dry playback.
+- On isolated PipeWire null sinks a 440 Hz signal produced 92 readings in three
+  seconds with no dropped blocks. Verified silence, playback and re-muting through
+  a second virtual sink. No physical microphone or speakers used. CI and web smoke passed.
+- Release engine example measured 342 µs for one second of capture, 58–767 µs
+  per detector window and 388.848 ms for the engine. `cargo xtask bench` stopped
+  at modelled strings (289.234 ms against 250 ms).

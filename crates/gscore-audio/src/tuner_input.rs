@@ -13,6 +13,11 @@ use cpal::{ErrorKind, FromSample, Sample, SampleFormat, SizedSample};
 use crate::capture::{self, Capture, CaptureReader};
 use crate::pitch_detector::{self, Reading};
 
+mod monitor;
+pub use monitor::Monitor;
+
+type Feed = std::sync::OnceLock<(CaptureReader, u32)>;
+
 /// Requested input. A missing device never falls back to another microphone.
 #[derive(Debug)]
 pub struct Request {
@@ -47,6 +52,7 @@ pub struct Meter {
 #[derive(Debug)]
 pub struct Listener {
     stop: Arc<AtomicBool>,
+    feed: Arc<Feed>,
     updates: mpsc::Receiver<Result<Meter, String>>,
 }
 
@@ -61,21 +67,27 @@ impl Listener {
     pub fn start(request: Request) -> Result<Self, String> {
         let stop = Arc::new(AtomicBool::new(false));
         let cancelled = Arc::clone(&stop);
+        let feed = Arc::new(Feed::new());
+        let published = Arc::clone(&feed);
         let (sender, updates) = mpsc::sync_channel(1);
         std::thread::Builder::new()
             .name("gscore-tuner-input".into())
             .spawn(move || {
-                let result = catch_unwind(AssertUnwindSafe(|| run(request, &cancelled, &sender)))
-                    .unwrap_or_else(|_| {
-                        Err("Audio input failed. Check the device and retry.".into())
-                    });
+                let result = catch_unwind(AssertUnwindSafe(|| {
+                    run(request, &cancelled, &sender, &published)
+                }))
+                .unwrap_or_else(|_| Err("Audio input failed. Check the device and retry.".into()));
                 if let Err(error) = result {
                     // The stream has already closed. Never discard an error behind a meter update.
                     let _ = sender.send(Err(error));
                 }
             })
             .map_err(|e| format!("Cannot start the tuner: {e}"))?;
-        Ok(Self { stop, updates })
+        Ok(Self {
+            stop,
+            updates,
+            feed,
+        })
     }
 
     /// Take a pending update without blocking the UI.
@@ -105,7 +117,7 @@ fn explain(error: cpal::Error) -> String {
     match error.kind() {
         ErrorKind::PermissionDenied => denied(),
         ErrorKind::UnsupportedConfig => {
-            "Unsupported input settings. Try the device default buffer and automatic rate.".into()
+            "Unsupported input settings. Try automatic buffer size and sample rate.".into()
         }
         _ => format!("Check the selected audio input. {error}"),
     }
@@ -182,6 +194,7 @@ fn run(
     request: Request,
     stop: &AtomicBool,
     sender: &mpsc::SyncSender<Result<Meter, String>>,
+    feed: &Feed,
 ) -> Result<(), String> {
     if request
         .frames
@@ -201,6 +214,10 @@ fn run(
     let mut cfg = supported.config();
     if let Some(frames) = request.frames {
         cfg.buffer_size = cpal::BufferSize::Fixed(frames);
+    } else if request.device.starts_with("pulseaudio:") {
+        // Server defaults can deliver large, infrequent fragments. Ask for
+        // roughly 10 ms so the meter and optional monitor stay responsive.
+        cfg.buffer_size = cpal::BufferSize::Fixed(cfg.sample_rate / 100);
     }
     let (writer, reader) =
         capture::prepare(cfg.channels, request.channel).map_err(|e| e.to_string())?;
@@ -228,6 +245,7 @@ fn run(
         return Ok(());
     }
     stream.play().map_err(explain)?;
+    let _ = feed.set((reader.live(), cfg.sample_rate));
     let mut analysis = Analysis::new(reader, cfg.sample_rate, request.reference)?;
     let mut last = Instant::now();
     while !stop.load(Relaxed) {

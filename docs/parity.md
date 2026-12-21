@@ -1,15 +1,15 @@
 # Guitar Pro Feature Parity Checklist
 
 This document tracks which Guitar Pro features are implemented in GuitarScore.
-Updated 2026-12-20 (M28 input discovery, 2026-12-16 M29: text diff, app diff view, three-way merge; earlier 2026-12-07
+Updated 2026-12-21 (M28 input test and monitoring, 2026-12-16 M29: text diff, app diff view, three-way merge; earlier 2026-12-07
 media sync markers, tabs and app fixes; the notation, layout and mixer work up to Stems
 stays 2026-11-14).
 
 ## Implemented Features
 
-Audio input (M28, 2026-12-20) has device discovery with `gscore-cli audio-inputs`,
-desktop preferences in Audio I/O → Audio & MIDI input and a desktop tuner with
-a level meter, chromatic or open-string targets and adjustable A4. Browser and
+Audio input (M28, 2026-12-21) has device discovery with `gscore-cli audio-inputs`,
+desktop setup and testing in Audio I/O → Audio & MIDI input and a desktop tuner with
+a level meter, optional dry monitoring, chromatic or open-string targets and adjustable A4. Browser and
 practice drawer tuning still use reference tones only.
 
 | Feature | Status |

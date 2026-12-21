@@ -1,6 +1,97 @@
-//! Synthetic capture and lifecycle checks without opening a microphone.
+//! Synthetic capture and lifecycle checks, plus opt-in native diagnostics.
 
 use super::*;
+
+#[test]
+fn quiet_right_only_audio_has_a_meter_even_without_a_pitch() {
+    let (mut writer, reader) = capture::prepare(2, 0).unwrap();
+    let mut analysis = Analysis::new(reader, 48_000, 440.0).unwrap();
+    writer.push(&[0.0, 0.0002].repeat(4096)).unwrap();
+    let meter = analysis.update().unwrap();
+    assert_eq!(meter.peak, 0.0001);
+    assert!(meter.reading.is_none());
+}
+
+/// Run only on an isolated Pulse server with two null sinks. Feed a quiet tone
+/// to gs-sine and observe the gs-output sink through its own loopback.
+#[test]
+#[ignore = "requires an isolated server with gs-sine and gs-output null sinks"]
+fn virtual_monitor_round_trip() {
+    if std::env::var("GSCORE_VIRTUAL_AUDIO").as_deref() != Ok("1") {
+        return;
+    }
+    let listen = |sink: &str| {
+        Listener::start(Request {
+            device: format!("pulseaudio:{sink}.monitor"),
+            channel: 0,
+            rate: None,
+            output_rate: None,
+            frames: None,
+            reference: 440.0,
+        })
+        .unwrap()
+    };
+    let source = listen("gs-sine");
+    let probe = listen("gs-output");
+    let measure = || {
+        let mut peak = 0.0_f32;
+        let mut count = 0;
+        for i in 0..80 {
+            std::thread::sleep(Duration::from_millis(10));
+            let _ = source.poll().unwrap();
+            if let Some(meter) = probe.poll().unwrap()
+                && i >= 40
+            {
+                peak = peak.max(meter.peak);
+                count += 1;
+            }
+        }
+        assert!(count > 0);
+        peak
+    };
+    assert_eq!(measure(), 0.0);
+    let monitor = source
+        .monitor(Some("pulseaudio:gs-output".into()), 1.0)
+        .unwrap();
+    let audible = measure();
+    assert_eq!(monitor.error(), None);
+    assert!(audible > 0.001 && audible <= 0.25, "peak {audible}");
+    drop(monitor);
+    assert_eq!(measure(), 0.0);
+}
+
+/// Opt-in local diagnostic. Only print aggregate levels, never samples or pitches.
+#[test]
+#[ignore = "opens the GSCORE_TEST_INPUT device for three seconds"]
+fn live_input_level() {
+    let Ok(device) = std::env::var("GSCORE_TEST_INPUT") else {
+        return;
+    };
+    let listener = Listener::start(Request {
+        device,
+        channel: 0,
+        rate: None,
+        output_rate: None,
+        frames: None,
+        reference: 440.0,
+    })
+    .unwrap();
+    let mut peak = 0.0_f32;
+    let mut count = 0;
+    let mut dropped = 0;
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_secs(3) {
+        if let Some(meter) = listener.poll().unwrap() {
+            count += 1;
+            peak = peak.max(meter.peak);
+            dropped = meter.dropped;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    drop(listener);
+    eprintln!("{count} readings, peak {peak:.7}, {dropped} dropped blocks");
+    assert!(count > 0);
+}
 
 #[test]
 fn stereo_integer_callbacks_track_the_selected_channel_then_go_silent() {
@@ -37,6 +128,7 @@ fn dropping_the_listener_requests_worker_shutdown() {
     let stop = Arc::new(AtomicBool::new(false));
     let (sender, updates) = mpsc::sync_channel(1);
     let listener = Listener {
+        feed: Arc::new(Feed::new()),
         stop: Arc::clone(&stop),
         updates,
     };

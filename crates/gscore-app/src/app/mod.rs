@@ -43,6 +43,8 @@ mod harmonic_editor;
 mod history;
 mod host;
 mod icons;
+#[cfg(not(target_arch = "wasm32"))]
+mod input_level;
 mod instrument;
 mod kit_room;
 mod logs;

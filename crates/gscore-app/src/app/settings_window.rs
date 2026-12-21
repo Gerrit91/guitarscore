@@ -19,8 +19,6 @@ use crate::state::ThemeChoice;
 
 #[cfg(not(target_arch = "wasm32"))]
 mod input;
-#[cfg(not(target_arch = "wasm32"))]
-pub(super) use input::InputPicker;
 
 /// The settings window's default size; it opens centered.
 const SETTINGS_SIZE: egui::Vec2 = egui::vec2(780.0, 580.0);
@@ -75,7 +73,7 @@ pub(super) struct SettingsWindow {
     #[cfg(not(target_arch = "wasm32"))]
     outputs: OutputScan,
     #[cfg(not(target_arch = "wasm32"))]
-    inputs: InputPicker,
+    inputs: input::InputPicker,
     #[cfg(not(target_arch = "wasm32"))]
     show_inputs: bool,
 }
@@ -98,7 +96,7 @@ impl SettingsWindow {
             #[cfg(not(target_arch = "wasm32"))]
             outputs: OutputScan::default(),
             #[cfg(not(target_arch = "wasm32"))]
-            inputs: InputPicker::default(),
+            inputs: input::InputPicker::default(),
             #[cfg(not(target_arch = "wasm32"))]
             show_inputs: false,
         }
@@ -443,6 +441,10 @@ impl GuitarScoreApp {
             });
             close |= escape;
         });
+        #[cfg(not(target_arch = "wasm32"))]
+        if window.tab != SettingsTab::Audio || !window.show_inputs {
+            window.inputs.stop();
+        }
         if let Some(music) = chosen_music {
             self.set_music_font(music);
         }
@@ -512,7 +514,11 @@ impl GuitarScoreApp {
     #[cfg(not(target_arch = "wasm32"))]
     fn audio_tab(&mut self, ui: &mut Ui, window: &mut SettingsWindow) {
         if window.show_inputs {
-            if input::preferences(ui, &mut self.settings.audio_input, &mut window.inputs) {
+            let rate = self
+                .playback
+                .device_sample_rate()
+                .or(self.playback.sample_rate());
+            if input::preferences(ui, &mut self.settings.audio_input, &mut window.inputs, rate) {
                 self.save_settings();
             }
             ui.separator();
