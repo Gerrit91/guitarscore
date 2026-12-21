@@ -301,6 +301,8 @@ pub(crate) struct Rows {
     /// Whether the top staff is a tab (no notation), which puts the beat effects higher.
     tab_only: bool,
     beat_text: bool,
+    /// A second beat-text row, for texts that would run into the one before them.
+    beat_text_second: bool,
     fermata: bool,
     endings: bool,
     /// Jumps and codas.
@@ -339,12 +341,21 @@ impl Rows {
             beat_text: marks
                 .iter()
                 .any(|m| m.beat_text || !m.sound_switches.is_empty()),
+            beat_text_second: false,
             fermata: marks.iter().any(|m| !m.fermatas.is_empty()),
             endings: system && marks.iter().any(|m| m.ending.is_some()),
             directions: system && marks.iter().any(|m| !m.directions.is_empty()),
             tempo: system && marks.iter().any(MeasureMarks::has_tempo),
             section: system && marks.iter().any(|m| m.section.is_some()),
             chords: marks.iter().any(|m| m.chord_diagram),
+        }
+    }
+
+    /// These rows with a second beat-text row when `second` (see [`beat_text_rows`]).
+    pub(crate) fn with_second_beat_text_row(self, second: bool) -> Rows {
+        Rows {
+            beat_text_second: self.beat_text && second,
+            ..self
         }
     }
 
@@ -415,6 +426,7 @@ impl Rows {
     fn text_rows(self) -> usize {
         [
             self.beat_text,
+            self.beat_text_second,
             self.fermata,
             self.endings,
             self.directions,
@@ -467,11 +479,11 @@ impl Rows {
     }
 
     fn fermata_row(self) -> usize {
-        usize::from(self.beat_text)
+        usize::from(self.beat_text).saturating_add(usize::from(self.beat_text_second))
     }
 
     fn ending_row(self) -> usize {
-        usize::from(self.beat_text).saturating_add(usize::from(self.fermata))
+        self.fermata_row().saturating_add(usize::from(self.fermata))
     }
 
     fn directions_row(self) -> usize {
@@ -526,14 +538,17 @@ pub(crate) fn draw(
     let (xs, _) = placed
         .layout
         .column_positions(placed.content, placed.stretch);
-    // Guitar Pro's beat text, left-aligned at its column.
-    for (column, text) in placed.layout.beat_texts() {
+    // Guitar Pro's beat text, left-aligned at its column; one that would run into the
+    // text before it goes into the second row, when the system has one.
+    let text_rows = beat_text_rows(placed.layout, &xs, ctx);
+    for ((column, text), row) in placed.layout.beat_texts().zip(text_rows) {
         let Some(&x) = xs.get(column) else {
             continue;
         };
+        let row = if rows.beat_text_second { row } else { 0 };
         ops.push(DrawOp::Text {
             text: text.to_owned(),
-            at: Point::new(x, rows.baseline(rows.beat_text_row(), top)),
+            at: Point::new(x, rows.baseline(rows.beat_text_row() + row, top)),
             size: 1.0,
             font: TextFont::Regular,
             anchor: TextAnchor::Start,
@@ -916,6 +931,39 @@ pub(crate) fn below_tab_depth(
             + 0.5
             + dynamic_rows(layout, marks, ctx) as f32 * DYNAMIC_ROW
     }
+}
+
+/// The row (0, or 1 above it) of each beat text of `layout` with its columns at `xs`, in
+/// the order of [`MeasureLayout::beat_texts`]: a text that would run into the one before
+/// it in the first row goes into the second; when both are taken, it stays in the row
+/// whose text ends first (two rows at most).
+pub(crate) fn beat_text_rows(layout: &MeasureLayout, xs: &[f32], ctx: &Context<'_>) -> Vec<usize> {
+    /// Room between two beat texts in one row.
+    const GAP: f32 = 0.5;
+    let mut ends = [f32::MIN; 2];
+    layout
+        .beat_texts()
+        .map(|(column, text)| {
+            let left = xs.get(column).copied().unwrap_or(f32::MIN);
+            let fits = |end: f32| end + GAP <= left;
+            let row = match ends {
+                [first, _] if fits(first) => 0,
+                [_, second] if fits(second) => 1,
+                [first, second] => usize::from(second < first),
+            };
+            if let Some(end) = ends.get_mut(row) {
+                *end = left + ctx.fonts.text.width(text, 1.0);
+            }
+            row
+        })
+        .collect()
+}
+
+/// Whether a beat text of `layout` needs the second row at the measure's natural spacing
+/// (a system stretched wider only moves its columns apart).
+pub(crate) fn needs_second_beat_text_row(layout: &MeasureLayout, ctx: &Context<'_>) -> bool {
+    let (xs, _) = layout.column_positions(0.0, 1.0);
+    beat_text_rows(layout, &xs, ctx).contains(&1)
 }
 
 /// The text over an end repeat that is played more than twice ("x3").

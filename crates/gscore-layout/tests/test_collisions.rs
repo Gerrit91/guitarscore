@@ -882,6 +882,28 @@ fn fingerings_in_a_second_stand_apart() {
     check(&b.song, &LayoutOptions::default(), "fingering in a second");
 }
 
+/// A beat text on the eighths of a bar, each running into the next one: every other text
+/// goes into a second row above the first.
+#[test]
+fn crowded_beat_texts_take_a_second_row() {
+    let mut b = Build::new(&[gscore_model::testing::GUITAR_6], 2);
+    for m in 0..2 {
+        b.even(m, 8, 8);
+        for beat in 0..8 {
+            b.note(m, beat, 1, 5);
+            if beat < 6 {
+                let _ = b.song.set_beat_text(at_on(0, m, beat), "let ring").unwrap();
+            }
+        }
+    }
+    check(&b.song, &LayoutOptions::default(), "beat text on eighths");
+    check(
+        &b.song,
+        &tab_only(),
+        "beat text on eighths over a tab alone",
+    );
+}
+
 #[test]
 #[ignore = "writes pictures for a visual check"]
 fn render_samples() {
@@ -954,6 +976,10 @@ fn render_samples() {
         at_on(0, 0, 3),
         BeatEffect::PickStroke(Some(StrokeDirection::Down)),
     );
+    // Beat texts crowded enough for the second row.
+    for beat in 0..6 {
+        let _ = b.song.set_beat_text(at_on(0, 0, beat), "let ring").unwrap();
+    }
     for (name, options) in [("tab", tab_only()), ("both", LayoutOptions::default())] {
         let layout = layout_tracks(
             &b.song,
