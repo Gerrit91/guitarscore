@@ -51,7 +51,8 @@ close the device. Permission denial, device loss and two seconds without data
 stop the session until the user retries. The UI uses `gscore_model::Pitch` for
 names. A fixed target adds the difference in semitones to the detected cents.
 The initial in-tune tolerance is ±3 cents. The UI requires two estimates within
-40 cents among the last three. It refreshes every 150 ms, ignores changes under
+40 cents among the last three. The dot eases to each new position over 125 ms
+and jumps directly to a new scale. The text refreshes every 150 ms, ignores changes under
 one cent and holds the last clear pitch for up to 650 ms during gaps. A new
 confirmed pitch replaces it on the next refresh. Monitoring runs independently.
 

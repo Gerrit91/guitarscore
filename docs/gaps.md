@@ -8,7 +8,8 @@ in `docs/milestones/README.md`.
 ## Sound and playback
 
 **Live input (M28, 2026-12-21).** The desktop tuner opens the selected input automatically
-and can play it dry through a matching-rate output. Settings has a level test.
+and can play it through a monitored track. The maintainer reported good results
+tuning through an interface. Settings has a level test.
 Real-device checks of permission prompts, unplugging, latency, clock drift and
 pitch accuracy as strings fade remain. A lost input is reopened every two seconds
 (the same device only); the Settings level test still stops. The input can be

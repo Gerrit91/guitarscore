@@ -5,14 +5,13 @@
 //! listens (off each time the tuner opens).
 
 use egui::{Align, Layout, RichText, Sense, Stroke, Ui, pos2, vec2};
-use gscore_audio::tuner_input::Meter;
 
 use super::super::live_input::InputState;
 use super::{GuitarScoreApp, note_name, offsets, style};
 
 mod readout;
 
-const PASSTHROUGH_HELP: &str = "While the tuner listens, your input does not reach the monitored track\u{2019}s sound chain. Switch the mute off to hear it while tuning.\n\nChoose the monitored track with the loudspeaker in the track grid. Without one, nothing is heard either way.";
+const PASSTHROUGH_HELP: &str = "Unmute to hear your input through the monitored track’s sound chain while tuning. Choose the track with the loudspeaker in the track grid.\n\nStart at low volume. If you’re using a microphone, consider headphones to avoid loud feedback from speakers.";
 
 #[derive(Debug, Default)]
 pub(super) struct Listening {
@@ -75,7 +74,7 @@ impl Listening {
                 corrections.get(i).copied().unwrap_or_default(),
             ))
         });
-        display(ui, self.readout.meter, target, state);
+        display(ui, &mut self.readout, target, state);
         ui.add_space(4.0);
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
@@ -184,7 +183,13 @@ fn offset(reading: gscore_audio::pitch_detector::Reading, target: Option<(u8, f3
 #[path = "listen_tests.rs"]
 mod tests;
 
-fn display(ui: &mut Ui, meter: Option<Meter>, target: Option<(u8, f32)>, state: InputState) {
+fn display(
+    ui: &mut Ui,
+    readout: &mut readout::Readout,
+    target: Option<(u8, f32)>,
+    state: InputState,
+) {
+    let meter = readout.meter;
     let tokens = style::tokens(ui);
     let reading = meter.and_then(|m| m.reading);
     let cents = reading.map(|r| offset(r, target));
@@ -256,9 +261,20 @@ fn display(ui: &mut Ui, meter: Option<Meter>, target: Option<(u8, f32)>, state: 
             Stroke::new(1.5, color),
         );
     }
-    if let Some(c) = cents {
-        let x = scale.center().x + scale.width() * c.clamp(-50.0, 50.0) / 100.0;
+    if let (Some(r), Some(c)) = (reading, cents) {
+        let (position, moving) = readout::Dot::sample(
+            &mut readout.dot,
+            ui.input(|i| i.time),
+            target.unwrap_or((r.note, 0.0)),
+            c,
+        );
+        if moving {
+            ui.ctx().request_repaint();
+        }
+        let x = scale.center().x + scale.width() * position / 100.0;
         painter.circle_filled(pos2(x, scale.center().y), 7.0, tokens.accent);
+    } else {
+        readout.dot = None;
     }
     ui.horizontal(|ui| crate::app::input_level::show(ui, meter.map(|m| m.peak)));
 }

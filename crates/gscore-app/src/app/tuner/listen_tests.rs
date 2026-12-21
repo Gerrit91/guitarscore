@@ -1,7 +1,7 @@
 //! Meter display and fixed-string target checks with simulated readings.
 
 use super::*;
-use gscore_audio::pitch_detector::Reading;
+use gscore_audio::{pitch_detector::Reading, tuner_input::Meter};
 
 fn meter(note: u8, cents: f32) -> Meter {
     let frequency = super::super::frequency(note) * 2.0_f32.powf(cents / 1200.0);
@@ -73,6 +73,22 @@ fn a_fixed_string_keeps_the_offset_when_the_nearest_note_changes() {
     assert_eq!(offset(reading, Some((41, -25.0))), 0.0);
 }
 
+#[test]
+fn dot_glides_between_readings_and_snaps_to_a_new_scale() {
+    use readout::Dot;
+    let mut dot = None;
+    let e = (40, 0.0);
+    assert_eq!(Dot::sample(&mut dot, 0.0, e, -20.0), (-20.0, false));
+    assert_eq!(Dot::sample(&mut dot, 0.2, e, 20.0), (-20.0, true));
+    let (mid, moving) = Dot::sample(&mut dot, 0.26, e, 20.0);
+    assert!(moving && mid > -20.0 && mid < 20.0);
+    assert_eq!(Dot::sample(&mut dot, 0.33, e, 20.0), (20.0, false));
+    assert_eq!(
+        Dot::sample(&mut dot, 0.4, (45, -2.5), -80.0),
+        (-50.0, false)
+    );
+}
+
 fn snapshot(name: &str, reading: Option<Reading>) {
     let _gpu = crate::test_support::lock_gpu();
     let meter = Meter {
@@ -81,10 +97,12 @@ fn snapshot(name: &str, reading: Option<Reading>) {
         reading,
         dropped: 0,
     };
+    let mut readout = readout::Readout::default();
+    readout.meter = Some(meter);
     let mut harness = egui_kittest::Harness::builder()
         .with_size(vec2(396.0, 174.0))
         .wgpu()
-        .build_ui(|ui| display(ui, Some(meter), Some((40, 0.0)), InputState::Open));
+        .build_ui(|ui| display(ui, &mut readout, Some((40, 0.0)), InputState::Open));
     harness.run();
     harness.snapshot(name);
 }
@@ -123,7 +141,14 @@ fn tuner_meter_waiting_for_a_lost_input() {
     let mut harness = egui_kittest::Harness::builder()
         .with_size(vec2(396.0, 174.0))
         .wgpu()
-        .build_ui(|ui| display(ui, None, Some((40, 0.0)), InputState::Lost));
+        .build_ui(|ui| {
+            display(
+                ui,
+                &mut readout::Readout::default(),
+                Some((40, 0.0)),
+                InputState::Lost,
+            )
+        });
     harness.run();
     harness.snapshot("tuner_waiting");
 }

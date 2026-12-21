@@ -11785,3 +11785,10 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
   drift backlog shed after a second; `test_monitor_no_alloc` (stats_alloc) shows
   no allocation while running, swapping chains and taking knobs.
 - Not checked on hardware yet: latency figures, plugin chains live, drift.
+
+## 2026-12-21 — Tuner dot motion
+
+- The maintainer reported good tuning with an interface. The dot now eases
+  between readings over 125 ms and resets on a new scale or signal loss.
+  The numeric readout keeps its 150 ms cadence. Tested with simulated pitches.
+- Restored microphone feedback advice in the tuner tooltip alongside track routing.

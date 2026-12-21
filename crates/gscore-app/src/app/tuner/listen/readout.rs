@@ -8,11 +8,64 @@ const HOLD: f64 = 0.65;
 #[derive(Debug, Default)]
 pub(super) struct Readout {
     pub(super) meter: Option<Meter>,
+    pub(super) dot: Option<Dot>,
     recent: [Option<Reading>; 3],
     stable: Option<Reading>,
     last_pitch: f64,
     next_refresh: f64,
     peak: f32,
+}
+
+/// Interpolate only the painted dot, finishing before the next text refresh.
+#[derive(Debug)]
+pub(super) struct Dot {
+    target: (u8, f32),
+    from: f32,
+    to: f32,
+    start: f64,
+}
+
+impl Dot {
+    fn position(&self, now: f64) -> f32 {
+        let t = ((now - self.start) / 0.125).clamp(0.0, 1.0) as f32;
+        self.from + (self.to - self.from) * t * (2.0 - t)
+    }
+
+    /// Return the visible cents and whether another animation frame is needed.
+    pub(super) fn sample(
+        dot: &mut Option<Self>,
+        now: f64,
+        target: (u8, f32),
+        cents: f32,
+    ) -> (f32, bool) {
+        let to = cents.clamp(-50.0, 50.0);
+        let motion = dot.get_or_insert(Self {
+            target,
+            from: to,
+            to,
+            start: now,
+        });
+        if motion.target != target || motion.to != to {
+            // A new note or tuning reference starts a fresh scale.
+            let from = if motion.target == target {
+                motion.position(now)
+            } else {
+                to
+            };
+            *motion = Self {
+                target,
+                from,
+                to,
+                start: now,
+            };
+        }
+        let position = motion.position(now);
+        if (position - to).abs() < 0.01 {
+            (to, false)
+        } else {
+            (position, true)
+        }
+    }
 }
 
 impl Readout {

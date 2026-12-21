@@ -1071,6 +1071,7 @@ fn tuner_listening_offers_the_track_strings_and_input_settings() {
     harness.get_by_label("Mute monitor").hover();
     harness.run_steps(45);
     harness.get_by_label_contains("monitored track");
+    harness.get_by_label_contains("loud feedback");
     assert!(harness.query_by_label("Audio input device").is_none());
     harness.get_by_label("6: D2").click();
     harness.run();
