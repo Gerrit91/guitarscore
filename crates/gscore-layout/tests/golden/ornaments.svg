@@ -103,12 +103,12 @@
 <line x1="13.28" y1="70.64" x2="15.77" y2="70.64" stroke="#707070" stroke-width="0.16"/>
 <line x1="13.28" y1="69.64" x2="15.77" y2="69.64" stroke="#707070" stroke-width="0.16"/>
 <text x="13.68" y="69.14" font-family="Bravura" font-size="4" fill="#101010" data-glyph="noteheadWhole">&#xE0A2;</text>
+<line x1="15.67" y1="68.74" x2="19.12" y2="66.79" stroke="#101010" stroke-width="0.13"/>
+<line x1="19.12" y1="66.79" x2="29.48" y2="68.09" stroke="#101010" stroke-width="0.13"/>
 <line x1="29.5" y1="70.64" x2="30.88" y2="70.64" stroke="#707070" stroke-width="0.16"/>
 <line x1="29.5" y1="69.64" x2="30.88" y2="69.64" stroke="#707070" stroke-width="0.16"/>
 <line x1="29.5" y1="68.64" x2="30.88" y2="68.64" stroke="#707070" stroke-width="0.16"/>
 <text x="29.78" y="68.64" font-family="Bravura" font-size="2.8" fill="#101010" data-glyph="noteheadBlack">&#xE0A4;</text>
-<line x1="15.67" y1="68.74" x2="19.12" y2="66.79" stroke="#101010" stroke-width="0.13"/>
-<line x1="19.12" y1="66.79" x2="29.48" y2="68.09" stroke="#101010" stroke-width="0.13"/>
 <text x="14.52" y="66.34" font-family="Noto Sans" font-size="1" fill="#404040">Bend</text>
 <line x1="31.31" y1="83.64" x2="31.31" y2="91.14" stroke="#303030" stroke-width="0.16"/>
 <line x1="31.31" y1="71.64" x2="31.31" y2="75.64" stroke="#303030" stroke-width="0.16"/>
