@@ -434,8 +434,10 @@ mod tests {
         };
         let ctx = egui::Context::default();
         let frame = |picker: &mut InputPicker, time: f64| {
-            let mut raw = egui::RawInput::default();
-            raw.time = Some(time);
+            let raw = egui::RawInput {
+                time: Some(time),
+                ..egui::RawInput::default()
+            };
             let mut output = ctx.run_ui(raw, |ui| picker.test_level(ui, &input, None));
             output.textures_delta.clear();
         };
