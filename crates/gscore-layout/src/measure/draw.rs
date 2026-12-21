@@ -752,7 +752,14 @@ impl MeasureLayout {
                     match item {
                         Item::Fret(fret) => {
                             fret.draw(at, top, ctx, ops);
-                            fret.draw_above(at, span_end(index), top, ctx, ops);
+                            // A chord let down alike: the top string draws the release.
+                            let shares_release = fret.marks.bend.is_some()
+                                && column.items.iter().any(|other| {
+                                    matches!(other, Item::Fret(other) if other.line < fret.line
+                                        && !other.tie_destination
+                                        && other.marks.bend == fret.marks.bend)
+                                });
+                            fret.draw_above(at, span_end(index), top, shares_release, ctx, ops);
                         }
                         Item::Rest { .. } => item.draw(at, top, ctx, ops),
                     }

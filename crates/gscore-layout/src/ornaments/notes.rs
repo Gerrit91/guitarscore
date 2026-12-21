@@ -40,10 +40,10 @@ pub(crate) const BENT_VIBRATO_REACH: f32 = WIGGLE_CENTER + VIBRATO_OVER_BEND + 0
 /// arrowhead, so the arrow rising past the strings above never runs through the next
 /// beat's numbers there (a bend on the B string before a note on the high E).
 pub(crate) const BEND_END_GAP: f32 = 1.5;
-/// How far below its string a release's arrow ends, and how far below the tab's bottom
-/// line at most.
-const RELEASE_DROP: f32 = 2.2;
-const RELEASE_BELOW_TAB: f32 = 1.2;
+/// How far above the tab a bend's arrow tip stands.
+const BEND_TIP_ABOVE: f32 = 2.2;
+/// Gap between a number and where its bend's curve leaves it.
+const BEND_LEAVE: f32 = 0.15;
 /// Shortest bend, from the number to the arrow.
 const BEND_MIN: f32 = 1.5;
 /// Room between a bend's arrowhead and its dashed hold line.
@@ -123,11 +123,14 @@ impl Fret {
     /// where the note's space ends: the next column, or the end of the measure. With a
     /// notation staff, accents, staccato and tremolo picking are written by its heads
     /// instead, as in Guitar Pro.
+    /// `shares_release`: a higher string of the chord is let down alike and draws the
+    /// release for both.
     pub(crate) fn draw_above(
         &self,
         x: f32,
         span_end: f32,
         top: f32,
+        shares_release: bool,
         ctx: &Context<'_>,
         ops: &mut Vec<DrawOp>,
     ) {
@@ -154,10 +157,57 @@ impl Fret {
                     };
                     self.draw_fall(tip, release, bend.quarter_tones, top, ctx, ops);
                 }
-            } else if bend.kind == BendKind::Release {
-                let _ = draw_bend(x, span_end, top, self, bend, ctx, ops);
+            } else if bend.kind == BendKind::Release && !shares_release {
+                // Let down from a bent pitch, as Guitar Pro writes a release: its amount
+                // over the tab, and one line falling from there to just over the number.
+                let tip = Point::new(x, top - BEND_TIP_ABOVE);
+                draw_bend_label(bend.quarter_tones, tip, ops);
+                let release = ReleaseSpan {
+                    from_x: x,
+                    to_x: span_end,
+                    value: 0,
+                    hold_end: span_end,
+                };
+                self.draw_fall(tip, release, bend.quarter_tones, top, ctx, ops);
             }
         }
+    }
+
+    /// Where a bend's curve leaves the number at `x`: right of it (past a slide's slash out
+    /// of it, for a bend that slides out after it), a little above its middle.
+    pub(crate) fn bend_start(&self, x: f32, top: f32, ctx: &Context<'_>) -> Point {
+        let cap = ctx.fonts.text.cap_height * ctx.options.fret_size;
+        let slash = if self.marks.slides_out_downwards() || self.marks.slides_out_upwards() {
+            SLASH_GAP + SLASH_REACH
+        } else {
+            0.0
+        };
+        Point::new(
+            x + self.width / 2.0 + BEND_LEAVE + slash,
+            top + ctx.staff.line_y(self.line) - cap * 0.3,
+        )
+    }
+
+    /// The line that joins a chord's numbers bent alike to the one bend drawn for them
+    /// all, from the top one (this): straight down from where its curve leaves, at `x`
+    /// past the widest of the numbers, to the level of the lowest one's (on `low_line`).
+    pub(crate) fn draw_bend_joint(
+        &self,
+        x: f32,
+        low_line: usize,
+        top: f32,
+        ctx: &Context<'_>,
+        ops: &mut Vec<DrawOp>,
+    ) {
+        let start = self.bend_start(x, top, ctx);
+        let cap = ctx.fonts.text.cap_height * ctx.options.fret_size;
+        let low = top + ctx.staff.line_y(low_line) - cap * 0.3;
+        ops.push(DrawOp::Line {
+            from: Point::new(start.x, low),
+            to: start,
+            thickness: LINE_THICKNESS,
+            color: ColorToken::Notation,
+        });
     }
 
     /// Whether this note starts a bend arrow: a bend up from the unbent pitch.
@@ -190,13 +240,7 @@ impl Fret {
     ) {
         let right = ctx.options.page_width - ctx.options.margin_right;
         let tip = match from {
-            None => {
-                let bend = Bend {
-                    kind: BendKind::Up,
-                    quarter_tones: reach,
-                };
-                draw_bend(x, peak_x, top, self, bend, ctx, ops)
-            }
+            None => draw_bend(x, peak_x, top, self, reach, ctx, ops),
             Some(from) => {
                 // Left of the number in parentheses (or of where the hidden one is).
                 let start_x = if self.text.is_empty() {
@@ -607,41 +651,28 @@ fn draw_bend_label(quarter_tones: i16, tip: Point, ops: &mut Vec<DrawOp>) {
     });
 }
 
-/// Draws a bend from the number at `x` to an arrow just before `span_end`, as Guitar Pro
-/// does: the curve spans the note's length and the arrow rises above the staff. Returns
-/// the arrow's tip, if it is drawn.
+/// Draws a bend up from the number at `x` to an arrow just before `span_end`, as Guitar
+/// Pro does: the curve spans the note's length and the arrow rises above the staff, its
+/// amount (`quarter_tones`) over it. Returns the arrow's tip, if it is drawn.
 fn draw_bend(
     x: f32,
     span_end: f32,
     top: f32,
     fret: &Fret,
-    bend: Bend,
+    quarter_tones: i16,
     ctx: &Context<'_>,
     ops: &mut Vec<DrawOp>,
 ) -> Option<Point> {
-    let size = ctx.options.fret_size;
-    let line_y = top + ctx.staff.line_y(fret.line);
-    let cap = ctx.fonts.text.cap_height * size;
-    let up = bend.kind == BendKind::Up;
-    // Past a slide's slash out of the number (a bend that slides out after it).
-    let slash = if fret.marks.slides_out_downwards() || fret.marks.slides_out_upwards() {
-        SLASH_GAP + SLASH_REACH
-    } else {
-        0.0
-    };
-    let start = Point::new(x + fret.width / 2.0 + 0.15 + slash, line_y - cap * 0.3);
+    let start = fret.bend_start(x, top, ctx);
     let right = ctx.options.page_width - ctx.options.margin_right;
     let end_x = (span_end - BEND_END_GAP).max(start.x + BEND_MIN).min(right);
     if end_x <= start.x {
         return None;
     }
-    // A release on the lowest string stops just under the tab, so its amount stays clear
-    // of the rhythm's beams below.
-    let low = (line_y + RELEASE_DROP).min(top + ctx.staff.height() + RELEASE_BELOW_TAB);
-    let end = Point::new(end_x, if up { top - 2.2 } else { low });
+    let end = Point::new(end_x, top - BEND_TIP_ABOVE);
     // A quarter ellipse: it leaves the number level and enters the arrowhead's base
-    // straight up (or down), at a right angle to the base.
-    let base = arrow_base(end, up);
+    // straight up, at a right angle to the base.
+    let base = arrow_base(end, true);
     ops.push(DrawOp::Curve {
         from: start,
         to: base,
@@ -650,16 +681,8 @@ fn draw_bend(
         thickness: LINE_THICKNESS,
         color: ColorToken::Notation,
     });
-    draw_arrowhead(end, up, ops);
-    let label = bend_label(bend.quarter_tones);
-    ops.push(DrawOp::Text {
-        text: label,
-        at: Point::new(end.x, if up { end.y - 0.5 } else { end.y + 1.0 }),
-        size: 0.9,
-        font: TextFont::Regular,
-        anchor: TextAnchor::Middle,
-        color: ColorToken::Annotation,
-    });
+    draw_arrowhead(end, true, ops);
+    draw_bend_label(quarter_tones, end, ops);
     Some(end)
 }
 

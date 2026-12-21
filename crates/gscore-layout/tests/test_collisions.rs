@@ -904,6 +904,62 @@ fn crowded_beat_texts_take_a_second_row() {
     );
 }
 
+/// How many texts `text` and how many curves a layout of `song` over a tab alone draws.
+fn texts_and_curves(song: &Song, text: &str) -> (usize, usize) {
+    let fonts = Fonts::bundled().unwrap();
+    let layout = layout_track(song, TrackIndex::new(0), &tab_only(), &fonts).unwrap();
+    let ops = || layout.ops.iter();
+    let texts = ops()
+        .filter(|op| matches!(op, gscore_layout::DrawOp::Text { text: t, .. } if t == text))
+        .count();
+    let curves = ops()
+        .filter(|op| matches!(op, gscore_layout::DrawOp::Curve { .. }))
+        .count();
+    (texts, curves)
+}
+
+/// A chord whose notes are all bent a whole step takes one arrow with one amount, a line
+/// beside its numbers joining them, as tab books write it.
+#[test]
+fn a_chord_bent_alike_takes_one_arrow() {
+    let mut b = Build::new(&[gscore_model::testing::GUITAR_6], 1);
+    b.even(0, 4, 4);
+    for beat in 0..4 {
+        b.chord(0, beat, SECOND);
+    }
+    for beat in [0, 2] {
+        for &(string, _) in SECOND {
+            b.note_effect(
+                0,
+                beat,
+                string,
+                NoteEffect::Bend(Some(BendShape::up(4).unwrap())),
+            );
+        }
+    }
+    assert_eq!(texts_and_curves(&b.song, "full"), (2, 2));
+    check(&b.song, &tab_only(), "chords bent alike");
+}
+
+/// A chord whose notes are all let down alike takes one release, from its amount over the
+/// tab down to just over the top number, clear of the next chord's numbers.
+#[test]
+fn a_chord_let_down_alike_takes_one_release() {
+    let mut b = Build::new(&[gscore_model::testing::GUITAR_6], 1);
+    b.even(0, 4, 4);
+    for beat in 0..4 {
+        b.chord(0, beat, SECOND);
+    }
+    for beat in [0, 2] {
+        for &(string, _) in SECOND {
+            b.note_effect(0, beat, string, NoteEffect::Bend(Some(release_shape())));
+        }
+    }
+    assert_eq!(texts_and_curves(&b.song, "1 1/2"), (2, 2));
+    check(&b.song, &tab_only(), "chords let down alike");
+    check(&b.song, &LayoutOptions::default(), "chords let down alike");
+}
+
 #[test]
 #[ignore = "writes pictures for a visual check"]
 fn render_samples() {
@@ -992,4 +1048,67 @@ fn render_samples() {
         let svg = gscore_layout::to_svg(&layout, &gscore_layout::Theme::LIGHT, 1.5);
         std::fs::write(format!("{dir}/sample-{name}.svg"), svg).unwrap();
     }
+    // Chords bent and let down alike, and a single note let down.
+    let mut b = Build::new(&[gscore_model::testing::GUITAR_6], 2);
+    let release = release_shape();
+    for m in 0..2 {
+        b.even(m, 4, 4);
+        for beat in 0..4 {
+            b.chord(m, beat, SECOND);
+        }
+    }
+    for &(string, _) in SECOND {
+        b.note_effect(
+            0,
+            0,
+            string,
+            NoteEffect::Bend(Some(BendShape::up(4).unwrap())),
+        );
+        b.note_effect(0, 2, string, NoteEffect::Bend(Some(release.clone())));
+    }
+    for &(string, _) in &SECOND[..2] {
+        b.note_effect(
+            1,
+            0,
+            string,
+            NoteEffect::Bend(Some(BendShape::up(2).unwrap())),
+        );
+    }
+    b.note(1, 2, 1, 7);
+    b.note_effect(1, 2, 1, NoteEffect::Bend(Some(release)));
+    for (name, options) in [("tab", tab_only()), ("both", LayoutOptions::default())] {
+        let layout = layout_tracks(
+            &b.song,
+            &[TrackIndex::new(0)],
+            TrackIndex::new(0),
+            &options,
+            &fonts,
+        )
+        .unwrap();
+        let svg = gscore_layout::to_svg(&layout, &gscore_layout::Theme::LIGHT, 1.5);
+        std::fs::write(format!("{dir}/bends-{name}.svg"), svg).unwrap();
+    }
+}
+
+/// A bend let down: bent a step and a half at the start, held, released to the unbent
+/// pitch.
+fn release_shape() -> BendShape {
+    BendShape::new(
+        BendKind::Release,
+        vec![
+            BendPoint {
+                position: 0,
+                value: 6,
+            },
+            BendPoint {
+                position: 6,
+                value: 6,
+            },
+            BendPoint {
+                position: 12,
+                value: 0,
+            },
+        ],
+    )
+    .unwrap()
 }
