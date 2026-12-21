@@ -7,8 +7,8 @@
 
 use std::alloc::System;
 
-use gscore_audio::ChainKnobs;
-use gscore_audio::tuner_input::{MonitorSettings, TestRig};
+use gscore_audio::tuner_input::{MonitorSend, MonitorSettings, TestRig};
+use gscore_audio::{Bus, ChainKnobs};
 use gscore_guitar::{BlockKind, ChainSpec};
 use stats_alloc::{INSTRUMENTED_SYSTEM, Region, StatsAlloc};
 
@@ -39,6 +39,18 @@ fn monitoring_through_a_chain_never_allocates() {
         output_db: -3.0,
         ..ChainKnobs::default()
     });
+    rig.set_bus(
+        MonitorSend {
+            bus: Bus::Reverb,
+            amount: 80,
+            level: 100,
+            muted: false,
+            block: Default::default(),
+        },
+        ChainSpec {
+            blocks: [Some(BlockKind::Reverb), None, None, None, None],
+        },
+    );
     let region = Region::new(GLOBAL);
     let heard = rig.render(64 * 48);
     let stats = region.change();

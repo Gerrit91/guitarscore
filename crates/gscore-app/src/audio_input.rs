@@ -19,7 +19,7 @@ pub struct AudioInputSettings {
     pub buffer_frames: Option<u32>,
     /// Requested frames per monitor output callback. None uses the backend default.
     pub monitor_buffer_frames: Option<u32>,
-    /// Fraction of the maximum monitor gain, from silence to 1.
+    /// Linear gain after the monitored chain, 0 to 4 (1 is unity).
     pub monitor_level: f32,
     /// Tuner reference frequency for A4 in Hz.
     pub reference_a: f32,
@@ -64,7 +64,7 @@ impl AudioInputSettings {
         self.monitor_buffer_frames = self
             .monitor_buffer_frames
             .filter(|n| (32..=MAX_FRAMES).contains(n) && n.is_power_of_two());
-        if !(0.0..=1.0).contains(&self.monitor_level) {
+        if !(0.0..=4.0).contains(&self.monitor_level) {
             self.monitor_level = Self::default().monitor_level;
         }
         if !(415.0..=466.0).contains(&self.reference_a) {

@@ -1167,6 +1167,12 @@ impl Playback {
         self.send_master_chain();
     }
 
+    /// An independent instance of the playback bus for low-latency monitoring.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn monitor_bus_spec(&mut self, block: &BlockSetting) -> ChainSpec {
+        self.bus_parts(block, None).0
+    }
+
     /// The chain a bus runs, as the engine takes it, and its knob values. A bus runs one
     /// block: a reverb or a room, a compressor, or nothing.
     fn bus_parts(
@@ -1182,6 +1188,7 @@ impl Playback {
         let prepared = match block.choice {
             BlockChoice::Empty => None,
             BlockChoice::Reverb => Some(BlockKind::Reverb),
+            BlockChoice::Chorus => Some(BlockKind::Chorus),
             BlockChoice::Compressor => Some(BlockKind::Compressor),
             // A bus never runs a display: it holds a reverb, a room, a compressor or
             // nothing (see the buses' `sanitized`).
@@ -1212,7 +1219,6 @@ impl Playback {
             BlockChoice::Amp
             | BlockChoice::Drive
             | BlockChoice::Eq
-            | BlockChoice::Chorus
             | BlockChoice::Delay
             | BlockChoice::Gate
             | BlockChoice::Tremolo
@@ -1679,6 +1685,14 @@ mod tests {
         assert!(instruments[0].source.key().starts_with("instrument#"));
         playback.set_track_instruments(std::collections::BTreeMap::new());
         assert!(playback.export_buses().instruments.is_empty());
+    }
+
+    #[test]
+    fn the_default_chorus_bus_prepares_a_chorus() {
+        let mut playback = Playback::default();
+        let block = playback.chorus_bus().block;
+        let (spec, _) = playback.bus_parts(&block, None);
+        assert!(matches!(spec.blocks.first(), Some(Some(BlockKind::Chorus))));
     }
 
     #[test]

@@ -266,7 +266,8 @@ pub(super) fn preferences(
             ui.label("Monitor level");
             ui.horizontal(|ui| {
                 let mut percent = input.monitor_level * 100.0;
-                let response = ui.add(DragValue::new(&mut percent).range(0.0..=100.0).suffix("%"));
+                let response = ui.add(DragValue::new(&mut percent).range(0.0..=400.0).suffix("%"))
+                    .on_hover_text("Adjust your live sound after effects. 100% is unchanged, 200% adds 6 dB and 400% adds 12 dB. Song playback stays at its own level.");
                 ui.ctx().accesskit_node_builder(response.id, |node| {
                     node.set_label("Input monitor level")
                 });
@@ -281,9 +282,8 @@ pub(super) fn preferences(
                 "Ask once per session before monitoring",
             )
             .on_hover_text(
-                "Before you first hear your input through a track\u{2019}s sound chain, \
-                     remind you to start at low volume and use headphones. Turn off in a \
-                     studio where feedback is under control.",
+                "Remind me to start at low volume. If I’m using a microphone, headphones \
+                 can help prevent feedback.",
             );
             ui.end_row();
         });

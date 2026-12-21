@@ -67,6 +67,67 @@ fn block(rig: &mut Rig) -> Vec<(f32, f32)> {
 }
 
 #[test]
+fn live_reverb_keeps_the_attack_and_rings_out_after_the_send_closes() {
+    let mut rig = rig(MonitorSettings::default());
+    rig.apply.send(Apply::Chain(None)).unwrap();
+    let mut send = MonitorSend {
+        bus: crate::Bus::Reverb,
+        amount: 127,
+        level: 127,
+        muted: false,
+        block: Default::default(),
+    };
+    send.block.reverb.mix = 1.0;
+    send.block.reverb.pre_delay = 20.0;
+    let spec = ChainSpec {
+        blocks: [
+            Some(gscore_guitar::BlockKind::Reverb),
+            None,
+            None,
+            None,
+            None,
+        ],
+    };
+    rig.apply
+        .send(Apply::Bus(BusUpdate::prepare(send, Some(spec), 48_000)))
+        .unwrap();
+    rig.writer.push(&[0.1; BLOCK]).unwrap();
+    assert_eq!(block(&mut rig)[0], (0.1, 0.1));
+    send.amount = 0;
+    rig.apply
+        .send(Apply::Bus(BusUpdate::prepare(send, None, 48_000)))
+        .unwrap();
+    let mut peak = 0.0_f32;
+    for _ in 0..180 {
+        rig.writer.push(&[0.0; BLOCK]).unwrap();
+        for (l, r) in block(&mut rig) {
+            peak = peak.max(l.abs()).max(r.abs());
+        }
+    }
+    assert!(peak > 1e-5);
+    send.muted = true;
+    rig.apply
+        .send(Apply::Bus(BusUpdate::prepare(send, None, 48_000)))
+        .unwrap();
+    rig.writer.push(&[0.1; BLOCK]).unwrap();
+    assert!(block(&mut rig).iter().all(|&s| s == (0.1, 0.1)));
+}
+
+#[test]
+fn live_boost_is_bounded_and_still_goes_through_the_limiter() {
+    let mut rig = rig(MonitorSettings::default());
+    rig.apply.send(Apply::Chain(None)).unwrap();
+    rig.controls.set_level(2.0);
+    rig.writer.push(&[0.1; BLOCK]).unwrap();
+    assert!(block(&mut rig).iter().all(|&s| s == (0.2, 0.2)));
+    rig.controls.set_level(99.0);
+    rig.writer.push(&[0.1; BLOCK]).unwrap();
+    assert!(block(&mut rig).iter().all(|&s| s == (0.4, 0.4)));
+    rig.writer.push(&[0.5; BLOCK]).unwrap();
+    assert!(block(&mut rig).iter().all(|&(l, r)| l <= 1.0 && r <= 1.0));
+}
+
+#[test]
 fn silent_until_a_chain_arrives_then_an_empty_chain_passes_the_input_dry() {
     let mut rig = rig(MonitorSettings {
         level: 0.5,

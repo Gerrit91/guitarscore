@@ -96,7 +96,10 @@ Owner decisions:
   another track's icon moves monitoring there; clicking the lit icon switches it off.
   Drums, media rows and tracks without a tuning have no icon.
 - **Signal path.** Input (Mixer Input strip, with its own mute) → the tuner reads it →
-  the tuner's passthrough → the monitored track's chain → output.
+  the tuner's passthrough → the monitored track's chain → parallel sends and
+  dry signal → monitor level → limiter.
+  The grid and Mixer share the speaker action. The Input fader stores linear gain
+  from 0 to 4, with 1 still the default, so old preferences keep the same loudness.
 - **Controls.** An "Input" strip in the Mixer: input mute, input meter, trim before the
   chain, monitor fader, the monitored track's name and the latency (input buffer +
   plugins + output buffer). Muting the input there closes it: the tuner cannot read it
@@ -290,9 +293,13 @@ output callback ← mixer (song tracks + monitor strip)
   notes. The **modelled string engine** does not either: it generates a string from an
   excitation, and feeding it live audio is the research step excluded above. Plugin
   **instruments** take notes, not audio (M24), so they are not an input processor.
-- **Buses.** v1 sends the monitor strip to the master only. Sends to the reverb/compressor/
-  chorus buses are a later addition if the maintainer wants them; the buses already exist,
-  so this is a routing decision, not new DSP.
+- **Buses (2026-12-21).** The monitor mirrors the track's reverb, compressor and
+  chorus sends in its own stream. Each effect is prepared on the monitor worker
+  on first use. Send, level, mute and built-in knob changes keep the effect alive.
+  The dry path stays independent of playback buffering and bus plugin delay.
+  Monitor gain applies to the combined sound. Playback faders, pan, master
+  processing and bus meters remain independent. This costs extra DSP and the
+  compressor responds only to the live instrument.
 - **Feedback guard.** Monitoring is off by default. Turning it on with the speakers warns
   about feedback; a fast detector on the input (sustained level above a threshold for a
   short time, for example 100 ms, with hysteresis) ducks or mutes the monitor and shows

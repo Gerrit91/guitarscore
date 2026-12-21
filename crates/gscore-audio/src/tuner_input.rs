@@ -17,7 +17,7 @@ mod monitor;
 #[cfg(feature = "test-support")]
 #[doc(hidden)]
 pub use monitor::TestRig;
-pub use monitor::{Monitor, MonitorLatency, MonitorSettings};
+pub use monitor::{Monitor, MonitorLatency, MonitorSend, MonitorSettings};
 
 /// What a monitor needs from the open input.
 #[derive(Debug, Default)]

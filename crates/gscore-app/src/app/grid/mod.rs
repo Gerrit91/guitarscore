@@ -135,7 +135,7 @@ pub(super) enum GridAction {
     /// Gain before the monitored chain, in dB (a setting).
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     InputTrim(f32),
-    /// The monitor's output level, 0 to 1 (a setting).
+    /// The monitor's linear output gain, 0 to 4 (a setting).
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     MonitorLevel(f32),
     /// Show a track in the track panel.
@@ -667,7 +667,7 @@ impl GuitarScoreApp {
             }
             #[cfg(not(target_arch = "wasm32"))]
             GridAction::MonitorLevel(level) => {
-                self.settings.audio_input.monitor_level = level.clamp(0.0, 1.0);
+                self.settings.audio_input.monitor_level = level.clamp(0.0, 4.0);
                 self.save_settings();
             }
             // The browser has no audio input.

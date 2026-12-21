@@ -456,7 +456,7 @@ pub(super) fn level_to_value(volume: f32) -> u8 {
 
 /// A stringed track's loudspeaker: lit (accent) while the input is monitored through its
 /// chain; a click moves monitoring here, or stops it on the lit one.
-fn monitor_speaker(
+pub(super) fn monitor_speaker(
     ui: &mut egui::Ui,
     painter: &egui::Painter,
     rect: Rect,

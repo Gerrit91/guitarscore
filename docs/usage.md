@@ -103,7 +103,7 @@ Choose a microphone or instrument input instead. **Audio I/O…** closes the tun
 and opens input settings. The level moves even when the tuner has no clear pitch.
 
 To hear your instrument through a track's sound (desktop), click the loudspeaker
-in that track's row of the track grid. Guitar and bass tracks have one. Your input
+in the track grid or above the Mixer strip's mute button. Guitar and bass tracks have one. Your input
 then plays through the track's sound chain: amp, cabinet, effects and plugin
 effects, with their knobs as you set them. Clicking another track's loudspeaker
 moves monitoring there. Clicking the lit one stops it. The first time in a session
@@ -113,6 +113,16 @@ headphones with a microphone; **Input settings…** there opens the input page, 
 
 The Mixer's **Input** strip (after the metronome) has the input's meter, a trim
 before the chain (−24 to +24 dB), the monitor's level, the latency and a mute.
+To play louder over a backing track, raise the **Input** fader after the effects.
+Try +6 dB (200% in Settings) and double-click the fader to reset to 0 dB (100%).
+The boost reaches about +12 dB (400%) before the safety limiter. It leaves the
+amp drive and song playback unchanged.
+
+The track's **Reverb**, **Chorus** and **Comp** knobs also send your live sound
+to separate copies of the song's effects, even with playback stopped. The bus
+levels and mutes control both copies. The live compressor responds only to your
+playing. The Mixer bus meters show song playback.
+
 Muting the input closes it: the tuner and the monitor hear nothing. Direct
 monitoring on an audio interface bypasses the software chain.
 

@@ -217,6 +217,22 @@ fn the_mixer_shows_what_plays_and_what_does_not() {
 }
 
 #[test]
+fn mixer_speaker_uses_the_track_monitor_action() {
+    let _gpu = common::lock_gpu();
+    let mut harness = app_with_mixer_view();
+    harness
+        .get_by_label("Hear your input through Clean Guitar")
+        .click();
+    harness.run();
+    assert!(
+        harness
+            .state()
+            .notice()
+            .is_some_and(|text| text.contains("Choose an audio input"))
+    );
+}
+
+#[test]
 fn every_mixer_strip_opens_its_sound_chain_from_the_stomp_box() {
     let _gpu = common::lock_gpu();
     // A track's stomp box opens the Sound chain window.

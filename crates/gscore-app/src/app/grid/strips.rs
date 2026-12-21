@@ -39,8 +39,8 @@ const BOTTOM_HEIGHT: f32 = 80.0;
 /// [`fader_fraction`]), so they are not equally spaced; marks above a fader's top (a track
 /// tops out at 0 dB, the master at +4.7 dB) are left out, and labels that would overlap
 /// the one above are skipped.
-const GAIN_MARKS: [f32; 12] = [
-    6.0, 3.0, 0.0, -3.0, -6.0, -12.0, -18.0, -24.0, -30.0, -36.0, -48.0, -60.0,
+const GAIN_MARKS: [f32; 13] = [
+    9.0, 6.0, 3.0, 0.0, -3.0, -6.0, -12.0, -18.0, -24.0, -30.0, -36.0, -48.0, -60.0,
 ];
 /// Least vertical distance between two gain labels, in points.
 const LABEL_GAP: f32 = 14.0;
@@ -302,10 +302,20 @@ fn track_strip(
             });
         },
     );
-    let db_rect = Rect::from_min_size(
+    let mut db_rect = Rect::from_min_size(
         pos2(bottom.left(), bottom.top()),
         vec2(bottom.width(), 16.0),
     );
+    // Keep mute and solo usable even on compact strips with a plugin editor.
+    if view.monitor_available && row.stringed {
+        let speaker = Rect::from_min_size(db_rect.min, vec2(20.0, 16.0));
+        let painter = strip.painter().clone();
+        super::rows::monitor_speaker(&mut strip, &painter, speaker, index, row, view, actions);
+        db_rect.min.x = speaker.right() + 2.0;
+        if db_rect.width() >= 80.0 {
+            db_rect.max.x -= 22.0;
+        }
+    }
     mixer::db_field(
         &mut strip,
         db_rect,
@@ -1194,7 +1204,7 @@ pub(super) struct InputView {
     pub(super) peak: f32,
     /// Gain before the chain, in dB.
     pub(super) trim_db: f32,
-    /// The monitor's output level, 0 to 1.
+    /// The monitor's linear output gain, 0 to 4.
     pub(super) level: f32,
     /// The monitor's latency, once it plays.
     pub(super) latency: Option<LatencyView>,
@@ -1218,6 +1228,22 @@ fn trim_value(db: f32) -> u8 {
 /// The trim in dB for the knob's `value`.
 fn trim_db(value: u8) -> f32 {
     (f32::from(value) - 64.0) * 0.375
+}
+
+const MONITOR_UNITY: u8 = 64;
+
+// Match the mixer's squared amplitude curve while storing linear gain in settings.
+fn monitor_gain(value: u8) -> f32 {
+    if value == 127 {
+        return 4.0;
+    }
+    (f32::from(value) / f32::from(MONITOR_UNITY)).powi(2)
+}
+
+fn monitor_value(gain: f32) -> u8 {
+    (gain.clamp(0.0, 4.0).sqrt() * f32::from(MONITOR_UNITY))
+        .round()
+        .min(127.0) as u8
 }
 
 /// The Input strip: trim and latency on top, the monitor level's fader beside the input's
@@ -1303,16 +1329,16 @@ fn input_strip(
         )
         .on_hover_text(tip);
     // The monitor's level, beside the input's meter.
-    let level = level_to_value(input.level);
+    let level = monitor_value(input.level);
     fader(
         &mut strip,
         fader_area,
         INPUT,
         level,
         Reading::estimated(input.peak, 64),
-        127,
+        MONITOR_UNITY,
         "Monitor level",
-        |value, _| actions.push(GridAction::MonitorLevel(f32::from(value) / 127.0)),
+        |value, _| actions.push(GridAction::MonitorLevel(monitor_gain(value))),
     );
     let db_rect = Rect::from_min_size(
         pos2(bottom.left(), bottom.top()),
@@ -1324,10 +1350,10 @@ fn input_strip(
         &mut state.editing_db,
         INPUT,
         level,
-        127,
+        MONITOR_UNITY,
         false,
         "Monitor level",
-        |value| actions.push(GridAction::MonitorLevel(f32::from(value) / 127.0)),
+        |value| actions.push(GridAction::MonitorLevel(monitor_gain(value))),
     );
     // As wide as the other strips' mute (their buttons row less the stomp box, halved).
     let buttons = Rect::from_min_size(
@@ -2328,6 +2354,15 @@ mod tests {
         InputView, LatencyView, MixerState, Reading, STRIP_WIDTH, TRACK_UNITY, buttons_and_stomp,
         fader_fraction, gain_fraction, input_strip, trim_db, trim_value, volume_at_fraction,
     };
+
+    #[test]
+    fn monitor_fader_preserves_unity_and_has_room_for_boost() {
+        assert_eq!(super::monitor_gain(super::MONITOR_UNITY), 1.0);
+        assert_eq!(super::monitor_gain(127), 4.0);
+        for value in 0..=127 {
+            assert_eq!(super::monitor_value(super::monitor_gain(value)), value);
+        }
+    }
 
     #[test]
     fn an_estimate_is_split_by_the_pan_and_a_measurement_kept_as_it_is() {

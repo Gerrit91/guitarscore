@@ -11808,3 +11808,16 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
   Settings shows the observed output callback size. Checked the UI offscreen,
   release after dragging from 128 to 64 frames, independent input selection,
   saved preferences and host buffer requests. Hardware latency remains unverified.
+
+## 2026-12-21 — Monitor gain and Mixer speaker
+
+- Extended monitor gain to 400% after effects and before limiting. Matched the
+  Input fader to the mixer dB scale. Reused the grid speaker on stringed strips.
+- Fixed a missing-glyph panic when clicking without an input. Simplified the
+  startup confirmation and automatic mute notice. Reviewed Mixer and alert snapshots.
+- Mirrored track sends in the monitor stream. Fixed the built-in chorus falling
+  through to an empty bus in playback and export. Tested the callback for allocations
+  and checked reverb pre-delay, return mute and limiter behavior.
+- CI and web smoke passed. Separate release runs after CI missed both budgets
+  per second of audio (modelled strings 416.566 ms vs 250 ms, whole engine
+  537.951 ms vs 500 ms). Capture took 428 µs. These are not live latency tests.

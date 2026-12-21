@@ -17,6 +17,7 @@ use super::tab::TabId;
 use crate::AudioInputSettings;
 use crate::chain_settings::ChainSetting;
 
+mod buses;
 mod latency;
 
 /// Seconds between attempts to open a lost input again.
@@ -43,6 +44,7 @@ pub(super) struct LiveInput {
     latency: latency::Readout,
     /// The chain the monitor was given last.
     sent: Option<ChainSetting>,
+    buses: buses::Sent,
     /// Why monitoring stopped by itself (loud input, output failed).
     pub(super) monitor_error: Option<String>,
     /// Monitoring was confirmed this session.
@@ -282,6 +284,7 @@ impl GuitarScoreApp {
                     self.live_input.monitor = Some(monitor);
                     self.live_input.monitor_buffer = settings.buffer_frames;
                     self.live_input.sent = None;
+                    self.live_input.buses = buses::Sent::default();
                 }
                 Err(error) => {
                     self.notice = Some(format!("Monitoring did not start. {error}"));
@@ -315,6 +318,7 @@ impl GuitarScoreApp {
             }
             self.live_input.sent = wanted;
         }
+        self.update_monitor_buses(track);
         if let Some(monitor) = &self.live_input.monitor {
             monitor.set_level(settings.level);
             monitor.set_trim_db(settings.trim_db);
@@ -335,7 +339,8 @@ impl GuitarScoreApp {
         }
         if self.settings.audio_input.device.is_none() {
             self.notice = Some(
-                "Choose an audio input in Settings → Audio I/O to hear your instrument.".into(),
+                "Choose an audio input on the Audio I/O page in Settings to hear your instrument."
+                    .into(),
             );
             return;
         }
@@ -393,23 +398,20 @@ impl GuitarScoreApp {
             ctx,
             "Monitoring",
             AlertIcon::Warning,
-            "Hear your instrument?",
+            "Start monitoring?",
             |ui| {
                 ui.label(format!(
-                    "\u{201c}{device}\u{201d} ({channel}) plays through the sound chain of \
-                     \u{201c}{name}\u{201d}."
+                    "You’ll hear {device} ({channel}) with the effects from “{name}”."
                 ));
                 ui.add_space(4.0);
                 ui.label(
-                    "Start at low volume. With a microphone, use headphones: speakers can \
-                     feed back loudly.",
+                    "Start with the volume low. If you’re using a microphone, headphones \
+                     can help prevent feedback.",
                 );
                 ui.add_space(4.0);
                 ui.label(
-                    egui::RichText::new(
-                        "Asked once per session; the audio input settings can turn this off.",
-                    )
-                    .weak(),
+                    egui::RichText::new("You can turn off this reminder in Audio I/O settings.")
+                        .weak(),
                 );
             },
             &[
@@ -422,7 +424,7 @@ impl GuitarScoreApp {
                     main: false,
                 },
                 Answer {
-                    text: "Monitor",
+                    text: "Start monitoring",
                     main: true,
                 },
             ],
@@ -517,7 +519,7 @@ mod tests {
         assert!(app.settings_window.as_ref().is_some_and(|w| w.show_inputs));
 
         let mut harness = asked();
-        harness.get_by_label("Monitor").click();
+        harness.get_by_label("Start monitoring").click();
         harness.run();
         let app = harness.state();
         assert_eq!(app.live_input.monitored.map(|(_, track)| track), Some(0));

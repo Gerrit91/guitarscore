@@ -21,6 +21,10 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
+mod buses;
+pub use buses::MonitorSend;
+use buses::{BusUpdate, Return};
+
 const MUTED: u8 = 1;
 const LOUD: u8 = 2;
 const FAILED: u8 = 3;
@@ -39,7 +43,7 @@ const SLACK: usize = 2;
 pub struct MonitorSettings {
     /// Requested output callback size in frames. None keeps the host's automatic policy.
     pub buffer_frames: Option<u32>,
-    /// Output level, 0 to 1 (linear).
+    /// Linear output gain after the chain, 0 to 4 (1 is unity).
     pub level: f32,
     /// Gain before the chain, in dB (−24 to +24).
     pub trim_db: f32,
@@ -88,7 +92,7 @@ impl Controls {
 
     fn set_level(&self, level: f32) {
         let level = if level.is_finite() {
-            level.clamp(0.0, 1.0)
+            level.clamp(0.0, 4.0)
         } else {
             0.0
         };
@@ -109,6 +113,7 @@ impl Controls {
 enum Request {
     Chain(ChainSpec, ChainKnobs),
     Knobs(ChainKnobs),
+    Bus(MonitorSend, Option<ChainSpec>),
 }
 
 /// What the worker hands the callback. Knobs travel unboxed: a box would be freed on the
@@ -118,6 +123,7 @@ enum Apply {
     /// A prepared chain (`None`: the chain is empty, the input passes dry).
     Chain(Option<Box<Chain>>),
     Knobs(ChainKnobs),
+    Bus(BusUpdate),
 }
 
 /// How the monitor is doing, for the Mixer's Input strip.
@@ -155,6 +161,7 @@ impl std::fmt::Debug for Request {
         f.write_str(match self {
             Request::Chain(..) => "Chain",
             Request::Knobs(_) => "Knobs",
+            Request::Bus(..) => "Bus",
         })
     }
 }
@@ -169,9 +176,9 @@ impl Monitor {
     /// Reason playback was muted automatically.
     pub fn error(&self) -> Option<&str> {
         match self.state.load(Relaxed) {
-            LOUD => {
-                Some("Muted after sustained loud input. Lower the input gain and use headphones.")
-            }
+            LOUD => Some(
+                "The input stayed too loud. Turn down the input gain, then click the speaker to try again. If you’re using a microphone, headphones can help prevent feedback.",
+            ),
             FAILED => Some(
                 self.error
                     .get()
@@ -193,7 +200,7 @@ impl Monitor {
         let _ = self.requests.try_send(Request::Knobs(knobs));
     }
 
-    /// Output level, 0 to 1.
+    /// Linear output gain after the chain, 0 to 4.
     pub fn set_level(&self, level: f32) {
         self.controls.set_level(level);
     }
@@ -306,29 +313,65 @@ impl Worker {
             };
             let mut chain = None;
             let mut knobs = None;
-            for request in first.into_iter().chain(self.requests.try_iter()) {
+            let mut buses = crate::Bus::ALL.map(|bus| (bus, None, None));
+            for request in first
+                .into_iter()
+                .chain(self.requests.try_iter())
+                .take(REQUESTS)
+            {
                 match request {
                     Request::Chain(spec, k) => {
                         chain = Some((spec, k));
                         knobs = None;
                     }
                     Request::Knobs(k) => knobs = Some(k),
+                    Request::Bus(send, spec) => {
+                        if let Some((_, controls, replacement)) =
+                            buses.iter_mut().find(|(bus, ..)| *bus == send.bus)
+                        {
+                            *controls = Some(send);
+                            if spec.is_some() {
+                                *replacement = spec;
+                            }
+                        }
+                    }
                 }
             }
             if let Some((spec, k)) = chain {
                 let prepared = prepare_chain(&spec, &k, self.rate);
-                if self.apply.send(Apply::Chain(prepared)).is_err() {
+                if !self.deliver(Apply::Chain(prepared)) {
                     break;
                 }
             }
             if let Some(k) = knobs
-                && self.apply.send(Apply::Knobs(k)).is_err()
+                && !self.deliver(Apply::Knobs(k))
             {
                 break;
             }
-            // Freed here, never on the audio thread.
+            for (_, send, spec) in buses {
+                if let Some(send) = send
+                    && !self.deliver(Apply::Bus(BusUpdate::prepare(send, spec, self.rate)))
+                {
+                    return;
+                }
+            }
             while self.retired.try_recv().is_ok() {}
         }
+    }
+
+    // Both queues can fill during rapid replacements. Free retired effects while
+    // waiting so the callback can always hand back the next replaced chain.
+    fn deliver(&self, mut update: Apply) -> bool {
+        while self.running() {
+            match self.apply.try_send(update) {
+                Ok(()) => return true,
+                Err(mpsc::TrySendError::Disconnected(_)) => return false,
+                Err(mpsc::TrySendError::Full(pending)) => update = pending,
+            }
+            while self.retired.try_recv().is_ok() {}
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        false
     }
 }
 
@@ -415,6 +458,7 @@ struct Engine {
     /// No chain arrived yet: silence, not a dry surprise.
     ready: bool,
     chain: Option<Box<Chain>>,
+    buses: [Return; 3],
     input: [f32; BLOCK],
     left: [f32; BLOCK],
     right: [f32; BLOCK],
@@ -449,6 +493,7 @@ impl Engine {
             rate,
             ready: false,
             chain: None,
+            buses: crate::Bus::ALL.map(Return::new),
             input: [0.0; BLOCK],
             left: [0.0; BLOCK],
             right: [0.0; BLOCK],
@@ -541,23 +586,25 @@ impl Engine {
         while self.held.is_none()
             && let Ok(apply) = self.applies.try_recv()
         {
-            match apply {
+            let old = match apply {
                 Apply::Chain(chain) => {
                     self.ready = true;
-                    if let Some(old) = std::mem::replace(&mut self.chain, chain)
-                        && let Err(
-                            mpsc::TrySendError::Full(old) | mpsc::TrySendError::Disconnected(old),
-                        ) = self.retire.try_send(old)
-                    {
-                        self.held = Some(old);
-                    }
+                    std::mem::replace(&mut self.chain, chain)
                 }
+                Apply::Bus(update) => update.install(&mut self.buses),
                 Apply::Knobs(knobs) => {
                     if let Some(chain) = &mut self.chain {
                         chain.set_settings(&knobs.settings);
                         chain.set_output_db(knobs.output_db);
                     }
+                    None
                 }
+            };
+            if let Some(old) = old
+                && let Err(mpsc::TrySendError::Full(old) | mpsc::TrySendError::Disconnected(old)) =
+                    self.retire.try_send(old)
+            {
+                self.held = Some(old);
             }
         }
     }
@@ -578,7 +625,7 @@ impl Engine {
         }
     }
 
-    /// One block: input, trim, guard, passthrough, chain, level, limiter.
+    /// One block: input, trim, guard, passthrough, chain, sends, level, limiter.
     fn render(&mut self) {
         self.take_applies();
         self.shed_backlog();
@@ -621,6 +668,7 @@ impl Engine {
                 self.right = self.input;
             }
         }
+        buses::mix(&mut self.buses, &mut self.left, &mut self.right);
         let level = f32::from_bits(self.controls.level.load(Relaxed));
         for sample in self.left.iter_mut().chain(self.right.iter_mut()) {
             *sample = if sample.is_finite() {
@@ -685,6 +733,13 @@ impl TestRig {
         let _ = self
             .apply
             .try_send(Apply::Chain(prepare_chain(spec, knobs, 48_000)));
+    }
+
+    /// Queues a bus effect prepared off the callback.
+    pub fn set_bus(&self, send: MonitorSend, spec: ChainSpec) {
+        let _ = self
+            .apply
+            .try_send(Apply::Bus(BusUpdate::prepare(send, Some(spec), 48_000)));
     }
 
     /// Queues knob values for the callback.
