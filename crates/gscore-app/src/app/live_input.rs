@@ -139,6 +139,13 @@ impl LiveInput {
             .and_then(|(owner, track)| (owner == tab).then_some(track))
     }
 
+    /// The open input's rate and frames per callback.
+    pub(super) fn stream_info(&self) -> Option<(u32, Option<u32>)> {
+        self.session
+            .as_ref()
+            .and_then(|(listener, _)| listener.stream_info())
+    }
+
     /// The monitor's latency, once it plays.
     pub(super) fn latency(&self) -> Option<MonitorLatency> {
         self.monitor.as_ref().and_then(Monitor::latency)

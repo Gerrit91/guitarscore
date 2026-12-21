@@ -141,6 +141,9 @@ pub(crate) enum Icon {
     VideoSync,
     /// A loudspeaker: show or hide the recording's volume and mute.
     Volume,
+    /// A small line-drawn loudspeaker with two sound waves, in the style of the eye beside
+    /// it: hear the input through a track's chain (the grid rows, the Input strip).
+    Speaker,
     /// Sync the bars to the recording by ear (bar markers dropped onto a waveform).
     AutoSync,
     /// The app's messages (a bell).
@@ -1660,6 +1663,32 @@ pub(crate) fn paint(painter: &Painter, rect: Rect, color: Color32, icon: Icon) {
                 Color32::WHITE,
                 Stroke::NONE,
             ));
+        }
+        Icon::Speaker => {
+            // The outline of a speaker (a short box and its cone, one closed line) and two
+            // waves from the cone's mouth, drawn as thin as the eye's lids.
+            let shift = size * 0.03;
+            let at = |x: f32, y: f32| center + vec2(x * size + shift, y * size);
+            let outline = vec![
+                at(-0.40, -0.14),
+                at(-0.22, -0.14),
+                at(-0.02, -0.34),
+                at(-0.02, 0.34),
+                at(-0.22, 0.14),
+                at(-0.40, 0.14),
+            ];
+            painter.add(Shape::closed_line(outline, stroke));
+            let mouth = at(-0.02, 0.0);
+            let wave = |radius: f32, span: f32| -> Vec<Pos2> {
+                (0..=12)
+                    .map(|step| {
+                        let angle = -span + 2.0 * span * step as f32 / 12.0;
+                        mouth + vec2(angle.cos(), angle.sin()) * radius * size
+                    })
+                    .collect()
+            };
+            painter.add(Shape::line(wave(0.18, 0.75), stroke));
+            painter.add(Shape::line(wave(0.36, 0.72), stroke));
         }
         Icon::Volume => {
             // A loudspeaker: a box with a cone, and two sound arcs.

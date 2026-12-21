@@ -518,7 +518,14 @@ impl GuitarScoreApp {
                 .playback
                 .device_sample_rate()
                 .or(self.playback.sample_rate());
-            if input::preferences(ui, &mut self.settings.audio_input, &mut window.inputs, rate) {
+            let live = self.live_input.stream_info();
+            if input::preferences(
+                ui,
+                &mut self.settings.audio_input,
+                &mut window.inputs,
+                rate,
+                live,
+            ) {
                 self.save_settings();
             }
             ui.separator();

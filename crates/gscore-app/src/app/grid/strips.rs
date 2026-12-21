@@ -1365,7 +1365,7 @@ fn input_strip(
         bottom,
         "Input",
         &preset,
-        Symbol::Icon(icons::Icon::Volume),
+        Symbol::Icon(icons::Icon::Speaker),
         visuals.selection.bg_fill,
         input.configured && !input.muted,
         0.0,

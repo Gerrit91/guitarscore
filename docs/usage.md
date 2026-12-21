@@ -155,7 +155,10 @@ channels**. For a multichannel interface you can select the channel your instrum
 uses. **Test input** measures the level without playback. Leaving the input page
 or changing the configuration ends the test. You can save the sample rate, buffer
 size, reference A and monitor level. The tuner uses the chosen A4 for listening
-and playing a tone. Changing preferences does not start a stream.
+and playing a tone. Changing preferences does not start a stream. Beside **Match
+output** and **Automatic**, "now …" shows the rate and the buffer (frames per callback
+and milliseconds) the input really uses while it is open: during Test input, in the
+tuner or while monitoring.
 The MIDI input controls below them work independently.
 
 ### Modelled guitars and basses

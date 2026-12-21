@@ -26,6 +26,8 @@ struct Feed {
     source: std::sync::OnceLock<(CaptureReader, u32)>,
     /// How long the newest captured frames took to reach the callback, in µs.
     latency_us: AtomicU32,
+    /// Frames the newest callback delivered (the buffer the device chose), 0 before one.
+    frames: AtomicU32,
 }
 
 /// Requested input. A missing device never falls back to another microphone.
@@ -148,6 +150,14 @@ impl Listener {
         })
     }
 
+    /// The rate the stream runs at and the frames per callback it delivers (the buffer
+    /// size), once it plays: what "Match output" and "Automatic" turned out to be.
+    pub fn stream_info(&self) -> Option<(u32, Option<u32>)> {
+        let (_, rate) = self.feed.source.get()?;
+        let frames = self.feed.frames.load(Relaxed);
+        Some((*rate, (frames != 0).then_some(frames)))
+    }
+
     /// Whether the stream plays (a monitor can start).
     pub fn ready(&self) -> bool {
         self.feed.source.get().is_some()
@@ -237,6 +247,7 @@ where
     f32: FromSample<T>,
 {
     let errors = Arc::clone(&fault);
+    let channels = usize::from(config.channels).max(1);
     device.build_input_stream(
         config,
         move |data: &[T], info: &cpal::InputCallbackInfo| {
@@ -244,6 +255,10 @@ where
             let late = stamp.callback.duration_since(stamp.capture);
             feed.latency_us
                 .store(u32::try_from(late.as_micros()).unwrap_or(u32::MAX), Relaxed);
+            feed.frames.store(
+                u32::try_from(data.len() / channels).unwrap_or(u32::MAX),
+                Relaxed,
+            );
             if fault.load(Relaxed) == 0
                 && !matches!(
                     catch_unwind(AssertUnwindSafe(

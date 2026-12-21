@@ -92,11 +92,41 @@ impl InputPicker {
     }
 }
 
+/// "48 kHz", "44.1 kHz".
+fn rate_text(rate: u32) -> String {
+    format!("{} kHz", f64::from(rate) / 1000.0)
+}
+
+/// "480 frames · 10.0 ms".
+fn frames_text(frames: u32, rate: u32) -> String {
+    format!(
+        "{frames} frames · {:.1} ms",
+        f64::from(frames) * 1000.0 / f64::from(rate.max(1))
+    )
+}
+
+/// What an automatic choice turned out to be, beside it: "now …" while the input is open.
+fn in_use(ui: &mut Ui, now: Option<String>) {
+    match now {
+        Some(text) => {
+            ui.label(RichText::new(format!("now {text}")).weak());
+        }
+        None => {
+            ui.label(RichText::new("now —").weak()).on_hover_text(
+                "Shown while the input is open: Test input, the tuner or monitoring",
+            );
+        }
+    }
+}
+
+/// `live`: the rate and frames per callback of the input the tuner or the monitor has
+/// open, if it is.
 pub(super) fn preferences(
     ui: &mut Ui,
     input: &mut AudioInputSettings,
     devices: &mut InputPicker,
     output_rate: Option<u32>,
+    live: Option<(u32, Option<u32>)>,
 ) -> bool {
     let before = input.clone();
     ui.heading("Audio input");
@@ -131,29 +161,50 @@ pub(super) fn preferences(
                 channel,
             );
             ui.end_row();
+            // What the open input uses: its own test's, else the tuner's or the monitor's.
+            let used = devices
+                .test
+                .as_ref()
+                .and_then(gscore_audio::tuner_input::Listener::stream_info)
+                .or(live);
             ui.label("Sample rate");
-            choice(
-                ui,
-                "Input sample rate",
-                &mut input.sample_rate,
-                std::iter::once(None).chain(SAMPLE_RATES.map(Some)),
-                |rate| {
-                    rate.map_or_else(
-                        || "Match output".to_owned(),
-                        |hz| format!("{} kHz", f64::from(hz) / 1000.0),
-                    )
-                },
-            );
+            ui.horizontal(|ui| {
+                choice(
+                    ui,
+                    "Input sample rate",
+                    &mut input.sample_rate,
+                    std::iter::once(None).chain(SAMPLE_RATES.map(Some)),
+                    |rate| {
+                        rate.map_or_else(
+                            || "Match output".to_owned(),
+                            |hz| format!("{} kHz", f64::from(hz) / 1000.0),
+                        )
+                    },
+                );
+                if input.sample_rate.is_none() {
+                    in_use(ui, used.map(|(rate, _)| rate_text(rate)));
+                }
+            });
             ui.end_row();
             ui.label("Buffer size");
-            choice(
-                ui,
-                "Input buffer size",
-                &mut input.buffer_frames,
-                std::iter::once(None)
-                    .chain([32, 64, 128, 256, 512, 1024, 2048, 4096, 8192].map(Some)),
-                |frames| frames.map_or_else(|| "Automatic".to_owned(), |n| format!("{n} frames")),
-            );
+            ui.horizontal(|ui| {
+                choice(
+                    ui,
+                    "Input buffer size",
+                    &mut input.buffer_frames,
+                    std::iter::once(None)
+                        .chain([32, 64, 128, 256, 512, 1024, 2048, 4096, 8192].map(Some)),
+                    |frames| {
+                        frames.map_or_else(|| "Automatic".to_owned(), |n| format!("{n} frames"))
+                    },
+                );
+                if input.buffer_frames.is_none() {
+                    in_use(
+                        ui,
+                        used.and_then(|(rate, frames)| frames.map(|n| frames_text(n, rate))),
+                    );
+                }
+            });
             ui.end_row();
             ui.label("Reference A");
             let response = ui.add(
@@ -276,4 +327,17 @@ fn device_picker(ui: &mut Ui, input: &mut AudioInputSettings, devices: &mut Scan
         return;
     };
     ui.label(RichText::new(message).weak());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{frames_text, rate_text};
+
+    #[test]
+    fn automatic_choices_read_as_the_rate_and_buffer_in_use() {
+        assert_eq!(rate_text(48_000), "48 kHz");
+        assert_eq!(rate_text(44_100), "44.1 kHz");
+        assert_eq!(frames_text(480, 48_000), "480 frames · 10.0 ms");
+        assert_eq!(frames_text(256, 0), "256 frames · 256000.0 ms");
+    }
 }

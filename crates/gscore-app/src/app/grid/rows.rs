@@ -492,7 +492,7 @@ fn monitor_speaker(
         painter,
         Rect::from_center_size(rect.center(), vec2(EYE_SIZE, EYE_SIZE)),
         ink,
-        icons::Icon::Volume,
+        icons::Icon::Speaker,
     );
     if response
         .on_hover_text(if on {
