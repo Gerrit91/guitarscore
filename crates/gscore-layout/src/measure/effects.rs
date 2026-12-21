@@ -21,12 +21,14 @@ impl MeasureLayout {
     /// it) share one wiggle, as in Guitar Pro; one that goes on into the next measure
     /// reaches the barline, and one carried in from the measure before (a tied note) starts
     /// at the measure's start, `left`.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn draw_column_ornaments(
         &self,
         xs: &[f32],
         left: f32,
         right: f32,
         lanes: &[f32],
+        stacks: &[f32],
         ctx: &Context<'_>,
         ops: &mut Vec<DrawOp>,
     ) {
@@ -40,14 +42,17 @@ impl MeasureLayout {
             }
         }
         // Over a note bent up, a vibrato goes above the bend's arrow and label (also right
-        // after one: its label stands just before this column).
+        // after one: its label stands just before this column), and above the column's
+        // lane marks (an accent, a trill, ...).
         let vibrato_top = |index: usize| {
             let top = lanes.get(index).copied().unwrap_or(0.0);
-            if self.vibrato_meets_bend(index) {
-                top - ornaments::VIBRATO_OVER_BEND
+            let over_bend = if self.vibrato_meets_bend(index) {
+                ornaments::VIBRATO_OVER_BEND
             } else {
-                top
-            }
+                0.0
+            };
+            let over_marks = ornaments::vibrato_lift(stacks.get(index).copied().unwrap_or(0.0));
+            top - over_bend.max(over_marks)
         };
         let mut index = 0;
         while let Some(column) = self.columns.get(index) {
@@ -136,9 +141,9 @@ impl MeasureLayout {
 
     /// How far the marks in the lanes above the tab reach above its top line: a vibrato,
     /// trill or whammy line, a bend's arrow and label, and highest a vibrato over a bend.
-    pub(crate) fn tab_lane_reach(&self) -> f32 {
+    pub(crate) fn tab_lane_reach(&self, ctx: &Context<'_>) -> f32 {
         let bends = self.columns.iter().any(column_bends_up);
-        if self.has_vibrato_over_bend() {
+        let lanes = if self.has_vibrato_over_bend() {
             ornaments::BENT_VIBRATO_REACH
         } else if self.has_lane_ornaments() {
             ornaments::LANE_REACH.max(if bends { ornaments::BEND_REACH } else { 0.0 })
@@ -146,7 +151,81 @@ impl MeasureLayout {
             ornaments::BEND_REACH
         } else {
             0.0
+        };
+        lanes
+            .max(self.whammy_reach())
+            .max(self.lane_stack_reach(ctx))
+            .max(self.raised_beat_lane_reach(ctx))
+    }
+
+    /// How far a whammy line's labels reach above its lane line (0 without one).
+    pub(crate) fn whammy_reach(&self) -> f32 {
+        if self
+            .columns
+            .iter()
+            .any(|column| column.marks.whammy.is_some())
+        {
+            ornaments::WHAMMY_REACH
+        } else {
+            0.0
         }
+    }
+
+    /// Over a tab alone: how far a beat effect reaches above the tab's top line where it
+    /// rises over a column's stacked lane marks (0 where the beat lane stays in place).
+    fn raised_beat_lane_reach(&self, ctx: &Context<'_>) -> f32 {
+        // The beat marks' height in their lane (a pick stroke, a T/S/P letter).
+        const BEAT_MARK_HEIGHT: f32 = 1.1;
+        if ctx.notation.is_some() {
+            return 0.0;
+        }
+        (0..self.columns.len())
+            .filter(|&index| {
+                self.columns
+                    .get(index)
+                    .is_some_and(|column| column.marks.has_beat_lane())
+            })
+            .map(|index| {
+                let reach = ornaments::lane_stack_reach(&self.tab_lane_marks(index, ctx), ctx);
+                let bottom = reach + BEAT_CLEARANCE;
+                if bottom > ornaments::TAB_BEAT_LANE {
+                    bottom + BEAT_MARK_HEIGHT
+                } else {
+                    0.0
+                }
+            })
+            .fold(0.0, f32::max)
+    }
+
+    /// How far the columns' stacked lane marks reach above the tab's top line, with a
+    /// vibrato lifted over them.
+    pub(crate) fn lane_stack_reach(&self, ctx: &Context<'_>) -> f32 {
+        (0..self.columns.len())
+            .map(|index| {
+                let reach = ornaments::lane_stack_reach(&self.tab_lane_marks(index, ctx), ctx);
+                let vibrato = self
+                    .columns
+                    .get(index)
+                    .is_some_and(|column| column.marks.vibrato.is_some());
+                if vibrato {
+                    reach.max(ornaments::LANE_REACH + ornaments::vibrato_lift(reach))
+                } else {
+                    reach
+                }
+            })
+            .fold(0.0, f32::max)
+    }
+
+    /// The lane marks above the tab of column `index` (accents and staccato only
+    /// without a notation staff, which otherwise writes them by its heads).
+    pub(crate) fn tab_lane_marks(
+        &self,
+        index: usize,
+        ctx: &Context<'_>,
+    ) -> Vec<ornaments::LaneMark> {
+        self.columns.get(index).map_or_else(Vec::new, |column| {
+            ornaments::lane_marks(column.frets(), ctx.notation.is_none(), false)
+        })
     }
 
     /// Whether a column has ornaments in the tab's lanes: a trill, a pinch harmonic's

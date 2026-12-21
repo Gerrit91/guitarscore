@@ -357,6 +357,13 @@ pub(crate) fn layout_with(
                         index == first_shown(system) && part.staff.get() == 0,
                         &part.ctx,
                     )
+                    .with_second_beat_text_row(
+                        part.measures
+                            .get(plan.measures.clone())
+                            .unwrap_or_default()
+                            .iter()
+                            .any(|layout| marks::needs_second_beat_text_row(layout, &part.ctx)),
+                    )
                     // Above the notes that reach over the staff (high notes, their ledger
                     // lines and stems), not through them.
                     .lifted(part.reach(plan.measures.clone()).0)

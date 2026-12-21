@@ -115,6 +115,9 @@ pub(crate) struct MeasureLayout {
     /// The key signature when it changes here (or starts the score), on the staff that
     /// carries it.
     key_signature: Option<KeySigLayout>,
+    /// The height of the measure number's digits, which a key signature standing out over
+    /// the staff lifts.
+    number_height: f32,
     time_signature: Option<TimeSigLayout>,
     /// Free time: the measure's time signature is written in parentheses.
     free_time: bool,
@@ -235,6 +238,30 @@ enum Item {
 }
 
 impl Column {
+    /// The top of the column's grace notes on the notation staff (their up stems), below
+    /// the staff's top line (negative above it); `None` without grace notes there.
+    pub(crate) fn grace_top(&self) -> Option<f32> {
+        /// The staff position of the top line.
+        const TOP_LINE: i32 = 8;
+        let high = self
+            .graces
+            .iter()
+            .filter_map(|grace| grace.position)
+            .max()?;
+        Some(
+            -(high.saturating_sub(TOP_LINE) as f32 / 2.0)
+                - graces::STEM_LENGTH * graces::GRACE_SCALE,
+        )
+    }
+
+    /// The column's fret numbers (its notes on the tab).
+    pub(crate) fn frets(&self) -> impl Iterator<Item = &Fret> {
+        self.items.iter().filter_map(|item| match item {
+            Item::Fret(fret) => Some(fret),
+            Item::Rest { .. } => None,
+        })
+    }
+
     /// Its space in a line stretched by `stretch`: at least 1 multiplies the space; below
     /// 1 (a squeezed line) only the room beyond the floor shrinks, by that factor.
     fn advance(&self, stretch: f32) -> f32 {
@@ -278,6 +305,8 @@ impl MeasureLayout {
                     x,
                     item: column.slash.first()?.as_ref()?,
                     beat: column.beat,
+                    grace_top: None,
+                    grace_left: 0.0,
                 };
                 // An empty tie continuation writes no number to reach.
                 let lowest = column
@@ -686,6 +715,8 @@ impl MeasureLayout {
                         x: 0.0,
                         item: column.slash.first()?.as_ref()?,
                         beat: column.beat,
+                        grace_top: None,
+                        grace_left: 0.0,
                     })
                 })
                 .collect();
@@ -709,6 +740,7 @@ impl MeasureLayout {
             clef_change,
             clef_width,
             key_signature,
+            number_height: ctx.fonts.text.cap_height * ctx.options.measure_number_size,
             time_signature,
             free_time,
             simile: measure.simile_mark(),

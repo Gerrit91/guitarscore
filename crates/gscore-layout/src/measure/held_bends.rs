@@ -394,6 +394,9 @@ impl MeasureLayout {
         ctx: &Context<'_>,
         ops: &mut Vec<DrawOp>,
     ) {
+        // The arrows to draw here, with their lines: an arrow that goes on over a barline
+        // within the system (`joins`) is left to the barline's link.
+        let mut drawn: Vec<(usize, Arrow)> = Vec::new();
         for line in 0..ctx.staff.lines() {
             let bit = line_bit(line);
             let arrows = self.bend_arrows(line);
@@ -401,47 +404,69 @@ impl MeasureLayout {
             for (number, arrow) in arrows.into_iter().enumerate() {
                 let from_previous = number == 0 && joins.bend_from_previous & bit != 0;
                 let to_next = number.saturating_add(1) == count && joins.bend_to_next & bit != 0;
-                if from_previous || to_next {
-                    continue;
+                if !(from_previous || to_next) {
+                    drawn.push((line, arrow));
                 }
-                let (Some(&x), Some(fret)) = (xs.get(arrow.start), self.fret_at(arrow.start, line))
-                else {
-                    continue;
-                };
-                let (peak_x, hold_end) = if arrow.held() {
-                    (
-                        at_share(xs, right, arrow.peak, arrow.peak_share),
-                        span_end(xs, right, arrow.last),
-                    )
-                } else if arrow.release.is_some() {
-                    // A single note bent and let down: up over its first half, down over
-                    // the rest.
-                    let end = span_end(xs, right, arrow.start);
-                    let middle = x + (end - x) / 2.0;
-                    (middle, middle)
-                } else {
-                    // A single bent note: the arrow spans its length, as Guitar Pro draws it.
-                    let end = span_end(xs, right, arrow.start);
-                    (end, end)
-                };
-                let release = arrow.release.map(|release| {
-                    let mut span = release.span(xs, right, peak_x);
-                    span.to_x = self.before_next_number(xs, release.last, line, span.to_x);
-                    span
-                });
-                let from = arrow.continued.then_some(arrow.from);
-                fret.draw_held_bend(
-                    x,
-                    peak_x,
-                    hold_end,
-                    arrow.reach,
-                    from,
-                    release,
-                    top,
-                    ctx,
-                    ops,
-                );
             }
+        }
+        for (index, &(line, arrow)) in drawn.iter().enumerate() {
+            // A chord's notes bent alike take one arrow, from the top one: a line beside
+            // the numbers joins the others to it.
+            let alike = |other: &Arrow| !arrow.continued && *other == arrow;
+            if drawn.iter().take(index).any(|(_, other)| alike(other)) {
+                continue;
+            }
+            let (Some(&x), Some(fret)) = (xs.get(arrow.start), self.fret_at(arrow.start, line))
+            else {
+                continue;
+            };
+            let chord: Vec<&Fret> = drawn
+                .iter()
+                .skip(index.saturating_add(1))
+                .filter(|(_, other)| alike(other))
+                .filter_map(|&(other, _)| self.fret_at(arrow.start, other))
+                .collect();
+            // Past the widest of the numbers.
+            let lead = chord
+                .iter()
+                .map(|other| (other.width - fret.width) / 2.0)
+                .fold(0.0, f32::max);
+            if let Some(low) = chord.iter().map(|other| other.line).max() {
+                fret.draw_bend_joint(x + lead, low, top, ctx, ops);
+            }
+            let (peak_x, hold_end) = if arrow.held() {
+                (
+                    at_share(xs, right, arrow.peak, arrow.peak_share),
+                    span_end(xs, right, arrow.last),
+                )
+            } else if arrow.release.is_some() {
+                // A single note bent and let down: up over its first half, down over the
+                // rest.
+                let end = span_end(xs, right, arrow.start);
+                let middle = x + (end - x) / 2.0;
+                (middle, middle)
+            } else {
+                // A single bent note: the arrow spans its length, as Guitar Pro draws it.
+                let end = span_end(xs, right, arrow.start);
+                (end, end)
+            };
+            let release = arrow.release.map(|release| {
+                let mut span = release.span(xs, right, peak_x);
+                span.to_x = self.before_next_number(xs, release.last, line, span.to_x);
+                span
+            });
+            let from = arrow.continued.then_some(arrow.from);
+            fret.draw_held_bend(
+                x + lead,
+                peak_x,
+                hold_end,
+                arrow.reach,
+                from,
+                release,
+                top,
+                ctx,
+                ops,
+            );
         }
     }
 

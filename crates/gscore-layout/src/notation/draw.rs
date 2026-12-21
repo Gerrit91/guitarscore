@@ -14,6 +14,13 @@ use crate::staff::Staff;
 
 /// Normal stem length (one octave).
 const STEM_LENGTH: f32 = 3.5;
+/// Half a notehead's height, and the gap between a flag and a head moved under it.
+const HEAD_HALF: f32 = 0.5;
+const FLAG_GAP: f32 = 0.2;
+/// Gap above and below a tremolo's strokes on a beamed stem.
+const TREMOLO_GAP: f32 = 0.25;
+/// Gap between a beam and the stems of grace notes under it.
+const GRACE_BEAM_GAP: f32 = 0.3;
 /// Gap between an accidental and its notehead.
 const ACCIDENTAL_GAP: f32 = 0.25;
 /// Ledger lines start two positions outside the staff.
@@ -42,6 +49,10 @@ pub(crate) struct KeySigLayout {
     on_tab: bool,
     /// Room from its left edge to its right edge.
     pub(crate) width: f32,
+    /// How far its accidentals reach above the top line of the staff they stand on (a
+    /// sharp on the top line or above it stands out over the staff), negative when they
+    /// stay inside it.
+    pub(crate) reach: f32,
 }
 
 impl KeySigLayout {
@@ -97,10 +108,22 @@ impl KeySigLayout {
             .iter()
             .map(|(glyph, _)| ctx.fonts.music.advance(*glyph))
             .sum();
+        let reach = glyphs
+            .iter()
+            .map(|(glyph, position)| {
+                let y = if on_tab {
+                    tab_key_y(0.0, *position, &ctx.staff)
+                } else {
+                    y_of(0.0, *position)
+                };
+                ctx.fonts.music.bbox(*glyph).y_max - y
+            })
+            .fold(f32::NEG_INFINITY, f32::max);
         Some(KeySigLayout {
             glyphs,
             on_tab,
             width,
+            reach,
         })
     }
 
@@ -138,6 +161,12 @@ pub(crate) struct BeamPlan<'m> {
     pub(crate) x: f32,
     pub(crate) item: &'m NotationItem,
     pub(crate) beat: BeatSpot,
+    /// The top of the grace notes before the item, below the staff's top line (negative
+    /// above it): a beam running over them rises clear of their stems.
+    pub(crate) grace_top: Option<f32>,
+    /// How far left of `x` the grace notes before the item start (0 without them): a
+    /// bend from the chord before ends ahead of them.
+    pub(crate) grace_left: f32,
 }
 
 /// The staff positions of the ledger lines a head at `position` needs (lines between the
@@ -510,6 +539,50 @@ pub(crate) fn draw_measure(
                 if up { a.min(b) } else { a.max(b) }
             },
         );
+        // Beyond two beams the stems grow by the room each further beam takes, so a stack
+        // of 64ths' beams stays clear of the heads.
+        let levels = chords.iter().map(|(_, c)| c.beams()).max().unwrap_or(0);
+        let engraving = ctx.fonts.music.engraving();
+        let extra = f32::from(levels.saturating_sub(2))
+            * (engraving.beam_thickness + engraving.beam_spacing);
+        let beam_y = if up { beam_y - extra } else { beam_y + extra };
+        // Grace notes before a chord inside the group sit under the beam: it rises over
+        // their stems (those before the first chord stand left of it).
+        let stack = f32::from(levels) * engraving.beam_thickness
+            + f32::from(levels.saturating_sub(1)) * engraving.beam_spacing;
+        // A tremolo's strokes fit between the head nearest the beam and the beams.
+        let tremolo = Glyph::Tremolo3;
+        let room = {
+            let bbox = ctx.fonts.music.bbox(tremolo);
+            bbox.y_max - bbox.y_min + 2.0 * TREMOLO_GAP
+        };
+        let beam_y = chords
+            .iter()
+            .filter(|(_, chord)| chord.marks.tremolo.is_some())
+            .filter_map(|(_, chord)| {
+                let near = if up {
+                    chord.heads.last()
+                } else {
+                    chord.heads.first()
+                }?;
+                let head = y_of(top, near.position);
+                Some(if up {
+                    head - HEAD_HALF - room - stack
+                } else {
+                    head + HEAD_HALF + room + stack
+                })
+            })
+            .fold(beam_y, |a, b| if up { a.min(b) } else { a.max(b) });
+        let beam_y = if up {
+            chords
+                .iter()
+                .skip(1)
+                .filter_map(|&(i, _)| placed.get(i)?.grace_top)
+                .map(|grace| top + grace - GRACE_BEAM_GAP - stack)
+                .fold(beam_y, f32::min)
+        } else {
+            beam_y
+        };
         for &(i, chord) in &chords {
             if let Some(p) = placed.get(i) {
                 let mut stem = stem_for(chord, p.x, up, top, ctx);
@@ -534,6 +607,19 @@ pub(crate) fn draw_measure(
                 .unwrap_or_else(|| mean_position(std::iter::once(chord)) < MIDDLE as f32);
             let mut stem = stem_for(chord, p.x, up, top, ctx);
             stem.to = free_end(chord, up, top);
+            // A flag hangs down the right of an up stem: it clears a head moved there
+            // (the upper head of a second).
+            if up && let Some(flag) = Flag::new(chord.beams(), true) {
+                let hang = -ctx.fonts.music.bbox(Glyph::Flag(flag)).y_min;
+                let moved = chord
+                    .heads
+                    .iter()
+                    .zip(chord.shifted(true))
+                    .filter(|&(_, shifted)| shifted)
+                    .map(|(head, _)| y_of(top, head.position) - HEAD_HALF - FLAG_GAP - hang)
+                    .fold(stem.to, f32::min);
+                stem.to = moved;
+            }
             if let Some(slot) = stems.get_mut(i) {
                 *slot = Some(stem);
             }
@@ -606,20 +692,58 @@ fn draw_string_numbers(
     ctx: &Context<'_>,
     ops: &mut Vec<DrawOp>,
 ) {
-    let height = super::staff().height();
     for p in placed {
         let NotationItem::Chord(chord) = p.item else {
             continue;
         };
-        for head in &chord.heads {
-            let Some(number) = head.string_number else {
-                continue;
-            };
-            let above = head.position <= MIDDLE;
-            let y = if above { top - 2.4 } else { top + height + 1.4 };
-            draw_circled_symbol(&number.to_string(), p.x, y, CIRCLE_RADIUS, ctx, ops);
+        for (number, y) in string_number_spots(chord) {
+            draw_circled_symbol(&number.to_string(), p.x, top + y, CIRCLE_RADIUS, ctx, ops);
         }
     }
+}
+
+/// Where a chord's circled string numbers go, as (number, middle below the staff's top
+/// line): above the staff for low notes, below it for high ones, beyond the chord's
+/// outermost head on that side, and a chord's several numbers stacked outwards (the
+/// highest string nearest the staff).
+pub(crate) fn string_number_spots(chord: &Chord) -> Vec<(u8, f32)> {
+    /// The first circle's middle above the top line, and below the bottom line.
+    const ABOVE: f32 = 2.4;
+    const BELOW: f32 = 1.4;
+    /// From a head's middle to the middle of a circle beyond it.
+    const FROM_HEAD: f32 = 1.2;
+    /// From one circle's middle to the next one's.
+    const STEP: f32 = 2.0 * CIRCLE_RADIUS + 0.2;
+    let height = super::staff().height();
+    let mut numbers: Vec<(u8, bool)> = chord
+        .heads
+        .iter()
+        .filter_map(|head| Some((head.string_number?, head.position <= MIDDLE)))
+        .collect();
+    numbers.sort_unstable();
+    numbers.dedup();
+    let highest = chord
+        .heads
+        .last()
+        .map_or(0.0, |head| y_of(0.0, head.position));
+    let lowest = chord
+        .heads
+        .first()
+        .map_or(height, |head| y_of(0.0, head.position));
+    let mut above = (-ABOVE).min(highest - FROM_HEAD);
+    let mut below = (height + BELOW).max(lowest + FROM_HEAD);
+    numbers
+        .into_iter()
+        .map(|(number, up)| {
+            let y = if up { above } else { below };
+            if up {
+                above -= STEP;
+            } else {
+                below += STEP;
+            }
+            (number, y)
+        })
+        .collect()
 }
 
 /// A wavy line from a pick-slide note's head to the next chord's head on the same staff.
@@ -799,7 +923,7 @@ fn draw_heads(x: f32, chord: &Chord, up: bool, top: f32, ctx: &Context<'_>, ops:
         .iter()
         .map(|head| font.advance(chord.head_glyph(head)))
         .fold(0.0, f32::max);
-    let (second_left, _) = chord.second_reach(head_width, up);
+    let (second_left, _) = chord.second_reach(chord.second_shift(head_width, font), up);
     let chord_paren = if chord
         .heads
         .iter()
@@ -811,11 +935,14 @@ fn draw_heads(x: f32, chord: &Chord, up: bool, top: f32, ctx: &Context<'_>, ops:
     };
     let chord_left = x - head_width / 2.0 - second_left - chord_paren;
     let (accidental_offsets, _) = chord.accidental_columns(font);
+    // The fingering signs placed so far: left, right, top, bottom.
+    let mut fingers: Vec<(f32, f32, f32, f32)> = Vec::new();
     for (index, head) in chord.heads.iter().enumerate() {
         let glyph = chord.head_glyph(head);
         let width = font.advance(glyph);
         let shift = if shifted.get(index).copied().unwrap_or(false) {
-            if up { width } else { -width }
+            let by = chord.second_shift(width, font);
+            if up { by } else { -by }
         } else {
             0.0
         };
@@ -874,10 +1001,19 @@ fn draw_heads(x: f32, chord: &Chord, up: bool, top: f32, ctx: &Context<'_>, ops:
             });
             left_edge = accidental_x;
         }
-        // Fingering signs sit just left of the head (and of its accidental).
+        // Fingering signs sit just left of the head (and of its accidental), and left of
+        // another head's sign they would run into (in a second).
         let cap = ctx.fonts.text.cap_height * super::FINGER_SIZE;
         let mut finger_x = left_edge - super::FINGER_GAP;
         for finger in [head.finger_left, head.finger_right].into_iter().flatten() {
+            let width = ctx.fonts.text.width(finger, super::FINGER_SIZE);
+            let (low, high) = (y - cap / 2.0, y + cap / 2.0);
+            while let Some(&(left, _, _, _)) = fingers.iter().find(|&&(left, right, t, b)| {
+                left < finger_x && right > finger_x - width && t < high && b > low
+            }) {
+                finger_x = left - super::FINGER_GAP;
+            }
+            fingers.push((finger_x - width, finger_x, low, high));
             ops.push(DrawOp::Text {
                 text: finger.to_owned(),
                 at: Point::new(finger_x, y + cap / 2.0),
@@ -886,13 +1022,13 @@ fn draw_heads(x: f32, chord: &Chord, up: bool, top: f32, ctx: &Context<'_>, ops:
                 anchor: TextAnchor::End,
                 color: ColorToken::Notation,
             });
-            finger_x -= ctx.fonts.text.width(finger, super::FINGER_SIZE) + super::FINGER_GAP;
+            finger_x -= width + super::FINGER_GAP;
         }
     }
     // The dots: one column right of the whole chord (also of a head moved right of an
     // up-stem), one dot per space (see `Chord::dot_positions`).
     if chord.dots > 0 {
-        let (_, second_right) = chord.second_reach(head_width, up);
+        let (_, second_right) = chord.second_reach(chord.second_shift(head_width, font), up);
         let start = x + head_width / 2.0 + second_right + chord_paren + DOT_GAP;
         for position in chord.dot_positions() {
             let mut dot_x = start;

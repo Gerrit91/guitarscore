@@ -172,6 +172,10 @@ so its ids can go stale when tracks are deleted.
 
 ## Score and layout
 
+**Crowded notation (2026-12-21).** The collision check passes the fixture scores.
+The synthetic stress set still reports 101 overlaps, including new conflicts
+between release amounts and other marks. Beat text uses at most two rows.
+
 11. **Missing in the score:** lyrics, rhythm under
     the tab (shown in the notation instead), a bracket or brace for multi-track systems,
     native printing (print from the PDF). A system taller than a page goes on over the

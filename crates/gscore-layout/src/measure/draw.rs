@@ -752,11 +752,20 @@ impl MeasureLayout {
                     match item {
                         Item::Fret(fret) => {
                             fret.draw(at, top, ctx, ops);
-                            fret.draw_above(at, span_end(index), top, ctx, ops);
+                            // A chord let down alike: the top string draws the release.
+                            let shares_release = fret.marks.bend.is_some()
+                                && column.items.iter().any(|other| {
+                                    matches!(other, Item::Fret(other) if other.line < fret.line
+                                        && !other.tie_destination
+                                        && other.marks.bend == fret.marks.bend)
+                                });
+                            fret.draw_above(at, span_end(index), top, shares_release, ctx, ops);
                         }
                         Item::Rest { .. } => item.draw(at, top, ctx, ops),
                     }
                 }
+                let marks = self.tab_lane_marks(index, ctx);
+                ornaments::draw_lane_stack(at, top, &marks, ctx, ops);
             }
             self.draw_bend_arrows(&xs, right, top, joins, ctx, ops);
             // Without a notation or slash staff, the tab shows the first voice's rhythm.
@@ -807,6 +816,8 @@ impl MeasureLayout {
                             x,
                             item: column.slash.get(voice)?.as_ref()?,
                             beat: column.beat,
+                            grace_top: None,
+                            grace_left: 0.0,
                         })
                     })
                     .collect();
@@ -824,6 +835,17 @@ impl MeasureLayout {
                 ctx,
                 ops,
             ),
+            // Over a tab alone, a column's beat effects rise over its stacked lane marks.
+            None if tops.show_tab => (0..self.columns.len())
+                .map(|index| {
+                    let marks = self.tab_lane_marks(index, ctx);
+                    if marks.is_empty() {
+                        f32::MAX
+                    } else {
+                        top - ornaments::lane_stack_reach(&marks, ctx)
+                    }
+                })
+                .collect(),
             None => vec![f32::MAX; self.columns.len()],
         };
         // Grace notes sit just left of their column's main note, on both staves.
@@ -842,17 +864,16 @@ impl MeasureLayout {
                     .iter()
                     .map(|&ceiling| tops.lanes.min(ceiling + LANE_CLEARANCE))
                     .collect();
+                let mut stacks = Vec::with_capacity(self.columns.len());
                 for (index, column) in self.columns.iter().enumerate() {
+                    let marks = ornaments::lane_marks(column.frets(), false, true);
+                    stacks.push(ornaments::lane_stack_reach(&marks, ctx));
                     let (Some(&at), Some(&lane)) = (xs.get(index), lanes.get(index)) else {
                         continue;
                     };
-                    for item in &column.items {
-                        if let Item::Fret(fret) = item {
-                            fret.draw_lane_marks(at, lane, ctx, ops);
-                        }
-                    }
+                    ornaments::draw_lane_stack(at, lane, &marks, ctx, ops);
                 }
-                self.draw_column_ornaments(&xs, x, right, &lanes, ctx, ops);
+                self.draw_column_ornaments(&xs, x, right, &lanes, &stacks, ctx, ops);
                 // The rows below go under the notation staff's bottom line, lower where
                 // notes, ledger lines or stems reach down there.
                 // Moved down by the system's drop, so a run keeps one height across bars.
@@ -886,7 +907,10 @@ impl MeasureLayout {
                 ornaments::draw_tab_arpeggio(at, frets, top, direction, ctx, ops);
             }
         }
-        self.draw_column_ornaments(&xs, x, right, &vec![top; xs.len()], ctx, ops);
+        let stacks: Vec<f32> = (0..self.columns.len())
+            .map(|index| ornaments::lane_stack_reach(&self.tab_lane_marks(index, ctx), ctx))
+            .collect();
+        self.draw_column_ornaments(&xs, x, right, &vec![top; xs.len()], &stacks, ctx, ops);
         self.draw_legato(&xs, top, ops);
         // Without a notation staff, the tab carries the tuplets itself, right under it
         // (under its rhythm).
@@ -1141,13 +1165,31 @@ impl MeasureLayout {
         (above, below)
     }
 
-    /// The baseline of the measure number: just above the top staff, and above the heads
-    /// of the first column (its grace notes too) where they stand over the staff, so the
-    /// number never runs into a high note at the bar's start.
+    /// How far above the top line the measure number's baseline must stand to clear the
+    /// key signature's accidentals, when they stand out over the staff.
+    fn key_number_rise(&self) -> Option<f32> {
+        const GAP: f32 = 0.3;
+        self.key_signature
+            .as_ref()
+            .map(|key| key.reach + GAP)
+            .filter(|rise| *rise > MEASURE_NUMBER_RISE)
+    }
+
+    /// The baseline of the measure number: just above the top staff, above a key
+    /// signature's accidentals that stand out over it, and above the heads of the first
+    /// column (its grace notes too) where they stand over the staff, so the number never
+    /// runs into a sharp or a high note at the bar's start.
     fn measure_number_baseline(&self, tops: Tops) -> f32 {
         const GAP: f32 = 0.3;
         const HEAD: f32 = 0.5;
-        let normal = tops.top_line() - MEASURE_NUMBER_RISE;
+        // The key signature stands on the notation staff, or on a tab shown alone; a
+        // slash staff above it keeps the number clear of it.
+        let key_on_top = tops.slash.is_none();
+        let rise = self
+            .key_number_rise()
+            .filter(|_| key_on_top)
+            .map_or(MEASURE_NUMBER_RISE, |rise| rise.max(MEASURE_NUMBER_RISE));
+        let normal = tops.top_line() - rise;
         let (Some(notation_top), None) = (tops.notation, tops.slash) else {
             return normal;
         };
@@ -1216,6 +1258,12 @@ impl MeasureLayout {
                             x: x + shift,
                             item,
                             beat: column.beat,
+                            grace_top: (voice == 0).then(|| column.grace_top()).flatten(),
+                            grace_left: if voice == 0 && !column.graces.is_empty() {
+                                column.main_left + column.grace_width
+                            } else {
+                                0.0
+                            },
                         },
                     ))
                 })
@@ -1247,6 +1295,31 @@ impl MeasureLayout {
         let drawn = crate::draw::ops_span(&scratch, &ctx.fonts.music)
             .map_or(0.0, |(_, lowest)| lowest - notation::staff().height());
         drawn.max(self.notation_reach().1).max(0.0)
+    }
+
+    /// The beams drawn under this measure's notation staff with its columns at `xs`:
+    /// their left and right ends and how far below the staff's bottom line they reach.
+    pub(crate) fn beams_below(
+        &self,
+        xs: &[f32],
+        show_tab: bool,
+        ctx: &Context<'_>,
+    ) -> Vec<(f32, f32, f32)> {
+        let right = xs.last().map_or(0.0, |last| last + 10.0);
+        let mut scratch = Vec::new();
+        let _ = self.draw_notation(xs, 0.0, right, !show_tab, 0, ctx, &mut scratch);
+        let bottom_line = notation::staff().height();
+        scratch
+            .iter()
+            .filter_map(|op| match op {
+                DrawOp::Rect { rect, .. } if rect.origin.y + rect.height > bottom_line => Some((
+                    rect.origin.x,
+                    rect.origin.x + rect.width,
+                    rect.origin.y + rect.height - bottom_line,
+                )),
+                _ => None,
+            })
+            .collect()
     }
 
     /// How far the P.M. and let ring rows move down under a notation staff that has no tab
@@ -1292,7 +1365,14 @@ impl MeasureLayout {
         const HEAD: f32 = 0.5;
         // A grace note's H/P: its gap over the stem and its letters' height.
         const GRACE_LETTER: f32 = 0.4 + 0.75;
-        let mut above = 0.0_f32;
+        // How far a sharp or natural, and a flat, reach above their head's middle
+        // (Bravura's boxes).
+        const ACCIDENTAL_ABOVE: f32 = 1.4;
+        const FLAT_ABOVE: f32 = 1.76;
+        // A key signature standing out over the staff lifts the measure number over it.
+        let mut above = self
+            .key_number_rise()
+            .map_or(0.0, |rise| rise + self.number_height);
         let mut below = 0.0_f32;
         let chords = self
             .columns
@@ -1322,6 +1402,12 @@ impl MeasureLayout {
                 top = top
                     .max(highest.saturating_sub(TOP_LINE) as f32 / 2.0 + notation::BEND_LINE_REACH);
             }
+            // Circled string numbers above the staff.
+            let numbers = notation::string_number_spots(chord)
+                .into_iter()
+                .map(|(_, y)| -y + ornaments::CIRCLE_RADIUS)
+                .fold(f32::MIN, f32::max);
+            top = top.max(numbers);
             // A hammer-on's slur and its letter stand above a chord whose stem points down;
             // with the stem up, the slur is under the notes and the letter above the stem.
             if chord.heads.iter().any(|head| head.hammer) {
@@ -1331,6 +1417,30 @@ impl MeasureLayout {
                     high.position.saturating_sub(TOP_LINE) as f32 / 2.0 + notation::HAMMER_REACH
                 });
             }
+            // An accidental reaches higher than its head (a sharp on a high note).
+            let accidentals = chord
+                .heads
+                .iter()
+                .filter_map(|head| {
+                    let above = match head.accidental? {
+                        crate::glyph::Glyph::Flat => FLAT_ABOVE,
+                        _ => ACCIDENTAL_ABOVE,
+                    };
+                    Some(head.position.saturating_sub(TOP_LINE) as f32 / 2.0 + above)
+                })
+                .fold(f32::MIN, f32::max);
+            top = top.max(accidentals);
+            // A trill or tap stands above the chord (and above an accent over it, its
+            // accidentals and its string numbers).
+            let marks_above =
+                !chord.stem_up() && (chord.marks.accent.is_some() || chord.marks.staccato);
+            let ink = (high.position.saturating_sub(TOP_LINE) as f32 / 2.0
+                + HEAD
+                + if stem_up { STEM } else { 0.0 }
+                + if marks_above { 1.0 } else { 0.0 })
+            .max(accidentals)
+            .max(numbers);
+            top = top.max(notation::ornaments_reach(chord, ink));
             let bottom = -(low.position as f32) / 2.0 + HEAD + if stem_down { STEM } else { 0.0 };
             above = above.max(top);
             below = below.max(bottom);
@@ -1398,7 +1508,22 @@ impl MeasureLayout {
                 NotationItem::Rest { .. } => None,
             })
             .reduce(f32::max);
-        [head, stem, accidental]
+        // Circled string numbers below the staff.
+        let numbers = self
+            .columns
+            .get(index)?
+            .notation
+            .iter()
+            .flatten()
+            .filter_map(|item| match item {
+                NotationItem::Chord(chord) => notation::string_number_spots(chord)
+                    .into_iter()
+                    .map(|(_, y)| y - notation::staff().height() + ornaments::CIRCLE_RADIUS)
+                    .reduce(f32::max),
+                NotationItem::Rest { .. } => None,
+            })
+            .reduce(f32::max);
+        [head, stem, accidental, numbers]
             .into_iter()
             .flatten()
             .reduce(f32::max)

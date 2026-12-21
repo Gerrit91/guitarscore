@@ -11746,3 +11746,11 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
 
 - Sized the Close and Retry row to its controls. An expand-collapse regression
   test and offscreen render confirm the tuner returns to its original height.
+
+## 2026-12-21 — Tuner and layout integration
+
+- Reviewed the layout work against the tuner branch with the same collision
+  checker. Fixture overlaps fell from 43 to zero and synthetic ones from 817
+  to 101. Inspected ornaments and chord bends. Release edit and layout took
+  1.498 ms for all tracks of multi_staff. The concurrent benchmark missed the
+  modelled strings budget (612.773 ms against 250 ms).

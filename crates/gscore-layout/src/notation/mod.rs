@@ -32,11 +32,12 @@ pub(crate) use beams::BeatSpot;
 pub(crate) use draw::{
     BeamPlan, KEY_GAPS, KeySigLayout, SLASH_HALF, SLASH_PREFIX, clef_change_width,
     draw_clef_change, draw_measure, draw_round_slur, draw_staff_start, draw_tab_staff_start,
-    draw_tie_curve, key_start_width, ledger_positions, prefix_width, tab_prefix_width, y_of,
+    draw_tie_curve, key_start_width, ledger_positions, prefix_width, string_number_spots,
+    tab_prefix_width, y_of,
 };
 pub(crate) use marks::{
     BEND_LINE_REACH, BarlineEnd, HAMMER_LETTER_REACH, HAMMER_REACH, draw_arrow, draw_barline_link,
-    draw_bend_over_barline,
+    draw_bend_over_barline, ornaments_reach,
 };
 pub(crate) use pitch::{Alter, Clef};
 pub(crate) use rhythm::{draw_tab_rhythm, rhythm_depth};
@@ -347,6 +348,17 @@ impl Chord {
     /// How far a head moved beside the stem reaches past the column's heads on the left
     /// (a second with a down-stem) and on the right (with an up-stem); `up` is the stem's
     /// direction as drawn.
+    /// How far a head moves beside the stem in a second (see [`Chord::shifted`]): a head's
+    /// width, and the room of two parentheses when the chord has heads in parentheses, so
+    /// the moved head's never meet its neighbour's.
+    pub(crate) fn second_shift(&self, head_width: f32, font: &crate::metrics::MusicFont) -> f32 {
+        if self.heads.iter().any(|h| h.ghost || h.written_bent()) {
+            head_width + 2.0 * draw::paren_room(font)
+        } else {
+            head_width
+        }
+    }
+
     pub(crate) fn second_reach(&self, head_width: f32, up: bool) -> (f32, f32) {
         if !self.shifted(up).contains(&true) {
             (0.0, 0.0)
@@ -910,7 +922,10 @@ pub(crate) fn extent(item: &NotationItem, beamed: bool, ctx: &Context<'_>) -> (f
             let half = head_width / 2.0;
             let (_, accidental) = chord.accidental_columns(font);
             let (second_left, second) = // A whole note has no stem: its second's head goes right, as drawn.
-            chord.second_reach(head_width, chord.value < 2 || chord.stem_up());
+            chord.second_reach(
+                chord.second_shift(head_width, font),
+                chord.value < 2 || chord.stem_up(),
+            );
             let dots = f32::from(chord.dots) * (font.advance(Glyph::AugmentationDot) + DOT_GAP);
             // A flag sticks out to the right of an up-stem.
             let flag = if chord.beams() > 0 && !beamed {

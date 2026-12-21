@@ -7,6 +7,9 @@ stays 2026-11-14).
 
 ## Implemented Features
 
+Layout (2026-12-21) stacks crowded marks, separates dynamics and beat text,
+and shares one arrow across strings bent alike. See `docs/gaps.md` for limits.
+
 Audio input (M28, 2026-12-21) has device discovery with `gscore-cli audio-inputs`,
 desktop setup and testing in Audio I/O → Audio & MIDI input and a desktop tuner with
 automatic listening, a smoothed pitch display, a level meter, optional dry monitoring,

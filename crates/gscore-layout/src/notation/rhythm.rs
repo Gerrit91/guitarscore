@@ -40,6 +40,25 @@ fn stems(
     let beamed: Vec<bool> = (0..placed.len())
         .map(|i| groups.iter().any(|group| group.contains(&i)))
         .collect();
+    // A group's stems are as long as its beams need: a stack of 64ths' beams stays clear
+    // of the stems' tops.
+    let engraving = ctx.fonts.music.engraving();
+    let beams_length = |i: usize| {
+        let levels = groups
+            .iter()
+            .find(|group| group.contains(&i))
+            .map_or(0, |group| {
+                group
+                    .iter()
+                    .filter_map(|&j| chord_at(placed, j))
+                    .map(|chord| chord.beams())
+                    .max()
+                    .unwrap_or(0)
+            });
+        f32::from(levels) * engraving.beam_thickness
+            + f32::from(levels.saturating_sub(1)) * engraving.beam_spacing
+            + FLAG_CLEARANCE
+    };
     let stems = placed
         .iter()
         .zip(&beamed)
@@ -51,6 +70,11 @@ fn stems(
                     let rise = ctx.fonts.music.bbox(Glyph::Flag(flag)).y_max;
                     STEM_LENGTH.max(rise + FLAG_CLEARANCE)
                 });
+                let length = if beamed {
+                    length.max(beams_length(i))
+                } else {
+                    length
+                };
                 Some(Stem {
                     up: false,
                     x: p.x,
