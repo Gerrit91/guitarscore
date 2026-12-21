@@ -7,10 +7,10 @@ in `docs/milestones/README.md`.
 
 ## Sound and playback
 
-**Live input (M28, 2026-12-21).** The desktop tuner listens to a selected input
+**Live input (M28, 2026-12-21).** The desktop tuner opens the selected input automatically
 and can play it dry through a matching-rate output. Settings has a level test.
 Real-device checks of permission prompts, unplugging, latency, clock drift and
-pitch accuracy remain. Reconnection is manual. Effects, capo targets and browser
+pitch accuracy as strings fade remain. Reconnection is manual. Effects, capo targets and browser
 capture are pending.
 
 1. **Modelled guitars and basses** (M22, done 2026-12-15: good enough to compose with, the

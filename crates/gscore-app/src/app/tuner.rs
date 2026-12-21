@@ -138,7 +138,7 @@ impl Default for TunerState {
             note: CONCERT_A_NOTE,
             tone: Tone::default(),
             #[cfg(not(target_arch = "wasm32"))]
-            listen: None,
+            listen: Some(listen::Listening::default()),
         }
     }
 }

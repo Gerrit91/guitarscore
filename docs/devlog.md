@@ -11715,3 +11715,16 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
 - Release engine example measured 342 µs for one second of capture, 58–767 µs
   per detector window and 388.848 ms for the engine. `cargo xtask bench` stopped
   at modelled strings (289.234 ms against 250 ms).
+
+## 2026-12-21 — Automatic listening and steadier tuning
+
+- The desktop tuner opens its configured input muted. Added a feedback warning
+  to the monitor tooltip and checked it with a disabled switch. The tooltip and
+  confirmation suggest headphones only for microphone users. Reviewed both
+  tuner tabs offscreen. The readout refreshes every 150 ms and bridges 650 ms gaps.
+- A simulated low E with noise lost pitch at 416 ms. Following a quieter
+  continuation kept it within five cents through 1152 ms and rejected a different
+  quiet tone. Physical guitar and microphone checks remain.
+- Release engine check passed at 388.600 ms per second, 347 µs for capture
+  and 57–742 µs per detector window. `cargo xtask bench` stopped at modelled
+  strings (297.583 ms against 250 ms).

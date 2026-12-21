@@ -9,7 +9,8 @@ stays 2026-11-14).
 
 Audio input (M28, 2026-12-21) has device discovery with `gscore-cli audio-inputs`,
 desktop setup and testing in Audio I/O → Audio & MIDI input and a desktop tuner with
-a level meter, optional dry monitoring, chromatic or open-string targets and adjustable A4. Browser and
+automatic listening, a smoothed pitch display, a level meter, optional dry monitoring,
+chromatic or open-string targets and adjustable A4. Browser and
 practice drawer tuning still use reference tones only.
 
 | Feature | Status |

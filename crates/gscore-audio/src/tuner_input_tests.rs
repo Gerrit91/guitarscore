@@ -3,6 +3,43 @@
 use super::*;
 
 #[test]
+fn a_quiet_pluck_remains_in_tune_as_it_decays_into_background_noise() {
+    let (mut writer, reader) = capture::prepare(1, 1).unwrap();
+    let mut analysis = Analysis::new(reader, 48_000, 440.0).unwrap();
+    let mut seed = 12_u32;
+    // 32 ms callbacks. The low E decays below the initial detection level
+    // while still periodic enough to measure. Its second harmonic fades faster.
+    for frame in 0..36 {
+        let samples: Vec<_> = (0..1536)
+            .map(|i| {
+                let t = f64::from(frame * 1536 + i) / 48_000.0;
+                let phase = std::f64::consts::TAU * 82.4069 * t;
+                seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                let noise = f64::from(seed) / f64::from(u32::MAX) - 0.5;
+                (0.003 * (-2.2 * t).exp() * phase.sin()
+                    + 0.001 * (-4.0 * t).exp() * (2.0 * phase).sin()
+                    + 0.00004 * noise) as f32
+            })
+            .collect();
+        writer.push(&samples).unwrap();
+        let meter = analysis.update().unwrap();
+        if frame >= 2 {
+            let pitch = meter
+                .reading
+                .unwrap_or_else(|| panic!("lost note at {} ms", (frame + 1) * 32));
+            assert_eq!(pitch.note, 40);
+            assert!(pitch.cents.abs() < 5.0, "frame {frame}: {pitch:?}");
+        }
+    }
+    // A different, equally quiet periodic signal must not inherit the low E's confidence.
+    let quiet_a: Vec<_> = (0..4096)
+        .map(|i| 0.0004 * (std::f32::consts::TAU * 110.0 * i as f32 / 48000.0).sin())
+        .collect();
+    writer.push(&quiet_a).unwrap();
+    assert!(analysis.update().unwrap().reading.is_none());
+}
+
+#[test]
 fn quiet_right_only_audio_has_a_meter_even_without_a_pitch() {
     let (mut writer, reader) = capture::prepare(2, 0).unwrap();
     let mut analysis = Analysis::new(reader, 48_000, 440.0).unwrap();

@@ -67,24 +67,26 @@ plays higher or lower while everything written stays as it is.
 
 Open **Tools → Tuner** to play a reference tone or, in the desktop window, tune
 from an audio input. Choose the device in **Settings → Audio I/O → Audio & MIDI input**.
-Back in the tuner, choose **Listen** and press **Start listening**.
+The desktop tuner starts listening to that input when you open it or select **Listen**.
 Grant microphone access if prompted. Play one string at a time. **Chromatic** follows
 the nearest note. Select a numbered string to keep its open pitch as the target even
 when the instrument is more than a semitone away. The scale runs from 50 cents flat
 to 50 cents sharp. The number shows the full difference and the tuner marks notes
-within three cents as in tune.
+within three cents as in tune. The display briefly holds the last clear pitch
+as a string fades. A new string can replace it immediately.
 
 If the level stays at **Silence**, check the system microphone mute, input gain
 and selected channel. A speaker or HDMI monitor source carries playback audio.
 Choose a microphone or instrument input instead. **Audio I/O…** closes the tuner
 and opens input settings. The level moves even when the tuner has no clear pitch.
 
-**Mute monitor** starts on every time. To hear the dry instrument, connect
-headphones, turn the volume down and switch off **Mute monitor**. Confirm the
-headphone prompt. The input and output must support a common sample rate.
+**Mute monitor** starts on every time. To hear the dry instrument, turn the volume
+down, switch off **Mute monitor** and confirm with **Unmute monitor**. If you’re
+using a microphone, consider headphones to avoid loud feedback from speakers.
+The input and output must support a common sample rate.
 The monitor mutes itself after sustained loud input. Switch it back on only
 after checking the input gain and output routing. Muting leaves the meter and
-tuning active. **Stop listening**, switching to **Play a tone** or closing the
+tuning active. Switching to **Play a tone** or closing the
 window stops capture and monitoring. No audio is saved.
 The browser and practice drawer offer reference tones only.
 The tuning dialog (Track panel → Tuning) also has a play button beside each string.

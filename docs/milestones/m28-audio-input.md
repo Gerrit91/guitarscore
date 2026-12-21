@@ -18,8 +18,8 @@ device defaults to averaging all channels (0). Previously saved channels are kep
 Automatic buffering requests 10 ms on PulseAudio and uses the host default
 elsewhere. The input prefers the output rate. Provisional limits are 64 channels,
 8192 frames per callback and A4 from 415 to 466 Hz (default 440). The monitor
-starts muted every session. Starting capture or enabling monitoring
-always requires a separate action.
+starts muted every session. Opening the desktop tuner starts capture from the
+selected input. Hearing it through the output requires explicit confirmation.
 
 `gscore_audio::capture::prepare` checks the channel against the actual interface
 width and allocates 128 blocks of 64 mono samples. The producer marks each block
@@ -32,20 +32,25 @@ the peak of the blocks it reads. Tests supply samples without opening a device.
 mono window and reference A4. Use 4096 samples at 44.1/48 kHz or 8192 at
 88.2/96 kHz. A worker can maintain an overlapping window as capture blocks arrive.
 YIN finds the first likely period at coarse intervals, then a full-rate search
-and parabolic interpolation refine it. The detector requires an AC RMS of 0.001
-and at least 2% of signal power at the candidate fundamental. This rejects some
+and parabolic interpolation refine it. Acquiring a note requires an AC RMS of 0.001.
+The worker can follow it down to 0.0001 within 50 cents of the preceding reading.
+A missing pitch or dropped block resets that history. Each estimate still requires
+at least 2% of signal power at the candidate fundamental. This rejects some
 two-note combinations and may miss a string with a very weak fundamental. A
 steady 60 Hz hum can still register as a note. Test these thresholds on real
 instruments before tuning them further.
 
 **Listening (step 4).** The desktop tuner owns a `gscore_audio::tuner_input::Listener`
-only after Start listening. Its native worker opens the selected device and
+in Listen mode, the default when opened with a configured input. Its native worker opens the selected device and
 processes overlapping windows about every 32 ms. A bounded channel carries
 meter readings or errors to the UI. Dropping the listener signals the worker to
 close the device. Permission denial, device loss and two seconds without data
 stop the session until the user retries. The UI uses `gscore_model::Pitch` for
 names. A fixed target adds the difference in semitones to the detected cents.
-The initial in-tune tolerance is ±3 cents.
+The initial in-tune tolerance is ±3 cents. The UI requires two estimates within
+40 cents among the last three. It refreshes every 150 ms, ignores changes under
+one cent and holds the last clear pitch for up to 650 ms during gaps. A new
+confirmed pitch replaces it on the next refresh. Monitoring runs independently.
 
 **Dry monitoring (step 5, partial).** The tuner owns an optional monitor handle.
 A second reader starts at the live end of the capture ring, independent of the

@@ -1009,14 +1009,14 @@ fn tuner_listening_offers_the_track_strings_and_input_settings() {
     let mut harness = app_with(Some(testdata("basic/steel_guitar_dadgad.gp")));
     harness.get_by_label("Tuner").click();
     harness.run();
-    harness.get_by_label("Listen").click();
-    harness.run();
     harness.get_by_label("Chromatic");
-    harness.get_by_label("Mute monitor");
+    harness.get_by_label("Mute monitor").hover();
+    harness.run_steps(45);
+    harness.get_by_label_contains("loud feedback");
     assert!(harness.query_by_label("Audio input device").is_none());
     harness.get_by_label("6: D2").click();
     harness.run();
-    harness.get_by_label("Start listening");
+    assert!(harness.query_by_label("Start listening").is_none());
     harness.get_by_label("Play a tone").click();
     harness.run();
     harness.get_by_label("Note to play");
@@ -1058,6 +1058,9 @@ fn the_track_dialogs_match_their_snapshots() {
     harness.get_by_label("Cancel").click();
     harness.run();
     harness.get_by_label("Tuner").click();
+    harness.run();
+    harness.snapshot("tuner_listen_dialog");
+    harness.get_by_label("Play a tone").click();
     harness.run();
     harness.snapshot("tuner_dialog");
     harness.get_by_label("Close").click();

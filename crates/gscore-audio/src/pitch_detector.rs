@@ -26,6 +26,16 @@ pub fn window_size(rate: u32) -> Option<usize> {
 /// allocating. Returns `None` for invalid input, weak or unclear signals, or
 /// pitches outside 30–1400 Hz. Reference A4 is in Hz.
 pub fn detect(samples: &[f32], rate: u32, reference_a: f32) -> Option<Reading> {
+    track(samples, rate, reference_a, None)
+}
+
+/// Follow a fading note below the level required to acquire a new pitch.
+pub(crate) fn track(
+    samples: &[f32],
+    rate: u32,
+    reference_a: f32,
+    previous: Option<Reading>,
+) -> Option<Reading> {
     let size = window_size(rate)?;
     if samples.len() != size || !(415.0..=466.0).contains(&reference_a) {
         return None;
@@ -43,13 +53,18 @@ pub fn detect(samples: &[f32], rate: u32, reference_a: f32) -> Option<Reading> {
     // Remove DC from the level estimate. Differencing already cancels it.
     let mean = sum / size as f64;
     let power = energy / size as f64 - mean * mean;
-    if power < 1e-6 {
+    // Acquire at -60 dBFS RMS. Only the same pitch may decay to -80 dBFS.
+    let quiet = power < 1e-6;
+    if power < 1e-8 || (quiet && previous.is_none()) {
         return None;
     }
     let rate = f64::from(rate);
     let period = period(samples, rate)?;
     // Allow a sub-cent interpolation error at either endpoint (0.01% ≈ 0.17 cents).
     let frequency = rate / period;
+    if quiet && (1200.0 * (frequency / f64::from(previous?.frequency)).log2()).abs() > 50.0 {
+        return None;
+    }
     if !(30.0 * 0.9999..=1400.0 * 1.0001).contains(&frequency)
         || fundamental_power(samples, period, mean) < 0.02 * power
     {

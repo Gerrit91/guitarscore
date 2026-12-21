@@ -273,6 +273,7 @@ fn run(
 mod tests;
 
 struct Analysis {
+    previous: Option<Reading>,
     reader: CaptureReader,
     samples: VecDeque<f32>,
     size: usize,
@@ -284,6 +285,7 @@ impl Analysis {
     fn new(reader: CaptureReader, rate: u32, reference: f32) -> Result<Self, String> {
         let size = pitch_detector::window_size(rate).ok_or("Unsupported input rate")?;
         Ok(Self {
+            previous: None,
             reader,
             samples: VecDeque::with_capacity(size),
             size,
@@ -302,6 +304,7 @@ impl Analysis {
             };
             if self.reader.dropped() != dropped {
                 self.samples.clear();
+                self.previous = None;
             }
             received = true;
             for sample in block {
@@ -315,8 +318,13 @@ impl Analysis {
         if !received {
             return None;
         }
-        let reading =
-            pitch_detector::detect(self.samples.make_contiguous(), self.rate, self.reference);
+        let reading = pitch_detector::track(
+            self.samples.make_contiguous(),
+            self.rate,
+            self.reference,
+            self.previous,
+        );
+        self.previous = reading;
         Some(Meter {
             rate: self.rate,
             peak,
