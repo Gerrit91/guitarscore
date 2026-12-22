@@ -499,6 +499,11 @@ impl Default for Playback {
             pending_preview: None,
             pending_play: None,
             keep_up_shown_at: None,
+            // The browser's `Plugins` is a unit struct; the desktop's is not.
+            #[cfg_attr(
+                target_arch = "wasm32",
+                allow(clippy::default_constructed_unit_structs)
+            )]
             plugins: crate::plugins::Plugins::default(),
             loudness_db: 0.0,
         }

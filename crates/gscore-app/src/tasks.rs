@@ -296,6 +296,7 @@ pub(crate) struct MergedLoad {
 /// The two songs of a merge started from a diff: mine (the diff's new side) and theirs
 /// (its old side), where Save as suggests saving and their names.
 #[derive(Debug)]
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))] // desktop only (file paths)
 pub(crate) struct MergeSides {
     pub(crate) mine: Song,
     pub(crate) theirs: Song,

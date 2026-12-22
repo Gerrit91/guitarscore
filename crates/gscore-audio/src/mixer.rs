@@ -931,19 +931,17 @@ impl Mixer {
             .map(|(position, _)| self.track_latency(position, strings))
             .max()
             .unwrap_or(0);
-        self.latency = usize::try_from(latency)
-            .unwrap_or(usize::MAX)
-            .min(crate::compensation::MAX_COMPENSATION);
+        self.latency = crate::compensation::limited(usize::try_from(latency).unwrap_or(usize::MAX));
         // A bus's plugin hands its return back late: the dry mix and the other buses wait
         // for the latest.
-        self.bus_latency = self
-            .buses
-            .iter()
-            .filter_map(|bus| bus.chain.as_deref())
-            .map(|chain| chain.latency() as usize)
-            .max()
-            .unwrap_or(0)
-            .min(crate::compensation::MAX_COMPENSATION);
+        self.bus_latency = crate::compensation::limited(
+            self.buses
+                .iter()
+                .filter_map(|bus| bus.chain.as_deref())
+                .map(|chain| chain.latency() as usize)
+                .max()
+                .unwrap_or(0),
+        );
         self.meters
             .set_compensation(u32::try_from(self.latency()).unwrap_or(u32::MAX));
         // The one track whose live spectrum the interface asked for (a new one starts
@@ -1131,9 +1129,9 @@ impl Mixer {
         let own_latency =
             usize::try_from(self.track_latency(position, strings)).unwrap_or(usize::MAX);
         let kit_latency = if strip.drums {
-            usize::try_from(self.part_latency(strip.song_track))
-                .unwrap_or(usize::MAX)
-                .min(crate::compensation::MAX_COMPENSATION)
+            crate::compensation::limited(
+                usize::try_from(self.part_latency(strip.song_track)).unwrap_or(usize::MAX),
+            )
         } else {
             0
         };

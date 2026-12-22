@@ -15,6 +15,13 @@ pub(crate) const MAX_COMPENSATION: usize = 8192;
 #[cfg(target_arch = "wasm32")]
 pub(crate) const MAX_COMPENSATION: usize = 0;
 
+/// `frames`, at most [`MAX_COMPENSATION`] (in the browser always 0, which clippy sees
+/// as a `min` without effect there).
+#[cfg_attr(target_arch = "wasm32", allow(clippy::unnecessary_min_or_max))]
+pub(crate) fn limited(frames: usize) -> usize {
+    frames.min(MAX_COMPENSATION)
+}
+
 /// The ring's length: room for the longest delay and one block written ahead of it.
 const RING: usize = MAX_COMPENSATION + BLOCK;
 
@@ -43,7 +50,7 @@ impl Delay {
     /// Delays `left` and `right` (equally long, at most a block) by `frames`, in place.
     /// Never allocates.
     pub(crate) fn process(&mut self, left: &mut [f32], right: &mut [f32], frames: usize) {
-        let delay = frames.min(MAX_COMPENSATION);
+        let delay = limited(frames);
         let len = left.len().min(right.len());
         let [ring_left, ring_right] = &mut self.sides;
         for (l, r) in left.iter_mut().zip(right.iter_mut()).take(len) {
@@ -69,7 +76,7 @@ impl Delay {
     /// Whether sound is still on its way through a delay of `frames` (the strip must run
     /// on, with silence going in, until it is out).
     pub(crate) fn holds(&self, frames: usize) -> bool {
-        frames > 0 && self.quiet < frames.min(MAX_COMPENSATION)
+        frames > 0 && self.quiet < limited(frames)
     }
 }
 

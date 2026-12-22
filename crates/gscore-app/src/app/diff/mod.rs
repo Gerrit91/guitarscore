@@ -1015,6 +1015,7 @@ impl GuitarScoreApp {
     /// The active diff's two songs as a merge's sides: mine is the new side (the open
     /// tab's song, for a diff from Compare with), theirs the old one. Save as suggests the
     /// new side's file.
+    #[cfg(not(target_arch = "wasm32"))]
     fn diff_merge_sides(&self) -> Option<crate::tasks::MergeSides> {
         let tab = self.tabs.get(self.active)?;
         let diff = tab.diff.as_deref()?;
