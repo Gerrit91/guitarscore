@@ -17,7 +17,7 @@ from the grid and Mixer with mirrored reverb, chorus and compressor sends,
 post-effects gain, latency estimates and separate input and monitor output buffer controls,
 chromatic or open-string targets, cent offsets for strings and reference tones,
 and adjustable A4. The browser tuner listens through the microphone after Use
-microphone (no monitoring); the practice drawer's tuner uses reference tones only.
+microphone (no monitoring), in the window and on the practice drawer's tuner page.
 
 | Feature | Status |
 |--------|--------|

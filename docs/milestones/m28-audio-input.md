@@ -26,7 +26,8 @@ A refusal (`NotAllowedError`) waits for Retry; a missing or busy microphone and 
 ended track are lost and asked for again every two seconds. The smoke test stubs
 `getUserMedia` with a refusal, then with a 110 Hz oscillator, and reads A2 through
 `globalThis.guitarscoreTunerReading` and the reason through
-`globalThis.guitarscoreTunerProblem`. The practice drawer's tuner page stays tone only.
+`globalThis.guitarscoreTunerProblem`. The practice drawer's tuner page has the same
+Play a tone | Listen row (2026-12-22), without Close.
 
 **Bench (step 8).** `engine_bench` times the monitor: one second of input through
 drive, amp, cabinet, delay and reverb plus a reverb send, 38.9 ms on the maintainer's

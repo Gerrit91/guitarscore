@@ -137,7 +137,8 @@ microphone** and allow it when the browser asks (the page must be on https). The
 browser's voice processing is switched off, so the pitch and level are the
 instrument's own. The microphone stays on only while the tuner listens; there is no
 input choice (the browser's default microphone) and no monitoring. The practice
-drawer's tuner offers reference tones only.
+view's drawer has the same tuner on its **Tuner** page, with **Play a tone** and
+**Listen** but no Close: the back arrow leaves the page and stops the tuner.
 The tuning dialog (Track panel → Tuning) also has a play button beside each string.
 
 Change any key in Settings → Editor; the changes are kept in the settings (`config.toml`).

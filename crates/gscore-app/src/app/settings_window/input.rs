@@ -456,7 +456,9 @@ mod tests {
         );
         frame(&mut picker, time + 1.0);
         assert!(picker.test.is_none(), "not before two seconds");
-        frame(&mut picker, time + 2.0);
+        // Past two seconds: `time` is a sum of hundredths, and (time + 2) - time can round
+        // to just under 2.
+        frame(&mut picker, time + 2.1);
         assert!(picker.test.is_some(), "opened again");
         assert!(
             picker.waiting.is_some(),

@@ -11836,3 +11836,14 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
 - `engine_bench` times the monitor (one second through a five-block chain and a
   reverb send: 38.9 ms). The Settings level test reconnects a lost input as the tuner
   does. Browser monitoring is not needed for now (maintainer).
+
+## 2026-12-22 — Practice drawer tuner listens
+
+- The practice drawer's Tuner page has the window's Play a tone | Listen row (`modes`):
+  on the desktop it opens listening to the chosen input, in a browser on the tone until
+  Use microphone. `Listening::show` takes `window`: the page has no Close (its back arrow
+  leaves it), only Retry when the input failed or went away. Audio I/O… opens the
+  settings as a sheet over the page, which stays.
+- `show_tuner` no longer drops listening each frame in the practice view, which would
+  have undone the page's Listen.
+- Snapshots `practice_tuner_listen` (tablet) and `practice_tuner_listen_phone`.

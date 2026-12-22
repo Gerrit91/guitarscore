@@ -32,6 +32,7 @@ impl Listening {
         app: &mut GuitarScoreApp,
         strings: &[(u8, u8)],
         capo: u8,
+        window: bool,
     ) -> bool {
         app.live_input.tuner_listening(self.passthrough);
         let state = app.live_input.state(&app.settings.audio_input);
@@ -140,6 +141,12 @@ impl Listening {
                 }
             }
         }
+        let retry = matches!(state, InputState::Failed | InputState::Lost);
+        // The drawer's page has no Close (its back arrow leaves it): only Retry, when
+        // there is something to retry.
+        if !window && !retry {
+            return false;
+        }
         ui.separator();
         let mut close = false;
         // A full-height footer would retain the space of the expanded offsets.
@@ -147,10 +154,10 @@ impl Listening {
             vec2(ui.available_width(), ui.spacing().interact_size.y),
             Layout::right_to_left(Align::Center),
             |ui| {
-                close = ui.button("Close").clicked();
-                if matches!(state, InputState::Failed | InputState::Lost)
-                    && ui.button("Retry").clicked()
-                {
+                if window {
+                    close = ui.button("Close").clicked();
+                }
+                if retry && ui.button("Retry").clicked() {
                     ui.ctx().request_repaint();
                     app.live_input.retry();
                 }

@@ -133,9 +133,22 @@ fn the_tuner_is_a_drawer_page_that_stops_when_left() {
     let mut harness = practice(egui::vec2(1180.0, 820.0));
     harness.get_by_role_and_label(Role::Button, "Tuner").click();
     harness.run_steps(4);
+    // As the window, it opens listening (the browser: on the tone, until the
+    // microphone is allowed), without a Close of its own.
+    assert!(
+        harness
+            .query_all_by_label("No input selected")
+            .next()
+            .is_some(),
+        "the tuner listens on the page"
+    );
+    assert!(harness.query_by_label("Close").is_none(), "no Close");
+    harness.snapshot("practice_tuner_listen");
+    harness.get_by_label("Play a tone").click();
+    harness.run_steps(4);
     assert!(
         harness.query_by_label("440.00 Hz").is_some(),
-        "the tuner is on the page"
+        "the tone is on the page"
     );
     assert!(
         harness.query_by_label("Close Tuner").is_none(),
@@ -152,6 +165,14 @@ fn the_tuner_is_a_drawer_page_that_stops_when_left() {
         !harness.state().tuner_open(),
         "leaving the page ends the tuner"
     );
+}
+
+#[test]
+fn a_phones_tuner_page_fits_listening() {
+    let mut harness = practice(egui::vec2(390.0, 760.0));
+    harness.get_by_role_and_label(Role::Button, "Tuner").click();
+    harness.run_steps(4);
+    harness.snapshot("practice_tuner_listen_phone");
 }
 
 #[test]
