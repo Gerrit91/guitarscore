@@ -1,6 +1,6 @@
 //! Slow the visible tuner without delaying capture, monitoring or device errors.
 
-use gscore_audio::{pitch_detector::Reading, tuner_input::Meter};
+use gscore_audio::{input_reading::Meter, pitch_detector::Reading};
 
 const REFRESH: f64 = 0.15;
 const HOLD: f64 = 0.65;

@@ -11,7 +11,7 @@
 
 use super::{CaptureReader, Listener};
 use crate::BLOCK;
-use crate::chains::{ChainKnobs, prepare_chain};
+use crate::chains::{ChainKnobs, prepare_monitor_chain as prepare_chain};
 use crate::limiter::Limiter;
 use cpal::traits::{DeviceTrait, StreamTrait};
 use cpal::{FromSample, SampleFormat, SizedSample};

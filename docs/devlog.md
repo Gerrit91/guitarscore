@@ -11821,3 +11821,104 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
 - CI and web smoke passed. Separate release runs after CI missed both budgets
   per second of audio (modelled strings 416.566 ms vs 250 ms, whole engine
   537.951 ms vs 500 ms). Capture took 428 µs. These are not live latency tests.
+
+## 2026-12-21 — Browser tuner listens through the microphone (M28 step 6)
+
+- `gscore_audio::Microphone` (wasm): `getUserMedia` with the browser's voice
+  processing off into an `AnalyserNode`; the UI thread runs the shared pitch detector
+  on its newest window about every 32 ms. `Meter`/`Stopped` moved to `input_reading`.
+- The tuner's Listen page works in the browser behind **Use microphone**; no input
+  choice, no monitor switch. Refusal waits for Retry; a lost microphone is asked for
+  again every two seconds. Closing the tuner stops the microphone.
+- Smoke test: a refusing `getUserMedia` shows the reason; an oscillator at 110 Hz
+  reads A2 (−0.00 cents), asked for without voice processing. The tone check's Play
+  button moved down with the new Play a tone | Listen row.
+- `engine_bench` times the monitor (one second through a five-block chain and a
+  reverb send: 38.9 ms). The Settings level test reconnects a lost input as the tuner
+  does. Browser monitoring is not needed for now (maintainer).
+
+## 2026-12-22 — Practice drawer tuner listens
+
+- The practice drawer's Tuner page has the window's Play a tone | Listen row (`modes`):
+  on the desktop it opens listening to the chosen input, in a browser on the tone until
+  Use microphone. `Listening::show` takes `window`: the page has no Close (its back arrow
+  leaves it), only Retry when the input failed or went away. Audio I/O… opens the
+  settings as a sheet over the page, which stays.
+- `show_tuner` no longer drops listening each frame in the practice view, which would
+  have undone the page's Listen.
+- Snapshots `practice_tuner_listen` (tablet) and `practice_tuner_listen_phone`.
+
+## 2026-12-22 — Browser input and channel choice
+
+- Owner: the browser should let you choose the input like the desktop (Audio I/O),
+  with the channel, remembered, falling back to the default when it is gone.
+- `gscore_audio::MicrophoneList` (`enumerateDevices`, read field by field) and
+  `Microphone::start(reference, device, channel)`: `deviceId` as `ideal`, channels
+  asked for up to the chosen one, a `ChannelSplitterNode` for one channel;
+  `MicrophoneInfo` says what was opened (label, rate, channels, `fell_back`, `mixed`).
+- `settings_window/input_web.rs` is the browser's `input` module (`#[path]`): device,
+  channel, reference A, Test input with the desktop's reconnect; the Audio I/O tab has
+  the Output | Audio & MIDI input pages in the browser too, and `open_input_settings`
+  is shared. A level test that heard the microphone allows the tuner to listen.
+- The tuner's input line is shared; in the browser it names the opened input and warns
+  on a fallback or a mix. `live_input_web.rs` reopens when the device, channel or
+  reference A changes; after a fallback it lists the inputs once and takes the saved
+  name under a new id (a `deviceId` changes when the site's data is cleared).
+- Smoke: `tuner_listens_to_the_chosen_input` (D3 on the stub's channel 2, saved in
+  `localStorage`, found again under a new id, fallback and mix with the inputs gone).
+
+## 2026-12-22 — Listen asks for the microphone at once
+
+- Owner: the browser should ask when you go to Listen. The Use microphone button is gone:
+  listening opens the input. The tuner still opens on its tone until a microphone was
+  heard this session, so opening it never asks by itself. After a refusal, Retry or
+  leaving Listen and coming back asks again.
+- While the browser asks, the tuner reads "Allow the microphone if the browser asks".
+- Smoke: opening the tuner must not ask, the click on Listen alone must.
+
+## 2026-12-22 — Practice video clear of the controls, Firefox phone emulation
+
+- The practice view's video could lie over the drawer (the tuner page on a phone): it was
+  only kept on screen. `practice_ui` now hands it a `VideoRoom` (the screen below the
+  title bar and what lies over the score: bottom bar or mixer, drawer card, track chip),
+  and `mini_place` puts it where it is wanted, else the shortest way beside the controls,
+  else smaller, else nowhere while there is no room. The place it was dragged to is kept,
+  so it returns when the drawer is put away.
+- Firefox's Responsive Design Mode with a phone chosen was unusable: it emulates the
+  phone's `devicePixelRatio` (3) but reports `devicePixelContentBoxSize` in the monitor's
+  own pixels, which eframe sizes the canvas by. The app laid itself out for a third of the
+  screen and drew it three times too large, so clicks missed. `web/index.html` works the
+  size out from the pixel ratio where the two disagree by more than two pixels.
+  Reproduced and checked in headless Firefox 162 with touch simulation on.
+- The practice drawer's tuner leaves out the channel and "Listening at … Hz"; the hint for
+  a silent input and all warnings stay. Dropped blocks show in the tuner window only.
+- Tests: `the_practice_video_steps_aside_for_the_controls_and_shrinks_when_it_must`,
+  `the_practice_video_steps_aside_for_the_tuner_and_returns`, smoke
+  `an_emulated_pixel_ratio_sizes_the_canvas`.
+
+## 2026-12-22 — Sound chain latency
+
+- Halved the first convolution partition and dry delay to 64 samples, saving
+  1.33 ms per cabinet, body or room at 48 kHz. Whole transforms use the existing
+  contiguous FFT loop. Long stages still spread the work. Gain converts on knob edits.
+- Release probe against 93f5333e, 48 kHz mono sine plus noise in 64-frame calls,
+  median of five paired runs on CPU 4, each the median of 21 one-second renders.
+  Cabinet 4.37 → 3.00 ms, drive/amp/cab/delay/reverb 40.75 → 39.50 ms.
+  The full chain timings overlap. After alignment the RMS difference signal was
+  −89.7 dBFS and −65.7 dBFS respectively. Reverb modulation runs on its own clock.
+  No hardware loopback or listening test.
+- `cargo xtask ci` passed. On CPU 1 after CI, `cargo xtask bench` stopped at
+  modelled strings (360.714 ms per second, budget 250 ms). The separate
+  `engine_bench --check` passed at 454.247 ms per second (budget 500 ms).
+
+## 2026-12-22 — Low-latency monitoring
+
+- Monitor tracks and sends process the first 64 impulse taps directly. Kept the
+  full FFT tail, aligned dry and wet paths, and left playback and export alone.
+  Tested the stage boundary, reset, direct convolution and callback allocations.
+- Release `monitor_latency` at 48 kHz, first frame above threshold for playback
+  vs monitoring: amp/cab 65 → 1, amp/cab/two-second room 129 → 1. Monitor p99
+  34 and 71 µs per 64 frames respectively over 7,500 blocks. Excludes hardware.
+- On CPU 1, `cargo xtask bench` still missed the modelled strings budget
+  (370.064 ms vs 250 ms). Separate `engine_bench --check` passed (456.054 ms
+  vs 500 ms). These measure playback.

@@ -927,7 +927,7 @@ frets take the nearest take sped up, as ringing notes do.
   (about 1 MB at 48 kHz), 1.3 % of a core per instance (release; linear interpolation
   in the diffusers, third-order in the drifting tail).
 - **Convolution** (`gscore-guitar::convolver`): an own FFT and partitioned overlap-save in
-  three stages (partitions of 128, 1024 and 8192 samples): 128 samples of lag, and long
+  three stages (partitions of 64, 1024 and 8192 samples): 64 samples of lag, and long
   tails cheap. The two large stages are one block later and spread their frame (a
   resumable FFT, the multiply-add in slices every 16 samples) over that block; done all
   at once, a frame took 1.3-1.6 ms inside one 64-sample block (1.33 ms of audio) and long

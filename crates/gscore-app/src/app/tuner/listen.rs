@@ -1,4 +1,5 @@
-//! Desktop tuner listening controls. The tuner reads the app's live input
+//! Tuner listening controls (desktop; in a browser the microphone, see
+//! [`super::super::live_input`], without the monitor switch). The tuner reads the app's live input
 //! ([`super::super::live_input`]): it opens while the tuner listens, and a lost input is
 //! opened again every two seconds. The tuner sits in front of the sound chains: its
 //! switch decides whether the input goes on into the monitored track's chain while it
@@ -11,6 +12,7 @@ use super::{GuitarScoreApp, note_name, offsets, style};
 
 mod readout;
 
+#[cfg(not(target_arch = "wasm32"))]
 const PASSTHROUGH_HELP: &str = "Unmute to hear your input through the monitored track’s sound chain while tuning. Choose the track with the loudspeaker in the track grid.\n\nStart at low volume. If you’re using a microphone, consider headphones to avoid loud feedback from speakers.";
 
 #[derive(Debug, Default)]
@@ -30,6 +32,7 @@ impl Listening {
         app: &mut GuitarScoreApp,
         strings: &[(u8, u8)],
         capo: u8,
+        window: bool,
     ) -> bool {
         app.live_input.tuner_listening(self.passthrough);
         let state = app.live_input.state(&app.settings.audio_input);
@@ -39,25 +42,7 @@ impl Listening {
         } else {
             self.readout = readout::Readout::default();
         }
-        let input = &app.settings.audio_input;
-        ui.label(
-            input
-                .name
-                .as_deref()
-                .or(input.device.as_deref())
-                .unwrap_or("No input selected"),
-        );
-        let mut settings = false;
-        ui.horizontal(|ui| {
-            let channel = if input.channel == 0 {
-                "Mono mix".to_owned()
-            } else {
-                format!("Channel {}", input.channel)
-            };
-            ui.label(format!("{channel}   ·   A4 = {} Hz", input.reference_a));
-            settings = ui.button("Audio I/O…").clicked();
-        });
-        if settings {
+        if input_line(ui, app, window) {
             app.open_input_settings();
             return true;
         }
@@ -108,13 +93,17 @@ impl Listening {
                 ));
         }
         offsets::editor(ui, app, strings);
-        let mut muted = !self.passthrough;
-        if ui
-            .add(style::switch(&mut muted, "Mute monitor"))
-            .on_hover_text(PASSTHROUGH_HELP)
-            .changed()
+        // A browser does not monitor: nothing to pass on.
+        #[cfg(not(target_arch = "wasm32"))]
         {
-            self.passthrough = !muted;
+            let mut muted = !self.passthrough;
+            if ui
+                .add(style::switch(&mut muted, "Mute monitor"))
+                .on_hover_text(PASSTHROUGH_HELP)
+                .changed()
+            {
+                self.passthrough = !muted;
+            }
         }
         let problem = app.live_input.problem().map(str::to_owned);
         match state {
@@ -133,6 +122,14 @@ impl Listening {
             _ => {
                 if let Some(error) = &app.live_input.monitor_error {
                     ui.colored_label(ui.visuals().error_fg_color, error);
+                } else if !window {
+                    // The practice drawer keeps to what helps to tune: only the hint for a
+                    // silent input.
+                    if (self.readout.meter)
+                        .is_some_and(|meter| meter.peak == 0.0 && meter.reading.is_none())
+                    {
+                        ui.label(RichText::new("Check system mic mute and gain").weak());
+                    }
                 } else if let Some(meter) = self.readout.meter {
                     let mut text = format!("Listening at {} Hz", meter.rate);
                     if meter.peak == 0.0 && meter.reading.is_none() {
@@ -149,6 +146,12 @@ impl Listening {
                 }
             }
         }
+        let retry = matches!(state, InputState::Failed | InputState::Lost);
+        // The drawer's page has no Close (its back arrow leaves it): only Retry, when
+        // there is something to retry.
+        if !window && !retry {
+            return false;
+        }
         ui.separator();
         let mut close = false;
         // A full-height footer would retain the space of the expanded offsets.
@@ -156,10 +159,10 @@ impl Listening {
             vec2(ui.available_width(), ui.spacing().interact_size.y),
             Layout::right_to_left(Align::Center),
             |ui| {
-                close = ui.button("Close").clicked();
-                if matches!(state, InputState::Failed | InputState::Lost)
-                    && ui.button("Retry").clicked()
-                {
+                if window {
+                    close = ui.button("Close").clicked();
+                }
+                if retry && ui.button("Retry").clicked() {
                     ui.ctx().request_repaint();
                     app.live_input.retry();
                 }
@@ -167,6 +170,72 @@ impl Listening {
         );
         close
     }
+}
+
+/// The chosen input, its channel and A4, with the way to Audio I/O (in a browser the
+/// input it opened, and why that is not the one chosen). Returns whether Audio I/O… was
+/// clicked. The practice drawer's page (not the `window`) leaves the channel out.
+fn input_line(ui: &mut Ui, app: &GuitarScoreApp, window: bool) -> bool {
+    let input = &app.settings.audio_input;
+    #[cfg(not(target_arch = "wasm32"))]
+    ui.label(
+        input
+            .name
+            .as_deref()
+            .or(input.device.as_deref())
+            .unwrap_or("No input selected"),
+    );
+    #[cfg(target_arch = "wasm32")]
+    {
+        let info = app.live_input.info();
+        let name = info.as_ref().map_or_else(
+            || {
+                input
+                    .name
+                    .clone()
+                    .unwrap_or_else(|| "Browser default microphone".to_owned())
+            },
+            |info| info.label.clone(),
+        );
+        ui.label(name);
+        if let Some(info) = info {
+            let warn = ui.visuals().warn_fg_color;
+            // The same name is the chosen input (under a new id the tuner finds again).
+            if info.fell_back && input.name.as_ref() != Some(&info.label) {
+                let chosen = input.name.as_deref().unwrap_or("The chosen input");
+                ui.colored_label(
+                    warn,
+                    format!("\u{201c}{chosen}\u{201d} is not available: listening to the browser\u{2019}s default input."),
+                );
+            }
+            if info.mixed {
+                let channels = if info.channels == 1 {
+                    "1 channel".to_owned()
+                } else {
+                    format!("{} channels", info.channels)
+                };
+                ui.colored_label(
+                    warn,
+                    format!("The browser gives {channels} for this input: all are mixed."),
+                );
+            }
+        }
+    }
+    let mut settings = false;
+    ui.horizontal(|ui| {
+        let mut text = format!("A4 = {} Hz", input.reference_a);
+        if window {
+            let channel = if input.channel == 0 {
+                "Mono mix".to_owned()
+            } else {
+                format!("Channel {}", input.channel)
+            };
+            text = format!("{channel}   ·   {text}");
+        }
+        ui.label(text);
+        settings = ui.button("Audio I/O…").clicked();
+    });
+    settings
 }
 
 /// An open string's note with a capo on fret `capo`.
@@ -222,6 +291,15 @@ fn display(
                 format!("{state}{goal}   {c:+.1} cents")
             }
             None => match state {
+                InputState::Lost if cfg!(target_arch = "wasm32") => {
+                    "Connect the microphone again".into()
+                }
+                InputState::Failed if cfg!(target_arch = "wasm32") => {
+                    "Retry or play a reference tone".into()
+                }
+                InputState::Open if cfg!(target_arch = "wasm32") && meter.is_none() => {
+                    "Allow the microphone if the browser asks".into()
+                }
                 InputState::Lost => "Plug it back in or choose another input in Audio I/O".into(),
                 InputState::Muted => "Unmute the Input strip in the Mixer to tune".into(),
                 InputState::NoDevice => {

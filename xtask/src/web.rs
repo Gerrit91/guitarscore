@@ -506,9 +506,27 @@ fn run_headless(browser: &std::ffi::OsString, out: &Path, port: u16) -> TaskResu
     browser.screenshot(&out.join("smoke-settings-page.png"))?;
     page_checks::close_settings(&mut browser)?;
     println!("web: the settings page preview has ink ({ink})");
-    let tone = page_checks::tuner_plays_a_reference_tone(&mut browser)
+    let size = page_checks::an_emulated_pixel_ratio_sizes_the_canvas(&mut browser)
+        .map_err(|e| format!("a phone's emulated pixel ratio: {e}"))?;
+    println!("web: an emulated pixel ratio sizes the canvas ({size})");
+    let tone = page_checks::tuner_plays_a_reference_tone(&mut browser, out)
         .map_err(|e| format!("the browser's tuner: {e}{}", console_log(browser.events())))?;
     println!("web: the tuner played a reference tone ({tone})");
+    let heard = page_checks::tuner_listens_to_a_microphone(&mut browser, out).map_err(|e| {
+        format!(
+            "the browser tuner's microphone: {e}{}",
+            console_log(browser.events())
+        )
+    })?;
+    println!("web: the tuner read a fake microphone and explained a refusal ({heard})");
+    let chosen =
+        page_checks::tuner_listens_to_the_chosen_input(&mut browser, out).map_err(|e| {
+            format!(
+                "the browser tuner's chosen input: {e}{}",
+                console_log(browser.events())
+            )
+        })?;
+    println!("web: the tuner listened to the input chosen in the settings ({chosen})");
     page_checks::crash_screen_offers_the_copies(&mut browser).map_err(|e| {
         format!(
             "the browser's crash screen: {e}{}",

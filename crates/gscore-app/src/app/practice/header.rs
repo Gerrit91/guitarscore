@@ -103,7 +103,7 @@ impl GuitarScoreApp {
 
     /// The shown track's chip floating in the top right corner of the score, whose top is
     /// at `top` (in a card of its own, like the drawer).
-    pub(super) fn practice_chip_floating(&mut self, ctx: &egui::Context, top: f32) {
+    pub(super) fn practice_chip_floating(&mut self, ctx: &egui::Context, top: f32) -> Rect {
         let tokens = style::context_tokens(ctx);
         let corner = Pos2::new(ctx.content_rect().right() - 12.0, top + 12.0);
         egui::Area::new(egui::Id::unique("practice_chip_card"))
@@ -122,7 +122,9 @@ impl GuitarScoreApp {
                             ui.allocate_exact_size(super::controls::CHIP, Sense::hover());
                         self.practice_track_chip(ui, rect);
                     });
-            });
+            })
+            .response
+            .rect
     }
 
     /// How far playback (or the cursor) is into the song, "01:23".

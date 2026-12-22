@@ -7,7 +7,7 @@ in `docs/milestones/README.md`.
 
 ## Sound and playback
 
-**Live input (M28, 2026-12-21).** The desktop tuner opens the selected input automatically
+**Live input (M28, 2026-12-22).** The desktop tuner opens the selected input automatically
 and can play it through a monitored track. The maintainer reported good results
 tuning through an interface and near-direct monitoring with a smaller output
 buffer. The Input fader now offers up to 12 dB of boost. Mirrored bus effects
@@ -15,11 +15,16 @@ need hardware checks at small buffer sizes, especially with plugins. Bus meters
 show playback only. Settings has a level test.
 Real-device checks of permission prompts, unplugging, latency, clock drift and
 pitch accuracy as strings fade remain. A lost input is reopened every two seconds
-(the same device only); the Settings level test still stops. The input can be
+(the same device only), and so is the Settings level test's. The input can be
 monitored through a stringed track's sound chain, plugins included; latency and
 clock drift on real hardware need loopback testing. Settings shows the monitor
-estimate and input and monitor output callback durations. Drivers can override
-the requested sizes. Browser capture is pending. String offsets are shared by instruments with identical
+estimate and input and monitor output callback durations. Live impulse responses
+now avoid the 64-sample playback delay. Loopback measurements with real cabinets,
+rooms and plugins are still pending. Drivers can override
+the requested sizes. The browser tuner listens through the input chosen in Settings
+(`getUserMedia` into an `AnalyserNode`, read on the UI thread about every 32 ms); it
+has no monitoring (out of M28 scope, 2026-12-21), and the browser may give fewer
+channels than an interface has (the tuner then mixes them). String offsets are shared by instruments with identical
 open-string tunings. Separate guitar presets are unavailable.
 
 1. **Modelled guitars and basses** (M22, done 2026-12-15: good enough to compose with, the

@@ -101,7 +101,6 @@ pub(super) fn reference_editor(
     });
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 pub(super) fn editor(ui: &mut egui::Ui, app: &mut GuitarScoreApp, strings: &[(u8, u8)]) {
     if !(1..=8).contains(&strings.len()) {
         return;

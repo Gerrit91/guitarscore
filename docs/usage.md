@@ -65,8 +65,8 @@ the strings (below the lowest open string, above the highest fret) stops that ed
 with the reason in the window. **Only the sound** does what the toolbar's fork does: the song
 plays higher or lower while everything written stays as it is.
 
-Open **Tools → Tuner** to play a reference tone or, in the desktop window, tune
-from an audio input. Choose the device in **Settings → Audio I/O → Audio & MIDI input**.
+Open **Tools → Tuner** to play a reference tone or tune from an audio input (in a
+browser: the microphone, see below). Choose the device in **Settings → Audio I/O → Audio & MIDI input**.
 The desktop tuner starts listening to that input when you open it or select **Listen**.
 Grant microphone access if prompted. Play one string at a time. **Chromatic** follows
 the nearest note. Select a numbered string to keep its open pitch as the target even
@@ -132,7 +132,21 @@ monitored track while tuning. With no monitored track nothing is heard.
 The input and output must support a common sample rate. The monitor mutes itself
 after sustained loud input; click the loudspeaker again after checking the input
 gain and output routing. Which track is monitored is not saved. No audio is saved.
-The browser and practice drawer offer reference tones only.
+In a browser the tuner opens on **Play a tone**; **Listen** asks for your microphone at
+once: allow it when the browser asks (the page must be on https). Once it was heard,
+the tuner opens on **Listen** until the page is closed. The
+browser's voice processing is switched off, so the pitch and level are the
+instrument's own. The microphone stays on only while the tuner listens, and there is
+no monitoring. **Audio I/O…** in the tuner (Settings → Audio I/O → Audio & MIDI
+input) chooses the input and its channel, as on the desktop: **Browser default** or
+one of the browser's inputs (it names them only after the site may use the
+microphone: **Test input** or **Listen**), and **Mix all channels** or one
+channel of an audio interface. The choice is remembered; when that input is not
+there, the tuner listens to the browser's default input and says so, and when the
+browser gives fewer channels than the one chosen, it mixes them and says so. The practice
+view's drawer has the same tuner on its **Tuner** page, with **Play a tone** and
+**Listen** but no Close: the back arrow leaves the page and stops the tuner. It leaves
+out the channel and the sample rate, which the tuner window shows.
 The tuning dialog (Track panel → Tuning) also has a play button beside each string.
 
 Change any key in Settings → Editor; the changes are kept in the settings (`config.toml`).
@@ -179,6 +193,10 @@ monitoring, “now” shows the callback size the output driver delivers.
 **Monitor latency** estimates the total delay
 while monitoring a track, with a breakdown for input, plugins, and buffering
 plus output. The estimate depends on driver timestamps and can miss hardware delay.
+Live monitoring automatically processes the start of cabinet, body and room
+impulse responses immediately. This saves 1.33 ms per response at 48 kHz compared
+with song playback. The full response still plays. Recorded pre-delay in a room
+response, plugin latency and device buffers still affect what you hear.
 The MIDI input controls below them work independently.
 
 ### Modelled guitars and basses
@@ -295,7 +313,10 @@ buttons move the score, and while the video does not play (an ad, buffering) the
 waits. The strip shows the video's timeline with the bars on it (no waveform; Sync
 Automatically needs a recording); the bars are pinned to it as for a recording (below). YouTube
 plays only the speeds it offers, so the practice speed takes the nearest one. Menus and
-popups that open over the video are hidden behind it. Where no sync points say which bar
+popups that open over the video are hidden behind it. In the practice view the video is a
+small picture you drag by the grip above it and resize by its edges. It moves aside or
+shrinks for the drawer (the tuner, for example), waits hidden when there is no room at
+all, and goes back to its place when the drawer is put away. Where no sync points say which bar
 plays, a click on the strip moves only the video and the white line there: the Left and Right
 arrow keys step it a frame (with Shift, a second), Play plays from there and Pause keeps it
 where the video stopped; click the bar in the score, then right-click the white line: Pin

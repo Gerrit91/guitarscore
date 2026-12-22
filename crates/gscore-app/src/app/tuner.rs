@@ -13,7 +13,6 @@ use super::GuitarScoreApp;
 use super::shape_editor::Outcome;
 use super::style;
 
-#[cfg(not(target_arch = "wasm32"))]
 mod listen;
 mod offsets;
 
@@ -135,7 +134,6 @@ pub(super) struct TunerState {
     string: Option<u8>,
     /// The tone it plays.
     tone: Tone,
-    #[cfg(not(target_arch = "wasm32"))]
     listen: Option<listen::Listening>,
 }
 
@@ -147,8 +145,9 @@ impl Default for TunerState {
             note: CONCERT_A_NOTE,
             string: None,
             tone: Tone::default(),
-            #[cfg(not(target_arch = "wasm32"))]
-            listen: Some(listen::Listening::default()),
+            // Listening makes a browser ask for the microphone: it opens on the tone until
+            // one was heard ([`GuitarScoreApp::open_tuner`]).
+            listen: (!cfg!(target_arch = "wasm32")).then(listen::Listening::default),
         }
     }
 }
@@ -176,7 +175,13 @@ impl GuitarScoreApp {
     /// Opens the tuner window (or brings it up again).
     pub(super) fn open_tuner(&mut self) {
         if self.tuner.is_none() {
-            self.tuner = Some(TunerState::default());
+            #[cfg_attr(not(target_arch = "wasm32"), allow(unused_mut))]
+            let mut tuner = TunerState::default();
+            #[cfg(target_arch = "wasm32")]
+            if self.live_input.allowed() {
+                tuner.listen = Some(listen::Listening::default());
+            }
+            self.tuner = Some(tuner);
         }
     }
 
@@ -191,14 +196,9 @@ impl GuitarScoreApp {
     pub(super) fn show_tuner(&mut self, ctx: &egui::Context) {
         // The practice view shows the tuner as a page in its drawer, not as a window.
         if self.practice.shown {
-            #[cfg(not(target_arch = "wasm32"))]
-            if let Some(tuner) = &mut self.tuner {
-                tuner.listen = None;
-            }
             return;
         }
         let strings = self.shown_open_strings();
-        #[cfg(not(target_arch = "wasm32"))]
         let capo = self.shown_capo();
         let Some(mut tuner) = self.tuner.take() else {
             return;
@@ -229,33 +229,14 @@ impl GuitarScoreApp {
                     .inner_margin(Margin::symmetric(side, 12))
                     .show(ui, |ui| {
                         ui.set_width(width);
-                        #[cfg(not(target_arch = "wasm32"))]
-                        {
-                            ui.horizontal(|ui| {
-                                if ui
-                                    .selectable_label(tuner.listen.is_none(), "Play a tone")
-                                    .clicked()
-                                {
-                                    tuner.listen = None;
-                                }
-                                if ui
-                                    .selectable_label(tuner.listen.is_some(), "Listen")
-                                    .clicked()
-                                    && tuner.listen.is_none()
-                                {
-                                    tuner.tone = Tone::default();
-                                    tuner.listen = Some(listen::Listening::default());
-                                }
-                            });
-                            ui.add_space(6.0);
-                            if let Some(listen) = &mut tuner.listen {
-                                if listen.show(ui, self, &strings, capo)
-                                    || ui.input(|i| i.key_pressed(egui::Key::Escape))
-                                {
-                                    outcome = Outcome::Cancel;
-                                }
-                                return;
+                        modes(ui, &mut tuner);
+                        if let Some(listen) = &mut tuner.listen {
+                            if listen.show(ui, self, &strings, capo, true)
+                                || ui.input(|i| i.key_pressed(egui::Key::Escape))
+                            {
+                                outcome = Outcome::Cancel;
                             }
+                            return;
                         }
                         let playing = tuner.tone.playing();
                         let (asked, close) = body(ui, &mut tuner, width, &strings, self, true);
@@ -294,6 +275,27 @@ impl GuitarScoreApp {
             Outcome::Open => self.tuner = Some(tuner),
         }
     }
+}
+
+/// The row that switches between the reference tone and listening, with the space under it.
+fn modes(ui: &mut egui::Ui, tuner: &mut TunerState) {
+    ui.horizontal(|ui| {
+        if ui
+            .selectable_label(tuner.listen.is_none(), "Play a tone")
+            .clicked()
+        {
+            tuner.listen = None;
+        }
+        if ui
+            .selectable_label(tuner.listen.is_some(), "Listen")
+            .clicked()
+            && tuner.listen.is_none()
+        {
+            tuner.tone = Tone::default();
+            tuner.listen = Some(listen::Listening::default());
+        }
+    });
+    ui.add_space(6.0);
 }
 
 /// The tuner's controls across `width`: the wave, the note and its frequency, the note's
@@ -457,14 +459,23 @@ fn body(
 }
 
 impl GuitarScoreApp {
-    /// The tuner as the practice view's drawer page, across `width`: it starts with the
-    /// page, and its tone stops when the page is left (see [`Self::practice_tuner_kept`]).
+    /// The tuner as the practice view's drawer page, across `width`, listening or playing
+    /// a tone as the window does but without its Close: it starts with the page, and stops
+    /// when the page is left (see [`Self::practice_tuner_kept`]).
     pub(super) fn tuner_page(&mut self, ui: &mut egui::Ui, width: f32) {
         self.open_tuner();
         let strings = self.shown_open_strings();
+        let capo = self.shown_capo();
         let Some(mut tuner) = self.tuner.take() else {
             return;
         };
+        modes(ui, &mut tuner);
+        if let Some(listen) = &mut tuner.listen {
+            // Audio I/O… opens the settings as a sheet over the page, which stays.
+            listen.show(ui, self, &strings, capo, false);
+            self.tuner = Some(tuner);
+            return;
+        }
         tuner.tone.remember_error();
         tuner.tone.reference = Some(self.settings.audio_input.reference_a);
         let (request, _) = body(ui, &mut tuner, width, &strings, self, false);
@@ -479,7 +490,6 @@ impl GuitarScoreApp {
     }
 
     /// The shown track's capo fret (0 without one).
-    #[cfg(not(target_arch = "wasm32"))]
     fn shown_capo(&self) -> u8 {
         self.tabs
             .get(self.active)

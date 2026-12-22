@@ -96,7 +96,7 @@ fn released(sentinel: &JsValue) -> bool {
 /// Gives the lock back (`sentinel.release()`); its promise is not waited for.
 fn release(sentinel: &JsValue) {
     if let Ok(function) = js_sys::Reflect::get(sentinel, &"release".into())
-        .and_then(|value| value.dyn_into::<js_sys::Function>().map_err(JsValue::from))
+        .and_then(|value| value.dyn_into::<js_sys::Function>())
     {
         let _ = function.call0(sentinel);
     }

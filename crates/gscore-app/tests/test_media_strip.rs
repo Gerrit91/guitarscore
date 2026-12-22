@@ -3350,6 +3350,61 @@ fn the_practice_video_sits_bottom_right_and_its_grip_moves_it() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// The drawer's tuner stays usable: the practice view's video, wherever it was dragged,
+/// steps aside while the page is open (on a phone and on a wider screen) and is back in
+/// its place when the drawer is put away.
+#[test]
+fn the_practice_video_steps_aside_for_the_tuner_and_returns() {
+    for screen in [egui::vec2(390.0, 760.0), egui::vec2(1024.0, 768.0)] {
+        let (mut harness, dir) = linked(false);
+        let fake = FakeVideo::new(5_000_000);
+        let state = fake.state.clone();
+        harness.state_mut().set_video_player(Some(Box::new(fake)));
+        link_video(&mut harness);
+        harness.set_size(screen);
+        harness
+            .state_mut()
+            .set_practice_view(gscore_app::PracticeChoice::On);
+        harness.run_steps(6);
+        if harness.query_by_label("Fewer controls").is_some() {
+            harness.get_by_label("Fewer controls").click();
+            harness.run_steps(6);
+        }
+        // Dragged down over where the tuner opens.
+        let grip = harness.get_by_label("Move the video").rect().center();
+        drag(&mut harness, grip, grip - egui::vec2(30.0, 10.0));
+        harness.run_steps(4);
+        let before = state.lock().unwrap().picture.expect("the video is shown");
+
+        harness.get_by_label("More controls").click();
+        harness.run_steps(6);
+        harness
+            .get_by_role_and_label(egui::accesskit::Role::Button, "Tuner")
+            .click();
+        harness.run_steps(6);
+        let back = harness.get_by_label("Back").rect();
+        let tone = harness.get_by_label("Play a tone").rect();
+        {
+            let state = state.lock().unwrap();
+            let picture = state.picture.expect("the video has a place");
+            assert!(state.shown, "{screen:?}: there is room for the video");
+            assert!(
+                picture.bottom() < back.top() || picture.right() < back.left().min(tone.left()),
+                "{screen:?}: {picture:?} lies over the tuner ({back:?}, {tone:?})"
+            );
+        }
+
+        harness.get_by_label("Fewer controls").click();
+        harness.run_steps(6);
+        let after = state.lock().unwrap().picture.expect("the video is shown");
+        assert!(
+            (after.min - before.min).length() < 1.0,
+            "{screen:?}: not back in its place: {before:?} -> {after:?}"
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
 /// The practice view's video grows and shrinks by its edges and corners, keeping 16:9,
 /// with the corner across from the one dragged staying put.
 #[test]

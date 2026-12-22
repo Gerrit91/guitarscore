@@ -43,7 +43,6 @@ mod harmonic_editor;
 mod history;
 mod host;
 mod icons;
-#[cfg(not(target_arch = "wasm32"))]
 mod input_level;
 mod instrument;
 mod kit_room;
@@ -54,6 +53,9 @@ mod media;
 pub(crate) use media::Heard;
 pub(crate) use media::MediaState;
 #[cfg(not(target_arch = "wasm32"))]
+mod live_input;
+#[cfg(target_arch = "wasm32")]
+#[path = "live_input_web.rs"]
 mod live_input;
 mod media_gp8;
 mod media_link;
@@ -227,8 +229,8 @@ pub struct GuitarScoreApp {
     /// The MIDI input notes are entered from (M23).
     #[cfg(not(target_arch = "wasm32"))]
     midi_inputs: midi_input::MidiInputs,
-    /// The audio input shared by the tuner and the monitor (M28).
-    #[cfg(not(target_arch = "wasm32"))]
+    /// The audio input shared by the tuner and the monitor (M28; a browser: the tuner's
+    /// microphone).
     live_input: live_input::LiveInput,
     /// The automation channel (M26), while `--control` asked for one.
     #[cfg(not(target_arch = "wasm32"))]
@@ -603,7 +605,6 @@ impl GuitarScoreApp {
             playback: Playback::default(),
             #[cfg(not(target_arch = "wasm32"))]
             midi_inputs: midi_input::MidiInputs::default(),
-            #[cfg(not(target_arch = "wasm32"))]
             live_input: live_input::LiveInput::default(),
             #[cfg(not(target_arch = "wasm32"))]
             control: None,
@@ -1724,7 +1725,6 @@ impl GuitarScoreApp {
         }
         #[cfg(not(target_arch = "wasm32"))]
         self.poll_midi_input(&ctx);
-        #[cfg(not(target_arch = "wasm32"))]
         self.poll_live_input(&ctx);
         // A count-in that has finished starts the song it was counting in.
         self.poll_count_in();
@@ -1800,7 +1800,7 @@ impl GuitarScoreApp {
         // The grid's video pane sets this again in `full_ui`; the practice view has none.
         self.video.dock_picture = None;
         self.video.dock_clip = None;
-        self.practice.video_corner = None;
+        self.practice.video_room = None;
         if self.practice.shown {
             self.practice_ui(ui);
         } else {

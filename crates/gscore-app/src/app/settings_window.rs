@@ -17,7 +17,7 @@ use super::style;
 use crate::playback::Output;
 use crate::state::ThemeChoice;
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg_attr(target_arch = "wasm32", path = "settings_window/input_web.rs")]
 mod input;
 
 /// The settings window's default size; it opens centered.
@@ -72,10 +72,8 @@ pub(super) struct SettingsWindow {
     /// The audio outputs, for the Audio I/O tab.
     #[cfg(not(target_arch = "wasm32"))]
     outputs: OutputScan,
-    #[cfg(not(target_arch = "wasm32"))]
     inputs: input::InputPicker,
     /// The Audio I/O tab shows the input page.
-    #[cfg(not(target_arch = "wasm32"))]
     pub(super) show_inputs: bool,
 }
 
@@ -96,9 +94,7 @@ impl SettingsWindow {
             soundfonts: SoundFontScan::default(),
             #[cfg(not(target_arch = "wasm32"))]
             outputs: OutputScan::default(),
-            #[cfg(not(target_arch = "wasm32"))]
             inputs: input::InputPicker::default(),
-            #[cfg(not(target_arch = "wasm32"))]
             show_inputs: false,
         }
     }
@@ -247,7 +243,6 @@ impl GuitarScoreApp {
         }
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn open_input_settings(&mut self) {
         if self.settings_window.is_none() {
             self.open_settings_window();
@@ -407,7 +402,6 @@ impl GuitarScoreApp {
                     song_tab(ui, &mut window, &mut apply, &mut close);
                 } else {
                     let scroll_id = ("settings_tab", format!("{tab:?}"));
-                    #[cfg(not(target_arch = "wasm32"))]
                     let scroll_id = if tab == SettingsTab::Audio {
                         ui.horizontal(|ui| {
                             ui.selectable_value(&mut window.show_inputs, false, "Output");
@@ -442,7 +436,6 @@ impl GuitarScoreApp {
             });
             close |= escape;
         });
-        #[cfg(not(target_arch = "wasm32"))]
         if window.tab != SettingsTab::Audio || !window.show_inputs {
             window.inputs.stop();
         }
@@ -816,6 +809,19 @@ impl GuitarScoreApp {
     #[cfg(target_arch = "wasm32")]
     fn audio_tab(&mut self, ui: &mut Ui, window: &mut SettingsWindow) {
         let _ = &mut window.soundfonts;
+        if window.show_inputs {
+            if input::preferences(ui, &mut self.settings.audio_input, &mut window.inputs) {
+                self.save_settings();
+            }
+            // The browser allowed the microphone: the tuner opens listening.
+            if window.inputs.heard() {
+                self.live_input.heard_in_settings();
+            }
+            ui.separator();
+            ui.heading("MIDI");
+            self.midi_input_settings(ui);
+            return;
+        }
         ui.heading("Output");
         ui.label("Synthesizer");
         ui.horizontal(|ui| {
@@ -831,9 +837,6 @@ impl GuitarScoreApp {
             self.notice = Some(error);
         }
         self.guitar_sound(ui);
-        ui.separator();
-        ui.heading("Input");
-        self.midi_input_settings(ui);
     }
 
     /// The audio output the built-in synthesizer and the tuner play through (desktop: the

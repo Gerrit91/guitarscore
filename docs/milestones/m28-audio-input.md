@@ -9,7 +9,52 @@ tuner shows a level, note, frequency and cents and offers dry monitoring.
 A lost input (unplugged, busy, silent) is reopened every two seconds and capo targets
 are optional (2026-12-21). Monitoring through a track's sound chain (step 5) is built
 on branch `m28-monitor-chain`: grid loudspeaker, Mixer Input strip, tuner passthrough.
-Real-device checks and browser capture remain.
+Monitoring is merged into main (93f5333e). On branch `m28-browser-tuner`: the browser
+tuner listens through the microphone (step 6), the monitor has a bench entry, and the
+Settings level test reconnects like the tuner. Browser monitoring (step 7) is not needed
+for now (maintainer, 2026-12-21). Real-device checks remain.
+
+**Browser tuner (step 6, 2026-12-21).** `gscore_audio::Microphone` asks `getUserMedia`
+for the default microphone with echo cancellation, noise suppression and automatic gain
+off, and feeds an `AnalyserNode` (not connected to the output) in its own
+`AudioContext`. The UI thread reads the newest window about every 32 ms and runs the
+same `pitch_detector::track` as the desktop worker; `Meter` and `Stopped` live in the
+shared `input_reading` module. The app's `live_input_web.rs` stands in for the
+desktop's live input: the tuner opens on Play a tone (never a prompt by itself), and
+**Listen** asks at once (owner, 2026-12-22; before, a Use microphone button did). Once
+a microphone was heard, the tuner opens listening; closing it stops the tracks.
+A refusal (`NotAllowedError`) waits for Retry; a missing or busy microphone and an
+ended track are lost and asked for again every two seconds. The smoke test stubs
+`getUserMedia` with a refusal, then with a 110 Hz oscillator, and reads A2 through
+`globalThis.guitarscoreTunerReading` and the reason through
+`globalThis.guitarscoreTunerProblem`. The practice drawer's tuner page has the same
+Play a tone | Listen row (2026-12-22), without Close.
+
+**Browser input choice (2026-12-22, owner decisions).** Settings › Audio I/O › Audio &
+MIDI input has the desktop's device and channel boxes in the browser too
+(`settings_window/input_web.rs`, a level test, the reference A; no rates, buffers or
+monitoring), and the tuner's line its **Audio I/O…** button. `MicrophoneList` lists
+`enumerateDevices` every two seconds (never a prompt; names only once the site may use
+the microphone; Chrome's `default` and `communications` entries are the settings' own
+Browser default). The `deviceId` is asked for as `ideal`, so a missing input opens the
+default instead of failing; the track's settings tell, and the tuner says so. A chosen
+channel asks for `channelCount: { ideal: max(channel, 2) }` and reads that channel
+through a `ChannelSplitterNode`; fewer channels mix all, said too. The choice is kept
+with the settings (`localStorage`); an id the browser changed is found again by the
+saved name (the settings page, and the tuner after a fallback). The smoke test lists
+two stub inputs, chooses "Smoke Interface" and channel 2 through the settings, reads D3
+there (the stub's second channel), finds the choice in `localStorage`, finds it again
+under a new id, and with the inputs gone sees the fallback and the mix
+(`globalThis.guitarscoreTunerInput`).
+
+**Bench (step 8).** `engine_bench` times the monitor: one second of input through
+drive, amp, cabinet, delay and reverb plus a reverb send, 38.9 ms on the maintainer's
+machine (2026-12-21), beside the capture ring and the detector.
+
+**Loopback latency.** `virtual_monitor_round_trip` (opt-in, an isolated Pulse server
+with two null sinks) checks the monitor is heard. A measured round trip (a click out,
+captured back) needs a loopback cable or a scripted virtual pair and sample-accurate
+timing across two streams; not built.
 
 **Design:** `gscore-audio` owns host discovery and returns names and IDs to
 `gscore-cli`. Both directions share host selection and ALSA filtering, with cpal
@@ -240,6 +285,19 @@ separate, later item (M23's "later, not part of M23" list).
   2.67 ms, 256 frames 5.33 ms; both sides add up, and the driver/device usually dominates.
   The UI shows the measured numbers instead of a promise. The acceptance target is
   "playable while monitoring" (maintainer's ear), not a fixed millisecond figure.
+
+### Live convolution (2026-12-22)
+
+The monitor worker in `gscore-audio` prepares tracks and sends with
+`ChainSpec::prepare_for_monitor`. In `gscore-guitar` the first 64 taps run directly
+on the latest samples. The FFT stages start with tap 64, so their 64-frame delay
+places the tail exactly after the direct part. The dry path passes through at once.
+The extra work is bounded per channel. Playback and export keep the less expensive
+partitioned path. Neither path shortens the impulse response.
+
+Run `cargo run --release -p gscore-audio --example monitor_latency` to compare
+onset and check callback cost without a device. Hardware loopback is needed for
+round-trip timing.
 
 ### Capture and the audio thread
 
