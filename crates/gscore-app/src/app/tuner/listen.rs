@@ -42,7 +42,7 @@ impl Listening {
         } else {
             self.readout = readout::Readout::default();
         }
-        if input_line(ui, app) {
+        if input_line(ui, app, window) {
             app.open_input_settings();
             return true;
         }
@@ -122,6 +122,14 @@ impl Listening {
             _ => {
                 if let Some(error) = &app.live_input.monitor_error {
                     ui.colored_label(ui.visuals().error_fg_color, error);
+                } else if !window {
+                    // The practice drawer keeps to what helps to tune: only the hint for a
+                    // silent input.
+                    if (self.readout.meter)
+                        .is_some_and(|meter| meter.peak == 0.0 && meter.reading.is_none())
+                    {
+                        ui.label(RichText::new("Check system mic mute and gain").weak());
+                    }
                 } else if let Some(meter) = self.readout.meter {
                     let mut text = format!("Listening at {} Hz", meter.rate);
                     if meter.peak == 0.0 && meter.reading.is_none() {
@@ -166,8 +174,8 @@ impl Listening {
 
 /// The chosen input, its channel and A4, with the way to Audio I/O (in a browser the
 /// input it opened, and why that is not the one chosen). Returns whether Audio I/O… was
-/// clicked.
-fn input_line(ui: &mut Ui, app: &GuitarScoreApp) -> bool {
+/// clicked. The practice drawer's page (not the `window`) leaves the channel out.
+fn input_line(ui: &mut Ui, app: &GuitarScoreApp, window: bool) -> bool {
     let input = &app.settings.audio_input;
     #[cfg(not(target_arch = "wasm32"))]
     ui.label(
@@ -215,12 +223,16 @@ fn input_line(ui: &mut Ui, app: &GuitarScoreApp) -> bool {
     }
     let mut settings = false;
     ui.horizontal(|ui| {
-        let channel = if input.channel == 0 {
-            "Mono mix".to_owned()
-        } else {
-            format!("Channel {}", input.channel)
-        };
-        ui.label(format!("{channel}   ·   A4 = {} Hz", input.reference_a));
+        let mut text = format!("A4 = {} Hz", input.reference_a);
+        if window {
+            let channel = if input.channel == 0 {
+                "Mono mix".to_owned()
+            } else {
+                format!("Channel {}", input.channel)
+            };
+            text = format!("{channel}   ·   {text}");
+        }
+        ui.label(text);
         settings = ui.button("Audio I/O…").clicked();
     });
     settings

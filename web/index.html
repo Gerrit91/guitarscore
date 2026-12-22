@@ -255,6 +255,38 @@
       // Used by the browser smoke test to measure download + SoundFont load.
       globalThis.__guitarscoreStarted = performance.now();
 
+      // Firefox's Responsive Design Mode emulates a phone's pixel ratio but still reports
+      // the canvas in the monitor's own pixels: the editor would lay itself out for a
+      // third of the screen, and clicks would miss it. Where the two disagree, the size in
+      // device pixels is worked out from the pixel ratio. A real device agrees (to a
+      // rounded pixel), so nothing changes there.
+      const entryType = globalThis.ResizeObserverEntry?.prototype;
+      const deviceSize =
+        entryType && Object.getOwnPropertyDescriptor(entryType, "devicePixelContentBoxSize");
+      if (deviceSize?.get && globalThis.ResizeObserverSize) {
+        Object.defineProperty(entryType, "devicePixelContentBoxSize", {
+          ...deviceSize,
+          get() {
+            const reported = deviceSize.get.call(this);
+            const [css, device] = [this.contentBoxSize?.[0], reported?.[0]];
+            if (!css || !device) return reported;
+            const inlineSize = css.inlineSize * devicePixelRatio;
+            const blockSize = css.blockSize * devicePixelRatio;
+            const off = Math.max(
+              Math.abs(device.inlineSize - inlineSize),
+              Math.abs(device.blockSize - blockSize),
+            );
+            if (off <= 2) return reported;
+            return [
+              Object.create(ResizeObserverSize.prototype, {
+                inlineSize: { value: Math.round(inlineSize) },
+                blockSize: { value: Math.round(blockSize) },
+              }),
+            ];
+          },
+        });
+      }
+
       // Which build this page is, for About (`cargo xtask web` stamps the meta tag). A
       // page served without a stamp (a file copy) gives none.
       try {

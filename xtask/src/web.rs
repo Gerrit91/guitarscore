@@ -506,6 +506,9 @@ fn run_headless(browser: &std::ffi::OsString, out: &Path, port: u16) -> TaskResu
     browser.screenshot(&out.join("smoke-settings-page.png"))?;
     page_checks::close_settings(&mut browser)?;
     println!("web: the settings page preview has ink ({ink})");
+    let size = page_checks::an_emulated_pixel_ratio_sizes_the_canvas(&mut browser)
+        .map_err(|e| format!("a phone's emulated pixel ratio: {e}"))?;
+    println!("web: an emulated pixel ratio sizes the canvas ({size})");
     let tone = page_checks::tuner_plays_a_reference_tone(&mut browser, out)
         .map_err(|e| format!("the browser's tuner: {e}{}", console_log(browser.events())))?;
     println!("web: the tuner played a reference tone ({tone})");

@@ -406,6 +406,39 @@ pub(super) fn close_settings(browser: &mut Browser) -> Result<(), String> {
     Ok(())
 }
 
+/// Firefox's phone emulation changes `devicePixelRatio` but not the device pixels a
+/// `ResizeObserver` reports; the page must then work them out (`web/index.html`), and
+/// leave them alone where both agree. Asked of an element of its own, 100 by 50.
+pub(super) fn an_emulated_pixel_ratio_sizes_the_canvas(
+    browser: &mut Browser,
+) -> Result<String, String> {
+    let script = "(async () => { \
+        const box = document.createElement('div'); \
+        box.style.cssText = 'position:fixed;left:0;top:0;width:100px;height:50px;visibility:hidden'; \
+        document.body.append(box); \
+        const size = () => new Promise((resolve) => { \
+          const observer = new ResizeObserver(([entry]) => { observer.disconnect(); \
+            const [device] = entry.devicePixelContentBoxSize; \
+            resolve(device.inlineSize + 'x' + device.blockSize + \
+              (device instanceof ResizeObserverSize ? '' : ' of the wrong type')); }); \
+          observer.observe(box, { box: 'device-pixel-content-box' }); }); \
+        const own = Object.getOwnPropertyDescriptor(globalThis, 'devicePixelRatio'); \
+        const real = await size(); \
+        const emulated = 3 * devicePixelRatio; \
+        Object.defineProperty(globalThis, 'devicePixelRatio', \
+          { configurable: true, get: () => emulated }); \
+        const phone = await size(); \
+        Object.defineProperty(globalThis, 'devicePixelRatio', own); \
+        box.remove(); \
+        return real + ', ' + phone; })()";
+    let sizes = browser.eval(script)?;
+    if sizes == "100x50, 300x150" {
+        Ok(sizes)
+    } else {
+        Err(format!("100x50, 300x150 expected, got {sizes}"))
+    }
+}
+
 /// Opens the tuner (its toolbar button), plays the reference tone, checks it is A4 within a
 /// cent in the page's AudioContext ([`AUDIO_PROBE`] records the oscillator), stops it (the
 /// oscillator must stop), and closes the window.

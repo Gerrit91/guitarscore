@@ -17,6 +17,7 @@ use gscore_edit::Command;
 use super::GuitarScoreApp;
 use super::icons::{self, Icon};
 use super::media::{MediaState, VideoLink, offset_for_pin};
+use super::practice::VideoRoom;
 use super::style;
 use super::video_player::{VideoPlayer, VideoStatus};
 
@@ -29,6 +30,11 @@ const MIN_SIZE: Vec2 = vec2(240.0, 135.0);
 const MINI_WIDTH: (f32, f32) = (200.0, 320.0);
 /// The grip above the practice view's video, that moves it.
 const MINI_GRIP: f32 = 16.0;
+/// Its frame's margin a side, and what the frame takes in all (with its 1 px border).
+const MINI_MARGIN: i8 = 3;
+const MINI_FRAME: f32 = 2.0 * (MINI_MARGIN as f32 + 1.0);
+/// How far the practice view's video stays from the controls.
+const MINI_GAP: f32 = 12.0;
 /// How far outside the practice view's video frame its edges can be grabbed to resize it
 /// (the picture inside is the player's and takes the pointer itself).
 const MINI_EDGE: f32 = 6.0;
@@ -936,8 +942,8 @@ impl GuitarScoreApp {
             self.video.window = Some(rect);
             self.video.layer = None;
             Some(rect)
-        } else if let Some(corner) = self.practice.video_corner {
-            self.video_mini(ctx, corner)
+        } else if let Some(room) = self.practice.video_room.take() {
+            self.video_mini(ctx, &room)
         } else {
             self.video_window(ctx, &state)
         };
@@ -1012,12 +1018,14 @@ impl GuitarScoreApp {
             && self.video.dock_clip.is_none_or(inside)
     }
 
-    /// The practice view's small video: the picture, in a corner of the score (`corner`,
-    /// the side `pivot` of it) or where it was dragged by the slim grip above it (the
-    /// picture itself is the player's: a touch there goes to YouTube). The drawer shows
+    /// The practice view's small video: the picture, in the score's bottom right corner or
+    /// where it was dragged by the slim grip above it (the picture itself is the player's:
+    /// a touch there goes to YouTube). It never lies over the controls: it moves aside or
+    /// shrinks for them, waits unseen while they leave it no room, and returns to its
+    /// place when they are put away ([`mini_place`]). The drawer shows
     /// and minimizes it and chooses what is heard; the player plays the song and the
     /// video follows.
-    fn video_mini(&mut self, ctx: &egui::Context, (corner, pivot): (Pos2, Align2)) -> Option<Rect> {
+    fn video_mini(&mut self, ctx: &egui::Context, room: &VideoRoom) -> Option<Rect> {
         let screen = ctx.content_rect();
         let largest = mini_largest_width(screen);
         let width = self
@@ -1027,6 +1035,12 @@ impl GuitarScoreApp {
             .min(largest)
             .max(MINI_WIDTH.0.min(largest))
             .floor();
+        let Some((width, place)) = mini_place(width, self.practice.video_pos, room) else {
+            self.video.keys = false;
+            self.video.layer = None;
+            self.video.window = None;
+            return None;
+        };
         let picture_size = vec2(width, (width * 9.0 / 16.0).floor());
         let mut resized: Option<(Vec2, Vec2)> = None;
         let tokens = style::context_tokens(ctx);
@@ -1036,12 +1050,7 @@ impl GuitarScoreApp {
         });
         let mut picture = None;
         let mut dragged = None;
-        let (place, pivot) = match self.practice.video_pos {
-            Some(pos) => (pos, Align2::LEFT_TOP),
-            None => (corner, pivot),
-        };
         let shown = egui::Area::new(egui::Id::unique("practice_video"))
-            .pivot(pivot)
             .fixed_pos(place)
             .constrain(true)
             .show(ctx, |ui| {
@@ -1049,7 +1058,7 @@ impl GuitarScoreApp {
                     .fill(tokens.chrome)
                     .stroke(egui::Stroke::new(1.0, tokens.line))
                     .corner_radius(8.0)
-                    .inner_margin(Margin::same(3))
+                    .inner_margin(Margin::same(MINI_MARGIN))
                     .show(ui, |ui| {
                         ui.spacing_mut().item_spacing.y = 0.0;
                         let (grip, grip_response) = ui.allocate_exact_size(
@@ -1118,11 +1127,9 @@ impl GuitarScoreApp {
             self.practice.video_pos = Some(pos2(left, top));
             ctx.request_repaint();
         } else if let Some(delta) = dragged {
-            // Kept where it is shown (the area keeps it on screen), moved by the drag.
+            // From where it is shown (which may be aside of the controls), by the drag.
             self.practice.video_pos = Some(shown.response.rect.min + delta);
             ctx.request_repaint();
-        } else if self.practice.video_pos.is_some() {
-            self.practice.video_pos = Some(shown.response.rect.min);
         }
         picture
     }
@@ -2212,6 +2219,53 @@ fn mini_largest_width(screen: Rect) -> f32 {
     by_width.min(by_height).max(1.0)
 }
 
+/// The practice view's video with a picture `width` across, its frame and grip with it.
+fn mini_outer(width: f32) -> Vec2 {
+    vec2(
+        width + MINI_FRAME,
+        (width * 9.0 / 16.0).floor() + MINI_GRIP + MINI_FRAME,
+    )
+}
+
+/// Where the practice view's video goes: its picture's width and its top left corner. It
+/// is wanted `width` across at `pos` (`None`: the bottom right corner, above the controls
+/// there); where that would lie over the controls it moves the shortest way beside them,
+/// and shrinks as far as it must. `None`: not even the smallest picture has room.
+fn mini_place(width: f32, pos: Option<Pos2>, room: &VideoRoom) -> Option<(f32, Pos2)> {
+    let screen = room.screen;
+    let taken: Vec<Rect> = room.taken.iter().map(|r| r.expand(MINI_GAP)).collect();
+    let mut width = width;
+    loop {
+        let size = mini_outer(width);
+        let wanted = pos.unwrap_or_else(|| screen.max - size - Vec2::splat(MINI_GAP));
+        let wanted = wanted.min(screen.max - size).max(screen.min);
+        let (mut across, mut down) = (vec![wanted.x], vec![wanted.y]);
+        for rect in &taken {
+            across.extend([rect.left() - size.x, rect.right()]);
+            down.extend([rect.top() - size.y, rect.bottom()]);
+        }
+        let place = across
+            .iter()
+            .flat_map(|&x| down.iter().map(move |&y| pos2(x, y)))
+            .filter(|&at| {
+                let outer = Rect::from_min_size(at, size);
+                // Beside is not over: a shared edge (and rounding there) is no overlap.
+                screen.expand(0.5).contains_rect(outer)
+                    && !taken
+                        .iter()
+                        .any(|rect| rect.shrink(0.5).intersect(outer).is_positive())
+            })
+            .min_by(|a, b| a.distance(wanted).total_cmp(&b.distance(wanted)));
+        if let Some(place) = place {
+            return Some((width, place));
+        }
+        if width <= MINI_WIDTH.0 {
+            return None;
+        }
+        width = (width - 8.0).max(MINI_WIDTH.0);
+    }
+}
+
 /// The resize zones along the outside of the practice view's video frame `outer`: its four
 /// edges and four corners, each with its resize cursor. Returns the side dragged (-1, 0 or
 /// 1 across and down) and how far, when one is.
@@ -2292,6 +2346,52 @@ fn mini_resize_edges(ui: &egui::Ui, outer: Rect) -> Option<(Vec2, Vec2)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_practice_video_steps_aside_for_the_controls_and_shrinks_when_it_must() {
+        let rect = |x: f32, y: f32, w: f32, h: f32| Rect::from_min_size(pos2(x, y), vec2(w, h));
+        let place = |width, pos, screen: Rect, taken: &[Rect]| {
+            let room = VideoRoom {
+                screen,
+                taken: taken.to_vec(),
+            };
+            let found = mini_place(width, pos, &room);
+            if let Some((width, at)) = found {
+                let outer = Rect::from_min_size(at, mini_outer(width));
+                assert!(screen.expand(0.5).contains_rect(outer), "{outer:?}");
+                assert!(
+                    taken.iter().all(|r| !r.intersects(outer)),
+                    "{outer:?} lies over {taken:?}"
+                );
+            }
+            found
+        };
+        // A phone: above the bar, and above the drawer pulled up in it, also when it was
+        // dragged down there.
+        let phone = rect(0.0, 0.0, 390.0, 760.0);
+        let (_, shut) = place(200.0, None, phone, &[rect(0.0, 700.0, 390.0, 60.0)]).unwrap();
+        let drawer = [rect(0.0, 300.0, 390.0, 460.0)];
+        let (width, open) = place(200.0, Some(shut), phone, &drawer).unwrap();
+        assert!((width - 200.0).abs() < 0.1 && open.y < shut.y);
+        assert!((open.x - shut.x).abs() < 0.1, "straight up");
+        // Where it is clear it stays exactly.
+        let free = pos2(20.0, 30.0);
+        assert_eq!(
+            place(200.0, Some(free), phone, &drawer),
+            Some((200.0, free))
+        );
+        // Less room: smaller; none: nowhere.
+        let (width, _) = place(320.0, None, phone, &[rect(0.0, 180.0, 390.0, 580.0)]).unwrap();
+        assert!((200.0..300.0).contains(&width), "{width}");
+        assert_eq!(
+            place(320.0, None, phone, &[rect(0.0, 100.0, 390.0, 660.0)]),
+            None
+        );
+        // A phone on its side: beside the floating drawer.
+        let side = rect(0.0, 0.0, 844.0, 390.0);
+        let (_, at) = place(320.0, None, side, &[rect(430.0, 20.0, 402.0, 358.0)]).unwrap();
+        assert!(at.x + mini_outer(320.0).x < 430.0);
+    }
 
     #[test]
     fn the_picture_never_takes_the_room_of_the_controls() {

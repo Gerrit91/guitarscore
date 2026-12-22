@@ -115,15 +115,14 @@ pub(super) struct PracticeState {
     /// What a window drawn as a sheet may cover this frame (everything but the drawer),
     /// and how much of its bottom the floating drawer hides.
     pub(super) cover: Option<(Rect, f32)>,
-    /// Where the song's video plays this frame: a corner of the score and the side of the
-    /// player it is (on a phone above the bottom bar, else below the track's chip); `None`
-    /// outside the practice view or without a song.
-    pub(super) video_corner: Option<(egui::Pos2, egui::Align2)>,
+    /// Where the song's video may play this frame; `None` outside the practice view or
+    /// without a song.
+    pub(super) video_room: Option<VideoRoom>,
     /// The video was minimized while only its sound was heard, so the score took over:
     /// showing it again brings its sound back.
     pub(super) video_sound_kept: bool,
     /// Where the video was dragged to (its top left corner); `None` keeps it in its
-    /// corner.
+    /// corner. It steps aside for the controls without forgetting this place.
     pub(super) video_pos: Option<egui::Pos2>,
     /// The video's picture width once its edges were dragged; `None` sizes it from the
     /// screen.
@@ -132,6 +131,14 @@ pub(super) struct PracticeState {
     /// called up from (the drawer's Songs tile): Back, or that song again, returns to it at
     /// once; another song that opens ends it.
     songs: Option<super::tab::TabId>,
+}
+
+/// The room the practice view leaves its video: the screen (below the title bar), and what
+/// lies over the score there.
+#[derive(Debug, Clone)]
+pub(super) struct VideoRoom {
+    pub(super) screen: Rect,
+    pub(super) taken: Vec<Rect>,
 }
 
 impl GuitarScoreApp {
@@ -325,29 +332,31 @@ impl GuitarScoreApp {
             bottom = self.practice_mixer(ui, bottom);
         }
         let mut hidden = 0.0;
-        // Where the video's corner sits: above the bottom bar on a phone, above the
-        // floating drawer's card on a wider screen.
-        let mut video_bottom = bottom;
+        // What the video keeps clear of: the bottom bar (with an open drawer in it) or the
+        // mixer, the floating drawer's card and the track's chip.
+        let screen = ctx.content_rect();
+        let mut taken = Vec::new();
+        if bottom < screen.bottom() {
+            taken.push(Rect::from_min_max(
+                egui::pos2(screen.left(), bottom),
+                screen.max,
+            ));
+        }
         if has_song && floating {
             let card = self.practice_drawer_floating(&ctx, bottom);
             hidden = cover.bottom() - card.top();
-            video_bottom = card.top();
+            taken.push(card);
         }
         cover.max.y = cover.max.y.max(cover.min.y);
         self.practice.cover = Some((cover, hidden));
-        // The video sits in the bottom right corner, clear of the bottom bar (a phone) or
-        // of the floating drawer (a wider screen), until it is dragged elsewhere.
-        let right = ctx.content_rect().right() - 12.0;
-        self.practice.video_corner = has_song.then(|| {
-            (
-                egui::pos2(right, video_bottom - 12.0),
-                egui::Align2::RIGHT_BOTTOM,
-            )
-        });
         // The chip would cover a sheet's close button: it waits while one is shown.
         if has_song && !self.practice_sheet_shown() {
-            self.practice_chip_floating(&ctx, top);
+            taken.push(self.practice_chip_floating(&ctx, top));
         }
+        self.practice.video_room = has_song.then(|| VideoRoom {
+            screen: Rect::from_min_max(egui::pos2(screen.left(), top), screen.max),
+            taken,
+        });
         egui::CentralPanel::default()
             .frame(style::canvas_frame(&ctx))
             .show(ui, |ui| self.practice_page(ui));

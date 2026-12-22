@@ -11875,3 +11875,23 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
   leaving Listen and coming back asks again.
 - While the browser asks, the tuner reads "Allow the microphone if the browser asks".
 - Smoke: opening the tuner must not ask, the click on Listen alone must.
+
+## 2026-12-22 — Practice video clear of the controls, Firefox phone emulation
+
+- The practice view's video could lie over the drawer (the tuner page on a phone): it was
+  only kept on screen. `practice_ui` now hands it a `VideoRoom` (the screen below the
+  title bar and what lies over the score: bottom bar or mixer, drawer card, track chip),
+  and `mini_place` puts it where it is wanted, else the shortest way beside the controls,
+  else smaller, else nowhere while there is no room. The place it was dragged to is kept,
+  so it returns when the drawer is put away.
+- Firefox's Responsive Design Mode with a phone chosen was unusable: it emulates the
+  phone's `devicePixelRatio` (3) but reports `devicePixelContentBoxSize` in the monitor's
+  own pixels, which eframe sizes the canvas by. The app laid itself out for a third of the
+  screen and drew it three times too large, so clicks missed. `web/index.html` works the
+  size out from the pixel ratio where the two disagree by more than two pixels.
+  Reproduced and checked in headless Firefox 162 with touch simulation on.
+- The practice drawer's tuner leaves out the channel and "Listening at … Hz"; the hint for
+  a silent input and all warnings stay. Dropped blocks show in the tuner window only.
+- Tests: `the_practice_video_steps_aside_for_the_controls_and_shrinks_when_it_must`,
+  `the_practice_video_steps_aside_for_the_tuner_and_returns`, smoke
+  `an_emulated_pixel_ratio_sizes_the_canvas`.
