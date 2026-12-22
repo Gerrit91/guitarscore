@@ -20,7 +20,7 @@ use gscore_guitar::{
 
 const RATE: u32 = 48_000;
 /// The convolver's lag.
-const LAG: usize = 128;
+const LAG: usize = 64;
 
 /// A WAV file of `channels` interleaved, `bits` 16 or 24 PCM, or 32 float when `float`.
 fn wav(channels: &[Vec<f32>], rate: u32, bits: u16, float: bool) -> Vec<u8> {
@@ -145,6 +145,41 @@ fn a_unit_response_passes_the_signal_one_partition_late() {
     chain.set_settings(&knobs);
     chain.process(&input, &mut left, &mut right);
     assert_eq!(left, input);
+}
+
+#[test]
+fn cabinet_and_room_delay_both_paths_one_block_and_take_live_gain() {
+    let unit = Arc::new(ImpulseResponse::from_samples(&[1.0], RATE).unwrap());
+    for kind in [BlockKind::Impulse(unit.clone()), BlockKind::room(unit, 1.0)] {
+        let mut spec = ChainSpec::default();
+        spec.blocks[0] = Some(kind);
+        let mut knobs = settings();
+        let mut chain = spec.prepare(RATE).instance(&knobs, 0.0);
+        for mix in [0.0, 1.0] {
+            knobs[0].impulse.mix = mix;
+            knobs[0].room.mix = mix;
+            let mut reference = 0.0;
+            for db in [0.0, -6.0] {
+                knobs[0].impulse.gain_db = db;
+                knobs[0].room.gain_db = db;
+                chain.reset();
+                chain.set_settings(&knobs);
+                let mut input = [0.0; LAG + 1];
+                input[0] = 1.0;
+                let mut left = [0.0; LAG + 1];
+                let mut right = left;
+                chain.process(&input, &mut left, &mut right);
+                assert_eq!(left, right);
+                assert_eq!(left[..LAG], [0.0; LAG]);
+                assert!(left[LAG] > 0.0);
+                if db == 0.0 {
+                    reference = left[LAG];
+                } else if mix == 1.0 {
+                    assert!((left[LAG] / reference - 10.0_f32.powf(db / 20.0)).abs() < 1e-5);
+                }
+            }
+        }
+    }
 }
 
 #[test]

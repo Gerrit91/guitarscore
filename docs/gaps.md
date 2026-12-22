@@ -7,7 +7,7 @@ in `docs/milestones/README.md`.
 
 ## Sound and playback
 
-**Live input (M28, 2026-12-21).** The desktop tuner opens the selected input automatically
+**Live input (M28, 2026-12-22).** The desktop tuner opens the selected input automatically
 and can play it through a monitored track. The maintainer reported good results
 tuning through an interface and near-direct monitoring with a smaller output
 buffer. The Input fader now offers up to 12 dB of boost. Mirrored bus effects
@@ -18,7 +18,9 @@ pitch accuracy as strings fade remain. A lost input is reopened every two second
 (the same device only), and so is the Settings level test's. The input can be
 monitored through a stringed track's sound chain, plugins included; latency and
 clock drift on real hardware need loopback testing. Settings shows the monitor
-estimate and input and monitor output callback durations. Drivers can override
+estimate and input and monitor output callback durations. Live impulse responses
+now avoid the 64-sample playback delay. Loopback measurements with real cabinets,
+rooms and plugins are still pending. Drivers can override
 the requested sizes. The browser tuner listens through the input chosen in Settings
 (`getUserMedia` into an `AnalyserNode`, read on the UI thread about every 32 ms); it
 has no monitoring (out of M28 scope, 2026-12-21), and the browser may give fewer

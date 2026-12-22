@@ -11895,3 +11895,30 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
 - Tests: `the_practice_video_steps_aside_for_the_controls_and_shrinks_when_it_must`,
   `the_practice_video_steps_aside_for_the_tuner_and_returns`, smoke
   `an_emulated_pixel_ratio_sizes_the_canvas`.
+
+## 2026-12-22 — Sound chain latency
+
+- Halved the first convolution partition and dry delay to 64 samples, saving
+  1.33 ms per cabinet, body or room at 48 kHz. Whole transforms use the existing
+  contiguous FFT loop. Long stages still spread the work. Gain converts on knob edits.
+- Release probe against 93f5333e, 48 kHz mono sine plus noise in 64-frame calls,
+  median of five paired runs on CPU 4, each the median of 21 one-second renders.
+  Cabinet 4.37 → 3.00 ms, drive/amp/cab/delay/reverb 40.75 → 39.50 ms.
+  The full chain timings overlap. After alignment the RMS difference signal was
+  −89.7 dBFS and −65.7 dBFS respectively. Reverb modulation runs on its own clock.
+  No hardware loopback or listening test.
+- `cargo xtask ci` passed. On CPU 1 after CI, `cargo xtask bench` stopped at
+  modelled strings (360.714 ms per second, budget 250 ms). The separate
+  `engine_bench --check` passed at 454.247 ms per second (budget 500 ms).
+
+## 2026-12-22 — Low-latency monitoring
+
+- Monitor tracks and sends process the first 64 impulse taps directly. Kept the
+  full FFT tail, aligned dry and wet paths, and left playback and export alone.
+  Tested the stage boundary, reset, direct convolution and callback allocations.
+- Release `monitor_latency` at 48 kHz, first frame above threshold for playback
+  vs monitoring: amp/cab 65 → 1, amp/cab/two-second room 129 → 1. Monitor p99
+  34 and 71 µs per 64 frames respectively over 7,500 blocks. Excludes hardware.
+- On CPU 1, `cargo xtask bench` still missed the modelled strings budget
+  (370.064 ms vs 250 ms). Separate `engine_bench --check` passed (456.054 ms
+  vs 500 ms). These measure playback.

@@ -286,6 +286,19 @@ separate, later item (M23's "later, not part of M23" list).
   The UI shows the measured numbers instead of a promise. The acceptance target is
   "playable while monitoring" (maintainer's ear), not a fixed millisecond figure.
 
+### Live convolution (2026-12-22)
+
+The monitor worker in `gscore-audio` prepares tracks and sends with
+`ChainSpec::prepare_for_monitor`. In `gscore-guitar` the first 64 taps run directly
+on the latest samples. The FFT stages start with tap 64, so their 64-frame delay
+places the tail exactly after the direct part. The dry path passes through at once.
+The extra work is bounded per channel. Playback and export keep the less expensive
+partitioned path. Neither path shortens the impulse response.
+
+Run `cargo run --release -p gscore-audio --example monitor_latency` to compare
+onset and check callback cost without a device. Hardware loopback is needed for
+round-trip timing.
+
 ### Capture and the audio thread
 
 - **One producer, one consumer.** The capture callback writes sanitized samples into a

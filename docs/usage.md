@@ -193,6 +193,10 @@ monitoring, “now” shows the callback size the output driver delivers.
 **Monitor latency** estimates the total delay
 while monitoring a track, with a breakdown for input, plugins, and buffering
 plus output. The estimate depends on driver timestamps and can miss hardware delay.
+Live monitoring automatically processes the start of cabinet, body and room
+impulse responses immediately. This saves 1.33 ms per response at 48 kHz compared
+with song playback. The full response still plays. Recorded pre-delay in a room
+response, plugin latency and device buffers still affect what you hear.
 The MIDI input controls below them work independently.
 
 ### Modelled guitars and basses

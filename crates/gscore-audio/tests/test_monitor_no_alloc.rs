@@ -22,9 +22,9 @@ fn monitoring_through_a_chain_never_allocates() {
         blocks: [
             Some(BlockKind::Drive),
             Some(BlockKind::Amp),
+            Some(BlockKind::Impulse(gscore_guitar::built_in_cabinet())),
             Some(BlockKind::Delay),
             Some(BlockKind::Reverb),
-            None,
         ],
     };
     let input: Vec<f32> = (0..64 * 64)

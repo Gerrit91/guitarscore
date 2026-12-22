@@ -1,7 +1,7 @@
 # Guitar Pro Feature Parity Checklist
 
 This document tracks which Guitar Pro features are implemented in GuitarScore.
-Updated 2026-12-21 (M28 input test and monitoring, 2026-12-16 M29: text diff, app diff view, three-way merge; earlier 2026-12-07
+Updated 2026-12-22 (M28 input test and monitoring, 2026-12-16 M29: text diff, app diff view, three-way merge; earlier 2026-12-07
 media sync markers, tabs and app fixes; the notation, layout and mixer work up to Stems
 stays 2026-11-14).
 
@@ -10,13 +10,14 @@ stays 2026-11-14).
 Layout (2026-12-21) stacks crowded marks, separates dynamics and beat text,
 and shares one arrow across strings bent alike. See `docs/gaps.md` for limits.
 
-Audio input (M28, 2026-12-21) has device discovery with `gscore-cli audio-inputs`,
+Audio input (M28, 2026-12-22) has device discovery with `gscore-cli audio-inputs`,
 desktop setup and testing in Audio I/O → Audio & MIDI input and a desktop tuner with
 automatic listening, a moving pitch indicator, a level meter, optional track monitoring
 from the grid and Mixer with mirrored reverb, chorus and compressor sends,
 post-effects gain, latency estimates and separate input and monitor output buffer controls,
 chromatic or open-string targets, cent offsets for strings and reference tones,
-and adjustable A4. The browser tuner listens through the chosen input and channel
+and adjustable A4. Live monitoring avoids the 64-sample buffering delay of each
+impulse response on tracks and sends. The browser tuner listens through the chosen input and channel
 after Listen is clicked (no monitoring, no rates or buffers), in the window and on the
 practice drawer's tuner page.
 

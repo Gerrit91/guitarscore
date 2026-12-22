@@ -1,7 +1,7 @@
 //! Convolution with an impulse response (a guitar body, a cabinet, a room), cheap enough
 //! for real time: the response is cut into partitions whose spectra are made once
 //! (partitioned overlap-save). The beginning of the response uses small partitions, so the
-//! output lags the input by only [`PARTITION`] samples (2.7 ms at 48 kHz); later parts use
+//! output lags the input by only [`PARTITION`] samples (1.33 ms at 48 kHz); later parts use
 //! ever larger ones ([`STAGES`]), so a room's long tail costs a few hundred operations per
 //! sample instead of thousands.
 //!
@@ -12,13 +12,16 @@
 //! `L` samples late (`T` for the first stage, `2 T` for a spread one, `T` being its
 //! partition) covers the response from `L - PARTITION` on, so all stages line up at the
 //! first stage's lag.
+//!
+//! For monitoring, the first PARTITION taps run directly. Feeding only the remaining
+//! taps to the stages puts their inherent delay exactly where that tail begins.
 
 use std::sync::Arc;
 
 use crate::fft::{Complex, Fft, FftProgress};
 
 /// Samples per partition of the first stage: the convolver's lag.
-pub(crate) const PARTITION: usize = 128;
+pub(crate) const PARTITION: usize = 64;
 /// Partition sizes of the stages, smallest first; all but the first spread their work.
 const STAGES: [usize; 3] = [PARTITION, 1_024, 8_192];
 
@@ -46,12 +49,23 @@ struct StageSpectra {
 /// The spectra of an impulse response, shared by every track that uses it.
 #[derive(Debug)]
 pub(crate) struct Spectra {
+    head: Vec<f32>,
     stages: Vec<StageSpectra>,
 }
 
 impl Spectra {
     /// The partition spectra of `response` (samples at the engine's rate).
-    pub(crate) fn new(response: &[f32]) -> Self {
+    pub(crate) fn new(response: &[f32], monitor: bool) -> Self {
+        let count = if monitor {
+            PARTITION.min(response.len())
+        } else {
+            0
+        };
+        let (head, response) = response.split_at(count);
+        let head = head
+            .iter()
+            .map(|&x| if x.is_finite() { x } else { 0.0 })
+            .collect();
         let mut stages = Vec::new();
         for (index, &block) in STAGES.iter().enumerate() {
             let start = lag(index, block).saturating_sub(PARTITION);
@@ -84,7 +98,7 @@ impl Spectra {
                 partitions,
             });
         }
-        Spectra { stages }
+        Spectra { head, stages }
     }
 }
 
@@ -320,6 +334,7 @@ pub(crate) fn touched<T: Copy>(count: usize, value: T, other: T) -> Vec<T> {
 #[derive(Debug)]
 pub(crate) struct Convolver {
     spectra: Arc<Spectra>,
+    recent: [f32; PARTITION],
     stages: Vec<Stage>,
 }
 
@@ -327,12 +342,23 @@ impl Convolver {
     /// A convolver with `spectra`, its buffers made now.
     pub(crate) fn new(spectra: Arc<Spectra>) -> Self {
         let stages = spectra.stages.iter().map(Stage::new).collect();
-        Convolver { spectra, stages }
+        Convolver {
+            spectra,
+            stages,
+            recent: [0.0; PARTITION],
+        }
     }
 
-    /// Convolves one sample (the output is [`PARTITION`] samples late).
+    /// Convolves one sample. The direct head, when present, starts now.
     pub(crate) fn process(&mut self, sample: f32) -> f32 {
         let mut out = 0.0;
+        if !self.spectra.head.is_empty() {
+            self.recent.rotate_right(1);
+            self.recent[0] = sample;
+            for (tap, x) in self.spectra.head.iter().zip(&self.recent) {
+                out += tap * x;
+            }
+        }
         for (stage, spectra) in self.stages.iter_mut().zip(&self.spectra.stages) {
             out += stage.process(spectra, sample);
         }
@@ -341,6 +367,7 @@ impl Convolver {
 
     /// Silence in the convolution's memory.
     pub(crate) fn reset(&mut self) {
+        self.recent.fill(0.0);
         for stage in &mut self.stages {
             stage.reset();
         }
@@ -357,17 +384,18 @@ mod tests {
 
     use super::*;
 
-    fn check(response_length: usize, input_length: usize) {
+    fn check(response_length: usize, input_length: usize, monitor: bool) {
         let response: Vec<f32> = (0..response_length)
             .map(|i| ((i as f32 * 0.37).sin()) * (-(i as f32) / 3_000.0).exp())
             .collect();
         let input: Vec<f32> = (0..input_length)
             .map(|i| ((i * 7919) % 97) as f32 / 48.0 - 1.0)
             .collect();
-        let mut convolver = Convolver::new(Arc::new(Spectra::new(&response)));
+        let mut convolver = Convolver::new(Arc::new(Spectra::new(&response, monitor)));
+        let delay = if monitor { 0 } else { PARTITION };
         let output: Vec<f32> = input.iter().map(|&x| convolver.process(x)).collect();
-        for n in (PARTITION..input.len()).step_by(7) {
-            let t = n - PARTITION;
+        for n in (delay..input.len()).step_by(7) {
+            let t = n - delay;
             let expected: f32 = (0..=t.min(response.len() - 1))
                 .map(|k| response[k] * input[t - k])
                 .sum();
@@ -381,13 +409,30 @@ mod tests {
     }
 
     #[test]
+    fn monitor_impulse_crosses_the_partition_without_a_gap_or_overlap() {
+        let response: Vec<_> = (1..=PARTITION * 3).map(|i| i as f32 / 256.0).collect();
+        let mut live = Convolver::new(Arc::new(Spectra::new(&response, true)));
+        for (i, &expected) in response.iter().enumerate() {
+            let actual = live.process(if i == 0 { 1.0 } else { 0.0 });
+            assert!((actual - expected).abs() < 1e-6, "tap {i}");
+        }
+        live.process(1.0);
+        live.reset();
+        for _ in 0..response.len() {
+            assert_eq!(live.process(0.0), 0.0);
+        }
+    }
+
+    #[test]
     fn a_short_response_matches_a_direct_convolution() {
-        check(400, 1_500);
+        check(400, 1_500, false);
+        check(400, 1_500, true);
     }
 
     #[test]
     fn a_long_response_over_every_stage_matches_too() {
-        // Past the third stage's start (16256 samples).
-        check(20_000, 40_000);
+        // Past the third stage's start (2 * 8192 - PARTITION samples).
+        check(20_000, 40_000, false);
+        check(20_000, 40_000, true);
     }
 }

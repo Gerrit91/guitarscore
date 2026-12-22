@@ -62,13 +62,27 @@ pub fn prepare_drum_room(sample_rate: u32) -> Option<Box<Chain>> {
 /// `spec` prepared at `sample_rate` with `knobs`, ready to run for one track, or `None`
 /// when it does nothing (an empty chain at unity output).
 pub fn prepare_chain(spec: &ChainSpec, knobs: &ChainKnobs, sample_rate: u32) -> Option<Box<Chain>> {
+    prepare_with(spec, knobs, || spec.prepare(sample_rate))
+}
+
+/// Prepare the track or a send on the live input worker.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn prepare_monitor_chain(
+    spec: &ChainSpec,
+    knobs: &ChainKnobs,
+    sample_rate: u32,
+) -> Option<Box<Chain>> {
+    prepare_with(spec, knobs, || spec.prepare_for_monitor(sample_rate))
+}
+
+fn prepare_with(
+    spec: &ChainSpec,
+    knobs: &ChainKnobs,
+    prepare: impl FnOnce() -> gscore_guitar::PreparedChain,
+) -> Option<Box<Chain>> {
     let output = knobs.output_db.is_finite() && knobs.output_db.abs() > 1e-4;
-    (!chain_is_empty(spec) || output).then(|| {
-        Box::new(
-            spec.prepare(sample_rate)
-                .instance(&knobs.settings, knobs.output_db),
-        )
-    })
+    (!chain_is_empty(spec) || output)
+        .then(|| Box::new(prepare().instance(&knobs.settings, knobs.output_db)))
 }
 
 /// The chains of the tracks, by track index.

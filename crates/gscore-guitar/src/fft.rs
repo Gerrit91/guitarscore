@@ -120,6 +120,13 @@ impl Fft {
         if data.len() != self.size {
             return true;
         }
+        // The short convolution stage always has a whole transform's budget.
+        // Walk contiguous butterfly groups without tracking each step separately.
+        if *at == FftProgress::start() && budget >= self.steps() {
+            self.transform(data, inverse);
+            at.phase = Phase::Done;
+            return true;
+        }
         let half_size = self.size / 2;
         let mut left = budget;
         while left > 0 {
