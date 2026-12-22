@@ -67,6 +67,37 @@ fn block(rig: &mut Rig) -> Vec<(f32, f32)> {
 }
 
 #[test]
+fn live_cabinet_and_room_pass_the_first_frame_on_both_paths() {
+    use gscore_guitar::{BlockKind, ImpulseResponse};
+    let response = Arc::new(ImpulseResponse::from_samples(&[1.0], 48_000).unwrap());
+    let spec = ChainSpec {
+        blocks: [
+            Some(BlockKind::Impulse(Arc::clone(&response))),
+            Some(BlockKind::room(response, 1.0)),
+            None,
+            None,
+            None,
+        ],
+    };
+    for mix in [0.0, 0.5, 1.0] {
+        let mut rig = rig(MonitorSettings::default());
+        let mut knobs = ChainKnobs::default();
+        knobs.settings[0].impulse.mix = mix;
+        knobs.settings[1].room.mix = mix;
+        let live = prepare_chain(&spec, &knobs, 48_000);
+        rig.apply.send(Apply::Chain(live)).unwrap();
+        let mut input = [0.0; BLOCK];
+        input[0] = 0.1;
+        rig.writer.push(&input).unwrap();
+        let (left, right) = rig.engine.frame();
+        assert!(left > 0.0 && right > 0.0, "mix {mix}");
+        if mix == 0.0 {
+            assert_eq!((left, right), (0.1, 0.1));
+        }
+    }
+}
+
+#[test]
 fn live_reverb_keeps_the_attack_and_rings_out_after_the_send_closes() {
     let mut rig = rig(MonitorSettings::default());
     rig.apply.send(Apply::Chain(None)).unwrap();

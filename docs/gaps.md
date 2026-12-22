@@ -18,8 +18,9 @@ pitch accuracy as strings fade remain. A lost input is reopened every two second
 (the same device only); the Settings level test still stops. The input can be
 monitored through a stringed track's sound chain, plugins included; latency and
 clock drift on real hardware need loopback testing. Settings shows the monitor
-estimate and input and monitor output callback durations. The estimate omits
-64 samples per active cabinet, body or room impulse response. Drivers can override
+estimate and input and monitor output callback durations. Live impulse responses
+now avoid the 64-sample playback delay. Loopback measurements with real cabinets,
+rooms and plugins are still pending. Drivers can override
 the requested sizes. Browser capture is pending. String offsets are shared by instruments with identical
 open-string tunings. Separate guitar presets are unavailable.
 

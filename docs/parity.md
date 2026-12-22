@@ -16,7 +16,8 @@ automatic listening, a moving pitch indicator, a level meter, optional track mon
 from the grid and Mixer with mirrored reverb, chorus and compressor sends,
 post-effects gain, latency estimates and separate input and monitor output buffer controls,
 chromatic or open-string targets, cent offsets for strings and reference tones,
-and adjustable A4. Each impulse response now adds 64 samples to the signal path. Browser and
+and adjustable A4. Live monitoring avoids the 64-sample buffering delay of each
+impulse response on tracks and sends. Browser and
 practice drawer tuning still use reference tones only.
 
 | Feature | Status |

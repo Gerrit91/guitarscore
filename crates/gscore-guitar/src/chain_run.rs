@@ -258,7 +258,8 @@ fn sample(block: &mut Block, settings: &BlockSettings, signal: &mut [f32; 2], st
                     continue;
                 };
                 let wet = high_cut.process(low_cut.process(convolver.process(*value)));
-                let delayed = dry.get(at).copied().unwrap_or(0.0);
+                // Monitoring uses an empty delay line: the wet signal starts now.
+                let delayed = dry.get(at).copied().unwrap_or(*value);
                 if let Some(slot) = dry.get_mut(at) {
                     *slot = *value;
                 }
@@ -288,7 +289,7 @@ fn sample(block: &mut Block, settings: &BlockSettings, signal: &mut [f32; 2], st
             let b = 0.5 - 0.5 * knobs.width;
             let wet = [wet[0] * a + wet[1] * b, wet[1] * a + wet[0] * b];
             for ((value, dry), wet) in signal.iter_mut().zip(&mut room.dry).zip(wet) {
-                let delayed = dry.get(at).copied().unwrap_or(0.0);
+                let delayed = dry.get(at).copied().unwrap_or(*value);
                 if let Some(slot) = dry.get_mut(at) {
                     *slot = *value;
                 }

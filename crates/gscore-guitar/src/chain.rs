@@ -100,6 +100,7 @@ pub struct ChainSpec {
 #[derive(Debug, Clone)]
 pub struct PreparedChain {
     sample_rate: u32,
+    dry_delay: usize,
     blocks: [Option<PreparedBlock>; BLOCKS],
     /// The first place that plays the measured acoustic body
     /// ([`crate::measured_body_response`]), if any: see [`Chain::hears_air`].
@@ -129,6 +130,16 @@ impl ChainSpec {
     /// Prepares the chain for `sample_rate` (resamples and transforms the responses).
     /// Allocates; call it off the audio thread.
     pub fn prepare(&self, sample_rate: u32) -> PreparedChain {
+        self.prepare_at_rate(sample_rate, false)
+    }
+
+    /// Like [`Self::prepare`], but evaluate the start of each impulse response
+    /// directly so live monitoring need not wait for a convolution block.
+    pub fn prepare_for_monitor(&self, sample_rate: u32) -> PreparedChain {
+        self.prepare_at_rate(sample_rate, true)
+    }
+
+    fn prepare_at_rate(&self, sample_rate: u32, monitor: bool) -> PreparedChain {
         let measured = crate::measured_body_response();
         let air_block = self.blocks.iter().position(|block| {
             matches!(block, Some(BlockKind::Impulse(response))
@@ -138,6 +149,7 @@ impl ChainSpec {
             block.map(|block| match block {
                 BlockKind::Impulse(response) => PreparedBlock::Impulse(Arc::new(Spectra::new(
                     &response.mono_at_rate(sample_rate),
+                    monitor,
                 ))),
                 BlockKind::Room { response, length } => {
                     // A length other than the recording's makes a new response, its decay
@@ -149,7 +161,10 @@ impl ChainSpec {
                         .flatten();
                     let response = stretched.as_ref().unwrap_or(&response);
                     PreparedBlock::Room([0, 1].map(|side| {
-                        Arc::new(Spectra::new(&response.channel_at_rate(side, sample_rate)))
+                        Arc::new(Spectra::new(
+                            &response.channel_at_rate(side, sample_rate),
+                            monitor,
+                        ))
                     }))
                 }
                 BlockKind::Reverb => PreparedBlock::Reverb,
@@ -169,6 +184,7 @@ impl ChainSpec {
         });
         PreparedChain {
             sample_rate,
+            dry_delay: if monitor { 0 } else { PARTITION },
             blocks,
             air_block,
         }
@@ -187,14 +203,14 @@ impl PreparedChain {
                     Convolver::new(Arc::clone(&spectra)),
                     Convolver::new(spectra),
                 ],
-                dry: [vec![0.0; PARTITION], vec![0.0; PARTITION]],
+                dry: [(); 2].map(|_| vec![0.0; self.dry_delay]),
                 at: 0,
                 cuts: [[Biquad::default(); 2]; 2],
             })),
             Some(PreparedBlock::Room(sides)) => Block::Room(Box::new(ImpulseBlock {
                 gain: 1.0,
                 convolvers: sides.map(Convolver::new),
-                dry: [vec![0.0; PARTITION], vec![0.0; PARTITION]],
+                dry: [(); 2].map(|_| vec![0.0; self.dry_delay]),
                 at: 0,
                 cuts: [[Biquad::default(); 2]; 2],
             })),
