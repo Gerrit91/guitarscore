@@ -42,16 +42,7 @@ impl Listening {
         } else {
             self.readout = readout::Readout::default();
         }
-        // A browser asks for the microphone only after Use microphone.
-        #[cfg(target_arch = "wasm32")]
-        let settings = if state == InputState::NoDevice {
-            microphone_prompt(ui, app)
-        } else {
-            input_line(ui, app)
-        };
-        #[cfg(not(target_arch = "wasm32"))]
-        let settings = input_line(ui, app);
-        if settings {
+        if input_line(ui, app) {
             app.open_input_settings();
             return true;
         }
@@ -235,24 +226,6 @@ fn input_line(ui: &mut Ui, app: &GuitarScoreApp) -> bool {
     settings
 }
 
-/// A browser before the microphone is allowed: the button that asks for it, A4 and the
-/// way to Audio I/O. Returns whether Audio I/O… was clicked.
-#[cfg(target_arch = "wasm32")]
-fn microphone_prompt(ui: &mut Ui, app: &mut GuitarScoreApp) -> bool {
-    let reference = app.settings.audio_input.reference_a;
-    ui.label("The tuner listens through your microphone. The browser asks first.");
-    let mut settings = false;
-    ui.horizontal(|ui| {
-        if ui.button("Use microphone").clicked() {
-            app.live_input.allow();
-            ui.ctx().request_repaint();
-        }
-        ui.label(format!("A4 = {reference} Hz"));
-        settings = ui.button("Audio I/O…").clicked();
-    });
-    settings
-}
-
 /// An open string's note with a capo on fret `capo`.
 fn capoed(pitch: u8, capo: u8) -> u8 {
     pitch.saturating_add(capo).min(127)
@@ -282,7 +255,6 @@ fn display(
         None => match state {
             InputState::Lost => "Waiting for the input".into(),
             InputState::Muted => "Input muted".into(),
-            InputState::NoDevice if cfg!(target_arch = "wasm32") => "Microphone off".into(),
             InputState::NoDevice => "No input selected".into(),
             InputState::Failed => "Not listening".into(),
             InputState::Open if meter.is_none() => "Opening input…".into(),
@@ -310,8 +282,11 @@ fn display(
                 InputState::Lost if cfg!(target_arch = "wasm32") => {
                     "Connect the microphone again".into()
                 }
-                InputState::NoDevice | InputState::Failed if cfg!(target_arch = "wasm32") => {
-                    "Use the microphone or play a reference tone".into()
+                InputState::Failed if cfg!(target_arch = "wasm32") => {
+                    "Retry or play a reference tone".into()
+                }
+                InputState::Open if cfg!(target_arch = "wasm32") && meter.is_none() => {
+                    "Allow the microphone if the browser asks".into()
                 }
                 InputState::Lost => "Plug it back in or choose another input in Audio I/O".into(),
                 InputState::Muted => "Unmute the Input strip in the Mixer to tune".into(),

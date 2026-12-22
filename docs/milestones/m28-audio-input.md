@@ -20,8 +20,9 @@ off, and feeds an `AnalyserNode` (not connected to the output) in its own
 `AudioContext`. The UI thread reads the newest window about every 32 ms and runs the
 same `pitch_detector::track` as the desktop worker; `Meter` and `Stopped` live in the
 shared `input_reading` module. The app's `live_input_web.rs` stands in for the
-desktop's live input: the tuner opens on Play a tone until **Use microphone** is
-clicked (never a prompt by itself), then listens; closing the tuner stops the tracks.
+desktop's live input: the tuner opens on Play a tone (never a prompt by itself), and
+**Listen** asks at once (owner, 2026-12-22; before, a Use microphone button did). Once
+a microphone was heard, the tuner opens listening; closing it stops the tracks.
 A refusal (`NotAllowedError`) waits for Retry; a missing or busy microphone and an
 ended track are lost and asked for again every two seconds. The smoke test stubs
 `getUserMedia` with a refusal, then with a 110 Hz oscillator, and reads A2 through

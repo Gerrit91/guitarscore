@@ -132,14 +132,15 @@ monitored track while tuning. With no monitored track nothing is heard.
 The input and output must support a common sample rate. The monitor mutes itself
 after sustained loud input; click the loudspeaker again after checking the input
 gain and output routing. Which track is monitored is not saved. No audio is saved.
-In a browser the tuner's **Listen** page listens through your microphone: click **Use
-microphone** and allow it when the browser asks (the page must be on https). The
+In a browser the tuner opens on **Play a tone**; **Listen** asks for your microphone at
+once: allow it when the browser asks (the page must be on https). Once it was heard,
+the tuner opens on **Listen** until the page is closed. The
 browser's voice processing is switched off, so the pitch and level are the
 instrument's own. The microphone stays on only while the tuner listens, and there is
 no monitoring. **Audio I/O…** in the tuner (Settings → Audio I/O → Audio & MIDI
 input) chooses the input and its channel, as on the desktop: **Browser default** or
 one of the browser's inputs (it names them only after the site may use the
-microphone: **Test input** or **Use microphone**), and **Mix all channels** or one
+microphone: **Test input** or **Listen**), and **Mix all channels** or one
 channel of an audio interface. The choice is remembered; when that input is not
 there, the tuner listens to the browser's default input and says so, and when the
 browser gives fewer channels than the one chosen, it mixes them and says so. The practice

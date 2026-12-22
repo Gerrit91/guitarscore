@@ -145,8 +145,8 @@ impl Default for TunerState {
             note: CONCERT_A_NOTE,
             string: None,
             tone: Tone::default(),
-            // A browser asks for the microphone only after Use microphone: it opens on
-            // the tone until then ([`GuitarScoreApp::open_tuner`]).
+            // Listening makes a browser ask for the microphone: it opens on the tone until
+            // one was heard ([`GuitarScoreApp::open_tuner`]).
             listen: (!cfg!(target_arch = "wasm32")).then(listen::Listening::default),
         }
     }

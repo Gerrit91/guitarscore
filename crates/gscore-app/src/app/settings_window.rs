@@ -813,7 +813,7 @@ impl GuitarScoreApp {
             if input::preferences(ui, &mut self.settings.audio_input, &mut window.inputs) {
                 self.save_settings();
             }
-            // The browser allowed the microphone: the tuner listens without asking again.
+            // The browser allowed the microphone: the tuner opens listening.
             if window.inputs.heard() {
                 self.live_input.heard_in_settings();
             }

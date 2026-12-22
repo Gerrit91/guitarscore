@@ -491,8 +491,8 @@ const OSCILLATOR_MICROPHONE: &str = "(() => { \
       if (known) Object.defineProperty(track, 'label', { value: input.label }); \
       return sink.stream; }; return 'ok'; })()";
 
-/// Opens the tuner, switches to Listen and clicks Use microphone with a refusing
-/// microphone: the reason must be the refusal. Then, with an oscillator for a microphone,
+/// Opens the tuner and clicks Listen with a refusing microphone: that click alone must
+/// ask for it, and the reason must be the refusal. Then, with an oscillator for a microphone,
 /// Retry must read A2 within a few cents, asked for without the browser's voice
 /// processing. Closes the window (Escape).
 pub(super) fn tuner_listens_to_a_microphone(
@@ -502,10 +502,10 @@ pub(super) fn tuner_listens_to_a_microphone(
     browser.eval(REFUSING_MICROPHONE)?;
     click(browser, 1180, 52)?;
     std::thread::sleep(Duration::from_millis(700));
+    if browser.eval("globalThis.guitarscoreTunerProblem ? 'asked' : 'ok'")? != "ok" {
+        return Err("the tuner asked for the microphone before Listen".to_owned());
+    }
     click(browser, LISTEN.0, LISTEN.1)?;
-    std::thread::sleep(Duration::from_millis(500));
-    browser.screenshot(&out.join("smoke-tuner-listen.png"))?;
-    click(browser, USE_MICROPHONE.0, USE_MICROPHONE.1)?;
     let refused = "new Promise((resolve) => { const started = Date.now(); \
          const poll = () => { const problem = globalThis.guitarscoreTunerProblem; \
          if (problem) return resolve(problem.includes('refused') ? 'ok' : 'said: ' + problem); \
@@ -644,9 +644,8 @@ const INTERFACE_ENTRY: (i32, i32) = (415, 378);
 const CHANNEL_BOX: (i32, i32) = (427, 313);
 const CHANNEL_TWO: (i32, i32) = (420, 410);
 
-/// The tuner's Listen tab, Use microphone and Retry buttons in the smoke test's window.
+/// The tuner's Listen tab and Retry button in the smoke test's window.
 const LISTEN: (i32, i32) = (568, 230);
-const USE_MICROPHONE: (i32, i32) = (509, 310);
 const RETRY: (i32, i32) = (750, 590);
 
 /// Dispatches a left click at the page point `(x, y)` on the editor's canvas.

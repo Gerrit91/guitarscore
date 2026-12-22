@@ -11866,3 +11866,12 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
   name under a new id (a `deviceId` changes when the site's data is cleared).
 - Smoke: `tuner_listens_to_the_chosen_input` (D3 on the stub's channel 2, saved in
   `localStorage`, found again under a new id, fallback and mix with the inputs gone).
+
+## 2026-12-22 — Listen asks for the microphone at once
+
+- Owner: the browser should ask when you go to Listen. The Use microphone button is gone:
+  listening opens the input. The tuner still opens on its tone until a microphone was
+  heard this session, so opening it never asks by itself. After a refusal, Retry or
+  leaving Listen and coming back asks again.
+- While the browser asks, the tuner reads "Allow the microphone if the browser asks".
+- Smoke: opening the tuner must not ask, the click on Listen alone must.

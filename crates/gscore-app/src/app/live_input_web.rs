@@ -1,8 +1,9 @@
 //! The live audio input in a browser (M28 step 6): the tuner's microphone. There is no
 //! monitoring here. The input and channel chosen in Settings › Audio I/O (or the
-//! browser's default) are asked for once the user clicks Use microphone in the tuner
-//! (never by itself), and stay open only while the tuner listens; another choice opens
-//! the new input. A lost microphone is asked for again every two seconds.
+//! browser's default) are asked for as soon as the tuner listens, and stay open only
+//! while it does; another choice opens the new input. The tuner opens on its tone until
+//! a microphone was heard ([`LiveInput::allowed`]), so opening it never asks by itself.
+//! A lost microphone is asked for again every two seconds.
 
 use gscore_audio::input_reading::Meter;
 use gscore_audio::{Microphone, MicrophoneInfo, MicrophoneList};
@@ -23,7 +24,7 @@ pub(super) struct LiveInput {
     /// chosen one under a new id.
     relisting: Option<MicrophoneList>,
     relisted: bool,
-    /// The user allowed the tuner to ask for the microphone this session.
+    /// A microphone was heard this session: the browser allowed it.
     allowed: bool,
     lost: Option<(f64, String)>,
     error: Option<String>,
@@ -36,7 +37,8 @@ pub(super) struct LiveInput {
 /// What the tuner needs to show about the input.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum InputState {
-    /// The microphone was not asked for yet (Use microphone).
+    /// The desktop without a chosen input; never in a browser, which has a default.
+    #[allow(dead_code)]
     NoDevice,
     /// The desktop's Input strip mute; never in a browser.
     #[allow(dead_code)]
@@ -51,8 +53,7 @@ pub(super) enum InputState {
 
 impl LiveInput {
     fn due(&self, now: f64) -> bool {
-        self.allowed
-            && self.session.is_none()
+        self.session.is_none()
             && self.error.is_none()
             && self
                 .lost
@@ -65,13 +66,7 @@ impl LiveInput {
         self.tuner_seen = true;
     }
 
-    /// Asks for the microphone from now on (the tuner's Use microphone button).
-    pub(super) fn allow(&mut self) {
-        self.allowed = true;
-        self.retry();
-    }
-
-    /// Whether the microphone was allowed this session (the tuner then opens listening).
+    /// Whether a microphone was heard this session (the tuner then opens listening).
     pub(super) fn allowed(&self) -> bool {
         self.allowed
     }
@@ -81,9 +76,7 @@ impl LiveInput {
     }
 
     pub(super) fn state(&self, _settings: &AudioInputSettings) -> InputState {
-        if !self.allowed {
-            InputState::NoDevice
-        } else if self.error.is_some() {
+        if self.error.is_some() {
             InputState::Failed
         } else if self.lost.is_some() {
             InputState::Lost
@@ -112,12 +105,10 @@ impl LiveInput {
         self.session.as_ref().and_then(Microphone::info)
     }
 
-    /// Whether a level test in the settings heard the microphone: the browser allowed
-    /// it, so the tuner listens without asking again.
+    /// A level test in the settings heard the microphone: the browser allowed it, so the
+    /// tuner opens listening.
     pub(super) fn heard_in_settings(&mut self) {
-        if !self.allowed {
-            self.allow();
-        }
+        self.allowed = true;
     }
 }
 
@@ -133,7 +124,8 @@ impl GuitarScoreApp {
         if !wanted {
             // Closed tuner: the browser's recording indicator goes off.
             live.session = None;
-            live.lost = None;
+            // Listen asks again, also after a refusal.
+            live.retry();
             publish_input(None);
             return;
         }
@@ -190,6 +182,7 @@ impl GuitarScoreApp {
         match microphone.poll() {
             Ok(Some(meter)) => {
                 live.lost = None;
+                live.allowed = true;
                 live.fresh = Some(meter);
                 publish(Some(meter));
                 let info = microphone.info();

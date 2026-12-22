@@ -310,7 +310,7 @@ fn device_picker(ui: &mut Ui, input: &mut AudioInputSettings, picker: &InputPick
         "Looking for audio inputs…"
     } else if picker.found.hidden && found.is_empty() {
         "The browser names its inputs once this site may use the microphone: click Test \
-         input, or Use microphone in the tuner."
+         input, or Listen in the tuner."
     } else if let Some(id) = &input.device {
         if found.iter().any(|d| &d.id == id) {
             return;
