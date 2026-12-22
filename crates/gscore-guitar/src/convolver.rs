@@ -1,7 +1,7 @@
 //! Convolution with an impulse response (a guitar body, a cabinet, a room), cheap enough
 //! for real time: the response is cut into partitions whose spectra are made once
 //! (partitioned overlap-save). The beginning of the response uses small partitions, so the
-//! output lags the input by only [`PARTITION`] samples (2.7 ms at 48 kHz); later parts use
+//! output lags the input by only [`PARTITION`] samples (1.33 ms at 48 kHz); later parts use
 //! ever larger ones ([`STAGES`]), so a room's long tail costs a few hundred operations per
 //! sample instead of thousands.
 //!
@@ -18,7 +18,7 @@ use std::sync::Arc;
 use crate::fft::{Complex, Fft, FftProgress};
 
 /// Samples per partition of the first stage: the convolver's lag.
-pub(crate) const PARTITION: usize = 128;
+pub(crate) const PARTITION: usize = 64;
 /// Partition sizes of the stages, smallest first; all but the first spread their work.
 const STAGES: [usize; 3] = [PARTITION, 1_024, 8_192];
 
@@ -387,7 +387,7 @@ mod tests {
 
     #[test]
     fn a_long_response_over_every_stage_matches_too() {
-        // Past the third stage's start (16256 samples).
+        // Past the third stage's start (2 * 8192 - PARTITION samples).
         check(20_000, 40_000);
     }
 }

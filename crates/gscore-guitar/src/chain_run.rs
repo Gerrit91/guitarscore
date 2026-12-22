@@ -246,7 +246,7 @@ fn sample(block: &mut Block, settings: &BlockSettings, signal: &mut [f32; 2], st
         }
         Block::Impulse(impulse) => {
             let knobs = settings.impulse;
-            let gain = 10.0_f32.powf(knobs.gain_db / 20.0);
+            let gain = impulse.gain;
             let at = impulse.at;
             for side in 0..if *stereo { 2 } else { 1 } {
                 let (Some(convolver), Some(dry), Some([low_cut, high_cut]), Some(value)) = (
@@ -271,7 +271,7 @@ fn sample(block: &mut Block, settings: &BlockSettings, signal: &mut [f32; 2], st
         }
         Block::Room(room) => {
             let knobs = settings.room;
-            let gain = 10.0_f32.powf(knobs.gain_db / 20.0);
+            let gain = room.gain;
             let at = room.at;
             // Both sides of the room hear the guitar (its two channels summed).
             let input = 0.5 * (signal[0] + signal[1]);

@@ -182,6 +182,7 @@ impl PreparedChain {
         let blocks = self.blocks.clone().map(|block| match block {
             None => Block::Empty,
             Some(PreparedBlock::Impulse(spectra)) => Block::Impulse(Box::new(ImpulseBlock {
+                gain: 1.0,
                 convolvers: [
                     Convolver::new(Arc::clone(&spectra)),
                     Convolver::new(spectra),
@@ -191,6 +192,7 @@ impl PreparedChain {
                 cuts: [[Biquad::default(); 2]; 2],
             })),
             Some(PreparedBlock::Room(sides)) => Block::Room(Box::new(ImpulseBlock {
+                gain: 1.0,
                 convolvers: sides.map(Convolver::new),
                 dry: [vec![0.0; PARTITION], vec![0.0; PARTITION]],
                 at: 0,
@@ -260,6 +262,8 @@ impl PreparedChain {
 
 #[derive(Debug)]
 pub(crate) struct ImpulseBlock {
+    /// Linear gain, converted from dB only when settings change.
+    pub(crate) gain: f32,
     /// Left and right (for a cabinet or body the right only once the signal is stereo;
     /// for a room the room's two sides).
     pub(crate) convolvers: [Convolver; 2],
@@ -367,11 +371,17 @@ impl Chain {
         {
             let new = new.sanitized();
             let (filters, cuts) = match block {
-                Block::Impulse(impulse) => (
-                    Some(&mut impulse.cuts),
-                    (new.impulse.low_cut, new.impulse.high_cut),
-                ),
-                Block::Room(room) => (Some(&mut room.cuts), (new.room.low_cut, new.room.high_cut)),
+                Block::Impulse(impulse) => {
+                    impulse.gain = 10.0_f32.powf(new.impulse.gain_db / 20.0);
+                    (
+                        Some(&mut impulse.cuts),
+                        (new.impulse.low_cut, new.impulse.high_cut),
+                    )
+                }
+                Block::Room(room) => {
+                    room.gain = 10.0_f32.powf(new.room.gain_db / 20.0);
+                    (Some(&mut room.cuts), (new.room.low_cut, new.room.high_cut))
+                }
                 Block::Reverb(reverb) => {
                     reverb.reverb.set_knobs(&new.reverb);
                     (

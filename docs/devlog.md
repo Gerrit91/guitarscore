@@ -11821,3 +11821,18 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
 - CI and web smoke passed. Separate release runs after CI missed both budgets
   per second of audio (modelled strings 416.566 ms vs 250 ms, whole engine
   537.951 ms vs 500 ms). Capture took 428 µs. These are not live latency tests.
+
+## 2026-12-22 — Sound chain latency
+
+- Halved the first convolution partition and dry delay to 64 samples, saving
+  1.33 ms per cabinet, body or room at 48 kHz. Whole transforms use the existing
+  contiguous FFT loop. Long stages still spread the work. Gain converts on knob edits.
+- Release probe against 93f5333e, 48 kHz mono sine plus noise in 64-frame calls,
+  median of five paired runs on CPU 4, each the median of 21 one-second renders.
+  Cabinet 4.37 → 3.00 ms, drive/amp/cab/delay/reverb 40.75 → 39.50 ms.
+  The full chain timings overlap. After alignment the RMS difference signal was
+  −89.7 dBFS and −65.7 dBFS respectively. Reverb modulation runs on its own clock.
+  No hardware loopback or listening test.
+- `cargo xtask ci` passed. On CPU 1 after CI, `cargo xtask bench` stopped at
+  modelled strings (360.714 ms per second, budget 250 ms). The separate
+  `engine_bench --check` passed at 454.247 ms per second (budget 500 ms).

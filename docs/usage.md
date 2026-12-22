@@ -179,6 +179,8 @@ monitoring, “now” shows the callback size the output driver delivers.
 **Monitor latency** estimates the total delay
 while monitoring a track, with a breakdown for input, plugins, and buffering
 plus output. The estimate depends on driver timestamps and can miss hardware delay.
+Add 64 samples (1.33 ms at 48 kHz) for each active cabinet, body or room impulse
+response in the monitored track. The estimate skips this delay.
 The MIDI input controls below them work independently.
 
 ### Modelled guitars and basses
