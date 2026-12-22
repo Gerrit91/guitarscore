@@ -479,6 +479,10 @@ fn build(info: &'static CommandInfo, args: &mut Args) -> Result<Command, ParseEr
         "set_beat_rest" => Ok(Command::SetBeatRest {
             at: position(args)?,
         }),
+        "paste_tie" => Ok(Command::PasteTie {
+            at: position(args)?,
+            string: string_arg(args)?,
+        }),
         "set_tie" => {
             let at = position(args)?;
             let string = string_arg(args)?;

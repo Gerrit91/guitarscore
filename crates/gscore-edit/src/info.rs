@@ -1016,6 +1016,14 @@ pub(crate) const SET_BEAT_REST: CommandInfo = CommandInfo {
     params: &[TRACK, MEASURE, VOICE, BEAT],
 };
 
+pub(crate) const PASTE_TIE: CommandInfo = CommandInfo {
+    id: "paste_tie",
+    aliases: &[],
+    label: "Restore a copied tie",
+    help: "Marks an existing note as tied without filling earlier beats.",
+    params: &[TRACK, MEASURE, VOICE, BEAT, STRING],
+};
+
 pub(crate) const SET_TIE: CommandInfo = CommandInfo {
     id: "set_tie",
     aliases: &[],
@@ -1535,6 +1543,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     SET_TRANSPOSE_ACTIVE,
     SET_BEAT_REST,
     SET_TIE,
+    PASTE_TIE,
     SET_BEAT_TIE,
     SET_GRACE_BEAT,
     SET_BEAT_TEXT,

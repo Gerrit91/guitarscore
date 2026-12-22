@@ -15,12 +15,12 @@ use crate::info::{
 use crate::info::{
     BATCH, CLEAR_NOTE, CLEAR_SECTION, CommandInfo, DELETE_BEAT, DELETE_MEASURE, DELETE_SCORE_VIEW,
     DELETE_TRACK, DUPLICATE_TRACK, INSERT_BEAT, INSERT_MEASURE, INSERT_TRACK, MOVE_MEASURES,
-    MOVE_TRACK, REDO, RENAME_TRACK, SET_BEAT_EFFECT, SET_BEAT_REST, SET_BEAT_TEXT, SET_BEAT_TIE,
-    SET_CHORD_DIAGRAM, SET_CLEF, SET_DEAD_NOTE, SET_DIRECTIONS, SET_DOUBLE_BAR, SET_DURATION,
-    SET_DYNAMIC, SET_FEEL, SET_FERMATA, SET_FREE_TIME, SET_FRET, SET_GRACE_BEAT, SET_KEY_SIGNATURE,
-    SET_LYRIC_LINE, SET_MASTER_PAN, SET_MASTER_VOLUME, SET_MEASURE_TEMPO, SET_NOTE_EFFECT,
-    SET_REPEAT, SET_SECTION, SET_SIMILE_MARK, SET_SONG_MEDIA, SET_SONG_SOUND, SET_SONG_TEXT,
-    SET_TEMPO, SET_TIE, SET_TIME_SIGNATURE, SET_TIME_SIGNATURE_HERE, SET_TRACK_CAPO,
+    MOVE_TRACK, PASTE_TIE, REDO, RENAME_TRACK, SET_BEAT_EFFECT, SET_BEAT_REST, SET_BEAT_TEXT,
+    SET_BEAT_TIE, SET_CHORD_DIAGRAM, SET_CLEF, SET_DEAD_NOTE, SET_DIRECTIONS, SET_DOUBLE_BAR,
+    SET_DURATION, SET_DYNAMIC, SET_FEEL, SET_FERMATA, SET_FREE_TIME, SET_FRET, SET_GRACE_BEAT,
+    SET_KEY_SIGNATURE, SET_LYRIC_LINE, SET_MASTER_PAN, SET_MASTER_VOLUME, SET_MEASURE_TEMPO,
+    SET_NOTE_EFFECT, SET_REPEAT, SET_SECTION, SET_SIMILE_MARK, SET_SONG_MEDIA, SET_SONG_SOUND,
+    SET_SONG_TEXT, SET_TEMPO, SET_TIE, SET_TIME_SIGNATURE, SET_TIME_SIGNATURE_HERE, SET_TRACK_CAPO,
     SET_TRACK_CHORUS, SET_TRACK_COLOR, SET_TRACK_DRUMS, SET_TRACK_MUTE, SET_TRACK_PAN,
     SET_TRACK_PROGRAM, SET_TRACK_REVERB, SET_TRACK_SOLO, SET_TRACK_SOUND, SET_TRACK_STAVES,
     SET_TRACK_STRING_PITCH, SET_TRACK_STRINGS, SET_TRACK_SYMBOL, SET_TRACK_VOLUME, TRANSPOSE_NOTES,
@@ -450,6 +450,13 @@ pub enum Command {
         at: BeatPosition,
         /// The dynamic mark.
         dynamic: Dynamic,
+    },
+    /// Restore a tie on a pasted note without extending it over earlier beats.
+    PasteTie {
+        /// The pasted beat.
+        at: BeatPosition,
+        /// The string carrying the copied tie.
+        string: StringNumber,
     },
     /// Tie a note to the previous one, or remove the tie.
     SetTie {
@@ -960,6 +967,9 @@ impl Command {
             },
             Command::SetTransposeActive { active } => format!("{id} on={active}"),
             Command::SetBeatRest { at: p } => format!("{id} {}", at(p)),
+            Command::PasteTie { at: p, string } => {
+                format!("{id} {} string={}", at(p), string.get())
+            }
             Command::SetTie { at: p, string, tie } => {
                 format!("{id} {} string={} tie={tie}", at(p), string.get())
             }
@@ -1274,6 +1284,7 @@ impl Command {
             Command::TransposeTunings { .. } => &TRANSPOSE_TUNINGS,
             Command::SetTransposeActive { .. } => &SET_TRANSPOSE_ACTIVE,
             Command::SetBeatRest { .. } => &SET_BEAT_REST,
+            Command::PasteTie { .. } => &PASTE_TIE,
             Command::SetTie { .. } => &SET_TIE,
             Command::SetBeatTie { .. } => &SET_BEAT_TIE,
             Command::SetGraceBeat { .. } => &SET_GRACE_BEAT,
@@ -1826,7 +1837,9 @@ impl Command {
             Command::SetDynamic { at, .. } => song
                 .beat(*at)
                 .is_some_and(|beat| beat.notes().next().is_some()),
-            Command::SetTie { at, string, .. } | Command::SetDeadNote { at, string, .. } => song
+            Command::PasteTie { at, string }
+            | Command::SetTie { at, string, .. }
+            | Command::SetDeadNote { at, string, .. } => song
                 .beat(*at)
                 .is_some_and(|beat| beat.notes().any(|note| note.string().ok() == Some(*string))),
             Command::SetBeatTie { at, .. } => song.beat_tie_state(*at).is_some(),
@@ -2146,6 +2159,7 @@ impl Command {
             }
             Command::SetTransposeActive { active } => song.set_transpose_active(*active),
             Command::SetBeatRest { at } => song.set_beat_rest(*at),
+            Command::PasteTie { at, string } => song.paste_tie(*at, *string),
             Command::SetTie { at, string, tie } => song.set_note_tie(*at, *string, *tie),
             Command::SetBeatTie { at, tie } => song.set_beat_tie(*at, *tie),
             Command::SetGraceBeat { at, grace } => song.set_grace_beat(*at, *grace),

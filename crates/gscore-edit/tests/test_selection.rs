@@ -1710,14 +1710,17 @@ fn copy_paste_losses(name: &str, song: &gscore_model::Song) -> Vec<String> {
         };
         let mut copied = TabEditor::new(song.clone(), track.unwrap_or(TrackIndex::new(0)));
         copied.set_selection(Some(selection));
-        if copied.perform(Action::Plain(ActionId::Copy), 0).is_err() {
+        if let Err(error) = copied.perform(Action::Plain(ActionId::Copy), 0) {
+            problems.push(format!("{name}, bars of {track:?}: copy failed: {error}"));
             continue;
         }
         // Pasted as into another open song: over the selection, not after it.
         let mut e = TabEditor::new(song.clone(), track.unwrap_or(TrackIndex::new(0)));
         e.set_clipboard(copied.clipboard());
         e.set_selection(Some(selection));
-        let _ = e.perform(Action::Plain(ActionId::Paste), 0);
+        if let Err(error) = e.perform(Action::Plain(ActionId::Paste), 0) {
+            problems.push(format!("{name}, bars of {track:?}: paste failed: {error}"));
+        }
         let found = differences(song, e.song());
         if !found.is_empty() {
             problems.push(format!("{name}, bars of {track:?}: {found:?}"));
@@ -1734,10 +1737,18 @@ fn copy_paste_losses(name: &str, song: &gscore_model::Song) -> Vec<String> {
                 .map_or(0, |voice| voice.beats().len());
             for beat in 0..beats {
                 go(&mut e, measure, beat);
-                if e.perform(Action::Plain(ActionId::Copy), 0).is_err() {
+                if let Err(error) = e.perform(Action::Plain(ActionId::Copy), 0) {
+                    if song
+                        .beat(e.cursor().position())
+                        .is_some_and(|b| b.kind() != gscore_model::BeatKind::Empty)
+                    {
+                        problems.push(format!("{name}, track {track}, measure {measure}, beat {beat}: copy failed: {error}"));
+                    }
                     continue;
                 }
-                let _ = e.perform(Action::Plain(ActionId::Paste), 0);
+                if let Err(error) = e.perform(Action::Plain(ActionId::Paste), 0) {
+                    problems.push(format!("{name}, track {track}, measure {measure}, beat {beat}: paste failed: {error}"));
+                }
             }
         }
         let found = differences(song, e.song());

@@ -727,6 +727,10 @@ fn every_command_writes_a_line_that_parses_back_to_it() {
         },
         Command::SetBarsPerSystem { track, bars: None },
         Command::SetBeatRest { at: at(0, 1, 0, 2) },
+        Command::PasteTie {
+            at: at(0, 2, 0, 3),
+            string,
+        },
         Command::SetTie {
             at: at(0, 2, 0, 3),
             string,

@@ -615,6 +615,16 @@ impl Song {
         }
     }
 
+    /// Restore a copied tie on an existing note without extending it back through
+    /// unrelated beats before the pasted range.
+    pub fn paste_tie(
+        &mut self,
+        at: BeatPosition,
+        string: StringNumber,
+    ) -> Result<Change, ModelError> {
+        self.set_note_tie_kind(at, string, true)
+    }
+
     /// Sets the tie kind of a note that exists. Untying also forgets the tie action that
     /// marked it.
     fn set_note_tie_kind(

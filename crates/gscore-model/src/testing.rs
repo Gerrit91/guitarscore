@@ -303,6 +303,37 @@ pub fn one_beat_with_raw_notes(notes: &[(i8, i16)]) -> Result<Song, ModelError> 
     Song::from_inner(inner)
 }
 
+/// Imported bend and whammy curves whose middle and end share an offset.
+/// A different final pitch simulates conflicting points for rejection tests.
+pub fn coincident_curves(end: i8) -> Result<Song, ModelError> {
+    let mut inner = one_beat_with_raw_notes(&[(1, 5)])?.inner().clone();
+    for beat in inner
+        .tracks
+        .iter_mut()
+        .flat_map(|track| &mut track.measures)
+        .flat_map(|measure| &mut measure.voices)
+        .flat_map(|voice| &mut voice.beats)
+    {
+        let curve = |kind| BendEffect {
+            kind,
+            points: [(0, 0), (6, 4), (6, end)]
+                .into_iter()
+                .map(|(position, value)| BendPoint {
+                    position,
+                    value,
+                    vibrato: false,
+                })
+                .collect(),
+            ..BendEffect::default()
+        };
+        beat.effect.tremolo_bar = Some(curve(BendType::ReleaseUp));
+        for note in &mut beat.notes {
+            note.effect.bend = Some(curve(BendType::Bend));
+        }
+    }
+    Song::from_inner(inner)
+}
+
 /// A three-note chord (strings 3, 4, 5 at fret 2) whose first `picked` notes are tremolo
 /// picked (sixteenths), as a GP3-5 file can store it. With 1 or 2, Guitar Pro 7 cannot
 /// keep it: it stores tremolo picking per beat.

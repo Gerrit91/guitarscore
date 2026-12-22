@@ -95,10 +95,9 @@ fn write_beat(
             });
         }
         if note.tie {
-            commands.push(Command::SetTie {
+            commands.push(Command::PasteTie {
                 at,
                 string: note.string,
-                tie: true,
             });
         }
     }

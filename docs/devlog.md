@@ -11922,3 +11922,14 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
 - On CPU 1, `cargo xtask bench` still missed the modelled strings budget
   (370.064 ms vs 250 ms). Separate `engine_bench --check` passed (456.054 ms
   vs 500 ms). These measure playback.
+
+## 2026-12-22 — Pasting across tracks and bar lines
+
+- Reproduced a rejected four-bar paste and checked it with and without the
+  preceding eighth-note pickup, including GP7 save, reopen and undo in memory.
+- Clipboard design: `gscore-edit` keeps partial bar boundaries and removes only
+  identical adjacent curve points in the copy. Its journalled `paste_tie`
+  command asks `gscore-model` to mark the existing note. The interactive tie
+  command fills intervening beats and had reached 32 bars before a paste.
+- Added synthetic curve, tie and boundary tests. The copy audit now reports
+  failed commands even when the song stayed unchanged.
