@@ -1,5 +1,5 @@
 //! Tuner listening controls (desktop; in a browser the microphone, see
-//! [`super::super::live_input`], without the monitor switch or an input choice). The tuner reads the app's live input
+//! [`super::super::live_input`], without the monitor switch). The tuner reads the app's live input
 //! ([`super::super::live_input`]): it opens while the tuner listens, and a lost input is
 //! opened again every two seconds. The tuner sits in front of the sound chains: its
 //! switch decides whether the input goes on into the monitored track's chain while it
@@ -42,13 +42,19 @@ impl Listening {
         } else {
             self.readout = readout::Readout::default();
         }
+        // A browser asks for the microphone only after Use microphone.
+        #[cfg(target_arch = "wasm32")]
+        let settings = if state == InputState::NoDevice {
+            microphone_prompt(ui, app)
+        } else {
+            input_line(ui, app)
+        };
         #[cfg(not(target_arch = "wasm32"))]
-        if input_line(ui, app) {
+        let settings = input_line(ui, app);
+        if settings {
             app.open_input_settings();
             return true;
         }
-        #[cfg(target_arch = "wasm32")]
-        microphone_line(ui, app, state);
         if self.target.is_some_and(|target| !strings.contains(&target)) {
             self.target = None;
         }
@@ -167,11 +173,12 @@ impl Listening {
     }
 }
 
-/// The chosen input, its channel and A4, with the way to Audio I/O. Returns whether
-/// Audio I/O… was clicked.
-#[cfg(not(target_arch = "wasm32"))]
+/// The chosen input, its channel and A4, with the way to Audio I/O (in a browser the
+/// input it opened, and why that is not the one chosen). Returns whether Audio I/O… was
+/// clicked.
 fn input_line(ui: &mut Ui, app: &GuitarScoreApp) -> bool {
     let input = &app.settings.audio_input;
+    #[cfg(not(target_arch = "wasm32"))]
     ui.label(
         input
             .name
@@ -179,6 +186,42 @@ fn input_line(ui: &mut Ui, app: &GuitarScoreApp) -> bool {
             .or(input.device.as_deref())
             .unwrap_or("No input selected"),
     );
+    #[cfg(target_arch = "wasm32")]
+    {
+        let info = app.live_input.info();
+        let name = info.as_ref().map_or_else(
+            || {
+                input
+                    .name
+                    .clone()
+                    .unwrap_or_else(|| "Browser default microphone".to_owned())
+            },
+            |info| info.label.clone(),
+        );
+        ui.label(name);
+        if let Some(info) = info {
+            let warn = ui.visuals().warn_fg_color;
+            // The same name is the chosen input (under a new id the tuner finds again).
+            if info.fell_back && input.name.as_ref() != Some(&info.label) {
+                let chosen = input.name.as_deref().unwrap_or("The chosen input");
+                ui.colored_label(
+                    warn,
+                    format!("\u{201c}{chosen}\u{201d} is not available: listening to the browser\u{2019}s default input."),
+                );
+            }
+            if info.mixed {
+                let channels = if info.channels == 1 {
+                    "1 channel".to_owned()
+                } else {
+                    format!("{} channels", info.channels)
+                };
+                ui.colored_label(
+                    warn,
+                    format!("The browser gives {channels} for this input: all are mixed."),
+                );
+            }
+        }
+    }
     let mut settings = false;
     ui.horizontal(|ui| {
         let channel = if input.channel == 0 {
@@ -192,27 +235,22 @@ fn input_line(ui: &mut Ui, app: &GuitarScoreApp) -> bool {
     settings
 }
 
-/// A browser: the microphone's name and A4, or the button that asks for it.
+/// A browser before the microphone is allowed: the button that asks for it, A4 and the
+/// way to Audio I/O. Returns whether Audio I/O… was clicked.
 #[cfg(target_arch = "wasm32")]
-fn microphone_line(ui: &mut Ui, app: &mut GuitarScoreApp, state: InputState) {
+fn microphone_prompt(ui: &mut Ui, app: &mut GuitarScoreApp) -> bool {
     let reference = app.settings.audio_input.reference_a;
-    if state == InputState::NoDevice {
-        ui.label("The tuner listens through your microphone. The browser asks first.");
-        ui.horizontal(|ui| {
-            if ui.button("Use microphone").clicked() {
-                app.live_input.allow();
-                ui.ctx().request_repaint();
-            }
-            ui.label(format!("A4 = {reference} Hz"));
-        });
-        return;
-    }
-    let name = app
-        .live_input
-        .info()
-        .map_or_else(|| "Microphone".to_owned(), |(name, _)| name);
-    ui.label(name);
-    ui.label(format!("Browser microphone   ·   A4 = {reference} Hz"));
+    ui.label("The tuner listens through your microphone. The browser asks first.");
+    let mut settings = false;
+    ui.horizontal(|ui| {
+        if ui.button("Use microphone").clicked() {
+            app.live_input.allow();
+            ui.ctx().request_repaint();
+        }
+        ui.label(format!("A4 = {reference} Hz"));
+        settings = ui.button("Audio I/O…").clicked();
+    });
+    settings
 }
 
 /// An open string's note with a capo on fret `capo`.

@@ -16,8 +16,9 @@ automatic listening, a moving pitch indicator, a level meter, optional track mon
 from the grid and Mixer with mirrored reverb, chorus and compressor sends,
 post-effects gain, latency estimates and separate input and monitor output buffer controls,
 chromatic or open-string targets, cent offsets for strings and reference tones,
-and adjustable A4. The browser tuner listens through the microphone after Use
-microphone (no monitoring), in the window and on the practice drawer's tuner page.
+and adjustable A4. The browser tuner listens through the chosen input and channel
+after Use microphone (no monitoring, no rates or buffers), in the window and on the
+practice drawer's tuner page.
 
 | Feature | Status |
 |--------|--------|

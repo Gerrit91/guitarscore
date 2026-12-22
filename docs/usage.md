@@ -135,8 +135,14 @@ gain and output routing. Which track is monitored is not saved. No audio is save
 In a browser the tuner's **Listen** page listens through your microphone: click **Use
 microphone** and allow it when the browser asks (the page must be on https). The
 browser's voice processing is switched off, so the pitch and level are the
-instrument's own. The microphone stays on only while the tuner listens; there is no
-input choice (the browser's default microphone) and no monitoring. The practice
+instrument's own. The microphone stays on only while the tuner listens, and there is
+no monitoring. **Audio I/O…** in the tuner (Settings → Audio I/O → Audio & MIDI
+input) chooses the input and its channel, as on the desktop: **Browser default** or
+one of the browser's inputs (it names them only after the site may use the
+microphone: **Test input** or **Use microphone**), and **Mix all channels** or one
+channel of an audio interface. The choice is remembered; when that input is not
+there, the tuner listens to the browser's default input and says so, and when the
+browser gives fewer channels than the one chosen, it mixes them and says so. The practice
 view's drawer has the same tuner on its **Tuner** page, with **Play a tone** and
 **Listen** but no Close: the back arrow leaves the page and stops the tuner.
 The tuning dialog (Track panel → Tuning) also has a play button beside each string.

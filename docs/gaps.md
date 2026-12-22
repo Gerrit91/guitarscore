@@ -19,9 +19,10 @@ pitch accuracy as strings fade remain. A lost input is reopened every two second
 monitored through a stringed track's sound chain, plugins included; latency and
 clock drift on real hardware need loopback testing. Settings shows the monitor
 estimate and input and monitor output callback durations. Drivers can override
-the requested sizes. The browser tuner listens through the default microphone
+the requested sizes. The browser tuner listens through the input chosen in Settings
 (`getUserMedia` into an `AnalyserNode`, read on the UI thread about every 32 ms); it
-has no input choice and no monitoring (out of M28 scope, 2026-12-21). String offsets are shared by instruments with identical
+has no monitoring (out of M28 scope, 2026-12-21), and the browser may give fewer
+channels than an interface has (the tuner then mixes them). String offsets are shared by instruments with identical
 open-string tunings. Separate guitar presets are unavailable.
 
 1. **Modelled guitars and basses** (M22, done 2026-12-15: good enough to compose with, the

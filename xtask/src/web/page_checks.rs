@@ -456,12 +456,39 @@ const REFUSING_MICROPHONE: &str = "(() => { navigator.mediaDevices.getUserMedia 
     Promise.reject(new DOMException('blocked', 'NotAllowedError')); return 'ok'; })()";
 
 /// A `getUserMedia` whose stream is an oscillator at 110 Hz (A2, the open fifth string),
-/// recording the constraints it was asked with.
-const OSCILLATOR_MICROPHONE: &str = "(() => { navigator.mediaDevices.getUserMedia = \
-    async (constraints) => { globalThis.smokeMicrophone = { constraints }; \
-      const context = new AudioContext(); const oscillator = context.createOscillator(); \
-      oscillator.frequency.value = 110; const sink = context.createMediaStreamDestination(); \
-      oscillator.connect(sink); oscillator.start(); await context.resume(); \
+/// recording the constraints it was asked with. Asked for channels, it gives two: A2 on
+/// the first, D3 (146.83 Hz) on the second. Its inputs (`enumerateDevices`) are "Smoke
+/// Microphone" and "Smoke Interface" (whose id is "smoke-interface", or with
+/// `globalThis.smokeRenamed` "smoke-interface-2"); a `deviceId` among them is the one it
+/// reports opening (with its label), else the default with one channel, as with
+/// `globalThis.smokeInputsGone`.
+const OSCILLATOR_MICROPHONE: &str = "(() => { \
+    const inputs = () => globalThis.smokeInputsGone ? [] : \
+      [{ kind: 'audioinput', deviceId: 'default', label: 'Default' }, \
+       { kind: 'audioinput', deviceId: 'smoke-mic', label: 'Smoke Microphone' }, \
+       { kind: 'audioinput', label: 'Smoke Interface', \
+         deviceId: globalThis.smokeRenamed ? 'smoke-interface-2' : 'smoke-interface' }]; \
+    navigator.mediaDevices.enumerateDevices = async () => inputs(); \
+    navigator.mediaDevices.getUserMedia = async (constraints) => { \
+      globalThis.smokeMicrophone = { constraints }; \
+      const audio = constraints.audio ?? {}; const wanted = audio.deviceId?.ideal; \
+      const input = inputs().find((input) => input.deviceId === wanted); \
+      const known = !!input; \
+      const stereo = known && (audio.channelCount?.ideal ?? 0) >= 2; \
+      const context = new AudioContext(); \
+      const sink = context.createMediaStreamDestination(); \
+      sink.channelCount = stereo ? 2 : 1; sink.channelCountMode = 'explicit'; \
+      sink.channelInterpretation = 'discrete'; \
+      const merger = context.createChannelMerger(2); merger.connect(sink); \
+      [110, 146.83].slice(0, stereo ? 2 : 1).forEach((frequency, channel) => { \
+        const oscillator = context.createOscillator(); \
+        oscillator.frequency.value = frequency; oscillator.connect(merger, 0, channel); \
+        oscillator.start(); }); \
+      await context.resume(); \
+      const track = sink.stream.getAudioTracks()[0]; \
+      track.getSettings = () => ({ deviceId: known ? wanted : 'default', \
+        channelCount: stereo ? 2 : 1 }); \
+      if (known) Object.defineProperty(track, 'label', { value: input.label }); \
       return sink.stream; }; return 'ok'; })()";
 
 /// Opens the tuner, switches to Listen and clicks Use microphone with a refusing
@@ -513,6 +540,109 @@ pub(super) fn tuner_listens_to_a_microphone(
         Err(result)
     }
 }
+
+/// Chooses "Smoke Interface" and its channel 2 in Settings › Audio I/O › Audio & MIDI
+/// input (the microphone stub of [`tuner_listens_to_a_microphone`] stays): the tuner must
+/// then read D3 from that channel, asked for with that `deviceId`, and the choice must be
+/// in the saved settings. Under a new id ("smoke-interface-2") it must be found by its
+/// name and opened under that id. With the inputs gone, the tuner must say it fell back
+/// to the default input and mixes it.
+pub(super) fn tuner_listens_to_the_chosen_input(
+    browser: &mut Browser,
+    out: &Path,
+) -> Result<String, String> {
+    let open = "(() => { const canvas = document.getElementById('guitarscore'); canvas.focus(); \
+        const key = (type, k, code) => canvas.dispatchEvent(new KeyboardEvent(type, \
+          { key: k, code, ctrlKey: true, bubbles: true, cancelable: true })); \
+        key('keydown', ',', 'Comma'); key('keyup', ',', 'Comma'); return 'sent'; })()";
+    browser.eval(open)?;
+    std::thread::sleep(Duration::from_millis(700));
+    click(browser, AUDIO_TAB.0, AUDIO_TAB.1)?;
+    std::thread::sleep(Duration::from_millis(400));
+    click(browser, INPUT_PAGE.0, INPUT_PAGE.1)?;
+    std::thread::sleep(Duration::from_millis(800));
+    browser.screenshot(&out.join("smoke-input-settings.png"))?;
+    click(browser, DEVICE_BOX.0, DEVICE_BOX.1)?;
+    std::thread::sleep(Duration::from_millis(400));
+    browser.screenshot(&out.join("smoke-input-devices.png"))?;
+    click(browser, INTERFACE_ENTRY.0, INTERFACE_ENTRY.1)?;
+    std::thread::sleep(Duration::from_millis(400));
+    click(browser, CHANNEL_BOX.0, CHANNEL_BOX.1)?;
+    std::thread::sleep(Duration::from_millis(400));
+    browser.screenshot(&out.join("smoke-input-channels.png"))?;
+    click(browser, CHANNEL_TWO.0, CHANNEL_TWO.1)?;
+    std::thread::sleep(Duration::from_millis(400));
+    browser.screenshot(&out.join("smoke-input-chosen.png"))?;
+    close_settings(browser)?;
+    click(browser, 1180, 52)?;
+    let heard = "new Promise((resolve) => { const started = Date.now(); \
+         const poll = () => { const reading = globalThis.guitarscoreTunerReading; \
+         const audio = globalThis.smokeMicrophone?.constraints?.audio ?? {}; \
+         if (reading && reading.note === 50 && Math.abs(reading.cents) < 5) { \
+           if (audio.deviceId?.ideal !== 'smoke-interface') \
+             return resolve('asked for ' + JSON.stringify(audio)); \
+           const saved = Object.keys(localStorage).some((key) => \
+             (localStorage.getItem(key) ?? '').includes('smoke-interface')); \
+           if (!saved) return resolve('the choice was not saved'); \
+           return resolve('ok, D3 ' + reading.cents.toFixed(2) + ' cents on channel 2'); } \
+         if (Date.now() - started > 10000) \
+           return resolve('no D3: ' + JSON.stringify(reading) + ' asked ' + \
+             JSON.stringify(audio) + ' problem: ' + globalThis.guitarscoreTunerProblem); \
+         setTimeout(poll, 100); }; poll(); })";
+    let result = browser.eval(heard)?;
+    browser.screenshot(&out.join("smoke-tuner-chosen.png"))?;
+    close_settings(browser)?;
+    if !result.starts_with("ok") {
+        return Err(result);
+    }
+    browser.eval("globalThis.smokeRenamed = true; 'ok'")?;
+    click(browser, 1180, 52)?;
+    let found_again = "new Promise((resolve) => { const started = Date.now(); \
+         const poll = () => { const reading = globalThis.guitarscoreTunerReading; \
+         const audio = globalThis.smokeMicrophone?.constraints?.audio ?? {}; \
+         const saved = Object.keys(localStorage).some((key) => \
+           (localStorage.getItem(key) ?? '').includes('smoke-interface-2')); \
+         if (audio.deviceId?.ideal === 'smoke-interface-2' && saved && reading && \
+             reading.note === 50) return resolve('ok'); \
+         if (Date.now() - started > 10000) \
+           return resolve('not found again: asked ' + JSON.stringify(audio) + ', saved ' + \
+             saved + ', ' + JSON.stringify(reading)); \
+         setTimeout(poll, 100); }; poll(); })";
+    let again = browser.eval(found_again)?;
+    browser.screenshot(&out.join("smoke-tuner-renamed.png"))?;
+    close_settings(browser)?;
+    if again != "ok" {
+        return Err(again);
+    }
+    browser.eval("globalThis.smokeInputsGone = true; 'ok'")?;
+    click(browser, 1180, 52)?;
+    let fell_back = "new Promise((resolve) => { const started = Date.now(); \
+         const poll = () => { const input = globalThis.guitarscoreTunerInput; \
+         const reading = globalThis.guitarscoreTunerReading; \
+         if (input && input.fellBack && input.mixed && reading && reading.note === 45) \
+           return resolve('ok'); \
+         if (Date.now() - started > 10000) \
+           return resolve('no fallback: ' + JSON.stringify(input) + ' ' + JSON.stringify(reading)); \
+         setTimeout(poll, 100); }; poll(); })";
+    let fallback = browser.eval(fell_back)?;
+    browser.screenshot(&out.join("smoke-tuner-fell-back.png"))?;
+    close_settings(browser)?;
+    if fallback != "ok" {
+        return Err(fallback);
+    }
+    Ok(format!(
+        "{result}; found again under a new id; fell back to the default input when it was gone"
+    ))
+}
+
+/// Settings › Audio I/O, its Audio & MIDI input page, the input device and channel boxes
+/// and their entries for "Smoke Interface" and "Channel 2", in the smoke test's window.
+const AUDIO_TAB: (i32, i32) = (610, 155);
+const INPUT_PAGE: (i32, i32) = (400, 199);
+const DEVICE_BOX: (i32, i32) = (490, 281);
+const INTERFACE_ENTRY: (i32, i32) = (415, 378);
+const CHANNEL_BOX: (i32, i32) = (427, 313);
+const CHANNEL_TWO: (i32, i32) = (420, 410);
 
 /// The tuner's Listen tab, Use microphone and Retry buttons in the smoke test's window.
 const LISTEN: (i32, i32) = (568, 230);

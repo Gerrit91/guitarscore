@@ -88,7 +88,7 @@ pub mod tuner_input;
 #[cfg(target_arch = "wasm32")]
 mod tuner_web;
 #[cfg(target_arch = "wasm32")]
-pub use microphone_web::Microphone;
+pub use microphone_web::{BrowserInput, BrowserInputs, Microphone, MicrophoneInfo, MicrophoneList};
 mod wav;
 
 pub use chains::{

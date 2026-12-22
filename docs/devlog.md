@@ -11847,3 +11847,22 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
 - `show_tuner` no longer drops listening each frame in the practice view, which would
   have undone the page's Listen.
 - Snapshots `practice_tuner_listen` (tablet) and `practice_tuner_listen_phone`.
+
+## 2026-12-22 — Browser input and channel choice
+
+- Owner: the browser should let you choose the input like the desktop (Audio I/O),
+  with the channel, remembered, falling back to the default when it is gone.
+- `gscore_audio::MicrophoneList` (`enumerateDevices`, read field by field) and
+  `Microphone::start(reference, device, channel)`: `deviceId` as `ideal`, channels
+  asked for up to the chosen one, a `ChannelSplitterNode` for one channel;
+  `MicrophoneInfo` says what was opened (label, rate, channels, `fell_back`, `mixed`).
+- `settings_window/input_web.rs` is the browser's `input` module (`#[path]`): device,
+  channel, reference A, Test input with the desktop's reconnect; the Audio I/O tab has
+  the Output | Audio & MIDI input pages in the browser too, and `open_input_settings`
+  is shared. A level test that heard the microphone allows the tuner to listen.
+- The tuner's input line is shared; in the browser it names the opened input and warns
+  on a fallback or a mix. `live_input_web.rs` reopens when the device, channel or
+  reference A changes; after a fallback it lists the inputs once and takes the saved
+  name under a new id (a `deviceId` changes when the site's data is cleared).
+- Smoke: `tuner_listens_to_the_chosen_input` (D3 on the stub's channel 2, saved in
+  `localStorage`, found again under a new id, fallback and mix with the inputs gone).

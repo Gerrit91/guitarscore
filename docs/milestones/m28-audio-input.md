@@ -29,6 +29,23 @@ ended track are lost and asked for again every two seconds. The smoke test stubs
 `globalThis.guitarscoreTunerProblem`. The practice drawer's tuner page has the same
 Play a tone | Listen row (2026-12-22), without Close.
 
+**Browser input choice (2026-12-22, owner decisions).** Settings › Audio I/O › Audio &
+MIDI input has the desktop's device and channel boxes in the browser too
+(`settings_window/input_web.rs`, a level test, the reference A; no rates, buffers or
+monitoring), and the tuner's line its **Audio I/O…** button. `MicrophoneList` lists
+`enumerateDevices` every two seconds (never a prompt; names only once the site may use
+the microphone; Chrome's `default` and `communications` entries are the settings' own
+Browser default). The `deviceId` is asked for as `ideal`, so a missing input opens the
+default instead of failing; the track's settings tell, and the tuner says so. A chosen
+channel asks for `channelCount: { ideal: max(channel, 2) }` and reads that channel
+through a `ChannelSplitterNode`; fewer channels mix all, said too. The choice is kept
+with the settings (`localStorage`); an id the browser changed is found again by the
+saved name (the settings page, and the tuner after a fallback). The smoke test lists
+two stub inputs, chooses "Smoke Interface" and channel 2 through the settings, reads D3
+there (the stub's second channel), finds the choice in `localStorage`, finds it again
+under a new id, and with the inputs gone sees the fallback and the mix
+(`globalThis.guitarscoreTunerInput`).
+
 **Bench (step 8).** `engine_bench` times the monitor: one second of input through
 drive, amp, cabinet, delay and reverb plus a reverb send, 38.9 ms on the maintainer's
 machine (2026-12-21), beside the capture ring and the detector.

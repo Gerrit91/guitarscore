@@ -516,6 +516,14 @@ fn run_headless(browser: &std::ffi::OsString, out: &Path, port: u16) -> TaskResu
         )
     })?;
     println!("web: the tuner read a fake microphone and explained a refusal ({heard})");
+    let chosen =
+        page_checks::tuner_listens_to_the_chosen_input(&mut browser, out).map_err(|e| {
+            format!(
+                "the browser tuner's chosen input: {e}{}",
+                console_log(browser.events())
+            )
+        })?;
+    println!("web: the tuner listened to the input chosen in the settings ({chosen})");
     page_checks::crash_screen_offers_the_copies(&mut browser).map_err(|e| {
         format!(
             "the browser's crash screen: {e}{}",
