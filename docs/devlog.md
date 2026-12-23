@@ -12166,3 +12166,15 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
   device's id or name (`gscore_audio::interface`).
 - A whole drum kit can have a Send block. Its chain always went through the same code; only
   the app refused it. Single parts still cannot: their chains end in the kit.
+
+## 2026-12-23 — The delay of a real USB interface (M32)
+
+- `audio-loop` on a USB interface with 2 outputs and 6 inputs (Linux, PipeWire's Pro Audio
+  profile, 48 kHz), through the interface's own digital mix: 3390 frames (70.6 ms) at each
+  of 20 stream starts, in two runs, and steady within each start.
+- The streams' timestamps scattered by up to 241 frames between the same starts, so
+  counting frames is the measure to use, not timestamps.
+- The virtual interface measured before had jumped by 256 frames between starts. So one
+  measurement can last on a real interface, but not on every system.
+- Not measured: the way through the converters and a cable (the click came back too faint),
+  other buffer sizes and sample rates, a reconnected interface, Windows and macOS.
