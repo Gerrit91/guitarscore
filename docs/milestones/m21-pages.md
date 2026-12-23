@@ -1,15 +1,13 @@
 # M21: Pages, multi-track scores and print
 
 **Status:** about 80 % (checked in the code 2026-12-15). Pages, page setup, breaks,
-multi-track systems with editing across staves, score views and PDF export are done; four
+multi-track systems with editing across staves, score views and PDF export are done; three
 items are open, all kept by the maintainer (2026-12-15).
 
 ## What is missing
 
 Most important first.
 
-- [ ] **Bars per line with several tracks.** The limit is ignored when several tracks are
-      shown (`gscore-layout/src/score/mod.rs`, `!multi`); it should apply there too.
 - [ ] **Native printing** with `craft-print` (CUPS, the Windows spooler) from the PDF we
       already write, instead of printing from a PDF viewer.
 - [ ] **A bracket joining all tracks of a system,** as band scores and Guitar Pro draw it
@@ -21,6 +19,8 @@ Most important first.
 
 - [x] Multi-track line breaks stay on their bars when bars are inserted, deleted or moved,
       and are merged bar by bar (2026-12-23).
+- [x] Bars per line with several tracks: the smallest limit any shown track has
+      (maintainer, 2026-12-23).
 - [x] The shown tracks (one, all or a score view) are remembered for each file, with the
       cursor and the selection (2026-12-23).
 - [x] Track names on later systems: every system shows the short names, upright

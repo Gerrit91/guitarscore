@@ -112,6 +112,38 @@ fn several_tracks_break_where_the_multitrack_layout_allows() {
     assert_ne!(system_of(7), system_of(8));
 }
 
+/// Several tracks together take the smallest bars-per-line limit any of them has; tracks
+/// without one do not count, and the screen view ignores it as it does a single track's.
+#[test]
+fn several_tracks_take_the_smallest_bars_per_line() {
+    let tunings = [gscore_model::testing::GUITAR_6; 3];
+    let mut song = gscore_model::testing::song(&tunings, 12).unwrap();
+    let longest_line = |song: &Song, options: &LayoutOptions| -> usize {
+        let layout = layout_all(song, options);
+        let mut bars = vec![0; layout.places.systems.len()];
+        for measure in &layout.places.measures {
+            bars[measure.system] += 1;
+        }
+        bars.into_iter().max().unwrap()
+    };
+    let page = LayoutOptions::default();
+    let free = longest_line(&song, &page);
+    assert!(free > 3, "{free} bars fit on a line");
+    let _change = song
+        .set_bars_per_system(TrackIndex::new(1), Some(3))
+        .unwrap();
+    assert_eq!(longest_line(&song, &page), 3);
+    let _change = song
+        .set_bars_per_system(TrackIndex::new(2), Some(2))
+        .unwrap();
+    assert_eq!(longest_line(&song, &page), 2);
+    let screen = LayoutOptions {
+        ignore_bars_per_system: true,
+        ..LayoutOptions::default()
+    };
+    assert_eq!(longest_line(&song, &screen), free);
+}
+
 #[test]
 fn a_point_on_a_staff_finds_that_track() {
     let song = common::open("basic/multi_staff.gp");

@@ -12035,3 +12035,9 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
 - One track, all tracks or a score view comes back when a file is opened again and after
   a crash, with the cursor and the selection (`FilePosition::score` in the settings). A
   view is kept by its name; when it is gone, all tracks show. Added an app test.
+
+## 2026-12-23 — Bars per line with several tracks
+
+- With several tracks shown, a line holds at most the smallest bars-per-line limit any of
+  them has (maintainer's choice); before, the limits were ignored. The vertical screen view
+  still fills the window's width. Added a layout test.
