@@ -132,8 +132,9 @@ up"). Measured in the smoke test: about 2.2 s from page start to a decoded, pars
 the font in About; choosing another one from the browser is not wired up yet.
 
 The tuner plays a reference tone through a page `OscillatorNode` and a `GainNode` (the same
-`TunerPlayer` API as the desktop, no microphone); it resumes the page's `AudioContext` when
-Play is pressed and closes it when the tuner is dropped (2026-12-07).
+`TunerPlayer` API as the desktop); it resumes the page's `AudioContext` when Play is
+pressed and closes it when the tuner is dropped (2026-12-07). **Listen** reads the
+microphone instead (2026-12-22, `docs/milestones/m28-audio-input.md`).
 
 ## Smoke test
 

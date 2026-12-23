@@ -1,18 +1,42 @@
 # M28: real audio input — planning document (workstream D)
 
-**Status (2026-12-21):** Desktop tuner connected to native capture. `gscore-cli audio-inputs` lists native
-input names and IDs. Input settings round-trip through TOML and synthetic stereo
-callbacks exercise channel selection, mono mixing, peak measurement and buffering.
-Desktop Settings → Audio I/O → Audio & MIDI input exposes the preferences and
-rescans inputs automatically. Test input runs a meter without playback. The desktop
-tuner shows a level, note, frequency and cents and offers dry monitoring.
-A lost input (unplugged, busy, silent) is reopened every two seconds and capo targets
-are optional (2026-12-21). Monitoring through a track's sound chain (step 5) is built
-on branch `m28-monitor-chain`: grid loudspeaker, Mixer Input strip, tuner passthrough.
-Monitoring is merged into main (93f5333e). On branch `m28-browser-tuner`: the browser
-tuner listens through the microphone (step 6), the monitor has a bench entry, and the
-Settings level test reconnects like the tuner. Browser monitoring (step 7) is not needed
-for now (maintainer, 2026-12-21). Real-device checks remain.
+**Status:** about 90 % (2026-12-23). Steps 1-6 and 8 are built and in `main`: input
+discovery and settings, capture with a level, the pitch detector, the desktop tuner,
+monitoring through a track's sound chain (merged 2026-12-21, `93f5333e`) and the browser
+tuner (merged 2026-12-22, `b1b806fd`, with less delay in cabinets and rooms). Step 7,
+monitoring in the browser, is not needed for now. What is left are checks on real devices.
+
+## What is missing
+
+- [ ] The tuner on every string of a 6-string guitar, a 5-string bass and one alternate
+      tuning; noise, hum and fading strings show no wrong note.
+- [ ] Listening to live cabinets and rooms since their delay was cut (2026-12-22).
+- [ ] Monitoring on hardware with plugins and mirrored bus sends at small buffers, and over
+      a longer time (the input's and the output's clocks can drift apart).
+- [ ] Unplugging and replugging a real interface while the tuner or the monitor runs.
+- [ ] Refusing the microphone on macOS and Windows: the message names the right setting.
+- [ ] The browser tuner with a real microphone, on the iPhone too.
+- [ ] A measured round trip: the latency shown is an estimate (see "Loopback latency").
+
+## Settled (maintainer)
+
+- [x] Tuning through an interface: good results (2026-12-21).
+- [x] Monitoring with a smaller output buffer: near-direct (2026-12-21).
+- [x] A lost input reopened every two seconds, and the capo targets: fine (2026-12-21).
+- [x] Monitoring goes through a track's own chain, picked in the grid (2026-12-21, "Step 5
+      plan" below).
+- [x] No monitoring in the browser for now (2026-12-21).
+- [x] The browser's input and channel choice, and **Listen** asking for the microphone at
+      once (2026-12-22).
+
+## What is built
+
+**Desktop.** `gscore-cli audio-inputs` lists native input names and IDs. Input settings
+round-trip through TOML and synthetic stereo callbacks exercise channel selection, mono
+mixing, peak measurement and buffering. Settings → Audio I/O → Audio & MIDI input exposes
+the preferences and rescans inputs automatically; Test input runs a meter without playback
+and reconnects like the tuner. The tuner shows a level, note, frequency and cents.
+Monitoring has the grid loudspeaker, the Mixer's Input strip and the tuner's passthrough.
 
 **Browser tuner (step 6, 2026-12-21).** `gscore_audio::Microphone` asks `getUserMedia`
 for the default microphone with echo cancellation, noise suppression and automatic gain
