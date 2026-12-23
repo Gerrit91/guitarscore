@@ -234,6 +234,9 @@ pub struct FilePosition {
     pub string: u8,
     /// The track the tab showed (the cursor's, unless another was chosen).
     pub shown_track: usize,
+    /// Which tracks the score showed.
+    #[serde(skip_serializing_if = "FileScore::is_one")]
+    pub score: FileScore,
     /// The selected beats or measures, if any.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub selection: Option<FileSelection>,
@@ -250,8 +253,31 @@ impl Default for FilePosition {
             beat: 0,
             string: 1,
             shown_track: 0,
+            score: FileScore::One,
             selection: None,
         }
+    }
+}
+
+/// Which tracks a file's score showed, as the settings keep it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum FileScore {
+    /// The cursor's track alone.
+    #[default]
+    One,
+    /// All tracks.
+    All,
+    /// One of the song's score views, by its name: its place in the list can change.
+    View {
+        /// The view's name.
+        name: String,
+    },
+}
+
+impl FileScore {
+    fn is_one(&self) -> bool {
+        *self == FileScore::One
     }
 }
 
@@ -1504,6 +1530,9 @@ mod tests {
             beat: 2,
             string: 5,
             shown_track: 1,
+            score: FileScore::View {
+                name: "Guitars".to_owned(),
+            },
             selection: Some(FileSelection::Beats {
                 track: 1,
                 staff: 0,

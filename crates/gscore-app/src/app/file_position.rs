@@ -8,12 +8,13 @@ use gscore_edit::{BeatSpot, Cursor, Selection};
 use gscore_model::{BeatIndex, MeasureIndex, Song, StaffIndex, TrackIndex, VoiceIndex};
 
 use super::GuitarScoreApp;
+use super::score_view::ScoreTracks;
 use super::tab::Tab;
-use crate::settings::{FilePosition, FileSelection};
+use crate::settings::{FilePosition, FileScore, FileSelection};
 use crate::state::MeasureSelection;
 
 impl FilePosition {
-    /// `tab`'s cursor and selection now, under `path`.
+    /// `tab`'s cursor, shown tracks and selection now, under `path`.
     pub(super) fn of_tab(path: &Path, tab: &Tab) -> Self {
         let editor = tab.document.editor();
         let cursor = editor.cursor();
@@ -26,6 +27,7 @@ impl FilePosition {
             beat: cursor.beat.get(),
             string: cursor.string,
             shown_track: tab.track,
+            score: file_score(tab.score, tab.document.song()),
             selection: editor.selection().map(file_selection),
         }
     }
@@ -108,11 +110,39 @@ impl GuitarScoreApp {
         };
         let tracks = tab.document.song().track_count();
         tab.track = stored.shown_track.min(tracks.saturating_sub(1));
+        tab.score = score_in(tab.document.song(), &stored.score);
         tab.selection = measures;
         tab.document.editor_mut().set_cursor(cursor);
         tab.document.editor_mut().set_selection(selection);
         // Restoring a selection is not making one: it does not turn Loop on by itself.
         tab.had_loop_selection = tab.has_loop_selection();
+    }
+}
+
+/// `score` as the settings keep it.
+fn file_score(score: ScoreTracks, song: &Song) -> FileScore {
+    match score {
+        ScoreTracks::Cursor => FileScore::One,
+        ScoreTracks::All => FileScore::All,
+        ScoreTracks::View(index) => song
+            .score_views()
+            .into_iter()
+            .nth(index)
+            .map_or(FileScore::All, |view| FileScore::View { name: view.name }),
+    }
+}
+
+/// The tracks `stored` shows in `song`; all of them when its view is gone, as in an open
+/// tab.
+fn score_in(song: &Song, stored: &FileScore) -> ScoreTracks {
+    match stored {
+        FileScore::One => ScoreTracks::Cursor,
+        FileScore::All => ScoreTracks::All,
+        FileScore::View { name } => song
+            .score_views()
+            .iter()
+            .position(|view| view.name == *name)
+            .map_or(ScoreTracks::All, ScoreTracks::View),
     }
 }
 

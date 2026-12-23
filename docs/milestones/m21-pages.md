@@ -1,16 +1,13 @@
 # M21: Pages, multi-track scores and print
 
 **Status:** about 80 % (checked in the code 2026-12-15). Pages, page setup, breaks,
-multi-track systems with editing across staves, score views and PDF export are done; five
+multi-track systems with editing across staves, score views and PDF export are done; four
 items are open, all kept by the maintainer (2026-12-15).
 
 ## What is missing
 
 Most important first.
 
-- [ ] **Remember the shown tracks.** A tab starts with `ScoreTracks::default()` (the
-      cursor's track, `app/tab.rs`); the choice of all tracks or a score view is lost when
-      the song is closed or the app restarts. Remember it per file.
 - [ ] **Bars per line with several tracks.** The limit is ignored when several tracks are
       shown (`gscore-layout/src/score/mod.rs`, `!multi`); it should apply there too.
 - [ ] **Native printing** with `craft-print` (CUPS, the Windows spooler) from the PDF we
@@ -24,6 +21,8 @@ Most important first.
 
 - [x] Multi-track line breaks stay on their bars when bars are inserted, deleted or moved,
       and are merged bar by bar (2026-12-23).
+- [x] The shown tracks (one, all or a score view) are remembered for each file, with the
+      cursor and the selection (2026-12-23).
 - [x] Track names on later systems: every system shows the short names, upright
       (2026-11-16).
 - [x] The page layout preview with several tracks: it lays out the chosen view's tracks and

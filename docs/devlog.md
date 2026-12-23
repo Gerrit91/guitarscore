@@ -12029,3 +12029,9 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
   their bars and go with a deleted one, as a track's own do; undo restores the file's text.
 - Merge decides them bar by bar. Three ways it never asks; two songs without their
   original ask once, when a bar both have differs. Added model and merge tests.
+
+## 2026-12-23 — The shown tracks are remembered for each file
+
+- One track, all tracks or a score view comes back when a file is opened again and after
+  a crash, with the cursor and the selection (`FilePosition::score` in the settings). A
+  view is kept by its name; when it is gone, all tracks show. Added an app test.

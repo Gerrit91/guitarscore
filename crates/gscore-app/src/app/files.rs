@@ -1659,7 +1659,7 @@ mod tests {
     use super::*;
     use crate::Keymap;
     use crate::Settings;
-    use crate::settings::{FilePosition, FileSelection};
+    use crate::settings::{FilePosition, FileScore, FileSelection};
 
     #[test]
     fn new_songs_recover_edits_before_and_after_first_save() {
@@ -2248,6 +2248,7 @@ mod tests {
             beat: 1,
             string: 3,
             shown_track: 0,
+            score: FileScore::One,
             selection: Some(FileSelection::Beats {
                 track: 0,
                 staff: 0,
@@ -2371,6 +2372,69 @@ mod tests {
                 track: None,
             })
         );
+    }
+
+    /// A song of three tracks with the score views `views`, each of the last two tracks.
+    fn song_with_views(views: &[&str]) -> gscore_model::Song {
+        let tunings = [gscore_model::testing::GUITAR_6; 3];
+        let mut song = gscore_model::testing::song(&tunings, 2).expect("song");
+        let views: Vec<_> = views
+            .iter()
+            .map(|name| gscore_model::ScoreView {
+                name: (*name).to_owned(),
+                tracks: [1, 2]
+                    .map(|track| gscore_model::ViewTrack {
+                        track: gscore_model::TrackIndex::new(track),
+                        staves: gscore_model::TrackStaves::TAB_ONLY,
+                    })
+                    .to_vec(),
+                hide_empty_staves: false,
+            })
+            .collect();
+        let _change = song.set_score_views(&views).expect("views");
+        song
+    }
+
+    /// The tracks a score shows come back when its file is opened again, a score view by
+    /// its name; all tracks when that view is gone.
+    #[test]
+    fn opening_a_file_shows_the_tracks_it_was_left_with() {
+        use super::super::score_view::ScoreTracks;
+        let path = PathBuf::from("band.gp");
+        let left = ["Rhythm", "Solo"];
+        for (shown, views, back) in [
+            (ScoreTracks::Cursor, left.as_slice(), ScoreTracks::Cursor),
+            (ScoreTracks::All, left.as_slice(), ScoreTracks::All),
+            (ScoreTracks::View(1), left.as_slice(), ScoreTracks::View(1)),
+            // Moved to the front meanwhile, then gone.
+            (
+                ScoreTracks::View(1),
+                ["Solo", "Rhythm"].as_slice(),
+                ScoreTracks::View(0),
+            ),
+            (
+                ScoreTracks::View(1),
+                ["Rhythm"].as_slice(),
+                ScoreTracks::All,
+            ),
+        ] {
+            let mut app = app_with_song("unused.gp", 1);
+            app.remove_tab(0);
+            let open = |app: &mut GuitarScoreApp, views: &[&str]| {
+                app.push_tab(Document::new(
+                    path.clone(),
+                    song_with_views(views),
+                    gscore_session::FileFormat::Gp,
+                ));
+                app.restore_position(&path);
+            };
+            open(&mut app, &left);
+            assert_eq!(app.tabs[0].score, ScoreTracks::Cursor, "a new file");
+            app.choose_score_tracks(shown);
+            app.remove_tab(0);
+            open(&mut app, views);
+            assert_eq!(app.tabs[0].score, back, "left with {shown:?}");
+        }
     }
 
     #[test]
