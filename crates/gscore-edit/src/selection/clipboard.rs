@@ -1,12 +1,12 @@
-//! The clipboard: copying and cutting read the song into plain data, pasting turns it back
-//! into commands (see `paste.rs`) that run as one batch.
+//! Clipboard ranges and copied music. Keep each beat intact, including imported
+//! effects and metadata the editor cannot construct from individual commands.
 
 use gscore_model::{
-    BeatEffect, BeatIndex, BeatKind, BeatView, Dynamic, Fade, Fret, Hand, MeasureIndex, NoteEffect,
-    NoteKind, NoteValue, NoteView, Section, SlideKind, StaffIndex, StringNumber, StrokeKind,
-    TimeSignature, TrackIndex,
+    BeatIndex, BeatKind, BeatView, CopiedBeat, MeasureIndex, Section, StaffIndex, TimeSignature,
+    TrackIndex,
 };
 
+use super::graces;
 use super::paste::{paste_measures, replace_beats};
 use super::{BeatSpot, MAX_PASTE_COPIES, PasteOptions, Selection};
 use crate::command::Command;
@@ -14,46 +14,19 @@ use crate::cursor::Cursor;
 use crate::editor::EditError;
 use crate::tab_editor::{Outcome, TabEditor};
 
-/// One copied note.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct NoteClip {
-    pub(super) string: StringNumber,
-    pub(super) fret: Fret,
-    pub(super) tie: bool,
-    /// A dead (muted, "x") note.
-    pub(super) dead: bool,
-    /// Every effect, set explicitly, so the pasted note matches the copied one.
-    pub(super) effects: Vec<NoteEffect>,
-}
-
-/// One copied beat: its length, whether it is a rest, its notes, its beat effects and
-/// its dynamic.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct BeatClip {
-    pub(super) duration: NoteValue,
-    pub(super) rest: bool,
-    pub(super) notes: Vec<NoteClip>,
-    pub(super) effects: Vec<BeatEffect>,
-    pub(super) dynamic: Option<Dynamic>,
-    /// The text written above the beat.
-    pub(super) text: String,
-    /// A grace beat: its notes ornament the next beat and take no time.
-    pub(super) grace: bool,
-}
-
 /// The beats copied from one measure, with the bar's time signature and tempo, so a
 /// multi-bar paste brings them along (Guitar Pro copies a bar's signature with its music).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub(crate) struct BeatGroup {
-    pub(super) beats: Vec<BeatClip>,
+    pub(super) music: Option<crate::PastedBeats>,
     pub(super) time_signature: Option<TimeSignature>,
     pub(super) tempo: u32,
 }
 
 /// One copied measure across every voice of one track.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub(crate) struct MeasureClip {
-    pub(super) voices: Vec<Vec<BeatClip>>,
+    pub(super) voices: Vec<Option<crate::PastedBeats>>,
     pub(super) time_signature: TimeSignature,
     pub(super) tempo: u32,
     pub(super) section: Option<Section>,
@@ -123,7 +96,11 @@ impl TabEditor {
         let what = match &self.clipboard {
             Clip::Empty => return None,
             Clip::Beats { groups, .. } => plural(
-                groups.iter().map(|group| group.beats.len()).sum(),
+                groups
+                    .iter()
+                    .filter_map(|group| group.music.as_ref())
+                    .map(|m| m.beats.len())
+                    .sum(),
                 "beat",
                 "beats",
             ),
@@ -430,12 +407,13 @@ impl TabEditor {
         if let Some(track) = track {
             cursor.track = track;
         }
+        let outcome = self.execute(Command::Batch { commands }, cursor, false)?;
         self.selection = Some(Selection::Measures {
             anchor: at,
             focus: MeasureIndex::new(at.get().saturating_add(total.saturating_sub(1))),
             track,
         });
-        self.execute(Command::Batch { commands }, cursor, false)
+        Ok(outcome)
     }
 
     /// Copies the selection and clears it (notes become rests; measures are removed). With
@@ -445,7 +423,15 @@ impl TabEditor {
             // The cursor's beat is copied and becomes a rest, as a cut beat selection does.
             self.copy_selection()?;
             let at = self.cursor.position();
-            return self.execute(Command::SetBeatRest { at }, self.cursor, false);
+            if graces::start(self.song(), at) == at.beat {
+                return self.execute(Command::SetBeatRest { at }, self.cursor, false);
+            }
+            let commands = graces::cut(self.song(), at).collect();
+            let after = Cursor {
+                beat: graces::start(self.song(), at),
+                ..self.cursor
+            };
+            return self.execute(Command::Batch { commands }, after, false);
         };
         self.copy_selection()?;
         // The cut bars leave (or lose their notes): a paste over the same selection puts
@@ -453,18 +439,14 @@ impl TabEditor {
         if let Clip::Measures { source, .. } = &mut self.clipboard {
             *source = None;
         }
-        let commands = match selection {
-            Selection::Beats { .. } => selection
-                .positions(self.song())
-                .into_iter()
-                .map(|at| Command::SetBeatRest { at })
-                .collect(),
+        let commands: Vec<Command> = match selection {
             // Cutting one track's bars clears their notes; deleting the bars themselves
             // would remove them from every track.
-            Selection::Measures { track: Some(_), .. } => selection
+            Selection::Beats { .. } | Selection::Measures { track: Some(_), .. } => selection
                 .positions(self.song())
                 .into_iter()
-                .map(|at| Command::SetBeatRest { at })
+                .rev()
+                .flat_map(|at| graces::cut(self.song(), at))
                 .collect(),
             Selection::Measures { track: None, .. } => {
                 let first = selection.first_measure().get();
@@ -485,7 +467,17 @@ impl TabEditor {
             }
         };
         let cursor = self.cursor_after_cut(selection);
-        self.execute(Command::Batch { commands }, cursor, false)
+        // Removing grace beats shifts the old selection's indices. The cursor
+        // now points at the first replacement rest, ready to paste back.
+        let shifted = matches!(selection, Selection::Beats { .. })
+            && commands
+                .iter()
+                .any(|cmd| matches!(cmd, Command::DeleteBeat { .. }));
+        let outcome = self.execute(Command::Batch { commands }, cursor, false)?;
+        if shifted {
+            self.selection = None;
+        }
+        Ok(outcome)
     }
 
     /// Pastes at the cursor (beats) or at the selected/first measure (measures).
@@ -519,20 +511,24 @@ impl TabEditor {
                             measure: first.measure,
                             beat: first.beat,
                         };
+                        let first = BeatSpot {
+                            beat: graces::start(self.song(), at),
+                            ..first
+                        };
                         (at, first, Some((first, last)))
                     }
                     _ => {
                         let at = cursor.position();
                         // From the cursor's beat; in a bar without beats, at its start.
                         if self.song().beat(at).is_some() {
-                            let start = BeatSpot::of(cursor);
+                            let start = BeatSpot {
+                                measure: at.measure,
+                                beat: graces::start(self.song(), at),
+                            };
                             // Multi-bar copies handle partial bars below.
                             let remove = match groups.as_slice() {
                                 [group] => {
-                                    let last = at
-                                        .beat
-                                        .get()
-                                        .saturating_add(group.beats.len().saturating_sub(1));
+                                    let last = graces::overwrite_end(self.song(), at, group);
                                     Some((
                                         start,
                                         BeatSpot {
@@ -575,9 +571,14 @@ impl TabEditor {
                     }
                     // replace_beats clips the end to the destination voice.
                     let end = if partial_end {
+                        let at = gscore_model::BeatPosition {
+                            measure: last_measure,
+                            beat: BeatIndex::new(0),
+                            ..voice
+                        };
                         groups
                             .last()
-                            .map_or(0, |group| group.beats.len().saturating_sub(1))
+                            .map_or(0, |group| graces::overwrite_end(&target, at, group))
                     } else {
                         usize::MAX
                     };
@@ -672,6 +673,7 @@ impl TabEditor {
                 if let Some(track) = track {
                     cursor.track = track;
                 }
+                let outcome = self.execute(Command::Batch { commands }, cursor, false)?;
                 if count > 0 {
                     self.selection = Some(Selection::Measures {
                         anchor: first,
@@ -681,7 +683,7 @@ impl TabEditor {
                         track,
                     });
                 }
-                self.execute(Command::Batch { commands }, cursor, false)
+                Ok(outcome)
             }
         }
     }
@@ -729,6 +731,7 @@ impl TabEditor {
                 cursor.voice = voice;
                 cursor.measure = first.measure;
                 cursor.beat = first.beat;
+                cursor.beat = graces::start(self.song(), cursor.position());
             }
             Selection::Measures {
                 anchor,
@@ -757,33 +760,51 @@ impl TabEditor {
                 focus,
                 voice,
             } => {
-                let first = anchor.min(focus).measure.get();
+                let begin = anchor.min(focus);
+                let first = begin.measure.get();
                 let end = anchor.max(focus);
                 let last = end
                     .measure
                     .get()
                     .min(song.measure_count().saturating_sub(1));
-                let mut groups: Vec<BeatGroup> = (first..=last)
-                    .map(|index| {
-                        let measure = MeasureIndex::new(index);
-                        let view = song
-                            .staff(track, staff)
-                            .and_then(|staff| staff.measure(measure));
-                        BeatGroup {
-                            beats: Vec::new(),
-                            time_signature: view.and_then(|view| view.time_signature().ok()),
-                            tempo: song.tempo_at(measure),
-                        }
-                    })
-                    .collect();
-                for at in selection.positions(song) {
-                    let Some(beat) = song.beat(at) else { continue };
-                    let group = at.measure.get().saturating_sub(first);
-                    if let (Some(clip), Some(group)) = (beat_clip(&beat)?, groups.get_mut(group)) {
-                        group.beats.push(clip);
-                    }
+                let at = gscore_model::BeatPosition {
+                    track,
+                    staff,
+                    voice,
+                    measure: begin.measure,
+                    beat: begin.beat,
+                };
+                let start = graces::start(song, at).get();
+                let mut groups = Vec::new();
+                for index in first..=last {
+                    let measure = MeasureIndex::new(index);
+                    let view = song
+                        .staff(track, staff)
+                        .and_then(|staff| staff.measure(measure));
+                    let from = if index == first { start } else { 0 };
+                    let to = if index == last {
+                        end.beat.get()
+                    } else {
+                        usize::MAX
+                    };
+                    let music = view
+                        .and_then(|m| m.voice(voice))
+                        .map(|v| {
+                            copy_run(
+                                v.beats()
+                                    .enumerate()
+                                    .filter_map(|(i, b)| (from..=to).contains(&i).then_some(b)),
+                            )
+                        })
+                        .transpose()?
+                        .flatten();
+                    groups.push(BeatGroup {
+                        music,
+                        time_signature: view.and_then(|view| view.time_signature().ok()),
+                        tempo: song.tempo_at(measure),
+                    });
                 }
-                if groups.iter().all(|group| group.beats.is_empty()) {
+                if groups.iter().all(|group| group.music.is_none()) {
                     return Err(EditError::NothingSelected);
                 }
                 let partial_end = song
@@ -798,7 +819,7 @@ impl TabEditor {
                     });
                 Ok(Clip::Beats {
                     groups,
-                    partial_start: anchor.min(focus).beat.get() != 0,
+                    partial_start: start != 0,
                     partial_end,
                 })
             }
@@ -835,12 +856,7 @@ impl TabEditor {
                             };
                             let voices = measure
                                 .voices()
-                                .map(|voice| {
-                                    voice
-                                        .beats()
-                                        .filter_map(|beat| beat_clip(&beat).transpose())
-                                        .collect::<Result<Vec<_>, _>>()
-                                })
+                                .map(|voice| copy_run(voice.beats()))
                                 .collect::<Result<Vec<_>, _>>()?;
                             let time_signature =
                                 measure.time_signature().map_err(EditError::Model)?;
@@ -862,131 +878,29 @@ impl TabEditor {
         }
     }
 
-    /// The note under the cursor, for Copy without a selection.
     /// The beat under the cursor, as Guitar Pro copies it without a selection.
     fn beat_at_cursor(&self) -> Result<Clip, EditError> {
-        let Some(beat) = self.song().beat(self.cursor.position()) else {
-            return Err(EditError::NothingSelected);
-        };
-        let Some(clip) = beat_clip(&beat)? else {
-            return Err(EditError::NothingSelected);
-        };
-        let measure = self.cursor().measure;
-        Ok(Clip::Beats {
-            partial_start: false,
-            partial_end: false,
-            groups: vec![BeatGroup {
-                beats: vec![clip],
-                time_signature: self
-                    .song()
-                    .staff(self.cursor().track, self.cursor().staff)
-                    .and_then(|staff| staff.measure(measure))
-                    .and_then(|view| view.time_signature().ok()),
-                tempo: self.song().tempo_at(measure),
-            }],
+        let at = BeatSpot::of(self.cursor);
+        self.clipboard_from(Selection::Beats {
+            track: self.cursor.track,
+            staff: self.cursor.staff,
+            voice: self.cursor.voice,
+            anchor: at,
+            focus: at,
         })
     }
 }
 
-/// The copyable content of one beat; `None` for a placeholder beat (no length, dropped
-/// when saving), which a paste must not turn into a rest.
-fn beat_clip(beat: &BeatView<'_>) -> Result<Option<BeatClip>, EditError> {
-    if beat.kind() == BeatKind::Empty {
+/// Prepare the journal data before cutting, so a failed copy cannot remove music.
+fn copy_run<'a>(
+    beats: impl Iterator<Item = BeatView<'a>>,
+) -> Result<Option<crate::PastedBeats>, EditError> {
+    let beats: Vec<_> = beats
+        .filter(|b| b.kind() != BeatKind::Empty)
+        .map(|b| CopiedBeat::from_view(&b))
+        .collect();
+    if beats.is_empty() {
         return Ok(None);
     }
-    let duration = beat.note_value().map_err(EditError::Model)?;
-    let mut notes = Vec::new();
-    for note in beat.notes() {
-        notes.push(NoteClip {
-            string: note.string().map_err(EditError::Model)?,
-            fret: note.fret().map_err(EditError::Model)?,
-            tie: note.kind() == NoteKind::Tie,
-            dead: note.kind() == NoteKind::Dead,
-            effects: note_effects(&note),
-        });
-    }
-    Ok(Some(BeatClip {
-        duration,
-        rest: beat.kind() == BeatKind::Rest,
-        notes,
-        effects: beat_effects(beat),
-        dynamic: beat.dynamic(),
-        text: beat.text().to_owned(),
-        grace: beat.is_grace(),
-    }))
-}
-
-/// Every slide the model knows, so a paste can clear the ones the source lacks.
-const SLIDES: [SlideKind; 8] = [
-    SlideKind::IntoFromAbove,
-    SlideKind::IntoFromBelow,
-    SlideKind::ShiftSlideTo,
-    SlideKind::LegatoSlideTo,
-    SlideKind::OutDownwards,
-    SlideKind::OutUpwards,
-    SlideKind::PickSlideDown,
-    SlideKind::PickSlideUp,
-];
-
-/// Every note effect, set to its copied state.
-fn note_effects(note: &NoteView<'_>) -> Vec<NoteEffect> {
-    // GP can store the middle and end at the very same point. Drop only
-    // exact repeats in the copy, never distinct pitches at the same time.
-    let mut bend = note.bend_shape();
-    if let Some(shape) = &mut bend {
-        shape.points.dedup();
-    }
-    let mut effects = vec![
-        NoteEffect::Hammer(note.is_hammer()),
-        NoteEffect::Ghost(note.is_ghost()),
-        NoteEffect::PalmMute(note.is_palm_muted()),
-        NoteEffect::LetRing(note.is_let_ring()),
-        NoteEffect::Staccato(note.is_staccato()),
-        NoteEffect::Trill(note.trill()),
-        NoteEffect::TremoloPicking(note.tremolo_speed()),
-        NoteEffect::LeftHandTap(note.is_left_hand_tapped()),
-        NoteEffect::StringNumber(note.shows_string_number()),
-        NoteEffect::Finger(Hand::Left, note.finger(Hand::Left)),
-        NoteEffect::Finger(Hand::Right, note.finger(Hand::Right)),
-        NoteEffect::Accent(note.accent()),
-        NoteEffect::Vibrato(note.vibrato()),
-        NoteEffect::Harmonic(note.harmonic()),
-        NoteEffect::Bend(bend),
-        NoteEffect::Grace(note.grace()),
-    ];
-    // The slides it lacks first, then its own in their order, so a paste keeps the order.
-    let present: Vec<SlideKind> = note.slides().collect();
-    for kind in SLIDES {
-        if !present.contains(&kind) {
-            effects.push(NoteEffect::Slide(kind, false));
-        }
-    }
-    for kind in present {
-        effects.push(NoteEffect::Slide(kind, true));
-    }
-    effects
-}
-
-/// Every beat effect, set to its copied state.
-fn beat_effects(beat: &BeatView<'_>) -> Vec<BeatEffect> {
-    // Whammy curves use the same GP points as bends.
-    let mut whammy = beat.whammy_shape();
-    if let Some(shape) = &mut whammy {
-        shape.points.dedup();
-    }
-    vec![
-        BeatEffect::PickStroke(beat.pick_stroke()),
-        BeatEffect::BrushStroke(beat.stroke(StrokeKind::Brush)),
-        BeatEffect::Slap(beat.slap()),
-        BeatEffect::FadeIn(beat.fade() == Some(Fade::In)),
-        BeatEffect::FadeOut(beat.fade() == Some(Fade::Out)),
-        BeatEffect::VolumeSwell(beat.fade() == Some(Fade::Swell)),
-        BeatEffect::Octave(beat.octave()),
-        BeatEffect::Arpeggio(beat.stroke(StrokeKind::Arpeggio)),
-        BeatEffect::DeadSlapped(beat.is_dead_slapped()),
-        BeatEffect::Rasgueado(beat.has_rasgueado()),
-        BeatEffect::Whammy(whammy),
-        BeatEffect::Legato(beat.legato()),
-        BeatEffect::Vibrato(beat.vibrato()),
-    ]
+    crate::PastedBeats::new(&beats, true).map(Some)
 }

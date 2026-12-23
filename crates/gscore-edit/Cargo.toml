@@ -22,6 +22,8 @@ log = "0.4"
 craft-keymap = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a" }
 # Parameters of the fret and note commands (`enter_fret {"digit":5}`).
 serde_json = "1"
+# Keep complete pasted bars small enough for recovery journal entries.
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 
 [dev-dependencies]
 # Songs built without a fixture file for the command tests.

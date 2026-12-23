@@ -60,6 +60,13 @@ pub enum Command {
         /// The new length.
         duration: NoteValue,
     },
+    /// Insert the original musical data into one voice, including opaque GP properties.
+    PasteBeats {
+        /// First insertion point.
+        at: BeatPosition,
+        /// The complete run for this bar.
+        music: crate::PastedBeats,
+    },
     /// Insert a rest beat before `at.beat`.
     InsertBeat {
         /// Where to insert.
@@ -723,6 +730,9 @@ impl Command {
             Command::ClearNote { at: p, string } => {
                 format!("{id} {} string={}", at(p), string.get())
             }
+            Command::PasteBeats { at: p, music } => {
+                format!("{id} {} music={}", at(p), music.encoded)
+            }
             Command::SetDuration { at: p, duration } | Command::InsertBeat { at: p, duration } => {
                 format!("{id} {} duration={duration}", at(p))
             }
@@ -1210,6 +1220,7 @@ impl Command {
             | Command::ClearNote { at, .. }
             | Command::SetDuration { at, .. }
             | Command::InsertBeat { at, .. }
+            | Command::PasteBeats { at, .. }
             | Command::SetBeatSpacing { at, .. }
             | Command::DeleteBeat { at } => Some(*at),
             _ => None,
@@ -1233,6 +1244,7 @@ impl Command {
             Command::ClearNote { .. } => &CLEAR_NOTE,
             Command::SetDuration { .. } => &SET_DURATION,
             Command::InsertBeat { .. } => &INSERT_BEAT,
+            Command::PasteBeats { .. } => &crate::info::PASTE_BEATS,
             Command::DeleteBeat { .. } => &DELETE_BEAT,
             Command::InsertMeasure { .. } => &INSERT_MEASURE,
             Command::DeleteMeasure { .. } => &DELETE_MEASURE,
@@ -1334,6 +1346,9 @@ impl Command {
     /// `track 1, measure 2, beat 3, string 4, fret 5`. Empty for undo/redo; a batch lists
     /// how many changes it holds.
     pub fn details(&self) -> String {
+        if let Command::PasteBeats { at, music } = self {
+            return format!("{at}, {} beat(s)", music.beats.len());
+        }
         if let Command::Batch { commands } = self {
             let labels: Vec<&str> = commands.iter().map(Command::label).collect();
             return format!("{} change(s): {}", commands.len(), labels.join(", "));
@@ -1471,6 +1486,7 @@ impl Command {
             | Command::SetTimeSignature { .. }
             | Command::SetTimeSignatureHere { .. }
             | Command::SetNoteEffect { .. }
+            | Command::PasteBeats { .. }
             | Command::SetHeldBend { .. }
             | Command::SetPalmMutes { .. }
             | Command::SetBeatEffect { .. }
@@ -1637,6 +1653,22 @@ impl Command {
             Command::SetDuration { at, .. } => song
                 .beat(*at)
                 .is_some_and(|beat| beat.kind() != BeatKind::Empty && !beat.is_grace()),
+            Command::PasteBeats { at, music } => {
+                let Some(staff) = song.staff(at.track, at.staff) else {
+                    return false;
+                };
+                let Some(measure) = song.measure_at(*at) else {
+                    return false;
+                };
+                music
+                    .beats
+                    .iter()
+                    .all(|beat| beat.validate(staff.string_count()).is_ok())
+                    && measure.voice(at.voice).map_or_else(
+                        || at.voice.get() < 4 && at.beat.get() == 0,
+                        |voice| at.beat.get() <= voice.beats().len(),
+                    )
+            }
             Command::InsertBeat { at, .. } => {
                 // `apply` creates voice 1 of a measure that has no voices (GP7 empty
                 // bars import that way), so the first beat of such a measure is editable.
@@ -1993,6 +2025,7 @@ impl Command {
             Command::ClearNote { at, string } => song.clear_note_and_ties(*at, *string),
             Command::SetDuration { at, duration } => song.set_duration(*at, *duration),
             Command::InsertBeat { at, duration } => song.insert_beat(*at, *duration),
+            Command::PasteBeats { at, music } => song.paste_beats(*at, &music.beats),
             Command::DeleteBeat { at } => song.delete_beat(*at),
             Command::InsertMeasure { measure } => song.insert_measure(*measure),
             Command::DeleteMeasure { measure } => song.delete_measure(*measure),

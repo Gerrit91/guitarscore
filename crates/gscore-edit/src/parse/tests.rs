@@ -631,6 +631,19 @@ fn every_command_writes_a_line_that_parses_back_to_it() {
             at: at(0, 0, 0, 0),
             string,
         },
+        Command::PasteBeats {
+            at: at(0, 9, 0, 3),
+            music: crate::PastedBeats::new(
+                &[gscore_model::CopiedBeat::from_view(
+                    &gscore_model::testing::one_measure()
+                        .unwrap()
+                        .beat(at(0, 0, 0, 0))
+                        .unwrap(),
+                )],
+                true,
+            )
+            .unwrap(),
+        },
         Command::DeleteBeat { at: at(0, 9, 0, 3) },
         Command::InsertMeasure {
             measure: MeasureIndex::new(0),

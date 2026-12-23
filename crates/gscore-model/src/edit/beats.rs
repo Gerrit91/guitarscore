@@ -55,7 +55,12 @@ pub(super) fn insert(
             },
         );
         Ok(Change {
-            kind: ChangeKind::BeatInserted { at, created_voice },
+            kind: ChangeKind::BeatInserted {
+                at,
+                created_voice,
+                count: 1,
+                retained: 0,
+            },
         })
     })
 }
@@ -87,7 +92,7 @@ pub(super) fn delete(song: &mut Song, at: BeatPosition) -> Result<Change, ModelE
 /// Most voices a measure gets from editing (Guitar Pro 7 has four; GP3-5 keep two).
 pub(super) const MAX_VOICES: usize = 4;
 
-fn voice_in_or_create(
+pub(super) fn voice_in_or_create(
     measure: &mut GpMeasure,
     at: BeatPosition,
 ) -> Result<(&mut GpVoice, Option<usize>), ModelError> {

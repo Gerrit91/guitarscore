@@ -20,6 +20,8 @@ mod headers;
 pub(crate) mod measures;
 mod mix;
 mod notes;
+mod paste;
+pub use paste::CopiedBeat;
 mod page;
 mod song;
 mod sound_automation;
@@ -145,6 +147,9 @@ enum ChangeKind {
     /// create the voice (a measure imported without voices).
     BeatInserted {
         at: BeatPosition,
+        count: usize,
+        /// The redo command retains the pasted music.
+        retained: usize,
         /// The voice index created for the beat, if it had to be.
         created_voice: Option<usize>,
     },
@@ -482,10 +487,10 @@ impl Change {
             ChangeKind::NoteCleared { .. } => size_of::<GpNote>(),
             ChangeKind::DurationSet { .. }
             | ChangeKind::GraceBeat { .. }
-            | ChangeKind::BeatInserted { .. }
             | ChangeKind::MeasureInserted { .. }
             | ChangeKind::MeasuresMoved { .. }
             | ChangeKind::TrackVisible { .. } => 0,
+            ChangeKind::BeatInserted { retained, .. } => *retained,
             ChangeKind::BeatRemoved { beat, .. } => beat_size(beat),
             ChangeKind::MeasureRemoved { measures, .. } => {
                 size_of::<GpMeasureHeader>().saturating_add(measures.iter().map(measure_size).sum())
@@ -805,22 +810,26 @@ impl Song {
                 beat_in(measure, *at)?.duration = previous.clone();
                 Ok(())
             }),
-            ChangeKind::BeatInserted { at, created_voice } => {
-                self.edit_measure_at(*at, |measure| {
-                    let voice = voice_in(measure, *at)?;
-                    let index = at.beat.get();
-                    if index >= voice.beats.len() {
-                        return Err(ModelError::Invalid(format!("{at}: no such beat")));
-                    }
-                    voice.beats.remove(index);
-                    if let Some(first) = *created_voice
-                        && voice.beats.is_empty()
-                    {
-                        measure.voices.truncate(first);
-                    }
-                    Ok(())
-                })
-            }
+            ChangeKind::BeatInserted {
+                at,
+                created_voice,
+                count,
+                ..
+            } => self.edit_measure_at(*at, |measure| {
+                let voice = voice_in(measure, *at)?;
+                let index = at.beat.get();
+                let end = index.saturating_add(*count);
+                if end > voice.beats.len() {
+                    return Err(ModelError::Invalid(format!("{at}: no such beat")));
+                }
+                voice.beats.drain(index..end);
+                if let Some(first) = *created_voice
+                    && voice.beats.is_empty()
+                {
+                    measure.voices.truncate(first);
+                }
+                Ok(())
+            }),
             ChangeKind::BeatRemoved { at, beat } => self.edit_measure_at(*at, |measure| {
                 let voice = voice_in(measure, *at)?;
                 let index = at.beat.get();

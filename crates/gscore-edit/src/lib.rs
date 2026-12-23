@@ -26,6 +26,8 @@ mod info;
 mod keymap;
 mod palm_mutes;
 mod parse;
+mod pasted_beats;
+pub use pasted_beats::PastedBeats;
 mod selection;
 mod step_entry;
 mod tab_editor;

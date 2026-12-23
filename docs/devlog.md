@@ -11933,3 +11933,24 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
   command fills intervening beats and had reached 32 bars before a paste.
 - Added synthetic curve, tie and boundary tests. The copy audit now reports
   failed commands even when the song stayed unchanged.
+
+## 2026-12-22 — Preserve imported beats when pasting
+
+- Four of 326 cross-track samples across 27 local scores exposed distinct
+  pitches at the same bend position or a lost grace variation. All 326 now
+  pass journal replay, GP7 save and reopen, and undo. No scores were added.
+- Copy complete beats and prepare bounded recovery data before cutting.
+  Added synthetic range, grace, voice, rollback and replay checks. Fixed the
+  per-beat audit to clear the previous selection before testing the next beat.
+- Rechecked the four-bar phrase with and without its pickup. Release copy
+  took 0.31–0.49 ms and paste took 3.56–6.61 ms in these two runs.
+
+## 2026-12-23 — Preserve the original order of imported curve points
+
+- The per-beat audit found one endpoint earlier than its middle points.
+  That blocked a beat, a track and a whole-score paste. Check position and
+  pitch bounds independently of order. Added bend and whammy replay cases.
+- Repeated the per-beat, track and whole-score checks and all 326 cross-track
+  samples across 27 local files with zero failures. The six-file GP7 corpus
+  and browser smoke checks passed.
+- Clarified that reusing approved workspace dependencies needs no new approval.

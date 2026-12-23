@@ -27,21 +27,88 @@ fn undo(editor: &mut TabEditor, before: &gscore_model::Song) {
 }
 
 #[test]
+fn a_late_incompatible_string_rolls_back_the_whole_paste() {
+    let mut song = testing::song(&[GUITAR_6, testing::BASS_4], 2).unwrap();
+    for (pos, string) in [(at(0, 0, 0), 1), (at(0, 1, 1), 6), (at(1, 1, 1), 2)] {
+        let _ = song
+            .set_note(
+                pos,
+                StringNumber::new(string).unwrap(),
+                Fret::new(4).unwrap(),
+            )
+            .unwrap();
+    }
+    let mut editor = TabEditor::new(song.clone(), TrackIndex::new(0));
+    let bars = |track| Selection::Measures {
+        anchor: MeasureIndex::new(0),
+        focus: MeasureIndex::new(1),
+        track: Some(TrackIndex::new(track)),
+    };
+    editor.set_selection(Some(bars(0)));
+    editor.copy_selection().unwrap();
+    let target = Selection::Measures {
+        anchor: MeasureIndex::new(0),
+        focus: MeasureIndex::new(0),
+        track: Some(TrackIndex::new(1)),
+    };
+    editor.set_selection(Some(target));
+    assert!(editor.paste_clipboard().is_err());
+    assert_eq!(editor.selection(), Some(target));
+    assert_eq!(editor.undo_depth(), 0);
+    assert!(editor.last_command().is_none());
+    assert!(differences(&song, editor.song()).is_empty());
+}
+
+#[test]
+fn a_fourth_voice_crosses_empty_voice_slots_and_replays() {
+    let mut song = testing::song(&[GUITAR_6, GUITAR_6], 1).unwrap();
+    let pos = BeatPosition {
+        voice: VoiceIndex::new(3),
+        ..at(0, 0, 0)
+    };
+    let _ = song.insert_beat(pos, common::note(4)).unwrap();
+    let _ = song
+        .set_note(pos, StringNumber::new(3).unwrap(), Fret::new(7).unwrap())
+        .unwrap();
+    let mut editor = TabEditor::new(song.clone(), TrackIndex::new(0));
+    editor.set_selection(Some(Selection::Measures {
+        anchor: pos.measure,
+        focus: pos.measure,
+        track: Some(pos.track),
+    }));
+    editor.copy_selection().unwrap();
+    editor.set_selection(None);
+    editor.set_track(TrackIndex::new(1));
+    editor.paste_clipboard().unwrap();
+    let expected = testing::with_copied_voices(&song, pos.track, TrackIndex::new(1), 0..1).unwrap();
+    assert!(differences(&expected, editor.song()).is_empty());
+    let mut replayed = song.clone();
+    let line = editor.last_command().unwrap().to_line();
+    let _ = gscore_edit::parse_line(&line)
+        .unwrap()
+        .unwrap()
+        .apply(&mut replayed)
+        .unwrap();
+    assert!(differences(&expected, &replayed).is_empty());
+    undo(&mut editor, &song);
+}
+
+#[test]
 fn copied_curves_keep_their_pitch_and_time_or_fail_atomically() {
-    for end in [4, 5] {
-        let song = testing::coincident_curves(end).unwrap();
-        let mut source = TabEditor::new(song, TrackIndex::new(0));
+    for (offset, end) in [(6, 4), (6, 0), (6, 5), (2, 3), (6, 49), (13, 4)] {
+        let song = testing::imported_curves(offset, end).unwrap();
+        let mut source = TabEditor::new(song.clone(), TrackIndex::new(0));
+        if end == 49 || offset == 13 {
+            assert!(source.cut_selection().is_err());
+            assert_eq!(source.undo_depth(), 0);
+            assert!(differences(&song, source.song()).is_empty());
+            continue;
+        }
         source.copy_selection().unwrap();
         let before = testing::song(&[GUITAR_6], 1).unwrap();
         let mut editor = TabEditor::new(before.clone(), TrackIndex::new(0));
         editor.set_clipboard(source.clipboard());
         let result = editor.paste_clipboard();
-        if end != 4 {
-            assert!(result.is_err());
-            assert_eq!(editor.undo_depth(), 0);
-            assert!(differences(&before, editor.song()).is_empty());
-            continue;
-        }
         result.unwrap();
         let expected = [
             BendPoint {
@@ -52,13 +119,26 @@ fn copied_curves_keep_their_pitch_and_time_or_fail_atomically() {
                 position: 6,
                 value: 4,
             },
+            BendPoint {
+                position: offset,
+                value: end,
+            },
         ];
-        let beat = editor.song().beat(at(0, 0, 0)).unwrap();
-        assert_eq!(
-            beat.notes().next().unwrap().bend_shape().unwrap().points,
-            expected
-        );
-        assert_eq!(beat.whammy_shape().unwrap().points, expected);
+        let line = editor.last_command().unwrap().to_line();
+        let mut replayed = before.clone();
+        let _ = gscore_edit::parse_line(&line)
+            .unwrap()
+            .unwrap()
+            .apply(&mut replayed)
+            .unwrap();
+        for result in [editor.song(), &replayed] {
+            let beat = result.beat(at(0, 0, 0)).unwrap();
+            assert_eq!(
+                beat.notes().next().unwrap().bend_shape().unwrap().points,
+                expected
+            );
+            assert_eq!(beat.whammy_shape().unwrap().points, expected);
+        }
         assert_eq!(
             source
                 .song()

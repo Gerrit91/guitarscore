@@ -84,6 +84,26 @@ looking into the draw operations.
 - `TabEditor`: owns the `Editor`, cursor and selection, turns actions into commands, and
   hands playback and saving back to the app as requests.
 
+### Clipboard and recovery (2026-12-22)
+
+The clipboard keeps the beat that was imported, including individual note velocities,
+grace beats, the original order of bend points and opaque Guitar Pro properties. Re-entering
+each effect through a separate edit used to reject some imported shapes and let
+interactive editing rules change notes outside the selection.
+
+`gscore-model::CopiedBeat` owns the data and clears cached timing and editor-local
+tie bookkeeping. `gscore-edit` groups these beats by voice and bar. A `paste_beats`
+command inserts a run into one voice after validating it against the destination.
+All runs, deletions and bar header changes share one reversible batch. A dedicated
+grace beat goes with the following main beat and consumes no extra destination beat.
+
+Copy prepares a self-contained recovery payload before Cut can change the song.
+The `v1` payload stores the JSON length and hex-encoded zlib data. Each run is
+limited to 4,096 beats and 2 MiB each of raw and compressed data. Replay requires
+a complete stream with the declared length and rechecks the beats. If the stored
+fields change, keep a reader for old journal entries. Score files still use the
+normal Guitar Pro writer.
+
 ## Playback (`gscore-play`, `gscore-audio`)
 
 `gscore-play` turns a song into a `Sequence`: timed MIDI events per track, with the tempo

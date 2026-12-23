@@ -24,6 +24,39 @@ pub const GUITAR_8: &[i8] = &[64, 59, 55, 50, 45, 40, 35, 30];
 /// Standard tuning of a 4-string bass.
 pub const BASS_4: &[i8] = &[43, 38, 33, 28];
 
+/// Expected music after replacing a run of bars between two single-staff
+/// tracks. Copy the underlying voices directly, independently of edit commands.
+pub fn with_copied_voices(
+    song: &Song,
+    source: crate::TrackIndex,
+    target: crate::TrackIndex,
+    bars: std::ops::Range<usize>,
+) -> Result<Song, ModelError> {
+    let mut inner = song.inner().clone();
+    let source = song
+        .inner()
+        .tracks
+        .get(source.get())
+        .ok_or_else(|| ModelError::Invalid("missing source track".into()))?;
+    let target = inner
+        .tracks
+        .get_mut(target.get())
+        .ok_or_else(|| ModelError::Invalid("missing target track".into()))?;
+    if bars.is_empty() || bars.end > source.measures.len().min(target.measures.len()) {
+        return Err(ModelError::Invalid("invalid test range".into()));
+    }
+    for (from, to) in source
+        .measures
+        .iter()
+        .zip(&mut target.measures)
+        .skip(bars.start)
+        .take(bars.len())
+    {
+        to.voices.clone_from(&from.voices);
+    }
+    Song::from_inner(inner)
+}
+
 /// A song with no tracks and no measures.
 pub fn empty() -> Song {
     Song::default()
@@ -303,9 +336,8 @@ pub fn one_beat_with_raw_notes(notes: &[(i8, i16)]) -> Result<Song, ModelError> 
     Song::from_inner(inner)
 }
 
-/// Imported bend and whammy curves whose middle and end share an offset.
-/// A different final pitch simulates conflicting points for rejection tests.
-pub fn coincident_curves(end: i8) -> Result<Song, ModelError> {
+/// Imported bend and whammy curves with a configurable final offset and pitch.
+pub fn imported_curves(offset: u8, end: i8) -> Result<Song, ModelError> {
     let mut inner = one_beat_with_raw_notes(&[(1, 5)])?.inner().clone();
     for beat in inner
         .tracks
@@ -316,7 +348,7 @@ pub fn coincident_curves(end: i8) -> Result<Song, ModelError> {
     {
         let curve = |kind| BendEffect {
             kind,
-            points: [(0, 0), (6, 4), (6, end)]
+            points: [(0, 0), (6, 4), (offset, end)]
                 .into_iter()
                 .map(|(position, value)| BendPoint {
                     position,

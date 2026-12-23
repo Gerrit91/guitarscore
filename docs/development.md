@@ -154,6 +154,17 @@ key press to the new layout within 16 ms, opening within 2 s. Point it at the ma
 with `GSCORE_BENCH_FILES=a.gp:b.gp` (they are not in the repository) and note the numbers
 in the devlog.
 
+### Clipboard audits
+
+Set `GSCORE_COPY_AUDIT_DIR` to a local score folder, then run
+`cargo test --release -p gscore-edit --test test_selection audit:: -- --ignored --nocapture`.
+The tests read up to `GSCORE_COPY_AUDIT_LIMIT` files (default 200). One checks
+whole bars and individual first-voice beats pasted over themselves. The other
+samples one reproducible range per ordered pair of single-staff, non-percussion
+tracks with the same string count. It compares the result to directly copying
+the original voices, then checks journal replay, GP7 save and reload, and undo.
+All writes are in memory.
+
 ## Developer tools
 
 - `gscore-cli control METHOD --params JSON` calls a running app's automation channel

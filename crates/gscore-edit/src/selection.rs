@@ -1,8 +1,8 @@
 //! Selection: a beat range in one track and voice (it may cross bar lines), or a range of
 //! measures across every track; and the keyboard actions that make and use it.
 //!
-//! Copying and cutting read the song into plain data (`clipboard.rs`). Pasting turns that
-//! data back into ordinary commands and runs them as one [`Command::Batch`], so an edit
+//! Copy and cut keep opaque model beats (`clipboard.rs`). Pasting inserts each voice's
+//! run intact and groups the edit as one [`Command::Batch`], so an edit
 //! (and its entry in the recovery journal) is one line and one undo step. Placeholder beats
 //! (Guitar Pro's unused-voice fillers, which saving drops) are never selected or copied.
 
@@ -11,6 +11,7 @@ use gscore_model::{
 };
 
 mod clipboard;
+mod graces;
 mod paste;
 
 pub(crate) use clipboard::Clip;

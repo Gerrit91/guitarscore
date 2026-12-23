@@ -199,6 +199,13 @@ fn build(info: &'static CommandInfo, args: &mut Args) -> Result<Command, ParseEr
             let duration = duration_arg(args)?;
             Ok(Command::SetDuration { at, duration })
         }
+        "paste_beats" => {
+            let at = position(args)?;
+            let data = args.required("music")?;
+            let music = crate::PastedBeats::parse(&data)
+                .ok_or_else(|| bad(args.command, "music", "invalid data", "a complete v1 paste"))?;
+            Ok(Command::PasteBeats { at, music })
+        }
         "insert_beat" => {
             let at = position(args)?;
             let duration = duration_arg(args)?;

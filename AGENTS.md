@@ -205,8 +205,10 @@ ideas: `docs/milestones/backlog.md`.
 
 ## 10. Dependency rules
 
-- Ask before adding any dependency: what it does, license, maintenance, how it handles
-  untrusted input.
+- Reuse dependencies already approved for the project without asking again, including
+  when another workspace crate needs them. Keep the layer rules in section 5.
+- Before introducing a new dependency, ask the maintainer and explain what it does,
+  its license, maintenance and how it handles untrusted input.
 - Allowed by default: MIT, Apache-2.0, BSD, ISC. **Flag GPL, LGPL and anything else.**
 - Avoid C/C++ dependencies unless the maintainer agrees.
 

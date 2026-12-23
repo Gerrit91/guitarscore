@@ -1,138 +1,12 @@
-//! Pasting: the clipboard turned back into ordinary commands, which the caller runs as one
-//! batch.
+//! Plan the destination ranges, then insert each voice's copied beats intact.
+//! Header changes, deletions and insertions run in the same batch.
 
-use gscore_model::{
-    BeatEffect, BeatIndex, BeatPosition, MeasureIndex, NoteEffect, Song, StaffIndex, TrackIndex,
-    VoiceIndex,
-};
-
-use super::clipboard::{BeatClip, BeatGroup, MeasureClip};
+use super::clipboard::{BeatGroup, MeasureClip};
 use super::{BeatSpot, MAX_PASTE_COPIES, PasteOptions};
-use crate::command::Command;
-use crate::editor::EditError;
-
-/// Whether a copied note effect is the state a new note has anyway (nothing to set).
-fn note_effect_is_off(effect: &NoteEffect) -> bool {
-    matches!(
-        effect,
-        NoteEffect::Hammer(false)
-            | NoteEffect::Bend(None)
-            | NoteEffect::Slide(_, false)
-            | NoteEffect::Harmonic(None)
-            | NoteEffect::Ghost(false)
-            | NoteEffect::Accent(None)
-            | NoteEffect::PalmMute(false)
-            | NoteEffect::LetRing(false)
-            | NoteEffect::Staccato(false)
-            | NoteEffect::Trill(None)
-            | NoteEffect::TremoloPicking(None)
-            | NoteEffect::LeftHandTap(false)
-            | NoteEffect::StringNumber(false)
-            | NoteEffect::Finger(_, None)
-            | NoteEffect::Vibrato(None)
-    )
-}
-
-/// Whether a copied beat effect is the state a new beat has anyway.
-fn beat_effect_is_off(effect: &BeatEffect) -> bool {
-    matches!(
-        effect,
-        BeatEffect::PickStroke(None)
-            | BeatEffect::BrushStroke(None)
-            | BeatEffect::Slap(None)
-            | BeatEffect::FadeIn(false)
-            | BeatEffect::FadeOut(false)
-            | BeatEffect::VolumeSwell(false)
-            | BeatEffect::Octave(None)
-            | BeatEffect::Arpeggio(None)
-            | BeatEffect::DeadSlapped(false)
-            | BeatEffect::Rasgueado(false)
-            | BeatEffect::Whammy(None)
-            | BeatEffect::Legato(None)
-            | BeatEffect::Vibrato(None)
-    )
-}
-
-/// Commands that make the beat at `at` match `clip`. `inserted` says the beat was just
-/// inserted (a rest of the right length without effects); otherwise it is overwritten.
-/// `text` says the beat's text comes along (bars pasted without their texts keep the
-/// target's).
-fn write_beat(
-    at: BeatPosition,
-    clip: &BeatClip,
-    inserted: bool,
-    text: bool,
-    commands: &mut Vec<Command>,
-) {
-    if !inserted {
-        commands.push(Command::SetDuration {
-            at,
-            duration: clip.duration,
-        });
-        // Removes the old notes; the notes below make it a normal beat again.
-        commands.push(Command::SetBeatRest { at });
-    }
-    for note in &clip.notes {
-        commands.push(Command::SetFret {
-            at,
-            string: note.string,
-            fret: note.fret,
-        });
-        // The note is new (the beat's notes were removed), so only the effects it has
-        // need setting.
-        for effect in note.effects.iter().filter(|e| !note_effect_is_off(e)) {
-            commands.push(Command::SetNoteEffect {
-                at,
-                string: note.string,
-                effect: effect.clone(),
-            });
-        }
-        if note.dead {
-            commands.push(Command::SetDeadNote {
-                at,
-                string: note.string,
-                dead: true,
-            });
-        }
-        if note.tie {
-            commands.push(Command::PasteTie {
-                at,
-                string: note.string,
-            });
-        }
-    }
-    // Pasted notes start with the dynamic in effect where they land; give them the copy's.
-    if let Some(dynamic) = clip.dynamic
-        && !clip.notes.is_empty()
-    {
-        commands.push(Command::SetDynamic { at, dynamic });
-    }
-    // The text above the beat; an inserted beat has none to clear.
-    if text && (!inserted || !clip.text.is_empty()) {
-        commands.push(Command::SetBeatText {
-            at,
-            text: clip.text.clone(),
-        });
-    }
-    // A grace beat stays one; an overwritten grace beat becomes an ordinary one.
-    if clip.grace || !inserted {
-        commands.push(Command::SetGraceBeat {
-            at,
-            grace: clip.grace,
-        });
-    }
-    // An overwritten beat keeps its own effects unless every one is set.
-    for effect in clip
-        .effects
-        .iter()
-        .filter(|e| !inserted || !beat_effect_is_off(e))
-    {
-        commands.push(Command::SetBeatEffect {
-            at,
-            effect: effect.clone(),
-        });
-    }
-}
+use crate::{Command, EditError, PastedBeats};
+use gscore_model::{
+    BeatIndex, BeatPosition, MeasureIndex, Song, StaffIndex, TrackIndex, VoiceIndex,
+};
 
 /// Commands that put copied beats into the voice of `voice` (its track, staff and voice):
 /// first the beats from `remove`'s first spot to its last are taken out, then the copied
@@ -191,7 +65,11 @@ pub(super) fn replace_beats(
         }
     }
     if let Some((first, last)) = remove {
-        for index in first.measure.get()..=last.measure.get() {
+        let end = last
+            .measure
+            .get()
+            .min(song.measure_count().saturating_sub(1));
+        for index in first.measure.get()..=end {
             let measure = MeasureIndex::new(index);
             let count = beats_in(measure);
             let from = if measure == first.measure {
@@ -220,19 +98,22 @@ pub(super) fn replace_beats(
     for (offset, group) in groups.iter().enumerate() {
         let measure = MeasureIndex::new(start.measure.get().saturating_add(offset));
         let from = if offset == 0 { start.beat.get() } else { 0 };
-        for (index, clip) in group.beats.iter().enumerate() {
-            let target = at(measure, from.saturating_add(index));
-            commands.push(Command::InsertBeat {
-                at: target,
-                duration: clip.duration,
+        if let Some(music) = &group.music {
+            commands.push(Command::PasteBeats {
+                at: at(measure, from),
+                music: music.clone(),
             });
-            write_beat(target, clip, true, true, &mut commands);
-            let spot = BeatSpot {
+            let spot = |index| BeatSpot {
                 measure,
-                beat: target.beat,
+                beat: BeatIndex::new(from.saturating_add(index)),
             };
-            first.get_or_insert(spot);
-            last = spot;
+            let main = music
+                .beats
+                .iter()
+                .position(|beat| !beat.is_grace())
+                .unwrap_or(0);
+            first.get_or_insert(spot(main));
+            last = spot(music.beats.len().saturating_sub(1));
         }
     }
     let first = first.ok_or(EditError::NothingToPaste)?;
@@ -270,7 +151,7 @@ pub(super) fn paste_measures(
             clip.voices
                 .iter()
                 .flatten()
-                .any(|beat| !beat.notes.is_empty())
+                .any(|music| music.beats.iter().any(|beat| beat.has_notes()))
         });
         if has_music && song.staff(*track_at, *staff_at).is_none() {
             return Err(EditError::Unsupported(format!(
@@ -328,11 +209,14 @@ pub(super) fn paste_measures(
             let Some(target) = staff.measure(measure) else {
                 continue;
             };
-            let mut voices_now = target.voices().len();
-            let voice_count = clip.voices.len().max(voices_now).min(MAX_VOICES);
+            let voice_count = clip.voices.len().max(target.voices().len());
+            if voice_count > MAX_VOICES {
+                return Err(EditError::Unsupported(
+                    "Paste supports up to four voices per staff".into(),
+                ));
+            }
             for voice_index in 0..voice_count {
                 let voice = VoiceIndex::new(voice_index);
-                let beats = clip.voices.get(voice_index).map_or(&[][..], Vec::as_slice);
                 let position = |beat: usize| BeatPosition {
                     track: *track_at,
                     staff: *staff_at,
@@ -345,22 +229,17 @@ pub(super) fn paste_measures(
                 for _ in 0..existing {
                     commands.push(Command::DeleteBeat { at: position(0) });
                 }
-                if beats.is_empty() {
+                let Some(Some(music)) = clip.voices.get(voice_index) else {
                     continue;
-                }
-                if voice_index > voices_now {
-                    // The voice before it does not exist, so this one cannot be created.
-                    continue;
-                }
-                voices_now = voices_now.max(voice_index.saturating_add(1));
-                for (index, clip) in beats.iter().enumerate() {
-                    let at = position(index);
-                    commands.push(Command::InsertBeat {
-                        at,
-                        duration: clip.duration,
-                    });
-                    write_beat(at, clip, true, options.texts, &mut commands);
-                }
+                };
+                commands.push(Command::PasteBeats {
+                    at: position(0),
+                    music: if options.texts {
+                        music.clone()
+                    } else {
+                        PastedBeats::new(&music.beats, false)?
+                    },
+                });
             }
         }
     }

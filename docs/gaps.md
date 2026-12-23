@@ -211,12 +211,14 @@ between release amounts and other marks. Beat text uses at most two rows.
 ## Editing and the app
 
 12. **Editing limits.** A beat selection stays in one track and voice (it may cross bars
-    and systems). As of 2026-12-22, a multi-bar pickup starts at the destination
+    and systems). As of 2026-12-23, a multi-bar pickup starts at the destination
     cursor. Partial final bars replace beats by count, so different rhythms can still
     leave a bar short or long. Select the exact destination range to override this.
-    Identical bend and whammy points can be pasted. Conflicting pitches at one
-    position still fail without changing the song. Chord diagrams and lyrics
-    cannot be edited; the GP7 instrument name is shown but not editable; the program list
+    Pasting keeps imported bend and whammy points at the same position, including
+    different pitches, and preserves endpoints before middle points. The
+    point editor still requires increasing positions.
+    A copied voice in one bar is limited to 4,096 beats and 2 MiB of journal data
+    before and after compression. The GP7 instrument name is shown but not editable; the program list
     has no search field and a per-track SoundFont bank beyond the program is not stored.
     The undo history is kept across a crash (journal) but not across a normal close. Step entry (M23, 2026-11-20):
     palette effects act on the cursor's beat, which is the next one after a note entered

@@ -24,6 +24,7 @@ pub mod diff;
 mod duration;
 mod dynamics;
 mod edit;
+pub use edit::CopiedBeat;
 mod effects;
 mod error;
 mod grace;
