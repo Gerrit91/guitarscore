@@ -439,8 +439,8 @@ pub(crate) fn layout_with(
     let decor = PageDecor::new(song, options);
     let first_top = header_end + HEADER_GAP;
     let room = PageRoom::new(first_top, options, &decor);
-    // A system taller than a page goes on over the next pages, split between tracks: each
-    // piece is placed like a system of its own.
+    // A system taller than a page goes on over the next pages, split between tracks (or a very
+    // tall track's staves): each piece is placed like a system of its own.
     let staff_tracks: Vec<TrackIndex> = parts.iter().map(|part| part.track).collect();
     let pieces: Vec<Vec<Range<usize>>> = part_heights
         .iter()
@@ -564,10 +564,11 @@ pub(crate) fn layout_with(
                 bottom = top + tallest;
                 group_top.get_or_insert(top);
                 y = bottom + below;
-                // The last staff of a track: join its staves and write its name once.
-                let last_of_track = parts
-                    .get(part_index.saturating_add(1))
-                    .is_none_or(|next| next.track != part.track);
+                // The last staff of a track (in this piece): join its staves and write its
+                // name once.
+                let next = part_index.saturating_add(1);
+                let last_of_track = next == range.end
+                    || parts.get(next).is_none_or(|next| next.track != part.track);
                 if !last_of_track {
                     continue;
                 }

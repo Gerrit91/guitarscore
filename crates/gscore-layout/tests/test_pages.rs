@@ -265,6 +265,80 @@ fn a_system_taller_than_a_page_goes_on_over_the_next_pages() {
     assert_eq!(endless.pages.len(), 1);
 }
 
+/// A page setup with the song's title on it, on A5 turned sideways at `scale` percent.
+fn small_pages(scale_percent: u16) -> LayoutOptions {
+    let setup = gscore_model::PageSetup {
+        width_mm: 210,
+        height_mm: 148,
+        scale_percent,
+        ..Default::default()
+    };
+    LayoutOptions::default().with_page_setup(&setup).on_pages()
+}
+
+fn assert_no_staff_leaves_its_page(layout: &gscore_layout::Layout, options: &LayoutOptions) {
+    for (track, system, top, bottom) in staves(layout) {
+        let page = page_of(&layout.pages, top).unwrap();
+        let rect = layout.pages[page];
+        assert!(
+            bottom <= rect.origin.y + rect.height - options.margin_bottom,
+            "row {track} of system {system} runs past page {page}'s bottom margin"
+        );
+    }
+}
+
+#[test]
+fn a_first_line_that_does_not_fit_under_the_title_starts_on_page_two() {
+    let song = common::open("basic/multi_staff.gp");
+    let fonts = Fonts::bundled().unwrap();
+    let page_of_first = |scale: u16| {
+        let options = small_pages(scale);
+        let layout = layout_track(&song, TrackIndex::new(0), &options, &fonts).unwrap();
+        assert_no_staff_leaves_its_page(&layout, &options);
+        assert!(!layout.header_texts.is_empty());
+        for text in &layout.header_texts {
+            assert_eq!(
+                page_of(&layout.pages, text.rect.origin.y),
+                Some(0),
+                "the title stays"
+            );
+        }
+        page_of(&layout.pages, layout.places.systems[0].top).unwrap()
+    };
+    assert_eq!(page_of_first(100), 0, "it fits under the title");
+    assert_eq!(page_of_first(200), 1, "a title page");
+}
+
+#[test]
+fn a_piano_taller_than_a_page_is_split_between_its_hands() {
+    let song = testing::song_with_two_staves().unwrap();
+    let fonts = Fonts::bundled().unwrap();
+    let piano = TrackIndex::new(0);
+    let hands = |options: &LayoutOptions| {
+        let layout = layout_track(&song, piano, options, &fonts).unwrap();
+        assert_no_staff_leaves_its_page(&layout, options);
+        let pages: Vec<usize> = staves(&layout)
+            .iter()
+            .map(|staff| page_of(&layout.pages, staff.2).unwrap())
+            .collect();
+        (pages, layout)
+    };
+    assert_eq!(hands(&paged()).0, [0, 0]);
+    // Paper with room for one hand only.
+    let low = LayoutOptions {
+        page_height: Some(paged().margin_top + paged().margin_bottom + 20.0),
+        ..paged()
+    };
+    let (pages, layout) = hands(&low);
+    assert!(pages[0] < pages[1], "{pages:?}");
+    // Each page's own brace stays on it: no line of the score crosses from page to page.
+    for op in &layout.ops {
+        if let DrawOp::Line { from, to, .. } = op {
+            assert_eq!(page_of(&layout.pages, from.y), page_of(&layout.pages, to.y));
+        }
+    }
+}
+
 #[test]
 fn a_system_that_fits_is_not_split() {
     let song = testing::song(&[GUITAR_6, GUITAR_6, GUITAR_6], 40).unwrap();

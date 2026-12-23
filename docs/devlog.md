@@ -12070,3 +12070,12 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
   put a stand-in there and never reach a real printer.
 - The toolbar has a Print button right of Save. The practice view's tile saves a PDF and does
   not print, so it is now "Save as PDF" with an icon that says so.
+
+## 2026-12-23 — A first line that does not fit under the title
+
+- With a large score on small paper (A5 sideways at 200 %) the first system ran past the
+  bottom of page 1: `place_systems` moved every system that did not fit except the first. Now
+  page 1 is a title page there, and the system stays whole on page 2 (maintainer's choice). At
+  normal sizes no single track of the test files comes near a page's height.
+- A track taller than a whole page is split between its staves (a piano's hands), each piece
+  with its own brace and name. A staff's notation and tab are never parted.

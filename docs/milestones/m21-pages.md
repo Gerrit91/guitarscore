@@ -1,8 +1,8 @@
 # M21: Pages, multi-track scores and print
 
-**Status:** about 80 % (checked in the code 2026-12-15). Pages, page setup, breaks,
-multi-track systems with editing across staves, score views and PDF export are done; two
-items are open, all kept by the maintainer (2026-12-15).
+**Status:** ~98 % (2026-12-23). Pages, page setup, breaks, multi-track systems with editing
+across staves, score views, PDF export and printing are done. One item is left, printing
+directly on Windows, and it waits for `winprint`; the checks on real devices are open.
 
 ## What is missing
 
@@ -12,11 +12,15 @@ Most important first.
       (maintainer, 2026-12-23): `craft-print`'s Windows part needs about 70 crates to build,
       among them `aws-lc-sys` (C), for a PDFium download that is switched off. To do once
       `winprint` makes them optional.
-- [ ] **A single track taller than a page** is split over pages, as systems of several
-      tracks are since 2026-11-15 (`score/split.rs`).
+- [ ] **Checks on real devices**, which the tests cannot do: a page on paper (an A4 score on a
+      printer set to Letter), whether an iPhone's share sheet offers Print, and printing on
+      Windows and macOS.
 
 ## Done since the original plan
 
+- [x] A first line of music that does not fit under the title starts on page 2, and a track
+      taller than a page is split between its staves (a piano's hands); one staff's notation
+      and tab stay together (maintainer, 2026-12-23).
 - [x] Multi-track line breaks stay on their bars when bars are inserted, deleted or moved,
       and are merged bar by bar (2026-12-23).
 - [x] Bars per line with several tracks: the smallest limit any shown track has

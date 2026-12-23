@@ -29,7 +29,8 @@ pub(crate) struct Placement {
 
 /// Puts systems of `heights` (rows above plus staves) one below the other from `first`.
 /// With pages, a system that does not fit (or that starts with a page break) goes to the
-/// next page, and the systems of a page that ended full are spread down to its bottom.
+/// next page, and the systems of a page that ended full are spread down to its bottom. The
+/// first system too: when the title leaves it too little room, the first page is a title page.
 pub(crate) fn place_systems(
     heights: &[f32],
     page_starts: &[bool],
@@ -64,10 +65,14 @@ pub(crate) fn place_systems(
     let limit = |page: usize, page_top: f32| {
         page_top + page_height - options.margin_bottom - decor.footer_room(page)
     };
+    let room = PageRoom::new(first, options, decor);
+    let title_page = heights.first().is_some_and(|height| {
+        room.is_some_and(|room| *height > room.first && room.later > room.first.max(0.0))
+    });
     for (index, height) in heights.iter().enumerate() {
         let page = pages.len();
-        if index > page_first {
-            let forced = page_starts.get(index).copied().unwrap_or(false);
+        if index > page_first || (index == 0 && title_page) {
+            let forced = index > 0 && page_starts.get(index).copied().unwrap_or(false);
             let overflow = cursor + height + BELOW_SYSTEM > limit(page, page_top);
             if forced || overflow {
                 pages.push(Rect {
