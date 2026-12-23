@@ -12014,3 +12014,10 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
   clear the beams and tuplet numbers as drawn. Added a layout test.
 - Tab selects the whole text of the song's fields (track panel and settings),
   so copying and pasting work without the mouse. Added an app test.
+
+## 2026-12-23 — A held pre-bend is one arrow
+
+- A pre-bend held over a tied note drew its arrow alone, and the tied note a second
+  amount with a hold line of its own. Now the hold line runs on from the arrow's tip,
+  over a barline too, and a release on the tied note falls from it. Added layout tests.
+- Open: tied over a system break, the first line shows only the arrow.

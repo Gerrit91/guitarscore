@@ -216,7 +216,7 @@ pub(crate) fn draw_barline_links(
                 peak_x,
                 hold_end,
                 reach,
-                None,
+                before.begins(),
                 release,
                 origin_tops.tab,
                 ctx,

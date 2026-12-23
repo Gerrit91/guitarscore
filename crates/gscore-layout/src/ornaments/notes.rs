@@ -10,7 +10,7 @@ use crate::Context;
 use crate::draw::{ColorToken, DrawOp, Point, Rect, TextAnchor, TextFont};
 use crate::glyph::Glyph;
 use crate::measure::ReleaseSpan;
-use gscore_model::{AccentKind, Bend, BendKind, HarmonicKind, Vibrato};
+use gscore_model::{AccentKind, BendKind, HarmonicKind, Vibrato};
 
 // Rows above the staff, measured up from the top line. Measure numbers take the band up
 // to about 1.6 staff spaces, so ornaments start above it and never collide with them.
@@ -50,6 +50,17 @@ const BEND_MIN: f32 = 1.5;
 const HOLD_GAP: f32 = 0.4;
 /// Shortest hold line worth drawing.
 const HOLD_MIN: f32 = 0.6;
+
+/// How a bend arrow starts (see [`Fret::draw_held_bend`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum BendStart {
+    /// At a note struck at its own pitch, then bent up.
+    Struck,
+    /// At a note picked already bent: straight up from its number.
+    PreBent,
+    /// At a tied note already bent this far (quarter tones), going on from before it.
+    GoesOn(i16),
+}
 
 impl Fret {
     /// Draws the number (with its mask and inline slide slashes). An empty tie continuation
@@ -141,35 +152,23 @@ impl Fret {
         }
         // The marks of the lowest lane (accents, staccato, trill, tap, ...) are drawn once
         // for the whole column, stacked (see `draw_lane_stack`).
-        // A bend up from the unbent pitch is a bend arrow, which the measure draws over
+        // A bend up or a pre-bend is a bend arrow, which the measure draws over
         // the whole held note (see `MeasureLayout::bend_arrows`).
-        if let Some(bend) = self.marks.bend {
-            if bend.kind == BendKind::Up && self.marks.bend_from > 0 {
-                let tip = draw_prebend(x, top, self, bend, ctx, ops);
-                // A pre-bend let down after it is picked: the line falls from the arrow's
-                // tip over the rest of the note.
-                if self.marks.bend_to < self.marks.bend_from {
-                    let release = ReleaseSpan {
-                        from_x: tip.x,
-                        to_x: span_end,
-                        value: self.marks.bend_to,
-                        hold_end: span_end,
-                    };
-                    self.draw_fall(tip, release, bend.quarter_tones, top, ctx, ops);
-                }
-            } else if bend.kind == BendKind::Release && !shares_release {
-                // Let down from a bent pitch, as Guitar Pro writes a release: its amount
-                // over the tab, and one line falling from there to just over the number.
-                let tip = Point::new(x, top - BEND_TIP_ABOVE);
-                draw_bend_label(bend.quarter_tones, tip, ops);
-                let release = ReleaseSpan {
-                    from_x: x,
-                    to_x: span_end,
-                    value: 0,
-                    hold_end: span_end,
-                };
-                self.draw_fall(tip, release, bend.quarter_tones, top, ctx, ops);
-            }
+        if let Some(bend) = self.marks.bend
+            && bend.kind == BendKind::Release
+            && !shares_release
+        {
+            // Let down from a bent pitch, as Guitar Pro writes a release: its amount
+            // over the tab, and one line falling from there to just over the number.
+            let tip = Point::new(x, top - BEND_TIP_ABOVE);
+            draw_bend_label(bend.quarter_tones, tip, ops);
+            let release = ReleaseSpan {
+                from_x: x,
+                to_x: span_end,
+                value: 0,
+                hold_end: span_end,
+            };
+            self.draw_fall(tip, release, bend.quarter_tones, top, ctx, ops);
         }
     }
 
@@ -210,21 +209,21 @@ impl Fret {
         });
     }
 
-    /// Whether this note starts a bend arrow: a bend up from the unbent pitch.
+    /// Whether this note starts a bend arrow: a bend up, or a pre-bend.
     pub(crate) fn starts_bend_arrow(&self) -> bool {
         self.marks
             .bend
-            .is_some_and(|bend| bend.kind == BendKind::Up && self.marks.bend_from == 0)
+            .is_some_and(|bend| bend.kind == BendKind::Up)
     }
 
     /// Draws the bend arrow of a held note that starts or goes on at this note (at `x`):
     /// rising to just before `peak_x`, where the bend reaches its highest (`reach`, in
     /// quarter tones, the label), then a dashed hold line at the arrowhead's height to just
-    /// before `hold_end`, where the held note ends. `from` is how far it is already bent
-    /// when the arrow goes on from a line before (a tied note after a system break):
-    /// `None` for the note that is struck. A tied note that only holds the bent pitch
-    /// draws just the hold line, labelled at its start. A `release` lets the bend down
-    /// after the hold line: one line falls over the tied notes that release it.
+    /// before `hold_end`, where the held note ends. `start` is how it starts: a pre-bend
+    /// rises straight up at its number, and a tied note that only holds the bent pitch
+    /// (after a system break) draws just the hold line, labelled at its start. A `release`
+    /// lets the bend down after the hold line: one line falls over the tied notes that
+    /// release it.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn draw_held_bend(
         &self,
@@ -232,16 +231,17 @@ impl Fret {
         peak_x: f32,
         hold_end: f32,
         reach: i16,
-        from: Option<i16>,
+        start: BendStart,
         release: Option<ReleaseSpan>,
         top: f32,
         ctx: &Context<'_>,
         ops: &mut Vec<DrawOp>,
     ) {
         let right = ctx.options.page_width - ctx.options.margin_right;
-        let tip = match from {
-            None => draw_bend(x, peak_x, top, self, reach, ctx, ops),
-            Some(from) => {
+        let tip = match start {
+            BendStart::Struck => draw_bend(x, peak_x, top, self, reach, ctx, ops),
+            BendStart::PreBent => Some(draw_prebend(x, top, self, reach, ctx, ops)),
+            BendStart::GoesOn(from) => {
                 // Left of the number in parentheses (or of where the hidden one is).
                 let start_x = if self.text.is_empty() {
                     x - BEND_END_GAP
@@ -692,7 +692,7 @@ fn draw_prebend(
     x: f32,
     top: f32,
     fret: &Fret,
-    bend: Bend,
+    quarter_tones: i16,
     ctx: &Context<'_>,
     ops: &mut Vec<DrawOp>,
 ) -> Point {
@@ -712,7 +712,7 @@ fn draw_prebend(
     }
     draw_arrowhead(tip, true, ops);
     ops.push(DrawOp::Text {
-        text: bend_label(bend.quarter_tones),
+        text: bend_label(quarter_tones),
         at: Point::new(tip.x, tip.y - 0.5),
         size: 0.9,
         font: TextFont::Regular,

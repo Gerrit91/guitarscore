@@ -1143,6 +1143,128 @@ fn a_prebend_release_shows_its_way_down() {
     );
 }
 
+/// A bend piece of one written note, moving evenly from `from` to `to` quarter tones.
+fn bend_piece(kind: gscore_model::BendKind, from: i16, to: i16) -> NoteEffect {
+    let point = |position, value: i16| gscore_model::BendPoint {
+        position,
+        value: value.try_into().unwrap(),
+    };
+    let points = vec![point(0, from), point(gscore_model::BEND_MAX_POSITION, to)];
+    NoteEffect::Bend(Some(gscore_model::BendShape::new(kind, points).unwrap()))
+}
+
+/// The arrowhead tips, and the start and end of the level dashes at the first tip's height.
+fn hold_line(layout: &Layout) -> (Vec<gscore_layout::Point>, f32, f32) {
+    let tips: Vec<gscore_layout::Point> = layout
+        .ops
+        .iter()
+        .filter_map(|op| match op {
+            DrawOp::Polygon { points, .. } if points.len() == 3 => points.first().copied(),
+            _ => None,
+        })
+        .collect();
+    let tip = tips.first().copied().unwrap();
+    let (mut start, mut end) = (f32::MAX, f32::MIN);
+    for op in &layout.ops {
+        if let DrawOp::Line { from, to, .. } = op
+            && (from.y - tip.y).abs() < 1e-3
+            && (to.y - tip.y).abs() < 1e-3
+        {
+            start = start.min(from.x);
+            end = end.max(to.x);
+        }
+    }
+    (tips, start, end)
+}
+
+/// A pre-bend held over a tied note is one bend: the arrow straight up from the number,
+/// labelled once, and the hold line from its tip on over the tied note.
+#[test]
+fn a_held_prebend_joins_its_hold_line_to_the_arrow() {
+    use gscore_model::BendKind::Up;
+    let note = [TestNote::new(2, 13)];
+    let beats: Vec<(u16, &[TestNote<'_>])> = vec![(4, &note), (4, &note), (4, &note)];
+    let mut song = song_with_notes(&beats).unwrap();
+    let _change = song.set_note_tie(at(1), string(2), true).unwrap();
+    for beat in 0..2 {
+        let _change = song
+            .set_note_effect(at(beat), string(2), bend_piece(Up, 4, 4))
+            .unwrap();
+    }
+    let tab = layout_with(&song, TrackStaves::TAB_ONLY);
+    assert_eq!(bend_arrows(&tab).1, vec!["full".to_owned()]);
+    let (tips, start, end) = hold_line(&tab);
+    assert_eq!(tips.len(), 1, "one arrowhead: {tips:?}");
+    let beats = &tab.places.measures[0].beats;
+    assert!((tips[0].x - beats[0].x).abs() < 0.01, "straight up");
+    assert!(
+        start > tips[0].x && start - tips[0].x < 0.5,
+        "the hold line starts at the tip {}: {start}",
+        tips[0].x
+    );
+    assert!(
+        end > beats[1].x && end < beats[2].x,
+        "it ends past the tied note, before the next: {end}"
+    );
+}
+
+/// Over a barline too, the hold line of a pre-bend runs on from the arrow's tip.
+#[test]
+fn a_prebend_held_over_the_barline_is_one_arrow() {
+    use gscore_model::BendKind::Up;
+    let mut song = gscore_model::testing::song(&[gscore_model::testing::GUITAR_6], 2).unwrap();
+    let struck = at(3);
+    let tied = BeatPosition {
+        measure: MeasureIndex::new(1),
+        ..at(0)
+    };
+    let _change = song
+        .set_note(struck, string(2), gscore_model::Fret::new(13).unwrap())
+        .unwrap();
+    let _change = song.set_note_tie(tied, string(2), true).unwrap();
+    for position in [struck, tied] {
+        let _change = song
+            .set_note_effect(position, string(2), bend_piece(Up, 4, 4))
+            .unwrap();
+    }
+    let tab = layout_with(&song, TrackStaves::TAB_ONLY);
+    assert_eq!(bend_arrows(&tab).1, vec!["full".to_owned()]);
+    let (tips, start, end) = hold_line(&tab);
+    assert_eq!(tips.len(), 1, "one arrowhead: {tips:?}");
+    let struck_x = tab.places.measures[0].beats[3].x;
+    assert!((tips[0].x - struck_x).abs() < 0.01, "straight up");
+    assert!(start > tips[0].x && start - tips[0].x < 0.5, "{start}");
+    assert!(
+        end > tab.places.measures[1].beats[0].x,
+        "it reaches over the tied note: {end}"
+    );
+}
+
+/// A pre-bend held, then let down on the note tied to it: the hold line runs from the
+/// arrow's tip to the tied note, and one line falls from there.
+#[test]
+fn a_prebend_let_down_on_a_tied_note_holds_until_there() {
+    use gscore_model::BendKind::{Release, Up};
+    let note = [TestNote::new(2, 13)];
+    let beats: Vec<(u16, &[TestNote<'_>])> = vec![(2, &note), (4, &note), (4, &note)];
+    let mut song = song_with_notes(&beats).unwrap();
+    let _change = song.set_note_tie(at(1), string(2), true).unwrap();
+    let _change = song
+        .set_note_effect(at(0), string(2), bend_piece(Up, 4, 4))
+        .unwrap();
+    let _change = song
+        .set_note_effect(at(1), string(2), bend_piece(Release, 4, 0))
+        .unwrap();
+    let tab = layout_with(&song, TrackStaves::TAB_ONLY);
+    assert_eq!(bend_arrows(&tab).1, vec!["full".to_owned()]);
+    let (tips, start, end) = hold_line(&tab);
+    assert_eq!(tips.len(), 2, "up and back down: {tips:?}");
+    let tied_x = tab.places.measures[0].beats[1].x;
+    assert!(start > tips[0].x && start - tips[0].x < 0.5, "{start}");
+    assert!(end <= tied_x + 0.01, "held until {tied_x}: {end}");
+    assert!(tips[1].x > tied_x, "let down over the tied note: {tips:?}");
+}
+
 /// A whole note of fret 10 on string 2, struck and tied over three quarters, bent up to
 /// 2 steps at once and let down evenly to the end.
 fn falling_held_note() -> Song {

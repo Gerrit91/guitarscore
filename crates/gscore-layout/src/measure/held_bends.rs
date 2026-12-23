@@ -16,7 +16,7 @@ use super::{Item, MeasureLayout, UnderJoins};
 use crate::Context;
 use crate::draw::DrawOp;
 use crate::notation::{Chord, Head, NotationItem};
-use crate::ornaments::Fret;
+use crate::ornaments::{BendStart, Fret};
 
 /// What a note held through ties holds where a tied note starts: how far it is bent
 /// (quarter tones, 0 when not) and the fret of the note that was struck (a tied note holds
@@ -191,6 +191,9 @@ pub(crate) struct Arrow {
     /// is bent there.
     pub(crate) continued: bool,
     pub(crate) from: i16,
+    /// It starts with a pre-bend, a note picked already bent: the arrow rises straight up
+    /// from its number, and the hold line runs on from the arrow's tip.
+    pub(crate) prebend: bool,
     /// Tied notes after the peak that let the bend down, if any: one line falls from the
     /// hold line over them all.
     pub(crate) release: Option<Release>,
@@ -244,6 +247,17 @@ impl Arrow {
     /// line), not a single bent note.
     pub(crate) fn held(&self) -> bool {
         self.continued || self.last > self.start
+    }
+
+    /// How the arrow is drawn where it starts.
+    pub(crate) fn begins(&self) -> BendStart {
+        if self.continued {
+            BendStart::GoesOn(self.from)
+        } else if self.prebend {
+            BendStart::PreBent
+        } else {
+            BendStart::Struck
+        }
     }
 }
 
@@ -314,6 +328,7 @@ impl MeasureLayout {
                             reach: marks.bend_from,
                             continued: true,
                             from: marks.bend_from,
+                            prebend: false,
                             release: Some(Release {
                                 first: index,
                                 last: index,
@@ -326,8 +341,13 @@ impl MeasureLayout {
                 }
             } else if marks.bend_continues || holds {
                 match current.as_mut() {
-                    // Rising again after a release: a new arrow.
-                    Some(arrow) if goes_on && arrow.release.is_none() => {
+                    // Rising again after a release, or further than a pre-bend: a new
+                    // arrow.
+                    Some(arrow)
+                        if goes_on
+                            && arrow.release.is_none()
+                            && !(arrow.prebend && reach > arrow.reach) =>
+                    {
                         arrow.last = index;
                         arrow.end_value = marks.bend_to;
                         if reach > arrow.reach {
@@ -348,12 +368,14 @@ impl MeasureLayout {
                             reach: reach.max(marks.bend_from),
                             continued: true,
                             from: marks.bend_from,
+                            prebend: false,
                             release: None,
                         });
                     }
                 }
             } else if fret.starts_bend_arrow() {
                 arrows.extend(current.take());
+                let prebend = marks.bend_from > 0;
                 // A bend let down again within the note (a bend and release): the line
                 // falls from the peak in the same note.
                 let release = (marks.bend_to < reach).then_some(Release {
@@ -367,11 +389,13 @@ impl MeasureLayout {
                     start: index,
                     last: index,
                     peak: index,
-                    peak_share: marks.bend_top_at,
+                    // A pre-bend is at its highest right where it is picked.
+                    peak_share: if prebend { 0.0 } else { marks.bend_top_at },
                     end_value: marks.bend_to,
                     reach,
                     continued: false,
                     from: 0,
+                    prebend,
                     release,
                 });
             } else {
@@ -411,8 +435,8 @@ impl MeasureLayout {
         }
         for (index, &(line, arrow)) in drawn.iter().enumerate() {
             // A chord's notes bent alike take one arrow, from the top one: a line beside
-            // the numbers joins the others to it.
-            let alike = |other: &Arrow| !arrow.continued && *other == arrow;
+            // the numbers joins the others to it. Pre-bends rise from their own numbers.
+            let alike = |other: &Arrow| !arrow.continued && !arrow.prebend && *other == arrow;
             if drawn.iter().take(index).any(|(_, other)| alike(other)) {
                 continue;
             }
@@ -439,6 +463,9 @@ impl MeasureLayout {
                     at_share(xs, right, arrow.peak, arrow.peak_share),
                     span_end(xs, right, arrow.last),
                 )
+            } else if arrow.prebend {
+                // A single pre-bend: straight up at its number, nothing held after it.
+                (x, x)
             } else if arrow.release.is_some() {
                 // A single note bent and let down: up over its first half, down over the
                 // rest.
@@ -455,13 +482,12 @@ impl MeasureLayout {
                 span.to_x = self.before_next_number(xs, release.last, line, span.to_x);
                 span
             });
-            let from = arrow.continued.then_some(arrow.from);
             fret.draw_held_bend(
                 x + lead,
                 peak_x,
                 hold_end,
                 arrow.reach,
-                from,
+                arrow.begins(),
                 release,
                 top,
                 ctx,
@@ -523,6 +549,8 @@ pub(crate) fn bend_over_barline(
     };
     let joined = !before.continued
         && releasing
+        // Bent further than a pre-bend, the tied note gets an arrow of its own.
+        && !(before.prebend && after.reach > before.reach)
         && origin.ends_line(line, before.last)
         && after.continued
         && after.start == 0
