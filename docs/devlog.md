@@ -12091,3 +12091,14 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
   its own. Left out: drum hits, dead notes, pick scrapes, notes with less than a thirty-second
   left. A seek, or a track muted or soloed while paused, strikes nothing again.
 - M29's documents say what is true: steps 1-3 are in `main` since 2026-12-17.
+
+## 2026-12-23 — Stems rendered side by side
+
+- The stem export (app and `gscore-cli wav --stems`) renders several stems at once
+  (`gscore_audio::side_by_side`: all cores but two), the bus stems first, as each is a pass
+  over every track. A 6:34 song with 12 tracks and 3 buses on 16 cores: 92 s before, 24 s now
+  (debug build, audio code optimized), every file byte for byte the same.
+- Stems with plugins take turns, so that a sampled instrument is not loaded several times at
+  once.
+- What is left is one pass over the whole mix (about 20 s here, as for the mix export): the
+  engine computes its tracks on one core.

@@ -40,9 +40,13 @@ mod sf3;
 #[cfg(any(target_arch = "wasm32", test))]
 mod web_clock;
 pub use sf3::{expand as expand_sf3, expand_with_progress as expand_sf3_with_progress, is_sf3};
+#[cfg(not(target_arch = "wasm32"))]
+mod side_by_side;
 mod sound_wire;
 mod soundfont;
 mod stem_names;
+#[cfg(not(target_arch = "wasm32"))]
+pub use side_by_side::side_by_side;
 pub use stem_names::{BUS_STEM_NAMES, stem_names};
 #[cfg(not(target_arch = "wasm32"))]
 mod output_device;

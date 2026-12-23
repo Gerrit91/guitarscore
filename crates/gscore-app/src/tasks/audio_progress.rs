@@ -2,19 +2,20 @@
 //! thread and the notifications, and the way to stop it.
 
 use std::ops::ControlFlow;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use gscore_audio::RenderStep;
+
+/// A whole file in [`AudioProgress`]'s counts.
+const WHOLE: u32 = 1_000_000;
 
 /// Shared by the worker (which writes it) and the window (which shows it and may cancel).
 #[derive(Debug, Default)]
 pub(crate) struct AudioProgress {
-    /// The file being written, counted from 0, and how many there are (0: not known yet).
-    file: AtomicUsize,
-    files: AtomicUsize,
-    /// Frames of this file rendered so far, and in all.
-    done: AtomicU64,
-    total: AtomicU64,
+    /// How much of each file is rendered, in millionths. Several are rendered at once.
+    /// Unset until the files are known.
+    files: OnceLock<Vec<AtomicU32>>,
     encoding: AtomicBool,
     cancel: AtomicBool,
 }
@@ -22,21 +23,19 @@ pub(crate) struct AudioProgress {
 // The browser build has no audio export.
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 impl AudioProgress {
-    /// File `file` (from 0) of `files` starts.
-    pub(crate) fn start_file(&self, file: usize, files: usize) {
-        self.file.store(file, Ordering::Relaxed);
-        self.done.store(0, Ordering::Relaxed);
-        self.total.store(0, Ordering::Relaxed);
-        self.encoding.store(false, Ordering::Relaxed);
-        self.files.store(files, Ordering::Relaxed);
+    /// The export writes `files` files, which start now.
+    pub(crate) fn start(&self, files: usize) {
+        let _ = self
+            .files
+            .set((0..files).map(|_| AtomicU32::new(0)).collect());
     }
 
-    /// Takes the render's step; breaks once the export was cancelled.
-    pub(crate) fn step(&self, step: RenderStep) -> ControlFlow<()> {
+    /// Takes a step of file `file`'s render (from 0); breaks once the export was cancelled.
+    pub(crate) fn step(&self, file: usize, step: RenderStep) -> ControlFlow<()> {
         match step {
             RenderStep::Rendering { done, total } => {
-                self.done.store(done, Ordering::Relaxed);
-                self.total.store(total, Ordering::Relaxed);
+                let share = done.min(total) as f64 / total.max(1) as f64;
+                self.set(file, (share * f64::from(WHOLE)) as u32);
             }
             RenderStep::Encoding => self.encoding.store(true, Ordering::Relaxed),
         }
@@ -44,6 +43,17 @@ impl AudioProgress {
             ControlFlow::Break(())
         } else {
             ControlFlow::Continue(())
+        }
+    }
+
+    /// File `file` is written.
+    pub(crate) fn finish(&self, file: usize) {
+        self.set(file, WHOLE);
+    }
+
+    fn set(&self, file: usize, share: u32) {
+        if let Some(place) = self.files.get().and_then(|files| files.get(file)) {
+            place.store(share, Ordering::Relaxed);
         }
     }
 
@@ -59,32 +69,34 @@ impl AudioProgress {
     /// The share of the whole export done, over all its files. `None` where it cannot be
     /// told: while the SoundFont loads and while a finished song is encoded.
     pub(crate) fn fraction(&self) -> Option<f32> {
-        let files = self.files.load(Ordering::Relaxed);
-        if files == 0 || self.encoding.load(Ordering::Relaxed) {
+        let files = self.files.get().filter(|files| !files.is_empty())?;
+        if self.encoding.load(Ordering::Relaxed) {
             return None;
         }
-        let total = self.total.load(Ordering::Relaxed).max(1);
-        let done = self.done.load(Ordering::Relaxed).min(total);
-        let file = self.file.load(Ordering::Relaxed) as f64;
-        Some(((file + done as f64 / total as f64) / files as f64) as f32)
+        let done: f64 = files
+            .iter()
+            .map(|file| f64::from(file.load(Ordering::Relaxed)))
+            .sum();
+        Some((done / (f64::from(WHOLE) * files.len() as f64)) as f32)
     }
 
     /// What the export is doing, in a few words.
     pub(crate) fn detail(&self) -> String {
-        let files = self.files.load(Ordering::Relaxed);
-        if files == 0 {
+        let Some(files) = self.files.get() else {
             return "Loading the SoundFont…".to_owned();
-        }
+        };
         let Some(fraction) = self.fraction() else {
             return "Encoding the file…".to_owned();
         };
         let percent = (fraction * 100.0) as u32;
-        if files == 1 {
-            format!("{percent} %")
-        } else {
-            let file = self.file.load(Ordering::Relaxed).saturating_add(1);
-            format!("{percent} %, file {file} of {files}")
+        if files.len() == 1 {
+            return format!("{percent} %");
         }
+        let written = files
+            .iter()
+            .filter(|file| file.load(Ordering::Relaxed) == WHOLE)
+            .count();
+        format!("{percent} %, {written} of {} files done", files.len())
     }
 }
 
@@ -97,14 +109,15 @@ mod tests {
         let progress = AudioProgress::default();
         assert_eq!(progress.fraction(), None);
         assert_eq!(progress.detail(), "Loading the SoundFont…");
-        progress.start_file(1, 4);
+        progress.start(4);
         let half = RenderStep::Rendering { done: 5, total: 10 };
-        assert_eq!(progress.step(half), ControlFlow::Continue(()));
+        progress.finish(2);
+        assert_eq!(progress.step(0, half), ControlFlow::Continue(()));
         assert_eq!(progress.fraction(), Some(0.375));
-        assert_eq!(progress.detail(), "37 %, file 2 of 4");
-        assert!(progress.step(RenderStep::Encoding).is_continue());
+        assert_eq!(progress.detail(), "37 %, 1 of 4 files done");
+        assert!(progress.step(0, RenderStep::Encoding).is_continue());
         assert_eq!(progress.fraction(), None);
         progress.cancel();
-        assert!(progress.step(half).is_break());
+        assert!(progress.step(0, half).is_break());
     }
 }

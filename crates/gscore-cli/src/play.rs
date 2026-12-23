@@ -187,11 +187,15 @@ pub(crate) fn export_stems(
             .map(|track| track.name().to_owned())
             .collect::<Vec<_>>(),
     );
-    let mut written = 0_usize;
-    for (track, name) in names.iter().enumerate() {
-        if !tracks.is_empty() && !tracks.contains(&track.saturating_add(1)) {
-            continue;
-        }
+    let chosen: Vec<(usize, &String)> = names
+        .iter()
+        .enumerate()
+        .filter(|(track, _)| tracks.is_empty() || tracks.contains(&track.saturating_add(1)))
+        .collect();
+    gscore_audio::side_by_side(chosen.len(), |index| {
+        let Some(&(track, name)) = chosen.get(index) else {
+            return Ok(());
+        };
         // One track alone, as the mix plays it (its fader, pan and sends).
         let mut only = song.clone();
         for other in 0..only.track_count() {
@@ -209,10 +213,11 @@ pub(crate) fn export_stems(
         let mut writer = std::io::BufWriter::new(file);
         gscore_audio::write_wav(&mut writer, &sequence, &bank)
             .map_err(|e| CliError::Failed(e.to_string()))?;
-        written = written.saturating_add(1);
-    }
+        Ok(())
+    })?;
     Ok(format!(
-        "Wrote {written} stem(s) into {}\n",
+        "Wrote {} stem(s) into {}\n",
+        chosen.len(),
         folder.display()
     ))
 }
