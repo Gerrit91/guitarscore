@@ -16,7 +16,7 @@ use crate::place::{BeatPlace, MeasurePlace, Places, SystemPlace};
 use crate::score_mark::{ScoreMark, ScoreMarkKind};
 use crate::staff::Staff;
 use crate::{Fonts, MEASURE_NUMBER_RISE, REPEAT_COUNT_GAP};
-use gscore_model::SimileMark;
+use gscore_model::{SimileMark, Song, TrackIndex};
 
 /// One system as one track draws it.
 pub(super) struct System {
@@ -462,6 +462,8 @@ pub(super) struct Group {
     /// From the first staff's top line to the last staff's bottom line.
     pub(super) height: f32,
     pub(super) join: GroupJoin,
+    /// One bracket joins the whole system (see [`draw_system_join`]), not this track alone.
+    pub(super) system_bracket: bool,
 }
 
 /// How a track's rows are joined at the start of a system.
@@ -481,14 +483,38 @@ const BRACE_GAP: f32 = 0.35;
 /// Gap between a track's name and the brace or bracket joining its staves.
 const NAME_JOIN_GAP: f32 = 0.5;
 
-/// The bracket that joins one staff's rows: the space between it and the line joining the
+/// The bracket that joins one staff's rows, or all staves of a system: the space between it and the line joining the
 /// rows, and the thickness of its bar (SMuFL's `bracketThickness`).
 const BRACKET_GAP: f32 = 0.25;
 const BRACKET_THICKNESS: f32 = 0.5;
 
+/// Room for a brace left of the system's bracket: its gap, and its width around two staves.
+const BRACE_ROOM: f32 = BRACE_GAP + 1.5;
+
+/// The room, in staff spaces, that the bracket and the track names take left of the staves
+/// when `tracks` of `song` are shown together, with a brace where one of them has several
+/// staves; none for a single track, which has no name there. A left margin this wide just
+/// holds them.
+pub fn name_room(song: &Song, tracks: &[TrackIndex]) -> f32 {
+    if tracks.len() < 2 {
+        return 0.0;
+    }
+    let braced = tracks.iter().any(|&track| {
+        song.track(track)
+            .is_some_and(|track| track.staff_count() > 1)
+    });
+    BRACKET_GAP
+        + BRACKET_THICKNESS
+        + if braced { BRACE_ROOM } else { 0.0 }
+        + NAME_JOIN_GAP
+        + NAME_SIZE
+}
+
 /// Finishes a track's staves in a system: one line around them all and a brace or bracket
 /// beside it (a track with several rows), and the track's name in the margin of `left`,
-/// centered on the group.
+/// centered on the group. With a system bracket, that one stands for the track's own, and a
+/// brace goes left of it, as in engraved scores. Gives where the group's joining line
+/// starts and ends.
 pub(super) fn draw_group(
     part: &Part<'_>,
     group: Group,
@@ -497,12 +523,17 @@ pub(super) fn draw_group(
     left: f32,
     fonts: &Fonts,
     ops: &mut Vec<DrawOp>,
-) {
+) -> (f32, f32) {
     // Where the joining line starts and ends (the staff frames may reach past the lines).
     let top = part.join_top(group.top, measures.clone());
     let bottom = part.join_bottom(group.last_top, measures);
     // How far left the joining brace or bracket reaches: the name stands beyond it.
-    let mut reach = left;
+    let bracket_edge = left - BRACKET_GAP - BRACKET_THICKNESS;
+    let mut reach = if group.system_bracket {
+        bracket_edge
+    } else {
+        left
+    };
     if group.join != GroupJoin::None {
         let thin = fonts.music.engraving().thin_barline_thickness;
         ops.push(DrawOp::Line {
@@ -512,16 +543,16 @@ pub(super) fn draw_group(
             color: ColorToken::Barline,
         });
         reach = match group.join {
-            GroupJoin::Brace => draw_brace(top, bottom, left, &fonts.music, ops),
-            GroupJoin::Bracket => {
+            GroupJoin::Brace => draw_brace(top, bottom, reach, &fonts.music, ops),
+            GroupJoin::Bracket if !group.system_bracket => {
                 draw_bracket(top, bottom, left, ops);
-                left - BRACKET_GAP - BRACKET_THICKNESS
+                bracket_edge
             }
-            GroupJoin::None => left,
+            GroupJoin::Bracket | GroupJoin::None => reach,
         };
     }
     if !named {
-        return;
+        return (top, bottom);
     }
     // The name stands before the group, reading upwards along all its rows, cut to their
     // height.
@@ -532,7 +563,7 @@ pub(super) fn draw_group(
     };
     let name = part.margin_name(height);
     if name.is_empty() {
-        return;
+        return (top, bottom);
     }
     let gap = if reach < left {
         NAME_JOIN_GAP
@@ -546,6 +577,28 @@ pub(super) fn draw_group(
         font: TextFont::Regular,
         color: ColorToken::Annotation,
     });
+    (top, bottom)
+}
+
+/// Joins the staves of all tracks at the start of a system (or of its piece on a page): a
+/// thin line from `top` to `bottom` at `left` and, with `bracket`, one bracket beside it.
+pub(super) fn draw_system_join(
+    (top, bottom): (f32, f32),
+    bracket: bool,
+    left: f32,
+    fonts: &Fonts,
+    ops: &mut Vec<DrawOp>,
+) {
+    let thin = fonts.music.engraving().thin_barline_thickness;
+    ops.push(DrawOp::Line {
+        from: Point::new(left + thin / 2.0, top),
+        to: Point::new(left + thin / 2.0, bottom),
+        thickness: thin,
+        color: ColorToken::Barline,
+    });
+    if bracket {
+        draw_bracket(top, bottom, left, ops);
+    }
 }
 
 /// A bar's place in a multi-bar rest: `place` (the rest's, with the bar's own measure)
@@ -580,7 +633,7 @@ fn slice_of(
     }
 }
 
-/// The bracket joining one staff's rows at the system's start, as engraved scores draw it:
+/// The bracket joining rows or staves at the system's start, as engraved scores draw it:
 /// a thick bar from `top` to `bottom`, left of the line at `left`, with a curved wing at
 /// each end that reaches back over the staves.
 fn draw_bracket(top: f32, bottom: f32, left: f32, ops: &mut Vec<DrawOp>) {

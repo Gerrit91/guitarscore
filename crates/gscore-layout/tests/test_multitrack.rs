@@ -15,10 +15,10 @@
 mod common;
 
 use gscore_layout::{
-    DrawOp, EmptyStaves, Fonts, Layout, LayoutCache, LayoutOptions, Point, layout_track,
-    layout_tracks,
+    DrawOp, EmptyStaves, Fonts, Glyph, Layout, LayoutCache, LayoutOptions, Point, layout_track,
+    layout_tracks, name_room,
 };
-use gscore_model::{MeasureIndex, Song, TrackIndex};
+use gscore_model::{MeasureIndex, Song, TrackIndex, TrackStaves};
 
 fn all_tracks(song: &Song) -> Vec<TrackIndex> {
     song.tracks().map(|track| track.index()).collect()
@@ -142,6 +142,105 @@ fn several_tracks_take_the_smallest_bars_per_line() {
         ..LayoutOptions::default()
     };
     assert_eq!(longest_line(&song, &screen), free);
+}
+
+/// Several tracks are joined by one bracket from the first staff to the last in every
+/// system, in place of each track's own; a brace stands left of it. A single row left in a
+/// system has none.
+#[test]
+fn one_bracket_joins_all_tracks_of_a_system() {
+    let wings = |layout: &Layout, wanted: Glyph| -> Vec<Point> {
+        layout
+            .ops
+            .iter()
+            .filter_map(|op| match op {
+                DrawOp::Glyph { glyph, at, .. } if *glyph == wanted => Some(*at),
+                _ => None,
+            })
+            .collect()
+    };
+    let song = common::open("basic/multi_staff.gp");
+    let layout = layout_all(&song, &LayoutOptions::default());
+    let (tops, bottoms) = (
+        wings(&layout, Glyph::BracketTop),
+        wings(&layout, Glyph::BracketBottom),
+    );
+    let systems = layout.places.systems.len();
+    assert_eq!((tops.len(), bottoms.len()), (systems, systems));
+    let last = layout.tracks.last().unwrap();
+    for system in 0..systems {
+        let first_top = layout.tracks[0].places.systems[system].top;
+        let last_bottom = last.places.systems[system].tab_bottom();
+        assert!((tops[system].y - first_top).abs() < 0.01, "system {system}");
+        assert!(
+            (bottoms[system].y - last_bottom).abs() < 0.01,
+            "system {system}: {} vs {last_bottom}",
+            bottoms[system].y
+        );
+    }
+
+    let piano = gscore_model::testing::song_with_two_staves().unwrap();
+    let layout = layout_all(&piano, &LayoutOptions::default());
+    let bracket = wings(&layout, Glyph::BracketTop);
+    let brace = wings(&layout, Glyph::Brace);
+    assert_eq!((bracket.len(), brace.len()), (1, 1));
+    assert!(
+        brace[0].x < bracket[0].x,
+        "the brace stands outside: {brace:?} {bracket:?}"
+    );
+
+    // Two tracks of one row each, both resting: after the first system only the primary
+    // one is left, a single row without a bracket.
+    let mut song = gscore_model::testing::song(&[gscore_model::testing::GUITAR_6; 2], 24).unwrap();
+    for track in 0..2 {
+        let _change = song
+            .set_track_staves(TrackIndex::new(track), TrackStaves::TAB_ONLY)
+            .unwrap();
+    }
+    let shown = layout_all(&song, &LayoutOptions::default());
+    let systems = shown.places.systems.len();
+    assert!(systems > 1);
+    assert_eq!(wings(&shown, Glyph::BracketTop).len(), systems);
+    let hidden = LayoutOptions {
+        empty_staves: EmptyStaves::HiddenButPrimary,
+        ..LayoutOptions::default()
+    };
+    assert_eq!(
+        wings(&layout_all(&song, &hidden), Glyph::BracketTop).len(),
+        1
+    );
+}
+
+/// A left margin of [`name_room`] holds the bracket, a brace and the track names, with
+/// little to spare; a single track needs none.
+#[test]
+fn the_name_room_holds_all_that_stands_left_of_the_staves() {
+    let fonts = Fonts::bundled().unwrap();
+    for song in [
+        common::open("basic/multi_staff.gp"),
+        gscore_model::testing::song_with_two_staves().unwrap(),
+    ] {
+        let tracks = all_tracks(&song);
+        assert_eq!(name_room(&song, &tracks[..1]), 0.0);
+        let room = name_room(&song, &tracks);
+        let options = LayoutOptions {
+            margin_left: room,
+            ..LayoutOptions::default()
+        };
+        // Names read upwards, their letters left of the baseline.
+        let leftmost = layout_all(&song, &options)
+            .ops
+            .iter()
+            .filter_map(|op| match op {
+                DrawOp::VerticalText { at, size, .. } => Some(at.x - size),
+                DrawOp::Glyph {
+                    glyph, at, scale, ..
+                } => Some(at.x + fonts.music.bbox(*glyph).x_min * scale),
+                _ => None,
+            })
+            .fold(f32::MAX, f32::min);
+        assert!((-0.001..1.2).contains(&leftmost), "{leftmost} of {room}");
+    }
 }
 
 #[test]

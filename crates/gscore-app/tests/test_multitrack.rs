@@ -325,6 +325,10 @@ fn the_screen_view_matches_its_snapshot() {
     // Paper from edge to edge, as wide as the room between the panels and no wider.
     park_pointer(&mut harness);
     harness.snapshot("screen_view");
+    // With all tracks, their names stand clear of the paper's edge.
+    view_menu(&mut harness, "All tracks");
+    park_pointer(&mut harness);
+    harness.snapshot("screen_view_all_tracks");
 }
 
 #[test]

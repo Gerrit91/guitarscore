@@ -68,6 +68,7 @@ pub use music_font::MusicFontChoice;
 pub use options::{EmptyStaves, LayoutOptions, Spacing};
 pub use pdf::{PdfFonts, to_pdf};
 pub use place::{BeatPlace, Hit, MeasurePlace, Places, SystemPlace};
+pub use score::name_room;
 pub use score_mark::{ScoreMark, ScoreMarkKind};
 pub use svg::{to_svg, to_svg_with_music};
 pub use theme::{Rgb, Theme};

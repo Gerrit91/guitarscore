@@ -30,6 +30,9 @@ const PAGE_MARGIN: f32 = 32.0;
 const PRACTICE_PAGE_MARGIN: f32 = 4.0;
 /// The score's side margins in the practice view, in staff spaces.
 const PRACTICE_SCORE_MARGIN: f32 = 0.75;
+/// The room between the track names and the edge in the vertical screen view, in staff
+/// spaces.
+const NAME_EDGE_GAP: f32 = 1.0;
 /// The score's top and bottom margins in the practice view, in staff spaces.
 const PRACTICE_SCORE_MARGIN_Y: f32 = 3.0;
 /// How much bigger fret numbers are set in the practice view: a phone is held further
@@ -255,6 +258,8 @@ impl GuitarScoreApp {
         } else {
             options
         };
+        // The tracks, their staves and empty staves as the chosen view has them.
+        let score = tab.score.resolve(document.song(), tab.track, true);
         // The vertical screen view fills the window instead of keeping the paper width;
         // the horizontal one gets its width from the whole score on one line.
         let options = if score_view == ScoreView::ScreenVertical {
@@ -269,9 +274,18 @@ impl GuitarScoreApp {
                 options.page_width
             };
             let side = if practice { PRACTICE_SCORE_MARGIN } else { 2.0 };
+            // With several tracks, their names stand left of the staves: clear of the edge.
+            let tracks: Vec<TrackIndex> =
+                score.tracks.iter().copied().map(TrackIndex::new).collect();
+            let names = gscore_layout::name_room(document.song(), &tracks);
+            let left = if names > 0.0 {
+                names + side.min(NAME_EDGE_GAP)
+            } else {
+                side
+            };
             gscore_layout::LayoutOptions {
                 page_width: width.max(20.0),
-                margin_left: side,
+                margin_left: left,
                 margin_right: side,
                 margin_top: if practice {
                     PRACTICE_SCORE_MARGIN_Y
@@ -304,9 +318,7 @@ impl GuitarScoreApp {
             single_line: score_view.single_line(),
             ..options
         };
-        // The tracks, their staves and empty staves as the chosen view has them. Empty
-        // staves may be left out, but never the cursor's: it must stay editable.
-        let score = tab.score.resolve(document.song(), tab.track, true);
+        // Empty staves may be left out, but never the cursor's: it must stay editable.
         let options = gscore_layout::LayoutOptions {
             empty_staves: if score
                 .hide_empty_staves

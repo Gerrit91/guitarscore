@@ -1,7 +1,7 @@
 # M21: Pages, multi-track scores and print
 
 **Status:** about 80 % (checked in the code 2026-12-15). Pages, page setup, breaks,
-multi-track systems with editing across staves, score views and PDF export are done; three
+multi-track systems with editing across staves, score views and PDF export are done; two
 items are open, all kept by the maintainer (2026-12-15).
 
 ## What is missing
@@ -10,8 +10,6 @@ Most important first.
 
 - [ ] **Native printing** with `craft-print` (CUPS, the Windows spooler) from the PDF we
       already write, instead of printing from a PDF viewer.
-- [ ] **A bracket joining all tracks of a system,** as band scores and Guitar Pro draw it
-      (each track has its own brace or bracket already).
 - [ ] **A single track taller than a page** is split over pages, as systems of several
       tracks are since 2026-11-15 (`score/split.rs`).
 
@@ -20,6 +18,8 @@ Most important first.
 - [x] Multi-track line breaks stay on their bars when bars are inserted, deleted or moved,
       and are merged bar by bar (2026-12-23).
 - [x] Bars per line with several tracks: the smallest limit any shown track has
+      (maintainer, 2026-12-23).
+- [x] One bracket joins all tracks of a system, a two-staff track's brace left of it
       (maintainer, 2026-12-23).
 - [x] The shown tracks (one, all or a score view) are remembered for each file, with the
       cursor and the selection (2026-12-23).

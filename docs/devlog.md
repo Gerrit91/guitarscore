@@ -12041,3 +12041,11 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
 - With several tracks shown, a line holds at most the smallest bars-per-line limit any of
   them has (maintainer's choice); before, the limits were ignored. The vertical screen view
   still fills the window's width. Added a layout test.
+
+## 2026-12-23 — One bracket around all tracks of a system
+
+- With several tracks shown, one thick bracket joins all their staves, as in printed
+  scores, in place of one around each track's notation and tab. A piano's brace stands
+  left of it. A single row left in a system has none. (Guitar Pro draws only the thin line.)
+- The vertical screen view leaves room for the track names, which touched its edge.
+  Regenerated two golden pictures, added layout tests and a snapshot.

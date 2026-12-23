@@ -21,10 +21,13 @@ use std::sync::Arc;
 
 use gscore_model::{Song, StaffIndex, SystemBreak, TrackIndex, TrackView};
 
-use self::draw::{Drawn, Group, GroupJoin, System, draw_barline_links, draw_group, draw_part};
+pub use self::draw::name_room;
+use self::draw::{
+    Drawn, Group, GroupJoin, System, draw_barline_links, draw_group, draw_part, draw_system_join,
+};
 use self::part::Part;
 use self::split::split_system;
-use crate::draw::{ColorToken, DrawOp, Point, Rect};
+use crate::draw::{Point, Rect};
 use crate::marks::{self, Rows};
 use crate::measure::{MeasureLayout, RestRun};
 use crate::options::EmptyStaves;
@@ -487,7 +490,8 @@ pub(crate) fn layout_with(
         for range in pieces.get(index).cloned().unwrap_or_default() {
             let mut y = placement.tops.get(block).copied().unwrap_or(bottom);
             block = block.saturating_add(1);
-            let mut system_top = None;
+            // Where the line joining the staves of all tracks starts and ends.
+            let mut joined: Option<(f32, f32)> = None;
             // Where the track being drawn (its first staff) starts in this system, to join and
             // name its staves as a group.
             let mut group_top: Option<f32> = None;
@@ -499,6 +503,19 @@ pub(crate) fn layout_with(
                     .copied()
                     .unwrap_or(true)
             });
+            // Several tracks take one bracket around them all, unless a single row is left.
+            let system_rows: usize = range
+                .clone()
+                .filter(|&part_index| {
+                    !matches!(
+                        rooms.get(index).and_then(|rooms| rooms.get(part_index)),
+                        Some(None)
+                    )
+                })
+                .filter_map(|part_index| parts.get(part_index))
+                .map(Part::row_count)
+                .sum();
+            let system_bracket = multi && system_rows > 1;
             for (part_index, (part, drawn)) in parts
                 .iter()
                 .zip(&mut drawn)
@@ -523,7 +540,6 @@ pub(crate) fn layout_with(
                     continue;
                 };
                 let top = y + above;
-                system_top.get_or_insert(top);
                 let system = System {
                     index,
                     plan_measures: plan.measures.clone(),
@@ -556,7 +572,7 @@ pub(crate) fn layout_with(
                     continue;
                 }
                 let group_top = group_top.take().unwrap_or(top);
-                draw_group(
+                let (group_top, group_bottom) = draw_group(
                     part,
                     Group {
                         top: group_top,
@@ -569,6 +585,7 @@ pub(crate) fn layout_with(
                         } else {
                             GroupJoin::None
                         },
+                        system_bracket,
                     },
                     plan.measures.clone(),
                     named,
@@ -576,16 +593,11 @@ pub(crate) fn layout_with(
                     fonts,
                     &mut ops,
                 );
+                joined = Some((joined.map_or(group_top, |(top, _)| top), group_bottom));
             }
             // One line joins the staves of all tracks at the system's (or piece's) start.
-            if multi && let Some(system_top) = system_top {
-                let thin = fonts.music.engraving().thin_barline_thickness;
-                ops.push(DrawOp::Line {
-                    from: Point::new(left + thin / 2.0, system_top),
-                    to: Point::new(left + thin / 2.0, bottom),
-                    thickness: thin,
-                    color: ColorToken::Barline,
-                });
+            if multi && let Some(joined) = joined {
+                draw_system_join(joined, system_bracket, left, fonts, &mut ops);
             }
         }
         let line_width: f32 = plan
