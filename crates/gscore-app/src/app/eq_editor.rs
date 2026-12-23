@@ -1,8 +1,9 @@
 //! The 4-band EQ block's editor: its frequency response with a handle per band and cut,
 //! and its knobs in columns from the low cut through the bands to the high cut.
 
+use super::spectrum::Spectrum;
+use super::spectrum_plot::{self as plot, frequency_at, share_frequency, x_of};
 use egui::{Align2, Color32, FontId, Pos2, Rect, RichText, Sense, Stroke, pos2, vec2};
-use gscore_audio::{SPECTRUM_BANDS, SPECTRUM_FLOOR_DB, SPECTRUM_TOP_DB};
 use gscore_guitar::{BandShape, knob_ranges};
 
 use crate::app::string_sound::{CELL, round_knob};
@@ -10,15 +11,12 @@ use crate::app::style;
 use crate::chain_settings::{BandShapeSetting, BlockSetting};
 use gscore_sound_state::labels as knobs;
 
-/// The drawn range of the EQ's curve: 20 Hz to 20 kHz across, ±18 dB up and down.
-const EQ_LOW_HZ: f32 = 20.0;
-const EQ_HIGH_HZ: f32 = 20_000.0;
 const EQ_DB: f32 = 18.0;
 /// The curve's height and how many points draw it.
 const EQ_CURVE_HEIGHT: f32 = 172.0;
 const EQ_CURVE_STEPS: usize = 240;
 /// The radius of a handle's dot and the reach of the mouse around it.
-const EQ_HANDLE: f32 = 4.5;
+const EQ_HANDLE: f32 = 7.5;
 const EQ_HANDLE_HIT: f32 = 9.0;
 /// The rate the curve is drawn at (the filters are the same at 44.1 and 48 kHz; this is
 /// the range GuitarScore's output uses).
@@ -39,29 +37,6 @@ fn band_color(band: usize) -> Color32 {
     BAND_COLORS.get(band).copied().unwrap_or(CUT_COLOR)
 }
 
-/// How far `frequency` sits across the curve: 0 at 20 Hz, 1 at 20 kHz (log scale).
-fn frequency_share(frequency: f32) -> f32 {
-    (frequency.clamp(EQ_LOW_HZ, EQ_HIGH_HZ) / EQ_LOW_HZ).ln() / (EQ_HIGH_HZ / EQ_LOW_HZ).ln()
-}
-
-/// The frequency at `share` of the way across the curve.
-fn share_frequency(share: f32) -> f32 {
-    EQ_LOW_HZ * (EQ_HIGH_HZ / EQ_LOW_HZ).powf(share.clamp(0.0, 1.0))
-}
-
-/// Where `frequency` sits across the curve.
-fn x_of(frequency: f32, rect: Rect) -> f32 {
-    rect.left() + rect.width() * frequency_share(frequency)
-}
-
-/// The frequency under `x` on the curve.
-fn frequency_at(x: f32, rect: Rect) -> f32 {
-    if rect.width() <= 0.0 {
-        return EQ_LOW_HZ;
-    }
-    share_frequency((x - rect.left()) / rect.width())
-}
-
 /// Where `gain_db` sits up or down the curve.
 fn y_of(gain_db: f32, rect: Rect) -> f32 {
     rect.center().y - (gain_db / EQ_DB).clamp(-1.0, 1.0) * rect.height() / 2.0
@@ -73,51 +48,6 @@ fn gain_at_y(y: f32, rect: Rect) -> f32 {
         return 0.0;
     }
     ((rect.center().y - y) / (rect.height() / 2.0) * EQ_DB).clamp(-EQ_DB, EQ_DB)
-}
-
-/// Where `level_db` (dBFS) sits up the curve: the live spectrum has its own scale behind
-/// the EQ's ±18 dB grid (0 dBFS at the top, the analyser's floor at the bottom), as the
-/// analysers on console EQs do.
-fn spectrum_y(level_db: f32, rect: Rect) -> f32 {
-    let span = SPECTRUM_TOP_DB - SPECTRUM_FLOOR_DB;
-    if span.abs() <= f32::EPSILON {
-        return rect.bottom();
-    }
-    let share = ((SPECTRUM_TOP_DB - level_db.clamp(SPECTRUM_FLOOR_DB, SPECTRUM_TOP_DB)) / span)
-        .clamp(0.0, 1.0);
-    rect.top() + rect.height() * share
-}
-
-/// The live spectrum drawn across `rect` behind the curve: a bar per band and their
-/// outline, from full scale to the analyser's floor.
-fn draw_spectrum(
-    painter: &egui::Painter,
-    rect: Rect,
-    bands: &[f32; SPECTRUM_BANDS],
-    tokens: &style::Tokens,
-) {
-    // Nothing playing: keep the curve clean rather than draw a baseline along the box.
-    if bands.iter().all(|level| *level <= SPECTRUM_FLOOR_DB + 0.5) {
-        return;
-    }
-    let bar_width = rect.width() / SPECTRUM_BANDS.max(1) as f32;
-    let mut tops = Vec::with_capacity(SPECTRUM_BANDS);
-    for (band, &level) in bands.iter().enumerate() {
-        let x = rect.left() + band as f32 * bar_width;
-        let top = spectrum_y(level, rect);
-        tops.push(pos2(x + 0.5 * bar_width, top));
-        let bar = Rect::from_min_max(
-            pos2(x + 0.5, top),
-            pos2(x + bar_width - 0.5, rect.bottom() - 1.0),
-        );
-        if bar.height() > 0.5 {
-            painter.rect_filled(bar, 1.0, tokens.accent.gamma_multiply(0.16));
-        }
-    }
-    painter.add(egui::Shape::line(
-        tops,
-        Stroke::new(1.0, tokens.accent.gamma_multiply(0.55)),
-    ));
 }
 
 /// A frequency as the handles show it.
@@ -303,11 +233,7 @@ fn cut_handle(ui: &mut egui::Ui, rect: Rect, value: &mut f32, reset: f32, label:
 /// band's own curve faint behind it, the 0 dB line, and a handle per band and cut. When the
 /// live spectrum is there it is drawn first, so it shows what the curve acts on. Returns
 /// whether a knob moved.
-fn eq_curve(
-    ui: &mut egui::Ui,
-    block: &mut BlockSetting,
-    spectrum: Option<&[f32; SPECTRUM_BANDS]>,
-) -> bool {
+fn eq_curve(ui: &mut egui::Ui, block: &mut BlockSetting, spectrum: Option<&Spectrum>) -> bool {
     let tokens = style::tokens(ui);
     let width = ui.available_width().max(CELL.x);
     let (rect, response) = ui.allocate_exact_size(vec2(width, EQ_CURVE_HEIGHT), Sense::hover());
@@ -322,6 +248,8 @@ fn eq_curve(
              it move.",
         );
     }
+    let painter = ui.painter_at(rect);
+    let rect = plot::grid(&painter, rect, true);
     let defaults = gscore_guitar::EqKnobs::default();
     let mut changed = false;
     // The handles sit where the knobs have them now; drawing follows, so a drag shows its
@@ -357,62 +285,23 @@ fn eq_curve(
     );
 
     let response = gscore_guitar::EqResponse::new(EQ_RATE, eq_values(block));
-    let painter = ui.painter_at(rect);
-    painter.rect_filled(rect, 3.0, tokens.control.gamma_multiply(0.45));
-    // The live spectrum behind the grid and curve: the signal reaching this EQ, so the
-    // curve is seen shaping it.
-    if let Some(bands) = spectrum {
-        draw_spectrum(&painter, rect, bands, tokens);
-    }
-    // The grid: a line per labeled decade and every 6 dB.
-    for hz in [
-        20.0, 50.0, 100.0, 200.0, 500.0, 1_000.0, 2_000.0, 5_000.0, 10_000.0, 20_000.0,
-    ] {
-        let x = x_of(hz, rect);
-        painter.line_segment(
-            [pos2(x, rect.top()), pos2(x, rect.bottom())],
-            Stroke::new(1.0, tokens.line.gamma_multiply(0.7)),
-        );
-    }
-    for db in [-18.0, -12.0, -6.0, 6.0, 12.0, 18.0] {
-        let y = y_of(db, rect);
-        painter.line_segment(
-            [pos2(rect.left(), y), pos2(rect.right(), y)],
-            Stroke::new(1.0, tokens.line.gamma_multiply(0.7)),
-        );
-    }
     let zero = y_of(0.0, rect);
-    painter.line_segment(
-        [pos2(rect.left(), zero), pos2(rect.right(), zero)],
-        Stroke::new(1.0, tokens.text_weak.gamma_multiply(0.6)),
-    );
-    for (hz, text) in [(100.0, "100"), (1_000.0, "1k"), (10_000.0, "10k")] {
-        painter.text(
-            pos2(x_of(hz, rect) + 3.0, rect.bottom() - 3.0),
-            Align2::LEFT_BOTTOM,
-            text,
-            FontId::proportional(8.0),
-            tokens.text_weak,
-        );
+    for (db, label) in [
+        (18.0, "+18"),
+        (12.0, "+12"),
+        (6.0, "+6"),
+        (0.0, "0"),
+        (-6.0, "−6"),
+        (-12.0, "−12"),
+        (-18.0, "−18"),
+    ] {
+        plot::tick(&painter, rect, y_of(db, rect), label);
     }
-    for (db, text) in [(18.0, "+18"), (0.0, "0"), (-18.0, "−18")] {
-        let (y, anchor) = if db > 0.0 {
-            (rect.top() + 1.0, Align2::LEFT_TOP)
-        } else if db < 0.0 {
-            (rect.bottom() - 1.0, Align2::LEFT_BOTTOM)
-        } else {
-            (y_of(db, rect), Align2::LEFT_CENTER)
-        };
-        painter.text(
-            pos2(rect.left() + 3.0, y),
-            anchor,
-            text,
-            FontId::proportional(8.0),
-            tokens.text_weak,
-        );
+    if let Some(bands) = spectrum {
+        plot::trace(&painter, rect, bands, 0.44);
     }
     // Each band's own curve faint behind the sum, then both cuts, then the sum itself.
-    let draw = |gain_db: &dyn Fn(f32) -> f32, color: Color32, thickness: f32| {
+    let draw = |gain_db: &dyn Fn(f32) -> f32, color: Color32, thickness: f32, shade: bool| {
         let points: Vec<Pos2> = (0..=EQ_CURVE_STEPS)
             .map(|step| {
                 let share = step as f32 / EQ_CURVE_STEPS as f32;
@@ -420,26 +309,37 @@ fn eq_curve(
                 pos2(rect.left() + share * rect.width(), y_of(gain_db(hz), rect))
             })
             .collect();
+        if shade {
+            plot::fill(&painter, &points, zero, color.gamma_multiply(0.32), false);
+        }
         painter.add(egui::Shape::line(points, Stroke::new(thickness, color)));
     };
     for band in 0..gscore_guitar::BANDS {
         draw(
             &|hz| response.band_db(band, hz),
-            band_color(band).gamma_multiply(0.55),
+            band_color(band).gamma_multiply(0.85),
             1.0,
+            true,
         );
     }
     draw(
         &|hz| response.low_cut_db(hz),
-        CUT_COLOR.gamma_multiply(0.4),
+        CUT_COLOR.gamma_multiply(0.45),
         1.0,
+        true,
     );
     draw(
         &|hz| response.high_cut_db(hz),
-        CUT_COLOR.gamma_multiply(0.4),
+        CUT_COLOR.gamma_multiply(0.45),
         1.0,
+        true,
     );
-    draw(&|hz| response.total_db(hz), tokens.text, 1.6);
+    draw(
+        &|hz| response.total_db(hz),
+        tokens.text.gamma_multiply(0.88),
+        1.8,
+        false,
+    );
     // The handles last, where the knobs now put them.
     for band in 0..gscore_guitar::BANDS {
         let (Some(freq), Some(gain)) = (
@@ -449,8 +349,17 @@ fn eq_curve(
             continue;
         };
         let at = pos2(x_of(freq, rect), y_of(gain, rect));
-        painter.circle_filled(at, EQ_HANDLE, band_color(band));
-        painter.circle_stroke(at, EQ_HANDLE, Stroke::new(1.5, tokens.panel));
+        let color = band_color(band);
+        painter.circle_filled(at, EQ_HANDLE + 4.0, color.gamma_multiply(0.2));
+        painter.circle_filled(at, EQ_HANDLE, color);
+        painter.circle_stroke(at, EQ_HANDLE, Stroke::new(1.5, plot::INK));
+        painter.text(
+            at,
+            Align2::CENTER_CENTER,
+            (band + 1).to_string(),
+            FontId::proportional(10.0),
+            plot::INK,
+        );
     }
     for value in [block.low_cut, block.high_cut] {
         let at = pos2(x_of(value, rect), zero);
@@ -458,6 +367,38 @@ fn eq_curve(
         painter.circle_stroke(at, EQ_HANDLE - 1.0, Stroke::new(1.5, tokens.panel));
     }
     changed
+}
+
+/// The full window snapshots are silent. Exercise the live layers without an audio device.
+#[test]
+fn live_spectrum_and_eq_overlay() {
+    let _gpu = crate::test_support::lock_gpu();
+    let mut block = BlockSetting::of(crate::chain_settings::BlockChoice::Eq);
+    block.eq_band_gain = [2.0, 7.0, -5.0, 3.0];
+    let bands = std::array::from_fn(|i| {
+        let x = i as f32;
+        -26.0 - (x - 20.0).abs() * 1.1 + (x * 0.6).sin() * 9.0 + (x * 1.85).cos() * 6.0
+    });
+    let mut spectrum = Spectrum::default();
+    let source = Some((0, None, 1));
+    spectrum.update(source, bands.map(|db| db * 0.8 + 4.0), 0.0);
+    spectrum.update(source, bands, 0.5);
+    let mut harness = egui_kittest::Harness::builder()
+        .with_size(vec2(716.0, 392.0))
+        .wgpu()
+        .build_ui(|ui| {
+            style::install(ui.ctx());
+            eq_curve(ui, &mut block, Some(&spectrum));
+            super::amp_knobs::spectrum_graph(ui, &spectrum, true);
+        });
+    harness.run();
+    harness.hover_at(pos2(300.0, 280.0));
+    harness.run();
+    // Match the tolerance of the full EQ window for anti-aliasing across GPUs.
+    harness.snapshot_options(
+        "live_spectrum_and_eq",
+        &egui_kittest::SnapshotOptions::new().threshold(2.0),
+    );
 }
 
 /// One titled column of the EQ's knobs, tinted in its band's color.
@@ -489,7 +430,7 @@ fn eq_column<R>(
 pub(super) fn eq_knobs(
     ui: &mut egui::Ui,
     block: &mut BlockSetting,
-    spectrum: Option<&[f32; SPECTRUM_BANDS]>,
+    spectrum: Option<&Spectrum>,
 ) -> bool {
     let mut changed = eq_curve(ui, block, spectrum);
     ui.add_space(4.0);

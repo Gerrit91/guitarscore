@@ -236,6 +236,10 @@ synthesis)", on by default). Every other instrument, and the drums, stay on the 
   response from a WAV file). A Gate goes first, before a Drive or the Amp, to close the
   pauses on a hissy high-gain sound. "Save
   tone" and "Save as…" keep the sound under a name for other tracks and songs.
+  Click an effect to show its controls. Clicking the highlighted effect opens
+  the replacement list, including just after adding it.
+  Dismiss the list to keep the current settings. Right-click for actions such
+  as bypass, remove and copy. Drag an effect to move it.
 - **Input trim and meters.** Under the chain's board, the "Input trim" knob sets how hard
   the first block is fed (−24 to +24 dB, starting at −6 dB so the strings do not pin it)
   and the small meter beside it shows that level before the chain (after the trim), left

@@ -485,10 +485,13 @@ fn the_undo_keys_work_in_the_sound_chain_window() {
             .is_some()
     };
     assert!(reverb(&harness));
-    // A click on the block first, so the window has the pointer's last click.
+    // Adding the effect selected it. Its next click must open the picker.
     harness
         .get_by_label(&format!("Block {first}: Reverb"))
         .click();
+    harness.run();
+    harness.get_by_label("Replace Reverb with");
+    harness.key_press(egui::Key::Escape);
     harness.run();
     undo(&mut harness);
     harness.run();
@@ -702,6 +705,49 @@ fn context_click(harness: &mut Harness<'static, GuitarScoreApp>, label: &str) {
         });
     }
     harness.run();
+}
+
+#[test]
+fn clicking_the_selected_effect_offers_replacements_and_right_click_keeps_its_actions() {
+    let mut harness = app_with("basic/note_lengths.gp");
+    open_sound_chain(&mut harness);
+    let amp = "Block 1: Amp";
+    harness.get_by_label("Block 2: Cab").click();
+    harness.run();
+    harness.get_by_label(amp).click();
+    harness.run();
+    assert!(harness.query_by_label("Replace Amp with").is_none());
+    harness.get_by_label(amp).click();
+    harness.run();
+    harness.get_by_label("Replace Amp with");
+    harness.get_by_label("EQ");
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+    harness.get_by_label(amp);
+    harness.get_by_label(amp).click();
+    harness.run();
+    harness.get_by_label("EQ").click();
+    harness.run();
+    harness.get_by_label("Block 1: EQ");
+    // The replacement is already selected, so a single click opens its picker too.
+    harness.get_by_label("Block 1: EQ").click();
+    harness.run();
+    harness.get_by_label("Replace EQ with");
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+    undo(&mut harness);
+    harness.run();
+    harness.get_by_label(amp);
+    context_click(&mut harness, amp);
+    harness.get_by_label("Copy block");
+    harness.get_by_label("Bypass").click();
+    harness.run();
+    assert!(harness.query_all_by_label("Copy block").next().is_none());
+    context_click(&mut harness, amp);
+    harness.get_by_label("Hear it again").click();
+    harness.run();
+    context_click(&mut harness, amp);
+    harness.get_by_label("Bypass");
 }
 
 #[test]

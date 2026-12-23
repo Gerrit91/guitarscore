@@ -12120,3 +12120,20 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
   one core, as it runs while the song may be playing.
 - Songs with a plugin on a track are rendered by one engine as before: the mixer lines the
   tracks up by each plugin's latency, which only the engine running it knows.
+
+## 2026-12-23 — Sound chain spectrum and EQ
+
+- The EQ, Spectrum and compressor share a shaded live trace. Hover over the
+  Spectrum or compressor plot to read a band's centre frequency and level in dBFS.
+- The EQ shows numbered handles and shades each band's contribution to the white
+  response curve. A synthetic signal exercises both displays in a headless snapshot.
+- Frequency bars show each band's level in dBFS. The translucent fill and blue
+  trace share one curved edge. Peaks hold for 1.5 s then fall at 24 dB/s.
+  The EQ labels gain and signal level separately. Changing the probe resets
+  the held peaks.
+
+## 2026-12-23 — Effect block menu
+
+- Click an effect on a track or master board to select it. Clicking the highlighted
+  effect opens the picker, even immediately after adding or replacing it.
+  Right-click keeps the existing actions.
