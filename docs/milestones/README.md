@@ -60,5 +60,7 @@ table was `AGENTS.md` section 9 until 2026-12-18.
 | M28 Real audio input | ~90 % (hardware checks left) | `m28-audio-input.md` |
 | M29 Diff and merge tabs in version control | ~95 % (steps 1–3 built, in `main` since 2026-12-17; the maintainer's look and a Guitar Pro 7 check left) | `m29-tab-diff.md` |
 | M30 Sound automation (numbered after it was built) | ~90 % | `m30-sound-automation.md` |
+| M31 Refactoring and testing | 0 % (planned) | `m31-refactoring-and-testing.md` |
+| M32 External sends and returns | 0 % (design drafted) | `m32-external-sends-and-returns.md` |
 
 Ideas without a milestone: `docs/milestones/backlog.md`.
