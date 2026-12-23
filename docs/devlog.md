@@ -11980,3 +11980,10 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
 - Release checks measured 375.296 ms per second for the whole engine (500 ms
   budget) and 42.852 ms for monitoring. The modelled-strings test in
   `cargo xtask bench` still missed its 250 ms budget at 299.564 ms.
+
+## 2026-12-23 — Track performers and sound change badges
+
+- Added **Played by** in Rename track, saved in the track state and shown
+  dimmed beside the name. Checked combined undo, reordering and GP7 reopen.
+- Gave sound changes a separate row and clickable waveform badge. Checked
+  the offscreen panel, grid and dialog and a beat with text and a switch.

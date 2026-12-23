@@ -16,6 +16,7 @@ const SYMBOL: f32 = 14.0;
 #[derive(Debug, Clone)]
 struct ChipTrack {
     name: String,
+    performer: String,
     color: Color32,
     symbol: gscore_model::InstrumentSymbol,
 }
@@ -69,10 +70,11 @@ fn track_row(ui: &mut egui::Ui, track: &ChipTrack, shown: bool) -> egui::Respons
         Pos2::new(name_left, rect.top()),
         Pos2::new(rect.right() - 8.0, rect.bottom()),
     );
-    ui.painter().with_clip_rect(room).text(
-        Pos2::new(room.left(), rect.center().y),
-        Align2::LEFT_CENTER,
+    crate::app::track_label::paint(
+        ui,
+        room,
         &track.name,
+        &track.performer,
         FontId::proportional(14.0),
         ink,
     );
@@ -163,12 +165,14 @@ impl GuitarScoreApp {
             return;
         };
         let song = tab.document.song();
+        let sound = tab.sound();
         let tracks: Vec<ChipTrack> = song
             .tracks()
             .map(|track| {
                 let (red, green, blue) = track.color().parts();
                 ChipTrack {
                     name: track.name().to_owned(),
+                    performer: sound.performer(track.index().get()).to_owned(),
                     color: Color32::from_rgb(red, green, blue),
                     symbol: crate::app::instrument::derived(
                         &track,
@@ -182,6 +186,7 @@ impl GuitarScoreApp {
         };
         let Some(ChipTrack {
             name,
+            performer,
             color,
             symbol,
         }) = tracks.get(shown).cloned()
@@ -210,10 +215,11 @@ impl GuitarScoreApp {
             Pos2::new(name_left, rect.top()),
             Pos2::new(arrow_x - 8.0, rect.bottom()),
         );
-        painter.with_clip_rect(text_room).text(
-            Pos2::new(text_room.left(), rect.center().y),
-            Align2::LEFT_CENTER,
+        crate::app::track_label::paint(
+            ui,
+            text_room,
             &name,
+            &performer,
             FontId::proportional(13.0),
             tokens.text,
         );

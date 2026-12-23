@@ -222,6 +222,10 @@ between release amounts and other marks. Beat text uses at most two rows.
     point editor still requires increasing positions.
     Since 2026-12-23 the score menu adds sound automation at a beat on a track
     with at least two sounds. Positions use thousandths of the written bar.
+    Sound changes have their own row above beat text. Dense changes can leave
+    room for just the waveform. Open the badge for the full list of names.
+    The optional performer (2026-12-23) is GuitarScore metadata. Other editors
+    see the original track names.
     A copied voice in one bar is limited to 4,096 beats and 2 MiB of journal data
     before and after compression. The GP7 instrument name is shown but not editable; the program list
     has no search field and a per-track SoundFont bank beyond the program is not stored.

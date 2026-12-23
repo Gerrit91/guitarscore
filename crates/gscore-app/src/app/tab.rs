@@ -50,6 +50,12 @@ pub(super) struct SongSound {
     pub(super) buses: Buses,
 }
 
+impl SongSound {
+    pub(super) fn performer(&self, track: usize) -> &str {
+        self.tracks.get(track).map_or("", |state| &state.performer)
+    }
+}
+
 /// A tab's sound state, with the revision it was read at and whether it is a diff's old
 /// song's (see `Tab::sound_song`).
 type SoundCache = ((u64, u8), Rc<SongSound>);

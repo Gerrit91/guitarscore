@@ -185,6 +185,15 @@ builds for the desktop and the browser.
   `editing` turns keys into actions before any widget sees them; drawing is wrapped in
   `catch_unwind`, so a bug shows a notice instead of closing the window.
 
+## Track performers and sound changes (2026-12-23)
+
+The optional performer belongs to the track in GuitarScore's existing song
+block. Keeping it outside individual sound settings lets the player switch
+tones or reorder sounds without changing the assignment. The app groups
+`SetTrackSound` with name edits for undo. The layout crate only sees score
+names. It places each sound change on the measure's beat columns and uses
+the badge rectangle for both drawing and hit testing.
+
 ## The command-line tool (`gscore-cli`)
 
 `info`, `dump` (ASCII tab), `render` (SVG or PDF), `midi`, `play`, `ports`, `convert`,

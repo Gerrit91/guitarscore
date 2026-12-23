@@ -274,6 +274,28 @@ impl Column {
 }
 
 impl MeasureLayout {
+    /// Locate a switch stored in thousandths of a bar on the actual beat columns.
+    pub(crate) fn switch_x(&self, xs: &[f32], position: f32, right: f32) -> Option<f32> {
+        let duration = as_f64(self.end);
+        let target = f64::from(position) * duration;
+        let next = self
+            .columns
+            .partition_point(|c| as_f64(c.onset) < target - duration * 0.00051);
+        let end = self.columns.get(next).map_or(duration, |c| as_f64(c.onset));
+        let x = xs.get(next).copied().unwrap_or(right);
+        let Some(prev) = next.checked_sub(1) else {
+            return Some(x);
+        };
+        let start = as_f64(self.columns.get(prev)?.onset);
+        if end <= start || end - target <= duration * 0.00051 {
+            return Some(x);
+        }
+        let left = *xs.get(prev)?;
+        #[allow(clippy::cast_possible_truncation)]
+        let share = ((target - start) / (end - start)).clamp(0.0, 1.0) as f32;
+        Some(left + share * (x - left))
+    }
+
     /// The measure it lays out.
     pub(crate) fn index(&self) -> MeasureIndex {
         self.index

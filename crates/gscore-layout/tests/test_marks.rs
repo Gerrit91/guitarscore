@@ -318,10 +318,32 @@ fn a_sound_switch_tempo_and_section_on_one_bar_do_not_collide() {
             SoundSwitch::new(0.0, 1, None),
         )
         .unwrap();
+    let _ = song.set_beat_text(at(1, 0), "Let ring").unwrap();
     let marked = layout(&song);
     let texts = texts(&marked);
     let find = |name: &str| texts.iter().find(|t| t.0 == name).expect(name).3;
     let (sound, tempo, section) = (find("Distortion"), find("= 104"), find("Pre-Chorus"));
+    let badge = marked
+        .ops
+        .iter()
+        .find_map(|op| match op {
+            DrawOp::Rect {
+                rect,
+                color: ColorToken::SoundChange,
+            } => Some(rect),
+            _ => None,
+        })
+        .unwrap();
+    assert!(badge.origin.y < sound && sound < badge.origin.y + badge.height);
+    assert!(badge.origin.y + badge.height < find("Let ring") - 1.0);
+    assert_eq!(
+        marked.mark_at(badge.origin),
+        Some(gscore_layout::ScoreMarkKind::SoundSwitch {
+            track: TrackIndex::new(0),
+            measure: MeasureIndex::new(1),
+            position: 0,
+        })
+    );
     // Rows from the staff up: the sound, the tempo, the section; at least a text's
     // height apart.
     assert!(sound - tempo >= 1.3, "sound {sound}, tempo {tempo}");

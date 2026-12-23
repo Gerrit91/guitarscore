@@ -119,6 +119,7 @@ mod title_bar;
 mod tone_picker;
 mod toolbar;
 mod track_engine;
+mod track_label;
 mod track_panel;
 mod transpose;
 mod tuner;

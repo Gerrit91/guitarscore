@@ -185,6 +185,9 @@ pub struct TrackState {
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TrackSound {
+    /// Optional performer for the whole track, independent of sound changes.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub performer: String,
     /// What plays it, when it is not the default for its preset.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub engine: Option<SoundEngine>,
@@ -273,6 +276,7 @@ impl SoundSettings {
     /// sounds).
     pub fn to_track_sound(&self) -> TrackSound {
         TrackSound {
+            performer: String::new(),
             engine: self.engine,
             midi_out: self.midi_out.clone(),
             instrument: self.instrument.clone(),
@@ -464,6 +468,9 @@ impl SoundEngine {
 }
 
 impl TrackSound {
+    /// Maximum length of the performer name in Unicode characters.
+    pub const MAX_PERFORMER_CHARS: usize = 80;
+
     /// One track's state, from the document (a payload that does not read counts as none,
     /// so a damaged file never stops a song from opening).
     pub fn of_song(song: &Song, track: usize) -> Self {
@@ -503,7 +510,7 @@ impl TrackSound {
 
     /// The state with its sounds in `order` (their old indices; one missing is dropped):
     /// what a sound moved or deleted leaves. The track's own settings that belong to no
-    /// sound (its transposition) stay.
+    /// sound (transposition and performer) stay.
     pub fn reordered(&self, order: &[usize]) -> TrackSound {
         let sounds: Vec<TrackSound> = order
             .iter()
@@ -550,6 +557,12 @@ impl TrackSound {
     /// A copy with values the rest of the program can rely on (a broken file may hold
     /// anything).
     fn sanitized(mut self) -> Self {
+        self.performer = self
+            .performer
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(Self::MAX_PERFORMER_CHARS)
+            .collect();
         self.comp_send = self.comp_send.min(127);
         self.midi_out = self.midi_out.map(MidiOutRoute::sanitized);
         self.transpose = self
@@ -1138,6 +1151,9 @@ fn push_sound_settings_lines(prefix: &str, sound: &SoundSettings, lines: &mut Ve
 }
 
 fn push_track_sound_lines(prefix: &str, sound: &TrackSound, lines: &mut Vec<String>) {
+    if !sound.performer.is_empty() {
+        lines.push(format!("{prefix} played by = {}", sound.performer));
+    }
     let engine = sound.engine.unwrap_or(SoundEngine::SoundFont);
     lines.push(format!("{prefix} engine = {}", engine.label()));
     if let Some(route) = &sound.midi_out {
@@ -2187,12 +2203,13 @@ mod tests {
     }
 
     #[test]
-    fn a_second_sounds_sends_survive_a_gp7_save_and_reopen() {
+    fn performer_and_a_second_sounds_sends_survive_a_gp7_save_and_reopen() {
         let mut lead = tone();
         let mut sends = BlockSetting::of(BlockChoice::Sends);
         sends.sends = [Some(32), None, Some(0)];
         lead.chain.blocks[1] = sends;
         let mut state = readable_state();
+        state.tracks[0].sound.performer = "Dénis".into();
         state.tracks[0].sound.set_sound(
             1,
             &TrackSound {
@@ -2211,6 +2228,8 @@ mod tests {
             .song;
         let back = SongState::of_song(&saved).unwrap().unwrap();
         let sounds = &back.track(0).unwrap().sound;
+        assert_eq!(sounds.performer, "Dénis");
+        assert_eq!(sounds.reordered(&[1, 0]).performer, "Dénis");
         assert_eq!(sounds.sound(1).unwrap().tone, Some(lead));
         assert_eq!(sounds.sound(0), state.tracks[0].sound.sound(0));
     }

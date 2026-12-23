@@ -36,6 +36,7 @@ enum Kind {
 struct Row {
     kind: Kind,
     name: String,
+    performer: String,
     color: Color32,
     /// 0-127.
     volume: u8,
@@ -76,6 +77,7 @@ impl GuitarScoreApp {
             return;
         };
         let song = tab.document.song();
+        let sound = tab.sound();
         let tokens = style::tokens(ui);
         let mut rows: Vec<Row> = song
             .tracks()
@@ -87,6 +89,7 @@ impl GuitarScoreApp {
                 Row {
                     kind: Kind::Track(track.index().get()),
                     name: track.name().to_owned(),
+                    performer: sound.performer(track.index().get()).to_owned(),
                     color: Color32::from_rgb(red, green, blue),
                     volume,
                     level: db_text(volume, TRACK_UNITY),
@@ -99,6 +102,7 @@ impl GuitarScoreApp {
         rows.push(Row {
             kind: Kind::Click,
             name: "Click".to_owned(),
+            performer: String::new(),
             color: tokens.text_weak,
             volume: click,
             level: format!("{:.0} %", click_volume(click) * 100.0),
@@ -109,6 +113,7 @@ impl GuitarScoreApp {
         rows.push(Row {
             kind: Kind::Master,
             name: "Master".to_owned(),
+            performer: String::new(),
             color: tokens.text,
             volume: master,
             level: db_text(master, MASTER_UNITY),
@@ -194,13 +199,7 @@ fn mix_row(ui: &mut egui::Ui, row: &Row) -> Asked {
     } else {
         FontId::proportional(14.0)
     };
-    ui.painter().with_clip_rect(name).text(
-        Pos2::new(name.left(), rect.center().y),
-        Align2::LEFT_CENTER,
-        &row.name,
-        font,
-        tokens.text,
-    );
+    crate::app::track_label::paint(ui, name, &row.name, &row.performer, font, tokens.text);
     // Mute and solo at the right end, a finger's size each; a row without them keeps
     // their room, so every slider is as long.
     let solo = Rect::from_min_size(

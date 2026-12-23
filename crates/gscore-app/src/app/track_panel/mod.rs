@@ -549,6 +549,8 @@ impl GuitarScoreApp {
         let Some(tab) = self.tabs.get_mut(self.active) else {
             return;
         };
+        let sound = tab.sound();
+        let performer = sound.performer(index);
         let state = &mut tab.track_panel;
         let mut rename_requested = false;
         egui::Frame::new()
@@ -653,8 +655,13 @@ impl GuitarScoreApp {
                         // The rename button takes its place at the right first, so a long
                         // name is shortened to the room left instead of widening the panel.
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if icons::button(ui, Icon::Rename, "Rename track", "Rename this track")
-                                .clicked()
+                            if icons::button(
+                                ui,
+                                Icon::Rename,
+                                "Rename track",
+                                "Edit track names and performer",
+                            )
+                            .clicked()
                             {
                                 rename_requested = true;
                             }
@@ -680,6 +687,15 @@ impl GuitarScoreApp {
                                             "Edit track name",
                                         )
                                     });
+                                    if !performer.is_empty() {
+                                        ui.add(
+                                            egui::Label::new(
+                                                RichText::new(performer).heading().weak(),
+                                            )
+                                            .truncate(),
+                                        )
+                                        .on_hover_text(performer);
+                                    }
                                     if response.clicked() {
                                         state.name.clone_from(&snapshot.name);
                                         state.editing = true;
@@ -694,6 +710,7 @@ impl GuitarScoreApp {
             tab.renaming = Some(super::grid::RenameTrack {
                 track: index,
                 name: snapshot.name.clone(),
+                performer: performer.to_owned(),
                 short_name: tab
                     .document
                     .song()

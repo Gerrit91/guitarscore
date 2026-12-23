@@ -20,6 +20,7 @@ pub(super) const MEDIA_VIDEO_ID: usize = usize::MAX - 6;
 /// while the widgets run.
 pub(super) struct TrackRow {
     pub(super) name: String,
+    pub(super) performer: String,
     pub(super) color: TrackColor,
     pub(super) muted: bool,
     pub(super) soloed: bool,
@@ -52,7 +53,11 @@ pub(super) struct TrackRow {
 const EYE_SIZE: f32 = 14.0;
 
 /// A snapshot of the track rows; `shown` are the tracks the score's view shows.
-pub(super) fn track_rows(document: &Document, shown: &[usize]) -> Vec<TrackRow> {
+pub(super) fn track_rows(
+    document: &Document,
+    shown: &[usize],
+    sound: &crate::app::tab::SongSound,
+) -> Vec<TrackRow> {
     // A soloed track silences every track that is not soloed.
     let any_soloed = document.song().tracks().any(|track| track.is_soloed());
     document
@@ -60,6 +65,7 @@ pub(super) fn track_rows(document: &Document, shown: &[usize]) -> Vec<TrackRow> 
         .tracks()
         .map(|track| TrackRow {
             name: track.name().to_owned(),
+            performer: sound.performer(track.index().get()).to_owned(),
             color: track.color(),
             muted: track.is_muted(),
             soloed: track.is_soloed(),
@@ -617,10 +623,11 @@ fn track_header(
         pos2(swatch.right() + 28.0, rect.top()),
         pos2(eye.left() - 2.0, rect.bottom()),
     );
-    painter.with_clip_rect(name_rect).text(
-        pos2(name_rect.left(), rect.center().y),
-        Align2::LEFT_CENTER,
+    crate::app::track_label::paint(
+        ui,
+        name_rect,
         &row.name,
+        &row.performer,
         FontId::proportional(12.0),
         ink,
     );
@@ -789,7 +796,8 @@ fn track_header(
     activity.on_hover_text("Output activity (estimated from recent notes)");
     let mut tip = format!(
         "{} — {}\nDouble-click the name to rename",
-        row.description, row.name
+        row.description,
+        crate::app::track_label::full(&row.name, &row.performer)
     );
     if !view.song_heard
         && let Some(reason) = view.song_silence

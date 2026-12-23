@@ -564,6 +564,13 @@ pub(crate) fn compare_track_fields(old: &TrackSound, new: &TrackSound) -> Vec<Fi
             after: new.comp_send.to_string(),
         });
     }
+    if old.performer != new.performer {
+        fields.push(FieldChange {
+            what: "played by",
+            before: old.performer.clone(),
+            after: new.performer.clone(),
+        });
+    }
     if old.transpose != new.transpose {
         fields.push(FieldChange {
             what: "playback transpose",

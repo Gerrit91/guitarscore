@@ -2183,6 +2183,28 @@ fn song_drum_part(harness: &Harness<'static, GuitarScoreApp>, id: &str) -> Optio
 }
 
 #[test]
+fn performer_and_name_are_edited_and_undone_together() {
+    let mut harness = app_with(Some(testdata("basic/steel_guitar_dadgad.gp")));
+    harness.get_by_label("Rename track").click();
+    harness.run();
+    harness.get_by_label("Track name").click();
+    harness.get_by_label("Track name").type_text(" Lead");
+    harness.run();
+    harness.get_by_label("Played by").click();
+    harness.run();
+    harness.get_by_label("Played by").type_text("Denis");
+    harness.run();
+    harness.get_by_label("Rename").click();
+    harness.run();
+    assert_eq!(first_track(&harness).name(), "Steel Guitar Lead");
+    harness.get_by_label("Denis");
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+    harness.run();
+    assert_eq!(first_track(&harness).name(), "Steel Guitar");
+    assert!(harness.query_by_label("Denis").is_none());
+}
+
+#[test]
 fn the_track_panel_edits_the_shown_track() {
     let mut harness = app_with(Some(testdata("basic/steel_guitar_dadgad.gp")));
     // The panel is open by default and shows the first track (on PM synthesis).

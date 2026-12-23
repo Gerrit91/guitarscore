@@ -372,7 +372,7 @@ fn track_strip(
     labels(
         &mut strip,
         bottom,
-        &row.name,
+        (&row.name, &row.performer),
         &row.preset,
         Symbol::Instrument(row.instrument),
         Color32::from_rgb(red, green, blue),
@@ -535,7 +535,7 @@ fn media_strip(
     labels(
         &mut strip,
         bottom,
-        kind.label(),
+        (kind.label(), ""),
         match kind {
             MediaKind::Audio => "Recording",
             MediaKind::Video => "YouTube video",
@@ -635,7 +635,7 @@ fn master_strip(
     labels(
         &mut strip,
         bottom,
-        "Master",
+        ("Master", ""),
         "All tracks",
         Symbol::Waveform,
         visuals.selection.bg_fill,
@@ -765,7 +765,7 @@ fn bus_strip(
     labels(
         &mut strip,
         bottom,
-        name,
+        (name, ""),
         "Mixer bus",
         Symbol::Waveform,
         visuals.selection.bg_fill,
@@ -1131,7 +1131,7 @@ fn part_strip(
     labels(
         &mut strip,
         bottom,
-        part.part.label(),
+        (part.part.label(), ""),
         "Drum part",
         Symbol::Waveform,
         Color32::from_rgb(red, green, blue),
@@ -1389,7 +1389,7 @@ fn input_strip(
     labels(
         &mut strip,
         bottom,
-        "Input",
+        ("Input", ""),
         &preset,
         Symbol::Icon(icons::Icon::Speaker),
         visuals.selection.bg_fill,
@@ -1450,7 +1450,7 @@ fn metronome_strip(
     labels(
         &mut strip,
         bottom,
-        "Metronome",
+        ("Metronome", ""),
         "Click volume",
         Symbol::Metronome,
         visuals.selection.bg_fill,
@@ -2241,7 +2241,7 @@ fn paint_waveform(painter: &egui::Painter, rect: Rect, ink: Color32) {
 fn labels(
     ui: &mut egui::Ui,
     bottom: Rect,
-    name: &str,
+    (name, performer): (&str, &str),
     preset: &str,
     symbol: Symbol,
     color: Color32,
@@ -2259,15 +2259,16 @@ fn labels(
     } else {
         visuals.weak_text_color()
     };
-    ui.painter().with_clip_rect(name_rect).text(
-        pos2(name_rect.left(), name_rect.center().y),
-        Align2::LEFT_CENTER,
+    crate::app::track_label::paint(
+        ui,
+        name_rect,
         name,
+        performer,
         FontId::proportional(10.0),
         name_ink,
     );
     let name_response = ui.interact(name_rect, ui.scope_id().with("mixer_name"), Sense::hover());
-    name_response.on_hover_text(name);
+    name_response.on_hover_text(crate::app::track_label::full(name, performer));
 
     let preset_rect = Rect::from_min_size(
         pos2(bottom.left(), bottom.top() + 58.0),

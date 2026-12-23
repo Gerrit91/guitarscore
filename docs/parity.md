@@ -7,6 +7,10 @@ stays 2026-11-14).
 
 ## Implemented Features
 
+As of 2026-12-23, sound changes have clickable waveform badges separate from
+beat text. GuitarScore also saves an optional performer beside the track
+name for the track panel, mixer and practice view.
+
 Layout (2026-12-21) stacks crowded marks, separates dynamics and beat text,
 and shares one arrow across strings bent alike. See `docs/gaps.md` for limits.
 

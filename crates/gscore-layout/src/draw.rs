@@ -52,6 +52,8 @@ pub enum ColorToken {
     Title,
     /// Small annotations: measure numbers, tuning, tempo.
     Annotation,
+    /// A sound change badge behind its waveform and name.
+    SoundChange,
     /// The edit cursor.
     Cursor,
 }

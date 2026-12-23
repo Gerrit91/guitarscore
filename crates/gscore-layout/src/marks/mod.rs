@@ -13,6 +13,7 @@ use gscore_model::{Direction, Dynamic, Feel, Fermata, MeasureIndex, Repeat, Song
 mod chord;
 mod directions;
 mod feel;
+mod sound;
 mod text;
 
 use crate::Context;
@@ -303,6 +304,7 @@ pub(crate) struct Rows {
     beat_text: bool,
     /// A second beat-text row, for texts that would run into the one before them.
     beat_text_second: bool,
+    sound_switches: bool,
     fermata: bool,
     endings: bool,
     /// Jumps and codas.
@@ -337,10 +339,8 @@ impl Rows {
             ornaments: notation && !tab && marks.iter().any(|m| m.lane_ornaments),
             beat_effects: marks.iter().any(|m| m.beat_effects),
             tab_only: !notation,
-            // A sound switch's name is written in the beat text's row.
-            beat_text: marks
-                .iter()
-                .any(|m| m.beat_text || !m.sound_switches.is_empty()),
+            beat_text: marks.iter().any(|m| m.beat_text),
+            sound_switches: marks.iter().any(|m| !m.sound_switches.is_empty()),
             beat_text_second: false,
             fermata: marks.iter().any(|m| !m.fermatas.is_empty()),
             endings: system && marks.iter().any(|m| m.ending.is_some()),
@@ -427,6 +427,7 @@ impl Rows {
         [
             self.beat_text,
             self.beat_text_second,
+            self.sound_switches,
             self.fermata,
             self.endings,
             self.directions,
@@ -479,6 +480,11 @@ impl Rows {
     }
 
     fn fermata_row(self) -> usize {
+        self.sound_row()
+            .saturating_add(usize::from(self.sound_switches))
+    }
+
+    fn sound_row(self) -> usize {
         usize::from(self.beat_text).saturating_add(usize::from(self.beat_text_second))
     }
 
@@ -558,44 +564,14 @@ pub(crate) fn draw(
             color: ColorToken::Annotation,
         });
     }
-    // A sound switch, in the beat-text lane: the sound's name from its place in the bar.
-    for (position, name) in &marks.sound_switches {
-        let Some(&last) = xs.last() else {
-            continue;
-        };
-        let at = if xs.is_empty() {
-            placed.content
-        } else {
-            let share = if position.is_finite() {
-                position.clamp(0.0, 1.0)
-            } else {
-                0.0
-            };
-            let span = (last - placed.content).max(0.0);
-            placed.content + span * share
-        };
-        let baseline = rows.baseline(rows.beat_text_row(), top);
-        ops.push(DrawOp::Text {
-            text: name.clone(),
-            at: Point::new(at, baseline),
-            size: 1.0,
-            font: TextFont::Regular,
-            anchor: TextAnchor::Start,
-            color: ColorToken::Annotation,
-        });
-        let width = ctx.fonts.text.width(name, 1.0);
-        clickable.push(ScoreMark::new(
-            ScoreMarkKind::SoundSwitch {
-                track: gscore_model::TrackIndex::new(marks.track),
-                measure,
-                position: thousandths(*position),
-            },
-            at,
-            baseline - 1.0,
-            at + width,
-            baseline + 0.3,
-        ));
-    }
+    sound::draw(
+        &placed,
+        &xs,
+        rows.baseline(rows.sound_row(), top),
+        ctx,
+        ops,
+        clickable,
+    );
     // Chord diagrams, centered over their column, in the topmost row.
     for (column, diagram) in placed.layout.chord_diagrams() {
         let Some(&x) = xs.get(column) else {

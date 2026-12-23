@@ -204,6 +204,8 @@ pub(super) struct RenameTrack {
     pub name: String,
     /// The short name typed so far (written before the track's staves).
     pub short_name: String,
+    /// The musician assigned to this part.
+    pub performer: String,
     /// Whether the text field has been focused yet.
     pub focused: bool,
     /// Where the window sits (remembered while it is open).
@@ -249,7 +251,7 @@ impl GuitarScoreApp {
             }
             tab.grid_followed = Some(cursor_measure);
         }
-        let rows = rows::track_rows(document, &shown);
+        let rows = rows::track_rows(document, &shown, &sound);
         let media = MediaState::of_song(document.song());
         // What is actually heard: a missing recording or an unplayable video falls back to
         // the score, so the grid shows the score sounding rather than greyed as if muted.
@@ -689,6 +691,7 @@ impl GuitarScoreApp {
                         track,
                         name,
                         short_name,
+                        performer: tab.sound().performer(track).to_owned(),
                         focused: false,
                         pos: None,
                     });
@@ -965,7 +968,7 @@ impl GuitarScoreApp {
         };
         let title = "Rename track";
         let width = 420.0;
-        let size = vec2(width + 32.0, 300.0);
+        let size = vec2(width + 32.0, 355.0);
         let pos = *rename
             .pos
             .get_or_insert_with(|| style::centered_window_pos(ctx, size));
@@ -1021,6 +1024,18 @@ impl GuitarScoreApp {
                         ui.ctx().accesskit_node_builder(short.id, |node| {
                             node.set_label("Short name");
                         });
+                        ui.add_space(6.0);
+                        ui.label("Played by (optional)");
+                        let player = ui.add(
+                            egui::TextEdit::singleline(&mut rename.performer)
+                                .hint_text("Optional performer name")
+                                .char_limit(
+                                    gscore_sound_state::state::TrackSound::MAX_PERFORMER_CHARS,
+                                )
+                                .desired_width(width),
+                        );
+                        ui.ctx()
+                            .accesskit_node_builder(player.id, |node| node.set_label("Played by"));
                         ui.add_space(6.0);
                         ui.separator();
                         ui.add_space(4.0);
@@ -1081,6 +1096,16 @@ impl GuitarScoreApp {
                         track,
                         short_name: short_name.to_owned(),
                     });
+                }
+                if let Some(tab) = self.tabs.get(self.active) {
+                    let mut state = tab.track_sounds(rename.track);
+                    if rename.performer.trim() != state.performer {
+                        state.performer = rename.performer.trim().to_owned();
+                        commands.push(Command::SetTrackSound {
+                            track,
+                            state: state.json(),
+                        });
+                    }
                 }
                 self.apply_commands(commands);
             }

@@ -156,13 +156,21 @@ with and without Shift. On macOS the shortcuts use ⌘. `gscore-cli keymap` prin
 action id with its keys and the built-in keymap. A `keymap.txt` from an older version is
 imported once.
 
+## Who plays a track
+
+Click the pencil beside the track name and fill in **Played by**. For a cover
+you can keep **Dave Mustaine** as the track name and put **Denis** beside it
+in dimmer text. The assignment travels with the song. Clear the field to
+remove it. The printed part still uses the track name or short name.
+
 ## Sound
 
 To switch sounds during a song, give the track at least two sounds in the track
 panel. Right-click a beat in the score, choose **Add automation point**, then
 choose the sound to start there. This uses the clicked beat even inside a
 selection. If the beat already has a point, choose **Edit sound automation…**
-to open the track's list of changes.
+to open the track's list of changes. Each change of sound gets a tinted
+waveform badge above any beat text. Click the badge to open the list.
 
 In that window, **Add a sound change** uses the first selected bar or the
 cursor's beat. If that position already has a change, it uses the next free
