@@ -5635,6 +5635,8 @@ fn a_drum_tracks_window_edits_the_kits_parts() {
     harness.run();
     harness.get_by_label("Block 1: Comp").click();
     harness.run();
+    harness.key_press(egui::Key::Escape);
+    harness.run();
     harness.get_by_label("Input value").click();
     harness.run();
     harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);

@@ -1,5 +1,8 @@
 # M29 handover: merge view review (2026-12-17)
 
+**Closed:** the branch was merged into `main` on 2026-12-17 (`9115dd49`). What is still open is
+in `m29-tab-diff.md`; the text below is the record of the handover.
+
 Branch `m29-step2`, not pushed. Plan and earlier steps: `docs/milestones/m29-tab-diff.md`.
 User-facing behaviour: `docs/diff.md` (merge section). Change notes: `docs/devlog.md`.
 

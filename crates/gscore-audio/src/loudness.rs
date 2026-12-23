@@ -191,6 +191,9 @@ pub fn measure_loudness(
         sample_rate,
         choices,
         StemPart::Tracks,
+        // In the background while the song may be playing: one core is enough.
+        crate::wav::Cores::One,
+        &mut |_| std::ops::ControlFlow::Continue(()),
         &mut |left, right| {
             meter.push(left, right);
             frames = frames.wrapping_add(1);

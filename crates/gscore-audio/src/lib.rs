@@ -17,6 +17,8 @@ pub mod capture;
 mod chains;
 mod click;
 mod compensation;
+#[cfg(not(target_arch = "wasm32"))]
+mod cores;
 mod guitars;
 mod instruments;
 pub use instruments::{Instrument, InstrumentEvent, InstrumentNote, InstrumentSource, Player};
@@ -40,9 +42,13 @@ mod sf3;
 #[cfg(any(target_arch = "wasm32", test))]
 mod web_clock;
 pub use sf3::{expand as expand_sf3, expand_with_progress as expand_sf3_with_progress, is_sf3};
+#[cfg(not(target_arch = "wasm32"))]
+mod side_by_side;
 mod sound_wire;
 mod soundfont;
 mod stem_names;
+#[cfg(not(target_arch = "wasm32"))]
+pub use side_by_side::side_by_side;
 pub use stem_names::{BUS_STEM_NAMES, stem_names};
 #[cfg(not(target_arch = "wasm32"))]
 mod output_device;
@@ -122,9 +128,12 @@ pub use chains::ChainKnobs;
 pub use tuner::TunerPlayer;
 #[cfg(target_arch = "wasm32")]
 pub use tuner_web::TunerPlayer;
+#[cfg(not(target_arch = "wasm32"))]
+pub use wav::write_wav_bus_stems;
 pub use wav::{
-    BusChoice, BusChoices, ChainChoice, InstrumentChoice, PartChoice, RoomChoice, StemPart,
-    WAV_SAMPLE_RATE, WavInfo, write_wav, write_wav_at, write_wav_part_with, write_wav_with,
+    BusChoice, BusChoices, ChainChoice, InstrumentChoice, PartChoice, RenderStep, RoomChoice,
+    StemPart, WAV_SAMPLE_RATE, Watch, WavInfo, write_wav, write_wav_at, write_wav_part_with,
+    write_wav_with,
 };
 
 /// The preset string model of `kind`, before the user turns any knob.

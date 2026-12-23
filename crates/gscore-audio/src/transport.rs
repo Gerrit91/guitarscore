@@ -116,6 +116,10 @@ pub(crate) trait Sink {
     /// backend that keys its channels to tracks re-keys them first, so the sequence's own
     /// setup (program, volume, pan) reaches its own tracks.
     fn follow(&mut self, _sequence: &Arc<Sequence>) {}
+
+    /// Playback resumes after a pause: a backend that plays the performance's notes itself
+    /// strikes the held ones again (their events come through [`Sink::send_timed`]).
+    fn restrike(&mut self) {}
 }
 
 /// A sequence being played, paused or stopped.
@@ -123,6 +127,9 @@ pub(crate) trait Sink {
 pub(crate) struct Transport {
     scheduler: Option<Scheduler>,
     state: PlayState,
+    /// A pause ended the sounding notes and nothing moved since: resuming strikes the held
+    /// ones again.
+    held: bool,
 }
 
 impl Default for Transport {
@@ -130,6 +137,7 @@ impl Default for Transport {
         Transport {
             scheduler: None,
             state: PlayState::Stopped,
+            held: false,
         }
     }
 }
@@ -184,6 +192,7 @@ impl Transport {
         match command {
             Command::Load(sequence) => {
                 self.silence(out);
+                self.held = false;
                 let old = self.scheduler.replace(Scheduler::new(sequence));
                 self.state = PlayState::Stopped;
                 // Before `seek` sends this sequence's setup: its channels are its tracks'.
@@ -202,7 +211,12 @@ impl Transport {
                         s.jump(0, now);
                     } else {
                         s.resume(now);
+                        if self.held {
+                            out.restrike();
+                            s.restrike(|event| out.send_timed(event));
+                        }
                     }
+                    self.held = false;
                     self.state = PlayState::Playing;
                 }
             }
@@ -210,10 +224,12 @@ impl Transport {
                 if self.state == PlayState::Playing {
                     self.silence(out);
                     self.state = PlayState::Paused;
+                    self.held = true;
                 }
             }
             Command::Stop => {
                 self.silence(out);
+                self.held = false;
                 if let Some(s) = &mut self.scheduler {
                     s.jump(0, now);
                 }
@@ -224,6 +240,9 @@ impl Transport {
             }
             Command::Replace(sequence) => match &mut self.scheduler {
                 Some(s) => {
+                    // With other events (a track muted while paused) the channels may be
+                    // set up differently: nothing is struck again then.
+                    self.held &= sequence.events.len() == s.sequence().events.len();
                     let old = s.replace(sequence);
                     out.follow(s.sequence());
                     return Some(old);
@@ -237,6 +256,7 @@ impl Transport {
             },
             Command::Seek(tick) => {
                 self.silence(out);
+                self.held = false;
                 if let Some(s) = &mut self.scheduler {
                     s.jump(tick, now);
                     if s.position() > 0 {
@@ -407,20 +427,22 @@ mod tests {
         assert_eq!(t.state(), PlayState::Paused);
         t.advance(5_000_000, &mut out);
         assert_eq!(out.events.len(), 3, "nothing while paused");
-        // Resuming continues where it paused, not where the clock is.
+        // Resuming strikes the held note again and continues where it paused, not where the
+        // clock is.
         let _ = t.handle(Command::Play, 5_000_000, &mut out);
+        assert_eq!(out.events.len(), 4, "the held note");
         t.advance(5_500_000, &mut out);
-        assert_eq!(out.events.len(), 4);
+        assert_eq!(out.events.len(), 5);
 
         // Seeking into the piece sends the setup again.
         let _ = t.handle(Command::Seek(3 * u64::from(PPQ)), 6_000_000, &mut out);
-        assert_eq!(out.events.len(), 5);
+        assert_eq!(out.events.len(), 6);
         assert!(matches!(
             out.events.last(),
             Some(MidiEvent::ProgramChange { .. })
         ));
         t.advance(6_000_000, &mut out);
-        assert_eq!(out.events.len(), 6);
+        assert_eq!(out.events.len(), 7);
         t.advance(7_000_000, &mut out);
         assert_eq!(t.state(), PlayState::Stopped, "the end stops playback");
         assert_eq!(t.position(), 4 * u64::from(PPQ));

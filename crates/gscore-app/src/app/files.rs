@@ -664,8 +664,10 @@ impl GuitarScoreApp {
             |s| s.to_string_lossy().into_owned(),
         );
         let audio = self.audio_export();
-        if let Err(error) = self.tasks.export_stems(song, base, folder, audio, ctx) {
-            self.notice = Some(error);
+        match self.tasks.export_stems(song, base, folder, audio, ctx) {
+            // The list opens, so the progress and its Cancel are seen.
+            Ok(()) => self.inbox.open = true,
+            Err(error) => self.notice = Some(error),
         }
     }
 
@@ -720,8 +722,10 @@ impl GuitarScoreApp {
                 };
                 let song = tab.document.song().clone();
                 let audio = self.audio_export();
-                if let Err(error) = self.tasks.export_audio(song, path, file_format, audio, ctx) {
-                    self.notice = Some(error);
+                match self.tasks.export_audio(song, path, file_format, audio, ctx) {
+                    // The list opens, so the progress and its Cancel are seen.
+                    Ok(()) => self.inbox.open = true,
+                    Err(error) => self.notice = Some(error),
                 }
             }
             ExportFormat::Gp
@@ -1040,6 +1044,12 @@ impl GuitarScoreApp {
                     }
                 }
                 Event::Exported(Ok(message)) => self.status = Some(message),
+                Event::AudioExported(message) => {
+                    // In the list too, where its progress was.
+                    self.inform(message.clone());
+                    self.status = Some(message);
+                }
+                Event::ExportCancelled(message) => self.inform(message),
                 Event::Exported(Err(error)) => {
                     self.notice = Some(format!("Not exported: {error}"));
                 }
@@ -1135,6 +1145,20 @@ impl GuitarScoreApp {
                 }
             }
         }
+        self.inbox.exports = self
+            .tasks
+            .audio_exports()
+            .iter()
+            .map(|job| {
+                let activity = super::messages::Activity {
+                    title: job.title.clone(),
+                    detail: job.progress.detail(),
+                    fraction: job.progress.fraction(),
+                    cancelling: job.progress.cancelled(),
+                };
+                (job.id, activity)
+            })
+            .collect();
         // The running open is done (opened, failed or cancelled): the next waiting one
         // starts.
         if was_opening && self.tasks.open_progress().is_none() {

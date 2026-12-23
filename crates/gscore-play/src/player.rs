@@ -5,6 +5,7 @@
 use std::sync::Arc;
 
 use crate::event::MidiEvent;
+use crate::performance::RESTRIKE_LEAST;
 use crate::sequence::{Sequence, TimedEvent};
 
 /// Why playback failed.
@@ -14,6 +15,8 @@ pub enum PlayError {
     Device(String),
     /// The player is gone (its thread stopped).
     Disconnected,
+    /// The caller stopped an offline render (an export the user cancelled).
+    Cancelled,
 }
 
 impl std::fmt::Display for PlayError {
@@ -21,6 +24,7 @@ impl std::fmt::Display for PlayError {
         match self {
             PlayError::Device(e) => write!(f, "playback: {e}"),
             PlayError::Disconnected => f.write_str("the player stopped unexpectedly"),
+            PlayError::Cancelled => f.write_str("the render was cancelled"),
         }
     }
 }
@@ -219,6 +223,57 @@ impl Scheduler {
         self.anchor(self.position, elapsed_micros);
     }
 
+    /// Hands `send` the events that make the notes held at the position sound again after a
+    /// pause ended them: each channel's pitch bend, then the note-ons. Drum hits are left
+    /// out (one struck again would be a hit the song does not have), and so are notes with
+    /// less than [`RESTRIKE_LEAST`] left. Allocates nothing: an audio callback calls it.
+    pub fn restrike(&self, mut send: impl FnMut(&TimedEvent)) {
+        let events = &self.sequence.events;
+        let (Some(played), Some(coming)) = (events.get(..self.next), events.get(self.next..))
+        else {
+            return;
+        };
+        let mut bent = [false; 16];
+        for timed in played.iter().rev() {
+            if let MidiEvent::PitchBend { channel, .. } = timed.event
+                && let Some(seen) = bent.get_mut(usize::from(channel.get()))
+                && !std::mem::replace(seen, true)
+            {
+                send(timed);
+            }
+        }
+        let drums = self.sequence.drum_channels();
+        let until = self.position.saturating_add(RESTRIKE_LEAST);
+        // The last event of a key says whether it still sounds.
+        let mut decided = [0_u128; 16];
+        for timed in played.iter().rev() {
+            let (channel, key, on) = match timed.event {
+                MidiEvent::NoteOn { channel, key, .. } => (channel, key, true),
+                MidiEvent::NoteOff { channel, key } => (channel, key, false),
+                _ => continue,
+            };
+            let index = usize::from(channel.get());
+            let bit = 1_u128 << (key & 0x7F);
+            let Some(keys) = decided.get_mut(index) else {
+                continue;
+            };
+            if *keys & bit != 0 {
+                continue;
+            }
+            *keys |= bit;
+            let drum = drums.get(index).copied().unwrap_or(false);
+            let ends = || {
+                coming
+                    .iter()
+                    .take_while(|next| next.tick < until)
+                    .any(|next| next.event == MidiEvent::NoteOff { channel, key })
+            };
+            if on && !drum && !ends() {
+                send(timed);
+            }
+        }
+    }
+
     /// Where the piece is at `elapsed_micros` on the backend's clock, in microseconds of
     /// its tempo map (holds included, the tempo scale applied): the time of a recording the
     /// sequence was synchronized to. Unlike [`Self::position`], it moves during a hold.
@@ -358,6 +413,63 @@ mod tests {
         let _ = scheduler.replace(Arc::new(shorter));
         assert!(!scheduler.advance(1_600_000).is_empty(), "playback goes on");
         assert!(scheduler.finished() || scheduler.advance(2_000_000).is_empty());
+    }
+
+    #[test]
+    fn only_notes_still_held_are_struck_again() {
+        let quarter = u64::from(PPQ);
+        let (guitar, bent) = (Channel::new(0).unwrap(), Channel::new(1).unwrap());
+        let on = |tick, channel, key| TimedEvent {
+            tick,
+            track: 0,
+            event: MidiEvent::NoteOn {
+                channel,
+                key,
+                velocity: 90,
+            },
+        };
+        let off = |tick, channel, key| TimedEvent {
+            tick,
+            track: 0,
+            event: MidiEvent::NoteOff { channel, key },
+        };
+        let bend = |tick, value| TimedEvent {
+            tick,
+            track: 0,
+            event: MidiEvent::PitchBend {
+                channel: bent,
+                value,
+            },
+        };
+        let mut sequence = (*quarters()).clone();
+        sequence.events = vec![
+            on(0, guitar, 60),
+            on(0, guitar, 64),
+            on(0, guitar, 67),
+            on(0, bent, 70),
+            on(0, Channel::PERCUSSION, 49),
+            bend(0, 8_192),
+            bend(quarter / 2, 10_000),
+            off(quarter / 2, guitar, 60),
+            // Over a moment after the pause.
+            off(quarter + 1, guitar, 64),
+            off(3 * quarter, guitar, 67),
+            off(3 * quarter, bent, 70),
+            off(3 * quarter, Channel::PERCUSSION, 49),
+        ];
+        let mut scheduler = Scheduler::new(Arc::new(sequence));
+        let _ = scheduler.advance(500_000);
+        let mut again = Vec::new();
+        scheduler.restrike(|event| again.push(*event));
+        assert_eq!(
+            again,
+            [
+                bend(quarter / 2, 10_000),
+                on(0, bent, 70),
+                on(0, guitar, 67)
+            ],
+            "the bend first, then the held notes"
+        );
     }
 
     #[test]

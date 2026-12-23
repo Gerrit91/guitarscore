@@ -69,6 +69,8 @@ pub(crate) struct Guitars {
     cursor: usize,
     /// Whether the cursor must be found again (after a stop, pause, seek or load).
     resync: bool,
+    /// Whether the notes held where playback resumes are struck again.
+    restrike: bool,
     /// Each slot's strings this block (mono), for the mixer.
     outputs: [[f32; BLOCK]; SLOTS],
     /// The recorded plucks, and the notes started early with one.
@@ -82,6 +84,9 @@ pub(crate) struct Guitars {
     /// How many strummed plucks have been taken (they go through the strong plucks by
     /// turns).
     strums: usize,
+    /// The performance tracks another engine sounds (a render split over cores): their
+    /// notes are followed here, but their strings are not computed.
+    elsewhere: [bool; MAX_TRACKS],
 }
 
 impl std::fmt::Debug for Guitars {
@@ -188,12 +193,14 @@ impl Guitars {
             sequence: 0,
             cursor: 0,
             resync: true,
+            restrike: false,
             outputs: [[0.0; BLOCK]; SLOTS],
             track_models: vec![None; MAX_TONES],
             recorded: recorded::Recorded::new(sample_rate),
             air_tracks: vec![false; MAX_TONES],
             last_stroke: [None; SLOTS],
             strums: 0,
+            elsewhere: [false; MAX_TRACKS],
         }
     }
 
@@ -284,9 +291,17 @@ impl Guitars {
         }
         self.playing.fill(None);
         self.resync = true;
+        self.restrike = false;
         // Set the slots up again on the next block: a new sequence may live where a freed
         // one did.
         self.sequence = 0;
+    }
+
+    /// Strikes the notes held at the position again with the next block (playback resumes
+    /// after a pause).
+    pub(crate) fn restrike(&mut self) {
+        self.resync = true;
+        self.restrike = true;
     }
 
     /// Sets the slots up for `sequence` if it is not the one they are set up for: each
@@ -367,6 +382,15 @@ impl Guitars {
         self.slots = slots;
     }
 
+    /// Computes only the strings of the performance tracks in `share` from now on; the
+    /// others stay silent here.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn sound_only(&mut self, share: &[usize]) {
+        for (track, elsewhere) in self.elsewhere.iter_mut().enumerate() {
+            *elsewhere = !share.contains(&track);
+        }
+    }
+
     /// Starts and ends the notes due at `tick` (when `playing`), moves the pitches and
     /// fades, and renders `frames` (at most [`BLOCK`]) of each slot's strings, mono, for
     /// the mixer ([`crate::mixer::Strings`]).
@@ -386,7 +410,10 @@ impl Guitars {
         for (index, output) in self.outputs.iter_mut().enumerate() {
             let output = output.get_mut(..frames).unwrap_or_default();
             output.fill(0.0);
-            if self.slots.get(index).copied().flatten().is_none() {
+            let Some(slot) = self.slots.get(index).copied().flatten() else {
+                continue;
+            };
+            if self.elsewhere.get(slot.track).copied().unwrap_or(false) {
                 continue;
             }
             let first = index.saturating_mul(STRINGS);
@@ -573,6 +600,49 @@ impl Guitars {
         true
     }
 
+    /// Strikes `note`, the one at `position` of `performance.by_start`, on its string: with
+    /// its recorded pluck if it takes one, else a computed one.
+    fn strike(&mut self, performance: &Performance, position: usize, note: PlayedNote, tick: u64) {
+        if self.start_recorded(&note, tick, chord_size(performance, position)) {
+            return;
+        }
+        let Some(index) = self.voice_index(&note) else {
+            return;
+        };
+        if let Some(voice) = self.voices.get_mut(index) {
+            voice.set_level(fade_level(&note, tick));
+            // The open string's pitch: the note's, less its fret.
+            voice.set_open(note.fret.map_or(0.0, |fret| {
+                frequency(note.key, 0.0) / (f32::from(fret) / 12.0).exp2()
+            }));
+            voice.pluck(Pluck {
+                frequency: frequency(note.key, 0.0),
+                velocity: f32::from(note.velocity.min(127)) / 127.0,
+                attack: strike_of(note.attack),
+                palm_mute: note.palm_mute,
+                dead: note.dead,
+                harmonic: note.harmonic.is_some(),
+            });
+        }
+        if let Some(slot) = self.playing.get_mut(index) {
+            *slot = Some(note);
+        }
+    }
+
+    /// Strikes the notes held at `tick` again.
+    fn strike_held(&mut self, performance: &Performance, tick: u64) {
+        for position in 0..self.cursor {
+            let held = performance
+                .by_start
+                .get(position)
+                .and_then(|&index| performance.notes.get(index))
+                .filter(|note| note.held_at(tick));
+            if let Some(note) = held {
+                self.strike(performance, position, note.restruck(), tick);
+            }
+        }
+    }
+
     fn advance(&mut self, performance: &Performance, tick: u64) {
         if self.resync {
             self.cursor = performance.by_start.partition_point(|&index| {
@@ -583,6 +653,9 @@ impl Guitars {
             });
             self.recorded.resync(self.cursor);
             self.resync = false;
+            if std::mem::take(&mut self.restrike) {
+                self.strike_held(performance, tick);
+            }
         }
         // Notes that are over end first, so the next note on their string follows.
         for (voice, slot) in self.voices.iter_mut().zip(self.playing.iter_mut()) {
@@ -612,30 +685,7 @@ impl Guitars {
             if self.recorded.started_early(position) {
                 continue;
             }
-            if self.start_recorded(&note, tick, chord_size(performance, position)) {
-                continue;
-            }
-            let Some(index) = self.voice_index(&note) else {
-                continue;
-            };
-            if let Some(voice) = self.voices.get_mut(index) {
-                voice.set_level(fade_level(&note, tick));
-                // The open string's pitch: the note's, less its fret.
-                voice.set_open(note.fret.map_or(0.0, |fret| {
-                    frequency(note.key, 0.0) / (f32::from(fret) / 12.0).exp2()
-                }));
-                voice.pluck(Pluck {
-                    frequency: frequency(note.key, 0.0),
-                    velocity: f32::from(note.velocity.min(127)) / 127.0,
-                    attack: strike_of(note.attack),
-                    palm_mute: note.palm_mute,
-                    dead: note.dead,
-                    harmonic: note.harmonic.is_some(),
-                });
-            }
-            if let Some(slot) = self.playing.get_mut(index) {
-                *slot = Some(note);
-            }
+            self.strike(performance, position, note, tick);
         }
         // Recorded plucks start before their notes (the pick loading the string): the
         // notes due within the look-ahead start theirs now.

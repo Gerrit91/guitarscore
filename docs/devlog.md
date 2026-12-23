@@ -12079,3 +12079,61 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
   normal sizes no single track of the test files comes near a page's height.
 - A track taller than a whole page is split between its staves (a piano's hands), each piece
   with its own brace and name. A staff's notation and tab are never parted.
+
+## 2026-12-23 — M18: export progress, held notes on resume
+
+- Audio and stem exports show their progress in the notifications, with a Cancel each. The
+  offline render tells a watcher how far it is about every tenth of a second of sound
+  (`RenderStep`, `Watch`) and stops when it says so (`PlayError::Cancelled`). Encoding (all
+  but WAV) cannot be interrupted, so a cancel then counts once it is over.
+- Resuming after a pause strikes the notes still held again, in the SoundFont, the MIDI output,
+  the modelled strings and plugin instruments: bends where they were, a hammer-on with a stroke of
+  its own. Left out: drum hits, dead notes, pick scrapes, notes with less than a thirty-second
+  left. A seek, or a track muted or soloed while paused, strikes nothing again.
+- M29's documents say what is true: steps 1-3 are in `main` since 2026-12-17.
+
+## 2026-12-23 — Stems rendered side by side
+
+- The stem export (app and `gscore-cli wav --stems`) renders several stems at once
+  (`gscore_audio::side_by_side`: all cores but two), the bus stems first, as each is a pass
+  over every track. A 6:34 song with 12 tracks and 3 buses on 16 cores: 92 s before, 24 s now
+  (debug build, audio code optimized), every file byte for byte the same.
+- Stems with plugins take turns, so that a sampled instrument is not loaded several times at
+  once.
+- What is left is one pass over the whole mix (about 20 s here, as for the mix export): the
+  engine computes its tracks on one core.
+
+## 2026-12-23 — One render spread over the cores
+
+- An audio export (app and `gscore-cli`) computes its tracks on several cores
+  (`synth/shares.rs`): every engine follows the whole song, but computes the strings, voices
+  and chains of its share only; one more adds the strips up in their order and runs the
+  buses, the loudness gain, the master and the limiter. The mixer hands each strip's sound
+  over as a value (`StripSound`) in playback too, so both go through the same code.
+- The samples are those of one engine, bit for bit (a test compares them). What tracks share
+  must therefore be followed by every engine: the SoundFont's voices, and the turns of the
+  recorded pick noise on miked acoustics.
+- The bus stems come out of one pass over the tracks instead of one each.
+- The song of the entry above, same machine, on battery: the mix 23.5 s before, 11.7 s now;
+  the stems 24.8 s before, 13.5 s now. What is left is mostly the busiest track's own chain.
+- All renders together keep two cores free (`cores.rs`). The loudness measurement stays on
+  one core, as it runs while the song may be playing.
+- Songs with a plugin on a track are rendered by one engine as before: the mixer lines the
+  tracks up by each plugin's latency, which only the engine running it knows.
+
+## 2026-12-23 — Sound chain spectrum and EQ
+
+- The EQ, Spectrum and compressor share a shaded live trace. Hover over the
+  Spectrum or compressor plot to read a band's centre frequency and level in dBFS.
+- The EQ shows numbered handles and shades each band's contribution to the white
+  response curve. A synthetic signal exercises both displays in a headless snapshot.
+- Frequency bars show each band's level in dBFS. The translucent fill and blue
+  trace share one curved edge. Peaks hold for 1.5 s then fall at 24 dB/s.
+  The EQ labels gain and signal level separately. Changing the probe resets
+  the held peaks.
+
+## 2026-12-23 — Effect block menu
+
+- Click an effect on a track or master board to select it. Clicking the highlighted
+  effect opens the picker, even immediately after adding or replacing it.
+  Right-click keeps the existing actions.

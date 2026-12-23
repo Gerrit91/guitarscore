@@ -94,6 +94,7 @@ const PENDING_EDITOR_TICK: std::time::Duration = std::time::Duration::from_milli
 /// The window while it is open.
 #[derive(Debug)]
 pub(super) struct SoundChainWindow {
+    spectrum: super::spectrum::Spectrum,
     /// The track it is for (its kind of string decides which chain shows).
     track: usize,
     /// The selected box: 0 the strings, 1 to 5 the places after them.
@@ -1225,7 +1226,7 @@ impl PluginOffer {
 pub(super) struct BoardActions {
     /// The box clicked: 0 the strings, 1 to 5 a place.
     pub(super) select: Option<usize>,
-    /// An empty box's effect was chosen: the place gets it.
+    /// Add or replace the effect at this place.
     pub(super) fill: Option<(usize, BlockChoice)>,
     /// A block's menu asked for it: its place is emptied.
     pub(super) remove: Option<usize>,
@@ -1802,9 +1803,10 @@ pub(super) fn board(
             .on_hover_text(if index == 0 {
                 "What plays the track: click for its sound (the pick, sustain, tone of the \
                  strings)"
+            } else if draggable && index == selected {
+                "Click to replace this effect. Right-click for actions. Drag to move."
             } else if draggable {
-                "Click to choose or adjust this block; drag it to another place to move it \
-                 along the chain"
+                "Click to adjust this effect. Right-click for actions. Drag to move."
             } else {
                 "Click to choose or adjust this block"
             });
@@ -1888,47 +1890,67 @@ pub(super) fn board(
             actions.select = Some(0);
         }
         if let Some(place) = index.checked_sub(1) {
+            // Use the selection from before this click. A first click on an
+            // effect shows its controls without covering them with the picker.
+            if empty || index == selected {
+                let picker = egui::Popup::menu(&response)
+                    .id(response.id.with("effect_picker"))
+                    .show(|ui| {
+                        if !empty {
+                            ui.weak(format!("Replace {title} with"));
+                            ui.separator();
+                        }
+                        if let Some(SoundClip::Block(_)) = clipboard
+                            && icon_menu_item(
+                                ui,
+                                super::icons::Icon::Paste,
+                                "Paste block",
+                                "Put the copied block in this place",
+                            )
+                            .clicked()
+                        {
+                            actions.paste_block = Some(place);
+                            ui.close();
+                        }
+                        for (choice, label, tip) in block_choices(chain, can_send) {
+                            // Picking the same effect must not reset its settings.
+                            if block.is_some_and(|current| current.choice == choice) {
+                                continue;
+                            }
+                            if block_menu_item(ui, choice, label, tip).clicked() {
+                                actions.fill = Some((place, choice));
+                                ui.close();
+                            }
+                        }
+                        // A Plugin block already has its own plugin chooser.
+                        if let Some(offer) = &plugins
+                            && !block.is_some_and(|current| current.choice == BlockChoice::Plugin)
+                        {
+                            let plugin = ui
+                                .add_enabled_ui(offer.usable, |ui| {
+                                    block_menu_item(ui, BlockChoice::Plugin, "Plugin", offer.tip())
+                                })
+                                .inner;
+                            let plugin = if offer.usable {
+                                plugin
+                            } else {
+                                plugin.on_disabled_hover_text(offer.tip())
+                            };
+                            if plugin.clicked() {
+                                actions.fill = Some((place, BlockChoice::Plugin));
+                                ui.close();
+                            }
+                        }
+                    });
+                if picker.is_some() {
+                    // egui closes the picker on Escape but leaves the key for the
+                    // enclosing track or master window, which would close too.
+                    ui.ctx().input_mut(|input| {
+                        input.consume_key(egui::Modifiers::NONE, egui::Key::Escape);
+                    });
+                }
+            }
             if empty {
-                // An empty place offers the effects in a menu at the box; the window below
-                // keeps showing what it showed.
-                egui::Popup::menu(&response).show(|ui| {
-                    if let Some(SoundClip::Block(_)) = clipboard
-                        && icon_menu_item(
-                            ui,
-                            super::icons::Icon::Paste,
-                            "Paste block",
-                            "Put the copied block in this place",
-                        )
-                        .clicked()
-                    {
-                        actions.paste_block = Some(place);
-                        ui.close();
-                    }
-                    for (choice, label, tip) in block_choices(chain, can_send) {
-                        if block_menu_item(ui, choice, label, tip).clicked() {
-                            actions.fill = Some((place, choice));
-                            ui.close();
-                        }
-                    }
-                    // Always listed, so plugins can be found; greyed out while they are
-                    // off or nothing is installed, with what to do about it.
-                    if let Some(offer) = &plugins {
-                        let plugin = ui
-                            .add_enabled_ui(offer.usable, |ui| {
-                                block_menu_item(ui, BlockChoice::Plugin, "Plugin", offer.tip())
-                            })
-                            .inner;
-                        let plugin = if offer.usable {
-                            plugin
-                        } else {
-                            plugin.on_disabled_hover_text(offer.tip())
-                        };
-                        if plugin.clicked() {
-                            actions.fill = Some((place, BlockChoice::Plugin));
-                            ui.close();
-                        }
-                    }
-                });
                 // A right-click on an empty place pastes what the clipboard holds, as a
                 // filled block's menu does.
                 if clipboard.is_some() {
@@ -1965,8 +1987,6 @@ pub(super) fn board(
                 if response.clicked() {
                     actions.select = Some(index);
                 }
-                // A block's own menu: right-click removes or bypasses it.
-                let bypassed = chain.blocks.get(place).is_some_and(|block| block.bypass);
                 egui::Popup::context_menu(&response).show(|ui| {
                     let tip = if bypassed {
                         "Let this block be heard again"
@@ -2359,7 +2379,7 @@ pub(super) fn editor(
     chain: &ChainSetting,
     place: usize,
     reduction: f32,
-    spectrum: Option<&[f32; gscore_audio::SPECTRUM_BANDS]>,
+    spectrum: Option<&super::spectrum::Spectrum>,
     track_sends: [u8; 3],
 ) -> Edited {
     let Some(block) = chain.blocks.get(place) else {
@@ -2426,7 +2446,7 @@ pub(super) fn block_knobs(
     block: &mut BlockSetting,
     all_wet: bool,
     reduction: f32,
-    spectrum: Option<&[f32; gscore_audio::SPECTRUM_BANDS]>,
+    spectrum: Option<&super::spectrum::Spectrum>,
 ) -> KnobChanges {
     let mut moved = KnobChanges::default();
     if all_wet {
@@ -2891,6 +2911,7 @@ impl GuitarScoreApp {
             }
             None => {
                 self.sound_chain = Some(SoundChainWindow {
+                    spectrum: Default::default(),
                     track,
                     selected: 0,
                     pos: None,
@@ -3319,10 +3340,18 @@ impl GuitarScoreApp {
         }
         // The live spectrum, for the compressor's or the Spectrum block's graph (and the
         // one track the audio thread analyses while the window is open).
-        let spectrum = meters.as_ref().map_or(
+        let bands = meters.as_ref().map_or(
             [gscore_audio::SPECTRUM_FLOOR_DB; gscore_audio::SPECTRUM_BANDS],
             |meters| meters.spectrum(),
         );
+        let source =
+            probe_place.map(|place| (window.track, window.part.map(DrumPart::index), place));
+        if window
+            .spectrum
+            .update(source, bands, ctx.input(|input| input.time))
+        {
+            ctx.request_repaint_after(std::time::Duration::from_millis(30));
+        }
         let part_level = part_chain.as_ref().map(|own| own.level);
         let part_room = part_chain.as_ref().map(|own| own.room);
         let dialed_in: Vec<DrumPart> = self
@@ -3911,7 +3940,7 @@ impl GuitarScoreApp {
                                                     &chain,
                                                     place,
                                                     reduction,
-                                                    Some(&spectrum),
+                                                    Some(&window.spectrum),
                                                     track_sends,
                                                 );
                                                 if let Some(changed) = edited.chain {

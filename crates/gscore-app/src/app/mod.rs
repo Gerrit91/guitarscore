@@ -107,6 +107,8 @@ mod song_loudness;
 mod song_state;
 mod sound_automation;
 mod sound_chain;
+mod spectrum;
+mod spectrum_plot;
 mod staff_pickers;
 mod staff_widgets;
 mod string_kinds;

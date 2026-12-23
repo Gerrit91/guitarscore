@@ -236,6 +236,10 @@ synthesis)", on by default). Every other instrument, and the drums, stay on the 
   response from a WAV file). A Gate goes first, before a Drive or the Amp, to close the
   pauses on a hissy high-gain sound. "Save
   tone" and "Save as…" keep the sound under a name for other tracks and songs.
+  Click an effect to show its controls. Clicking the highlighted effect opens
+  the replacement list, including just after adding it.
+  Dismiss the list to keep the current settings. Right-click for actions such
+  as bypass, remove and copy. Drag an effect to move it.
 - **Input trim and meters.** Under the chain's board, the "Input trim" knob sets how hard
   the first block is fed (−24 to +24 dB, starting at −6 dB so the strings do not pin it)
   and the small meter beside it shows that level before the chain (after the trim), left
@@ -415,7 +419,10 @@ File › Export › Audio renders the song with the chosen SoundFont as WAV (16-
 does the same without the window, in the format the file's extension names. File › Export › Stems (WAV) writes one file per track (through its
 chain, fader and pan) and one per mixer bus (what the tracks send through it) into a
 folder, for mixing elsewhere; `gscore-cli wav song.gp --stems DIR` writes the tracks'
-files from the command line. File › Export › ASCII tab writes the string tracks as text
+files from the command line. While audio is exported, the notifications (the bell) show how
+far it is, with a Cancel; a cancelled export leaves an older file of that name as it was, and
+stems already finished stay. Exports use all processor cores but two; a song with
+plugins on its tracks takes longer, as those are rendered one after the other. File › Export › ASCII tab writes the string tracks as text
 tablature, the same as `gscore-cli dump`. File › Import opens a Standard MIDI File or a
 TuxGuitar file directly (a `.gp`-family file still goes through File › Open).
 

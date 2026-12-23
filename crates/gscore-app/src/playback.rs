@@ -2502,6 +2502,7 @@ fn file_name(path: &Path) -> String {
 /// `sequence` with its engines: modelled strings for guitar and bass tracks when
 /// `modelled`, then each track's own choice in `engines` (by track index; modelled strings
 /// only for string tracks).
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))] // audio export is desktop only
 pub(crate) fn with_engines(
     sequence: Sequence,
     modelled: bool,

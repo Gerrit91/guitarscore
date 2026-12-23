@@ -426,3 +426,28 @@ fn a_plugin_instrument_on_a_drum_track_is_heard() {
     let peak = held.iter().fold(0.0_f32, |m, s| m.max(s.abs()));
     assert!(peak > 0.05, "and is heard: {peak}");
 }
+
+#[test]
+fn a_note_held_at_a_pause_starts_again_on_resume_but_a_drum_hit_does_not() {
+    for (percussion, starts) in [(false, 2), (true, 1)] {
+        let recorder = Recorder::default();
+        let notes = Arc::clone(&recorder.notes);
+        let mut sequence = plugin_sequence(&a3());
+        Arc::make_mut(&mut sequence.performance).tracks[0]
+            .sound
+            .percussion = percussion;
+        let mut engine = engine_with(recorder, sequence);
+        let _ = render(&mut engine, 0.5);
+        engine.pause();
+        let _ = render(&mut engine, 0.5);
+        engine.play();
+        let _ = render(&mut engine, 0.2);
+        let played = notes
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(_, note)| matches!(note.event, InstrumentEvent::On { .. }))
+            .count();
+        assert_eq!(played, starts, "percussion: {percussion}");
+    }
+}

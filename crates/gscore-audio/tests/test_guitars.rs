@@ -838,3 +838,66 @@ fn spec_response(spec: &gscore_guitar::ChainSpec) -> Arc<gscore_guitar::ImpulseR
         _ => panic!("an impulse block"),
     }
 }
+
+#[test]
+fn a_note_held_at_a_pause_is_struck_again_on_resume() {
+    // A half note on the third string, second fret (A3, 220 Hz), then a rest: one second.
+    let song = testing::song_with_notes(&[(2, &[TestNote::new(3, 2)]), (2, &[])]).unwrap();
+    for sequence in [
+        Sequence::new(&song, None).unwrap(),
+        Sequence::new(&song, None).unwrap().with_modelled_guitars(),
+    ] {
+        let mut engine = SynthEngine::new(&bank(), RATE).unwrap();
+        engine.load(Arc::new(sequence));
+        engine.play();
+        let _ = render(&mut engine, 0.4);
+        engine.pause();
+        let _ = render(&mut engine, 2.0);
+        let silent = power(&render(&mut engine, 0.3), 220.0);
+        engine.play();
+        let resumed = power(&render(&mut engine, 0.3), 220.0);
+        assert!(
+            resumed > 1_000.0 * silent.max(1e-6),
+            "{resumed} vs {silent}"
+        );
+        // It ends where it would have: a second into the song, not a second after resuming.
+        let _ = render(&mut engine, 0.8);
+        let after = power(&render(&mut engine, 0.3), 220.0);
+        assert!(after < 0.05 * resumed, "{after} vs {resumed}");
+
+        // A seek while paused goes to a place of its own: nothing is struck again there.
+        engine.stop();
+        engine.play();
+        let _ = render(&mut engine, 0.4);
+        engine.pause();
+        engine.seek(u64::from(PPQ));
+        let _ = render(&mut engine, 2.0);
+        engine.play();
+        let sought = power(&render(&mut engine, 0.3), 220.0);
+        assert!(sought < 0.01 * resumed, "{sought} vs {resumed}");
+    }
+}
+
+#[test]
+fn a_hammered_note_held_at_a_pause_gets_a_stroke_of_its_own() {
+    let mut sequence = Sequence::new(
+        &testing::song_with_notes(&[(2, &[TestNote::new(3, 2)]), (2, &[])]).unwrap(),
+        None,
+    )
+    .unwrap()
+    .with_modelled_guitars();
+    Arc::make_mut(&mut sequence.performance).notes[0].attack = gscore_play::Attack::Legato;
+    let mut engine = SynthEngine::new(&bank(), RATE).unwrap();
+    engine.load(Arc::new(sequence));
+    engine.play();
+    let _ = render(&mut engine, 0.4);
+    engine.pause();
+    let _ = render(&mut engine, 2.0);
+    let silent = power(&render(&mut engine, 0.3), 220.0);
+    engine.play();
+    let resumed = power(&render(&mut engine, 0.3), 220.0);
+    assert!(
+        resumed > 1_000.0 * silent.max(1e-6),
+        "{resumed} vs {silent}"
+    );
+}

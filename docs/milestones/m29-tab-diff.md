@@ -1,11 +1,18 @@
-# M29: diff and merge tabs in version control (plan)
+# M29: diff and merge tabs in version control
 
-**Status:** steps 1–3 implemented 2026-12-16 on branch `m29-step2` (whole review pending).
+**Status:** about 95 %. Steps 1 (text diff), 2 (diff in the app) and 3 (three-way merge) are
+built and in `main` since 2026-12-17 (`9115dd49`, branch `m29-step2`).
 
-Status: plan, 2026-12-15, branch `m29-tab-diff`. Step 1 (the text diff) landed
-2026-12-16; steps 2 (app diff) and 3 (three-way merge) are implemented on branch
-`m29-step2`. `docs/milestones/README.md` (M29) points here. Tick the boxes as work lands; add
-the commit after a ticked box.
+## What is missing
+
+- [ ] The maintainer's look at the finished diff and merge views.
+- [ ] Guitar Pro 7 shows the fermatas of a merged file on the right beats (a file with
+      fermatas on beats 1 and 4).
+
+The merge view's rounds of 2026-12-17 (conflicts start open, undo and redo, changes merged by
+themselves, sound per block, playback of each side, lyrics on every track) are in
+`m29-handoff-merge-review.md`; how it is used is in `docs/diff.md`. The rest of this file is
+the plan it was built from.
 
 ## Why
 
@@ -291,7 +298,7 @@ the driver does the same.
 
 ## Step 2: diff in the app
 
-Status: planned 2026-12-16; implementation on branch `m29-step2`.
+Status: built 2026-12-16, in `main` since 2026-12-17.
 
 ### S2.1 Command line and the read-only diff tab
 
@@ -383,7 +390,7 @@ tests and snapshots pass and the maintainer has seen the snapshot.
 
 ## Step 3: three-way merge
 
-Status: implemented 2026-12-16 on branch `m29-step2`.
+Status: built 2026-12-16/17, in `main` since 2026-12-17.
 
 ### S3.1 Model merge (`gscore-model::merge`)
 
@@ -471,8 +478,7 @@ merge setups are documented.
 
 ## Open
 
-- Pending the maintainer's whole review of the diff/merge views and their snapshots
-  (`diff_view.png`, `merge_view.png`, File menu snapshots).
+- What is still open is at the top, under "What is missing".
 - Resolved earlier open items: the wording of the golden diff and beat names was accepted
   with step 1; git's external-diff exit code behaviour was verified and documented;
   step 2 details were written before starting (`b9d414bb`). The detailed step 3 write-up

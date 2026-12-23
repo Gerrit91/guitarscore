@@ -47,7 +47,7 @@ table was `AGENTS.md` section 9 until 2026-12-18.
 | M15 Track panel | done 2026-11-02 | `m15-track-panel.md` |
 | M16 App design | done 2026-11-03 | `m16-app-design.md` |
 | M17 Layout polish | done 2026-11-05 | `m17-layout-polish.md` |
-| M18 Playback | ~95 % | `m18-playback.md` |
+| M18 Playback | ~99 % (built; the maintainer's check left) | `m18-playback.md` |
 | M19 SoundFonts | done 2026-12-15 | `m19-soundfonts.md` |
 | M20 Release | ~95 % (v0.1.0 2026-11-06) | `m20-release.md` |
 | M21 Pages, multi-track scores, print | ~98 % (Windows printing waits for `winprint`; device checks left) | `m21-pages.md` |
@@ -58,7 +58,7 @@ table was `AGENTS.md` section 9 until 2026-12-18.
 | M26 craft-libs, automation channel | done 2026-12-03 (~98 %) | `m26-craft-libs-automation.md` |
 | M27 Play along with a recording or video | done 2026-12-16 | `m27-play-along.md` |
 | M28 Real audio input | ~90 % (hardware checks left) | `m28-audio-input.md` |
-| M29 Diff and merge tabs in version control | step 1 done 2026-12-16; steps 2–3 planned | `m29-tab-diff.md` |
+| M29 Diff and merge tabs in version control | ~95 % (steps 1–3 built, in `main` since 2026-12-17; the maintainer's look and a Guitar Pro 7 check left) | `m29-tab-diff.md` |
 | M30 Sound automation (numbered after it was built) | ~90 % | `m30-sound-automation.md` |
 
 Ideas without a milestone: `docs/milestones/backlog.md`.
