@@ -1,5 +1,5 @@
 //! Parallel returns for live input. The dry path never waits for a playback buffer
-//! or a plugin on a return. Each send hears the same post-chain stereo block.
+//! or a plugin on a return. A Sends block can replace each post-chain source.
 
 use super::{BLOCK, Chain, ChainKnobs, ChainSpec, Monitor, Request, prepare_chain};
 use crate::Bus;
@@ -99,9 +99,31 @@ impl Return {
     }
 }
 
-pub(super) fn mix(returns: &mut [Return; 3], left: &mut [f32; BLOCK], right: &mut [f32; BLOCK]) {
+pub(super) fn mix(
+    returns: &mut [Return; 3],
+    left: &mut [f32; BLOCK],
+    right: &mut [f32; BLOCK],
+    tap: Option<&mut gscore_guitar::SendTap>,
+    delay: &mut crate::compensation::Delay,
+) {
     let dry = (*left, *right);
-    for bus in returns {
+    let mut source = dry;
+    let mut levels = [None; 3];
+    if let Some(tap) = tap {
+        let latency = tap.latency as usize;
+        let amounts = tap.levels;
+        let (l, r) = tap.samples();
+        if l.len() == BLOCK && r.len() == BLOCK {
+            if latency > 0 {
+                delay.process(l, r, latency);
+            }
+            source.0.copy_from_slice(l);
+            source.1.copy_from_slice(r);
+            levels = amounts;
+        }
+    }
+    for (bus, level) in returns.iter_mut().zip(levels) {
+        let dry = if level.is_some() { &source } else { &dry };
         let Some(chain) = &mut bus.chain else {
             continue;
         };
@@ -142,6 +164,38 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_monitor_taps_only_the_overridden_bus_before_the_output_level() {
+        let mut returns = Bus::ALL.map(Return::new);
+        for bus in &mut returns {
+            bus.chain = Some(Box::new(
+                ChainSpec::default()
+                    .prepare(48_000)
+                    .instance(&ChainKnobs::default().settings, 0.0),
+            ));
+            bus.amount = 1.0;
+            bus.gain = 1.0;
+        }
+        let mut spec = ChainSpec::default();
+        spec.blocks[0] = Some(gscore_guitar::BlockKind::Sends);
+        let mut settings = ChainKnobs::default().settings;
+        settings[0].sends = [Some(127), None, None];
+        let mut chain = spec.prepare(48_000).instance(&settings, -6.0);
+        let mut left = [0.25; BLOCK];
+        let mut right = left;
+        chain.process_stereo(&mut left, &mut right);
+        let expected = 0.25 + 3.0 * left[0];
+        mix(
+            &mut returns,
+            &mut left,
+            &mut right,
+            chain.send_tap(),
+            &mut crate::compensation::Delay::default(),
+        );
+        assert!((left[0] - expected).abs() < 1e-6);
+        assert_eq!(left, right);
+    }
+
+    #[test]
     fn parallel_sends_take_the_same_dry_signal_and_keep_the_compressor_stereo() {
         let mut buses = Bus::ALL.map(Return::new);
         // Unity chains isolate the routing from the effects themselves.
@@ -156,7 +210,13 @@ mod tests {
         }
         let mut left = [0.25; BLOCK];
         let mut right = [0.0; BLOCK];
-        mix(&mut buses, &mut left, &mut right);
+        mix(
+            &mut buses,
+            &mut left,
+            &mut right,
+            None,
+            &mut crate::compensation::Delay::default(),
+        );
         // Two mono returns of 0.0625 per side, plus 0.125 on the left only.
         assert_eq!(left, [0.5; BLOCK]);
         assert_eq!(right, [0.125; BLOCK]);

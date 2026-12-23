@@ -812,6 +812,51 @@ pub(super) fn tremolo_knobs(ui: &mut egui::Ui, block: &mut BlockSetting) -> bool
     changed
 }
 
+/// The knob shows the track level until the sound has its own override.
+pub(super) fn send_knobs(ui: &mut egui::Ui, block: &mut BlockSetting, track: [u8; 3]) -> bool {
+    let mut changed = false;
+    ui.label(
+        "Turn a knob to send from here. Follow track uses the track’s normal send after the chain.",
+    );
+    ui.add_space(8.0);
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 28.0;
+        for ((name, level), inherited) in ["Reverb", "Comp", "Chorus"]
+            .into_iter()
+            .zip(&mut block.sends)
+            .zip(track)
+        {
+            ui.push_id(name, |ui| {
+                ui.vertical(|ui| {
+                    let mut follow = level.is_none();
+                    let mut percent =
+                        f32::from(level.unwrap_or(inherited).min(127)) * 100.0 / 127.0;
+                    let edit = round_knob(
+                        ui,
+                        &mut percent,
+                        (0.0, 100.0),
+                        name,
+                        "%",
+                        0.0,
+                        false,
+                        "Send to this bus from here. Zero keeps this sound dry.",
+                    );
+                    if edit.changed {
+                        *level = Some((percent.clamp(0.0, 100.0) * 1.27).round() as u8);
+                        follow = false;
+                        changed = true;
+                    }
+                    if ui.checkbox(&mut follow, "Follow track").changed() {
+                        *level = (!follow).then_some(inherited);
+                        changed = true;
+                    }
+                });
+            });
+        }
+    });
+    changed
+}
+
 /// The knobs of a phaser block.
 pub(super) fn phaser_knobs(ui: &mut egui::Ui, block: &mut BlockSetting, all_wet: bool) -> bool {
     let defaults = gscore_guitar::PhaserKnobs::default();

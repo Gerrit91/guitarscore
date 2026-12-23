@@ -1396,6 +1396,48 @@ fn a_spectrum_block_shows_the_signal_reaching_it() {
     );
 }
 
+#[test]
+fn a_sends_block_can_override_one_bus_and_undo_back_to_the_track() {
+    use gscore_app::chain_settings::BlockChoice;
+    let mut harness = app_with("basic/note_lengths.gp");
+    open_sound_chain(&mut harness);
+    let place = empty_block_index(&harness);
+    harness.get_by_label(&format!("Block {place}: +")).click();
+    harness.run();
+    harness.get_by_label("Sends").click();
+    harness.run();
+    let sends = |h: &Harness<'static, GuitarScoreApp>| {
+        h.state()
+            .playback()
+            .tone(0, 26, gscore_play::StringKind::Electric)
+            .chain
+            .blocks
+            .into_iter()
+            .find(|b| b.choice == BlockChoice::Sends)
+            .unwrap()
+            .sends
+    };
+    assert_eq!(sends(&harness), [None; 3]);
+    harness
+        .get_by_label(&format!("Block {place}: Sends"))
+        .click();
+    harness.run();
+    assert_eq!(harness.query_all_by_label("Follow track").count(), 3);
+    harness
+        .query_all_by_label("Follow track")
+        .next()
+        .unwrap()
+        .click();
+    harness.run();
+    let inherited = song(&harness)
+        .track_sound(TrackIndex::new(0))
+        .unwrap()
+        .reverb;
+    assert_eq!(sends(&harness), [Some(inherited), None, None]);
+    undo(&mut harness);
+    assert_eq!(sends(&harness), [None; 3]);
+}
+
 /// The EQ draws the same live spectrum behind its curve, of the signal reaching its place
 /// in the chain (so the blocks before it are in the picture, those after it are not).
 #[test]
@@ -2951,6 +2993,53 @@ fn the_sound_automation_window_opens_with_the_a_key() {
     harness.run();
     // The window's table is drawn with its row that adds a change.
     harness.get_by_label("Add a sound change");
+}
+
+#[test]
+fn a_sound_change_uses_the_cursor_even_with_an_existing_change() {
+    use gscore_model::{BeatIndex, MeasureIndex};
+    let mut harness = app_with("basic/note_lengths.gp");
+    let track = TrackIndex::new(0);
+    let editor = harness.state_mut().document_mut().unwrap().editor_mut();
+    let _ = editor
+        .execute_command(gscore_edit::Command::AddTrackSound {
+            track,
+            name: "Lead".into(),
+            program: None,
+            path: None,
+        })
+        .unwrap();
+    // A later point should not push the proposed change to the end of the list.
+    let _ = editor
+        .execute_command(gscore_edit::Command::SetSoundSwitch {
+            track,
+            measure: MeasureIndex::new(5),
+            position: 0,
+            sound: 2,
+            value: None,
+        })
+        .unwrap();
+    let measure = MeasureIndex::new(2);
+    editor.set_cursor(gscore_edit::Cursor {
+        measure,
+        beat: BeatIndex::new(5),
+        ..editor.cursor()
+    });
+    harness.key_press(egui::Key::A);
+    harness.run();
+    harness.get_by_label("Add a sound change").click();
+    harness.run();
+    let song = song(&harness);
+    assert!(song.sound_switches(track, MeasureIndex::new(1)).is_empty());
+    let changes = song.sound_switches(track, measure);
+    assert_eq!(changes.len(), 1);
+    assert!((changes[0].position - 0.438).abs() < 0.0001);
+    // The same spot is taken now. Keep it and use the next bar start.
+    harness.get_by_label("Add a sound change").click();
+    harness.run();
+    let updated = harness.state().document().unwrap().song();
+    assert_eq!(updated.sound_switches(track, measure), changes);
+    assert_eq!(updated.sound_switches(track, MeasureIndex::new(3)).len(), 1);
 }
 
 #[test]

@@ -2187,6 +2187,35 @@ mod tests {
     }
 
     #[test]
+    fn a_second_sounds_sends_survive_a_gp7_save_and_reopen() {
+        let mut lead = tone();
+        let mut sends = BlockSetting::of(BlockChoice::Sends);
+        sends.sends = [Some(32), None, Some(0)];
+        lead.chain.blocks[1] = sends;
+        let mut state = readable_state();
+        state.tracks[0].sound.set_sound(
+            1,
+            &TrackSound {
+                tone: Some(lead.clone()),
+                ..TrackSound::default()
+            },
+        );
+        let mut song = sound_song(&state);
+        let track = TrackIndex::new(0);
+        let mut entry = song.sound_entries(track)[0].clone();
+        entry.name = "Lead".into();
+        let _ = song.add_track_sound(track, entry).unwrap();
+        let bytes = gscore_io::export_to_bytes(&song, gscore_io::FileFormat::Gp).unwrap();
+        let saved = gscore_io::import_guitar_pro_from_bytes(&bytes)
+            .unwrap()
+            .song;
+        let back = SongState::of_song(&saved).unwrap().unwrap();
+        let sounds = &back.track(0).unwrap().sound;
+        assert_eq!(sounds.sound(1).unwrap().tone, Some(lead));
+        assert_eq!(sounds.sound(0), state.tracks[0].sound.sound(0));
+    }
+
+    #[test]
     fn of_song_reads_both_the_notes_block_and_an_opened_songs_track_state() {
         let state = readable_state();
         let raw = sound_song(&state);

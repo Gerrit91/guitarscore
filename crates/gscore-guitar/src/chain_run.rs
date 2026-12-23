@@ -49,7 +49,7 @@ impl Chain {
                 .blocks
                 .iter()
                 .skip(start)
-                .position(|block| matches!(block, Block::External(_)))
+                .position(|block| matches!(block, Block::External(_) | Block::Sends(_)))
                 .map_or(self.blocks.len(), |offset| start.saturating_add(offset));
             let at = probe
                 .filter(|place| *place >= start && *place < end)
@@ -88,6 +88,9 @@ impl Chain {
                     to_right.copy_from_slice(from_right);
                     captured = true;
                 }
+            }
+            if let Some(Block::Sends(tap)) = self.blocks.get_mut(end) {
+                tap.capture(left, right);
             }
             if let (Some(Block::External(instance)), Some(settings)) =
                 (self.blocks.get_mut(end), self.settings.get(end))
@@ -178,7 +181,7 @@ fn run(
 fn sample(block: &mut Block, settings: &BlockSettings, signal: &mut [f32; 2], stereo: &mut bool) {
     match block {
         // An external block runs on whole buffers (see `Chain::process_in_place`).
-        Block::Empty | Block::External(_) => {}
+        Block::Empty | Block::External(_) | Block::Sends(_) => {}
         Block::Amp(sides) => {
             let [left, right] = &mut **sides;
             signal[0] = left.process(signal[0]);

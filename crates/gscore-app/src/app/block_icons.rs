@@ -161,6 +161,14 @@ pub(super) fn paint(painter: &Painter, rect: Rect, choice: BlockChoice, color: C
                 painter.rect_filled(handle, size * 0.03, color);
             }
         }
+        BlockChoice::Sends => {
+            // A through signal with two branches to the returns.
+            painter.line_segment([at(-0.45, 0.0), at(0.45, 0.0)], stroke);
+            for sign in [-1.0, 1.0] {
+                painter.line_segment([at(-0.22, 0.0), at(0.12, sign * 0.34)], stroke);
+                painter.line_segment([at(0.12, sign * 0.34), at(0.45, sign * 0.34)], stroke);
+            }
+        }
         BlockChoice::Spectrum => {
             // A spectrum: bars of different heights on a baseline.
             painter.line_segment([at(-0.44, 0.4), at(0.44, 0.4)], thin);

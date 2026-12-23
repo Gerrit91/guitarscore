@@ -11962,3 +11962,21 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
   onset on that staff and voice. Existing points open the track's editor.
 - Checked both menu pages offscreen and tested a mixed-duration bar, selection,
   existing point and undo through the app.
+
+## 2026-12-23 — Cursor placement in Sound automation
+
+- Restored cursor placement after the first change (changed by 1746cc66).
+  A bar selection takes priority. An occupied beat advances to the next free
+  bar start. The add row shows the destination on hover. Added an app test.
+
+## 2026-12-23 — Movable Sends block for track sounds
+
+- Tap a sound at any chain slot, with independent reverb, compressor and
+  chorus levels or track defaults. Align the tap with later plugins. Mix
+  each sound's sends before summing the dry signals. Live input follows its
+  monitored chain. Multi-sound SoundFont tracks still share one stream.
+- Checked overlapping sounds, bypass, plugin timing and placement, GP7
+  reopen, worklet messages, monitor routing, undo and the offscreen UI.
+- Release checks measured 375.296 ms per second for the whole engine (500 ms
+  budget) and 42.852 ms for monitoring. The modelled-strings test in
+  `cargo xtask bench` still missed its 250 ms budget at 299.564 ms.

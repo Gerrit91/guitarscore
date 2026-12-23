@@ -164,6 +164,10 @@ choose the sound to start there. This uses the clicked beat even inside a
 selection. If the beat already has a point, choose **Edit sound automation…**
 to open the track's list of changes.
 
+In that window, **Add a sound change** uses the first selected bar or the
+cursor's beat. If that position already has a change, it uses the next free
+bar start. Hover over the row to check the destination before clicking.
+
 The built-in synthesizer plays on the default audio device. It needs a General MIDI
 SoundFont (`.sf2`; `.sf3` files are not supported) and finds one in this order: the
 `GSCORE_SOUNDFONT` variable, `~/.local/share/soundfonts/`, the SoundFont shipped next to
@@ -250,6 +254,24 @@ own windows; the master strip has a chain too. There is no limiter yet: a mix th
 loud clips. Click a strip's decibel readout to type a level (the click selects the number,
 so typing replaces it); the readout uses half-decibel steps down to −36 dB, below which it
 shows silence (−∞).
+
+### Sharing a reverb between sounds
+
+Leave the track's reverb send at zero to keep the rhythm sound dry. Open the
+lead sound's chain, click **+** where you want to take the signal and choose
+**Sends**. Turn **Reverb** to 25% to feed the mixer's reverb. Put the block
+after a delay to include the echoes, or before it to send only the original
+signal. The dry signal continues through the rest of the chain.
+
+**Reverb**, **Comp** and **Chorus** each start on **Follow track**. Turning
+a knob gives that bus its own level for this sound. Zero keeps it dry even
+when the track send is up. Check **Follow track** again to restore the normal
+post-chain send, or bypass the block to restore all three. The track fader
+and pan still apply.
+
+Each chain can have one Sends block. For independent sends on a track with
+several sounds, use modelled strings or plugin instruments. SoundFont sounds
+on the same track share a signal.
 
 ### Plugins (desktop)
 

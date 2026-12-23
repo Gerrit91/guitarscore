@@ -47,6 +47,16 @@ impl Default for Delay {
 }
 
 impl Delay {
+    /// Discard pending audio when a send is removed or bypassed.
+    pub(crate) fn clear(&mut self) {
+        if self.quiet < RING {
+            for side in &mut self.sides {
+                side.fill(0.0);
+            }
+            self.quiet = usize::MAX;
+        }
+    }
+
     /// Delays `left` and `right` (equally long, at most a block) by `frames`, in place.
     /// Never allocates.
     pub(crate) fn process(&mut self, left: &mut [f32], right: &mut [f32], frames: usize) {

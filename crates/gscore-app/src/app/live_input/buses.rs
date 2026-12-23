@@ -1,7 +1,7 @@
 //! Mirror the monitored track's sends even when song playback is stopped.
 
 use super::GuitarScoreApp;
-use crate::chain_settings::BlockSetting;
+use crate::chain_settings::{BlockChoice, BlockSetting};
 use gscore_audio::{Bus, tuner_input::MonitorSend};
 use gscore_model::TrackIndex;
 
@@ -25,7 +25,24 @@ impl GuitarScoreApp {
             (Bus::Compressor, comp),
             (Bus::Chorus, sound.chorus),
         ];
-        for ((bus, amount), last) in sends.into_iter().zip(&mut self.live_input.buses.0) {
+        let overrides = self
+            .live_input
+            .sent
+            .as_ref()
+            .and_then(|chain| {
+                chain.blocks.iter().rev().find(|block| {
+                    block.choice == BlockChoice::Sends
+                        && !block.bypass
+                        && block.sends.iter().any(Option::is_some)
+                })
+            })
+            .map_or([None; 3], |block| block.sends);
+        for (((bus, track_amount), level), last) in sends
+            .into_iter()
+            .zip(overrides)
+            .zip(&mut self.live_input.buses.0)
+        {
+            let amount = level.unwrap_or(track_amount).min(127);
             // Don't instantiate unused plugins. Once active, let a return ring out.
             if amount == 0 && last.is_none() {
                 continue;

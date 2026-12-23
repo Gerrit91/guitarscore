@@ -38,6 +38,8 @@ pub(super) fn first_plugin_block(chain: &ChainSetting) -> Option<(usize, String)
 /// What plays a track, and why.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct TrackPlayer {
+    /// Whether this sound has its own audio in the mixer.
+    pub(super) can_send: bool,
     /// What plays it now.
     pub(super) engine: TrackEngine,
     /// What would without the user's choice.
@@ -120,6 +122,12 @@ impl GuitarScoreApp {
             })
             .unwrap_or(default);
         Some(TrackPlayer {
+            can_send: !sound.percussion
+                && match engine {
+                    TrackEngine::Modelled(_) | TrackEngine::Plugin => true,
+                    TrackEngine::SoundFont => song.sound_count(TrackIndex::new(track)) == 1,
+                    TrackEngine::MidiOut => false,
+                },
             engine,
             default,
             strings,
@@ -521,6 +529,20 @@ impl GuitarScoreApp {
 
     /// [`Self::set_track_tone`]; `merge` continues the previous undo step (one knob drag).
     fn set_track_tone_merged(&mut self, track: usize, tone: Tone, merge: bool) {
+        if tone
+            .chain
+            .blocks
+            .iter()
+            .filter(|b| b.choice == BlockChoice::Sends)
+            .count()
+            > 1
+        {
+            self.notice = Some(
+                "This sound already has a Sends block. Move it or edit its three bus levels."
+                    .to_owned(),
+            );
+            return;
+        }
         let Some(player) = self.track_player(track) else {
             return;
         };
@@ -1041,6 +1063,18 @@ impl GuitarScoreApp {
         own: Option<TrackDrumPart>,
         merge: bool,
     ) {
+        if own.as_ref().is_some_and(|part| {
+            part.chain
+                .blocks
+                .iter()
+                .any(|b| b.choice == BlockChoice::Sends)
+        }) {
+            self.notice = Some(
+                "A drum part uses the kit's buses. Use its Room control for individual ambience."
+                    .to_owned(),
+            );
+            return;
+        }
         let Some(mut sound) = self.open_track_sound(track) else {
             return;
         };

@@ -97,6 +97,8 @@ impl Default for RoomKnobs {
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct BlockSettings {
     pub bypass: bool,
+    /// Optional reverb, compressor and chorus send levels (0–127).
+    pub sends: [Option<u8>; 3],
     pub impulse: ImpulseKnobs,
     pub room: RoomKnobs,
     pub reverb: ReverbKnobs,
@@ -195,6 +197,7 @@ impl BlockSettings {
         let amp = |value: f32, fallback: f32| fit(value, knob_ranges::AMP, fallback);
         BlockSettings {
             bypass: self.bypass,
+            sends: self.sends.map(|level| level.map(|v| v.min(127))),
             impulse: ImpulseKnobs {
                 mix: fit(self.impulse.mix, knob_ranges::MIX, i.mix),
                 gain_db: fit(self.impulse.gain_db, knob_ranges::GAIN, i.gain_db),

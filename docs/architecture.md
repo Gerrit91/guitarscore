@@ -137,6 +137,22 @@ CC 7, 10, 91) move the strips; the synthesizer stays at full volume and centred.
 sharing a MIDI channel are one strip (the first owns it). `meters` publishes every strip's,
 the bus's and the master's peak for the interface (atomics, no locks).
 
+### Per-sound bus sends (2026-12-23)
+
+The optional Sends block copies the stereo signal at its place in a sound's
+chain. The dry path continues through later effects. Each of the three levels
+in `gscore-sound-state` is either inherited or an explicit value from 0 to 127.
+The order is reverb, compressor, chorus. Existing tones omit all three overrides.
+
+`gscore-guitar` captures the block input in preallocated storage and reports
+the latency of downstream plugins. `gscore-audio` aligns this signal with the
+chain output. The mixer sends each sound separately before summing it into
+the track, so overlapping notes keep their original routing. An inherited
+bus takes the normal chain output. An overridden bus takes only the captured
+signal. Both follow track fader and pan. The mixer runs each bus once.
+The worklet receives the same settings. Live input uses the monitored chain
+and its own existing bus returns.
+
 ## Session (`gscore-session`)
 
 `open` reads a file with a size cap and imports it; `save` is the safe save (temporary

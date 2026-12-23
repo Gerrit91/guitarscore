@@ -228,6 +228,133 @@ impl Strings for Tone {
 /// A drum channel with nothing in it.
 struct Silence;
 
+#[test]
+fn overlapping_sounds_choose_their_own_buses_without_changing_the_dry_mix() {
+    use gscore_guitar::{BlockKind, ChainKnobs, ChainSpec};
+    struct Pair;
+    impl Strings for Pair {
+        fn separate_lanes(&self, _: usize) -> bool {
+            true
+        }
+        fn slots_of(&self, _: usize) -> &[(usize, usize)] {
+            &[(0, 0), (1, 1)]
+        }
+        fn output(&self, slot: usize) -> &[f32] {
+            if slot == 0 {
+                &[0.25; BLOCK]
+            } else {
+                &[0.125; BLOCK]
+            }
+        }
+    }
+    let song = testing::song(&[testing::GUITAR_6], 1).unwrap();
+    let mut mixer = Mixer::new(48_000);
+    mixer.follow(&Arc::new(Sequence::new(&song, None).unwrap()));
+    mixer.strips[0].volume = 127;
+    mixer.strips[0].pan = 0;
+    mixer.strips[0].reverb = 0;
+    mixer.strips[0].chorus = 127;
+    mixer.set_comp_send(0, 127);
+    for bus in &mut mixer.buses {
+        bus.chain = Some(Box::new(
+            ChainSpec::default()
+                .prepare(48_000)
+                .instance(&ChainKnobs::default().settings, 0.0),
+        ));
+        bus.mix.1 = true; // inspect bus inputs without returning their audio
+    }
+    let mut spec = ChainSpec::default();
+    spec.blocks[0] = Some(BlockKind::Sends);
+    let mut knobs = ChainKnobs::default();
+    knobs.settings[0].sends = [Some(127), None, Some(0)];
+    let _ = mixer.set_chain(
+        1,
+        crate::chains::prepare_chain(&spec, &knobs, 48_000),
+        knobs,
+    );
+    let mut left = [0.0; BLOCK];
+    let mut right = [0.0; BLOCK];
+    mixer.mix(BLOCK, &Pair, &Silence, &mut left, &mut right);
+    let dry = left;
+    let unit = std::f32::consts::SQRT_2;
+    assert!((dry[0] - 0.375 * unit).abs() < 1e-6);
+    assert_eq!(right, [0.0; BLOCK]);
+    let [rev, comp, chorus] = &mixer.buses;
+    assert!((rev.input[0][0] - 0.125 * unit * 0.5).abs() < 1e-6);
+    assert!((chorus.input[0][0] - 0.25 * unit * 0.5).abs() < 1e-6);
+    assert_eq!(comp.input[0], dry);
+    assert_eq!(comp.input[1], right);
+    knobs.settings[0].bypass = true;
+    mixer.set_chain_settings(1, knobs);
+    mixer.mix(BLOCK, &Pair, &Silence, &mut left, &mut right);
+    assert_eq!(dry, left);
+    assert_eq!(mixer.buses[0].input[0], [0.0; BLOCK]);
+    assert!((mixer.buses[2].input[0][0] - 0.375 * unit * 0.5).abs() < 1e-6);
+}
+
+#[test]
+fn a_send_before_a_late_effect_keeps_its_timing_but_skips_the_effect() {
+    use gscore_guitar::{
+        BlockKind, ChainKnobs, ChainSpec, External, ExternalBlock, ExternalSource,
+    };
+    #[derive(Default)]
+    struct Late([f32; 2]);
+    impl ExternalBlock for Late {
+        fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
+            for (l, r) in left.iter_mut().zip(right) {
+                let prev = std::mem::replace(&mut self.0, [*l, *r]);
+                *l = prev[0] * 0.5;
+                *r = prev[1] * 0.5;
+            }
+        }
+        fn reset(&mut self) {
+            self.0 = [0.0; 2];
+        }
+        fn latency(&self) -> u32 {
+            1
+        }
+    }
+    impl ExternalSource for Late {
+        fn key(&self) -> &str {
+            "late"
+        }
+        fn instance(&self, _: u32) -> Option<Box<dyn ExternalBlock>> {
+            Some(Box::<Late>::default())
+        }
+    }
+    let song = testing::song(&[testing::GUITAR_6], 1).unwrap();
+    for place in [0, 1] {
+        let mut mixer = Mixer::new(48_000);
+        mixer.follow(&Arc::new(Sequence::new(&song, None).unwrap()));
+        mixer.buses[1].chain = Some(Box::new(
+            ChainSpec::default()
+                .prepare(48_000)
+                .instance(&ChainKnobs::default().settings, 0.0),
+        ));
+        mixer.buses[1].mix.1 = true;
+        let mut spec = ChainSpec::default();
+        spec.blocks[place] = Some(BlockKind::Sends);
+        spec.blocks[1 - place] = Some(BlockKind::External(External(Arc::new(Late::default()))));
+        let mut knobs = ChainKnobs::default();
+        knobs.settings[place].sends[1] = Some(127);
+        knobs.settings[1 - place].impulse.mix = 1.0;
+        let _ = mixer.set_chain(
+            0,
+            crate::chains::prepare_chain(&spec, &knobs, 48_000),
+            knobs,
+        );
+        let mut tone = Tone::new();
+        tone.samples[0] = 0.5;
+        let mut left = [0.0; BLOCK];
+        mixer.mix(BLOCK, &tone, &Silence, &mut left, &mut [0.0; BLOCK]);
+        let sent = &mixer.buses[1].input[0];
+        assert_eq!(sent[0], 0.0);
+        assert!(left[1] > 0.0);
+        let ratio = if place == 0 { 2.0 } else { 1.0 };
+        assert!((sent[1] - ratio * left[1]).abs() < 1e-6);
+    }
+}
+
 impl DrumParts for Silence {
     fn part(&self, _channel: usize, _part: usize, _side: usize) -> &[f32] {
         &[]

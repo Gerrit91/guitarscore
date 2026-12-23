@@ -42,9 +42,11 @@ use rustysynth::PARTS;
 
 use crate::chains::{ChainKnobs, MAX_TONES, TrackTones};
 use crate::compensation::Delay;
+mod sends;
 use crate::meters::{Ballistics, Meters, Needle, Peak, Which, peak_of};
 use crate::spectrum::SpectrumAnalyzer;
 use crate::synth::BLOCK;
+use sends::Sends;
 
 /// MIDI channels of the synthesizer.
 pub(crate) const CHANNELS: usize = 16;
@@ -303,6 +305,8 @@ pub(crate) struct Mixer {
     /// A delay line for each lane with an engine of its own, so lanes of different plugin
     /// latency meet on their track's strip.
     lane_delays: [Delay; gscore_play::MAX_LANES],
+    /// Delay each sound's tap independently of its fully processed signal.
+    send_delays: Vec<Delay>,
     /// The largest plugin latency of the tracks playing: every strip comes out this late.
     latency: usize,
     /// The drum kits whose parts wait for their latest part (a plugin in a part's chain):
@@ -385,6 +389,7 @@ impl Mixer {
             ballistics: Ballistics::new(sample_rate, BLOCK),
             compensation: (0..MAX_STRIPS).map(|_| Delay::default()).collect(),
             lane_delays: std::array::from_fn(|_| Delay::default()),
+            send_delays: (0..MAX_TONES).map(|_| Delay::default()).collect(),
             latency: 0,
             kit_delays: (0..KIT_SLOTS)
                 .map(|_| std::array::from_fn(|_| Delay::default()))
@@ -677,12 +682,20 @@ impl Mixer {
         chain: Option<Box<Chain>>,
         knobs: ChainKnobs,
     ) -> Option<Box<Chain>> {
+        if let Some(line) = self.send_delays.get_mut(track) {
+            line.clear();
+        }
         self.tones.set_chain(track, chain, knobs)
     }
 
     /// New knob values for the chain of `track`, heard at once.
     pub(crate) fn set_chain_settings(&mut self, track: usize, knobs: ChainKnobs) {
         self.tones.set_settings(track, knobs);
+        if let Some(line) = self.send_delays.get_mut(track)
+            && self.tones.chain(track).and_then(Chain::send_tap).is_none()
+        {
+            line.clear();
+        }
     }
 
     /// Whether the chain of `track` plays the measured acoustic body.
@@ -981,11 +994,13 @@ impl Mixer {
 
     /// Mixes the lanes of `position` into `work_left`/`work_right`: the SoundFont's
     /// channels for the track, then each modelled or plugin lane through its own chain,
-    /// trim and latency line. The track's fader, pan, sends and meters apply once, after.
+    /// trim and latency line. Feed the buses per sound while their signals are separate.
     #[allow(clippy::too_many_arguments)]
     fn mix_lanes(
         tones: &mut TrackTones,
+        sends: &mut Sends<'_>,
         lane_delays: &mut [Delay],
+        soundfont_delay: Option<&mut Delay>,
         trim_db: &[f32],
         channels: &[[[f32; BLOCK]; 2]; CHANNELS],
         channel_strip: &[Option<usize>; CHANNELS],
@@ -1015,6 +1030,12 @@ impl Mixer {
                     *sample *= gain;
                 }
             }
+            if latency > 0
+                && let Some(delay) = soundfont_delay
+            {
+                delay.process(work_left, work_right, latency);
+            }
+            sends.feed(work_left, work_right, None, song_track, 0);
         }
         for &(slot, lane) in strings.slots_of(position) {
             let source = strings.output(slot);
@@ -1032,6 +1053,7 @@ impl Mixer {
             };
             Self::mix_lane_buffer(
                 tones,
+                sends,
                 lane_delays,
                 trim_db,
                 latency,
@@ -1066,6 +1088,7 @@ impl Mixer {
             };
             Self::mix_lane_buffer(
                 tones,
+                sends,
                 lane_delays,
                 trim_db,
                 latency,
@@ -1083,6 +1106,7 @@ impl Mixer {
     #[allow(clippy::too_many_arguments)]
     fn mix_lane_buffer(
         tones: &mut TrackTones,
+        sends: &mut Sends<'_>,
         lane_delays: &mut [Delay],
         trim_db: &[f32],
         latency: usize,
@@ -1108,6 +1132,7 @@ impl Mixer {
         if let Some(delay) = lane_delays.get_mut(lane) {
             delay.process(left, right, wait);
         }
+        sends.feed(left, right, tones.chain(lane), lane, wait);
     }
 
     /// One strip into `left` and `right` (and its send into the bus). Returns whether it
@@ -1173,14 +1198,26 @@ impl Mixer {
         // A plugin instrument's sound first, a drum kit's too: the plugin is the whole kit
         // (its own parts and mixer), then the track's chain and fader (2026-12-02: a drum
         // track's SoundFont parts came first, and Groove Agent there was never heard).
-        let lanes = strings.separate_lanes(position);
         let plugin_drums = strip.drums && !strings.instrument_lanes(position).is_empty();
-        let stereo = if lanes && (!strip.drums || plugin_drums) {
-            let mut lane_left = [0.0_f32; BLOCK];
-            let mut lane_right = [0.0_f32; BLOCK];
+        let lanes = strings.separate_lanes(position) && (!strip.drums || plugin_drums);
+        let gain = volume_gain(strip.volume);
+        let (to_left, to_right) = pan_gains(strip.pan);
+        let mut sends = Sends {
+            buses: &mut self.buses,
+            delays: &mut self.send_delays,
+            levels: [
+                strip.reverb,
+                self.comp_sends.get(strip.song_track).copied().unwrap_or(0),
+                strip.chorus,
+            ],
+            gain: [gain * to_left, gain * to_right],
+        };
+        let stereo = if lanes {
             Self::mix_lanes(
                 &mut self.tones,
+                &mut sends,
                 &mut self.lane_delays,
+                self.compensation.get_mut(position),
                 &self.trim_db,
                 &self.channels,
                 &self.channel_strip,
@@ -1190,15 +1227,9 @@ impl Mixer {
                 frames,
                 strings,
                 !plugin_drums,
-                &mut lane_left,
-                &mut lane_right,
+                work_left,
+                work_right,
             );
-            for (work, sample) in work_left.iter_mut().zip(lane_left.iter()) {
-                *work = *sample;
-            }
-            for (work, sample) in work_right.iter_mut().zip(lane_right.iter()) {
-                *work = *sample;
-            }
             true
         } else if strip.drums && !owns_channel {
             work_left.fill(0.0);
@@ -1484,7 +1515,12 @@ impl Mixer {
         let sounding = peak_of(work_left) > 0.0 || (stereo && peak_of(work_right) > 0.0);
         // This strip waits for the latest plugin's track: the rest of the latency.
         let own = own_latency;
-        let wait = self.latency.saturating_sub(own);
+        // Separate lanes have already waited for the latest track.
+        let wait = if lanes {
+            0
+        } else {
+            self.latency.saturating_sub(own)
+        };
         let held = self
             .compensation
             .get(position)
@@ -1495,7 +1531,8 @@ impl Mixer {
             self.tones.chain(strip.song_track)
         };
         let ringing = chain.as_ref().is_some_and(|chain| chain.ringing());
-        if !sounding && !ringing && !held {
+        if !sounding && !ringing && !held && (lanes || !sends.holds(strip.song_track, self.latency))
+        {
             // A resting track feeds silence, so its spectrum falls like its meters.
             if spectrum_target && !part_fed {
                 feed_spectrum(&mut self.spectrum, &self.meters, work_left, work_right);
@@ -1566,33 +1603,21 @@ impl Mixer {
         if track < MAX_TONES {
             self.meters.publish(Which::ChainOutput(track), chain_peak);
         }
-        // The fader and the pan (a balance once the signal is stereo), then the sends.
-        let gain = volume_gain(strip.volume);
-        let (to_left, to_right) = pan_gains(strip.pan);
-        let send = |bus: &BusState, value: u8| {
-            if bus.chain.is_some() {
-                f32::from(value.min(127)) / 127.0
-            } else {
-                0.0
-            }
-        };
-        let [reverb, compressor, chorus] = &mut self.buses;
-        let reverb_send = send(reverb, strip.reverb);
-        let comp_send = send(
-            compressor,
-            self.comp_sends.get(strip.song_track).copied().unwrap_or(0),
-        );
-        let chorus_send = send(chorus, strip.chorus);
-        let [reverb_in, _] = &mut reverb.input;
-        let [comp_left, comp_right] = &mut compressor.input;
-        let [chorus_in, _] = &mut chorus.input;
+        if !lanes {
+            sends.feed(
+                work_left,
+                work_right,
+                self.tones.chain(strip.song_track),
+                strip.song_track,
+                wait,
+            );
+        }
         let dry = self.dry;
         let (mut peak_left, mut peak_right) = (0.0_f32, 0.0_f32);
-        for (index, ((l, r), (wl, wr))) in left
+        for ((l, r), (wl, wr)) in left
             .iter_mut()
             .zip(right.iter_mut())
             .zip(work_left.iter().zip(work_right.iter()))
-            .enumerate()
         {
             let (out_l, out_r) = (wl * gain * to_left, wr * gain * to_right);
             if dry {
@@ -1601,26 +1626,6 @@ impl Mixer {
             }
             peak_left = peak_left.max(out_l.abs());
             peak_right = peak_right.max(out_r.abs());
-            // The reverb hears a mono sum (it makes its own stereo); the compressor bus
-            // keeps both sides.
-            if reverb_send > 0.0
-                && let Some(bus) = reverb_in.get_mut(index)
-            {
-                *bus += 0.5 * (out_l + out_r) * reverb_send;
-            }
-            if comp_send > 0.0
-                && let (Some(bus_l), Some(bus_r)) =
-                    (comp_left.get_mut(index), comp_right.get_mut(index))
-            {
-                *bus_l += out_l * comp_send;
-                *bus_r += out_r * comp_send;
-            }
-            // The chorus hears a mono sum too, and makes its own stereo.
-            if chorus_send > 0.0
-                && let Some(bus) = chorus_in.get_mut(index)
-            {
-                *bus += 0.5 * (out_l + out_r) * chorus_send;
-            }
         }
         self.settle_meter(position, peak_left, peak_right, reduction);
         fed

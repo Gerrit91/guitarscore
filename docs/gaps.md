@@ -64,7 +64,10 @@ open-string tunings. Separate guitar presets are unavailable.
    place. Audio export renders the modelled tracks, their chains and the buses as playback
    does. Still open: WAV has no progress or cancel. Previous/next bar during a count-in counts
    in again (fixed 2026-11-06).
-4. **Player limits.** Pause and resume do not re-trigger notes that were sounding;
+4. **Player limits.** As of 2026-12-23, per-sound Sends work on modelled strings,
+   plugin instruments and single-sound SoundFont tracks. Multiple SoundFont
+   sounds share one stream. Drum parts retain their kit room controls.
+   Pause and resume do not re-trigger notes that were sounding;
    stopping `gscore-cli play --port` with Ctrl+C can leave notes hanging in an external
    synth. The output device can be chosen since 2026-11-26 (on Linux from PulseAudio's
    list, or a filtered ALSA list without a PulseAudio or PipeWire server); switching it

@@ -138,6 +138,7 @@ impl GuitarScoreApp {
                             // No trim or output boxes; a plugin block is offered like on
                             // a track's board.
                             super::sound_chain::BoardExtras {
+                                can_send: false,
                                 ends: None,
                                 plugins: Some(plugin_offer.clone()),
                                 editors_open,
@@ -236,7 +237,7 @@ impl GuitarScoreApp {
                                 }
                             }
                             Some(place) => {
-                                let edited = editor(ui, &chain, place, 0.0, None);
+                                let edited = editor(ui, &chain, place, 0.0, None, [0; 3]);
                                 if let Some(edited_chain) = edited.chain {
                                     chain = edited_chain;
                                     changed = true;
@@ -270,7 +271,12 @@ impl GuitarScoreApp {
         if let Some(clip) = copied {
             self.sound_clipboard = Some(clip);
         }
-        if changed {
+        if changed && chain.blocks.iter().any(|b| b.choice == BlockChoice::Sends) {
+            self.notice = Some(
+                "Sends belong in a track sound chain. The master already includes the bus returns."
+                    .to_owned(),
+            );
+        } else if changed {
             self.set_song_master_chain(chain.clone());
         }
         if let Some((place, open)) = plugin_editor {

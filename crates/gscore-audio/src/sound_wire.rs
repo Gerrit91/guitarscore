@@ -521,6 +521,7 @@ impl Writer {
                 Some(BlockKind::Tremolo) => self.u8(12),
                 Some(BlockKind::Phaser) => self.u8(13),
                 Some(BlockKind::Flanger) => self.u8(14),
+                Some(BlockKind::Sends) => self.u8(15),
             }
         }
     }
@@ -535,6 +536,7 @@ impl Writer {
     fn settings(&mut self, settings: &BlockSettings) {
         let BlockSettings {
             bypass,
+            sends,
             impulse,
             room,
             reverb,
@@ -550,6 +552,9 @@ impl Writer {
             flanger,
         } = *settings;
         self.bool(bypass);
+        for level in sends {
+            self.u8(level.map_or(255, |v| v.min(127)));
+        }
         let ImpulseKnobs {
             mix,
             gain_db,
@@ -870,6 +875,7 @@ impl<'a> Reader<'a> {
                 12 => Some(BlockKind::Tremolo),
                 13 => Some(BlockKind::Phaser),
                 14 => Some(BlockKind::Flanger),
+                15 => Some(BlockKind::Sends),
                 other => return Err(format!("unknown block {other}")),
             };
         }
@@ -889,6 +895,14 @@ impl<'a> Reader<'a> {
 
     fn settings(&mut self) -> Result<BlockSettings, String> {
         let bypass = self.bool()?;
+        let mut sends = [None; 3];
+        for level in &mut sends {
+            *level = match self.u8()? {
+                255 => None,
+                value @ 0..=127 => Some(value),
+                _ => return Err("invalid send level".to_owned()),
+            };
+        }
         let [mix, gain_db, low_cut, high_cut] = self.floats()?;
         let impulse = ImpulseKnobs {
             mix,
@@ -1026,6 +1040,7 @@ impl<'a> Reader<'a> {
         };
         Ok(BlockSettings {
             bypass,
+            sends,
             impulse,
             room,
             reverb,
@@ -1233,10 +1248,11 @@ mod modulation_wire_tests {
                 Some(BlockKind::Tremolo),
                 Some(BlockKind::Phaser),
                 Some(BlockKind::Flanger),
-                None,
+                Some(BlockKind::Sends),
             ],
         };
         let mut knobs = ChainKnobs::default();
+        knobs.settings[4].sends = [Some(0), None, Some(127)];
         knobs.settings[0].gate = GateKnobs {
             threshold_db: -42.0,
             release_ms: 120.0,

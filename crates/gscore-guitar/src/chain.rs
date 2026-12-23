@@ -77,6 +77,8 @@ pub enum BlockKind {
     /// A place to look at the signal: it passes the sound unchanged, and the mixer can
     /// capture the samples reaching it for a spectrum display ([`Chain::set_probe`]).
     Spectrum,
+    /// Copy the signal at this position to the mixer without changing it.
+    Sends,
     /// A block made outside this crate (a plugin): stereo from here on.
     External(External),
 }
@@ -123,6 +125,7 @@ enum PreparedBlock {
     Phaser,
     Flanger,
     Spectrum,
+    Sends,
     External(External),
 }
 
@@ -179,6 +182,7 @@ impl ChainSpec {
                 BlockKind::Phaser => PreparedBlock::Phaser,
                 BlockKind::Flanger => PreparedBlock::Flanger,
                 BlockKind::Spectrum => PreparedBlock::Spectrum,
+                BlockKind::Sends => PreparedBlock::Sends,
                 BlockKind::External(external) => PreparedBlock::External(external),
             })
         });
@@ -250,6 +254,7 @@ impl PreparedChain {
                 [(); 2].map(|()| Drive::new(rate, crate::DriveKnobs::default())),
             )),
             Some(PreparedBlock::Spectrum) => Block::Empty,
+            Some(PreparedBlock::Sends) => Block::Sends(Box::default()),
             // One that cannot be made leaves its place empty: the sound passes.
             Some(PreparedBlock::External(external)) => external
                 .0
@@ -292,6 +297,7 @@ pub(crate) struct ImpulseBlock {
 
 #[derive(Debug)]
 pub(crate) enum Block {
+    Sends(Box<crate::SendTap>),
     Empty,
     Impulse(Box<ImpulseBlock>),
     Room(Box<ImpulseBlock>),
@@ -451,7 +457,7 @@ impl Chain {
                     flanger.set_knobs(new.flanger);
                     (None, (0.0, 0.0))
                 }
-                Block::Empty | Block::External(_) => (None, (0.0, 0.0)),
+                Block::Empty | Block::Sends(_) | Block::External(_) => (None, (0.0, 0.0)),
             };
             if let Some(filters) = filters {
                 let low = Biquad::highpass(self.rate, cuts.0, CUT_Q);
@@ -580,6 +586,7 @@ impl Chain {
                 Block::Delay(echo) => echo.clear(),
                 Block::Gate(gate) => gate.reset(),
                 Block::Tremolo(tremolo) => tremolo.reset(),
+                Block::Sends(tap) => tap.frames = 0,
                 Block::Phaser(phaser) => phaser.reset(),
                 Block::Flanger(flanger) => flanger.reset(),
                 Block::Reverb(reverb) => {

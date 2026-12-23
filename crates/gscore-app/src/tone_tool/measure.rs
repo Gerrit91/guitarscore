@@ -41,6 +41,7 @@ fn chain_spec(
             (BlockChoice::Phaser, _) => Some(BlockKind::Phaser),
             (BlockChoice::Flanger, _) => Some(BlockKind::Flanger),
             (BlockChoice::Spectrum, _) => Some(BlockKind::Spectrum),
+            (BlockChoice::Sends, _) => Some(BlockKind::Sends),
             // A cabinet without a file of its own plays the built-in one.
             (BlockChoice::Cabinet, None) => block.built_in_cabinet().map(BlockKind::Impulse),
             // A room without a file plays the built-in one.

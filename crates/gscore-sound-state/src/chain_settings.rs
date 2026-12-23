@@ -48,6 +48,8 @@ pub enum BlockChoice {
     Flanger,
     /// A display of the signal reaching this place: it passes the sound unchanged.
     Spectrum,
+    /// Send a copy of the signal at this place to shared mixer buses.
+    Sends,
     /// A CLAP plugin (M24, experimental): see [`PluginBlock`].
     Plugin,
 }
@@ -71,6 +73,7 @@ impl BlockChoice {
             BlockChoice::Phaser => "Phaser",
             BlockChoice::Flanger => "Flanger",
             BlockChoice::Spectrum => "Spectrum",
+            BlockChoice::Sends => "Sends",
             BlockChoice::Plugin => "Plugin",
         }
     }
@@ -551,6 +554,9 @@ pub struct BlockSetting {
     /// The impulse response's WAV file (a cabinet, body or room).
     pub file: Option<PathBuf>,
     pub bypass: bool,
+    /// Reverb, compressor and chorus. None follows the track, Some(0) stays dry.
+    #[serde(skip_serializing_if = "follows_track")]
+    pub sends: [Option<u8>; 3],
     pub mix: f32,
     pub gain_db: f32,
     pub low_cut: f32,
@@ -755,6 +761,7 @@ impl BlockSetting {
             BlockChoice::Cabinet
             | BlockChoice::Empty
             | BlockChoice::Spectrum
+            | BlockChoice::Sends
             | BlockChoice::Plugin => {
                 let impulse = ImpulseKnobs::default();
                 (
@@ -772,6 +779,7 @@ impl BlockSetting {
             choice,
             file: None,
             bypass: false,
+            sends: [None; 3],
             mix,
             gain_db,
             low_cut,
@@ -846,6 +854,7 @@ impl BlockSetting {
     pub fn knobs(&self) -> BlockSettings {
         BlockSettings {
             bypass: self.bypass,
+            sends: self.sends,
             impulse: ImpulseKnobs {
                 mix: self.mix,
                 gain_db: self.gain_db,
@@ -981,6 +990,10 @@ impl BlockSetting {
             gscore_guitar::BlockKind::room(gscore_guitar::built_in_room(), self.room_length())
         })
     }
+}
+
+fn follows_track(sends: &[Option<u8>; 3]) -> bool {
+    sends.iter().all(Option::is_none)
 }
 
 /// One kind's chain.
@@ -1189,6 +1202,24 @@ mod tests {
         let knobs = older.knobs().drive;
         assert_eq!(knobs.kind, DriveKind::Overdrive);
         assert_eq!(knobs.blend, DriveKnobs::default().blend);
+    }
+
+    #[test]
+    fn sends_keep_inherited_silent_and_explicit_levels_separate() {
+        let mut block = BlockSetting::of(BlockChoice::Sends);
+        let initial = serde_json::to_string(&block).unwrap();
+        assert_eq!(
+            serde_json::from_str::<BlockSetting>(&initial)
+                .unwrap()
+                .sends,
+            [None; 3]
+        );
+        block.sends = [Some(0), None, Some(32)];
+        let text = serde_json::to_string(&block).unwrap();
+        let back: BlockSetting = serde_json::from_str(&text).unwrap();
+        assert_eq!(back.knobs().sends, block.sends);
+        block.sends[0] = Some(255);
+        assert_eq!(block.knobs().sanitized().sends[0], Some(127));
     }
 
     #[test]

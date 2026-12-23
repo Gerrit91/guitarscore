@@ -18,6 +18,8 @@ mod body;
 mod cabinet;
 mod chain;
 mod chain_run;
+mod send_tap;
+pub use send_tap::SendTap;
 mod chorus;
 mod compressor;
 mod convolver;

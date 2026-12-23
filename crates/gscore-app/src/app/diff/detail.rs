@@ -808,6 +808,7 @@ pub(in crate::app) fn read_only_board(
             usize::MAX - 1,
             None,
             BoardExtras {
+                can_send: false,
                 ends: None,
                 plugins: None,
                 editors_open: [false; BLOCKS],

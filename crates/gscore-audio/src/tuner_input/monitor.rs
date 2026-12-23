@@ -459,6 +459,7 @@ struct Engine {
     ready: bool,
     chain: Option<Box<Chain>>,
     buses: [Return; 3],
+    send_delay: crate::compensation::Delay,
     input: [f32; BLOCK],
     left: [f32; BLOCK],
     right: [f32; BLOCK],
@@ -494,6 +495,7 @@ impl Engine {
             ready: false,
             chain: None,
             buses: crate::Bus::ALL.map(Return::new),
+            send_delay: crate::compensation::Delay::default(),
             input: [0.0; BLOCK],
             left: [0.0; BLOCK],
             right: [0.0; BLOCK],
@@ -589,6 +591,7 @@ impl Engine {
             let old = match apply {
                 Apply::Chain(chain) => {
                     self.ready = true;
+                    self.send_delay.clear();
                     std::mem::replace(&mut self.chain, chain)
                 }
                 Apply::Bus(update) => update.install(&mut self.buses),
@@ -596,6 +599,9 @@ impl Engine {
                     if let Some(chain) = &mut self.chain {
                         chain.set_settings(&knobs.settings);
                         chain.set_output_db(knobs.output_db);
+                        if chain.send_tap().is_none() {
+                            self.send_delay.clear();
+                        }
                     }
                     None
                 }
@@ -668,7 +674,14 @@ impl Engine {
                 self.right = self.input;
             }
         }
-        buses::mix(&mut self.buses, &mut self.left, &mut self.right);
+        let tap = self.chain.as_deref_mut().and_then(Chain::send_tap);
+        buses::mix(
+            &mut self.buses,
+            &mut self.left,
+            &mut self.right,
+            tap,
+            &mut self.send_delay,
+        );
         let level = f32::from_bits(self.controls.level.load(Relaxed));
         for sample in self.left.iter_mut().chain(self.right.iter_mut()) {
             *sample = if sample.is_finite() {

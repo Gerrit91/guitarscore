@@ -358,6 +358,14 @@ pub(crate) fn block_entries(block: &BlockSetting) -> Vec<(&'static str, String)>
             entries.push((labels::MIX, percent(block.mix)));
         }
         BlockChoice::Spectrum => {}
+        BlockChoice::Sends => {
+            for (name, value) in ["Reverb", "Comp", "Chorus"].into_iter().zip(block.sends) {
+                entries.push((
+                    name,
+                    value.map_or_else(|| "Follow track".to_owned(), |v| v.min(127).to_string()),
+                ));
+            }
+        }
         BlockChoice::Plugin => {
             if let Some(plugin) = &block.plugin {
                 entries.extend(plugin_entries(plugin));

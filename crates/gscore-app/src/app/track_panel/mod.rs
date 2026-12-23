@@ -878,7 +878,7 @@ fn sound(
                 if player.engine == gscore_play::TrackEngine::Plugin {
                     instrument_row(ui, player.instrument.as_ref());
                 }
-                chain_rows(ui, &panel.chain, plugins, actions);
+                chain_rows(ui, &panel.chain, player.can_send, plugins, actions);
             }
         }
     }
@@ -923,6 +923,7 @@ fn tone_name_row(ui: &mut egui::Ui, name: &str) {
 fn chain_rows(
     ui: &mut egui::Ui,
     chain: &crate::chain_settings::ChainSetting,
+    can_send: bool,
     plugins: &super::sound_chain::PluginOffer,
     actions: &mut SoundActions,
 ) {
@@ -950,7 +951,7 @@ fn chain_rows(
     });
     let response = response.on_hover_text("Add a block to this track's sound chain");
     egui::Popup::menu(&response).show(|ui| {
-        for (choice, label, tip) in super::sound_chain::block_choices() {
+        for (choice, label, tip) in super::sound_chain::block_choices(chain, can_send) {
             if super::sound_chain::block_menu_item(ui, choice, label, tip).clicked() {
                 actions.add = Some((place, choice));
                 ui.close();

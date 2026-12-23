@@ -319,6 +319,18 @@ fn box_text(block: &BlockSetting) -> (String, String) {
         BlockChoice::Delay if block.delay_sync => block.delay_note.note().label().to_owned(),
         BlockChoice::Delay => format!("{:.0} ms", block.delay_ms),
         BlockChoice::Spectrum => "live".to_owned(),
+        BlockChoice::Sends => {
+            let names: Vec<_> = ["Rev", "Comp", "Cho"]
+                .into_iter()
+                .zip(block.sends)
+                .filter_map(|(name, level)| level.map(|_| name))
+                .collect();
+            if names.is_empty() {
+                "Track".to_owned()
+            } else {
+                names.join(" · ")
+            }
+        }
         BlockChoice::Plugin => block
             .plugin
             .as_ref()
@@ -1167,6 +1179,8 @@ pub(super) fn board_origin(track: usize, part: Option<DrumPart>) -> usize {
 /// What a board has besides its blocks.
 #[derive(Debug, Clone, Default)]
 pub(super) struct BoardExtras {
+    /// This sound has its own signal to send to the mixer.
+    pub(super) can_send: bool,
     /// The input trim's and the output's boxes (`None`: a board without them, the
     /// master's).
     pub(super) ends: Option<ChainEnds>,
@@ -1397,7 +1411,11 @@ fn menu_row(
 }
 
 /// What an empty place can hold: the block, the name its menu shows, and what it does.
-pub(super) fn block_choices() -> [(BlockChoice, &'static str, &'static str); 14] {
+pub(super) fn block_choices(
+    chain: &ChainSetting,
+    track: bool,
+) -> impl Iterator<Item = (BlockChoice, &'static str, &'static str)> {
+    let offer_sends = track && !chain.blocks.iter().any(|b| b.choice == BlockChoice::Sends);
     [
         (
             BlockChoice::Gate,
@@ -1479,6 +1497,12 @@ pub(super) fn block_choices() -> [(BlockChoice, &'static str, &'static str); 14]
              unchanged, so it can sit anywhere in the chain",
         ),
     ]
+    .into_iter()
+    .chain(offer_sends.then_some((
+        BlockChoice::Sends,
+        "Sends",
+        "Send this sound to shared mixer buses from here in the chain",
+    )))
 }
 
 /// What a box on the board shows.
@@ -1634,6 +1658,7 @@ pub(super) fn board(
     extras: BoardExtras,
 ) -> BoardActions {
     let BoardExtras {
+        can_send,
         ends,
         plugins,
         editors_open,
@@ -1879,7 +1904,7 @@ pub(super) fn board(
                         actions.paste_block = Some(place);
                         ui.close();
                     }
-                    for (choice, label, tip) in block_choices() {
+                    for (choice, label, tip) in block_choices(chain, can_send) {
                         if block_menu_item(ui, choice, label, tip).clicked() {
                             actions.fill = Some((place, choice));
                             ui.close();
@@ -2335,6 +2360,7 @@ pub(super) fn editor(
     place: usize,
     reduction: f32,
     spectrum: Option<&[f32; gscore_audio::SPECTRUM_BANDS]>,
+    track_sends: [u8; 3],
 ) -> Edited {
     let Some(block) = chain.blocks.get(place) else {
         return Edited::default();
@@ -2366,7 +2392,14 @@ pub(super) fn editor(
             }
         }
         ui.add_space(4.0);
-        let moved = block_knobs(ui, &mut edited, false, reduction, spectrum);
+        let moved = if block.choice == BlockChoice::Sends {
+            KnobChanges {
+                changed: super::amp_knobs::send_knobs(ui, &mut edited, track_sends),
+                rebuild: false,
+            }
+        } else {
+            block_knobs(ui, &mut edited, false, reduction, spectrum)
+        };
         changed |= moved.changed;
         // A value from a hand-edited settings file comes back within its range.
         changed |= edited.length != block.length;
@@ -2435,7 +2468,7 @@ pub(super) fn block_knobs(
             BlockChoice::Compressor => {
                 moved.changed |= super::amp_knobs::compressor_knobs(ui, block, reduction);
             }
-            BlockChoice::Spectrum | BlockChoice::Eq => {}
+            BlockChoice::Spectrum | BlockChoice::Eq | BlockChoice::Sends => {}
             BlockChoice::Chorus => {
                 moved.changed |= super::amp_knobs::chorus_knobs(ui, block, all_wet);
             }
@@ -3324,6 +3357,22 @@ impl GuitarScoreApp {
                 })
                 .is_some_and(|block| block.choice != BlockChoice::Empty),
         };
+        let track_sends = self
+            .tabs
+            .get(self.active)
+            .and_then(|tab| {
+                let sound = tab
+                    .document
+                    .song()
+                    .track_sound(gscore_model::TrackIndex::new(window.track))?;
+                let comp = tab
+                    .sound()
+                    .tracks
+                    .get(window.track)
+                    .map_or(0, |track| track.comp_send);
+                Some([sound.reverb, comp, sound.chorus])
+            })
+            .unwrap_or_default();
         // The track's input trim and the level before its chain, for setting how hard an
         // amp or a compressor is driven.
         let trim_db = self
@@ -3557,6 +3606,7 @@ impl GuitarScoreApp {
                                     board_origin(window.track, window.part),
                                     clipboard.as_ref(),
                                     BoardExtras {
+                                        can_send: window.part.is_none() && player.can_send,
                                         ends: Some(ChainEnds {
                                             input_db: trim_db,
                                             output_db: chain.output_db,
@@ -3853,12 +3903,16 @@ impl GuitarScoreApp {
                                                 }
                                             }
                                             Some(place) => {
+                                                if !player.can_send && chain.blocks.get(place).is_some_and(|block| block.choice == BlockChoice::Sends) {
+                                                    ui.label("Sends are inactive here. Choose modelled strings or a plugin instrument for independent sound routing.");
+                                                }
                                                 let edited = editor(
                                                     ui,
                                                     &chain,
                                                     place,
                                                     reduction,
                                                     Some(&spectrum),
+                                                    track_sends,
                                                 );
                                                 if let Some(changed) = edited.chain {
                                                     actions.chain = Some(changed);

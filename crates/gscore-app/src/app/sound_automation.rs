@@ -163,40 +163,36 @@ impl GuitarScoreApp {
             })
             .collect();
         let measures = song.measure_count();
-        // Where the add row puts a change: at the start of the selected bars, else in the
-        // bar after the last change, or for the first change at the cursor (the first bar
-        // when the cursor is elsewhere).
-        let selected = tab
-            .document
-            .editor()
-            .selection()
-            .map(|selection| selection.first_measure().get());
+        // A bar selection explicitly targets its first bar. Otherwise use the
+        // cursor even when the song already has later changes.
+        let selected = tab.document.editor().selection().and_then(|selection| {
+            matches!(selection, gscore_edit::Selection::Measures { .. })
+                .then(|| selection.first_measure().get())
+        });
         let new_switch = {
-            let taken = |measure: usize, place: u16| {
-                switches
-                    .iter()
-                    .any(|switch| switch.measure == measure && switch.place == place)
-            };
-            let mut target = match (selected, switches.last()) {
-                (Some(measure), _) => (measure.min(measures.saturating_sub(1)), 0),
-                (None, Some(last)) => (
-                    last.measure
-                        .saturating_add(1)
-                        .min(measures.saturating_sub(1)),
-                    0,
-                ),
-                (None, None) => self.cursor_switch(track).unwrap_or((0, 0)),
-            };
-            while taken(target.0, target.1) && target.0.saturating_add(1) < measures {
-                target = (target.0.saturating_add(1), 0);
+            let mut target = selected
+                .map(|measure| (measure.min(measures.saturating_sub(1)), 0))
+                .or_else(|| self.cursor_switch(track))
+                .unwrap_or_else(|| (tab.document.editor().cursor().measure.get(), 0));
+            // The rows are in bar order. Avoid overwriting an existing change
+            // and stop at the first free bar start if the target is occupied.
+            for switch in &switches {
+                if switch.measure > target.0 {
+                    break;
+                }
+                if (switch.measure, switch.place) == target {
+                    target = (target.0.saturating_add(1), 0);
+                }
             }
-            let before = song.sound_at(
-                at,
-                MeasureIndex::new(target.0),
-                f32::from(target.1) / 1000.0,
-            );
-            let sound = before.saturating_add(1) % names.len().max(1);
-            (!taken(target.0, target.1) && names.len() > 1).then_some((target, sound))
+            (target.0 < measures && names.len() > 1).then(|| {
+                let before = song.sound_at(
+                    at,
+                    MeasureIndex::new(target.0),
+                    f32::from(target.1) / 1000.0,
+                );
+                let sound = before.saturating_add(1) % names.len().max(1);
+                (target, sound)
+            })
         };
         let title = match song.track(at).map(|view| view.name().trim().to_owned()) {
             Some(name) if !name.is_empty() => format!("Sound automation – {name}"),
@@ -253,8 +249,14 @@ impl GuitarScoreApp {
                                     &mut go_to,
                                 );
                             }
-                            if add_row(ui, &names, new_switch.is_some(), tokens)
-                                && let Some(((measure, place), sound)) = new_switch
+                            if add_row(
+                                ui,
+                                &names,
+                                new_switch.map(|((bar, place), _)| {
+                                    (bar, beat_text(f32::from(place) / 1000.0, beats_in(bar)))
+                                }),
+                                tokens,
+                            ) && let Some(((measure, place), sound)) = new_switch
                             {
                                 commands.push(Command::SetSoundSwitch {
                                     track: at,
@@ -626,10 +628,16 @@ fn moved_to(edit: &Editing, switch: Switch, measures: usize) -> Option<(usize, u
     }
 }
 
-/// The last row: adds a change in the bar after the last one (the first at the cursor). A track with
+/// The last row adds a change at the proposed position. A track with
 /// one sound has nothing to switch to: the row says how to add one. Returns whether it was
 /// clicked.
-fn add_row(ui: &mut egui::Ui, names: &[String], enabled: bool, tokens: &style::Tokens) -> bool {
+fn add_row(
+    ui: &mut egui::Ui,
+    names: &[String],
+    target: Option<(usize, String)>,
+    tokens: &style::Tokens,
+) -> bool {
+    let enabled = target.is_some();
     let sense = if enabled {
         Sense::click()
     } else {
@@ -652,7 +660,7 @@ fn add_row(ui: &mut egui::Ui, names: &[String], enabled: bool, tokens: &style::T
     } else if enabled {
         ("+ Add a sound change", tokens.accent)
     } else {
-        ("Every bar already has a change", tokens.text_weak)
+        ("No free position from here", tokens.text_weak)
     };
     ui.painter().text(
         pos2(rect.left() + 7.0, rect.center().y),
@@ -661,9 +669,15 @@ fn add_row(ui: &mut egui::Ui, names: &[String], enabled: bool, tokens: &style::T
         FontId::proportional(12.0),
         color,
     );
-    response
-        .on_hover_text("Add a change in the bar after the last one (the first at the cursor)")
-        .clicked()
+    if let Some((bar, beat)) = target {
+        return response
+            .on_hover_text(format!(
+                "Add a change at bar {}, beat {beat}",
+                bar.saturating_add(1)
+            ))
+            .clicked();
+    }
+    false
 }
 
 /// A place in a bar (a fraction) as its beat, 1-based, with up to two decimals ("2",
