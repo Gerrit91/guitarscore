@@ -313,6 +313,8 @@ pub enum ActionId {
     OpenFile,
     /// Save under another name.
     SaveAs,
+    /// Print the score.
+    Print,
     /// Open the settings window.
     OpenSettings,
     /// Close the active tab (asking about unsaved changes first).
@@ -875,6 +877,7 @@ pub const ACTIONS: &[ActionInfo] = &[
     info(ActionId::NewSong, "new_song", "New"),
     info(ActionId::OpenFile, "open_file", "Open…"),
     info(ActionId::SaveAs, "save_as", "Save As…"),
+    info(ActionId::Print, "print", "Print…"),
     info(ActionId::OpenSettings, "open_settings", "Settings…"),
     info(ActionId::CloseTab, "close_tab", "Close tab"),
     info(ActionId::Quit, "quit", "Quit"),
@@ -1074,6 +1077,6 @@ mod tests {
             );
         }
         assert_eq!(ActionId::from_id("no_such_action"), None);
-        assert_eq!(ACTIONS.len(), 162, "one entry per ActionId variant");
+        assert_eq!(ACTIONS.len(), 163, "one entry per ActionId variant");
     }
 }

@@ -92,6 +92,7 @@ mod video_player;
 #[cfg(any(target_os = "windows", target_os = "macos"))]
 mod webview_video;
 pub use practice::PracticeChoice;
+mod print_dialog;
 mod recent;
 mod recovery;
 mod reverb_bus_window;
@@ -312,6 +313,11 @@ pub struct GuitarScoreApp {
     tuner: Option<tuner::TunerState>,
     /// The note tools (fretboard, keyboard, drum map): which are open, and where.
     note_tools: note_tools::NoteTools,
+    /// The system printing goes to, and the print window while it is open.
+    print_system: std::sync::Arc<dyn crate::print::PrintSystem>,
+    print_dialog: Option<print_dialog::PrintDialog>,
+    /// How many print windows were opened, to know which one an answer is for.
+    print_dialogs: u64,
     /// The transpose window, while it is open.
     transpose: Option<transpose::TransposeWindow>,
     /// Tools › Palm mutes…, while it is open.
@@ -649,6 +655,9 @@ impl GuitarScoreApp {
             logs: None,
             tuner: None,
             note_tools: note_tools::NoteTools::from_settings(&settings.note_tools),
+            print_system: crate::print::system(),
+            print_dialog: None,
+            print_dialogs: 0,
             transpose: None,
             palm_mutes: None,
             kit_room: None,
@@ -808,6 +817,12 @@ impl GuitarScoreApp {
     /// WebKitGTK view here, right after [`GuitarScoreApp::with_settings`].
     pub fn set_video_player(&mut self, player: Option<Box<dyn VideoPlayer>>) {
         self.video.player = player;
+    }
+
+    /// Prints through `system` instead of this computer's own print system (tests, which
+    /// must never reach a real printer).
+    pub fn set_print_system(&mut self, system: std::sync::Arc<dyn crate::print::PrintSystem>) {
+        self.print_system = system;
     }
 
     /// The settings as they are now (including the view and window state).
@@ -1838,6 +1853,7 @@ impl GuitarScoreApp {
         self.show_monitor_confirmation(&ctx);
         self.show_note_tools(&ctx);
         self.show_transpose(&ctx);
+        self.show_print_dialog(&ctx);
         self.show_palm_mutes(&ctx);
         self.show_kit_room(&ctx);
         self.show_shape_editors(&ctx);

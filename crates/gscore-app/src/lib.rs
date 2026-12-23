@@ -24,6 +24,8 @@ mod keys;
 pub mod logging;
 mod playback;
 mod plugins;
+mod print;
+pub use print::{PrintJob, PrintSystem, Printer, Sides};
 mod recording_store;
 mod rse_sound;
 pub use audio_input::AudioInputSettings;

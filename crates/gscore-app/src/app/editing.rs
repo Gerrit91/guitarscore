@@ -73,6 +73,7 @@ impl GuitarScoreApp {
             || self.settings_window.is_some()
             || self.shortcuts.is_some()
             || self.tuner.is_some()
+            || self.print_dialog.is_some()
             || self.transpose.is_some()
             || self.about.is_some()
             || self.history.is_some()
@@ -578,6 +579,11 @@ impl GuitarScoreApp {
                     if self.document().is_some() {
                         self.save_as_active(ctx);
                     }
+                    return;
+                }
+                ActionId::Print => {
+                    self.print_active(ctx);
+                    ctx.request_repaint();
                     return;
                 }
                 ActionId::OpenSettings => {

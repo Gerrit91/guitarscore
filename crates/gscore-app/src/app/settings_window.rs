@@ -235,6 +235,14 @@ impl GuitarScoreApp {
         self.forget_file_association();
     }
 
+    /// Opens the settings window at the Page layout tab.
+    pub(super) fn open_page_settings(&mut self) {
+        self.open_settings_window();
+        if let Some(window) = &mut self.settings_window {
+            window.tab = SettingsTab::Page;
+        }
+    }
+
     /// Opens the settings window at the Audio I/O tab (the plugin folders).
     pub(super) fn open_settings_plugin_folders(&mut self) {
         self.open_settings_window();

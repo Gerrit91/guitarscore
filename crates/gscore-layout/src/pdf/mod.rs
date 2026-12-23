@@ -17,7 +17,7 @@ use subsetter::GlyphRemapper;
 
 use crate::draw::{DrawOp, Point, Rect, TextAnchor, TextFont};
 use crate::theme::{Rgb, Theme};
-use crate::{Layout, LayoutError};
+use crate::{Layout, LayoutError, PagesPerSheet, Sheet};
 
 /// Points per millimetre.
 const POINTS_PER_MM: f32 = 72.0 / 25.4;
@@ -285,6 +285,55 @@ fn stroke(content: &mut Content, rgb: Rgb) {
     );
 }
 
+/// What `sheet` shows: its page as it is, or its pages made smaller, each in its place. A
+/// page's drawing is taken out of `contents` (a page is on one sheet only).
+fn sheet_content(
+    sheet: &Sheet,
+    pages: &[Rect],
+    contents: &mut [Option<Content>],
+    scale: f32,
+) -> Vec<u8> {
+    let mut take = |page: usize| {
+        contents
+            .get_mut(page)
+            .and_then(Option::take)
+            .map(Content::finish)
+    };
+    if let [only] = sheet.pages.as_slice()
+        && only.scale == 1.0
+        && only.origin == Point::new(0.0, 0.0)
+    {
+        return take(only.page).map_or_else(Vec::new, |drawing| drawing.to_vec());
+    }
+    let mut all = Vec::new();
+    for on_sheet in &sheet.pages {
+        let (Some(page), Some(drawing)) = (pages.get(on_sheet.page), take(on_sheet.page)) else {
+            continue;
+        };
+        // PDF's y grows upwards, from the sheet's bottom to the page's.
+        let bottom = sheet.height - on_sheet.origin.y - page.height * on_sheet.scale;
+        let mut place = Content::new();
+        place.save_state();
+        place.transform([
+            on_sheet.scale,
+            0.0,
+            0.0,
+            on_sheet.scale,
+            on_sheet.origin.x * scale,
+            bottom * scale,
+        ]);
+        place
+            .rect(0.0, 0.0, page.width * scale, page.height * scale)
+            .clip_nonzero()
+            .end_path();
+        all.extend_from_slice(&place.finish());
+        all.push(b'\n');
+        all.extend_from_slice(&drawing);
+        all.extend_from_slice(b"\nQ\n");
+    }
+    all
+}
+
 /// The layout's pages as a PDF document titled `title`. `staff_space_mm` sets the physical
 /// size, like for SVG; `theme` the colors (the light one prints best).
 pub fn to_pdf(
@@ -294,17 +343,30 @@ pub fn to_pdf(
     fonts: &PdfFonts<'_>,
     title: &str,
 ) -> Result<Vec<u8>, LayoutError> {
+    let pages = 0..layout.pages.len();
+    let sheets = crate::sheets(&layout.pages, pages, PagesPerSheet::One);
+    to_pdf_sheets(layout, theme, staff_space_mm, fonts, title, &sheets)
+}
+
+/// Like [`to_pdf`], with the layout's pages as `sheets` arranges them ([`crate::sheets`]): a
+/// range of the pages, or several on a sheet. A page keeps the number printed on it; only
+/// the fonts and glyphs these pages use are embedded.
+pub fn to_pdf_sheets(
+    layout: &Layout,
+    theme: &Theme,
+    staff_space_mm: f32,
+    fonts: &PdfFonts<'_>,
+    title: &str,
+    sheets: &[Sheet],
+) -> Result<Vec<u8>, LayoutError> {
     let scale = staff_space_mm * POINTS_PER_MM;
     if !(scale.is_finite() && scale > 0.0) {
         return Err(LayoutError::Unsupported(format!(
             "a staff space of {staff_space_mm} mm"
         )));
     }
-    if layout.pages.is_empty() || layout.pages.len() > MAX_PAGES {
-        return Err(LayoutError::Unsupported(format!(
-            "{} pages",
-            layout.pages.len()
-        )));
+    if sheets.is_empty() || sheets.len() > MAX_PAGES {
+        return Err(LayoutError::Unsupported(format!("{} pages", sheets.len())));
     }
     let mut music = UsedFont::new(fonts.music, b"M", fonts.music_name)?;
     // Glyphs the chosen font does not have are drawn with Bravura; it is embedded only if
@@ -316,21 +378,31 @@ pub fn to_pdf(
     let mut text = UsedFont::new(fonts.text, b"T", b"NotoSans-Regular")?;
     let mut bold = UsedFont::new(fonts.bold, b"B", b"NotoSans-Bold")?;
 
-    // One content stream per page, the paper first.
-    let mut contents: Vec<Content> = layout
+    // One content stream per page that is on a sheet, the paper first.
+    let mut contents: Vec<Option<Content>> = layout
         .pages
         .iter()
+        .enumerate()
+        .map(|(index, page)| {
+            sheets
+                .iter()
+                .flat_map(|sheet| &sheet.pages)
+                .any(|on_sheet| on_sheet.page == index)
+                .then_some(page)
+        })
         .map(|page| {
+            let page = page?;
             let mut content = Content::new();
             fill(&mut content, theme.paper);
             content.rect(0.0, 0.0, page.width * scale, page.height * scale);
             content.fill_nonzero();
-            content
+            Some(content)
         })
         .collect();
     for op in &layout.ops {
         let index = page_of(&layout.pages, op);
-        let (Some(page), Some(content)) = (layout.pages.get(index), contents.get_mut(index)) else {
+        let (Some(page), Some(Some(content))) = (layout.pages.get(index), contents.get_mut(index))
+        else {
             continue;
         };
         let at = |point: Point| {
@@ -492,11 +564,7 @@ pub fn to_pdf(
     let catalog = ids.next();
     let tree = ids.next();
     let info = ids.next();
-    let page_ids: Vec<(Ref, Ref)> = layout
-        .pages
-        .iter()
-        .map(|_| (ids.next(), ids.next()))
-        .collect();
+    let page_ids: Vec<(Ref, Ref)> = sheets.iter().map(|_| (ids.next(), ids.next())).collect();
     let mut all_music = vec![&music];
     all_music.extend(fallback.as_ref());
     let used: Vec<(&UsedFont<'_>, FontIds)> = all_music
@@ -516,16 +584,14 @@ pub fn to_pdf(
     }
     document.producer(TextStr("GuitarScore"));
     drop(document);
-    for ((page_id, content_id), (page, content)) in
-        page_ids.iter().zip(layout.pages.iter().zip(contents))
-    {
+    for ((page_id, content_id), sheet) in page_ids.iter().zip(sheets) {
         let mut writer = pdf.page(*page_id);
         writer
             .media_box(PdfRect::new(
                 0.0,
                 0.0,
-                page.width * scale,
-                page.height * scale,
+                sheet.width * scale,
+                sheet.height * scale,
             ))
             .parent(tree)
             .contents(*content_id);
@@ -537,7 +603,10 @@ pub fn to_pdf(
         drop(fonts);
         drop(resources);
         drop(writer);
-        pdf.stream(*content_id, &content.finish());
+        pdf.stream(
+            *content_id,
+            &sheet_content(sheet, &layout.pages, &mut contents, scale),
+        );
     }
     for (font, font_ids) in used {
         font.write(&mut pdf, font_ids)?;

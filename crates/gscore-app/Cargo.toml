@@ -104,6 +104,14 @@ gscore-automation = { path = "../gscore-automation" }
 # checks, and the journalled swap. Native only; the browser stays on its service worker.
 gscore-update = { path = "../gscore-update" }
 
+# Printing (M21): the printer list and the print job through CUPS (`lpstat`, `lp`) on Linux
+# and macOS, and the browser's print dialog. Not on Windows: its part needs about 70 crates
+# to build (winprint's unused PDFium download, with aws-lc's C code), so the PDF opens in the
+# default viewer there. Maintainer decision 2026-12-23; the craft-libs commit the other
+# craft crates use.
+[target.'cfg(not(target_os = "windows"))'.dependencies]
+craft-print = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a" }
+
 [target.'cfg(target_os = "linux")'.dependencies]
 # The GTK 4 host (`libgscore_gtk.so`) is tried first; a missing library starts eframe.
 gscore-gtk-loader = { path = "../gscore-gtk-loader" }
@@ -157,6 +165,7 @@ web-sys = { version = "0.3", features = [
     "Event",
     "EventTarget",
     "File",
+    "FilePropertyBag",
     "HtmlAnchorElement",
     "HtmlCanvasElement",
     "HtmlElement",

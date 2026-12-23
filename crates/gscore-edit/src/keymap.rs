@@ -122,6 +122,7 @@ Shift+Space = play_from_start
 Cmd+S = save
 Cmd+Shift+S = save_as
 Cmd+Alt+S = save_all
+Cmd+P = print
 Cmd+N = new_song
 Cmd+O = open_file
 Cmd+, = open_settings

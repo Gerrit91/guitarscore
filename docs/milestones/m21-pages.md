@@ -8,8 +8,10 @@ items are open, all kept by the maintainer (2026-12-15).
 
 Most important first.
 
-- [ ] **Native printing** with `craft-print` (CUPS, the Windows spooler) from the PDF we
-      already write, instead of printing from a PDF viewer.
+- [ ] **Printing directly on Windows.** The PDF opens in the default viewer there
+      (maintainer, 2026-12-23): `craft-print`'s Windows part needs about 70 crates to build,
+      among them `aws-lc-sys` (C), for a PDFium download that is switched off. To do once
+      `winprint` makes them optional.
 - [ ] **A single track taller than a page** is split over pages, as systems of several
       tracks are since 2026-11-15 (`score/split.rs`).
 
@@ -19,6 +21,9 @@ Most important first.
       and are merged bar by bar (2026-12-23).
 - [x] Bars per line with several tracks: the smallest limit any shown track has
       (maintainer, 2026-12-23).
+- [x] Native printing: File › Print… (Ctrl+P) through CUPS on Linux and macOS with a print
+      window (preview, 1, 2 or 4 pages per sheet), the browser's print dialog, and a phone's
+      share sheet (`craft-print`, 2026-12-23).
 - [x] One bracket joins all tracks of a system, a two-staff track's brace left of it
       (maintainer, 2026-12-23).
 - [x] The shown tracks (one, all or a score view) are remembered for each file, with the

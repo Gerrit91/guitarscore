@@ -115,6 +115,10 @@ impl GuitarScoreApp {
                         self.save_all(ui.ctx());
                         ui.close();
                     }
+                    if self.action_button(ui, ActionId::Print, has_document) {
+                        self.print_active(ui.ctx());
+                        ui.close();
+                    }
                     paged_menu::submenu(ui, "Import", |ui| {
                         if ui.button("MIDI…").clicked() {
                             self.ask_import_midi(ui.ctx());

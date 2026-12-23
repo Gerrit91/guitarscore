@@ -94,6 +94,19 @@ pub(crate) enum Event {
     PickedPluginFolder(Option<PathBuf>),
     /// An export finished (a message for the status bar) or failed (why).
     Exported(Result<String, String>),
+    /// The printers this computer knows, for the print window `dialog`.
+    Printers {
+        dialog: u64,
+        printers: Vec<crate::print::Printer>,
+    },
+    /// The score laid out as it is printed (or why it could not be), for the print window
+    /// `dialog`.
+    PrintPages {
+        dialog: u64,
+        pages: Result<Arc<gscore_layout::Layout>, String>,
+    },
+    /// A print job was handed over (a message for the status bar), or why not.
+    Printed(Result<String, String>),
     /// A share link's payload was built, or why it could not be. `generation` says which
     /// build it is: the window's options may have changed while it ran.
     Shared {
@@ -1559,14 +1572,57 @@ impl Tasks {
     pub(crate) fn export_pdf(
         &mut self,
         song: Song,
-        tracks: Vec<usize>,
-        options: gscore_layout::LayoutOptions,
-        music: gscore_layout::MusicFontChoice,
+        score: PrintedScore,
         path: PathBuf,
         ctx: &egui::Context,
     ) -> Result<(), String> {
         self.spawn("PDF export", ctx, move || {
-            Event::Exported(export_pdf(&song, &tracks, &options, music, &path))
+            Event::Exported(export_pdf(&song, &score, &path))
+        })
+    }
+
+    /// Asks `system` for its printers in the background, for the print window `dialog`.
+    pub(crate) fn find_printers(
+        &mut self,
+        system: Arc<dyn crate::print::PrintSystem>,
+        dialog: u64,
+        ctx: &egui::Context,
+    ) -> Result<(), String> {
+        self.spawn("search for printers", ctx, move || Event::Printers {
+            dialog,
+            printers: system.printers(),
+        })
+    }
+
+    /// Lays out `score` in the background, for the preview of the print window `dialog`.
+    pub(crate) fn lay_out_print(
+        &mut self,
+        song: Song,
+        score: PrintedScore,
+        dialog: u64,
+        ctx: &egui::Context,
+    ) -> Result<(), String> {
+        self.spawn("print preview", ctx, move || Event::PrintPages {
+            dialog,
+            pages: printed_layout(&song, &score).map(Arc::new),
+        })
+    }
+
+    /// Prints `pages` of `score` through `system`, in the background.
+    pub(crate) fn print(
+        &mut self,
+        system: Arc<dyn crate::print::PrintSystem>,
+        song: Song,
+        score: PrintedScore,
+        pages: PrintedPages,
+        job: crate::print::PrintJob,
+        ctx: &egui::Context,
+    ) -> Result<(), String> {
+        self.spawn("print job", ctx, move || {
+            Event::Printed(
+                printed_pdf(&song, &score, &pages)
+                    .and_then(|(pdf, count)| system.print(&pdf, &job, count)),
+            )
         })
     }
 
@@ -1939,7 +1995,7 @@ fn keep_song(path: &std::path::Path, bytes: &[u8]) {
 /// "click here to download" overlay and reports success even when it is cancelled, so the
 /// app would mark an undownloaded song as saved.)
 #[cfg(target_arch = "wasm32")]
-fn download(name: &str, bytes: &[u8]) -> Result<(), String> {
+pub(crate) fn download(name: &str, bytes: &[u8]) -> Result<(), String> {
     use wasm_bindgen::JsCast;
     let fail = |what: &str| format!("the browser {what}");
     let parts = js_sys::Array::of1(&js_sys::Uint8Array::from(bytes));
@@ -2016,36 +2072,80 @@ fn write_export(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
     download(&name, bytes).map_err(|error| format!("cannot download {name}: {error}"))
 }
 
-/// The work of [`Tasks::export_pdf`]: the status message, or why it failed.
-fn export_pdf(
-    song: &Song,
-    tracks: &[usize],
-    options: &gscore_layout::LayoutOptions,
-    music: gscore_layout::MusicFontChoice,
-    path: &std::path::Path,
-) -> Result<String, String> {
-    let fonts = gscore_layout::Fonts::with_music(music).map_err(|e| e.to_string())?;
-    let indices: Vec<gscore_model::TrackIndex> = tracks
+/// A song's score as it is printed or exported as PDF: the tracks stacked in every system,
+/// the pages' options and the music font.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct PrintedScore {
+    pub(crate) tracks: Vec<usize>,
+    pub(crate) options: gscore_layout::LayoutOptions,
+    pub(crate) music: gscore_layout::MusicFontChoice,
+}
+
+/// Which pages are printed, and how many share a side of paper.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct PrintedPages {
+    /// The pages, counted from 0 (cut to the pages there are); `None`: all.
+    pub(crate) range: Option<std::ops::Range<usize>>,
+    pub(crate) per_sheet: gscore_layout::PagesPerSheet,
+}
+
+impl PrintedPages {
+    /// The sheets these pages of `layout` fill.
+    pub(crate) fn sheets(&self, layout: &gscore_layout::Layout) -> Vec<gscore_layout::Sheet> {
+        let range = self.range.clone().unwrap_or(0..layout.pages.len());
+        gscore_layout::sheets(&layout.pages, range, self.per_sheet)
+    }
+}
+
+/// `song` laid out on pages as `score` says.
+fn printed_layout(song: &Song, score: &PrintedScore) -> Result<gscore_layout::Layout, String> {
+    let fonts = gscore_layout::Fonts::with_music(score.music).map_err(|e| e.to_string())?;
+    let indices: Vec<gscore_model::TrackIndex> = score
+        .tracks
         .iter()
         .copied()
         .map(gscore_model::TrackIndex::new)
         .collect();
     let first = *indices
         .first()
-        .ok_or_else(|| "there is no track to export".to_owned())?;
-    let layout = gscore_layout::layout_tracks(song, &indices, first, options, &fonts)
-        .map_err(|e| e.to_string())?;
-    let pdf = gscore_layout::to_pdf(
+        .ok_or_else(|| "there is no track to show".to_owned())?;
+    gscore_layout::layout_tracks(song, &indices, first, &score.options, &fonts)
+        .map_err(|e| e.to_string())
+}
+
+/// `pages` of `score` as a PDF, and how many of the score's pages it holds.
+fn printed_pdf(
+    song: &Song,
+    score: &PrintedScore,
+    pages: &PrintedPages,
+) -> Result<(Vec<u8>, usize), String> {
+    let layout = printed_layout(song, score)?;
+    let sheets = pages.sheets(&layout);
+    let count = sheets.iter().map(|sheet| sheet.pages.len()).sum();
+    if count == 0 {
+        let total = layout.pages.len();
+        return Err(format!(
+            "the score has only {total} page{}",
+            if total == 1 { "" } else { "s" }
+        ));
+    }
+    let pdf = gscore_layout::to_pdf_sheets(
         &layout,
         &gscore_layout::Theme::LIGHT,
-        options.staff_space_mm,
-        &gscore_layout::PdfFonts::with_music(music),
+        score.options.staff_space_mm,
+        &gscore_layout::PdfFonts::with_music(score.music),
         song.title(),
+        &sheets,
     )
     .map_err(|e| e.to_string())?;
+    Ok((pdf, count))
+}
+
+/// The work of [`Tasks::export_pdf`]: the status message, or why it failed.
+fn export_pdf(song: &Song, score: &PrintedScore, path: &std::path::Path) -> Result<String, String> {
+    let (pdf, pages) = printed_pdf(song, score, &PrintedPages::default())?;
     let name = file_name(path, "export.pdf");
     write_export(path, &pdf)?;
-    let pages = layout.pages.len();
     Ok(format!(
         "Exported {name} ({pages} page{})",
         if pages == 1 { "" } else { "s" }
@@ -2447,16 +2547,20 @@ mod tests {
             .with_page_setup(&song.page_setup())
             .on_pages();
         let path = dir.join("song.pdf");
-        let music = gscore_layout::MusicFontChoice::Bravura;
-        let message = export_pdf(&song, &[0], &options, music, &path).unwrap();
+        let score = |tracks: &[usize]| PrintedScore {
+            tracks: tracks.to_vec(),
+            options: options.clone(),
+            music: gscore_layout::MusicFontChoice::Bravura,
+        };
+        let message = export_pdf(&song, &score(&[0]), &path).unwrap();
         assert!(message.contains("pages"), "{message}");
         assert!(std::fs::read(&path).unwrap().starts_with(b"%PDF-"));
 
         let missing = dir.join("no such folder").join("song.pdf");
-        assert!(export_pdf(&song, &[0], &options, music, &missing).is_err());
-        assert!(export_pdf(&song, &[], &options, music, &dir.join("none.pdf")).is_err());
+        assert!(export_pdf(&song, &score(&[0]), &missing).is_err());
+        assert!(export_pdf(&song, &score(&[]), &dir.join("none.pdf")).is_err());
         assert!(
-            export_pdf(&song, &[9], &options, music, &dir.join("other.pdf")).is_err(),
+            export_pdf(&song, &score(&[9]), &dir.join("other.pdf")).is_err(),
             "no track 10"
         );
         let left: Vec<_> = std::fs::read_dir(&dir).unwrap().collect();

@@ -12049,3 +12049,22 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
   left of it. A single row left in a system has none. (Guitar Pro draws only the thin line.)
 - The vertical screen view leaves room for the track names, which touched its edge.
   Regenerated two golden pictures, added layout tests and a snapshot.
+
+## 2026-12-23 — Printing
+
+- File › Print… (Ctrl+P, ⌘P) prints what the PDF export writes. On Linux and macOS a window
+  asks for the printer, copies, pages, orientation (this print only, laid out again), pages
+  per sheet, sides and scaling, links to the page layout settings, and `craft-print` hands the PDF to CUPS (`lp`). The printers and the preview's layout are found in the
+  background; the last printer is remembered (`printer` in `config.toml`).
+- Pages per sheet (1, 2, 4) are arranged by `gscore_layout::sheets`, which both the PDF
+  (`to_pdf_sheets`) and the window's preview are drawn from, so they cannot differ.
+- The job names the score's paper (`media=A4`). Without it a queue set to Letter prints an A4
+  score on Letter.
+- In the browser the browser's print dialog opens on the PDF. A phone's browser does not print
+  a PDF in a page reliably (Safari on an iPhone: the first page or an empty one), so a touch
+  device gets the system's share sheet with the PDF, or the file where there is none. On Windows the PDF opens in
+  the default viewer (a file in the temporary folder, removed by a print a day later):
+  `craft-print`'s Windows part needs about 70 crates to build, with C code. `Cargo.lock`
+  names them, but no build compiles them.
+- Everything goes through `PrintSystem`; the tests
+  put a stand-in there and never reach a real printer.

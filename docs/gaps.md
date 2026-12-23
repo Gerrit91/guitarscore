@@ -193,7 +193,7 @@ The synthetic stress set still reports 101 overlaps, including new conflicts
 between release amounts and other marks. Beat text uses at most two rows.
 
 11. **Missing in the score:** lyrics, rhythm under
-    the tab (shown in the notation instead), native printing (print from the PDF). A system taller than a page goes on over the
+    the tab (shown in the notation instead), direct printing on Windows (print from the PDF). A system taller than a page goes on over the
     next pages, split between tracks (2026-11-15); a single track taller than a page still
     runs over. Beat text can collide with high notes in the
     notation ("Bend", "Slides" in `ornaments.gp`). Text widths are estimated for

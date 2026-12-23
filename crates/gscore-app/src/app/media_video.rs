@@ -701,6 +701,7 @@ impl GuitarScoreApp {
             || self.about.is_some()
             || self.logs.is_some()
             || self.tuner.is_some()
+            || self.print_dialog.is_some()
             || self.transpose.is_some()
             || self.kit_room.is_some()
             || self.sound_chain.is_some()

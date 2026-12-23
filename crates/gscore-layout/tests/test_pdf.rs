@@ -15,7 +15,10 @@ mod common;
 
 #[cfg(feature = "extra-music-fonts")]
 use gscore_layout::MusicFontChoice;
-use gscore_layout::{Fonts, Layout, LayoutOptions, PdfFonts, Theme, layout_track, to_pdf};
+use gscore_layout::{
+    Fonts, Layout, LayoutOptions, PagesPerSheet, PdfFonts, Theme, layout_track, sheets, to_pdf,
+    to_pdf_sheets,
+};
 use gscore_model::TrackIndex;
 use gscore_model::testing::{self, GUITAR_6};
 
@@ -35,6 +38,53 @@ fn paged(song: &gscore_model::Song) -> (Layout, LayoutOptions) {
         layout_track(song, TrackIndex::new(0), &options, &fonts).unwrap(),
         options,
     )
+}
+
+/// A range of pages holds those pages only, and all of them are the whole document.
+#[test]
+fn a_range_of_pages_holds_only_those() {
+    let song = testing::song(&[GUITAR_6], 200).unwrap();
+    let (layout, options) = paged(&song);
+    let total = layout.pages.len();
+    assert!(total >= 3, "{total} pages");
+    let on_sheets = |pages: std::ops::Range<usize>, per_sheet| {
+        to_pdf_sheets(
+            &layout,
+            &Theme::LIGHT,
+            options.staff_space_mm,
+            &PdfFonts::bundled(),
+            "Range",
+            &sheets(&layout.pages, pages, per_sheet),
+        )
+    };
+    let pdf = |pages| on_sheets(pages, PagesPerSheet::One);
+    let pages = |pdf: &[u8]| count(pdf, b"/Type /Page\n") + count(pdf, b"/Type /Page ");
+    let all = to_pdf(
+        &layout,
+        &Theme::LIGHT,
+        options.staff_space_mm,
+        &PdfFonts::bundled(),
+        "Range",
+    )
+    .unwrap();
+    assert_eq!(pdf(0..total).unwrap(), all);
+    let middle = pdf(1..3).unwrap();
+    assert_eq!(pages(&middle), 2);
+    assert!(middle.len() < all.len());
+    // The pages differ, so the second one alone is not the first one.
+    assert_ne!(pdf(0..1).unwrap(), pdf(1..2).unwrap());
+    // Pages the score does not have are an error, not an empty document.
+    assert!(pdf(1..1).is_err());
+    assert!(pdf(total..total + 1).is_err());
+
+    // Two pages to a sheet: half as many, on A4 turned sideways, with all that is on them.
+    let two = on_sheets(0..total, PagesPerSheet::Two).unwrap();
+    assert_eq!(pages(&two), total.div_ceil(2));
+    assert_eq!(count(&two, b"/MediaBox [0 0 841.8"), total.div_ceil(2));
+    assert_eq!(count(&two, b"\nQ\n"), total, "every page is placed once");
+    let four = on_sheets(0..total, PagesPerSheet::Four).unwrap();
+    assert_eq!(pages(&four), total.div_ceil(4));
+    assert_eq!(count(&four, b"/MediaBox [0 0 595.27"), total.div_ceil(4));
 }
 
 #[test]

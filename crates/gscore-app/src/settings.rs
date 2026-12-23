@@ -468,6 +468,8 @@ pub struct Settings {
     pub blocked_plugin_libraries: Vec<PathBuf>,
     /// The folder the last file or folder dialog ended in, so the next one starts there.
     pub last_dialog_dir: Option<PathBuf>,
+    /// The printer last printed on, chosen again in the print window.
+    pub printer: Option<String>,
     /// The sample rate the built-in synthesizer asks the device for (and WAV export uses);
     /// `None`: the device's own.
     pub sample_rate: Option<u32>,
@@ -602,6 +604,7 @@ impl Default for Settings {
             hidden_plugins: Vec::new(),
             blocked_plugin_libraries: Vec::new(),
             last_dialog_dir: None,
+            printer: None,
             sample_rate: None,
             output_device: None,
             output_device_name: None,

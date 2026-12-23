@@ -750,13 +750,23 @@ impl GuitarScoreApp {
             return;
         };
         let song = tab.document.song().clone();
-        let (tracks, options) = self.print_options(tab, &song.page_setup());
-        let music = self.view.music_font;
-        if let Err(error) = self
-            .tasks
-            .export_pdf(song, tracks, options, music, path, ctx)
-        {
+        let score = self.printed_score(tab, &song.page_setup());
+        if let Err(error) = self.tasks.export_pdf(song, score, path, ctx) {
             self.notice = Some(error);
+        }
+    }
+
+    /// `tab`'s score as it is printed: the chosen view on the pages of `setup`.
+    pub(super) fn printed_score(
+        &self,
+        tab: &Tab,
+        setup: &gscore_model::PageSetup,
+    ) -> crate::tasks::PrintedScore {
+        let (tracks, options) = self.print_options(tab, setup);
+        crate::tasks::PrintedScore {
+            tracks,
+            options,
+            music: self.view.music_font,
         }
     }
 
@@ -1032,6 +1042,12 @@ impl GuitarScoreApp {
                 Event::Exported(Ok(message)) => self.status = Some(message),
                 Event::Exported(Err(error)) => {
                     self.notice = Some(format!("Not exported: {error}"));
+                }
+                Event::Printers { dialog, printers } => self.printers_found(dialog, printers),
+                Event::PrintPages { dialog, pages } => self.print_laid_out(dialog, pages),
+                Event::Printed(Ok(message)) => self.status = Some(message),
+                Event::Printed(Err(error)) => {
+                    self.notice = Some(format!("Not printed: {error}"));
                 }
                 Event::Shared { generation, result } => {
                     self.share_link_built(generation, result, ctx);

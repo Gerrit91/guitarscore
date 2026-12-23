@@ -457,6 +457,7 @@ impl TabEditor {
             | ActionId::NewSong
             | ActionId::OpenFile
             | ActionId::SaveAs
+            | ActionId::Print
             | ActionId::SaveAll
             | ActionId::OpenSettings
             | ActionId::CloseTab
