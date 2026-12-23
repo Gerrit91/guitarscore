@@ -388,6 +388,7 @@ fn merge_with(mut resolver: Resolver<'_>, base: &Song, mine: &Song, theirs: &Son
             theirs: item.theirs(),
         })
         .collect();
+    out.score_systems_layout = merge_score_breaks(&mut resolver, base, mine, theirs, &bar_origins);
     // Each track's lyrics are one decision: their lines and the syllables on the track's
     // beats (the beats are compared without their syllables).
     let lyrics_from: Vec<Choice> = track_origins
@@ -476,6 +477,78 @@ fn merge_with(mut resolver: Resolver<'_>, base: &Song, mine: &Song, theirs: &Son
         track_origins,
         bar_origins,
     }
+}
+
+/// The multitrack line breaks of the merged bars, as Guitar Pro's systems layout. They are
+/// stored as one text of bar counts, which says nothing once the sides have different bars,
+/// so they are merged bar by bar: with the original, a break is taken from the side that
+/// changed it (both changing one means the same change), and a bar only one side has keeps
+/// that side's. Without the original, bars both have that differ are one question.
+fn merge_score_breaks(
+    resolver: &mut Resolver<'_>,
+    base: &Song,
+    mine: &Song,
+    theirs: &Song,
+    bar_origins: &[BarOrigin],
+) -> Option<String> {
+    let [base_breaks, mine_breaks, theirs_breaks] =
+        [base, mine, theirs].map(Song::score_line_breaks);
+    let on = |breaks: &[bool], bar: Option<usize>| bar.and_then(|bar| breaks.get(bar)).copied();
+    let sides: Vec<(Option<bool>, Option<bool>, Option<bool>)> = bar_origins
+        .iter()
+        .map(|origin| {
+            (
+                on(&base_breaks, origin.base),
+                on(&mine_breaks, origin.mine),
+                on(&theirs_breaks, origin.theirs),
+            )
+        })
+        .collect();
+    let differs = sides
+        .iter()
+        .any(|&(_, mine, theirs)| mine.is_some() && theirs.is_some() && mine != theirs);
+    let asked = (resolver.two_way && differs).then(|| {
+        let info = ConflictInfo {
+            kind: ConflictKind::SongField,
+            location: "systems layout".to_owned(),
+            detail: String::new(),
+            bar: None,
+            track: None,
+            voice: None,
+            beat: None,
+        };
+        let values = (
+            readable::line_starts(&mine_breaks),
+            readable::line_starts(&theirs_breaks),
+        );
+        resolver.decide_values(info, values)
+    });
+    let merged: Vec<bool> = sides
+        .into_iter()
+        .map(|sides| match (sides, asked) {
+            ((_, Some(mine), Some(theirs)), Some(choice)) => match choice {
+                Choice::Mine => mine,
+                Choice::Theirs => theirs,
+            },
+            ((Some(base), Some(mine), Some(theirs)), None) => {
+                if mine == base {
+                    theirs
+                } else {
+                    mine
+                }
+            }
+            // Both added the same bar.
+            ((None, Some(mine), Some(theirs)), None) => mine || theirs,
+            ((_, Some(only), None) | (_, None, Some(only)), _) => only,
+            ((base, None, None), _) => base.unwrap_or(false),
+        })
+        .collect();
+    // A side's own text is kept when it says the same: files write it in several ways.
+    [mine, theirs]
+        .into_iter()
+        .map(|side| side.inner().score_systems_layout.clone())
+        .find(|text| crate::edit::line_starts(text.as_deref(), merged.len()) == merged)
+        .unwrap_or_else(|| crate::edit::systems_layout(&merged))
 }
 
 /// The lyric lines of a song's `track` (as written in the file or rebuilt from the beats'
@@ -906,15 +979,8 @@ fn merge_song_fields(
         "tempo text"
     );
     merge_field!(resolver, base, mine, theirs, out, page_setup, "page setup");
-    merge_field!(
-        resolver,
-        base,
-        mine,
-        theirs,
-        out,
-        score_systems_layout,
-        "systems layout"
-    );
+    // The multitrack line breaks (`score_systems_layout`) go with their bars: see
+    // `merge_score_breaks`.
     merge_field!(
         resolver,
         base,

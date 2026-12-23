@@ -210,3 +210,108 @@ fn the_multitrack_line_breaks_are_set_written_and_undone() {
             .is_err()
     );
 }
+
+/// The measures where the multitrack layout starts a line.
+fn score_starts(song: &Song) -> Vec<usize> {
+    song.score_line_breaks()
+        .iter()
+        .enumerate()
+        .filter(|&(_, &on)| on)
+        .map(|(index, _)| index)
+        .collect()
+}
+
+/// Ten bars whose multitrack layout starts lines at the fifth and the ninth.
+fn song_with_score_breaks() -> Song {
+    let mut song = song(10);
+    for bar in [4, 8] {
+        let _change = song
+            .set_score_line_break(MeasureIndex::new(bar), true)
+            .unwrap();
+    }
+    song
+}
+
+/// The multitrack line breaks stay on their bars when bars are inserted before, at and
+/// after them, and undo brings the layout back.
+#[test]
+fn the_multitrack_line_breaks_move_with_inserted_measures() {
+    let before = song_with_score_breaks();
+    for (at, starts) in [
+        (0, vec![5, 9]),
+        (2, vec![5, 9]),
+        // Before the bar that starts a line: the new bar ends the line before it.
+        (4, vec![5, 9]),
+        (5, vec![4, 9]),
+        (10, vec![4, 8]),
+    ] {
+        let mut song = before.clone();
+        let change = song.insert_measure(MeasureIndex::new(at)).unwrap();
+        assert_eq!(score_starts(&song), starts, "inserted at {at}");
+        song.revert(&change).unwrap();
+        assert_unchanged(&before, &song);
+    }
+}
+
+/// A deleted bar takes its break along, as with a track's own; the others stay on theirs.
+#[test]
+fn the_multitrack_line_breaks_move_with_deleted_measures() {
+    let before = song_with_score_breaks();
+    for (at, starts) in [
+        (0, vec![3, 7]),
+        (4, vec![7]),
+        (6, vec![4, 7]),
+        (8, vec![4]),
+        (9, vec![4, 8]),
+    ] {
+        let mut song = before.clone();
+        let change = song.delete_measure(MeasureIndex::new(at)).unwrap();
+        assert_eq!(score_starts(&song), starts, "deleted {at}");
+        song.revert(&change).unwrap();
+        assert_unchanged(&before, &song);
+    }
+}
+
+/// Moved bars take their breaks along; one that comes first starts the score anyway.
+#[test]
+fn the_multitrack_line_breaks_move_with_moved_measures() {
+    let before = song_with_score_breaks();
+    for (from, count, to, starts) in [
+        (4, 2, 0, vec![8]),
+        (4, 2, 2, vec![2, 8]),
+        (0, 3, 7, vec![1, 5]),
+        (8, 1, 3, vec![3, 5]),
+    ] {
+        let mut song = before.clone();
+        let change = song
+            .move_measures(MeasureIndex::new(from), count, MeasureIndex::new(to))
+            .unwrap();
+        assert_eq!(score_starts(&song), starts, "{count} from {from} to {to}");
+        song.revert(&change).unwrap();
+        assert_unchanged(&before, &song);
+    }
+}
+
+/// Odd layouts from files (one line for the whole song, counts past its end, no numbers)
+/// force no break on a bar added later, and undo gives the file's own text back.
+#[test]
+fn odd_multitrack_layouts_survive_inserting_and_undo() {
+    for (text, starts) in [
+        ("10", vec![]),
+        ("", vec![]),
+        ("4 x 2", vec![5]),
+        ("4 4 99", vec![5, 9]),
+        ("99999999999999999999", vec![]),
+    ] {
+        let mut gp = song(10).inner().clone();
+        gp.score_systems_layout = Some(text.to_owned());
+        let mut song = from_gp(gp).unwrap();
+        let change = song.insert_measure(MeasureIndex::new(0)).unwrap();
+        assert_eq!(score_starts(&song), starts, "{text:?}");
+        let end = song.insert_measure(MeasureIndex::new(11)).unwrap();
+        assert_eq!(score_starts(&song), starts, "{text:?}, and one at the end");
+        song.revert(&end).unwrap();
+        song.revert(&change).unwrap();
+        assert_eq!(song.inner().score_systems_layout.as_deref(), Some(text));
+    }
+}

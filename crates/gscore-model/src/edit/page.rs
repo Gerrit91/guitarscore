@@ -72,9 +72,46 @@ pub(crate) fn line_break(kind: SystemBreak) -> LineBreak {
     }
 }
 
+/// Where Guitar Pro's systems layout (the bars of each line) starts new lines in a song of
+/// `count` measures. Nothing is forced without a layout, past its end or after a value that
+/// is no bar count.
+pub(crate) fn line_starts(layout: Option<&str>, count: usize) -> Vec<bool> {
+    let mut breaks = vec![false; count];
+    let mut at = 0_usize;
+    for bars in layout.unwrap_or_default().split_whitespace() {
+        let Some(bars) = bars.parse::<usize>().ok().filter(|bars| *bars > 0) else {
+            break;
+        };
+        at = at.saturating_add(bars);
+        match breaks.get_mut(at) {
+            Some(slot) => *slot = true,
+            None => break,
+        }
+    }
+    breaks
+}
+
+/// Keeps the multitrack line breaks on their bars while measures are inserted, removed or
+/// moved: `edit` does to the breaks (one per measure, `count` before the edit) what the edit
+/// does to the measures. Gives the layout as it was, for undo. A break that ends up on the
+/// first measure is dropped: that one always starts the score.
+pub(super) fn move_score_breaks(
+    song: &mut gscore_gp::Song,
+    count: usize,
+    edit: impl FnOnce(&mut Vec<bool>),
+) -> Option<String> {
+    let previous = song.score_systems_layout.clone();
+    if previous.is_some() {
+        let mut breaks = line_starts(previous.as_deref(), count);
+        edit(&mut breaks);
+        song.score_systems_layout = systems_layout(&breaks);
+    }
+    previous
+}
+
 /// Line starts as Guitar Pro's systems layout, the bars of each line (`"4 4 2"`); `None`
 /// without a break.
-fn systems_layout(breaks: &[bool]) -> Option<String> {
+pub(crate) fn systems_layout(breaks: &[bool]) -> Option<String> {
     let starts: Vec<usize> = breaks
         .iter()
         .enumerate()
@@ -110,25 +147,10 @@ impl Song {
     /// layout, kept apart from each track's own breaks): one entry per measure, `true` where
     /// a new line starts. Without such a layout (or past its end) nothing is forced.
     pub fn score_line_breaks(&self) -> Vec<bool> {
-        let count = self.measure_count();
-        let mut breaks = vec![false; count];
-        let mut at = 0_usize;
-        let layout = self
-            .inner()
-            .score_systems_layout
-            .as_deref()
-            .unwrap_or_default();
-        for bars in layout.split_whitespace() {
-            let Some(bars) = bars.parse::<usize>().ok().filter(|bars| *bars > 0) else {
-                break;
-            };
-            at = at.saturating_add(bars);
-            match breaks.get_mut(at) {
-                Some(slot) => *slot = true,
-                None => break,
-            }
-        }
-        breaks
+        line_starts(
+            self.inner().score_systems_layout.as_deref(),
+            self.measure_count(),
+        )
     }
 
     /// Starts a new line at `measure` (not the first) when every track is shown together,

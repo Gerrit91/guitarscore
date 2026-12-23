@@ -1,18 +1,13 @@
 # M21: Pages, multi-track scores and print
 
 **Status:** about 80 % (checked in the code 2026-12-15). Pages, page setup, breaks,
-multi-track systems with editing across staves, score views and PDF export are done; six
+multi-track systems with editing across staves, score views and PDF export are done; five
 items are open, all kept by the maintainer (2026-12-15).
 
 ## What is missing
 
 Most important first.
 
-- [ ] **Multi-track line breaks move with inserted and deleted bars** (a bug). The all-tracks
-      view's breaks (`score_systems_layout`, read by `Song::score_line_breaks` in
-      `gscore-model/src/edit/page.rs`) are not touched by `insert_measure`,
-      `delete_measure` or `move_measures` (`edit/measures.rs`), so after an insert they land
-      on the wrong bars. A track's own breaks live on its bars and move already.
 - [ ] **Remember the shown tracks.** A tab starts with `ScoreTracks::default()` (the
       cursor's track, `app/tab.rs`); the choice of all tracks or a score view is lost when
       the song is closed or the app restarts. Remember it per file.
@@ -27,6 +22,8 @@ Most important first.
 
 ## Done since the original plan
 
+- [x] Multi-track line breaks stay on their bars when bars are inserted, deleted or moved,
+      and are merged bar by bar (2026-12-23).
 - [x] Track names on later systems: every system shows the short names, upright
       (2026-11-16).
 - [x] The page layout preview with several tracks: it lays out the chosen view's tracks and

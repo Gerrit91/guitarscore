@@ -12021,3 +12021,11 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
   amount with a hold line of its own. Now the hold line runs on from the arrow's tip,
   over a barline too, and a release on the tied note falls from it. Added layout tests.
 - Open: tied over a system break, the first line shows only the arrow.
+
+## 2026-12-23 — All-tracks line breaks stay on their bars
+
+- The all-tracks view's line breaks are one text of bar counts, which inserting, deleting
+  and moving bars left as it was: they landed on the wrong bars. They now move with
+  their bars and go with a deleted one, as a track's own do; undo restores the file's text.
+- Merge decides them bar by bar. Three ways it never asks; two songs without their
+  original ask once, when a bar both have differs. Added model and merge tests.

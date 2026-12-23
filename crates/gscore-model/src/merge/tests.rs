@@ -168,6 +168,73 @@ fn inserted_and_removed_bars_are_carried_over() {
     assert_eq!(fret_at(&merged.song, 2, 0), Some(2));
 }
 
+/// The measures where the multitrack layout starts a line.
+fn score_starts(song: &Song) -> Vec<usize> {
+    song.score_line_breaks()
+        .iter()
+        .enumerate()
+        .filter(|&(_, &on)| on)
+        .map(|(index, _)| index)
+        .collect()
+}
+
+/// Bars with a note each, so they are told apart, and a multitrack line starting at the
+/// fourth.
+fn song_with_a_score_break() -> Song {
+    let mut song = base_song(6);
+    for (measure, fret) in (1..=6).enumerate() {
+        set_fret(&mut song, measure, 0, fret);
+    }
+    let _ = song
+        .set_score_line_break(MeasureIndex::new(3), true)
+        .unwrap();
+    song
+}
+
+/// Both sides add bars and one adds a break: every multitrack line break stays on its bar,
+/// and nothing is asked.
+#[test]
+fn multitrack_line_breaks_merge_with_their_bars() {
+    let base = song_with_a_score_break();
+    let mut mine = base.clone();
+    let mut theirs = base.clone();
+    let _ = mine.insert_measure(MeasureIndex::new(1)).unwrap();
+    set_fret(&mut mine, 1, 0, 11);
+    let _ = theirs.insert_measure(MeasureIndex::new(5)).unwrap();
+    set_fret(&mut theirs, 5, 0, 12);
+    let _ = theirs
+        .set_score_line_break(MeasureIndex::new(5), true)
+        .unwrap();
+    let merged = merge(&base, &mine, &theirs, &[]);
+    assert!(merged.conflicts.is_empty(), "{:?}", merged.conflicts);
+    assert_eq!(merged.song.measure_count(), 8);
+    assert_eq!(fret_at(&merged.song, 4, 0), Some(4));
+    assert_eq!(fret_at(&merged.song, 6, 0), Some(12));
+    assert_eq!(score_starts(&merged.song), vec![4, 6]);
+}
+
+/// Without the original, a multitrack line break only one song has on a shared bar is one
+/// question.
+#[test]
+fn multitrack_line_breaks_of_two_songs_are_one_question() {
+    let mine = song_with_a_score_break();
+    let mut theirs = mine.clone();
+    let same = merge_two(&mine, &theirs, &[]);
+    assert!(same.conflicts.is_empty(), "{:?}", same.conflicts);
+    let _ = theirs
+        .set_score_line_break(MeasureIndex::new(3), false)
+        .unwrap();
+    let _ = theirs
+        .set_score_line_break(MeasureIndex::new(4), true)
+        .unwrap();
+    let merged = merge_two(&mine, &theirs, &[]);
+    assert_eq!(merged.conflicts.len(), 1, "{:?}", merged.conflicts);
+    assert_eq!(merged.conflicts[0].location, "systems layout");
+    assert_eq!(score_starts(&merged.song), vec![3]);
+    let chosen = merge_two(&mine, &theirs, &[Choice::Theirs]);
+    assert_eq!(score_starts(&chosen.song), vec![4]);
+}
+
 #[test]
 fn added_track_is_kept_and_removed_vs_changed_track_conflicts() {
     let base = base_song(2);

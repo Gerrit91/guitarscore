@@ -6,6 +6,7 @@ use gscore_gp::{
     TripletFeel, Voice as GpVoice,
 };
 
+use super::page::move_score_breaks;
 use super::{Change, ChangeKind};
 use crate::duration::{Duration, NoteValue, TimeSignature};
 use crate::error::ModelError;
@@ -97,8 +98,12 @@ pub(super) fn insert(song: &mut Song, at: MeasureIndex) -> Result<Change, ModelE
             }
         }
         renumber(inner);
+        // The bar that was here keeps its line break; the new one has none.
+        let score_layout = move_score_breaks(inner, count, |breaks| {
+            breaks.insert(at.get().min(breaks.len()), false);
+        });
         let change = Change {
-            kind: ChangeKind::MeasureInserted { at },
+            kind: ChangeKind::MeasureInserted { at, score_layout },
         };
         Ok((change, Moved::Inserted(at)))
     })
@@ -127,9 +132,16 @@ pub(super) fn delete(song: &mut Song, at: MeasureIndex) -> Result<Change, ModelE
             .map(|measures| measures.remove(at.get()))
             .collect();
         renumber(inner);
+        // A break goes with its bar, as a track's own do.
+        let score_layout = move_score_breaks(inner, count, |breaks| {
+            if at.get() < breaks.len() {
+                breaks.remove(at.get());
+            }
+        });
         let change = Change {
             kind: ChangeKind::MeasureRemoved {
                 at,
+                score_layout,
                 header: Box::new(header),
                 measures,
             },
@@ -214,8 +226,18 @@ pub(super) fn move_block(
 ) -> Result<Change, ModelError> {
     song.edit_structure(|inner| {
         let moved = shift(inner, from, count, to)?;
+        // `shift` checked both ranges against the same count.
+        let total = inner.measure_headers.len();
+        let score_layout = move_score_breaks(inner, total, |breaks| {
+            move_in(breaks, from.get(), count, to.get());
+        });
         let change = Change {
-            kind: ChangeKind::MeasuresMoved { from, count, to },
+            kind: ChangeKind::MeasuresMoved {
+                from,
+                count,
+                to,
+                score_layout,
+            },
         };
         Ok((change, moved))
     })

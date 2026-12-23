@@ -32,7 +32,7 @@ mod views;
 pub use crate::validate::MAX_STRINGS;
 pub use design::{DESIGN_SCALE_RANGE, DESIGN_SPACING_RANGE, ScaleScope};
 pub use headers::MAX_SECTION_TITLE_CHARS;
-pub(crate) use page::system_break;
+pub(crate) use page::{line_starts, system_break, systems_layout};
 pub use tied_bends::HeldPiece;
 pub use tracks::{MAX_SHORT_NAME_CHARS, MAX_TRACK_NAME_CHARS, MAX_TRACKS};
 
@@ -156,11 +156,16 @@ enum ChangeKind {
     /// The beat at `at.beat` was removed.
     BeatRemoved { at: BeatPosition, beat: Box<GpBeat> },
     /// A measure was inserted at `at` in every track.
-    MeasureInserted { at: MeasureIndex },
+    /// `score_layout` is the multitrack line layout as it was (here and below).
+    MeasureInserted {
+        at: MeasureIndex,
+        score_layout: Option<String>,
+    },
     /// Measures were removed at `at`, one from every staff of every track (in that order),
     /// plus the measure header.
     MeasureRemoved {
         at: MeasureIndex,
+        score_layout: Option<String>,
         header: Box<GpMeasureHeader>,
         measures: Vec<GpMeasure>,
     },
@@ -184,6 +189,7 @@ enum ChangeKind {
         from: MeasureIndex,
         count: usize,
         to: MeasureIndex,
+        score_layout: Option<String>,
     },
     /// A track's name changed.
     TrackRenamed { at: TrackIndex, previous: String },
@@ -487,14 +493,20 @@ impl Change {
             ChangeKind::NoteCleared { .. } => size_of::<GpNote>(),
             ChangeKind::DurationSet { .. }
             | ChangeKind::GraceBeat { .. }
-            | ChangeKind::MeasureInserted { .. }
-            | ChangeKind::MeasuresMoved { .. }
             | ChangeKind::TrackVisible { .. } => 0,
             ChangeKind::BeatInserted { retained, .. } => *retained,
             ChangeKind::BeatRemoved { beat, .. } => beat_size(beat),
-            ChangeKind::MeasureRemoved { measures, .. } => {
-                size_of::<GpMeasureHeader>().saturating_add(measures.iter().map(measure_size).sum())
+            ChangeKind::MeasureInserted { score_layout, .. }
+            | ChangeKind::MeasuresMoved { score_layout, .. } => {
+                score_layout.as_ref().map_or(0, String::len)
             }
+            ChangeKind::MeasureRemoved {
+                measures,
+                score_layout,
+                ..
+            } => size_of::<GpMeasureHeader>()
+                .saturating_add(measures.iter().map(measure_size).sum())
+                .saturating_add(score_layout.as_ref().map_or(0, String::len)),
             ChangeKind::NotesTransposed { previous } => previous
                 .iter()
                 .map(|(_, notes)| notes.len().saturating_mul(size_of::<gscore_gp::Note>()))
@@ -839,18 +851,31 @@ impl Song {
                 voice.beats.insert(index, beat.as_ref().clone());
                 Ok(())
             }),
-            ChangeKind::MeasureInserted { at } => {
-                self.edit_structure(|inner| measures::remove(inner, *at))
-            }
+            ChangeKind::MeasureInserted { at, score_layout } => self.edit_structure(|inner| {
+                let done = measures::remove(inner, *at)?;
+                inner.score_systems_layout.clone_from(score_layout);
+                Ok(done)
+            }),
             ChangeKind::MeasureRemoved {
                 at,
+                score_layout,
                 header,
                 measures,
-            } => self
-                .edit_structure(|inner| measures::restore(inner, *at, header.as_ref(), measures)),
-            ChangeKind::MeasuresMoved { from, count, to } => {
-                self.edit_structure(|inner| measures::move_back(inner, *from, *count, *to))
-            }
+            } => self.edit_structure(|inner| {
+                let done = measures::restore(inner, *at, header.as_ref(), measures)?;
+                inner.score_systems_layout.clone_from(score_layout);
+                Ok(done)
+            }),
+            ChangeKind::MeasuresMoved {
+                from,
+                count,
+                to,
+                score_layout,
+            } => self.edit_structure(|inner| {
+                let done = measures::move_back(inner, *from, *count, *to)?;
+                inner.score_systems_layout.clone_from(score_layout);
+                Ok(done)
+            }),
             ChangeKind::TrackInserted { at, channel } => self.edit_tracks(|inner| {
                 if at.get() >= inner.tracks.len() {
                     return Err(ModelError::Invalid(format!(

@@ -14,6 +14,24 @@ pub(crate) fn readable_value<T: Debug>(value: &T) -> String {
     }
 }
 
+/// Where lines start with every track shown (one entry per bar), as bar numbers.
+pub(crate) fn line_starts(breaks: &[bool]) -> String {
+    let bars: Vec<String> = breaks
+        .iter()
+        .enumerate()
+        .filter(|&(_, &on)| on)
+        .map(|(index, _)| index.saturating_add(1).to_string())
+        .collect();
+    match bars.as_slice() {
+        [] => "no line breaks with every track shown".to_owned(),
+        [bar] => format!("with every track shown, a new line starts at bar {bar}"),
+        bars => format!(
+            "with every track shown, new lines start at bars {}",
+            bars.join(", ")
+        ),
+    }
+}
+
 /// Lyric lines (`(line, start bar from 1, text)`), one each with the bar it starts at.
 pub(crate) fn lyric_lines(lines: &[(u8, u16, String)]) -> String {
     let lines: Vec<String> = lines
