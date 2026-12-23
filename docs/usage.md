@@ -272,7 +272,7 @@ shows silence (−∞).
 
 Leave the track's reverb send at zero to keep the rhythm sound dry. Open the
 lead sound's chain, click **+** where you want to take the signal and choose
-**Sends**. Turn **Reverb** to 25% to feed the mixer's reverb. Put the block
+**Send**. Turn **Reverb** to 25% to feed the mixer's reverb. Put the block
 after a delay to include the echoes, or before it to send only the original
 signal. The dry signal continues through the rest of the chain.
 
@@ -282,9 +282,15 @@ when the track send is up. Check **Follow track** again to restore the normal
 post-chain send, or bypass the block to restore all three. The track fader
 and pan still apply.
 
-Each chain can have one Sends block. For independent sends on a track with
+Each chain can have one Send block, also a whole drum kit's (not its single parts). For independent sends on a track with
 several sounds, use modelled strings or plugin instruments. SoundFont sounds
 on the same track share a signal.
+
+The block's **External** tab is for a hardware effect on an audio interface with more than
+two outputs: **Send only**, **Insert** (the chain goes on with what comes back) or
+**Parallel** (a mix of both), the channels and the levels. The tab you choose is the one
+that runs. It is being built: the settings are saved, but no sound leaves the interface yet.
+The channels are kept on this computer, not in the song.
 
 ### Plugins (desktop)
 

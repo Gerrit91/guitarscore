@@ -139,7 +139,7 @@ the bus's and the master's peak for the interface (atomics, no locks).
 
 ### Per-sound bus sends (2026-12-23)
 
-The optional Sends block copies the stereo signal at its place in a sound's
+The optional Send block, on its Internal tab, copies the stereo signal at its place in a sound's
 chain. The dry path continues through later effects. Each of the three levels
 in `gscore-sound-state` is either inherited or an explicit value from 0 to 127.
 The order is reverb, compressor, chorus. Existing tones omit all three overrides.

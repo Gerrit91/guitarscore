@@ -23,8 +23,12 @@ mod guitars;
 pub mod hardware_loop;
 mod instruments;
 #[cfg(not(target_arch = "wasm32"))]
+mod interface;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod loop_probe;
 pub use instruments::{Instrument, InstrumentEvent, InstrumentNote, InstrumentSource, Player};
+#[cfg(not(target_arch = "wasm32"))]
+pub use interface::{Interface, interface};
 mod limiter;
 mod loudness;
 pub use loudness::{LoudnessMeter, RenderChoices, integrated_loudness, measure_loudness};

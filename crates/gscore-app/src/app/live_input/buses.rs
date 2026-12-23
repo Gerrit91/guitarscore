@@ -32,6 +32,7 @@ impl GuitarScoreApp {
             .and_then(|chain| {
                 chain.blocks.iter().rev().find(|block| {
                     block.choice == BlockChoice::Sends
+                        && !block.is_external()
                         && !block.bypass
                         && block.sends.iter().any(Option::is_some)
                 })

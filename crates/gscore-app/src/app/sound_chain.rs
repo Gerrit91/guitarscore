@@ -95,6 +95,8 @@ const PENDING_EDITOR_TICK: std::time::Duration = std::time::Duration::from_milli
 #[derive(Debug)]
 pub(super) struct SoundChainWindow {
     spectrum: super::spectrum::Spectrum,
+    /// The audio interface's channels, for a Send to a hardware effect.
+    pub(super) interface: super::send_block::InterfaceScan,
     /// The track it is for (its kind of string decides which chain shows).
     track: usize,
     /// The selected box: 0 the strings, 1 to 5 the places after them.
@@ -191,6 +193,10 @@ struct Actions {
     chain: Option<ChainSetting>,
     /// A room's length moved and its knob was let go: build the room again.
     rebuild: bool,
+    /// Other interface channels for a Send's hardware loop.
+    loop_channels: Option<(String, crate::LoopChannelSettings)>,
+    /// Read the interface's channels again.
+    search_interface: bool,
     /// What plays the track was chosen in the first box.
     engine: Option<TrackEngine>,
     /// The instrument (General MIDI program or drum kit) chosen in the first box.
@@ -287,6 +293,10 @@ pub(super) struct Edited {
     pub(super) load: bool,
     /// The room's length changed: its response must be prepared again.
     pub(super) rebuild: bool,
+    /// Other interface channels for a Send's hardware loop: a setting, not an edit.
+    pub(super) loop_channels: Option<(String, crate::LoopChannelSettings)>,
+    /// Read the interface's channels again.
+    pub(super) search_interface: bool,
 }
 
 /// What the knobs of a block asked for.
@@ -320,6 +330,7 @@ fn box_text(block: &BlockSetting) -> (String, String) {
         BlockChoice::Delay if block.delay_sync => block.delay_note.note().label().to_owned(),
         BlockChoice::Delay => format!("{:.0} ms", block.delay_ms),
         BlockChoice::Spectrum => "live".to_owned(),
+        BlockChoice::Sends if block.is_external() => "External".to_owned(),
         BlockChoice::Sends => {
             let names: Vec<_> = ["Rev", "Comp", "Cho"]
                 .into_iter()
@@ -1501,8 +1512,9 @@ pub(super) fn block_choices(
     .into_iter()
     .chain(offer_sends.then_some((
         BlockChoice::Sends,
-        "Sends",
-        "Send this sound to shared mixer buses from here in the chain",
+        "Send",
+        "Send the sound from here in the chain to the mixer's reverb, compressor and chorus, or \
+         to a hardware effect",
     )))
 }
 
@@ -2380,7 +2392,7 @@ pub(super) fn editor(
     place: usize,
     reduction: f32,
     spectrum: Option<&super::spectrum::Spectrum>,
-    track_sends: [u8; 3],
+    send: super::send_block::SendContext<'_>,
 ) -> Edited {
     let Some(block) = chain.blocks.get(place) else {
         return Edited::default();
@@ -2389,6 +2401,8 @@ pub(super) fn editor(
     let mut load = false;
     let mut changed = false;
     let mut rebuild = false;
+    let mut loop_channels = None;
+    let mut search_interface = false;
     if block.choice == BlockChoice::Empty {
         ui.label(
             RichText::new("This place is empty: click its box on the board to choose an effect.")
@@ -2413,8 +2427,11 @@ pub(super) fn editor(
         }
         ui.add_space(4.0);
         let moved = if block.choice == BlockChoice::Sends {
+            let edit = super::send_block::show(ui, &mut edited, send);
+            loop_channels = edit.channels;
+            search_interface = edit.search;
             KnobChanges {
-                changed: super::amp_knobs::send_knobs(ui, &mut edited, track_sends),
+                changed: edit.changed,
                 rebuild: false,
             }
         } else {
@@ -2436,6 +2453,8 @@ pub(super) fn editor(
         chain,
         load,
         rebuild,
+        loop_channels,
+        search_interface,
     }
 }
 
@@ -2912,6 +2931,7 @@ impl GuitarScoreApp {
             None => {
                 self.sound_chain = Some(SoundChainWindow {
                     spectrum: Default::default(),
+                    interface: Default::default(),
                     track,
                     selected: 0,
                     pos: None,
@@ -3386,6 +3406,21 @@ impl GuitarScoreApp {
                 })
                 .is_some_and(|block| block.choice != BlockChoice::Empty),
         };
+        // A Send to a hardware effect: its interface is looked up while the block is shown.
+        let loop_id = window
+            .selected
+            .checked_sub(1)
+            .and_then(|place| tone.chain.blocks.get(place).cloned())
+            .filter(BlockSetting::is_external)
+            .and_then(|block| block.external.map(|send| send.id));
+        let interface = match loop_id {
+            Some(_) => window
+                .interface
+                .poll(self.settings.output_device.as_deref(), ctx)
+                .clone(),
+            None => super::send_block::InterfaceView::default(),
+        };
+        let loop_channels = loop_id.and_then(|id| self.settings.hardware_loops.get(&id).cloned());
         let track_sends = self
             .tabs
             .get(self.active)
@@ -3933,7 +3968,7 @@ impl GuitarScoreApp {
                                             }
                                             Some(place) => {
                                                 if !player.can_send && chain.blocks.get(place).is_some_and(|block| block.choice == BlockChoice::Sends) {
-                                                    ui.label("Sends are inactive here. Choose modelled strings or a plugin instrument for independent sound routing.");
+                                                    ui.label("This Send is inactive: the track's sounds share one stream. Choose modelled strings or a plugin instrument for them.");
                                                 }
                                                 let edited = editor(
                                                     ui,
@@ -3941,12 +3976,18 @@ impl GuitarScoreApp {
                                                     place,
                                                     reduction,
                                                     Some(&window.spectrum),
-                                                    track_sends,
+                                                    super::send_block::SendContext {
+                                                        track: track_sends,
+                                                        interface: &interface,
+                                                        channels: loop_channels.as_ref(),
+                                                    },
                                                 );
                                                 if let Some(changed) = edited.chain {
                                                     actions.chain = Some(changed);
                                                 }
                                                 actions.rebuild |= edited.rebuild;
+                                                actions.loop_channels = edited.loop_channels;
+                                                actions.search_interface = edited.search_interface;
                                                 if edited.load {
                                                     actions.load = Some(place);
                                                 }
@@ -4114,6 +4155,12 @@ impl GuitarScoreApp {
                     player.preset_kind.unwrap_or(kind)
                 }
             });
+        if let Some((id, channels)) = actions.loop_channels.take() {
+            self.settings.hardware_loops.insert(id, channels);
+        }
+        if actions.search_interface {
+            window.interface.search(ctx);
+        }
         if actions.sound.is_some() || actions.chain.is_some() {
             let mut tone = self.track_tone(track, active_kind);
             if let Some(sound) = actions.sound {

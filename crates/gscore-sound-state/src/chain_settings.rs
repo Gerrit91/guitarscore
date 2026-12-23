@@ -2,6 +2,7 @@
 //! string, five places after the strings, each empty or holding a block with its knobs
 //! (and, for an impulse response, the WAV file it was loaded from).
 
+pub use crate::external_send::{ExternalMode, ExternalSend, LEVEL_DB as EXTERNAL_LEVEL_DB};
 use std::path::PathBuf;
 
 use gscore_guitar::{
@@ -48,7 +49,8 @@ pub enum BlockChoice {
     Flanger,
     /// A display of the signal reaching this place: it passes the sound unchanged.
     Spectrum,
-    /// Send a copy of the signal at this place to shared mixer buses.
+    /// Send the signal at this place to shared mixer buses, or out to a hardware effect
+    /// ([`ExternalSend`]).
     Sends,
     /// A CLAP plugin (M24, experimental): see [`PluginBlock`].
     Plugin,
@@ -73,7 +75,7 @@ impl BlockChoice {
             BlockChoice::Phaser => "Phaser",
             BlockChoice::Flanger => "Flanger",
             BlockChoice::Spectrum => "Spectrum",
-            BlockChoice::Sends => "Sends",
+            BlockChoice::Sends => "Send",
             BlockChoice::Plugin => "Plugin",
         }
     }
@@ -557,6 +559,9 @@ pub struct BlockSetting {
     /// Reverb, compressor and chorus. None follows the track, Some(0) stays dry.
     #[serde(skip_serializing_if = "follows_track")]
     pub sends: [Option<u8>; 3],
+    /// A Send block's External side, once it was chosen (boxed: most blocks are without).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub external: Option<Box<ExternalSend>>,
     pub mix: f32,
     pub gain_db: f32,
     pub low_cut: f32,
@@ -780,6 +785,7 @@ impl BlockSetting {
             file: None,
             bypass: false,
             sends: [None; 3],
+            external: None,
             mix,
             gain_db,
             low_cut,
@@ -964,6 +970,7 @@ impl BlockSetting {
     /// every step of a drag, which would rebuild the room dozens of times.
     pub fn same_structure(&self, other: &BlockSetting) -> bool {
         self.choice == other.choice
+            && self.is_external() == other.is_external()
             && (!self.choice.uses_file() || self.file == other.file)
             // Another built-in cab is another response.
             && (self.choice != BlockChoice::Cabinet
@@ -975,6 +982,11 @@ impl BlockSetting {
                     (Some(a), Some(b)) => a.same_plugin(b),
                     (a, b) => a.is_none() && b.is_none(),
                 })
+    }
+
+    /// Whether it is a Send to a hardware effect rather than to the mixer's buses.
+    pub fn is_external(&self) -> bool {
+        self.choice == BlockChoice::Sends && self.external.as_ref().is_some_and(|send| send.on)
     }
 
     /// The built-in response a Cab block plays: its chosen one while it has no file.

@@ -480,6 +480,8 @@ pub struct Settings {
     pub output_device_name: Option<String>,
     /// Local input preferences. Opening the desktop tuner starts listening muted.
     pub audio_input: crate::AudioInputSettings,
+    /// The interface channels of the songs' hardware loops (Send blocks, M32).
+    pub hardware_loops: crate::HardwareLoops,
     /// Tuner corrections in cents, keyed by the ordered open-string MIDI pitches.
     pub tuner_offsets: std::collections::BTreeMap<String, Vec<f32>>,
     /// Independent reference-tone corrections by tuning and MIDI note.
@@ -609,6 +611,7 @@ impl Default for Settings {
             output_device: None,
             output_device_name: None,
             audio_input: crate::AudioInputSettings::default(),
+            hardware_loops: crate::HardwareLoops::new(),
             tuner_offsets: Default::default(),
             tuner_references: Default::default(),
             string_sounds: StringSounds::default(),
@@ -749,6 +752,7 @@ impl Settings {
     /// no nonsense window rectangles.
     pub fn sanitize(&mut self) {
         self.audio_input.sanitize();
+        crate::hardware_loops::sanitize(&mut self.hardware_loops);
         self.tuner_references
             .retain(|key, cents| key.len() <= 36 && (-50.0..=50.0).contains(&*cents));
         self.tuner_offsets.retain(|key, values| {

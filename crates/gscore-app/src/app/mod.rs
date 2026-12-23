@@ -83,6 +83,8 @@ mod paste;
 mod plugin_list;
 mod plugin_view;
 mod practice;
+mod send_block;
+pub use send_block::InterfaceView;
 mod share_dialog;
 mod share_song;
 mod share_targets;

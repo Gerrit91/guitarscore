@@ -2207,6 +2207,12 @@ mod tests {
         let mut lead = tone();
         let mut sends = BlockSetting::of(BlockChoice::Sends);
         sends.sends = [Some(32), None, Some(0)];
+        sends.external = Some(Box::new(crate::chain_settings::ExternalSend {
+            mode: crate::chain_settings::ExternalMode::Parallel,
+            send_db: -3.0,
+            mix: 0.25,
+            ..crate::chain_settings::ExternalSend::new("a1b2".into())
+        }));
         lead.chain.blocks[1] = sends;
         let mut state = readable_state();
         state.tracks[0].sound.performer = "Dénis".into();

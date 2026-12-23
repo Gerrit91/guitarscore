@@ -232,6 +232,11 @@ fn strip_local_chain(chain: &mut crate::chain_settings::ChainSetting) {
 
 fn strip_local_block(block: &mut crate::chain_settings::BlockSetting) {
     block.file = None;
+    if block.is_external() {
+        // A hardware effect is on this computer's interface: the sound passes elsewhere.
+        *block = crate::chain_settings::BlockSetting::default();
+    }
+    block.external = None;
     if block.plugin.take().is_some() || block.choice == crate::chain_settings::BlockChoice::Plugin {
         *block = crate::chain_settings::BlockSetting::default();
     }

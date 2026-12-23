@@ -467,6 +467,9 @@ impl Playback {
                 (BlockChoice::Phaser, _) => Some(BlockKind::Phaser),
                 (BlockChoice::Flanger, _) => Some(BlockKind::Flanger),
                 (BlockChoice::Spectrum, _) => Some(BlockKind::Spectrum),
+                // The streams for a hardware effect are not built yet: the sound passes, and
+                // the buses get the track's own sends, as without the block.
+                (BlockChoice::Sends, _) if block.is_external() => None,
                 (BlockChoice::Sends, _) => Some(BlockKind::Sends),
                 // A cabinet without a file of its own plays the built-in one.
                 (BlockChoice::Cabinet, None) => block.built_in_cabinet().map(BlockKind::Impulse),

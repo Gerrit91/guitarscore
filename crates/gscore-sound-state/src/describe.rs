@@ -5,7 +5,7 @@ use gscore_guitar::BANDS;
 use gscore_model::FieldChange;
 
 use crate::chain_settings::{
-    BlockChoice, BlockSetting, ChainSetting, CompModelSetting, PluginBlock,
+    BlockChoice, BlockSetting, ChainSetting, CompModelSetting, ExternalMode, PluginBlock,
 };
 use crate::labels;
 use crate::settings::{PickupSetting, PluckSetting, StringSound};
@@ -358,7 +358,22 @@ pub(crate) fn block_entries(block: &BlockSetting) -> Vec<(&'static str, String)>
             entries.push((labels::MIX, percent(block.mix)));
         }
         BlockChoice::Spectrum => {}
+        BlockChoice::Sends if block.is_external() => {
+            if let Some(send) = &block.external {
+                let send = send.sanitized();
+                entries.push(("Sends to", "hardware effect".to_owned()));
+                entries.push(("Mode", send.mode.label().to_owned()));
+                entries.push(("Send level", with_unit(send.send_db, Unit::Db)));
+                if send.mode != ExternalMode::SendOnly {
+                    entries.push(("Return level", with_unit(send.return_db, Unit::Db)));
+                }
+                if send.mode == ExternalMode::Parallel {
+                    entries.push((labels::MIX, percent(send.mix)));
+                }
+            }
+        }
         BlockChoice::Sends => {
+            entries.push(("Sends to", "mixer buses".to_owned()));
             for (name, value) in ["Reverb", "Comp", "Chorus"].into_iter().zip(block.sends) {
                 entries.push((
                     name,

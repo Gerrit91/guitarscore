@@ -237,7 +237,18 @@ impl GuitarScoreApp {
                                 }
                             }
                             Some(place) => {
-                                let edited = editor(ui, &chain, place, 0.0, None, [0; 3]);
+                                let edited = editor(
+                                    ui,
+                                    &chain,
+                                    place,
+                                    0.0,
+                                    None,
+                                    super::send_block::SendContext {
+                                        track: [0; 3],
+                                        interface: &super::send_block::InterfaceView::NotChosen,
+                                        channels: None,
+                                    },
+                                );
                                 if let Some(edited_chain) = edited.chain {
                                     chain = edited_chain;
                                     changed = true;
@@ -273,7 +284,7 @@ impl GuitarScoreApp {
         }
         if changed && chain.blocks.iter().any(|b| b.choice == BlockChoice::Sends) {
             self.notice = Some(
-                "Sends belong in a track sound chain. The master already includes the bus returns."
+                "A Send belongs in a track's sound chain. The master already includes the bus returns."
                     .to_owned(),
             );
         } else if changed {

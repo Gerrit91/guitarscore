@@ -7,8 +7,8 @@ in `docs/milestones/README.md`.
 
 ## Sound and playback
 
-**External sends (M32, 2026-12-23).** Only the sound engine has them: no tab in the Send
-block, no streams on a real interface, nothing saved. The loop's delay changes with each
+**External sends (M32, 2026-12-23).** The Send block has its External tab and saves it, but
+no sound leaves the interface yet: the block passes it unchanged and says so. The loop's delay changes with each
 start of the streams on a virtual Linux interface; no real interface was measured yet.
 
 **Live input (M28, 2026-12-22).** The desktop tuner opens the selected input automatically
@@ -69,8 +69,9 @@ open-string tunings. Separate guitar presets are unavailable.
    does, and shows its progress with a Cancel (2026-12-23). Previous/next bar during a count-in counts
    in again (fixed 2026-11-06).
 4. **Player limits.** As of 2026-12-23, per-sound Sends work on modelled strings,
-   plugin instruments and single-sound SoundFont tracks. Multiple SoundFont
-   sounds share one stream. Drum parts retain their kit room controls.
+   plugin instruments and single-sound SoundFont tracks. A drum kit has a
+   Send for the whole kit, not for single parts (those have the kit's room). Multiple
+   SoundFont sounds share one stream.
    Resuming after a pause strikes the held notes again (2026-12-23), but starting or
    seeking into the middle of a note does not, nor does resuming after a track was muted
    or soloed while paused; stopping `gscore-cli play --port` with Ctrl+C can leave notes hanging in an external

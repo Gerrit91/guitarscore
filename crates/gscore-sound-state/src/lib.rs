@@ -9,6 +9,7 @@ pub mod chain_settings;
 mod codec;
 mod describe;
 pub mod diff;
+mod external_send;
 pub mod labels;
 pub mod merge;
 pub mod playback;

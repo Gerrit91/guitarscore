@@ -41,6 +41,15 @@ fn every_setting_can_be_written_as_toml_and_read_back() {
             trim_db: -6.5,
             warn_feedback: false,
         },
+        hardware_loops: [(
+            "a1".to_owned(),
+            crate::LoopChannelSettings {
+                device: Some("alsa:sysdefault".into()),
+                send: vec![3, 4],
+                back: vec![2],
+            },
+        )]
+        .into(),
         update_checked_at: Some(1_764_000_000),
         ..Settings::default()
     };

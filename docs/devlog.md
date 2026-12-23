@@ -12152,3 +12152,17 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
   moved within a start but differed by 256 frames (5 ms) between starts, and the devices'
   timestamps were worse than that: it has to be measured each time the streams open.
 - Open: a real interface, the streams in playback, the tabs, saving, export.
+
+## 2026-12-23 — The Send block's tabs, and a Send for drum kits (M32)
+
+- The Sends block is now **Send**, with **Internal** (the mixer's buses, as before) and
+  **External**: send only, insert or parallel, output and input channels, send and return
+  levels, mix. The chosen tab is the one that runs, the other keeps its settings. External
+  makes no sound yet and says so; the sound passes.
+- The song keeps the mode, the levels and a random loop id. The channels are in this
+  computer's settings (`hardware_loops`) under that id, so another person's song opens no
+  output. Outputs 1 and 2 are never offered. A shared link leaves an External block out.
+- The interface is the output device of Settings › Audio I/O; its input is found by the
+  device's id or name (`gscore_audio::interface`).
+- A whole drum kit can have a Send block. Its chain always went through the same code; only
+  the app refused it. Single parts still cannot: their chains end in the kit.

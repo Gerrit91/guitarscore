@@ -1,13 +1,13 @@
 # M32: External sends and returns
 
-**Status:** ~20 % (2026-12-23). Design approved (`m32-design-external-sends.md`), the loop
-works on a simulated interface, `gscore-cli audio-loop` measures a real one. Nothing in
-the app yet.
+**Status:** ~35 % (2026-12-23). Design approved (`m32-design-external-sends.md`), the loop
+works on a simulated interface, `gscore-cli audio-loop` measures a real one. The
+Send block has its tabs and saves them; the streams are missing, so External is silent.
 
 ## What is missing
 
 - [x] Trace the existing Sends block and M28 input paths. Agree on a routing design.
-- [ ] Give the **Send** block **Internal** and **External** tabs.
+- [x] Give the **Send** block **Internal** and **External** tabs.
 - [ ] Route mono and stereo signals through independent interface channels.
 - [ ] Support send only, insert and parallel processing in playback and live monitoring.
 - [ ] Measure round-trip latency and compensate where possible.
