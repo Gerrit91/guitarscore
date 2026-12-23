@@ -20,6 +20,9 @@ const TAIL_SECONDS: u64 = 2;
 /// tenth of a second of sound.
 const WATCH_BLOCKS: u64 = 64;
 
+/// How many bytes of samples are gathered before they are written.
+const WRITE_BYTES: usize = 1 << 16;
+
 /// What an offline render is doing, told to its watcher, which may stop it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RenderStep {
@@ -139,6 +142,13 @@ pub struct BusChoices {
     pub instruments: Vec<InstrumentChoice>,
 }
 
+impl BusChoices {
+    /// The buses' choices in [`crate::Bus::ALL`]'s order.
+    fn in_order(&self) -> [Option<&BusChoice>; 3] {
+        [&self.reverb, &self.compressor, &self.chorus].map(Option::as_ref)
+    }
+}
+
 /// What a stem leaves in its file: the tracks' own sound, or only the mixer's buses.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StemPart {
@@ -189,7 +199,7 @@ pub fn write_wav_with(
 /// ([`StemPart::Buses`], a bus stem). Everything else is as there.
 #[allow(clippy::too_many_arguments)]
 pub fn write_wav_part_with(
-    writer: impl Write,
+    mut writer: impl Write,
     sequence: &Sequence,
     bank: &SoundBank,
     sample_rate: u32,
@@ -212,7 +222,7 @@ pub fn write_wav_part_with(
         buses,
     };
     write_wav_watched(
-        writer,
+        &mut writer,
         sequence,
         bank,
         sample_rate,
@@ -223,8 +233,11 @@ pub fn write_wav_part_with(
 }
 
 /// [`write_wav_part_with`], telling `watch` how far it is.
+///
+/// Not generic over the writer: generic code is compiled in the calling crate, which a
+/// debug build does not optimize, and this handles every sample of the song.
 pub(crate) fn write_wav_watched(
-    mut writer: impl Write,
+    writer: &mut dyn Write,
     sequence: &Sequence,
     bank: &SoundBank,
     sample_rate: u32,
@@ -232,48 +245,194 @@ pub(crate) fn write_wav_watched(
     part: StemPart,
     watch: Watch<'_>,
 ) -> Result<WavInfo, PlayError> {
-    let frames = frames_for(sequence, sample_rate)?;
-    let data_bytes = frames
-        .checked_mul(4)
-        .and_then(|bytes| u32::try_from(bytes).ok())
-        .ok_or_else(|| PlayError::Device("the song is too long for a WAV file".to_owned()))?;
-    write_header(&mut writer, sample_rate, data_bytes)?;
-    let mut write = |l: f32, r: f32| {
-        writer
-            .write_all(&sample(l).to_le_bytes())
-            .and_then(|()| writer.write_all(&sample(r).to_le_bytes()))
-            .map_err(|e| PlayError::Device(format!("cannot write the WAV file: {e}")))
-    };
+    let mut file = WavFile::start(writer, frames_for(sequence, sample_rate)?, sample_rate)?;
     let written = render_part_with(
         sequence,
         bank,
         sample_rate,
         choices,
         part,
+        Cores::Spare,
         watch,
-        &mut write,
+        &mut |l, r| file.put(l, r),
     )?;
-    writer
-        .flush()
-        .map_err(|e| PlayError::Device(format!("cannot write the WAV file: {e}")))?;
+    file.finish()?;
     Ok(WavInfo {
         sample_rate,
         frames: written,
     })
 }
 
-/// Renders `sequence` offline with `choices` and hands every frame (left, right) to
-/// `out`, from the song's first frame to a little after its last note. An error from
-/// `out` ends the render, as `watch` can. Returns how many frames were handed over.
-pub(crate) fn render_part_with(
+/// Writes several bus stems ([`StemPart::Buses`]) of `sequence` as WAV files, one to each of
+/// `writers` with the choices at its place. The choices differ only in their buses, so the
+/// tracks need computing only once for all of them (where the render can be spread over
+/// cores; otherwise the stems are rendered one after another). `watch` is told how far all
+/// of them are together.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn write_wav_bus_stems(
+    writers: &mut [&mut dyn Write],
     sequence: &Sequence,
+    bank: &SoundBank,
+    sample_rate: u32,
+    choices: &[crate::loudness::RenderChoices<'_>],
+    watch: Watch<'_>,
+) -> Result<(), PlayError> {
+    let frames = frames_for(sequence, sample_rate)?;
+    let cores = choices.first().and_then(|first| spread(sequence, first));
+    let Some(cores) = cores else {
+        let stems = writers.len() as u64;
+        for (index, (writer, choices)) in writers.iter_mut().zip(choices).enumerate() {
+            write_wav_watched(
+                *writer,
+                sequence,
+                bank,
+                sample_rate,
+                choices,
+                StemPart::Buses,
+                &mut |step| match step {
+                    RenderStep::Rendering { done, total } => watch(RenderStep::Rendering {
+                        done: total.saturating_mul(index as u64).saturating_add(done),
+                        total: total.saturating_mul(stems),
+                    }),
+                    RenderStep::Encoding => watch(step),
+                },
+            )?;
+        }
+        return Ok(());
+    };
+    let mut files = writers
+        .iter_mut()
+        .map(|writer| WavFile::start(*writer, frames, sample_rate))
+        .collect::<Result<Vec<_>, _>>()?;
+    render_spread(
+        &std::sync::Arc::new(sequence.clone()),
+        bank,
+        sample_rate,
+        choices,
+        StemPart::Buses,
+        cores,
+        watch,
+        &mut |file, l, r| files.get_mut(file).map_or(Ok(()), |file| file.put(l, r)),
+    )?;
+    files.into_iter().try_for_each(WavFile::finish)
+}
+
+/// A WAV file being written: its samples gathered into larger writes.
+struct WavFile<'a> {
+    writer: &'a mut dyn Write,
+    bytes: Vec<u8>,
+}
+
+impl<'a> WavFile<'a> {
+    /// Writes the header of a file of `frames` frames.
+    fn start(writer: &'a mut dyn Write, frames: u64, sample_rate: u32) -> Result<Self, PlayError> {
+        let data_bytes = frames
+            .checked_mul(4)
+            .and_then(|bytes| u32::try_from(bytes).ok())
+            .ok_or_else(|| PlayError::Device("the song is too long for a WAV file".to_owned()))?;
+        write_header(writer, sample_rate, data_bytes)?;
+        Ok(WavFile {
+            writer,
+            bytes: Vec::with_capacity(WRITE_BYTES.saturating_add(4)),
+        })
+    }
+
+    fn put(&mut self, left: f32, right: f32) -> Result<(), PlayError> {
+        self.bytes.extend_from_slice(&sample(left).to_le_bytes());
+        self.bytes.extend_from_slice(&sample(right).to_le_bytes());
+        if self.bytes.len() >= WRITE_BYTES {
+            self.writer.write_all(&self.bytes).map_err(cannot_write)?;
+            self.bytes.clear();
+        }
+        Ok(())
+    }
+
+    fn finish(self) -> Result<(), PlayError> {
+        self.writer
+            .write_all(&self.bytes)
+            .and_then(|()| self.writer.flush())
+            .map_err(cannot_write)
+    }
+}
+
+fn cannot_write(error: std::io::Error) -> PlayError {
+    PlayError::Device(format!("cannot write the WAV file: {error}"))
+}
+
+/// The cores a render may use.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Cores {
+    /// Only the calling thread's (a measurement in the background).
+    One,
+    /// Every core but the few left to the window and playback (a file someone waits for).
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    Spare,
+}
+
+/// The strips an engine computes, by their places in the sequence.
+#[derive(Debug, Clone, Copy)]
+enum Strips<'a> {
+    /// All of them, and everything after them.
+    All,
+    /// None: it adds up those of other engines, with everything after them.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    Elsewhere,
+    /// Those at `places`, without the buses and the master. `sends` are the buses the other
+    /// engines run ([`crate::Bus::ALL`]'s order).
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    Share {
+        places: &'a [usize],
+        sends: [bool; 3],
+    },
+}
+
+impl Strips<'_> {
+    fn is_share(self) -> bool {
+        matches!(self, Strips::Share { .. })
+    }
+
+    /// Whether they need the chain, room or parts of `key`: a track of the song, or the key
+    /// of one of its lanes (a sound the track switches to).
+    fn wants(self, sequence: &Sequence, key: usize) -> bool {
+        match self {
+            Strips::All => true,
+            Strips::Elsewhere => false,
+            Strips::Share { places, .. } => places.iter().any(|&place| {
+                let track = sequence.tracks.get(place);
+                let lanes = sequence.performance.tracks.get(place);
+                track.is_some_and(|track| track.track.get() == key)
+                    || lanes.is_some_and(|track| track.lanes.iter().any(|lane| lane.id == key))
+            }),
+        }
+    }
+}
+
+/// Whether some track sounds through a plugin (its instrument, its chain, a drum part's or
+/// its kit's room).
+#[cfg(not(target_arch = "wasm32"))]
+fn tracks_use_plugins(choices: &crate::loudness::RenderChoices<'_>) -> bool {
+    let external = |spec: &ChainSpec| {
+        spec.blocks
+            .iter()
+            .flatten()
+            .any(|block| matches!(block, gscore_guitar::BlockKind::External(_)))
+    };
+    !choices.buses.instruments.is_empty()
+        || choices.chains.iter().any(|(_, spec, _)| external(spec))
+        || choices.rooms.iter().any(|(_, spec, ..)| external(spec))
+        || choices.parts.iter().any(|(.., spec, _)| external(spec))
+}
+
+/// An engine set up with `choices` for `strips`, playing `sequence` from its start, and how
+/// many frames its sound is held back (plugins hand theirs back late).
+fn engine_for(
+    sequence: &std::sync::Arc<Sequence>,
     bank: &SoundBank,
     sample_rate: u32,
     choices: &crate::loudness::RenderChoices<'_>,
     part: StemPart,
-    watch: Watch<'_>,
-    out: &mut dyn FnMut(f32, f32) -> Result<(), PlayError>,
-) -> Result<u64, PlayError> {
+    strips: Strips<'_>,
+) -> Result<(SynthEngine, u64), PlayError> {
     let crate::loudness::RenderChoices {
         models,
         track_models,
@@ -283,9 +442,9 @@ pub(crate) fn render_part_with(
         parts,
         buses,
     } = *choices;
-    let frames = frames_for(sequence, sample_rate)?;
     let mut engine = SynthEngine::new(bank, sample_rate)?;
     engine.set_dry(part == StemPart::Tracks);
+    let wanted = |key: usize| strips.wants(sequence, key);
     for &(kind, model) in models {
         engine.set_string_model(kind, model);
     }
@@ -300,6 +459,13 @@ pub(crate) fn render_part_with(
     let mut instrument_latency: Vec<(usize, u32)> = Vec::new();
     for (track, spec, knobs) in chains {
         if let Some(mut chain) = prepare_chain(spec, knobs, sample_rate) {
+            if !wanted(*track) {
+                // Its strokes still take their turns at the recorded air, which the tracks
+                // share, so every engine must know of them.
+                #[cfg(not(target_arch = "wasm32"))]
+                engine.set_air(*track, chain.hears_air());
+                continue;
+            }
             held_back = held_back.max(chain.latency());
             chain_latency.push((*track, chain.latency()));
             // Rendered faster than real time: a plugin in a host process waits for its
@@ -310,7 +476,7 @@ pub(crate) fn render_part_with(
     }
     // A plugin instrument's sound is late as well (its host's pipeline and its own), on
     // top of its track's chain.
-    for choice in &buses.instruments {
+    for choice in buses.instruments.iter().filter(|own| wanted(own.track)) {
         let Some(instrument) = choice.source.instance(sample_rate) else {
             continue;
         };
@@ -329,7 +495,7 @@ pub(crate) fn render_part_with(
         engine.set_trim(track, db);
     }
     // Each kit's one short shared room, and the kit's own send into it.
-    for (track, spec, knobs, send) in rooms {
+    for (track, spec, knobs, send) in rooms.iter().filter(|(track, ..)| wanted(*track)) {
         if let Some(chain) = prepare_chain(spec, knobs, sample_rate) {
             let _ = engine.set_track_room(*track, Some(chain));
         }
@@ -339,7 +505,9 @@ pub(crate) fn render_part_with(
     // A drum part's plugin holds its kit (and so the mix) back as the mixer does: the
     // kit waits for its latest part, after its chain and instrument.
     let mut part_latency: Vec<(usize, u32)> = Vec::new();
-    for (track, part, level, pan, room, spec, knobs) in parts {
+    for (track, part, level, pan, room, spec, knobs) in
+        parts.iter().filter(|(track, ..)| wanted(*track))
+    {
         if let Some(mut chain) = prepare_chain(spec, knobs, sample_rate) {
             chain.set_offline(true);
             let late = chain.latency();
@@ -365,14 +533,14 @@ pub(crate) fn render_part_with(
                 .saturating_add(late),
         );
     }
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Strips::Share { sends, .. } = strips {
+        engine.set_buses_elsewhere(sends);
+    }
     // A bus's plugin returns late: the mix waits for the latest bus too.
     let mut bus_latency = 0u32;
-    for (bus, choice) in [
-        (crate::Bus::Reverb, &buses.reverb),
-        (crate::Bus::Compressor, &buses.compressor),
-        (crate::Bus::Chorus, &buses.chorus),
-    ] {
-        let Some(choice) = choice else {
+    for (bus, choice) in crate::Bus::ALL.into_iter().zip(buses.in_order()) {
+        let Some(choice) = choice.filter(|_| !strips.is_share()) else {
             continue;
         };
         if let Some(mut chain) = prepare_chain(&choice.spec, &choice.knobs, sample_rate) {
@@ -388,7 +556,7 @@ pub(crate) fn render_part_with(
     held_back = held_back
         .min(max_compensation)
         .saturating_add(bus_latency.min(max_compensation));
-    if let Some(choice) = &buses.master
+    if let Some(choice) = buses.master.as_ref().filter(|_| !strips.is_share())
         && let Some(chain) = prepare_chain(&choice.spec, &choice.knobs, sample_rate)
     {
         // The master chain is after every strip: its plugin's latency holds the whole
@@ -401,57 +569,197 @@ pub(crate) fn render_part_with(
     }
     // The song's loudness gain, from the first frame on (no glide in a file).
     engine.set_loudness_gain(buses.loudness_db, false);
-    engine.load(std::sync::Arc::new(sequence.clone()));
+    engine.load(std::sync::Arc::clone(sequence));
     engine.play();
+    Ok((engine, u64::from(held_back)))
+}
+
+/// Renders `sequence` offline with `choices` and hands every frame (left, right) to
+/// `out`, from the song's first frame to a little after its last note. An error from
+/// `out` ends the render, as `watch` can. Returns how many frames were handed over. The
+/// frames are the same however many `cores` it takes.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn render_part_with(
+    sequence: &Sequence,
+    bank: &SoundBank,
+    sample_rate: u32,
+    choices: &crate::loudness::RenderChoices<'_>,
+    part: StemPart,
+    #[cfg_attr(target_arch = "wasm32", allow(unused_variables))] cores: Cores,
+    watch: Watch<'_>,
+    out: &mut dyn FnMut(f32, f32) -> Result<(), PlayError>,
+) -> Result<u64, PlayError> {
+    let frames = frames_for(sequence, sample_rate)?;
+    let sequence = std::sync::Arc::new(sequence.clone());
+    #[cfg(not(target_arch = "wasm32"))]
+    if cores == Cores::Spare
+        && let Some(spare) = spread(&sequence, choices)
+    {
+        return render_spread(
+            &sequence,
+            bank,
+            sample_rate,
+            std::slice::from_ref(choices),
+            part,
+            spare,
+            watch,
+            &mut |_, l, r| out(l, r),
+        );
+    }
+    let (mut engine, held_back) =
+        engine_for(&sequence, bank, sample_rate, choices, part, Strips::All)?;
+    let mut file = Frames::new(frames, held_back);
     let mut left = [0.0_f32; BLOCK];
     let mut right = [0.0_f32; BLOCK];
-    // The frames the mix is held back (a plugin's latency): rendered at the end, not
-    // written at the front, so the file starts with the song.
-    let held_back = u64::from(held_back);
-    let total = frames.saturating_add(held_back);
-    let mut rendered = 0_u64;
-    let mut written = 0_u64;
-    let mut blocks = 0_u64;
-    while written < frames {
-        if blocks.is_multiple_of(WATCH_BLOCKS) {
-            let step = RenderStep::Rendering {
-                done: rendered,
-                total,
-            };
-            if watch(step).is_break() {
-                return Err(PlayError::Cancelled);
-            }
+    #[cfg(not(target_arch = "wasm32"))]
+    let mut turn = None;
+    while let Some(count) = file.next_block() {
+        #[cfg(not(target_arch = "wasm32"))]
+        if cores == Cores::Spare && file.blocks.is_multiple_of(WATCH_BLOCKS) {
+            // Given back before the next is taken: another render may wait for it.
+            drop(turn.take());
+            turn = Some(crate::cores::Turn::take());
         }
-        blocks = blocks.saturating_add(1);
-        let Some(count) = total
-            .saturating_sub(rendered)
-            .min(BLOCK as u64)
-            .try_into()
-            .ok()
-            .filter(|count: &usize| *count > 0)
-        else {
-            break;
-        };
-        engine.render(
-            left.get_mut(..count).unwrap_or_default(),
-            right.get_mut(..count).unwrap_or_default(),
-        );
-        for index in 0..count {
-            let position = rendered.saturating_add(index as u64);
-            if position < held_back {
-                continue;
-            }
-            if written >= frames {
-                break;
-            }
-            let l = left.get(index).copied().unwrap_or(0.0);
-            let r = right.get(index).copied().unwrap_or(0.0);
-            out(l, r)?;
-            written = written.saturating_add(1);
-        }
-        rendered = rendered.saturating_add(count as u64);
+        let left = left.get_mut(..count).unwrap_or_default();
+        let right = right.get_mut(..count).unwrap_or_default();
+        file.report(watch)?;
+        engine.render(left, right);
+        file.take(left, right, out)?;
     }
-    Ok(written)
+    Ok(file.written)
+}
+
+/// On how many cores to spread a render of `sequence`; `None` leaves it to one engine.
+#[cfg(not(target_arch = "wasm32"))]
+fn spread(sequence: &Sequence, choices: &crate::loudness::RenderChoices<'_>) -> Option<usize> {
+    let spare = crate::cores::spare();
+    // One track is one engine's work, and tracks past the mixer's strips have none.
+    let tracks = (2..=crate::mixer::MAX_STRIPS).contains(&sequence.tracks.len());
+    (spare > 1 && tracks && !tracks_use_plugins(choices)).then_some(spare)
+}
+
+/// [`render_part_with`] by several engines, each for some of the tracks, on `cores` cores:
+/// a mix for each of `choices`, which differ only in what comes after the tracks. `out`
+/// takes the frames with their mix's place. Returns how many each mix has.
+#[cfg(not(target_arch = "wasm32"))]
+#[allow(clippy::too_many_arguments)]
+fn render_spread(
+    sequence: &std::sync::Arc<Sequence>,
+    bank: &SoundBank,
+    sample_rate: u32,
+    choices: &[crate::loudness::RenderChoices<'_>],
+    part: StemPart,
+    cores: usize,
+    watch: Watch<'_>,
+    out: &mut dyn FnMut(usize, f32, f32) -> Result<(), PlayError>,
+) -> Result<u64, PlayError> {
+    let Some(first) = choices.first() else {
+        return Ok(0);
+    };
+    let frames = frames_for(sequence, sample_rate)?;
+    let mut sends = [false; 3];
+    let mut lasts = Vec::with_capacity(choices.len());
+    let mut files = Vec::with_capacity(choices.len());
+    for choices in choices {
+        for (sends, bus) in sends.iter_mut().zip(choices.buses.in_order()) {
+            *sends |= bus.is_some();
+        }
+        let (last, held_back) = engine_for(
+            sequence,
+            bank,
+            sample_rate,
+            choices,
+            part,
+            Strips::Elsewhere,
+        )?;
+        lasts.push(last);
+        files.push(Frames::new(frames, held_back));
+    }
+    // A mix held back less than another is over sooner; its further frames are not kept.
+    let total = files.iter().map(|file| file.total).max().unwrap_or(0);
+    crate::synth::render_shared(
+        &mut lasts,
+        &|places| {
+            let strips = Strips::Share { places, sends };
+            engine_for(sequence, bank, sample_rate, first, part, strips).map(|(engine, _)| engine)
+        },
+        total,
+        cores,
+        &mut |mix, left, right| {
+            let Some(file) = files.get_mut(mix) else {
+                return Ok(());
+            };
+            if mix == 0 {
+                file.report(watch)?;
+            }
+            file.take(left, right, &mut |l, r| out(mix, l, r))
+        },
+    )?;
+    Ok(files.first().map_or(0, |file| file.written))
+}
+
+/// The frames of a render on their way into its file.
+#[derive(Debug)]
+struct Frames {
+    /// The file's frames, and with those the mix is held back (a plugin's latency):
+    /// rendered at the end, not written at the front, so the file starts with the song.
+    frames: u64,
+    held_back: u64,
+    total: u64,
+    rendered: u64,
+    written: u64,
+    blocks: u64,
+}
+
+impl Frames {
+    fn new(frames: u64, held_back: u64) -> Self {
+        Frames {
+            frames,
+            held_back,
+            total: frames.saturating_add(held_back),
+            rendered: 0,
+            written: 0,
+            blocks: 0,
+        }
+    }
+
+    /// How many frames to render next; `None` once all are.
+    fn next_block(&self) -> Option<usize> {
+        let left = self.total.saturating_sub(self.rendered);
+        usize::try_from(left.min(BLOCK as u64))
+            .ok()
+            .filter(|count| *count > 0)
+    }
+
+    /// Tells `watch` now and then how far it is.
+    fn report(&self, watch: Watch<'_>) -> Result<(), PlayError> {
+        let step = RenderStep::Rendering {
+            done: self.rendered,
+            total: self.total,
+        };
+        if self.blocks.is_multiple_of(WATCH_BLOCKS) && watch(step).is_break() {
+            return Err(PlayError::Cancelled);
+        }
+        Ok(())
+    }
+
+    /// Takes the next rendered block and hands `out` what belongs into the file.
+    fn take(
+        &mut self,
+        left: &[f32],
+        right: &[f32],
+        out: &mut dyn FnMut(f32, f32) -> Result<(), PlayError>,
+    ) -> Result<(), PlayError> {
+        self.blocks = self.blocks.saturating_add(1);
+        for (&l, &r) in left.iter().zip(right) {
+            if self.rendered >= self.held_back && self.written < self.frames {
+                out(l, r)?;
+                self.written = self.written.saturating_add(1);
+            }
+            self.rendered = self.rendered.saturating_add(1);
+        }
+        Ok(())
+    }
 }
 
 /// How many frames the rendered song takes, tail included.
@@ -473,27 +781,40 @@ fn frames_for(sequence: &Sequence, sample_rate: u32) -> Result<u64, PlayError> {
 
 /// The WAV (RIFF) header of 44 bytes.
 fn write_header(
-    writer: &mut impl Write,
+    writer: &mut dyn Write,
     sample_rate: u32,
     data_bytes: u32,
 ) -> Result<(), PlayError> {
-    let bad = |e: std::io::Error| PlayError::Device(format!("cannot write the WAV file: {e}"));
-    writer.write_all(b"RIFF").map_err(bad)?;
+    writer.write_all(b"RIFF").map_err(cannot_write)?;
     writer
         .write_all(&(36_u32.saturating_add(data_bytes)).to_le_bytes())
-        .map_err(bad)?;
-    writer.write_all(b"WAVEfmt ").map_err(bad)?;
-    writer.write_all(&16_u32.to_le_bytes()).map_err(bad)?;
-    writer.write_all(&1_u16.to_le_bytes()).map_err(bad)?; // PCM
-    writer.write_all(&2_u16.to_le_bytes()).map_err(bad)?; // stereo
-    writer.write_all(&sample_rate.to_le_bytes()).map_err(bad)?;
+        .map_err(cannot_write)?;
+    writer.write_all(b"WAVEfmt ").map_err(cannot_write)?;
+    writer
+        .write_all(&16_u32.to_le_bytes())
+        .map_err(cannot_write)?;
+    writer
+        .write_all(&1_u16.to_le_bytes())
+        .map_err(cannot_write)?; // PCM
+    writer
+        .write_all(&2_u16.to_le_bytes())
+        .map_err(cannot_write)?; // stereo
+    writer
+        .write_all(&sample_rate.to_le_bytes())
+        .map_err(cannot_write)?;
     writer
         .write_all(&sample_rate.saturating_mul(4).to_le_bytes())
-        .map_err(bad)?;
-    writer.write_all(&4_u16.to_le_bytes()).map_err(bad)?; // bytes per frame
-    writer.write_all(&16_u16.to_le_bytes()).map_err(bad)?; // bits per sample
-    writer.write_all(b"data").map_err(bad)?;
-    writer.write_all(&data_bytes.to_le_bytes()).map_err(bad)
+        .map_err(cannot_write)?;
+    writer
+        .write_all(&4_u16.to_le_bytes())
+        .map_err(cannot_write)?; // bytes per frame
+    writer
+        .write_all(&16_u16.to_le_bytes())
+        .map_err(cannot_write)?; // bits per sample
+    writer.write_all(b"data").map_err(cannot_write)?;
+    writer
+        .write_all(&data_bytes.to_le_bytes())
+        .map_err(cannot_write)
 }
 
 /// A clamped sample as 16-bit PCM; NaN and infinities are silence.
@@ -506,214 +827,5 @@ fn sample(value: f32) -> i16 {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used)]
-
-    use super::*;
-    use crate::testing::sine_soundfont;
-
-    #[test]
-    fn a_rendered_song_is_a_readable_wav_with_the_expected_sizes() {
-        use gscore_model::testing::{self, TestNote};
-        use gscore_play::Sequence;
-
-        let bytes = sine_soundfont("Sine");
-        let bank = SoundBank::from_bytes(&bytes).unwrap();
-        let song =
-            testing::song_with_notes(&[(4, &[TestNote::new(1, 5)]), (4, &[]), (4, &[]), (4, &[])])
-                .unwrap();
-        let sequence = Sequence::new(&song, None).unwrap();
-        let mut out = Vec::new();
-        let info = write_wav_at(&mut out, &sequence, &bank, 16_000).unwrap();
-        assert_eq!(info.sample_rate, 16_000);
-        assert_eq!(&out[0..4], b"RIFF");
-        assert_eq!(&out[8..12], b"WAVE");
-        assert_eq!(&out[12..16], b"fmt ");
-        assert_eq!(out.len(), 44 + usize::try_from(info.frames).unwrap() * 4);
-        let chunk = u32::from_le_bytes(out[4..8].try_into().unwrap());
-        assert_eq!(u64::from(chunk), out.len() as u64 - 8);
-        let data = u32::from_le_bytes(out[40..44].try_into().unwrap());
-        assert_eq!(u64::from(data), info.frames * 4);
-        // Two seconds of a bar at 120 BPM, plus the two-second tail.
-        assert_eq!(info.frames, 4 * 16_000);
-        // Something was rendered (a sine SoundFont plays it).
-        assert!(out[44..].iter().any(|&byte| byte != 0));
-    }
-
-    #[test]
-    fn a_late_plugin_does_not_shift_the_rendered_song() {
-        use std::collections::VecDeque;
-        use std::sync::Arc;
-
-        use gscore_guitar::{BlockKind, ChainSpec, External, ExternalBlock, ExternalSource};
-        use gscore_model::testing::{self, TestNote};
-        use gscore_play::Sequence;
-
-        /// A plugin stand-in: hands its sound back `frames` late, and says so.
-        struct Late {
-            frames: usize,
-            line: VecDeque<(f32, f32)>,
-        }
-        impl ExternalBlock for Late {
-            fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
-                for (l, r) in left.iter_mut().zip(right.iter_mut()) {
-                    self.line.push_back((*l, *r));
-                    let (out_l, out_r) = if self.line.len() > self.frames {
-                        self.line.pop_front().unwrap_or_default()
-                    } else {
-                        (0.0, 0.0)
-                    };
-                    *l = out_l;
-                    *r = out_r;
-                }
-            }
-
-            fn reset(&mut self) {
-                self.line.clear();
-            }
-
-            fn latency(&self) -> u32 {
-                u32::try_from(self.frames).unwrap_or(u32::MAX)
-            }
-        }
-        struct LateSource(usize);
-        impl ExternalSource for LateSource {
-            fn key(&self) -> &str {
-                "late"
-            }
-
-            fn instance(&self, _rate: u32) -> Option<Box<dyn ExternalBlock>> {
-                Some(Box::new(Late {
-                    frames: self.0,
-                    line: VecDeque::with_capacity(self.0.saturating_add(64)),
-                }))
-            }
-        }
-
-        let bank = SoundBank::from_bytes(&sine_soundfont("Sine")).unwrap();
-        let song = testing::song_with_notes(&[(4, &[TestNote::new(1, 5)])]).unwrap();
-        let sequence = Sequence::new(&song, None).unwrap();
-        let render_with = |chains: &[ChainChoice], buses: &BusChoices| {
-            let mut out = Vec::new();
-            write_wav_with(
-                &mut out,
-                &sequence,
-                &bank,
-                16_000,
-                &[],
-                &[],
-                chains,
-                &[],
-                &[],
-                &[],
-                buses,
-            )
-            .unwrap();
-            out
-        };
-        let render = |chains: &[ChainChoice]| render_with(chains, &BusChoices::default());
-        // The first sample that is not silence, in frames.
-        let onset = |bytes: &[u8]| {
-            bytes
-                .get(44..)
-                .unwrap_or_default()
-                .as_chunks::<2>()
-                .0
-                .iter()
-                .position(|pair| *pair != [0, 0])
-                .unwrap_or(0)
-        };
-        let plain = render(&[]);
-        let mut spec = ChainSpec::default();
-        spec.blocks[0] = Some(BlockKind::External(External(Arc::new(LateSource(300)))));
-        let late = render(&[(0, spec.clone(), ChainKnobs::default())]);
-        assert_eq!(late.len(), plain.len(), "the file is as long as without it");
-        assert!(
-            onset(&late).abs_diff(onset(&plain)) <= 2,
-            "the note starts where it does without the plugin: {} against {}",
-            onset(&late),
-            onset(&plain)
-        );
-        // A late plugin on a bus holds the dry mix back to its return; the file still
-        // starts with the song.
-        let late_bus = BusChoices {
-            compressor: Some(BusChoice {
-                spec,
-                knobs: ChainKnobs::default(),
-                level: 127,
-                muted: false,
-            }),
-            ..BusChoices::default()
-        };
-        let bus = render_with(&[], &late_bus);
-        assert_eq!(bus.len(), plain.len());
-        assert!(
-            onset(&bus).abs_diff(onset(&plain)) <= 2,
-            "a bus plugin does not shift the song: {} against {}",
-            onset(&bus),
-            onset(&plain)
-        );
-    }
-
-    #[test]
-    fn a_bus_stem_carries_only_what_the_bus_returns() {
-        use gscore_guitar::{BlockKind, ChainSpec};
-        use gscore_model::TrackIndex;
-        use gscore_model::testing::{self, TestNote};
-        use gscore_play::Sequence;
-
-        let bytes = sine_soundfont("Sine");
-        let bank = SoundBank::from_bytes(&bytes).unwrap();
-        let mut song = testing::song_with_notes(&[(1, &[TestNote::new(1, 5)]), (4, &[])]).unwrap();
-        // The track sends into the reverb bus.
-        let _ = song.set_track_reverb(TrackIndex::new(0), 100).unwrap();
-        let sequence = Sequence::new(&song, None).unwrap();
-        let reverb = BusChoices {
-            reverb: Some(BusChoice {
-                spec: ChainSpec {
-                    blocks: [Some(BlockKind::Reverb), None, None, None, None],
-                },
-                knobs: ChainKnobs::default(),
-                level: 127,
-                muted: false,
-            }),
-            ..BusChoices::default()
-        };
-        let render = |buses: &BusChoices, part| {
-            let mut out = Vec::new();
-            write_wav_part_with(
-                &mut out,
-                &sequence,
-                &bank,
-                16_000,
-                &[],
-                &[],
-                &[],
-                &[],
-                &[],
-                &[],
-                buses,
-                part,
-            )
-            .unwrap();
-            out[44..].iter().any(|&byte| byte != 0)
-        };
-        // The track's stem has the note; without a bus the bus stem is silence (the dry
-        // signal is left out), and with one it carries the reverb's return.
-        assert!(render(&BusChoices::default(), StemPart::Tracks));
-        assert!(!render(&BusChoices::default(), StemPart::Buses));
-        assert!(render(&reverb, StemPart::Buses));
-    }
-
-    #[test]
-    fn a_bad_sample_rate_is_an_error() {
-        use gscore_model::testing::{self, GUITAR_6};
-        use gscore_play::Sequence;
-
-        let bytes = sine_soundfont("Sine");
-        let bank = SoundBank::from_bytes(&bytes).unwrap();
-        let song = testing::song(&[GUITAR_6], 1).unwrap();
-        let sequence = Sequence::new(&song, None).unwrap();
-        assert!(write_wav_at(Vec::new(), &sequence, &bank, 0).is_err());
-    }
-}
+#[path = "wav_tests.rs"]
+mod tests;

@@ -17,6 +17,8 @@ pub mod capture;
 mod chains;
 mod click;
 mod compensation;
+#[cfg(not(target_arch = "wasm32"))]
+mod cores;
 mod guitars;
 mod instruments;
 pub use instruments::{Instrument, InstrumentEvent, InstrumentNote, InstrumentSource, Player};
@@ -126,6 +128,8 @@ pub use chains::ChainKnobs;
 pub use tuner::TunerPlayer;
 #[cfg(target_arch = "wasm32")]
 pub use tuner_web::TunerPlayer;
+#[cfg(not(target_arch = "wasm32"))]
+pub use wav::write_wav_bus_stems;
 pub use wav::{
     BusChoice, BusChoices, ChainChoice, InstrumentChoice, PartChoice, RenderStep, RoomChoice,
     StemPart, WAV_SAMPLE_RATE, Watch, WavInfo, write_wav, write_wav_at, write_wav_part_with,

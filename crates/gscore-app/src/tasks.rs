@@ -2336,6 +2336,27 @@ fn export_stems(
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+impl AudioExport {
+    /// What to render with, for tracks with these models and chains, through `buses`.
+    fn choices<'a>(
+        &'a self,
+        track_models: &'a [(usize, gscore_guitar::StringModel)],
+        chains: &'a [gscore_audio::ChainChoice],
+        buses: &'a gscore_audio::BusChoices,
+    ) -> gscore_audio::RenderChoices<'a> {
+        gscore_audio::RenderChoices {
+            models: &self.models,
+            track_models,
+            chains,
+            trims: &self.trims,
+            rooms: &self.rooms,
+            parts: &self.parts,
+            buses,
+        }
+    }
+}
+
 /// Writes the stems, several at once, counting the finished ones in `written`.
 #[cfg(not(target_arch = "wasm32"))]
 fn write_stems(
@@ -2378,81 +2399,114 @@ fn write_stems(
             .map(|track| track.name().to_owned())
             .collect::<Vec<_>>(),
     );
-    // The buses first: each takes a pass over every track, the longest of the renders.
     let [reverb, compressor, chorus] = gscore_audio::BUS_STEM_NAMES;
-    let mut stems: Vec<Stem<'_>> = [
+    let buses: Vec<&str> = [
         (reverb, audio.buses.reverb.is_some()),
         (compressor, audio.buses.compressor.is_some()),
         (chorus, audio.buses.chorus.is_some()),
     ]
     .into_iter()
     .filter(|(_, used)| *used)
-    .map(|(name, _)| Stem::Bus(name))
+    .map(|(name, _)| name)
     .collect();
-    stems.extend(
-        names
-            .iter()
-            .enumerate()
-            .map(|(index, name)| Stem::Track(index, name)),
-    );
-    progress.start(stems.len());
-    // Stems with plugins take turns: each starts its own copies of them, and several copies
+    progress.start(buses.len().saturating_add(names.len()));
+    // Renders with plugins take turns: each starts its own copies of them, and several copies
     // of a sampled instrument at once could fill the memory.
     let plugins = Mutex::new(());
-    gscore_audio::side_by_side(stems.len(), |file| {
-        let Some(stem) = stems.get(file) else {
+    let turn = |chains: &[gscore_audio::ChainChoice], own: &gscore_audio::BusChoices| {
+        uses_plugins(chains, &audio.parts, own)
+            .then(|| plugins.lock().unwrap_or_else(PoisonError::into_inner))
+    };
+    let path = |name: &str| folder.join(format!("{base} - {name}.wav"));
+    // The buses first: they hear every track, the longest of the renders. One pass over the
+    // tracks does for all of them.
+    let first = usize::from(!buses.is_empty());
+    gscore_audio::side_by_side(names.len().saturating_add(first), |job| {
+        let Some(track) = job.checked_sub(first) else {
+            let (track_models, chains) = audio.tones.resolve(&whole);
+            let _turn = turn(&chains, &audio.buses);
+            let own: Vec<_> = buses
+                .iter()
+                .map(|name| stem_buses(&audio.buses, Stem::Bus(name)))
+                .collect();
+            let choices: Vec<_> = own
+                .iter()
+                .map(|own| audio.choices(&track_models, &chains, own))
+                .collect();
+            let paths: Vec<PathBuf> = buses.iter().map(|name| path(name)).collect();
+            write_whole_files(&paths, |writers| {
+                gscore_audio::write_wav_bus_stems(
+                    writers,
+                    &whole,
+                    &bank,
+                    rate,
+                    &choices,
+                    &mut |step| {
+                        // They are rendered together, so they are all as far.
+                        for file in 0..buses.len() {
+                            progress.step(file, step)?;
+                        }
+                        std::ops::ControlFlow::Continue(())
+                    },
+                )
+            })?;
+            for file in 0..buses.len() {
+                progress.finish(file);
+            }
+            written.fetch_add(buses.len(), Ordering::Relaxed);
             return Ok(());
         };
-        let track_sequence;
-        let (name, sequence, part) = match *stem {
-            Stem::Bus(name) => (name, &whole, gscore_audio::StemPart::Buses),
-            Stem::Track(index, name) => {
-                let mut track_song = song.clone();
-                for other in 0..track_song.track_count() {
-                    if other != index {
-                        let at = gscore_model::TrackIndex::new(other);
-                        let _ = track_song.set_track_mute(at, true);
-                    }
-                }
-                track_sequence = crate::playback::with_engines(
-                    Sequence::new(&track_song, None).map_err(|e| e.to_string())?,
-                    audio.modelled,
-                    &audio.engines,
-                );
-                (name, &track_sequence, gscore_audio::StemPart::Tracks)
-            }
+        let Some(name) = names.get(track) else {
+            return Ok(());
         };
-        let (track_models, chains) = audio.tones.resolve(sequence);
-        let buses = stem_buses(&audio.buses, *stem);
-        let _turn = uses_plugins(&chains, &audio.parts, &buses)
-            .then(|| plugins.lock().unwrap_or_else(PoisonError::into_inner));
-        write_stem(
-            &folder.join(format!("{base} - {name}.wav")),
-            sequence,
-            &bank,
-            rate,
-            audio,
-            &track_models,
-            &chains,
-            &buses,
-            part,
-            &mut |step| progress.step(file, step),
-        )?;
+        let mut track_song = song.clone();
+        for other in 0..track_song.track_count() {
+            if other != track {
+                let at = gscore_model::TrackIndex::new(other);
+                let _ = track_song.set_track_mute(at, true);
+            }
+        }
+        let sequence = crate::playback::with_engines(
+            Sequence::new(&track_song, None).map_err(|e| e.to_string())?,
+            audio.modelled,
+            &audio.engines,
+        );
+        let (track_models, chains) = audio.tones.resolve(&sequence);
+        let own = stem_buses(&audio.buses, Stem::Track);
+        let _turn = turn(&chains, &own);
+        let file = buses.len().saturating_add(track);
+        write_whole_files(&[path(name)], |writers| {
+            let Some(writer) = writers.first_mut() else {
+                return Ok(());
+            };
+            gscore_audio::write_audio_file(
+                gscore_audio::AudioFileFormat::Wav,
+                writer,
+                &sequence,
+                &bank,
+                rate,
+                &audio.choices(&track_models, &chains, &own),
+                gscore_audio::StemPart::Tracks,
+                &mut |step| progress.step(file, step),
+            )
+            .map(|_info| ())
+        })?;
         progress.finish(file);
         written.fetch_add(1, Ordering::Relaxed);
         Ok(())
     })
 }
 
-/// One file of a stem export, by its name.
+/// One file of a stem export.
 #[cfg(not(target_arch = "wasm32"))]
 #[derive(Debug, Clone, Copy)]
 enum Stem<'a> {
-    /// The tracks' sends through one of the mixer's buses, without the dry tracks.
+    /// The tracks' sends through one of the mixer's buses (by its stem's name), without the
+    /// dry tracks.
     Bus(&'a str),
     /// One track's own sound through its chain, fader and pan, without the mixer's buses
     /// (the bus stems carry those) and without the master chain (the mix does).
-    Track(usize, &'a str),
+    Track,
 }
 
 /// What `stem` takes of the mixer's `buses`. The song's loudness gain goes into every stem,
@@ -2501,57 +2555,44 @@ fn uses_plugins(
             .any(|bus| external(&bus.spec))
 }
 
-/// Writes one stem to `path` (through a temporary file, so a failure leaves no half one).
+/// Has `write` write the files at `paths` (through temporary files, so a failure leaves no
+/// half ones).
 #[cfg(not(target_arch = "wasm32"))]
-#[allow(clippy::too_many_arguments)]
-fn write_stem(
-    path: &std::path::Path,
-    sequence: &Sequence,
-    bank: &gscore_audio::SoundBank,
-    rate: u32,
-    audio: &AudioExport,
-    track_models: &[(usize, gscore_guitar::StringModel)],
-    chains: &[gscore_audio::ChainChoice],
-    buses: &gscore_audio::BusChoices,
-    part: gscore_audio::StemPart,
-    watch: gscore_audio::Watch<'_>,
+fn write_whole_files(
+    paths: &[PathBuf],
+    write: impl FnOnce(&mut [&mut dyn std::io::Write]) -> Result<(), gscore_play::PlayError>,
 ) -> Result<(), String> {
-    let temp = path.with_extension("wav.part");
-    let written = std::fs::File::create(&temp)
-        .map_err(|e| format!("cannot write {}: {e}", temp.display()))
-        .and_then(|file| {
-            let mut writer = std::io::BufWriter::new(file);
-            let choices = gscore_audio::RenderChoices {
-                models: &audio.models,
-                track_models,
-                chains,
-                trims: &audio.trims,
-                rooms: &audio.rooms,
-                parts: &audio.parts,
-                buses,
-            };
-            gscore_audio::write_audio_file(
-                gscore_audio::AudioFileFormat::Wav,
-                &mut writer,
-                sequence,
-                bank,
-                rate,
-                &choices,
-                part,
-                watch,
-            )
-            .and_then(|_info| {
-                std::io::Write::flush(&mut writer).map_err(|e| {
-                    gscore_play::PlayError::Device(format!("cannot write the WAV file: {e}"))
-                })?;
-                std::fs::rename(&temp, path).map_err(|e| {
-                    gscore_play::PlayError::Device(format!("cannot write {}: {e}", path.display()))
-                })
+    let temps: Vec<PathBuf> = paths
+        .iter()
+        .map(|path| path.with_extension("wav.part"))
+        .collect();
+    let written = (|| {
+        let mut files = temps
+            .iter()
+            .map(|temp| {
+                std::fs::File::create(temp)
+                    .map(std::io::BufWriter::new)
+                    .map_err(|e| format!("cannot write {}: {e}", temp.display()))
             })
-            .map_err(|e| e.to_string())
-        });
+            .collect::<Result<Vec<_>, String>>()?;
+        let mut writers: Vec<&mut dyn std::io::Write> = files
+            .iter_mut()
+            .map(|file| file as &mut dyn std::io::Write)
+            .collect();
+        write(&mut writers).map_err(|e| e.to_string())?;
+        for file in &mut files {
+            std::io::Write::flush(file).map_err(|e| format!("cannot write the WAV file: {e}"))?;
+        }
+        for (temp, path) in temps.iter().zip(paths) {
+            std::fs::rename(temp, path)
+                .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+        }
+        Ok(())
+    })();
     if written.is_err() {
-        let _ = std::fs::remove_file(&temp);
+        for temp in &temps {
+            let _ = std::fs::remove_file(temp);
+        }
     }
     written
 }
@@ -2617,15 +2658,7 @@ pub(crate) fn render_audio_to(
     );
     let (track_models, chains) = audio.tones.resolve(&sequence);
     let rate = audio.sample_rate.unwrap_or(gscore_audio::WAV_SAMPLE_RATE);
-    let choices = gscore_audio::RenderChoices {
-        models: &audio.models,
-        track_models: &track_models,
-        chains: &chains,
-        trims: &audio.trims,
-        rooms: &audio.rooms,
-        parts: &audio.parts,
-        buses: &audio.buses,
-    };
+    let choices = audio.choices(&track_models, &chains, &audio.buses);
     progress.start(1);
     let info = gscore_audio::write_audio_file(
         format,

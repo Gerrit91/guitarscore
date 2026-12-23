@@ -47,6 +47,7 @@ use crate::meters::{Ballistics, Meters, Needle, Peak, Which, peak_of};
 use crate::spectrum::SpectrumAnalyzer;
 use crate::synth::BLOCK;
 use sends::Sends;
+pub(crate) use sends::StripSound;
 
 /// MIDI channels of the synthesizer.
 pub(crate) const CHANNELS: usize = 16;
@@ -267,6 +268,9 @@ pub(crate) struct Mixer {
     part_peaks: [[Peak; PARTS]; MAX_TONES],
     /// The buses ([`Bus::index`]).
     buses: [BusState; 3],
+    /// The buses another engine runs for this one's strips (a render split over cores):
+    /// the strips send into them all the same.
+    buses_elsewhere: [bool; 3],
     /// Each track's send into the compressor bus (0-127), by the song's track index.
     comp_sends: [u8; MAX_TONES],
     /// Each track's input trim before its chain, in dB, by the song's track index.
@@ -368,6 +372,7 @@ impl Mixer {
             part_solos: [[false; PARTS]; MAX_TONES],
             part_peaks: [[Peak::default(); PARTS]; MAX_TONES],
             buses: [BusState::new(), BusState::new(), BusState::new()],
+            buses_elsewhere: [false; 3],
             comp_sends: [0; MAX_TONES],
             trim_db: [0.0; MAX_TONES],
             rooms: std::array::from_fn(|_| None),
@@ -917,13 +922,7 @@ impl Mixer {
         let (Some(left), Some(right)) = (left.get_mut(..frames), right.get_mut(..frames)) else {
             return;
         };
-        left.fill(0.0);
-        right.fill(0.0);
-        for bus in &mut self.buses {
-            for side in &mut bus.input {
-                side.fill(0.0);
-            }
-        }
+        self.empty(left, right);
         // Channels no strip owns (sound left over from a sequence just replaced) go
         // straight out (never into a bus stem).
         if self.dry {
@@ -934,6 +933,41 @@ impl Mixer {
                 }
             }
         }
+        self.settle_latency(strings);
+        // The one track whose live spectrum the interface asked for (a new one starts
+        // from silence).
+        self.spectrum.follow(self.meters.spectrum_target());
+        let target = self.spectrum.target();
+        let mut target_fed = false;
+        let mut sound = StripSound::default();
+        for position in 0..self.count {
+            target_fed |= self.mix_strip(position, frames, strings, drums, &mut sound);
+            self.add_strip(&sound, left, right);
+        }
+        if target.is_some() && !target_fed {
+            // The asked-for track is not among the strips at all: it is muted (or not
+            // soloed) and the sequence leaves it out, so no strip can feed its graph.
+            // Nothing of it is playing: go dark at once instead of leaving the last
+            // picture (or another track's sound) on screen.
+            self.spectrum.reset();
+            self.meters.publish_spectrum(self.spectrum.bands());
+        }
+        self.finish(frames, left, right);
+    }
+
+    /// Silences `left`, `right` and what the buses get, before the strips are added.
+    fn empty(&mut self, left: &mut [f32], right: &mut [f32]) {
+        left.fill(0.0);
+        right.fill(0.0);
+        for bus in &mut self.buses {
+            for side in &mut bus.input {
+                side.fill(0.0);
+            }
+        }
+    }
+
+    /// Works out how late the strips and the buses come out this block.
+    pub(crate) fn settle_latency(&mut self, strings: &impl Strings) {
         // Every strip comes out as late as the latest plugin's track (the click as well:
         // see `latency`).
         let latency = self
@@ -957,22 +991,56 @@ impl Mixer {
         );
         self.meters
             .set_compensation(u32::try_from(self.latency()).unwrap_or(u32::MAX));
-        // The one track whose live spectrum the interface asked for (a new one starts
-        // from silence).
-        self.spectrum.follow(self.meters.spectrum_target());
-        let target = self.spectrum.target();
-        let mut target_fed = false;
-        for position in 0..self.count {
-            target_fed |= self.mix_strip(position, frames, strings, drums, left, right);
+    }
+
+    /// Adds one strip's sound to the mix, and what it sends to the buses.
+    fn add_strip(&mut self, sound: &StripSound, left: &mut [f32], right: &mut [f32]) {
+        if self.dry {
+            sound.add_dry(left, right);
         }
-        if target.is_some() && !target_fed {
-            // The asked-for track is not among the strips at all: it is muted (or not
-            // soloed) and the sequence leaves it out, so no strip can feed its graph.
-            // Nothing of it is playing: go dark at once instead of leaving the last
-            // picture (or another track's sound) on screen.
-            self.spectrum.reset();
-            self.meters.publish_spectrum(self.spectrum.bands());
+        for bus in Bus::ALL {
+            if let Some(state) = self.buses.get_mut(bus.index()) {
+                sound.add_sent(bus, &mut state.input);
+            }
         }
+    }
+
+    /// [`Self::mix`] of strips other engines worked out (`sounds`, in the strips' order).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn mix_strips<'a>(
+        &mut self,
+        frames: usize,
+        strings: &impl Strings,
+        sounds: impl Iterator<Item = &'a StripSound>,
+        left: &mut [f32],
+        right: &mut [f32],
+    ) {
+        let frames = frames.min(BLOCK).min(left.len()).min(right.len());
+        let (Some(left), Some(right)) = (left.get_mut(..frames), right.get_mut(..frames)) else {
+            return;
+        };
+        self.empty(left, right);
+        self.settle_latency(strings);
+        for sound in sounds {
+            self.add_strip(sound, left, right);
+        }
+        self.finish(frames, left, right);
+    }
+
+    /// The strips in their order: whether each is a drum kit.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn strip_drums(&self) -> impl Iterator<Item = bool> {
+        self.strips.iter().take(self.count).map(|strip| strip.drums)
+    }
+
+    /// Which buses another engine runs for this one's strips ([`Bus::ALL`]'s order).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn set_buses_elsewhere(&mut self, on: [bool; 3]) {
+        self.buses_elsewhere = on;
+    }
+
+    /// Everything after the strips: the buses, the song's loudness and the master's chain.
+    fn finish(&mut self, frames: usize, left: &mut [f32], right: &mut [f32]) {
         if self.bus_latency > 0 || self.dry_delay.holds(crate::compensation::MAX_COMPENSATION) {
             self.dry_delay.process(left, right, self.bus_latency);
         }
@@ -1135,17 +1203,17 @@ impl Mixer {
         sends.feed(left, right, tones.chain(lane), lane, wait);
     }
 
-    /// One strip into `left` and `right` (and its send into the bus). Returns whether it
-    /// fed the live spectrum the interface asked for.
-    fn mix_strip(
+    /// One strip's block into `sound`: its own sound and its sends into the buses. Returns
+    /// whether it fed the live spectrum the interface asked for.
+    pub(crate) fn mix_strip(
         &mut self,
         position: usize,
         frames: usize,
         strings: &impl Strings,
         drums: &dyn DrumParts,
-        left: &mut [f32],
-        right: &mut [f32],
+        sound: &mut StripSound,
     ) -> bool {
+        sound.clear();
         let Some(strip) = self.strips.get(position).copied() else {
             return false;
         };
@@ -1202,8 +1270,13 @@ impl Mixer {
         let lanes = strings.separate_lanes(position) && (!strip.drums || plugin_drums);
         let gain = volume_gain(strip.volume);
         let (to_left, to_right) = pan_gains(strip.pan);
+        let mut on = self.buses_elsewhere;
+        for (on, bus) in on.iter_mut().zip(&self.buses) {
+            *on |= bus.chain.is_some();
+        }
         let mut sends = Sends {
-            buses: &mut self.buses,
+            sound: &mut *sound,
+            on,
             delays: &mut self.send_delays,
             levels: [
                 strip.reverb,
@@ -1612,7 +1685,7 @@ impl Mixer {
                 wait,
             );
         }
-        let dry = self.dry;
+        let [left, right] = sound.dry_mut();
         let (mut peak_left, mut peak_right) = (0.0_f32, 0.0_f32);
         for ((l, r), (wl, wr)) in left
             .iter_mut()
@@ -1620,10 +1693,8 @@ impl Mixer {
             .zip(work_left.iter().zip(work_right.iter()))
         {
             let (out_l, out_r) = (wl * gain * to_left, wr * gain * to_right);
-            if dry {
-                *l += out_l;
-                *r += out_r;
-            }
+            *l = out_l;
+            *r = out_r;
             peak_left = peak_left.max(out_l.abs());
             peak_right = peak_right.max(out_r.abs());
         }

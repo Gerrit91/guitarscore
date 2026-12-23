@@ -19,7 +19,9 @@ use crate::loudness::RenderChoices;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::synth::SoundBank;
 #[cfg(not(target_arch = "wasm32"))]
-use crate::wav::{RenderStep, StemPart, Watch, WavInfo, render_part_with, write_wav_watched};
+use crate::wav::{
+    Cores, RenderStep, StemPart, Watch, WavInfo, render_part_with, write_wav_watched,
+};
 
 /// Bit rate of the lossy formats: transparent for a mix, about 1.9 MB a minute.
 #[cfg(not(target_arch = "wasm32"))]
@@ -134,7 +136,15 @@ pub fn write_audio_file(
 ) -> Result<WavInfo, PlayError> {
     let sample_rate = format.sample_rate(sample_rate);
     let Some(encoder) = format.encoder() else {
-        return write_wav_watched(writer, sequence, bank, sample_rate, choices, part, watch);
+        return write_wav_watched(
+            &mut writer,
+            sequence,
+            bank,
+            sample_rate,
+            choices,
+            part,
+            watch,
+        );
     };
     let mut buffer = AudioBuffer {
         sample_rate,
@@ -150,7 +160,16 @@ pub fn write_audio_file(
         right.push(finite(r));
         Ok(())
     };
-    let frames = render_part_with(sequence, bank, sample_rate, choices, part, watch, &mut keep)?;
+    let frames = render_part_with(
+        sequence,
+        bank,
+        sample_rate,
+        choices,
+        part,
+        Cores::Spare,
+        watch,
+        &mut keep,
+    )?;
     if watch(RenderStep::Encoding).is_break() {
         return Err(PlayError::Cancelled);
     }

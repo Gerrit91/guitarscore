@@ -1,11 +1,7 @@
 //! Runs independent renders (the stems of a song) on several cores at once.
 
-use std::num::NonZero;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Mutex, PoisonError};
-
-/// Cores left free, so the window and playback stay smooth meanwhile.
-const CORES_LEFT: usize = 2;
 
 /// Runs `job` for each number below `jobs`, as many at once as there are cores to spare,
 /// starting them in order (put the longest first). After a failure no further job starts;
@@ -14,8 +10,7 @@ pub fn side_by_side<E: Send>(
     jobs: usize,
     job: impl Fn(usize) -> Result<(), E> + Sync,
 ) -> Result<(), E> {
-    let cores = std::thread::available_parallelism().map_or(1, NonZero::get);
-    let workers = cores.saturating_sub(CORES_LEFT).clamp(1, jobs.max(1));
+    let workers = crate::cores::spare().min(jobs.max(1));
     let next = AtomicUsize::new(0);
     let stop = AtomicBool::new(false);
     let failure = Mutex::new(None);

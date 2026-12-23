@@ -12102,3 +12102,21 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
   once.
 - What is left is one pass over the whole mix (about 20 s here, as for the mix export): the
   engine computes its tracks on one core.
+
+## 2026-12-23 — One render spread over the cores
+
+- An audio export (app and `gscore-cli`) computes its tracks on several cores
+  (`synth/shares.rs`): every engine follows the whole song, but computes the strings, voices
+  and chains of its share only; one more adds the strips up in their order and runs the
+  buses, the loudness gain, the master and the limiter. The mixer hands each strip's sound
+  over as a value (`StripSound`) in playback too, so both go through the same code.
+- The samples are those of one engine, bit for bit (a test compares them). What tracks share
+  must therefore be followed by every engine: the SoundFont's voices, and the turns of the
+  recorded pick noise on miked acoustics.
+- The bus stems come out of one pass over the tracks instead of one each.
+- The song of the entry above, same machine, on battery: the mix 23.5 s before, 11.7 s now;
+  the stems 24.8 s before, 13.5 s now. What is left is mostly the busiest track's own chain.
+- All renders together keep two cores free (`cores.rs`). The loudness measurement stays on
+  one core, as it runs while the song may be playing.
+- Songs with a plugin on a track are rendered by one engine as before: the mixer lines the
+  tracks up by each plugin's latency, which only the engine running it knows.

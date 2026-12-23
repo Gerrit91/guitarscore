@@ -6,6 +6,11 @@
 //! The engine's clock is the number of frames rendered, so event timing is exact to one
 //! rendering block (64 frames, about 1.5 ms at 44.1 kHz) whatever the device's buffer size.
 
+#[cfg(not(target_arch = "wasm32"))]
+mod shares;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use shares::render_shared;
+
 use std::fs::File;
 use std::io::{BufReader, Read};
 use std::path::Path;
@@ -546,6 +551,20 @@ impl SynthEngine {
         self.mixer.set_dry(dry);
     }
 
+    /// Whether the chain of `track`, which another engine runs, plays the measured acoustic
+    /// body (see [`Chain::hears_air`]).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn set_air(&mut self, track: usize, air: bool) {
+        self.guitars.set_air(track, air);
+    }
+
+    /// Which buses another engine runs for this one's strips ([`crate::Bus::ALL`]'s order):
+    /// they send into them all the same.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn set_buses_elsewhere(&mut self, on: [bool; 3]) {
+        self.mixer.set_buses_elsewhere(on);
+    }
+
     pub fn set_comp_send(&mut self, track: usize, value: u8) {
         self.mixer.set_comp_send(track, value);
     }
@@ -737,10 +756,8 @@ impl SynthEngine {
         u64::try_from(micros).unwrap_or(u64::MAX)
     }
 
-    /// Sends what is due, then renders `frames` (at most [`BLOCK`]) into the block buffers.
-    fn render_block(&mut self, frames: usize) {
-        let frames = frames.min(BLOCK);
-        let now = self.now();
+    /// Sends what is due at `now`: the first part of each block.
+    fn advance(&mut self, now: u64) {
         if let Some(sequence) = self.transport.sequence() {
             self.guitars.follow(sequence);
             self.instruments.follow(sequence);
@@ -775,29 +792,43 @@ impl SynthEngine {
             self.mixer.set_transport(transport);
             self.instruments.set_transport(transport);
         }
+    }
+
+    /// Renders `frames` of the SoundFont's voices, each channel apart, for the strips.
+    fn render_soundfont(&mut self, frames: usize) {
+        let buffers = self.mixer.channel_buffers();
+        let mut lefts: [&mut [f32]; MIXER_CHANNELS] = Default::default();
+        let mut rights: [&mut [f32]; MIXER_CHANNELS] = Default::default();
+        for ((channel, left), right) in buffers
+            .iter_mut()
+            .zip(lefts.iter_mut())
+            .zip(rights.iter_mut())
+        {
+            let [channel_left, channel_right] = channel;
+            *left = channel_left.get_mut(..frames).unwrap_or_default();
+            *right = channel_right.get_mut(..frames).unwrap_or_default();
+        }
+        self.synth.render_channels(&mut lefts, &mut rights);
+    }
+
+    /// Renders `frames` of the modelled strings, for the strips.
+    fn render_strings(&mut self, frames: usize) {
+        self.guitars.render(
+            self.transport.sequence(),
+            self.transport.position(),
+            self.transport.state() == PlayState::Playing,
+            frames,
+        );
+    }
+
+    /// Sends what is due, then renders `frames` (at most [`BLOCK`]) into the block buffers.
+    fn render_block(&mut self, frames: usize) {
+        let frames = frames.min(BLOCK);
+        let now = self.now();
+        self.advance(now);
+        self.render_soundfont(frames);
+        self.render_strings(frames);
         if let (Some(l), Some(r)) = (self.left.get_mut(..frames), self.right.get_mut(..frames)) {
-            // Each channel apart, for the strips.
-            {
-                let buffers = self.mixer.channel_buffers();
-                let mut lefts: [&mut [f32]; MIXER_CHANNELS] = Default::default();
-                let mut rights: [&mut [f32]; MIXER_CHANNELS] = Default::default();
-                for ((channel, left), right) in buffers
-                    .iter_mut()
-                    .zip(lefts.iter_mut())
-                    .zip(rights.iter_mut())
-                {
-                    let [channel_left, channel_right] = channel;
-                    *left = channel_left.get_mut(..frames).unwrap_or_default();
-                    *right = channel_right.get_mut(..frames).unwrap_or_default();
-                }
-                self.synth.render_channels(&mut lefts, &mut rights);
-            }
-            self.guitars.render(
-                self.transport.sequence(),
-                self.transport.position(),
-                self.transport.state() == PlayState::Playing,
-                frames,
-            );
             self.instruments.render(
                 self.transport.sequence(),
                 self.transport.position(),
@@ -809,6 +840,13 @@ impl SynthEngine {
                 instruments: &self.instruments,
             };
             self.mixer.mix(frames, &sources, &self.synth, l, r);
+        }
+        self.finish_block(frames, now);
+    }
+
+    /// What comes after the mix in each block: the recording, the click and the limiter.
+    fn finish_block(&mut self, frames: usize, now: u64) {
+        if let (Some(l), Some(r)) = (self.left.get_mut(..frames), self.right.get_mut(..frames)) {
             // The tracks are silent while a recording (or a video, played outside) is heard
             // instead; the app asks for it only then.
             if self.tracks_silent {

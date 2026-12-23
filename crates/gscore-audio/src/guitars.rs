@@ -84,6 +84,9 @@ pub(crate) struct Guitars {
     /// How many strummed plucks have been taken (they go through the strong plucks by
     /// turns).
     strums: usize,
+    /// The performance tracks another engine sounds (a render split over cores): their
+    /// notes are followed here, but their strings are not computed.
+    elsewhere: [bool; MAX_TRACKS],
 }
 
 impl std::fmt::Debug for Guitars {
@@ -197,6 +200,7 @@ impl Guitars {
             air_tracks: vec![false; MAX_TONES],
             last_stroke: [None; SLOTS],
             strums: 0,
+            elsewhere: [false; MAX_TRACKS],
         }
     }
 
@@ -378,6 +382,15 @@ impl Guitars {
         self.slots = slots;
     }
 
+    /// Computes only the strings of the performance tracks in `share` from now on; the
+    /// others stay silent here.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn sound_only(&mut self, share: &[usize]) {
+        for (track, elsewhere) in self.elsewhere.iter_mut().enumerate() {
+            *elsewhere = !share.contains(&track);
+        }
+    }
+
     /// Starts and ends the notes due at `tick` (when `playing`), moves the pitches and
     /// fades, and renders `frames` (at most [`BLOCK`]) of each slot's strings, mono, for
     /// the mixer ([`crate::mixer::Strings`]).
@@ -397,7 +410,10 @@ impl Guitars {
         for (index, output) in self.outputs.iter_mut().enumerate() {
             let output = output.get_mut(..frames).unwrap_or_default();
             output.fill(0.0);
-            if self.slots.get(index).copied().flatten().is_none() {
+            let Some(slot) = self.slots.get(index).copied().flatten() else {
+                continue;
+            };
+            if self.elsewhere.get(slot.track).copied().unwrap_or(false) {
                 continue;
             }
             let first = index.saturating_mul(STRINGS);
