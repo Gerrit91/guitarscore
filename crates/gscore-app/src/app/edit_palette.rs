@@ -400,6 +400,24 @@ fn palette_position(
     }
 }
 
+/// The double barline that goes before a new section: on the bar before the one `command`
+/// names, as part of the same undo step. `None` when the bar already had a section (it is
+/// only renamed), at the song's start, and where the barline is double or a repeat sign.
+fn section_barline(song: &Song, command: &Command) -> Option<Command> {
+    let Command::SetSection { measure, .. } = command else {
+        return None;
+    };
+    let before = MeasureIndex::new(measure.get().checked_sub(1)?);
+    let plain = song.section(*measure).is_none()
+        && song.double_bar(before) == Some(false)
+        && song.repeat(before)?.end_repeats.is_none()
+        && !song.repeat(*measure)?.start;
+    plain.then_some(Command::SetDoubleBar {
+        measure: before,
+        double_bar: true,
+    })
+}
+
 impl GuitarScoreApp {
     /// The left panel: the edit palette.
     pub(super) fn edit_palette(&mut self, ui: &mut egui::Ui) {
@@ -763,6 +781,10 @@ impl GuitarScoreApp {
         let mut commands = Vec::new();
         if let Some(tab) = self.tabs.get_mut(self.active) {
             tab.edit_palette.staff.show_dialog(ctx, &mut commands);
+            let barline = commands
+                .iter()
+                .find_map(|command| section_barline(tab.document.song(), command));
+            commands.extend(barline);
         }
         self.apply_commands(commands);
     }

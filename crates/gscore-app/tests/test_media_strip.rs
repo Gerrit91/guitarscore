@@ -2552,6 +2552,141 @@ fn the_grid_header_hides_and_shows_the_video() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// Whether the score follows the sync points now.
+fn follows(harness: &Harness<'static, GuitarScoreApp>) -> bool {
+    harness.state().playback().follows_media()
+}
+
+/// Changes the open song's media state, as an edit.
+fn change_media(
+    harness: &mut Harness<'static, GuitarScoreApp>,
+    change: impl FnOnce(&mut serde_json::Value),
+) {
+    let song = harness.state().document().unwrap().song();
+    let mut state: serde_json::Value = serde_json::from_str(song.media_state().unwrap()).unwrap();
+    change(&mut state);
+    harness
+        .state_mut()
+        .document_mut()
+        .unwrap()
+        .editor_mut()
+        .execute_command(Command::SetSongMedia {
+            state: Some(state.to_string()),
+        })
+        .unwrap();
+    harness.run_steps(4);
+}
+
+/// The score keeps its written tempo while only its own sound plays; the recording's
+/// sound, the video's sound or the open Video window brings the sync points.
+#[test]
+fn the_score_follows_the_sync_points_only_while_media_plays_along() {
+    let (mut harness, dir) = linked(false);
+    assert!(follows(&harness), "the recording is heard");
+    change_media(&mut harness, |state| {
+        state["rows"] = serde_json::json!(true);
+        state["recording"] = serde_json::json!({"volume": 1.0, "muted": true});
+    });
+    assert!(!follows(&harness), "the recording is muted");
+
+    let fake = FakeVideo::new(5_000_000);
+    harness.state_mut().set_video_player(Some(Box::new(fake)));
+    link_video(&mut harness);
+    assert!(follows(&harness), "the video is heard");
+    change_media(&mut harness, |state| {
+        state["video_level"] = serde_json::json!({"muted": true, "soloed": false});
+    });
+    assert!(follows(&harness), "the muted video still shows");
+    harness.get_by_label("Video").click();
+    harness.run_steps(3);
+    assert!(harness.state().video_hidden());
+    assert!(!follows(&harness), "the muted video is hidden");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A song saved with its video muted opens for practice: the window is hidden and the
+/// score has its written tempo, until the video is shown or its sound is turned on.
+#[test]
+fn a_song_saved_with_a_muted_video_opens_with_the_score_alone() {
+    let dir = std::env::temp_dir().join(format!("gscore-muted-video-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("practice.gp");
+    std::fs::copy(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../testdata/basic/note_lengths.gp"),
+        &path,
+    )
+    .unwrap();
+    let start = || {
+        let path = path.clone();
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(1100.0, 720.0))
+            .build_eframe(move |cc| GuitarScoreApp::new(&cc.egui_ctx, Some(path)));
+        harness
+            .state_mut()
+            .set_video_player(Some(Box::new(FakeVideo::new(0))));
+        settle(&mut harness);
+        harness
+    };
+    let mut harness = start();
+    // The recording is not on this machine, as for the one who gets the file.
+    let state = serde_json::json!({
+        "source": {"kind": "local", "path": dir.join("take.wav").to_string_lossy(), "name": "take.wav"},
+        "rows": true,
+        "videos": [{"video": "dQw4w9WgXcQ", "offset_micros": 0}],
+        "video_level": {"muted": true, "soloed": false},
+        "points": [
+            {"measure": 0, "media_micros": 500_000},
+            {"measure": 4, "media_micros": 8_500_000},
+        ],
+    });
+    harness
+        .state_mut()
+        .document_mut()
+        .unwrap()
+        .editor_mut()
+        .execute_command(Command::SetSongMedia {
+            state: Some(state.to_string()),
+        })
+        .unwrap();
+    settle(&mut harness);
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::S);
+    harness.step();
+    settle(&mut harness);
+    assert!(!harness.state().document().unwrap().is_dirty());
+    drop(harness);
+
+    let open = || {
+        let harness = start();
+        assert!(
+            harness.state().playback().media_linked(),
+            "the points came along"
+        );
+        assert!(
+            harness.state().video_hidden(),
+            "the window opened by itself"
+        );
+        assert!(
+            !follows(&harness),
+            "the score is bent with nothing to follow"
+        );
+        harness
+    };
+    let mut harness = open();
+    harness.get_by_label("Video").click();
+    harness.run_steps(3);
+    assert!(!harness.state().video_hidden());
+    assert!(follows(&harness), "the video shows");
+
+    // The video's sound needs its page, so turning it on shows the window.
+    let mut harness = open();
+    change_media(&mut harness, |state| {
+        state["video_level"] = serde_json::json!({"muted": false, "soloed": false});
+    });
+    assert!(!harness.state().video_hidden());
+    assert!(follows(&harness), "the video is heard");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 #[test]
 fn the_waveform_menu_syncs_the_video_only_with_one_linked() {
     let (mut harness, dir) = linked(false);

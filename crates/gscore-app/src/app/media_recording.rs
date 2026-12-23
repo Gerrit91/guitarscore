@@ -267,6 +267,11 @@ impl GuitarScoreApp {
         )
     }
 
+    /// Whether the open song's recording can play, or soon can (it is being decoded).
+    pub(super) fn recording_plays_or_decodes(&self) -> bool {
+        self.recording.loaded.is_some() || self.recording.decoding.is_some()
+    }
+
     /// Hands the open song's recording and its level to playback when the song changed
     /// since the last look, starting a decode for a file not read yet. Call every frame.
     pub(super) fn sync_recording(&mut self, ctx: &egui::Context) {

@@ -391,6 +391,12 @@ where each bar was found. Bars without notes are placed between their neighbours
 song speeds up or slows down to stay with the recording. Clicking the waveform plays from
 there. Every change can be undone and is saved with the song.
 
+The song keeps to the recording's time only while the recording or the video is heard, or the
+Video window is open. When only the score's own sound plays, it has its written tempo. To give
+someone a song to practice first, mute the Audio and Video rows before you save it: it opens
+with the score alone and the Video window hidden, and follows the video once they show the
+window or turn on its sound.
+
 File › Export › Audio renders the song with the chosen SoundFont as WAV (16-bit stereo,
 44.1 kHz), FLAC (lossless, 24-bit), MP3, Ogg Vorbis or M4A (AAC; the lossy formats at
 256 kbit/s, 44.1 or 48 kHz); `gscore-cli wav song.gp -o song.mp3 --soundfont FluidR3_GM.sf2`

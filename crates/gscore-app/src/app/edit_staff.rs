@@ -58,6 +58,8 @@ pub(super) struct StaffState {
     pub(super) minor: bool,
     pub(super) clef: Clef,
     pub(super) section_title: String,
+    /// The section dialog has just opened: its title takes the keyboard.
+    pub(super) focus_title: bool,
     pub(super) section_color: TrackColor,
     pub(super) repeat_start: bool,
     pub(super) repeat_end: bool,
@@ -94,6 +96,7 @@ impl Default for StaffState {
             minor: false,
             clef: Clef::Treble,
             section_title: String::new(),
+            focus_title: false,
             section_color: Section::DEFAULT_COLOR,
             repeat_start: false,
             repeat_end: false,
@@ -133,6 +136,7 @@ impl StaffState {
             track: snapshot.cursor.track,
         });
         self.pos = None;
+        self.focus_title = true;
         self.error = None;
         self.taps.clear();
         self.tempo = snapshot.tempo.unwrap_or(120);

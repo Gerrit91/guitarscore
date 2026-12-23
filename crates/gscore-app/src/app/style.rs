@@ -446,6 +446,26 @@ fn window_title_bar_impl(
 /// Whether Escape should close the window whose [`egui::Area`] id is `window_id`: it is the
 /// topmost floating window (the one the user is looking at), no popup or question covers
 /// it, and no text field has the keyboard. The key is taken out of the input, so only that
+/// Selects everything in the text field `response`, whose text is `text`, so typing or
+/// pasting replaces it.
+pub(super) fn select_all_text(ctx: &egui::Context, response: &egui::Response, text: &str) {
+    if let Some(mut state) = egui::text_edit::TextEditState::load(ctx, response.id) {
+        state
+            .cursor
+            .set_char_range(Some(egui::text::CCursorRange::select_all_str(text)));
+        state.store(ctx, response.id);
+    }
+}
+
+/// Selects a text field's whole text when the Tab key brought the keyboard to it, as
+/// desktop forms do. A click puts the cursor where it hit instead.
+pub(super) fn select_when_tabbed_into(ui: &egui::Ui, response: &egui::Response, text: &str) {
+    let clicked = ui.input(|input| input.pointer.any_down() || input.pointer.any_released());
+    if response.gained_focus() && !clicked {
+        select_all_text(ui.ctx(), response, text);
+    }
+}
+
 /// one window closes.
 pub(crate) fn escape_closes(ctx: &egui::Context, window_id: egui::Id) -> bool {
     if ctx.text_edit_focused()

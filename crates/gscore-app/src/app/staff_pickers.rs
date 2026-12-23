@@ -263,6 +263,12 @@ pub(super) fn section(ui: &mut egui::Ui, state: &mut StaffState) {
     ui.ctx().accesskit_node_builder(response.id, |node| {
         node.set_label("Section title");
     });
+    // Typed at once, without a click into the field; Enter then is the dialog's OK.
+    if std::mem::take(&mut state.focus_title) {
+        response.request_focus();
+        // An existing name is selected: typing replaces it.
+        style::select_all_text(ui.ctx(), &response, &state.section_title);
+    }
     ui.add_space(6.0);
     ui.label(RichText::new("Color").color(style::tokens(ui).text_weak));
     if let Some(color) = swatches::presets(ui, state.section_color) {

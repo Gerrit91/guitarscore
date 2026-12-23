@@ -49,7 +49,6 @@ pub(crate) fn install_keys(
     area.add_controller(im_keys);
 
     let controller = gtk4::EventControllerKey::new();
-    let area_owner: gtk4::GLArea = area.clone();
 
     controller.connect_key_pressed({
         let input = Rc::clone(input);
@@ -88,18 +87,7 @@ pub(crate) fn install_keys(
                     return glib::Propagation::Stop;
                 }
                 if is_paste_command(modifiers, logical) {
-                    let events = Rc::clone(&input);
-                    area_owner.clipboard().read_text_async(
-                        gdk::gio::Cancellable::NONE,
-                        move |text| {
-                            if let Ok(Some(text)) = text {
-                                let text = text.to_string().replace("\r\n", "\n");
-                                if !text.is_empty() {
-                                    events.borrow_mut().push(egui::Event::Paste(text));
-                                }
-                            }
-                        },
-                    );
+                    input.borrow_mut().push_paste();
                     return glib::Propagation::Stop;
                 }
             }
@@ -131,7 +119,14 @@ pub(crate) fn install_keys(
             } else if let Some(character) = typed {
                 input.push(egui::Event::Text(character.to_string()));
             }
-            glib::Propagation::Proceed
+            // The app has the key. GTK must not act on it as well: its window moves its own
+            // focus on Tab, to the web view of a linked video (parked outside the window
+            // while hidden), and every later key and paste would go there.
+            if logical.is_some() {
+                glib::Propagation::Stop
+            } else {
+                glib::Propagation::Proceed
+            }
         }
     });
 
@@ -179,22 +174,45 @@ pub(crate) fn install_keys(
 
     area.add_controller(controller.clone());
 
-    // A deterministic check for the GTK key path: emit the same signal a real Space press
-    // produces and log that the handler ran. `GSCORE_GTK_KEYTEST=1 cargo gui` makes a
+    // A deterministic check for the GTK key path: emit the same signal a real Space (and
+    // Tab) press produces and log that the handler ran, and kept the key from GTK. `GSCORE_GTK_KEYTEST=1 cargo gui` makes a
     // live check possible; the headless run exercises it without a keyboard.
     if std::env::var_os("GSCORE_GTK_KEYTEST").is_some() {
         glib::timeout_add_local_once(std::time::Duration::from_millis(1200), move || {
-            let handled: bool = controller.emit_by_name(
-                "key-pressed",
-                &[
-                    &u32::from(b' '),
-                    &u32::from(b' '),
-                    &gdk::ModifierType::empty(),
-                ],
-            );
-            log::info!("key self-test: emitted Space, handled={handled}");
+            for (name, keyval) in [("Space", u32::from(b' ')), ("Tab", GDK_TAB)] {
+                let handled: bool = controller.emit_by_name(
+                    "key-pressed",
+                    &[&keyval, &u32::from(b' '), &gdk::ModifierType::empty()],
+                );
+                log::info!("key self-test: emitted {name}, handled={handled}");
+            }
         });
     }
+}
+
+/// How long the keys after a paste wait for the clipboard's text. Its owner is another
+/// program, which may never answer.
+const PASTE_PATIENCE: std::time::Duration = std::time::Duration::from_millis(500);
+
+/// Reads the clipboard for the paste the input queue has come to, if there is one.
+pub(crate) fn read_paste(area: &gtk4::GLArea, input: &Rc<RefCell<Input>>) {
+    let Some(number) = input.borrow_mut().paste_to_read() else {
+        return;
+    };
+    area.clipboard()
+        .read_text_async(gdk::gio::Cancellable::NONE, {
+            let input = Rc::clone(input);
+            move |text| {
+                let text = text.ok().flatten();
+                let text = text.map(|text| text.replace("\r\n", "\n"));
+                let text = text.filter(|text| !text.is_empty());
+                input.borrow_mut().finish_paste(number, text);
+            }
+        });
+    let input = Rc::clone(input);
+    glib::timeout_add_local_once(PASTE_PATIENCE, move || {
+        input.borrow_mut().finish_paste(number, None);
+    });
 }
 
 /// Installs the pointer, scrolling and pinch controllers.
@@ -809,6 +827,35 @@ mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)]
 
     use super::*;
+
+    /// Ctrl+C, Ctrl+V, Tab and a letter pressed during one slow frame: the clipboard is read
+    /// after the copy was handled, and Tab waits for the paste.
+    #[test]
+    fn keys_after_a_paste_wait_for_its_text() {
+        let text = |text: &str| egui::Event::Text(text.to_owned());
+        let paste = |text: &str| egui::Event::Paste(text.to_owned());
+        let mut input = Input::default();
+        input.push(egui::Event::Copy);
+        input.push_paste();
+        input.push(text("x"));
+        input.push_paste();
+        assert_eq!(input.take_events(), [egui::Event::Copy]);
+        let first = input.paste_to_read().unwrap();
+        assert_eq!(input.paste_to_read(), None, "read once");
+        assert_eq!(input.take_events(), []);
+        input.finish_paste(first, Some("a".to_owned()));
+        assert_eq!(input.take_events(), [paste("a"), text("x")]);
+        // The timeout of a paste that was answered changes nothing.
+        input.finish_paste(first, None);
+        // A clipboard that does not answer holds the keys only so long; its text still
+        // counts when it comes late.
+        let second = input.paste_to_read().unwrap();
+        input.push(text("y"));
+        input.finish_paste(second, None);
+        assert_eq!(input.take_events(), [text("y")]);
+        input.finish_paste(second, Some("b".to_owned()));
+        assert_eq!(input.take_events(), [paste("b")]);
+    }
 
     /// Input arrives between frames: every event must ask the window to draw, or egui
     /// would only see the key when some other repaint happens (a key press did nothing

@@ -11987,3 +11987,30 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
   dimmed beside the name. Checked combined undo, reordering and GP7 reopen.
 - Gave sound changes a separate row and clickable waveform badge. Checked
   the offscreen panel, grid and dialog and a beat with text and a switch.
+
+## 2026-12-23 — Written tempo while no media plays along
+
+- The score follows its sync points only while the recording or the video is
+  heard or the Video window is open. Otherwise it keeps the written tempo and
+  the count-in. Before, a song opened without its recording was still bent.
+- A song saved with its video muted opens with the Video window hidden. Each
+  tab keeps whether its window is shown; turning on the sound of a video not
+  loaded yet shows it. Added playback and app tests.
+
+## 2026-12-23 — Section names: typed at once, clear of beams
+
+- The section dialog gives its title the keyboard when it opens: New section,
+  type, Enter. Added an app test.
+- Tab and paste work through a whole form. In the GTK window, GTK acted on a Tab
+  as well and gave the keyboard to the web page of a linked video, also while that
+  was hidden; now it leaves alone every key the app has taken (`cargo xtask gtk
+  --headless --keys` checks it). Keys pressed during one slow frame are handled in
+  order: a Tab gets a frame of its own (`key_order.rs`), and what follows a paste
+  waits for the clipboard's text, for half a second at most.
+- A new section puts a double barline before it, in the same undo step. Not at
+  the song's start, beside a repeat sign, or when a section is renamed.
+- A section name ran into a beam: a low note in the group turns the stems up,
+  over a note whose own stem would point down. The rows over the staff now
+  clear the beams and tuplet numbers as drawn. Added a layout test.
+- Tab selects the whole text of the song's fields (track panel and settings),
+  so copying and pasting work without the mouse. Added an app test.

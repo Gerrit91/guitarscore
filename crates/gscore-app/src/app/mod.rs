@@ -45,6 +45,7 @@ mod host;
 mod icons;
 mod input_level;
 mod instrument;
+mod key_order;
 mod kit_room;
 mod logs;
 mod lyrics_editor;
@@ -57,6 +58,7 @@ mod live_input;
 #[cfg(target_arch = "wasm32")]
 #[path = "live_input_web.rs"]
 mod live_input;
+mod media_follow;
 mod media_gp8;
 mod media_link;
 mod media_marks;
@@ -354,6 +356,8 @@ pub struct GuitarScoreApp {
     panel_sizes: PanelSizes,
     /// The window's last position and size.
     last_window: Option<WindowState>,
+    /// Keeps keys in order around a Tab.
+    key_order: key_order::KeyOrder,
     /// Whether the primary pointer button is held this frame: a change of a song's sound
     /// (a knob, a slider) continues the undo step before it only while it is, and a new
     /// press starts a new one.
@@ -663,6 +667,7 @@ impl GuitarScoreApp {
             settings_store,
             panel_sizes,
             last_window,
+            key_order: key_order::KeyOrder::default(),
             pointer_held: false,
             join_next: false,
             join_target: None,
@@ -1627,6 +1632,9 @@ impl GuitarScoreApp {
     /// input, as if a person had made it (M26). A window backend calls this with the input
     /// it is about to hand egui, before [`Self::frame`].
     pub fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+        if self.key_order.split(&mut raw_input.events) {
+            ctx.request_repaint();
+        }
         #[cfg(not(target_arch = "wasm32"))]
         self.inject_control_input(ctx, raw_input);
         // egui-winit's clipboard shortcuts are off on Windows: the clipboard events are
@@ -1637,8 +1645,6 @@ impl GuitarScoreApp {
             ctx.egui_wants_keyboard_input(),
             crate::clipboard_keys::read_text,
         );
-        #[cfg(target_arch = "wasm32")]
-        let _ = (ctx, raw_input);
     }
 
     /// The app's frame: input handling, playback, the interface and its windows. A window

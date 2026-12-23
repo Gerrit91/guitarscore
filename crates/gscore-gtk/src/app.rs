@@ -8,7 +8,7 @@
 //! `GSCORE_NO_GTK=1`.
 
 use std::cell::RefCell;
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -22,9 +22,21 @@ use gscore_app::{GuitarScoreApp, startup};
 use crate::host::GtkHost;
 use crate::input;
 
+/// One entry of the input queue.
+enum Queued {
+    Event(egui::Event),
+    /// A paste whose text is not here yet; `asked` once the clipboard is being read.
+    Paste {
+        number: u64,
+        asked: bool,
+    },
+}
+
 /// What the GTK signal handlers collect between frames.
 pub(crate) struct Input {
-    pub(crate) events: Vec<egui::Event>,
+    events: VecDeque<Queued>,
+    /// The number of the last paste, to tell its answer from another's.
+    pastes: u64,
     pub(crate) dropped: Vec<PathBuf>,
     pub(crate) modifiers: egui::Modifiers,
     pub(crate) pointer: Option<egui::Pos2>,
@@ -44,7 +56,65 @@ pub(crate) struct Input {
 impl Input {
     /// Pushes an event and asks for the frame that will hand it to egui.
     pub(crate) fn push(&mut self, event: egui::Event) {
-        self.events.push(event);
+        self.events.push_back(Queued::Event(event));
+        self.wake();
+    }
+
+    /// Queues a paste. GTK hands out the clipboard's text later, so the paste keeps its
+    /// place: what is pressed after it (a Tab to the next field) waits behind it.
+    pub(crate) fn push_paste(&mut self) {
+        self.pastes = self.pastes.wrapping_add(1);
+        self.events.push_back(Queued::Paste {
+            number: self.pastes,
+            asked: false,
+        });
+        self.wake();
+    }
+
+    /// The events the next frame handles: all up to a paste still without its text.
+    pub(crate) fn take_events(&mut self) -> Vec<egui::Event> {
+        let mut events = Vec::new();
+        while let Some(queued) = self.events.pop_front() {
+            match queued {
+                Queued::Event(event) => events.push(event),
+                paste @ Queued::Paste { .. } => {
+                    self.events.push_front(paste);
+                    break;
+                }
+            }
+        }
+        events
+    }
+
+    /// The paste to read the clipboard for now: the first in the queue, once. A copy
+    /// before it was handled in an earlier frame, so the clipboard is up to date.
+    pub(crate) fn paste_to_read(&mut self) -> Option<u64> {
+        match self.events.front_mut() {
+            Some(Queued::Paste { number, asked }) if !*asked => {
+                *asked = true;
+                Some(*number)
+            }
+            _ => None,
+        }
+    }
+
+    /// Puts the clipboard's text in the place of paste `number`; without text the paste
+    /// is dropped. Text that comes after the paste was given up is still pasted.
+    pub(crate) fn finish_paste(&mut self, number: u64, text: Option<String>) {
+        let place = self.events.iter().position(
+            |queued| matches!(queued, Queued::Paste { number: waiting, .. } if *waiting == number),
+        );
+        let paste = text.map(|text| Queued::Event(egui::Event::Paste(text)));
+        match (place.and_then(|place| self.events.get_mut(place)), paste) {
+            (Some(waiting), Some(paste)) => *waiting = paste,
+            (None, Some(paste)) => self.events.push_back(paste),
+            (Some(_), None) => {
+                if let Some(place) = place {
+                    self.events.remove(place);
+                }
+            }
+            (None, None) => return,
+        }
         self.wake();
     }
 
@@ -69,7 +139,8 @@ impl Input {
 impl Default for Input {
     fn default() -> Self {
         Self {
-            events: Vec::new(),
+            events: VecDeque::new(),
+            pastes: 0,
             dropped: Vec::new(),
             modifiers: egui::Modifiers::NONE,
             pointer: None,
@@ -501,6 +572,8 @@ fn render(area: &gtk4::GLArea, window: &gtk4::ApplicationWindow, state: &Rc<RefC
         .map(|viewport| viewport.commands.clone())
         .unwrap_or_default();
     apply_viewport_commands(window, &state.borrow().input, &commands);
+    // After this frame's copy reached the clipboard.
+    input::read_paste(area, &state.borrow().input);
     let delay = output
         .viewport_output
         .get(&egui::ViewportId::ROOT)
@@ -534,7 +607,8 @@ fn build_raw_input(
     let mut input = input.borrow_mut();
     let (events, dropped) = if take_input {
         (
-            std::mem::take(&mut input.events)
+            input
+                .take_events()
                 .into_iter()
                 .map(|event| in_points(event, zoom))
                 .collect(),

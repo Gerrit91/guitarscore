@@ -309,12 +309,7 @@ pub(super) fn db_field(
         if !edit.focused {
             response.request_focus();
             // Select the whole level: typing then replaces it, as in any field.
-            if let Some(mut state) = egui::text_edit::TextEditState::load(ui.ctx(), response.id) {
-                state
-                    .cursor
-                    .set_char_range(Some(egui::text::CCursorRange::select_all_str(&edit.text)));
-                state.store(ui.ctx(), response.id);
-            }
+            super::super::style::select_all_text(ui.ctx(), &response, &edit.text);
             edit.focused = true;
         }
         let escape = ui.input(|input| input.key_pressed(egui::Key::Escape));

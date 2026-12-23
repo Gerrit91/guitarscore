@@ -1497,6 +1497,7 @@ fn song_fields(ui: &mut Ui, window: &mut SettingsWindow) {
                         ui.ctx().accesskit_node_builder(response.id, |node| {
                             node.set_label(format!("{} field", text_field.label()));
                         });
+                        style::select_when_tabbed_into(ui, &response, &text);
                         if response.changed() {
                             text_field.set(&mut window.draft, &text);
                         }

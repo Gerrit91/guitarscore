@@ -238,6 +238,10 @@ pub(super) struct VideoView {
     pub(super) key_volume: Option<f32>,
     /// The window was closed: the strip's button shows it again.
     pub(super) hidden: bool,
+    /// The tab `hidden` belongs to (each tab keeps its own, see `media_follow`).
+    pub(super) tab: Option<super::tab::TabId>,
+    /// The song's levels let the video be heard at the last look.
+    pub(super) heard: bool,
     /// The Sync Video window, while it is open (it has the picture then).
     pub(super) sync: Option<super::media_video_sync::VideoSync>,
     /// Whether the Sync Video window's Pause returns the video to where Play started it.
@@ -291,6 +295,8 @@ impl Default for VideoView {
             keys: false,
             key_volume: None,
             hidden: false,
+            tab: None,
+            heard: false,
             sync: None,
             sync_back_on_pause: true,
             link_text: None,
@@ -321,6 +327,11 @@ impl VideoView {
         self.player
             .as_ref()
             .is_some_and(|player| player.available())
+    }
+
+    /// Whether the player has loaded the video `id`.
+    pub(super) fn loaded(&self, id: &str) -> bool {
+        self.shown_id.as_deref() == Some(id)
     }
 }
 
@@ -913,6 +924,9 @@ impl GuitarScoreApp {
     /// The floating Video window and the recording-time to video coupling, once a frame
     /// (after the other windows).
     pub(super) fn show_video(&mut self, ctx: &egui::Context) {
+        // The rows or the window may have changed this frame: the score's time first, so
+        // the video is driven by it.
+        self.sync_media_follow();
         let Some((id, state)) = self.linked_video() else {
             if let Some(player) = self.video.player.as_mut() {
                 player.remove();

@@ -184,17 +184,18 @@ done
     let started = run
         .status()
         .map_err(|error| format!("cannot run dbus-run-session: {error}"))?;
-    let key_seen = keys
-        && log_contains(
-            &config.join("logs"),
-            &["key self-test handler", "logical=Some(Space)"],
-        );
+    let logs = config.join("logs");
+    let key_seen = log_contains(&logs, &["key self-test handler", "logical=Some(Space)"]);
+    let tab_kept = log_contains(&logs, &["key self-test: emitted Tab, handled=true"]);
     let _ = std::fs::remove_dir_all(&temp);
     if !started.success() {
         return Err(format!("the headless GTK run failed ({started})"));
     }
     if keys && !key_seen {
         return Err("the GTK key self-test did not see Space reach the app".to_owned());
+    }
+    if keys && !tab_kept {
+        return Err("GTK also acts on a Tab the app has taken: it moves the focus away".to_owned());
     }
     eprintln!("gtk: headless run finished (compositor {HEADLESS_MONITOR})");
     Ok(())

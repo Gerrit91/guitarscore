@@ -159,6 +159,9 @@ pub(super) struct Tab {
     /// The merge data, when this tab is a three-way merge view (M29 step 3). The document
     /// holds the merged song read-only; Save writes it to the merge output path.
     pub(super) merge: Option<Box<MergeTab>>,
+    /// Whether this song's Video window was hidden when another tab was last chosen
+    /// (`None` before its first look, which goes by the song's saved levels).
+    pub(super) video_hidden: Option<bool>,
 }
 
 impl Tab {
@@ -315,6 +318,7 @@ impl Tab {
             sound_pins: std::collections::BTreeMap::new(),
             diff: None,
             merge: None,
+            video_hidden: None,
         }
     }
 

@@ -996,6 +996,10 @@ impl GuitarScoreApp {
         if let Err(error) = self.playback.set_media_points(song, points) {
             self.notice = Some(error);
         }
+        self.sync_media_follow();
+        let Some(song) = self.tabs.get(self.active).map(Tab::sound_song) else {
+            return;
+        };
         // The Master row's mute leaves the score out of the sequence itself, so it silences
         // MIDI output too; a change rebuilds at the same position.
         if let Err(error) = self.playback.score_mute_changed(song) {

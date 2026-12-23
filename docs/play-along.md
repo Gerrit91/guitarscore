@@ -20,8 +20,17 @@ The warped map is used for notes as well as the cursor. Merely moving the cursor
 sound drift away from the recording. The ordinary score sequence is built first and receives
 this map; only then is it split between the main output and the MIDI-out ports, which so
 share it. Points that no longer fit the score (a bar deleted)
-leave it at its own tempo and are reported once. While media is linked there is no count-in:
-the recording's own time is the start.
+leave it at its own tempo and are reported once.
+
+The score follows the points only while media plays along (`app/media_follow.rs`, 2026-12-23):
+the recording is heard (or being decoded), the video is heard, or its window is open, muted or
+not. Otherwise the points stay in the song and the score plays its written tempo, with the
+count-in; while following there is none, as the recording's own time is the start. A change
+while playing retimes the song in place. Media that cannot play here (a missing file, no web
+view, a removed video) does not count. A song opens with the Video window shown only if its
+saved levels let the video be heard, so a song saved with the video muted opens for practice
+with the score alone. Turning on the sound of a video that is not loaded shows its window.
+Each tab keeps whether its window is shown.
 
 The app's serializable media state is separate from the mixer's sound state. It is an opaque
 JSON payload on `gscore_model::Song`, edited transactionally with `Command::SetSongMedia`, and

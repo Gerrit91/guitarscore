@@ -1746,6 +1746,118 @@ fn the_bar_menu_sets_and_removes_a_section_through_the_editor() {
     );
 }
 
+/// A new section needs no mouse after the menu: its title has the keyboard at once, and
+/// Enter adds it.
+#[test]
+fn a_new_section_is_named_and_added_from_the_keyboard() {
+    let mut harness = app_with(&testdata("basic/note_lengths.gp"));
+    let section = |harness: &Harness<'static, GuitarScoreApp>| {
+        let song = harness.state().document().unwrap().song();
+        song.section(MeasureIndex::new(0))
+            .map(|section| section.title)
+    };
+    let notes = |harness: &Harness<'static, GuitarScoreApp>| {
+        harness.state().document().unwrap().editor().revision()
+    };
+    harness.get_all_by_label("Bar").next().unwrap().click();
+    harness.run();
+    harness
+        .get_by_label("New section… Shift+Insert")
+        .click_accesskit();
+    harness.run();
+    assert!(
+        harness.get_by_label("Section title").is_focused(),
+        "the title waits for the keyboard"
+    );
+    let before = notes(&harness);
+    harness.event(Event::Text("Verse 1".to_owned()));
+    harness.run();
+    assert_eq!(notes(&harness), before, "the letters are not score keys");
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(section(&harness).as_deref(), Some("Verse 1"));
+    assert!(
+        harness.query_by_label("Section title").is_none(),
+        "Enter closed the dialog"
+    );
+
+    // The shortcut opens it the same way.
+    harness.key_press_modifiers(Modifiers::SHIFT, Key::Insert);
+    harness.run();
+    assert!(harness.get_by_label("Section title").is_focused());
+    harness.key_press(Key::Escape);
+    harness.run();
+    assert_eq!(
+        section(&harness).as_deref(),
+        Some("Verse 1"),
+        "Escape keeps it"
+    );
+}
+
+/// A new section puts a double barline before it, in the same undo step. Renaming one
+/// leaves the barline as it is, and a repeat sign there is mark enough.
+#[test]
+fn a_new_section_gets_a_double_barline_before_it() {
+    let mut harness = app_with(&testdata("basic/note_lengths.gp"));
+    let bar = MeasureIndex::new;
+    let double = |harness: &Harness<'static, GuitarScoreApp>, measure: usize| {
+        let song = harness.state().document().unwrap().song();
+        song.double_bar(bar(measure)).unwrap()
+    };
+    let name = |harness: &mut Harness<'static, GuitarScoreApp>, measure: usize, text: &str| {
+        let editor = harness.state_mut().document_mut().unwrap().editor_mut();
+        let mut cursor = editor.cursor();
+        cursor.measure = bar(measure);
+        cursor.beat = BeatIndex::new(0);
+        editor.set_cursor(cursor);
+        harness.run();
+        harness.key_press_modifiers(Modifiers::SHIFT, Key::Insert);
+        harness.run();
+        harness.event(Event::Text(text.to_owned()));
+        harness.run();
+        harness.key_press(Key::Enter);
+        harness.run();
+        let song = harness.state().document().unwrap().song();
+        assert_eq!(song.section(bar(measure)).unwrap().title, text);
+    };
+    assert!(!double(&harness, 1));
+    name(&mut harness, 2, "Verse");
+    assert!(double(&harness, 1), "the bar before ends double");
+    assert!(!double(&harness, 2), "not the section's own bar");
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    harness.run();
+    assert!(!double(&harness, 1), "one undo step");
+    let song = harness.state().document().unwrap().song();
+    assert!(song.section(bar(2)).is_none(), "one undo step");
+
+    // Renamed after the barline was made single by hand: it stays single.
+    name(&mut harness, 2, "Verse");
+    let editor = harness.state_mut().document_mut().unwrap().editor_mut();
+    editor
+        .execute_command(gscore_edit::Command::SetDoubleBar {
+            measure: bar(1),
+            double_bar: false,
+        })
+        .unwrap();
+    name(&mut harness, 2, "Chorus");
+    assert!(!double(&harness, 1), "a renamed section adds no barline");
+
+    // Where a repeat ends, its sign is the barline; the first bar has none before it.
+    let editor = harness.state_mut().document_mut().unwrap().editor_mut();
+    editor
+        .execute_command(gscore_edit::Command::SetRepeat {
+            measure: bar(3),
+            repeat: gscore_model::Repeat {
+                end_repeats: Some(1),
+                ..gscore_model::Repeat::default()
+            },
+        })
+        .unwrap();
+    name(&mut harness, 4, "Solo");
+    assert!(!double(&harness, 3));
+    name(&mut harness, 0, "Intro");
+}
+
 #[test]
 fn shift_insert_opens_the_section_editor_on_the_cursors_bar() {
     let mut harness = app_with(&testdata("basic/note_lengths.gp"));

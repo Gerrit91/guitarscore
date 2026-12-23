@@ -493,9 +493,10 @@ impl<'a> Part<'a> {
         if self.ctx.notation.is_none() {
             return (0.0, 0.0);
         }
-        self.measures
-            .get(measures)
-            .unwrap_or_default()
+        /// A beam this little over the notes' own reach is within the marks' clearance.
+        const WITHIN_CLEARANCE: f32 = 0.05;
+        let measures = self.measures.get(measures).unwrap_or_default();
+        let (above, below) = measures
             .iter()
             // A tuplet's bracket and number stand beyond the notes too.
             .map(|measure| {
@@ -505,7 +506,17 @@ impl<'a> Part<'a> {
             })
             .fold((0.0_f32, 0.0_f32), |(a, b), (above, below)| {
                 (a.max(above), b.max(below))
-            })
+            });
+        // A beam may stand higher than its notes' own stems.
+        let beams = measures
+            .iter()
+            .map(|measure| measure.beams_height(self.show_tab, &self.ctx))
+            .fold(0.0_f32, f32::max);
+        if beams > above + WITHIN_CLEARANCE {
+            (beams, below)
+        } else {
+            (above, below)
+        }
     }
 
     /// Whether any of `measures` holds a note (a staff that is only rests is empty).

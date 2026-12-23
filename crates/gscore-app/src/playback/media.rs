@@ -19,6 +19,8 @@ use super::Playback;
 pub(super) struct MediaLink {
     /// The sync points; empty when no media is linked or the link is off.
     points: Vec<SyncPoint>,
+    /// Whether the score follows the points: only while the media plays along.
+    followed: bool,
     /// The map of the sequence built last, when the points made one.
     sync: Option<MediaSync>,
     /// Why the points made no map, not yet reported.
@@ -39,6 +41,7 @@ impl Default for MediaLink {
     fn default() -> Self {
         MediaLink {
             points: Vec::new(),
+            followed: true,
             sync: None,
             problem: None,
             reported: None,
@@ -66,9 +69,32 @@ impl Playback {
         self.rebuild_sequence(song)
     }
 
-    /// Whether playback follows linked media (it then has sync points).
+    /// Whether the song's linked media has sync points to follow.
     pub fn media_linked(&self) -> bool {
         !self.media.points.is_empty()
+    }
+
+    /// Whether playback follows the sync points now.
+    pub fn follows_media(&self) -> bool {
+        self.media.followed && self.media_linked()
+    }
+
+    /// Sets whether the score follows the sync points (the recording or the video plays
+    /// along) or keeps its written tempo. A change rebuilds the sequence in place, so
+    /// playing goes on at the same tick.
+    pub fn set_media_followed(&mut self, song: &Song, followed: bool) -> Result<(), String> {
+        if self.media.followed == followed {
+            return Ok(());
+        }
+        self.media.followed = followed;
+        if self.media.points.is_empty() {
+            return Ok(());
+        }
+        if !followed {
+            self.media.sync = None;
+            self.media.problem = None;
+        }
+        self.rebuild_sequence(song)
     }
 
     /// The map from score ticks to media time of the sequence playing, if it follows media.
@@ -198,13 +224,13 @@ impl Playback {
         }
     }
 
-    /// Whether a fresh start is counted in: not while following media or playing a
-    /// recording (or a video) along, whose time is the recording's (clicks before it would put the two
-    /// apart).
+    /// Whether a fresh start is counted in: not while following media or hearing a
+    /// recording or a video, whose time is the recording's (clicks before it would put
+    /// the two apart).
     pub(super) fn counts_in(&self) -> bool {
         self.count_in
-            && !self.media_linked()
-            && self.media.clip.is_none()
+            && !self.follows_media()
+            && !(self.media.heard.recording && self.media.clip.is_some())
             && !self.media.heard.video
             && (self.media.heard.song || self.media.heard.recording)
     }
@@ -212,7 +238,7 @@ impl Playback {
     /// `sequence` on the linked media's time, or as it is without media or when the map
     /// cannot be built.
     pub(super) fn synchronized(&mut self, song: &Song, sequence: Sequence) -> Sequence {
-        if self.media.points.is_empty() {
+        if !self.follows_media() {
             self.media.sync = None;
             return sequence;
         }
@@ -345,6 +371,30 @@ mod tests {
             .expect("unlinked");
         assert_eq!(playback.build_sequence(&song).expect("plain"), plain);
         assert!(playback.counts_in());
+    }
+
+    #[test]
+    fn the_written_tempo_returns_while_nothing_plays_along() {
+        let song = gscore_model::testing::song(&[gscore_model::testing::GUITAR_6], 2)
+            .expect("a two-bar song");
+        let mut playback = Playback::default();
+        playback.store_switches(false, true);
+        let plain = playback.build_sequence(&song).expect("a sequence");
+        playback
+            .set_media_points(&song, vec![point(0, 0), point(1, 9_000_000)])
+            .expect("set");
+        assert_ne!(playback.build_sequence(&song).expect("warped"), plain);
+
+        playback.set_media_followed(&song, false).expect("set");
+        assert!(playback.media_linked(), "the points stay");
+        assert!(!playback.follows_media());
+        assert!(playback.media_sync().is_none());
+        assert!(playback.counts_in(), "the score alone is counted in");
+        assert_eq!(playback.build_sequence(&song).expect("plain"), plain);
+
+        playback.set_media_followed(&song, true).expect("set");
+        assert!(!playback.counts_in());
+        assert_ne!(playback.build_sequence(&song).expect("warped"), plain);
     }
 
     #[test]

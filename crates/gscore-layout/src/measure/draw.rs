@@ -1297,6 +1297,51 @@ impl MeasureLayout {
         drawn.max(self.notation_reach().1).max(0.0)
     }
 
+    /// How far this measure's beams, and the tuplet numbers on them, reach above the
+    /// notation staff's top line as drawn at its natural spacing (0 within the staff). A
+    /// beam turns its notes' stems to one side, so it may stand over a note whose own stem
+    /// would point down, where [`Self::notation_reach`] (each note by itself) sees nothing.
+    pub(crate) fn beams_height(&self, show_tab: bool, ctx: &Context<'_>) -> f32 {
+        /// The digits' height, as `notation::tuplets` centers them on their line.
+        const DIGITS: f32 = 0.7;
+        /// From this many beams on, the stems grow with them.
+        const STACKED: u8 = 3;
+        // Only a group of notes whose own stems would point both ways, or of very short
+        // ones, can differ from the notes' own reach: the others need no drawing.
+        let (mut ups, mut downs, mut stacked) = (false, false, false);
+        for item in self
+            .columns
+            .iter()
+            .flat_map(|c| c.notation.iter().flatten())
+        {
+            if let NotationItem::Chord(chord) = item
+                && chord.beams() > 0
+            {
+                ups |= chord.stem_up();
+                downs |= !chord.stem_up();
+                stacked |= chord.beams() >= STACKED;
+            }
+        }
+        if !(ups && downs) && !stacked {
+            return 0.0;
+        }
+        let (xs, right) = self.column_positions(0.0, 1.0);
+        let mut scratch = Vec::new();
+        let _ = self.draw_notation(&xs, 0.0, right, !show_tab, 0, ctx, &mut scratch);
+        scratch
+            .iter()
+            .filter_map(|op| match op {
+                DrawOp::Rect { rect, .. } => Some(-rect.origin.y),
+                DrawOp::Text { text, at, size, .. }
+                    if text.starts_with(|c: char| c.is_ascii_digit()) =>
+                {
+                    Some(size * DIGITS - at.y)
+                }
+                _ => None,
+            })
+            .fold(0.0, f32::max)
+    }
+
     /// The beams drawn under this measure's notation staff with its columns at `xs`:
     /// their left and right ends and how far below the staff's bottom line they reach.
     pub(crate) fn beams_below(

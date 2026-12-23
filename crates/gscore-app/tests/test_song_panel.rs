@@ -218,6 +218,49 @@ fn the_song_tab_edits_the_song_and_undoes_a_field_as_one_step() {
     );
 }
 
+/// Tab goes from field to field with the whole text selected, so it can be copied, and
+/// pasting or typing replaces it. A click only places the cursor.
+#[test]
+fn tabbing_through_the_song_fields_selects_their_text() {
+    let mut harness = song_with_sections(false);
+    harness.get_by_label("Song tab").click();
+    harness.run();
+    let info = |harness: &Harness<'static, GuitarScoreApp>| {
+        harness.state().document().unwrap().song().info()
+    };
+    let (title, artist) = (info(&harness).title, info(&harness).artist);
+    // From the title over the subtitle to the artist, and paste.
+    harness.get_by_label("Title field").click();
+    harness.run();
+    for _ in 0..2 {
+        harness.key_press(egui::Key::Tab);
+        harness.run();
+    }
+    assert!(harness.get_by_label("Artist field").is_focused());
+    harness.event(egui::Event::Paste("The Band".to_owned()));
+    harness.run();
+    assert_eq!(info(&harness).artist, "The Band", "it was {artist:?}");
+    // Back again: pasting once more replaces it, it is not added to it.
+    harness.key_press(egui::Key::Tab);
+    harness.run();
+    harness.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::Tab);
+    harness.run();
+    assert!(harness.get_by_label("Artist field").is_focused());
+    harness.event(egui::Event::Copy);
+    harness.step();
+    let copied = harness.output().platform_output.commands.clone();
+    assert!(
+        copied.iter().any(
+            |command| matches!(command, egui::OutputCommand::CopyText(text) if text == "The Band")
+        ),
+        "the selected text is copied: {copied:?}"
+    );
+    harness.event(egui::Event::Paste("Another Band".to_owned()));
+    harness.run();
+    assert_eq!(info(&harness).artist, "Another Band");
+    assert_eq!(info(&harness).title, title, "the other fields stay");
+}
+
 #[test]
 fn the_song_tab_matches_its_snapshot() {
     let _gpu = common::lock_gpu();

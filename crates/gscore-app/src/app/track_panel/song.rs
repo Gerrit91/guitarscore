@@ -179,6 +179,7 @@ fn song_field(
             ui.ctx().accesskit_node_builder(response.id, |node| {
                 node.set_label(format!("{} field", field.label()));
             });
+            style::select_when_tabbed_into(ui, &response, text);
             (response.changed(), response.gained_focus())
         })
         .inner;

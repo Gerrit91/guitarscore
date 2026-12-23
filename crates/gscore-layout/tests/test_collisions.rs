@@ -651,6 +651,56 @@ fn marks_under_the_staff_clear_a_low_beam() {
     );
 }
 
+/// A low note turns the stems of a beamed group up: the beam then stands high over a note
+/// whose own stem would point down. A section name (and a tuplet's number under it) clears
+/// it.
+#[test]
+fn marks_over_the_staff_clear_a_high_beam() {
+    for tuplet in [false, true] {
+        let mut b = Build::new(&[gscore_model::testing::GUITAR_6], 2);
+        for m in 0..2 {
+            if tuplet {
+                b.rhythm(m, &[value(8, 0, Some((3, 2))); 12]);
+            } else {
+                b.even(m, 8, 8);
+            }
+            for beat in 0..if tuplet { 12 } else { 8 } {
+                // A D5 (stem down alone) before a low open D.
+                if beat % if tuplet { 3 } else { 2 } == 0 {
+                    b.note(m, beat, 3, 7);
+                } else {
+                    b.note(m, beat, 4, 0);
+                }
+            }
+        }
+        let bar = MeasureIndex::new(1);
+        let _ = b
+            .song
+            .set_section(bar, "Verse", TrackColor::DEFAULT)
+            .unwrap();
+        let options = LayoutOptions::default();
+        check(&b.song, &options, "section over a high beam");
+        // The frame's lines too, not only the name in it.
+        let fonts = Fonts::bundled().unwrap();
+        let layout = layout_track(&b.song, TrackIndex::new(0), &options, &fonts).unwrap();
+        let frame = layout
+            .marks
+            .iter()
+            .find(|mark| matches!(mark.kind, gscore_layout::ScoreMarkKind::Section { .. }))
+            .expect("the section's frame")
+            .rect;
+        for op in &layout.ops {
+            if let gscore_layout::DrawOp::Rect { rect, .. } = op {
+                let apart = rect.origin.y >= frame.origin.y + frame.height
+                    || rect.origin.y + rect.height <= frame.origin.y
+                    || rect.origin.x >= frame.origin.x + frame.width
+                    || rect.origin.x + rect.width <= frame.origin.x;
+                assert!(apart, "a beam {rect:?} runs into the frame {frame:?}");
+            }
+        }
+    }
+}
+
 /// 64ths and 128ths: their stems grow with the beams, so the stacked beams stay clear of
 /// the heads on the staff and of the fret numbers over a tab alone.
 #[test]
