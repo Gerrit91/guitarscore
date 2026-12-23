@@ -789,6 +789,9 @@ impl GuitarScoreApp {
                 }
                 // A right-click acts on what it hits: the cursor goes there first, unless the
                 // click is inside the selection (then the menu acts on the selection).
+                if response.secondary_clicked() {
+                    tab.menu_beat = None;
+                }
                 if !practice
                     && response.secondary_clicked()
                     && let Some((track, hit)) = hit
@@ -801,6 +804,7 @@ impl GuitarScoreApp {
                         beat: hit.beat,
                         string: hit.string,
                     };
+                    tab.menu_beat = Some(target.position());
                     let selected = document.editor().selection().is_some_and(|selection| {
                         selection_contains(selection, document.song(), target)
                     });
@@ -823,6 +827,7 @@ impl GuitarScoreApp {
                                     page_menu::show(
                                         ui,
                                         target,
+                                        tab.menu_beat.map(|beat| (document.song(), beat)),
                                         &self.keymap,
                                         &mut self.view,
                                         &mut choices,

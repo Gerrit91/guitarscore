@@ -11954,3 +11954,11 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
   samples across 27 local files with zero failures. The six-file GP7 corpus
   and browser smoke checks passed.
 - Clarified that reusing approved workspace dependencies needs no new approval.
+
+## 2026-12-23 — Sound automation from the score menu
+
+- Right-click a beat and choose a track sound. Keep the hit separate from the
+  cursor inside a selection. The menu and automation window use the written
+  onset on that staff and voice. Existing points open the track's editor.
+- Checked both menu pages offscreen and tested a mixed-duration bar, selection,
+  existing point and undo through the app.

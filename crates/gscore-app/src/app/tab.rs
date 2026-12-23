@@ -77,6 +77,8 @@ pub(super) struct Tab {
     pub(super) edit_palette: EditPaletteState,
     /// Where a drag on the page started, while selecting beats.
     pub(super) drag_anchor: Option<Cursor>,
+    /// Beat hit when opening the menu, even if the cursor stayed in a selection.
+    pub(super) menu_beat: Option<BeatPosition>,
     /// Guitar Pro's design mode on the page: the drag in progress between frames.
     pub(super) design: super::design::DesignState,
     /// The cursor and selection the edit palette showed when playback started. While the
@@ -281,6 +283,7 @@ impl Tab {
             track_panel: TrackPanelState::default(),
             edit_palette: EditPaletteState::default(),
             drag_anchor: None,
+            menu_beat: None,
             design: super::design::DesignState::default(),
             palette_anchor: None,
             play_origin: None,

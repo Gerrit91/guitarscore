@@ -1546,6 +1546,81 @@ fn the_whammy_tile_opens_the_editor_on_a_dip() {
     assert_eq!(whammy(&harness), None, "Remove takes the whammy off");
 }
 
+fn right_click_score(harness: &mut Harness<'static, GuitarScoreApp>, at: egui::Pos2) {
+    harness.event(Event::PointerMoved(at));
+    for pressed in [true, false] {
+        harness.event(Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Secondary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        });
+    }
+    harness.run();
+}
+
+#[test]
+fn a_sound_automation_point_uses_the_clicked_beat_inside_a_selection() {
+    let mut harness = app_with(&testdata("basic/note_lengths.gp"));
+    let track = TrackIndex::new(0);
+    let editor = harness.state_mut().document_mut().unwrap().editor_mut();
+    let _ = editor
+        .execute_command(gscore_edit::Command::AddTrackSound {
+            track,
+            name: "Lead".to_owned(),
+            program: None,
+            path: None,
+        })
+        .unwrap();
+    harness.run();
+    let page = harness.get_by_label("Score page").rect();
+    let pos = egui::pos2(page.left() + 450.0, page.top() + 300.0);
+    click_page(&mut harness, pos, Modifiers::NONE);
+    let editor = harness.state_mut().document_mut().unwrap().editor_mut();
+    let clicked = editor.cursor();
+    assert!(clicked.beat.get() > 0, "{clicked:?}");
+    editor.set_cursor(gscore_edit::Cursor {
+        beat: BeatIndex::new(0),
+        ..clicked
+    });
+    editor.set_selection(Some(gscore_edit::Selection::Measures {
+        track: Some(track),
+        anchor: clicked.measure,
+        focus: clicked.measure,
+    }));
+    harness.run();
+    right_click_score(&mut harness, pos);
+    harness
+        .get_by_label("Add automation point")
+        .click_accesskit();
+    harness.run();
+    harness.get_by_label("2. Lead").click_accesskit();
+    harness.run();
+    let document = harness.state().document().unwrap();
+    assert_eq!(document.editor().cursor().beat.get(), 0);
+    let points = document.song().sound_switches(track, clicked.measure);
+    assert_eq!(points.len(), 1);
+    assert_eq!(points[0].sound, 1);
+    // Two eighths and three sixteenths into a 4/4 bar, rounded to thousandths.
+    assert!((points[0].position - 0.438).abs() < 0.0001, "{clicked:?}");
+    right_click_score(&mut harness, pos);
+    harness.get_by_label_contains("Edit sound automation");
+    assert!(harness.query_by_label("Add automation point").is_none());
+    harness.key_press(Key::Escape);
+    harness.run();
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    harness.run();
+    assert!(
+        harness
+            .state()
+            .document()
+            .unwrap()
+            .song()
+            .sound_switches(track, clicked.measure)
+            .is_empty()
+    );
+}
+
 #[test]
 fn the_score_and_the_menu_bar_edit_bars_and_tracks() {
     let mut harness = app_with(&testdata("basic/note_lengths.gp"));
@@ -1558,16 +1633,7 @@ fn the_score_and_the_menu_bar_edit_bars_and_tracks() {
         // Near the top of the page: the middle of the (tall) page can be scrolled away.
         let page = harness.get_by_label("Score page").rect();
         let at = egui::pos2(page.center().x, page.top() + 120.0);
-        harness.event(Event::PointerMoved(at));
-        for pressed in [true, false] {
-            harness.event(Event::PointerButton {
-                pos: at,
-                button: egui::PointerButton::Secondary,
-                pressed,
-                modifiers: Modifiers::NONE,
-            });
-        }
-        harness.run();
+        right_click_score(harness, at);
         // Entries with keys carry them in their name ("Delete bar Ctrl+Delete"). The menu
         // bar has buttons of the same names; the open popup's come last.
         for label in path {

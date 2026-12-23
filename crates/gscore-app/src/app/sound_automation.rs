@@ -6,9 +6,10 @@
 //! the sound in its drop-down; the last row adds a change. Each change is shown in the
 //! score above the staff.
 
+use super::page_menu::MenuChoice;
 use egui::{Align2, FontId, Margin, Rect, RichText, Sense, Stroke, pos2, vec2};
 use gscore_edit::Command;
-use gscore_model::{MeasureIndex, TrackIndex};
+use gscore_model::{BeatPosition, MeasureIndex, Song, TrackIndex};
 
 use super::GuitarScoreApp;
 use super::icons::{self, Icon};
@@ -119,26 +120,10 @@ impl GuitarScoreApp {
         if cursor.track.get() != track {
             return None;
         }
-        let song = tab.document.song();
-        let tick = gscore_play::Timeline::new(song).ok().and_then(|timeline| {
-            let at = timeline.tick_of(song, cursor)?;
-            let (start, end) =
-                timeline.measure_range(cursor.measure.get(), cursor.measure.get())?;
-            let length = end.saturating_sub(start);
-            if length == 0 {
-                return Some(0);
-            }
-            Some(
-                u16::try_from(
-                    u128::from(at.saturating_sub(start))
-                        .saturating_mul(1000)
-                        .checked_div(u128::from(length))
-                        .unwrap_or(0),
-                )
-                .unwrap_or(1000),
-            )
-        });
-        Some((cursor.measure.get(), tick.unwrap_or(0).min(1000)))
+        Some((
+            cursor.measure.get(),
+            beat_place(tab.document.song(), cursor).unwrap_or(0),
+        ))
     }
 
     /// Draws the window, if it is open: what it is for, and the table of the track's
@@ -157,19 +142,7 @@ impl GuitarScoreApp {
             return;
         }
         let at = TrackIndex::new(track);
-        let names: Vec<String> = song
-            .sound_entries(at)
-            .iter()
-            .enumerate()
-            .map(|(index, entry)| {
-                let number = index.saturating_add(1);
-                if entry.name.trim().is_empty() {
-                    format!("{number}. Sound {number}")
-                } else {
-                    format!("{number}. {}", entry.name)
-                }
-            })
-            .collect();
+        let names = sound_names(song, at);
         let beats_in = |measure: usize| -> f32 {
             song.staff(at, gscore_model::StaffIndex::new(0))
                 .and_then(|staff| staff.measure(MeasureIndex::new(measure)))
@@ -302,6 +275,86 @@ impl GuitarScoreApp {
             return;
         }
         self.sound_automation = Some(window);
+    }
+}
+
+/// Written position within this bar, independent of repeats and playback feel.
+fn beat_place(song: &Song, at: BeatPosition) -> Option<u16> {
+    let length = song
+        .staff(at.track, at.staff)?
+        .measure(at.measure)?
+        .time_signature()
+        .ok()?
+        .measure_length();
+    let onset = song.beat_onset(at).ok()??;
+    if onset >= length {
+        return None;
+    }
+    let fraction = (onset.numerator() as f64 * length.denominator() as f64)
+        / (onset.denominator() as f64 * length.numerator() as f64);
+    Some(place_of(fraction as f32))
+}
+
+fn sound_names(song: &Song, at: TrackIndex) -> Vec<String> {
+    song.sound_entries(at)
+        .iter()
+        .enumerate()
+        .map(|(index, entry)| {
+            let number = index.saturating_add(1);
+            if entry.name.trim().is_empty() {
+                format!("{number}. Sound {number}")
+            } else {
+                format!("{number}. {}", entry.name)
+            }
+        })
+        .collect()
+}
+
+/// Choose the sound directly at the beat where the score menu opened.
+pub(super) fn point_menu(
+    ui: &mut egui::Ui,
+    song: &Song,
+    at: BeatPosition,
+    keymap: &gscore_edit::Keymap,
+    choices: &mut Vec<MenuChoice>,
+) {
+    let Some(position) = beat_place(song, at) else {
+        ui.add_enabled(false, egui::Button::new("Add automation point"))
+            .on_disabled_hover_text("Choose a beat within the bar");
+        return;
+    };
+    let track = at.track;
+    let measure = at.measure;
+    if song
+        .sound_switches(track, measure)
+        .iter()
+        .any(|point| place_of(point.position) == position)
+    {
+        let key = super::toolbar::menu_shortcut(keymap, gscore_edit::ActionId::SoundAutomation);
+        if ui
+            .add(egui::Button::new("Edit sound automation…").shortcut_text(key))
+            .clicked()
+        {
+            choices.push(MenuChoice::EditAutomation(track));
+            ui.close();
+        }
+    } else if song.sound_count(track) < 2 {
+        ui.add_enabled(false, egui::Button::new("Add automation point"))
+            .on_disabled_hover_text("Add a second sound in the track panel first");
+    } else {
+        super::paged_menu::submenu(ui, "Add automation point", |ui| {
+            for (index, label) in sound_names(song, track).into_iter().enumerate() {
+                if ui.button(label).clicked() {
+                    choices.push(MenuChoice::SoundSwitch {
+                        track,
+                        measure,
+                        position,
+                        sound: index.saturating_add(1),
+                    });
+                    ui.close();
+                }
+            }
+        });
     }
 }
 

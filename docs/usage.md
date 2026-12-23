@@ -158,6 +158,12 @@ imported once.
 
 ## Sound
 
+To switch sounds during a song, give the track at least two sounds in the track
+panel. Right-click a beat in the score, choose **Add automation point**, then
+choose the sound to start there. This uses the clicked beat even inside a
+selection. If the beat already has a point, choose **Edit sound automation…**
+to open the track's list of changes.
+
 The built-in synthesizer plays on the default audio device. It needs a General MIDI
 SoundFont (`.sf2`; `.sf3` files are not supported) and finds one in this order: the
 `GSCORE_SOUNDFONT` variable, `~/.local/share/soundfonts/`, the SoundFont shipped next to

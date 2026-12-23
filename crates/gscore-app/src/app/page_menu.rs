@@ -17,6 +17,15 @@ use crate::state::{MeasureSelection, ViewState};
 pub(super) enum MenuChoice {
     /// An editor or palette action, as if its key was pressed.
     Action(ActionId),
+    /// A sound change at the right-clicked beat.
+    SoundSwitch {
+        track: TrackIndex,
+        measure: MeasureIndex,
+        position: u16,
+        sound: usize,
+    },
+    /// A point already exists at the clicked position.
+    EditAutomation(TrackIndex),
     /// A track or bar command, or a track window, like the track grid's menu (boxed: a
     /// grid action can carry a whole block).
     Grid(Box<GridAction>),
@@ -161,6 +170,22 @@ impl GuitarScoreApp {
                 MenuChoice::Action(action) => {
                     self.perform_action(gscore_edit::Action::Plain(action), ctx);
                 }
+                MenuChoice::SoundSwitch {
+                    track,
+                    measure,
+                    position,
+                    sound,
+                } => self.apply_command(
+                    Command::SetSoundSwitch {
+                        track,
+                        measure,
+                        position,
+                        sound,
+                        value: None,
+                    },
+                    false,
+                ),
+                MenuChoice::EditAutomation(track) => self.open_sound_automation(track.get()),
                 MenuChoice::Grid(action) => self.apply_grid_action(*action),
                 MenuChoice::Section { measure, fresh } => self.open_section_dialog(measure, fresh),
             }
@@ -172,6 +197,7 @@ impl GuitarScoreApp {
 pub(super) fn show(
     ui: &mut egui::Ui,
     target: &MenuTarget<'_>,
+    clicked: Option<(&gscore_model::Song, gscore_model::BeatPosition)>,
     keymap: &Keymap,
     view: &mut ViewState,
     choices: &mut Vec<MenuChoice>,
@@ -190,6 +216,10 @@ pub(super) fn show(
         menu.action(ui, action, None, true);
     }
     ui.separator();
+    if let Some((song, beat)) = clicked {
+        super::sound_automation::point_menu(ui, song, beat, keymap, menu.choices);
+        ui.separator();
+    }
     for (title, section) in [
         ("Note", Section::Note),
         ("Bar", Section::Bar),
