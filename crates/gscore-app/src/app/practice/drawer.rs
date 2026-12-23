@@ -50,7 +50,7 @@ pub(super) enum Item {
     Tuner,
     Settings,
     Save,
-    Print,
+    Pdf,
     ScreenOn,
     FullInterface,
     ByWidth,
@@ -90,7 +90,7 @@ const LAYOUT: &[&[(Item, usize)]] = &[
         (Item::Songs, 1),
         (Item::Settings, 1),
         (Item::Save, 1),
-        (Item::Print, 1),
+        (Item::Pdf, 1),
         (Item::FullInterface, 1),
     ],
     &[
@@ -177,7 +177,7 @@ impl GuitarScoreApp {
             | Item::Tuner
             | Item::Settings
             | Item::Save
-            | Item::Print
+            | Item::Pdf
             | Item::FullInterface
             | Item::ReturnOnStop
             | Item::DarkScore
@@ -349,10 +349,9 @@ impl GuitarScoreApp {
                     self.save_song(&ctx);
                 }
             }
-            Item::Print => {
+            Item::Pdf => {
                 let look = Tile::default();
-                if tile_button(ui, rect, Icon::Print, "Print (PDF)", "Print (PDF)", &look).clicked()
-                {
+                if tile_button(ui, rect, Icon::Pdf, "Save as PDF", "Save as PDF", &look).clicked() {
                     self.practice.drawer = false;
                     self.ask_export(crate::export::ExportFormat::Pdf, &ctx);
                 }

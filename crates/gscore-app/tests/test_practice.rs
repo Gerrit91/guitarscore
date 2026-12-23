@@ -65,7 +65,7 @@ fn the_player_and_everything_else_are_in_the_drawer() {
             "Count-in",
             "Metronome",
             "Faster",
-            "Print (PDF)",
+            "Save as PDF",
             "Full interface",
         ] {
             assert!(
@@ -271,7 +271,7 @@ fn the_player_sits_in_the_drawer_under_its_tiles_with_the_drawers_button() {
                 "nothing overlaps at {size:?}"
             );
             if open {
-                let tile = harness.get_by_label("Print (PDF)").rect();
+                let tile = harness.get_by_label("Save as PDF").rect();
                 assert!(play.top() > tile.bottom(), "play under the tiles");
                 harness.get_by_label("Fewer controls").click();
                 harness.run_steps(4);

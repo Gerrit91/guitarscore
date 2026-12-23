@@ -398,14 +398,16 @@ someone a song to practice first, mute the Audio and Video rows before you save 
 with the score alone and the Video window hidden, and follows the video once they show the
 window or turn on its sound.
 
-File › Print… prints the tracks shown, on the song's pages (Settings › Page layout), like the
-PDF export. On Linux and macOS a window shows a preview and asks for the printer (the last
-one is remembered), the copies, the pages, portrait or landscape (for this print only: the score is
-laid out again on the turned paper), how many pages go on a sheet (1, 2 or 4) and the sides. The score is printed in its exact size on its own paper; "Shrink to fit the paper"
-prints on the paper the printer is set to and makes larger pages smaller. The printers are
-those of CUPS (`lpstat -e` lists them). On Windows the PDF opens in the default PDF viewer, to
-print from there; in the browser the browser's own print dialog opens, and on a phone or
-tablet the share sheet, where Print is one of the choices.
+File › Print… (or the printer in the toolbar) prints the tracks shown, on the song's pages
+(Settings › Page layout), like the PDF export. On Linux and macOS a window shows a preview
+and asks for the printer (the last one is remembered), the copies, the pages, portrait or
+landscape (for this print only: the score is laid out again on the turned paper), how many
+pages go on a sheet (1, 2 or 4) and the sides. The score is printed in its exact size on its
+own paper; "Shrink to fit the paper" prints on the paper the printer is set to and makes
+larger pages smaller. The printers are those of CUPS (`lpstat -e` lists them). On Windows the
+PDF opens in the default PDF viewer, to print from there; in the browser the browser's own
+print dialog opens, and on a phone or tablet the share sheet, where Print is one of the
+choices.
 
 File › Export › Audio renders the song with the chosen SoundFont as WAV (16-bit stereo,
 44.1 kHz), FLAC (lossless, 24-bit), MP3, Ogg Vorbis or M4A (AAC; the lossy formats at

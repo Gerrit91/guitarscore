@@ -386,7 +386,7 @@ impl GuitarScoreApp {
         });
     }
 
-    /// Open, save, undo and redo.
+    /// Open, save, print, undo and redo.
     fn file_and_edit(&mut self, ui: &mut egui::Ui) {
         style::toolbar_group(ui, |ui| {
             if icons::toolbar_button(ui, Icon::NewSong, "New song", "New song").clicked() {
@@ -398,6 +398,20 @@ impl GuitarScoreApp {
             let tip = format!("Save{}", self.key_hint(ActionId::Save));
             if icons::toolbar_button(ui, Icon::Save, "Save", &tip).clicked() {
                 self.request(Request::Save, ui.ctx());
+            }
+            let tip = format!(
+                "{}{}",
+                ActionId::Print.label(),
+                self.key_hint(ActionId::Print)
+            );
+            let print = ui
+                .add_enabled_ui(self.document().is_some(), |ui| {
+                    icons::toolbar_button(ui, Icon::Print, "Print", &tip)
+                })
+                .inner
+                .on_disabled_hover_text(&tip);
+            if print.clicked() {
+                self.print_active(ui.ctx());
             }
         });
         let (can_undo, can_redo) = self.document().map_or((false, false), |d| {

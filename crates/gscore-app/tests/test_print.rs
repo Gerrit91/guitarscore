@@ -320,6 +320,22 @@ fn the_page_layout_settings_open_from_the_print_window_and_its_preview_follows()
 }
 
 #[test]
+fn the_toolbar_button_opens_the_print_window() {
+    let kept = Arc::new(Kept {
+        printers: two_printers(),
+        ..Kept::default()
+    });
+    let mut harness = app(&kept, false);
+    let save = harness.get_by_label("Save").rect();
+    let print = harness.get_by_label("Print").rect();
+    assert!(print.left() >= save.right(), "right of Save");
+    assert!((print.center().y - save.center().y).abs() < 1.0);
+    harness.get_by_label("Print").click();
+    settle(&mut harness);
+    harness.get_by_label("Print preview: Page 1 of 1");
+}
+
+#[test]
 fn the_print_window_matches_its_snapshot() {
     let _gpu = common::lock_gpu();
     let kept = Arc::new(Kept {

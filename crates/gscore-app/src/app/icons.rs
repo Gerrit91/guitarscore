@@ -45,6 +45,8 @@ pub(crate) enum Icon {
     Save,
     /// Print (a printer with a sheet coming out).
     Print,
+    /// Save as PDF (a page over the letters PDF).
+    Pdf,
     /// A new song (a page with a plus).
     NewSong,
     /// Restore a default (a counter-clockwise arrow).
@@ -780,45 +782,70 @@ pub(crate) fn paint(painter: &Painter, rect: Rect, color: Color32, icon: Icon) {
             painter.rect_filled(label, 0.5, color);
         }
         Icon::Print => {
-            // A printer: a sheet standing in its top slot, the body with its controls,
-            // and the printed sheet coming out at the front.
-            let sheet = Rect::from_center_size(
-                pos2(center.x, center.y - size * 0.24),
-                vec2(size * 0.48, size * 0.36),
-            );
-            painter.rect_stroke(sheet, 1.0, stroke, egui::StrokeKind::Inside);
-            let body = Rect::from_min_max(
-                pos2(center.x - size * 0.44, center.y - size * 0.1),
-                pos2(center.x + size * 0.44, center.y + size * 0.24),
-            );
-            painter.rect_stroke(body, 2.0, stroke, egui::StrokeKind::Inside);
-            painter.circle_filled(
-                pos2(body.right() - size * 0.12, body.top() + size * 0.1),
-                size * 0.045,
-                color,
-            );
-            painter.line_segment(
-                [
-                    pos2(body.left() + size * 0.1, body.top() + size * 0.1),
-                    pos2(body.left() + size * 0.34, body.top() + size * 0.1),
+            // A printer: a sheet standing in its slot, the body, and the printed sheet in
+            // front of it. The lines stand on whole pixels, so they stay apart in a toolbar.
+            let at = |x: f32, y: f32| {
+                pos2(
+                    painter.round_to_pixel_center(center.x + size * x),
+                    painter.round_to_pixel_center(center.y + size * y),
+                )
+            };
+            let line = |points: Vec<Pos2>| painter.add(Shape::line(points, stroke));
+            line(vec![
+                at(-0.26, -0.16),
+                at(-0.26, -0.46),
+                at(0.26, -0.46),
+                at(0.26, -0.16),
+            ]);
+            line(vec![
+                at(-0.26, 0.24),
+                at(-0.46, 0.24),
+                at(-0.46, -0.16),
+                at(0.46, -0.16),
+                at(0.46, 0.24),
+                at(0.26, 0.24),
+            ]);
+            painter.add(Shape::closed_line(
+                vec![
+                    at(-0.26, 0.08),
+                    at(0.26, 0.08),
+                    at(0.26, 0.46),
+                    at(-0.26, 0.46),
                 ],
                 stroke,
+            ));
+        }
+        Icon::Pdf => {
+            // A page with a folded corner, open at its foot, where its kind is written.
+            let page = Rect::from_center_size(center, vec2(size * 0.8, size)).shrink(0.75);
+            let fold = size * 0.28;
+            let foot = page.top() + size * 0.46;
+            let corner = pos2(page.right() - fold, page.top());
+            let below = pos2(page.right(), page.top() + fold);
+            painter.add(Shape::line(
+                vec![
+                    pos2(page.left(), foot),
+                    page.left_top(),
+                    corner,
+                    below,
+                    pos2(page.right(), foot),
+                ],
+                stroke,
+            ));
+            painter.add(Shape::line(
+                vec![corner, pos2(corner.x, below.y), below],
+                stroke,
+            ));
+            painter.text(
+                pos2(center.x, page.bottom() - size * 0.14),
+                egui::Align2::CENTER_CENTER,
+                "PDF",
+                egui::FontId::new(
+                    size * 0.46,
+                    egui::FontFamily::Name(crate::fonts::BOLD.into()),
+                ),
+                color,
             );
-            let printed = Rect::from_min_max(
-                pos2(center.x - size * 0.26, body.bottom() - size * 0.02),
-                pos2(center.x + size * 0.26, center.y + size * 0.42),
-            );
-            painter.rect_stroke(printed, 1.0, stroke, egui::StrokeKind::Inside);
-            for share in [0.36_f32, 0.64] {
-                let y = printed.top() + printed.height() * share;
-                painter.line_segment(
-                    [
-                        pos2(printed.left() + size * 0.08, y),
-                        pos2(printed.right() - size * 0.08, y),
-                    ],
-                    stroke,
-                );
-            }
         }
         Icon::NewSong => {
             // A page with a folded corner and a plus on it.

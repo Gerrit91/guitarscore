@@ -12068,3 +12068,5 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
   names them, but no build compiles them.
 - Everything goes through `PrintSystem`; the tests
   put a stand-in there and never reach a real printer.
+- The toolbar has a Print button right of Save. The practice view's tile saves a PDF and does
+  not print, so it is now "Save as PDF" with an icon that says so.
