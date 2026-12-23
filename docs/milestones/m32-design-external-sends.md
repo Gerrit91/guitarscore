@@ -1,7 +1,7 @@
 # External sends (M32): design note
 
-Status: approved by the maintainer, 2026-12-23. Steps 1 (without a real interface yet) and
-2 of the order of work are built.
+Status: approved by the maintainer, 2026-12-23. Steps 1 to 5 of the order of work are
+built.
 
 ## Decisions (maintainer, 2026-12-23)
 
@@ -13,6 +13,9 @@ Status: approved by the maintainer, 2026-12-23. Steps 1 (without a real interfac
 - With External chosen, the internal buses get what they get from a chain without a Send
   block: the track's own levels, taken at the chain's end, so they hear the pedal.
 - **One Send block** per chain, as before.
+
+- **Delay** (2026-12-24): one knob in milliseconds, 0 at first, which **Measure** fills in.
+  It is measured when asked, never at each start, and stays correctable by hand.
 
 ## What is there
 
@@ -67,7 +70,13 @@ output.
    did not move by a frame while the streams ran, but was 1024 frames at six starts and
    1280 at four. The timestamps scattered over 959 frames and cannot correct that. So on
    Linux it has to be measured at each start; a real interface has to confirm it.
-2. **Are the extra outputs visible?** On Linux the channel count follows the interface's
+   *Real USB interface (2026-12-23, through its own mix):* the same at 20 starts, so it is
+   measured once. All loops of one player share one alignment, so the delay measured on one
+   holds for the others.
+2. **Do channel numbers mean sockets?** Not by themselves on Linux: the server matches
+   channels by name, and mixed a send into the main outputs. `interface::stream_width` asks
+   for a stream whose channels are numbered as Pro Audio's are.
+   **Are the extra outputs visible?** On Linux the channel count follows the interface's
    sound server profile ("Pro Audio" shows all). On Windows some drivers offer pairs of
    outputs as separate devices, which counts as two outputs here; ASIO would be needed
    and is not planned.

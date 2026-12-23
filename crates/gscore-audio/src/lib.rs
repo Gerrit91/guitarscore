@@ -25,6 +25,9 @@ mod instruments;
 #[cfg(not(target_arch = "wasm32"))]
 mod interface;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod loop_board;
+mod loop_click;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod loop_probe;
 pub use instruments::{Instrument, InstrumentEvent, InstrumentNote, InstrumentSource, Player};
 #[cfg(not(target_arch = "wasm32"))]

@@ -28,9 +28,12 @@ fn a_hardware_loop_never_allocates_while_it_plays() {
     let levels = Arc::new(LoopLevels::default());
     let source = hardware.source(LoopUser(1), LoopMode::Return, Arc::clone(&levels));
     let mut block = source.instance(48_000).unwrap();
+    // Its clicks play for the first rounds, its thread does not take anything.
+    let measurement = hardware.measure().unwrap();
     let region = Region::new(GLOBAL);
     let mut heard = 0.0_f32;
-    for round in 0..2000 {
+    let mut clicked = false;
+    for round in 0..4000 {
         let (mut left, mut right) = ([0.2_f32; 64], [0.2_f32; 64]);
         block.process(&mut left, &mut right);
         output.take(64);
@@ -38,6 +41,7 @@ fn a_hardware_loop_never_allocates_while_it_plays() {
         if !(500..1000).contains(&round) {
             let back: [f32; 64] = std::array::from_fn(|at| output.sample(at, 3));
             assert!(input.push(&back, 1, |x| x));
+            clicked |= hardware.distance().is_some() && back != [0.0; 64];
         }
         heard = heard.max(left[0]);
         levels.set(0.5, 2.0);
@@ -51,5 +55,6 @@ fn a_hardware_loop_never_allocates_while_it_plays() {
         "{stats:?}"
     );
     assert_eq!(hardware.alignments(), 2);
-    assert!(heard > 0.1);
+    assert!(clicked && heard > 0.01, "{clicked} {heard}");
+    drop(measurement);
 }

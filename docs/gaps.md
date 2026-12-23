@@ -7,9 +7,14 @@ in `docs/milestones/README.md`.
 
 ## Sound and playback
 
-**External sends (M32, 2026-12-23).** The Send block has its External tab and saves it, but
-no sound leaves the interface yet: the block passes it unchanged and says so. The loop's delay changes with each
-start of the streams on a virtual Linux interface; no real interface was measured yet.
+**External sends (M32, 2026-12-24).** The Send block's External tab plays through a
+hardware effect, tested on virtual interfaces only: no pedal, no Windows, no macOS yet.
+The live monitor and exports pass the sound without the effect. Four loops at most, in
+tracks' own chains (not drum parts, not the master). The delay is kept per loop, not per
+buffer size; where a system's delay changes from start to start (seen on virtual
+interfaces, up to 9 ms) the return is off by that much until it is measured again. The
+app makes up for 340 ms at 48 kHz and 170 ms at 96 kHz. On Linux an interface with more
+than two outputs needs its Pro Audio profile (or a four channel one).
 
 **Live input (M28, 2026-12-22).** The desktop tuner opens the selected input automatically
 and can play it through a monitored track. The maintainer reported good results

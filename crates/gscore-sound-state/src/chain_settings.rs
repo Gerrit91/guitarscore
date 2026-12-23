@@ -862,7 +862,7 @@ impl BlockSetting {
             bypass: self.bypass,
             sends: self.sends,
             impulse: ImpulseKnobs {
-                mix: self.mix,
+                mix: self.external_mix().unwrap_or(self.mix),
                 gain_db: self.gain_db,
                 low_cut: self.low_cut,
                 high_cut: self.high_cut,
@@ -971,6 +971,8 @@ impl BlockSetting {
     pub fn same_structure(&self, other: &BlockSetting) -> bool {
         self.choice == other.choice
             && self.is_external() == other.is_external()
+            // A hardware effect sent to only is another block than one that comes back.
+            && (!self.is_external() || self.external_returns() == other.external_returns())
             && (!self.choice.uses_file() || self.file == other.file)
             // Another built-in cab is another response.
             && (self.choice != BlockChoice::Cabinet
@@ -982,6 +984,22 @@ impl BlockSetting {
                     (Some(a), Some(b)) => a.same_plugin(b),
                     (a, b) => a.is_none() && b.is_none(),
                 })
+    }
+
+    /// Whether an external Send goes on with what comes back.
+    fn external_returns(&self) -> bool {
+        self.external
+            .as_ref()
+            .is_some_and(|send| send.mode != ExternalMode::SendOnly)
+    }
+
+    /// How much of the return an external Send blends in; `None` for any other block.
+    fn external_mix(&self) -> Option<f32> {
+        let send = self.external.as_ref().filter(|_| self.is_external())?;
+        Some(match send.mode {
+            ExternalMode::Parallel => send.mix,
+            ExternalMode::Insert | ExternalMode::SendOnly => 1.0,
+        })
     }
 
     /// Whether it is a Send to a hardware effect rather than to the mixer's buses.

@@ -714,6 +714,9 @@ impl GuitarScoreApp {
         app.playback.set_sample_rate(app.settings.sample_rate);
         app.playback
             .set_output_device(app.settings.output_device.clone());
+        #[cfg(not(target_arch = "wasm32"))]
+        app.playback
+            .set_hardware_loops(&app.settings.hardware_loops);
         app.playback.store_string_sounds(app.settings.string_sounds);
         app.playback
             .store_string_chains(app.settings.string_chains.clone());

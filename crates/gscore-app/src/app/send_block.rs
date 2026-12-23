@@ -7,7 +7,7 @@ use super::amp_knobs::send_knobs;
 use super::string_sound::round_knob;
 use super::tiles;
 use crate::chain_settings::{BlockSetting, ExternalMode, ExternalSend};
-use crate::hardware_loops::LoopChannelSettings;
+use crate::hardware_loops::{LoopChannelSettings, LoopState, LoopView, MAX_DELAY_MS};
 
 /// The interface playback uses, as far as it is known.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -107,6 +107,25 @@ impl InterfaceScan {
 }
 
 impl super::GuitarScoreApp {
+    /// Takes a finished measurement's delay into this computer's settings.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn poll_loop_delay(&mut self, ctx: &egui::Context) {
+        match self.playback.poll_loop_delay() {
+            Some((id, Ok((ms, rate)))) => {
+                let entry = self.settings.hardware_loops.entry(id).or_default();
+                entry.delay_ms = ms.clamp(0.0, MAX_DELAY_MS);
+                entry.delay_rate = Some(rate);
+                self.playback
+                    .set_hardware_loops(&self.settings.hardware_loops);
+            }
+            Some((id, Err(reason))) => self.playback.loop_failed(id, reason),
+            None => {}
+        }
+        if self.playback.is_measuring_loop() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(50));
+        }
+    }
+
     /// Shows the open Sound chain window an interface that is not there (tests).
     #[doc(hidden)]
     pub fn pretend_interface(&mut self, view: InterfaceView) {
@@ -125,6 +144,9 @@ pub(super) struct SendContext<'a> {
     pub(super) interface: &'a InterfaceView,
     /// The loop's channels on this computer.
     pub(super) channels: Option<&'a LoopChannelSettings>,
+    pub(super) view: &'a LoopView,
+    /// The name of the track that has the loop's channels, if another one does.
+    pub(super) taken_by: &'a str,
 }
 
 /// What the user did.
@@ -135,6 +157,8 @@ pub(super) struct SendEdit {
     /// Other channels for the loop with this id: a setting of this computer.
     pub(super) channels: Option<(String, LoopChannelSettings)>,
     pub(super) search: bool,
+    /// Measure the delay of the loop with this id.
+    pub(super) measure: Option<String>,
 }
 
 const TABS: [(&str, &str, &str); 2] = [
@@ -197,11 +221,6 @@ fn external_side(
     context: SendContext<'_>,
     edit: &mut SendEdit,
 ) {
-    ui.label(
-        RichText::new("Not active yet: the sound passes unchanged. The settings are saved.")
-            .color(ui.visuals().warn_fg_color),
-    );
-    ui.add_space(6.0);
     let tips = [
         "A copy goes out. The chain goes on with the sound itself",
         "The sound goes out, and the chain goes on with what comes back",
@@ -226,9 +245,13 @@ fn external_side(
     ui.add_space(8.0);
     let returns = send.mode != ExternalMode::SendOnly;
     channels(ui, &send.id, returns, context, edit);
+    state(ui, context);
     ui.add_space(8.0);
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 28.0;
+        if returns {
+            delay(ui, &send.id, context, edit);
+        }
         let range = crate::chain_settings::EXTERNAL_LEVEL_DB;
         edit.changed |= round_knob(
             ui,
@@ -273,6 +296,102 @@ fn external_side(
             }
         }
     });
+    if !(returns && delay_note(ui, context)) {
+        ui.label(RichText::new("An export plays without the effect.").weak());
+    }
+}
+
+/// Why the effect is not heard, if it is not.
+fn state(ui: &mut egui::Ui, context: SendContext<'_>) {
+    let passes = "The sound passes unchanged.";
+    let text = if cfg!(target_arch = "wasm32") {
+        format!("A hardware effect needs the desktop app. {passes}")
+    } else {
+        match &context.view.state {
+            LoopState::Running => return,
+            LoopState::Waiting => "The effect is heard from the next playback on.".to_owned(),
+            LoopState::Incomplete => format!("Choose the effect's channels. {passes}"),
+            LoopState::Taken(_) => {
+                let track = context.taken_by;
+                format!("The track “{track}” uses these channels. {passes}")
+            }
+            LoopState::Full(most) => format!("{most} effects play already. {passes}"),
+            LoopState::NothingBack => format!("Nothing comes back from the input. {passes}"),
+            LoopState::Problem(reason) => format!("{reason} {passes}"),
+        }
+    };
+    ui.add_space(6.0);
+    let text = RichText::new(text);
+    ui.label(if context.view.state == LoopState::Waiting {
+        text.weak()
+    } else {
+        text.color(ui.visuals().warn_fg_color)
+    });
+}
+
+/// The Delay knob, and the button that measures it.
+fn delay(ui: &mut egui::Ui, id: &str, context: SendContext<'_>, edit: &mut SendEdit) {
+    let mut chosen = context.channels.cloned().unwrap_or_default();
+    if round_knob(
+        ui,
+        &mut chosen.delay_ms,
+        (0.0, MAX_DELAY_MS),
+        "Delay",
+        " ms",
+        0.0,
+        false,
+        "How long the sound takes through the effect and back. The other tracks wait for it. \
+         Kept on this computer.",
+    )
+    .changed
+    {
+        chosen.delay_rate = context.view.rate;
+        edit.channels = Some((id.to_owned(), chosen.clone()));
+    }
+    let ready = !chosen.send.is_empty() && !chosen.back.is_empty() && !context.view.measuring;
+    let text = if context.view.measuring {
+        "Measuring…"
+    } else {
+        "Measure"
+    };
+    if ui
+        .add_enabled(ready, egui::Button::new(text))
+        .on_hover_text(
+            "Stops playback, sends three quiet clicks through the effect and sets the delay",
+        )
+        .on_disabled_hover_text(if context.view.measuring {
+            "Listening for the clicks"
+        } else {
+            "Choose the output and the input first"
+        })
+        .clicked()
+    {
+        edit.measure = Some(id.to_owned());
+    }
+}
+
+/// What is wrong with the delay, if anything is; whether something was said.
+fn delay_note(ui: &mut egui::Ui, context: SendContext<'_>) -> bool {
+    let chosen = context.channels.cloned().unwrap_or_default();
+    let khz = |rate: u32| f64::from(rate) / 1000.0;
+    let text = if let Some(reason) = &context.view.failed {
+        reason.clone()
+    } else if context.view.measuring || chosen.send.is_empty() || chosen.back.is_empty() {
+        return false;
+    } else if chosen.delay_ms <= 0.0 {
+        "Not compensated: the effect is heard late. Press Measure.".to_owned()
+    } else {
+        match (chosen.delay_rate, context.view.rate) {
+            (Some(then), Some(now)) if then != now => format!(
+                "The delay was set at {} kHz, the interface runs at {} kHz. Measure again.",
+                khz(then),
+                khz(now)
+            ),
+            _ => return false,
+        }
+    };
+    ui.label(RichText::new(text).color(ui.visuals().warn_fg_color));
+    true
 }
 
 /// The interface and the two channel lists.
@@ -334,7 +453,10 @@ fn channels(
     .response
     .on_hover_text("The channels are kept on this computer, not in the song");
     if picked {
+        // Another interface has another delay.
         if elsewhere {
+            chosen.delay_ms = 0.0;
+            chosen.delay_rate = None;
             // Only what was picked here holds here.
             let before = context.channels.cloned().unwrap_or_default();
             if chosen.send == before.send {

@@ -12178,3 +12178,23 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
   measurement can last on a real interface, but not on every system.
 - Not measured: the way through the converters and a cable (the click came back too faint),
   other buffer sizes and sample rates, a reconnected interface, Windows and macOS.
+
+## 2026-12-24 — External sends play (M32)
+
+- `gscore_audio::loop_board`: a player started with a board opens the interface's input as
+  well and small buffers for both streams. Four loops and one for measuring; their channels
+  and delay change while it plays. The app starts a player so only when the song has an
+  External Send with channels on the chosen interface.
+- `playback/loops.rs` gives the loops out in track order; channels have one user, the next
+  track is told who. A bypassed block leaves its loop free.
+- **Measure** plays three clicks at -20 dBFS through a loop no chain uses and sets the Delay
+  knob. The knob is the interface's delay; the loop's own margin (40 ms) is added unseen.
+- The mixer and a block's dry sound now wait up to 16384 frames (8192 before).
+- Two faults only real streams showed (private PipeWire server, `--example hardware_loop`):
+  a send on output 3 of a numbered (Pro Audio) interface played on output 1, as the server
+  matches channels by name; and a debug build overflowed the player thread's stack at every
+  start on PulseAudio, as the 185 KB engine was moved by value (now boxed).
+- Checked there with 4 and 8 outputs: the send reaches only its output, and after measuring
+  the return and the dry track start on the same frame.
+- The channel numbers `audio-loop` printed for inputs from 3 on were wrong before this, not
+  the delays.

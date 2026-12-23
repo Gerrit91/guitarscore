@@ -289,8 +289,20 @@ on the same track share a signal.
 The block's **External** tab is for a hardware effect on an audio interface with more than
 two outputs: **Send only**, **Insert** (the chain goes on with what comes back) or
 **Parallel** (a mix of both), the channels and the levels. The tab you choose is the one
-that runs. It is being built: the settings are saved, but no sound leaves the interface yet.
-The channels are kept on this computer, not in the song.
+that runs. The channels are kept on this computer, not in the song, and outputs 1 and 2 are
+never offered, as they play the main mix.
+
+1. Choose the interface under Settings › Audio I/O. On Linux, choose its **Pro Audio**
+   profile in the system's sound settings if it shows only two outputs.
+2. Connect the pedal: an output from 3 on to its input, its output to an input of the
+   interface. Turn direct monitoring off for that input, or it can feed back.
+3. Choose both channels in the block. If the song is playing, it stops once.
+4. Press **Measure**. Three quiet clicks go through the pedal and set **Delay**, the time
+   the sound takes out and back. The other tracks wait for it, so all stay together. You can
+   also turn Delay by hand; at 0 ms the effect is heard late.
+
+If the effect cannot play, the tab says why and the sound passes unchanged. One track at a
+time can use a pair of channels. An export and the live monitor play without the effect.
 
 ### Plugins (desktop)
 

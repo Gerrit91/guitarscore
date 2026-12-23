@@ -172,7 +172,7 @@ pub struct SynthEngine {
     /// Keeps the finished mix below full scale (instead of the device clipping it).
     limiter: Limiter,
     /// The end of a hardware loop this engine's output stream feeds (M32).
-    loop_output: Option<LoopOutput>,
+    loop_outputs: Vec<LoopOutput>,
     /// The sequence the synthesizer's drum channels were set for (by address).
     drums_for: usize,
     /// One block of samples per side, rendered before interleaving.
@@ -218,7 +218,7 @@ impl SynthEngine {
             tracks_silent: false,
             mixer: Mixer::new(sample_rate),
             limiter: Limiter::new(sample_rate),
-            loop_output: None,
+            loop_outputs: Vec::new(),
             drums_for: 0,
             left: [0.0; BLOCK],
             right: [0.0; BLOCK],
@@ -331,7 +331,7 @@ impl SynthEngine {
         for frames in output.chunks_mut(BLOCK.saturating_mul(channels)) {
             let count = frames.len() / channels;
             self.render_block(count);
-            if let Some(output) = &mut self.loop_output {
+            for output in &mut self.loop_outputs {
                 output.take(count);
             }
             for (index, frame) in frames.chunks_mut(channels).enumerate() {
@@ -353,8 +353,9 @@ impl SynthEngine {
                         *first = convert(l);
                         *second = convert(r);
                         for (channel, sample) in (3..).zip(rest) {
-                            let sent = self.loop_output.as_ref();
-                            *sample = convert(sent.map_or(0.0, |o| o.sample(index, channel)));
+                            let sent = self.loop_outputs.iter();
+                            let sent: f32 = sent.map(|o| o.sample(index, channel)).sum();
+                            *sample = convert(sent.clamp(-1.0, 1.0));
                         }
                     }
                     [] => {}
@@ -363,11 +364,11 @@ impl SynthEngine {
         }
     }
 
-    /// Feeds the hardware loop `output` from now on (`None`: none): only
-    /// [`Self::render_interleaved`] has the channels for it. Returns the one it replaces, to
-    /// be freed elsewhere when this runs in an audio callback.
-    pub fn set_loop_output(&mut self, output: Option<LoopOutput>) -> Option<LoopOutput> {
-        std::mem::replace(&mut self.loop_output, output)
+    /// Feeds the hardware loops `outputs` from now on: only [`Self::render_interleaved`] has
+    /// the channels for them. Returns those they replace, to be freed elsewhere when this
+    /// runs in an audio callback.
+    pub fn set_loop_outputs(&mut self, outputs: Vec<LoopOutput>) -> Vec<LoopOutput> {
+        std::mem::replace(&mut self.loop_outputs, outputs)
     }
 
     /// Makes the modelled strings of `kind` sound as `model` (heard at once).

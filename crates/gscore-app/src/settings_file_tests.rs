@@ -47,6 +47,8 @@ fn every_setting_can_be_written_as_toml_and_read_back() {
                 device: Some("alsa:sysdefault".into()),
                 send: vec![3, 4],
                 back: vec![2],
+                delay_ms: 70.5,
+                delay_rate: Some(48_000),
             },
         )]
         .into(),

@@ -31,7 +31,7 @@ mod recording_store;
 mod rse_sound;
 pub use app::InterfaceView;
 pub use audio_input::AudioInputSettings;
-pub use hardware_loops::{HardwareLoops, LoopChannelSettings};
+pub use hardware_loops::{HardwareLoops, LoopChannelSettings, LoopState, LoopView};
 mod settings;
 mod settings_file;
 #[cfg(target_arch = "wasm32")]

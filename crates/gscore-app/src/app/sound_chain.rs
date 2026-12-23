@@ -195,6 +195,8 @@ struct Actions {
     rebuild: bool,
     /// Other interface channels for a Send's hardware loop.
     loop_channels: Option<(String, crate::LoopChannelSettings)>,
+    /// Measure the delay of this loop.
+    measure_loop: Option<String>,
     /// Read the interface's channels again.
     search_interface: bool,
     /// What plays the track was chosen in the first box.
@@ -295,6 +297,8 @@ pub(super) struct Edited {
     pub(super) rebuild: bool,
     /// Other interface channels for a Send's hardware loop: a setting, not an edit.
     pub(super) loop_channels: Option<(String, crate::LoopChannelSettings)>,
+    /// Measure the delay of this loop.
+    pub(super) measure_loop: Option<String>,
     /// Read the interface's channels again.
     pub(super) search_interface: bool,
 }
@@ -2402,6 +2406,7 @@ pub(super) fn editor(
     let mut changed = false;
     let mut rebuild = false;
     let mut loop_channels = None;
+    let mut measure_loop = None;
     let mut search_interface = false;
     if block.choice == BlockChoice::Empty {
         ui.label(
@@ -2429,6 +2434,7 @@ pub(super) fn editor(
         let moved = if block.choice == BlockChoice::Sends {
             let edit = super::send_block::show(ui, &mut edited, send);
             loop_channels = edit.channels;
+            measure_loop = edit.measure;
             search_interface = edit.search;
             KnobChanges {
                 changed: edit.changed,
@@ -2454,6 +2460,7 @@ pub(super) fn editor(
         load,
         rebuild,
         loop_channels,
+        measure_loop,
         search_interface,
     }
 }
@@ -3188,6 +3195,8 @@ impl GuitarScoreApp {
 
     /// The Sound chain window, while it is open.
     pub(super) fn show_sound_chain(&mut self, ctx: &egui::Context) {
+        #[cfg(not(target_arch = "wasm32"))]
+        self.poll_loop_delay(ctx);
         let Some(mut window) = self.sound_chain.take() else {
             self.stop_comparing();
             if let Some(meters) = self.playback.meters() {
@@ -3412,7 +3421,11 @@ impl GuitarScoreApp {
             .checked_sub(1)
             .and_then(|place| tone.chain.blocks.get(place).cloned())
             .filter(BlockSetting::is_external)
-            .and_then(|block| block.external.map(|send| send.id));
+            .and_then(|block| block.external)
+            .map(|send| {
+                let returns = send.mode != crate::chain_settings::ExternalMode::SendOnly;
+                (send.id, returns)
+            });
         let interface = match loop_id {
             Some(_) => window
                 .interface
@@ -3420,7 +3433,19 @@ impl GuitarScoreApp {
                 .clone(),
             None => super::send_block::InterfaceView::default(),
         };
-        let loop_channels = loop_id.and_then(|id| self.settings.hardware_loops.get(&id).cloned());
+        #[cfg(not(target_arch = "wasm32"))]
+        let loop_view = loop_id
+            .as_ref()
+            .map(|(id, returns)| self.playback.loop_view(id, *returns))
+            .unwrap_or_default();
+        #[cfg(target_arch = "wasm32")]
+        let loop_view = crate::LoopView::default();
+        let taken_by = match loop_view.state {
+            crate::LoopState::Taken(track) => self.track_name(track),
+            _ => String::new(),
+        };
+        let loop_channels =
+            loop_id.and_then(|(id, _)| self.settings.hardware_loops.get(&id).cloned());
         let track_sends = self
             .tabs
             .get(self.active)
@@ -3980,6 +4005,8 @@ impl GuitarScoreApp {
                                                         track: track_sends,
                                                         interface: &interface,
                                                         channels: loop_channels.as_ref(),
+                                                        view: &loop_view,
+                                                        taken_by: &taken_by,
                                                     },
                                                 );
                                                 if let Some(changed) = edited.chain {
@@ -3987,6 +4014,7 @@ impl GuitarScoreApp {
                                                 }
                                                 actions.rebuild |= edited.rebuild;
                                                 actions.loop_channels = edited.loop_channels;
+                                                actions.measure_loop = edited.measure_loop;
                                                 actions.search_interface = edited.search_interface;
                                                 if edited.load {
                                                     actions.load = Some(place);
@@ -4157,6 +4185,15 @@ impl GuitarScoreApp {
             });
         if let Some((id, channels)) = actions.loop_channels.take() {
             self.settings.hardware_loops.insert(id, channels);
+            #[cfg(not(target_arch = "wasm32"))]
+            self.playback
+                .set_hardware_loops(&self.settings.hardware_loops);
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(id) = actions.measure_loop.take()
+            && let Err(reason) = self.playback.measure_loop(&id)
+        {
+            self.playback.loop_failed(id, reason);
         }
         if actions.search_interface {
             window.interface.search(ctx);

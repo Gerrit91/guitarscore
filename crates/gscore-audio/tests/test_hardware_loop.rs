@@ -77,7 +77,7 @@ impl Rig {
         let mut engine = SynthEngine::new(&bank, RATE).unwrap();
         engine.load(Arc::new(Sequence::new(&song, None).unwrap()));
         let (hardware, output, input) = HardwareLoop::new(RATE, route, MARGIN);
-        assert!(engine.set_loop_output(Some(output)).is_none());
+        assert!(engine.set_loop_outputs(vec![output]).is_empty());
         Rig {
             engine,
             hardware,
@@ -440,4 +440,123 @@ fn broken_samples_and_buffers_go_nowhere() {
     assert_eq!(left, [0.0; 64]);
     output.take(64);
     assert_eq!(output.sample(0, 3), 0.5, "left dropped, right clipped to 1");
+}
+
+/// Polls a measurement while the interface runs.
+fn measured(rig: &mut Rig) -> Result<gscore_audio::hardware_loop::MeasuredDelay, String> {
+    let mut running = rig.hardware.measure().unwrap();
+    assert!(rig.hardware.measure().is_none(), "one at a time");
+    for _ in 0..1000 {
+        rig.callback();
+        if let Some(found) = running.poll() {
+            return found;
+        }
+    }
+    Err("the measurement never ends".to_owned())
+}
+
+#[test]
+fn a_measured_delay_puts_the_return_in_step() {
+    let mut rig = Rig::new(MONO);
+    let found = measured(&mut rig).unwrap();
+    // The cable, and at most one callback of each direction.
+    assert!(
+        (CABLE as u32..CABLE as u32 + 700).contains(&found.frames),
+        "{found:?}"
+    );
+    assert!(
+        (found.gain_db - 20.0 * GAIN.log10()).abs() < 0.2,
+        "{found:?}"
+    );
+    assert_eq!(
+        peak(&rig.out[0]).max(peak(&rig.out[1])),
+        0.0,
+        "only the send clicks"
+    );
+    rig.hardware.set_interface_delay(found.frames);
+    let by_ear = {
+        let mut other = Rig::new(MONO);
+        other.calibrate() as u32
+    };
+    assert!(
+        by_ear.abs_diff(found.frames + MARGIN) <= 511,
+        "{by_ear} {found:?}"
+    );
+    // What was measured is where this loop's return really is.
+    rig.rest();
+    rig.install(LoopMode::Return, 1.0);
+    rig.rehearse();
+    let delay = onset(&rig.out[1]) - onset(&rig.out[2]);
+    assert!(
+        (delay as i64 - i64::from(found.frames + MARGIN)).abs() <= 2,
+        "{delay} {found:?}"
+    );
+}
+
+#[test]
+fn a_measurement_without_a_cable_says_so_and_ends_the_clicks() {
+    let mut rig = Rig::new(MONO);
+    rig.plugged = false;
+    assert!(measured(&mut rig).unwrap_err().contains("Nothing arrives"));
+    rig.plugged = true;
+    rig.route.send = LoopChannels::Stereo(3, 4);
+    // The input runs, but brings something else.
+    rig.hardware.set_route(Some(LoopRoute {
+        send: LoopChannels::Mono(4),
+        back: Some(LoopChannels::Mono(1)),
+    }));
+    assert!(
+        measured(&mut rig)
+            .unwrap_err()
+            .contains("did not come back")
+    );
+    rig.run(20);
+    rig.clear();
+    rig.run(20);
+    assert_eq!(peak(&rig.out[3]), 0.0);
+}
+
+#[test]
+fn the_loops_of_one_interface_share_one_delay() {
+    let mut ends = HardwareLoop::group(RATE, MARGIN, 2);
+    let (second, mut second_out, mut second_in) = ends.pop().unwrap();
+    let (first, mut first_out, mut first_in) = ends.pop().unwrap();
+    first.set_route(Some(MONO));
+    second.set_route(Some(STEREO));
+    let mut step = |frames: usize| {
+        let sound = vec![0.0_f32; frames * INPUTS];
+        assert!(first_in.push(&sound, INPUTS, |x| x));
+        assert!(second_in.push(&sound, INPUTS, |x| x));
+    };
+    let source = |hardware: &HardwareLoop| {
+        hardware
+            .source(USER, LoopMode::Return, Arc::default())
+            .instance(RATE)
+            .unwrap()
+    };
+    let (mut one, mut two) = (source(&first), source(&second));
+    let (mut left, mut right) = ([0.0; 64], [0.0; 64]);
+    step(2000);
+    one.process(&mut left, &mut right);
+    for _ in 0..3 {
+        first_out.take(64);
+        second_out.take(64);
+    }
+    // The second lines up when the input has come 100 frames further than the output.
+    step(292);
+    two.process(&mut left, &mut right);
+    assert!(!first.is_down() && !second.is_down());
+    assert_eq!(first.distance(), second.distance());
+}
+
+#[test]
+fn a_loop_without_channels_passes_the_sound() {
+    let mut rig = Rig::new(MONO);
+    rig.hardware.set_route(None);
+    rig.install(LoopMode::Return, 1.0);
+    rig.engine.play();
+    rig.run(60);
+    assert!(rig.hardware.is_down());
+    assert!(peak(&rig.out[1]) > 0.01);
+    assert_eq!(peak(&rig.out[2]).max(peak(&rig.out[3])), 0.0);
 }

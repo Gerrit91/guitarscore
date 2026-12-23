@@ -247,6 +247,8 @@ impl GuitarScoreApp {
                                         track: [0; 3],
                                         interface: &super::send_block::InterfaceView::NotChosen,
                                         channels: None,
+                                        view: &crate::LoopView::default(),
+                                        taken_by: "",
                                     },
                                 );
                                 if let Some(edited_chain) = edited.chain {

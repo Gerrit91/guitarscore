@@ -12,19 +12,16 @@ use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::time::{Duration, Instant};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use cpal::{FromSample, Sample, SampleFormat, SizedSample};
+use cpal::{FromSample, Sample, SizedSample};
 use gscore_play::PlayError;
 
 use crate::capture::{self, Capture, CaptureReader};
+use crate::loop_click::{CLICK, click, find};
 
-/// The click's length in frames: noise, which is found at one place only.
-const CLICK: usize = 256;
 /// Clicks per start, to see whether the delay moves while the streams run.
 const CLICKS: usize = 3;
 /// The longest delay looked for, in seconds.
 const LONGEST: f32 = 0.5;
-/// How alike the click and what came back must be (1: the same shape).
-const ALIKE: f32 = 0.5;
 /// Callback times kept per stream and start.
 const TIMES: usize = 8192;
 
@@ -67,7 +64,7 @@ fn failed(what: &str) -> impl Fn(cpal::Error) -> PlayError {
     move |e| PlayError::Device(format!("{what}: {e}"))
 }
 
-fn open(id: &str, input: bool) -> Result<cpal::Device, PlayError> {
+pub(crate) fn open(id: &str, input: bool) -> Result<cpal::Device, PlayError> {
     let what = if input { "input" } else { "output" };
     let missing = || PlayError::Device(format!("The {what} {id} is not available."));
     let id = id.parse::<cpal::DeviceId>().map_err(|_| missing())?;
@@ -108,42 +105,6 @@ pub fn probe_devices() -> Result<(Vec<ProbeDevice>, Vec<ProbeDevice>), PlayError
         with_channels(crate::output_devices(), false),
         with_channels(crate::input_devices()?, true),
     ))
-}
-
-/// The click at full level: the same noise every time.
-fn click() -> Vec<f32> {
-    let mut state = 0x2545_f491_u32;
-    (0..CLICK)
-        .map(|_| {
-            state ^= state << 13;
-            state ^= state >> 17;
-            state ^= state << 5;
-            (f64::from(state) / f64::from(u32::MAX)).mul_add(2.0, -1.0) as f32
-        })
-        .collect()
-}
-
-/// Where `click` is in `heard`, and at what gain (either polarity); `None` if nothing there
-/// is like it.
-fn find(heard: &[f32], click: &[f32]) -> Option<(usize, f32)> {
-    let own: f32 = click.iter().map(|c| c * c).sum();
-    let mut best = (0, 0.0_f32, 0.0_f32);
-    for (at, window) in heard.windows(click.len()).enumerate() {
-        let (mut product, mut power) = (0.0_f32, 0.0_f32);
-        for (h, c) in window.iter().zip(click) {
-            product += h * c;
-            power += h * h;
-        }
-        // Rounding noise is not a click.
-        if power < 1e-9 {
-            continue;
-        }
-        let alike = product.abs() / (own * power).sqrt();
-        if alike > best.1 {
-            best = (at, alike, product.abs() / own);
-        }
-    }
-    (best.1 >= ALIKE).then_some((best.0, best.2))
 }
 
 /// A stream's frame and the time (ns) the device gives for it.
@@ -245,19 +206,20 @@ fn note(broken: &AtomicBool, error: &cpal::Error) {
 macro_rules! for_format {
     ($format:expr, $build:ident ( $($argument:expr),* $(,)? )) => {
         match $format {
-            SampleFormat::F32 => $build::<f32>($($argument),*),
-            SampleFormat::F64 => $build::<f64>($($argument),*),
-            SampleFormat::I16 => $build::<i16>($($argument),*),
-            SampleFormat::I24 => $build::<cpal::I24>($($argument),*),
-            SampleFormat::I32 => $build::<i32>($($argument),*),
-            SampleFormat::U16 => $build::<u16>($($argument),*),
-            SampleFormat::U8 => $build::<u8>($($argument),*),
+            cpal::SampleFormat::F32 => $build::<f32>($($argument),*),
+            cpal::SampleFormat::F64 => $build::<f64>($($argument),*),
+            cpal::SampleFormat::I16 => $build::<i16>($($argument),*),
+            cpal::SampleFormat::I24 => $build::<cpal::I24>($($argument),*),
+            cpal::SampleFormat::I32 => $build::<i32>($($argument),*),
+            cpal::SampleFormat::U16 => $build::<u16>($($argument),*),
+            cpal::SampleFormat::U8 => $build::<u8>($($argument),*),
             other => {
                 return Err(PlayError::Device(format!("Unsupported sample format {other}.")));
             }
         }
     };
 }
+pub(crate) use for_format;
 
 /// Opens the streams once, plays the clicks (about two seconds) and measures. Blocks.
 pub fn probe(request: &ProbeRequest) -> Result<ProbeStart, PlayError> {
@@ -296,6 +258,12 @@ pub fn probe(request: &ProbeRequest) -> Result<ProbeStart, PlayError> {
         if id.starts_with("pulseaudio:") {
             config.buffer_size = cpal::BufferSize::Fixed(rate / 100);
         }
+        config.channels = crate::interface::stream_width(id, config.channels).ok_or_else(|| {
+            PlayError::Device(format!(
+                "The channels of {id} have loudspeaker names. Choose the interface's Pro Audio \
+                 profile in the system's sound settings."
+            ))
+        })?;
     }
 
     let level = 10.0_f32.powf(request.level_db.clamp(-60.0, -6.0) / 20.0);

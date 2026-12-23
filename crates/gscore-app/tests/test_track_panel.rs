@@ -1593,6 +1593,55 @@ fn the_channels_of_a_send_stay_on_this_computer() {
 }
 
 #[test]
+fn the_delay_of_a_return_is_set_by_hand_and_stays_on_this_computer() {
+    let (mut harness, _) = external_send();
+    let block = send_block(&harness, 0);
+    let id = block.external.as_ref().expect("external").id.clone();
+    assert!(
+        harness
+            .query_by_label_contains("Choose the effect's channels")
+            .is_some()
+    );
+    harness.get_by_label("Measure").click();
+    harness.run();
+    assert!(
+        !harness.state().settings().hardware_loops.contains_key(&id),
+        "nothing to measure"
+    );
+    for (list, channel) in [
+        ("Output channels", "3–4 stereo"),
+        ("Input channels", "1–2 stereo"),
+    ] {
+        harness.get_by_label(list).click();
+        harness.run();
+        harness.get_by_label(channel).click();
+        harness.run();
+    }
+    assert!(harness.query_by_label_contains("Not compensated").is_some());
+    harness.get_by_label("Delay value").click();
+    harness.run();
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    harness.get_by_label("Delay value").type_text("70.6");
+    harness.run();
+    harness.key_press(egui::Key::Enter);
+    harness.run();
+    let settings = harness.state().settings();
+    let kept = settings
+        .hardware_loops
+        .get(&id)
+        .expect("the loop's settings");
+    assert!((kept.delay_ms - 70.6).abs() < 0.01, "{kept:?}");
+    assert!(harness.query_by_label_contains("Not compensated").is_none());
+    assert_eq!(send_block(&harness, 0), block, "the song did not change");
+    harness.get_by_label("Send only").click();
+    harness.run();
+    assert!(
+        harness.query_by_label("Measure").is_none(),
+        "nothing comes back"
+    );
+}
+
+#[test]
 fn an_external_send_is_undone_in_one_step() {
     let mut harness = app_with("basic/note_lengths.gp");
     open_sound_chain(&mut harness);

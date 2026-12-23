@@ -40,9 +40,9 @@ impl ChainOwner {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct ToneTarget {
     /// The engine key (a lane's, or the song track for its own sound).
-    track: usize,
+    pub(super) track: usize,
     /// The song track it belongs to (for its tone and mixer settings).
-    song_track: usize,
+    pub(super) song_track: usize,
     /// The sound's index in the track's sounds (0 is the track's own).
     sound_index: usize,
     /// The kind of string that plays it; `None`: the SoundFont plays it (the mixer runs
@@ -67,7 +67,7 @@ pub(super) struct SentBus {
 pub(super) struct SentTone {
     /// The track's own string sound (`None`: its kind's).
     sound: Option<StringSound>,
-    chain: ChainSetting,
+    pub(super) chain: ChainSetting,
 }
 
 /// The tracks of `sequence`, with what plays them.
@@ -326,6 +326,8 @@ impl Playback {
             return;
         }
         self.tones = tones.clone();
+        #[cfg(not(target_arch = "wasm32"))]
+        self.open_loops();
         self.send_tones();
     }
 
@@ -335,6 +337,8 @@ impl Playback {
             return;
         }
         self.lane_tones = tones;
+        #[cfg(not(target_arch = "wasm32"))]
+        self.open_loops();
         self.send_tones();
     }
 
@@ -467,9 +471,14 @@ impl Playback {
                 (BlockChoice::Phaser, _) => Some(BlockKind::Phaser),
                 (BlockChoice::Flanger, _) => Some(BlockKind::Flanger),
                 (BlockChoice::Spectrum, _) => Some(BlockKind::Spectrum),
-                // The streams for a hardware effect are not built yet: the sound passes, and
-                // the buses get the track's own sends, as without the block.
-                (BlockChoice::Sends, _) if block.is_external() => None,
+                // A hardware effect plays in a track's own chain; elsewhere (an export, a
+                // drum part) the sound passes. The buses get the track's own sends at the
+                // chain's end, as without the block.
+                (BlockChoice::Sends, _) if block.is_external() => match owner {
+                    #[cfg(not(target_arch = "wasm32"))]
+                    Some(ChainOwner::Track(track)) => self.loop_block(track),
+                    _ => None,
+                },
                 (BlockChoice::Sends, _) => Some(BlockKind::Sends),
                 // A cabinet without a file of its own plays the built-in one.
                 (BlockChoice::Cabinet, None) => block.built_in_cabinet().map(BlockKind::Impulse),
@@ -757,6 +766,8 @@ impl Playback {
         self.sent_tones.clear();
         self.sent_parts.clear();
         self.sent_rooms.clear();
+        #[cfg(not(target_arch = "wasm32"))]
+        self.forget_sent_loops();
     }
 
     /// The drum kits' rooms and their own sends, heard at once.
@@ -858,7 +869,7 @@ impl Playback {
 
     /// What `target` should play: the tone the song gave it, or its kind's default (a
     /// SoundFont track: only its chain).
-    fn wanted_tone(&self, target: &ToneTarget) -> SentTone {
+    pub(super) fn wanted_tone(&self, target: &ToneTarget) -> SentTone {
         // The tone that came with the song, if it is for the strings that play it.
         let own = if target.sound_index == 0 {
             self.tones.get(&target.song_track)
@@ -917,26 +928,34 @@ impl Playback {
 
     /// Sends each modelled track of the loaded sequence what differs between its tone and
     /// what it was last given.
-    fn send_tones(&mut self) {
+    pub(super) fn send_tones(&mut self) {
+        #[cfg(not(target_arch = "wasm32"))]
+        self.place_loops();
         if !self.synth_running() {
             return;
         }
         for target in self.tone_targets.clone() {
             let wanted = self.wanted_tone(&target);
             let sent = self.sent_tones.get(&target.track).cloned();
-            if sent.as_ref() == Some(&wanted) {
+            #[cfg(not(target_arch = "wasm32"))]
+            let same_loop = self.loop_is_sent(target.track);
+            #[cfg(target_arch = "wasm32")]
+            let same_loop = true;
+            if same_loop && sent.as_ref() == Some(&wanted) {
                 continue;
             }
             if sent.as_ref().map(|sent| sent.sound) != Some(wanted.sound) {
                 self.send_track_model(target.track, wanted.sound);
             }
             match &sent {
-                Some(sent) if sent.chain.same_structure(&wanted.chain) => {
+                Some(sent) if same_loop && sent.chain.same_structure(&wanted.chain) => {
                     self.send_chain_knobs(target.track, &wanted.chain);
                 }
                 _ => self.send_chain(target.track, &wanted.chain),
             }
             self.sent_tones.insert(target.track, wanted);
+            #[cfg(not(target_arch = "wasm32"))]
+            self.note_loop_sent(target.track);
         }
     }
 
@@ -967,8 +986,15 @@ impl Playback {
         track: usize,
         setting: &ChainSetting,
     ) -> (ChainSpec, gscore_audio::ChainKnobs) {
+        // Playback has the hardware effects: the monitor passes the sound there.
+        let mut setting = setting.clone();
+        for block in &mut setting.blocks {
+            if block.is_external() {
+                *block = BlockSetting::default();
+            }
+        }
         (
-            self.chain_spec(Some(ChainOwner::Track(track)), setting),
+            self.chain_spec(Some(ChainOwner::Track(track)), &setting),
             setting.chain_knobs(),
         )
     }

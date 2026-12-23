@@ -7,7 +7,7 @@
 //!
 //! - the **block** leaves what goes out and picks up what came back ([`LoopSource`]),
 //! - the **output stream** writes it to the send's channels, right after the engine
-//!   rendered it ([`LoopOutput`], see [`crate::SynthEngine::set_loop_output`]),
+//!   rendered it ([`LoopOutput`], see [`crate::SynthEngine::set_loop_outputs`]),
 //! - the **input stream** hands over what arrives ([`LoopInput`]).
 //!
 //! The output stream's frames are the loop's clock. The block reads the return a fixed
@@ -18,21 +18,30 @@
 //! Nothing here allocates, locks or waits once made.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicI64, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, Ordering};
 
 use gscore_guitar::{ExternalBlock, ExternalSource};
 
 use crate::BLOCK;
+use crate::loop_click::{CLICK, click, find};
 
-/// Frames of the return kept (0.17 s at 192 kHz).
-const RING: usize = 32_768;
+/// Frames of the return kept (0.34 s at 192 kHz).
+const RING: usize = 65_536;
 /// The furthest the block reads behind the input, in frames: the rest of the ring is room
 /// for what the input writes meanwhile.
 pub const MAX_MARGIN: u32 = 16_384;
 /// The longest delay a loop can have, in frames: what the mixer can make up for.
-pub const MAX_LOOP_LATENCY: u32 = 8192;
+pub const MAX_LOOP_LATENCY: u32 = 16_384;
 /// No distance between output and input is set: the loop is down.
 const DOWN: i64 = i64::MIN;
+/// The level of the clicks that measure a loop, linear (-20 dBFS).
+const CLICK_LEVEL: f32 = 0.1;
+/// Clicks per measurement: the delay must be the same for all.
+const CLICKS: u64 = 3;
+/// How far their delays may differ, in frames.
+const STEADY: usize = 8;
+/// No click has been placed yet.
+const NOT_YET: u64 = u64::MAX;
 
 /// The channels one direction uses, counted from 1 as interfaces label them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,6 +51,24 @@ pub enum LoopChannels {
 }
 
 impl LoopChannels {
+    /// As one number, 0 for none, to be changed while it plays.
+    fn pack(channels: Option<Self>) -> u32 {
+        match channels {
+            None => 0,
+            Some(LoopChannels::Mono(only)) => u32::from(only),
+            Some(LoopChannels::Stereo(left, right)) => u32::from(left) | (u32::from(right) << 16),
+        }
+    }
+
+    fn unpack(packed: u32) -> Option<Self> {
+        let [a, b, c, d] = packed.to_le_bytes();
+        match (u16::from_le_bytes([a, b]), u16::from_le_bytes([c, d])) {
+            (0, _) => None,
+            (only, 0) => Some(LoopChannels::Mono(only)),
+            (left, right) => Some(LoopChannels::Stereo(left, right)),
+        }
+    }
+
     fn all(self) -> impl Iterator<Item = u16> {
         let (first, second) = match self {
             LoopChannels::Mono(channel) => (channel, None),
@@ -155,7 +182,9 @@ struct Shared {
     /// Tells loops apart in the blocks' keys.
     serial: u32,
     margin: u32,
-    returns: bool,
+    /// The channels ([`LoopChannels::pack`]): they may change while it plays.
+    send_to: AtomicU32,
+    back_from: AtomicU32,
     /// What the block sends in the block being rendered.
     send: [[AtomicU32; BLOCK]; 2],
     /// Frames the output stream has taken.
@@ -166,6 +195,13 @@ struct Shared {
     written: AtomicU64,
     /// The input frame read at output frame 0, or [`DOWN`].
     distance: AtomicI64,
+    /// The distance the loops of one pair of streams line up with, so that one measured
+    /// delay holds for all of them.
+    common: Arc<AtomicI64>,
+    /// A measurement plays its clicks instead of what the chains send, the first one at
+    /// output frame `click_at` ([`NOT_YET`]: when the streams are lined up).
+    probing: AtomicBool,
+    click_at: AtomicU64,
     /// The input must have written this many frames before the loop starts (again).
     resume: AtomicU64,
     /// Measured frames from the send to the return's arrival in the block.
@@ -182,8 +218,14 @@ struct Shared {
 }
 
 impl Shared {
-    /// The loop is down until the input has delivered a margin of new sound.
+    /// The streams no longer fit: every loop on them lines up anew.
     fn take_down(&self) {
+        self.common.store(DOWN, Ordering::Relaxed);
+        self.rest();
+    }
+
+    /// The loop is down until the input has delivered a margin of new sound.
+    fn rest(&self) {
         let from = self.written.load(Ordering::Acquire);
         self.resume.store(
             from.saturating_add(u64::from(self.margin)),
@@ -195,6 +237,9 @@ impl Shared {
     /// The input frame that belongs to output frame `clock`, lining the streams up if the
     /// input has delivered enough. `None` while the loop is down.
     fn read_at(&self, clock: u64) -> Option<u64> {
+        if self.back_from.load(Ordering::Relaxed) == 0 {
+            return None;
+        }
         let clock = i64::try_from(clock).ok()?;
         let distance = self.distance.load(Ordering::Relaxed);
         if distance != DOWN {
@@ -204,17 +249,25 @@ impl Shared {
         if written < self.resume.load(Ordering::Relaxed) {
             return None;
         }
-        let from = written.checked_sub(u64::from(self.margin))?;
-        self.distance.store(
-            i64::try_from(from).ok()?.saturating_sub(clock),
-            Ordering::Relaxed,
-        );
+        let nearest = i64::try_from(written.checked_sub(u64::from(self.margin))?).ok()?;
+        // As the other loops of these streams, unless the streams have drifted apart.
+        let common = self.common.load(Ordering::Relaxed);
+        let shared = clock.saturating_add(common);
+        let from = if common != DOWN && shared.abs_diff(nearest) <= u64::from(self.margin) {
+            shared
+        } else {
+            self.common
+                .store(nearest.saturating_sub(clock), Ordering::Relaxed);
+            nearest
+        };
+        self.distance
+            .store(from.saturating_sub(clock), Ordering::Relaxed);
         self.aligned.fetch_add(1, Ordering::Relaxed);
-        Some(from)
+        u64::try_from(from).ok()
     }
 
     fn down(&self) -> bool {
-        self.distance.load(Ordering::Relaxed) == DOWN
+        self.back_from.load(Ordering::Relaxed) == 0 || self.distance.load(Ordering::Relaxed) == DOWN
     }
 
     /// Gives `user` one more instance, unless somebody else has the loop.
@@ -268,6 +321,24 @@ impl HardwareLoop {
     /// the block reads behind the input, in frames: at least one output buffer plus one input
     /// buffer, since each arrives at once. The route must have passed [`LoopRoute::check`].
     pub fn new(rate: u32, route: LoopRoute, margin: u32) -> (Self, LoopOutput, LoopInput) {
+        Self::on(rate, Some(route), margin, Arc::new(AtomicI64::new(DOWN)))
+    }
+
+    /// `count` loops without a route on one pair of streams: a delay measured on one holds
+    /// for the others.
+    pub fn group(rate: u32, margin: u32, count: usize) -> Vec<(Self, LoopOutput, LoopInput)> {
+        let common = Arc::new(AtomicI64::new(DOWN));
+        (0..count)
+            .map(|_| Self::on(rate, None, margin, Arc::clone(&common)))
+            .collect()
+    }
+
+    fn on(
+        rate: u32,
+        route: Option<LoopRoute>,
+        margin: u32,
+        common: Arc<AtomicI64>,
+    ) -> (Self, LoopOutput, LoopInput) {
         static SERIAL: AtomicU32 = AtomicU32::new(0);
         let zeros = |frames: usize| (0..frames).map(|_| AtomicU32::new(0)).collect();
         let margin = margin.clamp(BLOCK as u32, MAX_MARGIN);
@@ -275,12 +346,16 @@ impl HardwareLoop {
             rate,
             serial: SERIAL.fetch_add(1, Ordering::Relaxed),
             margin,
-            returns: route.back.is_some(),
+            send_to: AtomicU32::new(LoopChannels::pack(route.map(|route| route.send))),
+            back_from: AtomicU32::new(LoopChannels::pack(route.and_then(|route| route.back))),
             send: std::array::from_fn(|_| std::array::from_fn(|_| AtomicU32::new(0))),
             clock: AtomicU64::new(0),
             ring: [zeros(RING), zeros(RING)],
             written: AtomicU64::new(0),
             distance: AtomicI64::new(DOWN),
+            common,
+            probing: AtomicBool::new(false),
+            click_at: AtomicU64::new(NOT_YET),
             resume: AtomicU64::new(u64::from(margin)),
             latency: AtomicU32::new(0),
             claims: AtomicU64::new(0),
@@ -295,14 +370,51 @@ impl HardwareLoop {
             },
             LoopOutput {
                 shared: Arc::clone(&shared),
-                channels: route.send,
+                channels: None,
                 block: [[0.0; BLOCK]; 2],
+                click: click(),
             },
-            LoopInput {
-                shared,
-                channels: route.back,
-            },
+            LoopInput { shared },
         )
+    }
+
+    /// Other channels from now on (`None`: none, the sound passes). The route must have
+    /// passed [`LoopRoute::check`].
+    pub fn set_route(&self, route: Option<LoopRoute>) {
+        let send = LoopChannels::pack(route.map(|route| route.send));
+        let back = LoopChannels::pack(route.and_then(|route| route.back));
+        let before = (
+            self.shared.send_to.swap(send, Ordering::Relaxed),
+            self.shared.back_from.swap(back, Ordering::Relaxed),
+        );
+        if before != (send, back) {
+            self.shared.rest();
+        }
+    }
+
+    /// The delay outside the app, from the output to the input, in frames: what
+    /// [`LoopMeasurement`] finds. The block's own margin is added.
+    pub fn set_interface_delay(&self, frames: u32) {
+        self.set_latency(frames.saturating_add(self.shared.margin));
+    }
+
+    /// Starts to measure the delay with a few quiet clicks (about two seconds): what the
+    /// chains send is silent meanwhile. `None` if one is running or nothing comes back.
+    pub fn measure(&self) -> Option<LoopMeasurement> {
+        let shared = &self.shared;
+        if shared.back_from.load(Ordering::Relaxed) == 0
+            || shared.probing.swap(true, Ordering::AcqRel)
+        {
+            return None;
+        }
+        shared.click_at.store(NOT_YET, Ordering::Release);
+        Some(LoopMeasurement {
+            since: shared.clock.load(Ordering::Relaxed),
+            aligned: 0,
+            next: None,
+            heard: Default::default(),
+            shared: Arc::clone(shared),
+        })
     }
 
     /// The block for `user`'s chain.
@@ -327,6 +439,11 @@ impl HardwareLoop {
     /// Nothing comes back: the sound passes without the effect.
     pub fn is_down(&self) -> bool {
         self.shared.down()
+    }
+
+    /// The input frame read at output frame 0; `None` while the loop is down.
+    pub fn distance(&self) -> Option<i64> {
+        Some(self.shared.distance.load(Ordering::Relaxed)).filter(|d| *d != DOWN)
     }
 
     /// Frames of the return that came too late and were silent.
@@ -356,8 +473,10 @@ impl HardwareLoop {
 /// The output stream's end.
 pub struct LoopOutput {
     shared: Arc<Shared>,
-    channels: LoopChannels,
+    /// Where the block taken last goes.
+    channels: Option<LoopChannels>,
     block: [[f32; BLOCK]; 2],
+    click: Vec<f32>,
 }
 
 impl std::fmt::Debug for LoopOutput {
@@ -372,14 +491,41 @@ impl LoopOutput {
     /// Takes what the chains sent while the last `frames` were rendered (at most [`BLOCK`])
     /// and moves the loop's clock on. A chain that did not run sent silence.
     pub fn take(&mut self, frames: usize) {
+        self.channels = LoopChannels::unpack(self.shared.send_to.load(Ordering::Relaxed));
         for (block, send) in self.block.iter_mut().zip(&self.shared.send) {
             for (sample, sent) in block.iter_mut().zip(send) {
                 *sample = f32::from_bits(sent.swap(0, Ordering::Relaxed));
             }
         }
+        if self.shared.probing.load(Ordering::Acquire) {
+            self.play_clicks();
+        }
         self.shared
             .clock
             .fetch_add(frames as u64, Ordering::Relaxed);
+    }
+
+    /// A measurement's clicks, half a second apart, in place of the block taken.
+    fn play_clicks(&mut self) {
+        let clock = self.shared.clock.load(Ordering::Relaxed);
+        let mut first = self.shared.click_at.load(Ordering::Relaxed);
+        if first == NOT_YET && self.shared.read_at(clock).is_some() {
+            // What the chains sent before has come back by then.
+            first = clock.saturating_add(u64::from(self.shared.rate / 2));
+            self.shared.click_at.store(first, Ordering::Release);
+        }
+        let gap = gap(self.shared.rate);
+        let [left, right] = &mut self.block;
+        for (frame, (l, r)) in (clock..).zip(left.iter_mut().zip(right.iter_mut())) {
+            let sample = frame
+                .checked_sub(first)
+                .filter(|since| since / gap < CLICKS)
+                .and_then(|since| usize::try_from(since % gap).ok())
+                .and_then(|at| self.click.get(at))
+                .map_or(0.0, |sample| sample * CLICK_LEVEL);
+            *l = sample;
+            *r = sample;
+        }
     }
 
     /// What output `channel` (from 1) plays at frame `at` of the block taken: silence on
@@ -388,11 +534,11 @@ impl LoopOutput {
         let [left, right] = &self.block;
         let side = |side: &[f32; BLOCK]| side.get(at).copied().unwrap_or(0.0);
         match self.channels {
-            LoopChannels::Mono(only) if usize::from(only) == channel => {
+            Some(LoopChannels::Mono(only)) if usize::from(only) == channel => {
                 0.5 * (side(left) + side(right))
             }
-            LoopChannels::Stereo(first, _) if usize::from(first) == channel => side(left),
-            LoopChannels::Stereo(_, second) if usize::from(second) == channel => side(right),
+            Some(LoopChannels::Stereo(first, _)) if usize::from(first) == channel => side(left),
+            Some(LoopChannels::Stereo(_, second)) if usize::from(second) == channel => side(right),
             _ => 0.0,
         }
     }
@@ -401,14 +547,11 @@ impl LoopOutput {
 /// The input stream's end.
 pub struct LoopInput {
     shared: Arc<Shared>,
-    channels: Option<LoopChannels>,
 }
 
 impl std::fmt::Debug for LoopInput {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("LoopInput")
-            .field("channels", &self.channels)
-            .finish_non_exhaustive()
+        f.debug_struct("LoopInput").finish_non_exhaustive()
     }
 }
 
@@ -416,20 +559,26 @@ impl LoopInput {
     /// Hands over one callback's frames of `width` interleaved channels. Returns whether they
     /// were taken: not if a return channel is missing or the buffer is not whole frames.
     pub fn push<T: Copy>(&mut self, input: &[T], width: usize, convert: impl Fn(T) -> f32) -> bool {
-        let Some(channels) = self.channels else {
+        if width == 0 || !input.len().is_multiple_of(width) {
+            return false;
+        }
+        let mut at = self.shared.written.load(Ordering::Relaxed);
+        let Some(channels) = LoopChannels::unpack(self.shared.back_from.load(Ordering::Relaxed))
+        else {
+            // Nobody listens, but the loops on one stream count its frames alike.
+            let frames = (input.len() / width) as u64;
+            self.shared
+                .written
+                .store(at.saturating_add(frames), Ordering::Release);
             return true;
         };
-        if width == 0
-            || !input.len().is_multiple_of(width)
-            || channels.all().any(|c| c == 0 || usize::from(c) > width)
-        {
+        if channels.all().any(|c| c == 0 || usize::from(c) > width) {
             return false;
         }
         let (left, right) = match channels {
             LoopChannels::Mono(only) => (only, only),
             LoopChannels::Stereo(left, right) => (left, right),
         };
-        let mut at = self.shared.written.load(Ordering::Relaxed);
         for frame in input.chunks_exact(width) {
             for (ring, channel) in self.shared.ring.iter().zip([left, right]) {
                 let sample = frame
@@ -444,6 +593,136 @@ impl LoopInput {
         self.shared.written.store(at, Ordering::Release);
         true
     }
+}
+
+/// Frames from one click of a measurement to the next, and the longest delay it finds.
+fn gap(rate: u32) -> u64 {
+    u64::from(rate / 2).max(CLICK as u64)
+}
+
+/// What a measurement found.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MeasuredDelay {
+    /// Frames from the output to the input, for [`HardwareLoop::set_interface_delay`].
+    pub frames: u32,
+    pub rate: u32,
+    /// The level the click came back with, against how it went out.
+    pub gain_db: f32,
+}
+
+/// A running measurement ([`HardwareLoop::measure`]); dropping it ends the clicks.
+#[derive(Debug)]
+pub struct LoopMeasurement {
+    shared: Arc<Shared>,
+    /// The output's clock when it began.
+    since: u64,
+    /// How often the streams were lined up when the first click was placed.
+    aligned: u32,
+    /// The input frame to copy next, once the clicks are placed.
+    next: Option<u64>,
+    /// The return from where the block would read the first click on.
+    heard: [Vec<f32>; 2],
+}
+
+impl std::fmt::Debug for Shared {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Shared").finish_non_exhaustive()
+    }
+}
+
+impl Drop for LoopMeasurement {
+    fn drop(&mut self) {
+        self.shared.probing.store(false, Ordering::Release);
+    }
+}
+
+impl LoopMeasurement {
+    /// Takes what has come back; the result when all clicks had their time. Call it every
+    /// few milliseconds, off the audio thread. It ends by itself only while the output runs.
+    pub fn poll(&mut self) -> Option<Result<MeasuredDelay, String>> {
+        let shared = &self.shared;
+        let rate = shared.rate;
+        let written = shared.written.load(Ordering::Acquire);
+        let next = match self.next {
+            Some(next) => next,
+            None => {
+                let first = shared.click_at.load(Ordering::Acquire);
+                if first == NOT_YET {
+                    let waited = shared
+                        .clock
+                        .load(Ordering::Relaxed)
+                        .saturating_sub(self.since);
+                    return (waited > u64::from(rate).saturating_mul(3))
+                        .then(|| Err("Nothing arrives from the interface's input.".to_owned()));
+                }
+                self.aligned = shared.aligned.load(Ordering::Relaxed);
+                let distance = shared.distance.load(Ordering::Relaxed);
+                let from = i64::try_from(first).ok()?.saturating_add(distance);
+                // Down again already: the check below says so.
+                let from = u64::try_from(from).unwrap_or(written);
+                self.next = Some(from);
+                from
+            }
+        };
+        if shared.down() || shared.aligned.load(Ordering::Relaxed) != self.aligned {
+            return Some(Err(
+                "The interface dropped sound while measuring. Try again.".to_owned(),
+            ));
+        }
+        if written.saturating_sub(next) > (RING / 2) as u64 {
+            return Some(Err(
+                "The computer was too busy to measure. Try again.".to_owned()
+            ));
+        }
+        for at in next..written {
+            for (heard, ring) in self.heard.iter_mut().zip(&shared.ring) {
+                heard.push(ring.get(place(at)).map_or(0.0, load));
+            }
+        }
+        self.next = Some(next.max(written));
+        let gap = usize::try_from(gap(rate)).unwrap_or(usize::MAX);
+        let whole = gap.saturating_mul(CLICKS as usize).saturating_add(CLICK);
+        let [left, right] = &self.heard;
+        if left.len() < whole {
+            return None;
+        }
+        Some(
+            result(left, gap, shared.margin, rate)
+                .or_else(|_| result(right, gap, shared.margin, rate)),
+        )
+    }
+}
+
+/// The delay of the clicks in `heard`, which begins a margin before the first could arrive.
+fn result(heard: &[f32], gap: usize, margin: u32, rate: u32) -> Result<MeasuredDelay, String> {
+    let shape = click();
+    let mut found = Vec::new();
+    for part in heard.chunks_exact(gap).take(CLICKS as usize) {
+        found.push(find(part, &shape).ok_or(
+            "The click did not come back. Check the cables, the channels and the input's gain.",
+        )?);
+    }
+    found.sort_by_key(|(at, _)| *at);
+    let (Some(first), Some(&(at, gain)), Some(last)) =
+        (found.first(), found.get(found.len() / 2), found.last())
+    else {
+        return Err("The measurement was too short. Try again.".to_owned());
+    };
+    if last.0.saturating_sub(first.0) > STEADY {
+        return Err("The delay changed from click to click. Try again.".to_owned());
+    }
+    let whole = u32::try_from(at).unwrap_or(u32::MAX);
+    if whole > MAX_LOOP_LATENCY {
+        return Err(format!(
+            "The sound comes back after {} ms, more than the app can make up for.",
+            u64::from(whole.saturating_sub(margin)).saturating_mul(1000) / u64::from(rate.max(1))
+        ));
+    }
+    Ok(MeasuredDelay {
+        frames: whole.saturating_sub(margin),
+        rate,
+        gain_db: 20.0 * (gain / CLICK_LEVEL).max(1e-6).log10(),
+    })
 }
 
 /// A loop as a chain's block.
@@ -469,10 +748,7 @@ impl ExternalSource for LoopSource {
     /// `None` when another user has the loop, or the streams run at another rate. A chain
     /// that is prepared again gets its next instance while the old one still plays.
     fn instance(&self, sample_rate: u32) -> Option<Box<dyn ExternalBlock>> {
-        if sample_rate != self.shared.rate
-            || (self.mode == LoopMode::Return && !self.shared.returns)
-            || !self.shared.claim(self.user)
-        {
+        if sample_rate != self.shared.rate || !self.shared.claim(self.user) {
             return None;
         }
         Some(Box::new(LoopBlock {
