@@ -12137,3 +12137,18 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
 - Click an effect on a track or master board to select it. Clicking the highlighted
   effect opens the picker, even immediately after adding or replacing it.
   Right-click keeps the existing actions.
+
+## 2026-12-23 — A hardware loop, without the hardware (M32 steps 1 and 2)
+
+- `gscore_audio::hardware_loop`: a sound leaves a chain for spare outputs and comes back on
+  an input, as an external block like a plugin's. Send only, insert, parallel (the chain's
+  mix), mono and stereo, levels, one user at a time. A lost return stops the send and the
+  sound passes until it is back. `SynthEngine::set_loop_output` puts the send on its
+  outputs; the main mix stays on 1 and 2.
+- `test_hardware_loop.rs` plays the engine through a simulated interface (output 3 back on
+  input 2, a known delay and gain, callbacks of unequal size): the return is the dry track
+  at the cable's gain, on the frame that was measured.
+- `gscore-cli audio-loop` measures a cable. On a private virtual interface the delay never
+  moved within a start but differed by 256 frames (5 ms) between starts, and the devices'
+  timestamps were worse than that: it has to be measured each time the streams open.
+- Open: a real interface, the streams in playback, the tabs, saving, export.

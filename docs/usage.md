@@ -312,11 +312,16 @@ command line). Without any SoundFont, `play` uses the first MIDI port. With Flui
 fluidsynth -a pipewire -m alsa_seq -is /usr/share/soundfonts/FluidR3_GM.sf2
 gscore-cli ports                                          # list MIDI outputs
 gscore-cli audio-inputs                                   # list input names and IDs without capture
+gscore-cli audio-loop                                     # list outputs and inputs with their channels
 gscore-cli play testdata/basic/note_lengths.gp --port FLUID
 ```
 
 Bends and slides use a borrowed MIDI channel per note, so a bend does not move the rest of
 the chord. What playback does not do yet is in `docs/gaps.md`.
+
+`audio-loop` also measures a cable between an output and an input of one interface
+(`--output <ID> --input <ID> --send 3 --return 2`): it plays short quiet clicks on that
+output only, ten times by default, and says whether the delay stays the same.
 
 The metronome and the count-in are switched in the toolbar (the switches stay as they were
 left for the next start); Settings › Metronome sets the

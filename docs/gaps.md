@@ -7,6 +7,10 @@ in `docs/milestones/README.md`.
 
 ## Sound and playback
 
+**External sends (M32, 2026-12-23).** Only the sound engine has them: no tab in the Send
+block, no streams on a real interface, nothing saved. The loop's delay changes with each
+start of the streams on a virtual Linux interface; no real interface was measured yet.
+
 **Live input (M28, 2026-12-22).** The desktop tuner opens the selected input automatically
 and can play it through a monitored track. The maintainer reported good results
 tuning through an interface and near-direct monitoring with a smaller output

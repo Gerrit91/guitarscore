@@ -1,10 +1,12 @@
 # M32: External sends and returns
 
-**Status:** design drafted, nothing built (2026-12-23): `m32-design-external-sends.md`.
+**Status:** ~20 % (2026-12-23). Design approved (`m32-design-external-sends.md`), the loop
+works on a simulated interface, `gscore-cli audio-loop` measures a real one. Nothing in
+the app yet.
 
 ## What is missing
 
-- [ ] Trace the existing Sends block and M28 input paths. Agree on a routing design.
+- [x] Trace the existing Sends block and M28 input paths. Agree on a routing design.
 - [ ] Give the **Send** block **Internal** and **External** tabs.
 - [ ] Route mono and stereo signals through independent interface channels.
 - [ ] Support send only, insert and parallel processing in playback and live monitoring.
@@ -51,7 +53,7 @@ Start with the 2026-12-23 devlog entry “Movable Sends block for track sounds�
 the device backend exposes physical channels and what it does with unused outputs.
 
 Write a short design note before changing several crates (AGENTS.md §§3 and 5).
-The first two are settled (maintainer, 2026-12-23), the others proposed:
+Settled (maintainer, 2026-12-23):
 
 - **Devices?** One interface for send and return. With only the main stereo pair, External
   says so and stays off.

@@ -20,7 +20,10 @@ mod compensation;
 #[cfg(not(target_arch = "wasm32"))]
 mod cores;
 mod guitars;
+pub mod hardware_loop;
 mod instruments;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod loop_probe;
 pub use instruments::{Instrument, InstrumentEvent, InstrumentNote, InstrumentSource, Player};
 mod limiter;
 mod loudness;

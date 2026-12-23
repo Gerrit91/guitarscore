@@ -1,6 +1,7 @@
 # External sends (M32): design note
 
-Status: draft for the maintainer, 2026-12-23. Nothing is built.
+Status: approved by the maintainer, 2026-12-23. Steps 1 (without a real interface yet) and
+2 of the order of work are built.
 
 ## Decisions (maintainer, 2026-12-23)
 
@@ -9,15 +10,16 @@ Status: draft for the maintainer, 2026-12-23. Nothing is built.
 - Send and return use **one interface**. Two devices have two clocks, which drift.
 - A hardware loop has **one user at a time**. A second track, sound or the live monitor
   shows who has it and plays on without the pedal.
-
-Proposed: with External chosen, the internal buses get what they get from a chain without a Send
-block: the track's own levels, taken at the chain's end, so they hear the pedal.
+- With External chosen, the internal buses get what they get from a chain without a Send
+  block: the track's own levels, taken at the chain's end, so they hear the pedal.
+- **One Send block** per chain, as before.
 
 ## What is there
 
 - `Block::Sends` passes the sound through and copies it for the buses (`send_tap.rs`). A
   chain may hold one; the app refuses a second. That stays.
-- `Block::External` (a plugin) runs on whole blocks of 64 frames, reports a latency, and is
+- `Block::External` (a plugin) runs on blocks of at most 64 frames (the last
+  one of a callback is shorter), reports a latency, and is
   blended with a dry signal delayed by as much (`external.rs`). The mixer holds the other
   tracks back by up to 8192 frames, and an instance that cannot be made lets the sound pass.
 - Playback writes channels 1 and 2 and silences the rest. It opens the device's default
@@ -39,7 +41,7 @@ chain is built, so blending, delay compensation, bypass and meters are those of 
 | Insert | Copies it out, hands on the return. |
 | Parallel | The same with the mix below 100 %; the dry side waits for the return. |
 
-**Out.** The block runs inside the output callback. It leaves its 64 frames in a buffer it
+**Out.** The block runs inside the output callback. It leaves its frames in a buffer it
 shares with that stream, which writes them to the chosen channels right after the block is
 rendered: no added delay. The stream is opened with enough channels only while a loop is in
 use. The send skips the master, the click and the limiter, so it gets its own clamp.
@@ -61,6 +63,10 @@ output.
    distance between them may change by up to a buffer. If cpal's timestamps are exact
    enough, the reader corrects for it and one measurement lasts. If not, the loop must be
    measured each time playback opens the device.
+   *Virtual interface (PipeWire's PulseAudio server, 2026-12-23, ten starts):* the delay
+   did not move by a frame while the streams ran, but was 1024 frames at six starts and
+   1280 at four. The timestamps scattered over 959 frames and cannot correct that. So on
+   Linux it has to be measured at each start; a real interface has to confirm it.
 2. **Are the extra outputs visible?** On Linux the channel count follows the interface's
    sound server profile ("Pro Audio" shows all). On Windows some drivers offer pairs of
    outputs as separate devices, which counts as two outputs here; ASIO would be needed
