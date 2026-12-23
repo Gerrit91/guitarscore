@@ -69,7 +69,8 @@ impl MessageAction {
 }
 
 /// Work running in the background that the list shows above the messages while it lasts
-/// (the update download): a title, a line of progress, how far it is, and a Cancel.
+/// (the update download, an audio export): a title, a line of progress, how far it is, and
+/// a Cancel.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Activity {
     pub(super) title: String,
@@ -102,6 +103,8 @@ pub(super) struct Inbox {
     next_id: u64,
     /// Background work shown above the messages (and as a ring on the bell).
     pub(super) activity: Option<Activity>,
+    /// The audio exports that are running, each with its id, shown the same way.
+    pub(super) exports: Vec<(u64, Activity)>,
 }
 
 impl Inbox {
@@ -197,6 +200,7 @@ enum Click {
     Remove(u64),
     Action(u64, MessageAction),
     CancelActivity,
+    CancelExport(u64),
     MarkAllRead,
     ClearRead,
     ClearAll,
@@ -251,7 +255,12 @@ impl GuitarScoreApp {
             }
         }
         self.inbox.anchor = Some(response.rect);
-        if let Some(activity) = &self.inbox.activity {
+        let running = self.inbox.activity.as_ref().or(self
+            .inbox
+            .exports
+            .first()
+            .map(|(_, activity)| activity));
+        if let Some(activity) = running {
             activity_ring(ui, response.rect, activity.fraction);
         }
         if unread > 0 {
@@ -370,6 +379,7 @@ impl GuitarScoreApp {
                 #[cfg(not(target_arch = "wasm32"))]
                 self.cancel_install();
             }
+            Some(Click::CancelExport(id)) => self.tasks.cancel_audio_export(id),
             Some(Click::MarkAllRead) => self.inbox.mark_all_read(),
             Some(Click::ClearRead) => self.inbox.clear_read(),
             Some(Click::ClearAll) => self.inbox.messages.clear(),
@@ -433,6 +443,13 @@ fn list_body(ui: &mut egui::Ui, inbox: &Inbox, tallest: f32) -> Option<Click> {
             if let Some(activity) = &inbox.activity {
                 if activity_row(ui, activity) {
                     click = Some(Click::CancelActivity);
+                }
+                ui.separator();
+            }
+            for (id, activity) in &inbox.exports {
+                let cancelled = ui.push_id(id, |ui| activity_row(ui, activity)).inner;
+                if cancelled {
+                    click = Some(Click::CancelExport(*id));
                 }
                 ui.separator();
             }
@@ -674,6 +691,42 @@ mod tests {
         }
         assert_eq!(inbox.messages().count(), MAX_MESSAGES);
         assert_eq!(inbox.unread(), MAX_MESSAGES);
+    }
+
+    #[test]
+    fn each_running_export_has_a_cancel_of_its_own() {
+        use egui_kittest::kittest::Queryable as _;
+        let export = |title: &str, cancelling| Activity {
+            title: title.to_owned(),
+            detail: "42 %".to_owned(),
+            fraction: Some(0.42),
+            cancelling,
+        };
+        let inbox = Inbox {
+            exports: vec![
+                (3, export("Exporting song.mp3", true)),
+                (7, export("Exporting the stems of song", false)),
+            ],
+            ..Inbox::default()
+        };
+        let mut harness = egui_kittest::Harness::builder()
+            .with_size(vec2(LIST_WIDTH, 320.0))
+            .build_ui_state(
+                |ui, clicked: &mut Option<u64>| {
+                    if let Some(Click::CancelExport(id)) = list_body(ui, &inbox, LIST_MIN_HEIGHT) {
+                        *clicked = Some(id);
+                    }
+                },
+                None,
+            );
+        harness.run_steps(3);
+        // The first is stopping already: its button is off.
+        assert!(harness.query_by_label("Cancelling…").is_some());
+        let buttons: Vec<_> = harness.get_all_by_label("Cancel").collect();
+        assert_eq!(buttons.len(), 2);
+        buttons[1].click();
+        harness.run_steps(3);
+        assert_eq!(*harness.state(), Some(7));
     }
 
     #[test]

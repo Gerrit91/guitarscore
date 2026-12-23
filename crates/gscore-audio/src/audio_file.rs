@@ -19,7 +19,7 @@ use crate::loudness::RenderChoices;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::synth::SoundBank;
 #[cfg(not(target_arch = "wasm32"))]
-use crate::wav::{StemPart, WavInfo, render_part_with, write_wav_part_with};
+use crate::wav::{RenderStep, StemPart, Watch, WavInfo, render_part_with, write_wav_watched};
 
 /// Bit rate of the lossy formats: transparent for a mix, about 1.9 MB a minute.
 #[cfg(not(target_arch = "wasm32"))]
@@ -118,8 +118,10 @@ impl AudioFileFormat {
 
 /// Renders `sequence` with `choices` and writes it to `writer` in `format`, at `sample_rate`
 /// (moved to one the format takes, see [`AudioFileFormat::sample_rate`]). `part` is as for
-/// [`write_wav_part_with`].
+/// [`crate::write_wav_part_with`]. `watch` is told how far it is and may stop it
+/// ([`PlayError::Cancelled`]; what was written so far is then no whole file).
 #[cfg(not(target_arch = "wasm32"))]
+#[allow(clippy::too_many_arguments)]
 pub fn write_audio_file(
     format: AudioFileFormat,
     mut writer: impl Write,
@@ -128,29 +130,17 @@ pub fn write_audio_file(
     sample_rate: u32,
     choices: &RenderChoices<'_>,
     part: StemPart,
+    watch: Watch<'_>,
 ) -> Result<WavInfo, PlayError> {
     let sample_rate = format.sample_rate(sample_rate);
     let Some(encoder) = format.encoder() else {
-        return write_wav_part_with(
-            writer,
-            sequence,
-            bank,
-            sample_rate,
-            choices.models,
-            choices.track_models,
-            choices.chains,
-            choices.trims,
-            choices.rooms,
-            choices.parts,
-            choices.buses,
-            part,
-        );
+        return write_wav_watched(writer, sequence, bank, sample_rate, choices, part, watch);
     };
     let mut buffer = AudioBuffer {
         sample_rate,
         channels: vec![Vec::new(), Vec::new()],
     };
-    let frames = render_part_with(sequence, bank, sample_rate, choices, part, &mut |l, r| {
+    let mut keep = |l: f32, r: f32| {
         let [left, right] = buffer.channels.as_mut_slice() else {
             return Err(PlayError::Device(
                 "the audio buffer is not stereo".to_owned(),
@@ -159,7 +149,11 @@ pub fn write_audio_file(
         left.push(finite(l));
         right.push(finite(r));
         Ok(())
-    })?;
+    };
+    let frames = render_part_with(sequence, bank, sample_rate, choices, part, watch, &mut keep)?;
+    if watch(RenderStep::Encoding).is_break() {
+        return Err(PlayError::Cancelled);
+    }
     let bad = |error: String| {
         PlayError::Device(format!(
             "cannot write the {} file: {error}",
@@ -168,6 +162,10 @@ pub fn write_audio_file(
     };
     let bytes = craft_audio::encode(&buffer, &format.options(encoder))
         .map_err(|error| bad(error.to_string()))?;
+    // Encoding cannot be interrupted: a cancel meanwhile counts now.
+    if watch(RenderStep::Encoding).is_break() {
+        return Err(PlayError::Cancelled);
+    }
     writer
         .write_all(&bytes)
         .and_then(|()| writer.flush())
@@ -221,6 +219,7 @@ mod tests {
             rate,
             &choices,
             StemPart::Tracks,
+            &mut |_| std::ops::ControlFlow::Continue(()),
         )
         .unwrap();
         (out, info)

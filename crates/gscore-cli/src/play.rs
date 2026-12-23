@@ -131,6 +131,7 @@ pub(crate) fn export_wav(
         gscore_audio::WAV_SAMPLE_RATE,
         &choices,
         gscore_audio::StemPart::Tracks,
+        &mut |_| std::ops::ControlFlow::Continue(()),
     )
     .map_err(|e| CliError::Failed(e.to_string()))?;
     let seconds = info.frames / u64::from(info.sample_rate.max(1));

@@ -415,7 +415,9 @@ File › Export › Audio renders the song with the chosen SoundFont as WAV (16-
 does the same without the window, in the format the file's extension names. File › Export › Stems (WAV) writes one file per track (through its
 chain, fader and pan) and one per mixer bus (what the tracks send through it) into a
 folder, for mixing elsewhere; `gscore-cli wav song.gp --stems DIR` writes the tracks'
-files from the command line. File › Export › ASCII tab writes the string tracks as text
+files from the command line. While audio is exported, the notifications (the bell) show how
+far it is, with a Cancel; a cancelled export leaves an older file of that name as it was, and
+stems already finished stay. File › Export › ASCII tab writes the string tracks as text
 tablature, the same as `gscore-cli dump`. File › Import opens a Standard MIDI File or a
 TuxGuitar file directly (a `.gp`-family file still goes through File › Open).
 

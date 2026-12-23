@@ -239,6 +239,8 @@ pub(crate) struct Instruments {
     /// The next entry of the performance's `by_start` to start.
     cursor: usize,
     resync: bool,
+    /// Whether the notes held where playback resumes are started again.
+    restrike: bool,
 }
 
 impl std::fmt::Debug for Instruments {
@@ -259,6 +261,7 @@ impl Instruments {
             sequence: 0,
             cursor: 0,
             resync: true,
+            restrike: false,
         }
     }
 
@@ -312,7 +315,15 @@ impl Instruments {
             player.end_all();
         }
         self.resync = true;
+        self.restrike = false;
         self.sequence = 0;
+    }
+
+    /// Starts the notes held at the position again with the next block (playback resumes
+    /// after a pause).
+    pub(crate) fn restrike(&mut self) {
+        self.resync = true;
+        self.restrike = true;
     }
 
     /// Sets up which of `sequence`'s tracks an instrument plays.
@@ -381,6 +392,9 @@ impl Instruments {
                     .is_some_and(|note| note.start < tick)
             });
             self.resync = false;
+            if std::mem::take(&mut self.restrike) {
+                self.start_held(performance, tick);
+            }
         }
         for player in self.players.iter_mut().flatten() {
             player.follow_notes(tick);
@@ -398,18 +412,39 @@ impl Instruments {
             if note.end <= tick {
                 continue;
             }
-            let Some(lane) = performance
-                .tracks
-                .get(note.track)
-                .and_then(|track| track.lanes.get(note.lane))
-            else {
+            self.start(performance, note, tick);
+        }
+    }
+
+    /// Starts `note` on the instrument of its lane, if one plays it.
+    fn start(&mut self, performance: &Performance, note: PlayedNote, tick: u64) {
+        let Some(lane) = performance
+            .tracks
+            .get(note.track)
+            .and_then(|track| track.lanes.get(note.lane))
+        else {
+            return;
+        };
+        if lane.engine != TrackEngine::Plugin {
+            return;
+        }
+        if let Some(player) = self.players.get_mut(lane.id).and_then(Option::as_deref_mut) {
+            player.start(note, tick);
+        }
+    }
+
+    /// Starts the notes held at `tick` again, except drum hits.
+    fn start_held(&mut self, performance: &Performance, tick: u64) {
+        for &index in performance.by_start.get(..self.cursor).unwrap_or_default() {
+            let Some(note) = performance.notes.get(index) else {
                 continue;
             };
-            if lane.engine != TrackEngine::Plugin {
-                continue;
-            }
-            if let Some(player) = self.players.get_mut(lane.id).and_then(Option::as_deref_mut) {
-                player.start(note, tick);
+            let drums = performance
+                .tracks
+                .get(note.track)
+                .is_some_and(|track| track.sound.percussion);
+            if !drums && note.held_at(tick) {
+                self.start(performance, note.restruck(), tick);
             }
         }
     }

@@ -11,7 +11,7 @@ use gscore_model::{
 use crate::build;
 use crate::pitch::PitchShape;
 use crate::sequence::MeasureSpan;
-use crate::tempo::TempoMap;
+use crate::tempo::{PPQ, TempoMap};
 
 /// Which engine plays a track.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -183,6 +183,31 @@ pub struct PlayedNote {
     pub pitch: Option<PitchShape>,
     /// A fade in, out or swell over the note.
     pub fade: Option<Fade>,
+}
+
+/// The least a held note must have left, in ticks, to be struck again after a pause (a
+/// thirty-second note): less would be a click, not a note.
+pub const RESTRIKE_LEAST: u64 = PPQ as u64 / 8;
+
+impl PlayedNote {
+    /// Whether the note sounds on at `tick`, having started before it, so that it is struck
+    /// again when playback resumes there. Dead notes and pick scrapes are over as soon as
+    /// they are struck.
+    pub fn held_at(&self, tick: u64) -> bool {
+        self.start < tick
+            && self.end >= tick.saturating_add(RESTRIKE_LEAST)
+            && !self.dead
+            && self.attack != Attack::Scrape
+    }
+
+    /// The note as it is struck again after a pause: the string is at rest then, so a
+    /// hammer-on or pull-off needs a stroke of its own.
+    pub fn restruck(mut self) -> Self {
+        if self.attack == Attack::Legato {
+            self.attack = Attack::Picked;
+        }
+        self
+    }
 }
 
 /// A song as it is played: what every engine plays.

@@ -62,13 +62,14 @@ open-string tunings. Separate guitar presets are unavailable.
 3. **Playback controls.** Fermatas and D.C./D.S./coda are played now, and a speed
    dropdown (25-150 %, any value typed) with a speed trainer, WAV export and count-in navigation are in
    place. Audio export renders the modelled tracks, their chains and the buses as playback
-   does. Still open: WAV has no progress or cancel. Previous/next bar during a count-in counts
+   does, and shows its progress with a Cancel (2026-12-23). Previous/next bar during a count-in counts
    in again (fixed 2026-11-06).
 4. **Player limits.** As of 2026-12-23, per-sound Sends work on modelled strings,
    plugin instruments and single-sound SoundFont tracks. Multiple SoundFont
    sounds share one stream. Drum parts retain their kit room controls.
-   Pause and resume do not re-trigger notes that were sounding;
-   stopping `gscore-cli play --port` with Ctrl+C can leave notes hanging in an external
+   Resuming after a pause strikes the held notes again (2026-12-23), but starting or
+   seeking into the middle of a note does not, nor does resuming after a track was muted
+   or soloed while paused; stopping `gscore-cli play --port` with Ctrl+C can leave notes hanging in an external
    synth. The output device can be chosen since 2026-11-26 (on Linux from PulseAudio's
    list, or a filtered ALSA list without a PulseAudio or PipeWire server); switching it
    while playing stops playback until the next play; `.sf3` SoundFonts are not

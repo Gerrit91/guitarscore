@@ -47,7 +47,7 @@ table was `AGENTS.md` section 9 until 2026-12-18.
 | M15 Track panel | done 2026-11-02 | `m15-track-panel.md` |
 | M16 App design | done 2026-11-03 | `m16-app-design.md` |
 | M17 Layout polish | done 2026-11-05 | `m17-layout-polish.md` |
-| M18 Playback | ~95 % | `m18-playback.md` |
+| M18 Playback | ~99 % (built; the maintainer's check left) | `m18-playback.md` |
 | M19 SoundFonts | done 2026-12-15 | `m19-soundfonts.md` |
 | M20 Release | ~95 % (v0.1.0 2026-11-06) | `m20-release.md` |
 | M21 Pages, multi-track scores, print | ~98 % (Windows printing waits for `winprint`; device checks left) | `m21-pages.md` |

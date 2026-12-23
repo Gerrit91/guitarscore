@@ -931,6 +931,11 @@ impl Sink for SynthSink<'_> {
         self.4.follow(sequence);
     }
 
+    fn restrike(&mut self) {
+        self.2.restrike();
+        self.3.restrike();
+    }
+
     fn send_timed(&mut self, event: &TimedEvent) {
         // Note-offs still go through: a note the SoundFont began before the track was
         // given to the strings (switched while playing) must end.

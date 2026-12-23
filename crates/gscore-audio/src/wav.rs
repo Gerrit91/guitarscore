@@ -2,6 +2,7 @@
 //! audio device. Samples are written as 16-bit stereo PCM at 44.1 kHz.
 
 use std::io::Write;
+use std::ops::ControlFlow;
 
 use gscore_guitar::{ChainSpec, StringModel};
 
@@ -14,6 +15,27 @@ use crate::synth::{BLOCK, SoundBank, SynthEngine};
 pub const WAV_SAMPLE_RATE: u32 = 44_100;
 /// How long notes may ring out after the sequence's end.
 const TAIL_SECONDS: u64 = 2;
+
+/// How many blocks are rendered between two looks at [`RenderStep`]'s watcher: about a
+/// tenth of a second of sound.
+const WATCH_BLOCKS: u64 = 64;
+
+/// What an offline render is doing, told to its watcher, which may stop it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RenderStep {
+    /// So many frames of all of them are rendered.
+    Rendering {
+        /// Frames rendered.
+        done: u64,
+        /// Frames in all.
+        total: u64,
+    },
+    /// Everything is rendered and is encoded now, which cannot say how far it is.
+    Encoding,
+}
+
+/// Is told each [`RenderStep`]; breaking ends the render with [`PlayError::Cancelled`].
+pub type Watch<'a> = &'a mut dyn FnMut(RenderStep) -> ControlFlow<()>;
 
 /// What `write_wav` wrote.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -167,7 +189,7 @@ pub fn write_wav_with(
 /// ([`StemPart::Buses`], a bus stem). Everything else is as there.
 #[allow(clippy::too_many_arguments)]
 pub fn write_wav_part_with(
-    mut writer: impl Write,
+    writer: impl Write,
     sequence: &Sequence,
     bank: &SoundBank,
     sample_rate: u32,
@@ -180,12 +202,6 @@ pub fn write_wav_part_with(
     buses: &BusChoices,
     part: StemPart,
 ) -> Result<WavInfo, PlayError> {
-    let frames = frames_for(sequence, sample_rate)?;
-    let data_bytes = frames
-        .checked_mul(4)
-        .and_then(|bytes| u32::try_from(bytes).ok())
-        .ok_or_else(|| PlayError::Device("the song is too long for a WAV file".to_owned()))?;
-    write_header(&mut writer, sample_rate, data_bytes)?;
     let choices = crate::loudness::RenderChoices {
         models,
         track_models,
@@ -195,12 +211,48 @@ pub fn write_wav_part_with(
         parts,
         buses,
     };
-    let written = render_part_with(sequence, bank, sample_rate, &choices, part, &mut |l, r| {
+    write_wav_watched(
+        writer,
+        sequence,
+        bank,
+        sample_rate,
+        &choices,
+        part,
+        &mut |_| ControlFlow::Continue(()),
+    )
+}
+
+/// [`write_wav_part_with`], telling `watch` how far it is.
+pub(crate) fn write_wav_watched(
+    mut writer: impl Write,
+    sequence: &Sequence,
+    bank: &SoundBank,
+    sample_rate: u32,
+    choices: &crate::loudness::RenderChoices<'_>,
+    part: StemPart,
+    watch: Watch<'_>,
+) -> Result<WavInfo, PlayError> {
+    let frames = frames_for(sequence, sample_rate)?;
+    let data_bytes = frames
+        .checked_mul(4)
+        .and_then(|bytes| u32::try_from(bytes).ok())
+        .ok_or_else(|| PlayError::Device("the song is too long for a WAV file".to_owned()))?;
+    write_header(&mut writer, sample_rate, data_bytes)?;
+    let mut write = |l: f32, r: f32| {
         writer
             .write_all(&sample(l).to_le_bytes())
             .and_then(|()| writer.write_all(&sample(r).to_le_bytes()))
             .map_err(|e| PlayError::Device(format!("cannot write the WAV file: {e}")))
-    })?;
+    };
+    let written = render_part_with(
+        sequence,
+        bank,
+        sample_rate,
+        choices,
+        part,
+        watch,
+        &mut write,
+    )?;
     writer
         .flush()
         .map_err(|e| PlayError::Device(format!("cannot write the WAV file: {e}")))?;
@@ -212,13 +264,14 @@ pub fn write_wav_part_with(
 
 /// Renders `sequence` offline with `choices` and hands every frame (left, right) to
 /// `out`, from the song's first frame to a little after its last note. An error from
-/// `out` ends the render. Returns how many frames were handed over.
+/// `out` ends the render, as `watch` can. Returns how many frames were handed over.
 pub(crate) fn render_part_with(
     sequence: &Sequence,
     bank: &SoundBank,
     sample_rate: u32,
     choices: &crate::loudness::RenderChoices<'_>,
     part: StemPart,
+    watch: Watch<'_>,
     out: &mut dyn FnMut(f32, f32) -> Result<(), PlayError>,
 ) -> Result<u64, PlayError> {
     let crate::loudness::RenderChoices {
@@ -358,7 +411,18 @@ pub(crate) fn render_part_with(
     let total = frames.saturating_add(held_back);
     let mut rendered = 0_u64;
     let mut written = 0_u64;
+    let mut blocks = 0_u64;
     while written < frames {
+        if blocks.is_multiple_of(WATCH_BLOCKS) {
+            let step = RenderStep::Rendering {
+                done: rendered,
+                total,
+            };
+            if watch(step).is_break() {
+                return Err(PlayError::Cancelled);
+            }
+        }
+        blocks = blocks.saturating_add(1);
         let Some(count) = total
             .saturating_sub(rendered)
             .min(BLOCK as u64)

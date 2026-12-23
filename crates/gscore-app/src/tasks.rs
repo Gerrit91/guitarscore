@@ -2,6 +2,7 @@
 //! reading and importing a file, and saving one. Each job runs on its own thread and reports back through a
 //! channel that the UI polls once per frame.
 
+mod audio_progress;
 mod recording;
 pub(crate) use recording::HandPlaced;
 
@@ -14,6 +15,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Mutex, PoisonError};
 
+pub(crate) use audio_progress::AudioProgress;
 use gscore_model::{Difference, Song};
 use gscore_play::{Sequence, to_smf};
 use gscore_session::{
@@ -94,6 +96,12 @@ pub(crate) enum Event {
     PickedPluginFolder(Option<PathBuf>),
     /// An export finished (a message for the status bar) or failed (why).
     Exported(Result<String, String>),
+    /// An audio export (a song or its stems) is written; says what.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    AudioExported(String),
+    /// The user stopped an audio export; says what is left of it.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    ExportCancelled(String),
     /// The printers this computer knows, for the print window `dialog`.
     Printers {
         dialog: u64,
@@ -494,6 +502,11 @@ pub struct Tasks {
     running: usize,
     /// The open that is running, for its progress bar.
     open: Option<OpenProgress>,
+    /// The audio exports that are running.
+    audio_exports: Vec<AudioJob>,
+    /// The last audio export's id.
+    #[cfg(not(target_arch = "wasm32"))]
+    next_audio_export: u64,
     /// The path of the file being opened, if one is (so it is not opened twice).
     open_path: Option<PathBuf>,
     /// The user cancelled the running open; its result is dropped.
@@ -520,6 +533,9 @@ impl Default for Tasks {
             receiver,
             running: 0,
             open: None,
+            audio_exports: Vec::new(),
+            #[cfg(not(target_arch = "wasm32"))]
+            next_audio_export: 0,
             open_path: None,
             open_cancelled: false,
             #[cfg(target_arch = "wasm32")]
@@ -532,12 +548,55 @@ impl Default for Tasks {
     }
 }
 
+/// A running audio export, as the notifications list it (the browser build has none).
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+#[derive(Debug)]
+pub(crate) struct AudioJob {
+    pub(crate) id: u64,
+    pub(crate) title: String,
+    /// The worker holds the other reference: when it is gone, the export is over (however
+    /// it ended).
+    pub(crate) progress: Arc<AudioProgress>,
+}
+
 /// File name extensions offered by the file dialog.
 const SCORE_EXTENSIONS: &[&str] = &["gp", "gpx", "gp5", "gp4", "gp3"];
 const MIDI_EXTENSIONS: &[&str] = &["mid", "midi"];
 const TUXGUITAR_EXTENSIONS: &[&str] = &["tg"];
 
 impl Tasks {
+    /// The audio exports that are running, the oldest first.
+    pub(crate) fn audio_exports(&self) -> &[AudioJob] {
+        &self.audio_exports
+    }
+
+    /// Asks the audio export `id` to stop.
+    pub(crate) fn cancel_audio_export(&self, id: u64) {
+        if let Some(job) = self.audio_exports.iter().find(|job| job.id == id) {
+            job.progress.cancel();
+        }
+    }
+
+    /// Runs an audio export in the background and lists it as `title` while it lasts.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn spawn_audio_export(
+        &mut self,
+        title: String,
+        ctx: &egui::Context,
+        job: impl FnOnce(&AudioProgress) -> Event + Send + 'static,
+    ) -> Result<(), String> {
+        let progress = Arc::new(AudioProgress::default());
+        let shared = Arc::clone(&progress);
+        self.spawn("audio export", ctx, move || job(&shared))?;
+        self.next_audio_export = self.next_audio_export.wrapping_add(1);
+        self.audio_exports.push(AudioJob {
+            id: self.next_audio_export,
+            title,
+            progress,
+        });
+        Ok(())
+    }
+
     /// Whether a job is still running.
     pub(crate) fn busy(&self) -> bool {
         self.running > 0
@@ -1705,8 +1764,9 @@ impl Tasks {
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
-            self.spawn("stem export", ctx, move || {
-                Event::Exported(export_stems(&song, &base, &folder, &audio))
+            let title = format!("Exporting the stems of {base}");
+            self.spawn_audio_export(title, ctx, move |progress| {
+                export_stems(&song, &base, &folder, &audio, progress)
             })
         }
     }
@@ -1728,8 +1788,15 @@ impl Tasks {
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
-            self.spawn("audio export", ctx, move || {
-                Event::Exported(export_audio(&song, &path, format, &audio))
+            let title = format!("Exporting {}", exported_name(&path, format));
+            self.spawn_audio_export(title, ctx, move |progress| {
+                match export_audio(&song, &path, format, &audio, progress) {
+                    Err(_) if progress.cancelled() => Event::ExportCancelled(
+                        "The audio export was cancelled; no file was written.".to_owned(),
+                    ),
+                    Ok(message) => Event::AudioExported(message),
+                    Err(error) => Event::Exported(Err(error)),
+                }
             })
         }
     }
@@ -1904,6 +1971,8 @@ impl Tasks {
             }
             events.push(event);
         }
+        self.audio_exports
+            .retain(|job| Arc::strong_count(&job.progress) > 1);
         let opened = events
             .iter()
             .any(|event| matches!(event, Event::Opened { .. }));
@@ -2239,14 +2308,42 @@ pub(crate) struct AudioExport {
     pub(crate) buses: gscore_audio::BusChoices,
 }
 
-/// The work of [`Tasks::export_stems`]: the status message, or why it failed.
-#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+/// The work of [`Tasks::export_stems`]. Cancelled, the stems already finished stay (each is
+/// a whole file, and may have replaced an older one).
+#[cfg(not(target_arch = "wasm32"))]
 fn export_stems(
     song: &Song,
     base: &str,
     folder: &std::path::Path,
     audio: &AudioExport,
-) -> Result<String, String> {
+    progress: &AudioProgress,
+) -> Event {
+    let mut written = 0;
+    match write_stems(song, base, folder, audio, progress, &mut written) {
+        Ok(()) => {
+            Event::AudioExported(format!("Wrote {written} stem(s) into {}", folder.display()))
+        }
+        Err(_) if progress.cancelled() => Event::ExportCancelled(match written {
+            0 => "The stem export was cancelled; no file was written.".to_owned(),
+            _ => format!(
+                "The stem export was cancelled; {written} finished stem(s) are in {}.",
+                folder.display()
+            ),
+        }),
+        Err(error) => Event::Exported(Err(error)),
+    }
+}
+
+/// Writes the stems one after the other, counting the finished ones in `written`.
+#[cfg(not(target_arch = "wasm32"))]
+fn write_stems(
+    song: &Song,
+    base: &str,
+    folder: &std::path::Path,
+    audio: &AudioExport,
+    progress: &AudioProgress,
+    written: &mut usize,
+) -> Result<(), String> {
     let soundfont = audio
         .soundfont
         .clone()
@@ -2268,7 +2365,6 @@ fn export_stems(
     std::fs::create_dir_all(folder)
         .map_err(|e| format!("cannot make {}: {e}", folder.display()))?;
 
-    let mut written = 0_usize;
     // One file per track: its own sound through its chain, fader and pan, without the
     // mixer's buses (the bus stems carry those) and without the master chain (the mix does).
     let names = gscore_audio::stem_names(
@@ -2277,7 +2373,17 @@ fn export_stems(
             .map(|track| track.name().to_owned())
             .collect::<Vec<_>>(),
     );
+    let bus_count = [
+        audio.buses.reverb.is_some(),
+        audio.buses.compressor.is_some(),
+        audio.buses.chorus.is_some(),
+    ]
+    .into_iter()
+    .filter(|used| *used)
+    .count();
+    let files = names.len().saturating_add(bus_count);
     for (index, name) in names.iter().enumerate() {
+        progress.start_file(*written, files);
         let mut track_song = song.clone();
         for other in 0..track_song.track_count() {
             if other != index {
@@ -2308,8 +2414,9 @@ fn export_stems(
                 ..gscore_audio::BusChoices::default()
             },
             gscore_audio::StemPart::Tracks,
+            progress,
         )?;
-        written = written.saturating_add(1);
+        *written = written.saturating_add(1);
     }
     // One file per bus: the tracks' sends through it, without the dry tracks.
     let whole = crate::playback::with_engines(
@@ -2327,6 +2434,7 @@ fn export_stems(
         let Some(choice) = choice else {
             continue;
         };
+        progress.start_file(*written, files);
         let mut buses = gscore_audio::BusChoices {
             reverb: None,
             compressor: None,
@@ -2354,13 +2462,15 @@ fn export_stems(
             &chains,
             &buses,
             gscore_audio::StemPart::Buses,
+            progress,
         )?;
-        written = written.saturating_add(1);
+        *written = written.saturating_add(1);
     }
-    Ok(format!("Wrote {written} stem(s) into {}", folder.display()))
+    Ok(())
 }
 
 /// Writes one stem to `path` (through a temporary file, so a failure leaves no half one).
+#[cfg(not(target_arch = "wasm32"))]
 #[allow(clippy::too_many_arguments)]
 fn write_stem(
     path: &std::path::Path,
@@ -2372,25 +2482,31 @@ fn write_stem(
     chains: &[gscore_audio::ChainChoice],
     buses: &gscore_audio::BusChoices,
     part: gscore_audio::StemPart,
+    progress: &AudioProgress,
 ) -> Result<(), String> {
     let temp = path.with_extension("wav.part");
     let written = std::fs::File::create(&temp)
         .map_err(|e| format!("cannot write {}: {e}", temp.display()))
         .and_then(|file| {
             let mut writer = std::io::BufWriter::new(file);
-            gscore_audio::write_wav_part_with(
+            let choices = gscore_audio::RenderChoices {
+                models: &audio.models,
+                track_models,
+                chains,
+                trims: &audio.trims,
+                rooms: &audio.rooms,
+                parts: &audio.parts,
+                buses,
+            };
+            gscore_audio::write_audio_file(
+                gscore_audio::AudioFileFormat::Wav,
                 &mut writer,
                 sequence,
                 bank,
                 rate,
-                &audio.models,
-                track_models,
-                chains,
-                &audio.trims,
-                &audio.rooms,
-                &audio.parts,
-                buses,
+                &choices,
                 part,
+                &mut |step| progress.step(step),
             )
             .and_then(|_info| {
                 std::io::Write::flush(&mut writer).map_err(|e| {
@@ -2427,16 +2543,23 @@ pub(crate) fn render_wav_to(
     song: &Song,
     audio: &AudioExport,
 ) -> Result<RenderedWav, String> {
-    render_audio_to(writer, song, gscore_audio::AudioFileFormat::Wav, audio)
+    render_audio_to(
+        writer,
+        song,
+        gscore_audio::AudioFileFormat::Wav,
+        audio,
+        &AudioProgress::default(),
+    )
 }
 
-/// Like [`render_wav_to`] in `format`.
+/// Like [`render_wav_to`] in `format`, telling `progress` how far it is.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn render_audio_to(
     writer: impl std::io::Write,
     song: &Song,
     format: gscore_audio::AudioFileFormat,
     audio: &AudioExport,
+    progress: &AudioProgress,
 ) -> Result<RenderedWav, String> {
     let soundfont = audio
         .soundfont
@@ -2471,6 +2594,7 @@ pub(crate) fn render_audio_to(
         parts: &audio.parts,
         buses: &audio.buses,
     };
+    progress.start_file(0, 1);
     let info = gscore_audio::write_audio_file(
         format,
         writer,
@@ -2479,6 +2603,7 @@ pub(crate) fn render_audio_to(
         rate,
         &choices,
         gscore_audio::StemPart::Tracks,
+        &mut |step| progress.step(step),
     )
     .map_err(|e| e.to_string())?;
     Ok(RenderedWav {
@@ -2488,6 +2613,15 @@ pub(crate) fn render_audio_to(
     })
 }
 
+/// The name of the audio file at `path`, for messages.
+#[cfg(not(target_arch = "wasm32"))]
+fn exported_name(path: &std::path::Path, format: gscore_audio::AudioFileFormat) -> String {
+    path.file_name().map_or_else(
+        || format!("export.{}", format.extension()),
+        |name| name.to_string_lossy().into_owned(),
+    )
+}
+
 /// The work of [`Tasks::export_audio`]: the status message, or why it failed.
 #[cfg(not(target_arch = "wasm32"))]
 fn export_audio(
@@ -2495,6 +2629,7 @@ fn export_audio(
     path: &std::path::Path,
     format: gscore_audio::AudioFileFormat,
     audio: &AudioExport,
+    progress: &AudioProgress,
 ) -> Result<String, String> {
     let temp = path.with_extension(format!("{}.part", format.extension()));
     let rendered = (|| -> Result<RenderedWav, String> {
@@ -2502,7 +2637,7 @@ fn export_audio(
         let file = std::fs::File::create(&temp)
             .map_err(|e| format!("cannot write {}: {e}", temp.display()))?;
         let mut writer = std::io::BufWriter::new(file);
-        let rendered = render_audio_to(&mut writer, song, format, audio)?;
+        let rendered = render_audio_to(&mut writer, song, format, audio, progress)?;
         writer
             .flush()
             .and_then(|()| writer.get_ref().sync_all())
@@ -2520,10 +2655,7 @@ fn export_audio(
         let _ = std::fs::remove_file(&temp);
         return Err(format!("cannot write {}: {error}", path.display()));
     }
-    let name = path.file_name().map_or_else(
-        || format!("export.{}", format.extension()),
-        |name| name.to_string_lossy().into_owned(),
-    );
+    let name = exported_name(path, format);
     let seconds = rendered.frames / u64::from(rendered.sample_rate.max(1));
     Ok(format!(
         "Exported {name} ({}:{:02}, {} track{})",
@@ -2607,6 +2739,7 @@ mod tests {
                 soundfont: Some(soundfont.clone()),
                 ..AudioExport::default()
             },
+            &AudioProgress::default(),
         )
         .unwrap();
         assert!(message.contains("song.wav"), "{message}");
@@ -2624,6 +2757,7 @@ mod tests {
                 soundfont: Some(soundfont.clone()),
                 ..AudioExport::default()
             },
+            &AudioProgress::default(),
         )
         .unwrap();
         assert!(message.contains("song.mp3"), "{message}");
@@ -2647,16 +2781,105 @@ mod tests {
                     soundfont: Some(dir.join("none.sf2")),
                     ..AudioExport::default()
                 },
+                &AudioProgress::default(),
             )
             .is_err()
         );
         assert!(!missing.exists());
+
+        // Cancelled, an export leaves the file that was there before as it is.
+        let audio = AudioExport {
+            soundfont: Some(soundfont.clone()),
+            ..AudioExport::default()
+        };
+        let before = std::fs::read(&path).unwrap();
+        let cancelled = AudioProgress::default();
+        cancelled.cancel();
+        for (file, format) in [
+            (&path, gscore_audio::AudioFileFormat::Wav),
+            (&mp3, gscore_audio::AudioFileFormat::Mp3),
+        ] {
+            assert!(export_audio(&song, file, format, &audio, &cancelled).is_err());
+        }
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+
+        // Stems: every file counts; cancelled, it says nothing was written.
+        let stems = dir.join("stems");
+        let done = AudioProgress::default();
+        let event = export_stems(&song, "song", &stems, &audio, &done);
+        assert!(matches!(event, Event::AudioExported(_)), "{event:?}");
+        assert!(done.fraction().is_some_and(|share| share > 0.9));
+        let event = export_stems(&song, "song", &stems, &audio, &cancelled);
+        assert!(
+            matches!(&event, Event::ExportCancelled(text) if text.contains("no file")),
+            "{event:?}"
+        );
         let temp_files = std::fs::read_dir(&dir)
             .unwrap()
             .filter_map(|entry| entry.ok())
             .filter(|entry| entry.path().extension().is_some_and(|e| e == "part"))
             .count();
         assert_eq!(temp_files, 0, "no temporary file was left behind");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_running_audio_export_is_listed_until_it_ends_and_can_be_cancelled() {
+        use gscore_model::testing::{TestNote, song_with_notes};
+        let dir = std::env::temp_dir().join(format!("gscore-cancel-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let soundfont = dir.join("sine.sf2");
+        std::fs::write(&soundfont, gscore_audio::testing::sine_soundfont("Sine")).unwrap();
+        let audio = AudioExport {
+            soundfont: Some(soundfont),
+            ..AudioExport::default()
+        };
+        let song = song_with_notes(&[(1, &[TestNote::new(1, 5)])]).unwrap();
+        let ctx = egui::Context::default();
+        let format = gscore_audio::AudioFileFormat::Wav;
+        let mut tasks = Tasks::default();
+        for cancel in [false, true] {
+            let path = dir.join(format!("{cancel}.wav"));
+            if cancel {
+                // Held at its first step until the cancel is in, however fast the machine.
+                let (go, wait) = mpsc::channel::<()>();
+                let (song, audio, to) = (song.clone(), audio.clone(), path.clone());
+                tasks
+                    .spawn_audio_export("Exporting".to_owned(), &ctx, move |progress| {
+                        let _ = wait.recv();
+                        match export_audio(&song, &to, format, &audio, progress) {
+                            Err(_) if progress.cancelled() => Event::ExportCancelled(String::new()),
+                            result => Event::Exported(result),
+                        }
+                    })
+                    .unwrap();
+                let id = tasks.audio_exports()[0].id;
+                tasks.cancel_audio_export(id);
+                go.send(()).unwrap();
+            } else {
+                tasks
+                    .export_audio(song.clone(), path.clone(), format, audio.clone(), &ctx)
+                    .unwrap();
+                assert_eq!(tasks.audio_exports()[0].title, "Exporting false.wav");
+            }
+            let events = loop {
+                let events = tasks.poll();
+                if !events.is_empty() {
+                    break events;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            };
+            match events.as_slice() {
+                [Event::AudioExported(_)] => assert!(!cancel),
+                [Event::ExportCancelled(_)] => assert!(cancel),
+                other => panic!("{other:?}"),
+            }
+            assert_eq!(path.exists(), !cancel);
+            assert!(
+                tasks.audio_exports().is_empty(),
+                "it is not listed any more"
+            );
+        }
         std::fs::remove_dir_all(dir).unwrap();
     }
 

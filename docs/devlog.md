@@ -12079,3 +12079,15 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
   normal sizes no single track of the test files comes near a page's height.
 - A track taller than a whole page is split between its staves (a piano's hands), each piece
   with its own brace and name. A staff's notation and tab are never parted.
+
+## 2026-12-23 — M18: export progress, held notes on resume
+
+- Audio and stem exports show their progress in the notifications, with a Cancel each. The
+  offline render tells a watcher how far it is about every tenth of a second of sound
+  (`RenderStep`, `Watch`) and stops when it says so (`PlayError::Cancelled`). Encoding (all
+  but WAV) cannot be interrupted, so a cancel then counts once it is over.
+- Resuming after a pause strikes the notes still held again, in the SoundFont, the MIDI output,
+  the modelled strings and plugin instruments: bends where they were, a hammer-on with a stroke of
+  its own. Left out: drum hits, dead notes, pick scrapes, notes with less than a thirty-second
+  left. A seek, or a track muted or soloed while paused, strikes nothing again.
+- M29's documents say what is true: steps 1-3 are in `main` since 2026-12-17.

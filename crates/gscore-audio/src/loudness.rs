@@ -191,6 +191,7 @@ pub fn measure_loudness(
         sample_rate,
         choices,
         StemPart::Tracks,
+        &mut |_| std::ops::ControlFlow::Continue(()),
         &mut |left, right| {
             meter.push(left, right);
             frames = frames.wrapping_add(1);

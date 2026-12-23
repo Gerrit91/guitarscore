@@ -183,7 +183,7 @@ fn the_end_stops_and_play_starts_over() {
 fn pause_keeps_the_position_and_stop_rewinds() {
     let quarter = u64::from(PPQ);
     let mut engine = SynthEngine::new(&bank(), RATE).unwrap();
-    let _ = engine.load(notes(&[(0, 69), (quarter, 69), (2 * quarter, 69)]));
+    let _ = engine.load(notes(&[(0, 69), (2 * quarter, 69)]));
     engine.play();
     let _ = render(&mut engine, 0.75);
     engine.pause();
@@ -198,7 +198,8 @@ fn pause_keeps_the_position_and_stop_rewinds() {
     assert!(loudest(&render(&mut engine, 0.1)) < 1e-3);
     assert_eq!(engine.position(), paused_at);
 
-    // Resuming continues from there: the third note comes after the rest of beat two.
+    // Resuming continues from there: nothing was held (beat two is empty), and the next note
+    // comes after the rest of that beat.
     engine.play();
     let audio = render(&mut engine, 0.5);
     let remaining = (2 * quarter - paused_at) as f64 / quarter as f64 * 0.5;
