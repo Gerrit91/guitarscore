@@ -112,6 +112,18 @@ pub(super) fn shared_name(title: &str) -> String {
 }
 
 impl GuitarScoreApp {
+    /// Shows `url` as the link that was made: a picture test shows the window, not the
+    /// encoding, whose characters change with every field the model gains.
+    #[doc(hidden)]
+    pub fn show_made_link(&mut self, url: &str) {
+        if let Some(ShareDialog::Make(make)) = &mut self.share_dialog {
+            make.build = ShareBuild::Ready {
+                url: url.to_owned(),
+                characters: url.chars().count(),
+            };
+        }
+    }
+
     /// Opens the window to paste a link into (File › Import › Share Link…).
     pub(super) fn ask_open_share_link(&mut self) {
         self.share_dialog = Some(ShareDialog::Open {

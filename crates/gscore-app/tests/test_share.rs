@@ -69,6 +69,10 @@ fn the_share_window_matches_its_snapshot() {
     let _gpu = common::lock_gpu();
     let mut harness = open_song(true);
     open_share_window(&mut harness);
+    let payload = "Example-link_0123456789".repeat(14);
+    let url = format!("https://gerrit91.github.io/guitarscore/#s={payload}");
+    harness.state_mut().show_made_link(&url);
+    harness.run_steps(2);
     harness.snapshot("share_link");
 }
 
