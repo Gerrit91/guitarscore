@@ -398,7 +398,9 @@ bar you placed by hand changes only the bars up to the nearest such moment or ot
 bar on each side, the rest stay where they were. To correct
 a bar, zoom in (Ctrl + mouse wheel over the waveform, or +) and drag its marker; it stays
 between its neighbours. Right-click the waveform to pin the cursor's bar there, or a marker
-to remove it. Bars you place by hand guide the next **Sync Automatically**: they stay
+to remove it. You can still correct the tab: inserting or deleting a bar moves no marker in
+the recording, and the bars between two markers share the time there. Sync again after
+larger corrections. Bars you place by hand guide the next **Sync Automatically**: they stay
 (snapped onto the nearest notes), and the other bars are looked for near them, where the
 music puts them (not evenly between them: a band without a click speeds up and slows down).
 If the band played to a click, tick **Steady tempo**: the bars between the ones you placed

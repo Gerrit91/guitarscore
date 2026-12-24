@@ -357,6 +357,7 @@ drawn or rendered.
 | Several songs open in a crash; one file in two crashes | session, app | `gscore-app/src/app/files/tests.rs` (`every_song_open_in_a_crash_comes_back_in_its_own_tab`, `two_crashes_of_one_file_are_both_kept_when_restored`) |
 | Crash, another program saves the file, restore, save; close with several changed songs | session, app, io | `gscore-app/src/app/files/tests.rs` (`a_restored_song_asks_before_it_overwrites_a_newer_file`, `closing_with_several_changed_songs_does_what_was_answered_for_each`) |
 | Insert and delete bars, remove a repeat, crash, in a song with a linked recording | edit, model, play, session, app | `gscore-app/src/app/media_workflow.rs` (`the_markers_stay_with_their_bars_when_bars_come_and_go`, `a_marker_without_a_place_does_not_undo_the_sync`, `a_song_restored_after_a_crash_still_has_its_recording_and_sounds`) |
+| Delete a bar with a marker, a few placed by hand | edit, model, play, app | `deleting_a_bar_with_a_marker_leaves_the_bars_before_it_in_place` |
 | Link a recording, sync, save, open | app, audio, play, edit, session | `a_sync_finds_the_bars_and_they_survive_saving_and_opening` |
 | Go on working while a sync or a decode runs | app, audio, play, edit | the other four in `app/media_workflow.rs` |
 
@@ -525,6 +526,9 @@ Found by playing the way a person practises (`gscore-cli/tests/test_playback_ses
     master's volume and pan changes are played on every track now, together with the
     track's own, unless Guitar Pro has them switched off (the only song at hand with such
     changes has, and plays as before). They are named in the comparison.
+59. **Deleting the first bar moved the start of the piece to the start of the recording**
+    when the next bar had no marker, and deleting any bar with a marker shifted the bars
+    before it. The bar that takes its place inherits the marker now, as an automatic one.
 
 Checked too, without a finding: every value of the browser's sound messages comes back in
 its own place (`every_value_comes_back_in_its_own_place`), and a share link carries the
@@ -558,8 +562,9 @@ Editing and layout went through 30 sessions on each `.gp` song and 10 on each GP
 without a finding left. Playback and audio, session and app, and sync have had their first
 round. Seen on the way: the very first plucked note after Play or a click in the score is
 40 ms late (nothing could begin it early; exports are right, 43), which the maintainer
-accepts (2026-12-24). Open: what happens to the sync markers when a song gets longer or
-shorter is to be discussed with the maintainer; the tempo is kept in whole microseconds a
+accepts (2026-12-24). Decided 2026-12-24: the tab is written first and synced last, so an
+inserted or deleted bar is a correction of the tab. The recording is right and no marker
+moves in it; the bars between two markers share the time. Open: the tempo is kept in whole microseconds a
 quarter, so a file can end up to half a millisecond off a DAW's grid after 1000 beats.
 
 ## Done when

@@ -124,7 +124,9 @@ open-string tunings. Separate guitar presets are unavailable.
   cross (hand points are never moved, and a crossing pin is refused); a recording's path
   can be stored relative to the song; a manual Sync Automatically is quiet (only the first
   automatic sync after linking tells); and disabling the audio dims the waveform and leaves
-  it visible instead of hiding it. The Audio and Video rows sit between the song's tracks
+  it visible instead of hiding it. Inserting and deleting bars leaves the markers at their
+  times (M31); deleting the song's last bar takes its marker along, so with few markers the
+  bars since the one before follow the tempo again. The Audio and Video rows sit between the song's tracks
   and Master and are the playback controls: mute, solo (only that source; the score is
   silent), volume and a mixer strip. The Master row is the score's own source: its mute
   silences its notes (each track keeps its own mute and solo) and its solo silences both

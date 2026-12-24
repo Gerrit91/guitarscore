@@ -12442,3 +12442,13 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
 - An export to an older format names them as lost; a comparison lists them.
 - Open: which starting volume Guitar Pro 7 takes when the parameter and the first point
   differ (`docs/gaps.md`).
+
+## 2026-12-24 — A deleted bar's sync marker goes to the next bar (M31)
+
+- Decided: bars inserted or deleted in a synced song correct the tab. No edit moves a marker
+  in the recording (`gscore-model/src/edit/anchors.rs`).
+- Fixed: with few markers, deleting a bar that had one shifted the bars before it, and
+  deleting the first bar moved the start to the start of the recording. The next bar inherits
+  the marker unless it has its own or a repeat leaves the order open. It counts as automatic,
+  so the next sync may correct it.
+- Open: the song's last bar takes its marker along (`docs/gaps.md`).

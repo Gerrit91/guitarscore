@@ -2,6 +2,10 @@
 //! or embedded recording and the master track's automations. Inserting or deleting a bar
 //! moves them along, so each stays with its bar.
 //!
+//! A recording is right and the tab gets corrected: no edit moves a sync point in the
+//! recording. The bars between two points share the time there, and a deleted bar's point
+//! goes to the bar that takes its place, so the bars before it stay where they are heard.
+//!
 //! Moving bars leaves the sync points where they are: the recording's own order does not
 //! change, and points out of its order would make no time map.
 
@@ -57,11 +61,10 @@ impl Anchors {
             sync_points: song.inner().sync_points.clone(),
             master_effects: song.inner().gpif_master_effects.clone(),
         };
-        let state = before
-            .media_state
-            .as_deref()
-            .and_then(|state| moved_state(state, edit, first_bar_micros(song)));
-        let sync_points = moved_points(&before.sync_points, edit);
+        let state = before.media_state.as_deref().and_then(|state| {
+            moved_state(state, edit, first_bar_micros(song), song.measure_count())
+        });
+        let sync_points = moved_points(&before.sync_points, edit, song.measure_count());
         let master_effects = moved_effects(&before.master_effects, edit);
         if state.is_none()
             && sync_points == before.sync_points
@@ -99,6 +102,43 @@ impl Anchors {
     }
 }
 
+/// Where a sync point lies, whichever kind it is.
+struct Placed {
+    bar: usize,
+    /// On the bar's first beat, in its first pass.
+    opens_bar: bool,
+    first_pass: bool,
+    /// Its time in the recording, in any unit.
+    time: i64,
+}
+
+/// The one of `points` that goes to the bar taking the deleted bar's place, in a song of
+/// `bars` bars afterwards: the deleted bar's own, unless that next bar has one. Points on
+/// further passes of a repeat, or in another order than the bars, leave it open which place
+/// comes next; then there is none.
+fn inherited(points: &[Option<Placed>], edit: BarEdit, bars: usize) -> Option<usize> {
+    let BarEdit::Deleted(at) = edit else {
+        return None;
+    };
+    let at = at.get();
+    let next = at.saturating_add(1);
+    let opens = |bar| {
+        let opens = move |point: &Placed| point.bar == bar && point.opens_bar;
+        points
+            .iter()
+            .position(|point| point.as_ref().is_some_and(opens))
+    };
+    let own = opens(at).filter(|_| at < bars && opens(next).is_none())?;
+    let time = points.get(own)?.as_ref()?.time;
+    let in_order = |point: &Placed| {
+        point.first_pass && (point.bar == at || (point.bar < at) == (point.time < time))
+    };
+    let all = points
+        .iter()
+        .all(|point| point.as_ref().is_some_and(in_order));
+    all.then_some(own)
+}
+
 /// How long the first bar lasts as written, in microseconds.
 fn first_bar_micros(song: &Song) -> i64 {
     let first = MeasureIndex::new(0);
@@ -118,7 +158,7 @@ fn first_bar_micros(song: &Song) -> i64 {
 
 /// The app's media state with its sync points moved along, or `None` if nothing changes
 /// (also for a payload this version cannot read, which stays as it is).
-fn moved_state(state: &str, edit: BarEdit, first_bar: i64) -> Option<String> {
+fn moved_state(state: &str, edit: BarEdit, first_bar: i64, bars: usize) -> Option<String> {
     let mut state: Value = serde_json::from_str(state).ok()?;
     let points = state.get_mut("points")?.as_array_mut()?;
     let before = points.clone();
@@ -126,13 +166,33 @@ fn moved_state(state: &str, edit: BarEdit, first_bar: i64) -> Option<String> {
         let bar = point.get("measure")?.as_u64()?;
         usize::try_from(bar).ok()
     };
-    // The recording's time where the piece begins, if a point says so.
-    let begins = points.iter().find_map(|point| {
+    let placed = |point: &Value| {
         let is_zero = |key| point.get(key).and_then(Value::as_u64).unwrap_or(0) == 0;
-        let first = bar_of(point) == Some(0) && is_zero("beat") && is_zero("occurrence");
-        point.get("media_micros").filter(|_| first)?.as_i64()
-    });
+        Some(Placed {
+            bar: bar_of(point)?,
+            opens_bar: is_zero("beat") && is_zero("occurrence"),
+            first_pass: is_zero("occurrence"),
+            time: point.get("media_micros")?.as_i64()?,
+        })
+    };
+    let places: Vec<Option<Placed>> = points.iter().map(placed).collect();
+    // The recording's time where the piece begins, if a point says so.
+    let mut known = places.iter().flatten();
+    let begins = known.find(|point| point.bar == 0 && point.opens_bar);
+    let begins = begins.map(|point| point.time);
+    let inherited = inherited(&places, edit, bars);
+    let mut index = 0_usize;
     points.retain_mut(|point| {
+        let inherits = inherited == Some(index);
+        index = index.saturating_add(1);
+        if inherits {
+            // It keeps its number, which is the next bar's now. Nobody placed it there: the
+            // next sync may move it.
+            if let Some(point) = point.as_object_mut() {
+                point.insert("auto".to_owned(), json!(true));
+            }
+            return true;
+        }
         let Some(bar) = bar_of(point) else {
             return true;
         };
@@ -158,15 +218,28 @@ fn moved_state(state: &str, edit: BarEdit, first_bar: i64) -> Option<String> {
     (*points != before).then(|| state.to_string())
 }
 
-fn moved_points(points: &[SyncPoint], edit: BarEdit) -> Vec<SyncPoint> {
-    let follow = |point: &SyncPoint| {
+fn moved_points(points: &[SyncPoint], edit: BarEdit, bars: usize) -> Vec<SyncPoint> {
+    let placed = |point: &SyncPoint| {
+        Some(Placed {
+            bar: usize::try_from(point.bar_index).ok()?,
+            opens_bar: point.position <= 0.0 && point.bar_occurrence == 0,
+            first_pass: point.bar_occurrence == 0,
+            time: point.frame_offset?,
+        })
+    };
+    let places: Vec<Option<Placed>> = points.iter().map(placed).collect();
+    let inherited = inherited(&places, edit, bars);
+    let follow = |(index, point): (usize, &SyncPoint)| {
+        if inherited == Some(index) {
+            return Some(point.clone());
+        }
         Some(SyncPoint {
             bar: edit.follow_number(point.bar)?,
             bar_index: edit.follow_number(point.bar_index)?,
             ..point.clone()
         })
     };
-    points.iter().filter_map(follow).collect()
+    points.iter().enumerate().filter_map(follow).collect()
 }
 
 /// The effects with their automation points moved along. The song's first value stays at
@@ -301,6 +374,40 @@ mod tests {
     }
 
     #[test]
+    fn the_next_bar_inherits_a_deleted_bars_point_only_where_the_order_is_clear() {
+        let point = |bar, occurrence, time| SyncPoint {
+            bar,
+            bar_index: bar,
+            bar_occurrence: occurrence,
+            frame_offset: Some(time),
+            ..SyncPoint::default()
+        };
+        let delete = |points: &[SyncPoint], bar, bars| -> Vec<(i32, Option<i64>)> {
+            let edit = BarEdit::Deleted(MeasureIndex::new(bar));
+            let moved = moved_points(points, edit, bars);
+            let place = |point: &SyncPoint| (point.bar_index, point.frame_offset);
+            moved.iter().map(place).collect()
+        };
+        let few = [point(0, 0, 10), point(2, 0, 30), point(5, 0, 60)];
+        assert_eq!(
+            delete(&few, 0, 7),
+            [(0, Some(10)), (1, Some(30)), (4, Some(60))]
+        );
+        assert_eq!(
+            delete(&few, 2, 7),
+            [(0, Some(10)), (2, Some(30)), (4, Some(60))]
+        );
+        // The song's last bar has none after it.
+        assert_eq!(delete(&few, 5, 5), [(0, Some(10)), (2, Some(30))]);
+        // The next bar has its own.
+        let every = [point(0, 0, 10), point(1, 0, 20), point(2, 0, 30)];
+        assert_eq!(delete(&every, 1, 7), [(0, Some(10)), (1, Some(30))]);
+        // Bar 2 played twice: the bar after it follows the second pass, not the first.
+        let repeated = [point(0, 0, 10), point(1, 0, 20), point(1, 1, 30)];
+        assert_eq!(delete(&repeated, 1, 7), [(0, Some(10))]);
+    }
+
+    #[test]
     fn a_media_state_this_version_cannot_read_stays_as_it_is() {
         for state in [
             "",
@@ -310,7 +417,7 @@ mod tests {
             r#"{"points":[{"measure":"x"}]}"#,
         ] {
             assert_eq!(
-                moved_state(state, BarEdit::Inserted(MeasureIndex::new(0)), 1),
+                moved_state(state, BarEdit::Inserted(MeasureIndex::new(0)), 1, 4),
                 None
             );
         }

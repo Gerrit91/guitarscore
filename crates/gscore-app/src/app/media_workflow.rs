@@ -322,6 +322,35 @@ fn the_markers_stay_with_their_bars_when_bars_come_and_go() {
     }
 }
 
+/// A recording is right and the tab gets corrected: with a few markers placed by hand,
+/// deleting a bar that has one leaves the bars before it, and the start, where they were.
+#[test]
+fn deleting_a_bar_with_a_marker_leaves_the_bars_before_it_in_place() {
+    let mut desk = Desk::new("few-markers");
+    let song = tune(5);
+    let recording = desk.dir.join("take.wav");
+    record(&song, &recording);
+    let placed = vec![by_hand(0, 1_000_000), by_hand(3, 8_500_000)];
+    desk.open("song.gp", &song, &recording, placed.clone());
+    desk.settle();
+    assert_eq!(bar_times(&desk), [1_000, 3_500, 6_000, 8_500, 11_000]);
+    for (line, expected) in [
+        // The piece still starts a second into the recording; its bars share the time up to
+        // the next marker.
+        ("delete_measure measure=1", [1_000, 4_750, 8_500, 12_250]),
+        ("delete_measure measure=2", [1_000, 4_750, 8_500, 12_250]),
+        ("delete_measure measure=4", [1_000, 3_500, 6_000, 8_500]),
+    ] {
+        let command = gscore_edit::parse_line(line).unwrap().unwrap();
+        desk.app.apply_command(command, false);
+        desk.settle();
+        assert_eq!(desk.app.notice, None, "{line}");
+        assert_eq!(bar_times(&desk), expected, "{line}");
+        let _ = desk.app.tabs[0].document.editor_mut().undo().unwrap();
+        assert_eq!(desk.media(0).points, placed, "undone: {line}");
+    }
+}
+
 /// A marker on a repeat's second pass has no place once the repeat is gone: the others
 /// still lead the score, and the marker is back with the repeat.
 #[test]
