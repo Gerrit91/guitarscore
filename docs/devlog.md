@@ -12217,3 +12217,15 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
 - Kept a save target and its next action together. A second save cannot replace
   the first. Separated close actions, dialogs and event handling from file
   operations, and moved both platforms' pickers and save workers out of `tasks.rs`.
+
+## 2026-12-24 — Overlapping saves, edits and recovery (M31)
+
+- Reproduced a silent close in `undo_during_save_cannot_silently_close_the_tab`.
+  Undo matched the old disk state while a save was replacing it. The app now
+  keeps the tab, batch or window open and asks the user to retry after saving.
+- Delivered delayed results through the task queue after an edit, undo and a
+  merge choice. Compared a restored new song and replayed the final buffered
+  edit from disk after an idle flush. All 30 focused tests passed.
+- `cargo xtask web --smoke` passed. Inspected the offscreen snapshot of
+  `basic/note_lengths.gp`. A run during overlapping builds reported plugin
+  and doc-test failures. `cargo xtask ci` passed on its own without code changes.

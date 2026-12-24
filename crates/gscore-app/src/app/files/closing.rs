@@ -32,10 +32,13 @@ impl GuitarScoreApp {
         let first = dirty_tabs(&self.tabs).next();
         log::info!(target: "gscore_app::close", "asked to close ({}), unsaved changes: {}",
             if requested { "the window manager" } else { "the app" }, first.is_some());
-        if requested && first.is_some() {
+        let step = self.save_close.request_window(first, self.dialog.is_some());
+        if requested && step != Step::CloseWindow {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
         }
-        let step = self.save_close.request_window(first, self.dialog.is_some());
+        if self.save_close.saving_tab().is_some() {
+            self.report_close_during_save();
+        }
         let asking = matches!(step, Step::Ask(_));
         self.apply_step(step, ctx);
         if asking {
@@ -86,15 +89,20 @@ impl GuitarScoreApp {
         self.active = self.tabs.len() - 1;
     }
 
+    fn report_close_during_save(&mut self) {
+        self.status = Some("A save is in progress. Try closing again when it finishes.".to_owned());
+    }
+
     /// Closes `index`, asking first if it has unsaved changes.
     pub(crate) fn close_tab(&mut self, index: usize) {
         self.end_merge_edits();
         let Some(tab) = self.tabs.get(index) else {
             return;
         };
-        if tab.document.is_dirty() {
-            // Another question is up (or this tab's save runs): that comes first.
-            if self.dialog.is_none() && self.save_close.saving_tab() != Some(tab.id) {
+        if self.save_close.saving_tab() == Some(tab.id) {
+            self.report_close_during_save();
+        } else if tab.document.is_dirty() {
+            if self.dialog.is_none() {
                 self.dialog = Some(Dialog::Unsaved(tab.id));
             }
         } else {
@@ -197,13 +205,13 @@ impl GuitarScoreApp {
 
     /// Closes every tab except `id`, asking about each dirty one in turn.
     pub(in crate::app) fn close_others(&mut self, id: TabId, _ctx: &egui::Context) {
-        self.save_close.pending_close = self
+        let ids = self
             .tabs
             .iter()
             .filter(|tab| tab.id != id)
             .map(|tab| tab.id)
             .collect();
-        self.close_next();
+        self.begin_close_batch(ids);
     }
 
     /// Closes the tabs after `id`, asking about each dirty one in turn.
@@ -211,18 +219,30 @@ impl GuitarScoreApp {
         let Some(index) = self.tab_index(id) else {
             return;
         };
-        self.save_close.pending_close = self
+        let ids = self
             .tabs
             .iter()
             .skip(index.saturating_add(1))
             .map(|tab| tab.id)
             .collect();
-        self.close_next();
+        self.begin_close_batch(ids);
     }
 
     /// Closes every tab, asking about each dirty one in turn.
     pub(in crate::app) fn close_all(&mut self, _ctx: &egui::Context) {
-        self.save_close.pending_close = self.tabs.iter().map(|tab| tab.id).collect();
+        self.begin_close_batch(self.tabs.iter().map(|tab| tab.id).collect());
+    }
+
+    fn begin_close_batch(&mut self, ids: Vec<TabId>) {
+        // Never replace a queue whose answer or save is still outstanding.
+        if self.save_close.saving_tab().is_some() {
+            self.report_close_during_save();
+            return;
+        }
+        if self.dialog.is_some() {
+            return;
+        }
+        self.save_close.pending_close = ids;
         self.close_next();
     }
 

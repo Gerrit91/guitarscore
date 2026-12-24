@@ -7,6 +7,8 @@ use crate::Settings;
 use crate::app::save_close::Step;
 use crate::settings::{FilePosition, FileScore, FileSelection};
 
+mod overlap;
+
 #[test]
 fn new_songs_recover_edits_before_and_after_first_save() {
     for (saved, during) in [(false, false), (true, false), (true, true)] {
@@ -37,6 +39,7 @@ fn new_songs_recover_edits_before_and_after_first_save() {
             document.mark_saved(path.clone(), revision);
         }
         assert!(document.record_changes().is_none());
+        let edited = document.song().clone();
         // Drop without closing, as on an unclean exit.
         drop(app);
         let sessions = gscore_session::find_sessions(&root);
@@ -46,6 +49,7 @@ fn new_songs_recover_edits_before_and_after_first_save() {
         assert_eq!(restored.editor.song().title(), "First draft");
         assert_eq!(restored.editor.song().tempo(), 137);
         assert_eq!((restored.replayed, restored.lost), (1, 0));
+        assert!(gscore_model::differences(&edited, restored.editor.song()).is_empty());
         std::fs::remove_dir_all(root).unwrap();
     }
 }

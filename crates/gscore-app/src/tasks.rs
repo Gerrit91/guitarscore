@@ -329,7 +329,7 @@ pub(crate) struct MergeSides {
 /// Merges `mine` and `theirs` against `base` (without one, every difference is a
 /// conflict) into what a merge tab shows.
 #[cfg(not(target_arch = "wasm32"))]
-fn merged_load(
+pub(crate) fn merged_load(
     base: Option<Song>,
     mine: Song,
     theirs: Song,
@@ -1094,8 +1094,8 @@ impl Tasks {
     }
 
     /// Hands an event to the UI as if a background job had finished.
-    #[cfg(target_arch = "wasm32")]
-    fn deliver(&mut self, event: Event, ctx: &egui::Context) {
+    #[cfg(any(test, target_arch = "wasm32"))]
+    pub(crate) fn deliver(&mut self, event: Event, ctx: &egui::Context) {
         let _ = self.sender.send(event);
         self.running = self.running.saturating_add(1);
         ctx.request_repaint();

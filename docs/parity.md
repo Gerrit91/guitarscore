@@ -27,7 +27,7 @@ practice drawer's tuner page.
 
 | Feature | Status |
 |--------|--------|
-| Desktop crash recovery and save on close | New songs are journaled before their first save. Closing asks again for edits made during a save, including changed merge results (2026-12-19). Tested 2026-12-24 with an intact base and a partial final journal entry. Recovery preserves pending redo and reports the lost entry. |
+| Desktop crash recovery and save on close | New songs are journaled before their first save. Closing asks again for edits made during a save, including changed merge results (2026-12-19). A pending save guards against closing after Undo. Recovery with an intact base preserves pending redo and reports a partial final journal entry (2026-12-24). |
 | Read GP3, GP4, GP5, GPX (GP6), GP7+, TuxGuitar 2.x (`.tg`) and Standard MIDI (`.mid`) files | Live; TuxGuitar and MIDI are read only (save as GP7). MIDI import (M26): one track per channel, each channel's volume, pan and reverb/chorus sends, tempo and time signatures, notes on a standard-tuned guitar or the drum kit, quantized to a 16th grid (not yet: a choice of tuning/quantization, bends and controllers, lyrics and markers). PowerTab is recognized with a message but not read yet (`docs/tuxguitar.md`) |
 | Save GP7+ files safely (`.bak`, atomic replace, re-read check) | Live; track color, mixer volume/pan, mute and solo are kept, and anything else the format cannot keep is reported before writing |
 | `info`, ASCII-tab `dump`, `roundtrip-check` | Live |

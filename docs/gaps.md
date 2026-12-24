@@ -252,6 +252,8 @@ between release amounts and other marks. Beat text uses at most two rows.
     goes through `webbrowser` (xdg-open, open, ShellExecute): a Linux box with no
     xdg-utils and no desktop handler opens nothing, and the app cannot tell.
 14. **Recovery.** Desktop recovery covers new songs from the first edit (2026-12-19).
+    Since 2026-12-24 a pending save blocks closing its tab, batch closes and
+    window exit even if Undo matches the old file. Retry after the save finishes.
     A crash before the writer syncs can lose queued edits, including while it prepares
     the initial score. A full writer queue retries on idle frames. If the waiting text
     exceeds 16 MiB, recovery stops at the last complete entry and warns the user to

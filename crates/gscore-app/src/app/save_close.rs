@@ -76,13 +76,15 @@ impl SaveClose {
     }
 
     pub(super) fn request_window(&mut self, first_dirty: Option<TabId>, busy: bool) -> Step {
-        if !matches!(self.window, Window::Open) {
+        // Undo can match the old file while the worker is replacing it.
+        // Only the result tells us which version is safe to close.
+        if self.saving.is_some() || !matches!(self.window, Window::Open) {
             return Step::Wait;
         }
         let Some(id) = first_dirty else {
             return Step::CloseWindow;
         };
-        if busy || self.saving.is_some() {
+        if busy {
             return Step::Wait;
         }
         self.window = Window::Asking {
