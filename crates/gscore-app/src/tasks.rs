@@ -343,6 +343,12 @@ pub(crate) struct MergeSides {
     pub(crate) labels: (String, String),
 }
 
+/// Reads the file at `path`, to compare or merge.
+#[cfg(not(target_arch = "wasm32"))]
+fn read_file(path: &std::path::Path) -> Result<gscore_io::Imported, String> {
+    gscore_session::open(path).map_err(|error| format!("cannot read {}: {error}", path.display()))
+}
+
 /// Merges `mine` and `theirs` against `base` (without one, every difference is a
 /// conflict) into what a merge tab shows.
 #[cfg(not(target_arch = "wasm32"))]
@@ -815,10 +821,8 @@ impl Tasks {
     ) -> Result<(), String> {
         self.spawn("diff", ctx, move || {
             let result = catch_unwind(AssertUnwindSafe(|| -> Result<Box<Diffed>, String> {
-                let old_opened = gscore_session::open(&old)
-                    .map_err(|error| format!("cannot read {}: {error}", old.display()))?;
-                let new_opened = gscore_session::open(&new)
-                    .map_err(|error| format!("cannot read {}: {error}", new.display()))?;
+                let old_opened = read_file(&old)?;
+                let new_opened = read_file(&new)?;
                 let labels = labels.unwrap_or_else(|| (file_label(&old), file_label(&new)));
                 Ok(Diffed::of(
                     old_opened.song,
@@ -848,8 +852,7 @@ impl Tasks {
         let (new_song, new_path, new_format) = new;
         self.spawn("diff", ctx, move || {
             let result = catch_unwind(AssertUnwindSafe(|| -> Result<Box<Diffed>, String> {
-                let old_opened = gscore_session::open(&old)
-                    .map_err(|error| format!("cannot read {}: {error}", old.display()))?;
+                let old_opened = read_file(&old)?;
                 Ok(Diffed::of(
                     old_opened.song,
                     new_song,
@@ -878,20 +881,11 @@ impl Tasks {
     ) -> Result<(), String> {
         self.spawn("merge", ctx, move || {
             let result = catch_unwind(AssertUnwindSafe(|| -> Result<Box<MergedLoad>, String> {
-                let base_song = gscore_session::open(&base)
-                    .map_err(|error| format!("cannot read {}: {error}", base.display()))?
-                    .song;
-                let mine_song = gscore_session::open(&mine)
-                    .map_err(|error| format!("cannot read {}: {error}", mine.display()))?
-                    .song;
-                let theirs_song = gscore_session::open(&theirs)
-                    .map_err(|error| format!("cannot read {}: {error}", theirs.display()))?
-                    .song;
                 let labels = (file_label(&mine), file_label(&theirs));
                 Ok(merged_load(
-                    Some(base_song),
-                    mine_song,
-                    theirs_song,
+                    Some(read_file(&base)?.song),
+                    read_file(&mine)?.song,
+                    read_file(&theirs)?.song,
                     (output, true),
                     labels,
                 ))
@@ -915,14 +909,8 @@ impl Tasks {
     ) -> Result<(), String> {
         self.spawn("merge", ctx, move || {
             let result = catch_unwind(AssertUnwindSafe(|| -> Result<Box<MergedLoad>, String> {
-                let base = match original {
-                    Some(path) => Some(
-                        gscore_session::open(&path)
-                            .map_err(|error| format!("cannot read {}: {error}", path.display()))?
-                            .song,
-                    ),
-                    None => None,
-                };
+                let base = original.as_deref().map(read_file).transpose()?;
+                let base = base.map(|imported| imported.song);
                 let MergeSides {
                     mine,
                     theirs,

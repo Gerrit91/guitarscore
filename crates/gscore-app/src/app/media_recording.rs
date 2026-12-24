@@ -56,6 +56,42 @@ fn sync_sequence(song: &gscore_model::Song) -> Result<gscore_play::Sequence, Str
     gscore_play::sync_sequence(song).map_err(|error| error.to_string())
 }
 
+/// What a sync did: `count` bars, `kept` of them placed by hand.
+fn sync_summary(steady: bool, count: usize, kept: usize) -> String {
+    match (steady, kept) {
+        (true, 0) => format!(
+            "Synced {count} bars by listening. Steady tempo needs bars placed by hand: \
+             place the first and the last bar, then sync again."
+        ),
+        (true, 1) => format!(
+            "Synced {count} bars at the recording's overall tempo from the one bar you \
+             placed. For the exact tempo, place a second bar by hand far from it (the \
+             last bar), then sync again."
+        ),
+        (true, _) => format!(
+            "Synced {count} bars, spaced by the written tempo along the {kept} bars you \
+             placed by hand."
+        ),
+        (false, 0) => format!("Synced {count} bars by listening."),
+        (false, _) => format!("Synced {count} bars around the {kept} you placed by hand."),
+    }
+}
+
+/// What the first sync of a recording just linked says, which nobody asked for.
+fn first_sync_message(count: usize, kept: usize) -> String {
+    if kept == 0 {
+        format!(
+            "The song follows the recording: {count} bars placed. Drag a marker to \
+             correct one, then sync again: the bars you placed stay and guide it."
+        )
+    } else {
+        format!(
+            "The song follows the recording: {count} bars placed around the {kept} you \
+             placed by hand."
+        )
+    }
+}
+
 /// What playback was given of the open song's recording.
 #[derive(Debug, Default)]
 pub(super) struct RecordingLink {
@@ -315,34 +351,7 @@ impl GuitarScoreApp {
             .get(self.active)
             .and_then(|tab| MediaState::of_song(tab.document.song()));
         let state = media.clone().filter(|state| state.enabled);
-        // A file is known by its path; a song's own backing track (a Guitar Pro 8 file's)
-        // by the song's file and the asset's name (its bytes are read from the song). A
-        // linked file is never copied into the song: one that is not there (the song on
-        // another computer) is reported, and the strip offers to find it.
-        let folder = self
-            .tabs
-            .get(self.active)
-            .and_then(|tab| song_folder(tab.document.path()));
-        // The source is read even while the audio is off, so the waveform stays drawn (dimmed)
-        // and turning it on needs no second decode.
-        let from_song = media
-            .as_ref()
-            .is_some_and(|state| matches!(state.source, Some(MediaSource::Embedded { .. })));
-        let (wanted, missing) = if from_song {
-            let key = self.tabs.get(self.active).map(|tab| {
-                let name = tab
-                    .document
-                    .song()
-                    .embedded_audio()
-                    .and_then(|audio| audio.asset_path)
-                    .unwrap_or("backing track")
-                    .to_owned();
-                PathBuf::from(format!("{}#{name}", tab.document.path().display()))
-            });
-            (key, false)
-        } else {
-            local_wanted(media.as_ref(), folder.as_deref())
-        };
+        let (wanted, missing) = self.wanted_recording(media.as_ref());
         let gain = state.as_ref().map_or(1.0, |state| state.recording.volume);
         self.playback.set_media_gain(gain);
         // What is heard, with the media rows' levels already applied. A source that cannot
@@ -378,39 +387,74 @@ impl GuitarScoreApp {
         self.recording.loaded = None;
         self.recording.error = None;
         self.playback.set_media_recording(None);
-        if let Some(path) = wanted {
-            if missing {
-                // The linked file is not on this machine (another computer, or it moved):
-                // the score plays its own sound until the file is found again. No
-                // notification: the sync strip says the file is not found, and offers to
-                // find it.
-                return;
-            }
-            // The song's own recording is copied for the decode only now, when the source
-            // changed: before the check above, every edit copied it (tens of MB a key).
-            let embedded = self
-                .tabs
-                .get(self.active)
-                .filter(|_| from_song)
-                .and_then(|tab| {
-                    let audio = tab.document.song().embedded_audio()?;
-                    let extension = audio
-                        .asset_path
-                        .and_then(|path| path.rsplit_once('.'))
-                        .map(|(_, extension)| extension.to_owned());
-                    Some((audio.bytes.to_vec(), extension))
-                });
-            let cancel = Arc::new(AtomicBool::new(false));
-            self.recording.decoding = Some(Arc::clone(&cancel));
-            let started = match embedded {
-                Some((bytes, extension)) => self
-                    .tasks
-                    .decode_embedded_recording(path, bytes, extension, cancel, ctx),
-                None => self.tasks.decode_recording(path, cancel, ctx),
-            };
-            if let Err(error) = started {
-                self.notice = Some(error);
-            }
+        // A linked file that is not on this machine (another computer, or it moved): the
+        // score plays its own sound until the file is found again. No notification: the
+        // sync strip says the file is not found, and offers to find it.
+        if let Some(path) = wanted
+            && !missing
+        {
+            self.start_decoding(path, ctx);
+        }
+    }
+
+    /// The recording the open song (whose media are `media`) names, and whether its file is
+    /// missing.
+    fn wanted_recording(&self, media: Option<&MediaState>) -> (Option<PathBuf>, bool) {
+        // A file is known by its path; a song's own backing track (a Guitar Pro 8 file's)
+        // by the song's file and the asset's name (its bytes are read from the song). A
+        // linked file is never copied into the song: one that is not there (the song on
+        // another computer) is reported, and the strip offers to find it.
+        let folder = self
+            .tabs
+            .get(self.active)
+            .and_then(|tab| song_folder(tab.document.path()));
+        // The source is read even while the audio is off, so the waveform stays drawn (dimmed)
+        // and turning it on needs no second decode.
+        let from_song = media.is_some_and(MediaState::embedded);
+        if from_song {
+            let key = self.tabs.get(self.active).map(|tab| {
+                let name = tab
+                    .document
+                    .song()
+                    .embedded_audio()
+                    .and_then(|audio| audio.asset_path)
+                    .unwrap_or("backing track")
+                    .to_owned();
+                PathBuf::from(format!("{}#{name}", tab.document.path().display()))
+            });
+            (key, false)
+        } else {
+            local_wanted(media, folder.as_deref())
+        }
+    }
+
+    /// Reads the open song's recording, known as `path`, in the background.
+    fn start_decoding(&mut self, path: PathBuf, ctx: &egui::Context) {
+        // The song's own recording is copied for the decode only now, when the source
+        // changed: copying it at every look cost tens of MB a key.
+        let embedded = self
+            .tabs
+            .get(self.active)
+            .map(|tab| tab.document.song())
+            .filter(|song| MediaState::of_song(song).is_some_and(|media| media.embedded()))
+            .and_then(|song| {
+                let audio = song.embedded_audio()?;
+                let extension = audio
+                    .asset_path
+                    .and_then(|path| path.rsplit_once('.'))
+                    .map(|(_, extension)| extension.to_owned());
+                Some((audio.bytes.to_vec(), extension))
+            });
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.recording.decoding = Some(Arc::clone(&cancel));
+        let started = match embedded {
+            Some((bytes, extension)) => self
+                .tasks
+                .decode_embedded_recording(path, bytes, extension, cancel, ctx),
+            None => self.tasks.decode_recording(path, cancel, ctx),
+        };
+        if let Err(error) = started {
+            self.notice = Some(error);
         }
     }
 
@@ -587,23 +631,7 @@ impl GuitarScoreApp {
         // Every sync says what it did (a sync again changes little on the strip); steady
         // timing without two bars placed by hand says what it needs.
         let steady = state.steady;
-        let summary = match (steady, kept) {
-            (true, 0) => format!(
-                "Synced {count} bars by listening. Steady tempo needs bars placed by hand: \
-                 place the first and the last bar, then sync again."
-            ),
-            (true, 1) => format!(
-                "Synced {count} bars at the recording's overall tempo from the one bar you \
-                 placed. For the exact tempo, place a second bar by hand far from it (the \
-                 last bar), then sync again."
-            ),
-            (true, _) => format!(
-                "Synced {count} bars, spaced by the written tempo along the {kept} bars you \
-                 placed by hand."
-            ),
-            (false, 0) => format!("Synced {count} bars by listening."),
-            (false, _) => format!("Synced {count} bars around the {kept} you placed by hand."),
-        };
+        let summary = sync_summary(steady, count, kept);
         if !shown {
             let title = self.tabs.get(index).map(super::tab::Tab::display_title);
             self.inform(format!("{}: {summary}", title.unwrap_or_default()));
@@ -617,17 +645,7 @@ impl GuitarScoreApp {
         if sync.origin != SyncOrigin::Automatic || !first {
             return;
         }
-        self.inform(if kept == 0 {
-            format!(
-                "The song follows the recording: {count} bars placed. Drag a marker to \
-                 correct one, then sync again: the bars you placed stay and guide it."
-            )
-        } else {
-            format!(
-                "The song follows the recording: {count} bars placed around the {kept} you \
-                 placed by hand."
-            )
-        });
+        self.inform(first_sync_message(count, kept));
     }
 
     /// The open song's decoded recording, once read (for the sync strip's waveform).

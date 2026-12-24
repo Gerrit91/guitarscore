@@ -797,6 +797,11 @@ impl MediaState {
         !self.videos.is_empty()
     }
 
+    /// Whether the recording is the song file's own backing track.
+    pub(crate) fn embedded(&self) -> bool {
+        matches!(self.source, Some(MediaSource::Embedded { .. }))
+    }
+
     /// The media state `song` carries, or `None` when it has none (or one that does not
     /// read).
     pub(crate) fn of_song(song: &Song) -> Option<Self> {
