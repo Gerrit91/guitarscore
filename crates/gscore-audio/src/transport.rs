@@ -356,6 +356,8 @@ pub(crate) fn live_event(note: gscore_play::LiveNote) -> MidiEvent {
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::arithmetic_side_effects)]
 mod tests {
+    mod repeat;
+
     use gscore_play::{Channel, PPQ, TempoMap, TimedEvent};
 
     use super::*;

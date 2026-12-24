@@ -5,6 +5,11 @@ the v0.1.0 release, sound section updated 2026-11-13 for v0.2.0 (items 2, 4, the
 benchmark and the browser's crashes and updates again later that day); the history behind each item is in `docs/devlog.md`. Planned work is
 in `docs/milestones/README.md`.
 
+**Backup paths (M31, 2026-12-24).** When a backup is required, the desktop
+and CLI reject directories and symlinks at the generated backup path. The
+check happens before writing. A concurrent replacement of that path between
+the check and the write remains possible.
+
 ## Sound and playback
 
 **External sends (M32, 2026-12-24).** The Send block's External tab plays through a
@@ -52,7 +57,7 @@ open-string tunings. Separate guitar presets are unavailable.
      Acoustic, Classical); a room or a cabinet from a WAV file is stored by its path on
      this machine and skipped on another.
    - `cargo xtask bench` times the strings (16 tracks × 6 strings ringing, with vibrato:
-     about 231 ms of its 250 ms budget for a second of audio) and the whole engine (15
+     about 287 ms of its 325 ms budget for a second of audio, 2026-12-24) and the whole engine (15
      modelled tracks through compressor, amp, cabinet and EQ, the three buses, a drum
      track with six part chains and a master chain: about 403 ms of 500), both on the
      maintainer's machine (2026-11-13). CI does not run it. The amp (4× oversampled, about a
@@ -252,6 +257,8 @@ between release amounts and other marks. Beat text uses at most two rows.
     goes through `webbrowser` (xdg-open, open, ShellExecute): a Linux box with no
     xdg-utils and no desktop handler opens nothing, and the app cannot tell.
 14. **Recovery.** Desktop recovery covers new songs from the first edit (2026-12-19).
+    Since 2026-12-24 a pending save blocks closing its tab, batch closes and
+    window exit even if Undo matches the old file. Retry after the save finishes.
     A crash before the writer syncs can lose queued edits, including while it prepares
     the initial score. A full writer queue retries on idle frames. If the waiting text
     exceeds 16 MiB, recovery stops at the last complete entry and warns the user to
@@ -396,9 +403,10 @@ testing the built site in headless Chromium; what could only be judged by ear is
     its status replies, and an analyser beside the speakers must hear sound. Since
     2026-12-07 it also opens Settings › Page layout and checks that the preview laid out
     pages and draw operations (a screenshot), and plays the tuner's A4 reference tone and
-    checks its frequency before stopping it. Not tested: choosing a tone, the mixer, menus
-    (egui draws them on the canvas, with no keyboard route the test could use reliably),
-    several tracks and drum parts.
+    checks its frequency before stopping it. Since 2026-12-24 it also opens a downloaded
+    edit in a page with an empty storage and mutes each of two tracks. Not tested: choosing
+    a tone, the mixer's other controls, menus (egui draws them on the canvas, with no
+    keyboard route the test could use reliably) and drum parts.
 33. **Not looked at in the browser:** the Sound chain window, the string sound tabs, the
     mixer's bus windows, drag and drop of a file, keyboard shortcuts the browser takes for
     itself (Ctrl+S, Ctrl+O, Ctrl+N, F11), touch input and small screens. The tuner now plays

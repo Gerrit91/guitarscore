@@ -565,6 +565,51 @@ mod tests {
     }
 
     #[test]
+    fn the_last_edit_recovers_after_a_full_queue_and_an_idle_frame() {
+        use gscore_edit::{Command, TabEditor};
+        use gscore_model::TrackIndex;
+
+        let root = Journal::folder(&std::env::temp_dir());
+        let mut editor = TabEditor::new(Song::new_score().unwrap(), TrackIndex::new(0));
+        let bytes = export_to_bytes(editor.song(), FileFormat::Gp).unwrap();
+        let (mut journal, receiver) = stalled_writer();
+        journal.dir = Journal::folder(&root);
+        let (lock, mut file) = Journal::initialize(&journal.dir, None, &bytes).unwrap();
+        let mut write_next = |journal: &Journal| {
+            let writer = Writer {
+                dir: &journal.dir,
+                error: &journal.error,
+                written: &journal.written,
+            };
+            writer.handle(receiver.try_recv().unwrap().0, &mut file);
+        };
+        // The first edit fills the single slot. The second must wait for an idle flush.
+        for tempo in [137, 151] {
+            editor.replay(Command::SetTempo { tempo }).unwrap();
+            journal.record(&editor.take_applied(), editor.song());
+        }
+        assert!(journal.needs_flush());
+        write_next(&journal);
+        journal.record(&[], editor.song());
+        assert!(!journal.needs_flush());
+        write_next(&journal);
+        assert_eq!(journal.written(), 2);
+        assert!(journal.error().is_none());
+        drop(file);
+        drop(lock);
+        drop(journal);
+
+        let sessions = crate::find_sessions(&root);
+        assert_eq!(sessions.len(), 1);
+        let mut restored = crate::recover(sessions.first().unwrap()).unwrap();
+        assert_eq!((restored.replayed, restored.lost), (2, 0));
+        assert_eq!(restored.editor.song().tempo(), 151);
+        restored.editor.undo().unwrap();
+        assert_eq!(restored.editor.song().tempo(), 137);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn idle_record_retries_the_last_batch_in_order() {
         let (mut journal, receiver) = stalled_writer();
         let song = Song::new_score().unwrap();

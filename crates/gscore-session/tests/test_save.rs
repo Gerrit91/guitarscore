@@ -224,6 +224,62 @@ fn the_app_backs_up_only_what_another_program_wrote() {
 }
 
 #[test]
+fn a_blocked_backup_preserves_the_original_and_the_same_edit_can_be_retried() {
+    for policy in [Backup::OtherProgram, Backup::FirstOverwrite] {
+        let dir = temp_dir("blocked-backup");
+        let target = dir.join("song.gp");
+        let backup = backup_path(&target).unwrap();
+        let original = testdata_bytes("basic/note_lengths.gp");
+        std::fs::write(&target, &original).unwrap();
+        let mut edited = read_song(&target);
+        assert_ne!(edited.tempo(), 177);
+        let _ = edited.set_tempo(177).unwrap();
+
+        // A directory cannot hold a backup file at the same path, even as root.
+        std::fs::create_dir(&backup).unwrap();
+        let save_edit = || save_with_backup(&edited, &target, gp7(), policy);
+        let error = save_edit().unwrap_err();
+        assert!(matches!(error, SaveError::Io { .. }), "{policy:?}: {error}");
+        assert!(error.to_string().contains("song.gp.bak"), "{error}");
+        assert_eq!(std::fs::read(&target).unwrap(), original);
+        assert_eq!(file_names(&dir), ["song.gp", "song.gp.bak"]);
+        std::fs::remove_dir(&backup).unwrap();
+
+        let report = save_edit().unwrap();
+        assert_eq!(report.backup.as_deref(), Some(backup.as_path()));
+        assert_eq!(std::fs::read(&backup).unwrap(), original);
+        assert_eq!(differences(&edited, &read_song(&target)), []);
+        assert_eq!(file_names(&dir), ["song.gp", "song.gp.bak"]);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_backup_symlink_cannot_redirect_a_save_into_another_file() {
+    for policy in [Backup::OtherProgram, Backup::FirstOverwrite] {
+        let dir = temp_dir("linked-backup");
+        let target = dir.join("song.gp");
+        let unrelated = dir.join("other.gp");
+        let original = testdata_bytes("basic/note_lengths.gp");
+        std::fs::write(&target, &original).unwrap();
+        std::fs::write(&unrelated, b"keep me").unwrap();
+        std::os::unix::fs::symlink(&unrelated, backup_path(&target).unwrap()).unwrap();
+        let result = save_with_backup(&song("basic/ornaments.gp"), &target, gp7(), policy);
+        assert!(
+            std::fs::read(unrelated).unwrap() == b"keep me",
+            "{policy:?} redirected backup"
+        );
+        assert!(
+            std::fs::read(target).unwrap() == original,
+            "{policy:?} replaced the score"
+        );
+        assert!(matches!(result, Err(SaveError::Io { .. })));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[test]
 fn a_file_too_large_to_back_up_is_refused_not_read_whole() {
     // Review R-5: the whole file was read into memory, however large.
     let dir = temp_dir("too-large");
@@ -287,13 +343,28 @@ fn a_failed_save_leaves_no_files_and_the_original_untouched() {
 
 #[test]
 fn a_gp5_export_reports_the_lyrics_of_other_tracks_it_cannot_keep() {
+    use gscore_model::{BeatIndex, BeatPosition, Fret, StaffIndex, StringNumber, VoiceIndex};
+
     let mut song = testing::song(&[GUITAR_6, GUITAR_6], 1).unwrap();
+    let at = BeatPosition {
+        track: TrackIndex::new(1),
+        staff: StaffIndex::new(0),
+        measure: MeasureIndex::new(0),
+        voice: VoiceIndex::new(0),
+        beat: BeatIndex::new(0),
+    };
+    let fret = Fret::new(7).unwrap();
+    let _ = song
+        .set_note(at, StringNumber::new(1).unwrap(), fret)
+        .unwrap();
     for (track, text) in [(0, "one two"), (1, "alpha beta")] {
         let _ = song
             .set_lyric_line(TrackIndex::new(track), 0, MeasureIndex::new(0), text)
             .unwrap();
     }
-    let (_, gp7_losses) = export_bytes(&song, FileFormat::Gp).unwrap();
+    let (gp7, gp7_losses) = export_bytes(&song, FileFormat::Gp).unwrap();
+    let restored = import_guitar_pro_from_bytes(&gp7).unwrap().song;
+    assert_eq!(differences(&song, &restored), []);
     assert!(
         !gp7_losses.iter().any(|loss| loss.what == "lyrics"),
         "{gp7_losses:?}"
@@ -316,6 +387,18 @@ fn a_gp5_export_reports_the_lyrics_of_other_tracks_it_cannot_keep() {
         Some("one two")
     );
     assert!(reread.lyric_lines(TrackIndex::new(1)).is_empty());
+    // The reported loss must not also drop the note on the affected track.
+    assert_eq!(
+        reread
+            .beat(at)
+            .unwrap()
+            .notes()
+            .next()
+            .unwrap()
+            .fret()
+            .unwrap(),
+        fret
+    );
 }
 
 /// Overwriting a file keeps the permissions the person gave it (`craft-atomic` stages

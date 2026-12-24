@@ -88,6 +88,19 @@ impl MixerState {
     }
 }
 
+/// What a track's strip shows beyond its [`TrackRow`], one for each row.
+#[derive(Debug, Clone, Default)]
+pub(super) struct StripExtras {
+    /// Its send into the compressor bus (0-127).
+    pub(super) comp_send: u8,
+    /// A drum kit's send into its room (0-127); `None` for other tracks.
+    pub(super) room_send: Option<u8>,
+    /// A drum kit's parts, which open as strips of their own.
+    pub(super) parts: Vec<PartRow>,
+    /// The first plugin of its chain with an editor (its block, its name).
+    pub(super) plugin_editor: Option<(usize, String)>,
+}
+
 /// The mixer strips, tracks then master.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn strips(
@@ -97,10 +110,7 @@ pub(super) fn strips(
     master: MasterMix,
     buses: Buses,
     readings: &Readings,
-    comp_sends: &[u8],
-    room_sends: &[u8],
-    parts: &[Vec<PartRow>],
-    plugin_editors: &[Option<(usize, String)>],
+    extras: &[StripExtras],
     view: GridView,
     state: &mut MixerState,
     actions: &mut Vec<GridAction>,
@@ -112,26 +122,20 @@ pub(super) fn strips(
         .show(ui, |ui| {
             ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = 0.0;
-                for (index, row) in rows.iter().enumerate() {
+                for (index, (row, extras)) in rows.iter().zip(extras).enumerate() {
                     track_strip(
                         ui,
                         index,
                         row,
-                        comp_sends.get(index).copied().unwrap_or(0),
-                        if row.drums {
-                            Some(room_sends.get(index).copied().unwrap_or(0))
-                        } else {
-                            None
-                        },
+                        extras,
                         readings.tracks.get(index).copied().unwrap_or_default(),
-                        plugin_editors.get(index).and_then(Option::as_ref),
                         height,
                         view,
                         state,
                         actions,
                     );
                     if row.drums && state.parts_open(index) {
-                        for part in parts.get(index).map(Vec::as_slice).unwrap_or_default() {
+                        for part in &extras.parts {
                             part_strip(
                                 ui,
                                 index,
@@ -216,15 +220,19 @@ fn track_strip(
     ui: &mut egui::Ui,
     index: usize,
     row: &TrackRow,
-    comp_send: u8,
-    room_send: Option<u8>,
+    extras: &StripExtras,
     level: Reading,
-    plugin_editor: Option<&(usize, String)>,
     height: f32,
     view: GridView,
     state: &mut MixerState,
     actions: &mut Vec<GridAction>,
 ) {
+    let StripExtras {
+        comp_send,
+        room_send,
+        ref plugin_editor,
+        ..
+    } = *extras;
     // The strip's background is the track's: clicking it selects the track, as the track's
     // row in the song grid does (the cursor moves there and the track panel shows it).
     let (rect, response) =

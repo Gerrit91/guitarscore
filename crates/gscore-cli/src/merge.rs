@@ -8,7 +8,7 @@ use std::path::Path;
 
 use gscore_model::{ConflictKind, MergeConflict, Song};
 use gscore_session::{Backup, FileFormat, SaveOptions};
-use gscore_sound_state::merge_all;
+use gscore_sound_state::{MergeChoices, MergedSong, merge_all};
 
 use crate::{CliError, CliOutput};
 
@@ -59,14 +59,14 @@ pub(crate) fn run(
     let mine = read(mine_path)?;
     let theirs = read(theirs_path)?;
     let merged = catch_unwind(AssertUnwindSafe(|| {
-        merge_all(&base, &mine, &theirs, &[], &[])
+        merge_all(&base, &mine, &theirs, MergeChoices::default())
     }));
-    let Ok((model, sound, song)) = merged else {
+    let Ok(MergedSong { score, sound, song }) = merged else {
         return Err(CliError::Diff(
             "the merge failed unexpectedly; a crash report was written".to_owned(),
         ));
     };
-    let conflicts: Vec<&MergeConflict> = model
+    let conflicts: Vec<&MergeConflict> = score
         .conflicts
         .iter()
         .chain(sound.conflicts.iter())

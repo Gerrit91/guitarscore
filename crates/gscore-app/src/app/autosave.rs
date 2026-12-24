@@ -61,7 +61,10 @@ impl GuitarScoreApp {
             ctx.request_repaint_after(std::time::Duration::from_secs_f64(left));
         }
         // One save at a time, and never under a question or a file dialog.
-        if self.saving_tab.is_some() || self.dialog.is_some() || self.tasks.dialog_open() {
+        if self.save_close.saving_tab().is_some()
+            || self.dialog.is_some()
+            || self.tasks.dialog_open()
+        {
             return;
         }
         let due = dirty.iter().copied().find(|id| {
@@ -95,10 +98,10 @@ impl GuitarScoreApp {
             ));
             return;
         }
-        self.auto_saving.saving = Some(id);
-        self.saving_tab = Some(id);
-        self.after_save = None;
-        self.start_save(path, false, ctx);
+        if self.save_close.begin(id, None) {
+            self.auto_saving.saving = Some(id);
+            self.start_save(path, false, ctx);
+        }
     }
 
     /// An automatic save would ask (`why`): it is called off and the user told instead.

@@ -30,6 +30,8 @@ use std::path::{Path, PathBuf};
 use gscore_io::{FileFormat, IoError, export_to_bytes, import_guitar_pro_from_bytes};
 use gscore_model::{Difference, Song, differences, gp7_format_losses, settings_differences};
 
+mod backup;
+
 /// Formats that can be saved. Others are refused until their round trips pass (see
 /// `docs/gaps.md`).
 pub const SAVE_FORMATS: &[FileFormat] = &[FileFormat::Gp];
@@ -178,12 +180,7 @@ pub fn save_with_backup(
         song.measure_count()
     );
     let (bytes, losses) = save_bytes(song, options)?;
-    let backup = match backup {
-        Backup::FirstOverwrite => back_up_once(path),
-        Backup::OtherProgram => back_up_other_program(path),
-        Backup::Never => Ok(None),
-    }
-    .inspect_err(|error| {
+    let backup = backup::prepare(path, backup).inspect_err(|error| {
         log::warn!(
             target: "gscore_session::save",
             "cannot back up {}: {error}",
@@ -358,78 +355,4 @@ pub(crate) fn sibling(
         source: std::io::Error::from(std::io::ErrorKind::InvalidInput),
     })?;
     Ok(path.with_file_name(rename(name)))
-}
-
-/// Copies an existing `path` to its backup when GuitarScore did not write it last,
-/// replacing an older backup. Returns the backup it wrote.
-fn back_up_other_program(path: &Path) -> Result<Option<PathBuf>, SaveError> {
-    if !path.is_file() {
-        return Ok(None);
-    }
-    let bytes = read_to_back_up(path)?;
-    if gscore_io::written_by_guitarscore(&bytes) {
-        return Ok(None);
-    }
-    let backup = backup_path(path)?;
-    craft_atomic::atomic_write(&backup, &bytes).map_err(|source| SaveError::Io {
-        what: format!("cannot back up {} to {}", path.display(), backup.display()),
-        source,
-    })?;
-    Ok(Some(backup))
-}
-
-/// The bytes of `path`, to back it up: at most [`gscore_io::MAX_INPUT_BYTES`] (the most
-/// any song file may have), checked before and while reading, so a huge file (or one
-/// growing meanwhile) is refused rather than read whole into memory. Nothing is
-/// overwritten then: the file cannot be backed up.
-fn read_to_back_up(path: &Path) -> Result<Vec<u8>, SaveError> {
-    use std::io::Read as _;
-
-    let limit = u64::try_from(gscore_io::MAX_INPUT_BYTES).unwrap_or(u64::MAX);
-    let read_error = |source| SaveError::Io {
-        what: format!("cannot read {} to back it up", path.display()),
-        source,
-    };
-    let too_large = || SaveError::Io {
-        what: format!(
-            "{} is larger than a song file may be ({limit} bytes), so it cannot be backed \
-             up before it is replaced; save under another name",
-            path.display()
-        ),
-        source: std::io::Error::from(std::io::ErrorKind::FileTooLarge),
-    };
-    let file = fs::File::open(path).map_err(read_error)?;
-    if file.metadata().map_err(read_error)?.len() > limit {
-        return Err(too_large());
-    }
-    let mut bytes = Vec::new();
-    file.take(limit.saturating_add(1))
-        .read_to_end(&mut bytes)
-        .map_err(read_error)?;
-    if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > limit {
-        return Err(too_large());
-    }
-    Ok(bytes)
-}
-
-/// Copies an existing `path` to its backup, unless a backup already exists (the
-/// command-line tool's rule). Returns the
-/// backup it created.
-fn back_up_once(path: &Path) -> Result<Option<PathBuf>, SaveError> {
-    if !path.is_file() {
-        return Ok(None);
-    }
-    let backup = backup_path(path)?;
-    if backup.exists() {
-        return Ok(None);
-    }
-    // Through the atomic writer (synced, then renamed), as the file itself: a plain copy
-    // is not synced, so after a power cut the new file could be there and the backup's
-    // data not.
-    let bytes = read_to_back_up(path)?;
-    craft_atomic::atomic_write(&backup, &bytes).map_err(|source| SaveError::Io {
-        what: format!("cannot back up {} to {}", path.display(), backup.display()),
-        source,
-    })?;
-    Ok(Some(backup))
 }

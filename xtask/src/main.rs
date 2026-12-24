@@ -370,9 +370,10 @@ fn bench(root: &std::path::Path, files: &[String]) -> TaskResult {
         "--check",
     ];
     args.extend(files.iter().map(String::as_str));
-    cmd::run_status(&cmd::cargo(), &args, root)?;
+    // A missed budget does not keep the engine's numbers back.
+    let songs = cmd::run_status(&cmd::cargo(), &args, root);
     // The whole sound engine on a busy song (an example, as it needs the test SoundFont).
-    cmd::run_status(
+    let engine = cmd::run_status(
         &cmd::cargo(),
         &[
             "run",
@@ -386,7 +387,8 @@ fn bench(root: &std::path::Path, files: &[String]) -> TaskResult {
             "--check",
         ],
         root,
-    )
+    );
+    songs.and(engine)
 }
 
 #[cfg(test)]

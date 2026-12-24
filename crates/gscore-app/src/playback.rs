@@ -2598,6 +2598,8 @@ pub(crate) fn with_lane_engines(
 #[cfg(test)]
 #[derive(Debug)]
 struct TestPlayer {
+    loaded: Option<Arc<Sequence>>,
+    tick: u64,
     loading: Arc<AtomicBool>,
     state: PlayState,
     loads: usize,
@@ -2609,6 +2611,8 @@ struct TestPlayer {
 impl TestPlayer {
     fn new(loading: Arc<AtomicBool>) -> Self {
         TestPlayer {
+            loaded: None,
+            tick: 0,
             loading,
             state: PlayState::Stopped,
             loads: 0,
@@ -2620,7 +2624,9 @@ impl TestPlayer {
 
 #[cfg(test)]
 impl Player for TestPlayer {
-    fn load(&mut self, _sequence: Arc<Sequence>) -> Result<(), gscore_play::PlayError> {
+    fn load(&mut self, sequence: Arc<Sequence>) -> Result<(), gscore_play::PlayError> {
+        self.loaded = Some(sequence);
+        self.tick = 0;
         self.loads = self.loads.saturating_add(1);
         self.state = PlayState::Stopped;
         Ok(())
@@ -2642,7 +2648,8 @@ impl Player for TestPlayer {
         Ok(())
     }
 
-    fn seek(&mut self, _tick: u64) -> Result<(), gscore_play::PlayError> {
+    fn seek(&mut self, tick: u64) -> Result<(), gscore_play::PlayError> {
+        self.tick = tick;
         Ok(())
     }
 
@@ -2654,17 +2661,38 @@ impl Player for TestPlayer {
         Ok(())
     }
 
-    fn replace(&mut self, _sequence: Arc<Sequence>) -> Result<(), gscore_play::PlayError> {
+    fn replace(&mut self, sequence: Arc<Sequence>) -> Result<(), gscore_play::PlayError> {
+        self.loaded = Some(sequence);
         self.loads = self.loads.saturating_add(1);
         Ok(())
     }
 
     fn position(&self) -> u64 {
-        0
+        self.tick
     }
 
     fn state(&self) -> PlayState {
         self.state
+    }
+}
+
+#[cfg(test)]
+impl Playback {
+    /// Connect a device-free player before opening a test score.
+    pub(crate) fn use_test_player(&mut self) {
+        self.player = Some(Active::Test(TestPlayer::new(Arc::new(AtomicBool::new(
+            false,
+        )))));
+    }
+
+    /// What reached the output, including the requested start position.
+    pub(crate) fn test_playing(&self) -> Option<(&Sequence, u64)> {
+        match self.player.as_ref()? {
+            Active::Test(player) if player.state == PlayState::Playing => {
+                Some((player.loaded.as_deref()?, player.tick))
+            }
+            _ => None,
+        }
     }
 }
 

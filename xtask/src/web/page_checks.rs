@@ -197,24 +197,33 @@ fn visit_until_new(browser: &mut Browser, url: &str) -> Result<(), String> {
 const SONG: &[u8] = include_bytes!("../../../testdata/basic/steel_guitar_dadgad.gp");
 const SONG_NAME: &str = "steel_guitar_dadgad.gp";
 
-/// Drops [`SONG`] on the editor, types a fret, and waits for the rescue copy of the edited
-/// song (`app/web_rescue.rs`): a Guitar Pro 7 file (a zip) under the song's name.
-pub(super) fn edit_leaves_a_rescue_copy(browser: &mut Browser) -> Result<String, String> {
-    let mut bytes = String::with_capacity(SONG.len() * 4);
-    for (index, byte) in SONG.iter().enumerate() {
+/// The script that drops `bytes` on the editor as a file called `name`.
+fn drop_file(name: &str, bytes: &[u8]) -> String {
+    let mut list = String::with_capacity(bytes.len() * 4);
+    for (index, byte) in bytes.iter().enumerate() {
         if index > 0 {
-            bytes.push(',');
+            list.push(',');
         }
-        let _ = write!(bytes, "{byte}");
+        let _ = write!(list, "{byte}");
     }
-    let script = format!(
-        "new Promise((resolve) => {{ \
-           const canvas = document.getElementById('guitarscore'); \
-           const file = new File([new Uint8Array([{bytes}])], '{SONG_NAME}'); \
+    format!(
+        "{{ const canvas = document.getElementById('guitarscore'); \
+           const file = new File([new Uint8Array([{list}])], '{name}'); \
            const transfer = new DataTransfer(); transfer.items.add(file); \
            for (const type of ['dragenter', 'dragover', 'drop']) \
              canvas.dispatchEvent(new DragEvent(type, {{ dataTransfer: transfer, \
-               bubbles: true, cancelable: true }})); \
+               bubbles: true, cancelable: true }})); }}"
+    )
+}
+
+/// Drops [`SONG`] on the editor, types a fret, and waits for the rescue copy of the edited
+/// song (`app/web_rescue.rs`): a Guitar Pro 7 file (a zip) under the song's name.
+pub(super) fn edit_leaves_a_rescue_copy(browser: &mut Browser) -> Result<String, String> {
+    let drop = drop_file(SONG_NAME, SONG);
+    let script = format!(
+        "new Promise((resolve) => {{ \
+           {drop} \
+           const canvas = document.getElementById('guitarscore'); \
            const started = Date.now(); \
            const key = (type, k, code) => canvas.dispatchEvent(new KeyboardEvent(type, \
              {{ key: k, code, bubbles: true, cancelable: true }})); \
@@ -311,16 +320,19 @@ pub(super) fn the_next_visit_restores_the_copy(
 /// Run in every page before its own scripts ([`Browser::before_each_page`]): records what
 /// the page posts to the audio worklet (`smokeAudio.sent`: type, or `command:<name>`) and
 /// the worklet's status replies (`smokeAudio.status`), and puts an analyser beside the
-/// speakers (`smokeAudio.analyser`) so the test can tell sound from silence. It only
+/// speakers (`smokeAudio.analyser`) so the test can tell sound from silence. It also keeps
+/// the last song sent (`smokeAudio.song`) and the files saved (`smokeAudio.saved`). It only
 /// listens; the page plays as it would without it.
 pub(super) const AUDIO_PROBE: &str = r#"(() => {
-  const probe = { sent: [], status: [], analyser: null, oscillators: [] };
+  const probe = { sent: [], status: [], analyser: null, oscillators: [], song: null, saved: [] };
   globalThis.smokeAudio = probe;
   const listened = new WeakSet();
   const post = MessagePort.prototype.postMessage;
   MessagePort.prototype.postMessage = function (message, ...rest) {
     if (message && typeof message === "object" && typeof message.type === "string") {
       probe.sent.push(message.type === "command" ? "command:" + message.name : message.type);
+      if (message.type === "sequence" || message.type === "replace")
+        probe.song = Array.from(new Uint8Array(message.bytes)).join();
       if (!listened.has(this)) {
         listened.add(this);
         this.addEventListener("message", (event) => {
@@ -343,6 +355,16 @@ pub(super) const AUDIO_PROBE: &str = r#"(() => {
       connect.call(this, probe.analyser);
     }
     return result;
+  };
+  // A saved file is a click on a download link: keep the very bytes it hands over.
+  const click = HTMLAnchorElement.prototype.click;
+  HTMLAnchorElement.prototype.click = function () {
+    if (this.download) {
+      const name = this.download;
+      fetch(this.href).then((file) => file.arrayBuffer()).then((bytes) =>
+        probe.saved.push({ name, bytes: Array.from(new Uint8Array(bytes)).join() }));
+    }
+    return click.call(this);
   };
   // The tuner's reference tone is a plain OscillatorNode (not the worklet): record its
   // frequency at start and whether it was stopped, so the smoke test can check it.
@@ -744,4 +766,212 @@ pub(super) fn space_plays_the_song(browser: &mut Browser) -> Result<String, Stri
     } else {
         Err(result)
     }
+}
+
+/// Two guitars: the first plays in bar 1, the second in bar 2 (`testdata/web/README.md`).
+const ALTERNATING: &[u8] = include_bytes!("../../../testdata/web/alternating_tracks.gp");
+
+/// The mute buttons of the two tracks in the smoke test's window.
+const MUTE_FIRST: (i32, i32) = (248, 650);
+const MUTE_SECOND: (i32, i32) = (248, 674);
+
+/// How loud each bar of [`ALTERNATING`] was.
+#[derive(Debug, Clone, Copy)]
+struct Bars {
+    first: f64,
+    second: f64,
+}
+
+/// Plays the open song from its start to its end and measures both bars, each from just
+/// after its note starts to well before the next one, so a release cannot count for the
+/// other bar.
+fn listen_to_both_bars(browser: &mut Browser) -> Result<Bars, String> {
+    let script = "new Promise((resolve) => { \
+       const probe = globalThis.smokeAudio; \
+       const canvas = document.getElementById('guitarscore'); canvas.focus(); \
+       const press = (key, code, ctrlKey) => { for (const type of ['keydown', 'keyup']) \
+         canvas.dispatchEvent(new KeyboardEvent(type, \
+           { key, code, ctrlKey, bubbles: true, cancelable: true })); }; \
+       press('Home', 'Home', true); \
+       const before = probe.status.length; \
+       setTimeout(() => press(' ', 'Space', false), 300); \
+       const loud = [0, 0]; const heard = [0, 0]; \
+       const samples = new Float32Array(2048); const started = Date.now(); \
+       const poll = () => { \
+         const status = probe.status.slice(before); const now = status[status.length - 1]; \
+         const played = status.some((s) => s.state === 1); \
+         if (now && now.state === 1 && probe.analyser) { \
+           const at = now.position % 3840; const bar = Math.floor(now.position / 3840); \
+           if (bar < 2 && at > 200 && at < 1400) { \
+             probe.analyser.getFloatTimeDomainData(samples); \
+             let sum = 0; for (const v of samples) sum += v * v; \
+             loud[bar] = Math.max(loud[bar], Math.sqrt(sum / samples.length)); heard[bar]++; } } \
+         if (played && now.state !== 1) \
+           return resolve(heard[0] > 3 && heard[1] > 3 ? 'ok ' + loud[0] + ' ' + loud[1] \
+             : 'too few measurements: ' + JSON.stringify(heard)); \
+         if (Date.now() - started > 15000) \
+           return resolve('did not play to the end: ' + JSON.stringify(now)); \
+         setTimeout(poll, 20); }; poll(); })";
+    let result = browser.eval(script)?;
+    let mut parts = result.split(' ');
+    let (ok, first, second) = (parts.next(), parts.next(), parts.next());
+    match (ok, first.map(str::parse), second.map(str::parse)) {
+        (Some("ok"), Some(Ok(first)), Some(Ok(second))) => Ok(Bars { first, second }),
+        _ => Err(result),
+    }
+}
+
+/// Opens [`ALTERNATING`], hears both tracks, mutes the second with its button (only bar 2
+/// goes quiet), unmutes it and mutes the first (only bar 1 does), then hears both again.
+pub(super) fn a_muted_track_goes_quiet_alone(
+    browser: &mut Browser,
+    out: &Path,
+) -> Result<String, String> {
+    let drop = drop_file("alternating_tracks.gp", ALTERNATING);
+    browser.eval(&format!(
+        "new Promise((resolve) => {{ {drop} setTimeout(() => resolve('ok'), 1500); }})"
+    ))?;
+    browser.screenshot(&out.join("smoke-mixer.png"))?;
+    let both = listen_to_both_bars(browser)?;
+    let sounds = |now: f64, open: f64| now > open * 0.5;
+    let quiet = |now: f64, open: f64| now < open * 0.05;
+    if both.first < 0.001 || both.second < 0.001 {
+        return Err(format!("both tracks should sound: {both:?}"));
+    }
+    click(browser, MUTE_SECOND.0, MUTE_SECOND.1)?;
+    let first_only = listen_to_both_bars(browser)?;
+    browser.screenshot(&out.join("smoke-mixer-muted.png"))?;
+    if !sounds(first_only.first, both.first) || !quiet(first_only.second, both.second) {
+        return Err(format!(
+            "with the second track muted: {first_only:?}, open: {both:?}"
+        ));
+    }
+    click(browser, MUTE_SECOND.0, MUTE_SECOND.1)?;
+    click(browser, MUTE_FIRST.0, MUTE_FIRST.1)?;
+    let second_only = listen_to_both_bars(browser)?;
+    if !quiet(second_only.first, both.first) || !sounds(second_only.second, both.second) {
+        return Err(format!(
+            "with the first track muted: {second_only:?}, open: {both:?}"
+        ));
+    }
+    click(browser, MUTE_FIRST.0, MUTE_FIRST.1)?;
+    let again = listen_to_both_bars(browser)?;
+    if !sounds(again.first, both.first) || !sounds(again.second, both.second) {
+        return Err(format!("unmuted again: {again:?}, open: {both:?}"));
+    }
+    Ok(format!(
+        "bars 1 and 2: open {:.4} {:.4}, second muted {:.4} {:.4}, first muted {:.4} {:.4}",
+        both.first,
+        both.second,
+        first_only.first,
+        first_only.second,
+        second_only.first,
+        second_only.second
+    ))
+}
+
+/// Saves the edited song (Ctrl+S) and returns the bytes of the download, and the song the
+/// page last played, as the lists the probe keeps.
+pub(super) fn save_the_edited_song(browser: &mut Browser) -> Result<(Vec<u8>, String), String> {
+    let script = format!(
+        "new Promise((resolve) => {{ const probe = globalThis.smokeAudio; \
+           const canvas = document.getElementById('guitarscore'); canvas.focus(); \
+           for (const type of ['keydown', 'keyup']) canvas.dispatchEvent(new KeyboardEvent(type, \
+             {{ key: 's', code: 'KeyS', ctrlKey: true, bubbles: true, cancelable: true }})); \
+           const started = Date.now(); \
+           const poll = () => {{ const file = probe.saved.find((f) => f.name === '{SONG_NAME}'); \
+             if (file && probe.song) return resolve('ok ' + file.bytes + ' ' + probe.song); \
+             if (Date.now() - started > 10000) return resolve('nothing was downloaded: ' + \
+               JSON.stringify(probe.saved.map((f) => f.name))); \
+             setTimeout(poll, 100); }}; poll(); }})"
+    );
+    let result = browser.eval(&script)?;
+    let mut parts = result.split(' ');
+    let (Some("ok"), Some(file), Some(song)) = (parts.next(), parts.next(), parts.next()) else {
+        return Err(result);
+    };
+    let bytes: Result<Vec<u8>, _> = file.split(',').map(str::parse).collect();
+    Ok((bytes.map_err(|e| e.to_string())?, song.to_owned()))
+}
+
+/// Edits the song once more after [`save_the_edited_song`]: a saved song has no rescue copy,
+/// and the crash checks need one.
+pub(super) fn edit_after_the_save(browser: &mut Browser) -> Result<(), String> {
+    let script = format!(
+        "new Promise((resolve) => {{ \
+           const canvas = document.getElementById('guitarscore'); canvas.focus(); \
+           const kept = () => globalThis.guitarscoreRescue.copies() \
+             .some((copy) => copy && copy.name === '{SONG_NAME}'); \
+           const started = Date.now(); let typed = false; \
+           const poll = () => {{ \
+             if (!typed && !kept()) {{ typed = true; \
+               for (const type of ['keydown', 'keyup']) canvas.dispatchEvent(new KeyboardEvent( \
+                 type, {{ key: '7', code: 'Digit7', bubbles: true, cancelable: true }})); }} \
+             if (typed && kept()) return resolve('ok'); \
+             if (Date.now() - started > 15000) return resolve(typed \
+               ? 'no rescue copy after another edit' : 'the saved song kept its rescue copy'); \
+             setTimeout(poll, 100); }}; poll(); }})"
+    );
+    let result = browser.eval(&script)?;
+    if result == "ok" { Ok(()) } else { Err(result) }
+}
+
+/// Opens the unedited song and then the `saved` bytes in a page that has kept nothing (`url`
+/// is another origin, so no rescue copy and no recent song exists there): the saved file
+/// must play exactly the `edited` song, which the unedited one must not.
+pub(super) fn the_saved_file_plays_the_edit_elsewhere(
+    browser: &mut Browser,
+    url: &str,
+    saved: &[u8],
+    edited: &str,
+) -> Result<String, String> {
+    let ready = "new Promise((resolve) => { const started = Date.now(); \
+         const poll = () => { const body = document.body; \
+         if (body?.dataset.guitarscoreReady === 'true' && body.dataset.guitarscoreSound) \
+           return resolve(globalThis.guitarscoreRescue?.found?.length || localStorage.length > 1 \
+             && Object.keys(localStorage).some((key) => key.includes('song')) \
+             ? 'the page kept songs' : 'ok'); \
+         if (Date.now() - started > 60000) return resolve('the page did not start'); \
+         setTimeout(poll, 100); }; poll(); })";
+    let result = browser.evaluate(url, ready)?;
+    if result != "ok" {
+        return Err(result);
+    }
+    let original = played_after_opening(browser, "unedited.gp", SONG)?;
+    if original == edited {
+        return Err("the edit is not in the song the first page played".to_owned());
+    }
+    let reopened = played_after_opening(browser, "reopened.gp", saved)?;
+    if reopened != edited {
+        return Err(format!(
+            "the saved file plays another song than the edited one (as unedited: {})",
+            reopened == original
+        ));
+    }
+    Ok(format!("{} bytes saved", saved.len()))
+}
+
+/// Drops `bytes` as `name`, plays it for a moment and returns the song the page sent.
+fn played_after_opening(browser: &mut Browser, name: &str, bytes: &[u8]) -> Result<String, String> {
+    let drop = drop_file(name, bytes);
+    let script = format!(
+        "new Promise((resolve) => {{ const probe = globalThis.smokeAudio; \
+           const canvas = document.getElementById('guitarscore'); \
+           const space = () => {{ for (const type of ['keydown', 'keyup']) \
+             canvas.dispatchEvent(new KeyboardEvent(type, \
+               {{ key: ' ', code: 'Space', bubbles: true, cancelable: true }})); }}; \
+           {drop} probe.song = null; \
+           setTimeout(() => {{ canvas.focus(); space(); }}, 1500); \
+           const started = Date.now(); \
+           const poll = () => {{ \
+             if (probe.song && probe.status[probe.status.length - 1]?.state === 1) {{ \
+               space(); return setTimeout(() => resolve('ok ' + probe.song), 500); }} \
+             if (Date.now() - started > 15000) return resolve('{name} did not play'); \
+             setTimeout(poll, 100); }}; poll(); }})"
+    );
+    let result = browser.eval(&script)?;
+    result
+        .strip_prefix("ok ")
+        .map(str::to_owned)
+        .ok_or(result.clone())
 }

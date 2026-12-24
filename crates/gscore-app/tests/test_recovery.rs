@@ -124,6 +124,29 @@ fn edit_and_crash(file: &Path, recovery: &Path) -> gscore_model::Song {
 }
 
 #[test]
+fn restore_reports_an_incomplete_record_after_the_last_edit() {
+    use std::io::Write;
+
+    let (file, recovery) = scratch("partial-record");
+    let edited = edit_and_crash(&file, &recovery);
+    let session = find_sessions(&recovery).pop().unwrap();
+    std::fs::OpenOptions::new()
+        .append(true)
+        .open(session.dir.join("journal"))
+        .unwrap()
+        .write_all(b"0123456789abcdef set_fret meas")
+        .unwrap();
+
+    let mut harness = app(None, &recovery);
+    harness.get_by_label("Restore").click();
+    settle(&mut harness);
+    let app = harness.state();
+    assert!(differences(&edited, app.document().unwrap().song()).is_empty());
+    let status = app.status().unwrap();
+    assert!(status.contains("1 could not be recovered"), "{status}");
+}
+
+#[test]
 fn a_sound_change_is_restored_from_the_journal() {
     use gscore_model::TrackIndex;
 

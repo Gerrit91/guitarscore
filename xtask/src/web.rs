@@ -497,6 +497,14 @@ fn run_headless(browser: &std::ffi::OsString, out: &Path, port: u16) -> TaskResu
         )
     })?;
     println!("web: Space played the song and stopped it ({played})");
+    let (saved, edited) = page_checks::save_the_edited_song(&mut browser)
+        .and_then(|saved| page_checks::edit_after_the_save(&mut browser).map(|()| saved))
+        .map_err(|e| {
+            format!(
+                "saving in the browser: {e}{}",
+                console_log(browser.events())
+            )
+        })?;
     let ink = page_checks::settings_page_preview_shows_ink(&mut browser).map_err(|e| {
         format!(
             "the settings page preview: {e}{}",
@@ -568,6 +576,26 @@ fn run_headless(browser: &std::ffi::OsString, out: &Path, port: u16) -> TaskResu
         )
     })?;
     println!("web: a page in use offers the new build, and Reload brings it in");
+
+    // The file saved above and the mixer, in a page without anything kept: another host
+    // name is another origin, with a storage of its own.
+    let fresh = format!("http://localhost:{port}/");
+    let reopened =
+        page_checks::the_saved_file_plays_the_edit_elsewhere(&mut browser, &fresh, &saved, &edited)
+            .map_err(|e| {
+                format!(
+                    "reopening the saved file: {e}{}",
+                    console_log(browser.events())
+                )
+            })?;
+    println!("web: the saved file plays the edit in a fresh page ({reopened})");
+    let muted = page_checks::a_muted_track_goes_quiet_alone(&mut browser, out).map_err(|e| {
+        format!(
+            "the mixer in the browser: {e}{}",
+            console_log(browser.events())
+        )
+    })?;
+    println!("web: a muted track goes quiet alone ({muted})");
 
     // The audio worklet page: its module and second wasm instance must load, the
     // SoundFont must play a note, and the analyser must see samples (not silence).

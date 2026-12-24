@@ -92,13 +92,10 @@ fn a_late_plugin_does_not_shift_the_rendered_song() {
             &sequence,
             &bank,
             16_000,
-            &[],
-            &[],
-            chains,
-            &[],
-            &[],
-            &[],
-            buses,
+            &crate::RenderChoices {
+                chains,
+                ..crate::RenderChoices::plain(buses)
+            },
         )
         .unwrap();
         out
@@ -173,19 +170,14 @@ fn a_bus_stem_carries_only_what_the_bus_returns() {
     };
     let render = |buses: &BusChoices, part| {
         let mut out = Vec::new();
-        write_wav_part_with(
+        write_wav_watched(
             &mut out,
             &sequence,
             &bank,
             16_000,
-            &[],
-            &[],
-            &[],
-            &[],
-            &[],
-            &[],
-            buses,
+            &crate::RenderChoices::plain(buses),
             part,
+            &mut |_| ControlFlow::Continue(()),
         )
         .unwrap();
         out[44..].iter().any(|&byte| byte != 0)

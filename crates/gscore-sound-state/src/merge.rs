@@ -430,48 +430,55 @@ fn sound_merge_with(
     }
 }
 
-/// Merges the music and sound of `mine` and `theirs` against `base`, returning the model
-/// merge, the sound merge and the finished song (with the merged sound block in its notes).
-pub fn merge_all(
-    base: &Song,
-    mine: &Song,
-    theirs: &Song,
-    model_choices: &[Choice],
-    sound_choices: &[Choice],
-) -> (gscore_model::Merge, SoundMerge, Song) {
-    let model = gscore_model::merge::merge(base, mine, theirs, model_choices);
+/// The sides taken for the conflicts, in the order the last merge listed them (none: mine).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct MergeChoices<'a> {
+    /// For the music's conflicts ([`gscore_model::Merge::conflicts`]).
+    pub score: &'a [Choice],
+    /// For the sound's conflicts ([`SoundMerge::conflicts`]).
+    pub sound: &'a [Choice],
+}
+
+/// What merging the music and sound of two songs gives.
+#[derive(Debug, Clone)]
+pub struct MergedSong {
+    /// The music's merge. Its song has no merged sound yet: use [`Self::song`].
+    pub score: gscore_model::Merge,
+    pub sound: SoundMerge,
+    /// The finished song, with the merged sound block in its notes.
+    pub song: Song,
+}
+
+/// Merges the music and sound of `mine` and `theirs` against `base`.
+pub fn merge_all(base: &Song, mine: &Song, theirs: &Song, choices: MergeChoices<'_>) -> MergedSong {
+    let score = gscore_model::merge::merge(base, mine, theirs, choices.score);
     let sound = sound_merge(
-        &model.song,
+        &score.song,
         base,
         mine,
         theirs,
-        &model.track_origins,
-        sound_choices,
+        &score.track_origins,
+        choices.sound,
     );
-    let song = finish_song(&model.song, mine, &sound);
-    (model, sound, song)
+    let song = finish_song(&score.song, mine, &sound);
+    MergedSong { score, sound, song }
 }
 
 /// Merges the music and sound of two songs without their original version: every
 /// difference is a conflict (see [`gscore_model::merge_two`]).
-pub fn merge_all_two(
-    mine: &Song,
-    theirs: &Song,
-    model_choices: &[Choice],
-    sound_choices: &[Choice],
-) -> (gscore_model::Merge, SoundMerge, Song) {
-    let model = gscore_model::merge_two(mine, theirs, model_choices);
+pub fn merge_all_two(mine: &Song, theirs: &Song, choices: MergeChoices<'_>) -> MergedSong {
+    let score = gscore_model::merge_two(mine, theirs, choices.score);
     let sound = sound_merge_with(
         true,
-        &model.song,
+        &score.song,
         mine,
         mine,
         theirs,
-        &model.track_origins,
-        sound_choices,
+        &score.track_origins,
+        choices.sound,
     );
-    let song = finish_song(&model.song, mine, &sound);
-    (model, sound, song)
+    let song = finish_song(&score.song, mine, &sound);
+    MergedSong { score, sound, song }
 }
 
 /// Returns `merged` with the merged sound block in its notes (or mine's unreadable block).
@@ -570,6 +577,34 @@ mod tests {
             .sound
             .clone();
         assert_eq!(sound.transpose, 2);
+    }
+
+    #[test]
+    fn score_and_sound_choices_decide_only_their_own_conflicts() {
+        let side = |tempo, comp_send| {
+            let sound = TrackSound {
+                comp_send,
+                ..TrackSound::default()
+            };
+            let mut song = song_with(vec![track_sound(sound)], Buses::default());
+            let _ = song.set_tempo(tempo).unwrap();
+            song
+        };
+        let (base, mine, theirs) = (side(120, 10), side(137, 40), side(151, 70));
+        let (m, t) = ([Choice::Mine], [Choice::Theirs]);
+        for (score, sound, tempo, send) in [(&m, &t, 137, 70), (&t, &m, 151, 40)] {
+            let choices = MergeChoices { score, sound };
+            for merged in [
+                merge_all(&base, &mine, &theirs, choices),
+                merge_all_two(&mine, &theirs, choices),
+            ] {
+                assert_eq!(merged.score.conflicts.len(), 1);
+                assert_eq!(merged.sound.conflicts.len(), 1);
+                assert_eq!(merged.song.tempo(), tempo);
+                let state = merged.sound.state.as_ref().unwrap();
+                assert_eq!(state.track(0).unwrap().sound.comp_send, send);
+            }
+        }
     }
 
     #[test]

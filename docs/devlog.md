@@ -12198,3 +12198,86 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
   the return and the dry track start on the same frame.
 - The channel numbers `audio-loop` printed for inputs from 3 on were wrong before this, not
   the delays.
+
+## 2026-12-24 — Recovery after an interrupted edit (M31.0 and M31.2)
+
+- Traced one fret edit through history, recovery, save and playback at `73768469`.
+  The M31 audit ranks the remaining checks and proposes sharing the backup write
+  after testing a failed overwrite and retry.
+- The session test compares pending redo and every undo against a live editor
+  after a snapshot, with and without a torn journal entry. The app test checks
+  the loss notice. No runtime changes.
+- `cargo test -p gscore-session -p gscore-app --test test_recovery` passed all 22 tests.
+  `cargo xtask ci` passed with localhost available to the automation tests.
+
+## 2026-12-24 — Save and close decisions (M31.7, base `d9df139b`)
+
+- Added two-tab checks before extracting `app/save_close.rs`. All 23 file tests
+  passed before the move and after it, alongside two independent state tests.
+- Kept a save target and its next action together. A second save cannot replace
+  the first. Separated close actions, dialogs and event handling from file
+  operations, and moved both platforms' pickers and save workers out of `tasks.rs`.
+
+## 2026-12-24 — Overlapping saves, edits and recovery (M31)
+
+- Reproduced a silent close in `undo_during_save_cannot_silently_close_the_tab`.
+  Undo matched the old disk state while a save was replacing it. The app now
+  keeps the tab, batch or window open and asks the user to retry after saving.
+- Delivered delayed results through the task queue after an edit, undo and a
+  merge choice. Compared a restored new song and replayed the final buffered
+  edit from disk after an idle flush. All 30 focused tests passed.
+- `cargo xtask web --smoke` passed. Inspected the offscreen snapshot of
+  `basic/note_lengths.gp`. A run during overlapping builds reported plugin
+  and doc-test failures. `cargo xtask ci` passed on its own without code changes.
+- The M31.7 API review records candidate simplifications for WAV export,
+  merge choices and mixer strips, with callers and checks for each.
+- M31 (2026-12-24). Reproduced and fixed two save coordination bugs. An
+  unrelated failure could release another tab's save, and a busy picker
+  could leave Save As pending forever. Only save failures cancel a pending close.
+- Moved backup policy into `save/backup.rs`. Reproduced the CLI accepting a
+  directory as a backup and the desktop writing through a backup symlink.
+  Added retry, GP7 preservation and GP5 loss reporting tests.
+- Checked redo after rejected edits, keyboard editing through loop playback,
+  and pause, resume and seek on a repeat. Focused tests, panic hunt, corpus
+  and browser smoke passed. `cargo xtask ci` passed.
+
+## 2026-12-24 — Review of the first M31 part
+
+- Broke eleven rules on purpose, one at a time (close and Save As during a save,
+  unrelated failures, both backup policies, redo after a rejected edit, held notes on
+  resume). A test failed for each.
+- Fixed a slip of the save and close move: a save refused because another one runs no
+  longer called off the window close, which would then have waited forever. No way to
+  reach it by hand was found, as keys and buttons are blocked under the question.
+
+## 2026-12-24 — Performance baseline and two call sites (M31.7, M31.8)
+
+- Baseline at `b3742cb0` plus the fix above, release, three runs each with no other
+  build, Core Ultra X7 358H, `powersave` governor, not pinned to a core. multi_staff.gp:
+  open 2.9–3.0 ms, edit and layout 0.12 ms (every track 0.57–0.59 ms). note_lengths.gp:
+  0.18–0.19 ms. Budget 16 ms. Whole engine 351–355 ms per second of audio (budget 500 ms).
+- The worst case of the modelled strings (96 ringing) took 286–290 ms, over its 250 ms
+  budget, as in earlier entries. `cargo xtask bench` stopped there; it now measures the
+  whole engine too and fails afterwards.
+- `write_wav_with` takes `RenderChoices`, the merges take `MergeChoices` and return
+  `MergedSong` (see the M31.7 API review). No change in behaviour.
+
+## 2026-12-24 — The browser's mixer and saved files (M31.6)
+
+- The smoke test saves the edited song, takes the bytes of the download itself and opens
+  them under `localhost` instead of `127.0.0.1`: another origin, so no rescue copy or
+  recent song can stand in. The song sent to the worklet must equal the edited one byte
+  for byte, and the unedited file's must not.
+- Muting: `testdata/web/alternating_tracks.gp` has one track in each bar. Loudness of bars
+  1 and 2: open 0.057 and 0.025, second muted 0.060 and 0.000, first muted 0.000 and 0.031.
+
+## 2026-12-24 — Mixer strips take one entry per track (M31.7)
+
+- `strips::StripExtras` replaces four per-track lists passed beside the rows. The
+  compressor and the drum room sends were neighbours of the same type.
+
+## 2026-12-24 — A strings budget that can be met (M31.8)
+
+- Raised the modelled strings' worst case from 250 to 325 ms per second of audio
+  (maintainer's decision). It had failed on every run, so a real slowdown would not have
+  been noticed. The strings themselves are unchanged.

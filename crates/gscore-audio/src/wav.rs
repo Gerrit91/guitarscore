@@ -4,10 +4,10 @@
 use std::io::Write;
 use std::ops::ControlFlow;
 
-use gscore_guitar::{ChainSpec, StringModel};
+use gscore_guitar::ChainSpec;
 
 use crate::chains::{ChainKnobs, prepare_chain};
-use gscore_play::{PlayError, Sequence, StringKind};
+use gscore_play::{PlayError, Sequence};
 
 use crate::synth::{BLOCK, SoundBank, SynthEngine};
 
@@ -71,13 +71,7 @@ pub fn write_wav_at(
         sequence,
         bank,
         sample_rate,
-        &[],
-        &[],
-        &[],
-        &[],
-        &[],
-        &[],
-        &BusChoices::default(),
+        &crate::loudness::RenderChoices::plain(&BusChoices::default()),
     )
 }
 
@@ -160,79 +154,26 @@ pub enum StemPart {
     Buses,
 }
 
-/// Like [`write_wav_with`], with the modelled strings of each listed kind sounding as its
-/// model (the others keep their presets), each listed track with its own model, each listed
-/// track through its effect chain (the others have none), each listed track's input trim
-/// (in dB, before its chain), and the mixer's buses.
-#[allow(clippy::too_many_arguments)]
+/// Like [`write_wav_at`], with the sounds, chains, rooms and buses of `choices`.
 pub fn write_wav_with(
-    writer: impl Write,
-    sequence: &Sequence,
-    bank: &SoundBank,
-    sample_rate: u32,
-    models: &[(StringKind, StringModel)],
-    track_models: &[(usize, StringModel)],
-    chains: &[ChainChoice],
-    trims: &[(usize, f32)],
-    rooms: &[RoomChoice],
-    parts: &[PartChoice],
-    buses: &BusChoices,
-) -> Result<WavInfo, PlayError> {
-    write_wav_part_with(
-        writer,
-        sequence,
-        bank,
-        sample_rate,
-        models,
-        track_models,
-        chains,
-        trims,
-        rooms,
-        parts,
-        buses,
-        StemPart::Tracks,
-    )
-}
-
-/// [`write_wav_with`] for a stem: `part` says whether the tracks' own sound is written
-/// ([`StemPart::Tracks`], as the whole mix) or only the buses' returns
-/// ([`StemPart::Buses`], a bus stem). Everything else is as there.
-#[allow(clippy::too_many_arguments)]
-pub fn write_wav_part_with(
     mut writer: impl Write,
     sequence: &Sequence,
     bank: &SoundBank,
     sample_rate: u32,
-    models: &[(StringKind, StringModel)],
-    track_models: &[(usize, StringModel)],
-    chains: &[ChainChoice],
-    trims: &[(usize, f32)],
-    rooms: &[RoomChoice],
-    parts: &[PartChoice],
-    buses: &BusChoices,
-    part: StemPart,
+    choices: &crate::loudness::RenderChoices<'_>,
 ) -> Result<WavInfo, PlayError> {
-    let choices = crate::loudness::RenderChoices {
-        models,
-        track_models,
-        chains,
-        trims,
-        rooms,
-        parts,
-        buses,
-    };
     write_wav_watched(
         &mut writer,
         sequence,
         bank,
         sample_rate,
-        &choices,
-        part,
+        choices,
+        StemPart::Tracks,
         &mut |_| ControlFlow::Continue(()),
     )
 }
 
-/// [`write_wav_part_with`], telling `watch` how far it is.
+/// [`write_wav_with`] for the whole mix or a stem (`part`), telling `watch` how far it is.
 ///
 /// Not generic over the writer: generic code is compiled in the calling crate, which a
 /// debug build does not optimize, and this handles every sample of the song.
