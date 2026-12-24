@@ -41,7 +41,7 @@ pub(crate) fn note(value: u16) -> NoteValue {
 /// Whether `after` equals `before` in everything the command tests compare: the musical
 /// content, plus the track settings that a save may not keep (color, mute, solo, sound),
 /// and GuitarScore's score views.
-fn same_state(before: &Song, after: &Song) -> bool {
+pub(crate) fn same_state(before: &Song, after: &Song) -> bool {
     // The app's own opaque sound/media payloads have no field the file comparison covers.
     let payloads = |song: &Song| -> Vec<Option<String>> {
         let mut states = vec![

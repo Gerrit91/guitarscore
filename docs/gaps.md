@@ -5,6 +5,11 @@ the v0.1.0 release, sound section updated 2026-11-13 for v0.2.0 (items 2, 4, the
 benchmark and the browser's crashes and updates again later that day); the history behind each item is in `docs/devlog.md`. Planned work is
 in `docs/milestones/README.md`.
 
+**Backup paths (M31, 2026-12-24).** When a backup is required, the desktop
+and CLI reject directories and symlinks at the generated backup path. The
+check happens before writing. A concurrent replacement of that path between
+the check and the write remains possible.
+
 ## Sound and playback
 
 **External sends (M32, 2026-12-24).** The Send block's External tab plays through a

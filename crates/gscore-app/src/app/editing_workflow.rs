@@ -1,0 +1,143 @@
+//! Drive keyboard edits through the UI and observe the sequence handed to the player.
+
+use super::{Document, GuitarScoreApp, Keymap, Settings};
+use egui::{Event, Key, Modifiers};
+use gscore_edit::{BeatSpot, Selection};
+use gscore_model::{
+    BeatIndex, BeatPosition, Fret, MeasureIndex, Song, StaffIndex, StringNumber, TrackIndex,
+    VoiceIndex, differences, testing,
+};
+use gscore_play::{MidiEvent, PPQ};
+
+fn at(track: usize, beat: usize) -> BeatPosition {
+    BeatPosition {
+        track: TrackIndex::new(track),
+        staff: StaffIndex::new(0),
+        measure: MeasureIndex::new(0),
+        voice: VoiceIndex::new(0),
+        beat: BeatIndex::new(beat),
+    }
+}
+
+fn set_fret(song: &mut Song, position: BeatPosition, fret: u8) {
+    let _ = song
+        .set_note(
+            position,
+            StringNumber::new(1).unwrap(),
+            Fret::new(fret).unwrap(),
+        )
+        .unwrap();
+}
+
+fn select_second(app: &mut GuitarScoreApp) {
+    let at = at(0, 1);
+    let spot = BeatSpot {
+        measure: at.measure,
+        beat: at.beat,
+    };
+    let editor = app.document_mut().unwrap().editor_mut();
+    // End the previous digit entry as a click on the beat would.
+    editor.set_cursor(editor.cursor());
+    editor.set_selection(Some(Selection::Beats {
+        staff: at.staff,
+        track: at.track,
+        voice: at.voice,
+        anchor: spot,
+        focus: spot,
+    }));
+}
+
+fn digit(harness: &mut egui_kittest::Harness<'static, GuitarScoreApp>, text: &str) {
+    let key = Key::from_name(text).unwrap();
+    harness.event(Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers::NONE,
+    });
+    harness.event(Event::Text(text.into()));
+    harness.run();
+}
+
+#[test]
+fn the_selected_edit_reaches_playback_after_undo_and_redo() {
+    let mut expected = testing::song(&[testing::GUITAR_6, testing::BASS_4], 1).unwrap();
+    set_fret(&mut expected, at(1, 0), 4);
+    let mut harness = egui_kittest::Harness::builder()
+        .with_size(egui::vec2(1000.0, 700.0))
+        .build_eframe(|cc| {
+            let mut app = GuitarScoreApp::with_settings(
+                &cc.egui_ctx,
+                None,
+                Keymap::default(),
+                None,
+                Settings::default(),
+                None,
+            );
+            app.playback.use_test_player();
+            app.push_tab(Document::new(
+                "edit.gp".into(),
+                expected.clone(),
+                gscore_session::FileFormat::Gp,
+            ));
+            app
+        });
+    let check = |app: &GuitarScoreApp, expected: &Song| {
+        assert_eq!(differences(expected, app.document().unwrap().song()), []);
+    };
+    harness.run();
+    digit(&mut harness, "3");
+    set_fret(&mut expected, at(0, 0), 3);
+    check(harness.state(), &expected);
+    harness.key_press(Key::ArrowRight);
+    harness.step();
+    digit(&mut harness, "5");
+    set_fret(&mut expected, at(0, 1), 5);
+    check(harness.state(), &expected);
+    select_second(harness.state_mut());
+    digit(&mut harness, "7");
+    let mut edited = expected.clone();
+    set_fret(&mut edited, at(0, 1), 7);
+    check(harness.state(), &edited);
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    harness.step();
+    check(harness.state(), &expected);
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::Y);
+    harness.step();
+    check(harness.state(), &edited);
+
+    // Keep the cursor on beat one to distinguish a selection start from a cursor start.
+    let app = harness.state_mut();
+    let editor = app.document_mut().unwrap().editor_mut();
+    editor.set_cursor(gscore_edit::Cursor {
+        beat: BeatIndex::new(0),
+        ..editor.cursor()
+    });
+    select_second(app);
+    app.set_loop_selection(true);
+    harness.key_press(Key::Space);
+    harness.step();
+    let app = harness.state_mut();
+    let tab = app.tabs.first_mut().unwrap();
+    let timeline = tab.document.timeline().unwrap();
+    let quarter = u64::from(PPQ);
+    assert_eq!(
+        tab.loop_range(tab.document.song(), &timeline),
+        Some((quarter, 2 * quarter))
+    );
+    let (sequence, start) = app
+        .playback
+        .test_playing()
+        .expect("playing through the test player");
+    assert_eq!(start, quarter);
+    let keys: Vec<_> = sequence
+        .events
+        .iter()
+        .filter_map(|event| match event.event {
+            MidiEvent::NoteOn { key, .. } if event.track == 0 && event.tick == start => Some(key),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(keys, [71], "first string at fret seven");
+}

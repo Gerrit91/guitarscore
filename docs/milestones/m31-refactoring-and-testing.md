@@ -1,6 +1,9 @@
 # M31: Refactoring and broader testing
 
-**Status:** in progress (2026-12-24). The first refactoring covers save and close.
+**Status:** in progress (2026-12-24). Tests now cover rejected edits with redo
+pending, recovery, save failures and retries, desktop editing and repeat playback.
+Backup policy lives in `gscore-session/src/save/backup.rs`. Browser workflow
+coverage (M31.6) and performance measurements (M31.8) remain open.
 
 ## What is missing
 

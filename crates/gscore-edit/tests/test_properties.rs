@@ -10,7 +10,7 @@
 
 mod common;
 
-use common::test_songs;
+use common::{pos, quarter, same_state, test_songs};
 use gscore_edit::{Command, Editor};
 use gscore_model::{
     BeatIndex, BeatPosition, Fret, MeasureIndex, NoteValue, Pitch, SONG_TEXT_FIELDS, Song,
@@ -136,16 +136,96 @@ fn random_command(rng: &mut Rng, song: &Song) -> Command {
 }
 
 #[test]
+fn rejection_preserves_the_pending_edit_in_both_voices() {
+    let original = gscore_model::testing::song(&[gscore_model::testing::GUITAR_6], 1).unwrap();
+    for voice in [0, 1] {
+        let mut editor = Editor::new(original.clone());
+        let at = pos(0, voice, 0);
+        if editor.song().beat(at).is_none() {
+            editor
+                .execute(Command::InsertBeat {
+                    at,
+                    duration: quarter(),
+                })
+                .unwrap();
+        }
+        for fret in [3, 7] {
+            editor
+                .execute(Command::SetFret {
+                    at,
+                    string: StringNumber::new(1).unwrap(),
+                    fret: Fret::new(fret).unwrap(),
+                })
+                .unwrap();
+        }
+        check_rejection(&mut editor, &format!("voice {voice}"));
+        while editor.can_undo() {
+            editor.undo().unwrap();
+        }
+        assert!(same_state(&original, editor.song()), "voice {voice}");
+    }
+}
+
+/// Check the actual redo result and the content mark used by Save, since a
+/// nonempty redo stack alone says nothing about which edit it contains.
+fn check_rejection(editor: &mut Editor, case: &str) {
+    let edited = editor.song().clone();
+    let saved_mark = editor.content_mark();
+    editor
+        .undo()
+        .unwrap_or_else(|e| panic!("{case}: undo: {e}"));
+    let intermediate = editor.song().clone();
+    let mark = editor.content_mark();
+    let depths = (editor.undo_depth(), editor.redo_depth());
+    let invalid = Command::DeleteMeasure {
+        measure: MeasureIndex::new(usize::MAX),
+    };
+    assert!(
+        editor.execute(invalid).is_err(),
+        "{case}: accepted invalid measure"
+    );
+    assert!(
+        same_state(&intermediate, editor.song()),
+        "{case}: changed on rejection"
+    );
+    assert_eq!(editor.content_mark(), mark, "{case}");
+    assert_eq!((editor.undo_depth(), editor.redo_depth()), depths, "{case}");
+    editor
+        .redo()
+        .unwrap_or_else(|e| panic!("{case}: redo: {e}"));
+    assert!(same_state(&edited, editor.song()), "{case}: wrong redo");
+    assert_eq!(editor.content_mark(), saved_mark, "{case}");
+}
+
+#[test]
 fn random_command_sequences_keep_invariants_and_undo_completely() {
-    let mut rng = Rng(0x5EED_2026);
+    const SEED: u64 = 0x5EED_2026;
+    let mut rng = Rng(SEED);
     let mut successes = 0_usize;
     for (name, original) in test_songs() {
         for round in 0..8 {
             let mut editor = Editor::new(original.clone());
-            for _ in 0..64 {
+            for index in 0..64 {
                 let command = random_command(&mut rng, editor.song());
                 if editor.execute(command).is_ok() {
                     successes = successes.saturating_add(1);
+                }
+                if index == 31 && editor.song().measure_count() > 0 {
+                    editor
+                        .execute(Command::SetTimeSignature {
+                            measure: MeasureIndex::new(0),
+                            numerator: 7,
+                            denominator: 8,
+                        })
+                        .unwrap_or_else(|e| {
+                            panic!("seed {SEED:#x}, {name}, round {round}, index {index}: {e}")
+                        });
+                }
+                if matches!(index, 31 | 63) && editor.undo_depth() >= 2 {
+                    check_rejection(
+                        &mut editor,
+                        &format!("seed {SEED:#x}, {name}, round {round}, index {index}"),
+                    );
                 }
                 // The model validates every edit; collecting issues must never panic.
                 let _ = editor.song().issues();

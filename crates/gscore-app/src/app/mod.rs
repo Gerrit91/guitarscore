@@ -33,6 +33,8 @@ mod edit_palette;
 mod edit_staff;
 mod edit_staff_dialogs;
 mod editing;
+#[cfg(test)]
+mod editing_workflow;
 mod eq_editor;
 mod file_position;
 mod files;

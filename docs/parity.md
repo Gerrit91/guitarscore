@@ -1,7 +1,7 @@
 # Guitar Pro Feature Parity Checklist
 
 This document tracks which Guitar Pro features are implemented in GuitarScore.
-Updated 2026-12-24 (desktop recovery checks, 2026-12-23 score menu sound automation, 2026-12-22 M28 input test and monitoring, 2026-12-16 M29: text diff, app diff view, three-way merge; earlier 2026-12-07
+Updated 2026-12-24 (desktop recovery, save retries and backup safeguards, 2026-12-23 score menu sound automation, 2026-12-22 M28 input test and monitoring, 2026-12-16 M29: text diff, app diff view, three-way merge; earlier 2026-12-07
 media sync markers, tabs and app fixes; the notation, layout and mixer work up to Stems
 stays 2026-11-14).
 

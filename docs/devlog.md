@@ -12231,3 +12231,12 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
   and doc-test failures. `cargo xtask ci` passed on its own without code changes.
 - The M31.7 API review records candidate simplifications for WAV export,
   merge choices and mixer strips, with callers and checks for each.
+- M31 (2026-12-24). Reproduced and fixed two save coordination bugs. An
+  unrelated failure could release another tab's save, and a busy picker
+  could leave Save As pending forever. Only save failures cancel a pending close.
+- Moved backup policy into `save/backup.rs`. Reproduced the CLI accepting a
+  directory as a backup and the desktop writing through a backup symlink.
+  Added retry, GP7 preservation and GP5 loss reporting tests.
+- Checked redo after rejected edits, keyboard editing through loop playback,
+  and pause, resume and seek on a repeat. Focused tests, panic hunt, corpus
+  and browser smoke passed. `cargo xtask ci` passed.
