@@ -91,12 +91,24 @@ fn empty_measure(header: &GpMeasureHeader, index: usize) -> Result<GpMeasure, Mo
 
 /// `base`, or `base 2`, `base 3`, ...: the first name no track has yet.
 pub(super) fn unique_name(song: &GpSong, base: &str) -> String {
-    if !song.tracks.iter().any(|track| track.name == base) {
+    free_name(base, |name| {
+        song.tracks.iter().any(|track| track.name == name)
+    })
+}
+
+/// `base`, or with the first number from 2 on that makes it a name not `taken`.
+pub(in crate::edit) fn free_name(base: &str, taken: impl Fn(&str) -> bool) -> String {
+    if !taken(base) {
         return base.to_owned();
     }
     (2_usize..)
-        .map(|number| format!("{base} {number}"))
-        .find(|candidate| !song.tracks.iter().any(|track| &track.name == candidate))
-        // The loop stops at the first free number; `MAX_TRACKS` bounds how long it runs.
-        .unwrap_or_else(|| format!("{base} {}", song.tracks.len().saturating_add(1)))
+        .map(|number| {
+            let number = format!(" {number}");
+            let room = super::MAX_TRACK_NAME_CHARS.saturating_sub(number.len());
+            let base: String = base.chars().take(room).collect();
+            base + &number
+        })
+        // Ends at the first free number: a song has few tracks and sounds.
+        .find(|candidate| !taken(candidate))
+        .unwrap_or_else(|| base.to_owned())
 }

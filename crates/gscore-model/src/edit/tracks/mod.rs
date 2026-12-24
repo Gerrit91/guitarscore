@@ -22,6 +22,7 @@ mod new_track;
 mod sound;
 mod tuning;
 
+pub(super) use new_track::free_name;
 use new_track::{append_channel, fresh_track, unique_name};
 
 /// Most tracks a song may have. Files with more are left unedited instead of allocating

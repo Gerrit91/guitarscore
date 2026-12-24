@@ -314,3 +314,31 @@ fn a_sound_change_stays_at_its_music_when_the_other_side_inserted_a_bar() {
     open(&mut opened, &ctx, &output);
     assert!(exported(&mut opened, &ctx, &dir.0) == expected, "the file");
 }
+
+#[test]
+fn a_change_goes_to_the_right_one_of_two_sounds_added_with_one_name() {
+    let ctx = egui::Context::default();
+    let dir = TempDir::new("same-name");
+    let path = dir.0.join("song.gp");
+    copy_song(&path);
+    let mut first = app(&ctx, &dir.0);
+    open(&mut first, &ctx, &path);
+    // Two of the same name and program: the first stays clean, the change is to the second.
+    first.add_track_sound(0, Some("Lead"));
+    first.add_track_sound(0, Some("Lead"));
+    set_amp(&mut first);
+    command(
+        &mut first,
+        "set_sound_switch track=1 measure=1 position=500 sound=3",
+    );
+    let expected = exported(&mut first, &ctx, &dir.0);
+    save(&mut first, &ctx, &path);
+
+    let mut second = app(&ctx, &dir.0);
+    open(&mut second, &ctx, &path);
+    assert!(exported(&mut second, &ctx, &dir.0) == expected);
+    let song = second.document().unwrap().song();
+    let names = song.sound_entries(TrackIndex::new(0)).into_iter();
+    let names: Vec<String> = names.map(|entry| entry.name).collect();
+    assert_eq!(names[1..], ["Lead", "Lead 2"]);
+}

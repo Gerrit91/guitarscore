@@ -603,7 +603,7 @@ pub(crate) const ADD_TRACK_SOUND: CommandInfo = CommandInfo {
     id: "add_track_sound",
     aliases: &[],
     label: "Add a track sound",
-    help: "Adds a further sound to a track. The track's own sound is sound 1.",
+    help: "Adds a further sound to a track. The track's own sound is sound 1. A name the track has already gets a number.",
     params: &[TRACK, NAME, PROGRAM, PATH],
 };
 
@@ -611,7 +611,7 @@ pub(crate) const RENAME_TRACK_SOUND: CommandInfo = CommandInfo {
     id: "rename_track_sound",
     aliases: &[],
     label: "Rename a track sound",
-    help: "Renames one of a track's sounds.",
+    help: "Renames one of a track's sounds. A name another one has gets a number.",
     params: &[TRACK, SOUND, NAME],
 };
 

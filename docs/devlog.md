@@ -12306,6 +12306,8 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
 - **A change to a sound added in GuitarScore was gone after saving and opening**: the file
   named it differently from the sound itself. Older saves get theirs back where only one
   added sound fits.
+- Two sounds of a track cannot have the same name any more: the second gets a number, when
+  added and when renamed. In a file their changes could not be told apart.
 - **Inserting a bar at the start against a changed first bar** was a conflict with the music
   twice; bars are paired by their notes before their position now.
 - Open: a `.gp` saved from a GP3-5 song before today still holds the quiet values.

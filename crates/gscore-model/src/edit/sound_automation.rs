@@ -80,6 +80,25 @@ fn sound_name(name: &str) -> Result<String, ModelError> {
     Ok(name.to_owned())
 }
 
+/// `name`, with a number if another sound of `track` than `but` has it. A file names a
+/// change's sound by its name, so two of one name could not be told apart.
+fn free_sound_name(track: &gscore_gp::Track, but: Option<usize>, name: &str) -> String {
+    super::tracks::free_name(name, |name| {
+        track
+            .sound_entries
+            .iter()
+            .enumerate()
+            .any(|(index, entry)| {
+                // The track's own sound without a name goes by the track's.
+                let shown = match entry.name.trim() {
+                    "" if index == 0 => track.name.trim(),
+                    shown => shown,
+                };
+                Some(index) != but && shown == name
+            })
+    })
+}
+
 /// `sound` of `track`'s stored sounds, or the error naming it.
 fn entry_mut(
     track: &mut gscore_gp::Track,
@@ -135,7 +154,8 @@ impl Song {
         })
     }
 
-    /// Adds `entry` as a further sound of `track`, after its other sounds.
+    /// Adds `entry` as a further sound of `track`, after its other sounds. A name one of
+    /// them has gets a number ("Lead 2").
     pub fn add_track_sound(
         &mut self,
         at: TrackIndex,
@@ -143,12 +163,13 @@ impl Song {
     ) -> Result<Change, ModelError> {
         entry.name = sound_name(&entry.name)?;
         self.edit_sounds(at, |track| {
+            entry.name = free_sound_name(track, None, &entry.name);
             track.sound_entries.push(to_gp_entry(&entry));
             Ok(())
         })
     }
 
-    /// Renames `sound` of `track`.
+    /// Renames `sound` of `track`; a name another of its sounds has gets a number.
     pub fn rename_track_sound(
         &mut self,
         at: TrackIndex,
@@ -157,6 +178,7 @@ impl Song {
     ) -> Result<Change, ModelError> {
         let name = sound_name(name)?;
         self.edit_sounds(at, |track| {
+            let name = free_sound_name(track, Some(sound), &name);
             entry_mut(track, at, sound)?.name = name;
             Ok(())
         })
