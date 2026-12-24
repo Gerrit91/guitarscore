@@ -12381,7 +12381,7 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
 - Found on the way: the metronome was silent with modelled strings since 2026-12-13.
 - The chains of a track's separate sounds rest while silent, as the chain of a track with
   one sound does: a sound that is never used changes no sample.
-- Tests are not heard: the browser smoke test played through the speakers (Chromium runs with
-  `--mute-audio` now, its analyser still hears the page), and monitoring in a test program
+- Tests are not heard: the browser smoke test played through the speakers (Chromium runs
+  muted and without the sound system now, its analyser still hears the page), and monitoring in a test program
   writes silence, like the synthesizer.
 - Open: tempos are whole microseconds a quarter, at most 0.5 ms off after 1000 beats.
