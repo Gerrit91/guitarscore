@@ -536,6 +536,8 @@ impl GuitarScoreApp {
         if !self.save_close.begin(id, then) {
             self.status =
                 Some("Another save is still running; try again when it is done".to_owned());
+            // Or the window would wait for this answer forever and never close.
+            self.save_close.cancel_close();
             return;
         }
         // On the desktop a song must have a real file to be saved to: a shared or new one

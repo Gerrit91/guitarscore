@@ -188,3 +188,24 @@ fn changing_a_merge_choice_during_save_keeps_the_new_result_dirty() {
     finish(&mut app, result);
     assert!(!app.tabs[0].document.is_dirty());
 }
+
+#[test]
+fn a_save_refused_while_closing_the_window_lets_the_next_close_ask_again() {
+    let ctx = egui::Context::default();
+    let mut app = app_with_tabs(2);
+    for tab in &mut app.tabs {
+        tab.document
+            .editor_mut()
+            .perform(Action::Digit(2), 0)
+            .unwrap();
+    }
+    let ids = [app.tabs[0].id, app.tabs[1].id];
+    app.request_close(&ctx);
+    assert_eq!(app.dialog.take(), Some(Dialog::Unsaved(ids[0])));
+    // Another save got in before the answer, so this one is refused.
+    assert!(app.save_close.begin(ids[1], None));
+    app.save_tab(ids[0], Some(Then::CloseTab), &ctx);
+    app.continue_after_save(&ctx);
+    app.request_close(&ctx);
+    assert_eq!(app.dialog, Some(Dialog::Unsaved(ids[0])));
+}
