@@ -263,13 +263,15 @@ fn render(
         &sequence,
         bank,
         RATE,
-        &playback.string_models(),
-        &track_models,
-        &chains,
-        &trims,
-        &playback.export_rooms(),
-        &playback.export_parts(),
-        &buses(playback.export_buses()),
+        &gscore_audio::RenderChoices {
+            models: &playback.string_models(),
+            track_models: &track_models,
+            chains: &chains,
+            trims: &trims,
+            rooms: &playback.export_rooms(),
+            parts: &playback.export_parts(),
+            buses: &buses(playback.export_buses()),
+        },
     )
     .map_err(|e| e.to_string())?;
     let limit = seconds.map_or(usize::MAX, |s| (s * RATE as f32) as usize);

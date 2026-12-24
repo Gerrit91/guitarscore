@@ -172,6 +172,22 @@ pub struct RenderChoices<'a> {
     pub buses: &'a BusChoices,
 }
 
+impl<'a> RenderChoices<'a> {
+    /// Every track with its preset sound and no chain, through `buses`. Name what differs
+    /// with `RenderChoices { chains, ..RenderChoices::plain(buses) }`.
+    pub fn plain(buses: &'a BusChoices) -> Self {
+        RenderChoices {
+            models: &[],
+            track_models: &[],
+            chains: &[],
+            trims: &[],
+            rooms: &[],
+            parts: &[],
+            buses,
+        }
+    }
+}
+
 /// Renders `sequence` offline as [`crate::write_wav_with`] would and measures its
 /// integrated loudness (LUFS; `Ok(None)`: it is silent). `keep_going` is asked now and
 /// then: once it says no, the render stops with an error (a newer edit made the

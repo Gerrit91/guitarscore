@@ -229,13 +229,13 @@ pub(super) fn render_phrase(
         &sequence,
         bank,
         RATE,
-        &models,
-        &[(0, tone.sound.model())],
-        &[(0, spec, knobs)],
-        &[(0, crate::chain_settings::MODELLED_TRIM_DB)],
-        &[],
-        &[],
-        &gscore_audio::BusChoices::default(),
+        &gscore_audio::RenderChoices {
+            models: &models,
+            track_models: &[(0, tone.sound.model())],
+            chains: &[(0, spec, knobs)],
+            trims: &[(0, crate::chain_settings::MODELLED_TRIM_DB)],
+            ..gscore_audio::RenderChoices::plain(&gscore_audio::BusChoices::default())
+        },
     )
     .map_err(|e| e.to_string())?;
     Ok((wav, skipped))

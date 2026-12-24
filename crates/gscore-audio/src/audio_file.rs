@@ -120,7 +120,7 @@ impl AudioFileFormat {
 
 /// Renders `sequence` with `choices` and writes it to `writer` in `format`, at `sample_rate`
 /// (moved to one the format takes, see [`AudioFileFormat::sample_rate`]). `part` is as for
-/// [`crate::write_wav_part_with`]. `watch` is told how far it is and may stop it
+/// [`crate::write_wav_with`]. `watch` is told how far it is and may stop it
 /// ([`PlayError::Cancelled`]; what was written so far is then no whole file).
 #[cfg(not(target_arch = "wasm32"))]
 #[allow(clippy::too_many_arguments)]

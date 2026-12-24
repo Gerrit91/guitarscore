@@ -142,8 +142,7 @@ pub use tuner_web::TunerPlayer;
 pub use wav::write_wav_bus_stems;
 pub use wav::{
     BusChoice, BusChoices, ChainChoice, InstrumentChoice, PartChoice, RenderStep, RoomChoice,
-    StemPart, WAV_SAMPLE_RATE, Watch, WavInfo, write_wav, write_wav_at, write_wav_part_with,
-    write_wav_with,
+    StemPart, WAV_SAMPLE_RATE, Watch, WavInfo, write_wav, write_wav_at, write_wav_with,
 };
 
 /// The preset string model of `kind`, before the user turns any knob.
