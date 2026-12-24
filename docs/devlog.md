@@ -12229,3 +12229,5 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
 - `cargo xtask web --smoke` passed. Inspected the offscreen snapshot of
   `basic/note_lengths.gp`. A run during overlapping builds reported plugin
   and doc-test failures. `cargo xtask ci` passed on its own without code changes.
+- The M31.7 API review records candidate simplifications for WAV export,
+  merge choices and mixer strips, with callers and checks for each.

@@ -71,7 +71,8 @@ below are for iteration. Follow AGENTS.md §6 before committing.
 
 ### Priorities and evidence
 
-These are coverage gaps. The audit found no confirmed crash or lost edit.
+These were coverage gaps at the audit revision. The later overlap tests
+reproduced a premature close after undo, described below.
 
 | Priority | Evidence and smallest remaining check |
 |---|---|
@@ -83,6 +84,20 @@ These are coverage gaps. The audit found no confirmed crash or lost edit.
 | Musical result · M31.5 | `repeats_play_measures_again_in_time`, `play_pause_seek_and_the_end` and M18's `only_notes_still_held_are_struck_again` cover separate pieces. Check attack and release on pass two, with and without a paused seek. |
 | Musical result · M31.6 | `space_plays_the_song` detects sound. Use two non-overlapping intervals to isolate the muted track and check unmute. |
 | Maintenance · M31.8 | `bench_file` times reading separately from cached edit and layout, excluding painting. No hot path changed here. Measure before the first such change. |
+
+### Overlapping operations (2026-12-24)
+
+The app tests in `app/files/tests/overlap.rs` hold an `Event::Saved` until
+the competing action has happened, then deliver it through the real task
+queue and UI handler. These checks cover ordering independently of disk speed.
+
+| Sequence | Evidence |
+|---|---|
+| Save, edit, complete | `an_edit_after_save_started_stays_dirty_until_undone` switches active tabs and checks which edit becomes clean on undo. |
+| Save, undo, close | `undo_during_save_cannot_silently_close_the_tab` failed before the guard. Undo matched the old file and the tab disappeared while its replacement was being written. Also covers Close All. `undo_during_save_holds_the_window_close_request` checks the platform cancellation and the next prompt. |
+| Save, change resolution, complete | `changing_a_merge_choice_during_save_keeps_the_new_result_dirty` chooses both sides of a tempo conflict in turn. Only a second save covers the new choice. |
+| New song, edit, crash, restore | `new_songs_recover_edits_before_and_after_first_save` compares the restored song with the live edit, including the first Save As cases. |
+| Queue full, stop editing, restore | `the_last_edit_recovers_after_a_full_queue_and_an_idle_frame` drains a one-slot queue through the real writer. Recovery and undo verify both edits in order. |
 
 ### M31.7 first pass (2026-12-24)
 
@@ -127,6 +142,34 @@ the audit found no repeated rule to remove. Likewise, transport decides
 whether to resume after a seek, `Scheduler::restrike` handles timed events,
 and `start_held` and `strike_held` already share `held_at` for performance
 notes. Revisit only if M31.1, M31.4 or M31.5 exposes a discrepancy.
+
+### M31.7 API review (2026-12-24)
+
+Judge a change at the call site. Can a reader tell what each value means,
+which inputs belong together and what the result contains? Start with these
+proposals. Keep a change only if actual callers become easier to follow.
+
+1. **WAV export.** `gscore-audio/src/wav.rs` takes 11 arguments in
+   `write_wav_with` and 12 in `write_wav_part_with`. The latter immediately
+   assembles seven of them into the existing `RenderChoices`. Pass those
+   choices together. In `gscore-app/src/tone_tool/{measure,mix}.rs`, the
+   empty slices would then have names. Check API compatibility before
+   changing public signatures. Compare whole mixes and stems sample for
+   sample and retain `a_bus_stem_carries_only_what_the_bus_returns`.
+2. **Merge choices.** `gscore-sound-state/src/merge.rs` takes two adjacent
+   `&[Choice]` arguments in `merge_all` and `merge_all_two`. Swapping score
+   and sound choices still compiles. Try named fields for the two sets and
+   for the three outputs. Compare the app's initial merge in `tasks.rs`,
+   its recalculation in `app/merge/mod.rs` and the CLI's `merge.rs`. Test
+   opposite choices for a score conflict and a sound conflict in one song,
+   plus `changing_a_merge_choice_during_save_keeps_the_new_result_dirty`.
+3. **Mixer strips.** `gscore-app/src/app/grid/mod.rs` passes 13 arguments
+   to `strips::strips`. Several collections must agree on track order.
+   Try a borrowed per-track view at the point where a row, sends, levels,
+   drum parts and plugin editor are matched. Keep mutable UI state and
+   returned actions separate. Check `the_mixer_matches_its_snapshot` and
+   `a_click_on_a_strip_selects_its_track`, including a folded drum kit.
+   Measure frame cost before changing the draw path.
 
 ## M31.0 — Audit and prioritise
 
