@@ -148,6 +148,7 @@ impl Song {
         self.import_mix_points();
         self.import_tempo_points();
         self.import_beams();
+        self.import_page_texts();
         Ok(())
     }
     /// Read Guitar Pro 7+ file (.gp)

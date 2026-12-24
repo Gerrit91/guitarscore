@@ -594,3 +594,9 @@ Code comments mark changed spots with "GuitarScore". Each fix could be offered u
     bar's beam groups in eighths (1124139010 = 8, then 1124139264 and up). The meaning of the
     beat numbers is taken from alphaTab's reader. The model keeps GP7's form; `import_beams`
     and `export_beams` translate. Tests: `beams_tests.rs`.
+65. Page texts and what is left out (`src/io/page_texts.rs`, `src/io/gp7_lacks.rs`,
+    2026-12-24): GP5 header and footer texts that are not Guitar Pro's own become GP7's page
+    templates. `%TITLE%`, `%SUBTITLE%`, `%ARTIST%`, `%ALBUM%`, `%page%` and `%pages%` stay
+    placeholders; words, music and copyright are filled in, as GP7's names for them were not
+    seen in a file. `Song::lost_in_gp7` names what a `.gp` file has no place for. A GP5
+    equalizer's level is the last of its values (`RseEqualizer::gain` is never read).

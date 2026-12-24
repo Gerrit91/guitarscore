@@ -345,6 +345,7 @@ drawn or rendered.
 | Volume and pan changes, saved in every format, opened, played, rendered | model, session, io, play, audio | `gscore-cli/tests/test_workflows.rs`: `volume_and_pan_changes_are_heard_the_same_after_a_save_in_every_format` |
 | Tempo changes, saved in every format, opened, saved as `.gp`, played | model, session, io, play | `gscore-cli/tests/test_workflows.rs`: `tempo_changes_are_heard_the_same_after_a_save_in_every_format` |
 | Beams and stems the user set, saved as GP5 and `.gp`, opened, drawn | model, session, io, layout | `gscore-cli/tests/test_workflows.rs`: `beams_and_stems_the_user_set_look_the_same_after_a_save` |
+| Open a GP5 song with settings GP7 lacks, save as `.gp`, save again, open, save | app, session, model, gp | `app/sound_workflow.rs`: `what_an_old_songs_first_save_leaves_out_is_said_once` |
 | Link a recording, sync, save, open | app, audio, play, edit, session | `a_sync_finds_the_bars_and_they_survive_saving_and_opening` |
 | Go on working while a sync or a decode runs | app, audio, play, edit | the other four in `app/media_workflow.rs` |
 
@@ -419,6 +420,8 @@ What they found, all fixed on 2026-12-24:
     lost when it was saved as `.gp`**, and never drawn, from GP5 or GP7. The model keeps them
     as GP7 does; breaks, joins and stem directions are drawn, groups are only kept.
 27. **A GP5 export said a 6/8 bar is beamed in pairs**; it says threes now.
+28. **Header and footer texts changed in a GP5 song were lost in a `.gp` file.** They are
+    written as GP7's page templates. GuitarScore's own pages still print its usual texts.
 
 Checked too, without a finding: every value of the browser's sound messages comes back in
 its own place (`every_value_comes_back_in_its_own_place`), and a share link carries the
@@ -432,12 +435,20 @@ Refactored where the faults were, with these tests in place:
   over to `wanted_recording`, `start_decoding`, `sync_summary` and `first_sync_message`.
 - `tasks.rs`: diffs and merges read their files through one `read_file`.
 
-Next candidates, from comparing about 115 GP5 fields before and after a save as `.gp`
-(2026-12-24): the header and footer texts; a
-note's own length in percent; a switched accidental; "keep these bars on one line". What GP7
-has no place for (old RSE sounds and equalizers, phaser and tremolo levels and the like) gets
-one line, shown once, when a GP3-5 song is first saved as `.gp` (owner, 2026-12-25). Also
-volume and pan changes in the comparison view, and editing them.
+GP5 to `.gp` is done (about 115 fields compared, 2026-12-24). What GP7 has no place for is
+named in one line with the first save as `.gp` ("Not kept: equalizers, humanize"), in the
+status line, the message list and `gscore-cli convert`; only what differs from Guitar Pro's
+defaults (`Song::lost_in_gp7`). An old RSE sound is named only where the file shows it was
+chosen: every GP5 track names an effect, its instrument's own by default. A switched
+accidental was kept all along, as the note's spelling.
+
+Left in the formats, to be done when they matter: header and footer texts on GuitarScore's
+own pages and from `.gp` back to GP5; drawing a bar's own beam groups; volume and pan changes
+in the comparison view, and editing them; the master volume's changes are kept and not
+played.
+
+Next: workflows of the other crates, editing and layout first, then playback and audio,
+session and app, and sync.
 
 ## Done when
 

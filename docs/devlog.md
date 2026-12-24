@@ -12325,6 +12325,8 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
   at their speed.
 - Beam breaks, joined beams and stem directions the user set in Guitar Pro are drawn, and
   those of GP5 songs survive a save as `.gp`.
+- Header and footer texts of a GP5 song go into the `.gp` file, and the first save as `.gp`
+  says in one line what Guitar Pro 7 has no place for ("Not kept: equalizers, humanize").
 - GP3 and GP4 exports keep tempo, instrument, volume and pan changes; a sound change keeps
   its place in every older format.
 - Open: a `.gp` saved from a GP3-5 song before today still holds the quiet values.

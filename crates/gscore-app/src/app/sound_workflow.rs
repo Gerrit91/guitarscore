@@ -486,3 +486,38 @@ fn a_share_link_carries_the_sound_the_views_and_the_video() {
         }
     }
 }
+
+/// Settings of an older Guitar Pro that a `.gp` file has no place for are named once: with
+/// the first save, not with the next one or after opening the new file.
+#[test]
+fn what_an_old_songs_first_save_leaves_out_is_said_once() {
+    let ctx = egui::Context::default();
+    let dir = TempDir::new("old-format");
+    let source = dir.0.join("source.gp");
+    copy_song(&source);
+    let plain = gscore_session::open(&source).unwrap().song;
+    let old = gscore_model::testing::with_old_sound(&plain);
+    let gp5 = dir.0.join("old.gp5");
+    let (bytes, _) = gscore_session::export_bytes(&old, gscore_session::FileFormat::Gp5).unwrap();
+    std::fs::write(&gp5, bytes).unwrap();
+    let mut app = app(&ctx, &dir.0);
+    open(&mut app, &ctx, &gp5);
+    let path = dir.0.join("new.gp");
+    let note = "Not kept: equalizers, humanize";
+    save(&mut app, &ctx, &path);
+    assert_eq!(
+        app.status.as_deref(),
+        Some(format!("Saved new.gp. {note}").as_str())
+    );
+    let listed = |app: &GuitarScoreApp| {
+        let latest = app.inbox.latest().map(|message| message.text.clone());
+        latest.is_some_and(|text| text == format!("new.gp: {note}"))
+    };
+    assert!(listed(&app));
+    save(&mut app, &ctx, &path);
+    assert_eq!(app.status.as_deref(), Some("Saved new.gp"));
+    let again = dir.0.join("again.gp");
+    open(&mut app, &ctx, &path);
+    save(&mut app, &ctx, &again);
+    assert_eq!(app.status.as_deref(), Some("Saved again.gp"));
+}

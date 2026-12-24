@@ -611,6 +611,14 @@ pub fn settings_differences(before: &Song, after: &Song) -> Vec<Difference> {
     diff.0
 }
 
+impl Song {
+    /// What a song read from an older format has that a `.gp` file has no place for, in a
+    /// few words each ("equalizers"); only what differs from Guitar Pro's defaults.
+    pub fn lost_in_gp7(&self) -> Vec<&'static str> {
+        self.inner().lost_in_gp7()
+    }
+}
+
 /// What Guitar Pro 7 (`.gp`) has no place for in `song`, as the differences its save would
 /// read back with: a limit of the format, not of the writer. Empty for most songs.
 ///

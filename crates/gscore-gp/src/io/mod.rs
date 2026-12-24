@@ -4,6 +4,7 @@
 
 mod archive;
 pub(crate) mod error;
+mod gp7_lacks;
 pub(crate) mod gpif;
 pub(crate) mod gpif_check;
 pub(crate) mod gpif_export;
@@ -38,6 +39,7 @@ mod note;
 mod page;
 #[cfg(test)]
 mod page_tests;
+mod page_texts;
 mod rse;
 mod smf;
 mod song;

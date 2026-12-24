@@ -714,3 +714,15 @@ pub fn with_beams(song: &Song, set: &[(usize, usize, bool, bool, Option<bool>)])
     inner.import_mix_tables();
     song
 }
+
+/// `song` with settings of Guitar Pro 5 that a `.gp` file has no place for: an equalizer and
+/// a humanize level on the first track.
+pub fn with_old_sound(song: &Song) -> Song {
+    let mut song = song.clone();
+    if let Some(track) = song.inner_mut().tracks.first_mut() {
+        // Three bands and, last, the level.
+        track.rse.equalizer.knobs = vec![0.0, 0.0, 0.0, 2.0];
+        track.rse.humanize = 3;
+    }
+    song
+}

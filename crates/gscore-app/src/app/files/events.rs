@@ -4,6 +4,16 @@ use super::{Dialog, Document, GuitarScoreApp, with_song_state};
 use crate::tasks::{Event, SaveFailure};
 use std::sync::atomic::Ordering;
 
+/// What `document`, read from an older format, loses with its first save as a `.gp` file. A
+/// song in that format already has nothing left to lose.
+fn not_kept_note(document: &Document) -> Option<String> {
+    if document.format() == gscore_session::FileFormat::Gp {
+        return None;
+    }
+    let lost = document.song().lost_in_gp7();
+    (!lost.is_empty()).then(|| format!("Not kept: {}", lost.join(", ")))
+}
+
 impl GuitarScoreApp {
     /// Handles finished background jobs.
     pub(in crate::app) fn handle_events(&mut self, ctx: &egui::Context) {
@@ -184,12 +194,14 @@ impl GuitarScoreApp {
                 } => match result {
                     Ok(message) => {
                         self.settings.last_file = Some(path.clone());
+                        let mut not_kept = None;
                         if let Some(index) = self
                             .save_close
                             .saving_tab()
                             .and_then(|id| self.tab_index(id))
                             && let Some(tab) = self.tabs.get_mut(index)
                         {
+                            not_kept = not_kept_note(&tab.document);
                             tab.document.mark_saved(path.clone(), revision);
                             tab.disk = disk;
                         }
@@ -212,8 +224,15 @@ impl GuitarScoreApp {
                         self.status = Some(if self.auto_saving.saving.take().is_some() {
                             format!("{message} automatically")
                         } else {
-                            format!("{message}{resolve}")
+                            let note = not_kept.as_ref();
+                            let note = note.map(|note| format!(". {note}"));
+                            format!("{message}{resolve}{}", note.unwrap_or_default())
                         });
+                        // In the list too: the status line soon shows something else.
+                        if let Some(note) = not_kept {
+                            let name = crate::tasks::file_label(&path);
+                            self.inform(format!("{name}: {note}"));
+                        }
                         self.continue_after_save(ctx);
                     }
                     Err(SaveFailure::Losses(_)) if self.auto_saving.saving.is_some() => {
