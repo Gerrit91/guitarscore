@@ -12298,4 +12298,7 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
 - **Background answers know their song.** A sync belongs to its tab and starts again if
   the song changed meanwhile; a cancelled decode or sync says nothing. While a file dialog
   is open, a song that finishes loading waits for its answer.
+- **A merge that kept a track from each side could not be saved**: both were on the same
+  MIDI channel. The rules of the channel table, spelled out in a dozen places, are now in
+  `gscore-gp/src/io/channel_table.rs`, which gives every track a channel before a write.
 - Open: a `.gp` saved from a GP3-5 song before today still holds the quiet values.

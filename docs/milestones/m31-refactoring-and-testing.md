@@ -335,6 +335,7 @@ drawn or rendered.
 | Open an older format, play | gp, model, play | `a_song_of_an_older_format_plays_at_its_own_volume_and_place` |
 | Add a track, export as GP5 | edit, session, gp | `a_song_exported_as_guitar_pro_5_keeps_its_mix` |
 | Set a tone and a reverb, export audio, save or crash, export again | app, sound-state, session, play, guitar, audio | `a_songs_own_sound_is_heard_the_same_after_saving_and_opening`, `…_after_a_crash` |
+| Two people add a track each, merge, save, open | edit, model, sound-state, session, gp, play, layout | `tracks_two_people_added_keep_their_own_mix_after_a_merge_and_a_save`, `a_merged_song_of_many_tracks_keeps_every_instrument` |
 | Link a recording, sync, save, open | app, audio, play, edit, session | `a_sync_finds_the_bars_and_they_survive_saving_and_opening` |
 | Go on working while a sync or a decode runs | app, audio, play, edit | the other four in `app/media_workflow.rs` |
 
@@ -353,8 +354,18 @@ What they found, all fixed on 2026-12-24:
    as an error, though the recording was being read again.
 6. **A file dialog's answer went to another song** if one finished loading behind the
    dialog: an export wrote the wrong song (`app/files/tests/overlap.rs`).
+7. **A merge that kept a track from each side could not be saved.** Both new tracks had
+   taken the same next MIDI channel, and in a file the mixer belongs to the channel.
 
-Next candidates: merge with sounds, save, open and play; sound automation through an
+Refactored where the faults were, with these tests in place:
+
+- `gscore-gp/src/io/channel_table.rs` holds every rule of the channel table. Its
+  `fit_channels` runs before each write, so edits and merges may number channels freely.
+- `media_recording.rs`: `sync_recording` and `auto_synced` (over 100 lines each) hand
+  over to `wanted_recording`, `start_decoding`, `sync_summary` and `first_sync_message`.
+- `tasks.rs`: diffs and merges read their files through one `read_file`.
+
+Next candidates: merge with a tone on each side, rendered after a save; sound automation through an
 edit, a save and playback; the browser's sound wire format against the desktop's render;
 score views and lyrics through GP5; the mix changes within a GP3-5 song (docs/gaps.md).
 
