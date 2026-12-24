@@ -340,10 +340,11 @@ pub(crate) fn merged_load(
     labels: (String, String),
 ) -> Box<MergedLoad> {
     let two_way = base.is_none();
-    let (model, sound, song) = match &base {
-        Some(base) => gscore_sound_state::merge_all(base, &mine, &theirs, &[], &[]),
-        None => gscore_sound_state::merge_all_two(&mine, &theirs, &[], &[]),
+    let merged = match &base {
+        Some(base) => gscore_sound_state::merge_all(base, &mine, &theirs, Default::default()),
+        None => gscore_sound_state::merge_all_two(&mine, &theirs, Default::default()),
     };
+    let gscore_sound_state::MergedSong { score, sound, song } = merged;
     // Without an original, mine stands in for it (as the two-way merge does).
     let base = base.unwrap_or_else(|| mine.clone());
     let name = output.file_name().map_or_else(
@@ -355,10 +356,10 @@ pub(crate) fn merged_load(
         mine: Box::new(mine),
         theirs: Box::new(theirs),
         song: Box::new(song),
-        model_conflicts: model.conflicts,
+        model_conflicts: score.conflicts,
         sound_conflicts: sound.conflicts,
-        bar_origins: model.bar_origins,
-        track_origins: model.track_origins,
+        bar_origins: score.bar_origins,
+        track_origins: score.track_origins,
         output_path: output,
         output_chosen,
         name,

@@ -19,7 +19,7 @@ use egui::{Color32, RichText};
 use gscore_model::{
     BarOrigin, Choice, MeasureIndex, MergeConflict, Song, TrackIndex, TrackOrigin, TrackStaves,
 };
-use gscore_sound_state::merge::{merge_all, merge_all_two};
+use gscore_sound_state::{MergeChoices, MergedSong, merge_all, merge_all_two};
 
 use super::super::document::Document;
 use super::GuitarScoreApp;
@@ -534,37 +534,31 @@ impl MergeTab {
         String,
     > {
         let model_count = self.model_conflicts.min(choices.len());
-        let model_choices: Vec<Choice> = choices.iter().take(model_count).copied().collect();
-        let sound_choices: Vec<Choice> = choices.iter().skip(model_count).copied().collect();
+        let (score, sound) = choices.split_at(model_count);
+        let choices = MergeChoices { score, sound };
         let merged = catch_unwind(AssertUnwindSafe(|| {
             if self.two_way {
-                merge_all_two(&self.mine, &self.theirs, &model_choices, &sound_choices)
+                merge_all_two(&self.mine, &self.theirs, choices)
             } else {
-                merge_all(
-                    &self.base,
-                    &self.mine,
-                    &self.theirs,
-                    &model_choices,
-                    &sound_choices,
-                )
+                merge_all(&self.base, &self.mine, &self.theirs, choices)
             }
         }))
         .map_err(|_| {
             "The merge failed unexpectedly; the previous merge state was kept. A crash report was written."
                 .to_owned()
         })?;
-        let (model, sound, song) = merged;
-        let model_count = model.conflicts.len();
+        let MergedSong { score, sound, song } = merged;
+        let model_count = score.conflicts.len();
         let sound_count = sound.conflicts.len();
         let conflicts: Vec<MergeConflict> =
-            model.conflicts.into_iter().chain(sound.conflicts).collect();
+            score.conflicts.into_iter().chain(sound.conflicts).collect();
         Ok((
             song,
             conflicts,
             model_count,
             sound_count,
-            model.bar_origins,
-            model.track_origins,
+            score.bar_origins,
+            score.track_origins,
         ))
     }
 

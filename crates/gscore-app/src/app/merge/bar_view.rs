@@ -1276,16 +1276,16 @@ mod tests {
     use super::{HighlightTarget, MergeTab, target};
 
     fn merged_tab(mine: &gscore_model::Song, theirs: &gscore_model::Song) -> MergeTab {
-        let (model, sound, song) = gscore_sound_state::merge::merge_all_two(mine, theirs, &[], &[]);
+        let merged = gscore_sound_state::merge_all_two(mine, theirs, Default::default());
         MergeTab::new(crate::tasks::MergedLoad {
             base: Box::new(mine.clone()),
             mine: Box::new(mine.clone()),
             theirs: Box::new(theirs.clone()),
-            song: Box::new(song),
-            model_conflicts: model.conflicts,
-            sound_conflicts: sound.conflicts,
-            bar_origins: model.bar_origins,
-            track_origins: model.track_origins,
+            song: Box::new(merged.song),
+            model_conflicts: merged.score.conflicts,
+            sound_conflicts: merged.sound.conflicts,
+            bar_origins: merged.score.bar_origins,
+            track_origins: merged.score.track_origins,
             output_path: std::path::PathBuf::from("merged.gp"),
             output_chosen: false,
             name: "merged.gp".to_owned(),

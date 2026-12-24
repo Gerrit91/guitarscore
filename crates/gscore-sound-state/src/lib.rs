@@ -19,6 +19,7 @@ pub mod state;
 pub use describe::string_sound_changes;
 pub use diff::{BlockChange, BlockChangeKind, SoundDiff, TrackSoundDiff, sound_diff};
 pub use merge::{
-    SoundMerge, chain_place, finish_song, is_strings, merge_all, merge_all_two, sound_merge,
+    MergeChoices, MergedSong, SoundMerge, chain_place, finish_song, is_strings, merge_all,
+    merge_all_two, sound_merge,
 };
 pub use state::{SongState, UNREADABLE_MESSAGE, UnreadableSoundSettings, sound_text};
