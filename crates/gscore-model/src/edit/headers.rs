@@ -484,11 +484,10 @@ pub(super) fn gp_time_signature(signature: &TimeSignature) -> Result<GpTimeSigna
         value: signature.denominator(),
         ..GpDuration::default()
     };
-    // Guitar Pro stores how beats are beamed; two eighths per group is a safe default.
-    let beams = vec![2; usize::from(signature.numerator())];
     Ok(GpTimeSignature {
         numerator,
         denominator,
-        beams,
+        // Two eighths a group, as every file but GP5 is read.
+        ..GpTimeSignature::default()
     })
 }

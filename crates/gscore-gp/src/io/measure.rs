@@ -181,37 +181,23 @@ impl SongMeasureOps for Song {
         measure: usize,
         version: &(u8, u8, u8),
     ) -> GpResult<()> {
-        let the_measure = item(
-            &item(&self.tracks, track, "track")?.measures,
-            measure,
-            "measure",
-        )?;
-        if version.0 < 5 {
-            self.write_voice(data, track, measure, 0, version)?;
-        } else {
-            // Guitar Pro 5 always has two voices per bar, and readers read two: a bar with
-            // fewer (one voice, as GP6/GP7 and GP3/GP4 store it) gets the voice Guitar Pro
-            // writes for an unused one, a single empty quarter beat. Voices past the second
-            // are not written (the save's re-read reports them).
-            for v in 0..MAX_VOICES {
-                if v < the_measure.voices.len() {
-                    self.write_voice(data, track, measure, v, version)?;
-                } else {
-                    let strings = &item(&self.tracks, track, "track")?.strings;
-                    let empty = Beat {
-                        status: BeatStatus::Empty,
-                        ..Beat::default()
-                    };
-                    write_i32(data, 1);
-                    self.write_beat(data, &empty, strings, version)?;
-                }
-            }
-            if version.0 == 5 {
-                write_byte(data, from_line_break(&the_measure.line_break));
-            }
+        // Guitar Pro 5 always has two voices per bar, GP3 and GP4 one. Voices past those are
+        // not written (the save's re-read reports them).
+        let voices = if version.0 < 5 { 1 } else { MAX_VOICES };
+        for voice in 0..voices {
+            self.write_voice(data, track, measure, voice, version)?;
+        }
+        if version.0 == 5 {
+            let track = item(&self.tracks, track, "track")?;
+            let measure = item(&track.measures, measure, "measure")?;
+            write_byte(data, from_line_break(&measure.line_break));
         }
         Ok(())
     }
+
+    /// Writes voice `voice` of a bar. A voice the bar does not have (GP6/GP7 leave out
+    /// unused ones, an empty bar's first too) is what Guitar Pro writes for an unused one: a
+    /// single empty quarter beat.
     fn write_voice(
         &self,
         data: &mut Vec<u8>,
@@ -221,12 +207,14 @@ impl SongMeasureOps for Song {
         version: &(u8, u8, u8),
     ) -> GpResult<()> {
         let the_track = item(&self.tracks, track, "track")?;
-        let beats = &item(
-            &item(&the_track.measures, measure, "measure")?.voices,
-            voice,
-            "voice",
-        )?
-        .beats;
+        let unused = [Beat {
+            status: BeatStatus::Empty,
+            ..Beat::default()
+        }];
+        let beats = item(&the_track.measures, measure, "measure")?
+            .voices
+            .get(voice)
+            .map_or(&unused[..], |voice| &voice.beats);
         write_i32(data, beats.len().to_i32_gp("beats count")?);
         for beat in beats {
             let fitted = notes_on_own_strings(beat, the_track);

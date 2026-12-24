@@ -561,3 +561,9 @@ Code comments mark changed spots with "GuitarScore". Each fix could be offered u
     file. Both use `sound_as_written` now; an old `Midi/<program>` names the one added
     sound with that program. Test:
     `a_change_to_an_added_sound_round_trips_and_is_found_in_older_saves`.
+61. GP5 beam groups and GP3/4 bars without a voice (`src/io/headers/write.rs`,
+    `src/io/measure.rs`, 2026-12-24): a GP5 time signature is followed by four beam groups;
+    as many as the model had were written, so a signature set in the app (one a beat) made
+    the file unreadable. A bar without a voice made a GP3 or GP4 export fail; it gets the
+    empty beat a GP5 one already got. Test: `gscore-cli`'s
+    `every_test_song_exports_to_every_format_in_any_time_signature`.

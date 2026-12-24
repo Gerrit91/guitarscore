@@ -361,3 +361,45 @@ fn assert_saved_and_opened_the_same(dir: &TempDir, name: &str, song: &Song) {
     let opened = gscore_session::open(&path).unwrap().song;
     assert_same(name, song, &opened, &Fonts::bundled().unwrap());
 }
+
+#[test]
+fn every_test_song_exports_to_every_format_in_any_time_signature() {
+    for (name, _, base) in test_songs() {
+        for signature in [
+            None,
+            Some((3, 4)),
+            Some((6, 8)),
+            Some((7, 8)),
+            Some((12, 8)),
+        ] {
+            let song = match signature {
+                None => base.clone(),
+                Some((beats, value)) => {
+                    let line = format!(
+                        "set_time_signature_here measure=1 numerator={beats} denominator={value}"
+                    );
+                    after(&base, &[&line])
+                }
+            };
+            for format in [
+                FileFormat::Gp,
+                FileFormat::Gpx,
+                FileFormat::Gp5,
+                FileFormat::Gp4,
+                FileFormat::Gp3,
+            ] {
+                let (bytes, _) = gscore_session::export_bytes(&song, format)
+                    .unwrap_or_else(|error| panic!("{name}, {signature:?}: {error}"));
+                let back = gscore_io::import_guitar_pro_from_bytes(&bytes)
+                    .unwrap()
+                    .song;
+                assert_eq!(back.measure_count(), song.measure_count(), "{name}");
+                let first = |song: &Song| {
+                    let track = song.track(TrackIndex::new(0)).unwrap();
+                    track.measures().next().unwrap().time_signature().unwrap()
+                };
+                assert_eq!(first(&back), first(&song), "{name}, {format:?}");
+            }
+        }
+    }
+}

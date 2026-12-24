@@ -338,6 +338,7 @@ drawn or rendered.
 | Two people add a track each, merge, save, open | edit, model, sound-state, session, gp, play, layout | `tracks_two_people_added_keep_their_own_mix_after_a_merge_and_a_save`, `a_merged_song_of_many_tracks_keeps_every_instrument` |
 | Compare or merge songs with their own sounds and a recording, export, save, open | app, sound-state, model, session, audio | `app/sound_workflow.rs`: `a_merge_plays_the_sound_each_side_changed_before_and_after_its_save`, `both_sides_of_a_comparison_are_heard_with_their_own_sound` |
 | Switch to a second sound inside a bar, crash, save, open; merge with a bar inserted before it | app, edit, model, gp, session, audio | `app/sound_workflow.rs`: `a_sound_change_is_heard_the_same_after_saving_and_after_a_crash`, `a_sound_change_stays_at_its_music_when_the_other_side_inserted_a_bar`; over every test song `a_changed_bar_stays_one_bar_when_the_other_side_inserts_one_before_it` |
+| Set 3/4, 6/8, 7/8 or 12/8, export to every format, open | edit, model, session, io, gp | `every_test_song_exports_to_every_format_in_any_time_signature` |
 | Link a recording, sync, save, open | app, audio, play, edit, session | `a_sync_finds_the_bars_and_they_survive_saving_and_opening` |
 | Go on working while a sync or a decode runs | app, audio, play, edit | the other four in `app/media_workflow.rs` |
 
@@ -371,6 +372,12 @@ What they found, all fixed on 2026-12-24:
     paired with the new empty bar, a conflict and the music twice. The first bar's tempo
     does not count in a comparison until it is the second bar. Bars that differ are now
     paired by their notes first, then by position.
+11. **Two sounds of a track could have one name**, and a file names a change's sound by its
+    name. The second gets a number now, when added and when renamed.
+12. **A song with a time signature set in GuitarScore could not be exported as GP5** unless
+    it had four beats: the edit stored a beam group per beat, the file has four.
+13. **A song with a bar without a voice could not be exported as GP3 or GP4** (GP6 and GP7
+    leave out an empty one).
 
 Refactored where the faults were, with these tests in place:
 

@@ -17,11 +17,15 @@ pub const DURATION_SIXTY_FOURTH: u8 = 64;
 
 pub const DURATION_HUNDRED_TWENTY_EIGHTH: u8 = 128;
 
+/// GuitarScore addition: how many beam groups a GP5 time signature has, whatever its beats.
+pub const BEAM_GROUPS: usize = 4;
+
 /// A time signature
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct TimeSignature {
     pub numerator: i8,
     pub denominator: Duration,
+    /// How GP5 beams the bar's eighths: always [`BEAM_GROUPS`] numbers.
     pub beams: Vec<u8>,
 }
 
@@ -30,7 +34,7 @@ impl Default for TimeSignature {
         TimeSignature {
             numerator: 4,
             denominator: Duration::default(),
-            beams: vec![2, 2, 2, 2],
+            beams: vec![2; BEAM_GROUPS],
         }
     }
 }
