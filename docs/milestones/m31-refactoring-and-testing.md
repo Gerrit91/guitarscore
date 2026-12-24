@@ -386,6 +386,13 @@ What they found, all fixed on 2026-12-24:
 15. **Undoing a change to a track's sounds left a sound behind** in a song that names none
     (older formats): undo wrote back the first sound as shown, not as stored. It keeps the
     stored list now, and the conversion back is gone.
+16. **Starting after a sound change played the first sound** (from a bar, a loop's start or
+    a count-in), and a mixer change after one brought it back: only the setup from the
+    song's start was sent. The sound in force where playback starts is sent now.
+17. **A bent or sliding note after a sound change played the first sound**: its own channel
+    was set up with it.
+18. **A GP4/GP5 mix change marked for all tracks** was read from the volume's mark for
+    every value.
 
 Checked too, without a finding: every value of the browser's sound messages comes back in
 its own place (`every_value_comes_back_in_its_own_place`), and a share link carries the

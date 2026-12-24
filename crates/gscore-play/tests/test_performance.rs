@@ -605,3 +605,97 @@ fn a_beat_after_a_switch_is_heard_in_the_switched_sound() {
     assert_eq!(track.lanes[lane].sound_index, 1);
     assert_eq!(track.lanes[lane].sound.program, 30);
 }
+
+/// Two bars of one note each (the second bent when `bent`), the second in a sound of
+/// program 30.
+fn song_with_a_second_sound(bent: bool) -> Song {
+    let mut song = testing::song_with_notes(&[(4, &[TestNote::new(3, 5)])]).unwrap();
+    let _ = song.insert_measure(MeasureIndex::new(1)).unwrap();
+    let second = BeatPosition {
+        measure: MeasureIndex::new(1),
+        ..at(0)
+    };
+    let fret = Fret::new(7).unwrap();
+    let _ = song.set_note(second, string(3), fret).unwrap();
+    if bent {
+        let bend = NoteEffect::Bend(Some(BendShape::up(4).unwrap()));
+        let _ = song.set_note_effect(second, string(3), bend).unwrap();
+    }
+    let lead = SoundEntry {
+        name: "Lead".to_owned(),
+        program: Some(30),
+        ..SoundEntry::default()
+    };
+    let track = TrackIndex::new(0);
+    let _ = song.add_track_sound(track, lead).unwrap();
+    let switch = SoundSwitch::new(0.0, 1, None);
+    let _ = song
+        .set_sound_switch(track, MeasureIndex::new(1), switch)
+        .unwrap();
+    song
+}
+
+#[test]
+fn starting_after_a_sound_change_plays_the_new_sound() {
+    let sequence = Sequence::new(&song_with_a_second_sound(false), None).unwrap();
+    let second = sequence.measures[1].start;
+    let programs = |tick| -> Vec<u8> {
+        let mut scheduler = gscore_play::Scheduler::new(std::sync::Arc::new(sequence.clone()));
+        let sent = scheduler.seek(tick, 0);
+        sent.iter()
+            .filter_map(|event| match event.event {
+                MidiEvent::ProgramChange { program, .. } => Some(program),
+                _ => None,
+            })
+            .collect()
+    };
+    assert_ne!(programs(PPQ.into()).last(), Some(&30));
+    assert_eq!(programs(second + 1).last(), Some(&30));
+}
+
+#[test]
+fn a_bent_note_after_a_sound_change_plays_the_new_sound() {
+    let sequence = Sequence::new(&song_with_a_second_sound(true), None).unwrap();
+    let own = sequence.tracks[0].channel;
+    let borrowed: Vec<u8> = sequence
+        .events
+        .iter()
+        .filter(|event| event.event.channel() != own)
+        .filter_map(|event| match event.event {
+            MidiEvent::ProgramChange { program, .. } => Some(program),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(borrowed, [30], "the bend's own channel");
+}
+
+#[test]
+fn a_count_in_after_a_sound_change_starts_with_the_new_sound() {
+    let song = song_with_a_second_sound(false);
+    let sequence = Sequence::new(&song, None).unwrap();
+    let clicks = count_in(
+        &song,
+        BeatPosition {
+            measure: MeasureIndex::new(1),
+            ..at(0)
+        },
+        1,
+        Click::default(),
+    )
+    .unwrap();
+    let second = sequence.measures[1].start;
+    let track = TrackIndex::new(0);
+    // From the change's own bar and from inside it; also for a later pause and resume.
+    for start in [second, second + 1] {
+        let lead = lead_in(&sequence, &clicks, start);
+        assert_eq!(lead.sound_at(track, 0).unwrap().program, 30);
+        let programs: Vec<u8> = lead
+            .setup_at(0)
+            .filter_map(|event| match event.event {
+                MidiEvent::ProgramChange { program, .. } => Some(program),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(programs.last(), Some(&30));
+    }
+}

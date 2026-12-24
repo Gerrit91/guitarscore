@@ -225,12 +225,7 @@ pub fn lead_in(sequence: &Sequence, clicks: &Sequence, start: u64) -> Sequence {
     let start = start.min(sequence.end);
     let moved = |tick: u64| tick.saturating_sub(start).saturating_add(bar);
     let is_setup = |event: &TimedEvent| event.tick == 0 && !event.event.is_note();
-    let mut events: Vec<TimedEvent> = sequence
-        .events
-        .iter()
-        .filter(|event| is_setup(event))
-        .copied()
-        .collect();
+    let mut events: Vec<TimedEvent> = sequence.setup_at(start).collect();
     events.extend(
         clicks
             .events
@@ -291,7 +286,11 @@ pub fn lead_in(sequence: &Sequence, clicks: &Sequence, start: u64) -> Sequence {
     // The notes the song plays from `start` on, moved like its events.
     let source = &sequence.performance;
     let mut performance = Performance {
-        tracks: source.tracks.clone(),
+        tracks: source
+            .tracks
+            .iter()
+            .map(|track| track.starting_at(start, moved))
+            .collect(),
         notes: source
             .notes
             .iter()

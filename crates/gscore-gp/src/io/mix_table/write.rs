@@ -130,38 +130,7 @@ impl SongMixTableWriteOps for Song {
         data: &mut Vec<u8>,
         mix_table_change: &MixTableChange,
     ) {
-        let mut flags = 0i8;
-        if let Some(i) = &mix_table_change.volume
-            && i.all_tracks
-        {
-            flags |= 0x01;
-        }
-        if let Some(i) = &mix_table_change.balance
-            && i.all_tracks
-        {
-            flags |= 0x02;
-        }
-        if let Some(i) = &mix_table_change.chorus
-            && i.all_tracks
-        {
-            flags |= 0x04;
-        }
-        if let Some(i) = &mix_table_change.reverb
-            && i.all_tracks
-        {
-            flags |= 0x08;
-        }
-        if let Some(i) = &mix_table_change.phaser
-            && i.all_tracks
-        {
-            flags |= 0x10;
-        }
-        if let Some(i) = &mix_table_change.tremolo
-            && i.all_tracks
-        {
-            flags |= 0x20;
-        }
-        write_signed_byte(data, flags);
+        write_byte(data, all_tracks_marks(mix_table_change));
     }
 
     fn write_mix_table_change_flags_v5(
@@ -169,37 +138,7 @@ impl SongMixTableWriteOps for Song {
         data: &mut Vec<u8>,
         mix_table_change: &MixTableChange,
     ) {
-        let mut flags = 0u8;
-        if let Some(i) = &mix_table_change.volume
-            && i.all_tracks
-        {
-            flags |= 0x01;
-        }
-        if let Some(i) = &mix_table_change.balance
-            && i.all_tracks
-        {
-            flags |= 0x02;
-        }
-        if let Some(i) = &mix_table_change.chorus
-            && i.all_tracks
-        {
-            flags |= 0x04;
-        }
-        if let Some(i) = &mix_table_change.reverb
-            && i.all_tracks
-        {
-            flags |= 0x08;
-        }
-        if let Some(i) = &mix_table_change.phaser
-            && i.all_tracks
-        {
-            flags |= 0x10;
-        }
-        if let Some(i) = &mix_table_change.tremolo
-            && i.all_tracks
-        {
-            flags |= 0x20;
-        }
+        let mut flags = all_tracks_marks(mix_table_change);
         if mix_table_change.use_rse {
             flags |= 0x40;
         }
@@ -210,6 +149,22 @@ impl SongMixTableWriteOps for Song {
         }
         write_byte(data, flags);
     }
+}
+
+/// Which values change on every track, a bit for each.
+fn all_tracks_marks(change: &MixTableChange) -> u8 {
+    [
+        &change.volume,
+        &change.balance,
+        &change.chorus,
+        &change.reverb,
+        &change.phaser,
+        &change.tremolo,
+    ]
+    .into_iter()
+    .enumerate()
+    .filter(|(_, item)| item.as_ref().is_some_and(|item| item.all_tracks))
+    .fold(0, |marks, (bit, _)| marks | (1 << bit))
 }
 
 /// A duration as the signed byte the file stores (at most 127).

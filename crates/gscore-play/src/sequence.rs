@@ -242,6 +242,39 @@ impl Sequence {
         }
     }
 
+    /// The sound `track` plays at `tick`; `None` when it does not play.
+    pub fn sound_at(&self, track: TrackIndex, tick: u64) -> Option<TrackSound> {
+        let mut tracks = self.performance.tracks.iter();
+        let performed = tracks.find(|performed| performed.track == track)?;
+        Some(performed.sound_at(tick))
+    }
+
+    /// What must reach the synth before playing from `tick`: the setup at the start
+    /// (program, volume, pan), then the sound in force for each track that changed it
+    /// before `tick`. Nothing is allocated, for an audio callback.
+    pub fn setup_at(&self, tick: u64) -> impl Iterator<Item = TimedEvent> + '_ {
+        let start = self
+            .events
+            .iter()
+            .take_while(|event| event.tick == 0)
+            .filter(|event| !event.event.is_note())
+            .copied();
+        let changed = self
+            .tracks
+            .iter()
+            .zip(&self.performance.tracks)
+            .enumerate()
+            .filter(move |(_, (_, performed))| performed.changed_by(tick))
+            .flat_map(move |(number, (track, performed))| {
+                sound_events(track.channel, performed.sound_at(tick)).map(|event| TimedEvent {
+                    tick: 0,
+                    track: number,
+                    event,
+                })
+            });
+        start.chain(changed)
+    }
+
     /// The length of the whole sequence in microseconds.
     pub fn micros(&self) -> u64 {
         self.tempo.micros_at(self.end)
@@ -413,26 +446,23 @@ impl BeatSpan {
 /// A drum track's program is its kit: on the percussion channel a program change picks the
 /// kit from the SoundFont's percussion bank (General MIDI: 0 Standard, 8 Room, 24
 /// Electronic, 25 TR-808, 32 Jazz, ...), which is how a kit choice is heard.
-pub fn sound_events(channel: Channel, sound: TrackSound) -> Vec<MidiEvent> {
-    let mut events = Vec::with_capacity(6);
-    events.push(MidiEvent::ProgramChange {
+pub fn sound_events(channel: Channel, sound: TrackSound) -> [MidiEvent; 6] {
+    let control = |controller, value: u8| MidiEvent::Control {
         channel,
-        program: sound.program,
-    });
-    for (controller, value) in [
-        (controller::VOLUME, sound.volume),
-        (controller::PAN, sound.pan),
-        (controller::REVERB, sound.reverb),
-        (controller::CHORUS, sound.chorus),
-        (controller::EXPRESSION, 127),
-    ] {
-        events.push(MidiEvent::Control {
+        controller,
+        value: value.min(127),
+    };
+    [
+        MidiEvent::ProgramChange {
             channel,
-            controller,
-            value: value.min(127),
-        });
-    }
-    events
+            program: sound.program,
+        },
+        control(controller::VOLUME, sound.volume),
+        control(controller::PAN, sound.pan),
+        control(controller::REVERB, sound.reverb),
+        control(controller::CHORUS, sound.chorus),
+        control(controller::EXPRESSION, 127),
+    ]
 }
 
 /// The order of messages at one tick.

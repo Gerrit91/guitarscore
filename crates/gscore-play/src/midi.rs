@@ -100,7 +100,7 @@ pub(crate) fn derive(performance: &Performance) -> Midi {
     let mut channels = base.clone();
     let degraded_pitch_bends =
         assign_pitch_channels(&notes, &mut channels, allocator.free_channels());
-    emit(&notes, &base, &channels, &tracks, &mut events);
+    emit(&notes, &base, &channels, performance, &mut events);
     Midi {
         tracks,
         events,
@@ -202,7 +202,7 @@ fn emit(
     notes: &[PlayedNote],
     base: &[Channel],
     channels: &[Channel],
-    tracks: &[SequenceTrack],
+    performance: &Performance,
     events: &mut Vec<TimedEvent>,
 ) {
     for ((note, &own), &channel) in notes.iter().zip(base).zip(channels) {
@@ -214,8 +214,8 @@ fn emit(
                 event,
             });
         };
-        if borrowed && let Some(track) = tracks.get(note.track) {
-            for event in sound_events(channel, track.sound) {
+        if borrowed && let Some(track) = performance.tracks.get(note.track) {
+            for event in sound_events(channel, track.sound_at(note.start)) {
                 push(note.start, event);
             }
             let range = note

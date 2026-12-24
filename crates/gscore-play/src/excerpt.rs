@@ -123,14 +123,7 @@ impl Sequence {
         // are not part of the excerpt (their ticks are the song's, not the excerpt's).
         let mut tracks = collected.tracks;
         for track in &mut tracks {
-            if let Some(change) = track
-                .sound_changes
-                .iter()
-                .rev()
-                .find(|change| change.tick <= origin)
-            {
-                track.sound = change.sound;
-            }
+            track.sound = track.sound_at(origin);
             track.sound_changes.clear();
         }
         let bpm = crate::timeline::tempo_at(song, at.measure);

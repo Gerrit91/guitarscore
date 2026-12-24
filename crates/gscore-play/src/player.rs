@@ -162,7 +162,7 @@ impl Scheduler {
             // From the start, the setup is sent with the other events anyway.
             return Vec::new();
         }
-        self.setup().copied().collect()
+        self.setup().collect()
     }
 
     /// Moves to `tick` like [`Scheduler::seek`], without collecting the setup: for callers
@@ -174,14 +174,10 @@ impl Scheduler {
         self.anchor(tick, elapsed_micros);
     }
 
-    /// The setup events (program, volume, pan at tick 0), which must reach the synth before
+    /// The setup (program, volume, pan) in force here, which must reach the synth before
     /// playing from anywhere but the start.
-    pub fn setup(&self) -> impl Iterator<Item = &TimedEvent> {
-        self.sequence
-            .events
-            .iter()
-            .take_while(|e| e.tick == 0)
-            .filter(|e| !e.event.is_note())
+    pub fn setup(&self) -> impl Iterator<Item = TimedEvent> + '_ {
+        self.sequence.setup_at(self.position)
     }
 
     /// Swaps in `sequence` where this one is, keeping the position, clock and tempo scale:

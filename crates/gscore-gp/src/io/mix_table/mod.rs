@@ -163,29 +163,21 @@ impl SongMixTableOps for Song {
         mtc: &mut MixTableChange,
     ) -> GpResult<i8> {
         let flags = read_signed_byte(data, seek)?;
-        if let Some(mut e) = mtc.volume.take() {
-            e.all_tracks = (flags & 0x01) == 0x01;
-            mtc.volume = Some(e);
-        }
-        if let Some(mut e) = mtc.balance.take() {
-            e.all_tracks = (flags & 0x01) == 0x01;
-            mtc.balance = Some(e);
-        }
-        if let Some(mut e) = mtc.chorus.take() {
-            e.all_tracks = (flags & 0x01) == 0x01;
-            mtc.chorus = Some(e);
-        }
-        if let Some(mut e) = mtc.reverb.take() {
-            e.all_tracks = (flags & 0x01) == 0x01;
-            mtc.reverb = Some(e);
-        }
-        if let Some(mut e) = mtc.phaser.take() {
-            e.all_tracks = (flags & 0x01) == 0x01;
-            mtc.phaser = Some(e);
-        }
-        if let Some(mut e) = mtc.tremolo.take() {
-            e.all_tracks = (flags & 0x01) == 0x01;
-            mtc.tremolo = Some(e);
+        // GuitarScore fix: each value has its own bit; the volume's was read for all of them.
+        for (bit, item) in [
+            &mut mtc.volume,
+            &mut mtc.balance,
+            &mut mtc.chorus,
+            &mut mtc.reverb,
+            &mut mtc.phaser,
+            &mut mtc.tremolo,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            if let Some(item) = item {
+                item.all_tracks = flags & (1 << bit) != 0;
+            }
         }
         if self.version.number >= (5, 0, 0) {
             mtc.use_rse = (flags & 0x40) == 0x40;

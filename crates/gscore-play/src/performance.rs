@@ -381,4 +381,32 @@ impl PerformanceTrack {
             sound_changes: Vec::new(),
         })
     }
+
+    /// The sound in force at `tick`.
+    pub fn sound_at(&self, tick: u64) -> TrackSound {
+        self.sound_changes
+            .iter()
+            .rev()
+            .find(|change| change.tick <= tick)
+            .map_or(self.sound, |change| change.sound)
+    }
+
+    /// This track played from `start` on: it starts with the sound in force there, and each
+    /// later change is where `moved` puts it.
+    pub(crate) fn starting_at(&self, start: u64, moved: impl Fn(u64) -> u64) -> Self {
+        let mut track = self.clone();
+        track.sound = self.sound_at(start);
+        track.sound_changes.retain(|change| change.tick > start);
+        for change in &mut track.sound_changes {
+            change.tick = moved(change.tick);
+        }
+        track
+    }
+
+    /// Whether another sound than the one it starts with may be in force at `tick`.
+    pub(crate) fn changed_by(&self, tick: u64) -> bool {
+        self.sound_changes
+            .first()
+            .is_some_and(|change| change.tick <= tick)
+    }
 }

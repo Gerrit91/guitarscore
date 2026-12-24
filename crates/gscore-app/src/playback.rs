@@ -2268,7 +2268,8 @@ impl Playback {
         }
         // The synthesizer's channel gain is (volume / 127)²; the sequence's volumes already
         // include the master.
-        let gain = f32::from(entry.sound.volume) / 127.0;
+        let sound = sequence.sound_at(track, position).unwrap_or(entry.sound);
+        let gain = f32::from(sound.volume) / 127.0;
         peak * gain * gain
     }
 
@@ -2341,8 +2342,13 @@ impl Playback {
         } else {
             None
         };
+        let position = self.position();
         for track in tracks {
-            let Some(sound) = song.played_sound(track) else {
+            // The one in force where playback is: the song may have changed it before.
+            let in_force = rebuilt
+                .as_ref()
+                .and_then(|sequence| sequence.sound_at(track, position));
+            let Some(sound) = in_force.or_else(|| song.played_sound(track)) else {
                 continue;
             };
             if self.track_is_midi_out(track.get()) {
