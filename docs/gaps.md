@@ -57,7 +57,7 @@ open-string tunings. Separate guitar presets are unavailable.
      Acoustic, Classical); a room or a cabinet from a WAV file is stored by its path on
      this machine and skipped on another.
    - `cargo xtask bench` times the strings (16 tracks × 6 strings ringing, with vibrato:
-     about 231 ms of its 250 ms budget for a second of audio) and the whole engine (15
+     about 287 ms for a second of audio, over its 250 ms budget, 2026-12-24) and the whole engine (15
      modelled tracks through compressor, amp, cabinet and EQ, the three buses, a drum
      track with six part chains and a master chain: about 403 ms of 500), both on the
      maintainer's machine (2026-11-13). CI does not run it. The amp (4× oversampled, about a
@@ -403,10 +403,10 @@ testing the built site in headless Chromium; what could only be judged by ear is
     its status replies, and an analyser beside the speakers must hear sound. Since
     2026-12-07 it also opens Settings › Page layout and checks that the preview laid out
     pages and draw operations (a screenshot), and plays the tuner's A4 reference tone and
-    checks its frequency before stopping it. Not tested: choosing a tone, the mixer, menus
-    (egui draws them on the canvas, with no keyboard route the test could use reliably),
-    several tracks and drum parts. M31.6 (2026-12-24) also needs a fresh page
-    to reopen a downloaded edit independently of the rescue copy.
+    checks its frequency before stopping it. Since 2026-12-24 it also opens a downloaded
+    edit in a page with an empty storage and mutes each of two tracks. Not tested: choosing
+    a tone, the mixer's other controls, menus (egui draws them on the canvas, with no
+    keyboard route the test could use reliably) and drum parts.
 33. **Not looked at in the browser:** the Sound chain window, the string sound tabs, the
     mixer's bus windows, drag and drop of a file, keyboard shortcuts the browser takes for
     itself (Ctrl+S, Ctrl+O, Ctrl+N, F11), touch input and small screens. The tuner now plays

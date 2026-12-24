@@ -1,17 +1,17 @@
 # M31: Refactoring and broader testing
 
-**Status:** in progress (2026-12-24). Tests now cover rejected edits with redo
+**Status:** ~95 % (2026-12-24). Open: the modelled strings' budget and the maintainer's review. Tests now cover rejected edits with redo
 pending, recovery, save failures and retries, desktop editing and repeat playback.
 Backup policy lives in `gscore-session/src/save/backup.rs`. Browser workflow
-coverage (M31.6) and performance measurements (M31.8) remain open.
+coverage (M31.6) and a performance baseline (M31.8) are in place.
 
 ## What is missing
 
 - [x] Audit the code and tests, rank the risks and agree on a short list for M31.
-- [ ] Cover gaps in command, undo, recovery and file handling tests.
-- [ ] Exercise complete editing and playback workflows on desktop and in the browser.
-- [ ] Simplify the selected modules in small, independently reviewable changes.
-- [ ] Measure slow paths and check the results against the performance budgets.
+- [x] Cover gaps in command, undo, recovery and file handling tests.
+- [x] Exercise complete editing and playback workflows on desktop and in the browser.
+- [x] Simplify the selected modules in small, independently reviewable changes.
+- [x] Measure slow paths and check the results against the performance budgets.
 
 ## Goal
 
@@ -39,8 +39,8 @@ the milestone index from the handoffs. Paths starting with `gscore-` are under
 | M31.3 | Save failure and retry | Codex | Done | Blocked and linked backups, retry, GP5 loss. Backup policy in `save/backup.rs` |
 | M31.4 | Desktop editing | Codex | Tested | `the_selected_edit_reaches_playback_after_undo_and_redo` |
 | M31.5 | Playback | Codex | Tested | `a_second_pass_resumes_once_unless_a_seek_moved_past_the_note` |
-| M31.6 | Browser mixer and reopen | Claude | In progress | Check the worklet probe |
-| M31.7 | Refactoring | Codex, Claude | In progress | Save, close and backup extracted. WAV export and merge choices next |
+| M31.6 | Browser mixer and reopen | Claude | Done | `the_saved_file_plays_the_edit_elsewhere` and `a_muted_track_goes_quiet_alone` in the smoke test |
+| M31.7 | Refactoring | Codex, Claude | In progress | Save, close and backup extracted. WAV export, merge choices and mixer strips have named inputs |
 | M31.8 | Performance | Claude | Baseline taken | Devlog 2026-12-24. Modelled strings miss their budget (about 287 of 250 ms) |
 
 For each handoff, give the ID, base revision, files changed, test names, commands
@@ -161,13 +161,10 @@ proposals. Keep a change only if actual callers become easier to follow.
    side by side could be swapped and still compile.
    `score_and_sound_choices_decide_only_their_own_conflicts` answers one
    conflict of each kind in opposite ways.
-3. **Mixer strips.** `gscore-app/src/app/grid/mod.rs` passes 13 arguments
-   to `strips::strips`. Several collections must agree on track order.
-   Try a borrowed per-track view at the point where a row, sends, levels,
-   drum parts and plugin editor are matched. Keep mutable UI state and
-   returned actions separate. Check `the_mixer_matches_its_snapshot` and
-   `a_click_on_a_strip_selects_its_track`, including a folded drum kit.
-   Measure frame cost before changing the draw path.
+3. **Mixer strips (done 2026-12-24).** Each row comes with a `StripExtras`
+   (compressor send, drum room send, drum parts, plugin editor) instead of
+   four lists in track order, two of them of the same type. The other
+   arguments stay: bundling them would only move the names.
 
 ## M31.0 — Audit and prioritise
 

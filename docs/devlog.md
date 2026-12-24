@@ -12261,3 +12261,17 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
   whole engine too and fails afterwards.
 - `write_wav_with` takes `RenderChoices`, the merges take `MergeChoices` and return
   `MergedSong` (see the M31.7 API review). No change in behaviour.
+
+## 2026-12-24 — The browser's mixer and saved files (M31.6)
+
+- The smoke test saves the edited song, takes the bytes of the download itself and opens
+  them under `localhost` instead of `127.0.0.1`: another origin, so no rescue copy or
+  recent song can stand in. The song sent to the worklet must equal the edited one byte
+  for byte, and the unedited file's must not.
+- Muting: `testdata/web/alternating_tracks.gp` has one track in each bar. Loudness of bars
+  1 and 2: open 0.057 and 0.025, second muted 0.060 and 0.000, first muted 0.000 and 0.031.
+
+## 2026-12-24 — Mixer strips take one entry per track (M31.7)
+
+- `strips::StripExtras` replaces four per-track lists passed beside the rows. The
+  compressor and the drum room sends were neighbours of the same type.
