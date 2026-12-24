@@ -170,7 +170,26 @@ impl Default for MidiChannel {
     }
 }
 
+/// How many channels a MIDI port has. A track's entry in a file's channel table is
+/// `port * CHANNELS_PER_PORT + channel`.
+pub const CHANNELS_PER_PORT: usize = 16;
+
+/// Whether table entry `entry` is its port's percussion channel: a track read from there is
+/// a drum kit.
+pub fn is_drum_entry(entry: usize) -> bool {
+    entry % CHANNELS_PER_PORT == usize::from(DEFAULT_PERCUSSION_CHANNEL)
+}
+
 impl MidiChannel {
+    /// This sound on the channel of table entry `entry`.
+    pub fn at_entry(self, entry: usize) -> Self {
+        let channel = u8::try_from(entry % CHANNELS_PER_PORT).unwrap_or(0);
+        MidiChannel {
+            channel,
+            effect_channel: channel,
+            ..self
+        }
+    }
     pub fn is_percussion_channel(&self) -> bool {
         (self.channel % 16) == DEFAULT_PERCUSSION_CHANNEL
     }

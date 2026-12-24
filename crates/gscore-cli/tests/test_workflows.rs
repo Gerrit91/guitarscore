@@ -91,6 +91,30 @@ fn test_songs() -> Vec<(String, Vec<u8>, Song)> {
         .collect()
 }
 
+/// `song` after the command `lines`, all of which it must take.
+fn after(song: &Song, lines: &[&str]) -> Song {
+    let mut editor = TabEditor::new(song.clone(), TrackIndex::new(0));
+    for line in lines {
+        let command = gscore_edit::parse_line(line).unwrap().unwrap();
+        if let Err(error) = editor.execute_command(command) {
+            panic!("{line}: {error}");
+        }
+    }
+    editor.song().clone()
+}
+
+/// Each track's name, volume and pan.
+fn mix(song: &Song) -> Vec<(String, u8, u8)> {
+    (0..song.track_count())
+        .map(TrackIndex::new)
+        .map(|track| {
+            let sound = song.track_sound(track).unwrap();
+            let name = song.track(track).unwrap().name().to_owned();
+            (name, sound.volume, sound.pan)
+        })
+        .collect()
+}
+
 /// Makes every edit `editor`'s song takes; the lines it took.
 fn edit(editor: &mut TabEditor) -> Vec<&'static str> {
     EDITS
@@ -233,40 +257,88 @@ fn a_song_of_an_older_format_plays_at_its_own_volume_and_place() {
 
 #[test]
 fn a_song_exported_as_guitar_pro_5_keeps_its_mix() {
-    // The tracks' own values: GP5 has no place for the master's.
-    let mix = |song: &Song| -> Vec<(u8, u8)> {
-        (0..song.track_count())
-            .map(|track| song.track_sound(TrackIndex::new(track)).unwrap())
-            .map(|sound| (sound.volume, sound.pan))
-            .collect()
-    };
     for (name, _, song) in test_songs() {
-        let mut editor = TabEditor::new(song, TrackIndex::new(0));
-        for line in [
-            "insert_track track=2",
-            "set_track_volume track=2 volume=40",
-            "set_track_pan track=2 pan=100",
-        ] {
-            let command = gscore_edit::parse_line(line).unwrap().unwrap();
-            let _ = editor.execute_command(command).unwrap();
-        }
-        let (bytes, _) = gscore_session::export_bytes(editor.song(), FileFormat::Gp5).unwrap();
+        let song = after(
+            &song,
+            &[
+                "insert_track track=2",
+                "set_track_volume track=2 volume=40",
+                "set_track_pan track=2 pan=100",
+            ],
+        );
+        let (bytes, _) = gscore_session::export_bytes(&song, FileFormat::Gp5).unwrap();
         let back = gscore_session::open_bytes(Path::new("export.gp5"), bytes)
             .unwrap()
             .0
             .song;
-        let (before, after) = (mix(editor.song()), mix(&back));
+        // The tracks' own values: GP5 has no place for the master's.
+        let (before, after) = (mix(&song), mix(&back));
         assert_eq!(before.len(), after.len(), "{name}");
         for (before, after) in before.iter().zip(&after) {
             // Steps of 8 are the closest the format has.
-            assert!(
-                before.0.abs_diff(after.0) <= 4,
-                "{name}: {before:?} {after:?}"
-            );
-            assert!(
-                before.1.abs_diff(after.1) <= 4,
-                "{name}: {before:?} {after:?}"
-            );
+            let near = before.1.abs_diff(after.1) <= 4 && before.2.abs_diff(after.2) <= 4;
+            assert!(near, "{name}: {before:?} {after:?}");
         }
     }
+}
+
+#[test]
+fn tracks_two_people_added_keep_their_own_mix_after_a_merge_and_a_save() {
+    let dir = TempDir::new("merge");
+    for (name, _, base) in test_songs() {
+        let mine = after(
+            &base,
+            &[
+                "insert_track track=2",
+                "rename_track track=2 name=Mine",
+                "set_track_volume track=2 volume=40",
+                "set_track_pan track=2 pan=10",
+                "set_fret track=2 measure=1 beat=1 string=1 fret=3",
+            ],
+        );
+        let theirs = after(
+            &base,
+            &[
+                "insert_track track=1",
+                "rename_track track=1 name=Theirs",
+                "set_track_volume track=1 volume=90",
+                "set_track_pan track=1 pan=110",
+                "set_fret track=1 measure=1 beat=1 string=2 fret=5",
+            ],
+        );
+        let merged = gscore_sound_state::merge_all(&base, &mine, &theirs, Default::default()).song;
+        for added in [("Mine", 40, 10), ("Theirs", 90, 110)] {
+            let found = mix(&merged)
+                .into_iter()
+                .any(|(name, volume, pan)| (name.as_str(), volume, pan) == added);
+            assert!(found, "{name}: {added:?} in {:?}", mix(&merged));
+        }
+        assert_saved_and_opened_the_same(&dir, &name, &merged);
+    }
+}
+
+#[test]
+fn a_merged_song_of_many_tracks_keeps_every_instrument() {
+    let dir = TempDir::new("many");
+    let (_, _, song) = test_songs()
+        .into_iter()
+        .find(|(name, ..)| name == "staff.gp")
+        .unwrap();
+    let add = |track: usize| format!("insert_track track={track}");
+    let lines: Vec<String> = (2..=12).map(add).collect();
+    let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+    let base = after(&song, &lines);
+    let mine = after(&base, &["set_track_volume track=11 volume=33"]);
+    let theirs = after(&base, &["set_track_volume track=12 volume=77"]);
+    let merged = gscore_sound_state::merge_all(&base, &mine, &theirs, Default::default()).song;
+    let volumes = mix(&merged);
+    assert_eq!((volumes[10].1, volumes[11].1), (33, 77));
+    assert_saved_and_opened_the_same(&dir, "many", &merged);
+}
+
+fn assert_saved_and_opened_the_same(dir: &TempDir, name: &str, song: &Song) {
+    let path = dir.0.join(format!("{name}.gp"));
+    save(song, &path);
+    let opened = gscore_session::open(&path).unwrap().song;
+    assert_same(name, song, &opened, &Fonts::bundled().unwrap());
 }

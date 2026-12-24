@@ -248,6 +248,14 @@ pub struct StaffMut<'a> {
 }
 
 impl Track {
+    /// GuitarScore addition: points the track at entry `entry` of the song's channel table.
+    /// Its port follows: a track that kept its neighbour's port was read back with another
+    /// track's volume, pan and sends.
+    pub fn place_on_channel(&mut self, entry: usize) {
+        self.channel_index = entry;
+        self.port = u8::try_from(entry / CHANNELS_PER_PORT).unwrap_or(u8::MAX);
+    }
+
     /// GuitarScore addition: every staff's measures, the first staff's first.
     pub fn all_measures(&self) -> impl Iterator<Item = &Measure> {
         self.measures

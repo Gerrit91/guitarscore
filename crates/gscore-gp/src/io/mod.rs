@@ -13,6 +13,7 @@ pub(crate) mod gpx;
 pub(crate) mod primitive;
 
 mod beat;
+mod channel_table;
 mod chord;
 #[cfg(test)]
 mod crash_tests;
@@ -43,6 +44,7 @@ pub use track::track_name_as_stored;
 pub(crate) use crate::model::*;
 
 pub(crate) use self::beat::*;
+pub(crate) use self::channel_table::*;
 pub(crate) use self::chord::*;
 pub(crate) use self::effects::*;
 pub(crate) use self::enums::*;

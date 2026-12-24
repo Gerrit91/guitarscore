@@ -22,7 +22,7 @@ mod new_track;
 mod sound;
 mod tuning;
 
-use new_track::{append_channel, fresh_track, place_on_channel, unique_name};
+use new_track::{append_channel, fresh_track, unique_name};
 
 /// Most tracks a song may have. Files with more are left unedited instead of allocating
 /// without bound.
@@ -182,7 +182,7 @@ pub(super) fn insert(song: &mut Song, at: TrackIndex) -> Result<Change, ModelErr
         );
         let name = unique_name(inner, "Track");
         let mut track = fresh_track(inner, template.as_ref(), name, channel)?;
-        place_on_channel(&mut track, channel);
+        track.place_on_channel(channel);
         inner.tracks.insert(at.get(), track);
         lyrics_follow(inner, |track| {
             Some(if track >= at.get() {
@@ -251,7 +251,7 @@ pub(super) fn duplicate(song: &mut Song, at: TrackIndex) -> Result<Change, Model
         let mut copy = source.clone();
         copy.name = unique_name(inner, &source.name);
         copy.short_name = String::new();
-        place_on_channel(&mut copy, channel);
+        copy.place_on_channel(channel);
         // A copy is a track of its own: no view shows it until it is added.
         copy.session_key = crate::score_views::new_track_key();
         let to = TrackIndex::new(at.get().saturating_add(1));
@@ -442,7 +442,7 @@ fn own_channel(song: &mut GpSong, at: TrackIndex) -> Result<(usize, Option<usize
             .is_some_and(|track| track.percussion_track);
         let added = append_channel(song, None, percussion);
         if let Some(track) = song.tracks.get_mut(at.get()) {
-            place_on_channel(track, added);
+            track.place_on_channel(added);
         }
         return Ok((index, Some(added)));
     }
@@ -456,7 +456,7 @@ fn own_channel(song: &mut GpSong, at: TrackIndex) -> Result<(usize, Option<usize
         .is_some_and(|track| track.percussion_track);
     let added = append_channel(song, Some(index), percussion);
     if let Some(track) = song.tracks.get_mut(at.get()) {
-        place_on_channel(track, added);
+        track.place_on_channel(added);
     }
     Ok((index, Some(added)))
 }

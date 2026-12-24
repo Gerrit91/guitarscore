@@ -62,7 +62,10 @@ impl SongGpifExportOps for Song {
         let mut flipped = self.clone();
         gpif_import::convert_trills(&mut flipped.tracks, true);
         gpif_import::flip_note_strings(&mut flipped.tracks);
-        flipped.fit_channel_table();
+        // More ports than Guitar Pro has only for more tracks than fit its four (each
+        // port's drum channel aside).
+        let full = flipped.tracks.len() > CHANNEL_TABLE.saturating_sub(MIDI_PORTS);
+        flipped.fit_channels(if full { 16 } else { MIDI_PORTS });
         flipped.write_gpif_xml_in_gpif_string_order()
     }
 }
