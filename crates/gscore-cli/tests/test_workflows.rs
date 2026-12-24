@@ -586,3 +586,90 @@ fn beams_and_stems_the_user_set_look_the_same_after_a_save() {
         }
     }
 }
+
+/// A master fade-out is heard on every track, on top of the track's own changes, and is
+/// still there after a save. Where Guitar Pro has it switched off it stays silent, and an
+/// older format says that it is lost.
+#[test]
+fn master_volume_changes_are_played_saved_and_named_when_lost() {
+    use gscore_model::{MixPoint, MixTarget};
+    let point = |target, position, value, gradual| MixPoint {
+        position,
+        target,
+        value,
+        gradual,
+    };
+    let (_, _, plain) = test_songs()
+        .into_iter()
+        .find(|(name, ..)| name == "note_lengths.gp")
+        .unwrap();
+    let own = [(0, 1, point(MixTarget::Volume, 0.0, 50, false))];
+    let own = gscore_model::testing::with_mix_points(&plain, &own);
+    let fade = [
+        (2, point(MixTarget::Volume, 0.0, 97, true)),
+        (2, point(MixTarget::Pan, 0.5, 0, false)),
+        (3, point(MixTarget::Volume, 0.0, 0, false)),
+    ];
+    let fading = |bypassed| gscore_model::testing::with_master_points(&own, &fade, bypassed);
+    let song = fading(None);
+    let sequence = |song: &Song| Sequence::new(song, None).unwrap();
+    let played = |song: &Song| sequence(song).performance.tracks[0].clone();
+    let sound_at = |bar: usize, share: u64| {
+        let sequence = sequence(&song);
+        let span = &sequence.measures[bar];
+        let tick = span.start + (span.end - span.start) * share / 4;
+        let sound = sequence.sound_at(TrackIndex::new(0), tick).unwrap();
+        (sound.volume, sound.pan)
+    };
+    let pan = played(&plain).sound.pan;
+    assert_eq!(sound_at(1, 0), (50, pan));
+    assert_eq!(sound_at(2, 0), (50, pan));
+    let (half, left) = sound_at(2, 2);
+    assert!(
+        (24..=26).contains(&half) && left == pan.saturating_sub(64),
+        "{half} {left}"
+    );
+    assert_eq!(sound_at(3, 0).0, 0);
+
+    let switched_off = fading(Some("DSPParam_00 DSPParam_01"));
+    assert_eq!(played(&switched_off).mix_changes, played(&own).mix_changes);
+    let only_pan = fading(Some("DSPParam_00"));
+    assert!(
+        played(&only_pan)
+            .mix_changes
+            .iter()
+            .all(|change| change.volume == 50)
+    );
+
+    let lost = "master volume and pan changes";
+    for (song, format, named) in [
+        (&song, FileFormat::Gp, false),
+        (&switched_off, FileFormat::Gp, false),
+        (&song, FileFormat::Gp5, true),
+        (&switched_off, FileFormat::Gp5, false),
+    ] {
+        let (bytes, losses) = gscore_session::export_bytes(song, format).unwrap();
+        let found = losses.iter().any(|loss| loss.what == lost);
+        assert_eq!(found, named, "{format:?}: {losses:?}");
+        if format == FileFormat::Gp {
+            let opened = gscore_session::open_bytes(Path::new("a.gp"), bytes).unwrap();
+            assert_eq!(played(&opened.0.song).mix_changes, played(song).mix_changes);
+        }
+    }
+
+    let changed = gscore_model::diff::diff(&own, &song).song;
+    let text = |what| {
+        changed
+            .iter()
+            .find(|field| field.what == what)
+            .map(|field| field.after.clone())
+    };
+    assert_eq!(
+        text("master volume changes").as_deref(),
+        Some("bar 3: 97, gradual; bar 4: 0")
+    );
+    assert_eq!(
+        text("master pan changes").as_deref(),
+        Some("bar 3 at 50%: 0")
+    );
+}

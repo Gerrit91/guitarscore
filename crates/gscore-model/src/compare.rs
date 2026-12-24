@@ -546,6 +546,15 @@ pub fn settings_differences(before: &Song, after: &Song) -> Vec<Difference> {
         before.master_mix(),
         after.master_mix(),
     );
+    let master = |song: &Song| {
+        [crate::MixTarget::Volume, crate::MixTarget::Pan].map(|target| song.master_points(target))
+    };
+    diff.check(
+        "song",
+        "master volume and pan changes",
+        master(before),
+        master(after),
+    );
     diff.check(
         "song",
         "page setup",

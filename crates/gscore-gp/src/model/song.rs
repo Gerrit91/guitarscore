@@ -218,6 +218,18 @@ pub struct MasterEffectInfo {
     pub automations: Vec<MasterAutomation>,
 }
 
+impl Song {
+    /// GuitarScore addition: where the master volume or pan changes within the song, with
+    /// the bars: the points that are heard, none when Guitar Pro has them switched off.
+    pub fn master_points(&self, target: MixTarget) -> Vec<(usize, MixPoint)> {
+        let mut effects = self.gpif_master_effects.iter();
+        effects
+            .find(|effect| effect.id == crate::io::gpif_import::MASTER_VOLUME_PAN)
+            .map(|effect| crate::io::strip_points::master_points(effect, target))
+            .unwrap_or_default()
+    }
+}
+
 /// GuitarScore addition: one automation point of a master effect (Guitar Pro's
 /// `<Automation>`), kept so a mid-song master volume change is not lost.
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq)]

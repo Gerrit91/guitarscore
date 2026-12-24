@@ -10,6 +10,7 @@ use crate::playback::Repeat;
 use crate::position::MeasureIndex;
 use crate::style::KeySignature;
 use crate::views::TrackView;
+use crate::{MixPoint, MixTarget};
 
 /// A readable instrument label for a track.
 pub(crate) fn instrument_label(track: &TrackView<'_>) -> String {
@@ -24,6 +25,24 @@ fn is_state_line(line: &str) -> bool {
     let start = line.trim_start();
     start.starts_with("::GS")
         || (start.starts_with("[GuitarScore ") && line.trim_end().ends_with("[/GuitarScore]"))
+}
+
+/// The master volume's or pan's changes: `bar 60: 64, gradual; bar 65 at 33%: 39`.
+fn master_points_text(song: &Song, target: MixTarget) -> String {
+    let point = |(bar, point): (MeasureIndex, MixPoint)| {
+        let at = match (point.position * 100.0).round() {
+            0.0 => String::new(),
+            percent => format!(" at {percent}%"),
+        };
+        let gradual = if point.gradual { ", gradual" } else { "" };
+        format!(
+            "bar {}{at}: {}{gradual}",
+            bar.get().saturating_add(1),
+            point.value
+        )
+    };
+    let points: Vec<String> = song.master_points(target).into_iter().map(point).collect();
+    describe::text_or_nothing(&points.join("; "))
 }
 
 /// The song's free-text notes without GuitarScore's stored-state lines and trailing blanks.
@@ -93,6 +112,17 @@ pub(crate) fn compare_song(before: &Song, after: &Song) -> Vec<FieldChange> {
             "master mix",
             format!("volume {}, pan {}", old_mix.volume, old_mix.pan),
             format!("volume {}, pan {}", new_mix.volume, new_mix.pan),
+        );
+    }
+    for (what, target) in [
+        ("master volume changes", MixTarget::Volume),
+        ("master pan changes", MixTarget::Pan),
+    ] {
+        describe::push(
+            &mut out,
+            what,
+            master_points_text(before, target),
+            master_points_text(after, target),
         );
     }
     out

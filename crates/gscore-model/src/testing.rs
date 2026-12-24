@@ -670,6 +670,40 @@ pub fn with_mix_points(song: &Song, points: &[(usize, usize, crate::MixPoint)]) 
     song
 }
 
+/// `song` with changes of the master volume and pan, `(bar, point)`; `bypassed` names the
+/// ones Guitar Pro has switched off (`DSPParam_00` the volume, `DSPParam_01` the pan).
+pub fn with_master_points(
+    song: &Song,
+    points: &[(i32, crate::MixPoint)],
+    bypassed: Option<&str>,
+) -> Song {
+    let mut song = song.clone();
+    let mix = song.master_mix();
+    let start = [mix.volume, mix.pan].map(crate::playback::midi_to_unit);
+    let inner = song.inner_mut();
+    inner.master_volume_pan = Some((start[0], start[1]));
+    let automation = |&(bar, point): &(i32, crate::MixPoint)| gscore_gp::MasterAutomation {
+        automation_type: match point.target {
+            crate::MixTarget::Volume => "DSPParam_00".to_owned(),
+            crate::MixTarget::Pan => "DSPParam_01".to_owned(),
+        },
+        linear: point.gradual,
+        bar,
+        position: point.position,
+        visible: true,
+        text: None,
+        value: (f32::from(point.value) / 127.0).to_string(),
+    };
+    inner.gpif_master_effects = vec![gscore_gp::MasterEffectInfo {
+        id: "I01_VolumeAndPan".to_owned(),
+        by_pass: false,
+        parameters: None,
+        bypassed_automations: bypassed.map(str::to_owned),
+        automations: points.iter().map(automation).collect(),
+    }];
+    song
+}
+
 /// `song` with tempo changes as a GP3-5 file has them on its beats: `(track, bar, beat,
 /// tempo, quarter notes it takes)`, read as such a file is.
 pub fn with_tempo_changes(song: &Song, changes: &[(usize, usize, usize, u16, u8)]) -> Song {

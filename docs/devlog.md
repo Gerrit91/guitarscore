@@ -12432,3 +12432,13 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
   new track on both sides is one track, compared with its notes.
 - Open: volume and pan changes cannot be edited; a comparison without a changed bar opens on
   bar 1, the change is the first row of the Changes panel.
+
+## 2026-12-24 — Master volume and pan changes are played (M31)
+
+- `Song::master_points` reads them from the kept master effect; `mix.rs` plays them on every
+  track, multiplied with the track's own changes. The file keeps them as before.
+- Points that Guitar Pro has switched off (`ByPassedAutomations`, a bypassed effect) stay
+  silent.
+- An export to an older format names them as lost; a comparison lists them.
+- Open: which starting volume Guitar Pro 7 takes when the parameter and the first point
+  differ (`docs/gaps.md`).

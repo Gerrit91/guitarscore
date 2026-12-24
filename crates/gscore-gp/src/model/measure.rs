@@ -77,6 +77,15 @@ impl MixPoint {
         let positions = self.position.total_cmp(&other.position);
         positions.then(self.target.cmp(&other.target))
     }
+
+    /// The point with its position and value in their range, 0.0 to 1.0.
+    pub(crate) fn clamped(self) -> Self {
+        MixPoint {
+            position: self.position.clamp(0.0, 1.0),
+            value: self.value.clamp(0.0, 1.0),
+            ..self
+        }
+    }
 }
 
 /// GuitarScore addition: a track's sound change at some point in a bar (Guitar Pro's

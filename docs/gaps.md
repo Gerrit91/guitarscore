@@ -156,12 +156,14 @@ open-string tunings. Separate guitar presets are unavailable.
 **Mixer values of GP3-5 songs (M31, 2026-12-24).** A `.gp` file GuitarScore saved from a
 GP3-5 song before 2026-12-24 holds an eighth of the volumes and pans far to the left; it
 cannot be told from a song mixed that way, so nothing corrects it (open the original again,
-or set the mixer). Volume and pan changes within a song are played and
-saved since 2026-12-24 but not edited or shown; the older formats round them to steps of 8
+or set the mixer). Volume and pan changes within a song, a track's and
+the master's, are played and saved since 2026-12-24, and named in a comparison, but not
+edited or shown in the score. The older formats have none for the master (an export says
+so); for tracks they round them to steps of 8
 and to the nearest beat. Guitar Pro 7 stores a track's starting volume twice (the strip's
 parameter and its first automation); where they differ, GuitarScore takes the parameter,
-which is not checked against Guitar Pro. Changes of the master volume, chorus, reverb,
-phaser, tremolo and wah within a song are not played. A tempo counted in dotted quarters or
+which is not checked against Guitar Pro; the same holds for the master volume. Changes
+of chorus, reverb, phaser, tremolo and wah within a song are not played. A tempo counted in dotted quarters or
 another note is played right but shown and saved in quarter notes. The end of a gradual tempo
 change is not drawn when no beat starts there.
 

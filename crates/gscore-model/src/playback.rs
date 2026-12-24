@@ -76,6 +76,15 @@ impl MasterMix {
     }
 }
 
+fn mix_point(point: &gscore_gp::MixPoint) -> MixPoint {
+    MixPoint {
+        position: crate::sound::clamp_position(point.position),
+        target: point.target,
+        value: (point.value.clamp(0.0, 1.0) * 127.0).round() as u8,
+        gradual: point.gradual,
+    }
+}
+
 /// A 0.0-1.0 fader position as a 0-127 value (the middle, 0.5, is 64).
 pub(crate) fn unit_to_midi(value: f32) -> u8 {
     if (value - 0.5).abs() < f32::EPSILON {
@@ -301,13 +310,17 @@ impl Song {
         let Some(measure) = track.and_then(|track| track.measures.get(measure.get())) else {
             return Vec::new();
         };
-        let point = |point: &gscore_gp::MixPoint| MixPoint {
-            position: crate::sound::clamp_position(point.position),
-            target: point.target,
-            value: (point.value.clamp(0.0, 1.0) * 127.0).round() as u8,
-            gradual: point.gradual,
-        };
-        measure.mix_points.iter().map(point).collect()
+        measure.mix_points.iter().map(mix_point).collect()
+    }
+
+    /// Where the master volume or pan changes within the song, each with its bar, in order;
+    /// none when Guitar Pro has these changes switched off. [`Self::master_mix`] is what the
+    /// song starts with.
+    pub fn master_points(&self, target: MixTarget) -> Vec<(MeasureIndex, MixPoint)> {
+        let points = self.inner().master_points(target).into_iter();
+        points
+            .map(|(bar, point)| (MeasureIndex::new(bar), mix_point(&point)))
+            .collect()
     }
 
     /// Whether the points of `target` on `track` are heard: Guitar Pro can switch them off,

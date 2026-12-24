@@ -1,7 +1,7 @@
 //! GuitarScore addition: the volume and pan automations of a GP7 channel strip as
 //! [`MixPoint`]s, and points written back as automations.
 
-use crate::model::{MixPoint, MixTarget};
+use crate::model::{MasterAutomation, MasterEffectInfo, MixPoint, MixTarget};
 use std::ops::Range;
 
 /// The strip parameter Guitar Pro automates for `target`.
@@ -53,12 +53,12 @@ fn point(xml: &str) -> Option<(usize, MixPoint)> {
         return None;
     }
     let point = MixPoint {
-        position: position.clamp(0.0, 1.0),
+        position,
         target,
-        value: value.clamp(0.0, 1.0),
+        value,
         gradual: text("Linear") == Some("true"),
     };
-    Some((text("Bar")?.parse().ok()?, point))
+    Some((text("Bar")?.parse().ok()?, point.clamped()))
 }
 
 /// Whether `point` is the song's very start: the mixer's own value, which is a point only
@@ -69,9 +69,13 @@ fn is_start(bar: usize, point: &MixPoint) -> bool {
 
 /// The points in a channel strip's automations, with their bars, in the song's order.
 pub(crate) fn points_of(strip: &str) -> Vec<(usize, MixPoint)> {
-    let mut points: Vec<(usize, MixPoint)> = automations(strip)
-        .into_iter()
-        .filter_map(|range| point(strip.get(range)?))
+    let points = automations(strip).into_iter();
+    in_order(points.filter_map(|range| point(strip.get(range)?)))
+}
+
+/// `points` without the song's start, sorted.
+fn in_order(points: impl Iterator<Item = (usize, MixPoint)>) -> Vec<(usize, MixPoint)> {
+    let mut points: Vec<(usize, MixPoint)> = points
         .filter(|(bar, point)| point.gradual || !is_start(*bar, point))
         .collect();
     points.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.order(&b.1)));
@@ -128,7 +132,41 @@ pub(crate) fn with_points(mut strip: String, points: &[(usize, MixPoint)]) -> St
 /// Whether Guitar Pro has the automation of `target` switched off, as the strip's
 /// `<ByPassedAutomations>` say.
 pub(crate) fn is_bypassed(bypassed: &str, target: MixTarget) -> bool {
-    let name = parameter(target);
+    is_listed(bypassed, parameter(target))
+}
+
+/// Whether `bypassed`, the text of a `<ByPassedAutomations>`, names `parameter`.
+fn is_listed(bypassed: &str, parameter: &str) -> bool {
     let mut names = bypassed.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'));
-    names.any(|bypassed| bypassed == name)
+    names.any(|name| name == parameter)
+}
+
+/// The points of the master `effect` for `target` that are heard, with their bars, in the
+/// song's order. The master volume and pan have parameters of their own.
+pub(crate) fn master_points(
+    effect: &MasterEffectInfo,
+    target: MixTarget,
+) -> Vec<(usize, MixPoint)> {
+    let parameter = match target {
+        MixTarget::Volume => "DSPParam_00",
+        MixTarget::Pan => "DSPParam_01",
+    };
+    let bypassed = effect.bypassed_automations.as_deref().unwrap_or_default();
+    if effect.by_pass || is_listed(bypassed, parameter) {
+        return Vec::new();
+    }
+    let point = |automation: &MasterAutomation| {
+        let value = automation.value.split_whitespace().next()?;
+        let value: f32 = value.parse().ok().filter(|value: &f32| value.is_finite())?;
+        let point = MixPoint {
+            position: Some(automation.position).filter(|position| position.is_finite())?,
+            target,
+            value,
+            gradual: automation.linear,
+        };
+        Some((usize::try_from(automation.bar).ok()?, point.clamped()))
+    };
+    let own = effect.automations.iter();
+    let own = own.filter(|automation| automation.automation_type == parameter);
+    in_order(own.filter_map(point))
 }
