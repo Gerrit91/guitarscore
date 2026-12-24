@@ -691,3 +691,26 @@ pub fn with_tempo_changes(song: &Song, changes: &[(usize, usize, usize, u16, u8)
     inner.import_mix_tables();
     song
 }
+
+/// `song` with beams and stems set as a GP5 file has them on the first track's first voice:
+/// `(bar, beat, split from the beat before, joined to it, stem up)`, read as such a file is.
+pub fn with_beams(song: &Song, set: &[(usize, usize, bool, bool, Option<bool>)]) -> Song {
+    let mut song = song.clone();
+    let inner = song.inner_mut();
+    for &(bar, beat, split, join, up) in set {
+        let track = inner.tracks.first_mut();
+        let measure = track.and_then(|track| track.measures.get_mut(bar));
+        let voice = measure.and_then(|measure| measure.voices.first_mut());
+        if let Some(beat) = voice.and_then(|voice| voice.beats.get_mut(beat)) {
+            beat.display.break_beam = split;
+            beat.display.force_beam = join;
+            beat.display.beam_direction = match up {
+                Some(true) => gscore_gp::VoiceDirection::Up,
+                Some(false) => gscore_gp::VoiceDirection::Down,
+                None => gscore_gp::VoiceDirection::None,
+            };
+        }
+    }
+    inner.import_mix_tables();
+    song
+}

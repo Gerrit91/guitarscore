@@ -542,7 +542,9 @@ impl MeasureLayout {
         {
             for (data, _, _, _) in &mut columns {
                 for (voice, item) in data.notation.iter_mut().enumerate() {
-                    if let Some(NotationItem::Chord(chord)) = item {
+                    if let Some(NotationItem::Chord(chord)) = item
+                        && !chord.stem_set
+                    {
                         chord.stem_up = Some(voice == 0);
                     }
                 }

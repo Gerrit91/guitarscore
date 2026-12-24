@@ -538,3 +538,51 @@ fn tempo_changes_are_heard_the_same_after_a_save_in_every_format() {
     let longer = after(&song, &["insert_measure measure=1"]);
     assert_eq!(longer.tempo_at(gscore_model::MeasureIndex::new(3)), 90);
 }
+
+#[test]
+fn beams_and_stems_the_user_set_look_the_same_after_a_save() {
+    let fonts = Fonts::bundled().unwrap();
+    let (_, _, plain) = test_songs()
+        .into_iter()
+        .find(|(name, ..)| name == "note_lengths.gp")
+        .unwrap();
+    // Every bar: a split, a join and both stem directions.
+    let set: Vec<_> = (0..plain.measure_count())
+        .flat_map(|bar| {
+            [
+                (bar, 1, true, false, Some(false)),
+                (bar, 2, false, true, Some(true)),
+                (bar, 4, false, true, None),
+            ]
+        })
+        .collect();
+    let song = gscore_model::testing::with_beams(&plain, &set);
+    let drawn = |song: &Song| {
+        let options = LayoutOptions::default();
+        let first = TrackIndex::new(0);
+        layout_tracks(song, &[first], first, &options, &fonts).unwrap()
+    };
+    let expected = drawn(&song);
+    assert!(expected != drawn(&plain), "they are drawn");
+    for (name, format) in [("a.gp", FileFormat::Gp), ("a.gp5", FileFormat::Gp5)] {
+        let (bytes, _) = gscore_session::export_bytes(&song, format).unwrap();
+        let opened = gscore_session::open_bytes(Path::new(name), bytes).unwrap();
+        // And from there to a Guitar Pro 7 file, as an old song is saved.
+        let again = gscore_session::export_bytes(&opened.0.song, FileFormat::Gp).unwrap();
+        let again = gscore_session::open_bytes(Path::new("b.gp"), again.0).unwrap();
+        let looks = |found: &Song| {
+            let found = differences(&song, found);
+            let of_beams =
+                |d: &&gscore_model::Difference| d.what.contains("beam") || d.what.contains("stem");
+            found.iter().find(of_beams).cloned()
+        };
+        assert_eq!(looks(&opened.0.song), None, "{name}");
+        assert_eq!(looks(&again.0.song), None, "{name} saved as .gp");
+        if format == FileFormat::Gp {
+            assert!(
+                drawn(&opened.0.song) == expected,
+                "{name} is drawn differently"
+            );
+        }
+    }
+}

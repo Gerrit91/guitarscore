@@ -329,6 +329,8 @@ pub(crate) struct BeatContent {
     pub(crate) text: String,
     /// Guitar Pro's design mode: how far the beat's column is moved, in staff spaces.
     pub(crate) spacing: Option<f32>,
+    pub(crate) beam: crate::BeamJoin,
+    pub(crate) stem_up: Option<bool>,
     pub(crate) notes: Vec<NoteContent>,
 }
 
@@ -405,6 +407,8 @@ pub(crate) fn beat_content(beat: &BeatView<'_>) -> BeatContent {
         rasgueado: beat.has_rasgueado(),
         text: beat.text().to_owned(),
         spacing: beat.spacing(),
+        beam: beat.beam_join(),
+        stem_up: beat.user_stem_up(),
         notes,
     }
 }
@@ -435,6 +439,8 @@ fn compare_beat(diff: &mut Diffs, at: &str, a: &BeatContent, b: &BeatContent) {
     diff.check(at, "rasgueado", a.rasgueado, b.rasgueado);
     diff.check(at, "text", &a.text, &b.text);
     diff.check(at, "beat offset", a.spacing, b.spacing);
+    diff.check(at, "beam", a.beam, b.beam);
+    diff.check(at, "stem direction", a.stem_up, b.stem_up);
     diff.check(at, "whammy bar", a.whammy_bar, b.whammy_bar);
     diff.check(at, "legato", a.legato, b.legato);
     diff.check(at, "vibrato", a.vibrato, b.vibrato);

@@ -5,6 +5,7 @@ use super::tuplets::{item_tuplet, tuplet_groups, written_length};
 use super::{Chord, NotationItem};
 use crate::Context;
 use crate::draw::{ColorToken, DrawOp, Point, Rect};
+use gscore_model::BeamJoin;
 
 /// How far right of the first head's center (and left of the second's) a tie between two
 /// single notes starts and ends.
@@ -45,7 +46,8 @@ pub(super) fn beam_groups(placed: &[BeamPlan<'_>]) -> Vec<Vec<usize>> {
 /// - other chords are beamed within the beat they start in;
 /// - a run that starts off the beat's eighth grid (after a tuplet or a note that crossed
 ///   the beat, not after a rest) takes the notes that start within one beat's length of its
-///   first note, across the beat: a quick run just before a beat stays on one beam.
+///   first note, across the beat: a quick run just before a beat stays on one beam;
+/// - a join or a split the user set goes before all of these.
 pub(crate) fn beam_runs(items: &[(&NotationItem, BeatSpot)]) -> Vec<Vec<usize>> {
     const EPSILON: f64 = 1e-9;
     const EIGHTH: f64 = 0.125;
@@ -70,6 +72,10 @@ pub(crate) fn beam_runs(items: &[(&NotationItem, BeatSpot)]) -> Vec<Vec<usize>> 
     let beamable =
         |i: usize| matches!(items.get(i), Some((NotationItem::Chord(c), _)) if c.beams() > 0);
     let plain = |i: usize| tuplet_of.get(i).copied().flatten().is_none() && beamable(i);
+    let join = |i: usize| match items.get(i) {
+        Some((NotationItem::Chord(chord), _)) => chord.join,
+        _ => BeamJoin::Auto,
+    };
     let mut runs: Vec<Vec<usize>> = Vec::new();
     let mut push = |run: Vec<usize>| {
         if run.len() >= 2 {
@@ -83,6 +89,12 @@ pub(crate) fn beam_runs(items: &[(&NotationItem, BeatSpot)]) -> Vec<Vec<usize>> 
             let indices = groups.get(group).map_or(&[][..], |(indices, _)| indices);
             let mut run = Vec::new();
             for &j in indices {
+                if run
+                    .last()
+                    .is_some_and(|&last| join(last) == BeamJoin::Split)
+                {
+                    push(std::mem::take(&mut run));
+                }
                 if beamable(j) {
                     run.push(j);
                 } else {
@@ -93,7 +105,7 @@ pub(crate) fn beam_runs(items: &[(&NotationItem, BeatSpot)]) -> Vec<Vec<usize>> 
             i = indices.last().map_or(i, |&last| last).saturating_add(1);
             continue;
         }
-        let Some(&(_, spot)) = items.get(i) else {
+        let Some(&(_, mut spot)) = items.get(i) else {
             break;
         };
         if !beamable(i) {
@@ -118,8 +130,13 @@ pub(crate) fn beam_runs(items: &[(&NotationItem, BeatSpot)]) -> Vec<Vec<usize>> 
             } else {
                 next.onset < spot.onset + spot.length - EPSILON
             };
-            if !fits {
-                break;
+            // What the user set goes before what the beats say.
+            match join(j.saturating_sub(1)) {
+                BeamJoin::Split => break,
+                // From here on the beat reached counts.
+                BeamJoin::Join => spot = next,
+                _ if !fits => break,
+                _ => {}
             }
             run.push(j);
             j = j.saturating_add(1);
@@ -158,20 +175,25 @@ pub(super) fn draw_beams(
             first.to - offset - engraving.beam_thickness
         };
         let has = |i: usize| notes.get(i).is_some_and(|(c, _)| c.beams() >= level);
+        // Whether a beam of this level goes on from note `i` to the next.
+        let goes_on = |i: usize| {
+            let split = |(c, _): &(&Chord, Stem)| level > 1 && c.join == BeamJoin::SplitSecondary;
+            has(i) && has(i.saturating_add(1)) && !notes.get(i).is_some_and(split)
+        };
         for (i, (_, stem)) in notes.iter().enumerate() {
             if !has(i) {
                 continue;
             }
             let next = i.saturating_add(1);
-            let (from, to) = if has(next) {
+            let (from, to) = if goes_on(i) {
                 let Some((_, other)) = notes.get(next) else {
                     continue;
                 };
                 (stem.x - half, other.x + half)
-            } else if i.checked_sub(1).is_some_and(has) {
+            } else if i.checked_sub(1).is_some_and(goes_on) {
                 // Already joined to the previous note.
                 continue;
-            } else if next < notes.len() {
+            } else if next < notes.len() && (i == 0 || !has(next)) {
                 (stem.x - half, stem.x + STUB_LENGTH)
             } else {
                 (stem.x - STUB_LENGTH, stem.x + half)
@@ -239,7 +261,7 @@ pub(super) fn draw_ties(
 }
 
 #[cfg(test)]
-#[allow(clippy::arithmetic_side_effects)]
+#[allow(clippy::arithmetic_side_effects, clippy::indexing_slicing)]
 mod tests {
     use super::*;
     use crate::glyph::Glyph;
@@ -257,6 +279,8 @@ mod tests {
             dots: 0,
             tuplet,
             stem_up: None,
+            stem_set: false,
+            join: BeamJoin::Auto,
             slash: false,
             marks: ChordMarks::default(),
         })
@@ -326,6 +350,30 @@ mod tests {
             note(8, None),
         ];
         assert_eq!(runs(&items), vec![vec![3, 4]]);
+    }
+
+    /// What the user set for a chord's beam goes before what the beats say.
+    #[test]
+    fn a_join_or_a_split_the_user_set_goes_first() {
+        let with = |join: BeamJoin, tuplet| {
+            let mut item = note(8, tuplet);
+            if let NotationItem::Chord(chord) = &mut item {
+                chord.join = join;
+            }
+            item
+        };
+        let mut items = vec![note(8, None); 6];
+        items[1] = with(BeamJoin::Join, None);
+        assert_eq!(runs(&items), vec![vec![0, 1, 2, 3], vec![4, 5]]);
+        items[2] = with(BeamJoin::Split, None);
+        assert_eq!(runs(&items), vec![vec![0, 1, 2], vec![4, 5]]);
+        // The first beam goes on where only the others are split.
+        items[1] = with(BeamJoin::Auto, None);
+        items[2] = with(BeamJoin::SplitSecondary, None);
+        assert_eq!(runs(&items), vec![vec![0, 1], vec![2, 3], vec![4, 5]]);
+        let mut triplet = vec![note(8, TRIPLET); 3];
+        triplet[0] = with(BeamJoin::Split, TRIPLET);
+        assert_eq!(runs(&triplet), vec![vec![1, 2]]);
     }
 
     /// A tuplet is beamed on its own: two sixteenth triplets in one beat are two beams, and

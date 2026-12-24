@@ -76,6 +76,7 @@ pub use effects::{
 };
 pub use error::ModelError;
 pub use grace::{Grace, GraceSpeed};
+pub use gscore_gp::BeamJoin;
 pub use instrument::{DRUM_KITS, InstrumentKind, InstrumentSymbol, drum_kit_name, program_name};
 pub use issues::{Issue, IssueKind};
 pub use lyrics::{LYRIC_LINES, LyricLine, LyricSyllable, MAX_LYRIC_LINE_CHARS};

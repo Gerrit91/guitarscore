@@ -147,6 +147,7 @@ impl Song {
         self.import_mix_sounds();
         self.import_mix_points();
         self.import_tempo_points();
+        self.import_beams();
         Ok(())
     }
     /// Read Guitar Pro 7+ file (.gp)
@@ -298,6 +299,7 @@ impl Song {
         // GP3 cannot mark a change for all tracks: each gets its own.
         song.apply_mix_points_to_tables(version.0 > 3);
         song.apply_tempo_points_to_tables();
+        song.export_beams();
         if self.channels.len() >= CHANNEL_TABLE {
             song.fit_channels(MIDI_PORTS);
             return song.write_with_channel_table(version, clipboard);

@@ -12323,6 +12323,8 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
   were lost); gradual ones are played gradually, also from GP7; a tempo Guitar Pro hides is
   not drawn, until the user sets it; GP7 tempos counted in dotted quarters and the like play
   at their speed.
+- Beam breaks, joined beams and stem directions the user set in Guitar Pro are drawn, and
+  those of GP5 songs survive a save as `.gp`.
 - GP3 and GP4 exports keep tempo, instrument, volume and pan changes; a sound change keeps
   its place in every older format.
 - Open: a `.gp` saved from a GP3-5 song before today still holds the quiet values.

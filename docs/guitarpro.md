@@ -587,3 +587,10 @@ Code comments mark changed spots with "GuitarScore". Each fix could be offered u
     note (1 eighth, 2 quarter, 3 dotted quarter, 4 half, 5 dotted half): read as quarters
     and written back as quarters. `import_mix_tables` moves the changes of a song from
     before (an old link). Tests: `tempo_points_tests.rs`.
+64. Beams and stems the user set (`src/io/beams.rs`, `src/model/xproperty.rs`,
+    2026-12-24): GP5 flags a beat's join to the beat before; GP7 has the join to the next as
+    beat properties (1124204546: 1 joined, 2 split; 1124204552: only the first beam goes on),
+    `TransposedPitchStemOrientationUserDefined` for a chosen stem direction, and a master
+    bar's beam groups in eighths (1124139010 = 8, then 1124139264 and up). The meaning of the
+    beat numbers is taken from alphaTab's reader. The model keeps GP7's form; `import_beams`
+    and `export_beams` translate. Tests: `beams_tests.rs`.

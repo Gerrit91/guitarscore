@@ -56,6 +56,99 @@ pub fn property_scale(properties: &[XProperty], id: &str) -> Option<f32> {
         .map(|scale| scale.clamp(SCALE_RANGE.0, SCALE_RANGE.1))
 }
 
+/// The id of a beat's join to the next: 1 joins their beams, 2 splits them.
+const BEAM_JOIN: &str = "1124204546";
+/// The id of a beat whose beams after the first end before the next beat (1).
+const BEAM_SPLIT_SECONDARY: &str = "1124204552";
+/// The id of the note value a master bar's beam groups count: always 8 here.
+const BEAM_GROUP_UNIT: &str = "1124139010";
+/// The id of a master bar's first beam group; the others follow it.
+const FIRST_BEAM_GROUP: u32 = 1_124_139_264;
+/// How many groups Guitar Pro 7 writes for a master bar.
+const BEAM_GROUP_COUNT: u32 = 32;
+
+/// How the beam of a beat goes on to the next, where the user set it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum BeamJoin {
+    /// As the time signature says.
+    #[default]
+    Auto,
+    /// Joined, across a beat of the bar too.
+    Join,
+    /// Split.
+    Split,
+    /// Joined by the first beam only.
+    SplitSecondary,
+}
+
+fn int(properties: &[XProperty], id: &str) -> Option<u8> {
+    let property = properties.iter().find(|property| property.id == id)?;
+    property.value.trim().parse().ok()
+}
+
+fn set_int(properties: &mut Vec<XProperty>, id: &str, value: Option<u8>) {
+    properties.retain(|property| property.id != id);
+    if let Some(value) = value
+        && properties.len() < MAX_XPROPERTIES
+    {
+        properties.push(XProperty {
+            id: id.to_owned(),
+            kind: "Int".to_owned(),
+            value: value.to_string(),
+        });
+    }
+}
+
+/// The join `properties` of a beat set.
+pub fn beam_join(properties: &[XProperty]) -> BeamJoin {
+    match int(properties, BEAM_JOIN) {
+        Some(1) => BeamJoin::Join,
+        Some(2) => BeamJoin::Split,
+        _ if int(properties, BEAM_SPLIT_SECONDARY) == Some(1) => BeamJoin::SplitSecondary,
+        _ => BeamJoin::Auto,
+    }
+}
+
+/// Sets the join in a beat's `properties`.
+pub fn set_beam_join(properties: &mut Vec<XProperty>, join: BeamJoin) {
+    let value = match join {
+        BeamJoin::Join => Some(1),
+        BeamJoin::Split => Some(2),
+        BeamJoin::Auto | BeamJoin::SplitSecondary => None,
+    };
+    set_int(properties, BEAM_JOIN, value);
+    let secondary = (join == BeamJoin::SplitSecondary).then_some(1);
+    set_int(properties, BEAM_SPLIT_SECONDARY, secondary);
+}
+
+/// How many eighths each beam group of a master bar has, empty when it sets none.
+pub fn beam_groups(properties: &[XProperty]) -> Vec<u8> {
+    if int(properties, BEAM_GROUP_UNIT) != Some(8) {
+        return Vec::new();
+    }
+    (0..BEAM_GROUP_COUNT)
+        .map_while(|index| {
+            int(
+                properties,
+                &FIRST_BEAM_GROUP.saturating_add(index).to_string(),
+            )
+        })
+        .take_while(|&eighths| eighths > 0)
+        .collect()
+}
+
+/// Sets the beam groups in a master bar's `properties`.
+pub fn set_beam_groups(properties: &mut Vec<XProperty>, groups: &[u8]) {
+    set_int(properties, BEAM_GROUP_UNIT, Some(8));
+    for index in 0..BEAM_GROUP_COUNT {
+        let group = usize::try_from(index)
+            .ok()
+            .and_then(|index| groups.get(index));
+        let id = FIRST_BEAM_GROUP.saturating_add(index).to_string();
+        set_int(properties, &id, Some(group.copied().unwrap_or(0)));
+    }
+}
+
 /// Sets the width scale `id` of `properties` to `scale`, or removes it with `None`. A value
 /// that is not a finite number removes it too.
 pub fn set_property_scale(properties: &mut Vec<XProperty>, id: &str, scale: Option<f32>) {

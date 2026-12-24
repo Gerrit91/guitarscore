@@ -108,9 +108,10 @@ impl Song {
             .collect()
     }
 
-    /// Moves tempo, volume and pan changes still in the beats' mix tables as a GP3-5 file
+    /// Moves tempo, volume and pan changes and beam flags still on the beats as a GP3-5 file
     /// has them (a link made before 2026-12-25) to where the model keeps them.
     pub fn import_mix_tables(&mut self) {
+        self.import_beams();
         let mut tempo = false;
         for (_, beat) in self.tracks.iter_mut().flat_map(tables) {
             let table = beat.effect.mix_table_change.as_ref();

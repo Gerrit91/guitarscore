@@ -12,6 +12,7 @@ pub(crate) mod gpif_share;
 pub(crate) mod gpx;
 pub(crate) mod primitive;
 
+mod beams;
 mod beat;
 mod beat_places;
 mod channel_table;

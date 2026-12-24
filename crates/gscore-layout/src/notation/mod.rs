@@ -21,6 +21,7 @@ mod pitch;
 mod rhythm;
 mod tuplets;
 
+use gscore_model::BeamJoin;
 use std::collections::HashMap;
 
 use gscore_model::{
@@ -159,6 +160,10 @@ pub(crate) struct Chord {
     pub(crate) tuplet: Option<Tuplet>,
     /// A fixed stem direction (up for drums); `None` decides by the noteheads.
     pub(crate) stem_up: Option<bool>,
+    /// The user chose the stem direction.
+    pub(crate) stem_set: bool,
+    /// How the user set its beam to go on to the next chord.
+    pub(crate) join: BeamJoin,
     /// Slash notation: draw rhythm slashes instead of pitched noteheads.
     pub(crate) slash: bool,
     /// Articulations and beat effects written by the chord.
@@ -559,6 +564,8 @@ pub(crate) fn slash_column_items(
                 // Above the slash for the first voice, as Guitar Pro writes it; below it
                 // for the others.
                 stem_up: Some(voice == 0),
+                stem_set: false,
+                join: beat.beam_join(),
                 slash: true,
                 marks: ChordMarks::default(),
             })),
@@ -757,13 +764,17 @@ fn beat_item(
                 dots: value.dots(),
                 tuplet,
                 // A second (or further) voice points its stems down, as engravers do.
-                stem_up: if notation.clef == Clef::Percussion {
+                stem_up: if let Some(up) = beat.user_stem_up() {
+                    Some(up)
+                } else if notation.clef == Clef::Percussion {
                     Some(true)
                 } else if voice > 0 {
                     Some(false)
                 } else {
                     None
                 },
+                stem_set: beat.user_stem_up().is_some(),
+                join: beat.beam_join(),
                 slash: false,
                 marks,
             })))
@@ -1016,6 +1027,8 @@ mod tests {
             dots: 0,
             tuplet: None,
             stem_up: None,
+            stem_set: false,
+            join: BeamJoin::Auto,
             slash: false,
             marks: ChordMarks::default(),
         })
@@ -1106,6 +1119,8 @@ mod tests {
             dots: 0,
             tuplet: None,
             stem_up: Some(true),
+            stem_set: false,
+            join: BeamJoin::Auto,
             slash: false,
             marks: ChordMarks::default(),
         };
@@ -1121,6 +1136,8 @@ mod tests {
             dots: 0,
             tuplet: None,
             stem_up: None,
+            stem_set: false,
+            join: BeamJoin::Auto,
             slash: false,
             marks: ChordMarks::default(),
         };
@@ -1148,6 +1165,8 @@ mod tests {
             dots: 1,
             tuplet: None,
             stem_up: None,
+            stem_set: false,
+            join: BeamJoin::Auto,
             slash: false,
             marks: ChordMarks::default(),
         };
@@ -1178,6 +1197,8 @@ mod tests {
             dots: 0,
             tuplet: None,
             stem_up: Some(false),
+            stem_set: false,
+            join: BeamJoin::Auto,
             slash: false,
             marks: ChordMarks::default(),
         };
