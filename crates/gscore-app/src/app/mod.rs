@@ -53,6 +53,8 @@ mod logs;
 mod lyrics_editor;
 mod master_chain_window;
 mod media;
+#[cfg(test)]
+mod media_workflow;
 mod save_close;
 pub(crate) use media::Heard;
 pub(crate) use media::MediaState;

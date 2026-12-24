@@ -74,13 +74,16 @@ pub(crate) enum Event {
         path: PathBuf,
         /// The recording, or why it cannot be played.
         result: Result<Arc<gscore_audio::Recording>, String>,
+        /// The job's cancel switch: a cancelled job's answer is no longer wanted, also when
+        /// the same file is being read again.
+        cancel: Arc<AtomicBool>,
     },
     /// The score was matched with a recording: the sync points (measure, pass, time), or
     /// why there are none.
     AutoSynced {
-        /// The recording's file.
-        path: PathBuf,
         result: Result<Vec<(usize, usize, i64, bool)>, String>,
+        /// The job's cancel switch, as for [`Event::DecodedRecording`].
+        cancel: Arc<AtomicBool>,
     },
     /// The export dialog closed; `None` if it was cancelled.
     PickedExport {
@@ -1432,7 +1435,7 @@ impl Tasks {
         &mut self,
         name: &str,
         ctx: &egui::Context,
-        failure: fn(String) -> Event,
+        failure: impl FnOnce(String) -> Event + Send + 'static,
         job: impl FnOnce() -> Event + Send + 'static,
     ) -> Result<(), String> {
         let sender = self.sender.clone();
@@ -1462,8 +1465,19 @@ impl Tasks {
         ctx: &egui::Context,
         job: impl FnOnce() -> Event + 'static,
     ) -> Result<(), String> {
+        self.spawn_with_failure(name, ctx, Event::Failed, job)
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn spawn_with_failure(
+        &mut self,
+        name: &str,
+        ctx: &egui::Context,
+        failure: impl FnOnce(String) -> Event + 'static,
+        job: impl FnOnce() -> Event + 'static,
+    ) -> Result<(), String> {
         let failed = format!("the {name} failed unexpectedly; a crash report was written");
-        let event = catch_unwind(AssertUnwindSafe(job)).unwrap_or(Event::Failed(failed));
+        let event = catch_unwind(AssertUnwindSafe(job)).unwrap_or_else(|_| failure(failed));
         self.deliver(event, ctx);
         Ok(())
     }

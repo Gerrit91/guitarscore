@@ -31,11 +31,16 @@ impl Tasks {
         cancel: Arc<AtomicBool>,
         ctx: &egui::Context,
     ) -> Result<(), String> {
-        self.spawn("recording decode", ctx, move || {
+        let failure = decode_failed(&path, &cancel);
+        self.spawn_with_failure("recording decode", ctx, failure, move || {
             let result = gscore_audio::decode_recording(&path, &|| cancel.load(Ordering::Relaxed))
                 .map(Arc::new)
                 .map_err(|error| error.to_string());
-            Event::DecodedRecording { path, result }
+            Event::DecodedRecording {
+                path,
+                result,
+                cancel,
+            }
         })
     }
 
@@ -49,15 +54,34 @@ impl Tasks {
         cancel: Arc<AtomicBool>,
         ctx: &egui::Context,
     ) -> Result<(), String> {
-        self.spawn("recording decode", ctx, move || {
+        let failure = decode_failed(&key, &cancel);
+        self.spawn_with_failure("recording decode", ctx, failure, move || {
             let result =
                 gscore_audio::decode_recording_bytes(&bytes, extension.as_deref(), &|| {
                     cancel.load(Ordering::Relaxed)
                 })
                 .map(Arc::new)
                 .map_err(|error| error.to_string());
-            Event::DecodedRecording { path: key, result }
+            Event::DecodedRecording {
+                path: key,
+                result,
+                cancel,
+            }
         })
+    }
+}
+
+/// What a decode that panicked answers: the app stops waiting for it.
+#[cfg(not(target_arch = "wasm32"))]
+fn decode_failed(
+    path: &std::path::Path,
+    cancel: &Arc<AtomicBool>,
+) -> impl FnOnce(String) -> Event + Send + 'static {
+    let (path, cancel) = (path.to_path_buf(), Arc::clone(cancel));
+    move |why| Event::DecodedRecording {
+        path,
+        result: Err(why),
+        cancel,
     }
 }
 
@@ -121,7 +145,11 @@ impl Tasks {
                 decode_in_browser(bytes, &cancel).await
             }
             .await;
-            let _ = sender.send(Event::DecodedRecording { path, result });
+            let _ = sender.send(Event::DecodedRecording {
+                path,
+                result,
+                cancel,
+            });
             repaint.request_repaint();
         });
         self.running = self.running.saturating_add(1);
@@ -142,7 +170,11 @@ impl Tasks {
         let repaint = ctx.clone();
         wasm_bindgen_futures::spawn_local(async move {
             let result = decode_in_browser(bytes, &cancel).await;
-            let _ = sender.send(Event::DecodedRecording { path: key, result });
+            let _ = sender.send(Event::DecodedRecording {
+                path: key,
+                result,
+                cancel,
+            });
             repaint.request_repaint();
         });
         self.running = self.running.saturating_add(1);
@@ -221,23 +253,27 @@ async fn decode_in_browser(
 }
 
 impl Tasks {
-    /// Finds where `song`'s bars lie in `recording` (the file at `path`) in the background,
+    /// Finds where `song`'s bars lie in `recording` in the background,
     /// near the bars placed by hand (`placed`); setting `cancel` gives it up.
     pub(crate) fn auto_sync(
         &mut self,
         song: gscore_model::Song,
         recording: Arc<gscore_audio::Recording>,
-        path: PathBuf,
         placed: HandPlaced,
         cancel: Arc<AtomicBool>,
         ctx: &egui::Context,
     ) -> Result<(), String> {
-        self.spawn("recording sync", ctx, move || {
+        let switch = Arc::clone(&cancel);
+        let failure = move |why| Event::AutoSynced {
+            result: Err(why),
+            cancel: switch,
+        };
+        self.spawn_with_failure("recording sync", ctx, failure, move || {
             let result =
                 auto_sync_points(&song, &recording, &placed.guides, placed.timing, &|| {
                     cancel.load(Ordering::Relaxed)
                 });
-            Event::AutoSynced { path, result }
+            Event::AutoSynced { result, cancel }
         })
     }
 }

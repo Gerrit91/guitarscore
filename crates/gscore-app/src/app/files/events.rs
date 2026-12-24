@@ -2,6 +2,7 @@
 
 use super::{Dialog, Document, GuitarScoreApp, with_song_state};
 use crate::tasks::{Event, SaveFailure};
+use std::sync::atomic::Ordering;
 
 impl GuitarScoreApp {
     /// Handles finished background jobs.
@@ -123,10 +124,13 @@ impl GuitarScoreApp {
                 Event::PickedImpulse { path: None, .. } => {}
                 Event::PickedRecording(Some(path)) => self.use_picked_recording(path),
                 Event::PickedRecording(None) => {}
-                Event::DecodedRecording { path, result } => {
+                // A job given up may still answer, whatever was started after it.
+                Event::DecodedRecording { cancel, .. } | Event::AutoSynced { cancel, .. }
+                    if cancel.load(Ordering::Relaxed) => {}
+                Event::DecodedRecording { path, result, .. } => {
                     self.recording_decoded(path, result, ctx)
                 }
-                Event::AutoSynced { path, result } => self.auto_synced(path, result),
+                Event::AutoSynced { result, .. } => self.auto_synced(result, ctx),
                 Event::PickedBusImpulse(Some(path)) => self.use_bus_impulse(path),
                 Event::PickedBusImpulse(None) => {}
                 Event::PickedMasterImpulse {
