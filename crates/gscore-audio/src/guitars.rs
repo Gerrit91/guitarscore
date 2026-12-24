@@ -47,6 +47,13 @@ struct Slot {
     kind: StringKind,
 }
 
+impl Slot {
+    /// Whether both are the same sound of the same track, wherever it is in its sequence.
+    fn same(one: Option<Slot>, other: Option<Slot>) -> bool {
+        one.map(|slot| (slot.tone, slot.kind)) == other.map(|slot| (slot.tone, slot.kind))
+    }
+}
+
 /// Most performance tracks the mixer can play (each needs a strip).
 const MAX_TRACKS: usize = 128;
 
@@ -316,9 +323,7 @@ impl Guitars {
 
     /// The loop `looped` was left: the plucks begun for its next pass stop.
     pub(crate) fn unloop(&mut self, looped: (u64, u64)) {
-        if !self.recorded.forget_wrapped() {
-            return;
-        }
+        self.recorded.wrapped = None;
         for (voice, playing) in self.voices.iter_mut().zip(&mut self.playing) {
             if playing.is_some_and(|note| note.start >= looped.1) {
                 voice.silence();
@@ -333,9 +338,9 @@ impl Guitars {
         self.cursor.restrike();
     }
 
-    /// Sets the slots up for `sequence` if it is not the one they are set up for: each
-    /// modelled track takes the next slot. A slot that keeps its track goes on sounding
-    /// (a rebuilt sequence after a mixer change).
+    /// Sets the slots up for `sequence` if it is not the one they are set up for. A track
+    /// that was there keeps its slot and goes on sounding (another one was muted); the
+    /// others take the free ones.
     pub(crate) fn follow(&mut self, sequence: &Arc<Sequence>) {
         let address = Arc::as_ptr(sequence) as usize;
         if address == self.sequence {
@@ -366,8 +371,22 @@ impl Guitars {
                         TrackEngine::SoundFont | TrackEngine::MidiOut | TrackEngine::Plugin => None,
                     })
             });
-        for (place, slot) in slots.iter_mut().zip(modelled) {
-            *place = Some(slot);
+        // First those that stay, then the new ones.
+        for slot in modelled.clone() {
+            let before = self
+                .slots
+                .iter()
+                .position(|old| Slot::same(*old, Some(slot)));
+            if let Some(place) = before.and_then(|index| slots.get_mut(index)) {
+                *place = Some(slot);
+            }
+        }
+        for slot in modelled {
+            if !slots.contains(&Some(slot))
+                && let Some(place) = slots.iter_mut().find(|place| place.is_none())
+            {
+                *place = Some(slot);
+            }
         }
         self.slot_counts = [0; MAX_TRACKS];
         self.lane_totals = [0; MAX_TRACKS];
@@ -391,7 +410,7 @@ impl Guitars {
             }
         }
         for (index, (old, new)) in self.slots.iter().zip(&slots).enumerate() {
-            if old == new {
+            if Slot::same(*old, *new) {
                 continue;
             }
             let model = new.map(|slot| self.model_for(slot));
@@ -652,6 +671,15 @@ impl Guitars {
         }
     }
 
+    /// Whether the string of `note` plays it already: its recorded pluck starts early.
+    fn started(&self, note: &PlayedNote) -> bool {
+        let playing = self.voice_index(note).and_then(|at| self.playing.get(at));
+        playing
+            .copied()
+            .flatten()
+            .is_some_and(|playing| (playing.start, playing.key) == (note.start, note.key))
+    }
+
     /// Strikes the notes held at `tick` again.
     fn strike_held(&mut self, performance: &Performance, tick: u64) {
         for position in 0..self.cursor.next() {
@@ -728,11 +756,9 @@ impl Guitars {
                 }
             };
             let length = next_pass.map_or(0, |(start, end)| end.saturating_sub(start));
-            if !taken
-                && self.recorded.has_room()
-                && self.start_recorded(&note.later(length), tick, chord_size(performance, place))
-            {
-                self.recorded.remember(place, next_pass.is_some());
+            let note = note.later(length);
+            if !taken && !self.started(&note) {
+                let _ = self.start_recorded(&note, tick, chord_size(performance, place));
             }
             place = place.saturating_add(1);
         }
@@ -769,8 +795,8 @@ impl Guitars {
             }
         }
         while let Some((position, note)) = self.cursor.due(performance, tick) {
-            // Its recorded pluck already started, ahead of it.
-            if self.recorded.started_early(position) {
+            // Its recorded pluck may have started already, ahead of it.
+            if self.started(&note) {
                 continue;
             }
             self.strike(performance, position, note, tick);

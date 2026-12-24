@@ -30,6 +30,7 @@ impl Sequence {
         let none = |_: &crate::sounding::Sounding| false;
         let collected = build::collect(song, &[track], &measures, Some(&none), None)?;
         let mut performance = Performance {
+            places: Vec::new(),
             tracks: collected.tracks,
             notes: Vec::new(),
             tempo: TempoMap::new(song.tempo_at(MeasureIndex::new(0))),
@@ -129,6 +130,7 @@ impl Sequence {
         }
         let bpm = song.tempo_at(at.measure);
         let mut performance = Performance {
+            places: Vec::new(),
             tracks,
             notes,
             tempo: TempoMap::new(bpm),

@@ -249,6 +249,10 @@ impl PlayedNote {
 pub struct Performance {
     /// The tracks that play.
     pub tracks: Vec<PerformanceTrack>,
+    /// The tracks asked for, playing or silent (muted, not soloed), each with whether it
+    /// plays drums: the MIDI channels are given out by them, so muting one track leaves
+    /// the others on theirs. Empty: the tracks that play.
+    pub places: Vec<(TrackIndex, bool)>,
     /// The notes, track by track in the order they were gathered (not sorted by time).
     pub notes: Vec<PlayedNote>,
     /// Tempo changes.
@@ -281,19 +285,15 @@ impl Performance {
             Some(tracks) => tracks.to_vec(),
             None => (0..song.track_count()).map(TrackIndex::new).collect(),
         };
-        let soloed = song.any_soloed();
-        let selected: Vec<TrackIndex> = selected
-            .into_iter()
-            .filter(|&track| match song.track(track) {
-                // A track that does not exist is reported by `collect`.
-                None => true,
-                Some(view) => !view.is_muted() && (!soloed || view.is_soloed()),
-            })
-            .collect();
         let collected = build::collect(song, &selected, &measures, None, None)?;
         let tempo = TempoMap::of_song(song, &measures).with_holds(&measures);
 
         let mut performance = Performance {
+            places: collected
+                .tracks
+                .iter()
+                .map(|track| (track.track, track.sound.percussion))
+                .collect(),
             tracks: collected.tracks,
             notes: collected.notes,
             tempo,
@@ -303,9 +303,34 @@ impl Performance {
             by_start: Vec::new(),
             engine_notes: Vec::new(),
         };
-        performance.index_by_start();
-        performance.index_engine_notes();
+        // The silent tracks are left out only now: whatever the others were given beside
+        // them (the keys of their further sounds) stays theirs when one is muted.
+        let soloed = song.any_soloed();
+        let _ = performance.keep_tracks(|track| {
+            song.track(track)
+                .is_some_and(|view| !view.is_muted() && (!soloed || view.is_soloed()))
+        });
         Ok(performance)
+    }
+
+    /// Leaves out the tracks `keep` does not accept, with their notes. Returns the new
+    /// position of each track there was (`None`: left out).
+    pub(crate) fn keep_tracks(&mut self, keep: impl Fn(TrackIndex) -> bool) -> Vec<Option<usize>> {
+        let mut kept = 0..;
+        let positions: Vec<Option<usize>> = self
+            .tracks
+            .iter()
+            .map(|track| keep(track.track).then(|| kept.next()).flatten())
+            .collect();
+        self.tracks.retain(|track| keep(track.track));
+        self.notes.retain_mut(|note| {
+            let position = positions.get(note.track).copied().flatten();
+            note.track = position.unwrap_or(note.track);
+            position.is_some()
+        });
+        self.index_by_start();
+        self.index_engine_notes();
+        positions
     }
 
     /// Builds [`Performance::engine_notes`]: the notes whose lane a modelled or plugin

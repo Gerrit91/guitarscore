@@ -1469,12 +1469,20 @@ impl Playback {
         if self.sequence.is_none() {
             return Ok(());
         }
-        self.mix_changed(song)
+        self.heard_tracks_changed(song)
     }
 
-    /// The song's mix (volume, pan, mute, solo) changed: rebuild the sequence. While it is
-    /// playing or paused, the new mix takes over at the same position, so a slider is heard
-    /// at once.
+    /// Tracks were muted, soloed or are heard again: only they stop or come in, the others'
+    /// notes ring on.
+    pub fn heard_tracks_changed(&mut self, song: &Song) -> Result<(), String> {
+        if self.end_preview() {
+            return Ok(());
+        }
+        self.rebuild_sequence(song)
+    }
+
+    /// What the song's tracks play changed (notes, tuning, drum kit): rebuild the sequence.
+    /// While it is playing or paused, it goes on at the same position; what sounded ends.
     pub fn mix_changed(&mut self, song: &Song) -> Result<(), String> {
         if self.end_preview() {
             return Ok(());
@@ -1895,11 +1903,16 @@ impl Playback {
             .filter(|track| track.engine == gscore_play::TrackEngine::MidiOut)
             .map(|track| track.track.get())
             .collect();
-        if midi_tracks.is_empty() {
+        // A port whose tracks are all muted gets a sequence too: it must stop playing them.
+        let mut groups: Vec<(Option<String>, Vec<TrackIndex>)> = self
+            .required_midi_ports()
+            .into_iter()
+            .map(|port| (port, Vec::new()))
+            .collect();
+        if midi_tracks.is_empty() && groups.is_empty() {
             return (Arc::clone(full), Vec::new());
         }
         let primary = Arc::new(full.with_tracks(|track| !midi_tracks.contains(&track.get())));
-        let mut groups: Vec<(Option<String>, Vec<TrackIndex>)> = Vec::new();
         for &track in &midi_tracks {
             let port = self.midi_route(track).port;
             match groups.iter_mut().find(|(other, _)| *other == port) {
@@ -2951,11 +2964,14 @@ mod tests {
         playback.play_pause(&song, None).unwrap();
         assert_eq!(speed(&playback), 0.5);
 
-        // Muting a track rebuilds the song.
+        // Muting a track changes the song in place; a new tuning loads it again.
         let _ = song.set_track_mute(TrackIndex::new(0), true).unwrap();
-        playback.mix_changed(&song).unwrap();
+        playback.heard_tracks_changed(&song).unwrap();
         assert_eq!(playback.state(), PlayState::Playing);
         assert_eq!(speed(&playback), 0.5, "after a mute");
+        playback.mix_changed(&song).unwrap();
+        assert_eq!(playback.state(), PlayState::Playing);
+        assert_eq!(speed(&playback), 0.5, "after a rebuild");
 
         // A loop that starts before the place that was counted in leaves the count-in.
         playback.stop().unwrap();
@@ -3148,6 +3164,31 @@ mod tests {
         playback.build_sequence(&song).unwrap();
         assert_eq!(playback.midi_sequences().len(), 0);
         assert_eq!(playback.primary_sequence().unwrap().tracks.len(), 2);
+    }
+
+    /// A muted track's hardware synthesizer must hear of it: it plays nothing then.
+    #[test]
+    fn a_port_whose_only_track_is_muted_plays_nothing() {
+        let note = [gscore_model::testing::TestNote::new(3, 2)];
+        let mut song =
+            gscore_model::testing::song_with_notes_on_tracks(2, &[(1, &note[..])]).unwrap();
+        let mut playback = Playback::default();
+        let route = MidiOutRoute {
+            port: Some("Hardware".to_owned()),
+            channel: Some(5),
+        };
+        playback.set_midi_routes(&song, vec![(0, route)]).unwrap();
+        playback
+            .set_track_engines(&song, vec![(0, gscore_play::TrackEngine::MidiOut)])
+            .unwrap();
+        for muted in [false, true, false] {
+            let _ = song.set_track_mute(TrackIndex::new(0), muted).unwrap();
+            playback.build_sequence(&song).unwrap();
+            let [(_, sequence)] = playback.midi_sequences() else {
+                panic!("the port's sequence, muted: {muted}");
+            };
+            assert_eq!(sequence.events.is_empty(), muted);
+        }
     }
 
     #[test]

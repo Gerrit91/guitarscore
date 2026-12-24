@@ -388,3 +388,168 @@ fn an_exported_file_lies_on_the_grid() {
         }
     }
 }
+
+/// Three tracks of the same two half notes, each on a pitch of its own, a second a beat.
+fn band(program: u8) -> Song {
+    let note = [gscore_model::testing::TestNote::new(3, 2)];
+    let song =
+        gscore_model::testing::song_with_notes_on_tracks(3, &[(2, &note[..]), (2, &note[..])])
+            .unwrap();
+    let mut editor = TabEditor::new(song, TrackIndex::new(0));
+    assert!(run(&mut editor, "set_tempo tempo=60"));
+    for (track, fret) in [(1, 0), (2, 4), (3, 9)] {
+        let program = format!("set_track_program track={track} program={program}");
+        assert!(run(&mut editor, &program));
+        for beat in [1, 2] {
+            let fret = format!(
+                "set_fret track={track} measure=1 voice=1 beat={beat} string=3 fret={fret}"
+            );
+            assert!(run(&mut editor, &fret));
+        }
+    }
+    editor.song().clone()
+}
+
+/// How loud each track of [`band`] is in `samples`: the level at its note's pitch.
+fn levels(samples: &[f32], rate: u32) -> [f32; 3] {
+    [55, 59, 64].map(|key| {
+        let pitch = 440.0 * ((key as f32 - 69.0) / 12.0).exp2();
+        let step = std::f32::consts::TAU * pitch / rate as f32;
+        let (mut cosine, mut sine) = (0.0, 0.0);
+        for (at, sample) in samples.iter().enumerate() {
+            cosine += sample * (step * at as f32).cos();
+            sine += sample * (step * at as f32).sin();
+        }
+        cosine.hypot(sine) / samples.len() as f32
+    })
+}
+
+/// Muting a guitar while the band plays is heard on that guitar only: the others' notes
+/// ring on, and it comes back with its own sound when it is unmuted.
+#[test]
+fn muting_a_track_leaves_the_others_ringing() {
+    let bank = SoundBank::from_bytes(&gscore_audio::testing::sine_soundfont("Sine")).unwrap();
+    // On the SoundFont (a flute) and on the modelled strings.
+    for program in [73, 25] {
+        let song = band(program);
+        for muted in 0..3 {
+            let mut without = song.clone();
+            let track = TrackIndex::new(muted);
+            let _ = without.set_track_mute(track, true).unwrap();
+            let play = |changes: bool| {
+                let mut engine = SynthEngine::new(&bank, 22_050).unwrap();
+                let _ = engine.load(modelled(&song, None));
+                engine.play();
+                let _ = listen(&mut engine, 0.5);
+                if changes {
+                    engine.replace(modelled(&without, None));
+                }
+                // Its own release may still be heard at first.
+                let _ = listen(&mut engine, 0.4);
+                let held = levels(&listen(&mut engine, 0.8), 22_050);
+                if changes {
+                    engine.replace(modelled(&song, None));
+                }
+                let _ = listen(&mut engine, 0.5);
+                (held, levels(&listen(&mut engine, 0.8), 22_050))
+            };
+            let ((held, back), (whole, whole_back)) = (play(true), play(false));
+            for track in 0..3 {
+                let what = format!("program {program}, {muted} muted, track {track}");
+                assert!(whole[track] > 1e-3, "{what}: {whole:?}");
+                let left = held[track] / whole[track];
+                if track == muted {
+                    assert!(left < 0.05, "{what}: still there, {left}");
+                } else {
+                    assert!((left - 1.0).abs() < 0.05, "{what}: {left} of it left");
+                }
+                let again = back[track] / whole_back[track];
+                assert!((again - 1.0).abs() < 0.05, "{what}: {again} after unmuting");
+            }
+        }
+    }
+}
+
+/// Whatever is muted, soloed and unmuted on the way, every track that is heard sends its
+/// notes with its own sound, a note once begun ends, and a plain one of a track that plays
+/// on is not cut.
+#[test]
+fn muting_and_soloing_never_hangs_cuts_or_changes_a_note() {
+    let note = [gscore_model::testing::TestNote::new(3, 2)];
+    let bent = [gscore_model::testing::TestNote::new(3, 2).with_bend(4)];
+    let beats: Vec<(u16, &[_])> = vec![(4, &note), (4, &bent), (2, &note)];
+    // A trio, a full set of channels, and more tracks than channels.
+    for (tracks, shared) in [(3, false), (14, false), (20, true)] {
+        let song = gscore_model::testing::song_with_notes_on_tracks(tracks, &beats).unwrap();
+        let mut editor = TabEditor::new(song, TrackIndex::new(0));
+        for track in 1..=tracks {
+            let program = format!("set_track_program track={track} program={track}");
+            assert!(run(&mut editor, &program));
+        }
+        for seed in 0..40_usize {
+            let mut song = editor.song().clone();
+            let whole = Sequence::new(&song, None).unwrap();
+            let mut scheduler = Scheduler::new(Arc::new(whole.clone()));
+            let mut channels = Channels::new();
+            // What sounds: the track of each channel and key, and whether the note is bent.
+            let mut sounding: BTreeMap<(u8, u8), (usize, bool)> = BTreeMap::new();
+            let mut now = 0;
+            let mut step = seed;
+            while !scheduler.finished() {
+                now += [130_000, 70_000, 210_000][step % 3];
+                let sent = scheduler.advance(now).to_vec();
+                let playing = scheduler.sequence().tracks.clone();
+                for timed in sent {
+                    let track = playing[timed.track].track.get();
+                    if let MidiEvent::NoteOff { channel, key } = timed.event {
+                        sounding.remove(&(channel.get(), key));
+                    }
+                    let MidiEvent::NoteOn { channel, key, .. } = timed.event else {
+                        let _ = take(&mut channels, timed.event);
+                        continue;
+                    };
+                    let mut notes = scheduler.sequence().performance.notes.iter();
+                    let bent = notes.any(|note| {
+                        (note.track, note.start) == (timed.track, timed.tick)
+                            && note.pitch.is_some()
+                    });
+                    sounding.insert((channel.get(), key), (track, bent));
+                    if !shared {
+                        let program = channels.get(&(channel.get(), 128));
+                        let own = u16::try_from(track + 1).unwrap();
+                        assert_eq!(program, Some(&own), "{tracks} tracks, {seed}: {timed:?}");
+                    }
+                }
+                step = (step * 31 + 7) % 1_000_003;
+                let track = TrackIndex::new(step % tracks);
+                let view = song.track(track).unwrap();
+                let (muted, soloed) = (view.is_muted(), view.is_soloed());
+                let _ = match step % 5 {
+                    0 => song.set_track_solo(track, !soloed).unwrap(),
+                    _ => song.set_track_mute(track, !muted).unwrap(),
+                };
+                let before = sounding.clone();
+                let replaced =
+                    scheduler.replace(Arc::new(Sequence::new(&song, None).unwrap()), now);
+                scheduler.settle(&replaced, |event| {
+                    if let MidiEvent::NoteOff { channel, key } = event {
+                        sounding.remove(&(channel.get(), key));
+                    }
+                    let _ = take(&mut channels, event);
+                });
+                let sequence = scheduler.sequence();
+                for (place, (track, bent)) in before {
+                    let plays = sequence.channel_of(TrackIndex::new(track)).is_some();
+                    let kept = sounding.contains_key(&place);
+                    assert!(plays || !kept, "{tracks} tracks, {seed}: {track} hangs");
+                    // A bent note plays on a lent channel, which may be another one now.
+                    if plays && !bent && !shared {
+                        assert!(kept, "{tracks} tracks, {seed}: {track} cut");
+                    }
+                }
+            }
+            // The end of the song: nothing is left.
+            assert!(sounding.is_empty(), "{tracks} tracks, {seed}: {sounding:?}");
+        }
+    }
+}

@@ -185,46 +185,17 @@ impl Sequence {
     /// are renumbered, so an engine that plays the notes (the modelled strings) keeps
     /// working.
     pub fn with_tracks(&self, keep: impl Fn(TrackIndex) -> bool) -> Self {
-        let mut new_position = Vec::with_capacity(self.tracks.len());
-        let mut tracks = Vec::with_capacity(self.tracks.len());
-        let mut performance_tracks = Vec::with_capacity(self.tracks.len());
-        for (position, track) in self.tracks.iter().enumerate() {
-            if keep(track.track) {
-                new_position.push(Some(tracks.len()));
-                tracks.push(track.clone());
-                if let Some(entry) = self.performance.tracks.get(position) {
-                    performance_tracks.push(entry.clone());
-                }
-            } else {
-                new_position.push(None);
-            }
-        }
         let mut sequence = self.clone();
-        sequence.tracks = tracks;
-        sequence.events = self
-            .events
-            .iter()
-            .filter_map(|event| {
-                if event.track == crate::click::CLICK_TRACK {
-                    return Some(*event);
-                }
-                let track = new_position.get(event.track).copied().flatten()?;
-                Some(TimedEvent { track, ..*event })
-            })
-            .collect();
-        let performance = Arc::make_mut(&mut sequence.performance);
-        performance.tracks = performance_tracks;
-        performance.notes = self
-            .performance
-            .notes
-            .iter()
-            .filter_map(|note| {
-                let track = new_position.get(note.track).copied().flatten()?;
-                Some(crate::performance::PlayedNote { track, ..*note })
-            })
-            .collect();
-        performance.index_by_start();
-        performance.index_engine_notes();
+        let positions = Arc::make_mut(&mut sequence.performance).keep_tracks(&keep);
+        sequence.tracks.retain(|track| keep(track.track));
+        sequence.events.retain_mut(|event| {
+            if event.track == crate::click::CLICK_TRACK {
+                return true;
+            }
+            let position = positions.get(event.track).copied().flatten();
+            event.track = position.unwrap_or(event.track);
+            position.is_some()
+        });
         sequence
     }
 

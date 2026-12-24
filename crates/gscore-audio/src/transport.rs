@@ -367,12 +367,10 @@ impl Transport {
             }
             Command::Replace(sequence) => match &mut self.scheduler {
                 Some(s) => {
-                    // With other events (a track muted while paused) the channels may be
-                    // set up differently: nothing is struck again then.
-                    self.held &= sequence.events.len() == s.sequence().events.len();
-                    let old = s.replace(sequence, now);
+                    let replaced = s.replace(sequence, now);
                     out.follow(s.sequence());
-                    return Some(old);
+                    s.settle(&replaced, |event| out.send(event));
+                    return Some(replaced.into_sequence());
                 }
                 None => {
                     self.scheduler = Some(Scheduler::new(sequence));

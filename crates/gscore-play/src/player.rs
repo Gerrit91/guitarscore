@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use crate::event::MidiEvent;
+use crate::event::{MidiEvent, PITCH_BEND_CENTER};
 use crate::performance::RESTRIKE_LEAST;
 use crate::sequence::{Sequence, TimedEvent};
 
@@ -117,6 +117,46 @@ pub struct LiveNote {
 /// Allowed tempo scale.
 pub const TEMPO_SCALE_RANGE: (f32, f32) = (0.1, 4.0);
 
+/// What [`Scheduler::replace`] put another sequence in the place of.
+#[derive(Debug)]
+pub struct Replaced {
+    sequence: Arc<Sequence>,
+    /// Its next event to send.
+    next: usize,
+}
+
+impl Replaced {
+    /// The sequence that played before.
+    pub fn sequence(&self) -> &Arc<Sequence> {
+        &self.sequence
+    }
+
+    /// The same, to be freed where that may take its time.
+    pub fn into_sequence(self) -> Arc<Sequence> {
+        self.sequence
+    }
+}
+
+/// Hands `see` the last note-on or note-off of every channel's key in `played`, the latest
+/// first: a note-on still sounds.
+fn last_of_keys(played: &[TimedEvent], mut see: impl FnMut(&TimedEvent)) {
+    let mut seen = [0_u128; 16];
+    for timed in played.iter().rev() {
+        let (MidiEvent::NoteOn { channel, key, .. } | MidiEvent::NoteOff { channel, key }) =
+            timed.event
+        else {
+            continue;
+        };
+        let bit = 1_u128 << (key & 0x7F);
+        if let Some(keys) = seen.get_mut(usize::from(channel.get()))
+            && *keys & bit == 0
+        {
+            *keys |= bit;
+            see(timed);
+        }
+    }
+}
+
 /// Walks through a sequence as time passes: give it the elapsed time, get the due events.
 #[derive(Debug, Clone)]
 pub struct Scheduler {
@@ -193,8 +233,10 @@ impl Scheduler {
 
     /// Swaps in `sequence` where this one is, keeping the position and tempo scale: for a
     /// rebuilt sequence (a mixer change, the metronome, a recording's sync points), so
-    /// nothing is sent twice or skipped. Returns the sequence it replaced.
-    pub fn replace(&mut self, sequence: Arc<Sequence>, elapsed_micros: u64) -> Arc<Sequence> {
+    /// nothing is sent twice or skipped. Give what it returns to [`Scheduler::settle`] if
+    /// tracks may have been muted or unmuted.
+    pub fn replace(&mut self, sequence: Arc<Sequence>, elapsed_micros: u64) -> Replaced {
+        let next = self.next;
         // The events at the position itself were sent, unless playback was just moved here.
         let sent = self.next.checked_sub(1).and_then(|last| {
             let last = self.sequence.events.get(last)?;
@@ -210,7 +252,65 @@ impl Scheduler {
             self.piece = self.sequence.tempo.micros_at(position);
             self.resume(elapsed_micros);
         }
-        old
+        Replaced {
+            sequence: old,
+            next,
+        }
+    }
+
+    /// Hands `send` what the change from `replaced` to the sequence now playing asks for at
+    /// once: the end of every sounding note the new one does not end itself (its track was
+    /// muted, or plays on another channel now), then the sound of every track that was not
+    /// heard on its channel before. All other notes ring on. Allocates nothing: an audio
+    /// callback calls it.
+    pub fn settle(&self, replaced: &Replaced, mut send: impl FnMut(MidiEvent)) {
+        let (old, new) = (&replaced.sequence, &self.sequence);
+        let events = &old.events;
+        let (Some(played), Some(coming)) =
+            (events.get(..replaced.next), events.get(replaced.next..))
+        else {
+            return;
+        };
+        let song_track = |sequence: &Sequence, event: &TimedEvent| {
+            let track = sequence.tracks.get(event.track);
+            track.map(|track| track.track)
+        };
+        last_of_keys(played, |started| {
+            let MidiEvent::NoteOn { channel, key, .. } = started.event else {
+                return;
+            };
+            let off = MidiEvent::NoteOff { channel, key };
+            let end = coming.iter().find(|event| event.event == off);
+            let lost = end.is_some_and(|end| {
+                let from = new.events.partition_point(|event| event.tick < end.tick);
+                let at_end = new.events.get(from..).unwrap_or_default().iter();
+                !at_end
+                    .take_while(|event| event.tick == end.tick)
+                    .any(|event| {
+                        event.event == off && song_track(new, event) == song_track(old, started)
+                    })
+            });
+            if lost {
+                send(off);
+            }
+        });
+        for event in self.setup() {
+            let Some(track) = new.tracks.get(event.track) else {
+                continue;
+            };
+            if event.event.channel() == track.channel
+                && old.channel_of(track.track) != Some(track.channel)
+            {
+                // A bent note may have borrowed the channel.
+                if matches!(event.event, MidiEvent::ProgramChange { .. }) {
+                    send(MidiEvent::PitchBend {
+                        channel: track.channel,
+                        value: PITCH_BEND_CENTER,
+                    });
+                }
+                send(event.event);
+            }
+        }
     }
 
     /// How much faster (above 1) or slower than written it plays.
@@ -263,34 +363,21 @@ impl Scheduler {
         }
         let drums = self.sequence.drum_channels();
         let until = self.position.saturating_add(RESTRIKE_LEAST);
-        // The last event of a key says whether it still sounds.
-        let mut decided = [0_u128; 16];
-        for timed in played.iter().rev() {
-            let (channel, key, on) = match timed.event {
-                MidiEvent::NoteOn { channel, key, .. } => (channel, key, true),
-                MidiEvent::NoteOff { channel, key } => (channel, key, false),
-                _ => continue,
+        last_of_keys(played, |timed| {
+            let MidiEvent::NoteOn { channel, key, .. } = timed.event else {
+                return;
             };
-            let index = usize::from(channel.get());
-            let bit = 1_u128 << (key & 0x7F);
-            let Some(keys) = decided.get_mut(index) else {
-                continue;
-            };
-            if *keys & bit != 0 {
-                continue;
-            }
-            *keys |= bit;
-            let drum = drums.get(index).copied().unwrap_or(false);
+            let drum = drums.get(usize::from(channel.get()));
             let ends = || {
                 coming
                     .iter()
                     .take_while(|next| next.tick < until)
                     .any(|next| next.event == MidiEvent::NoteOff { channel, key })
             };
-            if on && !drum && !ends() {
+            if !drum.copied().unwrap_or(false) && !ends() {
                 send(timed);
             }
-        }
+        });
     }
 
     /// Where the piece is at `elapsed_micros` on the backend's clock, in microseconds of
@@ -450,7 +537,7 @@ mod tests {
             }
         }
         let old = scheduler.replace(Arc::new(rebuilt), 0);
-        assert_eq!(old.events.len(), 4);
+        assert_eq!(old.sequence().events.len(), 4);
         assert_eq!(scheduler.position(), u64::from(PPQ) * 600 / 500);
         let next = scheduler.advance(1_000_000);
         assert_eq!(next.len(), 1, "the third note, from the new sequence");

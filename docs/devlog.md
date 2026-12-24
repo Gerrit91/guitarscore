@@ -12405,5 +12405,18 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
 - Inserting and deleting a bar moves the sync points of the linked recording, a GP8 file's own
   and the master effects' automation points (`edit/anchors.rs`); `gscore-model` reads the
   points in the media state for it (`serde_json`).
-- Decided: moved bars leave the markers at their times, because the recording's order does not
-  change. A marker without a place is left out of the time map instead of ending the sync.
+- For now, moved bars leave the markers at their times, because the recording's order does not
+  change. What markers do when a song gets longer or shorter is to be discussed with the
+  maintainer. A marker without a place is left out of the time map instead of ending the sync.
+
+## 2026-12-24 — Muting leaves the other tracks alone (M31)
+
+- Mute and solo swap the rebuilt song in instead of stopping and starting it, so the other
+  tracks' notes ring on. A silent track keeps its MIDI channel, its strings and the keys of its
+  sounds; bent notes borrow a silent track's channel last.
+- `Scheduler::replace` returns `Replaced`; `Scheduler::settle` sends the ends of the notes the
+  new sequence lost and the sound of tracks that come back. It allocates nothing.
+- Resuming after a mute while paused strikes the held notes again.
+- Fixed: a MIDI port whose only track was muted went on playing it.
+- Each part switched off makes `muting_a_track_leaves_the_others_ringing` fail (SoundFont and
+  modelled strings).

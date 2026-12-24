@@ -285,6 +285,7 @@ pub fn lead_in(sequence: &Sequence, clicks: &Sequence, start: u64) -> Sequence {
     // The notes the song plays from `start` on, moved like its events.
     let source = &sequence.performance;
     let mut performance = Performance {
+        places: source.places.clone(),
         tracks: source
             .tracks
             .iter()

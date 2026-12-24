@@ -17,7 +17,9 @@ use super::GuitarScoreApp;
 enum EditEffect {
     /// A track's volume, pan or program: send it to the player without rebuilding.
     Sound(TrackIndex),
-    /// Mute, solo, the drum kit or the tuning: the sequence must be rebuilt, in place.
+    /// Mute or solo: tracks stop or come in, the others' notes ring on.
+    Heard,
+    /// The drum kit, the tuning or the notes: the sequence must be rebuilt, in place.
     Rebuild,
     /// The name or color changed: playback goes on untouched.
     Display,
@@ -49,6 +51,8 @@ impl EditEffect {
             EditEffect::Master
         } else if let Some(track) = command.mix_track() {
             EditEffect::Sound(track)
+        } else if command.changes_heard_tracks() {
+            EditEffect::Heard
         } else if command.rebuilds_playback() {
             EditEffect::Rebuild
         } else if command.changes_display_only() {
@@ -1008,7 +1012,8 @@ impl GuitarScoreApp {
             // cut off.
             EditEffect::Sound(track) => self.playback.send_track_sound(document.song(), track),
             EditEffect::Master => self.playback.send_all_sounds(document.song()),
-            // Mute, solo, the drum kit and the tuning change what plays: rebuild the
+            EditEffect::Heard => self.playback.heard_tracks_changed(document.song()),
+            // The drum kit, the tuning and the notes change what plays: rebuild the
             // sequence and play on at the same position.
             EditEffect::Rebuild => self.playback.mix_changed(document.song()),
             // The name or color is not heard.

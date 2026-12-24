@@ -1464,6 +1464,18 @@ impl Command {
         )
     }
 
+    /// True for mute and solo: they change only which tracks are heard. Playback leaves the
+    /// others' sounding notes alone.
+    pub fn changes_heard_tracks(&self) -> bool {
+        match self {
+            Command::SetTrackMute { .. } | Command::SetTrackSolo { .. } => true,
+            Command::Batch { commands } => {
+                !commands.is_empty() && commands.iter().all(Command::changes_heard_tracks)
+            }
+            _ => false,
+        }
+    }
+
     /// True for commands that change which notes play, how they are mapped to a channel or
     /// what pitch they sound (mute, solo, drum kit, capo, string count, tuning). Playback
     /// must rebuild the sequence for these, and can do it without stopping.

@@ -348,6 +348,7 @@ drawn or rendered.
 | Open a GP5 song with settings GP7 lacks, save as `.gp`, save again, open, save | app, session, model, gp | `app/sound_workflow.rs`: `what_an_old_songs_first_save_leaves_out_is_said_once` |
 | 40 random edits of any kind in a row, saved, opened, drawn, played, undone | edit, session, io, model, play, layout, sound-state | `gscore-cli/tests/test_editing_sessions.rs`; `SEEDS=30` runs more sessions per song than the usual two |
 | Start at any bar, change the speed, pause, turn the metronome on, move a mixer control | edit, session, gp, play, audio | `gscore-cli/tests/test_playback_sessions.rs` (every test song, as it is and with a second sound, a fermata, a repeat, a tempo and a bend) |
+| Mute, solo and unmute tracks while the band plays | model, play, audio, app | `gscore-cli/tests/test_playback_sessions.rs` (`muting_a_track_leaves_the_others_ringing`, `muting_and_soloing_never_hangs_cuts_or_changes_a_note`), `a_port_whose_only_track_is_muted_plays_nothing` |
 | Loop a riff at several speeds, with the trainer and a count-in | play, audio, app | `gscore-cli/tests/test_playback_sessions.rs` (`a_loop_starts_over_on_the_beat_at_any_speed`), `the_players_get_the_loop_and_their_passes_count` |
 | Export for a DAW: every beat on the grid, in every format | play, audio | `gscore-cli/tests/test_playback_sessions.rs` (`an_exported_file_lies_on_the_grid`), `no_format_shifts_the_sound` |
 | Lose a long mixed session in a crash, with and without the original's copy | edit, session, io | `gscore-cli/tests/test_editing_sessions.rs` (`nothing_of_a_long_session_is_lost_in_a_crash`) |
@@ -501,6 +502,13 @@ Found by playing the way a person practises (`gscore-cli/tests/test_playback_ses
     written bar earlier. Moving bars leaves the markers at their times.
 51. **One marker without a place switched the whole sync off** (a repeat's second pass once
     the repeat is gone, a deleted beat). It alone is left out now.
+52. **Muting or soloing a track cut every other track's sounding notes**: the song was
+    stopped, loaded again and started where it was, because a mute moved the later tracks to
+    other MIDI channels and other strings. A silent track keeps its place now
+    (`Performance::places`), so the rebuilt song is swapped in: `Scheduler::settle` ends the
+    muted track's notes and sets up a track that comes back; the others ring on.
+53. **A hardware synthesizer went on playing its only track when that was muted**: a port
+    without a playing track was not told of the change.
 
 Checked too, without a finding: every value of the browser's sound messages comes back in
 its own place (`every_value_comes_back_in_its_own_place`), and a share link carries the
@@ -514,6 +522,9 @@ Refactored where the faults were, with these tests in place:
   `fit_channels` runs before each write, so edits and merges may number channels freely.
 - `media_recording.rs`: `sync_recording` and `auto_synced` (over 100 lines each) hand
   over to `wanted_recording`, `start_decoding`, `sync_summary` and `first_sync_message`.
+- `guitars/recorded.rs` no longer keeps a list of the plucks begun early: the string that
+  plays one knows it (`Guitars::started`). `Performance::keep_tracks` leaves tracks out for
+  a mute and for a MIDI port alike.
 - `tasks.rs`: diffs and merges read their files through one `read_file`.
 
 GP5 to `.gp` is done (about 115 fields compared, 2026-12-24). What GP7 has no place for is
@@ -529,10 +540,11 @@ in the comparison view, and editing them; the master volume's changes are kept a
 played.
 
 Editing and layout went through 30 sessions on each `.gp` song and 10 on each GP5 song
-without a finding left. Playback and audio have had their first round. Next: session and app,
-and sync. Seen on the way and open: muting a track ends the sounding notes of the
-others; the very first plucked note after Play or a click in the score is 40 ms late (nothing
-could begin it early; exports are right, 43); the tempo is kept in whole microseconds a
+without a finding left. Playback and audio, session and app, and sync have had their first
+round. Seen on the way: the very first plucked note after Play or a click in the score is
+40 ms late (nothing could begin it early; exports are right, 43), which the maintainer
+accepts (2026-12-24). Open: what happens to the sync markers when a song gets longer or
+shorter is to be discussed with the maintainer; the tempo is kept in whole microseconds a
 quarter, so a file can end up to half a millisecond off a DAW's grid after 1000 beats.
 
 ## Done when

@@ -70,7 +70,7 @@ pub use performance::{
     PerformanceTrack, PlayedNote, RESTRIKE_LEAST, StringKind, TrackEngine,
 };
 pub use pitch::PitchShape;
-pub use player::{LiveNote, PlayError, PlayState, Player, Scheduler, TEMPO_SCALE_RANGE};
+pub use player::{LiveNote, PlayError, PlayState, Player, Replaced, Scheduler, TEMPO_SCALE_RANGE};
 pub use sequence::{BeatSpan, MeasureSpan, Sequence, SequenceTrack, TimedEvent, sound_events};
 pub use smf::{SmfError, to_smf};
 pub use sync::{

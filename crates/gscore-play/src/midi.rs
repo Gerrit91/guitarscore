@@ -5,6 +5,8 @@
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, VecDeque};
 
+use gscore_model::TrackIndex;
+
 use crate::channels::ChannelAllocator;
 use crate::event::{Channel, MidiEvent, controller};
 use crate::performance::{Performance, PerformanceMixChange, PlayedNote, TrackEngine};
@@ -35,11 +37,10 @@ pub(crate) struct Midi {
 
 /// The MIDI messages of `performance`: the tracks' channels and sounds, then the notes.
 pub(crate) fn derive(performance: &Performance) -> Midi {
-    let mut allocator = ChannelAllocator::default();
+    let (own_channels, free_channels) = track_channels(performance);
     let mut tracks = Vec::with_capacity(performance.tracks.len());
     let mut events = Vec::new();
-    for (number, track) in performance.tracks.iter().enumerate() {
-        let channel = allocator.allocate(track.sound.percussion);
+    for (number, (track, channel)) in performance.tracks.iter().zip(own_channels).enumerate() {
         for event in sound_events(channel, track.sound) {
             events.push(TimedEvent {
                 tick: 0,
@@ -107,8 +108,7 @@ pub(crate) fn derive(performance: &Performance) -> Midi {
         })
         .collect();
     let mut channels = base.clone();
-    let degraded_pitch_bends =
-        assign_pitch_channels(&notes, &mut channels, allocator.free_channels());
+    let degraded_pitch_bends = assign_pitch_channels(&notes, &mut channels, free_channels);
     emit(&notes, &base, &channels, performance, &mut events);
     Midi {
         tracks,
@@ -116,6 +116,41 @@ pub(crate) fn derive(performance: &Performance) -> Midi {
         channels,
         degraded_pitch_bends,
     }
+}
+
+/// The channel of each track of `performance`, and those its bent notes may borrow. A silent
+/// track keeps its channel, so the others stay on theirs when it is muted; bent notes
+/// borrow it last. Only with more tracks than channels do the silent ones give theirs up.
+fn track_channels(performance: &Performance) -> (Vec<Channel>, Vec<Channel>) {
+    let playing = |track: TrackIndex| {
+        let mut tracks = performance.tracks.iter();
+        tracks.position(|entry| entry.track == track)
+    };
+    let mut allocator = ChannelAllocator::default();
+    let mut own = vec![None; performance.tracks.len()];
+    let mut silent = Vec::new();
+    for &(track, percussion) in &performance.places {
+        let channel = allocator.allocate(percussion);
+        match playing(track).and_then(|position| own.get_mut(position)) {
+            Some(place) => *place = Some(channel),
+            None if channel != Channel::PERCUSSION => silent.push(channel),
+            None => {}
+        }
+    }
+    let placed: Option<Vec<Channel>> = own.into_iter().collect();
+    if let Some(own) = placed
+        && !allocator.shared()
+    {
+        let mut free = allocator.free_channels();
+        free.extend(silent);
+        return (own, free);
+    }
+    let mut allocator = ChannelAllocator::default();
+    let tracks = performance.tracks.iter();
+    let own = tracks
+        .map(|track| allocator.allocate(track.sound.percussion))
+        .collect();
+    (own, allocator.free_channels())
 }
 
 /// The messages that give `channel` the volume and pan of `change`.
