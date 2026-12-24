@@ -606,3 +606,11 @@ Code comments mark changed spots with "GuitarScore". Each fix could be offered u
     voice before a used one keeps its place; a non-drum track leaves the drum channel;
     `Song::start_tempo` is the first bar's tempo; a tied note on a shared string goes where
     the note it holds went (`spread_pitched`).
+67. One reader for GPIF text (`src/io/gpif/mod.rs`, 2026-12-24): `Gpif::parse` keeps the parts
+    the serde model does not hold (sounds, channel strips, libraries), for `.gp`, `.gpx` and
+    `read_gpif_xml` alike; the last one left them out. `Song::take_track` removes a track
+    and keeps the tempo changes on its beats. `Song::tempo_points` lists a change written
+    twice once.
+68. MIDI import (`src/io/smf.rs`, 2026-12-24): a held note keeps its string and new ones take
+    others where they can, a string struck again ends its note, and drum hits at one time
+    each get a string.

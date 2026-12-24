@@ -12458,3 +12458,18 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
 - It repeated with nearly every edit, because its text named a bar. The song's tab remembers
   that it was said until the next automatic sync; playback only says that the points made no
   map.
+
+## 2026-12-24 — A share link opens as the song that was sent (M31)
+
+- Compared, for every track alone and all together: notes, tempo, volume, pan and master
+  changes, sound changes, video and the time each quarter note is heard. The songs at hand
+  (252 tracks) play the same through a link and through a `.gp` save.
+- Fixed: a link lost volume and pan changes, Guitar Pro's sounds and which staves a track
+  shows (its reader skipped what the file reader does); deleting a track or leaving it out
+  lost tempo changes on its beats; markers inside a bar named a wrong beat with another first
+  track; rounded last markers drifted.
+- The link format is the same (2). A marker may have a sixth number, which older builds
+  ignore.
+- Fixed in MIDI import: a held note beside a new one on its string, and two drum hits at once
+  on one string.
+- Open: what a marker inside a bar follows when beats before it change (`docs/gaps.md`).

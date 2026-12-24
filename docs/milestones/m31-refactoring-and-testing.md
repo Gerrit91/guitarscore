@@ -358,6 +358,7 @@ drawn or rendered.
 | Crash, another program saves the file, restore, save; close with several changed songs | session, app, io | `gscore-app/src/app/files/tests.rs` (`a_restored_song_asks_before_it_overwrites_a_newer_file`, `closing_with_several_changed_songs_does_what_was_answered_for_each`) |
 | Insert and delete bars, remove a repeat, crash, in a song with a linked recording | edit, model, play, session, app | `gscore-app/src/app/media_workflow.rs` (`the_markers_stay_with_their_bars_when_bars_come_and_go`, `a_marker_without_a_place_does_not_undo_the_sync`, `a_song_restored_after_a_crash_still_has_its_recording_and_sounds`) |
 | Delete a bar with a marker, a few placed by hand | edit, model, play, app | `deleting_a_bar_with_a_marker_leaves_the_bars_before_it_in_place` |
+| Share a synced song with a video, whole and each track alone: open the link, play | app, sound-state, model, io, gp, play | `app/share_song.rs`: `a_synced_song_arrives_through_a_link_as_it_was_sent`, `a_track_alone_plays_as_in_the_song`; `gscore-io/src/share.rs`: `a_link_opens_with_all_a_saved_file_opens_with` |
 | Go on editing when the sync no longer fits, sync again | edit, play, app | `a_sync_that_no_longer_fits_is_said_once_while_editing_goes_on` |
 | Link a recording, sync, save, open | app, audio, play, edit, session | `a_sync_finds_the_bars_and_they_survive_saving_and_opening` |
 | Go on working while a sync or a decode runs | app, audio, play, edit | the other four in `app/media_workflow.rs` |
@@ -533,6 +534,27 @@ Found by playing the way a person practises (`gscore-cli/tests/test_playback_ses
 60. **The message that the sync no longer fits came back with nearly every edit**: it named a
     bar, so each one counted as new and opened the list again. It is said once for a song
     now, until it is synced again (`Tab::sync_problem_told`), and says what to do.
+61. **Deleting a track lost tempo changes of the whole song**, and so did leaving one out of
+    a share link: a change inside a bar is kept on some track's beat. It goes to another
+    track's beat at the same time now, or to the bar (`Song::take_track`), and undo puts it
+    back.
+62. **A share link lost volume and pan changes and Guitar Pro's own sounds on opening.** The
+    link carried them, but its reader skipped a step the file reader has. There is one
+    reader for all now (`Gpif::parse`), and a link is opened as the `.gp` file it would be
+    saved as; so a track shown as tablature only stays so as well.
+63. **Markers inside a bar moved to a wrong beat** when the first track was deleted, moved,
+    left out of a link, or got a new track before it: they count that track's beats. They
+    go to the beat at the same time now (`Anchors::keep_beats`).
+64. A link rounds the markers to milliseconds. After the last one the song goes on at the
+    speed between the last two, so with these close together the rounding grew to 51 ms
+    in 65 quarter notes. The last two travel exactly.
+65. **MIDI import mixed up held notes**: a note struck on the string of a held one left two
+    notes on that string in the next beat, which changed when saved. It takes another
+    string if one is free; else, or after an overlap of up to a sixteenth, the held note
+    ends there.
+66. **MIDI import dropped a drum hit** when two at once lie on one string of Guitar Pro's
+    kit, such as both kicks or two cymbals.
+67. A song with the same tempo written twice at one place reported a loss with each save.
 
 Checked too, without a finding: every value of the browser's sound messages comes back in
 its own place (`every_value_comes_back_in_its_own_place`), and a share link carries the

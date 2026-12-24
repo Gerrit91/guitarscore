@@ -12,7 +12,7 @@ use crate::io::gpif_import::tempo::{MidTempo, beat_tempo, mid_bar_tempos, place_
 use crate::io::mix_points::{
     Change, Place, bars, drop_empty, places_of, table_changes, tables, value_at,
 };
-use crate::model::{MixTableItem, Song};
+use crate::model::{MeasureHeader, MixTableChange, MixTableItem, Song, Track};
 
 /// A tempo change at its place in the written song.
 #[derive(Debug, Clone, PartialEq)]
@@ -39,6 +39,66 @@ impl From<&TempoPoint> for Place {
     }
 }
 
+/// What taking a track out of a song changed on the other tracks and the bars, where its
+/// tempo changes went ([`Song::take_track`]).
+#[derive(Debug, Clone, Default)]
+pub struct MovedTempos {
+    /// The bars' headers as they were.
+    headers: Vec<(usize, MeasureHeader)>,
+    /// The mix tables as they were: `(track, bar, beat of the first voice, table)`.
+    tables: Vec<(usize, usize, usize, Option<MixTableChange>)>,
+}
+
+impl MovedTempos {
+    /// Puts the bars and beats of `song` back; the track is not in it again yet.
+    pub fn restore(&self, song: &mut Song) {
+        for (bar, before) in &self.headers {
+            if let Some(header) = song.measure_headers.get_mut(*bar) {
+                header.clone_from(before);
+            }
+        }
+        for (track, bar, beat, before) in &self.tables {
+            let measure = song.tracks.get_mut(*track);
+            let measure = measure.and_then(|track| track.measures.get_mut(*bar));
+            let voice = measure.and_then(|measure| measure.voices.first_mut());
+            if let Some(beat) = voice.and_then(|voice| voice.beats.get_mut(*beat)) {
+                beat.effect.mix_table_change.clone_from(before);
+            }
+        }
+    }
+
+    /// About how many bytes these keep in memory.
+    pub fn size(&self) -> usize {
+        let headers = self
+            .headers
+            .len()
+            .saturating_mul(size_of::<MeasureHeader>());
+        let tables = self
+            .tables
+            .len()
+            .saturating_mul(size_of::<MixTableChange>());
+        headers.saturating_add(tables)
+    }
+}
+
+/// The mix tables on the first voice's beats in `bars`, by track, bar and beat.
+fn first_voice_tables(
+    song: &Song,
+    bars: &[usize],
+) -> Vec<(usize, usize, usize, Option<MixTableChange>)> {
+    let mut found = Vec::new();
+    for (index, track) in song.tracks.iter().enumerate() {
+        for &bar in bars {
+            let voice = track.measures.get(bar).and_then(|m| m.voices.first());
+            let beats = voice.into_iter().flat_map(|voice| &voice.beats);
+            for (at, beat) in beats.enumerate() {
+                found.push((index, bar, at, beat.effect.mix_table_change.clone()));
+            }
+        }
+    }
+    found
+}
+
 fn tempo_of(value: f32) -> i32 {
     value.round().to_i32().unwrap_or(0).max(1)
 }
@@ -54,7 +114,7 @@ impl Song {
             .unwrap_or(self.tempo)
     }
 
-    /// Every tempo change of the song, in order. The song's own tempo is one of them only
+    /// Every tempo change of the song once, in order. The song's own tempo is one of them only
     /// when it is written on the first bar.
     pub fn tempo_points(&self) -> Vec<TempoPoint> {
         let Some(bars) = self.tracks.first().map(bars) else {
@@ -106,7 +166,46 @@ impl Song {
             }
         }
         points.sort_by_key(|point| point.tick);
+        // Some files write one twice.
+        points.dedup();
         points
+    }
+
+    /// Takes the track at `index` out of the song. The tempo changes on its beats are the
+    /// song's: they go to a beat of another track that starts there, or to the bar.
+    pub fn take_track(&mut self, index: usize) -> Option<(Track, MovedTempos)> {
+        self.tracks.get(index)?;
+        let before = mid_bar_tempos(self);
+        let track = self.tracks.remove(index);
+        let left = mid_bar_tempos(self);
+        let lost: Vec<MidTempo> = before
+            .into_iter()
+            .filter(|change| {
+                let same = |other: &MidTempo| {
+                    other.bar == change.bar && other.position.total_cmp(&change.position).is_eq()
+                };
+                !left.iter().any(same)
+            })
+            .collect();
+        let mut bars: Vec<usize> = lost.iter().map(|change| change.bar).collect();
+        bars.dedup();
+        let headers = bars.iter();
+        let headers =
+            headers.filter_map(|&bar| Some((bar, self.measure_headers.get(bar)?.clone())));
+        let headers = headers.collect();
+        let tables = first_voice_tables(self, &bars);
+        for change in &lost {
+            if let Some(header) = self.measure_headers.get_mut(change.bar) {
+                let tempo = i16::try_from(change.tempo).unwrap_or(i16::MAX);
+                let position = change.position.to_f32().unwrap_or(0.0);
+                header.mid_tempos.push((position, tempo, change.gradual));
+            }
+        }
+        place_mid_bar_tempos(self, &lost);
+        let now = first_voice_tables(self, &bars);
+        let changed = tables.into_iter().zip(now).filter(|(old, new)| old != new);
+        let tables = changed.map(|(old, _)| old).collect();
+        Some((track, MovedTempos { headers, tables }))
     }
 
     /// The tempo in force at the start of every bar.

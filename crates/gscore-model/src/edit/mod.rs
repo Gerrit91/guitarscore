@@ -186,6 +186,8 @@ enum ChangeKind {
     TrackRemoved {
         at: TrackIndex,
         track: Box<GpTrack>,
+        /// Where the tempo changes on its beats went.
+        tempos: gscore_gp::MovedTempos,
         /// The song's lyrics before, when the removal changed them (they were on the
         /// track and went with it, or on a later one and moved down).
         lyrics: Option<Box<gscore_gp::Lyrics>>,
@@ -566,11 +568,16 @@ impl Change {
             ChangeKind::SoundPointChanged { previous, .. } => previous.len().saturating_mul(
                 size_of::<gscore_gp::SoundSwitch>().saturating_add(size_of::<String>()),
             ),
-            ChangeKind::TrackRemoved { track, lyrics, .. } => {
-                track_size(track).saturating_add(lyrics.as_ref().map_or(0, |lyrics| {
+            ChangeKind::TrackRemoved {
+                track,
+                tempos,
+                lyrics,
+                ..
+            } => track_size(track)
+                .saturating_add(tempos.size())
+                .saturating_add(lyrics.as_ref().map_or(0, |lyrics| {
                     lyrics.lines.iter().map(|line| line.2.len()).sum()
-                }))
-            }
+                })),
             ChangeKind::TrackProgram {
                 previous,
                 previous_rse,
@@ -925,13 +932,19 @@ impl Song {
                 }
                 tracks::renumber(inner)
             }),
-            ChangeKind::TrackRemoved { at, track, lyrics } => self.edit_tracks(|inner| {
+            ChangeKind::TrackRemoved {
+                at,
+                track,
+                tempos,
+                lyrics,
+            } => self.edit_tracks(|inner| {
                 if at.get() > inner.tracks.len() {
                     return Err(ModelError::Invalid(format!(
                         "{at}: the song has {} track(s)",
                         inner.tracks.len()
                     )));
                 }
+                tempos.restore(inner);
                 inner.tracks.insert(at.get(), track.as_ref().clone());
                 if let Some(lyrics) = lyrics {
                     inner.lyrics = lyrics.as_ref().clone();

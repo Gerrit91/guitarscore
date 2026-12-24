@@ -50,7 +50,7 @@ mod tempo_points_tests;
 mod tg;
 mod track;
 
-pub use tempo_points::TempoPoint;
+pub use tempo_points::{MovedTempos, TempoPoint};
 pub use track::track_name_as_stored;
 
 pub(crate) use crate::model::*;

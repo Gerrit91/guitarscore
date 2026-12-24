@@ -8,12 +8,17 @@
 //!
 //! Moving bars leaves the sync points where they are: the recording's own order does not
 //! change, and points out of its order would make no time map.
+//!
+//! A linked recording's point inside a bar counts the beats of the first track. When another
+//! track becomes the first, the point goes to that track's beat at the same time.
 
 use gscore_gp::model::song::{MasterAutomation, MasterEffectInfo, SyncPoint};
 use serde_json::{Value, json};
 
 use super::{Change, ChangeKind};
-use crate::position::{MeasureIndex, TrackIndex};
+use crate::duration::Duration;
+use crate::error::ModelError;
+use crate::position::{BeatIndex, BeatPosition, MeasureIndex, StaffIndex, TrackIndex, VoiceIndex};
 use crate::song::Song;
 
 /// A bar inserted into the song or deleted from it.
@@ -86,6 +91,33 @@ impl Anchors {
         }
     }
 
+    /// Makes `edit`, which may change which track is the first, and keeps each point inside a
+    /// bar where it is heard.
+    pub(super) fn keep_beats(
+        song: &mut Song,
+        edit: impl FnOnce(&mut Song) -> Result<Change, ModelError>,
+    ) -> Result<Change, ModelError> {
+        let Some((state, onsets)) = beats_inside_bars(song) else {
+            return edit(song);
+        };
+        let before = Anchors {
+            media_state: song.media_state().map(str::to_owned),
+            sync_points: song.inner().sync_points.clone(),
+            master_effects: song.inner().gpif_master_effects.clone(),
+        };
+        let change = edit(song)?;
+        let Some(state) = on_first_track(song, state, &onsets) else {
+            return Ok(change);
+        };
+        let _ = song.replace_media_state(Some(state));
+        Ok(Change {
+            kind: ChangeKind::WithAnchors {
+                change: Box::new(change),
+                before: Box::new(before),
+            },
+        })
+    }
+
     /// Puts the anchors back.
     pub(super) fn restore(&self, song: &mut Song) {
         let _ = song.replace_media_state(self.media_state.clone());
@@ -154,6 +186,106 @@ fn first_bar_micros(song: &Song) -> i64 {
     #[allow(clippy::cast_possible_truncation)]
     let micros = micros.round() as i64;
     micros
+}
+
+/// The number `key` of a point; 0 when it has none.
+fn number(point: &Value, key: &str) -> usize {
+    let value = point.get(key).and_then(Value::as_u64).unwrap_or(0);
+    usize::try_from(value).unwrap_or(usize::MAX)
+}
+
+/// The beat of the first track a point names.
+fn beat_of_first_track(measure: usize, beat: usize) -> BeatPosition {
+    BeatPosition {
+        track: TrackIndex::new(0),
+        staff: StaffIndex::new(0),
+        measure: MeasureIndex::new(measure),
+        voice: VoiceIndex::new(0),
+        beat: BeatIndex::new(beat),
+    }
+}
+
+/// The app's media state, and for each of its points inside a bar when its beat starts in the
+/// bar (`None` for the others). `None` when no point lies inside a bar.
+fn beats_inside_bars(song: &Song) -> Option<(Value, Vec<Option<Duration>>)> {
+    let state: Value = serde_json::from_str(song.media_state()?).ok()?;
+    let onset = |point: &Value| {
+        let beat = Some(number(point, "beat")).filter(|&beat| beat > 0)?;
+        let at = beat_of_first_track(number(point, "measure"), beat);
+        song.beat_onset(at).ok().flatten()
+    };
+    let points = state.get("points")?.as_array()?;
+    let onsets: Vec<_> = points.iter().map(onset).collect();
+    onsets
+        .iter()
+        .any(Option::is_some)
+        .then_some((state, onsets))
+}
+
+/// `state` with each point that had an onset on the first track's beat there; `None` if
+/// nothing changes. Where no beat starts then, the point goes to the one sounding, and its
+/// time back to that beat's start at the written tempo.
+fn on_first_track(song: &Song, mut state: Value, onsets: &[Option<Duration>]) -> Option<String> {
+    let points = state.get_mut("points")?.as_array_mut()?;
+    let before = points.clone();
+    for (point, onset) in points.iter_mut().zip(onsets) {
+        let Some(onset) = *onset else { continue };
+        let measure = number(point, "measure");
+        let Some((beat, since)) = sounding_beat(song, measure, onset) else {
+            continue;
+        };
+        let time = point.get("media_micros").and_then(Value::as_i64);
+        if let (Some(time), Some(point)) = (time, point.as_object_mut()) {
+            let back = written_micros(song.tempo_at(MeasureIndex::new(measure)), since);
+            point.insert("beat".to_owned(), json!(beat));
+            point.insert("media_micros".to_owned(), json!(time.saturating_sub(back)));
+        }
+    }
+    if *points == before {
+        return None;
+    }
+    // Two points may have met on one beat: the first one stays.
+    let place = |point: &Value| ["measure", "beat", "occurrence"].map(|key| number(point, key));
+    let mut taken = std::collections::HashSet::new();
+    points.retain(|point| taken.insert(place(point)));
+    Some(state.to_string())
+}
+
+/// The first track's beat of voice 1 that sounds at `onset` in `measure`, and how long
+/// already. A bar without beats has its start.
+fn sounding_beat(song: &Song, measure: usize, onset: Duration) -> Option<(usize, Duration)> {
+    let first = beat_of_first_track(measure, 0);
+    let bar = song.track(first.track)?.measure(first.measure)?;
+    let beats = bar
+        .voice(first.voice)
+        .map_or(0, |voice| voice.beats().len());
+    let mut found = (0, onset);
+    for beat in 0..beats {
+        let at = beat_of_first_track(measure, beat);
+        let Some(start) = song.beat_onset(at).ok().flatten() else {
+            continue;
+        };
+        // A beat that starts later has no time since.
+        let Ok(since) = onset.checked_sub(start) else {
+            break;
+        };
+        // Grace notes start with their beat: the beat itself is the last of them.
+        found = (beat, since);
+    }
+    Some(found)
+}
+
+/// How long `length` lasts at `tempo` quarters a minute, in microseconds.
+fn written_micros(tempo: u32, length: Duration) -> i64 {
+    // A whole note is four quarters.
+    let whole = 240_000_000_u64
+        .checked_div(u64::from(tempo.max(1)))
+        .unwrap_or(0);
+    let micros = whole
+        .saturating_mul(length.numerator())
+        .checked_div(length.denominator())
+        .unwrap_or(0);
+    i64::try_from(micros).unwrap_or(i64::MAX)
 }
 
 /// The app's media state with its sync points moved along, or `None` if nothing changes
@@ -281,7 +413,7 @@ mod tests {
 
     use super::*;
     use crate::interop::from_gp;
-    use crate::test_support::{GUITAR_6, measure, song, track};
+    use crate::test_support::{GUITAR_6, beat, measure, song, track};
 
     fn volume(bar: i32, position: f32) -> MasterAutomation {
         MasterAutomation {
@@ -405,6 +537,124 @@ mod tests {
         // Bar 2 played twice: the bar after it follows the second pass, not the first.
         let repeated = [point(0, 0, 10), point(1, 0, 20), point(1, 1, 30)];
         assert_eq!(delete(&repeated, 1, 7), [(0, Some(10))]);
+    }
+
+    /// The points of the media state: bar, beat, time.
+    fn linked(song: &Song) -> Vec<(u64, u64, i64)> {
+        let state: Value = serde_json::from_str(song.media_state().unwrap()).unwrap();
+        let points = state["points"].as_array().unwrap().iter();
+        points
+            .map(|point| {
+                (
+                    point["measure"].as_u64().unwrap(),
+                    point["beat"].as_u64().unwrap(),
+                    point["media_micros"].as_i64().unwrap(),
+                )
+            })
+            .collect()
+    }
+
+    /// Points inside a bar count the first track's beats: with another track in front they
+    /// name the beat at the same time, so the recording stays in time.
+    #[test]
+    fn a_point_inside_a_bar_keeps_its_time_when_the_first_track_changes() {
+        let bars = |beats: Vec<gscore_gp::Beat>| vec![measure((4, 4), vec![beats])];
+        let notes = |value: u16| {
+            let count = usize::from(value);
+            (0..count)
+                .map(|_| beat(value, &[(1, 3)]))
+                .collect::<Vec<_>>()
+        };
+        let tracks = vec![
+            track("Quarters", GUITAR_6, bars(notes(4))),
+            track("Eighths", GUITAR_6, bars(notes(8))),
+            track("Whole", GUITAR_6, bars(notes(1))),
+        ];
+        let mut song = from_gp(song(tracks)).unwrap();
+        let _ = song.set_tempo(120).unwrap();
+        // The bar's start, beat 3 and beat 4: at 120, a quarter is half a second.
+        let state = r#"{"points":[{"measure":0,"beat":0,"media_micros":7000000},{"measure":0,"beat":2,"media_micros":8010000},{"measure":0,"beat":3,"media_micros":8520000}]}"#;
+        let _ = song.set_media_state(Some(state.to_owned())).unwrap();
+        let before = song.media_state().map(str::to_owned);
+        let first = TrackIndex::new(0);
+        let quarters = [(0, 0, 7_000_000), (0, 2, 8_010_000), (0, 3, 8_520_000)];
+        let eighths = [(0, 0, 7_000_000), (0, 4, 8_010_000), (0, 6, 8_520_000)];
+        type Edit = fn(&mut Song, TrackIndex) -> Result<Change, ModelError>;
+        type Case<'a> = (&'a str, Edit, &'a [(u64, u64, i64)]);
+        let edits: [Case<'_>; 5] = [
+            ("deleted", |song, first| song.delete_track(first), &eighths),
+            (
+                "moved away",
+                |song, first| song.move_track(first, TrackIndex::new(2)),
+                &eighths,
+            ),
+            // One note for the bar: both lie in it, and the bar's own point is there.
+            (
+                "a whole note in front",
+                |song, first| song.move_track(TrackIndex::new(2), first),
+                &quarters[..1],
+            ),
+            (
+                "another track deleted",
+                |song, _| song.delete_track(TrackIndex::new(1)),
+                &quarters,
+            ),
+            (
+                "a new track",
+                |song, first| song.insert_track(first),
+                &quarters[..1],
+            ),
+        ];
+        for (what, edit, expected) in edits {
+            let change = edit(&mut song, first).unwrap();
+            assert_eq!(linked(&song), expected, "{what}");
+            song.revert(&change).unwrap();
+            assert_eq!(song.media_state(), before.as_deref(), "undone: {what}");
+        }
+        // Without a point on the bar's start, the first one inside it moves there.
+        let state = r#"{"points":[{"measure":0,"beat":2,"media_micros":8010000}]}"#;
+        let _ = song.set_media_state(Some(state.to_owned())).unwrap();
+        let _ = song.move_track(TrackIndex::new(2), first).unwrap();
+        assert_eq!(linked(&song), [(0, 0, 7_010_000)]);
+    }
+
+    /// The song's tempo changes lie on some track's beats. Deleting that track leaves them in
+    /// the song, on another track's beat or in the bar, and undo puts everything back.
+    #[test]
+    fn a_deleted_tracks_tempo_changes_stay_and_undo_exactly() {
+        let bar = |value: u16| {
+            let beats = (0..value).map(|_| beat(value, &[(1, 3)])).collect();
+            measure((4, 4), vec![beats])
+        };
+        // Beside the quarters: eighths, with a beat there too, or a whole note without one.
+        for other in [8, 1] {
+            let tracks = vec![
+                track("Quarters", GUITAR_6, vec![bar(4), bar(4)]),
+                track("Other", GUITAR_6, vec![bar(other), bar(other)]),
+            ];
+            let mut song = from_gp(song(tracks)).unwrap();
+            let inner = song.inner_mut();
+            for (at, tempo) in [(2, 90), (3, 140)] {
+                let beat = &mut inner.tracks[0].measures[1].voices[0].beats[at];
+                let table = beat.effect.mix_table_change.get_or_insert_default();
+                table.tempo = Some(gscore_gp::MixTableItem {
+                    value: tempo,
+                    duration: 0,
+                    all_tracks: false,
+                });
+            }
+            inner.import_mix_tables();
+            let points = song.tempo_points();
+            assert_eq!(points.len(), 2, "{points:?}");
+            // Any track edit numbers the bars, which this song's are not yet.
+            let moved = song.move_track(TrackIndex::new(0), TrackIndex::new(1));
+            song.revert(&moved.unwrap()).unwrap();
+            let before = format!("{:?}", song.inner());
+            let change = song.delete_track(TrackIndex::new(0)).unwrap();
+            assert_eq!(song.tempo_points(), points, "beside 1/{other}");
+            song.revert(&change).unwrap();
+            assert_eq!(format!("{:?}", song.inner()), before, "undone: 1/{other}");
+        }
     }
 
     #[test]

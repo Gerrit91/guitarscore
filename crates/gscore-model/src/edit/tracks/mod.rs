@@ -11,6 +11,7 @@
 
 use gscore_gp::{MidiChannel, Song as GpSong};
 
+use super::anchors::Anchors;
 use super::{Change, ChangeKind, track_mut};
 use crate::error::ModelError;
 use crate::instrument::InstrumentSymbol;
@@ -52,12 +53,13 @@ impl Song {
     /// append. The new track copies the tuning and instrument of its neighbour and gets its
     /// own MIDI channel. Its measures are filled with rests.
     pub fn insert_track(&mut self, at: TrackIndex) -> Result<Change, ModelError> {
-        insert(self, at)
+        Anchors::keep_beats(self, |song| insert(song, at))
     }
 
-    /// Removes the track at `at`. The last remaining track cannot be removed.
+    /// Removes the track at `at`; the song's tempo changes stay, also those on its beats.
+    /// The last remaining track cannot be removed.
     pub fn delete_track(&mut self, at: TrackIndex) -> Result<Change, ModelError> {
-        delete(self, at)
+        Anchors::keep_beats(self, |song| delete(song, at))
     }
 
     /// Copies the track at `at` (notes, tuning, color and sound) and inserts the copy
@@ -68,7 +70,7 @@ impl Song {
 
     /// Moves the track at `from` to index `to` in the resulting order.
     pub fn move_track(&mut self, from: TrackIndex, to: TrackIndex) -> Result<Change, ModelError> {
-        move_to(self, from, to)
+        Anchors::keep_beats(self, |song| move_to(song, from, to))
     }
 
     /// Renames the track at `at`.
@@ -215,7 +217,9 @@ pub(super) fn delete(song: &mut Song, at: TrackIndex) -> Result<Change, ModelErr
                 "{at}: the song has {count} track(s)"
             )));
         }
-        let track = inner.tracks.remove(at.get());
+        let Some((track, tempos)) = inner.take_track(at.get()) else {
+            return Err(ModelError::Invalid(format!("{at}: no such track")));
+        };
         // Lyrics on the track go with it (as in Guitar Pro); on a later track they move
         // down with it.
         let before = inner.lyrics.clone();
@@ -229,6 +233,7 @@ pub(super) fn delete(song: &mut Song, at: TrackIndex) -> Result<Change, ModelErr
             kind: ChangeKind::TrackRemoved {
                 at,
                 track: Box::new(track),
+                tempos,
                 lyrics: changed.then(|| Box::new(before)),
             },
         })
