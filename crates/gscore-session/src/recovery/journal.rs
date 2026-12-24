@@ -12,6 +12,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use gscore_edit::Recorded;
 use gscore_io::{FileFormat, export_to_bytes};
 use gscore_model::Song;
+use gscore_sound_state::state::for_saving;
 
 use super::restore::Recovered;
 use super::{
@@ -562,7 +563,9 @@ impl Writer<'_> {
 /// Writes the snapshot song, then the file saying how many entries it includes and its
 /// checksum (so a snapshot from before a crash between the two renames is detected).
 fn write_snapshot(dir: &Path, song: &Song, entries: usize) -> Result<(), String> {
-    let bytes = export_to_bytes(song, FileFormat::Gp).map_err(|e| e.to_string())?;
+    // With its sounds, mixer and linked media, which lie beside Guitar Pro's data.
+    let (song, _) = for_saving(song.clone());
+    let bytes = export_to_bytes(&song, FileFormat::Gp).map_err(|e| e.to_string())?;
     write_atomic(dir, SNAPSHOT_SONG, &bytes).map_err(|e| e.to_string())?;
     let info = format!("entries={entries}\nchecksum={}\n", checksum(&bytes));
     write_atomic(dir, SNAPSHOT_INFO, info.as_bytes()).map_err(|e| e.to_string())

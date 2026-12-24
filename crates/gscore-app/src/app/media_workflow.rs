@@ -266,3 +266,150 @@ fn a_bar_deleted_during_a_sync_gets_no_marker() {
     let sync = desk.media(0).sync_points();
     assert!(gscore_play::MediaSync::new(song, &sequence, &sync).is_ok());
 }
+
+/// Where the recording is when each bar's first beat plays, in milliseconds.
+fn bar_times(desk: &Desk) -> Vec<u64> {
+    let song = desk.app.tabs[0].document.song();
+    let sequence = gscore_play::Sequence::new(song, None).unwrap();
+    let state = desk.media(0);
+    let sync = gscore_play::MediaSync::new(song, &sequence, &state.sync_points()).unwrap();
+    let bars = sequence.measures.iter();
+    bars.map(|bar| sync.media_micros_at(bar.start) / 1000)
+        .collect()
+}
+
+/// Bars inserted and deleted in a synced song: every other bar still plays where it was
+/// placed in the recording, and undo brings everything back.
+#[test]
+fn the_markers_stay_with_their_bars_when_bars_come_and_go() {
+    let mut desk = Desk::new("bars-edited");
+    let song = tune(5);
+    let recording = desk.dir.join("take.wav");
+    record(&song, &recording);
+    let placed: Vec<MediaPoint> = [0, 2_100_000, 4_300_000, 6_200_000, 8_500_000]
+        .into_iter()
+        .enumerate()
+        .map(|(bar, micros)| by_hand(bar, micros))
+        .collect();
+    desk.open("song.gp", &song, &recording, placed.clone());
+    desk.settle();
+    assert_eq!(bar_times(&desk), [0, 2_100, 4_300, 6_200, 8_500]);
+    let edit = |desk: &mut Desk, line: &str| {
+        let command = gscore_edit::parse_line(line).unwrap().unwrap();
+        desk.app.apply_command(command, false);
+        assert_eq!(desk.app.notice, None, "{line}");
+        desk.settle();
+        assert_eq!(desk.app.notice, None, "{line}");
+    };
+    for (line, expected) in [
+        // The new bar shares the time of the one before it.
+        (
+            "insert_measure measure=3",
+            vec![0, 2_100, 3_200, 4_300, 6_200, 8_500],
+        ),
+        ("delete_measure measure=2", vec![0, 4_300, 6_200, 8_500]),
+        ("delete_measure measure=1", vec![2_100, 4_300, 6_200, 8_500]),
+        // In front the piece starts before the recording, by the bar's written two seconds.
+        (
+            "insert_measure measure=1",
+            vec![0, 2_000, 4_100, 6_300, 8_200, 10_500],
+        ),
+    ] {
+        edit(&mut desk, line);
+        assert_eq!(bar_times(&desk), expected, "{line}");
+        let _ = desk.app.tabs[0].document.editor_mut().undo().unwrap();
+        assert_eq!(desk.media(0).points, placed, "undone: {line}");
+    }
+}
+
+/// A marker on a repeat's second pass has no place once the repeat is gone: the others
+/// still lead the score, and the marker is back with the repeat.
+#[test]
+fn a_marker_without_a_place_does_not_undo_the_sync() {
+    let mut desk = Desk::new("repeat-removed");
+    let mut song = tune(3);
+    let bar = MeasureIndex::new(1);
+    let _ = Command::SetRepeat {
+        measure: bar,
+        repeat: gscore_model::Repeat {
+            start: true,
+            end_repeats: Some(1),
+            ..gscore_model::Repeat::default()
+        },
+    }
+    .apply(&mut song)
+    .unwrap();
+    let recording = desk.dir.join("take.wav");
+    record(&song, &recording);
+    let second = MediaPoint {
+        occurrence: 1,
+        ..by_hand(1, 4_400_000)
+    };
+    let placed = vec![
+        by_hand(0, 0),
+        by_hand(1, 2_100_000),
+        second,
+        by_hand(2, 6_600_000),
+    ];
+    desk.open("song.gp", &song, &recording, placed);
+    desk.settle();
+    assert_eq!(bar_times(&desk), [0, 2_100, 4_400, 6_600]);
+    let command = gscore_edit::parse_line("set_repeat measure=2 start=false end=0 endings=0");
+    desk.app.apply_command(command.unwrap().unwrap(), false);
+    desk.settle();
+    assert_eq!(bar_times(&desk), [0, 2_100, 6_600]);
+    let _ = desk.app.tabs[0].document.editor_mut().undo().unwrap();
+    assert_eq!(bar_times(&desk), [0, 2_100, 4_400, 6_600]);
+}
+
+/// A song with a linked recording, a sound of its own and a mixer setting is edited and
+/// lost in a crash: it comes back with all of them, moved along with its bars.
+#[test]
+fn a_song_restored_after_a_crash_still_has_its_recording_and_sounds() {
+    let mut desk = Desk::new("crashed");
+    let song = tune(5);
+    let recording = desk.dir.join("take.wav");
+    record(&song, &recording);
+    let placed = (0..5).map(|bar| by_hand(bar, 2_000_000 * i64::try_from(bar).unwrap()));
+    desk.open("song.gp", &song, &recording, placed.collect());
+    desk.settle();
+    let sound = r#"{"transpose":0,"performer":"Second guitar"}"#;
+    let _ = desk.app.tabs[0]
+        .document
+        .editor_mut()
+        .execute_command(Command::SetTrackSound {
+            track: TrackIndex::new(0),
+            state: Some(sound.to_owned()),
+        })
+        .unwrap();
+    let path = desk.dir.join("song.gp");
+    assert!(desk.app.save_close.begin(desk.app.tabs[0].id, None));
+    desk.app.start_save(path.clone(), false, &desk.ctx);
+    desk.settle();
+    desk.app.tabs.clear();
+
+    let recovery = desk.dir.join("recovery");
+    desk.app.recovery_dir = Some(recovery.clone());
+    desk.app.open(path, &desk.ctx);
+    desk.settle();
+    let edit = gscore_edit::parse_line("insert_measure measure=3").unwrap();
+    desk.app.apply_command(edit.unwrap(), false);
+    desk.settle();
+    let document = &mut desk.app.tabs[0].document;
+    assert!(document.record_changes().is_none());
+    let left = document.song().clone();
+    let sound = |song: &Song| {
+        let track = song.track(TrackIndex::new(0)).unwrap();
+        track.sound_state().map(str::to_owned)
+    };
+    assert!(sound(&left).is_some());
+    desk.app.tabs.clear();
+
+    let session = gscore_session::find_sessions(&recovery).remove(0);
+    desk.app.start_recovery(session, &desk.ctx);
+    desk.settle();
+    let back = desk.app.tabs[0].document.song();
+    assert_eq!(back.media_state(), left.media_state());
+    assert_eq!(sound(back), sound(&left));
+    assert!(back.notes().eq(left.notes()));
+}

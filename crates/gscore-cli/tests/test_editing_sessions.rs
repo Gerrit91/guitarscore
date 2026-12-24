@@ -190,6 +190,9 @@ fn fault(song: &Song, lines: &[String], fonts: &Fonts) -> Option<String> {
     if let Some(difference) = differences(edited, &opened).first() {
         return Some(format!("saved differently: {}", difference.readable()));
     }
+    if edited.media_state() != opened.media_state() {
+        return Some("the linked recording is saved differently".to_owned());
+    }
     let played = |song: &Song| Sequence::new(song, None).ok();
     if played(edited) != played(&opened) {
         return Some("plays differently after a save".to_owned());
@@ -203,6 +206,9 @@ fn fault(song: &Song, lines: &[String], fonts: &Fonts) -> Option<String> {
     let undone = editor.song();
     if let Some(difference) = differences(song, undone).first() {
         return Some(format!("undone differently: {}", difference.readable()));
+    }
+    if undone.media_state() != song.media_state() {
+        return Some("the linked recording is undone differently".to_owned());
     }
     if played(undone) != played(song) {
         return Some("plays differently when undone".to_owned());
@@ -231,7 +237,11 @@ fn shortened(song: &Song, mut lines: Vec<String>, fonts: &Fonts) -> Vec<String> 
     }
 }
 
-/// The test songs a session starts from, by name.
+/// A linked recording with a sync point on every other bar.
+const MEDIA: &str = r#"{"enabled":true,"points":[{"measure":0,"beat":0,"media_micros":0},
+    {"measure":2,"beat":0,"media_micros":4000000},{"measure":4,"beat":0,"media_micros":8000000}]}"#;
+
+/// The test songs a session starts from, by name, each linked to a recording.
 fn songs() -> Vec<(String, Song)> {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/basic");
     let mut paths: Vec<_> = std::fs::read_dir(dir)
@@ -248,7 +258,9 @@ fn songs() -> Vec<(String, Song)> {
         .iter()
         .map(|path| {
             let name = path.file_name().unwrap().to_string_lossy().into_owned();
-            (name, gscore_session::open(path).unwrap().song)
+            let mut song = gscore_session::open(path).unwrap().song;
+            let _ = song.set_media_state(Some(MEDIA.to_owned())).unwrap();
+            (name, song)
         })
         .collect()
 }
@@ -400,7 +412,9 @@ fn a_long_session_is_drawn_saved_and_undone_exactly() {
 fn lost_in_a_crash(root: &Path, bytes: &[u8], seed: u64) -> Option<String> {
     let _ = std::fs::remove_dir_all(root);
     std::fs::create_dir_all(root).unwrap();
-    let song = gscore_io::import_guitar_pro_from_bytes(bytes).unwrap().song;
+    let opened = gscore_session::open_bytes(Path::new("a.gp"), bytes.to_vec()).unwrap();
+    let song = for_editing(opened.0.song);
+    assert!(song.media_state().is_some());
     let mut rng = Rng(seed);
     let mut journal = Journal::start(root, None, bytes).unwrap();
     let mut editor = TabEditor::new(song, TrackIndex::new(0));
@@ -443,6 +457,11 @@ fn lost_in_a_crash(root: &Path, bytes: &[u8], seed: u64) -> Option<String> {
     let mut steps = 0;
     loop {
         let changed = differences(editor.song(), back.song());
+        if editor.song().media_state() != back.song().media_state() {
+            return Some(format!(
+                "{steps} undone: another linked recording\n  {session}"
+            ));
+        }
         if !changed.is_empty() || editor.undo_depth() != back.undo_depth() {
             return Some(format!(
                 "{steps} undone: {:?}\n  {session}",
@@ -463,6 +482,11 @@ fn lost_in_a_crash(root: &Path, bytes: &[u8], seed: u64) -> Option<String> {
         Err(error) => return Some(format!("no snapshot: {error}\n  {session}")),
     };
     let changed = differences(&left, recovered.editor.song());
+    if left.media_state() != recovered.editor.song().media_state() {
+        return Some(format!(
+            "the snapshot: another linked recording\n  {session}"
+        ));
+    }
     (recovered.lost > 0 || !changed.is_empty()).then(|| {
         let lost = recovered.lost;
         format!(
@@ -478,6 +502,7 @@ fn nothing_of_a_long_session_is_lost_in_a_crash() {
     let seeds: u64 = std::env::var("SEEDS").map_or(2, |seeds| seeds.parse().unwrap());
     let mut faults = Vec::new();
     for (name, song) in songs() {
+        let (song, _) = for_saving(song);
         let (bytes, _) = gscore_session::export_bytes(&song, FileFormat::Gp).unwrap();
         for seed in 100..100 + seeds {
             if let Some(what) = lost_in_a_crash(&root, &bytes, seed) {

@@ -448,7 +448,7 @@ mod tests {
         let payload = gscore_io::share_bytes(&shared).expect("shared");
         let read = gscore_io::import_shared_bytes(&payload).expect("read").song;
         let opened =
-            super::super::files::as_written(super::super::files::with_link_sync_points(read));
+            super::super::files::with_song_state(super::super::files::with_link_sync_points(read));
         let state = MediaState::of_song(&opened).expect("a media state");
         assert_rebuilt(&state.points, &points);
         // The Guitar Pro 8 sync points are made from every point.

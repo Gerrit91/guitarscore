@@ -12396,3 +12396,14 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
 - Fixed: Save after a restore replaced a file that another program had written since the crash
   without the "changed on disk" question. The journal's `meta` has the file's checksum now; a
   folder of an older version without it compares with the file as it was opened.
+- Fixed: a restored song had none of the sounds, mixer settings and linked media saved in its
+  file. `gscore-session` depends on `gscore-sound-state` for it.
+- The random sessions run on songs with a linked recording now, and compare it.
+
+## 2026-12-24 — Sync points follow their bars (M31)
+
+- Inserting and deleting a bar moves the sync points of the linked recording, a GP8 file's own
+  and the master effects' automation points (`edit/anchors.rs`); `gscore-model` reads the
+  points in the media state for it (`serde_json`).
+- Decided: moved bars leave the markers at their times, because the recording's order does not
+  change. A marker without a place is left out of the time map instead of ending the sync.

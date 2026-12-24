@@ -58,6 +58,7 @@ mod media_workflow;
 mod save_close;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod sound_workflow;
+pub(crate) use files::with_song_state;
 pub(crate) use media::Heard;
 pub(crate) use media::MediaState;
 #[cfg(not(target_arch = "wasm32"))]

@@ -6,7 +6,8 @@ use std::time::{Duration, SystemTime};
 
 use gscore_edit::{Recorded, TabEditor};
 use gscore_io::{FileFormat, detect_format, import_guitar_pro_from_bytes};
-use gscore_model::TrackIndex;
+use gscore_model::{Song, TrackIndex};
+use gscore_sound_state::state::for_editing;
 
 use super::{
     BASE, JOURNAL, LOCK, META, PLACE, PLACE_MAX, SAVED, SNAPSHOT_INFO, SNAPSHOT_SONG, checksum,
@@ -132,6 +133,15 @@ pub fn find_sessions(root: &Path) -> Vec<FoundSession> {
 /// Restores the document of `session`: the journal replayed on the file as it was
 /// opened, or, if that fails, on the last snapshot. Whichever recovers more is used.
 pub fn recover(session: &FoundSession) -> Result<Recovered, String> {
+    recover_with(session, for_editing)
+}
+
+/// As [`recover`], for an app that prepares a song it opened with `prepare` before it can
+/// be edited: the edits are replayed on the same song they were made on.
+pub fn recover_with(
+    session: &FoundSession,
+    prepare: impl Fn(Song) -> Song,
+) -> Result<Recovered, String> {
     let dir = &session.dir;
     let _lock = lock(dir)
         .ok_or_else(|| format!("{} is in use by another GuitarScore window", dir.display()))?;
@@ -150,7 +160,7 @@ pub fn recover(session: &FoundSession) -> Result<Recovered, String> {
     let commands: Vec<&String> = entries.iter().filter(|e| e.as_str() != SAVED).collect();
     let damaged_count = usize::from(damaged);
 
-    let from_base = replay(&base, &commands);
+    let from_base = replay(&base, &prepare, &commands);
     let from_snapshot = read_snapshot(dir).map(|(bytes, covered)| {
         // Entries before the snapshot are in it; count only the commands after.
         let skip = entries
@@ -159,7 +169,7 @@ pub fn recover(session: &FoundSession) -> Result<Recovered, String> {
             .filter(|e| e.as_str() != SAVED)
             .count();
         let rest: Vec<&String> = commands.iter().skip(skip).copied().collect();
-        (replay(&bytes, &rest), bytes, skip)
+        (replay(&bytes, &prepare, &rest), bytes, skip)
     });
 
     let total = commands.len();
@@ -330,11 +340,15 @@ fn read_snapshot(dir: &Path) -> Option<(Vec<u8>, usize)> {
 
 /// An editor for the song in `bytes` with `commands` replayed, and how many replayed. A
 /// command that does not parse or apply ends the replay (later ones depend on it).
-fn replay(bytes: &[u8], commands: &[&String]) -> Result<(TabEditor, usize), String> {
+fn replay(
+    bytes: &[u8],
+    prepare: impl Fn(Song) -> Song,
+    commands: &[&String],
+) -> Result<(TabEditor, usize), String> {
     let song = import_guitar_pro_from_bytes(bytes)
         .map_err(|e| format!("cannot read the recovery base: {e}"))?
         .song;
-    let mut editor = TabEditor::new(song, TrackIndex::new(0));
+    let mut editor = TabEditor::new(prepare(song), TrackIndex::new(0));
     let mut replayed = 0_usize;
     for line in commands {
         let Ok(Some(entry)) = Recorded::parse(line) else {

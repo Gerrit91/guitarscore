@@ -353,6 +353,7 @@ drawn or rendered.
 | Lose a long mixed session in a crash, with and without the original's copy | edit, session, io | `gscore-cli/tests/test_editing_sessions.rs` (`nothing_of_a_long_session_is_lost_in_a_crash`) |
 | Several songs open in a crash; one file in two crashes | session, app | `gscore-app/src/app/files/tests.rs` (`every_song_open_in_a_crash_comes_back_in_its_own_tab`, `two_crashes_of_one_file_are_both_kept_when_restored`) |
 | Crash, another program saves the file, restore, save; close with several changed songs | session, app, io | `gscore-app/src/app/files/tests.rs` (`a_restored_song_asks_before_it_overwrites_a_newer_file`, `closing_with_several_changed_songs_does_what_was_answered_for_each`) |
+| Insert and delete bars, remove a repeat, crash, in a song with a linked recording | edit, model, play, session, app | `gscore-app/src/app/media_workflow.rs` (`the_markers_stay_with_their_bars_when_bars_come_and_go`, `a_marker_without_a_place_does_not_undo_the_sync`, `a_song_restored_after_a_crash_still_has_its_recording_and_sounds`) |
 | Link a recording, sync, save, open | app, audio, play, edit, session | `a_sync_finds_the_bars_and_they_survive_saving_and_opening` |
 | Go on working while a sync or a decode runs | app, audio, play, edit | the other four in `app/media_workflow.rs` |
 
@@ -489,6 +490,17 @@ Found by playing the way a person practises (`gscore-cli/tests/test_playback_ses
 48. **A restored song overwrote a file another program had saved since the crash**, unasked.
     The recovery folder keeps the file's checksum as last read or saved here
     (`Recovered::file_changed`), so Save asks, as it does in a session without a crash.
+49. **A song restored after a crash had lost the sounds, mixer settings and linked recording
+    its file came with**, and the next save lost them for good. Only what was changed in the
+    crashed session came back. The edits are replayed on the song as the app opens it now
+    (`recover_with`), and a snapshot carries GuitarScore's own settings.
+50. **Sync points did not follow their bars**: a bar inserted or deleted put every later
+    marker on the wrong bar. They, a GP8 file's own points and the master volume's changes
+    move along now, in the edit itself, so undo and crash recovery bring them back
+    (`gscore-model/src/edit/anchors.rs`). A bar in front of the first gets a marker one
+    written bar earlier. Moving bars leaves the markers at their times.
+51. **One marker without a place switched the whole sync off** (a repeat's second pass once
+    the repeat is gone, a deleted beat). It alone is left out now.
 
 Checked too, without a finding: every value of the browser's sound messages comes back in
 its own place (`every_value_comes_back_in_its_own_place`), and a share link carries the

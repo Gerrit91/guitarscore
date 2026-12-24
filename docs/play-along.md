@@ -187,6 +187,10 @@ or moved by key is placed by hand. Sync Automatically keeps those and corrects o
 each of them. Steady tempo (a band that played to a click) spaces the bars between placed
 ones by the written tempo.
 
+**Editing bars.** Inserting or deleting a bar keeps every other marker on its bar; a new first
+bar gets a marker of its own, one written bar before the old one. Moved bars leave the markers
+at their times. A marker whose beat or repeat pass is gone is ignored until it is back.
+
 **Adding and moving points.** Add sync point (the single-marker icon) works in both modes and
 opens a small dialogue: the bar (the cursor's bar, editable), an optional beat, and the time
 (the playhead; the audio cursor in Sync mode, with a button for it), with a summary and a

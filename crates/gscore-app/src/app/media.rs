@@ -1236,7 +1236,7 @@ mod tests {
     pub(super) fn through_a_link(song: &Song) -> Song {
         let payload = gscore_io::share_bytes(song).expect("shared");
         let read = gscore_io::import_shared_bytes(&payload).expect("read").song;
-        super::super::files::as_written(read)
+        super::super::files::with_song_state(read)
     }
 
     /// A short song with no media, for the tests that share a state.

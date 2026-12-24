@@ -10,6 +10,7 @@
 //! the edit. The change is opaque: its data stays behind the model boundary, and
 //! `gscore-edit` only has to keep it in its undo history.
 
+mod anchors;
 mod beat_flags;
 mod beats;
 mod chord;
@@ -46,6 +47,7 @@ use crate::duration::NoteValue;
 use crate::error::ModelError;
 use crate::position::{BeatPosition, Fret, MeasureIndex, StringNumber, TrackIndex};
 use crate::song::Song;
+use anchors::{Anchors, BarEdit};
 use tracks::MixFlag;
 
 /// An applied edit, kept so it can be undone with [`Song::revert`].
@@ -161,6 +163,11 @@ enum ChangeKind {
     MeasureInserted {
         at: MeasureIndex,
         score_layout: Option<String>,
+    },
+    /// `change` moved what names bars by their number too; `before` has it as it was.
+    WithAnchors {
+        change: Box<Change>,
+        before: Box<Anchors>,
     },
     /// Measures were removed at `at`, one from every staff of every track (in that order),
     /// plus the measure header.
@@ -507,6 +514,9 @@ impl Change {
             | ChangeKind::TrackVisible { .. } => 0,
             ChangeKind::BeatInserted { retained, .. } => *retained,
             ChangeKind::BeatRemoved { beat, .. } => beat_size(beat),
+            ChangeKind::WithAnchors { change, before } => {
+                change.size_estimate().saturating_add(before.size())
+            }
             ChangeKind::MeasureInserted { score_layout, .. }
             | ChangeKind::MeasuresMoved { score_layout, .. } => {
                 score_layout.as_ref().map_or(0, String::len)
@@ -781,14 +791,16 @@ impl Song {
     /// measure header. `at` may be one past the last measure to append. The new measure
     /// inherits the time and key signature in effect there.
     pub fn insert_measure(&mut self, at: MeasureIndex) -> Result<Change, ModelError> {
-        measures::insert(self, at)
+        let change = measures::insert(self, at)?;
+        Ok(Anchors::follow(self, BarEdit::Inserted(at), change))
     }
 
     /// Removes the measure at `at` from every track, plus its measure header. The last
     /// remaining measure cannot be removed: a song without measures is not useful, and
     /// Guitar Pro stores no such score.
     pub fn delete_measure(&mut self, at: MeasureIndex) -> Result<Change, ModelError> {
-        measures::delete(self, at)
+        let change = measures::delete(self, at)?;
+        Ok(Anchors::follow(self, BarEdit::Deleted(at), change))
     }
 
     /// Moves the `count` measures starting at `from` so they start at `to` in the resulting
@@ -864,6 +876,11 @@ impl Song {
                 voice.beats.insert(index, beat.as_ref().clone());
                 Ok(())
             }),
+            ChangeKind::WithAnchors { change, before } => {
+                self.revert(change)?;
+                before.restore(self);
+                Ok(())
+            }
             ChangeKind::MeasureInserted { at, score_layout } => self.edit_structure(|inner| {
                 let done = measures::remove(inner, *at)?;
                 inner.score_systems_layout.clone_from(score_layout);

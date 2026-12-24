@@ -32,7 +32,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 pub use journal::{Journal, RecoveryOptions};
-pub use restore::{FoundSession, Recovered, discard, find_sessions, recover};
+pub use restore::{FoundSession, Recovered, discard, find_sessions, recover, recover_with};
 
 /// A snapshot is written after this many journal entries ...
 pub const SNAPSHOT_EVERY: usize = 200;

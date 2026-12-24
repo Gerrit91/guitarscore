@@ -1171,43 +1171,47 @@ impl Tasks {
         ctx: &egui::Context,
     ) -> Result<(), String> {
         self.spawn("recovery", ctx, move || {
-            let result = gscore_session::recover(&session).map(|mut recovered| {
-                // Before the comparison: a change meanwhile counts as a change too.
-                #[cfg(not(target_arch = "wasm32"))]
-                let disk = recovered.source.as_deref().and_then(DiskStamp::at);
-                #[cfg(target_arch = "wasm32")]
-                let disk = None;
-                let file_changed = recovered.file_changed();
-                // The replayed edits start the new journal, so a second crash loses
-                // nothing either; only then does the old folder go.
-                let journal = Journal::start_recovered(&recovery, &recovered, options)
-                    .map(|mut journal| {
-                        let applied = recovered.editor.take_applied();
-                        journal.record(&applied, recovered.editor.song());
-                        (journal, applied.len())
-                    })
-                    .and_then(|(journal, count)| {
-                        // Wait (on this background thread) until the new journal has every
-                        // edit on disk before the old copy goes.
-                        let started = crate::Instant::now();
-                        while journal.written() < count && journal.error().is_none() {
-                            if started.elapsed() > std::time::Duration::from_secs(10) {
-                                return Err("the new recovery journal is not written".to_owned());
+            let result = gscore_session::recover_with(&session, crate::app::with_song_state).map(
+                |mut recovered| {
+                    // Before the comparison: a change meanwhile counts as a change too.
+                    #[cfg(not(target_arch = "wasm32"))]
+                    let disk = recovered.source.as_deref().and_then(DiskStamp::at);
+                    #[cfg(target_arch = "wasm32")]
+                    let disk = None;
+                    let file_changed = recovered.file_changed();
+                    // The replayed edits start the new journal, so a second crash loses
+                    // nothing either; only then does the old folder go.
+                    let journal = Journal::start_recovered(&recovery, &recovered, options)
+                        .map(|mut journal| {
+                            let applied = recovered.editor.take_applied();
+                            journal.record(&applied, recovered.editor.song());
+                            (journal, applied.len())
+                        })
+                        .and_then(|(journal, count)| {
+                            // Wait (on this background thread) until the new journal has every
+                            // edit on disk before the old copy goes.
+                            let started = crate::Instant::now();
+                            while journal.written() < count && journal.error().is_none() {
+                                if started.elapsed() > std::time::Duration::from_secs(10) {
+                                    return Err(
+                                        "the new recovery journal is not written".to_owned()
+                                    );
+                                }
+                                std::thread::sleep(std::time::Duration::from_millis(5));
                             }
-                            std::thread::sleep(std::time::Duration::from_millis(5));
-                        }
-                        journal.error().map_or(Ok(journal), Err)
-                    });
-                if journal.is_ok() {
-                    let _ = gscore_session::discard(&session);
-                }
-                Box::new(RecoveredDocument {
-                    recovered,
-                    journal,
-                    disk,
-                    file_changed,
-                })
-            });
+                            journal.error().map_or(Ok(journal), Err)
+                        });
+                    if journal.is_ok() {
+                        let _ = gscore_session::discard(&session);
+                    }
+                    Box::new(RecoveredDocument {
+                        recovered,
+                        journal,
+                        disk,
+                        file_changed,
+                    })
+                },
+            );
             Event::Recovered {
                 session: Box::new(session),
                 result,

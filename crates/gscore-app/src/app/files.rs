@@ -98,12 +98,7 @@ pub(super) fn with_link_sync_points(mut song: gscore_model::Song) -> gscore_mode
 /// free-text notes ("Notices", which Guitar Pro keeps): it is taken out and put onto the
 /// tracks before the document exists, so every edit (and its undo) carries it from the
 /// start.
-pub(super) fn with_song_state(song: gscore_model::Song) -> gscore_model::Song {
-    as_written(song)
-}
-
-/// The song with the app's state the file carries applied, as the file has it.
-pub(super) fn as_written(mut song: gscore_model::Song) -> gscore_model::Song {
+pub(crate) fn with_song_state(mut song: gscore_model::Song) -> gscore_model::Song {
     let (notes, state) = super::song_state::split(song.notes().map(str::to_owned));
     if state.is_some() {
         song = song.with_notes(notes);

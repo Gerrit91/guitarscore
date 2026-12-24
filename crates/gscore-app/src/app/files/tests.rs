@@ -667,9 +667,9 @@ fn a_video_link_is_kept_when_it_is_opened() {
     };
     let video =
         r#"{"video":{"video":"aB3_dE5-gH7"},"points":[{"measure":0,"media_micros":500000}]}"#;
-    assert!(as_written(song(video)).media_state().is_some());
+    assert!(with_song_state(song(video)).media_state().is_some());
     let recording = r#"{"source":{"kind":"local","path":"/x/take.wav","name":"take.wav"}}"#;
-    assert!(as_written(song(recording)).media_state().is_some());
+    assert!(with_song_state(song(recording)).media_state().is_some());
 }
 
 #[test]
@@ -706,7 +706,7 @@ fn a_recording_path_and_video_link_survive_a_save_and_open() {
     let song = app.song_with_state(tab);
     let bytes = gscore_io::export_to_bytes(&song, gscore_io::FileFormat::Gp).expect("save");
     let imported = gscore_io::import_guitar_pro_from_bytes(&bytes).expect("open");
-    let opened = as_written(imported.song);
+    let opened = with_song_state(imported.song);
     assert_eq!(MediaState::of_song(&opened), Some(state));
 }
 
@@ -768,7 +768,7 @@ fn a_share_link_brings_the_sync_points_also_as_gp8_automations() {
     // The video and offset come in the notes, without the recording.
     let read = opened;
     // A shared song opens through the notes state, as Open does.
-    let opened = as_written(read.clone());
+    let opened = with_song_state(read.clone());
     let media = MediaState::of_song(&opened).expect("media");
     assert_eq!(media.source, None);
     assert_eq!(media.videos, state.videos);

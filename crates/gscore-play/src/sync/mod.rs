@@ -69,7 +69,9 @@ pub struct MediaSync {
 }
 
 impl MediaSync {
-    /// Resolves user `points` against the played passes of their measures in `sequence`.
+    /// Resolves user `points` against the played passes of their measures in `sequence`. A
+    /// point without a place there (its beat was deleted, or the repeat it was on) is left
+    /// out; only when none has one is that an error.
     pub fn new(song: &Song, sequence: &Sequence, points: &[SyncPoint]) -> Result<Self, SyncError> {
         if points.is_empty() {
             return Err(SyncError::new("place at least one sync point"));
@@ -80,13 +82,20 @@ impl MediaSync {
             )));
         }
         let mut anchors = Vec::with_capacity(points.len());
+        let mut unplaced = None;
         for point in points {
-            anchors.push(TickAnchor {
-                tick: resolve_point(song, sequence, point)?,
-                media_micros: point.media_micros,
-            });
+            match resolve_point(song, sequence, point) {
+                Ok(tick) => anchors.push(TickAnchor {
+                    tick,
+                    media_micros: point.media_micros,
+                }),
+                Err(error) => unplaced = Some(error),
+            }
         }
-        Self::from_ticks(sequence, &anchors)
+        match unplaced {
+            Some(error) if anchors.is_empty() => Err(error),
+            _ => Self::from_ticks(sequence, &anchors),
+        }
     }
 
     /// Converts GP8's bar-fraction/frame-offset anchors. GP8 frame offsets and
