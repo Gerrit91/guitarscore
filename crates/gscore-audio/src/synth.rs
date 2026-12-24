@@ -26,6 +26,7 @@ use rustysynth::{SoundFont, Synthesizer, SynthesizerSettings};
 use crate::chains::ChainKnobs;
 use crate::click::ClickVoice;
 use crate::guitars::Guitars;
+use crate::hardware_loop::LoopOutput;
 use crate::instruments::{Instruments, Player};
 use crate::limiter::Limiter;
 use crate::mixer::{CHANNELS as MIXER_CHANNELS, Mixer};
@@ -170,6 +171,8 @@ pub struct SynthEngine {
     mixer: Mixer,
     /// Keeps the finished mix below full scale (instead of the device clipping it).
     limiter: Limiter,
+    /// The end of a hardware loop this engine's output stream feeds (M32).
+    loop_outputs: Vec<LoopOutput>,
     /// The sequence the synthesizer's drum channels were set for (by address).
     drums_for: usize,
     /// One block of samples per side, rendered before interleaving.
@@ -215,6 +218,7 @@ impl SynthEngine {
             tracks_silent: false,
             mixer: Mixer::new(sample_rate),
             limiter: Limiter::new(sample_rate),
+            loop_outputs: Vec::new(),
             drums_for: 0,
             left: [0.0; BLOCK],
             right: [0.0; BLOCK],
@@ -315,8 +319,8 @@ impl SynthEngine {
     }
 
     /// Renders into an interleaved buffer of `channels` per frame: left and right go to the
-    /// first two channels (mono gets their mix, further channels silence). Samples are
-    /// clipped to -1..1 and converted with `convert`.
+    /// first two channels (mono gets their mix), a hardware loop's send to its own, silence
+    /// to the rest. Samples are clipped to -1..1 and converted with `convert`.
     pub fn render_interleaved<T>(
         &mut self,
         output: &mut [T],
@@ -327,6 +331,9 @@ impl SynthEngine {
         for frames in output.chunks_mut(BLOCK.saturating_mul(channels)) {
             let count = frames.len() / channels;
             self.render_block(count);
+            for output in &mut self.loop_outputs {
+                output.take(count);
+            }
             for (index, frame) in frames.chunks_mut(channels).enumerate() {
                 let l = self
                     .left
@@ -345,14 +352,23 @@ impl SynthEngine {
                     [first, second, rest @ ..] => {
                         *first = convert(l);
                         *second = convert(r);
-                        for sample in rest {
-                            *sample = convert(0.0);
+                        for (channel, sample) in (3..).zip(rest) {
+                            let sent = self.loop_outputs.iter();
+                            let sent: f32 = sent.map(|o| o.sample(index, channel)).sum();
+                            *sample = convert(sent.clamp(-1.0, 1.0));
                         }
                     }
                     [] => {}
                 }
             }
         }
+    }
+
+    /// Feeds the hardware loops `outputs` from now on: only [`Self::render_interleaved`] has
+    /// the channels for them. Returns those they replace, to be freed elsewhere when this
+    /// runs in an audio callback.
+    pub fn set_loop_outputs(&mut self, outputs: Vec<LoopOutput>) -> Vec<LoopOutput> {
+        std::mem::replace(&mut self.loop_outputs, outputs)
     }
 
     /// Makes the modelled strings of `kind` sound as `model` (heard at once).

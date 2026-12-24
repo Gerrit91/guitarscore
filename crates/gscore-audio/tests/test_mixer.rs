@@ -533,6 +533,59 @@ fn the_input_trim_sets_how_hard_the_chain_is_fed() {
 }
 
 #[test]
+fn a_whole_kits_send_block_feeds_a_bus_from_its_place_in_the_chain() {
+    // The Send sits before a drive that is turned down: the reverb hears the kit as it
+    // reaches the block, whatever comes after it.
+    let mut song = testing::song_with_notes_on_tracks(1, &[]).expect("a silent song");
+    let _ = song
+        .set_track_drums(TrackIndex::new(0), true)
+        .expect("a drum track");
+    let sequence = Sequence::new(&song, None).unwrap();
+    let channel = sequence.tracks[0].channel;
+    let mut spec = ChainSpec::default();
+    spec.blocks[0] = Some(BlockKind::Sends);
+    spec.blocks[1] = Some(BlockKind::Drive);
+    let tail = |level: Option<u8>, after_db: f32| {
+        let mut settings = [BlockSettings::default(); BLOCKS];
+        settings[0].sends[0] = level;
+        settings[1].drive.level_db = after_db;
+        let bytes = gscore_audio::testing::sine_drum_soundfont("Test Drums");
+        let bank = SoundBank::read(&mut bytes.as_slice()).unwrap();
+        let mut engine = SynthEngine::new(&bank, RATE).unwrap();
+        engine.load(Arc::new(sequence.clone()));
+        engine.play();
+        let mut wet = [BlockSettings::default(); BLOCKS];
+        wet[0].reverb.mix = 1.0;
+        let mut reverb = ChainSpec::default();
+        reverb.blocks[0] = Some(BlockKind::Reverb);
+        let _ = engine.set_reverb_bus(Some(Box::new(reverb.prepare(RATE).instance(&wet, 0.0))));
+        engine.set_reverb_bus_settings(unity(wet), 127, false);
+        let _ = engine.set_chain(
+            0,
+            Some(Box::new(spec.prepare(RATE).instance(&settings, 0.0))),
+            unity(settings),
+        );
+        engine.send_event(MidiEvent::NoteOn {
+            channel,
+            key: 36,
+            velocity: 100,
+        });
+        let _ = render(&mut engine, 0.2);
+        engine.send_event(MidiEvent::NoteOff { channel, key: 36 });
+        let (left, _) = render(&mut engine, 1.5);
+        rms(&left[RATE as usize / 2..])
+    };
+    let none = tail(Some(0), 0.0);
+    let sent = tail(Some(127), 0.0);
+    assert!(sent > none * 3.0 + 1e-6, "{none} {sent}");
+    let after_turned_down = tail(Some(127), -24.0);
+    assert!(
+        (after_turned_down / sent - 1.0).abs() < 0.05,
+        "{sent} {after_turned_down}"
+    );
+}
+
+#[test]
 fn a_kits_room_carries_its_parts_sends() {
     // The kit's one short room: a part's Room send reaches it, its return sounds after
     // the part itself has died away, and more send is more room.

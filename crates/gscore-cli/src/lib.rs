@@ -4,6 +4,7 @@
 //! and its doc comment is its help text. A new subcommand gets a variant, a module, and a
 //! match arm in [`run_cli`].
 
+mod audio_loop;
 mod audit;
 mod bench;
 mod commands;
@@ -145,6 +146,32 @@ enum Command {
     Ports,
     /// List audio input names and device IDs without starting capture
     AudioInputs,
+    /// Measure a cable (or an effect) between an output and an input of an audio interface
+    ///
+    /// Without options: lists the outputs and inputs with their channels. With all four it
+    /// plays short quiet clicks on the chosen output, finds them on the input and prints
+    /// the delay for each start of the streams, and whether it stays the same (M32).
+    /// Nothing but the chosen output plays. Turn speakers on that output down first.
+    AudioLoop {
+        /// The output device's ID
+        #[arg(long, requires_all = ["input", "send", "back"])]
+        output: Option<String>,
+        /// The input device's ID (of the same interface)
+        #[arg(long, requires = "output")]
+        input: Option<String>,
+        /// The output channel the cable starts at, from 1
+        #[arg(long, requires = "output", value_parser = clap::value_parser!(u16).range(1..=64))]
+        send: Option<u16>,
+        /// The input channel it ends at, from 1
+        #[arg(long = "return", requires = "output", value_parser = clap::value_parser!(u16).range(1..=64))]
+        back: Option<u16>,
+        /// How often to open the streams and measure
+        #[arg(long, default_value_t = 10, value_parser = clap::value_parser!(u32).range(1..=100))]
+        starts: u32,
+        /// The clicks' peak level in dBFS (-60 to -6)
+        #[arg(long, default_value_t = -20.0, allow_negative_numbers = true)]
+        level: f32,
+    },
     /// Play a song with the built-in synthesizer or to a MIDI output port
     ///
     /// Plays the song and returns when it has finished. By default the built-in
@@ -658,6 +685,29 @@ where
         } => sync::run(&file, &recording, &pins, steady),
         Command::Ports => play::ports(),
         Command::AudioInputs => play::audio_inputs(),
+        Command::AudioLoop {
+            output,
+            input,
+            send,
+            back,
+            starts,
+            level,
+        } => {
+            let request =
+                output
+                    .zip(input)
+                    .zip(send.zip(back))
+                    .map(|((output, input), (send, back))| {
+                        gscore_audio::loop_probe::ProbeRequest {
+                            output,
+                            input,
+                            send,
+                            back,
+                            level_db: level,
+                        }
+                    });
+            audio_loop::run(request.as_ref(), starts)
+        }
         Command::Play {
             file,
             port,

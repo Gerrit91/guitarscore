@@ -7,6 +7,15 @@ in `docs/milestones/README.md`.
 
 ## Sound and playback
 
+**External sends (M32, 2026-12-24).** The Send block's External tab plays through a
+hardware effect, tested on virtual interfaces only: no pedal, no Windows, no macOS yet.
+The live monitor and exports pass the sound without the effect. Four loops at most, in
+tracks' own chains (not drum parts, not the master). The delay is kept per loop, not per
+buffer size; where a system's delay changes from start to start (seen on virtual
+interfaces, up to 9 ms) the return is off by that much until it is measured again. The
+app makes up for 340 ms at 48 kHz and 170 ms at 96 kHz. On Linux an interface with more
+than two outputs needs its Pro Audio profile (or a four channel one).
+
 **Live input (M28, 2026-12-22).** The desktop tuner opens the selected input automatically
 and can play it through a monitored track. The maintainer reported good results
 tuning through an interface and near-direct monitoring with a smaller output
@@ -65,8 +74,9 @@ open-string tunings. Separate guitar presets are unavailable.
    does, and shows its progress with a Cancel (2026-12-23). Previous/next bar during a count-in counts
    in again (fixed 2026-11-06).
 4. **Player limits.** As of 2026-12-23, per-sound Sends work on modelled strings,
-   plugin instruments and single-sound SoundFont tracks. Multiple SoundFont
-   sounds share one stream. Drum parts retain their kit room controls.
+   plugin instruments and single-sound SoundFont tracks. A drum kit has a
+   Send for the whole kit, not for single parts (those have the kit's room). Multiple
+   SoundFont sounds share one stream.
    Resuming after a pause strikes the held notes again (2026-12-23), but starting or
    seeking into the middle of a note does not, nor does resuming after a track was muted
    or soloed while paused; stopping `gscore-cli play --port` with Ctrl+C can leave notes hanging in an external

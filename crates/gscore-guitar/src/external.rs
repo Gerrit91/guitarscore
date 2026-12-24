@@ -90,7 +90,7 @@ impl PartialEq for External {
 
 /// The longest latency (frames) the dry sound waits for when a block is blended with it;
 /// a block later than this is blended a little early.
-const MAX_DRY_DELAY: usize = 8192;
+const MAX_DRY_DELAY: usize = 16_384;
 
 /// How many frames go through the block at a time while it is blended with the dry sound
 /// (its dry copy waits on the stack).

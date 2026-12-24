@@ -8,10 +8,10 @@
 
 use crate::BLOCK;
 
-/// The longest delay made up, in frames: 8192 (170 ms at 48 kHz, 85 ms at 96 kHz). The
-/// browser has no plugins, so its lines hold no more than a block.
+/// The longest delay made up, in frames: 16384 (340 ms at 48 kHz, 170 ms at 96 kHz), as
+/// a hardware effect's way out and back can take over 100 ms. The browser has no plugins, so its lines hold no more than a block.
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) const MAX_COMPENSATION: usize = 8192;
+pub(crate) const MAX_COMPENSATION: usize = 16_384;
 #[cfg(target_arch = "wasm32")]
 pub(crate) const MAX_COMPENSATION: usize = 0;
 

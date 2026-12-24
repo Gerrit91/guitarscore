@@ -12137,3 +12137,64 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
 - Click an effect on a track or master board to select it. Clicking the highlighted
   effect opens the picker, even immediately after adding or replacing it.
   Right-click keeps the existing actions.
+
+## 2026-12-23 — A hardware loop, without the hardware (M32 steps 1 and 2)
+
+- `gscore_audio::hardware_loop`: a sound leaves a chain for spare outputs and comes back on
+  an input, as an external block like a plugin's. Send only, insert, parallel (the chain's
+  mix), mono and stereo, levels, one user at a time. A lost return stops the send and the
+  sound passes until it is back. `SynthEngine::set_loop_output` puts the send on its
+  outputs; the main mix stays on 1 and 2.
+- `test_hardware_loop.rs` plays the engine through a simulated interface (output 3 back on
+  input 2, a known delay and gain, callbacks of unequal size): the return is the dry track
+  at the cable's gain, on the frame that was measured.
+- `gscore-cli audio-loop` measures a cable. On a private virtual interface the delay never
+  moved within a start but differed by 256 frames (5 ms) between starts, and the devices'
+  timestamps were worse than that: it has to be measured each time the streams open.
+- Open: a real interface, the streams in playback, the tabs, saving, export.
+
+## 2026-12-23 — The Send block's tabs, and a Send for drum kits (M32)
+
+- The Sends block is now **Send**, with **Internal** (the mixer's buses, as before) and
+  **External**: send only, insert or parallel, output and input channels, send and return
+  levels, mix. The chosen tab is the one that runs, the other keeps its settings. External
+  makes no sound yet and says so; the sound passes.
+- The song keeps the mode, the levels and a random loop id. The channels are in this
+  computer's settings (`hardware_loops`) under that id, so another person's song opens no
+  output. Outputs 1 and 2 are never offered. A shared link leaves an External block out.
+- The interface is the output device of Settings › Audio I/O; its input is found by the
+  device's id or name (`gscore_audio::interface`).
+- A whole drum kit can have a Send block. Its chain always went through the same code; only
+  the app refused it. Single parts still cannot: their chains end in the kit.
+
+## 2026-12-23 — The delay of a real USB interface (M32)
+
+- `audio-loop` on a USB interface with 2 outputs and 6 inputs (Linux, PipeWire's Pro Audio
+  profile, 48 kHz), through the interface's own digital mix: 3390 frames (70.6 ms) at each
+  of 20 stream starts, in two runs, and steady within each start.
+- The streams' timestamps scattered by up to 241 frames between the same starts, so
+  counting frames is the measure to use, not timestamps.
+- The virtual interface measured before had jumped by 256 frames between starts. So one
+  measurement can last on a real interface, but not on every system.
+- Not measured: the way through the converters and a cable (the click came back too faint),
+  other buffer sizes and sample rates, a reconnected interface, Windows and macOS.
+
+## 2026-12-24 — External sends play (M32)
+
+- `gscore_audio::loop_board`: a player started with a board opens the interface's input as
+  well and small buffers for both streams. Four loops and one for measuring; their channels
+  and delay change while it plays. The app starts a player so only when the song has an
+  External Send with channels on the chosen interface.
+- `playback/loops.rs` gives the loops out in track order; channels have one user, the next
+  track is told who. A bypassed block leaves its loop free.
+- **Measure** plays three clicks at -20 dBFS through a loop no chain uses and sets the Delay
+  knob. The knob is the interface's delay; the loop's own margin (40 ms) is added unseen.
+- The mixer and a block's dry sound now wait up to 16384 frames (8192 before).
+- Two faults only real streams showed (private PipeWire server, `--example hardware_loop`):
+  a send on output 3 of a numbered (Pro Audio) interface played on output 1, as the server
+  matches channels by name; and a debug build overflowed the player thread's stack at every
+  start on PulseAudio, as the 185 KB engine was moved by value (now boxed).
+- Checked there with 4 and 8 outputs: the send reaches only its output, and after measuring
+  the return and the dry track start on the same frame.
+- The channel numbers `audio-loop` printed for inputs from 3 on were wrong before this, not
+  the delays.

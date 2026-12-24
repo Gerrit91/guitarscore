@@ -19,6 +19,7 @@ mod export;
 #[cfg(not(target_arch = "wasm32"))]
 mod file_types;
 mod fonts;
+mod hardware_loops;
 mod keys;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod logging;
@@ -28,7 +29,9 @@ mod print;
 pub use print::{PrintJob, PrintSystem, Printer, Sides};
 mod recording_store;
 mod rse_sound;
+pub use app::InterfaceView;
 pub use audio_input::AudioInputSettings;
+pub use hardware_loops::{HardwareLoops, LoopChannelSettings, LoopState, LoopView};
 mod settings;
 mod settings_file;
 #[cfg(target_arch = "wasm32")]

@@ -272,7 +272,7 @@ shows silence (−∞).
 
 Leave the track's reverb send at zero to keep the rhythm sound dry. Open the
 lead sound's chain, click **+** where you want to take the signal and choose
-**Sends**. Turn **Reverb** to 25% to feed the mixer's reverb. Put the block
+**Send**. Turn **Reverb** to 25% to feed the mixer's reverb. Put the block
 after a delay to include the echoes, or before it to send only the original
 signal. The dry signal continues through the rest of the chain.
 
@@ -282,9 +282,27 @@ when the track send is up. Check **Follow track** again to restore the normal
 post-chain send, or bypass the block to restore all three. The track fader
 and pan still apply.
 
-Each chain can have one Sends block. For independent sends on a track with
+Each chain can have one Send block, also a whole drum kit's (not its single parts). For independent sends on a track with
 several sounds, use modelled strings or plugin instruments. SoundFont sounds
 on the same track share a signal.
+
+The block's **External** tab is for a hardware effect on an audio interface with more than
+two outputs: **Send only**, **Insert** (the chain goes on with what comes back) or
+**Parallel** (a mix of both), the channels and the levels. The tab you choose is the one
+that runs. The channels are kept on this computer, not in the song, and outputs 1 and 2 are
+never offered, as they play the main mix.
+
+1. Choose the interface under Settings › Audio I/O. On Linux, choose its **Pro Audio**
+   profile in the system's sound settings if it shows only two outputs.
+2. Connect the pedal: an output from 3 on to its input, its output to an input of the
+   interface. Turn direct monitoring off for that input, or it can feed back.
+3. Choose both channels in the block. If the song is playing, it stops once.
+4. Press **Measure**. Three quiet clicks go through the pedal and set **Delay**, the time
+   the sound takes out and back. The other tracks wait for it, so all stay together. You can
+   also turn Delay by hand; at 0 ms the effect is heard late.
+
+If the effect cannot play, the tab says why and the sound passes unchanged. One track at a
+time can use a pair of channels. An export and the live monitor play without the effect.
 
 ### Plugins (desktop)
 
@@ -312,11 +330,16 @@ command line). Without any SoundFont, `play` uses the first MIDI port. With Flui
 fluidsynth -a pipewire -m alsa_seq -is /usr/share/soundfonts/FluidR3_GM.sf2
 gscore-cli ports                                          # list MIDI outputs
 gscore-cli audio-inputs                                   # list input names and IDs without capture
+gscore-cli audio-loop                                     # list outputs and inputs with their channels
 gscore-cli play testdata/basic/note_lengths.gp --port FLUID
 ```
 
 Bends and slides use a borrowed MIDI channel per note, so a bend does not move the rest of
 the chord. What playback does not do yet is in `docs/gaps.md`.
+
+`audio-loop` also measures a cable between an output and an input of one interface
+(`--output <ID> --input <ID> --send 3 --return 2`): it plays short quiet clicks on that
+output only, ten times by default, and says whether the delay stays the same.
 
 The metronome and the count-in are switched in the toolbar (the switches stay as they were
 left for the next start); Settings › Metronome sets the

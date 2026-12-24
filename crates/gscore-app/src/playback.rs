@@ -38,6 +38,8 @@ mod chains;
 
 pub(crate) use chains::ExportTones;
 mod demo;
+#[cfg(not(target_arch = "wasm32"))]
+mod loops;
 mod media;
 mod monitor;
 mod preview;
@@ -326,6 +328,9 @@ pub struct Playback {
     sample_rate: Option<u32>,
     /// The audio output's id (`gscore_audio::OutputDevice`); `None`: the default.
     output_device: Option<String>,
+    /// The hardware effects of Send blocks (M32).
+    #[cfg(not(target_arch = "wasm32"))]
+    loops: loops::Loops,
     /// How each kind of modelled string sounds on a track without a tone of its own.
     string_sounds: crate::settings::StringSounds,
     /// The effect chain after each kind of string on a track without a tone of its own.
@@ -455,6 +460,8 @@ impl Default for Playback {
             midi_error: None,
             sample_rate: None,
             output_device: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            loops: loops::Loops::default(),
             string_sounds: crate::settings::StringSounds::default(),
             string_chains: crate::chain_settings::StringChains::default(),
             string_presets: Vec::new(),
@@ -1002,10 +1009,17 @@ impl Playback {
     fn connect(&mut self) -> Result<(), String> {
         if self.player.is_none() {
             #[cfg(not(target_arch = "wasm32"))]
+            let loops = self.new_loop_board();
+            #[cfg(not(target_arch = "wasm32"))]
             let active = match &self.output {
                 Output::Synth(path) => Active::Synth(
-                    SynthPlayer::start_on(path, self.sample_rate, self.output_device.clone())
-                        .map_err(|e| e.to_string())?,
+                    SynthPlayer::start_with_loops(
+                        path,
+                        self.sample_rate,
+                        self.output_device.clone(),
+                        loops,
+                    )
+                    .map_err(|e| e.to_string())?,
                 ),
                 Output::Midi(port) => Active::Midi(
                     MidiOutPlayer::connect(port.as_deref()).map_err(|e| e.to_string())?,

@@ -122,12 +122,11 @@ impl GuitarScoreApp {
             })
             .unwrap_or(default);
         Some(TrackPlayer {
-            can_send: !sound.percussion
-                && match engine {
-                    TrackEngine::Modelled(_) | TrackEngine::Plugin => true,
-                    TrackEngine::SoundFont => song.sound_count(TrackIndex::new(track)) == 1,
-                    TrackEngine::MidiOut => false,
-                },
+            can_send: match engine {
+                TrackEngine::Modelled(_) | TrackEngine::Plugin => true,
+                TrackEngine::SoundFont => song.sound_count(TrackIndex::new(track)) == 1,
+                TrackEngine::MidiOut => false,
+            },
             engine,
             default,
             strings,
@@ -538,7 +537,7 @@ impl GuitarScoreApp {
             > 1
         {
             self.notice = Some(
-                "This sound already has a Sends block. Move it or edit its three bus levels."
+                "This sound already has a Send block. Move it or change what it sends to."
                     .to_owned(),
             );
             return;

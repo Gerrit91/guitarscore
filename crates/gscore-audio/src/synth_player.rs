@@ -173,6 +173,18 @@ impl SynthPlayer {
         sample_rate: Option<u32>,
         device: Option<String>,
     ) -> Result<Self, PlayError> {
+        SynthPlayer::start_with_loops(soundfont, sample_rate, device, None)
+    }
+
+    /// Like [`SynthPlayer::start_on`], with `loops` for hardware effects: the interface's
+    /// input is opened as well, and both streams use small buffers. `device` must be the
+    /// interface; if it is not there, playback goes on without loops.
+    pub fn start_with_loops(
+        soundfont: &Path,
+        sample_rate: Option<u32>,
+        device: Option<String>,
+        loops: Option<Arc<crate::loop_board::LoopBoard>>,
+    ) -> Result<Self, PlayError> {
         let (commands, receiver) = mpsc::sync_channel(QUEUE);
         let (chains, chain_requests) = mpsc::sync_channel(QUEUE);
         let (bus, bus_requests) = mpsc::sync_channel(QUEUE);
@@ -191,9 +203,12 @@ impl SynthPlayer {
                 contain(&thread_shared, || {
                     run(
                         &path,
-                        sample_rate,
-                        device.as_deref(),
-                        silent,
+                        Opening {
+                            sample_rate,
+                            device: device.as_deref(),
+                            loops: loops.as_deref(),
+                            silent,
+                        },
                         receiver,
                         &Housekeeping {
                             quit: quit_receiver,
@@ -752,13 +767,23 @@ fn contain(shared: &Arc<Shared>, work: impl FnOnce()) {
     }
 }
 
+/// How the device is opened.
+#[derive(Clone, Copy)]
+struct Opening<'a> {
+    /// `None`: the device's own rate.
+    sample_rate: Option<u32>,
+    /// `None`: the default output.
+    device: Option<&'a str>,
+    loops: Option<&'a crate::loop_board::LoopBoard>,
+    /// A test run: nothing is heard, and no input is opened.
+    silent: bool,
+}
+
 /// The synth thread: loads, opens the device, then keeps the stream alive and frees what
 /// the callback hands back until the player is dropped.
 fn run(
     path: &Path,
-    sample_rate: Option<u32>,
-    device: Option<&str>,
-    silent: bool,
+    opening: Opening<'_>,
     commands: Receiver<Command>,
     house: &Housekeeping,
     shared: &Arc<Shared>,
@@ -766,18 +791,10 @@ fn run(
     let (retired_sender, retired) = mpsc::sync_channel::<Retired>(RETIRED);
     let stream = SoundBank::open(path).and_then(|bank| {
         *lock(&shared.bank) = Some(bank.name().to_owned());
-        open_stream(
-            &bank,
-            sample_rate,
-            device,
-            silent,
-            commands,
-            retired_sender,
-            shared,
-        )
+        open_stream(&bank, opening, commands, retired_sender, shared)
     });
     // The error first: whoever sees loading end must also see why it failed.
-    let _stream = match stream {
+    let _streams = match stream {
         Ok(stream) => {
             shared.loading.store(false, Ordering::Release);
             stream
@@ -869,17 +886,24 @@ fn run(
     }
 }
 
-/// Opens the output `device` (`None`: the default) and starts a stream rendering `bank`.
+/// Opens the output `opening` names and starts a stream rendering `bank`.
 fn open_stream(
     bank: &SoundBank,
-    sample_rate: Option<u32>,
-    device: Option<&str>,
-    silent: bool,
+    opening: Opening<'_>,
     commands: Receiver<Command>,
     retired: SyncSender<Retired>,
     shared: &Arc<Shared>,
-) -> Result<Stream, PlayError> {
+) -> Result<(Stream, Option<Stream>), PlayError> {
+    let Opening {
+        sample_rate,
+        device,
+        loops,
+        silent,
+    } = opening;
+    let loops = loops.filter(|_| !silent);
+    let asked = device;
     let (device, missing) = crate::output_device::open_output(device)?;
+    let interface = asked.filter(|_| missing.is_none());
     let name = crate::output_device::name_of(&device, "the default audio output");
     if missing.is_some() {
         *lock(&shared.notice) = missing;
@@ -903,20 +927,46 @@ fn open_stream(
         },
     };
     let format = supported.sample_format();
-    let config: StreamConfig = supported.into();
-    let engine = SynthEngine::new(bank, config.sample_rate)?;
+    let mut config: StreamConfig = supported.into();
+    let mut engine = SynthEngine::new(bank, config.sample_rate)?;
+    let mut input = None;
+    if let Some(loops) = loops {
+        match interface {
+            Some(id) => {
+                config.buffer_size = crate::loop_board::buffer(id, config.sample_rate);
+                match crate::interface::stream_width(id, config.channels) {
+                    Some(width) => {
+                        let (outputs, stream) =
+                            loops.open(crate::interface(id), config.sample_rate, config.channels);
+                        // Only then: without loops the stream stays as it always was.
+                        if !outputs.is_empty() {
+                            config.channels = width;
+                        }
+                        engine.set_loop_outputs(outputs);
+                        input = stream;
+                    }
+                    None => loops.fail(
+                        "The interface's channels have loudspeaker names. Choose its Pro Audio \
+                         profile in the system's sound settings.",
+                    ),
+                }
+            }
+            None => loops.fail("The chosen output is not connected."),
+        }
+    }
     *lock(&shared.meters) = Some(engine.meters());
     shared
         .sample_rate
         .store(config.sample_rate, Ordering::Release);
-    let parts = Parts {
+    // On the heap: the engine is large, and the stream's closure is moved many times.
+    let parts = Box::new(Parts {
         engine,
         commands,
         retired,
         shared: Arc::clone(shared),
         channels: usize::from(config.channels),
         silent,
-    };
+    });
     let stream = match format {
         SampleFormat::F32 => build::<f32>(&device, &config, parts),
         SampleFormat::F64 => build::<f64>(&device, &config, parts),
@@ -933,7 +983,7 @@ fn open_stream(
         .play()
         .map_err(|e| PlayError::Device(format!("{name}: {e}")))?;
     *lock(&shared.device) = Some(name);
-    Ok(stream)
+    Ok((stream, input))
 }
 
 /// A configuration of `device` at `rate`, preferring the default's sample format and
@@ -975,7 +1025,7 @@ struct Parts {
 fn build<T>(
     device: &cpal::Device,
     config: &StreamConfig,
-    mut parts: Parts,
+    mut parts: Box<Parts>,
 ) -> Result<Stream, PlayError>
 where
     T: SizedSample + FromSample<f32>,

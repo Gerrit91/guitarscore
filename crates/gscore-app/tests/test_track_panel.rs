@@ -1450,7 +1450,7 @@ fn a_sends_block_can_override_one_bus_and_undo_back_to_the_track() {
     let place = empty_block_index(&harness);
     harness.get_by_label(&format!("Block {place}: +")).click();
     harness.run();
-    harness.get_by_label("Sends").click();
+    harness.get_by_label("Send").click();
     harness.run();
     let sends = |h: &Harness<'static, GuitarScoreApp>| {
         h.state()
@@ -1465,7 +1465,7 @@ fn a_sends_block_can_override_one_bus_and_undo_back_to_the_track() {
     };
     assert_eq!(sends(&harness), [None; 3]);
     harness
-        .get_by_label(&format!("Block {place}: Sends"))
+        .get_by_label(&format!("Block {place}: Send"))
         .click();
     harness.run();
     assert_eq!(harness.query_all_by_label("Follow track").count(), 3);
@@ -1486,6 +1486,208 @@ fn a_sends_block_can_override_one_bus_and_undo_back_to_the_track() {
 
 /// The EQ draws the same live spectrum behind its curve, of the signal reaching its place
 /// in the chain (so the blocks before it are in the picture, those after it are not).
+/// The Send block of `track`'s chain.
+fn send_block(
+    harness: &Harness<'_, GuitarScoreApp>,
+    track: usize,
+) -> gscore_app::chain_settings::BlockSetting {
+    harness
+        .state()
+        .playback()
+        .tone(track, 26, gscore_play::StringKind::Electric)
+        .chain
+        .blocks
+        .into_iter()
+        .find(|b| b.choice == gscore_app::chain_settings::BlockChoice::Sends)
+        .expect("the Send block")
+}
+
+/// A Send block on the first track, its External tab chosen, on an interface with four
+/// outputs and two inputs.
+fn external_send() -> (Harness<'static, GuitarScoreApp>, usize) {
+    let mut harness = app_with("basic/note_lengths.gp");
+    open_sound_chain(&mut harness);
+    let place = empty_block_index(&harness);
+    harness.get_by_label(&format!("Block {place}: +")).click();
+    harness.run();
+    harness.get_by_label("Send").click();
+    harness.run();
+    harness
+        .get_by_label(&format!("Block {place}: Send"))
+        .click();
+    harness.run();
+    harness.get_by_label("External").click();
+    harness.run();
+    harness
+        .state_mut()
+        .pretend_interface(gscore_app::InterfaceView::Found {
+            id: "test:box".to_owned(),
+            name: "Studio Box".to_owned(),
+            outputs: 4,
+            inputs: 2,
+        });
+    harness.run();
+    (harness, place)
+}
+
+#[test]
+fn the_tab_of_a_send_block_chooses_what_runs_and_keeps_the_other_side() {
+    use gscore_app::chain_settings::ExternalMode;
+    let (mut harness, _) = external_send();
+    let first = send_block(&harness, 0);
+    assert!(first.is_external());
+    assert!(
+        harness.query_by_label("Follow track").is_none(),
+        "the buses' levels are on the other tab"
+    );
+    harness.get_by_label("Parallel").click();
+    harness.run();
+    let parallel = send_block(&harness, 0);
+    assert_eq!(
+        parallel.external.as_ref().map(|send| send.mode),
+        Some(ExternalMode::Parallel)
+    );
+    harness.get_by_label("Mix value");
+    harness.get_by_label("Internal").click();
+    harness.run();
+    let internal = send_block(&harness, 0);
+    assert!(!internal.is_external());
+    assert_eq!(harness.query_all_by_label("Follow track").count(), 3);
+    harness.get_by_label("External").click();
+    harness.run();
+    assert_eq!(send_block(&harness, 0), parallel, "the same loop as before");
+}
+
+#[test]
+fn the_channels_of_a_send_stay_on_this_computer() {
+    let (mut harness, _) = external_send();
+    let block = send_block(&harness, 0);
+    let id = block.external.as_ref().expect("external").id.clone();
+    harness.get_by_label("Output channels").click();
+    harness.run();
+    assert!(
+        harness.query_by_label("1–2 stereo").is_none(),
+        "the main mix's outputs"
+    );
+    harness.get_by_label("3–4 stereo").click();
+    harness.run();
+    harness.get_by_label("Input channels").click();
+    harness.run();
+    harness.get_by_label("1–2 stereo").click();
+    harness.run();
+    let settings = harness.state().settings();
+    let kept = settings
+        .hardware_loops
+        .get(&id)
+        .expect("the loop's channels");
+    assert_eq!(
+        (kept.send.as_slice(), kept.back.as_slice()),
+        (&[3, 4][..], &[1, 2][..])
+    );
+    assert_eq!(kept.device.as_deref(), Some("test:box"));
+    assert_eq!(send_block(&harness, 0), block, "the song did not change");
+    // Only a send: no input is asked for.
+    harness.get_by_label("Send only").click();
+    harness.run();
+    assert!(harness.query_by_label("Input channels").is_none());
+}
+
+#[test]
+fn the_delay_of_a_return_is_set_by_hand_and_stays_on_this_computer() {
+    let (mut harness, _) = external_send();
+    let block = send_block(&harness, 0);
+    let id = block.external.as_ref().expect("external").id.clone();
+    assert!(
+        harness
+            .query_by_label_contains("Choose the effect's channels")
+            .is_some()
+    );
+    harness.get_by_label("Measure").click();
+    harness.run();
+    assert!(
+        !harness.state().settings().hardware_loops.contains_key(&id),
+        "nothing to measure"
+    );
+    for (list, channel) in [
+        ("Output channels", "3–4 stereo"),
+        ("Input channels", "1–2 stereo"),
+    ] {
+        harness.get_by_label(list).click();
+        harness.run();
+        harness.get_by_label(channel).click();
+        harness.run();
+    }
+    assert!(harness.query_by_label_contains("Not compensated").is_some());
+    harness.get_by_label("Delay value").click();
+    harness.run();
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    harness.get_by_label("Delay value").type_text("70.6");
+    harness.run();
+    harness.key_press(egui::Key::Enter);
+    harness.run();
+    let settings = harness.state().settings();
+    let kept = settings
+        .hardware_loops
+        .get(&id)
+        .expect("the loop's settings");
+    assert!((kept.delay_ms - 70.6).abs() < 0.01, "{kept:?}");
+    assert!(harness.query_by_label_contains("Not compensated").is_none());
+    assert_eq!(send_block(&harness, 0), block, "the song did not change");
+    harness.get_by_label("Send only").click();
+    harness.run();
+    assert!(
+        harness.query_by_label("Measure").is_none(),
+        "nothing comes back"
+    );
+}
+
+#[test]
+fn an_external_send_is_undone_in_one_step() {
+    let mut harness = app_with("basic/note_lengths.gp");
+    open_sound_chain(&mut harness);
+    let place = empty_block_index(&harness);
+    harness.get_by_label(&format!("Block {place}: +")).click();
+    harness.run();
+    harness.get_by_label("Send").click();
+    harness.run();
+    harness
+        .get_by_label(&format!("Block {place}: Send"))
+        .click();
+    harness.run();
+    harness.get_by_label("External").click();
+    harness.run();
+    assert!(send_block(&harness, 0).is_external());
+    undo(&mut harness);
+    harness.run();
+    assert!(!send_block(&harness, 0).is_external());
+}
+
+#[test]
+fn a_drum_kit_has_a_send_block_and_its_parts_have_none() {
+    let mut harness = app_with("basic/multi_staff.gp");
+    harness.state_mut().set_shown_track(5);
+    harness.run();
+    open_sound_chain(&mut harness);
+    let place = empty_block_index(&harness);
+    harness.get_by_label(&format!("Block {place}: +")).click();
+    harness.run();
+    harness.get_by_label("Send").click();
+    harness.run();
+    harness
+        .get_by_label(&format!("Block {place}: Send"))
+        .click();
+    harness.run();
+    assert_eq!(harness.query_all_by_label("Follow track").count(), 3);
+    assert!(harness.query_by_label("This Send is inactive: the track's sounds share one stream. Choose modelled strings or a plugin instrument for them.").is_none());
+    click_in_chain(&harness, "Kick");
+    harness.run();
+    let place = empty_block_index(&harness);
+    harness.get_by_label(&format!("Block {place}: +")).click();
+    harness.run();
+    assert!(harness.query_by_label("EQ").is_some());
+    assert!(harness.query_by_label("Send").is_none());
+}
+
 #[test]
 fn the_eq_shows_the_live_spectrum_behind_its_curve() {
     let mut harness = app_with("basic/note_lengths.gp");
