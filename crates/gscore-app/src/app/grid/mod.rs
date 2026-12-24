@@ -277,17 +277,6 @@ impl GuitarScoreApp {
         let midi_out: Vec<bool> = (0..rows.len())
             .map(|index| self.playback.track_is_midi_out(index))
             .collect();
-        let comp_sends: Vec<u8> = (0..rows.len())
-            .map(|index| sound.tracks.get(index).map_or(0, |track| track.comp_send))
-            .collect();
-        let room_sends: Vec<u8> = (0..rows.len())
-            .map(|index| {
-                sound
-                    .tracks
-                    .get(index)
-                    .map_or(0, |track| track.drum_room_send)
-            })
-            .collect();
         let reverb_bus = sound
             .buses
             .reverb
@@ -303,20 +292,27 @@ impl GuitarScoreApp {
             .chorus
             .clone()
             .unwrap_or_else(|| self.settings.chorus_bus.clone());
-        // A drum track's parts, only for the tracks whose strips can open them.
-        let parts: Vec<Vec<strips::PartRow>> = (0..rows.len())
-            .map(|index| {
-                if !rows.get(index).is_some_and(|row| row.drums) {
-                    return Vec::new();
-                }
+        let mut plugin_editors = plugin_editors.into_iter();
+        let extras: Vec<strips::StripExtras> = rows
+            .iter()
+            .enumerate()
+            .map(|(index, row)| {
                 let own = sound.tracks.get(index);
+                let extras = strips::StripExtras {
+                    comp_send: own.map_or(0, |track| track.comp_send),
+                    plugin_editor: plugin_editors.next().flatten(),
+                    ..strips::StripExtras::default()
+                };
+                if !row.drums {
+                    return extras;
+                }
                 let any_soloed = own.is_some_and(|track| {
                     track
                         .drum_parts
                         .iter()
                         .any(|part| part.soloed && part.part().is_some())
                 });
-                DrumPart::ALL
+                let parts = DrumPart::ALL
                     .into_iter()
                     .map(|part| {
                         let entry = own.and_then(|track| {
@@ -332,7 +328,12 @@ impl GuitarScoreApp {
                             any_soloed,
                         }
                     })
-                    .collect()
+                    .collect();
+                strips::StripExtras {
+                    room_send: Some(own.map_or(0, |track| track.drum_room_send)),
+                    parts,
+                    ..extras
+                }
             })
             .collect();
         let meters = self.playback.meters();
@@ -358,7 +359,7 @@ impl GuitarScoreApp {
             reverb_bus.muted,
         );
         let compressor_level = estimate_bus(
-            &|index| comp_sends.get(index).copied().unwrap_or(0),
+            &|index| extras.get(index).map_or(0, |track| track.comp_send),
             compressor_bus.level,
             compressor_bus.muted,
         );
@@ -412,9 +413,9 @@ impl GuitarScoreApp {
                     .map(|(row, &level)| strips::Reading::estimated(level, row.pan))
                     .collect(),
                 // Without meters the parts have nothing measured to show.
-                parts: parts
+                parts: extras
                     .iter()
-                    .map(|parts| vec![strips::Reading::estimated(0.0, 64); parts.len()])
+                    .map(|track| vec![strips::Reading::estimated(0.0, 64); track.parts.len()])
                     .collect(),
                 bus: strips::Reading::estimated(bus_level, 64),
                 compressor: strips::Reading::estimated(compressor_level, 64),
@@ -495,10 +496,7 @@ impl GuitarScoreApp {
                 input: input_view,
             },
             &levels,
-            &comp_sends,
-            &room_sends,
-            &parts,
-            &plugin_editors,
+            &extras,
             &mut tab.mixer,
             &mut actions,
         );
@@ -1190,10 +1188,7 @@ fn draw(
     readings: &strips::Readings,
     view: GridView,
     levels: &[f32],
-    comp_sends: &[u8],
-    room_sends: &[u8],
-    parts: &[Vec<strips::PartRow>],
-    plugin_editors: &[Option<(usize, String)>],
+    extras: &[strips::StripExtras],
     mixer_state: &mut MixerState,
     actions: &mut Vec<GridAction>,
 ) {
@@ -1206,10 +1201,7 @@ fn draw(
             master,
             buses,
             readings,
-            comp_sends,
-            room_sends,
-            parts,
-            plugin_editors,
+            extras,
             view,
             mixer_state,
             actions,
