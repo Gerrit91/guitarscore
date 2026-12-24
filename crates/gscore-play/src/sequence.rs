@@ -171,7 +171,10 @@ impl Sequence {
     pub fn refresh_midi(&mut self) {
         let midi = crate::midi::derive(&self.performance);
         self.tracks = midi.tracks;
-        self.events = midi.events;
+        // The metronome is no part of the performance: its clicks stay.
+        self.events
+            .retain(|event| event.track == crate::click::CLICK_TRACK);
+        self.events.extend(midi.events);
         self.events.sort_by_key(|e| (e.tick, rank(&e.event)));
         self.degraded_pitch_bends = midi.degraded_pitch_bends;
     }

@@ -2966,6 +2966,23 @@ mod tests {
         assert_eq!(speed(&playback), 0.5, "after the count-in");
     }
 
+    /// The metronome is heard whatever plays the guitars.
+    #[test]
+    fn the_metronome_clicks_with_every_engine() {
+        let song = gscore_model::testing::song(&[&[64, 59, 55, 50, 45, 40]], 4).unwrap();
+        let mut playback = playback_with(TestPlayer::new(Arc::new(AtomicBool::new(false))));
+        playback.metronome = true;
+        for modelled in [false, true] {
+            playback.modelled_guitars = modelled;
+            let sequence = playback.build_sequence(&song).unwrap();
+            let clicks = sequence.events.iter().filter(|event| {
+                matches!(event.event, MidiEvent::NoteOn { channel, .. }
+                    if channel == Channel::PERCUSSION)
+            });
+            assert!(clicks.count() >= 4, "modelled guitars: {modelled}");
+        }
+    }
+
     /// The players loop by themselves: they get the range in their own ticks (a count-in
     /// before every pass is part of it), and what they did is taken over.
     #[test]
