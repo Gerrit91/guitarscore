@@ -54,6 +54,111 @@ fn new_songs_recover_edits_before_and_after_first_save() {
     }
 }
 
+/// Waits for the work in the background.
+fn settle(app: &mut GuitarScoreApp, ctx: &egui::Context) {
+    let started = crate::Instant::now();
+    app.handle_events(ctx);
+    while app.is_busy() {
+        assert!(started.elapsed().as_secs() < 60, "timed out");
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        app.handle_events(ctx);
+    }
+}
+
+/// Several songs open in a crash, new ones that never had a file among them: every one with
+/// unsaved work comes back in a tab of its own, and nothing is left to offer again.
+#[test]
+fn every_song_open_in_a_crash_comes_back_in_its_own_tab() {
+    let ctx = egui::Context::default();
+    let root = std::env::temp_dir().join(format!("gscore-several-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let mut app = app_with_tabs(0);
+    app.recovery_dir = Some(root.clone());
+    for (title, tempo) in [("First", 101), ("Second", 102), ("Third", 103)] {
+        app.create_new_song(title.to_owned(), tempo);
+        let document = &mut app.tabs.last_mut().unwrap().document;
+        let _ = document
+            .editor_mut()
+            .perform(gscore_edit::Action::Digit(5), 0)
+            .unwrap();
+        assert!(document.record_changes().is_none());
+    }
+    // One was saved: it has nothing to bring back.
+    let document = &mut app.tabs[1].document;
+    let revision = document.save_started();
+    document.mark_saved(root.join("second.gp"), revision);
+    drop(app);
+
+    let mut app = app_with_tabs(0);
+    app.recovery_dir = Some(root.clone());
+    let sessions = gscore_session::find_sessions(&root);
+    assert_eq!(sessions.len(), 2);
+    for session in sessions {
+        app.start_recovery(session, &ctx);
+        settle(&mut app, &ctx);
+        assert_eq!(app.notice, None);
+    }
+    let mut titles: Vec<&str> = app
+        .tabs
+        .iter()
+        .map(|tab| tab.document.song().title())
+        .collect();
+    titles.sort_unstable();
+    assert_eq!(titles, ["First", "Third"]);
+    // Still protected: a second crash brings both back again.
+    drop(app);
+    assert_eq!(gscore_session::find_sessions(&root).len(), 2);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+/// A file edited in two sessions that both crashed (the first answered with Later): both
+/// restored, neither takes the other's edits away.
+#[test]
+fn two_crashes_of_one_file_are_both_kept_when_restored() {
+    let ctx = egui::Context::default();
+    let root = std::env::temp_dir().join(format!("gscore-twice-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let path = root.join("song.gp");
+    let recovery = root.join("recovery");
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/basic/note_lengths.gp");
+    std::fs::copy(source, &path).unwrap();
+    for title in ["Monday", "Tuesday"] {
+        let mut app = app_with_tabs(0);
+        app.recovery_dir = Some(recovery.clone());
+        app.open(path.clone(), &ctx);
+        settle(&mut app, &ctx);
+        let line = format!("set_song_text field=title text={title}");
+        let command = gscore_edit::parse_line(&line).unwrap().unwrap();
+        app.apply_command(command, false);
+        assert_eq!(app.notice, None);
+        assert!(app.tabs[0].document.record_changes().is_none());
+        assert!(app.tabs[0].document.is_dirty());
+    }
+
+    let mut app = app_with_tabs(0);
+    app.recovery_dir = Some(recovery.clone());
+    let sessions = gscore_session::find_sessions(&recovery);
+    assert_eq!(sessions.len(), 2);
+    for session in sessions {
+        app.start_recovery(session, &ctx);
+        settle(&mut app, &ctx);
+    }
+    let mut titles: Vec<&str> = app
+        .tabs
+        .iter()
+        .map(|tab| tab.document.song().title())
+        .collect();
+    titles.sort_unstable();
+    assert_eq!(titles, ["Monday", "Tuesday"]);
+    // Only one of them is the file: saving the other asks for a name.
+    let in_place = |tab: &&Tab| tab.document.saves_in_place();
+    assert_eq!(app.tabs.iter().filter(in_place).count(), 1);
+    drop(app);
+    assert_eq!(gscore_session::find_sessions(&recovery).len(), 2);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 #[test]
 fn a_late_save_cannot_mark_a_replacement_merge_clean() {
     let song = gscore_model::Song::new_score().unwrap();

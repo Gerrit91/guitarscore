@@ -18,7 +18,7 @@ use gscore_edit::TabEditor;
 use gscore_layout::{Fonts, LayoutCache, LayoutOptions, layout_tracks};
 use gscore_model::{Difference, Song, TrackIndex, differences};
 use gscore_play::Sequence;
-use gscore_session::{FileFormat, SaveError, SaveOptions};
+use gscore_session::{FileFormat, Journal, SaveError, SaveOptions};
 use gscore_sound_state::state::{for_editing, for_saving};
 
 /// A tiny linear congruential generator (the constants are Knuth's), so that a seed names
@@ -392,5 +392,99 @@ fn a_long_session_is_drawn_saved_and_undone_exactly() {
             }
         }
     }
+    assert!(faults.is_empty(), "{}", faults.join("\n"));
+}
+
+/// What a crash after `lines` on the song in `bytes` loses, if anything: every edit and undo
+/// step must come back from the journal, and the song from the last snapshot alone.
+fn lost_in_a_crash(root: &Path, bytes: &[u8], seed: u64) -> Option<String> {
+    let _ = std::fs::remove_dir_all(root);
+    std::fs::create_dir_all(root).unwrap();
+    let song = gscore_io::import_guitar_pro_from_bytes(bytes).unwrap().song;
+    let mut rng = Rng(seed);
+    let mut journal = Journal::start(root, None, bytes).unwrap();
+    let mut editor = TabEditor::new(song, TrackIndex::new(0));
+    let mut lines = Vec::new();
+    while lines.len() < 40 {
+        let line = match rng.number(1, 12) {
+            1 if editor.can_undo() => "undo".to_owned(),
+            2 if editor.can_redo() => "redo".to_owned(),
+            _ => random_edit(&mut rng, editor.song()),
+        };
+        let taken = match line.as_str() {
+            "undo" => editor.undo().is_ok(),
+            "redo" => editor.redo().is_ok(),
+            line => run(&mut editor, line),
+        };
+        if taken {
+            lines.push(line);
+            let applied = editor.take_applied();
+            journal.record(&applied, editor.song());
+        }
+    }
+    let session = lines.join("\n  ");
+    let left = editor.song().clone();
+    journal.snapshot(&left);
+    drop(journal);
+    let found = gscore_session::find_sessions(root);
+    let recover = || gscore_session::recover(&found[0]);
+    let recovered = match recover() {
+        Ok(recovered) => recovered,
+        Err(error) => return Some(format!("not recovered: {error}\n  {session}")),
+    };
+    if recovered.lost > 0 || recovered.from_snapshot {
+        let line = lines.get(recovered.replayed);
+        return Some(format!(
+            "{} edits lost, from {line:?} on (snapshot: {})\n  {session}",
+            recovered.lost, recovered.from_snapshot
+        ));
+    }
+    let mut back = recovered.editor;
+    let mut steps = 0;
+    loop {
+        let changed = differences(editor.song(), back.song());
+        if !changed.is_empty() || editor.undo_depth() != back.undo_depth() {
+            return Some(format!(
+                "{steps} undone: {:?}\n  {session}",
+                changed.first()
+            ));
+        }
+        if !editor.can_undo() {
+            break;
+        }
+        editor.undo().unwrap();
+        back.undo().unwrap();
+        steps += 1;
+    }
+    // The file it started from is unreadable: the snapshot has the song as it was left.
+    std::fs::write(found[0].dir.join("base"), "gone").unwrap();
+    let recovered = match recover() {
+        Ok(recovered) => recovered,
+        Err(error) => return Some(format!("no snapshot: {error}\n  {session}")),
+    };
+    let changed = differences(&left, recovered.editor.song());
+    (recovered.lost > 0 || !changed.is_empty()).then(|| {
+        let lost = recovered.lost;
+        format!(
+            "the snapshot: {lost} lost, {:?}\n  {session}",
+            changed.first()
+        )
+    })
+}
+
+#[test]
+fn nothing_of_a_long_session_is_lost_in_a_crash() {
+    let root = std::env::temp_dir().join(format!("gscore-sessions-{}", std::process::id()));
+    let seeds: u64 = std::env::var("SEEDS").map_or(2, |seeds| seeds.parse().unwrap());
+    let mut faults = Vec::new();
+    for (name, song) in songs() {
+        let (bytes, _) = gscore_session::export_bytes(&song, FileFormat::Gp).unwrap();
+        for seed in 100..100 + seeds {
+            if let Some(what) = lost_in_a_crash(&root, &bytes, seed) {
+                faults.push(format!("{name}, seed {seed}: {what}"));
+            }
+        }
+    }
+    let _ = std::fs::remove_dir_all(&root);
     assert!(faults.is_empty(), "{}", faults.join("\n"));
 }

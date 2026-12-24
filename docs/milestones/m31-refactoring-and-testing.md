@@ -350,6 +350,8 @@ drawn or rendered.
 | Start at any bar, change the speed, pause, turn the metronome on, move a mixer control | edit, session, gp, play, audio | `gscore-cli/tests/test_playback_sessions.rs` (every test song, as it is and with a second sound, a fermata, a repeat, a tempo and a bend) |
 | Loop a riff at several speeds, with the trainer and a count-in | play, audio, app | `gscore-cli/tests/test_playback_sessions.rs` (`a_loop_starts_over_on_the_beat_at_any_speed`), `the_players_get_the_loop_and_their_passes_count` |
 | Export for a DAW: every beat on the grid, in every format | play, audio | `gscore-cli/tests/test_playback_sessions.rs` (`an_exported_file_lies_on_the_grid`), `no_format_shifts_the_sound` |
+| Lose a long mixed session in a crash, with and without the original's copy | edit, session, io | `gscore-cli/tests/test_editing_sessions.rs` (`nothing_of_a_long_session_is_lost_in_a_crash`) |
+| Several songs open in a crash; one file in two crashes | session, app | `gscore-app/src/app/files/tests.rs` (`every_song_open_in_a_crash_comes_back_in_its_own_tab`, `two_crashes_of_one_file_are_both_kept_when_restored`) |
 | Link a recording, sync, save, open | app, audio, play, edit, session | `a_sync_finds_the_bars_and_they_survive_saving_and_opening` |
 | Go on working while a sync or a decode runs | app, audio, play, edit | the other four in `app/media_workflow.rs` |
 
@@ -480,6 +482,9 @@ Found by playing the way a person practises (`gscore-cli/tests/test_playback_ses
     their sample.
 46. **The metronome was silent** with modelled strings or a track's own engine: choosing the
     engines made the events anew, without the clicks (since 2026-12-13).
+47. **Restoring two crashes of one file threw the first away**, its recovery copy too: a
+    restored song took over any open tab of its file. It takes only a tab without unsaved
+    changes now; otherwise it opens beside it as a copy that asks for a name when saved.
 
 Checked too, without a finding: every value of the browser's sound messages comes back in
 its own place (`every_value_comes_back_in_its_own_place`), and a share link carries the

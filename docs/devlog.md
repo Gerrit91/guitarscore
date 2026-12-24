@@ -12385,3 +12385,11 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
   muted and without the sound system now, its analyser still hears the page), and monitoring in a test program
   writes silence, like the synthesizer.
 - Open: tempos are whole microseconds a quarter, at most 0.5 ms off after 1000 beats.
+
+## 2026-12-24 — Crash recovery under long sessions (M31)
+
+- Random sessions of 40 edits, undos and redos on every test song come back whole after a
+  crash, from the journal and from the last snapshot alone (12 sessions a song tried, 2 in the
+  test run; `SEEDS=12` for more).
+- Fixed: a restored song replaced an open tab of its file even with unsaved edits in it, and
+  deleted that tab's recovery copy (`GuitarScoreApp::recovered`).
