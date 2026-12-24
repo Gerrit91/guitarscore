@@ -34,14 +34,14 @@ the milestone index from the handoffs. Paths starting with `gscore-` are under
 | ID | Work | Owner | State | Evidence or next step |
 |---|---|---|---|---|
 | M31.0 | Audit and prioritise | Codex | Done | Start with the save and close lifecycle |
-| M31.1 | Rejected commands and history | — | Planned | Check existing generators |
+| M31.1 | Rejected commands and history | Codex | Tested | `rejection_preserves_the_pending_edit_in_both_voices` and the seeded sequences |
 | M31.2 | Interrupted recovery | Codex | Tested | Both recovery suites passed, including pending redo and the loss notice |
-| M31.3 | Save failure and retry | — | Planned | Block the desktop backup path with a directory |
-| M31.4 | Desktop editing | — | Planned | Trace an edit through the UI |
-| M31.5 | Playback | — | Planned | Check M18 coverage first |
-| M31.6 | Browser mixer and reopen | — | Planned | Check the worklet probe |
-| M31.7 | Refactoring | Codex | In progress | Save and close extracted. Backup write still proposed after M31.3 |
-| M31.8 | Performance | — | Planned | Record release baseline |
+| M31.3 | Save failure and retry | Codex | Done | Blocked and linked backups, retry, GP5 loss. Backup policy in `save/backup.rs` |
+| M31.4 | Desktop editing | Codex | Tested | `the_selected_edit_reaches_playback_after_undo_and_redo` |
+| M31.5 | Playback | Codex | Tested | `a_second_pass_resumes_once_unless_a_seek_moved_past_the_note` |
+| M31.6 | Browser mixer and reopen | Claude | In progress | Check the worklet probe |
+| M31.7 | Refactoring | Codex, Claude | In progress | Save, close and backup extracted. WAV export and merge choices next |
+| M31.8 | Performance | Claude | Baseline taken | Devlog 2026-12-24. Modelled strings miss their budget (about 287 of 250 ms) |
 
 For each handoff, give the ID, base revision, files changed, test names, commands
 and results, remaining risk and next action. Include a seed or fixture for any
@@ -152,20 +152,15 @@ Judge a change at the call site. Can a reader tell what each value means,
 which inputs belong together and what the result contains? Start with these
 proposals. Keep a change only if actual callers become easier to follow.
 
-1. **WAV export.** `gscore-audio/src/wav.rs` takes 11 arguments in
-   `write_wav_with` and 12 in `write_wav_part_with`. The latter immediately
-   assembles seven of them into the existing `RenderChoices`. Pass those
-   choices together. In `gscore-app/src/tone_tool/{measure,mix}.rs`, the
-   empty slices would then have names. Check API compatibility before
-   changing public signatures. Compare whole mixes and stems sample for
-   sample and retain `a_bus_stem_carries_only_what_the_bus_returns`.
-2. **Merge choices.** `gscore-sound-state/src/merge.rs` takes two adjacent
-   `&[Choice]` arguments in `merge_all` and `merge_all_two`. Swapping score
-   and sound choices still compiles. Try named fields for the two sets and
-   for the three outputs. Compare the app's initial merge in `tasks.rs`,
-   its recalculation in `app/merge/mod.rs` and the CLI's `merge.rs`. Test
-   opposite choices for a score conflict and a sound conflict in one song,
-   plus `changing_a_merge_choice_during_save_keeps_the_new_result_dirty`.
+1. **WAV export (done 2026-12-24).** `write_wav_with` takes the existing
+   `RenderChoices`. `RenderChoices::plain` gives the empty lists, so a caller
+   names only what differs. `write_wav_part_with` had no caller but a test
+   and is gone.
+2. **Merge choices (done 2026-12-24).** `merge_all` and `merge_all_two` take
+   `MergeChoices { score, sound }` and return `MergedSong`. Two plain lists
+   side by side could be swapped and still compile.
+   `score_and_sound_choices_decide_only_their_own_conflicts` answers one
+   conflict of each kind in opposite ways.
 3. **Mixer strips.** `gscore-app/src/app/grid/mod.rs` passes 13 arguments
    to `strips::strips`. Several collections must agree on track order.
    Try a borrowed per-track view at the point where a row, sends, levels,

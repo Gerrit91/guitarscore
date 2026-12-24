@@ -12240,3 +12240,24 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
 - Checked redo after rejected edits, keyboard editing through loop playback,
   and pause, resume and seek on a repeat. Focused tests, panic hunt, corpus
   and browser smoke passed. `cargo xtask ci` passed.
+
+## 2026-12-24 — Review of the first M31 part
+
+- Broke eleven rules on purpose, one at a time (close and Save As during a save,
+  unrelated failures, both backup policies, redo after a rejected edit, held notes on
+  resume). A test failed for each.
+- Fixed a slip of the save and close move: a save refused because another one runs no
+  longer called off the window close, which would then have waited forever. No way to
+  reach it by hand was found, as keys and buttons are blocked under the question.
+
+## 2026-12-24 — Performance baseline and two call sites (M31.7, M31.8)
+
+- Baseline at `b3742cb0` plus the fix above, release, three runs each with no other
+  build, Core Ultra X7 358H, `powersave` governor, not pinned to a core. multi_staff.gp:
+  open 2.9–3.0 ms, edit and layout 0.12 ms (every track 0.57–0.59 ms). note_lengths.gp:
+  0.18–0.19 ms. Budget 16 ms. Whole engine 351–355 ms per second of audio (budget 500 ms).
+- The worst case of the modelled strings (96 ringing) took 286–290 ms, over its 250 ms
+  budget, as in earlier entries. `cargo xtask bench` stopped there; it now measures the
+  whole engine too and fails afterwards.
+- `write_wav_with` takes `RenderChoices`, the merges take `MergeChoices` and return
+  `MergedSong` (see the M31.7 API review). No change in behaviour.
