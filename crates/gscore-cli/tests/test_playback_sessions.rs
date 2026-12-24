@@ -34,6 +34,12 @@ const EDITS: &[&str] = &[
     "set_note_effect track=1 measure=1 beat=1 string=3 effect=bend value=up:0:4",
 ];
 
+/// Runs `line`; whether the song took it.
+fn run(editor: &mut TabEditor, line: &str) -> bool {
+    let command = gscore_edit::parse_line(line).unwrap().unwrap();
+    editor.execute_command(command).is_ok()
+}
+
 /// The test songs, by name, as they are and with [`EDITS`].
 fn songs() -> Vec<(String, Song)> {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/basic");
@@ -56,8 +62,7 @@ fn songs() -> Vec<(String, Song)> {
         let bars = vec!["insert_measure measure=1"; 4_usize.saturating_sub(song.measure_count())];
         let mut taken = 0;
         for line in bars.iter().chain(EDITS) {
-            let command = gscore_edit::parse_line(line).unwrap().unwrap();
-            taken += usize::from(editor.execute_command(command).is_ok());
+            taken += usize::from(run(&mut editor, line));
         }
         assert!(
             taken + 1 >= bars.len() + EDITS.len(),
@@ -222,5 +227,105 @@ fn a_song_swapped_in_while_it_plays_is_not_heard() {
             engine.replace(modelled(&song, (step % 2 == 0).then_some(silent)));
         });
         assert!(whole == clicked, "{name}: a silent metronome");
+    }
+}
+
+/// A bar of quarter notes for an acoustic guitar (recorded plucks), at 120 beats a
+/// minute.
+fn quarters() -> Song {
+    let note = [gscore_model::testing::TestNote::new(3, 2)];
+    let beats: Vec<(u16, &[_])> = (0..4).map(|_| (4, &note[..])).collect();
+    let song = gscore_model::testing::song_with_notes(&beats).unwrap();
+    let mut editor = TabEditor::new(song, TrackIndex::new(0));
+    assert!(run(&mut editor, "set_track_program track=1 program=25"));
+    assert!(run(&mut editor, "set_tempo tempo=120"));
+    editor.song().clone()
+}
+
+/// `seconds` of `engine`, one side.
+fn listen(engine: &mut SynthEngine, seconds: f32) -> Vec<f32> {
+    let frames = (seconds * engine.sample_rate() as f32) as usize;
+    let mut left = vec![0.0; frames];
+    let mut right = left.clone();
+    engine.render(&mut left, &mut right);
+    left
+}
+
+/// When notes begin in `samples`, in milliseconds: 2 ms far louder than the 40 before.
+fn attacks(samples: &[f32], rate: u32) -> Vec<f32> {
+    let window = usize::try_from(rate / 500).unwrap();
+    let peak = |part: &[f32]| part.iter().fold(0.0_f32, |peak, x| peak.max(x.abs()));
+    let peaks: Vec<f32> = samples.chunks(window).map(peak).collect();
+    let mut found: Vec<usize> = Vec::new();
+    for at in 1..peaks.len() {
+        let before = &peaks[at.saturating_sub(20)..at];
+        let quiet = before.iter().copied().fold(0.0, f32::max);
+        let fresh = found.last().is_none_or(|&last| at > last + 50);
+        if fresh && peaks[at] > 0.01 && peaks[at] > quiet * 1.6 {
+            found.push(at);
+        }
+    }
+    found.iter().map(|&at| at as f32 * 2.0).collect()
+}
+
+/// A guitarist hears a loop as the riff written out again and again: no pass is late or
+/// short, whatever the speed. The recorded plucks begin 40 ms before their notes, so the
+/// strings must look past the loop's end, and as far ahead as the speed asks for.
+#[test]
+fn a_loop_starts_over_on_the_beat_at_any_speed() {
+    let bank = SoundBank::from_bytes(&gscore_audio::testing::sine_soundfont("Sine")).unwrap();
+    let song = quarters();
+    // From the second quarter to the end of the fourth.
+    let looped = (960, 4 * 960);
+    for speed in [1.0, 0.5, 1.5] {
+        let mut engine = SynthEngine::new(&bank, 48_000).unwrap();
+        let _ = engine.load(modelled(&song, None));
+        engine.set_tempo_scale(speed);
+        engine.set_loop(Some(looped));
+        engine.play();
+        let quarter = 500.0 / speed;
+        let heard = attacks(&listen(&mut engine, 10.8 * quarter / 1000.0), 48_000);
+        assert_eq!(engine.loop_passes(), 3, "at {speed}");
+        assert_eq!(heard.len(), 11, "at {speed}: {heard:?}");
+        for (number, at) in heard.iter().enumerate().skip(1) {
+            let written = number as f32 * quarter;
+            assert!(
+                (at - written).abs() <= 4.0,
+                "at {speed}: {at} not {written}"
+            );
+        }
+        // Without the loop the song goes on to its end, which is the loop's here.
+        engine.set_loop(None);
+        let _ = listen(&mut engine, 4.0 * quarter / 1000.0);
+        assert_eq!(engine.loop_passes(), 3);
+        assert_eq!(engine.position(), looped.1, "at {speed}");
+        assert_eq!(engine.state(), gscore_play::PlayState::Stopped);
+    }
+}
+
+#[test]
+fn a_loops_every_pass_sends_the_same() {
+    for (name, song) in songs() {
+        let sequence = modelled(&song, None);
+        let Some(bar) = sequence.measures.get(1).or(sequence.measures.first()) else {
+            continue;
+        };
+        let bank = SoundBank::from_bytes(&gscore_audio::testing::sine_soundfont("Sine")).unwrap();
+        let mut engine = SynthEngine::new(&bank, 22_050).unwrap();
+        let _ = engine.load(Arc::clone(&sequence));
+        engine.set_loop(Some((bar.start, bar.end)));
+        engine.seek(bar.start);
+        engine.play();
+        let tempo = &sequence.tempo;
+        let length = (tempo.micros_at(bar.end) - tempo.micros_at(bar.start)) as f32 / 1e6;
+        let _ = listen(&mut engine, 3.5 * length);
+        assert_eq!(engine.loop_passes(), 3, "{name}");
+        // Half a bar into the fourth pass, to a block.
+        let middle = tempo.tick_at((tempo.micros_at(bar.start) + tempo.micros_at(bar.end)) / 2);
+        assert!(
+            engine.position().abs_diff(middle) <= 12,
+            "{name}: {}",
+            engine.position()
+        );
     }
 }

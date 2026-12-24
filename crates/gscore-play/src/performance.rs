@@ -214,6 +214,26 @@ impl PlayedNote {
             && self.attack != Attack::Scrape
     }
 
+    /// The note `ticks` later: as it comes in a loop's next pass.
+    pub fn later(self, ticks: u64) -> Self {
+        PlayedNote {
+            start: self.start.saturating_add(ticks),
+            end: self.end.saturating_add(ticks),
+            onset: self.onset.saturating_add(ticks),
+            ..self
+        }
+    }
+
+    /// The note `ticks` earlier: undoes [`PlayedNote::later`].
+    pub fn earlier(self, ticks: u64) -> Self {
+        PlayedNote {
+            start: self.start.saturating_sub(ticks),
+            end: self.end.saturating_sub(ticks),
+            onset: self.onset.saturating_sub(ticks),
+            ..self
+        }
+    }
+
     /// The note as it is struck again after a pause: the string is at rest then, so a
     /// hammer-on or pull-off needs a stroke of its own.
     pub fn restruck(mut self) -> Self {

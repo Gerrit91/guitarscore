@@ -19,6 +19,7 @@ use gscore_play::{MAX_LANES, Performance, PlayedNote, Sequence, TrackEngine};
 use crate::chains::MAX_TONES;
 use crate::note_cursor::NoteCursor;
 use crate::synth::BLOCK;
+use crate::transport::Place;
 
 /// Most performance tracks the mixer can play (each needs a strip).
 const MAX_TRACKS: usize = 128;
@@ -313,6 +314,14 @@ impl Instruments {
         self.sequence = 0;
     }
 
+    /// A loop starts over at `start`: every note ends.
+    pub(crate) fn wrap(&mut self, start: u64) {
+        for player in self.players.iter_mut().flatten() {
+            player.end_all();
+        }
+        self.cursor.wrap(start);
+    }
+
     /// Starts the notes held at the position again with the next block (playback resumes
     /// after a pause).
     pub(crate) fn restrike(&mut self) {
@@ -355,20 +364,14 @@ impl Instruments {
         }
     }
 
-    /// Starts and ends the notes due at `tick` (when `playing`), then renders `frames`
+    /// Starts and ends the notes due at `place` (while it plays), then renders `frames`
     /// (at most [`BLOCK`]) of every instrument.
-    pub(crate) fn render(
-        &mut self,
-        sequence: Option<&Arc<Sequence>>,
-        tick: u64,
-        playing: bool,
-        frames: usize,
-    ) {
+    pub(crate) fn render(&mut self, sequence: Option<&Arc<Sequence>>, place: Place, frames: usize) {
         if let Some(sequence) = sequence
-            && playing
+            && place.playing
             && self.lane_counts.iter().any(|count| *count > 0)
         {
-            self.advance(&sequence.performance, tick);
+            self.advance(&sequence.performance, place.tick);
         }
         let frames = frames.min(BLOCK);
         for player in self.players.iter_mut().flatten() {

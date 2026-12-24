@@ -268,6 +268,17 @@ impl SynthEngine {
         let _ = self.apply(Command::TempoScale(scale));
     }
 
+    /// Plays from `looped`'s first tick again whenever its last is reached (`None`: plays
+    /// on). A loaded sequence is not looped until told again.
+    pub fn set_loop(&mut self, looped: Option<(u64, u64)>) {
+        let _ = self.apply(Command::Loop(looped));
+    }
+
+    /// How often a loop has started over.
+    pub fn loop_passes(&self) -> u64 {
+        self.transport.passes()
+    }
+
     /// Swaps in a rebuilt sequence where playback is (a live mixer change).
     pub fn replace(&mut self, sequence: Arc<Sequence>) {
         let _ = self.apply(Command::Replace(sequence));
@@ -818,12 +829,8 @@ impl SynthEngine {
 
     /// Renders `frames` of the modelled strings, for the strips.
     fn render_strings(&mut self, frames: usize) {
-        self.guitars.render(
-            self.transport.sequence(),
-            self.transport.position(),
-            self.transport.state() == PlayState::Playing,
-            frames,
-        );
+        self.guitars
+            .render(self.transport.sequence(), self.transport.place(), frames);
     }
 
     /// Sends what is due, then renders `frames` (at most [`BLOCK`]) into the block buffers.
@@ -834,12 +841,8 @@ impl SynthEngine {
         self.render_soundfont(frames);
         self.render_strings(frames);
         if let (Some(l), Some(r)) = (self.left.get_mut(..frames), self.right.get_mut(..frames)) {
-            self.instruments.render(
-                self.transport.sequence(),
-                self.transport.position(),
-                self.transport.state() == PlayState::Playing,
-                frames,
-            );
+            self.instruments
+                .render(self.transport.sequence(), self.transport.place(), frames);
             let sources = Sources {
                 guitars: &self.guitars,
                 instruments: &self.instruments,
@@ -1013,13 +1016,26 @@ impl Sink for SynthSink<'_> {
     fn silence(&mut self, _: &Sequence) {
         self.2.silence();
         self.3.silence();
-        // Notes fade out with their release instead of clicking off. Every channel: this
-        // allocates nothing, unlike collecting the sequence's channels.
-        self.0.note_off_all(false);
-        for channel in 0..CHANNELS {
-            self.0
-                .process_midi_message(i32::from(channel), 0xE0, BEND_CENTER.0, BEND_CENTER.1);
-        }
+        end_notes(self.0);
+    }
+
+    fn wrap(&mut self, _: &Sequence, looped: (u64, u64)) {
+        self.2.wrap(looped);
+        self.3.wrap(looped.0);
+        end_notes(self.0);
+    }
+
+    fn unloop(&mut self, looped: (u64, u64)) {
+        self.2.unloop(looped);
+    }
+}
+
+/// Ends every note of `synth`: they fade out with their release instead of clicking off.
+/// Every channel: this allocates nothing, unlike collecting the sequence's channels.
+fn end_notes(synth: &mut Synthesizer) {
+    synth.note_off_all(false);
+    for channel in 0..CHANNELS {
+        synth.process_midi_message(i32::from(channel), 0xE0, BEND_CENTER.0, BEND_CENTER.1);
     }
 }
 

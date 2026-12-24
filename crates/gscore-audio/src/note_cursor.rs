@@ -8,15 +8,15 @@ use gscore_play::{Performance, PlayedNote};
 #[derive(Debug)]
 pub(crate) struct NoteCursor {
     next: usize,
-    /// The tick up to which notes were started, itself included. `None` after a stop, pause
-    /// or seek: the notes from the position on are still to come.
-    started: Option<u64>,
+    /// The tick from which notes are still to come. `None` after a stop, pause or seek: from
+    /// the position on.
+    from: Option<u64>,
     /// `next` must be found again.
     lost: bool,
     /// Whether the notes held where playback resumes are struck again.
     restrike: bool,
-    /// How many notes the performance has.
-    notes: usize,
+    /// How many notes the performance has (`None` after a stop: places mean nothing then).
+    notes: Option<usize>,
 }
 
 /// What [`NoteCursor::find`] found.
@@ -32,10 +32,10 @@ impl NoteCursor {
     pub(crate) fn new() -> Self {
         NoteCursor {
             next: 0,
-            started: None,
+            from: None,
             lost: true,
             restrike: false,
-            notes: 0,
+            notes: None,
         }
     }
 
@@ -46,9 +46,16 @@ impl NoteCursor {
 
     /// Every note was ended (a stop, pause, seek or load).
     pub(crate) fn silence(&mut self) {
-        self.started = None;
+        self.from = None;
         self.lost = true;
         self.restrike = false;
+        self.notes = None;
+    }
+
+    /// A loop starts over at `start`.
+    pub(crate) fn wrap(&mut self, start: u64) {
+        self.from = Some(start);
+        self.lost = true;
     }
 
     /// Playback resumes after a pause: held notes are struck again.
@@ -65,7 +72,7 @@ impl NoteCursor {
     /// Finds the next note again where something changed; call it before
     /// [`NoteCursor::due`], once a block.
     pub(crate) fn find(&mut self, performance: &Performance, tick: u64) -> Found {
-        let started = self.started.replace(tick);
+        let from = self.from.replace(tick.saturating_add(1)).unwrap_or(tick);
         if !std::mem::take(&mut self.lost) {
             return Found {
                 moved: false,
@@ -76,17 +83,12 @@ impl NoteCursor {
             performance
                 .notes
                 .get(index)
-                .is_some_and(|note| match started {
-                    Some(started) => note.start <= started,
-                    None => note.start < tick,
-                })
+                .is_some_and(|note| note.start < from)
         });
         // A song rebuilt for its sound has the same notes in the same places.
-        let notes = performance.by_start.len();
-        let same = started.is_some() && std::mem::replace(&mut self.notes, notes) == notes;
-        self.notes = notes;
+        let notes = Some(performance.by_start.len());
         Found {
-            moved: !same,
+            moved: std::mem::replace(&mut self.notes, notes) != notes,
             restrike: std::mem::take(&mut self.restrike),
         }
     }

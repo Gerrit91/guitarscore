@@ -39,6 +39,8 @@ use crate::{ChainKnobs, SoundMessage};
 #[derive(Debug)]
 struct Shared {
     position: RefCell<u64>,
+    /// How often a loop has started over.
+    passes: Cell<u64>,
     state: RefCell<PlayState>,
     /// The last report while playing, for the cursor between reports.
     clock: RefCell<WebClock>,
@@ -67,6 +69,7 @@ impl Default for Shared {
     fn default() -> Self {
         Shared {
             position: RefCell::new(0),
+            passes: Cell::new(0),
             state: RefCell::new(PlayState::Stopped),
             clock: RefCell::new(WebClock::default()),
             requested: Cell::new(None),
@@ -364,6 +367,9 @@ fn handle_message(shared: &Shared, data: JsValue) {
                     });
                 }
             }
+            if let Some(passes) = get(object, "passes").and_then(|value| value.as_f64()) {
+                shared.passes.set(passes.max(0.0) as u64);
+            }
             let state = get(object, "state").and_then(|value| value.as_f64());
             let state = match state {
                 Some(1.0) => PlayState::Playing,
@@ -522,6 +528,23 @@ impl Player for WebPlayer {
 
     fn set_tempo_scale(&mut self, scale: f32) -> Result<(), PlayError> {
         self.command("tempo", Some(f64::from(scale)))
+    }
+
+    fn set_loop(&mut self, looped: Option<(u64, u64)>) -> Result<(), PlayError> {
+        if let Some(error) = self.error() {
+            return Err(PlayError::Device(error));
+        }
+        // An empty range plays on.
+        let (start, end) = looped.unwrap_or_default();
+        let message = object("loop");
+        set(&message, "start", &JsValue::from_f64(start as f64));
+        set(&message, "end", &JsValue::from_f64(end as f64));
+        self.send(message.into());
+        Ok(())
+    }
+
+    fn loop_passes(&self) -> u64 {
+        self.shared.passes.get()
     }
 
     fn send_event(&mut self, event: MidiEvent) -> Result<(), PlayError> {

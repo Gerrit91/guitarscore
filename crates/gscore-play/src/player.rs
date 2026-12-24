@@ -56,6 +56,11 @@ pub trait Player {
     fn seek(&mut self, tick: u64) -> Result<(), PlayError>;
     /// Plays faster (above 1) or slower (below 1) than written.
     fn set_tempo_scale(&mut self, scale: f32) -> Result<(), PlayError>;
+    /// Plays from `looped`'s first tick again whenever its last is reached (`None`: plays
+    /// on), in time. A loaded sequence is not looped until told again.
+    fn set_loop(&mut self, looped: Option<(u64, u64)>) -> Result<(), PlayError>;
+    /// How many times a loop has started over since the player was made.
+    fn loop_passes(&self) -> u64;
     /// Sends one MIDI message at once, without changing the sequence. Used for live mixer
     /// changes (volume and pan), which must not stop or rebuild playback.
     fn send_event(&mut self, event: MidiEvent) -> Result<(), PlayError>;
@@ -295,6 +300,28 @@ impl Scheduler {
         let played = elapsed_micros.saturating_sub(self.anchor_micros);
         let piece = (played as f64 * f64::from(self.tempo_scale)) as u64;
         self.anchor_piece.saturating_add(piece)
+    }
+
+    /// When playback came to `tick` on the backend's clock, which is now at
+    /// `elapsed_micros`; `None` if it has not yet.
+    pub fn reached(&self, tick: u64, elapsed_micros: u64) -> Option<u64> {
+        let piece = self.piece_micros(elapsed_micros);
+        let tempo = &self.sequence.tempo;
+        match piece.checked_sub(tempo.micros_at(tick)) {
+            Some(over) => {
+                let over = (over as f64 / f64::from(self.tempo_scale)) as u64;
+                Some(elapsed_micros.saturating_sub(over))
+            }
+            // Rounding: the position would be there.
+            None => (tempo.tick_at(piece) >= tick).then_some(elapsed_micros),
+        }
+    }
+
+    /// The events still to come before `tick`, where playback is about to leave (a loop).
+    pub fn rest_before(&self, tick: u64) -> &[TimedEvent] {
+        let rest = self.sequence.events.get(self.next..).unwrap_or_default();
+        let due = rest.partition_point(|event| event.tick < tick);
+        rest.get(..due).unwrap_or_default()
     }
 
     /// The events due at `elapsed_micros` on the backend's clock, in order; the position

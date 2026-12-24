@@ -19,6 +19,7 @@ use gscore_play::{Attack, Fade, Performance, PlayedNote, Sequence, StringKind, T
 use crate::chains::MAX_TONES;
 use crate::note_cursor::NoteCursor;
 use crate::synth::BLOCK;
+use crate::transport::Place;
 
 mod recorded;
 
@@ -290,6 +291,41 @@ impl Guitars {
         self.sequence = 0;
     }
 
+    /// The loop `looped` starts over: its strings stop, except those whose recorded pluck
+    /// already began for the next pass ([`Guitars::look_ahead`]).
+    pub(crate) fn wrap(&mut self, looped: (u64, u64)) {
+        let (start, end) = looped;
+        let length = end.saturating_sub(start);
+        for (voice, playing) in self.voices.iter_mut().zip(&mut self.playing) {
+            *playing = playing
+                .filter(|note| note.start >= end)
+                .map(|note| note.earlier(length));
+            if playing.is_none() {
+                voice.silence();
+            }
+        }
+        for stroke in self.last_stroke.iter_mut().flatten() {
+            if *stroke >= end {
+                *stroke = stroke.saturating_sub(length);
+            }
+        }
+        self.recorded.wrap();
+        self.cursor.wrap(start);
+    }
+
+    /// The loop `looped` was left: the plucks begun for its next pass stop.
+    pub(crate) fn unloop(&mut self, looped: (u64, u64)) {
+        if !self.recorded.forget_wrapped() {
+            return;
+        }
+        for (voice, playing) in self.voices.iter_mut().zip(&mut self.playing) {
+            if playing.is_some_and(|note| note.start >= looped.1) {
+                voice.silence();
+                *playing = None;
+            }
+        }
+    }
+
     /// Strikes the notes held at the position again with the next block (playback resumes
     /// after a pause).
     pub(crate) fn restrike(&mut self) {
@@ -383,20 +419,14 @@ impl Guitars {
         }
     }
 
-    /// Starts and ends the notes due at `tick` (when `playing`), moves the pitches and
+    /// Starts and ends the notes due at `place` (while it plays), moves the pitches and
     /// fades, and renders `frames` (at most [`BLOCK`]) of each slot's strings, mono, for
     /// the mixer ([`crate::mixer::Strings`]).
-    pub(crate) fn render(
-        &mut self,
-        sequence: Option<&Arc<Sequence>>,
-        tick: u64,
-        playing: bool,
-        frames: usize,
-    ) {
+    pub(crate) fn render(&mut self, sequence: Option<&Arc<Sequence>>, place: Place, frames: usize) {
         if let Some(sequence) = sequence
-            && playing
+            && place.playing
         {
-            self.advance(&sequence.performance, tick);
+            self.advance(&sequence.performance, place);
         }
         let frames = frames.min(BLOCK);
         for (index, output) in self.outputs.iter_mut().enumerate() {
@@ -635,7 +665,79 @@ impl Guitars {
         }
     }
 
-    fn advance(&mut self, performance: &Performance, tick: u64) {
+    /// Recorded plucks start before their notes (the pick loading the string): the notes
+    /// due within the look-ahead start theirs now. Behind a loop's end those are the ones
+    /// at its start.
+    fn look_ahead(&mut self, performance: &Performance, place: Place) {
+        let ahead = recorded::Ahead::of(performance, place);
+        let from = self.recorded.ahead.max(self.cursor.next());
+        self.recorded.ahead = self.start_early(performance, place.tick, from, ahead.until, None);
+        if let (Some((start, end)), Some(until)) = (place.looped, ahead.next_pass) {
+            let from = self.recorded.wrapped.unwrap_or_else(|| {
+                performance.by_start.partition_point(|&index| {
+                    let note = performance.notes.get(index);
+                    note.is_some_and(|note| note.start < start)
+                })
+            });
+            let reached =
+                self.start_early(performance, place.tick, from, until, Some((start, end)));
+            self.recorded.wrapped = Some(reached);
+        }
+    }
+
+    /// Starts the recorded plucks of the notes from place `from` of `by_start` up to the
+    /// tick `until`, of the next pass of the loop `next_pass` if given. Returns the place
+    /// it came to.
+    fn start_early(
+        &mut self,
+        performance: &Performance,
+        tick: u64,
+        from: usize,
+        until: u64,
+        next_pass: Option<(u64, u64)>,
+    ) -> usize {
+        let notes = |places: std::ops::Range<usize>| {
+            let places = performance.by_start.get(places).unwrap_or_default();
+            places
+                .iter()
+                .filter_map(|&index| performance.notes.get(index))
+        };
+        let mut place = from;
+        while let Some(note) = notes(place..place.saturating_add(1)).next().copied() {
+            if note.start > until {
+                break;
+            }
+            // Not while an earlier note on its string is still to come: that one would
+            // end the pluck before its note (the note then starts on time).
+            let string = self.voice_index(&note);
+            let on_string = |other: &PlayedNote| self.voice_index(other) == string;
+            let due = self.cursor.next();
+            let taken = match next_pass {
+                None => notes(due..place).any(on_string),
+                Some((start, end)) => {
+                    notes(due..performance.by_start.len())
+                        .take_while(|other| other.start < end)
+                        .any(on_string)
+                        || notes(0..place)
+                            .rev()
+                            .take_while(|other| other.start >= start)
+                            .any(on_string)
+                }
+            };
+            let length = next_pass.map_or(0, |(start, end)| end.saturating_sub(start));
+            if !taken
+                && self.recorded.has_room()
+                && self.start_recorded(&note.later(length), tick, chord_size(performance, place))
+            {
+                self.recorded.remember(place, next_pass.is_some());
+            }
+            place = place.saturating_add(1);
+        }
+        place
+    }
+
+    fn advance(&mut self, performance: &Performance, place: Place) {
+        let tick = place.tick;
         let found = self.cursor.find(performance, tick);
         if found.moved {
             self.recorded.resync(self.cursor.next());
@@ -663,38 +765,7 @@ impl Guitars {
             }
             self.strike(performance, position, note, tick);
         }
-        // Recorded plucks start before their notes (the pick loading the string): the
-        // notes due within the look-ahead start theirs now.
-        let until = recorded::ahead_of(performance, tick);
-        let mut ahead = self.recorded.ahead.max(self.cursor.next());
-        while let Some(note) = performance
-            .by_start
-            .get(ahead)
-            .and_then(|&index| performance.notes.get(index))
-            .copied()
-        {
-            if note.start > until {
-                break;
-            }
-            // Not while an earlier note on its string is still to come: that one would
-            // end the pluck before its note (the note then starts on time).
-            let string = self.voice_index(&note);
-            let earlier_on_string = performance
-                .by_start
-                .get(self.cursor.next()..ahead)
-                .unwrap_or_default()
-                .iter()
-                .filter_map(|&index| performance.notes.get(index))
-                .any(|other| self.voice_index(other) == string);
-            if !earlier_on_string
-                && self.recorded.has_room()
-                && self.start_recorded(&note, tick, chord_size(performance, ahead))
-            {
-                self.recorded.remember(ahead);
-            }
-            ahead = ahead.saturating_add(1);
-        }
-        self.recorded.ahead = ahead;
+        self.look_ahead(performance, place);
         // Bends, slides, vibrato and whammy follow the note's pitch shape; fades its level.
         for (voice, note) in self.voices.iter_mut().zip(&self.playing) {
             let Some(note) = note else {

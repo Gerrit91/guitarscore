@@ -7,18 +7,20 @@
 //   {type: "replace", bytes: ArrayBuffer}     swap in a rebuilt song (live mixer changes)
 //   {type: "sound", bytes: ArrayBuffer}       a string model, a chain, a bus, a drum part
 //   {type: "midi", status, data1, data2}      one MIDI message now
+//   {type: "loop", start, end}                ticks to play again and again (none if equal)
 //   {type: "command", name, value?}           play, pause, stop, seek, tempo
 // Messages to the app:
 //   {type: "ready"}                           the wasm module is up
 //   {type: "preparing", fraction, step}       how far loading the SoundFont is (0 to 1),
 //                                             and what it does now ("" when done)
 //   {type: "loaded"}                          the SoundFont is loaded: playback can sound
-//   {type: "status", position, state, time, rate, from}
+//   {type: "status", position, state, time, rate, from, passes}
 //                                             every few blocks while playing, and in the
-//                                             first block after a play, seek or stop:
+//                                             first block after a play, seek, stop or loop:
 //                                             the tick rendered up to, the context time
 //                                             it will sound at, ticks a second, and where
-//                                             this stretch of playing began
+//                                             this stretch of playing began, and how
+//                                             often a loop started over
 //   {type: "error", message}                  anything that went wrong
 
 // The polyfills must be evaluated before wasm-bindgen's glue: module imports are evaluated
@@ -46,6 +48,7 @@ class GuitarScoreSynth extends AudioWorkletProcessor {
     // A play, seek, stop or new song: the next block reports at once, and where it starts.
     this.restart = true;
     this.from = 0;
+    this.passes = 0;
     this.port.onmessage = (event) => this.handle(event.data);
   }
 
@@ -110,6 +113,9 @@ class GuitarScoreSynth extends AudioWorkletProcessor {
             message.data2 & 0x7f,
           );
           break;
+        case "loop":
+          this.synth.set_loop(Number(message.start) || 0, Number(message.end) || 0);
+          break;
         case "command":
           switch (message.name) {
             case "play":
@@ -162,12 +168,19 @@ class GuitarScoreSynth extends AudioWorkletProcessor {
       left.fill(0);
       right.fill(0);
     }
-    const restarted = this.restart;
+    let restarted = this.restart;
     if (restarted) {
       this.restart = false;
       this.from = this.synth.position();
     }
     this.synth.render(left, right);
+    const passes = this.synth.loop_passes();
+    if (passes !== this.passes) {
+      // A loop started over.
+      this.passes = passes;
+      this.from = this.synth.position();
+      restarted = true;
+    }
     output[0].set(left);
     if (output.length > 1) output[1].set(right);
 
@@ -187,6 +200,7 @@ class GuitarScoreSynth extends AudioWorkletProcessor {
           time: currentTime + frames / RATE,
           rate: this.synth.rate(),
           from: this.from,
+          passes,
         });
       }
     }

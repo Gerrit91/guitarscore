@@ -1243,45 +1243,18 @@ impl GuitarScoreApp {
     /// Keeps the playing position inside the selected beats or measures when looping is
     /// on. A beat selection that does not cover whole bars loops just those beats.
     pub(super) fn poll_loop(&mut self) {
-        if !self.playback.loop_selection() {
-            return;
-        }
         let Some(tab) = self.tabs.get_mut(self.active) else {
             return;
         };
-        let timeline = tab.document.timeline();
+        let looped = self
+            .playback
+            .loop_selection()
+            .then(|| loop_of(tab))
+            .flatten();
+        let (range, first) = looped.unzip();
+        let first = first.unwrap_or_else(|| song_start(tab));
         let song = tab.document.song();
-        let Some(timeline) = timeline.as_deref() else {
-            return;
-        };
-        let (range, first) = if tab.loop_measures().is_some() {
-            // The loop range a selection makes: its beats, or its whole bars.
-            let Some(range) = tab.loop_range(song, timeline) else {
-                return;
-            };
-            let Some(first) = tab.loop_first() else {
-                return;
-            };
-            (range, first)
-        } else {
-            // Nothing selected: looping plays the whole song again.
-            let Some(last) = song.measure_count().checked_sub(1) else {
-                // A song without measures has nothing to loop.
-                return;
-            };
-            let Some(range) = timeline.measure_range(0, last) else {
-                return;
-            };
-            let first = BeatPosition {
-                staff: gscore_model::StaffIndex::new(0),
-                track: tab.document.editor().cursor().track,
-                measure: MeasureIndex::new(0),
-                voice: VoiceIndex::new(0),
-                beat: BeatIndex::new(0),
-            };
-            (range, first)
-        };
-        if let Err(error) = self.playback.poll_loop(song, Some(range), first) {
+        if let Err(error) = self.playback.poll_loop(song, range, first) {
             self.notice = Some(error);
         }
     }
@@ -1741,6 +1714,29 @@ pub(super) fn preview_target(command: &Command) -> Option<BeatPosition> {
         | Command::SetDeadNote { at, .. } => Some(*at),
         Command::Batch { commands } => commands.iter().find_map(preview_target),
         _ => None,
+    }
+}
+
+/// What looping plays again and again in `tab`, in ticks, and its first beat: the selected
+/// beats or bars, or the whole song.
+fn loop_of(tab: &mut super::tab::Tab) -> Option<((u64, u64), BeatPosition)> {
+    let timeline = tab.document.timeline()?;
+    let song = tab.document.song();
+    if tab.loop_measures().is_some() {
+        return Some((tab.loop_range(song, &timeline)?, tab.loop_first()?));
+    }
+    let last = song.measure_count().checked_sub(1)?;
+    Some((timeline.measure_range(0, last)?, song_start(tab)))
+}
+
+/// The first beat of the cursor's track.
+fn song_start(tab: &super::tab::Tab) -> BeatPosition {
+    BeatPosition {
+        staff: gscore_model::StaffIndex::new(0),
+        track: tab.document.editor().cursor().track,
+        measure: MeasureIndex::new(0),
+        voice: VoiceIndex::new(0),
+        beat: BeatIndex::new(0),
     }
 }
 

@@ -81,6 +81,7 @@ struct Pending {
     play: bool,
     seek: Option<u64>,
     tempo_scale: Option<f32>,
+    looped: Option<(u64, u64)>,
 }
 
 impl std::fmt::Debug for Synth {
@@ -164,6 +165,7 @@ impl Synth {
         if let Some(scale) = pending.tempo_scale {
             engine.set_tempo_scale(scale);
         }
+        engine.set_loop(pending.looped);
         if let Some(tick) = pending.seek {
             engine.seek(tick);
         }
@@ -331,6 +333,22 @@ impl Synth {
             Some(engine) => engine.set_tempo_scale(scale),
             None => self.pending.tempo_scale = Some(scale),
         }
+    }
+
+    /// Plays from tick `start` again whenever `end` is reached; plays on if `end` is not
+    /// after `start`.
+    pub fn set_loop(&mut self, start: f64, end: f64) {
+        let looped = (start >= 0.0 && end > start).then_some((start as u64, end as u64));
+        match &mut self.engine {
+            Some(engine) => engine.set_loop(looped),
+            None => self.pending.looped = looped,
+        }
+    }
+
+    /// How often a loop has started over.
+    pub fn loop_passes(&self) -> f64 {
+        let passes = self.engine.as_ref().map_or(0, SynthEngine::loop_passes);
+        passes as f64
     }
 
     /// Renders `left.len()` frames; the JavaScript arrays are stereo.

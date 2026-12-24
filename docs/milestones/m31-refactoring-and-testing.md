@@ -348,6 +348,7 @@ drawn or rendered.
 | Open a GP5 song with settings GP7 lacks, save as `.gp`, save again, open, save | app, session, model, gp | `app/sound_workflow.rs`: `what_an_old_songs_first_save_leaves_out_is_said_once` |
 | 40 random edits of any kind in a row, saved, opened, drawn, played, undone | edit, session, io, model, play, layout, sound-state | `gscore-cli/tests/test_editing_sessions.rs`; `SEEDS=30` runs more sessions per song than the usual two |
 | Start at any bar, change the speed, pause, turn the metronome on, move a mixer control | edit, session, gp, play, audio | `gscore-cli/tests/test_playback_sessions.rs` (every test song, as it is and with a second sound, a fermata, a repeat, a tempo and a bend) |
+| Loop a riff at several speeds, with the trainer and a count-in | play, audio, app | `gscore-cli/tests/test_playback_sessions.rs` (`a_loop_starts_over_on_the_beat_at_any_speed`), `the_players_get_the_loop_and_their_passes_count` |
 | Link a recording, sync, save, open | app, audio, play, edit, session | `a_sync_finds_the_bars_and_they_survive_saving_and_opening` |
 | Go on working while a sync or a decode runs | app, audio, play, edit | the other four in `app/media_workflow.rs` |
 
@@ -461,6 +462,13 @@ Found by playing the way a person practises (`gscore-cli/tests/test_playback_ses
 40. Swapping in a song exactly on a beat (the metronome turned on) sent that beat again, and
     with another tempo playback jumped or stood still. A new speed or a pause during a
     fermata began the fermata again.
+41. **A loop started over when the screen next looked**, so a pass ran up to a frame or an
+    audio buffer long, and the first plucked note of every pass sounded 40 ms late: recorded
+    plucks begin that much before their note. The players loop by themselves now
+    (`Player::set_loop`), and the strings look past the loop's end to its start. A count-in
+    before every pass is part of the loop.
+42. **Slowed down, plucked notes came before the beat** (38 ms at half speed) and, sped up,
+    after it: the strings looked 40 ms ahead in the song's time, not the listener's.
 
 Checked too, without a finding: every value of the browser's sound messages comes back in
 its own place (`every_value_comes_back_in_its_own_place`), and a share link carries the
@@ -490,8 +498,9 @@ played.
 
 Editing and layout went through 30 sessions on each `.gp` song and 10 on each GP5 song
 without a finding left. Playback and audio have had their first round. Next: session and app,
-and sync. Seen on the way, not faults of a song: muting a track ends the sounding notes of the
-others, and a loop starts over when the screen next looks, not on the exact beat.
+and sync. Seen on the way and open: muting a track ends the sounding notes of the
+others; the very first plucked note after Play or a click in the score is 40 ms late (nothing
+could begin it early), in an export too.
 
 ## Done when
 

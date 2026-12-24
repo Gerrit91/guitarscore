@@ -408,6 +408,11 @@ pub struct Playback {
     lead: Option<Lead>,
     /// Whether playback loops the selected measures.
     loop_selection: bool,
+    /// The song's ticks to loop, the same as the players were told it (in their own ticks),
+    /// and the loop's passes seen so far.
+    looped: Option<(u64, u64)>,
+    told_loop: Option<(u64, u64)>,
+    loops_seen: u64,
     /// The entered note that is sounding, until its note-off is due.
     audition: Option<Audition>,
     /// While a beat excerpt plays (a palette click is heard): the position the song was
@@ -499,6 +504,9 @@ impl Default for Playback {
             passes: 0,
             lead: None,
             loop_selection: false,
+            looped: None,
+            told_loop: None,
+            loops_seen: 0,
             audition: None,
             preview: None,
             preview_sequence: None,
@@ -1256,9 +1264,11 @@ impl Playback {
         self.loop_selection = enabled;
     }
 
-    /// Keeps playback inside `range` (first and last tick) when the loop is on: a position
-    /// outside it jumps to its start, and reaching its end starts it again. Does nothing
-    /// while paused or stopped (except to restart at the song's end, where playback stops).
+    /// Keeps playback inside `range` (first and last tick) when the loop is on. The players
+    /// start it over themselves, in time; this gives them the range, jumps to its start
+    /// from outside it, and catches what they could not do (a range chosen behind the
+    /// position, the first count-in of a loop). Does nothing more while paused or stopped
+    /// (except to restart at the song's end, where playback stops).
     ///
     /// `first` is the loop's first beat: with the count-in on and
     /// [`Playback::count_in_loops`], each new pass is counted in there.
@@ -1268,13 +1278,13 @@ impl Playback {
         range: Option<(u64, u64)>,
         first: BeatPosition,
     ) -> Result<(), String> {
-        if !self.loop_selection || self.count_in_pending() {
-            return Ok(());
-        }
+        let range = range.filter(|&(start, end)| self.loop_selection && start < end);
+        self.set_looped(range)?;
         let Some((start, end)) = range else {
             return Ok(());
         };
-        if end <= start {
+        self.take_passes()?;
+        if self.count_in_pending() {
             return Ok(());
         }
         let position = self.position();
@@ -2049,7 +2059,64 @@ impl Playback {
         let (primary, midi) = self.loading_sequences();
         self.load_sequences(primary, &midi)?;
         let speed = self.speed;
-        self.transport_all(|player| player.set_tempo_scale(speed))
+        self.transport_all(|player| player.set_tempo_scale(speed))?;
+        self.send_loop()
+    }
+
+    /// Lets the players loop the song's ticks `looped` (`None`: they play on), if they do
+    /// not already.
+    fn set_looped(&mut self, looped: Option<(u64, u64)>) -> Result<(), String> {
+        self.looped = looped;
+        if self.player_loop() == self.told_loop {
+            return Ok(());
+        }
+        self.send_loop()
+    }
+
+    /// Tells the players their loop, in their own ticks.
+    fn send_loop(&mut self) -> Result<(), String> {
+        let looped = self.player_loop();
+        self.told_loop = looped;
+        self.transport_all(|player| player.set_loop(looped))
+    }
+
+    /// The loop in the players' ticks. With a count-in before every pass, its clicks are
+    /// part of the loop; `None` until such a count-in is loaded, and for a preview.
+    fn player_loop(&self) -> Option<(u64, u64)> {
+        let (start, end) = self.looped.filter(|_| self.preview.is_none())?;
+        let counted = self.counts_in() && self.count_in_loops;
+        match &self.lead {
+            None => (!counted).then_some((start, end)),
+            Some(lead) if start < lead.start => None,
+            Some(lead) => {
+                let at = |tick: u64| tick.saturating_sub(lead.start).saturating_add(lead.bar);
+                match counted {
+                    true => (start == lead.start).then_some((0, at(end))),
+                    false => Some((at(start), at(end))),
+                }
+            }
+        }
+    }
+
+    /// Takes the loop passes the player finished since the last look: the trainer counts
+    /// them, and a count-in that is part of the loop runs again.
+    fn take_passes(&mut self) -> Result<(), String> {
+        let passes = self.player.as_ref().map_or(0, |a| a.player().loop_passes());
+        // A new player counts from 0.
+        let new = passes.saturating_sub(self.loops_seen);
+        self.loops_seen = passes;
+        if new == 0 {
+            return Ok(());
+        }
+        let counted = self.player_loop().is_some_and(|(start, _)| start == 0);
+        if let Some(lead) = self.lead.as_mut().filter(|_| counted) {
+            lead.passed = false;
+            lead.armed = false;
+        }
+        for _ in 0..new {
+            let _ = self.trainer_pass()?;
+        }
+        Ok(())
     }
 
     /// Loads the sequences for the main output and the MIDI ports (stopped at their
@@ -2609,6 +2676,8 @@ struct TestPlayer {
     speed: f32,
     loading: Arc<AtomicBool>,
     state: PlayState,
+    looped: Option<(u64, u64)>,
+    passes: u64,
     loads: usize,
     plays: usize,
     error: Option<String>,
@@ -2623,6 +2692,8 @@ impl TestPlayer {
             speed: 1.0,
             loading,
             state: PlayState::Stopped,
+            looped: None,
+            passes: 0,
             loads: 0,
             plays: 0,
             error: None,
@@ -2637,6 +2708,7 @@ impl Player for TestPlayer {
         self.tick = 0;
         // As the real players: a loaded sequence starts at its written speed.
         self.speed = 1.0;
+        self.looped = None;
         self.loads = self.loads.saturating_add(1);
         self.state = PlayState::Stopped;
         Ok(())
@@ -2666,6 +2738,15 @@ impl Player for TestPlayer {
     fn set_tempo_scale(&mut self, scale: f32) -> Result<(), gscore_play::PlayError> {
         self.speed = scale;
         Ok(())
+    }
+
+    fn set_loop(&mut self, looped: Option<(u64, u64)>) -> Result<(), gscore_play::PlayError> {
+        self.looped = looped;
+        Ok(())
+    }
+
+    fn loop_passes(&self) -> u64 {
+        self.passes
     }
 
     fn send_event(&mut self, _event: MidiEvent) -> Result<(), gscore_play::PlayError> {
@@ -2883,6 +2964,70 @@ mod tests {
         assert_eq!(speed(&playback), 0.5, "counted in");
         playback.drop_lead().unwrap();
         assert_eq!(speed(&playback), 0.5, "after the count-in");
+    }
+
+    /// The players loop by themselves: they get the range in their own ticks (a count-in
+    /// before every pass is part of it), and what they did is taken over.
+    #[test]
+    fn the_players_get_the_loop_and_their_passes_count() {
+        fn player(playback: &mut Playback) -> &mut TestPlayer {
+            match &mut playback.player {
+                Some(Active::Test(player)) => player,
+                _ => panic!("the test player"),
+            }
+        }
+        let song = gscore_model::testing::song(&[&[64, 59, 55, 50, 45, 40]], 4).unwrap();
+        let first = first_beat();
+        let bar = 4 * u64::from(PPQ);
+        let range = Some((0, bar));
+        let mut playback = playback_with(TestPlayer::new(Arc::new(AtomicBool::new(false))));
+        playback.set_loop_selection(true);
+        playback.set_trainer(SpeedTrainer {
+            enabled: true,
+            every: 2,
+            ..SpeedTrainer::default()
+        });
+        playback.set_speed(0.5).unwrap();
+        playback.play_pause(&song, None).unwrap();
+        playback.poll_loop(&song, range, first).unwrap();
+        assert_eq!(player(&mut playback).looped, range);
+
+        // Two passes: the trainer's step. A rebuilt song is looped again.
+        player(&mut playback).passes = 1;
+        playback.poll_loop(&song, range, first).unwrap();
+        assert_eq!(playback.trainer_passes(), 1);
+        assert_eq!(playback.speed(), 0.5);
+        player(&mut playback).passes = 2;
+        playback.poll_loop(&song, range, first).unwrap();
+        assert!(playback.speed() > 0.5);
+        playback.mix_changed(&song).unwrap();
+        assert_eq!(player(&mut playback).looped, range);
+
+        // Counted in before every pass: the clicks are looped with the bar.
+        playback.set_count_in(&song, true).unwrap();
+        playback.set_count_in_loops(true);
+        playback.poll_loop(&song, range, first).unwrap();
+        assert_eq!(player(&mut playback).looped, None, "no count-in loaded yet");
+        player(&mut playback).tick = bar;
+        playback.poll_loop(&song, range, first).unwrap();
+        playback.poll_loop(&song, range, first).unwrap();
+        assert_eq!(player(&mut playback).looped, Some((0, 2 * bar)));
+        playback.poll_count_in(&song).unwrap();
+        player(&mut playback).tick = bar + 10;
+        playback.poll_count_in(&song).unwrap();
+        assert!(!playback.count_in_pending());
+        assert_eq!(playback.position(), 10);
+        player(&mut playback).passes = 3;
+        player(&mut playback).tick = 5;
+        playback.poll_loop(&song, range, first).unwrap();
+        assert!(playback.count_in_pending(), "the next pass is counted in");
+        assert_eq!(playback.position(), 0);
+
+        // The loop turned off: played on.
+        playback.set_count_in(&song, false).unwrap();
+        playback.set_loop_selection(false);
+        playback.poll_loop(&song, None, first).unwrap();
+        assert_eq!(player(&mut playback).looped, None);
     }
 
     #[test]

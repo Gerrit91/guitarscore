@@ -12355,5 +12355,17 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
   a mixer control moved; a beat sent twice, a jump in time and a fermata begun again.
 - `Scheduler` keeps its place in the piece's time, holds included. `NoteCursor` replaces two
   copies of the search for due notes.
-- Open: muting ends the sounding notes of the other tracks; a loop starts over by the screen's
-  clock (`Playback::poll_loop`), so a pass can run a little long.
+- Open: muting ends the sounding notes of the other tracks.
+
+## 2026-12-24 — Loops start over on the beat (M31)
+
+- `Command::Loop`: the transport starts a loop over on its own clock and carries what it ran
+  past the end into the next pass, so passes do not drift. All players have it (synthesizer,
+  MIDI output, browser worklet). `Playback::poll_loop` gives them the range, counts their
+  passes for the speed trainer and catches the rest.
+- The strings begin the recorded plucks of the next pass before the loop's end
+  (`Guitars::look_ahead`), and look as far ahead as the speed asks for: at half speed plucked
+  notes were 38 ms early.
+- Measured: at 50, 100 and 150 % every note of three passes within 4 ms of its written time.
+- Open: the first plucked note after Play is 40 ms late, also in exports. MIDI output keeps
+  its own clock through a loop, as it does through a song.

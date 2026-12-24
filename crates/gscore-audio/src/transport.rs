@@ -27,6 +27,8 @@ pub(crate) enum Command {
     Stop,
     Seek(u64),
     TempoScale(f32),
+    /// Loops from the first tick to the second (`None`: plays on).
+    Loop(Option<(u64, u64)>),
     /// Sends one MIDI message at once (a live mixer change).
     Send(MidiEvent),
     /// Starts or ends a note played live (a monitored MIDI input); the synth engine plays
@@ -112,6 +114,15 @@ pub(crate) trait Sink {
     /// program, volume and pan (a pause resumes with the same mix).
     fn silence(&mut self, sequence: &Sequence);
 
+    /// A loop from `looped`'s first tick to its second starts over: the notes end, except
+    /// those a backend already began for the next pass.
+    fn wrap(&mut self, sequence: &Sequence, _looped: (u64, u64)) {
+        self.silence(sequence);
+    }
+
+    /// The loop is no longer `looped`: notes begun for its next pass end.
+    fn unloop(&mut self, _looped: (u64, u64)) {}
+
     /// Takes `sequence` as the one whose events follow, before any of them is sent: a
     /// backend that keys its channels to tracks re-keys them first, so the sequence's own
     /// setup (program, volume, pan) reaches its own tracks.
@@ -130,6 +141,24 @@ pub(crate) struct Transport {
     /// A pause ended the sounding notes and nothing moved since: resuming strikes the held
     /// ones again.
     held: bool,
+    /// The ticks played over and over, and how often it started over.
+    looped: Option<(u64, u64)>,
+    passes: u64,
+}
+
+/// The shortest loop played, in microseconds of the piece: the wrap is not worked out more
+/// than a few times a block.
+const SHORTEST_LOOP: u64 = 50_000;
+
+/// Where playback is, for what plays the performance's notes itself.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Place {
+    pub(crate) tick: u64,
+    pub(crate) playing: bool,
+    /// How much faster or slower than written it plays.
+    pub(crate) speed: f32,
+    /// The loop it is in: the next note after its end is the one at its start.
+    pub(crate) looped: Option<(u64, u64)>,
 }
 
 impl Default for Transport {
@@ -138,6 +167,8 @@ impl Default for Transport {
             scheduler: None,
             state: PlayState::Stopped,
             held: false,
+            looped: None,
+            passes: 0,
         }
     }
 }
@@ -161,6 +192,24 @@ impl Transport {
     /// The position in ticks (0 without a sequence).
     pub(crate) fn position(&self) -> u64 {
         self.scheduler.as_ref().map_or(0, Scheduler::position)
+    }
+
+    /// How often a loop has started over.
+    pub(crate) fn passes(&self) -> u64 {
+        self.passes
+    }
+
+    /// Where playback is.
+    pub(crate) fn place(&self) -> Place {
+        let tick = self.position();
+        Place {
+            tick,
+            playing: self.state == PlayState::Playing,
+            speed: self.tempo_scale(),
+            looped: self
+                .looped
+                .filter(|&(start, end)| (start..end).contains(&tick)),
+        }
     }
 
     /// Where the piece is at `now` in microseconds of its tempo map, while it plays: the
@@ -193,6 +242,7 @@ impl Transport {
             Command::Load(sequence) => {
                 self.silence(out);
                 self.held = false;
+                self.looped = None;
                 let old = self.scheduler.replace(Scheduler::new(sequence));
                 self.state = PlayState::Stopped;
                 // Before `seek` sends this sequence's setup: its channels are its tracks'.
@@ -276,6 +326,14 @@ impl Transport {
                     s.set_tempo_scale(scale, now);
                 }
             }
+            Command::Loop(looped) => {
+                if let Some(before) = self.looped
+                    && looped != self.looped
+                {
+                    out.unloop(before);
+                }
+                self.looped = looped;
+            }
             Command::Live(note) => out.send(live_event(note)),
             Command::Quit
             | Command::StringModel(..)
@@ -316,6 +374,24 @@ impl Transport {
         let Some(s) = &mut self.scheduler else {
             return;
         };
+        if let Some((start, end)) = self.looped {
+            let tempo = &s.sequence().tempo;
+            let length = tempo.micros_at(end).saturating_sub(tempo.micros_at(start));
+            while length >= SHORTEST_LOOP
+                && (start..end).contains(&s.position())
+                && let Some(reached) = s.reached(end, now)
+            {
+                for event in s.rest_before(end) {
+                    out.send_timed(event);
+                }
+                out.wrap(s.sequence(), (start, end));
+                s.jump(start, reached);
+                for event in s.setup().filter(|_| start > 0) {
+                    out.send(event.event);
+                }
+                self.passes = self.passes.saturating_add(1);
+            }
+        }
         for event in s.advance(now) {
             out.send_timed(event);
         }
