@@ -25,9 +25,10 @@ const RUNS: usize = 9;
 const KEY_TO_SCREEN: Duration = Duration::from_millis(16);
 /// Opening a file.
 const OPEN: Duration = Duration::from_secs(2);
-/// Rendering one second of 16 tracks of modelled strings, every string ringing: a quarter
-/// of one core, leaving room for the SoundFont, the UI and slower machines (M22).
-const STRINGS_PER_SECOND: Duration = Duration::from_millis(250);
+/// Rendering one second of 16 tracks of modelled strings, every string ringing: a third of
+/// one core, leaving room for the SoundFont, the UI and slower machines (M22). Raised from
+/// 250 ms on 2026-12-24 (measured: about 287 ms), so that a slowdown shows again.
+const STRINGS_PER_SECOND: Duration = Duration::from_millis(325);
 /// The strings' worst case: tracks and strings per track, all sounding at once.
 const STRING_TRACKS: usize = 16;
 const STRINGS_PER_TRACK: usize = 6;

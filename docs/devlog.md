@@ -12275,3 +12275,9 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
 
 - `strips::StripExtras` replaces four per-track lists passed beside the rows. The
   compressor and the drum room sends were neighbours of the same type.
+
+## 2026-12-24 — A strings budget that can be met (M31.8)
+
+- Raised the modelled strings' worst case from 250 to 325 ms per second of audio
+  (maintainer's decision). It had failed on every run, so a real slowdown would not have
+  been noticed. The strings themselves are unchanged.

@@ -1,6 +1,6 @@
 # M31: Refactoring and broader testing
 
-**Status:** ~95 % (2026-12-24). Open: the modelled strings' budget and the maintainer's review. Tests now cover rejected edits with redo
+**Status:** ~95 % (2026-12-24). Open: the maintainer's look at the mixer and at closing with unsaved songs. Tests now cover rejected edits with redo
 pending, recovery, save failures and retries, desktop editing and repeat playback.
 Backup policy lives in `gscore-session/src/save/backup.rs`. Browser workflow
 coverage (M31.6) and a performance baseline (M31.8) are in place.
@@ -41,7 +41,7 @@ the milestone index from the handoffs. Paths starting with `gscore-` are under
 | M31.5 | Playback | Codex | Tested | `a_second_pass_resumes_once_unless_a_seek_moved_past_the_note` |
 | M31.6 | Browser mixer and reopen | Claude | Done | `the_saved_file_plays_the_edit_elsewhere` and `a_muted_track_goes_quiet_alone` in the smoke test |
 | M31.7 | Refactoring | Codex, Claude | In progress | Save, close and backup extracted. WAV export, merge choices and mixer strips have named inputs |
-| M31.8 | Performance | Claude | Baseline taken | Devlog 2026-12-24. Modelled strings miss their budget (about 287 of 250 ms) |
+| M31.8 | Performance | Claude | Baseline taken | Devlog 2026-12-24. Modelled strings about 287 ms, budget raised from 250 to 325 ms |
 
 For each handoff, give the ID, base revision, files changed, test names, commands
 and results, remaining risk and next action. Include a seed or fixture for any

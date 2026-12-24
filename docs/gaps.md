@@ -57,7 +57,7 @@ open-string tunings. Separate guitar presets are unavailable.
      Acoustic, Classical); a room or a cabinet from a WAV file is stored by its path on
      this machine and skipped on another.
    - `cargo xtask bench` times the strings (16 tracks × 6 strings ringing, with vibrato:
-     about 287 ms for a second of audio, over its 250 ms budget, 2026-12-24) and the whole engine (15
+     about 287 ms of its 325 ms budget for a second of audio, 2026-12-24) and the whole engine (15
      modelled tracks through compressor, amp, cabinet and EQ, the three buses, a drum
      track with six part chains and a master chain: about 403 ms of 500), both on the
      maintainer's machine (2026-11-13). CI does not run it. The amp (4× oversampled, about a
