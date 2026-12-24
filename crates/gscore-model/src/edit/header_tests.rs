@@ -200,6 +200,30 @@ fn the_measure_tempo_changes_and_undo_restores_it() {
     assert!(song.set_measure_tempo(MeasureIndex::new(9), 120).is_err());
 }
 
+/// A hidden tempo shows when the user sets it, and hides again when that is undone.
+#[test]
+fn a_tempo_the_user_sets_is_shown() {
+    let bars = vec![measure((4, 4), vec![]), measure((4, 4), vec![])];
+    let mut inner = test_song(vec![track("Guitar", GUITAR_6, bars)]);
+    inner.hide_tempo = true;
+    inner.measure_headers[1].tempo = 90;
+    inner.measure_headers[1].hide_tempo = true;
+    let mut song = from_gp(inner).unwrap();
+    let first = MeasureIndex::new(0);
+    for (measure, at) in [(0, first), (1, MeasureIndex::new(1))] {
+        assert!(song.tempo_is_hidden(at));
+        let before = song.clone();
+        let change = song.set_measure_tempo(at, 144).unwrap();
+        assert!(!song.tempo_is_hidden(at), "bar {measure}");
+        song.revert(&change).unwrap();
+        assert_unchanged(&before, &song);
+    }
+    let change = song.set_tempo(100).unwrap();
+    assert!(!song.tempo_is_hidden(first));
+    song.revert(&change).unwrap();
+    assert!(song.tempo_is_hidden(first));
+}
+
 #[test]
 fn a_time_signature_reaches_every_track_and_undoes() {
     let mut song = from_gp(test_song(vec![

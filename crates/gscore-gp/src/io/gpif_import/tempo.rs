@@ -37,6 +37,18 @@ pub(crate) fn bar_length(header: &MeasureHeader) -> u32 {
         .saturating_mul(beat)
 }
 
+/// A tempo change inside a bar.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct MidTempo {
+    pub(crate) bar: usize,
+    /// A fraction of the bar, from 0.
+    pub(crate) position: f64,
+    pub(crate) tempo: u16,
+    pub(crate) gradual: bool,
+    pub(crate) hidden: bool,
+    pub(crate) name: String,
+}
+
 /// The tempo a beat's mix table changes to, if it changes it.
 pub(crate) fn beat_tempo(beat: &Beat) -> Option<u16> {
     beat.effect
@@ -47,11 +59,23 @@ pub(crate) fn beat_tempo(beat: &Beat) -> Option<u16> {
         .filter(|&tempo| tempo > 0)
 }
 
-/// Puts each `(bar, position, tempo)` change on the first beat that starts there: in the
+/// Puts each change on the first beat that starts there: in the
 /// first voice of the first track that has one (an empty voice has none). A change no beat
 /// starts at is left out.
-pub(super) fn place_mid_bar_tempos(song: &mut Song, changes: &[(usize, f64, u16)]) {
-    for &(bar, position, tempo) in changes {
+pub(crate) fn place_mid_bar_tempos(song: &mut Song, changes: &[MidTempo]) {
+    for (index, change) in changes.iter().enumerate() {
+        // The end of a gradual change where the next one starts: a beat holds one, so it
+        // stays in the bar's `mid_tempos`.
+        let next = changes.get(index.saturating_add(1));
+        if next.is_some_and(|next| next.bar == change.bar && next.position == change.position) {
+            continue;
+        }
+        let &MidTempo {
+            bar,
+            position,
+            tempo,
+            ..
+        } = change;
         // At the very end of a bar (Guitar Pro writes 1.0): the next bar's tempo, unless it
         // has its own.
         if position >= 1.0 - SLACK {
@@ -59,7 +83,10 @@ pub(super) fn place_mid_bar_tempos(song: &mut Song, changes: &[(usize, f64, u16)
                 && next.tempo <= 0
             {
                 next.tempo = i32::from(tempo);
-                forget_kept(song, bar, position);
+                next.gradual_tempo = change.gradual;
+                next.hide_tempo = change.hidden;
+                next.tempo_name.clone_from(&change.name);
+                forget_kept(song, bar, position, tempo);
             }
             continue;
         }
@@ -85,7 +112,10 @@ pub(super) fn place_mid_bar_tempos(song: &mut Song, changes: &[(usize, f64, u16)
                 value: tempo,
                 ..MixTableItem::default()
             });
-            forget_kept(song, bar, position);
+            mix.gradual_tempo = change.gradual;
+            mix.hide_tempo = change.hidden;
+            mix.tempo_name.clone_from(&change.name);
+            forget_kept(song, bar, position, tempo);
         }
     }
 }
@@ -94,18 +124,17 @@ pub(super) fn place_mid_bar_tempos(song: &mut Song, changes: &[(usize, f64, u16)
 /// copy kept with its exact position in the bar's `mid_tempos` goes, or an edit of the
 /// beat's tempo would be saved with the old one beside it (and the old one would win).
 /// What stays there is only what no beat could take.
-fn forget_kept(song: &mut Song, bar: usize, position: f64) {
+fn forget_kept(song: &mut Song, bar: usize, position: f64, tempo: u16) {
     if let Some(header) = song.measure_headers.get_mut(bar) {
-        header
-            .mid_tempos
-            .retain(|(kept, _)| (f64::from(*kept) - position).abs() >= SLACK);
+        header.mid_tempos.retain(|&(kept, own, _)| {
+            (f64::from(kept) - position).abs() >= SLACK || i32::from(own) != i32::from(tempo)
+        });
     }
 }
 
-/// The tempo changes on beats after the start of their bar, as `(bar, position, tempo)`:
-/// from every track and voice, one per bar and position.
-pub(crate) fn mid_bar_tempos(song: &Song) -> Vec<(usize, f64, u16)> {
-    let mut changes: Vec<(usize, f64, u16)> = Vec::new();
+/// The tempo changes on beats after the start of their bar: from every track and voice, one per bar and position.
+pub(crate) fn mid_bar_tempos(song: &Song) -> Vec<MidTempo> {
+    let mut changes: Vec<MidTempo> = Vec::new();
     for track in &song.tracks {
         for (bar, measure) in track.measures.iter().enumerate() {
             let Some(header) = song.measure_headers.get(bar) else {
@@ -130,16 +159,24 @@ pub(crate) fn mid_bar_tempos(song: &Song) -> Vec<(usize, f64, u16)> {
                     if !(0.0..1.0).contains(&position) {
                         continue;
                     }
-                    let known = changes.iter().any(|&(other_bar, other, _)| {
-                        other_bar == bar && (other - position).abs() < SLACK
-                    });
+                    let known = changes
+                        .iter()
+                        .any(|other| other.bar == bar && (other.position - position).abs() < SLACK);
                     if !known {
-                        changes.push((bar, position, tempo));
+                        let table = beat.effect.mix_table_change.as_ref();
+                        changes.push(MidTempo {
+                            bar,
+                            position,
+                            tempo,
+                            gradual: table.is_some_and(|table| table.gradual_tempo),
+                            hidden: table.is_some_and(|table| table.hide_tempo),
+                            name: table.map_or_else(String::new, |t| t.tempo_name.clone()),
+                        });
                     }
                 }
             }
         }
     }
-    changes.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
+    changes.sort_by(|a, b| a.bar.cmp(&b.bar).then(a.position.total_cmp(&b.position)));
     changes
 }

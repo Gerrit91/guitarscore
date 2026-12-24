@@ -184,21 +184,24 @@ impl SongGpifOps for Song {
 
         // 2. Tempo from MasterTrack automations
         self.gpif_tempo_text = None;
+        self.hide_tempo = false;
         if let Some(automations) = &gpif.master_track.automations {
             for auto in &automations.automations {
                 if auto.automation_type == "Tempo" && auto.bar == 0 {
-                    // GuitarScore addition: the tempo's name (`<Text>`), kept as written.
-                    if let Some(text) = auto.text.as_deref().map(str::trim)
-                        && !text.is_empty()
-                    {
-                        self.gpif_tempo_text = Some(text.to_owned());
+                    // GuitarScore fix: a later change in the first bar is not the song's.
+                    if auto.position > 0.0 {
+                        continue;
                     }
-                    if let Some(tempo_str) = automation_tempo(auto) {
-                        // An unreadable tempo counts as 120 BPM.
-                        self.tempo = tempo_str
-                            .parse::<f64>()
-                            .map_or(120, |v| clamp_i16(truncate_f64_to_i32(v)));
+                    // GuitarScore addition: the tempo's name (`<Text>`), kept as written,
+                    // and whether it is shown.
+                    let name = automation_name(auto);
+                    if !name.is_empty() {
+                        self.gpif_tempo_text = Some(name);
                     }
+                    self.hide_tempo = is_hidden(auto);
+                    // An unreadable tempo counts as 120 BPM.
+                    self.tempo = automation_tempo(auto)
+                        .map_or(120, |tempo| clamp_i16(truncate_f64_to_i32(tempo)));
                 }
             }
         }
@@ -370,21 +373,24 @@ impl SongGpifOps for Song {
                     {
                         continue;
                     }
-                    let Some(tempo_str) = automation_tempo(auto) else {
+                    let Some(tempo) = automation_tempo(auto).map(truncate_f64_to_i32) else {
                         continue;
                     };
                     if auto.position >= 1.0 {
-                        if let Ok(tempo) = tempo_str.parse::<f64>() {
-                            mh.end_tempos
-                                .push((auto.position, clamp_i16(truncate_f64_to_i32(tempo))));
-                        }
+                        mh.end_tempos.push((auto.position, clamp_i16(tempo)));
                     } else if auto.position <= 0.0 {
-                        mh.tempo = truncate_f64_to_i32(tempo_str.parse::<f64>().unwrap_or(0.0));
-                    } else if let Ok(tempo) = tempo_str.parse::<f64>() {
+                        mh.tempo = tempo;
+                        mh.gradual_tempo = is_gradual(auto);
+                        // The first bar's name and mark are the song's.
+                        if mh_idx > 0 {
+                            mh.tempo_name = automation_name(auto);
+                            mh.hide_tempo = is_hidden(auto);
+                        }
+                    } else {
                         // Kept with its exact position so the save writes it back even
                         // where no beat starts (a ritardando that does not line up).
                         mh.mid_tempos
-                            .push((auto.position, clamp_i16(truncate_f64_to_i32(tempo))));
+                            .push((auto.position, clamp_i16(tempo), is_gradual(auto)));
                     }
                 }
             }
@@ -503,8 +509,7 @@ impl SongGpifOps for Song {
                 if bar.is_some_and(|bar| bar < self.measure_headers.len()) {
                     continue;
                 }
-                let Some(tempo) = automation_tempo(auto).and_then(|text| text.parse::<f64>().ok())
-                else {
+                let Some(tempo) = automation_tempo(auto) else {
                     continue;
                 };
                 self.orphan_tempos.push((
@@ -830,22 +835,26 @@ impl SongGpifOps for Song {
         spread_shared_strings(&mut self.tracks);
         convert_trills(&mut self.tracks, false);
         // GuitarScore addition: tempo changes inside a bar go on their beats.
-        let mid_bar: Vec<(usize, f64, u16)> = gpif
+        let mid_bar: Vec<tempo::MidTempo> = gpif
             .master_track
             .automations
             .iter()
             .flat_map(|automations| &automations.automations)
             .filter(|auto| auto.automation_type == "Tempo" && auto.position > 0.0)
             .filter_map(|auto| {
-                let tempo = automation_tempo(auto)?.parse::<f64>().ok()?;
-                Some((
-                    usize::try_from(auto.bar).ok()?,
-                    f64::from(auto.position),
-                    u16::try_from(truncate_f64_to_i32(tempo)).ok()?,
-                ))
+                let tempo = automation_tempo(auto)?;
+                Some(tempo::MidTempo {
+                    bar: usize::try_from(auto.bar).ok()?,
+                    position: f64::from(auto.position),
+                    tempo: u16::try_from(truncate_f64_to_i32(tempo)).ok()?,
+                    gradual: is_gradual(auto),
+                    hidden: is_hidden(auto),
+                    name: automation_name(auto),
+                })
             })
             .collect();
         tempo::place_mid_bar_tempos(self, &mid_bar);
+        self.tempo_name = self.gpif_tempo_text.clone().unwrap_or_default();
         // GuitarScore: a grace beat becomes a grace note attached to its main note where
         // nothing is lost, as the editor works with attached grace notes. Writing turns
         // them back into grace beats (`Song::with_grace_beats`).

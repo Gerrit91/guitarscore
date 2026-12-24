@@ -164,8 +164,6 @@ pub(crate) struct Collected {
     pub(crate) tracks: Vec<PerformanceTrack>,
     /// The notes, with effects applied.
     pub(crate) notes: Vec<PlayedNote>,
-    /// Tempo changes on beats.
-    pub(crate) tempo_changes: Vec<(u64, u32)>,
     /// Notes left out because their pitch could not be worked out.
     pub(crate) skipped_notes: usize,
 }
@@ -183,7 +181,7 @@ pub(crate) fn collect(
 ) -> Result<Collected, ModelError> {
     let mut tracks = Vec::with_capacity(selected.len());
     let mut notes: Vec<Sounding> = Vec::new();
-    let mut tempo_changes = Vec::new();
+    let tempos = song.measure_tempos();
     let mut skipped_notes = 0_usize;
     // The engine keys of the lane 0s are the song's track indices; further lanes take the
     // free keys after them.
@@ -305,9 +303,6 @@ pub(crate) fn collect(
                             feel,
                         ));
                         onset = next;
-                        if let Some(bpm) = beat.tempo_change() {
-                            tempo_changes.push((start, bpm));
-                        }
                         if beat.kind() != BeatKind::Normal {
                             pending_graces.clear();
                             hammering.retain(|(voice, _)| *voice != voice_index);
@@ -331,7 +326,10 @@ pub(crate) fn collect(
                         let (grace_notes, delays) = graces::place(
                             &graces,
                             start,
-                            crate::timeline::tempo_at(song, span.measure),
+                            tempos
+                                .get(span.measure.get())
+                                .copied()
+                                .unwrap_or_else(|| song.tempo()),
                             number,
                         );
                         notes.extend(grace_notes);
@@ -545,20 +543,8 @@ pub(crate) fn collect(
     notes = effects::pick_slides(notes);
     notes = effects::rasgueados(notes);
     sounding::apply_bends(&mut notes);
-    // The vibrato's speed is in time: it needs the tempo where each note starts (the
-    // song's, a bar's, or a beat's change).
-    let mut changes: Vec<(u64, u32)> = vec![(0, song.tempo())];
-    changes.extend(
-        measures
-            .iter()
-            .filter_map(|span| song.tempo_change(span.measure).map(|bpm| (span.start, bpm))),
-    );
-    changes.extend(tempo_changes.iter().copied());
-    changes.sort_by_key(|&(tick, _)| tick);
-    let mut tempo = crate::tempo::TempoMap::new(song.tempo());
-    for (tick, bpm) in changes {
-        tempo.set(tick, bpm);
-    }
+    // The vibrato's speed is in time: it needs the tempo where each note starts.
+    let tempo = crate::tempo::TempoMap::of_song(song, measures);
     effects::apply_vibrato(&mut notes, &tempo);
     // The lane each note started in, fixed when it starts (a switch does not move a note
     // already sounding).
@@ -589,7 +575,6 @@ pub(crate) fn collect(
     Ok(Collected {
         tracks,
         notes: played,
-        tempo_changes,
         skipped_notes,
     })
 }

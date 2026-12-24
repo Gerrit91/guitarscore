@@ -203,14 +203,16 @@ pub(crate) fn plan(
             if let Some(change) = song.tempo_change(index)
                 && change != tempo
             {
-                marks.tempo = Some(change);
+                marks.tempo = (!song.tempo_is_hidden(index)).then_some(change);
                 tempo = change;
             }
             for (column, (column_dynamic, column_tempo)) in measure.column_marks().enumerate() {
-                if let Some(change) = column_tempo
+                if let Some((change, shown)) = column_tempo
                     && change != tempo
                 {
-                    marks.column_tempos.push((column, change));
+                    if shown {
+                        marks.column_tempos.push((column, change));
+                    }
                     tempo = change;
                 }
                 if let Some(change) = column_dynamic

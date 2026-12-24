@@ -15,11 +15,34 @@ use crate::io::get_bend_type;
 /// `125` in `<Value>125 2</Value>`. The value may be plain text (`Tempo`) or a
 /// structured element (`SyncPoint` wraps `<BarIndex>`, `<ModifiedTempo>`, …);
 /// [`AutomationValue`] collects both shapes into a list of text items.
-pub(super) fn automation_tempo(auto: &Automation) -> Option<&str> {
-    auto.value
-        .as_ref()
-        .and_then(|v| v.items.first())
-        .and_then(|s| s.split_whitespace().next())
+pub(super) fn automation_tempo(auto: &Automation) -> Option<f64> {
+    let mut words = auto.value.as_ref()?.items.first()?.split_whitespace();
+    let tempo: f64 = words.next()?.parse().ok()?;
+    // GuitarScore fix: the note the tempo counts, which was not read ("80 3" is 80 dotted
+    // quarters, 120 quarters).
+    let quarters = match words.next() {
+        Some("1") => 0.5,
+        Some("3") => 1.5,
+        Some("4") => 2.0,
+        Some("5") => 3.0,
+        _ => 1.0,
+    };
+    Some(tempo * quarters)
+}
+
+/// Whether the tempo moves gradually to the next change.
+pub(super) fn is_gradual(auto: &Automation) -> bool {
+    auto.linear.as_deref() == Some("true")
+}
+
+/// Whether Guitar Pro does not show the automation.
+pub(super) fn is_hidden(auto: &Automation) -> bool {
+    auto.visible.as_deref() == Some("false")
+}
+
+/// What is written at the automation, empty for nothing.
+pub(super) fn automation_name(auto: &Automation) -> String {
+    auto.text.as_deref().unwrap_or_default().trim().to_owned()
 }
 
 /// Convert GPIF note value string to Duration.value.

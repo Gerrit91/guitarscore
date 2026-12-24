@@ -305,6 +305,8 @@ enum ChangeKind {
     /// (GP6 and later store the initial tempo there too) and was changed with it.
     SongTempo {
         previous: i16,
+        /// Whether it was not shown.
+        previous_hidden: bool,
         previous_first: Option<i32>,
     },
     /// A beat's text changed; `previous` is the text before.
@@ -377,6 +379,8 @@ enum ChangeKind {
     MeasureTempo {
         measure: MeasureIndex,
         previous: i32,
+        /// Whether it was not shown.
+        previous_hidden: bool,
         previous_initial: Option<i16>,
         /// The tempo changes the bar before kept at its very end (the same instant), which
         /// the new tempo replaces.
@@ -1157,9 +1161,11 @@ impl Song {
             }),
             ChangeKind::SongTempo {
                 previous,
+                previous_hidden,
                 previous_first,
             } => self.edit_metadata(|inner| {
                 inner.tempo = *previous;
+                inner.hide_tempo = *previous_hidden;
                 if let Some(first) = previous_first
                     && let Some(header) = inner.measure_headers.first_mut()
                 {
@@ -1293,6 +1299,7 @@ impl Song {
             ChangeKind::MeasureTempo {
                 measure,
                 previous,
+                previous_hidden,
                 previous_initial,
                 previous_end_tempos,
             } => self.edit_headers(|inner| {
@@ -1310,6 +1317,9 @@ impl Song {
                 header.tempo = *previous;
                 if let Some(initial) = previous_initial {
                     inner.tempo = *initial;
+                    inner.hide_tempo = *previous_hidden;
+                } else {
+                    header.hide_tempo = *previous_hidden;
                 }
                 Ok(())
             }),

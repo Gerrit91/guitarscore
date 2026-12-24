@@ -780,3 +780,32 @@ fn a_volume_change_is_played_again_in_a_repeat_and_known_when_starting_after_it(
         .collect();
     assert_eq!(borrowed.first(), Some(&(bar, 40)), "{borrowed:?}");
 }
+
+#[test]
+fn a_gradual_tempo_change_moves_step_by_step_and_plays_with_its_track_muted() {
+    let song = testing::song(&[testing::GUITAR_6, testing::GUITAR_6], 3).unwrap();
+    // From 120 to 60 over the second bar, then 90 at the third bar's start.
+    let song = testing::with_tempo_changes(&song, &[(0, 1, 0, 60, 4), (1, 2, 0, 90, 0)]);
+    let bar = 4 * u64::from(PPQ);
+    let check = |song: &Song, what: &str| {
+        let tempo = Sequence::new(song, None).unwrap().tempo;
+        let at = [0, bar, bar + bar / 4, bar + bar / 2, 2 * bar - 1, 2 * bar];
+        assert_eq!(
+            at.map(|tick| tempo.bpm_at(tick)),
+            [120, 120, 105, 90, 62, 90],
+            "{what}"
+        );
+        let timeline = gscore_play::Timeline::new(song).unwrap();
+        assert_eq!(timeline.tempo, tempo, "{what}: the timeline agrees");
+    };
+    check(&song, "as it is");
+    for track in 0..2 {
+        let mut muted = song.clone();
+        let _ = muted.set_track_mute(TrackIndex::new(track), true).unwrap();
+        check(&muted, "muted");
+    }
+    let tempos: Vec<u32> = (0..3)
+        .map(|bar| song.tempo_at(MeasureIndex::new(bar)))
+        .collect();
+    assert_eq!(tempos, [120, 120, 90]);
+}

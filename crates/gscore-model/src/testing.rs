@@ -669,3 +669,25 @@ pub fn with_mix_points(song: &Song, points: &[(usize, usize, crate::MixPoint)]) 
     }
     song
 }
+
+/// `song` with tempo changes as a GP3-5 file has them on its beats: `(track, bar, beat,
+/// tempo, quarter notes it takes)`, read as such a file is.
+pub fn with_tempo_changes(song: &Song, changes: &[(usize, usize, usize, u16, u8)]) -> Song {
+    let mut song = song.clone();
+    let inner = song.inner_mut();
+    for &(track, bar, beat, value, duration) in changes {
+        let measure = inner.tracks.get_mut(track);
+        let measure = measure.and_then(|track| track.measures.get_mut(bar));
+        let voice = measure.and_then(|measure| measure.voices.first_mut());
+        if let Some(beat) = voice.and_then(|voice| voice.beats.get_mut(beat)) {
+            let change = beat.effect.mix_table_change.get_or_insert_default();
+            change.tempo = Some(gscore_gp::MixTableItem {
+                value,
+                duration,
+                all_tracks: false,
+            });
+        }
+    }
+    inner.import_mix_tables();
+    song
+}

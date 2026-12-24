@@ -100,6 +100,9 @@ fn hash_header(hasher: &mut Fingerprint, song: &Song, measure: usize) {
     hasher.bool(header.double_bar);
     hasher.debug(&header.fermatas);
     hasher.bool(header.free_time);
+    hasher.string(if measure == 0 { "" } else { &header.tempo_name });
+    hasher.bool(measure > 0 && header.hide_tempo);
+    hasher.bool(header.gradual_tempo);
     hasher.debug(&header.end_tempos);
     hasher.debug(&header.mid_tempos);
 }

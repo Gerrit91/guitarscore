@@ -10,7 +10,6 @@ use crate::event::{Channel, MidiEvent};
 use crate::performance::{Performance, PlayedNote};
 use crate::sequence::{MeasureSpan, Sequence, TimedEvent, ticks};
 use crate::tempo::{PPQ, TempoMap};
-use crate::timeline::tempo_at;
 
 /// The `track` field of a click event: clicks belong to no track (SMF export leaves them
 /// out of the track chunks).
@@ -205,7 +204,7 @@ pub fn count_in(
     Ok(Sequence {
         tracks: Vec::new(),
         events,
-        tempo: TempoMap::new(tempo_at(song, at.measure)),
+        tempo: TempoMap::new(song.tempo_at(at.measure)),
         measures: Vec::new(),
         end,
         skipped_notes: 0,

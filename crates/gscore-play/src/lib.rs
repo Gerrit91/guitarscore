@@ -33,6 +33,7 @@ mod effects;
 mod event;
 mod excerpt;
 mod graces;
+mod line;
 mod midi;
 mod midi_input;
 mod mix;
@@ -77,7 +78,7 @@ pub use sync::{
     sync_sequence,
 };
 pub use tempo::{PPQ, TempoMap, micros_per_quarter};
-pub use timeline::{Timeline, tempo_at};
+pub use timeline::Timeline;
 pub use wire::{decode_sequence, encode_sequence};
 
 // The integration tests sequence the files in `testdata/` with `gscore-io`; this marks the

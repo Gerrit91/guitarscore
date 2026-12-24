@@ -482,19 +482,35 @@ impl Song {
         u32::try_from(header.tempo).ok().filter(|&tempo| tempo > 0)
     }
 
-    /// The tempo in effect at `measure`: its own change, or the last one before it, else
-    /// the song's initial tempo.
-    pub fn tempo_at(&self, measure: MeasureIndex) -> u32 {
-        let mut index = measure.get().min(self.measure_count().saturating_sub(1));
-        loop {
-            if let Some(tempo) = self.tempo_change(MeasureIndex::new(index)) {
-                return tempo;
-            }
-            if index == 0 {
-                return self.tempo();
-            }
-            index = index.saturating_sub(1);
+    /// Whether the tempo that starts at `measure` is played and not shown. The first
+    /// measure's is the song's.
+    pub fn tempo_is_hidden(&self, measure: MeasureIndex) -> bool {
+        let inner = self.inner();
+        if measure.get() == 0 {
+            return inner.hide_tempo;
         }
+        let header = inner.measure_headers.get(measure.get());
+        header.is_some_and(|header| header.hide_tempo)
+    }
+
+    /// Every tempo change after the song's start, and the gradual one there if there is one,
+    /// in the order of the written song.
+    pub fn tempo_points(&self) -> Vec<gscore_gp::TempoPoint> {
+        self.inner().tempo_points()
+    }
+
+    /// The tempo in effect at the start of every measure.
+    pub fn measure_tempos(&self) -> Vec<u32> {
+        let tempos = self.inner().bar_tempos().into_iter();
+        tempos.map(|tempo| tempo.max(1).unsigned_abs()).collect()
+    }
+
+    /// The tempo in effect at `measure`: its own, or what the changes before it lead to,
+    /// else the song's initial tempo.
+    pub fn tempo_at(&self, measure: MeasureIndex) -> u32 {
+        let tempos = self.measure_tempos();
+        let own = tempos.get(measure.get()).or(tempos.last());
+        own.copied().unwrap_or_else(|| self.tempo())
     }
 }
 
@@ -646,6 +662,12 @@ impl BeatView<'_> {
             .and_then(|mix| mix.tempo.as_ref())
             .map(|tempo| u32::from(tempo.value))
             .filter(|&tempo| tempo > 0)
+    }
+
+    /// Whether the tempo this beat sets is played and not shown.
+    pub fn tempo_is_hidden(&self) -> bool {
+        let table = self.inner.effect.mix_table_change.as_ref();
+        table.is_some_and(|table| table.hide_tempo)
     }
 }
 

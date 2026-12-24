@@ -60,6 +60,7 @@ impl Song {
         self.read_measures(data, &mut seek)?;
         self.import_mix_sounds();
         self.import_mix_points();
+        self.import_tempo_points();
         Ok(())
     }
     /// Read the song. A song consists of score information, triplet feel, tempo, song key, MIDI channels, measure and track count, measure headers, tracks, measures.
@@ -107,6 +108,7 @@ impl Song {
         self.read_measures(data, &mut seek)?;
         self.import_mix_sounds();
         self.import_mix_points();
+        self.import_tempo_points();
         Ok(())
     }
     pub fn read_gp5(&mut self, data: &[u8]) -> GpResult<()> {
@@ -144,6 +146,7 @@ impl Song {
         self.read_measures(data, &mut seek)?;
         self.import_mix_sounds();
         self.import_mix_points();
+        self.import_tempo_points();
         Ok(())
     }
     /// Read Guitar Pro 7+ file (.gp)
@@ -291,8 +294,10 @@ impl Song {
         // GuitarScore addition: a sound switch is a mix-table instrument change on the
         // nearest beat in GP3-5 (the only place those formats keep one).
         song.apply_sound_switches_to_mix();
+        song.import_mix_tables();
         // GP3 cannot mark a change for all tracks: each gets its own.
         song.apply_mix_points_to_tables(version.0 > 3);
+        song.apply_tempo_points_to_tables();
         if self.channels.len() >= CHANNEL_TABLE {
             song.fit_channels(MIDI_PORTS);
             return song.write_with_channel_table(version, clipboard);

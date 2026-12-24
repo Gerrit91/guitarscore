@@ -505,3 +505,36 @@ fn volume_and_pan_changes_are_heard_the_same_after_a_save_in_every_format() {
         }
     }
 }
+
+#[test]
+fn tempo_changes_are_heard_the_same_after_a_save_in_every_format() {
+    let (_, _, plain) = test_songs()
+        .into_iter()
+        .find(|(name, ..)| name == "note_lengths.gp")
+        .unwrap();
+    // At a bar's start, on a later beat, and gradually over a bar.
+    let changes = [(0, 2, 0, 90, 0), (0, 2, 1, 150, 0), (0, 4, 0, 60, 4)];
+    let song = gscore_model::testing::with_tempo_changes(&plain, &changes);
+    let tempo = |song: &Song| Sequence::new(song, None).unwrap().tempo;
+    let expected = tempo(&song);
+    assert!(expected.points().len() > 10, "{expected:?}");
+    for (name, format) in [
+        ("a.gp", FileFormat::Gp),
+        ("a.gp5", FileFormat::Gp5),
+        ("a.gp4", FileFormat::Gp4),
+        ("a.gp3", FileFormat::Gp3),
+    ] {
+        let (bytes, losses) = gscore_session::export_bytes(&song, format).unwrap();
+        let tempos = |loss: &&gscore_model::Difference| loss.what.contains("tempo");
+        assert_eq!(losses.iter().find(tempos), None, "{name}");
+        let opened = gscore_session::open_bytes(Path::new(name), bytes).unwrap();
+        assert_eq!(tempo(&opened.0.song), expected, "{name}");
+        // And from there to a Guitar Pro 7 file, as an old song is saved.
+        let again = gscore_session::export_bytes(&opened.0.song, FileFormat::Gp).unwrap();
+        let again = gscore_session::open_bytes(Path::new("b.gp"), again.0).unwrap();
+        assert_eq!(tempo(&again.0.song), expected, "{name} saved as .gp");
+    }
+    // A bar inserted before them moves them along.
+    let longer = after(&song, &["insert_measure measure=1"]);
+    assert_eq!(longer.tempo_at(gscore_model::MeasureIndex::new(3)), 90);
+}

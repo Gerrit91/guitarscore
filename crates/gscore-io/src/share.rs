@@ -150,6 +150,8 @@ pub fn import_shared_bytes(bytes: &[u8]) -> Result<Imported, IoError> {
             crate::share_columns::decode::<gscore_gp::Song>(&body)
         })?;
         contain(FileFormat::Gp, "shared-song writer", move || {
+            let mut gp_song = gp_song;
+            gp_song.import_mix_tables();
             gp_song.write_gpif()
         })?
     };

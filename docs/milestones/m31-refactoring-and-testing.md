@@ -343,6 +343,7 @@ drawn or rendered.
 | Set a sound, a score view and a video, share a link (with and without a track), open it, save, open | app, edit, sound-state, io, audio | `app/sound_workflow.rs`: `a_share_link_carries_the_sound_the_views_and_the_video` |
 | Every kind of edit on every test song, undone and redone, alone and in a row | edit, model, session, play | `gscore-cli/tests/test_workflows.rs`: `undoing_everything_gives_back_the_opened_song_and_redoing_the_edited_one` |
 | Volume and pan changes, saved in every format, opened, played, rendered | model, session, io, play, audio | `gscore-cli/tests/test_workflows.rs`: `volume_and_pan_changes_are_heard_the_same_after_a_save_in_every_format` |
+| Tempo changes, saved in every format, opened, saved as `.gp`, played | model, session, io, play | `gscore-cli/tests/test_workflows.rs`: `tempo_changes_are_heard_the_same_after_a_save_in_every_format` |
 | Link a recording, sync, save, open | app, audio, play, edit, session | `a_sync_finds_the_bars_and_they_survive_saving_and_opening` |
 | Go on working while a sync or a decode runs | app, audio, play, edit | the other four in `app/media_workflow.rs` |
 
@@ -403,6 +404,16 @@ What they found, all fixed on 2026-12-24:
 21. **A sound change in a song read from GP7, or on a new beat, was left out of a GP3-5
     export**, and one read from GP3 or GP4 moved to its bar's start: the beats' stored
     starts were used. Places are counted from the beats' lengths (`io/beat_places.rs`).
+22. **A tempo change on a bar's first beat of a GP3-5 song was lost when it was saved as
+    `.gp`** or shared as a link, without a word; one later in the bar lost its length, its
+    name and whether it is hidden.
+23. **Gradual tempo changes jumped**, from GP3-5 (their length was not read) and from GP7
+    (`Linear` was not read); changes between two beats were kept and not played.
+24. **A GP7 tempo counted in another note than a quarter was played in quarters** ("80 3" is
+    dotted quarters), and a change later in the first bar became the song's tempo.
+25. By reading the code: a tempo change on a beat was played only with its track, so muting
+    that track removed it. One list (`Song::tempo_points`) now feeds playback, the timeline,
+    the writers and the check for losses; it replaces three copies in `gscore-play`.
 
 Checked too, without a finding: every value of the browser's sound messages comes back in
 its own place (`every_value_comes_back_in_its_own_place`), and a share link carries the
@@ -416,7 +427,11 @@ Refactored where the faults were, with these tests in place:
   over to `wanted_recording`, `start_decoding`, `sync_summary` and `first_sync_message`.
 - `tasks.rs`: diffs and merges read their files through one `read_file`.
 
-Next candidates: a song with every effect GP5 has, saved as `.gp`, compared field by field;
+Next candidates, from comparing about 115 GP5 fields before and after a save as `.gp`
+(2026-12-24): beam breaks, stem directions and beam groups; the header and footer texts; a
+note's own length in percent; a switched accidental; "keep these bars on one line". What GP7
+has no place for (old RSE sounds and equalizers, phaser and tremolo levels and the like) gets
+one line, shown once, when a GP3-5 song is first saved as `.gp` (owner, 2026-12-25). Also
 volume and pan changes in the comparison view, and editing them.
 
 ## Done when

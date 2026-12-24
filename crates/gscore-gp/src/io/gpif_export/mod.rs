@@ -22,6 +22,7 @@ mod notes;
 #[cfg(test)]
 mod repeat_tests;
 mod share;
+mod tempo;
 #[cfg(test)]
 mod text_tests;
 mod ties;
@@ -139,85 +140,7 @@ impl WriteGpifInGpifStringOrder for Song {
         }
         xml.push_str(&format!("<Tracks>{}</Tracks>", track_ids.join(" ")));
         xml.push_str("<Automations>");
-        // Bar-0 tempo (always); GuitarScore addition: its name (`<Text>`), when the file
-        // gave one.
-        let tempo_text = self
-            .gpif_tempo_text
-            .as_deref()
-            .map(|text| format!("<Text>{}</Text>", cdata(text)))
-            .unwrap_or_default();
-        // The first bar's tempo is the song's, unless the file gave the bar its own (a
-        // `Tempo` automation at position 0 that differs from the song header).
-        let first_tempo = self
-            .measure_headers
-            .first()
-            .map_or(0, |header| header.tempo);
-        let bar0_tempo = if first_tempo > 0 {
-            first_tempo
-        } else {
-            i32::from(self.tempo)
-        };
-        xml.push_str(&format!(
-            "<Automation><Type>Tempo</Type><Linear>false</Linear><Bar>0</Bar><Position>0</Position><Visible>true</Visible>{tempo_text}<Value>{bar0_tempo} 2</Value></Automation>"
-        ));
-        // Per-measure tempo changes
-        for (i, mh) in self.measure_headers.iter().enumerate() {
-            if i == 0 {
-                continue;
-            }
-            if mh.tempo > 0 {
-                xml.push_str(&format!(
-                    "<Automation><Type>Tempo</Type><Value>{} 2</Value><Bar>{i}</Bar><Position>0</Position></Automation>",
-                    mh.tempo
-                ));
-            }
-        }
-        // GuitarScore addition: a tempo change at the bar's very end, as the file had it
-        // (the next bar's tempo is what is heard; when it becomes the next bar's tempo,
-        // that one is already written above).
-        for (i, mh) in self.measure_headers.iter().enumerate() {
-            let next_tempo = self
-                .measure_headers
-                .get(i.saturating_add(1))
-                .map_or(0, |header| header.tempo);
-            for (position, tempo) in &mh.end_tempos {
-                if *position >= 1.0 && i32::from(*tempo) == next_tempo {
-                    continue;
-                }
-                xml.push_str(&format!(
-                    "<Automation><Type>Tempo</Type><Linear>false</Linear><Bar>{i}</Bar><Position>{position}</Position><Visible>true</Visible><Value>{tempo} 2</Value></Automation>"
-                ));
-            }
-        }
-        // GuitarScore addition: tempo changes inside a bar exactly where the file had them
-        // (even where no beat starts, which the beat-based list below cannot place).
-        for (i, mh) in self.measure_headers.iter().enumerate() {
-            for (position, tempo) in &mh.mid_tempos {
-                xml.push_str(&format!(
-                    "<Automation><Type>Tempo</Type><Value>{tempo} 2</Value><Bar>{i}</Bar><Position>{position}</Position></Automation>"
-                ));
-            }
-        }
-        // Tempo automations a damaged file pointed past the last bar, kept as written.
-        for (bar, position, tempo) in &self.orphan_tempos {
-            xml.push_str(&format!(
-                "<Automation><Type>Tempo</Type><Linear>false</Linear><Bar>{bar}</Bar><Position>{position}</Position><Visible>false</Visible><Value>{tempo} 2</Value></Automation>"
-            ));
-        }
-        // Tempo changes an edit put on a beat, which the kept list does not already hold.
-        for (bar, position, tempo) in gpif_import::tempo::mid_bar_tempos(self) {
-            let known = self.measure_headers.get(bar).is_some_and(|mh| {
-                mh.mid_tempos
-                    .iter()
-                    .any(|(other, _)| (f64::from(*other) - position).abs() < 1e-4)
-            });
-            if known {
-                continue;
-            }
-            xml.push_str(&format!(
-                "<Automation><Type>Tempo</Type><Value>{tempo} 2</Value><Bar>{bar}</Bar><Position>{position}</Position></Automation>"
-            ));
-        }
+        self.write_tempo_automations(&mut xml);
         // GuitarScore addition: GP8's audio sync anchors, written back as read (they tie
         // the score to the embedded backing track).
         for sync in &self.sync_points {

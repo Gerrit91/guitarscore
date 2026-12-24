@@ -173,6 +173,11 @@ pub(crate) fn draw(
         _ => track_blocks(tracks, &mut lines, left, right, ctx)?,
     }
 
+    // A tempo Guitar Pro hides is played and not written.
+    if song.tempo_is_hidden(MeasureIndex::new(0)) {
+        let y = lines.y;
+        return Ok((y, texts, marks));
+    }
     // Tempo mark: a quarter note, then "= 120". The note's stem reaches above the text, so
     // the line is moved down by the stem's height, not the text's.
     let note = Glyph::MetronomeQuarter;

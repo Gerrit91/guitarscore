@@ -577,3 +577,13 @@ Code comments mark changed spots with "GuitarScore". Each fix could be offered u
     automations, and written as either; tables or a strip that already say the same stay
     as read. Automations in `<ByPassedAutomations>` are kept and not played. Tests:
     `mix_points_tests.rs`, `mix_sound_tests.rs`, `mix_table/tests.rs`.
+63. Tempo changes (`src/io/tempo_points.rs`, `src/io/gpif_import/tempo.rs`,
+    `src/io/gpif_export/tempo.rs`, 2026-12-25): `Song::tempo_points` lists them all. One at a
+    bar's start is on the bar's header, one where a beat starts in that beat's mix table, any
+    other in the header's `mid_tempos`; GP3-5 files are read into that form
+    (`import_tempo_points`) and written from it, on the first track. A GP3-5 change that
+    takes some quarter notes is two points, the first gradual (GP7's `Linear`). Name
+    (`Text`) and hidden mark (`Visible`) are kept. A tempo's second number in GP7 is its
+    note (1 eighth, 2 quarter, 3 dotted quarter, 4 half, 5 dotted half): read as quarters
+    and written back as quarters. `import_mix_tables` moves the changes of a song from
+    before (an old link). Tests: `tempo_points_tests.rs`.

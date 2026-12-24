@@ -34,13 +34,8 @@ fn tempo_changes_above_255_bpm_survive_gp5() {
     let bytes = song.write((5, 1, 0), None).expect("written");
     let mut reread = Song::default();
     reread.read_gp5(&bytes).expect("read back");
-    let tempo = reread.tracks[0].measures[0].voices[0].beats[0]
-        .effect
-        .mix_table_change
-        .as_ref()
-        .and_then(|m| m.tempo.as_ref())
-        .map(|t| t.value);
-    assert_eq!(tempo, Some(280));
+    // On the song's first beat it is the song's tempo.
+    assert_eq!(reread.tempo, 280);
 }
 
 /// Each value has a mark of its own for "all tracks": the volume's was taken for every one.

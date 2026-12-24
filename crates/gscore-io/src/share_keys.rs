@@ -480,4 +480,11 @@ pub(crate) const KNOWN_KEYS: &[&str] = &[
     "MixPoint.position",
     "MixPoint.target",
     "MixPoint.value",
+    "MeasureHeader.gradual_tempo",
+    "MeasureHeader.hide_tempo",
+    "MeasureHeader.tempo_name",
+    "MeasureHeader.mid_tempos[].0",
+    "MeasureHeader.mid_tempos[].1",
+    "MeasureHeader.mid_tempos[].2",
+    "MixTableChange.gradual_tempo",
 ];

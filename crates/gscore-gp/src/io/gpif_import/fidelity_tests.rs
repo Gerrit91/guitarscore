@@ -295,7 +295,7 @@ fn an_edited_tempo_change_inside_a_bar_is_saved_with_its_edit() {
     let mut song = read_through_archive(xml);
     assert_eq!(
         song.measure_headers[0].mid_tempos,
-        vec![(0.6, 80)],
+        vec![(0.6, 80, false)],
         "only the change no beat takes is kept verbatim"
     );
     let beat = &mut song.tracks[0].measures[0].voices[0].beats[2];

@@ -159,7 +159,9 @@ saved since 2026-12-24 but not edited or shown; the older formats round them to 
 and to the nearest beat. Guitar Pro 7 stores a track's starting volume twice (the strip's
 parameter and its first automation); where they differ, GuitarScore takes the parameter,
 which is not checked against Guitar Pro. Changes of the master volume, chorus, reverb,
-phaser, tremolo and wah within a song are not played.
+phaser, tremolo and wah within a song are not played. A tempo counted in dotted quarters or
+another note is played right but shown and saved in quarter notes. The end of a gradual tempo
+change is not drawn when no beat starts there.
 
 5. **Second staves are drawn and edited** since 2026-11-13 (read and played since
    2026-11-13). A GP6/GP7 track with two staves (a piano's or synth's treble and bass)

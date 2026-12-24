@@ -16,21 +16,31 @@ use crate::model::{
 /// Every track's points, bar by bar.
 type Points = Vec<Vec<Vec<MixPoint>>>;
 
-/// A volume or pan change as a mix table has it, at its place in the written song.
-struct Change {
-    tick: i64,
-    target: MixTarget,
-    value: f32,
+/// A change as a mix table has it, at its place in the written song.
+pub(crate) struct Change {
+    pub(crate) tick: i64,
+    pub(crate) value: f32,
     /// How long it takes to get there, in ticks.
-    length: i64,
+    pub(crate) length: i64,
+}
+
+impl Change {
+    /// The change to `value` at `tick` that a mix table gives `duration` quarter notes.
+    pub(crate) fn new(tick: i64, value: f32, duration: u8) -> Self {
+        Change {
+            tick,
+            value,
+            length: i64::from(duration).saturating_mul(DURATION_QUARTER_TIME),
+        }
+    }
 }
 
 /// A point at a place in the written song.
 #[derive(Clone, Copy)]
-struct Place {
-    tick: i64,
-    value: f32,
-    gradual: bool,
+pub(crate) struct Place {
+    pub(crate) tick: i64,
+    pub(crate) value: f32,
+    pub(crate) gradual: bool,
 }
 
 const TARGETS: [MixTarget; 2] = [MixTarget::Volume, MixTarget::Pan];
@@ -59,7 +69,7 @@ fn midi_of_share(share: f32) -> i8 {
 }
 
 /// Where each bar of `track` starts in the written song, and how long it is.
-fn bars(track: &Track) -> Vec<(i64, i64)> {
+pub(crate) fn bars(track: &Track) -> Vec<(i64, i64)> {
     let mut start = 0_i64;
     track
         .measures
@@ -74,7 +84,7 @@ fn bars(track: &Track) -> Vec<(i64, i64)> {
 }
 
 /// The value the points in `places` give at `tick`, `start` before the first.
-fn value_at(places: &[Place], start: f32, tick: i64) -> f32 {
+pub(crate) fn value_at(places: &[Place], start: f32, tick: i64) -> f32 {
     let after = places.partition_point(|place| place.tick <= tick);
     let Some(from) = after.checked_sub(1).and_then(|last| places.get(last)) else {
         return start;
@@ -91,12 +101,17 @@ fn value_at(places: &[Place], start: f32, tick: i64) -> f32 {
 
 /// The points the mix table changes of one value make: a gradual change starts from the
 /// value in force, and one that comes before it has ended cuts it off there.
-fn places_of(changes: &[&Change], start: f32, end: i64) -> Vec<Place> {
+pub(crate) fn places_of(changes: &[&Change], start: f32, end: i64) -> Vec<Place> {
     let mut places: Vec<Place> = Vec::new();
     for change in changes {
         let current = value_at(&places, start, change.tick);
         let cut = places.last().is_some_and(|last| last.tick > change.tick);
-        places.retain(|place| place.tick < change.tick);
+        // The end of a gradual change stays when this one starts right there.
+        let ends_here = places.len().checked_sub(2).and_then(|at| places.get(at));
+        let ends_here = ends_here.is_some_and(|before| before.gradual);
+        places.retain(|place| {
+            place.tick < change.tick || (ends_here && place.tick == change.tick && !place.gradual)
+        });
         let here = |value, gradual| Place {
             tick: change.tick,
             value,
@@ -142,7 +157,7 @@ fn spread(places: &[Place], target: MixTarget, bars: &[(i64, i64)], points: &mut
 }
 
 /// Every beat of `track` with a mix table, with its bar and its place in the written song.
-fn tables(track: &mut Track) -> impl Iterator<Item = (i64, &mut Beat)> {
+pub(crate) fn tables(track: &mut Track) -> impl Iterator<Item = (i64, &mut Beat)> {
     let bars = bars(track);
     track
         .measures
@@ -221,7 +236,7 @@ impl Song {
     /// The points the beats' mix tables make.
     fn tracks_points(&self) -> Points {
         let count = self.tracks.len();
-        let mut changes: Vec<Vec<Change>> = (0..count).map(|_| Vec::new()).collect();
+        let mut changes: Vec<Vec<(MixTarget, Change)>> = (0..count).map(|_| Vec::new()).collect();
         for (index, track) in self.tracks.iter().enumerate() {
             for (measure, (start, length)) in track.measures.iter().zip(bars(track)) {
                 for (offset, beat) in measure.voices.iter().flat_map(placed_beats) {
@@ -235,13 +250,9 @@ impl Song {
                         let own = index..index.saturating_add(1);
                         let tracks = if item.all_tracks { 0..count } else { own };
                         for changes in changes.get_mut(tracks).unwrap_or_default() {
-                            changes.push(Change {
-                                tick: start.saturating_add(offset.min(length)),
-                                target,
-                                value: share_of_steps(item.value),
-                                length: i64::from(item.duration)
-                                    .saturating_mul(DURATION_QUARTER_TIME),
-                            });
+                            let tick = start.saturating_add(offset.min(length));
+                            let value = share_of_steps(item.value);
+                            changes.push((target, Change::new(tick, value, item.duration)));
                         }
                     }
                 }
@@ -251,7 +262,7 @@ impl Song {
             .iter()
             .zip(&mut changes)
             .map(|(track, changes)| {
-                changes.sort_by_key(|change| change.tick);
+                changes.sort_by_key(|(_, change)| change.tick);
                 let bars = bars(track);
                 let end = bars
                     .last()
@@ -260,7 +271,8 @@ impl Song {
                 for target in TARGETS {
                     let changes: Vec<&Change> = changes
                         .iter()
-                        .filter(|change| change.target == target)
+                        .filter(|(own, _)| *own == target)
+                        .map(|(_, change)| change)
                         .collect();
                     let places = places_of(&changes, self.starting_value(track, target), end);
                     spread(&places, target, &bars, &mut points);
@@ -342,21 +354,11 @@ fn write_points(track: &mut Track, target: MixTarget) {
             ));
         }
     }
-    let mut reached = false;
-    for (index, &(bar, place)) in places.iter().enumerate() {
-        let next = places.get(index.saturating_add(1)).map(|&(_, next)| next);
-        let (value, length) = match next {
-            Some(next) if place.gradual => (next.value, next.tick.saturating_sub(place.tick)),
-            // The end of a gradual change is part of it.
-            _ if reached => {
-                reached = false;
-                continue;
-            }
-            _ => (place.value, 0),
+    let only: Vec<Place> = places.iter().map(|&(_, place)| place).collect();
+    for (index, value, duration) in table_changes(&only) {
+        let Some(&(bar, place)) = places.get(index) else {
+            continue;
         };
-        reached = length > 0;
-        let beats = length.saturating_add(DURATION_QUARTER_TIME / 2) / DURATION_QUARTER_TIME;
-        let duration = if length > 0 { beats.clamp(1, 127) } else { 0 };
         let (Some(measure), Some(&(start, _))) = (track.measures.get_mut(bar), bars.get(bar))
         else {
             continue;
@@ -366,9 +368,32 @@ fn write_points(track: &mut Track, target: MixTarget) {
             let change = beat.effect.mix_table_change.get_or_insert_default();
             *item_mut(change, target) = Some(MixTableItem {
                 value: u16::try_from(to_steps(midi_of_share(value))).unwrap_or(0),
-                duration: u8::try_from(duration).unwrap_or(127),
+                duration,
                 all_tracks: false,
             });
         }
     }
+}
+
+/// `places` as mix tables have them: which place, the value it changes to and the quarter
+/// notes that takes. The end of a gradual change is part of it.
+pub(crate) fn table_changes(places: &[Place]) -> Vec<(usize, f32, u8)> {
+    let mut changes = Vec::new();
+    let mut reached = false;
+    for (index, place) in places.iter().enumerate() {
+        let next = places.get(index.saturating_add(1));
+        let (value, length) = match next {
+            Some(next) if place.gradual => (next.value, next.tick.saturating_sub(place.tick)),
+            _ if reached => {
+                reached = false;
+                continue;
+            }
+            _ => (place.value, 0),
+        };
+        reached = length > 0;
+        let beats = length.saturating_add(DURATION_QUARTER_TIME / 2) / DURATION_QUARTER_TIME;
+        let duration = if reached { beats.clamp(1, 127) } else { 0 };
+        changes.push((index, value, u8::try_from(duration).unwrap_or(127)));
+    }
+    changes
 }

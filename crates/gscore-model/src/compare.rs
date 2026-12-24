@@ -183,6 +183,12 @@ pub fn differences(before: &Song, after: &Song) -> Vec<Difference> {
     for (a, b) in before.tracks().zip(after.tracks()) {
         compare_track(&mut diff, &a, &b);
     }
+    diff.check(
+        "song",
+        "tempo changes",
+        TempoLine::of(before),
+        TempoLine::of(after),
+    );
     // Song-wide measure headers: tempo changes, signatures, markers and repeats.
     let measures = before.measure_count().max(after.measure_count());
     for index in 0..measures {
@@ -463,6 +469,34 @@ fn compare_beat(diff: &mut Diffs, at: &str, a: &BeatContent, b: &BeatContent) {
         diff.check(&at, "left-hand tap", na.left_hand_tap, nb.left_hand_tap);
         diff.check(&at, "string number", na.string_number, nb.string_number);
         diff.check(&at, "dynamic", na.dynamic, nb.dynamic);
+    }
+}
+
+/// The tempo changes after the song's start, as a report shows them.
+#[derive(PartialEq)]
+struct TempoLine(Vec<gscore_gp::TempoPoint>);
+
+impl TempoLine {
+    fn of(song: &Song) -> Self {
+        let mut points = song.tempo_points();
+        // The first measure's tempo is the song's, compared on its own.
+        points.retain(|point| point.tick > 0 || point.gradual);
+        TempoLine(points)
+    }
+}
+
+impl fmt::Debug for TempoLine {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let show = |point: &gscore_gp::TempoPoint| {
+            let gradual = if point.gradual { " gradual" } else { "" };
+            let hidden = if point.hidden { " hidden" } else { "" };
+            let quarters = point.tick as f64 / 960.0;
+            format!(
+                "{} at {quarters}{gradual}{hidden} {}",
+                point.tempo, point.name
+            )
+        };
+        f.debug_list().entries(self.0.iter().map(show)).finish()
     }
 }
 

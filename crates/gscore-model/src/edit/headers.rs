@@ -52,17 +52,21 @@ impl Song {
             let header = header_mut(inner, measure)?;
             let previous = header.tempo;
             header.tempo = i32::from(tempo);
+            // A tempo the user sets is one they want to see.
+            let mut previous_hidden = std::mem::take(&mut header.hide_tempo);
             // The first measure's tempo is the song's initial tempo too; keep them equal so
             // the settings window and playback agree.
             let previous_initial = (measure.get() == 0).then(|| {
                 let previous = inner.tempo;
                 inner.tempo = tempo;
+                previous_hidden = std::mem::take(&mut inner.hide_tempo);
                 previous
             });
             Ok(Change {
                 kind: ChangeKind::MeasureTempo {
                     measure,
                     previous,
+                    previous_hidden,
                     previous_initial,
                     previous_end_tempos,
                 },

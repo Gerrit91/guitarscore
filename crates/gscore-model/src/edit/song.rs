@@ -99,6 +99,8 @@ impl Song {
         self.edit_metadata(|inner| {
             let previous = inner.tempo;
             inner.tempo = value;
+            // A tempo the user sets is one they want to see.
+            let previous_hidden = std::mem::take(&mut inner.hide_tempo);
             let previous_first = inner
                 .measure_headers
                 .first_mut()
@@ -107,6 +109,7 @@ impl Song {
             Ok(Change {
                 kind: ChangeKind::SongTempo {
                     previous,
+                    previous_hidden,
                     previous_first,
                 },
             })

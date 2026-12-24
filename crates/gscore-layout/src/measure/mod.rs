@@ -205,7 +205,8 @@ struct Column {
     /// The dynamic of the first voice's beat (else another voice's), if it has notes.
     dynamic: Option<Dynamic>,
     /// A tempo change on one of the beats (GP3-5 store tempo changes on beats).
-    tempo: Option<u32>,
+    /// The tempo that starts there, and whether it is shown.
+    tempo: Option<(u32, bool)>,
 }
 
 /// The notes of one column and the effects that belong to its beat.
@@ -408,7 +409,7 @@ impl MeasureLayout {
         };
         let starts = beat_starts(measure, signature)?;
         let beat_length = as_f64(beat_length(signature)?);
-        type Pending = (ColumnData, f32, Option<Dynamic>, Option<u32>);
+        type Pending = (ColumnData, f32, Option<Dynamic>, Option<(u32, bool)>);
         let mut columns: Vec<Pending> = Vec::with_capacity(starts.onsets.len());
         // Each column's start, beside `columns`.
         let mut onsets: Vec<Duration> = Vec::with_capacity(starts.onsets.len());
@@ -498,7 +499,10 @@ impl MeasureLayout {
             let mut by_voice: Vec<&(usize, BeatView<'_>)> = beats.iter().collect();
             by_voice.sort_by_key(|(voice, _)| *voice);
             let dynamic = by_voice.iter().find_map(|(_, beat)| beat.dynamic());
-            let tempo = beats.iter().find_map(|(_, beat)| beat.tempo_change());
+            let tempo = beats.iter().find_map(|(_, beat)| {
+                let tempo = beat.tempo_change()?;
+                Some((tempo, !beat.tempo_is_hidden()))
+            });
             columns.push((data, ctx.options.spacing.after(length), dynamic, tempo));
             onsets.push(*onset);
         }

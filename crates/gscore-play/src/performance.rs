@@ -257,13 +257,6 @@ impl Performance {
         // When each played measure starts, by its time signature.
         let (measures, end) = crate::timeline::measure_spans(song)?;
 
-        let mut tempo_changes: Vec<(u64, u32)> = vec![(0, song.tempo())];
-        for span in &measures {
-            if let Some(bpm) = song.tempo_change(span.measure) {
-                tempo_changes.push((span.start, bpm));
-            }
-        }
-
         let selected: Vec<TrackIndex> = match tracks {
             Some(tracks) => tracks.to_vec(),
             None => (0..song.track_count()).map(TrackIndex::new).collect(),
@@ -278,18 +271,7 @@ impl Performance {
             })
             .collect();
         let collected = build::collect(song, &selected, &measures, None, None)?;
-        tempo_changes.extend(collected.tempo_changes);
-
-        tempo_changes.sort_by_key(|&(tick, _)| tick);
-        let mut tempo = TempoMap::new(song.tempo());
-        for (tick, bpm) in tempo_changes {
-            tempo.set(tick, bpm);
-        }
-        for span in &measures {
-            for &(tick, hold) in &span.holds {
-                tempo.hold_ticks(tick, hold);
-            }
-        }
+        let tempo = TempoMap::of_song(song, &measures).with_holds(&measures);
 
         let mut performance = Performance {
             tracks: collected.tracks,

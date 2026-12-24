@@ -34,7 +34,7 @@ impl Default for WahEffect {
 }
 
 /// A MixTableChange describes a change in mix parameters
-#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq, Default)]
 pub struct MixTableChange {
     pub instrument: Option<MixTableItem>,
     pub rse: crate::model::RseInstrument,
@@ -47,28 +47,10 @@ pub struct MixTableChange {
     pub tempo_name: String,
     pub tempo: Option<MixTableItem>,
     pub hide_tempo: bool,
+    /// GuitarScore addition: the tempo moves gradually from this one to the next change.
+    pub gradual_tempo: bool,
     pub wah: Option<WahEffect>,
     pub use_rse: bool,
-}
-
-impl Default for MixTableChange {
-    fn default() -> Self {
-        MixTableChange {
-            instrument: None,
-            rse: crate::model::RseInstrument::default(),
-            volume: None,
-            balance: None,
-            chorus: None,
-            reverb: None,
-            phaser: None,
-            tremolo: None,
-            tempo_name: String::new(),
-            tempo: None,
-            hide_tempo: true,
-            wah: None,
-            use_rse: false,
-        }
-    }
 }
 
 impl MixTableChange {

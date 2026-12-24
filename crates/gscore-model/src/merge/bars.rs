@@ -481,6 +481,17 @@ pub(super) fn merge_headers(
                         super::readable::fermatas_value(value)
                     }
                 );
+                merge_header_field!(resolver, base_h, mine_h, theirs_h, merged, tempo_name, bar);
+                merge_header_field!(resolver, base_h, mine_h, theirs_h, merged, hide_tempo, bar);
+                merge_header_field!(
+                    resolver,
+                    base_h,
+                    mine_h,
+                    theirs_h,
+                    merged,
+                    gradual_tempo,
+                    bar
+                );
                 merge_header_field!(resolver, base_h, mine_h, theirs_h, merged, end_tempos, bar);
                 merge_header_field!(resolver, base_h, mine_h, theirs_h, merged, mid_tempos, bar);
                 merge_header_field!(resolver, base_h, mine_h, theirs_h, merged, free_time, bar);
