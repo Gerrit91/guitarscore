@@ -1109,8 +1109,8 @@ fn spread_shared_strings(tracks: &mut [SongTrack]) {
                 .max()
                 .unwrap_or(0)
             {
-                // Each pitch of the voice's last beat and its string, for ties.
-                let mut before: Vec<(i32, i8)> = Vec::new();
+                // The notes of the voice's last beat, for ties.
+                let mut before: Vec<Placed> = Vec::new();
                 for measure in staff.measures.iter_mut() {
                     let Some(voice) = measure.voices.get_mut(voice) else {
                         continue;
@@ -1155,13 +1155,24 @@ fn spread_hits(notes: &mut [crate::model::note::Note], strings: &[(i8, i8)]) {
     }
 }
 
-/// [`spread_shared_strings`] for a pitched beat; `before` holds the pitches and strings of
-/// the voice's beat before. Returns this beat's.
+/// Where [`spread_pitched`] put a note.
+#[derive(Clone, Copy)]
+struct Placed {
+    pitch: i32,
+    /// Its string in the file.
+    written: i8,
+    /// Its string now.
+    string: i8,
+}
+
+/// [`spread_shared_strings`] for a pitched beat; `before` holds the notes of the voice's
+/// beat before. Returns this beat's.
 fn spread_pitched(
     notes: &mut [crate::model::note::Note],
     strings: &[(i8, i8)],
-    before: &[(i32, i8)],
-) -> Vec<(i32, i8)> {
+    before: &[Placed],
+) -> Vec<Placed> {
+    let written: Vec<i8> = notes.iter().map(|note| note.string).collect();
     // Each note's pitch and the string it gets.
     let mut plan: Vec<(Option<i32>, Option<i8>)> = notes
         .iter()
@@ -1174,7 +1185,7 @@ fn spread_pitched(
     let taken = |plan: &[(Option<i32>, Option<i8>)], string: i8| {
         plan.iter().any(|(_, placed)| *placed == Some(string))
     };
-    // Tied notes first, on the string their pitch had: their own when it had it there.
+    // Tied notes first, where the note they hold went.
     for (index, note) in notes.iter().enumerate() {
         let Some(pitch) = plan
             .get(index)
@@ -1183,15 +1194,10 @@ fn spread_pitched(
         else {
             continue;
         };
-        let want = if before.contains(&(pitch, note.string)) {
-            Some(note.string)
-        } else {
-            before
-                .iter()
-                .find(|(was, _)| *was == pitch)
-                .map(|(_, string)| *string)
-        };
-        if let Some(want) = want
+        let held = before
+            .iter()
+            .find(|held| held.pitch == pitch && held.written == note.string);
+        if let Some(want) = held.map(|held| held.string)
             && !taken(&plan, want)
             && let Some(slot) = plan.get_mut(index)
         {
@@ -1248,7 +1254,14 @@ fn spread_pitched(
     notes
         .iter()
         .zip(&plan)
-        .filter_map(|(note, (pitch, _))| Some(((*pitch)?, note.string)))
+        .zip(written)
+        .filter_map(|((note, (pitch, _)), written)| {
+            Some(Placed {
+                pitch: (*pitch)?,
+                written,
+                string: note.string,
+            })
+        })
         .collect()
 }
 

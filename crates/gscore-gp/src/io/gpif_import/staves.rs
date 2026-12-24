@@ -131,10 +131,18 @@ pub(super) fn measures(
                 _ => MeasureClef::Treble,
             };
             measure.voices.clear();
+            let mut unused = 0_usize;
             for &voice_id in &parse_ids(&bar.voices) {
+                // An unused voice before a used one keeps its place: voice 2 alone in a
+                // bar is not voice 1. Those after the last used one are left out.
                 if voice_id < 0 {
+                    unused = unused.saturating_add(1);
                     continue;
                 }
+                let empty = std::iter::repeat_with(SongVoice::default);
+                measure
+                    .voices
+                    .extend(empty.take(std::mem::take(&mut unused)));
                 let mut voice = SongVoice::default();
                 if let Some(g_voice) = lookup.voices.get(&voice_id) {
                     for beat_id in parse_ids(&g_voice.beats) {

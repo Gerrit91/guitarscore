@@ -82,7 +82,7 @@ pub(super) fn from_note(note: NoteView<'_>, ctx: &Context<'_>, key: i8) -> Optio
         fret,
         dead,
         effect.is_some_and(|grace| grace.on_beat),
-        effect.is_some_and(|grace| grace.hammer),
+        note.is_hammer(),
     ))
 }
 

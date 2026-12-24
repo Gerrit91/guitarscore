@@ -251,6 +251,9 @@ pub struct GpifBeatKept {
     pub concert_stem_orientation: Option<String>,
     /// `<Timer>`: a timer effect, as written.
     pub timer: Option<String>,
+    /// A grace beat the user made, which reading must not fold into the next beat. Set for
+    /// writing ([`Song::with_grace_beats`]).
+    pub own_grace: bool,
 }
 
 impl Beat {
@@ -282,6 +285,7 @@ impl GpifBeatKept {
     /// Pro compute them again), so they do not stop a fold.
     pub fn is_plain_for_grace(&self) -> bool {
         self.hairpin.is_none()
+            && !self.own_grace
             && self.wah.is_none()
             && self.variation.is_none()
             && !self.whammy_extend

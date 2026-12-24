@@ -315,12 +315,14 @@ fn compare_measure(diff: &mut Diffs, track: &str, a: &MeasureView<'_>, b: &Measu
 pub(crate) struct BeatContent {
     pub(crate) kind: BeatKind,
     pub(crate) grace: bool,
+    pub(crate) grace_on_beat: bool,
     pub(crate) duration: Result<Duration, ModelError>,
     pub(crate) pick_stroke: Option<StrokeDirection>,
     pub(crate) brush_stroke: Option<Stroke>,
     pub(crate) slap: Option<SlapKind>,
     pub(crate) fade: Option<Fade>,
     pub(crate) whammy_bar: Option<Whammy>,
+    pub(crate) whammy_shape: Option<crate::WhammyShape>,
     pub(crate) legato: Option<Legato>,
     pub(crate) vibrato: Option<Vibrato>,
     pub(crate) arpeggio: Option<Stroke>,
@@ -391,15 +393,26 @@ impl NoteContent {
 pub(crate) fn beat_content(beat: &BeatView<'_>) -> BeatContent {
     let mut notes: Vec<NoteContent> = beat.notes().map(|n| NoteContent::of(&n)).collect();
     notes.sort_by_key(|note| note.string);
+    // The notes of a grace beat read from a file repeat what the beat says; only when it
+    // is played is told there alone.
+    let grace = beat.is_grace().then(|| {
+        let on_beat = notes.first().and_then(|note| note.grace);
+        for note in &mut notes {
+            note.grace = None;
+        }
+        on_beat.is_some_and(|grace| grace.on_beat)
+    });
     BeatContent {
         kind: beat.kind(),
-        grace: beat.is_grace(),
+        grace: grace.is_some(),
+        grace_on_beat: grace == Some(true),
         duration: beat.duration(),
         pick_stroke: beat.pick_stroke(),
         brush_stroke: beat.stroke(StrokeKind::Brush),
         slap: beat.slap(),
         fade: beat.fade(),
         whammy_bar: beat.whammy_bar(),
+        whammy_shape: beat.whammy_shape(),
         legato: beat.legato(),
         vibrato: beat.vibrato(),
         arpeggio: beat.stroke(StrokeKind::Arpeggio),
@@ -429,6 +442,7 @@ pub(crate) fn beats(voice: Option<VoiceView<'_>>) -> Vec<BeatContent> {
 fn compare_beat(diff: &mut Diffs, at: &str, a: &BeatContent, b: &BeatContent) {
     diff.check(at, "kind", a.kind, b.kind);
     diff.check(at, "grace beat", a.grace, b.grace);
+    diff.check(at, "grace on the beat", a.grace_on_beat, b.grace_on_beat);
     diff.check(at, "length", &a.duration, &b.duration);
     diff.check(at, "pick stroke", a.pick_stroke, b.pick_stroke);
     diff.check(at, "brush stroke", a.brush_stroke, b.brush_stroke);
@@ -442,6 +456,9 @@ fn compare_beat(diff: &mut Diffs, at: &str, a: &BeatContent, b: &BeatContent) {
     diff.check(at, "beam", a.beam, b.beam);
     diff.check(at, "stem direction", a.stem_up, b.stem_up);
     diff.check(at, "whammy bar", a.whammy_bar, b.whammy_bar);
+    if a.whammy_bar == b.whammy_bar {
+        diff.check(at, "whammy shape", &a.whammy_shape, &b.whammy_shape);
+    }
     diff.check(at, "legato", a.legato, b.legato);
     diff.check(at, "vibrato", a.vibrato, b.vibrato);
     diff.check(at, "notes", a.notes.len(), b.notes.len());
@@ -506,6 +523,17 @@ impl fmt::Debug for TempoLine {
     }
 }
 
+/// The clef `measure` of `track` is drawn in; a bar that names none has its strings' own.
+fn shown_clef(track: &TrackView<'_>, measure: &MeasureView<'_>) -> Option<crate::Clef> {
+    if track.is_percussion() {
+        return None;
+    }
+    let strings = track.note_tuning().ok().flatten()?;
+    let lowest = strings.iter().map(|string| string.pitch.get()).min()?;
+    let usual = crate::Clef::for_lowest_string(i8::try_from(lowest).unwrap_or(i8::MAX));
+    Some(measure.clef().unwrap_or(usual))
+}
+
 /// Settings that a save-and-reload may lose even when the musical content is kept: track
 /// color, mute, solo, volume, pan, shown staves and whether the track is shown in all
 /// tracks, and the master mix. The Guitar Pro 7 writer does not store all of them,
@@ -556,6 +584,12 @@ pub fn settings_differences(before: &Song, after: &Song) -> Vec<Difference> {
             );
             diff.check(
                 &format!("{at}, {}", old.index()),
+                "clef",
+                shown_clef(&a, &old),
+                shown_clef(&b, &new),
+            );
+            diff.check(
+                &format!("{at}, {}", old.index()),
                 "volume and pan changes",
                 before.mix_points(a.index(), old.index()),
                 after.mix_points(b.index(), new.index()),
@@ -567,6 +601,19 @@ pub fn settings_differences(before: &Song, after: &Song) -> Vec<Difference> {
                 new.display_scale(),
             );
         }
+        let sounds = |song: &Song, track| {
+            let entries = song.sound_entries(track);
+            let sounds = entries.into_iter().skip(1);
+            sounds
+                .map(|entry| (entry.name, entry.program))
+                .collect::<Vec<_>>()
+        };
+        diff.check(
+            &at,
+            "sounds",
+            sounds(before, a.index()),
+            sounds(after, b.index()),
+        );
         diff.check(&at, "color", a.color(), b.color());
         diff.check(&at, "symbol", a.symbol(), b.symbol());
         diff.check(&at, "staves", a.staves(), b.staves());

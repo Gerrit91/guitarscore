@@ -214,7 +214,16 @@ pub(super) fn build_beat_xml(
     if let Some(trem) = &beat.effect.tremolo_bar
         && let (Some(first), Some(last)) = (trem.points.first(), trem.points.last())
     {
-        let middle = trem.points.get(trem.points.len() / 2).unwrap_or(first);
+        // Two points are a straight line: its middle is half way.
+        let half_way = BendPoint {
+            position: first.position.midpoint(last.position),
+            value: first.value.midpoint(last.value),
+            vibrato: false,
+        };
+        let middle = match trem.points.as_slice() {
+            [_, _] => &half_way,
+            points => points.get(points.len() / 2).unwrap_or(first),
+        };
         let value = |p: &BendPoint| f64::from(p.value) * f64::from(GP_BEND_SEMITONE);
         let offset =
             |p: &BendPoint| f64::from(p.position) * 100.0 / f64::from(BEND_EFFECT_MAX_POSITION);
@@ -248,6 +257,7 @@ pub(super) fn build_beat_xml(
     let has_arpeggio = !matches!(beat.effect.arpeggio, BeatStrokeDirection::None);
     // GuitarScore addition: the design mode's offset of this beat's column.
     let spacing = beat.spacing;
+    let own_grace = beat.grace && beat.kept.own_grace;
     // GuitarScore addition: GPIF's `<Whammy>` holds only three points, but a GP3-5 tremolo
     // bar can have many. The whole shape goes in a property of our own so our own save
     // keeps it; Guitar Pro still reads the three-point approximation.
@@ -255,7 +265,7 @@ pub(super) fn build_beat_xml(
         .effect
         .tremolo_bar
         .as_ref()
-        .filter(|bar| bar.points.len() > 2)
+        .filter(|bar| bar.points.len() > 1)
         .map(|bar| {
             let shape = bar
                 .points
@@ -266,10 +276,14 @@ pub(super) fn build_beat_xml(
             // With the three values `<Whammy>` gets (as written above), so a whammy changed
             // in Guitar Pro is not overridden by this copy (see `split_shape_stamp`).
             let value = |point: Option<&BendPoint>| point.map_or(0, |point| point.value);
+            let middle = match bar.points.as_slice() {
+                [first, last] => first.value.midpoint(last.value),
+                points => value(points.get(points.len() / 2)),
+            };
             format!(
                 "{shape} @ {} {} {}",
                 value(bar.points.first()),
-                value(bar.points.get(bar.points.len() / 2)),
+                middle,
                 value(bar.points.last())
             )
         });
@@ -286,6 +300,7 @@ pub(super) fn build_beat_xml(
         || has_vibrato
         || has_arpeggio
         || spacing.is_some()
+        || own_grace
         || slap.is_some()
         || whammy_shape.is_some()
     {
@@ -370,6 +385,9 @@ pub(super) fn build_beat_xml(
             bxml.push_str(&format!(
                 "<Property name=\"GuitarScoreSpacing\"><Float>{spacing:.4}</Float></Property>"
             ));
+        }
+        if own_grace {
+            bxml.push_str("<Property name=\"GuitarScoreGraceBeat\"><Enable /></Property>");
         }
         if let Some(shape) = &whammy_shape {
             bxml.push_str(&format!(

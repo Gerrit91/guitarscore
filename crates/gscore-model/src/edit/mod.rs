@@ -133,7 +133,8 @@ enum ChangeKind {
     /// A note was removed. Clearing the last note turns the beat into a rest.
     NoteCleared {
         at: BeatPosition,
-        string: StringNumber,
+        /// Its place among the beat's notes (a drum chord has several on one string).
+        index: usize,
         note: Box<GpNote>,
         previous_status: BeatStatus,
     },
@@ -312,7 +313,12 @@ enum ChangeKind {
     /// A beat's text changed; `previous` is the text before.
     BeatText { at: BeatPosition, previous: String },
     /// A beat became a grace beat or an ordinary one; `previous` is what it was.
-    GraceBeat { at: BeatPosition, previous: bool },
+    GraceBeat {
+        at: BeatPosition,
+        previous: bool,
+        /// Each note's own grace note, which neither kind of beat keeps.
+        graces: Vec<Option<gscore_gp::GraceEffect>>,
+    },
     /// A bar's width scale changed (Guitar Pro's design mode); `previous` is the scale the
     /// file had, `None` for the natural width.
     MeasureScale {
@@ -815,12 +821,14 @@ impl Song {
             }),
             ChangeKind::NoteCleared {
                 at,
-                string,
+                index,
                 note,
                 previous_status,
             } => self.edit_measure_at(*at, |measure| {
-                notes::restore(measure, *at, *string, Some(note.as_ref()))?;
-                beat_in(measure, *at)?.status = previous_status.clone();
+                let beat = beat_in(measure, *at)?;
+                let index = (*index).min(beat.notes.len());
+                beat.notes.insert(index, note.as_ref().clone());
+                beat.status = previous_status.clone();
                 Ok(())
             }),
             ChangeKind::DurationSet { at, previous } => self.edit_measure_at(*at, |measure| {
@@ -1177,8 +1185,16 @@ impl Song {
                 beat_in(measure, *at)?.text = previous.clone();
                 Ok(())
             }),
-            ChangeKind::GraceBeat { at, previous } => self.edit_measure_at(*at, |measure| {
-                beat_in(measure, *at)?.grace = *previous;
+            ChangeKind::GraceBeat {
+                at,
+                previous,
+                graces,
+            } => self.edit_measure_at(*at, |measure| {
+                let beat = beat_in(measure, *at)?;
+                beat.grace = *previous;
+                for (note, grace) in beat.notes.iter_mut().zip(graces) {
+                    note.effect.grace.clone_from(grace);
+                }
                 Ok(())
             }),
             ChangeKind::MeasureScale {

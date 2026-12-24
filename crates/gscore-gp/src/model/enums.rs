@@ -236,6 +236,22 @@ pub enum MeasureClef {
     Alto,
 }
 
+/// GuitarScore addition: below this lowest open string, a track gets the bass clef (F1: 4-
+/// and 5-string basses start at E1 or lower; 7- and 8-string guitars at B1 and F#1).
+const BASS_BELOW: i8 = 29;
+
+impl MeasureClef {
+    /// GuitarScore addition: the clef of a bar that names none (GP3-5 store no clefs), from
+    /// the staff's `strings`.
+    pub fn for_strings(strings: &[(i8, i8)]) -> Self {
+        let lowest = strings.iter().map(|&(_, pitch)| pitch).min();
+        match lowest {
+            Some(lowest) if (1..BASS_BELOW).contains(&lowest) => MeasureClef::Bass,
+            _ => MeasureClef::Treble,
+        }
+    }
+}
+
 /// A line break directive: `NONE: no line break`, `BREAK: break line`, `Protect the line from breaking`.
 #[repr(u8)]
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]

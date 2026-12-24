@@ -541,10 +541,17 @@ impl WriteGpifInGpifStringOrder for Song {
                         .any(|switch| switch.position <= 1e-4)
             });
             if generated && !first_bar_has_sound {
+                // The track's own sound as its `<Sound>` is written.
+                let value = match track.sound_entries.first() {
+                    Some(own) => {
+                        sound_as_written(own, program, track.percussion_track).automation_value()
+                    }
+                    None => format!("{};{};User", sound.path, sound.name),
+                };
                 sound_automations.push_str(&format!(
                     "<Automation><Type>Sound</Type><Linear>false</Linear><Bar>0</Bar>\
                      <Position>0</Position><Visible>true</Visible><Value>{}</Value></Automation>",
-                    cdata(&format!("{};{};User", sound.path, sound.name))
+                    cdata(&value)
                 ));
             }
             for (bar, measure) in track.measures.iter().enumerate() {
@@ -725,7 +732,13 @@ impl WriteGpifInGpifStringOrder for Song {
 
                     // GuitarScore fix: a drum staff has the neutral (percussion) clef, as
                     // Guitar Pro writes it; it was written as a treble clef.
-                    let clef = match measure.clef {
+                    // A bar that names none (from GP3-5) has the one it is drawn in.
+                    let usual = MeasureClef::for_strings(strings);
+                    let clef = match if measure.has_clef {
+                        &measure.clef
+                    } else {
+                        &usual
+                    } {
                         _ if track.percussion_track => "Neutral",
                         MeasureClef::Bass => "F4",
                         MeasureClef::Alto => "C4",
@@ -1351,11 +1364,9 @@ fn insert_before_closing(xml: &str, extra: &str) -> String {
 
 /// The General MIDI program `entry` is written with.
 fn written_program(entry: &SoundEntry, program: i32, percussion: bool) -> i32 {
-    if percussion {
-        0
-    } else {
-        entry.program.unwrap_or(program)
-    }
+    // A drum track's program is its kit.
+    let usual = if percussion { 0 } else { program };
+    entry.program.unwrap_or(usual)
 }
 
 /// `entry` with the name and path its `<Sound>` gets: a sound added in GuitarScore has no

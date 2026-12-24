@@ -243,10 +243,10 @@ impl Song {
             .flat_map(|voice| voice.beats.iter())
     }
 
-    /// For writing GP6/GP7: a copy with every attached grace note as a grace beat, or
-    /// `None` when there is none.
+    /// For writing GP6/GP7: a copy with every attached grace note as a grace beat and the
+    /// song's own grace beats marked as such, or `None` when there is neither.
     pub fn with_grace_beats(&self) -> Option<Song> {
-        if !self.has_attached_graces() {
+        if !self.has_attached_graces() && !self.has_grace_beats() {
             return None;
         }
         let mut song = self.clone();
@@ -256,6 +256,12 @@ impl Song {
             .flat_map(Track::all_measures_mut)
             .flat_map(|measure| measure.voices.iter_mut())
         {
+            // Reading would fold a short, plain grace beat: it says it is the user's own.
+            for index in 1..voice.beats.len() {
+                if let Some([grace, main]) = voice.beats.get_mut(index.saturating_sub(1)..=index) {
+                    grace.kept.own_grace |= can_fold(grace, main);
+                }
+            }
             voice.beats = unfold_grace_notes(&voice.beats);
         }
         Some(song)
@@ -269,6 +275,14 @@ impl Song {
             return None;
         }
         let mut song = self.clone();
+        for track in &mut song.tracks {
+            let voices = track
+                .all_measures_mut()
+                .flat_map(|measure| &mut measure.voices);
+            for beat in voices.flat_map(|voice| &mut voice.beats) {
+                beat.kept.own_grace = false;
+            }
+        }
         song.fold_grace_beats();
         for voice in song
             .tracks

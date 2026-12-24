@@ -65,9 +65,24 @@ impl Song {
         }
         let previous = beat.is_grace();
         self.edit_measure_at(at, |measure| {
-            beat_mut(measure, at)?.grace = grace;
+            let beat = beat_mut(measure, at)?;
+            beat.grace = grace;
+            let notes = beat.notes.iter_mut();
+            let graces = notes
+                .map(|note| {
+                    let own = note.effect.grace.clone();
+                    if grace != previous {
+                        note.effect.grace = None;
+                    }
+                    own
+                })
+                .collect();
             Ok(Change {
-                kind: ChangeKind::GraceBeat { at, previous },
+                kind: ChangeKind::GraceBeat {
+                    at,
+                    previous,
+                    graces,
+                },
             })
         })
     }

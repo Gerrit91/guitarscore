@@ -52,7 +52,12 @@ impl TempoMap {
             let tick = point.tick.max(0).unsigned_abs();
             (tick, f64::from(point.tempo), point.gradual)
         });
-        let line = Line::new(f64::from(song.tempo()), points.collect());
+        let mut points: Vec<_> = points.collect();
+        // The first bar has the song's tempo, also when a repeat or a jump comes back to it.
+        if points.first().is_none_or(|&(tick, ..)| tick > 0) {
+            points.insert(0, (0, f64::from(song.tempo()), false));
+        }
+        let line = Line::new(f64::from(song.tempo()), points);
         let mut tempo = TempoMap::new(song.tempo());
         for span in measures {
             let Some(&(bar, length)) = bars.get(span.measure.get()) else {

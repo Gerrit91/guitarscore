@@ -120,6 +120,11 @@ impl Clef {
     /// Every clef, in menu order.
     pub const ALL: [Clef; 4] = [Clef::Treble, Clef::Bass, Clef::Alto, Clef::Tenor];
 
+    /// The clef of a bar that names none, on a staff whose lowest open string is `lowest`.
+    pub fn for_lowest_string(lowest: i8) -> Self {
+        Self::from_gp(&gscore_gp::MeasureClef::for_strings(&[(1, lowest)]))
+    }
+
     /// The clef `clef` as Guitar Pro stores it.
     pub fn from_gp(clef: &gscore_gp::MeasureClef) -> Self {
         match clef {

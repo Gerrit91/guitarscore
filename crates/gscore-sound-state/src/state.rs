@@ -1016,6 +1016,29 @@ pub fn with_state_applied(mut song: Song) -> Song {
     song
 }
 
+/// `song`, just read from a file, to be edited: its state is on its tracks, where edits
+/// carry it along, and no longer in its notes. A state that does not read stays there. What
+/// is edited is saved with [`for_saving`].
+pub fn for_editing(song: Song) -> Song {
+    if SongState::of_song(&song).is_err() {
+        return song;
+    }
+    let song = with_state_applied(song);
+    let (notes, _) = split(song.notes().map(str::to_owned));
+    song.with_notes(notes)
+}
+
+/// `song` as it is saved, its state in its notes again (Guitar Pro has no place for it),
+/// and whether the state had to be left out as too large.
+pub fn for_saving(song: Song) -> (Song, bool) {
+    if song.notes().any(is_state_line) {
+        return (song, false);
+    }
+    let state = SongState::of_song(&song).ok().flatten();
+    let (notes, dropped) = encode_checked(song.notes().map(str::to_owned), state.as_ref());
+    (song.with_notes(notes), dropped)
+}
+
 /// The user's notes and the state, from a song's notes. A block that cannot be read is
 /// dropped (it is ours, not the user's text).
 pub fn split(notes: impl IntoIterator<Item = String>) -> (Vec<String>, Option<SongState>) {

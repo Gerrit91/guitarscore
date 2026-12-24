@@ -346,6 +346,7 @@ drawn or rendered.
 | Tempo changes, saved in every format, opened, saved as `.gp`, played | model, session, io, play | `gscore-cli/tests/test_workflows.rs`: `tempo_changes_are_heard_the_same_after_a_save_in_every_format` |
 | Beams and stems the user set, saved as GP5 and `.gp`, opened, drawn | model, session, io, layout | `gscore-cli/tests/test_workflows.rs`: `beams_and_stems_the_user_set_look_the_same_after_a_save` |
 | Open a GP5 song with settings GP7 lacks, save as `.gp`, save again, open, save | app, session, model, gp | `app/sound_workflow.rs`: `what_an_old_songs_first_save_leaves_out_is_said_once` |
+| 40 random edits of any kind in a row, saved, opened, drawn, played, undone | edit, session, io, model, play, layout, sound-state | `gscore-cli/tests/test_editing_sessions.rs`; `SEEDS=30` runs more sessions per song than the usual two |
 | Link a recording, sync, save, open | app, audio, play, edit, session | `a_sync_finds_the_bars_and_they_survive_saving_and_opening` |
 | Go on working while a sync or a decode runs | app, audio, play, edit | the other four in `app/media_workflow.rs` |
 
@@ -423,6 +424,29 @@ What they found, all fixed on 2026-12-24:
 28. **Header and footer texts changed in a GP5 song were lost in a `.gp` file.** They are
     written as GP7's page templates. GuitarScore's own pages still print its usual texts.
 
+Found by long random editing sessions (`gscore-cli/tests/test_editing_sessions.rs`), each cut
+down by the test to the edits that matter and kept there as a case of its own:
+
+29. **A bar inserted in a bass track, and every bass bar of a GP5 song, was written to a
+    `.gp` file with a treble clef**, without a word. The writer now names the clef that is
+    shown, and the check for losses compares it. Files saved before keep the wrong clef.
+30. **`gscore-cli edit` lost what GuitarScore keeps beside the music**: transposition, tones,
+    score views. It reads and saves songs as the app does now (`for_editing`, `for_saving`).
+31. **A grace beat made in GuitarScore could make the song impossible to save**: reading folds
+    a short grace beat into the next one. One the user made says so in the file. Turned back
+    into a normal beat, its notes lose the grace note too, and undo gives it back.
+32. **A drum track turned into another instrument could not be saved**: it stayed on the drum
+    channel. An added sound of a drum track lost its program, and a copied drum track began
+    with its last sound.
+33. A beat in voice 2 of a bar whose voice 1 is empty could not be saved: it came back as
+    voice 1.
+34. A whammy bar with two points came back with three.
+35. After a repeat or a jump back to the first bar, playback went on in the later tempo. With a
+    bar moved to the start, the song's tempo shown was not the one played.
+36. Undoing the removal of a drum hit put it in the place of another hit on the same string.
+37. A keyboard's tied note could move to another string when read, where no note asked for it.
+    A tie follows the note it holds; none of about 12,000 ties in the songs at hand differs.
+
 Checked too, without a finding: every value of the browser's sound messages comes back in
 its own place (`every_value_comes_back_in_its_own_place`), and a share link carries the
 sound, the score views and the video.
@@ -447,8 +471,8 @@ own pages and from `.gp` back to GP5; drawing a bar's own beam groups; volume an
 in the comparison view, and editing them; the master volume's changes are kept and not
 played.
 
-Next: workflows of the other crates, editing and layout first, then playback and audio,
-session and app, and sync.
+Editing and layout went through 30 sessions on each `.gp` song and 10 on each GP5 song
+without a finding left. Next: playback and audio, then session and app, and sync.
 
 ## Done when
 

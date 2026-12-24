@@ -600,3 +600,9 @@ Code comments mark changed spots with "GuitarScore". Each fix could be offered u
     placeholders; words, music and copyright are filled in, as GP7's names for them were not
     seen in a file. `Song::lost_in_gp7` names what a `.gp` file has no place for. A GP5
     equalizer's level is the last of its values (`RseEqualizer::gain` is never read).
+66. Faults found by random editing sessions (2026-12-24): a bar without a clef of its own is
+    written with the one its tuning shows (`MeasureClef::for_strings`); a grace beat the user
+    made has the beat property `GuitarScoreGraceBeat`, so reading does not fold it; an unused
+    voice before a used one keeps its place; a non-drum track leaves the drum channel;
+    `Song::start_tempo` is the first bar's tempo; a tied note on a shared string goes where
+    the note it holds went (`spread_pitched`).

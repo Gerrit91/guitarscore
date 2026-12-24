@@ -155,9 +155,6 @@ pub(crate) enum Clef {
 
 /// Semitones between the sounding and the written pitch.
 const WRITTEN_OCTAVE_UP: u8 = 12;
-/// Below this lowest open string, a track gets the bass clef (F1: 4- and 5-string basses
-/// start at E1 or lower; 7- and 8-string guitars at B1 and F#1).
-const BASS_BELOW: u8 = 29;
 
 /// Where the accidentals of a key signature sit, per clef: staff position (0 = bottom line)
 /// in the order they are written. Treble starts on F5, bass on F3.
@@ -173,11 +170,8 @@ const TENOR_FLATS: [i32; 7] = [5, 8, 4, 7, 3, 6, 2];
 impl Clef {
     /// The clef for a track whose lowest open string sounds at `lowest`.
     pub(crate) fn for_lowest_string(lowest: u8) -> Self {
-        if lowest < BASS_BELOW {
-            Clef::Bass
-        } else {
-            Clef::Treble
-        }
+        let lowest = i8::try_from(lowest).unwrap_or(i8::MAX);
+        super::clef_of(gscore_model::Clef::for_lowest_string(lowest))
     }
 
     /// The diatonic step on the bottom line: E4 in treble, G2 in bass.

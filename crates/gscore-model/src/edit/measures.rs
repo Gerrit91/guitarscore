@@ -74,8 +74,10 @@ pub(super) fn insert(song: &mut Song, at: MeasureIndex) -> Result<Change, ModelE
                         ..GpVoice::default()
                     })
                     .collect();
-                let clef = neighbour(measures, at).map(|measure| measure.clef.clone());
+                let clef = neighbour(measures, at);
+                let clef = clef.map(|measure| (measure.clef.clone(), measure.has_clef));
                 let defaults = GpMeasure::default();
+                let (clef, has_clef) = clef.unwrap_or((defaults.clef.clone(), false));
                 let measure = GpMeasure {
                     number: 1, // renumbered below
                     track_index,
@@ -83,7 +85,8 @@ pub(super) fn insert(song: &mut Song, at: MeasureIndex) -> Result<Change, ModelE
                     time_signature: time_signature.clone(),
                     key_signature: key_signature.clone(),
                     voices,
-                    clef: clef.unwrap_or(defaults.clef.clone()),
+                    clef,
+                    has_clef,
                     ..defaults
                 };
                 validate::check_measure_data(at, &measure)?;

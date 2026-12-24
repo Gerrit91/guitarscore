@@ -43,10 +43,14 @@ impl Song {
             let named = usize::from(track.port)
                 .saturating_mul(CHANNELS_PER_PORT)
                 .saturating_add(usize::from(own.channel) % CHANNELS_PER_PORT);
-            let is_free = |entry: usize| given.get(entry) == Some(&None);
+            // A track that is no drum kit any more must leave the drum channel: it would
+            // be read back as one.
+            let fits = |entry: usize| track.percussion_track || !is_drum_entry(entry);
+            let is_free = |entry: usize| fits(entry) && given.get(entry) == Some(&None);
             let place = given
                 .iter()
                 .position(|taken| *taken == source)
+                .filter(|&entry| fits(entry))
                 .or_else(|| is_free(named).then_some(named))
                 .or_else(|| {
                     (0..size).find(|&entry| {

@@ -44,6 +44,16 @@ fn tempo_of(value: f32) -> i32 {
 }
 
 impl Song {
+    /// The tempo the song starts with: its first bar's own, which a moved bar brings along,
+    /// or the song's.
+    pub fn start_tempo(&self) -> i16 {
+        self.measure_headers
+            .first()
+            .and_then(|header| i16::try_from(header.tempo).ok())
+            .filter(|&tempo| tempo > 0)
+            .unwrap_or(self.tempo)
+    }
+
     /// Every tempo change of the song, in order. The song's own tempo is one of them only
     /// when it is written on the first bar.
     pub fn tempo_points(&self) -> Vec<TempoPoint> {

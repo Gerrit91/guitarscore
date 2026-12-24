@@ -12330,3 +12330,17 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
 - GP3 and GP4 exports keep tempo, instrument, volume and pan changes; a sound change keeps
   its place in every older format.
 - Open: a `.gp` saved from a GP3-5 song before today still holds the quiet values.
+
+## 2026-12-24 — M31: long editing sessions
+
+- `gscore-cli/tests/test_editing_sessions.rs` runs 40 random edits in a row on every test
+  song: the cached drawing must equal a fresh one, a save must come back the same in notes,
+  sound and drawing, and undo must give the opened song. A failing session is cut down to the
+  edits that matter. Two sessions per song take about 5 s; `SEEDS=30` runs more.
+- Fixed (findings 29-37 in `milestones/m31-refactoring-and-testing.md`): bass bars saved with
+  a treble clef, `gscore-cli edit` losing transposition, tones and score views, grace beats
+  and former drum tracks that could not be saved, voice 2 alone in a bar, two-point whammy
+  bars, the tempo after a jump back to bar 1, undo of a removed drum hit, keyboard ties.
+- The check for losses also compares clefs, whammy shapes and added sounds.
+- Open: a `.gp` file saved before with a wrong bass clef keeps it; opening the original again
+  or setting the clef repairs it.

@@ -65,7 +65,7 @@ pub(super) fn clear(
         Ok(Change {
             kind: ChangeKind::NoteCleared {
                 at,
-                string,
+                index,
                 note: Box::new(note),
                 previous_status,
             },
