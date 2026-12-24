@@ -204,6 +204,7 @@ impl GuitarScoreApp {
                             not_kept = not_kept_note(&tab.document);
                             tab.document.mark_saved(path.clone(), revision);
                             tab.disk = disk;
+                            tab.overtaken = false;
                         }
                         // A conflict merged for version control still has to be marked
                         // resolved there: that step is the person's.

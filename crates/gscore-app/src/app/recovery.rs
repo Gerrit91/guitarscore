@@ -75,7 +75,12 @@ impl GuitarScoreApp {
     ) {
         match result {
             Ok(document) => {
-                let RecoveredDocument { recovered, journal } = *document;
+                let RecoveredDocument {
+                    recovered,
+                    journal,
+                    disk,
+                    file_changed,
+                } = *document;
                 let (journal, problem) = match journal {
                     Ok(journal) => (Some(journal), None),
                     Err(error) => (
@@ -129,10 +134,8 @@ impl GuitarScoreApp {
                 match open.filter(|_| !taken) {
                     Some(index) => {
                         let id = self.tabs.get(index).map(|tab| tab.id);
-                        let disk = self.tabs.get(index).and_then(|tab| tab.disk);
                         if let (Some(id), Some(tab)) = (id, self.tabs.get_mut(index)) {
-                            let mut replacement = super::tab::Tab::replacing(id, document);
-                            replacement.disk = disk;
+                            let replacement = super::tab::Tab::replacing(id, document);
                             let previous = std::mem::replace(tab, replacement);
                             // The file-open tab's own journal has no edits to recover;
                             // close it, or its folder is offered at the next start.
@@ -143,6 +146,11 @@ impl GuitarScoreApp {
                         }
                     }
                     None => self.push_tab(document),
+                }
+                // A copy is no file yet: its Save asks where.
+                if !taken && let Some(tab) = self.tabs.get_mut(self.active) {
+                    tab.disk = disk;
+                    tab.overtaken = file_changed;
                 }
                 if let Some(place) = place {
                     self.apply_position(&place);

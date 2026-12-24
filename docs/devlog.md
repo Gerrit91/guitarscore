@@ -12393,3 +12393,6 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
   test run; `SEEDS=12` for more).
 - Fixed: a restored song replaced an open tab of its file even with unsaved edits in it, and
   deleted that tab's recovery copy (`GuitarScoreApp::recovered`).
+- Fixed: Save after a restore replaced a file that another program had written since the crash
+  without the "changed on disk" question. The journal's `meta` has the file's checksum now; a
+  folder of an older version without it compares with the file as it was opened.

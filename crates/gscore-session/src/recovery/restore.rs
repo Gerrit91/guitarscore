@@ -53,6 +53,20 @@ pub struct Recovered {
     /// recorded and is readable. The app checks it against the song: it may name a place
     /// the replayed song no longer has.
     pub place: Option<String>,
+    /// The checksum of the source file as the document last read or saved it.
+    pub(super) known_file: String,
+}
+
+impl Recovered {
+    /// Whether the source file holds something else now than the document last read or
+    /// saved there: another program wrote it since. A missing file does not. Reads the
+    /// file: call it off the UI thread.
+    pub fn file_changed(&self) -> bool {
+        self.source
+            .as_deref()
+            .and_then(|path| std::fs::read(path).ok())
+            .is_some_and(|bytes| checksum(&bytes) != self.known_file)
+    }
 }
 
 /// Recovery folders in `root` that no running GuitarScore holds and that have edits to
@@ -149,46 +163,31 @@ pub fn recover(session: &FoundSession) -> Result<Recovered, String> {
     });
 
     let total = commands.len();
-    let place = read_place(dir);
+    let known_file = read_meta(dir, "checksum=").unwrap_or_else(|| checksum(&base));
+    let document = |editor, base, replayed: usize, from_snapshot| Recovered {
+        editor,
+        source: source.clone(),
+        format,
+        base,
+        replayed,
+        lost: total.saturating_sub(replayed).saturating_add(damaged_count),
+        from_snapshot,
+        place: read_place(dir),
+        known_file: known_file.clone(),
+    };
     let recovered = match (from_base, from_snapshot) {
-        (Ok((editor, replayed)), _) if replayed == total && !snapshot_ahead => Ok(Recovered {
-            editor,
-            source: source.clone(),
-            format,
-            base,
-            replayed,
-            lost: damaged_count,
-            from_snapshot: false,
-            place: place.clone(),
-        }),
+        (Ok((editor, replayed)), _) if replayed == total && !snapshot_ahead => {
+            Ok(document(editor, base, replayed, false))
+        }
         (base_result, Some((Ok((editor, replayed)), bytes, skip)))
             if snapshot_ahead
                 || base_result.as_ref().map_or(true, |(_, from_base)| {
                     skip.saturating_add(replayed) > *from_base
                 }) =>
         {
-            let replayed = skip.saturating_add(replayed);
-            Ok(Recovered {
-                editor,
-                source: source.clone(),
-                format,
-                base: bytes,
-                replayed,
-                lost: total.saturating_sub(replayed).saturating_add(damaged_count),
-                from_snapshot: true,
-                place: place.clone(),
-            })
+            Ok(document(editor, bytes, skip.saturating_add(replayed), true))
         }
-        (Ok((editor, replayed)), _) => Ok(Recovered {
-            editor,
-            source: source.clone(),
-            format,
-            base,
-            replayed,
-            lost: total.saturating_sub(replayed).saturating_add(damaged_count),
-            from_snapshot: false,
-            place: place.clone(),
-        }),
+        (Ok((editor, replayed)), _) => Ok(document(editor, base, replayed, false)),
         (Err(error), _) => Err(error),
     };
     match &recovered {
@@ -304,11 +303,16 @@ fn read_place(dir: &Path) -> Option<String> {
 
 /// The file the document came from, from the metadata.
 fn read_source(dir: &Path) -> Option<PathBuf> {
+    read_meta(dir, "source=").map(PathBuf::from)
+}
+
+/// What the metadata has under `key`, if anything.
+fn read_meta(dir: &Path, key: &str) -> Option<String> {
     let text = std::fs::read_to_string(dir.join(META)).ok()?;
     text.lines()
-        .find_map(|line| line.strip_prefix("source="))
-        .filter(|path| !path.is_empty())
-        .map(PathBuf::from)
+        .find_map(|line| line.strip_prefix(key))
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned)
 }
 
 /// The snapshot's bytes and how many journal entries it includes, if it is whole.

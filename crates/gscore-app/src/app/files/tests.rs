@@ -159,6 +159,138 @@ fn two_crashes_of_one_file_are_both_kept_when_restored() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
+/// The test song as `name` in the folder `root`.
+fn song_file(root: &Path, name: &str) -> PathBuf {
+    std::fs::create_dir_all(root).unwrap();
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/basic/note_lengths.gp");
+    let path = root.join(name);
+    std::fs::write(&path, std::fs::read(source).unwrap()).unwrap();
+    path
+}
+
+/// Gives the active song the title `title`.
+fn retitle(app: &mut GuitarScoreApp, title: &str) {
+    let line = format!("set_song_text field=title text={title}");
+    let command = gscore_edit::parse_line(&line).unwrap().unwrap();
+    app.apply_command(command, false);
+    assert_eq!(app.notice, None);
+}
+
+fn title_of(path: &Path) -> String {
+    gscore_session::open(path).unwrap().song.title().to_owned()
+}
+
+/// After a crash another program saved the file: the restored song must not overwrite that
+/// without asking, even after a second crash. A file nobody else touched, also one saved
+/// here before the crash, is saved at once.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn a_restored_song_asks_before_it_overwrites_a_newer_file() {
+    let ctx = egui::Context::default();
+    for (saved, changed) in [(false, false), (true, false), (false, true), (true, true)] {
+        let root = std::env::temp_dir().join(format!(
+            "gscore-newer-{}-{saved}-{changed}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        let path = song_file(&root, "song.gp");
+        let recovery = root.join("recovery");
+        let mut app = app_with_tabs(0);
+        app.recovery_dir = Some(recovery.clone());
+        app.open(path.clone(), &ctx);
+        settle(&mut app, &ctx);
+        if saved {
+            retitle(&mut app, "Saved");
+            app.save_song(&ctx);
+            settle(&mut app, &ctx);
+            assert_eq!(title_of(&path), "Saved");
+        }
+        retitle(&mut app, "Mine");
+        assert!(app.tabs[0].document.record_changes().is_none());
+        drop(app);
+        if changed {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            let mut other = app_with_tabs(0);
+            other.open(path.clone(), &ctx);
+            settle(&mut other, &ctx);
+            retitle(&mut other, "Theirs");
+            other.save_song(&ctx);
+            settle(&mut other, &ctx);
+            assert_eq!(title_of(&path), "Theirs");
+        }
+
+        let restored = || {
+            let mut app = app_with_tabs(0);
+            app.recovery_dir = Some(recovery.clone());
+            let session = gscore_session::find_sessions(&recovery).remove(0);
+            app.start_recovery(session, &ctx);
+            settle(&mut app, &ctx);
+            app
+        };
+        // Crashed again right after it was restored.
+        drop(restored());
+        let mut app = restored();
+        app.save_song(&ctx);
+        settle(&mut app, &ctx);
+        if changed {
+            assert!(matches!(app.dialog, Some(Dialog::ChangedOnDisk { .. })));
+            assert_eq!(title_of(&path), "Theirs");
+        } else {
+            assert_eq!(app.dialog, None);
+            assert_eq!(title_of(&path), "Mine");
+        }
+        drop(app);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}
+
+/// Closing the window with three changed songs, two saved and one discarded: each file has
+/// what was answered for it, and nothing is offered for recovery.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn closing_with_several_changed_songs_does_what_was_answered_for_each() {
+    let ctx = egui::Context::default();
+    let root = std::env::temp_dir().join(format!("gscore-closing-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let recovery = root.join("recovery");
+    let mut app = app_with_tabs(0);
+    app.recovery_dir = Some(recovery.clone());
+    let paths = ["one", "two", "three"].map(|name| song_file(&root, &format!("{name}.gp")));
+    let before = title_of(&paths[1]);
+    for (path, title) in paths.iter().zip(["One", "Two", "Three"]) {
+        app.open(path.clone(), &ctx);
+        settle(&mut app, &ctx);
+        retitle(&mut app, title);
+        assert!(app.tabs[app.active].document.record_changes().is_none());
+    }
+    let ids: Vec<TabId> = app.tabs.iter().map(|tab| tab.id).collect();
+    app.request_close(&ctx);
+    for (id, keep) in ids.into_iter().zip([true, false, true]) {
+        assert!(!app.save_close.may_close());
+        assert_eq!(app.dialog.take(), Some(Dialog::Unsaved(id)));
+        if keep {
+            app.save_tab(id, Some(Then::CloseTab), &ctx);
+            settle(&mut app, &ctx);
+        } else {
+            app.discard_changes(id, &ctx);
+        }
+    }
+    assert!(
+        app.save_close.may_close(),
+        "{:?} {:?}",
+        app.dialog,
+        app.notice
+    );
+    app.shutdown();
+    drop(app);
+    assert_eq!(
+        paths.map(|path| title_of(&path)),
+        ["One".to_owned(), before, "Three".to_owned()]
+    );
+    assert_eq!(gscore_session::find_sessions(&recovery).len(), 0);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 #[test]
 fn a_late_save_cannot_mark_a_replacement_merge_clean() {
     let song = gscore_model::Song::new_score().unwrap();

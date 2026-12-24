@@ -559,10 +559,7 @@ impl GuitarScoreApp {
             // Another program (Guitar Pro, a sync folder) changed the file since it was
             // opened or saved here: ask before overwriting it.
             #[cfg(not(target_arch = "wasm32"))]
-            if tab
-                .disk
-                .is_some_and(|stamp| crate::tasks::changed_on_disk(&path, stamp))
-            {
+            if tab.changed_on_disk() {
                 self.dialog = Some(Dialog::ChangedOnDisk { path });
                 return;
             }

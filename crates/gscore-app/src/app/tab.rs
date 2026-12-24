@@ -67,6 +67,9 @@ pub(super) struct Tab {
     /// The document's file as it was when opened or last saved here, for the "changed on
     /// disk" question before a save (`None`: not known, nothing is asked).
     pub(super) disk: Option<crate::tasks::DiskStamp>,
+    /// Restored after a crash, and another program wrote the file since then: `disk` is
+    /// already the other program's.
+    pub(super) overtaken: bool,
     /// The shown track (0-based).
     pub(super) track: usize,
     /// The selected measure range in the song grid, if any.
@@ -272,6 +275,17 @@ impl Tab {
             .resolve(self.document.song(), self.track, cursor_shown)
     }
 
+    /// Whether another program changed the document's file since it was opened or saved
+    /// here: a save asks first.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn changed_on_disk(&self) -> bool {
+        let path = self.document.path();
+        (self.overtaken && path.exists())
+            || self
+                .disk
+                .is_some_and(|stamp| crate::tasks::changed_on_disk(path, stamp))
+    }
+
     /// A tab with `document` under an existing identity: a crash recovery restored into
     /// the tab the file is already open in, so one path never has two tabs.
     pub(super) fn replacing(id: TabId, document: Document) -> Self {
@@ -285,6 +299,7 @@ impl Tab {
             id: TabId(id),
             document,
             disk: None,
+            overtaken: false,
             track: 0,
             selection: None,
             grid_reveal: None,
