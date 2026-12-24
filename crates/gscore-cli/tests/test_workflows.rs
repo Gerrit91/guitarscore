@@ -1,0 +1,272 @@
+//! Workflows across the crates that make up a session with a song: every test song is
+//! edited (`gscore-edit`), saved and opened or lost in a crash and recovered
+//! (`gscore-session`, `gscore-io`), and must then play (`gscore-play`), look
+//! (`gscore-layout`) and sound (`gscore-audio`) as it did before.
+
+#![allow(
+    clippy::panic,
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::indexing_slicing
+)]
+#![allow(unused_crate_dependencies)]
+
+use std::path::{Path, PathBuf};
+
+use gscore_edit::TabEditor;
+use gscore_layout::{Fonts, LayoutOptions, layout_tracks};
+use gscore_model::{Song, TrackIndex, differences};
+use gscore_play::Sequence;
+use gscore_session::{Backup, FileFormat, Journal, SaveOptions};
+
+/// Edits of every kind that changes what is heard or drawn. A song too short, or without
+/// the string or track, refuses some of them.
+const EDITS: &[&str] = &[
+    "set_fret track=1 measure=1 beat=1 string=1 fret=7",
+    "set_duration track=1 measure=1 beat=1 duration=1/8",
+    "insert_beat track=1 measure=1 voice=1 beat=2 duration=1/16",
+    "set_fret track=1 measure=1 beat=2 string=2 fret=3",
+    "set_note_effect measure=1 beat=2 string=2 effect=hammer value=true",
+    "set_note_effect measure=1 beat=1 string=1 effect=bend value=up:0:4",
+    "set_dynamic measure=1 beat=1 dynamic=mp",
+    "set_dead_note measure=1 beat=2 string=2 dead=yes",
+    "insert_measure measure=2",
+    "set_fret track=1 measure=2 beat=1 string=3 fret=5",
+    "set_time_signature_here measure=2 numerator=3 denominator=4",
+    "set_measure_tempo measure=2 tempo=90",
+    "set_section measure=2 title=Bridge",
+    "set_repeat measure=2 start=true end=2 endings=0",
+    "set_feel measure=1 feel=eighth",
+    "set_fermata measure=1 fermata=long",
+    "set_key_signature measure=1 key=-2 minor=false",
+    "set_system_break measure=2 break=line",
+    "insert_track track=2",
+    "set_fret track=2 measure=1 beat=1 string=1 fret=2",
+    "rename_track track=2 name=Lead",
+    "move_track from=2 to=1",
+    "set_master_volume volume=64",
+    "set_tempo tempo=133",
+    "set_song_text field=title text=Edited",
+];
+
+struct TempDir(PathBuf);
+
+impl TempDir {
+    fn new(name: &str) -> Self {
+        let dir =
+            std::env::temp_dir().join(format!("gscore-workflow-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        TempDir(dir)
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Every test song of every format, by name.
+fn test_songs() -> Vec<(String, Vec<u8>, Song)> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/basic");
+    let mut paths: Vec<PathBuf> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| {
+            path.extension()
+                .and_then(|extension| extension.to_str())
+                .is_some_and(|extension| ["gp", "gpx", "gp5"].contains(&extension))
+        })
+        .collect();
+    paths.sort();
+    assert!(paths.len() >= 15, "{paths:?}");
+    paths
+        .into_iter()
+        .map(|path| {
+            let (imported, bytes) = gscore_session::open_with_bytes(&path).unwrap();
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            (name, bytes, imported.song)
+        })
+        .collect()
+}
+
+/// Makes every edit `editor`'s song takes; the lines it took.
+fn edit(editor: &mut TabEditor) -> Vec<&'static str> {
+    EDITS
+        .iter()
+        .copied()
+        .filter(|line| {
+            let command = gscore_edit::parse_line(line)
+                .unwrap_or_else(|error| panic!("{line}: {error}"))
+                .unwrap();
+            editor.execute_command(command).is_ok()
+        })
+        .collect()
+}
+
+fn save(song: &Song, path: &Path) {
+    gscore_session::save_with_backup(
+        song,
+        path,
+        SaveOptions {
+            format: FileFormat::Gp,
+            allow_losses: false,
+        },
+        Backup::Never,
+    )
+    .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+}
+
+/// `again` plays the same events and draws the same score as `song`.
+fn assert_same(name: &str, song: &Song, again: &Song, fonts: &Fonts) {
+    let changed: Vec<_> = differences(song, again);
+    assert!(changed.is_empty(), "{name}: {changed:?}");
+    assert!(
+        Sequence::new(song, None).unwrap() == Sequence::new(again, None).unwrap(),
+        "{name} plays differently"
+    );
+    let all: Vec<TrackIndex> = (0..song.track_count()).map(TrackIndex::new).collect();
+    let options = LayoutOptions::default();
+    assert!(
+        layout_tracks(song, &all, TrackIndex::new(0), &options, fonts).unwrap()
+            == layout_tracks(again, &all, TrackIndex::new(0), &options, fonts).unwrap(),
+        "{name} is drawn differently"
+    );
+}
+
+fn render(song: &Song) -> Vec<u8> {
+    let bank = gscore_audio::SoundBank::from_bytes(&gscore_audio::testing::sine_soundfont("Sine"))
+        .unwrap();
+    let mut wav = Vec::new();
+    gscore_audio::write_wav_at(&mut wav, &Sequence::new(song, None).unwrap(), &bank, 22_050)
+        .unwrap();
+    wav
+}
+
+#[test]
+fn an_edited_song_plays_and_looks_the_same_after_saving_and_opening() {
+    let dir = TempDir::new("save");
+    let fonts = Fonts::bundled().unwrap();
+    for (name, _, song) in test_songs() {
+        let before = Sequence::new(&song, None).unwrap();
+        let mut editor = TabEditor::new(song, TrackIndex::new(0));
+        let taken = edit(&mut editor);
+        assert!(taken.len() >= 18, "{name} took only {taken:?}");
+        assert!(before != Sequence::new(editor.song(), None).unwrap());
+        let path = dir.0.join(format!("{name}.gp"));
+        save(editor.song(), &path);
+        let opened = gscore_session::open(&path).unwrap().song;
+        assert_same(&name, editor.song(), &opened, &fonts);
+        // Edited again from the file and undone: still the saved song.
+        let mut again = TabEditor::new(opened, TrackIndex::new(0));
+        let steps = edit(&mut again).len();
+        for _ in 0..steps {
+            let _ = again.undo().unwrap();
+        }
+        assert_same(&name, editor.song(), again.song(), &fonts);
+    }
+}
+
+#[test]
+fn a_song_recovered_after_a_crash_plays_and_looks_as_it_was_left() {
+    let dir = TempDir::new("crash");
+    let fonts = Fonts::bundled().unwrap();
+    for (name, bytes, song) in test_songs() {
+        let root = dir.0.join(&name);
+        let mut journal = Journal::start(&root, None, &bytes).unwrap();
+        let mut editor = TabEditor::new(song.clone(), TrackIndex::new(0));
+        let steps = edit(&mut editor).len();
+        // A few taken back, so the journal holds undo and redo too.
+        let _ = editor.undo().unwrap();
+        let _ = editor.undo().unwrap();
+        let _ = editor.redo().unwrap();
+        let commands = editor.take_applied();
+        journal.record(&commands, editor.song());
+        // Dropped without closing, as in a crash.
+        drop(journal);
+        let sessions = gscore_session::find_sessions(&root);
+        assert_eq!(sessions.len(), 1, "{name}");
+        let mut recovered = gscore_session::recover(&sessions[0]).unwrap();
+        assert_eq!(recovered.lost, 0, "{name}");
+        assert_same(&name, editor.song(), recovered.editor.song(), &fonts);
+        // Its undo history leads back to the song as it was opened.
+        for _ in 1..steps {
+            let _ = recovered.editor.undo().unwrap();
+        }
+        assert_same(&name, &song, recovered.editor.song(), &fonts);
+    }
+}
+
+#[test]
+fn a_saved_song_renders_the_same_samples() {
+    let dir = TempDir::new("render");
+    for (name, _, song) in test_songs() {
+        // One format is enough: the others hold the same songs.
+        if !name.ends_with(".gp") {
+            continue;
+        }
+        let mut editor = TabEditor::new(song, TrackIndex::new(0));
+        let _ = edit(&mut editor);
+        let path = dir.0.join(&name);
+        save(editor.song(), &path);
+        let opened = gscore_session::open(&path).unwrap().song;
+        let expected = render(editor.song());
+        assert!(expected.iter().skip(44).any(|byte| *byte != 0), "{name}");
+        assert!(expected == render(&opened), "{name} sounds different");
+    }
+}
+
+#[test]
+fn a_song_of_an_older_format_plays_at_its_own_volume_and_place() {
+    let sounds = |name: &str| {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/basic");
+        let song = gscore_session::open(&dir.join(name)).unwrap().song;
+        Sequence::new(&song, None).unwrap().tracks[0].sound
+    };
+    for name in ["staff", "ornaments", "steel_guitar_dadgad"] {
+        let old = sounds(&format!("{name}.gp5"));
+        assert_eq!((old.volume, old.pan), (120, 64), "{name}");
+        assert_eq!(old.pan, sounds(&format!("{name}.gp")).pan, "{name}");
+    }
+}
+
+#[test]
+fn a_song_exported_as_guitar_pro_5_keeps_its_mix() {
+    // The tracks' own values: GP5 has no place for the master's.
+    let mix = |song: &Song| -> Vec<(u8, u8)> {
+        (0..song.track_count())
+            .map(|track| song.track_sound(TrackIndex::new(track)).unwrap())
+            .map(|sound| (sound.volume, sound.pan))
+            .collect()
+    };
+    for (name, _, song) in test_songs() {
+        let mut editor = TabEditor::new(song, TrackIndex::new(0));
+        for line in [
+            "insert_track track=2",
+            "set_track_volume track=2 volume=40",
+            "set_track_pan track=2 pan=100",
+        ] {
+            let command = gscore_edit::parse_line(line).unwrap().unwrap();
+            let _ = editor.execute_command(command).unwrap();
+        }
+        let (bytes, _) = gscore_session::export_bytes(editor.song(), FileFormat::Gp5).unwrap();
+        let back = gscore_session::open_bytes(Path::new("export.gp5"), bytes)
+            .unwrap()
+            .0
+            .song;
+        let (before, after) = (mix(editor.song()), mix(&back));
+        assert_eq!(before.len(), after.len(), "{name}");
+        for (before, after) in before.iter().zip(&after) {
+            // Steps of 8 are the closest the format has.
+            assert!(
+                before.0.abs_diff(after.0) <= 4,
+                "{name}: {before:?} {after:?}"
+            );
+            assert!(
+                before.1.abs_diff(after.1) <= 4,
+                "{name}: {before:?} {after:?}"
+            );
+        }
+    }
+}

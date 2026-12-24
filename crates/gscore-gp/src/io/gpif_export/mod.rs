@@ -62,6 +62,7 @@ impl SongGpifExportOps for Song {
         let mut flipped = self.clone();
         gpif_import::convert_trills(&mut flipped.tracks, true);
         gpif_import::flip_note_strings(&mut flipped.tracks);
+        flipped.fit_channel_table();
         flipped.write_gpif_xml_in_gpif_string_order()
     }
 }

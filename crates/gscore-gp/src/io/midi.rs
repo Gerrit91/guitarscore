@@ -17,6 +17,27 @@ pub(crate) trait SongMidiOps {
     fn write_midi_channels(&self, data: &mut Vec<u8>);
 }
 
+/// The most a mixer value is in a GP3-5 file's channel table: 0 to 16 (8 the middle of a
+/// pan), each step worth 8 of MIDI's 0 to 127.
+const MOST_STEPS: i8 = 16;
+
+/// GuitarScore fix: a GP3-5 mixer value as MIDI's 0 to 127. It was taken as it is, so these
+/// songs played at an eighth of their volume, far to the left. A value above 16 is none of
+/// Guitar Pro's: GuitarScore's exports wrote MIDI's scale until then, so it is kept.
+fn from_steps(value: i8) -> i8 {
+    if (0..=MOST_STEPS).contains(&value) {
+        value.saturating_mul(8)
+    } else {
+        value
+    }
+}
+
+/// The nearest step for a MIDI value (see [`from_steps`]).
+fn to_steps(value: i8) -> i8 {
+    let steps = i16::from(value.max(0)).saturating_add(4) / 8;
+    i8::try_from(steps).unwrap_or(MOST_STEPS).min(MOST_STEPS)
+}
+
 impl SongMidiOps for Song {
     /// Read all the MIDI channels
     fn read_midi_channels(&mut self, data: &[u8], seek: &mut usize) -> GpResult<()> {
@@ -55,12 +76,12 @@ impl SongMidiOps for Song {
             effect_channel: channel,
             ..Default::default()
         };
-        c.volume = read_signed_byte(data, seek)?;
-        c.balance = read_signed_byte(data, seek)?;
-        c.chorus = read_signed_byte(data, seek)?;
-        c.reverb = read_signed_byte(data, seek)?;
-        c.phaser = read_signed_byte(data, seek)?;
-        c.tremolo = read_signed_byte(data, seek)?;
+        c.volume = from_steps(read_signed_byte(data, seek)?);
+        c.balance = from_steps(read_signed_byte(data, seek)?);
+        c.chorus = from_steps(read_signed_byte(data, seek)?);
+        c.reverb = from_steps(read_signed_byte(data, seek)?);
+        c.phaser = from_steps(read_signed_byte(data, seek)?);
+        c.tremolo = from_steps(read_signed_byte(data, seek)?);
         c.set_instrument(instrument);
         skip(seek, 2); // Backward compatibility with version 3.0
         Ok(c)
@@ -112,9 +133,29 @@ impl SongMidiOps for Song {
                 channel.phaser,
                 channel.tremolo,
             ] {
-                write_signed_byte(data, value);
+                write_signed_byte(data, to_steps(value));
             }
             write_placeholder_default(data, 2); // Backward compatibility with version 3.0
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{from_steps, to_steps};
+
+    #[test]
+    fn mixer_values_are_steps_of_eight_in_the_older_formats() {
+        // As Guitar Pro names them: silent, the middle, its default volume, the most.
+        for (steps, midi) in [(0, 0), (8, 64), (13, 104), (15, 120), (16, 127)] {
+            assert_eq!(from_steps(steps), midi);
+            assert_eq!(to_steps(midi), steps);
+        }
+        for midi in 0..=127 {
+            assert!((from_steps(to_steps(midi)) - midi).abs() <= 4, "{midi}");
+        }
+        // An export GuitarScore made before it knew the steps.
+        assert_eq!(from_steps(101), 101);
+        assert_eq!(to_steps(-1), 0);
     }
 }

@@ -1,4 +1,4 @@
-track 0 ch0 program 26 volume 15 pan 8 reverb 0 chorus 0 percussion false
+track 0 ch0 program 26 volume 120 pan 64 reverb 0 chorus 0 percussion false
 end 34560 skipped 0 degraded 0
 tempo 0 500000
 measure 0 0..3840 pause 0
@@ -11,8 +11,8 @@ measure 6 23040..26880 pause 0
 measure 7 26880..30720 pause 0
 measure 8 30720..34560 pause 0
 0 t0 program ch0 26
-0 t0 cc ch0 7 15
-0 t0 cc ch0 10 8
+0 t0 cc ch0 7 120
+0 t0 cc ch0 10 64
 0 t0 cc ch0 91 0
 0 t0 cc ch0 93 0
 0 t0 cc ch0 11 127

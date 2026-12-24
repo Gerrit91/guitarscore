@@ -292,6 +292,15 @@ impl Song {
         // nearest beat in GP3-5 (the only place those formats keep one).
         song.apply_sound_switches_to_mix();
         if self.channels.len() >= MIDI_CHANNEL_COUNT {
+            song.fit_channel_table();
+            // The file holds exactly 64: more would shift everything after the table. With
+            // no entry free, tracks share the last one.
+            let last = MIDI_CHANNEL_COUNT.saturating_sub(1);
+            for track in &mut song.tracks {
+                track.channel_index = track.channel_index.min(last);
+                track.port = u8::try_from(track.channel_index / 16).unwrap_or(0);
+            }
+            song.channels.truncate(MIDI_CHANNEL_COUNT);
             return song.write_with_channel_table(version, clipboard);
         }
         song.generate_channel_table();
@@ -379,6 +388,7 @@ impl Song {
     /// and assigns one channel per track, skipping channel 10 (index 9), which drum tracks
     /// get. Instruments come from the GP6/GP7 MIDI program where known.
     pub(crate) fn generate_channel_table(&mut self) {
+        let mixed = std::mem::take(&mut self.channels);
         self.channels = (0..MIDI_CHANNEL_COUNT)
             .map(|i| {
                 let channel =
@@ -391,7 +401,9 @@ impl Song {
             })
             .collect();
         let mut next = 0usize;
+        let mut drums = false;
         for track in &mut self.tracks {
+            let own = mixed.get(track.channel_index).copied();
             let percussion = usize::from(DEFAULT_PERCUSSION_CHANNEL);
             let index = if track.percussion_track {
                 percussion
@@ -407,12 +419,53 @@ impl Song {
             // Channels count within a port: the 16th track on goes to the next port.
             track.port = u8::try_from(index / 16).unwrap_or(0);
             if let Some(channel) = self.channels.get_mut(index) {
+                // The track's mixer goes with it (drum tracks share a channel: the first's).
+                let first = !(track.percussion_track && std::mem::replace(&mut drums, true));
+                if let Some(own) = own.filter(|_| first) {
+                    channel.volume = own.volume;
+                    channel.balance = own.balance;
+                    channel.chorus = own.chorus;
+                    channel.reverb = own.reverb;
+                }
                 if track.percussion_track {
                     channel.instrument = 0;
                 } else if let Some(program) = track.midi_program_gpif {
                     channel.instrument = program;
                 }
             }
+        }
+    }
+
+    /// GuitarScore fix: moves the tracks past the four ports Guitar Pro has (one added to a
+    /// song that came with a full table) onto entries no other track uses,
+    /// with their sound. (A `.gp` save lost their volume and pan, a GP5 one their whole
+    /// entry.) A track finding none stays where it is.
+    pub(crate) fn fit_channel_table(&mut self) {
+        let drums = usize::from(DEFAULT_PERCUSSION_CHANNEL);
+        let mut used: Vec<usize> = self.tracks.iter().map(|t| t.channel_index).collect();
+        for track in &mut self.tracks {
+            if track.channel_index < MIDI_CHANNEL_COUNT {
+                continue;
+            }
+            let free = (0..MIDI_CHANNEL_COUNT.min(self.channels.len())).find(|index| {
+                !used.contains(index) && (index % 16 == drums) == track.percussion_track
+            });
+            let (Some(free), Some(own)) = (free, self.channels.get(track.channel_index).copied())
+            else {
+                continue;
+            };
+            let Some(entry) = self.channels.get_mut(free) else {
+                continue;
+            };
+            let channel = u8::try_from(free % 16).unwrap_or(0);
+            *entry = MidiChannel {
+                channel,
+                effect_channel: channel,
+                ..own
+            };
+            used.push(free);
+            track.channel_index = free;
+            track.port = u8::try_from(free / 16).unwrap_or(0);
         }
     }
 

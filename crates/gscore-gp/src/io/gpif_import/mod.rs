@@ -981,8 +981,9 @@ fn apply_track_sends(
 }
 
 /// Most MIDI channels a GPIF track may name; a corrupt index is ignored instead of
-/// allocating a huge channel table.
-const MAX_MIX_CHANNELS: usize = 64;
+/// allocating a huge channel table. Guitar Pro has 4 ports of 16; a song may hold more
+/// tracks than that.
+const MAX_MIX_CHANNELS: usize = 256;
 
 /// Puts the track's GP7 mixer values into the channel it plays on, creating the channel
 /// entry when the file has none (GP7 files do not store a channel table).

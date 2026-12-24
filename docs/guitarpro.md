@@ -545,3 +545,11 @@ Code comments mark changed spots with "GuitarScore". Each fix could be offered u
     label (and there is one sound), so a file's own sound is written back verbatim. Tests:
     `a_sounds_element_with_a_label_of_its_own_is_kept_whole`,
     `a_bare_generated_sound_is_completed`.
+59. GP3-5 mixer values and tracks past channel 64 (`src/io/midi.rs`, `src/io/song.rs`,
+    `src/io/gpif_export/mod.rs`, `src/io/gpif_import/mod.rs`, 2026-12-24). The channel
+    table keeps volume, pan and sends in steps of 8 (0 to 16); they were read and written
+    as MIDI values. Values above 16 (our older exports) are kept. A track added to a song
+    with a full table is written on a free entry; before, a `.gp` lost its volume and pan
+    and a GP5 file got 65 entries and did not open. The table generated for a `.gp` song
+    takes over its tracks' volume, pan and sends (drum tracks share a channel: the
+    first's). Tests: `midi::tests` and `gscore-cli`'s `test_workflows.rs`.
