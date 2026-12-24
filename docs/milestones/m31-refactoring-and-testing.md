@@ -1,6 +1,9 @@
 # M31: Refactoring and broader testing
 
-**Status:** ~95 % (2026-12-24). Open: the maintainer's look at the mixer and at closing with unsaved songs. Tests now cover rejected edits with redo
+**Status:** ~80 % (2026-12-24). The scope is wider than first written: M31 also
+looks for faults and tests workflows across two or more crates (M31.9). Open: more
+workflows, and the maintainer's look at the mixer, at closing with unsaved songs and
+at an older Guitar Pro song's sound. Tests now cover rejected edits with redo
 pending, recovery, save failures and retries, desktop editing and repeat playback.
 Backup policy lives in `gscore-session/src/save/backup.rs`. Browser workflow
 coverage (M31.6) and a performance baseline (M31.8) are in place.
@@ -12,6 +15,7 @@ coverage (M31.6) and a performance baseline (M31.8) are in place.
 - [x] Exercise complete editing and playback workflows on desktop and in the browser.
 - [x] Simplify the selected modules in small, independently reviewable changes.
 - [x] Measure slow paths and check the results against the performance budgets.
+- [ ] Test the workflows that join two or more crates, and fix what they find (M31.9).
 
 ## Goal
 
@@ -42,6 +46,7 @@ the milestone index from the handoffs. Paths starting with `gscore-` are under
 | M31.6 | Browser mixer and reopen | Claude | Done | `the_saved_file_plays_the_edit_elsewhere` and `a_muted_track_goes_quiet_alone` in the smoke test |
 | M31.7 | Refactoring | Codex, Claude | In progress | Save, close and backup extracted. WAV export, merge choices and mixer strips have named inputs |
 | M31.8 | Performance | Claude | Baseline taken | Devlog 2026-12-24. Modelled strings about 287 ms, budget raised from 250 to 325 ms |
+| M31.9 | Workflows across crates | Claude | In progress | `gscore-cli/tests/test_workflows.rs`, `app/media_workflow.rs`, `app/sound_workflow.rs` |
 
 For each handoff, give the ID, base revision, files changed, test names, commands
 and results, remaining risk and next action. Include a seed or fixture for any
@@ -315,6 +320,43 @@ budget. For a regression, isolate the operation first, such as unnecessary
 layout of unchanged measures. Rerun its correctness tests and benchmark after
 the fix. If a suspected bottleneck cannot be reproduced, record the result
 and leave that path alone.
+
+## M31.9 — Workflows across crates
+
+A test of one crate cannot see that two disagree. These follow a person's work through
+the real crates, with no stand-ins but the audio device, and compare what is played,
+drawn or rendered.
+
+| Workflow | Crates joined | Test |
+|---|---|---|
+| Edit, save, open, undo: plays and looks the same | edit, session, io, gp, play, layout | `an_edited_song_plays_and_looks_the_same_after_saving_and_opening` (every test song, every format) |
+| Edit, crash, recover, undo | edit, session, play, layout | `a_song_recovered_after_a_crash_plays_and_looks_as_it_was_left` |
+| Edit, save, render | edit, session, play, audio | `a_saved_song_renders_the_same_samples` |
+| Open an older format, play | gp, model, play | `a_song_of_an_older_format_plays_at_its_own_volume_and_place` |
+| Add a track, export as GP5 | edit, session, gp | `a_song_exported_as_guitar_pro_5_keeps_its_mix` |
+| Set a tone and a reverb, export audio, save or crash, export again | app, sound-state, session, play, guitar, audio | `a_songs_own_sound_is_heard_the_same_after_saving_and_opening`, `…_after_a_crash` |
+| Link a recording, sync, save, open | app, audio, play, edit, session | `a_sync_finds_the_bars_and_they_survive_saving_and_opening` |
+| Go on working while a sync or a decode runs | app, audio, play, edit | the other four in `app/media_workflow.rs` |
+
+What they found, all fixed on 2026-12-24:
+
+1. **GP3-5 songs played at an eighth of their volume, far to the left.** The files keep
+   the mixer in steps of 8 (0 to 16), which were read as MIDI values. The golden events
+   of `gscore-play` had recorded it.
+2. **A track added to a GP3-5 song could not be saved**, and its GP5 export could not be
+   opened: the track landed past the 64 channels the formats have.
+3. **A GP5 export dropped every track's volume and pan** of a `.gp` song.
+4. **A sync's points went to the song shown when it finished**, not the one it was
+   started for, if both linked the same recording. Bars placed by hand or deleted
+   meanwhile were undone or came back.
+5. **Switching songs back and forth reported "Reading the recording was cancelled"**
+   as an error, though the recording was being read again.
+6. **A file dialog's answer went to another song** if one finished loading behind the
+   dialog: an export wrote the wrong song (`app/files/tests/overlap.rs`).
+
+Next candidates: merge with sounds, save, open and play; sound automation through an
+edit, a save and playback; the browser's sound wire format against the desktop's render;
+score views and lyrics through GP5; the mix changes within a GP3-5 song (docs/gaps.md).
 
 ## Done when
 

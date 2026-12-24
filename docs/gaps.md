@@ -151,6 +151,12 @@ open-string tunings. Separate guitar presets are unavailable.
 
 ## Files
 
+**Mixer values of GP3-5 songs (M31, 2026-12-24).** A `.gp` file GuitarScore saved from a
+GP3-5 song before 2026-12-24 holds an eighth of the volumes and pans far to the left; it
+cannot be told from a song mixed that way, so nothing corrects it (open the original again,
+or set the mixer). Volume and pan changes within a GP3-5 song (its mix table) are kept in
+the file but not played.
+
 5. **Second staves are drawn and edited** since 2026-11-13 (read and played since
    2026-11-13). A GP6/GP7 track with two staves (a piano's or synth's treble and bass)
    stacks them in the score, one row per staff, in their own clefs, joined by a brace and

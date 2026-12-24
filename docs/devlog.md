@@ -12281,3 +12281,21 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
 - Raised the modelled strings' worst case from 250 to 325 ms per second of audio
   (maintainer's decision). It had failed on every run, so a real slowdown would not have
   been noticed. The strings themselves are unchanged.
+
+## 2026-12-24 — M31: workflow tests across crates, and six faults they found
+
+- New tests follow a song through edit, save or crash, open, play, draw and render, over
+  every test song of every format, and through the app with a tone, a reverb and a linked
+  recording (list and findings: `docs/milestones/m31-refactoring-and-testing.md` M31.9).
+- **GP3-5 mixer values are steps of 8.** Volume, pan and the sends are 0 to 16 in the
+  file's channel table; they were read as MIDI's 0 to 127, so these songs played at an
+  eighth of their volume and far to the left. Checked against PyGuitarPro's reader and the
+  same songs saved as `.gp`. A value above 16 is from our own older exports and is kept.
+  The five GP5 golden files changed in volume (15 to 120) and pan (8 to 64) only.
+- **Channel entries past 64** (a track added to a song with a full table) move to a free
+  entry in the written copy. Before, the `.gp` save was refused and the GP5 export
+  unreadable. A `.gp` song exported as GP5 keeps its tracks' volume and pan.
+- **Background answers know their song.** A sync belongs to its tab and starts again if
+  the song changed meanwhile; a cancelled decode or sync says nothing. While a file dialog
+  is open, a song that finishes loading waits for its answer.
+- Open: a `.gp` saved from a GP3-5 song before today still holds the quiet values.
