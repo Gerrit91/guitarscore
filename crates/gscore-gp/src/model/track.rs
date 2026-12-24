@@ -206,18 +206,27 @@ impl SoundEntry {
 }
 
 /// The sound of `entries` a `Sound` automation's `value` names: by path and name
-/// (`path;name;role`; two sounds may share a path), else by the bare path or name. A
-/// `Midi/<program>` value (what a save writes for a sound without a path) names the first
-/// such sound with that program.
+/// (`path;name;role`; two sounds may share a path), else by the bare path or name.
+///
+/// GuitarScore's saves named a sound added in it `Midi/<program>` until 2026-12-24. That is
+/// the first sound without a path and with that program, else the one further sound that
+/// can have been added (its role is `User`); of several, none rather than a wrong one.
 pub fn sound_of_automation(entries: &[SoundEntry], value: &str) -> Option<usize> {
     let value = value.trim();
     if let Some(program) = value
         .strip_prefix("Midi/")
         .and_then(|program| program.trim().parse::<i32>().ok())
     {
-        return entries
+        let bare = entries
             .iter()
             .position(|entry| entry.path.is_empty() && entry.program == Some(program));
+        let mut added = entries.iter().enumerate().skip(1).filter(|(_, entry)| {
+            entry.program == Some(program) && entry.role.as_deref() == Some("User")
+        });
+        return bare.or_else(|| match (added.next(), added.next()) {
+            (Some((index, _)), None) => Some(index),
+            _ => None,
+        });
     }
     let mut parts = value.split(';');
     let path = parts.next().unwrap_or_default().trim();

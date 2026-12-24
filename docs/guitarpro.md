@@ -555,3 +555,9 @@ Code comments mark changed spots with "GuitarScore". Each fix could be offered u
     takes over its tracks' volume, pan and sends (drum tracks share a channel: the
     first's). Tests: `midi::tests`,
     `channel_table::tests` and `gscore-cli`'s `test_workflows.rs`.
+60. Changes to a sound without a path (`src/io/gpif_export/mod.rs`, `src/model/track.rs`,
+    2026-12-24): a sound added in GuitarScore is written with its program's path, but the
+    `Sound` automation switching to it said `Midi/<program>`, which names nothing in the
+    file. Both use `sound_as_written` now; an old `Midi/<program>` names the one added
+    sound with that program. Test:
+    `a_change_to_an_added_sound_round_trips_and_is_found_in_older_saves`.

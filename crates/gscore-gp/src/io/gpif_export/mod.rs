@@ -632,16 +632,12 @@ impl WriteGpifInGpifStringOrder for Song {
                 // GuitarScore addition: switches the app added, unless the raw change at
                 // the same spot already writes the same sound.
                 for switch in &measure.sound_switches {
-                    // The sound's own name and path, so a renamed sound still matches its
-                    // `<Sound>`; the value read from the file only when the sound has no path.
+                    // As its `<Sound>` is written now, whatever it was called when read.
                     let value = match track.sound_entries.get(switch.sound) {
-                        Some(entry) if !entry.path.is_empty() => entry.automation_value(),
-                        entry => switch.value.clone().unwrap_or_else(|| {
-                            format!(
-                                "Midi/{}",
-                                entry.and_then(|entry| entry.program).unwrap_or(program)
-                            )
-                        }),
+                        Some(entry) => sound_as_written(entry, program, track.percussion_track)
+                            .automation_value(),
+                        // The track's one sound, which has no entry.
+                        None => format!("{};{};User", sound.path, sound.name),
                     };
                     let already = measure.sound_changes.iter().any(|change| {
                         (change.position - switch.position).abs() < 1e-4 && change.value == value
@@ -1426,34 +1422,45 @@ fn insert_before_closing(xml: &str, extra: &str) -> String {
     }
 }
 
-/// GuitarScore addition: one further sound as GP7's `<Sound>` element. Its name, path and
-/// program are the entry's own; its RSE chain is the one Guitar Pro gives the program.
-fn extra_sound_xml(entry: &SoundEntry, program: i32, percussion: bool) -> String {
-    let midi_program = if percussion {
+/// The General MIDI program `entry` is written with.
+fn written_program(entry: &SoundEntry, program: i32, percussion: bool) -> i32 {
+    if percussion {
         0
     } else {
         entry.program.unwrap_or(program)
-    };
+    }
+}
+
+/// `entry` with the name and path its `<Sound>` gets: a sound added in GuitarScore has no
+/// path and takes its program's. The changes to it must say the same, or neither we nor
+/// Guitar Pro find it.
+fn sound_as_written(entry: &SoundEntry, program: i32, percussion: bool) -> SoundEntry {
+    let preset = gm_sounds::gm_sound(written_program(entry, program, percussion), percussion);
+    let mut written = entry.clone();
+    if written.name.is_empty() {
+        written.name = preset.name.to_owned();
+    }
+    if written.path.is_empty() {
+        written.path = preset.path.to_owned();
+    }
+    written
+}
+
+/// GuitarScore addition: one further sound as GP7's `<Sound>` element. Its name, path and
+/// program are the entry's own; its RSE chain is the one Guitar Pro gives the program.
+fn extra_sound_xml(entry: &SoundEntry, program: i32, percussion: bool) -> String {
+    let midi_program = written_program(entry, program, percussion);
     let fallback = gm_sounds::gm_sound(midi_program, percussion);
-    let name = if entry.name.is_empty() {
-        fallback.name
-    } else {
-        entry.name.as_str()
-    };
-    let path = if entry.path.is_empty() {
-        fallback.path
-    } else {
-        entry.path.as_str()
-    };
-    let role = entry.role.as_deref().unwrap_or("User");
+    let written = sound_as_written(entry, program, percussion);
+    let name = written.name.as_str();
     format!(
         "<Sound><Name>{}</Name><Label>{}</Label><Path>{}</Path><Role>{}</Role>\
          <MIDI><LSB>0</LSB><MSB>0</MSB><Program>{midi_program}</Program></MIDI>\
          <RSE><SoundbankPatch>{}</SoundbankPatch>{}</RSE></Sound>",
         cdata(name),
         cdata(name),
-        path,
-        role,
+        written.path,
+        written.role.as_deref().unwrap_or("User"),
         fallback.patch,
         gm_sounds_rse::rse(midi_program, percussion)
     )
