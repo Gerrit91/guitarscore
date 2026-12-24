@@ -13,6 +13,7 @@ mod mac_app;
 mod release_key;
 mod runner;
 mod source_scan;
+mod suites;
 mod tones;
 mod unsafe_check;
 mod wasm;
@@ -64,6 +65,22 @@ enum Task {
         /// Run the tests plainly, without the sandbox that hides devices and settings
         #[arg(long)]
         no_sandbox: bool,
+    },
+    /// Run the workspace's tests as `ci` does, several suites at a time
+    Test {
+        /// How many suites run at a time (default: three eighths of the cores)
+        #[arg(long)]
+        jobs: Option<usize>,
+        /// Run the tests plainly, without the sandbox that hides devices and settings
+        #[arg(long)]
+        no_sandbox: bool,
+    },
+    /// Write down how cargo starts a test program (cargo calls this for `test`)
+    #[command(name = suites::RECORD, hide = true)]
+    RecordTest {
+        folder: PathBuf,
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        program: Vec<String>,
     },
     /// Time opening, layout and editing in a release build and check the budgets
     ///
@@ -188,6 +205,9 @@ fn main() -> ExitCode {
 }
 
 fn run(cli: Cli) -> TaskResult {
+    if let Task::RecordTest { folder, program } = &cli.task {
+        return suites::record(folder, program);
+    }
     let root = workspace_root()?;
     match cli.task {
         Task::Layers { skip_wasm } => layers::run(&root, skip_wasm),
@@ -201,6 +221,8 @@ fn run(cli: Cli) -> TaskResult {
                 no_sandbox,
             },
         ),
+        Task::Test { jobs, no_sandbox } => runner::test(&root, !no_sandbox, jobs),
+        Task::RecordTest { folder, program } => suites::record(&folder, &program),
         Task::Bench { files } => bench(&root, &files),
         Task::Tones { args } => tones::run(&root, &args),
         Task::Web { options } => web::run(&root, options),
@@ -299,7 +321,7 @@ fn ci(root: &std::path::Path, options: CiOptions) -> TaskResult {
         println!("==> cargo {}", step.join(" "));
         cmd::run_status(&cmd::cargo(), step, root)?;
     }
-    runner::test(root, !options.no_sandbox)?;
+    runner::test(root, !options.no_sandbox, None)?;
     println!("==> cargo xtask layers");
     layers::run(root, options.skip_wasm)?;
     runner::warn_if_target_is_large(root);

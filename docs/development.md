@@ -105,7 +105,8 @@ All changes must pass `cargo xtask ci`, which runs:
 
 - `cargo fmt --all -- --check`
 - `cargo clippy --workspace --all-targets -- -D warnings`
-- `cargo test --workspace`
+- every test of `cargo test --workspace`, several suites side by side (`cargo xtask test`
+  runs only these)
 - `cargo xtask layers`
 
 Additionally, specific tests apply based on what's modified.
@@ -114,9 +115,12 @@ Additionally, specific tests apply based on what's modified.
 
 The CI runner has no sound card, no SoundFont and no settings. `cargo xtask ci` runs the
 tests that way on Linux when bubblewrap (`bwrap`) is installed: it hides `/dev/snd` and the
-system SoundFont folders and gives the tests an empty home (`target/ci-env/`). A test that
+system SoundFont folders and gives each suite an empty home (`target/ci-env/`). A test that
 needs a device skips itself when none opens. `cargo xtask ci --no-sandbox` runs them on the
 machine as it is.
+
+Six suites run at a time on 16 cores (`--jobs N` for another number). A suite that measures
+time or waits for a watchdog must run alone: add it to `ALONE` in `xtask/src/suites.rs`.
 
 ### Versions
 
