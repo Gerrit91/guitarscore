@@ -392,7 +392,7 @@ impl Synthesizer {
         let mut wrote = 0;
         while wrote < left_length {
             if self.block_read == self.block_size {
-                self.render_block();
+                self.render_block(self.block_size);
                 self.block_read = 0;
             }
 
@@ -465,46 +465,35 @@ impl Synthesizer {
         self.part_out_length = cmp::min(length, self.block_size);
         let mut wrote = 0;
         while wrote < length {
-            if self.block_read == self.block_size {
-                self.render_block();
-                self.block_read = 0;
-            }
-
-            let rem = cmp::min(self.block_size - self.block_read, length - wrote);
-            let from = self.block_read..self.block_read + rem;
+            // A block of its own for every call (or part of one), never the rest of an
+            // earlier one: what was sent before the call sounds from its first sample.
+            let rem = cmp::min(self.block_size, length - wrote);
+            self.render_block(rem);
             for (channel, (out_left, out_right)) in
                 left.iter_mut().zip(right.iter_mut()).enumerate()
             {
-                let source_left = self.channel_left.get(channel).map(|block| &block[from.clone()]);
-                let source_right =
-                    self.channel_right.get(channel).map(|block| &block[from.clone()]);
+                let source_left = self.channel_left.get(channel).map(|block| &block[..rem]);
+                let source_right = self.channel_right.get(channel).map(|block| &block[..rem]);
                 Synthesizer::copy_part(out_left, wrote, source_left, rem);
                 Synthesizer::copy_part(out_right, wrote, source_right, rem);
             }
-            // The drum channels' parts, from the same place: a call that does not line up
-            // with the blocks (an audio callback of another size) still gets the parts of
-            // exactly the samples it mixes.
-            if wrote < self.block_size {
-                let rem = cmp::min(rem, self.block_size - wrote);
-                let block_size = self.block_size;
+            // The drum channels' parts: of the call's first block.
+            if wrote == 0 {
+                let size = PARTS * self.block_size;
                 for channel in 0..Synthesizer::CHANNEL_COUNT {
-                    if !self.is_percussion_channel(channel) {
-                        continue;
-                    }
-                    for part in 0..PARTS {
-                        let at = (channel * PARTS + part) * block_size;
-                        let source = at + self.block_read..at + self.block_read + rem;
-                        let target = at + wrote..at + wrote + rem;
-                        self.part_out_left[target.clone()]
-                            .copy_from_slice(&self.part_left[source.clone()]);
-                        self.part_out_right[target].copy_from_slice(&self.part_right[source]);
+                    if self.is_percussion_channel(channel) {
+                        let parts = channel * size..(channel + 1) * size;
+                        self.part_out_left[parts.clone()]
+                            .copy_from_slice(&self.part_left[parts.clone()]);
+                        self.part_out_right[parts.clone()]
+                            .copy_from_slice(&self.part_right[parts]);
                     }
                 }
             }
-
-            self.block_read += rem;
             wrote += rem;
         }
+        // Nothing is left over for `render`.
+        self.block_read = self.block_size;
     }
 
     /// GuitarScore fork: `rem` samples of `source` (silence without one) into `out` from
@@ -520,9 +509,11 @@ impl Synthesizer {
         }
     }
 
-    fn render_block(&mut self) {
+    /// Renders the next `length` samples (at most the block size) into the blocks.
+    fn render_block(&mut self, length: usize) {
+        self.inverse_block_size = 1_f32 / length.max(1) as f32;
         self.voices
-            .process(&self.sound_font.wave_data, &self.channels);
+            .process(&self.sound_font.wave_data, &self.channels, length);
 
         if self.split_channels {
             self.render_split_block();

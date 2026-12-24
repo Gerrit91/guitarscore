@@ -365,7 +365,8 @@ fn tracks_use_plugins(choices: &crate::loudness::RenderChoices<'_>) -> bool {
 }
 
 /// An engine set up with `choices` for `strips`, playing `sequence` from its start, and how
-/// many frames its sound is held back (plugins hand theirs back late).
+/// many frames later than its sound the song comes: the run-up of the first plucks, and what
+/// plugins hold back.
 fn engine_for(
     sequence: &std::sync::Arc<Sequence>,
     bank: &SoundBank,
@@ -511,8 +512,13 @@ fn engine_for(
     // The song's loudness gain, from the first frame on (no glide in a file).
     engine.set_loudness_gain(buses.loudness_db, false);
     engine.load(std::sync::Arc::clone(sequence));
-    engine.play();
-    Ok((engine, u64::from(held_back)))
+    // The first plucks' run-up comes before the song: not in the file either.
+    let run_up = u64::from(sample_rate)
+        .saturating_mul(crate::guitars::PRE_MICROS)
+        .div_ceil(1_000_000)
+        .saturating_add(1);
+    engine.play_after(run_up);
+    Ok((engine, u64::from(held_back).saturating_add(run_up)))
 }
 
 /// Renders `sequence` offline with `choices` and hands every frame (left, right) to
@@ -561,6 +567,7 @@ pub(crate) fn render_part_with(
             drop(turn.take());
             turn = Some(crate::cores::Turn::take());
         }
+        let count = engine.next_block(count);
         let left = left.get_mut(..count).unwrap_or_default();
         let right = right.get_mut(..count).unwrap_or_default();
         file.report(watch)?;
@@ -642,7 +649,7 @@ fn render_spread(
 /// The frames of a render on their way into its file.
 #[derive(Debug)]
 struct Frames {
-    /// The file's frames, and with those the mix is held back (a plugin's latency):
+    /// The file's frames, and those the song starts late (a run-up, a plugin's latency):
     /// rendered at the end, not written at the front, so the file starts with the song.
     frames: u64,
     held_back: u64,

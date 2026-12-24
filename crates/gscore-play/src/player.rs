@@ -302,6 +302,24 @@ impl Scheduler {
         self.anchor_piece.saturating_add(piece)
     }
 
+    /// When playback comes to `tick` on the backend's clock (rounded up, so that
+    /// [`Scheduler::advance`] then finds its events due).
+    pub fn due_at(&self, tick: u64) -> u64 {
+        let piece = self.sequence.tempo.micros_at(tick);
+        let left = piece.saturating_sub(self.anchor_piece);
+        let left = (left as f64 / f64::from(self.tempo_scale)).ceil() as u64;
+        self.anchor_micros.saturating_add(left)
+    }
+
+    /// The ticks of the notes still to come up to `last`, in order (one for each note).
+    pub fn notes_until(&self, last: u64) -> impl Iterator<Item = u64> + '_ {
+        let rest = self.sequence.events.get(self.next..).unwrap_or_default();
+        rest.iter()
+            .take_while(move |event| event.tick <= last)
+            .filter(|event| matches!(event.event, MidiEvent::NoteOn { .. }))
+            .map(|event| event.tick)
+    }
+
     /// When playback came to `tick` on the backend's clock, which is now at
     /// `elapsed_micros`; `None` if it has not yet.
     pub fn reached(&self, tick: u64, elapsed_micros: u64) -> Option<u64> {

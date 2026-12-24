@@ -12367,5 +12367,21 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
   (`Guitars::look_ahead`), and look as far ahead as the speed asks for: at half speed plucked
   notes were 38 ms early.
 - Measured: at 50, 100 and 150 % every note of three passes within 4 ms of its written time.
-- Open: the first plucked note after Play is 40 ms late, also in exports. MIDI output keeps
-  its own clock through a loop, as it does through a song.
+- Open: the first plucked note after Play is 40 ms late. MIDI output keeps its own clock
+  through a loop, as it does through a song.
+
+## 2026-12-24 — Exports on the grid (M31)
+
+- Wanted by the maintainer: an exported file must be aligned with a DAW's grid.
+- A render starts 40 ms before the song (the first plucks' run-up) and drops it, like a
+  plugin's latency. Blocks end where a note starts, for which the RustySynth fork renders
+  blocks of any length. MP3 files carry LAME's tag with the encoder's delay.
+- Measured in exported files at 120 and 133 bpm, 44.1 and 48 kHz: clicks 1 to 2 samples after
+  the grid (the click's own rise), plucks 1 ms (the pick's), the same for every note.
+- Found on the way: the metronome was silent with modelled strings since 2026-12-13.
+- The chains of a track's separate sounds rest while silent, as the chain of a track with
+  one sound does: a sound that is never used changes no sample.
+- Tests are not heard: the browser smoke test played through the speakers (Chromium runs with
+  `--mute-audio` now, its analyser still hears the page), and monitoring in a test program
+  writes silence, like the synthesizer.
+- Open: tempos are whole microseconds a quarter, at most 0.5 ms off after 1000 beats.

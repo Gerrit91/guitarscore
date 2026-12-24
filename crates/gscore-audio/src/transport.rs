@@ -144,6 +144,8 @@ pub(crate) struct Transport {
     /// The ticks played over and over, and how often it started over.
     looped: Option<(u64, u64)>,
     passes: u64,
+    /// When the song begins, while it is still to ([`Transport::play_at`]).
+    begins: Option<u64>,
 }
 
 /// The shortest loop played, in microseconds of the piece: the wrap is not worked out more
@@ -154,11 +156,21 @@ const SHORTEST_LOOP: u64 = 50_000;
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Place {
     pub(crate) tick: u64,
+    /// The same in microseconds of the piece; negative before it begins
+    /// ([`Transport::play_at`]).
+    pub(crate) micros: i64,
     pub(crate) playing: bool,
     /// How much faster or slower than written it plays.
     pub(crate) speed: f32,
     /// The loop it is in: the next note after its end is the one at its start.
     pub(crate) looped: Option<(u64, u64)>,
+}
+
+impl Place {
+    /// Whether the song has yet to begin: no note is due, but a pluck may start early.
+    pub(crate) fn waits(self) -> bool {
+        self.micros < 0
+    }
 }
 
 impl Default for Transport {
@@ -169,6 +181,7 @@ impl Default for Transport {
             held: false,
             looped: None,
             passes: 0,
+            begins: None,
         }
     }
 }
@@ -199,11 +212,73 @@ impl Transport {
         self.passes
     }
 
-    /// Where playback is.
-    pub(crate) fn place(&self) -> Place {
+    /// Plays from the start, which comes at `begins` on the backend's clock: until then
+    /// only what must start before its note does (a file's run-up). The mix is set up now.
+    pub(crate) fn play_at(&mut self, begins: u64, out: &mut impl Sink) {
+        if let Some(s) = &mut self.scheduler {
+            s.jump(0, begins);
+            let start = s
+                .sequence()
+                .events
+                .iter()
+                .take_while(|event| event.tick == 0);
+            for event in start {
+                if !matches!(
+                    event.event,
+                    MidiEvent::NoteOn { .. } | MidiEvent::NoteOff { .. }
+                ) {
+                    out.send_timed(event);
+                }
+            }
+            self.held = false;
+            self.begins = Some(begins);
+            self.state = PlayState::Playing;
+        }
+    }
+
+    /// The first moment after `now` and by `last` at which a note starts, or is `ahead`
+    /// away (its recorded pluck starts then), or a loop ends: a block ends there, so that
+    /// the next one starts with it.
+    pub(crate) fn next_start(&self, now: u64, last: u64, ahead: u64) -> Option<u64> {
+        let s = self
+            .scheduler
+            .as_ref()
+            .filter(|_| self.state == PlayState::Playing)?;
+        let looped = self.looped.map(|(_, end)| s.due_at(end));
+        let seen = s
+            .sequence()
+            .tempo
+            .tick_at(s.piece_micros(last.saturating_add(ahead)));
+        let mut tick = None;
+        let notes = s
+            .notes_until(seen)
+            // A chord is one start.
+            .filter(|note| tick.replace(*note) != Some(*note))
+            .flat_map(|note| {
+                let due = s.due_at(note);
+                [due.saturating_sub(ahead), due]
+            });
+        notes
+            .chain(looped)
+            .chain(self.begins)
+            .filter(|&at| at > now && at <= last)
+            .min()
+    }
+
+    /// Where playback is, `now` on the backend's clock.
+    pub(crate) fn place(&self, now: u64) -> Place {
         let tick = self.position();
+        let micros = match (self.begins, &self.scheduler) {
+            (Some(begins), _) if begins > now => {
+                let wait = begins.saturating_sub(now) as f64 * f64::from(self.tempo_scale());
+                (wait as i64).saturating_neg()
+            }
+            (_, Some(s)) => i64::try_from(s.piece_micros(now)).unwrap_or(i64::MAX),
+            (_, None) => 0,
+        };
         Place {
             tick,
+            micros,
             playing: self.state == PlayState::Playing,
             speed: self.tempo_scale(),
             looped: self
@@ -215,7 +290,7 @@ impl Transport {
     /// Where the piece is at `now` in microseconds of its tempo map, while it plays: the
     /// time of a recording the sequence follows (see `recording_voice`).
     pub(crate) fn piece_micros(&self, now: u64) -> Option<u64> {
-        if self.state != PlayState::Playing {
+        if self.state != PlayState::Playing || self.begins.is_some_and(|begins| begins > now) {
             return None;
         }
         self.scheduler
@@ -243,6 +318,7 @@ impl Transport {
                 self.silence(out);
                 self.held = false;
                 self.looped = None;
+                self.begins = None;
                 let old = self.scheduler.replace(Scheduler::new(sequence));
                 self.state = PlayState::Stopped;
                 // Before `seek` sends this sequence's setup: its channels are its tracks'.
@@ -280,6 +356,7 @@ impl Transport {
             Command::Stop => {
                 self.silence(out);
                 self.held = false;
+                self.begins = None;
                 if let Some(s) = &mut self.scheduler {
                     s.jump(0, now);
                 }
@@ -307,6 +384,7 @@ impl Transport {
             Command::Seek(tick) => {
                 self.silence(out);
                 self.held = false;
+                self.begins = None;
                 if let Some(s) = &mut self.scheduler {
                     s.jump(tick, now);
                     if s.position() > 0 {
@@ -368,9 +446,10 @@ impl Transport {
 
     /// Sends the events due at `now`; at the end, silences and stops.
     pub(crate) fn advance(&mut self, now: u64, out: &mut impl Sink) {
-        if self.state != PlayState::Playing {
+        if self.state != PlayState::Playing || self.begins.is_some_and(|begins| begins > now) {
             return;
         }
+        self.begins = None;
         let Some(s) = &mut self.scheduler else {
             return;
         };

@@ -1190,7 +1190,11 @@ impl Mixer {
                 *sample *= gain;
             }
         }
-        if let Some(chain) = tones.chain(lane) {
+        // Silent and its tail over, it rests, as the chain of a track with one sound does.
+        let sounding = peak_of(left) > 0.0 || peak_of(right) > 0.0;
+        if let Some(chain) = tones.chain(lane)
+            && (sounding || chain.ringing())
+        {
             chain.process_in_place(left, right, true);
         }
         let own = tones

@@ -301,10 +301,14 @@ impl Recorded {
     }
 }
 
+/// [`PRE_SECONDS`] in microseconds.
+pub(crate) const PRE_MICROS: u64 = (PRE_SECONDS * 1_000_000.0) as u64;
+
 /// How far the look-ahead sees: notes starting by then start their recorded pluck now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Ahead {
-    pub(super) until: u64,
+    /// `None`: before the song's start.
+    pub(super) until: Option<u64>,
     /// Where a loop's next pass is seen up to, once its end is.
     pub(super) next_pass: Option<u64>,
 }
@@ -313,12 +317,18 @@ impl Ahead {
     /// [`PRE_SECONDS`] from `place`, as fast as it plays.
     pub(super) fn of(performance: &Performance, place: Place) -> Self {
         let tempo = &performance.tempo;
-        let micros = (PRE_SECONDS * 1_000_000.0 * place.speed) as u64;
-        let seen = tempo.micros_at(place.tick).saturating_add(micros);
+        // To the nearest microsecond: the engine starts a block just then.
+        let ahead = (PRE_MICROS as f64 * f64::from(place.speed)).round() as i64;
+        let Ok(seen) = u64::try_from(place.micros.saturating_add(ahead)) else {
+            return Ahead {
+                until: None,
+                next_pass: None,
+            };
+        };
         let until = tempo.tick_at(seen);
         let Some((start, end)) = place.looped.filter(|&(_, end)| until >= end) else {
             return Ahead {
-                until,
+                until: Some(until),
                 next_pass: None,
             };
         };
@@ -326,7 +336,7 @@ impl Ahead {
         let next = tempo.tick_at(tempo.micros_at(start).saturating_add(past));
         let last = end.saturating_sub(1);
         Ahead {
-            until: last,
+            until: Some(last),
             next_pass: Some(next.min(last)),
         }
     }

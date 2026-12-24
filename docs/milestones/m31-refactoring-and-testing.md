@@ -349,6 +349,7 @@ drawn or rendered.
 | 40 random edits of any kind in a row, saved, opened, drawn, played, undone | edit, session, io, model, play, layout, sound-state | `gscore-cli/tests/test_editing_sessions.rs`; `SEEDS=30` runs more sessions per song than the usual two |
 | Start at any bar, change the speed, pause, turn the metronome on, move a mixer control | edit, session, gp, play, audio | `gscore-cli/tests/test_playback_sessions.rs` (every test song, as it is and with a second sound, a fermata, a repeat, a tempo and a bend) |
 | Loop a riff at several speeds, with the trainer and a count-in | play, audio, app | `gscore-cli/tests/test_playback_sessions.rs` (`a_loop_starts_over_on_the_beat_at_any_speed`), `the_players_get_the_loop_and_their_passes_count` |
+| Export for a DAW: every beat on the grid, in every format | play, audio | `gscore-cli/tests/test_playback_sessions.rs` (`an_exported_file_lies_on_the_grid`), `no_format_shifts_the_sound` |
 | Link a recording, sync, save, open | app, audio, play, edit, session | `a_sync_finds_the_bars_and_they_survive_saving_and_opening` |
 | Go on working while a sync or a decode runs | app, audio, play, edit | the other four in `app/media_workflow.rs` |
 
@@ -469,6 +470,16 @@ Found by playing the way a person practises (`gscore-cli/tests/test_playback_ses
     before every pass is part of the loop.
 42. **Slowed down, plucked notes came before the beat** (38 ms at half speed) and, sped up,
     after it: the strings looked 40 ms ahead in the song's time, not the listener's.
+43. **An exported file began with a late note**: the first plucked note came 40 ms after its
+    beat, as nothing could begin it early. The render starts that much before the song and
+    leaves it out of the file (`SynthEngine::play_after`).
+44. **MP3 files played 24 ms late** in everything that read them: the encoder shifts the sound
+    and the file did not say so. It does now (LAME's tag), which players and DAWs take back.
+45. **Every note waited for the next block of 64 samples**, up to 1.5 ms. A block ends where a
+    note starts now (`SynthEngine::next_block`), in playback too, so notes and clicks lie on
+    their sample.
+46. **The metronome was silent** with modelled strings or a track's own engine: choosing the
+    engines made the events anew, without the clicks (since 2026-12-13).
 
 Checked too, without a finding: every value of the browser's sound messages comes back in
 its own place (`every_value_comes_back_in_its_own_place`), and a share link carries the
@@ -500,7 +511,8 @@ Editing and layout went through 30 sessions on each `.gp` song and 10 on each GP
 without a finding left. Playback and audio have had their first round. Next: session and app,
 and sync. Seen on the way and open: muting a track ends the sounding notes of the
 others; the very first plucked note after Play or a click in the score is 40 ms late (nothing
-could begin it early), in an export too.
+could begin it early; exports are right, 43); the tempo is kept in whole microseconds a
+quarter, so a file can end up to half a millisecond off a DAW's grid after 1000 beats.
 
 ## Done when
 

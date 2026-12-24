@@ -41,11 +41,16 @@ fn energy(samples: &[f32]) -> f32 {
 
 /// `frames` of each channel, rendered in uneven pieces (as the engine's callback asks).
 fn channels(synth: &mut Synthesizer, frames: usize) -> Vec<[Vec<f32>; 2]> {
+    channels_in(synth, frames, &[37, 64, 5, 200])
+}
+
+/// `frames` of each channel, rendered in `pieces` again and again.
+fn channels_in(synth: &mut Synthesizer, frames: usize, pieces: &[usize]) -> Vec<[Vec<f32>; 2]> {
     let mut out: Vec<[Vec<f32>; 2]> = (0..CHANNELS)
         .map(|_| [vec![0.0; frames], vec![0.0; frames]])
         .collect();
     let mut at = 0;
-    for piece in [37, 64, 5, 200].iter().cycle() {
+    for piece in pieces.iter().cycle() {
         if at >= frames {
             break;
         }
@@ -82,7 +87,8 @@ fn the_channels_add_up_to_the_unsplit_synthesizer() {
     let (mut left, mut right) = (vec![0.0_f32; frames], vec![0.0_f32; frames]);
     plain.render(&mut left, &mut right);
     let mut split = synth(true);
-    let out = channels(&mut split, frames);
+    // In whole blocks, as `render` makes them.
+    let out = channels_in(&mut split, frames, &[64]);
     for i in 0..frames {
         let sum_left: f32 = out.iter().map(|[l, _]| l[i]).sum();
         let sum_right: f32 = out.iter().map(|[_, r]| r[i]).sum();
@@ -277,6 +283,24 @@ fn a_drum_rings_out_past_its_note_off_and_a_new_hit_lets_the_last_go() {
         "{}",
         synth.active_voice_count()
     );
+}
+
+/// The song's timing rests on it: whatever was asked for before, a note sounds from the
+/// first sample of the next call.
+#[test]
+fn a_note_sounds_from_the_calls_first_sample() {
+    let late = |before: usize| {
+        let mut settings = SynthesizerSettings::new(RATE);
+        settings.split_channels = true;
+        let mut synth = Synthesizer::new(&font(), &settings).unwrap();
+        let _ = channels_in(&mut synth, before, &[before]);
+        synth.note_on(0, 57, 100);
+        let out = channels_in(&mut synth, 640, &[64]);
+        out[0][0].iter().position(|x| x.abs() > 1e-4).unwrap()
+    };
+    for before in [1, 37, 63, 65, 100] {
+        assert_eq!(late(before), late(64), "after {before}");
+    }
 }
 
 #[test]

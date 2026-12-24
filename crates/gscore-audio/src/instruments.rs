@@ -369,6 +369,7 @@ impl Instruments {
     pub(crate) fn render(&mut self, sequence: Option<&Arc<Sequence>>, place: Place, frames: usize) {
         if let Some(sequence) = sequence
             && place.playing
+            && !place.waits()
             && self.lane_counts.iter().any(|count| *count > 0)
         {
             self.advance(&sequence.performance, place.tick);

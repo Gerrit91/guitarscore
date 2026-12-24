@@ -13,7 +13,7 @@ use std::sync::mpsc::{Receiver, Sender, SyncSender, TryRecvError, channel, sync_
 
 use gscore_play::PlayError;
 
-use super::{BLOCK, Sources, SynthEngine};
+use super::{Sources, SynthEngine};
 use crate::cores::Turn;
 use crate::mixer::StripSound;
 
@@ -192,7 +192,7 @@ fn work(
         };
         let turn = Turn::take();
         for sounds in piece.chunks_mut(share.len().max(1)) {
-            let frames = block_of(left);
+            let frames = block_of(&engine, left);
             if frames == 0 {
                 break;
             }
@@ -239,7 +239,7 @@ fn add_up(
         }
         let _turn = Turn::take();
         for block in 0..BLOCKS {
-            let frames = block_of(left);
+            let frames = lasts.first().map_or(0, |last| block_of(last, left));
             if frames == 0 {
                 break;
             }
@@ -264,7 +264,11 @@ fn add_up(
     Ok(())
 }
 
-/// The next block's frames with `left` to go.
-fn block_of(left: u64) -> usize {
-    usize::try_from(left).unwrap_or(usize::MAX).min(BLOCK)
+/// The next block's frames with `left` to go: the same in every engine, as each follows the
+/// whole song.
+fn block_of(engine: &SynthEngine, left: u64) -> usize {
+    match usize::try_from(left).unwrap_or(usize::MAX) {
+        0 => 0,
+        left => engine.next_block(left),
+    }
 }

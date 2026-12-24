@@ -318,9 +318,13 @@ impl SynthEngine {
         let (right, rest_right) = right.split_at_mut(frames);
         rest_left.fill(0.0);
         rest_right.fill(0.0);
-        for (l, r) in left.chunks_mut(BLOCK).zip(right.chunks_mut(BLOCK)) {
-            self.render_block(l.len());
-            let len = l.len();
+        let (mut left, mut right) = (left, right);
+        while !left.is_empty() {
+            let len = self.next_block(left.len());
+            let (l, rest_left) = left.split_at_mut(len);
+            let (r, rest_right) = right.split_at_mut(len);
+            (left, right) = (rest_left, rest_right);
+            self.render_block(len);
             l.copy_from_slice(self.left.get(..len).unwrap_or_default());
             r.copy_from_slice(self.right.get(..len).unwrap_or_default());
         }
@@ -336,8 +340,12 @@ impl SynthEngine {
         convert: impl Fn(f32) -> T,
     ) {
         let channels = channels.max(1);
-        for frames in output.chunks_mut(BLOCK.saturating_mul(channels)) {
-            let count = frames.len() / channels;
+        let mut output = output;
+        while !output.is_empty() {
+            let count = self.next_block(output.len().div_ceil(channels));
+            let samples = count.saturating_mul(channels).min(output.len());
+            let (frames, rest) = output.split_at_mut(samples);
+            output = rest;
             self.render_block(count);
             for output in &mut self.loop_outputs {
                 output.take(count);
@@ -776,17 +784,63 @@ impl SynthEngine {
 
     /// The clock: microseconds of rendered audio.
     fn now(&self) -> u64 {
-        let micros = u128::from(self.frames) * 1_000_000 / u128::from(self.sample_rate.max(1));
+        self.micros_of(self.frames)
+    }
+
+    /// When the clock has rendered `frames` frames.
+    fn micros_of(&self, frames: u64) -> u64 {
+        let micros = u128::from(frames) * 1_000_000 / u128::from(self.sample_rate.max(1));
         u64::try_from(micros).unwrap_or(u64::MAX)
     }
 
-    /// Sends what is due at `now`: the first part of each block.
-    fn advance(&mut self, now: u64) {
+    /// How many of the next `frames` to render as one block: at most [`BLOCK`], and none
+    /// after the start of a note, so that it starts with a block, on its very sample.
+    pub(crate) fn next_block(&self, frames: usize) -> usize {
+        let most = frames.clamp(1, BLOCK);
+        let last = self.micros_of(self.frames.saturating_add(most as u64));
+        let start = self
+            .transport
+            .next_start(self.now(), last, crate::guitars::PRE_MICROS);
+        let Some(start) = start else {
+            return most;
+        };
+        // The first frame at or after it.
+        let frame = (u128::from(start) * u128::from(self.sample_rate)).div_ceil(1_000_000);
+        let until = frame.saturating_sub(u128::from(self.frames));
+        usize::try_from(until).unwrap_or(most).clamp(1, most)
+    }
+
+    /// Plays from the start, `frames` frames from now: until then only what must start
+    /// before its note does (the recorded plucks' run-up). For a file, which leaves those
+    /// frames out.
+    pub(crate) fn play_after(&mut self, frames: u64) {
+        let begins = self.micros_of(self.frames.saturating_add(frames));
+        self.follow_sequence();
+        self.transport.play_at(
+            begins,
+            &mut SynthSink(
+                &mut self.synth,
+                &mut self.click,
+                &mut self.guitars,
+                &mut self.instruments,
+                &mut self.mixer,
+                &[],
+            ),
+        );
+    }
+
+    /// Tells everything that plays notes which sequence is played.
+    fn follow_sequence(&mut self) {
         if let Some(sequence) = self.transport.sequence() {
             self.guitars.follow(sequence);
             self.instruments.follow(sequence);
             self.mixer.follow(sequence);
         }
+    }
+
+    /// Sends what is due at `now`: the first part of each block.
+    fn advance(&mut self, now: u64) {
+        self.follow_sequence();
         let sequence = self.transport.sequence().cloned();
         let engine_notes = sequence.as_ref().map_or(&[][..], |sequence| {
             sequence.performance.engine_notes.as_slice()
@@ -829,8 +883,11 @@ impl SynthEngine {
 
     /// Renders `frames` of the modelled strings, for the strips.
     fn render_strings(&mut self, frames: usize) {
-        self.guitars
-            .render(self.transport.sequence(), self.transport.place(), frames);
+        self.guitars.render(
+            self.transport.sequence(),
+            self.transport.place(self.now()),
+            frames,
+        );
     }
 
     /// Sends what is due, then renders `frames` (at most [`BLOCK`]) into the block buffers.
@@ -840,9 +897,10 @@ impl SynthEngine {
         self.advance(now);
         self.render_soundfont(frames);
         self.render_strings(frames);
+        let place = self.transport.place(now);
         if let (Some(l), Some(r)) = (self.left.get_mut(..frames), self.right.get_mut(..frames)) {
             self.instruments
-                .render(self.transport.sequence(), self.transport.place(), frames);
+                .render(self.transport.sequence(), place, frames);
             let sources = Sources {
                 guitars: &self.guitars,
                 instruments: &self.instruments,

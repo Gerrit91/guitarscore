@@ -22,6 +22,7 @@ use crate::synth::BLOCK;
 use crate::transport::Place;
 
 mod recorded;
+pub(crate) use recorded::PRE_MICROS;
 
 pub(crate) use recorded::prepare as prepare_recorded;
 
@@ -671,7 +672,9 @@ impl Guitars {
     fn look_ahead(&mut self, performance: &Performance, place: Place) {
         let ahead = recorded::Ahead::of(performance, place);
         let from = self.recorded.ahead.max(self.cursor.next());
-        self.recorded.ahead = self.start_early(performance, place.tick, from, ahead.until, None);
+        if let Some(until) = ahead.until {
+            self.recorded.ahead = self.start_early(performance, place.tick, from, until, None);
+        }
         if let (Some((start, end)), Some(until)) = (place.looped, ahead.next_pass) {
             let from = self.recorded.wrapped.unwrap_or_else(|| {
                 performance.by_start.partition_point(|&index| {
@@ -738,6 +741,13 @@ impl Guitars {
 
     fn advance(&mut self, performance: &Performance, place: Place) {
         let tick = place.tick;
+        if place.waits() {
+            if self.cursor.wait(performance, tick) {
+                self.recorded.resync(self.cursor.next());
+            }
+            self.look_ahead(performance, place);
+            return;
+        }
         let found = self.cursor.find(performance, tick);
         if found.moved {
             self.recorded.resync(self.cursor.next());

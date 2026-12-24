@@ -58,6 +58,17 @@ impl NoteCursor {
         self.lost = true;
     }
 
+    /// Notes from `tick` on are still to come, however long it takes (the song has yet to
+    /// begin). Returns whether the cursor moved there.
+    pub(crate) fn wait(&mut self, performance: &Performance, tick: u64) -> bool {
+        let moved = self.lost;
+        if moved {
+            let _ = self.find(performance, tick);
+            self.from = Some(tick);
+        }
+        moved
+    }
+
     /// Playback resumes after a pause: held notes are struck again.
     pub(crate) fn restrike(&mut self) {
         self.lost = true;

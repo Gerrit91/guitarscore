@@ -329,3 +329,62 @@ fn a_loops_every_pass_sends_the_same() {
         );
     }
 }
+
+/// The left side of `song` as an exported WAV file at `rate`.
+fn exported(sequence: &Sequence, rate: u32) -> Vec<f32> {
+    let bank = SoundBank::from_bytes(&gscore_audio::testing::sine_soundfont("Sine")).unwrap();
+    let mut wav = Vec::new();
+    gscore_audio::write_wav_at(&mut wav, sequence, &bank, rate).unwrap();
+    let samples = wav[44..].chunks(4);
+    samples
+        .map(|frame| f32::from(i16::from_le_bytes([frame[0], frame[1]])) / 32_768.0)
+        .collect()
+}
+
+/// Imported into a DAW, a file starts with the song's first beat and stays on the grid: the
+/// metronome to two samples (its own rise), every pluck to where the string is struck, the
+/// first one too, whose recorded sound begins before the song does.
+#[test]
+fn an_exported_file_lies_on_the_grid() {
+    for (rate, tempo) in [(44_100_u32, 133_u32), (48_000, 120)] {
+        let quarter = f64::from(rate) * 60.0 / f64::from(tempo);
+        let grid = |beat: usize| (beat as f64 * quarter).round() as usize;
+        for program in [25, 27, 33] {
+            let mut editor = TabEditor::new(quarters(), TrackIndex::new(0));
+            assert!(run(
+                &mut editor,
+                &format!("set_track_program track=1 program={program}")
+            ));
+            assert!(run(&mut editor, &format!("set_tempo tempo={tempo}")));
+            let song = editor.song().clone();
+            let plain = exported(&modelled(&song, None), rate);
+            let clicked = exported(&modelled(&song, Some(Click::default())), rate);
+            let what = format!("program {program} at {tempo}, {rate} Hz");
+            for beat in 0..4 {
+                let from = grid(beat).saturating_sub(100);
+                let click = clicked[from..]
+                    .iter()
+                    .zip(&plain[from..])
+                    .position(|(with, without)| (with - without).abs() > 0.002)
+                    .unwrap();
+                let late = (from + click) as i64 - grid(beat) as i64;
+                assert!((0..=2).contains(&late), "{what}: click {beat} {late} late");
+            }
+            // The strike: where a note first comes near the most of its first 30 ms.
+            let struck = |beat: usize| {
+                let from = grid(beat);
+                let note = &plain[from..from + rate as usize * 30 / 1000];
+                let most = note.iter().fold(0.0_f32, |most, x| most.max(x.abs()));
+                assert!(most > 0.02, "{what}: note {beat} is heard");
+                let at = note.iter().position(|x| x.abs() > most * 0.3).unwrap();
+                at as i64
+            };
+            // Its rise: about a millisecond, the same for every note.
+            assert!(struck(0) < i64::from(rate) * 2 / 1000, "{what}");
+            for beat in 1..4 {
+                let off = struck(beat) - struck(0);
+                assert!(off.abs() <= 2, "{what}: note {beat} is {off} samples off");
+            }
+        }
+    }
+}

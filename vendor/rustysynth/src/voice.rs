@@ -34,6 +34,8 @@ pub(crate) struct Voice {
     filter: BiQuadFilter,
 
     block: Vec<f32>,
+    /// GuitarScore fork: how much of `block` the last `process` filled.
+    block_length: usize,
 
     // A sudden change in the mix gain will cause pop noise.
     // To avoid this, we save the mix gain of the previous block,
@@ -96,6 +98,7 @@ impl Voice {
             oscillator: Oscillator::new(settings),
             filter: BiQuadFilter::new(settings),
             block: vec![0_f32; settings.block_size],
+            block_length: 0,
             previous_mix_gain_left: 0_f32,
             previous_mix_gain_right: 0_f32,
             current_mix_gain_left: 0_f32,
@@ -201,7 +204,14 @@ impl Voice {
         self.note_gain = 0_f32;
     }
 
-    pub(crate) fn process(&mut self, data: &[i16], channels: &[Channel]) -> bool {
+    pub(crate) fn process(
+        &mut self,
+        data: &[i16],
+        channels: &[Channel],
+        length: usize,
+    ) -> bool {
+        // GuitarScore fork: a block may be shorter than the settings' size.
+        self.block_length = length.min(self.block.len());
         if self.note_gain < SoundFontMath::NON_AUDIBLE {
             return false;
         }
@@ -210,13 +220,13 @@ impl Voice {
 
         self.release_if_necessary(channel_info);
 
-        if !self.vol_env.process(self.block.len()) {
+        if !self.vol_env.process(self.block_length) {
             return false;
         }
 
-        self.mod_env.process(self.block.len());
-        self.vib_lfo.process();
-        self.mod_lfo.process();
+        self.mod_env.process(self.block_length);
+        self.vib_lfo.process(self.block_length);
+        self.mod_lfo.process(self.block_length);
 
         let vib_pitch_change = (0.01_f32 * channel_info.get_modulation() + self.vib_lfo_to_pitch)
             * self.vib_lfo.get_value();
@@ -224,7 +234,7 @@ impl Voice {
             + self.mod_env_to_pitch * self.mod_env.get_value();
         let channel_pitch_change = channel_info.get_tune() + channel_info.get_pitch_bend();
         let pitch = self.key as f32 + vib_pitch_change + mod_pitch_change + channel_pitch_change;
-        if !self.oscillator.process(data, &mut self.block[..], pitch) {
+        if !self.oscillator.process(data, &mut self.block[..self.block_length], pitch) {
             return false;
         }
 
@@ -242,7 +252,7 @@ impl Voice {
             self.filter
                 .set_low_pass_filter(self.smoothed_cutoff, self.resonance);
         }
-        self.filter.process(&mut self.block[..]);
+        self.filter.process(&mut self.block[..self.block_length]);
 
         self.previous_mix_gain_left = self.current_mix_gain_left;
         self.previous_mix_gain_right = self.current_mix_gain_right;
@@ -284,7 +294,7 @@ impl Voice {
             self.previous_chorus_send = self.current_chorus_send;
         }
 
-        self.voice_length += self.block.len();
+        self.voice_length += self.block_length;
 
         true
     }
@@ -303,8 +313,8 @@ impl Voice {
         }
     }
 
-    pub(crate) fn block(&self) -> &Vec<f32> {
-        &self.block
+    pub(crate) fn block(&self) -> &[f32] {
+        &self.block[..self.block_length]
     }
 
     pub(crate) fn voice_length(&self) -> usize {

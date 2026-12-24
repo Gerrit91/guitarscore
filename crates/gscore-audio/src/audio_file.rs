@@ -181,6 +181,10 @@ pub fn write_audio_file(
     };
     let bytes = craft_audio::encode(&buffer, &format.options(encoder))
         .map_err(|error| bad(error.to_string()))?;
+    let bytes = match format {
+        AudioFileFormat::Mp3 => with_info_frame(bytes, frames),
+        _ => bytes,
+    };
     // Encoding cannot be interrupted: a cancel meanwhile counts now.
     if watch(RenderStep::Encoding).is_break() {
         return Err(PlayError::Cancelled);
@@ -192,6 +196,73 @@ pub fn write_audio_file(
     Ok(WavInfo {
         sample_rate,
         frames,
+    })
+}
+
+/// An MP3 `stream` of `samples` samples with the frame in front that says where its sound
+/// begins and ends (the "Info" frame with LAME's tag, which players and DAWs read). MP3
+/// encoding shifts the sound by [`craft_audio::mp3::DELAY`]: without the tag a file starts
+/// 24 ms late. A stream it cannot read is left as it is.
+#[cfg(not(target_arch = "wasm32"))]
+fn with_info_frame(stream: Vec<u8>, samples: u64) -> Vec<u8> {
+    /// A decoder's own part of the delay, which the tag leaves out.
+    const DECODER_DELAY: u64 = 529;
+    let info = || {
+        let &[sync, version, rate, mode] = stream.first_chunk::<4>()?;
+        // Without the bit for a frame one byte longer.
+        let mut frame = vec![sync, version, rate & !0b10, mode];
+        let header = craft_audio::mpa::parse_header(&frame).ok()?;
+        // MPEG-1, or the lower sample rates with half the frame.
+        let (side_info, frame_samples) = match version & 0b1000 {
+            0 => (17, 576),
+            _ => (32, 1152),
+        };
+        let delay = u64::from(craft_audio::mp3::DELAY);
+        let count = samples.saturating_add(delay).div_ceil(frame_samples);
+        let delay = delay.saturating_sub(DECODER_DELAY);
+        let padding = count
+            .saturating_mul(frame_samples)
+            .saturating_sub(delay)
+            .saturating_sub(samples)
+            .min(0xFFF);
+        let bytes = stream.len().saturating_add(header.frame_bytes);
+        frame.resize(frame.len().saturating_add(side_info), 0);
+        frame.extend(b"Info");
+        // It has the frames, the bytes, a table to seek by and a quality.
+        frame.extend(0b1111_u32.to_be_bytes());
+        frame.extend(u32::try_from(count).ok()?.to_be_bytes());
+        frame.extend(u32::try_from(bytes).ok()?.to_be_bytes());
+        // Every frame is as long: a hundredth of the time is a hundredth of the bytes.
+        frame.extend((0..100_u16).filter_map(|percent| u8::try_from(percent * 256 / 100).ok()));
+        frame.extend(0_u32.to_be_bytes());
+        frame.extend(b"LAME     ");
+        frame.extend([0; 12]);
+        // Twelve bits each.
+        let both = u32::try_from((delay << 12) | padding).ok()?;
+        frame.extend(both.to_be_bytes().into_iter().skip(1));
+        frame.extend([0; 10]);
+        frame.extend(crc16(&frame).to_be_bytes());
+        (frame.len() <= header.frame_bytes).then(|| {
+            frame.resize(header.frame_bytes, 0);
+            frame
+        })
+    };
+    match info() {
+        Some(mut frame) => {
+            frame.extend(stream);
+            frame
+        }
+        None => stream,
+    }
+}
+
+/// The checksum LAME's tag ends with (CRC-16/ARC).
+#[cfg(not(target_arch = "wasm32"))]
+fn crc16(bytes: &[u8]) -> u16 {
+    bytes.iter().fold(0, |crc, byte| {
+        (0..8).fold(crc ^ u16::from(*byte), |crc, _| {
+            (crc >> 1) ^ if crc & 1 == 1 { 0xA001 } else { 0 }
+        })
     })
 }
 
@@ -254,16 +325,44 @@ mod tests {
             assert_eq!(decoded_info.sample_rate, 44_100, "{format:?}");
             assert_eq!(decoded.channels.len(), 2, "{format:?}");
             let frames = decoded.frames() as u64;
-            // Lossy streams may pad their last frame (MP3 has no place to say).
-            assert!(
-                frames >= info.frames && frames <= info.frames + 4096,
-                "{format:?}: {frames} against {}",
-                info.frames
-            );
+            assert_eq!(frames, info.frames, "{format:?}");
             let loudest = decoded.channels[0]
                 .iter()
                 .fold(0.0_f32, |most, sample| most.max(sample.abs()));
             assert!(loudest > 0.01, "{format:?}: the note is heard ({loudest})");
+        }
+    }
+
+    /// Next to others in a DAW, a file of any format starts when its sound does.
+    #[test]
+    fn no_format_shifts_the_sound() {
+        for rate in [44_100, 48_000] {
+            let mut tone = vec![0.0_f32; 60_000];
+            for (i, sample) in tone.iter_mut().skip(20_000).take(600).enumerate() {
+                *sample = 0.6 * (i as f32 * 0.25).sin() * (1.0 - i as f32 / 600.0);
+            }
+            let buffer = AudioBuffer {
+                sample_rate: rate,
+                channels: vec![tone.clone(), tone.clone()],
+            };
+            for format in AudioFileFormat::ALL {
+                let Some(encoder) = format.encoder() else {
+                    continue;
+                };
+                let mut bytes = craft_audio::encode(&buffer, &format.options(encoder)).unwrap();
+                if format == AudioFileFormat::Mp3 {
+                    bytes = with_info_frame(bytes, tone.len() as u64);
+                }
+                let (_, decoded) = craft_audio::decode(&bytes, Some(format.extension())).unwrap();
+                let heard = &decoded.channels[0];
+                assert_eq!(heard.len(), tone.len(), "{format:?} at {rate}");
+                let alike = |late: usize| -> f32 {
+                    let heard = heard.iter().skip(18_000 + late);
+                    heard.zip(&tone[20_000..20_600]).map(|(a, b)| a * b).sum()
+                };
+                let best = (0..4_000).max_by(|a, b| alike(*a).total_cmp(&alike(*b)));
+                assert_eq!(best, Some(2_000), "{format:?} at {rate}");
+            }
         }
     }
 
