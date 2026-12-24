@@ -41,6 +41,8 @@ impl Browser {
                     "--enable-unsafe-swiftshader",
                     "--use-angle=swiftshader",
                     "--autoplay-policy=no-user-gesture-required",
+                    // The page plays into its analyser, not through the speakers.
+                    "--mute-audio",
                     "--window-size=1280,900",
                     &format!("--remote-debugging-port={port}"),
                     "about:blank",

@@ -517,6 +517,8 @@ impl Engine {
         let channels = usize::from(config.channels).max(1);
         let rate = f64::from(config.sample_rate.max(1));
         self.source = self.source.live();
+        // A test run is not heard.
+        let silent = crate::silent_output();
         device.build_output_stream(
             config,
             move |data: &mut [T], info: &cpal::OutputCallbackInfo| {
@@ -527,7 +529,10 @@ impl Engine {
                     Relaxed,
                 );
                 for frame in data.chunks_mut(channels) {
-                    let (left, right) = self.frame();
+                    let (left, right) = match self.frame() {
+                        _ if silent => (0.0, 0.0),
+                        heard => heard,
+                    };
                     match frame {
                         [mono] => *mono = T::from_sample(0.5 * (left + right)),
                         [l, r, rest @ ..] => {
