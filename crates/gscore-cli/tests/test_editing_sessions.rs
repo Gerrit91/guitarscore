@@ -237,9 +237,11 @@ fn shortened(song: &Song, mut lines: Vec<String>, fonts: &Fonts) -> Vec<String> 
     }
 }
 
-/// A linked recording with a sync point on every other bar.
+/// A linked recording with a sync point on every other bar and on notes inside some.
 const MEDIA: &str = r#"{"enabled":true,"points":[{"measure":0,"beat":0,"media_micros":0},
-    {"measure":2,"beat":0,"media_micros":4000000},{"measure":4,"beat":0,"media_micros":8000000}]}"#;
+    {"measure":0,"beat":1,"media_micros":600000},{"measure":0,"beat":2,"media_micros":1100000},
+    {"measure":2,"beat":0,"media_micros":4000000},{"measure":3,"beat":1,"media_micros":6500000},
+    {"measure":4,"beat":0,"media_micros":8000000}]}"#;
 
 /// The test songs a session starts from, by name, each linked to a recording.
 fn songs() -> Vec<(String, Song)> {

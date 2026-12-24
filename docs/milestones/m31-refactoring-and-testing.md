@@ -359,6 +359,7 @@ drawn or rendered.
 | Insert and delete bars, remove a repeat, crash, in a song with a linked recording | edit, model, play, session, app | `gscore-app/src/app/media_workflow.rs` (`the_markers_stay_with_their_bars_when_bars_come_and_go`, `a_marker_without_a_place_does_not_undo_the_sync`, `a_song_restored_after_a_crash_still_has_its_recording_and_sounds`) |
 | Delete a bar with a marker, a few placed by hand | edit, model, play, app | `deleting_a_bar_with_a_marker_leaves_the_bars_before_it_in_place` |
 | Share a synced song with a video, whole and each track alone: open the link, play | app, sound-state, model, io, gp, play | `app/share_song.rs`: `a_synced_song_arrives_through_a_link_as_it_was_sent`, `a_track_alone_plays_as_in_the_song`; `gscore-io/src/share.rs`: `a_link_opens_with_all_a_saved_file_opens_with` |
+| Insert a beat before a marker's note, paste over its bar, undo | edit, model, app | `a_marker_inside_a_bar_follows_its_note` |
 | Go on editing when the sync no longer fits, sync again | edit, play, app | `a_sync_that_no_longer_fits_is_said_once_while_editing_goes_on` |
 | Link a recording, sync, save, open | app, audio, play, edit, session | `a_sync_finds_the_bars_and_they_survive_saving_and_opening` |
 | Go on working while a sync or a decode runs | app, audio, play, edit | the other four in `app/media_workflow.rs` |
@@ -544,7 +545,7 @@ Found by playing the way a person practises (`gscore-cli/tests/test_playback_ses
     saved as; so a track shown as tablature only stays so as well.
 63. **Markers inside a bar moved to a wrong beat** when the first track was deleted, moved,
     left out of a link, or got a new track before it: they count that track's beats. They
-    go to the beat at the same time now (`Anchors::keep_beats`).
+    go to the beat at the same time now (`edit/beat_anchors.rs`).
 64. A link rounds the markers to milliseconds. After the last one the song goes on at the
     speed between the last two, so with these close together the rounding grew to 51 ms
     in 65 quarter notes. The last two travel exactly.
@@ -555,6 +556,9 @@ Found by playing the way a person practises (`gscore-cli/tests/test_playback_ses
 66. **MIDI import dropped a drum hit** when two at once lie on one string of Guitar Pro's
     kit, such as both kicks or two cymbals.
 67. A song with the same tempo written twice at one place reported a loss with each save.
+68. **A marker inside a bar named another note** once a beat was inserted, deleted or pasted
+    before it. Decided (2026-12-25): it follows its note. If the note goes, it keeps its time
+    in the bar; a marker on a bar's start stays with the bar.
 
 Checked too, without a finding: every value of the browser's sound messages comes back in
 its own place (`every_value_comes_back_in_its_own_place`), and a share link carries the

@@ -107,29 +107,33 @@ impl Song {
                 .saturating_add(beat_size(&beat.0))
                 .saturating_add(beat.0.text.len());
         }
-        self.edit_measure_at(at, |measure| {
-            let (voice, created_voice) = voice_in_or_create(measure, at)?;
-            let index = at.beat.get();
-            if index > voice.beats.len() {
-                return Err(ModelError::Invalid(format!(
-                    "{at}: paste beyond end of voice"
-                )));
-            }
-            voice.beats.splice(
-                index..index,
-                beats.iter().cloned().map(|mut beat| {
-                    beat.detach();
-                    beat.0
-                }),
-            );
-            Ok(Change {
-                kind: ChangeKind::BeatInserted {
-                    at,
-                    created_voice,
-                    count: beats.len(),
-                    retained,
-                },
-            })
+        self.keep_sync_points(|song| {
+            let change = song.edit_measure_at(at, |measure| {
+                let (voice, created_voice) = voice_in_or_create(measure, at)?;
+                let index = at.beat.get();
+                if index > voice.beats.len() {
+                    return Err(ModelError::Invalid(format!(
+                        "{at}: paste beyond end of voice"
+                    )));
+                }
+                voice.beats.splice(
+                    index..index,
+                    beats.iter().cloned().map(|mut beat| {
+                        beat.detach();
+                        beat.0
+                    }),
+                );
+                Ok(Change {
+                    kind: ChangeKind::BeatInserted {
+                        at,
+                        created_voice,
+                        count: beats.len(),
+                        retained,
+                    },
+                })
+            })?;
+            super::beat_anchors::inserted(song, at, beats.len());
+            Ok(change)
         })
     }
 }

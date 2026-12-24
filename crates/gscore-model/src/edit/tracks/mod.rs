@@ -11,7 +11,7 @@
 
 use gscore_gp::{MidiChannel, Song as GpSong};
 
-use super::anchors::Anchors;
+use super::beat_anchors::first_track_changed;
 use super::{Change, ChangeKind, track_mut};
 use crate::error::ModelError;
 use crate::instrument::InstrumentSymbol;
@@ -53,13 +53,25 @@ impl Song {
     /// append. The new track copies the tuning and instrument of its neighbour and gets its
     /// own MIDI channel. Its measures are filled with rests.
     pub fn insert_track(&mut self, at: TrackIndex) -> Result<Change, ModelError> {
-        Anchors::keep_beats(self, |song| insert(song, at))
+        self.keep_sync_points(|song| {
+            let change = insert(song, at)?;
+            if at.get() == 0 {
+                first_track_changed(song);
+            }
+            Ok(change)
+        })
     }
 
     /// Removes the track at `at`; the song's tempo changes stay, also those on its beats.
     /// The last remaining track cannot be removed.
     pub fn delete_track(&mut self, at: TrackIndex) -> Result<Change, ModelError> {
-        Anchors::keep_beats(self, |song| delete(song, at))
+        self.keep_sync_points(|song| {
+            let change = delete(song, at)?;
+            if at.get() == 0 {
+                first_track_changed(song);
+            }
+            Ok(change)
+        })
     }
 
     /// Copies the track at `at` (notes, tuning, color and sound) and inserts the copy
@@ -70,7 +82,13 @@ impl Song {
 
     /// Moves the track at `from` to index `to` in the resulting order.
     pub fn move_track(&mut self, from: TrackIndex, to: TrackIndex) -> Result<Change, ModelError> {
-        Anchors::keep_beats(self, |song| move_to(song, from, to))
+        self.keep_sync_points(|song| {
+            let change = move_to(song, from, to)?;
+            if from.get() == 0 || to.get() == 0 {
+                first_track_changed(song);
+            }
+            Ok(change)
+        })
     }
 
     /// Renames the track at `at`.

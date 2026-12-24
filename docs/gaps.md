@@ -126,9 +126,8 @@ open-string tunings. Separate guitar presets are unavailable.
   automatic sync after linking tells); and disabling the audio dims the waveform and leaves
   it visible instead of hiding it. Inserting and deleting bars leaves the markers at their
   times (M31); deleting the song's last bar takes its marker along, so with few markers the
-  bars since the one before follow the tempo again. A marker inside a bar is kept as
-  a beat number of the first track: inserting or deleting a beat before it in that bar
-  leaves the number, so the marker names another note. The Audio and Video rows sit between the song's tracks
+  bars since the one before follow the tempo again. A marker inside a bar follows
+  its note on the first track; if the note goes, the marker keeps its time in the bar. The Audio and Video rows sit between the song's tracks
   and Master and are the playback controls: mute, solo (only that source; the score is
   silent), volume and a mixer strip. The Master row is the score's own source: its mute
   silences its notes (each track keeps its own mute and solo) and its solo silences both

@@ -2032,6 +2032,8 @@ impl Command {
     /// copy first, so an error leaves the song unchanged.
     pub fn apply(&self, song: &mut Song) -> Result<Change, ModelError> {
         match self {
+            // One step for the sync points too: a paste deletes notes and writes them again.
+            Command::Batch { commands } => song.keep_sync_points(|song| batch(commands, song)),
             Command::SetFret { at, string, fret } => song.set_note(*at, *string, *fret),
             // The notes tied to it go too: they only held it.
             Command::ClearNote { at, string } => song.clear_note_and_ties(*at, *string),
@@ -2285,22 +2287,6 @@ impl Command {
                 crate::palm_mutes::set_palm_mutes(song, *range, filter, *on)
             }
             Command::SetBeatEffect { at, effect } => song.set_beat_effect(*at, effect.clone()),
-            Command::Batch { commands } => {
-                let mut changes = Vec::with_capacity(commands.len());
-                for command in commands {
-                    match command.apply(song) {
-                        Ok(change) => changes.push(change),
-                        Err(error) => {
-                            // Undo the parts already applied, newest first.
-                            for change in changes.iter().rev() {
-                                let _ = song.revert(change);
-                            }
-                            return Err(error);
-                        }
-                    }
-                }
-                Ok(Change::batch(changes))
-            }
             Command::Undo | Command::Redo => Err(ModelError::Invalid(
                 "undo and redo are handled by the editor".to_owned(),
             )),
@@ -2317,6 +2303,24 @@ fn note_target(song: &Song, at: BeatPosition, string: StringNumber) -> Option<Be
     }
     // Grace notes are ornaments, not notes to edit on their own.
     song.beat(at).filter(|beat| !beat.is_grace())
+}
+
+/// Applies `commands` in order as one change; if one fails, none is.
+fn batch(commands: &[Command], song: &mut Song) -> Result<Change, ModelError> {
+    let mut changes = Vec::with_capacity(commands.len());
+    for command in commands {
+        match command.apply(song) {
+            Ok(change) => changes.push(change),
+            Err(error) => {
+                // Undo the parts already applied, newest first.
+                for change in changes.iter().rev() {
+                    let _ = song.revert(change);
+                }
+                return Err(error);
+            }
+        }
+    }
+    Ok(Change::batch(changes))
 }
 
 /// One entry of what changed a song, as the recovery journal records it: a command, and

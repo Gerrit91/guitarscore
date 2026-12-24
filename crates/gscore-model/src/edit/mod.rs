@@ -11,6 +11,7 @@
 //! `gscore-edit` only has to keep it in its undo history.
 
 mod anchors;
+mod beat_anchors;
 mod beat_flags;
 mod beats;
 mod chord;
@@ -786,12 +787,20 @@ impl Song {
         at: BeatPosition,
         length: NoteValue,
     ) -> Result<Change, ModelError> {
-        beats::insert(self, at, length)
+        self.keep_sync_points(|song| {
+            let change = beats::insert(song, at, length)?;
+            beat_anchors::inserted(song, at, 1);
+            Ok(change)
+        })
     }
 
     /// Removes the beat at `at.beat`.
     pub fn delete_beat(&mut self, at: BeatPosition) -> Result<Change, ModelError> {
-        beats::delete(self, at)
+        self.keep_sync_points(|song| {
+            let change = beats::delete(song, at)?;
+            beat_anchors::deleted(song, at);
+            Ok(change)
+        })
     }
 
     /// Inserts an empty measure (filled with rests) before `at` in every track, plus its

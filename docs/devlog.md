@@ -12472,4 +12472,13 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
   ignore.
 - Fixed in MIDI import: a held note beside a new one on its string, and two drum hits at once
   on one string.
-- Open: what a marker inside a bar follows when beats before it change (`docs/gaps.md`).
+
+## 2026-12-25 — Sync markers follow their notes; tests side by side (M31)
+
+- Decided: a marker inside a bar follows its note when beats are inserted, deleted or pasted
+  before it. Without its note it keeps its time in the bar; one that would be out of order is
+  dropped. A marker on a bar's start stays with the bar
+  (`gscore-model/src/edit/beat_anchors.rs`, `Song::keep_sync_points`; a batch is one step).
+- `cargo xtask ci` runs six test suites at a time on 16 cores, each with a home folder of its
+  own; seven that measure time run alone after them. With seven at a time the suites took
+  74 s instead of 236 s, with the same tests. `cargo xtask test` runs only the tests.

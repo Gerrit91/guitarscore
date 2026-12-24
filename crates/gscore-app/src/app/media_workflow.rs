@@ -353,6 +353,94 @@ fn deleting_a_bar_with_a_marker_leaves_the_bars_before_it_in_place() {
 
 /// The only marker loses its place and editing goes on: that is said once, however often
 /// the bars change and the marker fits for a moment. After a new sync it is said again.
+/// A marker on a note inside a bar goes along with it when a beat is put in before it, and
+/// stays at its time when the bar is pasted over; undo brings it back.
+#[test]
+fn a_marker_inside_a_bar_follows_its_note() {
+    use gscore_edit::Selection;
+
+    let mut desk = Desk::new("inside-a-bar");
+    let mut song = testing::song(&[testing::GUITAR_6], 3).unwrap();
+    let at = |bar, beat| BeatPosition {
+        track: TrackIndex::new(0),
+        staff: StaffIndex::new(0),
+        measure: MeasureIndex::new(bar),
+        voice: VoiceIndex::new(0),
+        beat: BeatIndex::new(beat),
+    };
+    let string = StringNumber::new(1).unwrap();
+    // Bar 1 in eighths, the others in quarters.
+    let (quarter, eighth) = (
+        gscore_model::NoteValue::new(4, 0, None).unwrap(),
+        gscore_model::NoteValue::new(8, 0, None).unwrap(),
+    );
+    for bar in 0..3 {
+        let (count, length) = if bar == 0 { (8, eighth) } else { (4, quarter) };
+        for beat in 0..count {
+            let _ = song.insert_beat(at(bar, beat), length).unwrap();
+            let fret = Fret::new(u8::try_from(beat).unwrap()).unwrap();
+            let _ = song.set_note(at(bar, beat), string, fret).unwrap();
+        }
+        while song.beat(at(bar, count)).is_some() {
+            let _ = song.delete_beat(at(bar, count)).unwrap();
+        }
+    }
+    let recording = desk.dir.join("take.wav");
+    record(&song, &recording);
+    let mine = MediaPoint {
+        beat: 2,
+        ..by_hand(1, 3_010_000)
+    };
+    let placed = vec![by_hand(0, 0), by_hand(1, 2_000_000), mine];
+    desk.open("song.gp", &song, &recording, placed.clone());
+    desk.settle();
+    let beat_of = |desk: &Desk| {
+        let points = desk.media(0).points;
+        let point = points
+            .iter()
+            .find(|point| point.media_micros == mine.media_micros);
+        point.map(|point| (point.measure, point.beat))
+    };
+
+    let editor = desk.app.tabs[0].document.editor_mut();
+    let insert = Command::InsertBeat {
+        at: at(1, 1),
+        duration: eighth,
+    };
+    let _ = editor.execute_command(insert).unwrap();
+    assert_eq!(beat_of(&desk), Some((1, 3)));
+    let editor = desk.app.tabs[0].document.editor_mut();
+    assert_eq!(
+        editor
+            .song()
+            .beat(at(1, 3))
+            .unwrap()
+            .notes()
+            .next()
+            .unwrap()
+            .fret(),
+        Fret::new(2)
+    );
+    let _ = editor.undo().unwrap();
+    assert_eq!(desk.media(0).points, placed);
+
+    // Bar 1's eighths over bar 2: the note of the marker is gone, its time is the fifth's.
+    let bars = |bar| Selection::Measures {
+        anchor: MeasureIndex::new(bar),
+        focus: MeasureIndex::new(bar),
+        track: Some(TrackIndex::new(0)),
+    };
+    let editor = desk.app.tabs[0].document.editor_mut();
+    editor.set_selection(Some(bars(0)));
+    editor.copy_selection().unwrap();
+    editor.set_selection(Some(bars(1)));
+    let _ = editor.paste_clipboard().unwrap();
+    assert!(editor.song().beat(at(1, 7)).is_some(), "pasted");
+    assert_eq!(beat_of(&desk), Some((1, 4)));
+    let _ = desk.app.tabs[0].document.editor_mut().undo().unwrap();
+    assert_eq!(desk.media(0).points, placed);
+}
+
 #[test]
 fn a_sync_that_no_longer_fits_is_said_once_while_editing_goes_on() {
     let mut desk = Desk::new("said-once");
