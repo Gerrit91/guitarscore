@@ -12315,4 +12315,5 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
   now goes through every format in five signatures.
 - Merging a track added on one side with a score view changed on the other is no conflict
   any more.
+- Undoing a change to a track's sounds leaves nothing behind in a song from an older format.
 - Open: a `.gp` saved from a GP3-5 song before today still holds the quiet values.

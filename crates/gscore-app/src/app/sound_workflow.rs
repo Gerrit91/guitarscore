@@ -99,6 +99,19 @@ fn set_reverb(app: &mut GuitarScoreApp) {
     app.apply_command(Command::SetTrackReverb { track, reverb: 100 }, false);
 }
 
+/// Each score view's name, with the names and staves of its tracks.
+fn views(app: &GuitarScoreApp) -> Vec<(String, Vec<(String, &'static str)>)> {
+    let song = app.document().unwrap().song();
+    let track = |entry: &gscore_model::ViewTrack| {
+        let name = song.track(entry.track).unwrap().name().to_owned();
+        (name, entry.staves.id())
+    };
+    let views = song.score_views().into_iter();
+    views
+        .map(|view| (view.name, view.tracks.iter().map(track).collect()))
+        .collect()
+}
+
 /// What File › Export writes for the song shown.
 fn exported(app: &mut GuitarScoreApp, ctx: &egui::Context, dir: &Path) -> Vec<u8> {
     let path = dir.join("export.wav");
@@ -355,18 +368,6 @@ fn a_score_view_follows_its_tracks_through_saves_and_merges() {
     command(&mut app, "rename_track track=2 name=Lead");
     command(&mut app, "set_score_view view=1 name=Solo tracks=2:tab");
     save(&mut app, &ctx, &base);
-    // The view's name and the names and staves of its tracks.
-    let views = |app: &GuitarScoreApp| -> Vec<(String, Vec<(String, &'static str)>)> {
-        let song = app.document().unwrap().song();
-        let track = |entry: &gscore_model::ViewTrack| {
-            let name = song.track(entry.track).unwrap().name().to_owned();
-            (name, entry.staves.id())
-        };
-        let views = song.score_views().into_iter();
-        views
-            .map(|view| (view.name, view.tracks.iter().map(track).collect()))
-            .collect()
-    };
     let lead = |name: &str, staves| (name.to_owned(), vec![("Lead".to_owned(), staves)]);
 
     // One adds a track above; the other changes the view.
@@ -411,5 +412,77 @@ fn a_score_view_follows_its_tracks_through_saves_and_merges() {
         let mut opened = self::app(&ctx, &dir.0);
         open(&mut opened, &ctx, &output);
         assert_eq!(views(&opened), [expected]);
+    }
+}
+
+#[test]
+fn a_share_link_carries_the_sound_the_views_and_the_video() {
+    use super::media::{MediaState, VideoLink};
+    use super::share_dialog::{ShareBuild, ShareDialog, link_payload};
+
+    let ctx = egui::Context::default();
+    let dir = TempDir::new("shared");
+    let path = dir.0.join("song.gp");
+    copy_song(&path);
+    let mut sender = app(&ctx, &dir.0);
+    open(&mut sender, &ctx, &path);
+    set_amp(&mut sender);
+    set_reverb(&mut sender);
+    command(&mut sender, "rename_track track=1 name=Lead");
+    command(&mut sender, "insert_track track=1");
+    command(&mut sender, "rename_track track=1 name=Voice");
+    command(&mut sender, "set_score_view view=1 name=Solo tracks=2:tab");
+    let videos = vec![VideoLink {
+        video: "aB3_dE5-gH7".to_owned(),
+        title: String::new(),
+        offset_micros: 1_500_000,
+    }];
+    let state = MediaState {
+        videos: videos.clone(),
+        ..MediaState::default()
+    };
+    let state = Some(state.to_json());
+    sender.apply_command(Command::SetSongMedia { state }, false);
+    let heard = exported(&mut sender, &ctx, &dir.0);
+    let solo = [("Solo".to_owned(), vec![("Lead".to_owned(), "tab")])];
+    assert_eq!(views(&sender), solo);
+
+    // The whole song, then without the empty track above the one the view shows.
+    for keep_voice in [true, false] {
+        sender.share_link_active(&ctx);
+        settle(&mut sender, &ctx);
+        if let Some(ShareDialog::Make(make)) = &mut sender.share_dialog {
+            make.options.tracks = vec![keep_voice, true];
+        }
+        sender.share_options_changed(&ctx);
+        settle(&mut sender, &ctx);
+        let Some(ShareDialog::Make(make)) = &sender.share_dialog else {
+            panic!("the link's window");
+        };
+        let ShareBuild::Ready { url, .. } = &make.build else {
+            panic!("no link: {:?}", make.build);
+        };
+        let payload = link_payload(url).unwrap();
+
+        let mut receiver = app(&ctx, &dir.0);
+        let imported = gscore_io::import_shared_bytes(&payload).unwrap();
+        receiver.open_shared("Shared.gp".into(), imported, &ctx);
+        settle(&mut receiver, &ctx);
+        let saved = dir.0.join(format!("shared-{keep_voice}.gp"));
+        // As it opens, then saved and opened again.
+        for step in ["opened", "saved"] {
+            let context = format!("{step}, with the empty track: {keep_voice}");
+            let song = receiver.document().unwrap().song();
+            assert_eq!(song.track_count(), if keep_voice { 2 } else { 1 });
+            let media = MediaState::of_song(song).unwrap();
+            assert_eq!(media.videos, videos, "{context}");
+            assert_eq!(views(&receiver), solo, "{context}");
+            assert!(exported(&mut receiver, &ctx, &dir.0) == heard, "{context}");
+            if step == "opened" {
+                save(&mut receiver, &ctx, &saved);
+                receiver = app(&ctx, &dir.0);
+                open(&mut receiver, &ctx, &saved);
+            }
+        }
     }
 }

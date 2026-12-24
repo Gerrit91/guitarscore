@@ -25,38 +25,22 @@ fn switches(track: &gscore_gp::Track) -> Switches {
         .collect()
 }
 
-/// The model's sounds of `track`, materialising sound 0 when the song has no stored list.
-fn entries(track: &gscore_gp::Track) -> Vec<SoundEntry> {
-    if track.sound_entries.is_empty() {
-        return vec![SoundEntry {
-            name: track.name.clone(),
-            path: String::new(),
-            role: None,
-            program: SoundEntry::midi_program(track.midi_program_gpif),
-        }];
-    }
-    track
-        .sound_entries
-        .iter()
-        .map(|entry| SoundEntry {
-            name: entry.name.clone(),
-            path: entry.path.clone(),
-            role: entry.role.clone(),
-            program: SoundEntry::midi_program(entry.program),
-        })
-        .collect()
-}
-
 /// Makes sure `track` stores its sound 0, so an index names the same sound before and
 /// after an edit.
 fn materialise(track: &mut gscore_gp::Track) {
     if track.sound_entries.is_empty() {
-        track.sound_entries = entries(track).iter().map(to_gp_entry).collect();
+        track.sound_entries.push(gscore_gp::SoundEntry {
+            name: track.name.clone(),
+            program: track
+                .midi_program_gpif
+                .filter(|program| (0..=127).contains(program)),
+            ..Default::default()
+        });
     }
 }
 
 /// The `gscore-gp` form of a model sound entry.
-pub(crate) fn to_gp_entry(entry: &SoundEntry) -> gscore_gp::SoundEntry {
+fn to_gp_entry(entry: &SoundEntry) -> gscore_gp::SoundEntry {
     gscore_gp::SoundEntry {
         name: entry.name.clone(),
         path: entry.path.clone(),
@@ -138,7 +122,7 @@ impl Song {
     ) -> Result<Change, ModelError> {
         self.edit_tracks(|inner| {
             let track = track_mut(inner, at)?;
-            let previous_entries = entries(track);
+            let previous_entries = track.sound_entries.clone();
             let previous_switches = switches(track);
             let previous_program = track.midi_program_gpif;
             materialise(track);

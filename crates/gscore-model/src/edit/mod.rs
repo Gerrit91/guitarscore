@@ -211,7 +211,8 @@ enum ChangeKind {
     /// changed; both are kept as they were before the edit.
     SoundAutomation {
         at: TrackIndex,
-        previous_entries: Vec<crate::sound::SoundEntry>,
+        /// As the track stored them: none for a song that names no sounds.
+        previous_entries: Vec<gscore_gp::SoundEntry>,
         previous_switches: Vec<(MeasureIndex, Vec<gscore_gp::SoundSwitch>)>,
         /// The track's GP7 program before (sound 0's).
         previous_program: Option<i32>,
@@ -947,10 +948,7 @@ impl Song {
                 previous_program,
             } => self.edit_tracks(|inner| {
                 let track = track_mut(inner, *at)?;
-                track.sound_entries = previous_entries
-                    .iter()
-                    .map(sound_automation::to_gp_entry)
-                    .collect();
+                track.sound_entries.clone_from(previous_entries);
                 track.midi_program_gpif = *previous_program;
                 // Every bar as it was, also one the edit gave its first switch.
                 for measure in &mut track.measures {

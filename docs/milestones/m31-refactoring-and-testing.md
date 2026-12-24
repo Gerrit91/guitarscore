@@ -340,6 +340,8 @@ drawn or rendered.
 | Switch to a second sound inside a bar, crash, save, open; merge with a bar inserted before it | app, edit, model, gp, session, audio | `app/sound_workflow.rs`: `a_sound_change_is_heard_the_same_after_saving_and_after_a_crash`, `a_sound_change_stays_at_its_music_when_the_other_side_inserted_a_bar`; over every test song `a_changed_bar_stays_one_bar_when_the_other_side_inserts_one_before_it` |
 | Set 3/4, 6/8, 7/8 or 12/8, export to every format, open | edit, model, session, io, gp | `every_test_song_exports_to_every_format_in_any_time_signature` |
 | Make a score view, add a track above on one side, change the view on the other, merge, save, open | app, edit, model, sound-state, session | `app/sound_workflow.rs`: `a_score_view_follows_its_tracks_through_saves_and_merges` |
+| Set a sound, a score view and a video, share a link (with and without a track), open it, save, open | app, edit, sound-state, io, audio | `app/sound_workflow.rs`: `a_share_link_carries_the_sound_the_views_and_the_video` |
+| Every kind of edit on every test song, undone and redone, alone and in a row | edit, model, session, play | `gscore-cli/tests/test_workflows.rs`: `undoing_everything_gives_back_the_opened_song_and_redoing_the_edited_one` |
 | Link a recording, sync, save, open | app, audio, play, edit, session | `a_sync_finds_the_bars_and_they_survive_saving_and_opening` |
 | Go on working while a sync or a decode runs | app, audio, play, edit | the other four in `app/media_workflow.rs` |
 
@@ -381,9 +383,13 @@ What they found, all fixed on 2026-12-24:
     leave out an empty one).
 14. **A track added on one side made a score view changed on the other a conflict**: views
     hold track numbers. They are compared by the merged song's tracks now.
+15. **Undoing a change to a track's sounds left a sound behind** in a song that names none
+    (older formats): undo wrote back the first sound as shown, not as stored. It keeps the
+    stored list now, and the conversion back is gone.
 
-The browser's sound messages were checked too, without a finding: every value comes back
-in its own place (`every_value_comes_back_in_its_own_place`).
+Checked too, without a finding: every value of the browser's sound messages comes back in
+its own place (`every_value_comes_back_in_its_own_place`), and a share link carries the
+sound, the score views and the video.
 
 Refactored where the faults were, with these tests in place:
 
@@ -393,9 +399,7 @@ Refactored where the faults were, with these tests in place:
   over to `wanted_recording`, `start_decoding`, `sync_summary` and `first_sync_message`.
 - `tasks.rs`: diffs and merges read their files through one `read_file`.
 
-Next candidates: a share link with sounds, views and a video, opened and saved; undoing a
-whole session back to the opened song; the mix changes within a GP3-5 song
-(docs/gaps.md).
+Next candidates: the mix changes within a GP3-5 song (docs/gaps.md).
 
 ## Done when
 

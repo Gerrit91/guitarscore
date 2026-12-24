@@ -403,3 +403,59 @@ fn every_test_song_exports_to_every_format_in_any_time_signature() {
         }
     }
 }
+
+/// Edits of what [`EDITS`] leaves out: sounds, lyrics, views, and deleting.
+const MORE_EDITS: &[&str] = &[
+    "set_lyric_line track=1 line=1 measure=1 text=la",
+    "add_track_sound track=1 name=Lead program=30",
+    "set_sound_switch track=1 measure=1 position=500 sound=2",
+    "rename_track_sound track=1 sound=1 name=Clean",
+    "move_track_sound track=1 sound=2 to=1",
+    "set_score_view view=1 name=Solo tracks=1:tab",
+    "set_track_volume track=1 volume=50",
+    "set_track_program track=1 program=30",
+    "delete_track_sound track=1 sound=1",
+    "duplicate_track track=1",
+    "delete_beat track=1 measure=1 beat=1",
+    "delete_measure measure=1",
+    "delete_track track=1",
+];
+
+#[test]
+fn undoing_everything_gives_back_the_opened_song_and_redoing_the_edited_one() {
+    // What is written to a file, played, and shown by the views, which no file has.
+    let state = |song: &Song| {
+        let (bytes, _) = gscore_session::export_bytes(song, FileFormat::Gp).unwrap();
+        let sequence = Sequence::new(song, None).unwrap();
+        (bytes, sequence, song.score_views())
+    };
+    for (name, _, song) in test_songs() {
+        let opened = state(&song);
+        // Each edit alone, then all in a row.
+        let mut together = TabEditor::new(song.clone(), TrackIndex::new(0));
+        let mut taken = 0;
+        for line in EDITS.iter().chain(MORE_EDITS) {
+            let command = gscore_edit::parse_line(line).unwrap().unwrap();
+            taken += usize::from(together.execute_command(command.clone()).is_ok());
+            let mut alone = TabEditor::new(song.clone(), TrackIndex::new(0));
+            if alone.execute_command(command).is_err() {
+                continue;
+            }
+            let edited = state(alone.song());
+            let _ = alone.undo().unwrap();
+            assert!(state(alone.song()) == opened, "{name}: undo {line}");
+            let _ = alone.redo().unwrap();
+            assert!(state(alone.song()) == edited, "{name}: redo {line}");
+        }
+        let edited = state(together.song());
+        for _ in 0..taken {
+            let _ = together.undo().unwrap();
+        }
+        assert!(!together.can_undo());
+        assert!(state(together.song()) == opened, "{name}: undo all");
+        for _ in 0..taken {
+            let _ = together.redo().unwrap();
+        }
+        assert!(state(together.song()) == edited, "{name}: redo all");
+    }
+}
