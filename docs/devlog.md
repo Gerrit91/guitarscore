@@ -12198,3 +12198,14 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
   the return and the dry track start on the same frame.
 - The channel numbers `audio-loop` printed for inputs from 3 on were wrong before this, not
   the delays.
+
+## 2026-12-24 — Recovery after an interrupted edit (M31.0 and M31.2)
+
+- Traced one fret edit through history, recovery, save and playback at `73768469`.
+  The M31 audit ranks the remaining checks and proposes sharing the backup write
+  after testing a failed overwrite and retry.
+- The session test compares pending redo and every undo against a live editor
+  after a snapshot, with and without a torn journal entry. The app test checks
+  the loss notice. No runtime changes.
+- `cargo test -p gscore-session -p gscore-app --test test_recovery` passed all 22 tests.
+  `cargo xtask ci` passed with localhost available to the automation tests.

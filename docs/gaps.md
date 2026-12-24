@@ -398,7 +398,8 @@ testing the built site in headless Chromium; what could only be judged by ear is
     pages and draw operations (a screenshot), and plays the tuner's A4 reference tone and
     checks its frequency before stopping it. Not tested: choosing a tone, the mixer, menus
     (egui draws them on the canvas, with no keyboard route the test could use reliably),
-    several tracks and drum parts.
+    several tracks and drum parts. M31.6 (2026-12-24) also needs a fresh page
+    to reopen a downloaded edit independently of the rescue copy.
 33. **Not looked at in the browser:** the Sound chain window, the string sound tabs, the
     mixer's bus windows, drag and drop of a file, keyboard shortcuts the browser takes for
     itself (Ctrl+S, Ctrl+O, Ctrl+N, F11), touch input and small screens. The tuner now plays

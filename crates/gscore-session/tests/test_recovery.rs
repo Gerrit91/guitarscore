@@ -81,9 +81,16 @@ fn only_session(root: &Path) -> FoundSession {
     found.into_iter().next().unwrap()
 }
 
-/// Both editors hold the same song now and after every undo.
+/// Compare pending redos before undoing all edits, including those just redone.
 fn assert_same_history(mut expected: TabEditor, mut recovered: TabEditor) {
     assert!(differences(expected.song(), recovered.song()).is_empty());
+    assert_eq!(expected.undo_depth(), recovered.undo_depth());
+    assert_eq!(expected.redo_depth(), recovered.redo_depth());
+    for _ in 0..expected.redo_depth() {
+        expected.redo().unwrap();
+        recovered.redo().unwrap();
+        assert!(differences(expected.song(), recovered.song()).is_empty());
+    }
     while expected.can_undo() {
         expected.undo().unwrap();
         recovered.undo().unwrap();
@@ -198,6 +205,46 @@ fn a_journal_being_created_is_left_alone() {
     assert!(find_sessions(&root).is_empty());
     assert!(!no_lock_yet.exists(), "an old half-made folder is removed");
     assert!(not_locked_yet.exists());
+}
+
+#[test]
+fn recovery_preserves_a_pending_redo_after_the_snapshot() {
+    for interrupted in [false, true] {
+        let root = temp_dir(if interrupted { "redo-tail" } else { "redo" });
+        let source = root.join("original.gp");
+        let bytes = base_bytes();
+        std::fs::write(&source, &bytes).unwrap();
+        let mut journal = Journal::start(&root, Some(&source), &bytes).unwrap();
+        let mut editor = TabEditor::new(base_song(), TrackIndex::new(0));
+        edit(&mut editor, &mut journal, 1);
+        journal.snapshot(editor.song());
+        for i in 1..=2 {
+            editor
+                .replay(nth_edit(i, editor.song().measure_count()))
+                .unwrap();
+            journal.record(&editor.take_applied(), editor.song());
+        }
+        editor.undo().unwrap();
+        journal.record(&editor.take_applied(), editor.song());
+        assert_eq!(editor.redo_depth(), 1);
+        let dir = journal.dir().to_path_buf();
+        drop(journal); // Join the writer before simulating a torn final record.
+        assert!(dir.join("snapshot.gp").is_file());
+        if interrupted {
+            std::fs::OpenOptions::new()
+                .append(true)
+                .open(dir.join("journal"))
+                .unwrap()
+                .write_all(b"0123456789abcdef set_fret meas")
+                .unwrap();
+        }
+        let recovered = recover(&only_session(&root)).unwrap();
+        assert_eq!(recovered.lost, usize::from(interrupted));
+        assert!(!recovered.from_snapshot);
+        assert_same_history(editor, recovered.editor);
+        assert_eq!(std::fs::read(source).unwrap(), bytes);
+        std::fs::remove_dir_all(root).unwrap();
+    }
 }
 
 #[test]

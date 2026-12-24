@@ -1,6 +1,7 @@
 # M31: Refactoring and broader testing
 
-**Status:** planned, 0 % (2026-12-23).
+**Status:** in progress (2026-12-24). Audit recorded below. Refactoring shortlist
+awaits maintainer review.
 
 ## What is missing
 
@@ -30,20 +31,75 @@ the milestone index from the handoffs. Paths starting with `gscore-` are under
 
 | ID | Work | Owner | State | Evidence or next step |
 |---|---|---|---|---|
-| M31.0 | Audit and prioritise | — | Open | Start with recovery and save |
+| M31.0 | Audit and prioritise | Codex | Audited | Review the backup proposal below |
 | M31.1 | Rejected commands and history | — | Planned | Check existing generators |
-| M31.2 | Interrupted recovery | — | Planned | Compare replay with a live editor |
-| M31.3 | Save failure and retry | — | Planned | Find a deterministic failure |
+| M31.2 | Interrupted recovery | Codex | Tested | Both recovery suites passed, including pending redo and the loss notice |
+| M31.3 | Save failure and retry | — | Planned | Block the desktop backup path with a directory |
 | M31.4 | Desktop editing | — | Planned | Trace an edit through the UI |
 | M31.5 | Playback | — | Planned | Check M18 coverage first |
 | M31.6 | Browser mixer and reopen | — | Planned | Check the worklet probe |
-| M31.7 | Refactoring | — | Planned | Select candidates in M31.0 |
+| M31.7 | Refactoring | — | Proposed | Share the backup write after M31.3 |
 | M31.8 | Performance | — | Planned | Record release baseline |
 
 For each handoff, give the ID, base revision, files changed, test names, commands
 and results, remaining risk and next action. Include a seed or fixture for any
 failure. Distinguish a failing baseline from a regression. The focused commands
 below are for iteration. Follow AGENTS.md §6 before committing.
+
+## Audit findings (2026-12-24, base `73768469`)
+
+### Following a fret edit
+
+1. In `gscore-app/src/app/editing.rs`, `handle_keys` dispatches through
+   `perform_action`. In `gscore-edit/src/tab_editor.rs`, `TabEditor::perform`
+   sends a digit to `enter_digit`. For one digit, `execute` hands `SetFret` to
+   `Editor::execute_with_merge` in `editor.rs`. It applies the command before
+   clearing redo. The editor owns song history. The tab records the command,
+   revision and cursor history. See `undo_and_redo_restore_song_and_cursor`.
+2. In `gscore-app/src/document.rs`, `record_changes` drains `take_applied`
+   into `Journal::record`. In `gscore-session/src/recovery/restore.rs`,
+   `recover` prefers complete base replay to preserve history. `replay` feeds
+   entries to `TabEditor::replay`. Snapshot fallback can only undo later edits.
+   See `a_damaged_journal_end_and_a_lost_base_are_survived`.
+3. Desktop `Tasks::save` calls `save_with_backup` in `gscore-session/src/save.rs`.
+   It prepares bytes, applies the backup rule, writes atomically and compares
+   the bytes read back. See `ctrl_s_saves_a_gp_file_in_place_with_a_backup`.
+4. On a fresh start in `gscore-app/src/playback.rs`, `play_pause` uses
+   `build_sequence` (`Sequence::with_click`, engine selection and routing).
+   `load_sequences` loads each output and `play_rate_limited` requests play.
+   The audition test `an_entered_fret_is_heard_and_undo_is_not` checks the
+   immediate preview. M31.4 needs to observe the selected playback too.
+
+### Priorities and evidence
+
+These are coverage gaps. The audit found no confirmed crash or lost edit.
+
+| Priority | Evidence and smallest remaining check |
+|---|---|
+| Saved work · M31.2 | `assert_same_history` previously stopped at undo. In the two `tests/test_recovery.rs` suites, `recovery_preserves_a_pending_redo_after_the_snapshot` compares clean and torn journals against a live editor and checks source bytes. `restore_reports_an_incomplete_record_after_the_last_edit` checks the desktop notice. |
+| Saved work · M31.3 | `a_failed_save_leaves_no_files_and_the_original_untouched` uses a missing parent. Use a foreign GP7 copy and a directory at its .bak path with `OtherProgram`. Retry after removing the directory. Pair the loss check in `a_gp5_export_reports_the_lyrics_of_other_tracks_it_cannot_keep` with a preserved note on the affected track. |
+| Saved work · M31.6 | `edit_leaves_a_rescue_copy` and `the_next_visit_restores_the_copy` cover recovery. Reopen an actual download in a clean browser context and check one changed fret. |
+| History · M31.1 | `random_command_sequences_keep_invariants_and_undo_completely` runs commands before the undo sweep. Inject a guaranteed rejection between undo and redo for two edits, then extend the seeded cases with meter changes. |
+| Musical result · M31.4 | Combine `keys_move_the_cursor_enter_frets_and_undo` and `a_selection_in_the_score_can_be_looped` on two tracks. Check the untouched track and neighbouring beat, then the requested range and pitch. |
+| Musical result · M31.5 | `repeats_play_measures_again_in_time`, `play_pause_seek_and_the_end` and M18's `only_notes_still_held_are_struck_again` cover separate pieces. Check attack and release on pass two, with and without a paused seek. |
+| Musical result · M31.6 | `space_plays_the_song` detects sound. Use two non-overlapping intervals to isolate the muted track and check unmute. |
+| Maintenance · M31.8 | `bench_file` times reading separately from cached edit and layout, excluding painting. No hot path changed here. Measure before the first such change. |
+
+### M31.7 shortlist for review
+
+Propose one small change after M31.3. Both `back_up_once` and
+`back_up_other_program` repeat the atomic backup write and error mapping.
+Extract only that step. Keep the early return for an existing CLI backup
+before reading the original, and the desktop writer-mark check before
+replacing a backup. A mistake could overwrite the CLI's first copy or leave
+the desktop backup stale. Require the retry test, `first_overwrite_keeps_the_original_as_backup`
+and `the_app_backs_up_only_what_another_program_wrote`.
+
+Leave cursor and song history separate. Their responsibilities differ and
+the audit found no repeated rule to remove. Likewise, transport decides
+whether to resume after a seek, `Scheduler::restrike` handles timed events,
+and `start_held` and `strike_held` already share `held_at` for performance
+notes. Revisit only if M31.1, M31.4 or M31.5 exposes a discrepancy.
 
 ## M31.0 — Audit and prioritise
 
