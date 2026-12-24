@@ -17,6 +17,7 @@ use gscore_guitar::{
 use gscore_play::{Attack, Fade, Performance, PlayedNote, Sequence, StringKind, TrackEngine};
 
 use crate::chains::MAX_TONES;
+use crate::note_cursor::NoteCursor;
 use crate::synth::BLOCK;
 
 mod recorded;
@@ -65,12 +66,7 @@ pub(crate) struct Guitars {
     track_models: Vec<Option<StringModel>>,
     /// The sequence the slots were set up for (by address; the transport owns it).
     sequence: usize,
-    /// The next entry of the performance's `by_start` to start.
-    cursor: usize,
-    /// Whether the cursor must be found again (after a stop, pause, seek or load).
-    resync: bool,
-    /// Whether the notes held where playback resumes are struck again.
-    restrike: bool,
+    cursor: NoteCursor,
     /// Each slot's strings this block (mono), for the mixer.
     outputs: [[f32; BLOCK]; SLOTS],
     /// The recorded plucks, and the notes started early with one.
@@ -191,9 +187,7 @@ impl Guitars {
             ]
             .map(default_model),
             sequence: 0,
-            cursor: 0,
-            resync: true,
-            restrike: false,
+            cursor: NoteCursor::new(),
             outputs: [[0.0; BLOCK]; SLOTS],
             track_models: vec![None; MAX_TONES],
             recorded: recorded::Recorded::new(sample_rate),
@@ -290,8 +284,7 @@ impl Guitars {
             voice.silence();
         }
         self.playing.fill(None);
-        self.resync = true;
-        self.restrike = false;
+        self.cursor.silence();
         // Set the slots up again on the next block: a new sequence may live where a freed
         // one did.
         self.sequence = 0;
@@ -300,8 +293,7 @@ impl Guitars {
     /// Strikes the notes held at the position again with the next block (playback resumes
     /// after a pause).
     pub(crate) fn restrike(&mut self) {
-        self.resync = true;
-        self.restrike = true;
+        self.cursor.restrike();
     }
 
     /// Sets the slots up for `sequence` if it is not the one they are set up for: each
@@ -313,7 +305,7 @@ impl Guitars {
             return;
         }
         self.sequence = address;
-        self.resync = true;
+        self.cursor.swap();
         let mut slots = [None; SLOTS];
         let modelled = sequence
             .performance
@@ -631,7 +623,7 @@ impl Guitars {
 
     /// Strikes the notes held at `tick` again.
     fn strike_held(&mut self, performance: &Performance, tick: u64) {
-        for position in 0..self.cursor {
+        for position in 0..self.cursor.next() {
             let held = performance
                 .by_start
                 .get(position)
@@ -644,18 +636,12 @@ impl Guitars {
     }
 
     fn advance(&mut self, performance: &Performance, tick: u64) {
-        if self.resync {
-            self.cursor = performance.by_start.partition_point(|&index| {
-                performance
-                    .notes
-                    .get(index)
-                    .is_some_and(|note| note.start < tick)
-            });
-            self.recorded.resync(self.cursor);
-            self.resync = false;
-            if std::mem::take(&mut self.restrike) {
-                self.strike_held(performance, tick);
-            }
+        let found = self.cursor.find(performance, tick);
+        if found.moved {
+            self.recorded.resync(self.cursor.next());
+        }
+        if found.restrike {
+            self.strike_held(performance, tick);
         }
         // Notes that are over end first, so the next note on their string follows.
         for (voice, slot) in self.voices.iter_mut().zip(self.playing.iter_mut()) {
@@ -670,17 +656,7 @@ impl Guitars {
                 *slot = None;
             }
         }
-        while let Some(note) = performance
-            .by_start
-            .get(self.cursor)
-            .and_then(|&index| performance.notes.get(index))
-            .copied()
-        {
-            if note.start > tick {
-                break;
-            }
-            let position = self.cursor;
-            self.cursor = self.cursor.saturating_add(1);
+        while let Some((position, note)) = self.cursor.due(performance, tick) {
             // Its recorded pluck already started, ahead of it.
             if self.recorded.started_early(position) {
                 continue;
@@ -690,7 +666,7 @@ impl Guitars {
         // Recorded plucks start before their notes (the pick loading the string): the
         // notes due within the look-ahead start theirs now.
         let until = recorded::ahead_of(performance, tick);
-        let mut ahead = self.recorded.ahead.max(self.cursor);
+        let mut ahead = self.recorded.ahead.max(self.cursor.next());
         while let Some(note) = performance
             .by_start
             .get(ahead)
@@ -705,7 +681,7 @@ impl Guitars {
             let string = self.voice_index(&note);
             let earlier_on_string = performance
                 .by_start
-                .get(self.cursor..ahead)
+                .get(self.cursor.next()..ahead)
                 .unwrap_or_default()
                 .iter()
                 .filter_map(|&index| performance.notes.get(index))

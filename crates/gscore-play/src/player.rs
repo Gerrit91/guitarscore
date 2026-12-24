@@ -118,11 +118,14 @@ pub struct Scheduler {
     sequence: Arc<Sequence>,
     /// Index of the next event to send.
     next: usize,
-    /// Where playback (re)started, in ticks, and that tick's time in microseconds.
-    anchor_tick: u64,
+    /// Where playback (re)started, in microseconds of the piece (its tempo map, holds
+    /// included), and when that was on the backend's clock.
+    anchor_piece: u64,
     anchor_micros: u64,
     tempo_scale: f32,
+    /// Where it is: in ticks, and in microseconds of the piece (which go on in a hold).
     position: u64,
+    piece: u64,
 }
 
 impl Scheduler {
@@ -131,10 +134,11 @@ impl Scheduler {
         Scheduler {
             sequence,
             next: 0,
-            anchor_tick: 0,
+            anchor_piece: 0,
             anchor_micros: 0,
             tempo_scale: 1.0,
             position: 0,
+            piece: 0,
         }
     }
 
@@ -171,7 +175,9 @@ impl Scheduler {
     pub fn jump(&mut self, tick: u64, elapsed_micros: u64) {
         let tick = tick.min(self.sequence.end);
         self.next = self.sequence.events.partition_point(|e| e.tick < tick);
-        self.anchor(tick, elapsed_micros);
+        self.position = tick;
+        self.piece = self.sequence.tempo.micros_at(tick);
+        self.resume(elapsed_micros);
     }
 
     /// The setup (program, volume, pan) in force here, which must reach the synth before
@@ -180,15 +186,26 @@ impl Scheduler {
         self.sequence.setup_at(self.position)
     }
 
-    /// Swaps in `sequence` where this one is, keeping the position, clock and tempo scale:
-    /// for a rebuilt sequence whose events differ only in their values (a mixer change), so
-    /// nothing is sent twice or skipped. If the number of events differs, the next event is
-    /// looked up by tick instead. Returns the sequence it replaced.
-    pub fn replace(&mut self, sequence: Arc<Sequence>) -> Arc<Sequence> {
-        if sequence.events.len() != self.sequence.events.len() {
-            self.next = sequence.events.partition_point(|e| e.tick < self.position);
+    /// Swaps in `sequence` where this one is, keeping the position and tempo scale: for a
+    /// rebuilt sequence (a mixer change, the metronome, a recording's sync points), so
+    /// nothing is sent twice or skipped. Returns the sequence it replaced.
+    pub fn replace(&mut self, sequence: Arc<Sequence>, elapsed_micros: u64) -> Arc<Sequence> {
+        // The events at the position itself were sent, unless playback was just moved here.
+        let sent = self.next.checked_sub(1).and_then(|last| {
+            let last = self.sequence.events.get(last)?;
+            Some(last.tick >= self.position)
+        });
+        let position = self.position;
+        self.next = sequence.events.partition_point(|event| {
+            event.tick < position || (event.tick == position && sent == Some(true))
+        });
+        let old = std::mem::replace(&mut self.sequence, sequence);
+        if old.tempo != self.sequence.tempo {
+            // The same place comes at another time.
+            self.piece = self.sequence.tempo.micros_at(position);
+            self.resume(elapsed_micros);
         }
-        std::mem::replace(&mut self.sequence, sequence)
+        old
     }
 
     /// How much faster (above 1) or slower than written it plays.
@@ -209,14 +226,15 @@ impl Scheduler {
         } else {
             1.0
         };
-        self.anchor(self.position, elapsed_micros);
+        self.resume(elapsed_micros);
         self.tempo_scale = scale;
     }
 
-    /// Restarts the clock at the current position (after a pause), `elapsed_micros` being
-    /// the backend's clock now.
+    /// Restarts the clock where the piece is (after a pause), `elapsed_micros` being the
+    /// backend's clock now.
     pub fn resume(&mut self, elapsed_micros: u64) {
-        self.anchor(self.position, elapsed_micros);
+        self.anchor_piece = self.piece;
+        self.anchor_micros = elapsed_micros;
     }
 
     /// Hands `send` the events that make the notes held at the position sound again after a
@@ -276,20 +294,18 @@ impl Scheduler {
     pub fn piece_micros(&self, elapsed_micros: u64) -> u64 {
         let played = elapsed_micros.saturating_sub(self.anchor_micros);
         let piece = (played as f64 * f64::from(self.tempo_scale)) as u64;
-        self.sequence
-            .tempo
-            .micros_at(self.anchor_tick)
-            .saturating_add(piece)
+        self.anchor_piece.saturating_add(piece)
     }
 
     /// The events due at `elapsed_micros` on the backend's clock, in order; the position
     /// moves there.
     pub fn advance(&mut self, elapsed_micros: u64) -> &[TimedEvent] {
         // Scaled time: at scale 2, one real microsecond is two microseconds of the piece.
+        self.piece = self.piece_micros(elapsed_micros);
         let tick = self
             .sequence
             .tempo
-            .tick_at(self.piece_micros(elapsed_micros))
+            .tick_at(self.piece)
             .min(self.sequence.end);
         self.position = self.position.max(tick);
         let first = self.next;
@@ -299,12 +315,6 @@ impl Scheduler {
             .map_or(0, |rest| rest.partition_point(|e| e.tick <= self.position));
         self.next = first.saturating_add(due);
         events.get(first..self.next).unwrap_or_default()
-    }
-
-    fn anchor(&mut self, tick: u64, elapsed_micros: u64) {
-        self.anchor_tick = tick;
-        self.anchor_micros = elapsed_micros;
-        self.position = tick;
     }
 }
 
@@ -394,7 +404,7 @@ mod tests {
                 *velocity = 30;
             }
         }
-        let old = scheduler.replace(Arc::new(rebuilt));
+        let old = scheduler.replace(Arc::new(rebuilt), 0);
         assert_eq!(old.events.len(), 4);
         assert_eq!(scheduler.position(), u64::from(PPQ) * 600 / 500);
         let next = scheduler.advance(1_000_000);
@@ -406,9 +416,45 @@ mod tests {
         // A sequence with other events: the next event is found by tick.
         let mut shorter = (*quarters()).clone();
         shorter.events.remove(0);
-        let _ = scheduler.replace(Arc::new(shorter));
+        let _ = scheduler.replace(Arc::new(shorter), 0);
         assert!(!scheduler.advance(1_600_000).is_empty(), "playback goes on");
         assert!(scheduler.finished() || scheduler.advance(2_000_000).is_empty());
+    }
+
+    #[test]
+    fn a_new_tempo_goes_on_where_playback_is() {
+        let quarter = u64::from(PPQ);
+        for bpm in [60, 240] {
+            let mut scheduler = Scheduler::new(quarters());
+            // Exactly on the third note, which is sent.
+            assert_eq!(scheduler.advance(1_000_000).len(), 3);
+            let mut changed = (*quarters()).clone();
+            changed.tempo = TempoMap::new(bpm);
+            let _ = scheduler.replace(Arc::new(changed), 1_000_000);
+            assert!(scheduler.advance(1_000_000).is_empty(), "sent before");
+            assert_eq!(scheduler.position(), 2 * quarter);
+            let one = 60_000_000 / u64::from(bpm);
+            assert!(scheduler.advance(1_000_000 + one / 2).is_empty());
+            assert_eq!(scheduler.position(), 2 * quarter + quarter / 2);
+            assert_eq!(scheduler.advance(1_000_000 + one).len(), 1);
+        }
+    }
+
+    #[test]
+    fn a_hold_goes_on_through_a_pause_and_a_new_speed() {
+        let quarter = u64::from(PPQ);
+        let mut held = (*quarters()).clone();
+        // A second's hold before the second note, which comes after 1.5 s.
+        held.tempo.pause(quarter, 1_000_000);
+        let mut scheduler = Scheduler::new(Arc::new(held));
+        assert_eq!(scheduler.advance(1_000_000).len(), 1);
+        scheduler.set_tempo_scale(0.5, 1_000_000);
+        // Half of the hold is left, and takes twice as long.
+        assert!(scheduler.advance(1_900_000).is_empty());
+        // Paused for eight seconds.
+        scheduler.resume(9_900_000);
+        assert!(scheduler.advance(9_990_000).is_empty());
+        assert_eq!(scheduler.advance(10_010_000).len(), 1);
     }
 
     #[test]

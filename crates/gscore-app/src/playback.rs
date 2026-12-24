@@ -1336,10 +1336,9 @@ impl Playback {
         if self.sequence.is_none() {
             return Ok(());
         }
-        let (primary, midi) = self.loading_sequences();
         if self.player.is_some() {
             self.transport_all(|player| player.stop())?;
-            self.load_sequences(primary, &midi)?;
+            self.load_song()?;
         }
         Ok(())
     }
@@ -1471,7 +1470,6 @@ impl Playback {
             return Ok(());
         }
         let sequence = self.build_sequence(song)?;
-        let (primary, midi) = self.loading_sequences();
         let Some(active) = &self.player else {
             // Nothing is connected: the next play builds the sequence again.
             self.sequence = None;
@@ -1482,7 +1480,7 @@ impl Playback {
         let state = active.player().state();
         let position = active.player().position();
         self.transport_all(|player| player.stop())?;
-        if let Err(error) = self.load_sequences(primary, &midi) {
+        if let Err(error) = self.load_song() {
             self.sequence = None;
             return Err(error);
         }
@@ -1562,8 +1560,7 @@ impl Playback {
             Some(sequence) => Arc::clone(sequence),
             None => {
                 let sequence = self.build_sequence(song)?;
-                let (primary, midi) = self.loading_sequences();
-                self.load_sequences(primary, &midi)?;
+                self.load_song()?;
                 self.sequence = Some(Arc::clone(&sequence));
                 sequence
             }
@@ -1574,8 +1571,6 @@ impl Playback {
         {
             self.transport_all(|player| player.seek(tick))?;
         }
-        let speed = self.speed;
-        self.transport_all(|player| player.set_tempo_scale(speed))?;
         self.play_rate_limited()
     }
 
@@ -1610,8 +1605,7 @@ impl Playback {
             return Ok(());
         }
         let sequence = self.build_sequence(song)?;
-        let (primary, midi) = self.loading_sequences();
-        self.load_sequences(primary, &midi)?;
+        self.load_song()?;
         self.sequence = Some(sequence);
         Ok(())
     }
@@ -1637,11 +1631,8 @@ impl Playback {
             passed: false,
         });
         self.sequence = Some(sequence);
-        let (primary, midi) = self.loading_sequences();
-        let speed = self.speed;
         self.transport_all(|player| player.stop())?;
-        self.load_sequences(primary, &midi)?;
-        self.transport_all(|player| player.set_tempo_scale(speed))?;
+        self.load_song()?;
         self.play_rate_limited()
     }
 
@@ -2050,6 +2041,15 @@ impl Playback {
             })
             .collect();
         (Some(primary), midi)
+    }
+
+    /// Loads the song's sequences (stopped at their start), to be played at the chosen
+    /// speed: a player takes every sequence at its written one.
+    fn load_song(&mut self) -> Result<(), String> {
+        let (primary, midi) = self.loading_sequences();
+        self.load_sequences(primary, &midi)?;
+        let speed = self.speed;
+        self.transport_all(|player| player.set_tempo_scale(speed))
     }
 
     /// Loads the sequences for the main output and the MIDI ports (stopped at their
@@ -2606,6 +2606,7 @@ pub(crate) fn with_lane_engines(
 struct TestPlayer {
     loaded: Option<Arc<Sequence>>,
     tick: u64,
+    speed: f32,
     loading: Arc<AtomicBool>,
     state: PlayState,
     loads: usize,
@@ -2619,6 +2620,7 @@ impl TestPlayer {
         TestPlayer {
             loaded: None,
             tick: 0,
+            speed: 1.0,
             loading,
             state: PlayState::Stopped,
             loads: 0,
@@ -2633,6 +2635,8 @@ impl Player for TestPlayer {
     fn load(&mut self, sequence: Arc<Sequence>) -> Result<(), gscore_play::PlayError> {
         self.loaded = Some(sequence);
         self.tick = 0;
+        // As the real players: a loaded sequence starts at its written speed.
+        self.speed = 1.0;
         self.loads = self.loads.saturating_add(1);
         self.state = PlayState::Stopped;
         Ok(())
@@ -2659,7 +2663,8 @@ impl Player for TestPlayer {
         Ok(())
     }
 
-    fn set_tempo_scale(&mut self, _scale: f32) -> Result<(), gscore_play::PlayError> {
+    fn set_tempo_scale(&mut self, scale: f32) -> Result<(), gscore_play::PlayError> {
+        self.speed = scale;
         Ok(())
     }
 
@@ -2847,6 +2852,37 @@ mod tests {
             engine(&mut playback),
             TrackEngine::Modelled(StringKind::Steel)
         );
+    }
+
+    #[test]
+    fn a_slowed_song_stays_slow_whatever_loads_it_again() {
+        let speed = |playback: &Playback| match &playback.player {
+            Some(Active::Test(player)) => player.speed,
+            _ => panic!("the test player"),
+        };
+        let mut playback = playback_with(TestPlayer::new(Arc::new(AtomicBool::new(false))));
+        let mut song = gscore_model::testing::song_with_notes(&[(
+            1,
+            &[gscore_model::testing::TestNote::new(3, 2)],
+        )])
+        .unwrap();
+        playback.set_speed(0.5).unwrap();
+        playback.play_pause(&song, None).unwrap();
+        assert_eq!(speed(&playback), 0.5);
+
+        // Muting a track rebuilds the song.
+        let _ = song.set_track_mute(TrackIndex::new(0), true).unwrap();
+        playback.mix_changed(&song).unwrap();
+        assert_eq!(playback.state(), PlayState::Playing);
+        assert_eq!(speed(&playback), 0.5, "after a mute");
+
+        // A loop that starts before the place that was counted in leaves the count-in.
+        playback.stop().unwrap();
+        playback.set_count_in(&song, true).unwrap();
+        playback.play_pause(&song, None).unwrap();
+        assert_eq!(speed(&playback), 0.5, "counted in");
+        playback.drop_lead().unwrap();
+        assert_eq!(speed(&playback), 0.5, "after the count-in");
     }
 
     #[test]

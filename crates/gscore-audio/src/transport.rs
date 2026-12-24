@@ -243,7 +243,7 @@ impl Transport {
                     // With other events (a track muted while paused) the channels may be
                     // set up differently: nothing is struck again then.
                     self.held &= sequence.events.len() == s.sequence().events.len();
-                    let old = s.replace(sequence);
+                    let old = s.replace(sequence, now);
                     out.follow(s.sequence());
                     return Some(old);
                 }

@@ -173,8 +173,6 @@ pub struct SynthEngine {
     limiter: Limiter,
     /// The end of a hardware loop this engine's output stream feeds (M32).
     loop_outputs: Vec<LoopOutput>,
-    /// The sequence the synthesizer's drum channels were set for (by address).
-    drums_for: usize,
     /// One block of samples per side, rendered before interleaving.
     left: [f32; BLOCK],
     right: [f32; BLOCK],
@@ -219,7 +217,6 @@ impl SynthEngine {
             mixer: Mixer::new(sample_rate),
             limiter: Limiter::new(sample_rate),
             loop_outputs: Vec::new(),
-            drums_for: 0,
             left: [0.0; BLOCK],
             right: [0.0; BLOCK],
         })
@@ -778,14 +775,6 @@ impl SynthEngine {
             self.guitars.follow(sequence);
             self.instruments.follow(sequence);
             self.mixer.follow(sequence);
-            // Each drum track plays on a channel of its own: those channels play drums.
-            let address = Arc::as_ptr(sequence) as usize;
-            if address != self.drums_for {
-                self.drums_for = address;
-                for (channel, drums) in sequence.drum_channels().into_iter().enumerate() {
-                    self.synth.set_percussion_channel(channel, drums);
-                }
-            }
         }
         let sequence = self.transport.sequence().cloned();
         let engine_notes = sequence.as_ref().map_or(&[][..], |sequence| {
@@ -983,6 +972,10 @@ impl Sink for SynthSink<'_> {
         self.2.follow(sequence);
         self.3.follow(sequence);
         self.4.follow(sequence);
+        // Each drum track plays on a channel of its own: those channels play drums.
+        for (channel, drums) in sequence.drum_channels().into_iter().enumerate() {
+            self.0.set_percussion_channel(channel, drums);
+        }
     }
 
     fn restrike(&mut self) {

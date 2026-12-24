@@ -37,6 +37,7 @@ mod loudness;
 pub use loudness::{LoudnessMeter, RenderChoices, integrated_loudness, measure_loudness};
 mod meters;
 mod mixer;
+mod note_cursor;
 mod spectrum;
 pub use mixer::{Bus, LOUDNESS_RANGE_DB};
 pub use spectrum::{SPECTRUM_BANDS, SPECTRUM_FLOOR_DB, SPECTRUM_TOP_DB};

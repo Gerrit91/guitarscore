@@ -347,6 +347,7 @@ drawn or rendered.
 | Beams and stems the user set, saved as GP5 and `.gp`, opened, drawn | model, session, io, layout | `gscore-cli/tests/test_workflows.rs`: `beams_and_stems_the_user_set_look_the_same_after_a_save` |
 | Open a GP5 song with settings GP7 lacks, save as `.gp`, save again, open, save | app, session, model, gp | `app/sound_workflow.rs`: `what_an_old_songs_first_save_leaves_out_is_said_once` |
 | 40 random edits of any kind in a row, saved, opened, drawn, played, undone | edit, session, io, model, play, layout, sound-state | `gscore-cli/tests/test_editing_sessions.rs`; `SEEDS=30` runs more sessions per song than the usual two |
+| Start at any bar, change the speed, pause, turn the metronome on, move a mixer control | edit, session, gp, play, audio | `gscore-cli/tests/test_playback_sessions.rs` (every test song, as it is and with a second sound, a fermata, a repeat, a tempo and a bend) |
 | Link a recording, sync, save, open | app, audio, play, edit, session | `a_sync_finds_the_bars_and_they_survive_saving_and_opening` |
 | Go on working while a sync or a decode runs | app, audio, play, edit | the other four in `app/media_workflow.rs` |
 
@@ -447,12 +448,28 @@ down by the test to the edits that matter and kept there as a case of its own:
 37. A keyboard's tied note could move to another string when read, where no note asked for it.
     A tie follows the note it holds; none of about 12,000 ties in the songs at hand differs.
 
+Found by playing the way a person practises (`gscore-cli/tests/test_playback_sessions.rs`):
+
+38. **Muting or soloing a track while a song played slowed down set it back to full speed.**
+    A player takes every loaded song at its written speed, and only some of the places that
+    load one sent the chosen speed again. All go through `Playback::load_song` now.
+39. **A note could be missing, or be struck twice, when the mixer changed at that moment.**
+    Each step of a volume or pan control swaps in a rebuilt song; the modelled strings and
+    the plugin instruments then searched their place from the next block on and left out what
+    began in between, and forgot which recorded plucks had started early. Swapping in the
+    same song now changes no sample.
+40. Swapping in a song exactly on a beat (the metronome turned on) sent that beat again, and
+    with another tempo playback jumped or stood still. A new speed or a pause during a
+    fermata began the fermata again.
+
 Checked too, without a finding: every value of the browser's sound messages comes back in
 its own place (`every_value_comes_back_in_its_own_place`), and a share link carries the
 sound, the score views and the video.
 
 Refactored where the faults were, with these tests in place:
 
+- `gscore-audio/src/note_cursor.rs` finds the notes due for the modelled strings and the
+  plugin instruments, which had a copy each.
 - `gscore-gp/src/io/channel_table.rs` holds every rule of the channel table. Its
   `fit_channels` runs before each write, so edits and merges may number channels freely.
 - `media_recording.rs`: `sync_recording` and `auto_synced` (over 100 lines each) hand
@@ -472,7 +489,9 @@ in the comparison view, and editing them; the master volume's changes are kept a
 played.
 
 Editing and layout went through 30 sessions on each `.gp` song and 10 on each GP5 song
-without a finding left. Next: playback and audio, then session and app, and sync.
+without a finding left. Playback and audio have had their first round. Next: session and app,
+and sync. Seen on the way, not faults of a song: muting a track ends the sounding notes of the
+others, and a loop starts over when the screen next looks, not on the exact beat.
 
 ## Done when
 

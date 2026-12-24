@@ -17,6 +17,7 @@ use std::sync::Arc;
 use gscore_play::{MAX_LANES, Performance, PlayedNote, Sequence, TrackEngine};
 
 use crate::chains::MAX_TONES;
+use crate::note_cursor::NoteCursor;
 use crate::synth::BLOCK;
 
 /// Most performance tracks the mixer can play (each needs a strip).
@@ -236,11 +237,7 @@ pub(crate) struct Instruments {
     live_lane: [usize; MAX_TRACKS],
     /// The sequence the lanes were set up for (by address).
     sequence: usize,
-    /// The next entry of the performance's `by_start` to start.
-    cursor: usize,
-    resync: bool,
-    /// Whether the notes held where playback resumes are started again.
-    restrike: bool,
+    cursor: NoteCursor,
 }
 
 impl std::fmt::Debug for Instruments {
@@ -259,9 +256,7 @@ impl Instruments {
             lane_counts: [0; MAX_TRACKS],
             live_lane: [usize::MAX; MAX_TRACKS],
             sequence: 0,
-            cursor: 0,
-            resync: true,
-            restrike: false,
+            cursor: NoteCursor::new(),
         }
     }
 
@@ -314,16 +309,14 @@ impl Instruments {
         for player in self.players.iter_mut().flatten() {
             player.end_all();
         }
-        self.resync = true;
-        self.restrike = false;
+        self.cursor.silence();
         self.sequence = 0;
     }
 
     /// Starts the notes held at the position again with the next block (playback resumes
     /// after a pause).
     pub(crate) fn restrike(&mut self) {
-        self.resync = true;
-        self.restrike = true;
+        self.cursor.restrike();
     }
 
     /// Sets up which of `sequence`'s tracks an instrument plays.
@@ -333,7 +326,7 @@ impl Instruments {
             return;
         }
         self.sequence = address;
-        self.resync = true;
+        self.cursor.swap();
         self.lane_counts = [0; MAX_TRACKS];
         self.live_lane = [usize::MAX; MAX_TRACKS];
         for (position, entry) in sequence.performance.tracks.iter().enumerate() {
@@ -384,31 +377,13 @@ impl Instruments {
     }
 
     fn advance(&mut self, performance: &Performance, tick: u64) {
-        if self.resync {
-            self.cursor = performance.by_start.partition_point(|&index| {
-                performance
-                    .notes
-                    .get(index)
-                    .is_some_and(|note| note.start < tick)
-            });
-            self.resync = false;
-            if std::mem::take(&mut self.restrike) {
-                self.start_held(performance, tick);
-            }
+        if self.cursor.find(performance, tick).restrike {
+            self.start_held(performance, tick);
         }
         for player in self.players.iter_mut().flatten() {
             player.follow_notes(tick);
         }
-        while let Some(note) = performance
-            .by_start
-            .get(self.cursor)
-            .and_then(|&index| performance.notes.get(index))
-            .copied()
-        {
-            if note.start > tick {
-                break;
-            }
-            self.cursor = self.cursor.saturating_add(1);
+        while let Some((_, note)) = self.cursor.due(performance, tick) {
             if note.end <= tick {
                 continue;
             }
@@ -435,7 +410,11 @@ impl Instruments {
 
     /// Starts the notes held at `tick` again, except drum hits.
     fn start_held(&mut self, performance: &Performance, tick: u64) {
-        for &index in performance.by_start.get(..self.cursor).unwrap_or_default() {
+        for &index in performance
+            .by_start
+            .get(..self.cursor.next())
+            .unwrap_or_default()
+        {
             let Some(note) = performance.notes.get(index) else {
                 continue;
             };

@@ -12344,3 +12344,16 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
 - The check for losses also compares clefs, whammy shapes and added sounds.
 - Open: a `.gp` file saved before with a wrong bass clef keeps it; opening the original again
   or setting the clef repairs it.
+
+## 2026-12-24 — M31: playing, moving about and changing things meanwhile
+
+- `gscore-cli/tests/test_playback_sessions.rs`: from every bar and half bar of every test
+  song, each note comes with the same sound as when played through; speed changes, pauses and
+  a metronome turned on and off send every event once; swapping in the same song leaves every
+  sample of the synthesizer as it was.
+- Fixed (findings 38-40): muting a track reset the practice speed; notes lost or doubled while
+  a mixer control moved; a beat sent twice, a jump in time and a fermata begun again.
+- `Scheduler` keeps its place in the piece's time, holds included. `NoteCursor` replaces two
+  copies of the search for due notes.
+- Open: muting ends the sounding notes of the other tracks; a loop starts over by the screen's
+  clock (`Playback::poll_loop`), so a pass can run a little long.
