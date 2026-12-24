@@ -177,7 +177,10 @@ pub(crate) enum Event {
         /// The recovered document's parts, or why it failed.
         result: Result<Box<RecoveredDocument>, String>,
     },
-    /// A job panicked (the panic hook wrote a crash report); the message says which.
+    /// Only a failed save worker or Save As dialog can abort the pending save.
+    #[cfg(not(target_arch = "wasm32"))]
+    SaveFailed(String),
+    /// Another job panicked or a file dialog could not be shown.
     Failed(String),
 }
 
@@ -457,7 +460,7 @@ pub(crate) fn changed_on_disk(path: &std::path::Path, stamp: DiskStamp) -> bool 
 /// What to do with a dialog's answer: the chosen paths (none when it was cancelled) become
 /// the event the app handles, as a job's result does.
 #[cfg(not(target_arch = "wasm32"))]
-type Then = Box<dyn FnOnce(Vec<PathBuf>) -> Event>;
+type Then = Box<dyn FnOnce(Result<Vec<PathBuf>, String>) -> Event>;
 
 /// The app's file dialogs (`craft-dialogs`): queued, shown at the end of the frame on the
 /// main thread with the window as parent, answered on a later frame. Made with the first
@@ -629,8 +632,20 @@ impl Tasks {
     fn ask(
         &mut self,
         ctx: &egui::Context,
-        mut dialog: craft_dialogs::FileDialog,
+        dialog: craft_dialogs::FileDialog,
         then: impl FnOnce(Vec<PathBuf>) -> Event + 'static,
+    ) -> Result<(), String> {
+        self.ask_result(ctx, dialog, move |answer| {
+            answer.map_or_else(Event::Failed, then)
+        })
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn ask_result(
+        &mut self,
+        ctx: &egui::Context,
+        mut dialog: craft_dialogs::FileDialog,
+        then: impl FnOnce(Result<Vec<PathBuf>, String>) -> Event + 'static,
     ) -> Result<(), String> {
         if !self.begin_dialog() {
             return Ok(());
@@ -664,16 +679,16 @@ impl Tasks {
                 Answer::Saved { path, .. } => vec![path],
                 Answer::Cancelled | Answer::Message(_) => Vec::new(),
                 Answer::Unavailable(why) => {
-                    events.push(Event::Failed(format!(
+                    events.push(then(Err(format!(
                         "the file dialog could not be shown: {why}"
-                    )));
+                    ))));
                     continue;
                 }
             };
             if let Some(path) = paths.first() {
                 remember_path(&self.last_dir, path);
             }
-            events.push(then(paths));
+            events.push(then(Ok(paths)));
         }
         events
     }
@@ -1380,6 +1395,17 @@ impl Tasks {
         ctx: &egui::Context,
         job: impl FnOnce() -> Event + Send + 'static,
     ) -> Result<(), String> {
+        self.spawn_with_failure(name, ctx, Event::Failed, job)
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn spawn_with_failure(
+        &mut self,
+        name: &str,
+        ctx: &egui::Context,
+        failure: fn(String) -> Event,
+        job: impl FnOnce() -> Event + Send + 'static,
+    ) -> Result<(), String> {
         let sender = self.sender.clone();
         let ctx = ctx.clone();
         let failed = format!("the {name} failed unexpectedly; a crash report was written");
@@ -1387,7 +1413,7 @@ impl Tasks {
             .name(format!("gscore-{name}"))
             .spawn(move || {
                 // A panic must still report back, or the UI would wait forever.
-                let event = catch_unwind(AssertUnwindSafe(job)).unwrap_or(Event::Failed(failed));
+                let event = catch_unwind(AssertUnwindSafe(job)).unwrap_or_else(|_| failure(failed));
                 // The UI may be gone already when the app closes; nothing to do then.
                 let _ = sender.send(event);
                 ctx.request_repaint();
@@ -2416,6 +2442,16 @@ mod tests {
         assert!(
             matches!(events.as_slice(), [Event::Failed(why)] if why.contains("no portal")),
             "{events:?}"
+        );
+        assert!(!tasks.dialog_open());
+
+        tasks.pick_save_file("song.gp".to_owned(), &ctx).unwrap();
+        answer_dialogs(
+            &mut tasks,
+            craft_dialogs::Answer::Unavailable("no portal".to_owned()),
+        );
+        assert!(
+            matches!(tasks.poll().as_slice(), [Event::SaveFailed(why)] if why.contains("no portal"))
         );
         assert!(!tasks.dialog_open());
     }

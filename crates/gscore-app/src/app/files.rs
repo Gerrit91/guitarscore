@@ -602,6 +602,12 @@ impl GuitarScoreApp {
 
     /// Asks where to save the tab being saved as a `.gp` file.
     pub(super) fn save_as(&mut self, ctx: &egui::Context) {
+        // A second picker is ignored, so there would be no reply to release this save.
+        if self.tasks.dialog_open() {
+            self.notice = Some("Close the open file dialog before using Save As.".to_owned());
+            self.abandon_save();
+            return;
+        }
         let Some(tab) = self
             .save_close
             .saving_tab()

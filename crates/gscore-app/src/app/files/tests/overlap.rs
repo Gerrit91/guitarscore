@@ -23,6 +23,59 @@ fn finish(app: &mut GuitarScoreApp, result: Event) {
 }
 
 #[test]
+#[cfg(not(target_arch = "wasm32"))]
+fn a_failed_save_releases_the_slot_and_cancels_the_close() {
+    let mut app = app_with_tabs(1);
+    let tab = &mut app.tabs[0];
+    tab.document
+        .editor_mut()
+        .perform(Action::Digit(2), 0)
+        .unwrap();
+    assert!(app.save_close.begin(tab.id, Some(Then::CloseTab)));
+    finish(&mut app, Event::SaveFailed("save failed".to_owned()));
+    assert!(app.tabs[0].document.is_dirty());
+    assert_eq!(app.notice.as_deref(), Some("save failed"));
+    let retry = begin(&mut app);
+    finish(&mut app, retry);
+    assert!(!app.tabs[0].document.is_dirty());
+    assert!(!app.save_close.may_close());
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn a_busy_file_picker_cannot_leave_save_as_waiting_forever() {
+    let ctx = egui::Context::default();
+    let mut app = app_with_tabs(1);
+    app.tasks.pretend_dialog_open(true);
+    app.save_as_active(&ctx);
+    assert_eq!(app.save_close.saving_tab(), None);
+    assert!(app.tasks.dialog_open());
+}
+
+#[test]
+fn an_unrelated_failure_cannot_release_another_tabs_save_slot() {
+    let ctx = egui::Context::default();
+    let mut app = app_with_tabs(2);
+    for tab in &mut app.tabs {
+        tab.document
+            .editor_mut()
+            .perform(Action::Digit(2), 0)
+            .unwrap();
+    }
+    let result = begin(&mut app);
+    app.active = 1;
+    app.tasks
+        .deliver(Event::Failed("preview failed".to_owned()), &ctx);
+    app.handle_events(&ctx);
+    assert_eq!(app.notice.as_deref(), Some("preview failed"));
+    assert!(!app.save_close.begin(app.tabs[1].id, None));
+    finish(&mut app, result);
+    assert!(!app.tabs[0].document.is_dirty());
+    assert!(app.tabs[1].document.is_dirty());
+    assert_eq!(app.tabs[1].document.path(), Path::new("song-1.gp"));
+}
+
+#[test]
 fn an_edit_after_save_started_stays_dirty_until_undone() {
     let mut app = app_with_tabs(2);
     app.tabs[0]

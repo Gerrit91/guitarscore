@@ -238,11 +238,15 @@ impl GuitarScoreApp {
                         self.abandon_save();
                     }
                 },
+                #[cfg(not(target_arch = "wasm32"))]
+                Event::SaveFailed(error) => {
+                    self.notice = Some(error);
+                    self.abandon_save();
+                }
                 Event::Failed(error) => {
                     // A preview that panicked stops waiting for its page.
                     self.recent.stop_waiting();
                     self.notice = Some(error);
-                    self.abandon_save();
                 }
             }
         }

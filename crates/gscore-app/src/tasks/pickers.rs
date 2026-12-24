@@ -92,8 +92,9 @@ impl Tasks {
             .title("Save as Guitar Pro 7 (.gp)")
             .filter("Guitar Pro 7", &["gp"])
             .file_name(name);
-        self.ask(ctx, dialog, |paths| {
-            Event::PickedSave(paths.into_iter().next().map(Picked::from_path))
+        self.ask_result(ctx, dialog, |answer| match answer {
+            Ok(paths) => Event::PickedSave(paths.into_iter().next().map(Picked::from_path)),
+            Err(error) => Event::SaveFailed(error),
         })
     }
 

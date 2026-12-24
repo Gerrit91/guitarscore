@@ -21,7 +21,7 @@ impl Tasks {
         allow_losses: bool,
         ctx: &egui::Context,
     ) -> Result<(), String> {
-        self.spawn("save", ctx, move || {
+        self.spawn_with_failure("save", ctx, Event::SaveFailed, move || {
             let options = SaveOptions {
                 format: FileFormat::Gp,
                 allow_losses,
