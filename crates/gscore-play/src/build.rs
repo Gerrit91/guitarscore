@@ -257,6 +257,7 @@ pub(crate) fn collect(
                     sound,
                 })
                 .collect();
+            track.mix_changes = crate::mix::mix_changes(song, track_index, measures);
         }
 
         // Every staff plays (a piano's treble and bass), each on its own strings.

@@ -125,6 +125,7 @@ impl Sequence {
         for track in &mut tracks {
             track.sound = track.sound_at(origin);
             track.sound_changes.clear();
+            track.mix_changes.clear();
         }
         let bpm = crate::timeline::tempo_at(song, at.measure);
         let mut performance = Performance {

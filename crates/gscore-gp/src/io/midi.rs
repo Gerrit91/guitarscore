@@ -24,7 +24,7 @@ const MOST_STEPS: i8 = 16;
 /// GuitarScore fix: a GP3-5 mixer value as MIDI's 0 to 127. It was taken as it is, so these
 /// songs played at an eighth of their volume, far to the left. A value above 16 is none of
 /// Guitar Pro's: GuitarScore's exports wrote MIDI's scale until then, so it is kept.
-fn from_steps(value: i8) -> i8 {
+pub(crate) fn from_steps(value: i8) -> i8 {
     if (0..=MOST_STEPS).contains(&value) {
         value.saturating_mul(8)
     } else {
@@ -33,7 +33,7 @@ fn from_steps(value: i8) -> i8 {
 }
 
 /// The nearest step for a MIDI value (see [`from_steps`]).
-fn to_steps(value: i8) -> i8 {
+pub(crate) fn to_steps(value: i8) -> i8 {
     let steps = i16::from(value.max(0)).saturating_add(4) / 8;
     i8::try_from(steps).unwrap_or(MOST_STEPS).min(MOST_STEPS)
 }

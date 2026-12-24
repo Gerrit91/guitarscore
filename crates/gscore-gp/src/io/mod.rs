@@ -13,6 +13,7 @@ pub(crate) mod gpx;
 pub(crate) mod primitive;
 
 mod beat;
+mod beat_places;
 mod channel_table;
 mod chord;
 #[cfg(test)]
@@ -26,6 +27,9 @@ mod measure;
 #[cfg(test)]
 mod measure_tests;
 mod midi;
+mod mix_points;
+#[cfg(test)]
+mod mix_points_tests;
 #[cfg(test)]
 mod mix_sound_tests;
 mod mix_table;
@@ -36,6 +40,7 @@ mod page_tests;
 mod rse;
 mod smf;
 mod song;
+pub(crate) mod strip_points;
 mod tg;
 mod track;
 
@@ -44,6 +49,7 @@ pub use track::track_name_as_stored;
 pub(crate) use crate::model::*;
 
 pub(crate) use self::beat::*;
+pub(crate) use self::beat_places::*;
 pub(crate) use self::channel_table::*;
 pub(crate) use self::chord::*;
 pub(crate) use self::effects::*;

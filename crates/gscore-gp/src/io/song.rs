@@ -59,6 +59,7 @@ impl Song {
         self.read_tracks(data, &mut seek, track_count)?;
         self.read_measures(data, &mut seek)?;
         self.import_mix_sounds();
+        self.import_mix_points();
         Ok(())
     }
     /// Read the song. A song consists of score information, triplet feel, tempo, song key, MIDI channels, measure and track count, measure headers, tracks, measures.
@@ -105,6 +106,7 @@ impl Song {
         self.read_tracks(data, &mut seek, track_count)?;
         self.read_measures(data, &mut seek)?;
         self.import_mix_sounds();
+        self.import_mix_points();
         Ok(())
     }
     pub fn read_gp5(&mut self, data: &[u8]) -> GpResult<()> {
@@ -141,6 +143,7 @@ impl Song {
         self.read_tracks_v5(data, &mut seek, track_count)?;
         self.read_measures(data, &mut seek)?;
         self.import_mix_sounds();
+        self.import_mix_points();
         Ok(())
     }
     /// Read Guitar Pro 7+ file (.gp)
@@ -288,6 +291,8 @@ impl Song {
         // GuitarScore addition: a sound switch is a mix-table instrument change on the
         // nearest beat in GP3-5 (the only place those formats keep one).
         song.apply_sound_switches_to_mix();
+        // GP3 cannot mark a change for all tracks: each gets its own.
+        song.apply_mix_points_to_tables(version.0 > 3);
         if self.channels.len() >= CHANNEL_TABLE {
             song.fit_channels(MIDI_PORTS);
             return song.write_with_channel_table(version, clipboard);
@@ -323,15 +328,12 @@ impl Song {
                     for beat in measure.voices.iter_mut().flat_map(|voice| &mut voice.beats) {
                         if let Some(change) = &mut beat.effect.mix_table_change {
                             change.instrument = None;
-                            if *change == MixTableChange::default() {
-                                beat.effect.mix_table_change = None;
-                            }
                         }
+                        mix_points::drop_empty(beat);
                     }
                 }
             }
             for measure in &mut track.measures {
-                let start = measure.start;
                 let length = measure_ticks(measure);
                 if length <= 0 {
                     continue;
@@ -340,24 +342,10 @@ impl Song {
                     let Some(program) = programs.get(switch.sound).copied().flatten() else {
                         continue;
                     };
-                    let target = start.saturating_add(
-                        (f64::from(switch.position.clamp(0.0, 1.0)) * length as f64)
-                            .round()
-                            .clamp(0.0, length as f64) as i64,
-                    );
-                    let mut nearest: Option<(u64, &mut Beat)> = None;
-                    for voice in &mut measure.voices {
-                        for beat in &mut voice.beats {
-                            let Some(beat_start) = beat.start else {
-                                continue;
-                            };
-                            let distance = beat_start.abs_diff(target);
-                            if nearest.as_ref().is_none_or(|(best, _)| distance < *best) {
-                                nearest = Some((distance, beat));
-                            }
-                        }
-                    }
-                    if let Some((_, beat)) = nearest {
+                    let target = (f64::from(switch.position.clamp(0.0, 1.0)) * length as f64)
+                        .round()
+                        .clamp(0.0, length as f64) as i64;
+                    if let Some(beat) = nearest_beat(&mut measure.voices, target) {
                         let change = beat
                             .effect
                             .mix_table_change
@@ -477,28 +465,12 @@ impl Song {
         let mut changes: Vec<Vec<(usize, f32, u16)>> = vec![Vec::new(); self.tracks.len()];
         for (index, track) in self.tracks.iter().enumerate() {
             for (measure_index, measure) in track.measures.iter().enumerate() {
-                let start = measure.start;
-                let length = measure_ticks(measure);
-                for voice in &measure.voices {
-                    for beat in &voice.beats {
-                        let Some(item) = beat
-                            .effect
-                            .mix_table_change
-                            .as_ref()
-                            .and_then(|change| change.instrument.as_ref())
-                        else {
-                            continue;
-                        };
-                        let Some(beat_start) = beat.start else {
-                            continue;
-                        };
+                let length = measure_ticks(measure).max(1);
+                for (start, beat) in measure.voices.iter().flat_map(placed_beats) {
+                    let change = beat.effect.mix_table_change.as_ref();
+                    if let Some(item) = change.and_then(|change| change.instrument.as_ref()) {
                         let program = item.value.min(127);
-                        let position = if length > 0 {
-                            (beat_start.saturating_sub(start) as f32 / length as f32)
-                                .clamp(0.0, 1.0)
-                        } else {
-                            0.0
-                        };
+                        let position = (start as f32 / length as f32).clamp(0.0, 1.0);
                         if let Some(slot) = changes.get_mut(index) {
                             slot.push((measure_index, position, program));
                         }
@@ -558,16 +530,4 @@ impl Song {
             }
         }
     }
-}
-
-/// The length of `measure` in ticks, from its time signature (GP3-5 headers do not carry
-/// a usable start, so the bars' lengths cannot be read from them).
-fn measure_ticks(measure: &Measure) -> i64 {
-    let numerator = i64::from(measure.time_signature.numerator.max(1));
-    let denominator = i64::from(measure.time_signature.denominator.value.max(1));
-    numerator
-        .saturating_mul(4_i64.saturating_mul(DURATION_QUARTER_TIME))
-        .checked_div(denominator)
-        .unwrap_or(0)
-        .max(0)
 }

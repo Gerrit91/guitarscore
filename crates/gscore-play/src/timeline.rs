@@ -10,6 +10,22 @@ use crate::sequence::{MeasureSpan, beat_tick, ticks};
 use crate::swing;
 use crate::tempo::{PPQ, TempoMap};
 
+/// Each bar of the written song, played or not: its first tick there and its length.
+pub(crate) fn written_bars(song: &Song) -> Vec<(u64, u64)> {
+    let track = song.track(TrackIndex::new(0));
+    let measures = track.iter().flat_map(|track| track.measures());
+    let mut start = 0_u64;
+    measures
+        .map(|measure| {
+            let signature = measure.time_signature();
+            let length = signature.map_or(4 * u64::from(PPQ), |s| ticks(s.measure_length()));
+            let bar = (start, length);
+            start = start.saturating_add(length);
+            bar
+        })
+        .collect()
+}
+
 /// The played measures of `song` and the tick where the piece ends. The same measure can
 /// appear several times (repeats).
 pub(crate) fn measure_spans(song: &Song) -> Result<(Vec<MeasureSpan>, u64), ModelError> {

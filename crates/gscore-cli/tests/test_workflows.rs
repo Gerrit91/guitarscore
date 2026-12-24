@@ -459,3 +459,49 @@ fn undoing_everything_gives_back_the_opened_song_and_redoing_the_edited_one() {
         assert!(state(together.song()) == edited, "{name}: redo all");
     }
 }
+
+#[test]
+fn volume_and_pan_changes_are_heard_the_same_after_a_save_in_every_format() {
+    use gscore_model::{MixPoint, MixTarget};
+    let point = |position, target, value, gradual| MixPoint {
+        position,
+        target,
+        value,
+        gradual,
+    };
+    let (_, _, plain) = test_songs()
+        .into_iter()
+        .find(|(name, ..)| name == "note_lengths.gp")
+        .unwrap();
+    // The older formats know steps of 8.
+    let points = [
+        (0, 1, point(0.0, MixTarget::Volume, 48, false)),
+        (0, 1, point(0.5, MixTarget::Pan, 0, false)),
+        (0, 2, point(0.0, MixTarget::Volume, 48, true)),
+        (0, 3, point(0.0, MixTarget::Volume, 112, false)),
+    ];
+    let song = gscore_model::testing::with_mix_points(&plain, &points);
+    let played = |song: &Song| Sequence::new(song, None).unwrap().performance.tracks[0].clone();
+    let changes = played(&song).mix_changes;
+    assert!(changes.len() > 10, "the gradual one is many: {changes:?}");
+    assert!(played(&plain).mix_changes.is_empty());
+    assert!(render(&song) != render(&plain), "the changes are heard");
+    for (name, format) in [
+        ("a.gp", FileFormat::Gp),
+        ("a.gp5", FileFormat::Gp5),
+        ("a.gp4", FileFormat::Gp4),
+        ("a.gp3", FileFormat::Gp3),
+    ] {
+        let (bytes, losses) = gscore_session::export_bytes(&song, format).unwrap();
+        let mix = |loss: &&gscore_model::Difference| loss.what == "volume and pan changes";
+        assert_eq!(losses.iter().find(mix), None, "{name}");
+        let opened = gscore_session::open_bytes(Path::new(name), bytes).unwrap();
+        assert_eq!(played(&opened.0.song).mix_changes, changes, "{name}");
+        if format == FileFormat::Gp {
+            assert!(
+                render(&opened.0.song) == render(&song),
+                "{name} sounds different"
+            );
+        }
+    }
+}

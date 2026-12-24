@@ -43,6 +43,40 @@ pub struct Measure {
     /// [`crate::Track::sound_entries`]. Stored on the bar so inserting, moving or deleting
     /// bars carries a switch along.
     pub sound_switches: Vec<SoundSwitch>,
+    /// GuitarScore addition: where the track's volume and pan change in this bar, in the
+    /// order of [`MixPoint::order`]. Stored on the bar like the sound switches.
+    pub mix_points: Vec<MixPoint>,
+}
+
+/// GuitarScore addition: a mixer value that changes within the song.
+#[derive(
+    serde::Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord,
+)]
+pub enum MixTarget {
+    Volume,
+    Pan,
+}
+
+/// GuitarScore addition: the track's volume or pan has this value from this point on
+/// (Guitar Pro 7's channel strip automation, a mix table change in GP3-5). A point at the
+/// song's very start is there only when it is gradual; its value is the mixer's.
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq)]
+pub struct MixPoint {
+    /// Where in the bar it is: Guitar Pro's fraction of the bar (`0.0` to `1.0`).
+    pub position: f32,
+    pub target: MixTarget,
+    /// The value, from 0 (silent, left) to 1 (loudest, right).
+    pub value: f32,
+    /// Whether the value moves evenly from here to the next point.
+    pub gradual: bool,
+}
+
+impl MixPoint {
+    /// The order of a bar's points: by position, the volume first.
+    pub fn order(&self, other: &Self) -> std::cmp::Ordering {
+        let positions = self.position.total_cmp(&other.position);
+        positions.then(self.target.cmp(&other.target))
+    }
 }
 
 /// GuitarScore addition: a track's sound change at some point in a bar (Guitar Pro's
@@ -90,6 +124,7 @@ impl Default for Measure {
             x_properties: Vec::new(),
             sound_changes: Vec::new(),
             sound_switches: Vec::new(),
+            mix_points: Vec::new(),
         }
     }
 }

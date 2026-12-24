@@ -699,3 +699,84 @@ fn a_count_in_after_a_sound_change_starts_with_the_new_sound() {
         assert_eq!(programs.last(), Some(&30));
     }
 }
+
+fn volume(position: f32, value: u8, gradual: bool) -> gscore_model::MixPoint {
+    gscore_model::MixPoint {
+        position,
+        target: gscore_model::MixTarget::Volume,
+        value,
+        gradual,
+    }
+}
+
+#[test]
+fn a_volume_change_is_played_again_in_a_repeat_and_known_when_starting_after_it() {
+    let track = TrackIndex::new(0);
+    let mut song = song_with_a_second_sound(true);
+    let _ = song.set_track_volume(track, 100).unwrap();
+    // Down over the first bar's second half; the second bar is loud again near its end.
+    let points = [
+        (0, 0, volume(0.5, 100, true)),
+        (0, 1, volume(0.0, 40, false)),
+        (0, 1, volume(0.75, 120, false)),
+    ];
+    let song = testing::with_mix_points(&song, &points);
+    let repeated = gscore_model::Repeat {
+        start: true,
+        end_repeats: None,
+        endings: 0,
+    };
+    let mut song = song;
+    let _ = song.set_repeat(MeasureIndex::new(0), repeated).unwrap();
+    let back = gscore_model::Repeat {
+        start: false,
+        end_repeats: Some(1),
+        endings: 0,
+    };
+    let _ = song.set_repeat(MeasureIndex::new(1), back).unwrap();
+
+    let sequence = Sequence::new(&song, None).unwrap();
+    let bar = 4 * u64::from(PPQ);
+    assert_eq!(sequence.measures.len(), 4);
+    let volume_at = |tick| sequence.sound_at(track, tick).unwrap().volume;
+    // The second pass plays what the first did; the jump back brings the start's volume.
+    for pass in [0, 2 * bar] {
+        assert_eq!(volume_at(pass), 100);
+        assert_eq!(volume_at(pass + bar * 3 / 4), 70);
+        assert_eq!(volume_at(pass + bar), 40);
+        assert_eq!(volume_at(pass + 2 * bar - 1), 120);
+    }
+    // The program changes with the second bar's sound, and the volume stays the bar's.
+    assert_eq!(sequence.sound_at(track, bar).unwrap().program, 30);
+    let own = sequence.tracks[0].channel;
+    let sent = |tick| {
+        let volume = |event: gscore_play::TimedEvent| match event.event {
+            MidiEvent::Control {
+                channel,
+                controller: 7,
+                value,
+            } if channel == own => Some(value),
+            _ => None,
+        };
+        sequence.setup_at(tick).filter_map(volume).last()
+    };
+    assert_eq!(
+        [sent(0), sent(bar + 1), sent(2 * bar - 1)],
+        [100, 40, 120].map(Some)
+    );
+    // The bent note's own channel starts with the bar's volume and follows the change.
+    let borrowed: Vec<(u64, u8)> = sequence
+        .events
+        .iter()
+        .filter(|event| event.event.channel() != own && event.tick < 2 * bar)
+        .filter_map(|event| match event.event {
+            MidiEvent::Control {
+                controller: 7,
+                value,
+                ..
+            } => Some((event.tick, value)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(borrowed.first(), Some(&(bar, 40)), "{borrowed:?}");
+}

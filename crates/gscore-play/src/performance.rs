@@ -89,6 +89,17 @@ pub struct PerformanceSoundChange {
     pub sound: TrackSound,
 }
 
+/// The volume and pan of a track from `tick` on, the master mix applied.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PerformanceMixChange {
+    /// When it happens, in ticks.
+    pub tick: u64,
+    /// The volume from there on (0 to 127).
+    pub volume: u8,
+    /// The pan from there on (0 left, 64 the middle, 127 right).
+    pub pan: u8,
+}
+
 /// A track as it is performed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PerformanceTrack {
@@ -112,6 +123,9 @@ pub struct PerformanceTrack {
     /// plays this lane (its program, volume, pan and sends). Empty when it keeps one
     /// sound. A note already sounding goes on in the lane it started in.
     pub sound_changes: Vec<PerformanceSoundChange>,
+    /// Where its volume or pan changes within the song, in tick order; a gradual change is
+    /// many small ones. Heard on every sound of the track.
+    pub mix_changes: Vec<PerformanceMixChange>,
 }
 
 /// How a note is set going.
@@ -379,16 +393,33 @@ impl PerformanceTrack {
                 sound,
             }],
             sound_changes: Vec::new(),
+            mix_changes: Vec::new(),
         })
     }
 
     /// The sound in force at `tick`.
     pub fn sound_at(&self, tick: u64) -> TrackSound {
-        self.sound_changes
+        let mut sound = self
+            .sound_changes
             .iter()
             .rev()
             .find(|change| change.tick <= tick)
-            .map_or(self.sound, |change| change.sound)
+            .map_or(self.sound, |change| change.sound);
+        let mix = self
+            .mix_changes
+            .partition_point(|change| change.tick <= tick);
+        // Before the first change the mixer's values hold, which every sound has.
+        if let Some(mix) = mix
+            .checked_sub(1)
+            .and_then(|last| self.mix_changes.get(last))
+        {
+            sound.volume = mix.volume;
+            sound.pan = mix.pan;
+        } else {
+            sound.volume = self.sound.volume;
+            sound.pan = self.sound.pan;
+        }
+        sound
     }
 
     /// This track played from `start` on: it starts with the sound in force there, and each
@@ -400,13 +431,17 @@ impl PerformanceTrack {
         for change in &mut track.sound_changes {
             change.tick = moved(change.tick);
         }
+        track.mix_changes.retain(|change| change.tick > start);
+        for change in &mut track.mix_changes {
+            change.tick = moved(change.tick);
+        }
         track
     }
 
     /// Whether another sound than the one it starts with may be in force at `tick`.
     pub(crate) fn changed_by(&self, tick: u64) -> bool {
-        self.sound_changes
-            .first()
-            .is_some_and(|change| change.tick <= tick)
+        let sound = self.sound_changes.first().map(|change| change.tick);
+        let mix = self.mix_changes.first().map(|change| change.tick);
+        sound.into_iter().chain(mix).any(|first| first <= tick)
     }
 }

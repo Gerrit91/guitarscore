@@ -142,6 +142,7 @@ pub(super) fn phrase(kind: StringKind, track: usize, sound: usize, lane: usize) 
                 },
             }],
             sound_changes: Vec::new(),
+            mix_changes: Vec::new(),
         }],
         notes,
         tempo: TempoMap::new(BPM),

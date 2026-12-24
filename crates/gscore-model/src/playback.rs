@@ -6,7 +6,7 @@ use crate::effects::HarmonicKind;
 use crate::error::ModelError;
 use crate::position::{Fret, MeasureIndex, Pitch, StringNumber, TrackIndex};
 use crate::song::Song;
-use crate::sound::{SoundEntry, SoundSwitch};
+use crate::sound::{MixPoint, MixTarget, SoundEntry, SoundSwitch};
 use crate::views::{BeatView, NoteView, TrackView};
 
 /// Largest MIDI data value.
@@ -292,6 +292,29 @@ impl Song {
                     .collect()
             })
             .unwrap_or_default()
+    }
+
+    /// Where the volume and pan of `track` change in `measure`, in bar order. The mixer's
+    /// values ([`Self::track_sound`]) are what the song starts with.
+    pub fn mix_points(&self, track: TrackIndex, measure: MeasureIndex) -> Vec<MixPoint> {
+        let track = self.inner().tracks.get(track.get());
+        let Some(measure) = track.and_then(|track| track.measures.get(measure.get())) else {
+            return Vec::new();
+        };
+        let point = |point: &gscore_gp::MixPoint| MixPoint {
+            position: crate::sound::clamp_position(point.position),
+            target: point.target,
+            value: (point.value.clamp(0.0, 1.0) * 127.0).round() as u8,
+            gradual: point.gradual,
+        };
+        measure.mix_points.iter().map(point).collect()
+    }
+
+    /// Whether the points of `target` on `track` are heard: Guitar Pro can switch them off,
+    /// and then the mixer's value holds for the whole song.
+    pub fn mix_points_play(&self, track: TrackIndex, target: MixTarget) -> bool {
+        let track = self.inner().tracks.get(track.get());
+        track.is_some_and(|track| track.plays_mix_points(target))
     }
 
     /// The repeat signs at `measure` (the same for every track), or `None` if there is no

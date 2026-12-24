@@ -12,6 +12,7 @@ use crate::io::primitive::{
     clamp_i16, low_i8, low_i16, low_u8, low_u16, round_f64_to_i8, round_f64_to_i16,
     round_f64_to_i32, truncate_f64_to_i32,
 };
+use crate::io::strip_points;
 use crate::model::{
     beat::{Beat as SongBeat, LegatoEffect},
     chord::ChordDiagram,
@@ -811,6 +812,13 @@ impl SongGpifOps for Song {
                 if let Some(measure) = track.measures.get_mut(bar) {
                     measure.sound_changes = raw.into_iter().filter_map(Result::err).collect();
                     measure.sound_switches = switches.into_iter().filter_map(Result::ok).collect();
+                }
+            }
+            // GuitarScore addition: its volume and pan changes, on their bars.
+            let strip = track.gpif_channel_strip.as_deref().unwrap_or_default();
+            for (bar, point) in strip_points::points_of(strip) {
+                if let Some(measure) = track.measures.get_mut(bar) {
+                    measure.mix_points.push(point);
                 }
             }
             self.tracks.push(track);

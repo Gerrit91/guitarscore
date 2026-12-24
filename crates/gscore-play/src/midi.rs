@@ -7,7 +7,7 @@ use std::collections::{BinaryHeap, VecDeque};
 
 use crate::channels::ChannelAllocator;
 use crate::event::{Channel, MidiEvent, controller};
-use crate::performance::{Performance, PlayedNote, TrackEngine};
+use crate::performance::{Performance, PerformanceMixChange, PlayedNote, TrackEngine};
 use crate::pitch;
 use crate::sequence::{SequenceTrack, TimedEvent, sound_events};
 use crate::strokes;
@@ -50,7 +50,16 @@ pub(crate) fn derive(performance: &Performance) -> Midi {
         // A sound change: the new program, volume, pan and sends from its tick on. A note
         // already sounding goes on in the old sound.
         for change in &track.sound_changes {
-            for event in sound_events(channel, change.sound) {
+            for event in sound_events(channel, track.sound_at(change.tick)) {
+                events.push(TimedEvent {
+                    tick: change.tick,
+                    track: number,
+                    event,
+                });
+            }
+        }
+        for change in &track.mix_changes {
+            for event in mix_events(channel, change) {
                 events.push(TimedEvent {
                     tick: change.tick,
                     track: number,
@@ -107,6 +116,19 @@ pub(crate) fn derive(performance: &Performance) -> Midi {
         channels,
         degraded_pitch_bends,
     }
+}
+
+/// The messages that give `channel` the volume and pan of `change`.
+fn mix_events(channel: Channel, change: &PerformanceMixChange) -> [MidiEvent; 2] {
+    [
+        (controller::VOLUME, change.volume),
+        (controller::PAN, change.pan),
+    ]
+    .map(|(controller, value)| MidiEvent::Control {
+        channel,
+        controller,
+        value: value.min(127),
+    })
 }
 
 /// `note` as a SoundFont plays it: a palm mute shortened and softened (the modelled strings
@@ -217,6 +239,14 @@ fn emit(
         if borrowed && let Some(track) = performance.tracks.get(note.track) {
             for event in sound_events(channel, track.sound_at(note.start)) {
                 push(note.start, event);
+            }
+            // The volume and pan go on changing under the note.
+            for change in &track.mix_changes {
+                if change.tick > note.start && change.tick < note.end {
+                    for event in mix_events(channel, change) {
+                        push(change.tick, event);
+                    }
+                }
             }
             let range = note
                 .pitch

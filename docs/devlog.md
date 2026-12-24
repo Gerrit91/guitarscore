@@ -12317,4 +12317,8 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
   any more.
 - Undoing a change to a track's sounds leaves nothing behind in a song from an older format.
 - Playback from after a sound change, and bent notes there, play the new sound.
+- Volume and pan changes within a song are played (gradual ones too) and saved, from GP3-5
+  and GP7. A change on the song's first beat sets the mixer. They cannot be edited yet.
+- GP3 and GP4 exports keep tempo, instrument, volume and pan changes; a sound change keeps
+  its place in every older format.
 - Open: a `.gp` saved from a GP3-5 song before today still holds the quiet values.

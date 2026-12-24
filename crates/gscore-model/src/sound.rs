@@ -61,6 +61,22 @@ impl SoundSwitch {
     }
 }
 
+/// A mixer value that can change within a song.
+pub use gscore_gp::MixTarget;
+
+/// A point in a bar where the track's volume or pan changes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MixPoint {
+    /// Where in the bar it is: a fraction of the bar (`0.0` to `1.0`).
+    pub position: f32,
+    /// What changes.
+    pub target: MixTarget,
+    /// The value from here on, as the mixer has it (0 to 127; 64 is the middle of a pan).
+    pub value: u8,
+    /// Whether the value moves evenly from here to the next point.
+    pub gradual: bool,
+}
+
 /// A switch's position clamped to a bar, so a hand-edited or hostile value cannot point
 /// outside it.
 pub(crate) fn clamp_position(position: f32) -> f32 {

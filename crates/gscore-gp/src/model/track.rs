@@ -257,6 +257,13 @@ pub struct StaffMut<'a> {
 }
 
 impl Track {
+    /// GuitarScore addition: whether the points of `target` change the sound. Guitar Pro can
+    /// switch a strip's automation off; the mixer's value holds then.
+    pub fn plays_mix_points(&self, target: MixTarget) -> bool {
+        let bypassed = self.gpif_bypassed_automations.as_deref();
+        !bypassed.is_some_and(|list| crate::io::strip_points::is_bypassed(list, target))
+    }
+
     /// GuitarScore addition: points the track at entry `entry` of the song's channel table.
     /// Its port follows: a track that kept its neighbour's port was read back with another
     /// track's volume, pan and sends.

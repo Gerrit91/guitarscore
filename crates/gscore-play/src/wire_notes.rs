@@ -5,8 +5,8 @@ use gscore_model::{Fade, HarmonicKind, InstrumentKind, StrokeDirection, TrackInd
 
 use crate::curve::Curve;
 use crate::performance::{
-    Attack, MAX_LANES, Performance, PerformanceLane, PerformanceSoundChange, PerformanceTrack,
-    PlayedNote, StringKind, TrackEngine,
+    Attack, MAX_LANES, Performance, PerformanceLane, PerformanceMixChange, PerformanceSoundChange,
+    PerformanceTrack, PlayedNote, StringKind, TrackEngine,
 };
 use crate::pitch::{PitchShape, Wave};
 use crate::tempo::TempoMap;
@@ -93,6 +93,13 @@ pub(crate) fn encode_performance(out: &mut Vec<u8>, performance: &Performance) {
                 sound.chorus,
                 u8::from(sound.percussion),
             ]);
+        }
+        // Where its volume and pan change.
+        let count = u32::try_from(track.mix_changes.len()).unwrap_or(u32::MAX);
+        put_u32(out, count);
+        for change in &track.mix_changes {
+            put_u64(out, change.tick);
+            out.extend_from_slice(&[change.volume, change.pan]);
         }
     }
     put_u64(
@@ -198,6 +205,18 @@ pub(crate) fn decode_performance(
             };
             sound_changes.push(PerformanceSoundChange { tick, lane, sound });
         }
+        let mix_count = reader.u32()? as usize;
+        if mix_count > reader.remaining() / 10 {
+            return Err(damaged("volume and pan changes"));
+        }
+        let mut mix_changes = Vec::with_capacity(mix_count);
+        for _ in 0..mix_count {
+            mix_changes.push(PerformanceMixChange {
+                tick: reader.u64()?,
+                volume: reader.u8()?,
+                pan: reader.u8()?,
+            });
+        }
         tracks.push(PerformanceTrack {
             track,
             name,
@@ -207,6 +226,7 @@ pub(crate) fn decode_performance(
             engine,
             lanes,
             sound_changes,
+            mix_changes,
         });
     }
     let skipped_notes = usize::try_from(reader.u64()?).unwrap_or(usize::MAX);

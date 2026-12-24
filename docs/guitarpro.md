@@ -567,3 +567,13 @@ Code comments mark changed spots with "GuitarScore". Each fix could be offered u
     the file unreadable. A bar without a voice made a GP3 or GP4 export fail; it gets the
     empty beat a GP5 one already got. Test: `gscore-cli`'s
     `every_test_song_exports_to_every_format_in_any_time_signature`.
+62. Mix changes (`src/io/mix_table/`, `src/io/beat/write.rs`, `src/io/mix_points.rs`,
+    `src/io/strip_points.rs`, `src/io/beat_places.rs`, 2026-12-24): each of the six values
+    of a GP4/GP5 mix change has its own bit for "all tracks" (the volume's was read for
+    all); GP3 and GP4 wrote a change only when it was empty; a beat's place is counted from
+    the lengths before it, not taken from its stored start. A track's volume and pan
+    changes are `MixPoint`s on its bars, read from the mix tables (a duration, in quarter
+    notes, makes a gradual change) or from the channel strip's `DSPParam_12`/`DSPParam_11`
+    automations, and written as either; tables or a strip that already say the same stay
+    as read. Automations in `<ByPassedAutomations>` are kept and not played. Tests:
+    `mix_points_tests.rs`, `mix_sound_tests.rs`, `mix_table/tests.rs`.

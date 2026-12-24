@@ -475,4 +475,9 @@ pub(crate) const KNOWN_KEYS: &[&str] = &[
     "SoundSwitch.sound",
     "SoundSwitch.value",
     "SoundSwitch.value?",
+    "Measure.mix_points#",
+    "MixPoint.gradual",
+    "MixPoint.position",
+    "MixPoint.target",
+    "MixPoint.value",
 ];

@@ -652,6 +652,7 @@ fn merge_measure(
     merge_measure_field!(x_properties);
     merge_measure_field!(sound_changes);
     merge_measure_field!(sound_switches);
+    merge_measure_field!(mix_points);
 
     for (voice_index, ((base_v, mine_v), theirs_v)) in base
         .voices

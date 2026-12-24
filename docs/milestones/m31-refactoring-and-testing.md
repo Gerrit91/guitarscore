@@ -342,6 +342,7 @@ drawn or rendered.
 | Make a score view, add a track above on one side, change the view on the other, merge, save, open | app, edit, model, sound-state, session | `app/sound_workflow.rs`: `a_score_view_follows_its_tracks_through_saves_and_merges` |
 | Set a sound, a score view and a video, share a link (with and without a track), open it, save, open | app, edit, sound-state, io, audio | `app/sound_workflow.rs`: `a_share_link_carries_the_sound_the_views_and_the_video` |
 | Every kind of edit on every test song, undone and redone, alone and in a row | edit, model, session, play | `gscore-cli/tests/test_workflows.rs`: `undoing_everything_gives_back_the_opened_song_and_redoing_the_edited_one` |
+| Volume and pan changes, saved in every format, opened, played, rendered | model, session, io, play, audio | `gscore-cli/tests/test_workflows.rs`: `volume_and_pan_changes_are_heard_the_same_after_a_save_in_every_format` |
 | Link a recording, sync, save, open | app, audio, play, edit, session | `a_sync_finds_the_bars_and_they_survive_saving_and_opening` |
 | Go on working while a sync or a decode runs | app, audio, play, edit | the other four in `app/media_workflow.rs` |
 
@@ -393,6 +394,15 @@ What they found, all fixed on 2026-12-24:
     was set up with it.
 18. **A GP4/GP5 mix change marked for all tracks** was read from the volume's mark for
     every value.
+19. **Volume and pan changes within a song were not played**, from no format, and saving a
+    GP3-5 song as `.gp` dropped them without a word. They are points on the bars now
+    (`Measure::mix_points`), played, saved in every format, merged, and compared by the
+    check for losses. In a GP7 file, inserting a bar left them on the wrong bar.
+20. **A GP3 or GP4 export left out every mix change with something in it** (tempo,
+    instrument, volume): the writer's condition was the wrong way round.
+21. **A sound change in a song read from GP7, or on a new beat, was left out of a GP3-5
+    export**, and one read from GP3 or GP4 moved to its bar's start: the beats' stored
+    starts were used. Places are counted from the beats' lengths (`io/beat_places.rs`).
 
 Checked too, without a finding: every value of the browser's sound messages comes back in
 its own place (`every_value_comes_back_in_its_own_place`), and a share link carries the
@@ -406,7 +416,8 @@ Refactored where the faults were, with these tests in place:
   over to `wanted_recording`, `start_decoding`, `sync_summary` and `first_sync_message`.
 - `tasks.rs`: diffs and merges read their files through one `read_file`.
 
-Next candidates: the mix changes within a GP3-5 song (docs/gaps.md).
+Next candidates: a song with every effect GP5 has, saved as `.gp`, compared field by field;
+volume and pan changes in the comparison view, and editing them.
 
 ## Done when
 

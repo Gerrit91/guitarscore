@@ -516,6 +516,12 @@ pub fn settings_differences(before: &Song, after: &Song) -> Vec<Difference> {
             );
             diff.check(
                 &format!("{at}, {}", old.index()),
+                "volume and pan changes",
+                before.mix_points(a.index(), old.index()),
+                after.mix_points(b.index(), new.index()),
+            );
+            diff.check(
+                &format!("{at}, {}", old.index()),
                 "bar width",
                 old.display_scale(),
                 new.display_scale(),

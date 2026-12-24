@@ -72,15 +72,18 @@ impl Default for MixTableChange {
 }
 
 impl MixTableChange {
-    pub fn is_just_wah(&self) -> bool {
-        self.instrument.is_none()
-            && self.volume.is_none()
-            && self.balance.is_none()
-            && self.chorus.is_none()
-            && self.reverb.is_none()
-            && self.phaser.is_none()
-            && self.tremolo.is_none()
-            && self.tempo.is_none()
-            && self.wah.is_none()
+    /// Whether it changes something GP3 and GP4 know: GP5 has more (the wah, RSE sounds).
+    ///
+    /// GuitarScore fix: this was the other way round, so a GP3 or GP4 export left out every
+    /// change with something in it.
+    pub fn changes_before_gp5(&self) -> bool {
+        self.instrument.is_some()
+            || self.volume.is_some()
+            || self.balance.is_some()
+            || self.chorus.is_some()
+            || self.reverb.is_some()
+            || self.phaser.is_some()
+            || self.tremolo.is_some()
+            || self.tempo.is_some()
     }
 }

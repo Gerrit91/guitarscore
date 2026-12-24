@@ -35,6 +35,7 @@ mod excerpt;
 mod graces;
 mod midi;
 mod midi_input;
+mod mix;
 mod order;
 mod performance;
 mod pitch;
@@ -64,8 +65,8 @@ pub use order::playback_order;
 // model.
 pub use gscore_model::{Fade, HarmonicKind, InstrumentKind, StrokeDirection};
 pub use performance::{
-    Attack, MAX_LANES, Performance, PerformanceLane, PerformanceSoundChange, PerformanceTrack,
-    PlayedNote, RESTRIKE_LEAST, StringKind, TrackEngine,
+    Attack, MAX_LANES, Performance, PerformanceLane, PerformanceMixChange, PerformanceSoundChange,
+    PerformanceTrack, PlayedNote, RESTRIKE_LEAST, StringKind, TrackEngine,
 };
 pub use pitch::PitchShape;
 pub use player::{LiveNote, PlayError, PlayState, Player, Scheduler, TEMPO_SCALE_RANGE};

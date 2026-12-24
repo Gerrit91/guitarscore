@@ -652,3 +652,20 @@ pub fn with_backing_track(
     inner.backing_track_frame_padding = padding;
     song.with_embedded_sync_points(points)
 }
+
+/// `song` with volume and pan changes: each point with its track and bar, in bar order.
+pub fn with_mix_points(song: &Song, points: &[(usize, usize, crate::MixPoint)]) -> Song {
+    let mut song = song.clone();
+    for &(track, bar, point) in points {
+        let track = song.inner_mut().tracks.get_mut(track);
+        if let Some(measure) = track.and_then(|track| track.measures.get_mut(bar)) {
+            measure.mix_points.push(gscore_gp::MixPoint {
+                position: point.position,
+                target: point.target,
+                value: f32::from(point.value) / 127.0,
+                gradual: point.gradual,
+            });
+        }
+    }
+    song
+}
