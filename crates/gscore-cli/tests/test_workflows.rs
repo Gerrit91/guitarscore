@@ -318,6 +318,25 @@ fn tracks_two_people_added_keep_their_own_mix_after_a_merge_and_a_save() {
 }
 
 #[test]
+fn a_changed_bar_stays_one_bar_when_the_other_side_inserts_one_before_it() {
+    let fonts = Fonts::bundled().unwrap();
+    for (name, _, base) in test_songs() {
+        let bars = base.measure_count();
+        for bar in [1, bars.div_ceil(2), bars] {
+            let insert = format!("insert_measure measure={bar}");
+            let switch =
+                |bar: usize| format!("set_sound_switch track=1 measure={bar} position=500 sound=1");
+            let mine = after(&base, &[&switch(bar)]);
+            let theirs = after(&base, &[&insert]);
+            let both = after(&base, &[&insert, &switch(bar + 1)]);
+            let merged = gscore_sound_state::merge_all(&base, &mine, &theirs, Default::default());
+            assert!(merged.score.conflicts.is_empty(), "{name}, bar {bar}");
+            assert_same(&format!("{name}, bar {bar}"), &both, &merged.song, &fonts);
+        }
+    }
+}
+
+#[test]
 fn a_merged_song_of_many_tracks_keeps_every_instrument() {
     let dir = TempDir::new("many");
     let (_, _, song) = test_songs()

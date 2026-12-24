@@ -226,3 +226,91 @@ fn both_sides_of_a_comparison_are_heard_with_their_own_sound() {
     diff.heard_old = true;
     assert!(exported(&mut app, &ctx, &dir.0) == expected, "the old side");
 }
+
+/// Runs one command line on the open song.
+fn command(app: &mut GuitarScoreApp, line: &str) {
+    let command = gscore_edit::parse_line(line).unwrap().unwrap();
+    app.apply_command(command, false);
+    assert!(app.notice.is_none(), "{line}: {:?}", app.notice);
+}
+
+/// A second sound through the amplifier, from the middle of the bar on; the first stays clean.
+fn switch_to_amp(app: &mut GuitarScoreApp) {
+    app.add_track_sound(0, Some("Lead"));
+    set_amp(app);
+    command(
+        app,
+        "set_sound_switch track=1 measure=1 position=500 sound=2",
+    );
+}
+
+#[test]
+fn a_sound_change_is_heard_the_same_after_saving_and_after_a_crash() {
+    let ctx = egui::Context::default();
+    let dir = TempDir::new("automation");
+    let path = dir.0.join("song.gp");
+    copy_song(&path);
+    let mut first = app(&ctx, &dir.0);
+    open(&mut first, &ctx, &path);
+    let clean = exported(&mut first, &ctx, &dir.0);
+    switch_to_amp(&mut first);
+    let switched = exported(&mut first, &ctx, &dir.0);
+    command(
+        &mut first,
+        "remove_sound_switch track=1 measure=1 position=500",
+    );
+    let without = exported(&mut first, &ctx, &dir.0);
+    command(
+        &mut first,
+        "set_sound_switch track=1 measure=1 position=500 sound=2",
+    );
+    assert!(switched != clean, "the change is heard");
+    assert!(without == clean, "and nothing of the sound without it");
+    assert!(first.tabs[0].document.record_changes().is_none());
+    drop(first);
+
+    let mut sessions = gscore_session::find_sessions(&dir.0.join("recovery"));
+    let mut second = app(&ctx, &dir.0);
+    second.start_recovery(sessions.remove(0), &ctx);
+    settle(&mut second, &ctx);
+    assert!(exported(&mut second, &ctx, &dir.0) == switched, "recovered");
+    save(&mut second, &ctx, &path);
+
+    let mut third = app(&ctx, &dir.0);
+    third.recovery_dir = None;
+    open(&mut third, &ctx, &path);
+    assert!(exported(&mut third, &ctx, &dir.0) == switched, "opened");
+}
+
+#[test]
+fn a_sound_change_stays_at_its_music_when_the_other_side_inserted_a_bar() {
+    let ctx = egui::Context::default();
+    let dir = TempDir::new("automation-merge");
+    let base = dir.0.join("base.gp");
+    copy_song(&base);
+    let side = |name: &str, change: &dyn Fn(&mut GuitarScoreApp)| {
+        let mut app = app(&ctx, &dir.0);
+        app.recovery_dir = None;
+        open(&mut app, &ctx, &base);
+        change(&mut app);
+        let path = dir.0.join(name);
+        save(&mut app, &ctx, &path);
+        (path, exported(&mut app, &ctx, &dir.0))
+    };
+    let insert = |app: &mut GuitarScoreApp| command(app, "insert_measure measure=1");
+    let (mine, _) = side("mine.gp", &switch_to_amp);
+    let (theirs, _) = side("theirs.gp", &insert);
+    let (_, expected) = side("both.gp", &|app| {
+        switch_to_amp(app);
+        insert(app);
+    });
+    let mut app = app(&ctx, &dir.0);
+    let output = dir.0.join("merged.gp");
+    app.open_merge(base.clone(), mine, theirs, output.clone(), &ctx);
+    settle(&mut app, &ctx);
+    assert!(exported(&mut app, &ctx, &dir.0) == expected, "the tab");
+    save(&mut app, &ctx, &output);
+    let mut opened = self::app(&ctx, &dir.0);
+    open(&mut opened, &ctx, &output);
+    assert!(exported(&mut opened, &ctx, &dir.0) == expected, "the file");
+}

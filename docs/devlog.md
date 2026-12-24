@@ -12303,4 +12303,9 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
   `gscore-gp/src/io/channel_table.rs`, which gives every track a channel before a write.
 - **Comparisons and merges of files played with default sounds**: the tones and buses were
   in the songs' notes and never reached playback. The saved merge was right.
+- **A change to a sound added in GuitarScore was gone after saving and opening**: the file
+  named it differently from the sound itself. Older saves get theirs back where only one
+  added sound fits.
+- **Inserting a bar at the start against a changed first bar** was a conflict with the music
+  twice; bars are paired by their notes before their position now.
 - Open: a `.gp` saved from a GP3-5 song before today still holds the quiet values.

@@ -115,6 +115,20 @@ pub(crate) fn bar_fingerprints(song: &Song, tracks: &[usize]) -> Vec<u64> {
     out
 }
 
+/// The fingerprint of one bar's notes alone, in the matched order: what stays when a bar
+/// inserted before the first one takes its tempo and signatures.
+pub(crate) fn music_fingerprints(song: &Song, tracks: &[usize]) -> Vec<u64> {
+    (0..song.measure_count())
+        .map(|measure| {
+            let mut hasher = Fingerprint::new();
+            for &track in tracks {
+                hasher.u64(track_measure_content_hash(song, track, measure));
+            }
+            hasher.finish()
+        })
+        .collect()
+}
+
 /// One bar's fingerprint.
 fn bar_fingerprint(song: &Song, measure: usize, tracks: &[usize]) -> u64 {
     let mut hasher = Fingerprint::new();

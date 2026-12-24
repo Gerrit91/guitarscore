@@ -44,31 +44,31 @@ pub(crate) fn align_bars(before: &Song, after: &Song, matched: &[MatchedTrack]) 
         return pair_by_index(before_count, after_count, &before_fp, &after_fp);
     }
     let matches = lcs_matches(&before_fp, &after_fp);
+    // Between the bars that are the same: those with the same notes, then by position.
+    let before_music = fingerprint::music_fingerprints(before, &old_tracks);
+    let after_music = fingerprint::music_fingerprints(after, &new_tracks);
     let mut pairs = Vec::new();
-    let mut old_at = 0_usize;
-    let mut new_at = 0_usize;
-    for (old_match, new_match) in matches {
-        emit_unmatched(
-            &before_fp,
-            &after_fp,
-            old_at..old_match,
-            new_at..new_match,
-            &mut pairs,
+    for (gap, same) in gaps(&matches, before_count, after_count) {
+        let alike = lcs_matches(
+            before_music.get(gap.0.clone()).unwrap_or_default(),
+            after_music.get(gap.1.clone()).unwrap_or_default(),
         );
-        pairs.push(BarPair::Same {
-            old: old_match,
-            new: new_match,
-        });
-        old_at = old_match.saturating_add(1);
-        new_at = new_match.saturating_add(1);
+        for (rest, changed) in gaps(&alike, gap.0.len(), gap.1.len()) {
+            let place = |start: usize, run: &Range<usize>| {
+                start.saturating_add(run.start)..start.saturating_add(run.end)
+            };
+            emit_unmatched(
+                place(gap.0.start, &rest.0),
+                place(gap.1.start, &rest.1),
+                &mut pairs,
+            );
+            pairs.extend(changed.map(|(old, new)| BarPair::Changed {
+                old: gap.0.start.saturating_add(old),
+                new: gap.1.start.saturating_add(new),
+            }));
+        }
+        pairs.extend(same.map(|(old, new)| BarPair::Same { old, new }));
     }
-    emit_unmatched(
-        &before_fp,
-        &after_fp,
-        old_at..before_count,
-        new_at..after_count,
-        &mut pairs,
-    );
     BarAlignment(pairs)
 }
 
@@ -105,40 +105,34 @@ fn pair_by_index(
     BarAlignment(pairs)
 }
 
-/// Emits the unmatched runs between two matched bars: changed pairs first, then bars left
-/// over on one side as removed or inserted.
-fn emit_unmatched(
-    before_fp: &[u64],
-    after_fp: &[u64],
-    old_range: Range<usize>,
-    new_range: Range<usize>,
-    pairs: &mut Vec<BarPair>,
-) {
-    let old_len = old_range.end.saturating_sub(old_range.start);
-    let new_len = new_range.end.saturating_sub(new_range.start);
-    for offset in 0..old_len.max(new_len) {
-        let old = old_range
-            .start
-            .checked_add(offset)
-            .filter(|&index| index < old_range.end);
-        let new = new_range
-            .start
-            .checked_add(offset)
-            .filter(|&index| index < new_range.end);
-        match (old, new) {
-            (Some(old), Some(new)) => {
-                let same = before_fp.get(old) == after_fp.get(new);
-                pairs.push(if same {
-                    BarPair::Same { old, new }
-                } else {
-                    BarPair::Changed { old, new }
-                });
-            }
-            (Some(old), None) => pairs.push(BarPair::Removed { old }),
-            (None, Some(new)) => pairs.push(BarPair::Inserted { new }),
-            (None, None) => {}
-        }
+/// The bars of each side before a match, and the match.
+type Gap = ((Range<usize>, Range<usize>), Option<(usize, usize)>);
+
+/// The bars between `matches`, each with the match after it; the last gap has none.
+fn gaps(matches: &[(usize, usize)], before_count: usize, after_count: usize) -> Vec<Gap> {
+    let (mut old_at, mut new_at) = (0_usize, 0_usize);
+    let mut out = Vec::with_capacity(matches.len().saturating_add(1));
+    for &(old, new) in matches {
+        out.push(((old_at..old, new_at..new), Some((old, new))));
+        old_at = old.saturating_add(1);
+        new_at = new.saturating_add(1);
     }
+    out.push(((old_at..before_count, new_at..after_count), None));
+    out
+}
+
+/// Emits a run without matches: changed pairs first, then bars left over on one side as
+/// removed or inserted.
+fn emit_unmatched(old_range: Range<usize>, new_range: Range<usize>, pairs: &mut Vec<BarPair>) {
+    let shared = old_range.len().min(new_range.len());
+    pairs.extend(
+        old_range
+            .clone()
+            .zip(new_range.clone())
+            .map(|(old, new)| BarPair::Changed { old, new }),
+    );
+    pairs.extend(old_range.skip(shared).map(|old| BarPair::Removed { old }));
+    pairs.extend(new_range.skip(shared).map(|new| BarPair::Inserted { new }));
 }
 
 /// The length of the longest common subsequence starting at `(row, col)`.

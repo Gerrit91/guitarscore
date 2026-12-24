@@ -337,6 +337,7 @@ drawn or rendered.
 | Set a tone and a reverb, export audio, save or crash, export again | app, sound-state, session, play, guitar, audio | `a_songs_own_sound_is_heard_the_same_after_saving_and_opening`, `…_after_a_crash` |
 | Two people add a track each, merge, save, open | edit, model, sound-state, session, gp, play, layout | `tracks_two_people_added_keep_their_own_mix_after_a_merge_and_a_save`, `a_merged_song_of_many_tracks_keeps_every_instrument` |
 | Compare or merge songs with their own sounds and a recording, export, save, open | app, sound-state, model, session, audio | `app/sound_workflow.rs`: `a_merge_plays_the_sound_each_side_changed_before_and_after_its_save`, `both_sides_of_a_comparison_are_heard_with_their_own_sound` |
+| Switch to a second sound inside a bar, crash, save, open; merge with a bar inserted before it | app, edit, model, gp, session, audio | `app/sound_workflow.rs`: `a_sound_change_is_heard_the_same_after_saving_and_after_a_crash`, `a_sound_change_stays_at_its_music_when_the_other_side_inserted_a_bar`; over every test song `a_changed_bar_stays_one_bar_when_the_other_side_inserts_one_before_it` |
 | Link a recording, sync, save, open | app, audio, play, edit, session | `a_sync_finds_the_bars_and_they_survive_saving_and_opening` |
 | Go on working while a sync or a decode runs | app, audio, play, edit | the other four in `app/media_workflow.rs` |
 
@@ -362,6 +363,14 @@ What they found, all fixed on 2026-12-24:
    side, nor the merge tab, nor an export from it had its tones and buses. The saved merge
    was right. `with_state_applied` now puts it in both places, and a tone both sides
    changed is no longer listed as two conflicts.
+9. **A change to a sound added in GuitarScore was gone after a save.** The file named the
+   sound by its program (`Midi/25`) and wrote the sound itself with a path, so nothing
+   matched on opening. Both now come from one `sound_as_written`. Older saves are read
+   where only one added sound fits.
+10. **A bar inserted before the first one broke the merge of a changed first bar**: it was
+    paired with the new empty bar, a conflict and the music twice. The first bar's tempo
+    does not count in a comparison until it is the second bar. Bars that differ are now
+    paired by their notes first, then by position.
 
 Refactored where the faults were, with these tests in place:
 
@@ -371,8 +380,7 @@ Refactored where the faults were, with these tests in place:
   over to `wanted_recording`, `start_decoding`, `sync_summary` and `first_sync_message`.
 - `tasks.rs`: diffs and merges read their files through one `read_file`.
 
-Next candidates: sound automation through an
-edit, a save and playback; the browser's sound wire format against the desktop's render;
+Next candidates: the browser's sound wire format against the desktop's render;
 score views and lyrics through GP5; the mix changes within a GP3-5 song (docs/gaps.md).
 
 ## Done when
