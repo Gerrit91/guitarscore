@@ -209,6 +209,17 @@ impl Event {
                 | Event::PickedTone(_)
         )
     }
+
+    /// Whether handling this shows another song than the one shown now.
+    fn shows_a_song(&self) -> bool {
+        matches!(
+            self,
+            Event::Opened { .. }
+                | Event::Diffed { .. }
+                | Event::Merged { .. }
+                | Event::Recovered { .. }
+        )
+    }
 }
 
 /// A file the user picked. A browser hands the bytes over with the name (there is no
@@ -525,6 +536,9 @@ pub struct Tasks {
     /// A file or folder dialog is open on its own thread: another one is not shown over
     /// it, and the app's own interface waits.
     dialog_open: bool,
+    /// Results that show another song, kept until the open dialog is answered: its answer
+    /// is meant for the song shown when it was asked for.
+    held: Vec<Event>,
     /// The file dialogs waiting, open or answered (see [`Tasks::show_dialogs`]).
     #[cfg(not(target_arch = "wasm32"))]
     dialogs: DialogQueue,
@@ -543,6 +557,7 @@ impl Default for Tasks {
             next_audio_export: 0,
             open_path: None,
             open_cancelled: false,
+            held: Vec::new(),
             #[cfg(target_arch = "wasm32")]
             picked_bytes: HashMap::new(),
             last_dir: Arc::new(Mutex::new(None)),
@@ -604,7 +619,7 @@ impl Tasks {
 
     /// Whether a job is still running.
     pub(crate) fn busy(&self) -> bool {
-        self.running > 0
+        self.running > 0 || !self.held.is_empty()
     }
 
     /// Whether a file or folder dialog is open (the app's interface waits for it then).
@@ -1359,7 +1374,8 @@ impl Tasks {
     }
 
     /// The events of jobs that finished since the last call. A cancelled open's result is
-    /// dropped here.
+    /// dropped here. While a file dialog is open, a result that shows another song waits;
+    /// the dialog's answer then comes before it.
     pub(crate) fn poll(&mut self) -> Vec<Event> {
         #[cfg(not(target_arch = "wasm32"))]
         let mut events = self.dialog_answers();
@@ -1372,6 +1388,18 @@ impl Tasks {
                 self.dialog_open = false;
             }
             events.push(event);
+        }
+        let (mut events, others): (Vec<_>, Vec<_>) =
+            events.into_iter().partition(Event::answers_dialog);
+        self.held.extend(others);
+        if self.dialog_open {
+            let (held, ready): (Vec<_>, Vec<_>) = std::mem::take(&mut self.held)
+                .into_iter()
+                .partition(Event::shows_a_song);
+            self.held = held;
+            events.extend(ready);
+        } else {
+            events.append(&mut self.held);
         }
         self.audio_exports
             .retain(|job| Arc::strong_count(&job.progress) > 1);

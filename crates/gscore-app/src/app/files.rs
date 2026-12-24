@@ -227,7 +227,11 @@ impl GuitarScoreApp {
     pub fn open(&mut self, path: PathBuf, ctx: &egui::Context) {
         // Never open the same file twice: show the tab that already has it.
         if let Some(index) = self.find_open_tab(&path) {
-            self.switch_tab(index);
+            // Not behind a file dialog (a file dropped on the window): its answer is meant
+            // for the song shown now.
+            if !self.tasks.dialog_open() {
+                self.switch_tab(index);
+            }
             let name = path.file_name().map_or_else(
                 || path.display().to_string(),
                 |n| n.to_string_lossy().into_owned(),
@@ -840,7 +844,12 @@ impl GuitarScoreApp {
     }
 
     /// Saves the tab being saved to `path` in the background.
-    pub(super) fn start_save(&mut self, path: PathBuf, allow_losses: bool, ctx: &egui::Context) {
+    pub(in crate::app) fn start_save(
+        &mut self,
+        path: PathBuf,
+        allow_losses: bool,
+        ctx: &egui::Context,
+    ) {
         // What the plugins' open editors changed is in the song first.
         self.take_plugin_states_before_saving();
         // The tab may have been closed meanwhile (while the file dialog was open).
