@@ -342,3 +342,74 @@ fn a_change_goes_to_the_right_one_of_two_sounds_added_with_one_name() {
     let names: Vec<String> = names.map(|entry| entry.name).collect();
     assert_eq!(names[1..], ["Lead", "Lead 2"]);
 }
+
+#[test]
+fn a_score_view_follows_its_tracks_through_saves_and_merges() {
+    let ctx = egui::Context::default();
+    let dir = TempDir::new("views");
+    let base = dir.0.join("base.gp");
+    let mut app = app(&ctx, &dir.0);
+    copy_song(&base);
+    open(&mut app, &ctx, &base);
+    command(&mut app, "insert_track track=2");
+    command(&mut app, "rename_track track=2 name=Lead");
+    command(&mut app, "set_score_view view=1 name=Solo tracks=2:tab");
+    save(&mut app, &ctx, &base);
+    // The view's name and the names and staves of its tracks.
+    let views = |app: &GuitarScoreApp| -> Vec<(String, Vec<(String, &'static str)>)> {
+        let song = app.document().unwrap().song();
+        let track = |entry: &gscore_model::ViewTrack| {
+            let name = song.track(entry.track).unwrap().name().to_owned();
+            (name, entry.staves.id())
+        };
+        let views = song.score_views().into_iter();
+        views
+            .map(|view| (view.name, view.tracks.iter().map(track).collect()))
+            .collect()
+    };
+    let lead = |name: &str, staves| (name.to_owned(), vec![("Lead".to_owned(), staves)]);
+
+    // One adds a track above; the other changes the view.
+    let side = |name: &str, lines: &[&str]| {
+        let mut app = self::app(&ctx, &dir.0);
+        open(&mut app, &ctx, &base);
+        assert_eq!(views(&app), [lead("Solo", "tab")]);
+        for line in lines {
+            command(&mut app, line);
+        }
+        let path = dir.0.join(name);
+        save(&mut app, &ctx, &path);
+        path
+    };
+    let above = ["insert_track track=1", "rename_track track=1 name=Voice"];
+    let added = side("added.gp", &above);
+    let changed = side(
+        "changed.gp",
+        &["set_score_view view=1 name=Everything tracks=2:both"],
+    );
+    let untouched = side("untouched.gp", &["set_tempo tempo=99"]);
+    for (mine, theirs, expected) in [
+        (&added, &untouched, lead("Solo", "tab")),
+        (&untouched, &added, lead("Solo", "tab")),
+        (&added, &changed, lead("Everything", "both")),
+        (&changed, &added, lead("Everything", "both")),
+    ] {
+        let mut app = self::app(&ctx, &dir.0);
+        let output = dir.0.join("merged.gp");
+        app.open_merge(
+            base.clone(),
+            mine.clone(),
+            theirs.clone(),
+            output.clone(),
+            &ctx,
+        );
+        settle(&mut app, &ctx);
+        let info = app.merge_info().unwrap();
+        assert!(info.conflicts.is_empty(), "{:?}", info.conflicts);
+        assert_eq!(views(&app), std::slice::from_ref(&expected));
+        save(&mut app, &ctx, &output);
+        let mut opened = self::app(&ctx, &dir.0);
+        open(&mut opened, &ctx, &output);
+        assert_eq!(views(&opened), [expected]);
+    }
+}

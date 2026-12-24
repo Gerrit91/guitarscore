@@ -12313,4 +12313,6 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
 - **GP5 export failed for every song with a 3/4, 6/8 or other signature than four beats set
   in GuitarScore**, and GP3/GP4 export for songs with a bar without a voice. Every test song
   now goes through every format in five signatures.
+- Merging a track added on one side with a score view changed on the other is no conflict
+  any more.
 - Open: a `.gp` saved from a GP3-5 song before today still holds the quiet values.

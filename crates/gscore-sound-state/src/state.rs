@@ -741,36 +741,57 @@ impl SongState {
         self.apply_views(song);
     }
 
-    /// Gives `song` the block's score views, each track on the track it belongs to (as
-    /// [`Self::resolve`] finds them). A track that is not found is left out, a view left
-    /// with none is dropped, and a view the song refuses (a name given twice in a
-    /// hand-edited block) is skipped.
-    fn apply_views(&self, song: &mut Song) {
+    /// The block's score views with each track on the one of `song` it belongs to (as
+    /// [`Self::resolve`] finds them). A track that is not found is left out, and a view left
+    /// with none.
+    pub(crate) fn views_in(&self, song: &Song) -> Vec<ViewState> {
         let tracks: Vec<TrackIdentity> = (0..song.track_count())
             .map(|track| TrackIdentity::of(song, track).unwrap_or_default())
             .collect();
-        let mut views: Vec<gscore_model::ScoreView> = Vec::new();
-        for state in &self.views {
+        let found = |state: &ViewState| {
             let entries: Vec<(usize, Option<&TrackIdentity>)> = state
                 .tracks
                 .iter()
                 .map(|entry| (entry.track, entry.identity.as_ref()))
                 .collect();
-            let matched = match_tracks(&entries, &tracks);
-            let view_tracks: Vec<gscore_model::ViewTrack> = matched
+            let tracks = match_tracks(&entries, &tracks)
                 .into_iter()
                 .zip(&state.tracks)
                 .filter_map(|(track, entry)| {
-                    Some(gscore_model::ViewTrack {
-                        track: TrackIndex::new(track?),
-                        staves: gscore_model::TrackStaves::from_id(&entry.staves)
-                            .unwrap_or_default(),
+                    Some(ViewTrackState {
+                        track: track?,
+                        ..entry.clone()
                     })
                 })
                 .collect();
+            ViewState {
+                tracks,
+                ..state.clone()
+            }
+        };
+        self.views
+            .iter()
+            .map(found)
+            .filter(|view| !view.tracks.is_empty())
+            .collect()
+    }
+
+    /// Gives `song` the block's score views. One the song refuses (a name given twice in a
+    /// hand-edited block) is skipped.
+    fn apply_views(&self, song: &mut Song) {
+        let mut views: Vec<gscore_model::ScoreView> = Vec::new();
+        for state in self.views_in(song) {
+            let tracks = state
+                .tracks
+                .iter()
+                .map(|entry| gscore_model::ViewTrack {
+                    track: TrackIndex::new(entry.track),
+                    staves: gscore_model::TrackStaves::from_id(&entry.staves).unwrap_or_default(),
+                })
+                .collect();
             let candidate = gscore_model::ScoreView {
-                name: state.name.clone(),
-                tracks: view_tracks,
+                name: state.name,
+                tracks,
                 hide_empty_staves: state.hide_empty,
             };
             let mut with = views.clone();

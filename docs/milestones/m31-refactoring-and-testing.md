@@ -339,6 +339,7 @@ drawn or rendered.
 | Compare or merge songs with their own sounds and a recording, export, save, open | app, sound-state, model, session, audio | `app/sound_workflow.rs`: `a_merge_plays_the_sound_each_side_changed_before_and_after_its_save`, `both_sides_of_a_comparison_are_heard_with_their_own_sound` |
 | Switch to a second sound inside a bar, crash, save, open; merge with a bar inserted before it | app, edit, model, gp, session, audio | `app/sound_workflow.rs`: `a_sound_change_is_heard_the_same_after_saving_and_after_a_crash`, `a_sound_change_stays_at_its_music_when_the_other_side_inserted_a_bar`; over every test song `a_changed_bar_stays_one_bar_when_the_other_side_inserts_one_before_it` |
 | Set 3/4, 6/8, 7/8 or 12/8, export to every format, open | edit, model, session, io, gp | `every_test_song_exports_to_every_format_in_any_time_signature` |
+| Make a score view, add a track above on one side, change the view on the other, merge, save, open | app, edit, model, sound-state, session | `app/sound_workflow.rs`: `a_score_view_follows_its_tracks_through_saves_and_merges` |
 | Link a recording, sync, save, open | app, audio, play, edit, session | `a_sync_finds_the_bars_and_they_survive_saving_and_opening` |
 | Go on working while a sync or a decode runs | app, audio, play, edit | the other four in `app/media_workflow.rs` |
 
@@ -378,6 +379,11 @@ What they found, all fixed on 2026-12-24:
     it had four beats: the edit stored a beam group per beat, the file has four.
 13. **A song with a bar without a voice could not be exported as GP3 or GP4** (GP6 and GP7
     leave out an empty one).
+14. **A track added on one side made a score view changed on the other a conflict**: views
+    hold track numbers. They are compared by the merged song's tracks now.
+
+The browser's sound messages were checked too, without a finding: every value comes back
+in its own place (`every_value_comes_back_in_its_own_place`).
 
 Refactored where the faults were, with these tests in place:
 
@@ -387,8 +393,9 @@ Refactored where the faults were, with these tests in place:
   over to `wanted_recording`, `start_decoding`, `sync_summary` and `first_sync_message`.
 - `tasks.rs`: diffs and merges read their files through one `read_file`.
 
-Next candidates: the browser's sound wire format against the desktop's render;
-score views and lyrics through GP5; the mix changes within a GP3-5 song (docs/gaps.md).
+Next candidates: a share link with sounds, views and a video, opened and saved; undoing a
+whole session back to the opened song; the mix changes within a GP3-5 song
+(docs/gaps.md).
 
 ## Done when
 
