@@ -405,8 +405,9 @@ fn clamp_tempo(bpm: f64) -> i16 {
 }
 
 /// The notes of `notes` placed on the guitar (or drums), quantized. A chord's notes take
-/// different strings, as many as the chord has; `quiet` counts notes moved by an octave
-/// because the guitar cannot reach them.
+/// different strings, as many as the chord has, and leave the strings of held notes alone
+/// where they can; `moved` counts notes moved by an octave because the guitar cannot reach
+/// them, `dropped` those no string was left for.
 fn place_notes(
     notes: &[&MidiNote],
     placement: Placement,
@@ -417,6 +418,8 @@ fn place_notes(
     let mut sorted: Vec<&MidiNote> = notes.to_vec();
     sorted.sort_by_key(|note| (note.start, note.pitch));
     let mut placed = Vec::with_capacity(notes.len());
+    // Until when each string sounds.
+    let mut sounding = [0_i64; 7];
     let mut index = 0usize;
     while index < sorted.len() {
         let Some(first) = sorted.get(index) else {
@@ -437,12 +440,20 @@ fn place_notes(
             (start, end)
         };
         if placement == Placement::Drums {
+            let mut used = [false; 7];
             for note in group {
                 let (start, end) = quantized(note);
+                let own = drum_string(note.pitch);
+                // A drum's string means nothing: a second hit on it goes to a free one.
+                let string = std::iter::once(own)
+                    .chain(1..=6)
+                    .find(|string| !is_used(&used, *string))
+                    .unwrap_or(own);
+                take(&mut used, string);
                 placed.push(Placed {
                     start,
                     end,
-                    string: drum_string(note.pitch),
+                    string,
                     value: i16::from(note.pitch),
                     velocity: i16::from(note.velocity.clamp(1, 127)),
                 });
@@ -452,16 +463,24 @@ fn place_notes(
             let mut used = [false; 7];
             for note in group {
                 let (start, end) = quantized(note);
-                let spot = match placement {
-                    Placement::Strings => place_free(note.pitch, &used, tuning),
-                    _ => place_pitched(note.pitch, &used, tuning),
+                let place = |used: &[bool; 7]| match placement {
+                    Placement::Strings => place_free(note.pitch, used, tuning),
+                    _ => place_pitched(note.pitch, used, tuning),
                 };
+                // A note that ends just after the next one starts is a run played smoothly:
+                // its string is free. One that goes on keeps it, if another will do.
+                let mut taken = used;
+                for (taken, until) in taken.iter_mut().zip(sounding) {
+                    *taken |= until > start.saturating_add(GRID);
+                }
+                let spot = place(&taken).or_else(|| place(&used));
                 let Some(((string, value), shifted)) = spot else {
                     *dropped = dropped.saturating_add(1);
                     continue;
                 };
-                if let Some(flag) = used.get_mut(usize::try_from(string).unwrap_or(0)) {
-                    *flag = true;
+                take(&mut used, string);
+                if let Some(until) = sounding.get_mut(usize::try_from(string).unwrap_or(0)) {
+                    *until = end;
                 }
                 if shifted {
                     *moved = moved.saturating_add(1);
@@ -478,6 +497,18 @@ fn place_notes(
         index = end_of_group;
     }
     placed
+}
+
+/// Whether `string` is among the taken ones, `used[1..=6]`.
+fn is_used(used: &[bool; 7], string: i8) -> bool {
+    used.get(usize::try_from(string).unwrap_or(0)).copied() == Some(true)
+}
+
+/// Marks `string` as taken.
+fn take(used: &mut [bool; 7], string: i8) {
+    if let Some(taken) = used.get_mut(usize::try_from(string).unwrap_or(0)) {
+        *taken = true;
+    }
 }
 
 /// The free string with the lowest fret for `pitch` (`used[1..=6]` are the taken strings),
@@ -498,7 +529,7 @@ fn place_free(pitch: u8, used: &[bool; 7], tuning: &Tuning) -> Option<((i8, i16)
     }
     let mut best: Option<(i16, i8)> = None;
     for &(string, open) in tuning.strings {
-        if used.get(usize::try_from(string).unwrap_or(0)).copied() == Some(true) {
+        if is_used(used, string) {
             continue;
         }
         let fret = shifted.saturating_sub(i16::from(open));
@@ -518,7 +549,7 @@ fn place_pitched(pitch: u8, used: &[bool; 7], tuning: &Tuning) -> Option<((i8, i
     let pitch = i16::from(pitch);
     let mut best: Option<(i16, i8)> = None;
     for &(string, open) in tuning.strings {
-        if used.get(usize::try_from(string).unwrap_or(0)).copied() == Some(true) {
+        if is_used(used, string) {
             continue;
         }
         let fret = pitch.saturating_sub(i16::from(open));
@@ -528,7 +559,7 @@ fn place_pitched(pitch: u8, used: &[bool; 7], tuning: &Tuning) -> Option<((i8, i
     }
     if best.is_none() {
         for &(string, open) in tuning.strings.iter().rev() {
-            if used.get(usize::try_from(string).unwrap_or(0)).copied() != Some(true) {
+            if !is_used(used, string) {
                 best = Some((pitch.saturating_sub(i16::from(open)), string));
                 break;
             }
@@ -644,7 +675,9 @@ fn measures(layout: &Layout, placed: &[Placed], track: usize) -> Vec<Measure> {
             }
             beats.push(beat);
             at = at.saturating_add(ticks);
-            open.retain(|note| note.end > at);
+            // A string struck again has ended the note it held.
+            let struck = |string| onsets.iter().any(|note| note.string == string);
+            open.retain(|note| note.end > at && !struck(note.string));
             for note in onsets.iter().filter(|note| note.end > at) {
                 open.push(Open {
                     string: note.string,
@@ -849,6 +882,108 @@ mod tests {
         sorted.sort_unstable();
         sorted.dedup();
         assert_eq!(sorted.len(), 3, "different strings: {strings:?}");
+    }
+
+    /// Each note struck in the first track's beats with its pitch, start and length, its
+    /// ties joined to it.
+    #[allow(clippy::arithmetic_side_effects)]
+    fn sounding(song: &Song) -> Vec<(i16, i64, i64)> {
+        let track = &song.tracks[0];
+        let mut notes: Vec<(i8, i16, i64, i64)> = Vec::new();
+        let mut at = 0;
+        for beat in track.measures.iter().flat_map(|bar| &bar.voices[0].beats) {
+            let length = length_of(&beat.duration);
+            let mut strings: Vec<i8> = beat.notes.iter().map(|note| note.string).collect();
+            strings.sort_unstable();
+            strings.dedup();
+            assert_eq!(
+                strings.len(),
+                beat.notes.len(),
+                "one note per string at {at}"
+            );
+            for note in &beat.notes {
+                let open = track
+                    .strings
+                    .iter()
+                    .find(|(string, _)| *string == note.string);
+                let pitch = i16::from(open.expect("a string").1) + note.value;
+                if note.kind == NoteType::Tie {
+                    let held = notes.iter_mut().rev().find(|held| held.0 == note.string);
+                    let held = held.expect("a note to hold");
+                    assert_eq!((held.1, held.2 + held.3), (pitch, at), "the tie holds it");
+                    held.3 += length;
+                } else {
+                    notes.push((note.string, pitch, at, length));
+                }
+            }
+            at += length;
+        }
+        notes
+            .into_iter()
+            .map(|(_, pitch, start, length)| (pitch, start, length))
+            .collect()
+    }
+
+    /// A note held while others are played keeps its string, and they take others.
+    #[test]
+    fn a_held_note_sounds_on_beside_the_notes_after_it() {
+        // E4 for a bar; F#4 and G4 would lie on its string too.
+        let song = read(&smf_bytes(
+            vec![note(64, 0, 3840), note(66, 960, 960), note(67, 1920, 960)],
+            Vec::new(),
+        ));
+        assert_eq!(
+            sounding(&song),
+            [(64, 0, 3840), (66, 960, 960), (67, 1920, 960)]
+        );
+    }
+
+    /// Notes that overlap a little are a run played smoothly: they stay on one string, and
+    /// each ends where the next begins. So does a held note when no string is free.
+    #[test]
+    fn a_string_struck_again_ends_its_note() {
+        let run = read(&smf_bytes(
+            vec![note(64, 0, 1080), note(66, 960, 1080), note(67, 1920, 960)],
+            Vec::new(),
+        ));
+        assert_eq!(
+            sounding(&run),
+            [(64, 0, 960), (66, 960, 960), (67, 1920, 960)]
+        );
+        assert!(
+            run.tracks[0].measures[0].voices[0]
+                .beats
+                .iter()
+                .flat_map(|beat| &beat.notes)
+                .all(|note| note.string == 1)
+        );
+        let chord = [40, 45, 50, 55, 59, 64].map(|pitch| note(pitch, 0, 3840));
+        let full = read(&smf_bytes(
+            chord.into_iter().chain([note(66, 1920, 1920)]).collect(),
+            Vec::new(),
+        ));
+        let notes = sounding(&full);
+        assert_eq!(notes.len(), 7);
+        assert!(notes.contains(&(66, 1920, 1920)), "{notes:?}");
+        assert_eq!(notes.iter().filter(|note| note.2 == 3840).count(), 5);
+    }
+
+    /// Every drum hit of a beat arrives, also those Guitar Pro's kit has on one string.
+    #[test]
+    fn drums_struck_together_all_arrive() {
+        for first in 35..=59_u8 {
+            for second in first + 1..=59 {
+                let song = read(&smf_bytes(
+                    vec![note(60, 0, 960)],
+                    vec![drum(first, 0), drum(second, 0)],
+                ));
+                let beat = &song.tracks[1].measures[0].voices[0].beats[0];
+                let mut hits: Vec<_> = beat.notes.iter().map(|hit| hit.value).collect();
+                hits.sort_unstable();
+                assert_eq!(hits, [i16::from(first), i16::from(second)]);
+                assert_ne!(beat.notes[0].string, beat.notes[1].string);
+            }
+        }
     }
 
     #[test]
