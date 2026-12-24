@@ -1,11 +1,10 @@
 # M31: Refactoring and broader testing
 
-**Status:** in progress (2026-12-24). Audit recorded below. Refactoring shortlist
-awaits maintainer review.
+**Status:** in progress (2026-12-24). The first refactoring covers save and close.
 
 ## What is missing
 
-- [ ] Audit the code and tests, rank the risks and agree on a short list for M31.
+- [x] Audit the code and tests, rank the risks and agree on a short list for M31.
 - [ ] Cover gaps in command, undo, recovery and file handling tests.
 - [ ] Exercise complete editing and playback workflows on desktop and in the browser.
 - [ ] Simplify the selected modules in small, independently reviewable changes.
@@ -31,14 +30,14 @@ the milestone index from the handoffs. Paths starting with `gscore-` are under
 
 | ID | Work | Owner | State | Evidence or next step |
 |---|---|---|---|---|
-| M31.0 | Audit and prioritise | Codex | Audited | Review the backup proposal below |
+| M31.0 | Audit and prioritise | Codex | Done | Start with the save and close lifecycle |
 | M31.1 | Rejected commands and history | — | Planned | Check existing generators |
 | M31.2 | Interrupted recovery | Codex | Tested | Both recovery suites passed, including pending redo and the loss notice |
 | M31.3 | Save failure and retry | — | Planned | Block the desktop backup path with a directory |
 | M31.4 | Desktop editing | — | Planned | Trace an edit through the UI |
 | M31.5 | Playback | — | Planned | Check M18 coverage first |
 | M31.6 | Browser mixer and reopen | — | Planned | Check the worklet probe |
-| M31.7 | Refactoring | — | Proposed | Share the backup write after M31.3 |
+| M31.7 | Refactoring | Codex | In progress | Save and close extracted. Backup write still proposed after M31.3 |
 | M31.8 | Performance | — | Planned | Record release baseline |
 
 For each handoff, give the ID, base revision, files changed, test names, commands
@@ -85,9 +84,37 @@ These are coverage gaps. The audit found no confirmed crash or lost edit.
 | Musical result · M31.6 | `space_plays_the_song` detects sound. Use two non-overlapping intervals to isolate the muted track and check unmute. |
 | Maintenance · M31.8 | `bench_file` times reading separately from cached edit and layout, excluding painting. No hot path changed here. Measure before the first such change. |
 
-### M31.7 shortlist for review
+### M31.7 first pass (2026-12-24)
 
-Propose one small change after M31.3. Both `back_up_once` and
+**Save and close.** Start in `app/save_close.rs`. `SaveClose` pairs the
+one active save's tab with its next action. Autosave uses the same slot.
+`app/files/events.rs` applies the result to the document before asking
+the state machine what to do. The document owns the journal and knows
+which revision was saved. `app/files/closing.rs` applies each returned
+`Step` to tabs and the platform window. An update can still fail before
+the app approves shutdown.
+
+`window_close_rechecks_saved_tabs_and_forgets_discards_on_cancel` exercises
+two tabs. Editing the first during the second save brings back its question.
+Only explicit discards skip dirty tabs, and only for that close attempt.
+The state machine tests run without egui or a worker. App checks include
+
+- `an_edit_during_save_asks_again_before_closing`
+- `a_late_save_cannot_mark_a_replacement_merge_clean`
+- `a_cancelled_save_calls_off_the_rest_of_a_multi_tab_close`
+- `a_save_that_fails_while_closing_the_window_asks_again_on_the_next_close`
+- `closing_the_window_remembers_the_tabs_whose_changes_were_saved_or_discarded`
+
+**Module splits.** Original counts at `d9df139b` include comments and blank lines.
+Counts after the move include any tests still in the parent file.
+
+| File under `gscore-app/src` | Before | After | Responsibility moved |
+|---|---:|---:|---|
+| `app/mod.rs` | 2,249 | 2,226 | Seven lifecycle fields moved into `SaveClose`. Shutdown stays in the app. |
+| `app/files.rs` | 2,492 | 898 | `files/{closing,dialogs,events,tests}.rs`. Recovery stays in `app/recovery.rs`. |
+| `tasks.rs` | 3,036 | 2,422 | `tasks/{save,pickers,audio_pickers}.rs`. Queue coordination stays in `Tasks`. |
+
+**Separate small change after M31.3.** Both `back_up_once` and
 `back_up_other_program` repeat the atomic backup write and error mapping.
 Extract only that step. Keep the early return for an existing CLI backup
 before reading the original, and the desktop writer-mark check before

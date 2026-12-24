@@ -51,6 +51,7 @@ mod logs;
 mod lyrics_editor;
 mod master_chain_window;
 mod media;
+mod save_close;
 pub(crate) use media::Heard;
 pub(crate) use media::MediaState;
 #[cfg(not(target_arch = "wasm32"))]
@@ -155,7 +156,6 @@ use crate::tasks::Tasks;
 use tab::Tab;
 
 pub use diff::DiffInfo;
-pub(crate) use files::Then;
 pub use host::DesktopHost;
 pub use merge::MergeInfo;
 #[cfg(not(target_arch = "wasm32"))]
@@ -249,28 +249,11 @@ pub struct GuitarScoreApp {
     deferred_audition: Option<editing::DeferredAudition>,
     /// A question for the user (unsaved changes, a lossy save), shown as a window.
     dialog: Option<files::Dialog>,
-    /// What to do once the save that is running has succeeded.
-    after_save: Option<Then>,
-    /// Which tab the save that is running belongs to (to mark it saved). Only one save
-    /// runs at a time: its result does not say which tab it was for.
-    saving_tab: Option<tab::TabId>,
+    save_close: save_close::SaveClose,
     /// Auto save's clocks, and whether the running save is its own.
     auto_saving: autosave::AutoSave,
     /// The id number the next tab gets.
     next_tab_id: u64,
-    /// A window close was deferred: each dirty tab is asked about in turn, then the window
-    /// may close.
-    closing_window: bool,
-    /// Tabs a "Close Others / to the Right / All" asked to close, one at a time.
-    pending_close: Vec<tab::TabId>,
-    /// Tabs "Save All" still has to save, in order.
-    pending_saves: Vec<tab::TabId>,
-    /// Tabs explicitly discarded during this window close. They stay open,
-    /// so the window closes with every tab still
-    /// remembered for the next start.
-    close_handled: Vec<tab::TabId>,
-    /// Unsaved changes were dealt with: the window may close.
-    may_close: bool,
     /// The exit work ran (see [`Self::shutdown`]).
     exited: bool,
     /// The copies of unsaved songs handed to the page, for its crash screen.
@@ -627,19 +610,13 @@ impl GuitarScoreApp {
             keys: KeyReader::default(),
             deferred_audition: None,
             dialog: None,
-            after_save: None,
-            saving_tab: None,
+            save_close: save_close::SaveClose::default(),
             auto_saving: autosave::AutoSave::default(),
             next_tab_id: 0,
-            closing_window: false,
-            pending_close: Vec::new(),
-            pending_saves: Vec::new(),
-            close_handled: Vec::new(),
             #[cfg(target_arch = "wasm32")]
             rescue: web_rescue::Rescue::default(),
             practice: practice::PracticeState::default(),
             seen_panels: (false, false),
-            may_close: false,
             exited: false,
             recovery_dir,
             recovery_searched: false,
@@ -1248,7 +1225,7 @@ impl GuitarScoreApp {
         // that never got that far (the window was destroyed by the system, a signal, a
         // window backend's close was missed) keeps them, so the next start offers the
         // unsaved work instead of silently losing it.
-        if !self.may_close && self.tabs.iter().any(|tab| tab.document.is_dirty()) {
+        if !self.save_close.may_close() && self.tabs.iter().any(|tab| tab.document.is_dirty()) {
             log::warn!(
                 target: "gscore_app::recovery",
                 "exiting without the close questions; keeping {} recovery folder(s)",
@@ -1256,7 +1233,7 @@ impl GuitarScoreApp {
             );
         }
         for mut tab in self.tabs.drain(..) {
-            if self.may_close {
+            if self.save_close.may_close() {
                 tab.document.close(true);
             } else {
                 // Write what the last frame did not record yet, then drop the document,

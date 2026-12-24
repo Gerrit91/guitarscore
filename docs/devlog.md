@@ -12209,3 +12209,11 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
   the loss notice. No runtime changes.
 - `cargo test -p gscore-session -p gscore-app --test test_recovery` passed all 22 tests.
   `cargo xtask ci` passed with localhost available to the automation tests.
+
+## 2026-12-24 — Save and close decisions (M31.7, base `d9df139b`)
+
+- Added two-tab checks before extracting `app/save_close.rs`. All 23 file tests
+  passed before the move and after it, alongside two independent state tests.
+- Kept a save target and its next action together. A second save cannot replace
+  the first. Separated close actions, dialogs and event handling from file
+  operations, and moved both platforms' pickers and save workers out of `tasks.rs`.
