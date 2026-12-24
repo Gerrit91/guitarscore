@@ -351,6 +351,62 @@ fn deleting_a_bar_with_a_marker_leaves_the_bars_before_it_in_place() {
     }
 }
 
+/// The only marker loses its place and editing goes on: that is said once, however often
+/// the bars change and the marker fits for a moment. After a new sync it is said again.
+#[test]
+fn a_sync_that_no_longer_fits_is_said_once_while_editing_goes_on() {
+    let mut desk = Desk::new("said-once");
+    let song = tune(5);
+    let recording = desk.dir.join("take.wav");
+    record(&song, &recording);
+    // As a frame does it with a song that is played, but without a player.
+    let hear = |desk: &mut Desk| {
+        desk.settle();
+        desk.app.sync_song_sound_if_changed();
+        let song = desk.app.tabs[0].document.song().clone();
+        desk.app.playback.follow_song(&song).unwrap();
+        desk.app.tell_media_problem();
+        desk.app.collect_notice();
+    };
+    let told = |desk: &Desk| {
+        let messages = desk.app.inbox.messages();
+        let told = messages.filter(|message| message.text.contains("own tempo"));
+        told.count()
+    };
+    let second_pass = |measure| MediaPoint {
+        occurrence: 1,
+        ..by_hand(measure, 4_400_000)
+    };
+    desk.open("song.gp", &song, &recording, vec![second_pass(3)]);
+    hear(&mut desk);
+    assert_eq!(told(&desk), 1);
+    desk.app.inbox.close();
+    for (line, fits) in [
+        ("insert_measure measure=1", false),
+        ("insert_measure measure=1", false),
+        ("delete_measure measure=2", false),
+        // Its bar is played twice for a moment.
+        ("set_repeat measure=5 start=true end=1 endings=0", true),
+        ("set_repeat measure=5 start=false end=0 endings=0", false),
+        ("delete_measure measure=1", false),
+    ] {
+        let command = gscore_edit::parse_line(line).unwrap().unwrap();
+        desk.app.apply_command(command, false);
+        hear(&mut desk);
+        assert_eq!(desk.app.playback.media_sync().is_some(), fits, "{line}");
+        assert_eq!(told(&desk), 1, "{line}");
+        assert!(!desk.app.inbox.open, "{line} opened the list again");
+    }
+    desk.sync();
+    hear(&mut desk);
+    assert!(desk.app.playback.media_sync().is_some());
+    desk.app.inbox.close();
+    desk.place(0, vec![second_pass(3)]);
+    hear(&mut desk);
+    assert!(desk.app.inbox.open, "said again after a sync");
+    assert_eq!(told(&desk), 1, "moved up, not repeated");
+}
+
 /// A marker on a repeat's second pass has no place once the repeat is gone: the others
 /// still lead the score, and the marker is back with the repeat.
 #[test]

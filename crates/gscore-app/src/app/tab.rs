@@ -70,6 +70,9 @@ pub(super) struct Tab {
     /// Restored after a crash, and another program wrote the file since then: `disk` is
     /// already the other program's.
     pub(super) overtaken: bool,
+    /// The person was told that the sync points no longer fit the score; not again before
+    /// the next sync.
+    pub(super) sync_problem_told: bool,
     /// The shown track (0-based).
     pub(super) track: usize,
     /// The selected measure range in the song grid, if any.
@@ -310,6 +313,7 @@ impl Tab {
             menu_beat: None,
             design: super::design::DesignState::default(),
             palette_anchor: None,
+            sync_problem_told: false,
             play_origin: None,
             tone_basis: std::collections::BTreeMap::new(),
             tone_choice: std::collections::BTreeMap::new(),

@@ -19,6 +19,7 @@ use super::alert::{AlertIcon, Answer, Reply, alert};
 use super::files::Dialog;
 use super::media::{Heard, MediaSource, MediaState, PathBase, heard_playable, relative_between};
 use super::tab::TabId;
+use crate::playback::media::MediaProblem;
 
 /// Why an automatic sync runs: right after linking a recording (it then says it did it), or
 /// because the user pressed Sync Automatically (the strip shows its result, no notice).
@@ -553,6 +554,29 @@ impl GuitarScoreApp {
         }
     }
 
+    /// Says why the open song's recording does not play along. That its sync points no longer
+    /// fit is said once until it is synced again, however the editing goes on.
+    pub(super) fn tell_media_problem(&mut self) {
+        let text = match self.playback.take_media_problem() {
+            None => return,
+            Some(MediaProblem::Unheard) => {
+                "The recording is not heard: playing along with it needs the built-in \
+                 synthesizer (Settings › Audio I/O)."
+            }
+            Some(MediaProblem::Unsynced) => {
+                let Some(tab) = self.tabs.get_mut(self.active) else {
+                    return;
+                };
+                if std::mem::replace(&mut tab.sync_problem_told, true) {
+                    return;
+                }
+                "The recording no longer matches the tab, so the score plays at its own \
+                 tempo. Sync again when the tab is finished."
+            }
+        };
+        self.notice = Some(text.to_owned());
+    }
+
     /// Whether an automatic sync of the open song is running.
     pub(super) fn syncing(&self) -> bool {
         let shown = self.tabs.get(self.active).map(|tab| tab.id);
@@ -627,6 +651,9 @@ impl GuitarScoreApp {
         {
             self.notice = Some(error.to_string());
             return;
+        }
+        if let Some(tab) = self.tabs.get_mut(index) {
+            tab.sync_problem_told = false;
         }
         // Every sync says what it did (a sync again changes little on the strip); steady
         // timing without two bars placed by hand says what it needs.

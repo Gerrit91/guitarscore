@@ -1747,10 +1747,7 @@ impl GuitarScoreApp {
         self.sync_song_sound_if_changed();
         // The open song's recording, decoded in the background, plays along.
         self.sync_recording(&ctx);
-        // Sync points that no longer fit the score (a bar deleted) are said once.
-        if let Some(problem) = self.playback.take_media_problem() {
-            self.notice = Some(problem);
-        }
+        self.tell_media_problem();
         // Every song about as loud: measured in the background, the gain to playback.
         #[cfg(not(target_arch = "wasm32"))]
         self.update_song_loudness(&ctx);

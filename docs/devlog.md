@@ -12452,3 +12452,9 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
   the marker unless it has its own or a repeat leaves the order open. It counts as automatic,
   so the next sync may correct it.
 - Open: the song's last bar takes its marker along (`docs/gaps.md`).
+
+## 2026-12-24 — One notification when a sync no longer fits (M31)
+
+- It repeated with nearly every edit, because its text named a bar. The song's tab remembers
+  that it was said until the next automatic sync; playback only says that the points made no
+  map.

@@ -40,7 +40,7 @@ pub(crate) use chains::ExportTones;
 mod demo;
 #[cfg(not(target_arch = "wasm32"))]
 mod loops;
-mod media;
+pub(crate) mod media;
 mod monitor;
 mod preview;
 
