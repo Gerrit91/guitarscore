@@ -228,7 +228,7 @@ impl Song {
     /// Read GPIF XML on its own (the `Content/score.gpif` text of a Guitar Pro 7+ file).
     /// The version in the document decides what the song reports.
     pub fn read_gpif_xml(&mut self, xml: &str) -> GpResult<()> {
-        let gpif: gpif::Gpif = quick_xml::de::from_str(xml).map_err(|error| error.to_string())?;
+        let gpif = gpif::Gpif::parse(xml)?;
         self.version = match gpif.version.as_deref().map(parse_gpif_version) {
             Some(number) => Version {
                 data: gpif.version.clone().unwrap_or_default(),
