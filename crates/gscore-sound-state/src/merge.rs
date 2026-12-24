@@ -15,6 +15,7 @@ use crate::diff::{compare_block, compare_track_fields};
 use crate::settings::PresetTone;
 use crate::state::{
     Buses, SongState, TrackIdentity, TrackSound, TrackState, encode, is_state_line,
+    with_state_applied,
 };
 
 /// Where a conflict about one place of a track's effect chain says its place: the
@@ -481,7 +482,8 @@ pub fn merge_all_two(mine: &Song, theirs: &Song, choices: MergeChoices<'_>) -> M
     MergedSong { score, sound, song }
 }
 
-/// Returns `merged` with the merged sound block in its notes (or mine's unreadable block).
+/// Returns `merged` with the merged sound block in its notes (or mine's unreadable block),
+/// and applied, so it plays as merged.
 pub fn finish_song(merged: &Song, mine: &Song, result: &SoundMerge) -> Song {
     let plain: Vec<String> = merged
         .notes()
@@ -495,11 +497,11 @@ pub fn finish_song(merged: &Song, mine: &Song, result: &SoundMerge) -> Song {
                 .filter(|note| is_state_line(note))
                 .map(str::to_owned),
         );
-        return merged.with_notes(notes);
+        return with_state_applied(merged.with_notes(notes));
     }
     let state = result.state.as_ref().filter(|state| !state.is_empty());
     let notes = encode(plain, state);
-    merged.with_notes(notes)
+    with_state_applied(merged.with_notes(notes))
 }
 
 #[cfg(test)]

@@ -975,6 +975,26 @@ fn encode_within(
     }
 }
 
+/// `song`, read from a file or merged, with the state in its notes also on its tracks and
+/// the song, where playback reads it. The notes keep it: a comparison or merge reads it
+/// there and is saved with it.
+pub fn with_state_applied(mut song: Song) -> Song {
+    if !song.notes().any(is_state_line) {
+        return song;
+    }
+    // What the notes do not say is not the song's (a merge took the other side).
+    for track in 0..song.track_count() {
+        let _ = song.set_track_sound_state(TrackIndex::new(track), None);
+    }
+    let _ = song.set_sound_state(None);
+    let _ = song.set_media_state(None);
+    let _ = song.set_score_views(&[]);
+    if let Ok(Some(state)) = SongState::of_song(&song) {
+        state.apply_to_song(&mut song);
+    }
+    song
+}
+
 /// The user's notes and the state, from a song's notes. A block that cannot be read is
 /// dropped (it is ours, not the user's text).
 pub fn split(notes: impl IntoIterator<Item = String>) -> (Vec<String>, Option<SongState>) {

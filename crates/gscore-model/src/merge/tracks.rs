@@ -651,7 +651,6 @@ pub(super) fn merge_track(
         // gpif_lyrics follows the lyrics decision (`copy_lyrics`).
         merge_track_attr!(gpif_instrument_set);
         merge_track_attr!(sound_entries);
-        merge_track_attr!(sound_state);
         staff_meta = merged_staves(resolver, merged_track, base_track, mine_track, theirs_track);
         // Channel.
         let base_ch = base_gp

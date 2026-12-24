@@ -22,6 +22,7 @@ pub(crate) use audio_progress::AudioProgress;
 use gscore_model::Song;
 use gscore_play::{Sequence, to_smf};
 use gscore_session::{FileFormat, FoundSession, Journal, Recovered, RecoveryOptions};
+use gscore_sound_state::state::with_state_applied;
 
 /// A finished background job.
 #[derive(Debug)]
@@ -285,6 +286,8 @@ impl Diffed {
         new_path: PathBuf,
         labels: (String, String),
     ) -> Box<Self> {
+        let old_song = with_state_applied(old_song);
+        let new_song = with_state_applied(new_song);
         let song_diff = gscore_model::diff(&old_song, &new_song);
         let sound_diff =
             gscore_sound_state::sound_diff(&old_song, &new_song, &song_diff.track_pairings());
@@ -359,6 +362,9 @@ pub(crate) fn merged_load(
     (output, output_chosen): (PathBuf, bool),
     labels: (String, String),
 ) -> Box<MergedLoad> {
+    let base = base.map(with_state_applied);
+    let mine = with_state_applied(mine);
+    let theirs = with_state_applied(theirs);
     let two_way = base.is_none();
     let merged = match &base {
         Some(base) => gscore_sound_state::merge_all(base, &mine, &theirs, Default::default()),

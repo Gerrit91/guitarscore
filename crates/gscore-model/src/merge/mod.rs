@@ -294,7 +294,6 @@ pub(crate) fn field_label(field: &str) -> String {
         "gpif_systems_layout" | "gpif_systems_default" => "line layout",
         "gpif_bypassed_automations" => "Guitar Pro automations",
         "gpif_lyrics" => "lyrics",
-        "sound_state" => "GuitarScore sound",
         "effect_channel" => "effect channel",
         "fret_count" => "frets",
         other => return other.replace('_', " "),

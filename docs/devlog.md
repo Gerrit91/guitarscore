@@ -12301,4 +12301,6 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
 - **A merge that kept a track from each side could not be saved**: both were on the same
   MIDI channel. The rules of the channel table, spelled out in a dozen places, are now in
   `gscore-gp/src/io/channel_table.rs`, which gives every track a channel before a write.
+- **Comparisons and merges of files played with default sounds**: the tones and buses were
+  in the songs' notes and never reached playback. The saved merge was right.
 - Open: a `.gp` saved from a GP3-5 song before today still holds the quiet values.
