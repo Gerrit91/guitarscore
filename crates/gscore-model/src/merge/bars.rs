@@ -5,7 +5,7 @@ use gscore_gp as gp;
 
 use super::{ConflictInfo, ConflictKind, Resolver, detail_pair};
 use crate::Song;
-use crate::diff::{BarPair, SongDiff};
+use crate::diff::{BarPair, SongDiff, TrackDiff};
 
 /// One bar of the merged song and the base/mine/theirs bars it comes from.
 #[derive(Debug, Clone, Copy)]
@@ -87,9 +87,17 @@ fn base_bar_changed(diff: &SongDiff, base_bar: usize) -> bool {
     if paired_changed {
         return true;
     }
-    diff.headers
+    let header = diff
+        .headers
         .iter()
-        .any(|header| header.old == Some(base_bar) && !header.fields.is_empty())
+        .any(|header| header.old == Some(base_bar) && !header.fields.is_empty());
+    header
+        || diff.tracks.iter().any(|track| match track {
+            TrackDiff::Matched { sound_changes, .. } => sound_changes
+                .iter()
+                .any(|change| change.old_bar == Some(base_bar)),
+            _ => false,
+        })
 }
 
 /// Plans the merged bar sequence, recording conflicts for bars deleted/changed on both
@@ -302,7 +310,7 @@ fn header_content(mut header: gp::MeasureHeader) -> gp::MeasureHeader {
 
 /// A measure without positional fields and without the header's copies of signatures, for
 /// comparing two bars' musical content.
-fn measure_body(mut measure: gp::Measure) -> gp::Measure {
+pub(super) fn measure_body(mut measure: gp::Measure) -> gp::Measure {
     measure.number = 0;
     measure.start = 0;
     measure.track_index = 0;
@@ -587,7 +595,8 @@ fn merge_measure(
         Some(super::Choice::Theirs) => return theirs.clone(),
         None => {}
     }
-    // Both sides changed this bar.
+    // Both sides changed this bar: only one of them its music, or beat by beat.
+    let music = resolver.auto(&base_body.voices, &mine_body.voices, &theirs_body.voices);
     let can_merge_beats = !mine_rhythm_changed
         && !theirs_rhythm_changed
         && base.voices.len() == mine.voices.len()
@@ -601,7 +610,7 @@ fn merge_measure(
                 base_v.beats.len() == mine_v.beats.len()
                     && base_v.beats.len() == theirs_v.beats.len()
             });
-    if !can_merge_beats {
+    if music.is_none() && !can_merge_beats {
         let choice = resolver.decide(ConflictInfo {
             kind: ConflictKind::BarRhythm,
             location: format!(
@@ -664,6 +673,12 @@ fn merge_measure(
     merge_measure_field!(sound_changes);
     merge_measure_field!(sound_switches);
     merge_measure_field!(mix_points);
+    if let Some(side) = music {
+        if side == super::Choice::Theirs {
+            merged.voices.clone_from(&theirs.voices);
+        }
+        return merged;
+    }
 
     for (voice_index, ((base_v, mine_v), theirs_v)) in base
         .voices

@@ -1,13 +1,13 @@
-//! Track property fields and Guitar Pro sound switches.
+//! Track property fields, and the sound, volume and pan changes along a track.
 
 use crate::Song;
 use crate::compare;
 use crate::diff::describe;
-use crate::diff::{BarAlignment, BarPair, FieldChange, SoundSwitchChange};
+use crate::diff::{BarAlignment, BarPair, FieldChange, SoundPointChange};
 use crate::error::ModelError;
 use crate::instrument::program_name;
 use crate::position::{MeasureIndex, TrackIndex};
-use crate::sound::SoundEntry;
+use crate::sound::{MixTarget, SoundEntry};
 
 /// A value or `nothing`.
 fn opt_text<T>(value: Option<T>, format: impl FnOnce(T) -> String) -> String {
@@ -274,6 +274,19 @@ pub(crate) fn track_fields(
             format!("#{:06x}", new_track.color().rgb()),
         );
     }
+    // Guitar Pro can switch a track's volume or pan changes off as a whole.
+    for (what, target) in [
+        ("volume changes", MixTarget::Volume),
+        ("pan changes", MixTarget::Pan),
+    ] {
+        let text = |song: &Song, track: usize| match song
+            .mix_points_play(TrackIndex::new(track), target)
+        {
+            true => "on".to_owned(),
+            false => "off".to_owned(),
+        };
+        describe::push(&mut out, what, text(before, old), text(after, new));
+    }
     describe::push(
         &mut out,
         "sounds",
@@ -283,15 +296,14 @@ pub(crate) fn track_fields(
     out
 }
 
-/// The sound switches of one bar of a track, with their resolved names sorted by position.
-fn bar_switches(
-    song: &Song,
-    track: usize,
-    bar: usize,
-    entries: &[SoundEntry],
-) -> Vec<(f32, String)> {
-    let mut switches: Vec<(f32, String)> = song
-        .sound_switches(TrackIndex::new(track), MeasureIndex::new(bar))
+/// A point in a bar: where it is, what changes there and to what, in words.
+type SoundPoint = (f32, &'static str, String);
+
+/// The points in one bar of a track where its sound, volume or pan changes, by position.
+fn sound_points(song: &Song, track: usize, bar: usize, entries: &[SoundEntry]) -> Vec<SoundPoint> {
+    let (track, measure) = (TrackIndex::new(track), MeasureIndex::new(bar));
+    let switches = song
+        .sound_switches(track, measure)
         .into_iter()
         // Some formats write the initial sound as a switch at the song's very start; it
         // selects the sound the track already plays and is not a change.
@@ -303,121 +315,85 @@ fn bar_switches(
                 .filter(|name| !name.is_empty())
                 .or_else(|| switch.value.clone().filter(|value| !value.is_empty()))
                 .unwrap_or_else(|| format!("sound {}", switch.sound.saturating_add(1)));
-            (switch.position, name)
-        })
-        .collect();
-    switches.sort_by(|a, b| a.0.total_cmp(&b.0));
-    switches
+            (switch.position, "sound", name)
+        });
+    let mix = song.mix_points(track, measure).into_iter().map(|point| {
+        let gradual = if point.gradual { ", gradual" } else { "" };
+        let value = format!("{}{gradual}", point.value);
+        (point.position, mix_word(point.target), value)
+    });
+    let mut points: Vec<SoundPoint> = switches.chain(mix).collect();
+    points.sort_by(|a, b| a.0.total_cmp(&b.0));
+    points
 }
 
-/// Compares the switches of one aligned bar pair.
-fn compare_bar_switches(
-    old_bar: usize,
-    new_bar: usize,
-    old_switches: &[(f32, String)],
-    new_switches: &[(f32, String)],
-    out: &mut Vec<SoundSwitchChange>,
-) {
-    let mut new_used = vec![false; new_switches.len()];
-    let mut local = Vec::new();
-    for (old_position, old_name) in old_switches {
-        let found = new_switches
-            .iter()
-            .enumerate()
-            .position(|(index, (new_position, _))| {
-                !new_used.get(index).copied().unwrap_or(false)
-                    && new_position.total_cmp(old_position) == std::cmp::Ordering::Equal
-            });
-        match found {
+/// A mixer value that changes along a track, in a word.
+fn mix_word(target: MixTarget) -> &'static str {
+    match target {
+        MixTarget::Volume => "volume",
+        MixTarget::Pan => "pan",
+    }
+}
+
+/// Compares the points of one bar pair; a bar only one song has is compared with nothing.
+fn compare_bar_points(
+    (old_bar, new_bar): (Option<usize>, Option<usize>),
+    old_points: Vec<SoundPoint>,
+    mut new_points: Vec<SoundPoint>,
+) -> Vec<SoundPointChange> {
+    let change = |(position, what, _): &SoundPoint, before, after| SoundPointChange {
+        what,
+        old_bar,
+        new_bar,
+        position: *position,
+        before,
+        after,
+    };
+    let mut changes = Vec::new();
+    for old in old_points {
+        let same_place = |new: &SoundPoint| new.0.total_cmp(&old.0).is_eq() && new.1 == old.1;
+        match new_points.iter().position(same_place) {
             Some(index) => {
-                if let Some(slot) = new_used.get_mut(index) {
-                    *slot = true;
-                }
-                if let Some((new_position, new_name)) = new_switches.get(index)
-                    && old_name != new_name
-                {
-                    local.push(SoundSwitchChange {
-                        old_bar: Some(old_bar),
-                        new_bar: Some(new_bar),
-                        position: *new_position,
-                        before: Some(old_name.clone()),
-                        after: Some(new_name.clone()),
-                    });
+                let new = new_points.remove(index);
+                if new.2 != old.2 {
+                    changes.push(change(&old, Some(old.2.clone()), Some(new.2)));
                 }
             }
-            None => local.push(SoundSwitchChange {
-                old_bar: Some(old_bar),
-                new_bar: None,
-                position: *old_position,
-                before: Some(old_name.clone()),
-                after: None,
-            }),
+            None => changes.push(change(&old, Some(old.2.clone()), None)),
         }
     }
-    for (index, (new_position, new_name)) in new_switches.iter().enumerate() {
-        if new_used.get(index).copied().unwrap_or(false) {
-            continue;
-        }
-        local.push(SoundSwitchChange {
-            old_bar: None,
-            new_bar: Some(new_bar),
-            position: *new_position,
-            before: None,
-            after: Some(new_name.clone()),
-        });
-    }
-    local.sort_by(|a, b| a.position.total_cmp(&b.position));
-    out.extend(local);
+    let added = new_points.iter();
+    changes.extend(added.map(|new| change(new, None, Some(new.2.clone()))));
+    changes.sort_by(|a, b| a.position.total_cmp(&b.position));
+    changes
 }
 
-/// The Guitar Pro sound switches along the aligned bars of a matched track.
-pub(crate) fn compare_sound_switches(
+/// Where the sound, volume and pan change along the aligned bars of a matched track.
+pub(crate) fn compare_sound_points(
     before: &Song,
     after: &Song,
     old: usize,
     new: usize,
     bars: &BarAlignment,
-) -> Vec<SoundSwitchChange> {
+) -> Vec<SoundPointChange> {
     let old_entries = before.sound_entries(TrackIndex::new(old));
     let new_entries = after.sound_entries(TrackIndex::new(new));
-    let mut out = Vec::new();
-    for pair in bars.iter() {
-        match *pair {
-            BarPair::Same {
-                old: old_bar,
-                new: new_bar,
-            }
-            | BarPair::Changed {
-                old: old_bar,
-                new: new_bar,
-            } => {
-                let old_switches = bar_switches(before, old, old_bar, &old_entries);
-                let new_switches = bar_switches(after, new, new_bar, &new_entries);
-                compare_bar_switches(old_bar, new_bar, &old_switches, &new_switches, &mut out);
-            }
-            BarPair::Inserted { new: new_bar } => {
-                for (position, name) in bar_switches(after, new, new_bar, &new_entries) {
-                    out.push(SoundSwitchChange {
-                        old_bar: None,
-                        new_bar: Some(new_bar),
-                        position,
-                        before: None,
-                        after: Some(name),
-                    });
+    bars.iter()
+        .flat_map(|pair| {
+            let (old_bar, new_bar) = match *pair {
+                BarPair::Same { old, new } | BarPair::Changed { old, new } => {
+                    (Some(old), Some(new))
                 }
-            }
-            BarPair::Removed { old: old_bar } => {
-                for (position, name) in bar_switches(before, old, old_bar, &old_entries) {
-                    out.push(SoundSwitchChange {
-                        old_bar: Some(old_bar),
-                        new_bar: None,
-                        position,
-                        before: Some(name),
-                        after: None,
-                    });
-                }
-            }
-        }
-    }
-    out
+                BarPair::Inserted { new } => (None, Some(new)),
+                BarPair::Removed { old } => (Some(old), None),
+            };
+            let old_points = old_bar.map(|bar| sound_points(before, old, bar, &old_entries));
+            let new_points = new_bar.map(|bar| sound_points(after, new, bar, &new_entries));
+            compare_bar_points(
+                (old_bar, new_bar),
+                old_points.unwrap_or_default(),
+                new_points.unwrap_or_default(),
+            )
+        })
+        .collect()
 }

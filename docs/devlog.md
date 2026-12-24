@@ -12420,3 +12420,15 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
 - Fixed: a MIDI port whose only track was muted went on playing it.
 - Each part switched off makes `muting_a_track_leaves_the_others_ringing` fail (SoundFont and
   modelled strings).
+
+## 2026-12-24 — Volume and pan changes in comparisons and merges (M31)
+
+- `SoundPointChange` (was `SoundSwitchChange`) has every point along a track where its sound,
+  volume or pan changes; the diff view, the merge's list, `gscore-cli diff` and `diff-text`
+  show them. Two near-identical comparison functions became one.
+- Fixed: a merge deleted a bar or track without a question when the other side had changed
+  only how it sounds.
+- A new rhythm on one side merges with a sound, volume or pan change on the other. The same
+  new track on both sides is one track, compared with its notes.
+- Open: volume and pan changes cannot be edited; a comparison without a changed bar opens on
+  bar 1, the change is the first row of the Changes panel.

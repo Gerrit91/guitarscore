@@ -1,10 +1,10 @@
 //! Rendering the structured parts of a `SongDiff`: song-wide fields, bar headers, tracks,
-//! bars, voices, beats, notes, sound switches and one-line summaries.
+//! bars, voices, beats, notes, sound, volume and pan changes and one-line summaries.
 
 mod beats;
 
 use gscore_model::{
-    BarDiff, FieldChange, HeaderChange, Song, SoundSwitchChange, Summary, TrackDiff, TrackIndex,
+    BarDiff, FieldChange, HeaderChange, Song, SoundPointChange, Summary, TrackDiff, TrackIndex,
 };
 
 use super::style::Paint;
@@ -161,7 +161,7 @@ fn push_matched_track(
     new: usize,
     renamed: Option<&(String, String)>,
     fields: &[FieldChange],
-    sound_changes: &[SoundSwitchChange],
+    sound_changes: &[SoundPointChange],
     bars: &[BarDiff],
     width: usize,
     paint: &Paint,
@@ -188,7 +188,7 @@ fn push_matched_track(
         out.push_str(&format!("  {}\n", field_line(change, paint)));
     }
     for change in sound_changes {
-        out.push_str(&format!("  {}\n", sound_switch_line(change, paint)));
+        out.push_str(&format!("  {}\n", sound_point_line(change, paint)));
     }
     for bar in bars {
         push_bar_diff(
@@ -207,7 +207,7 @@ fn push_matched_track(
     true
 }
 
-fn sound_switch_line(change: &SoundSwitchChange, paint: &Paint) -> String {
+fn sound_point_line(change: &SoundPointChange, paint: &Paint) -> String {
     let bar = match (change.new_bar, change.old_bar) {
         (Some(new), _) => format!("bar {}", new.saturating_add(1)),
         (None, Some(old)) => format!("bar {}", old.saturating_add(1)),
@@ -218,20 +218,21 @@ fn sound_switch_line(change: &SoundSwitchChange, paint: &Paint) -> String {
     } else {
         String::new()
     };
+    let (what, verb) = match change.what {
+        "sound" => (String::new(), "switches"),
+        what => (format!("{what} "), "changes"),
+    };
     match (&change.before, &change.after) {
-        (None, Some(after)) => paint.green(&format!("{bar}{position}: switches to {after}")),
-        (Some(before), None) => {
-            paint.red(&format!("{bar}{position}: no longer switches to {before}"))
-        }
-        (Some(before), Some(after)) if before == after => {
-            format!("{bar}{position}: still switches to {after}")
-        }
+        (None, Some(after)) => paint.green(&format!("{bar}{position}: {what}{verb} to {after}")),
+        (Some(before), None) => paint.red(&format!(
+            "{bar}{position}: {what}no longer {verb} to {before}"
+        )),
         (Some(before), Some(after)) => format!(
-            "{bar}{position}: switches to {} (was {})",
+            "{bar}{position}: {what}{verb} to {} (was {})",
             paint.green(after),
             paint.red(before)
         ),
-        (None, None) => format!("{bar}{position}: sound switch"),
+        (None, None) => format!("{bar}{position}: {} change", change.what),
     }
 }
 

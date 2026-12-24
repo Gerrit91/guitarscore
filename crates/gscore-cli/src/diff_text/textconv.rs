@@ -6,7 +6,9 @@
 //! file format or path, so reading, saving and reading again gives the same text.
 
 use gscore_layout::ascii_tab;
-use gscore_model::{BeatKind, Duration, Fraction, MeasureIndex, Song, TimeSignature, TrackIndex};
+use gscore_model::{
+    BeatKind, Duration, Fraction, MeasureIndex, MixTarget, Song, TimeSignature, TrackIndex,
+};
 
 use super::beat::{beat_position_words, describe_beat};
 
@@ -163,6 +165,18 @@ fn push_bars(out: &mut String, song: &Song) {
                     "  switch at {:.0}% = sound {} ({sound_name})\n",
                     position * 100.0,
                     switch.sound.saturating_add(1)
+                ));
+            }
+            for point in song.mix_points(track_index, measure_index) {
+                let what = match point.target {
+                    MixTarget::Volume => "volume",
+                    MixTarget::Pan => "pan",
+                };
+                let gradual = if point.gradual { ", gradual" } else { "" };
+                out.push_str(&format!(
+                    "  {what} at {:.0}% = {}{gradual}\n",
+                    point.position * 100.0,
+                    point.value
                 ));
             }
             push_tab_for_bar(out, song, track_index, bar);

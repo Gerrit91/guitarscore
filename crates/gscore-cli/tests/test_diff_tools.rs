@@ -442,3 +442,58 @@ fn svn_diff_cmd_shows_song_changes_and_plain_text_still_diffs() {
     assert!(plain.contains("-one\n+two"), "{plain}");
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// Volume and pan changing within a song are music two people may disagree on: a comparison
+/// names them, bar by bar, and git's text shows them.
+#[test]
+fn volume_and_pan_changes_show_in_every_comparison() {
+    use gscore_model::{MixPoint, MixTarget};
+    let dir = temp_dir("mix");
+    let (old, new) = (dir.join("old.gp"), dir.join("new.gp"));
+    let plain = load_song(&testdata("basic/note_lengths.gp"));
+    let with = |points: &[(usize, f32, MixTarget, u8, bool)]| {
+        let points: Vec<_> = points
+            .iter()
+            .map(|&(bar, position, target, value, gradual)| {
+                let point = MixPoint {
+                    position,
+                    target,
+                    value,
+                    gradual,
+                };
+                (0, bar, point)
+            })
+            .collect();
+        gscore_model::testing::with_mix_points(&plain, &points)
+    };
+    save_song(
+        &with(&[
+            (1, 0.5, MixTarget::Volume, 80, false),
+            (2, 0.0, MixTarget::Pan, 20, false),
+        ]),
+        &old,
+    );
+    save_song(
+        &with(&[
+            (1, 0.5, MixTarget::Volume, 100, true),
+            (3, 0.0, MixTarget::Volume, 40, false),
+        ]),
+        &new,
+    );
+    let run = |list: &[&str]| {
+        let list: Vec<OsString> = args(list);
+        let files = [&old, &new].map(|file| file.as_os_str().to_owned());
+        gscore_cli::run_cli(list.into_iter().chain(files)).unwrap()
+    };
+    let text = run(&["diff", "--color", "never"]);
+    for line in [
+        "bar 2 at 50%: volume changes to 100, gradual (was 80)",
+        "bar 3: pan no longer changes to 20",
+        "bar 4: volume changes to 40",
+    ] {
+        assert!(text.contains(line), "{line}: {text}");
+    }
+    let text = gscore_cli::run_cli([OsString::from("diff-text"), new.into_os_string()]).unwrap();
+    assert!(text.contains("  volume at 50% = 100, gradual\n"), "{text}");
+    std::fs::remove_dir_all(dir).unwrap();
+}

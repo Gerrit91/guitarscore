@@ -333,7 +333,7 @@ pub(crate) fn matched_track(
     bars: &BarAlignment,
 ) -> TrackDiff {
     let fields = track::track_fields(before, after, old, new, &renamed);
-    let sound_changes = track::compare_sound_switches(before, after, old, new, bars);
+    let sound_changes = track::compare_sound_points(before, after, old, new, bars);
     let bars = beats::compare_bars(before, after, old, new, bars);
     TrackDiff::Matched {
         old,

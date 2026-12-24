@@ -226,7 +226,7 @@ enum ChangeKind {
         previous_program: Option<i32>,
     },
     /// One bar's sound switches changed; `previous` is the bar's switches before.
-    SoundSwitchChanged {
+    SoundPointChanged {
         at: TrackIndex,
         measure: MeasureIndex,
         previous: Vec<gscore_gp::SoundSwitch>,
@@ -563,7 +563,7 @@ impl Change {
                         })
                         .sum(),
                 ),
-            ChangeKind::SoundSwitchChanged { previous, .. } => previous.len().saturating_mul(
+            ChangeKind::SoundPointChanged { previous, .. } => previous.len().saturating_mul(
                 size_of::<gscore_gp::SoundSwitch>().saturating_add(size_of::<String>()),
             ),
             ChangeKind::TrackRemoved { track, lyrics, .. } => {
@@ -990,7 +990,7 @@ impl Song {
                 }
                 Ok(())
             }),
-            ChangeKind::SoundSwitchChanged {
+            ChangeKind::SoundPointChanged {
                 at,
                 measure,
                 previous,

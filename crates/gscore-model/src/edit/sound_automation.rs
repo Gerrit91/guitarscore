@@ -348,7 +348,7 @@ impl Song {
             Ok(previous)
         })
         .map(|previous| Change {
-            kind: ChangeKind::SoundSwitchChanged {
+            kind: ChangeKind::SoundPointChanged {
                 at,
                 measure,
                 previous,
@@ -371,7 +371,7 @@ impl Song {
             Ok(previous)
         })
         .map(|previous| Change {
-            kind: ChangeKind::SoundSwitchChanged {
+            kind: ChangeKind::SoundPointChanged {
                 at,
                 measure,
                 previous,

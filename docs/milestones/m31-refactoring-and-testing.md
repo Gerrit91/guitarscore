@@ -348,6 +348,7 @@ drawn or rendered.
 | Open a GP5 song with settings GP7 lacks, save as `.gp`, save again, open, save | app, session, model, gp | `app/sound_workflow.rs`: `what_an_old_songs_first_save_leaves_out_is_said_once` |
 | 40 random edits of any kind in a row, saved, opened, drawn, played, undone | edit, session, io, model, play, layout, sound-state | `gscore-cli/tests/test_editing_sessions.rs`; `SEEDS=30` runs more sessions per song than the usual two |
 | Start at any bar, change the speed, pause, turn the metronome on, move a mixer control | edit, session, gp, play, audio | `gscore-cli/tests/test_playback_sessions.rs` (every test song, as it is and with a second sound, a fermata, a repeat, a tempo and a bend) |
+| Change the volume or pan within a song, compare, merge with a deleted bar or track or a new rhythm | model, session, cli, app | `volume_and_pan_changes_show_in_every_comparison`, `a_volume_change_within_the_song_is_in_the_changes_panel`, `gscore-model/src/merge/tests.rs` (`a_bar_or_track_deleted_on_one_side_asks_when_the_other_changed_how_it_sounds`, `a_new_rhythm_and_a_change_of_volume_or_sound_in_one_bar_merge`, `two_new_tracks_with_one_name_and_other_notes_are_a_question`) |
 | Mute, solo and unmute tracks while the band plays | model, play, audio, app | `gscore-cli/tests/test_playback_sessions.rs` (`muting_a_track_leaves_the_others_ringing`, `muting_and_soloing_never_hangs_cuts_or_changes_a_note`), `a_port_whose_only_track_is_muted_plays_nothing` |
 | Loop a riff at several speeds, with the trainer and a count-in | play, audio, app | `gscore-cli/tests/test_playback_sessions.rs` (`a_loop_starts_over_on_the_beat_at_any_speed`), `the_players_get_the_loop_and_their_passes_count` |
 | Export for a DAW: every beat on the grid, in every format | play, audio | `gscore-cli/tests/test_playback_sessions.rs` (`an_exported_file_lies_on_the_grid`), `no_format_shifts_the_sound` |
@@ -509,6 +510,16 @@ Found by playing the way a person practises (`gscore-cli/tests/test_playback_ses
     muted track's notes and sets up a track that comes back; the others ring on.
 53. **A hardware synthesizer went on playing its only track when that was muted**: a port
     without a playing track was not told of the change.
+54. **A merge deleted a bar or track without asking** when the other person had changed only
+    its sound, volume or pan there: a sound change did not count for its bar, and volume and
+    pan changes counted for nothing.
+55. **Volume and pan changes within a song showed in no comparison.** They are named bar by
+    bar now, in the Changes panel, in `gscore-cli diff` and in git's text
+    (`SoundPointChange`), and so is switching them off as a whole.
+56. A new rhythm on one side and a change of volume, pan or sound in the same bar on the
+    other were a question, and either answer lost one. Both are taken now.
+57. The same new track on both sides was a question every time, because each open track has
+    a number of its own. It is one track now if its notes are the same too.
 
 Checked too, without a finding: every value of the browser's sound messages comes back in
 its own place (`every_value_comes_back_in_its_own_place`), and a share link carries the
@@ -535,8 +546,8 @@ chosen: every GP5 track names an effect, its instrument's own by default. A swit
 accidental was kept all along, as the note's spelling.
 
 Left in the formats, to be done when they matter: header and footer texts on GuitarScore's
-own pages and from `.gp` back to GP5; drawing a bar's own beam groups; volume and pan changes
-in the comparison view, and editing them; the master volume's changes are kept and not
+own pages and from `.gp` back to GP5; drawing a bar's own beam groups; editing volume and pan
+changes; the master volume's changes are kept and not
 played.
 
 Editing and layout went through 30 sessions on each `.gp` song and 10 on each GP5 song

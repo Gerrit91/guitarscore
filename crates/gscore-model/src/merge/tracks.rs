@@ -79,7 +79,19 @@ fn track_meta(mut track: gp::Track) -> gp::Track {
     }
     track.channel_index = 0;
     track.number = 0;
+    track.session_key = 0;
     track
+}
+
+/// Whether two added tracks are the same: their settings and their music.
+fn same_track(one: &gp::Track, other: &gp::Track) -> bool {
+    let music = |track: &gp::Track| -> Vec<Vec<gp::Measure>> {
+        std::iter::once(&track.measures)
+            .chain(track.staves.iter().map(|staff| &staff.measures))
+            .map(|bars| bars.iter().cloned().map(bars::measure_body).collect())
+            .collect()
+    };
+    track_meta(one.clone()) == track_meta(other.clone()) && music(one) == music(other)
 }
 
 fn staves_meta(staves: &[gp::Staff]) -> Vec<gp::Staff> {
@@ -118,15 +130,12 @@ pub(super) fn plan_tracks(
             else {
                 continue;
             };
-            let mine_m = mine_gp
-                .tracks
-                .get(mine_track)
-                .map(|t| track_meta(t.clone()));
-            let theirs_m = theirs_gp
-                .tracks
-                .get(theirs_track)
-                .map(|t| track_meta(t.clone()));
-            if mine_m.is_some() && mine_m == theirs_m {
+            let mine_added = mine_gp.tracks.get(mine_track);
+            let theirs_added = theirs_gp.tracks.get(theirs_track);
+            let same = mine_added
+                .zip(theirs_added)
+                .is_some_and(|(mine, theirs)| same_track(mine, theirs));
+            if same {
                 out.push(TrackItem {
                     origin: TrackOrigin {
                         base: None,
@@ -136,10 +145,8 @@ pub(super) fn plan_tracks(
                 });
             } else {
                 let track = out.len();
-                let mine_name = mine_m.as_ref().map_or_else(String::new, |t| t.name.clone());
-                let theirs_name = theirs_m
-                    .as_ref()
-                    .map_or_else(String::new, |t| t.name.clone());
+                let name = |track: Option<&gp::Track>| track.map_or("", |t| &t.name).to_owned();
+                let (mine_name, theirs_name) = (name(mine_added), name(theirs_added));
                 let choice = resolver.decide_values(
                     ConflictInfo {
                         kind: ConflictKind::TrackStructure,
