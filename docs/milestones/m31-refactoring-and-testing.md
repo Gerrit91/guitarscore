@@ -46,7 +46,7 @@ the milestone index from the handoffs. Paths starting with `gscore-` are under
 | M31.6 | Browser mixer and reopen | Claude | Done | `the_saved_file_plays_the_edit_elsewhere` and `a_muted_track_goes_quiet_alone` in the smoke test |
 | M31.7 | Refactoring | Codex, Claude | In progress | Save, close and backup extracted. WAV export, merge choices and mixer strips have named inputs |
 | M31.8 | Performance | Claude | Baseline taken | Devlog 2026-12-24. Modelled strings about 287 ms, budget raised from 250 to 325 ms |
-| M31.9 | Workflows across crates | Claude | In progress | `gscore-cli/tests/test_workflows.rs`, `app/media_workflow.rs`, `app/sound_workflow.rs` |
+| M31.9 | Workflows across crates | Claude | In progress | `gscore-cli/tests/test_workflows.rs`, `app/media_workflow.rs`, `app/sound_workflow.rs`, `gscore-app/tests/test_automation.rs` (two clients), `gscore-plugin/tests/test_remote.rs` (large buffers, stalls) |
 
 For each handoff, give the ID, base revision, files changed, test names, commands
 and results, remaining risk and next action. Include a seed or fixture for any
@@ -559,6 +559,27 @@ Found by playing the way a person practises (`gscore-cli/tests/test_playback_ses
 68. **A marker inside a bar named another note** once a beat was inserted, deleted or pasted
     before it. Decided (2026-12-25): it follows its note. If the note goes, it keeps its time
     in the bar; a marker on a bar's start stays with the bar.
+
+### Plugins, the control channel and updates (2026-12-25)
+
+69. **A plugin fell silent for good with a large device buffer.** Above 512 frames at once its
+    sound came later than the mixer made up for; from 2048 on little or nothing was heard.
+    The delay now follows the device (`RemoteEffect::set_asked`), up to 4096 frames, in
+    playback and in input monitoring.
+70. **After a stall a plugin stayed late or silent**, a note that ended meanwhile hung and a
+    turned knob was lost. Blocks now take their turn by number, and what was lost is sent
+    with the next one.
+71. A plugin that could not give its settings held a save up until the time limit.
+72. **An export with a plugin that did not play said nothing.** The file is still written, but
+    a message names the plugin and the reason (stems too).
+73. **Two control clients could get each other's answers**, as each counts its requests from
+    1. The app now gives every waiting request a number of its own.
+74. **A second window could undo or delete an update** another one was preparing or
+    installing. The one at work holds a lock file.
+75. A cancelled update went on unpacking, and quitting during a download left its files.
+76. An update was offered though the new app could not start (only the new `gscore-cli` was
+    tried).
+77. On Windows the update helper's copy stayed behind after the update.
 
 Checked too, without a finding: every value of the browser's sound messages comes back in
 its own place (`every_value_comes_back_in_its_own_place`), and a share link carries the

@@ -12482,3 +12482,19 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
 - `cargo xtask ci` runs six test suites at a time on 16 cores, each with a home folder of its
   own; seven that measure time run alone after them. With seven at a time the suites took
   74 s instead of 236 s, with the same tests. `cargo xtask test` runs only the tests.
+
+## 2026-12-25 — Plugins, control channel and updates checked (M31)
+
+- Plugins: the host's delay was fixed at 512 frames. A device that asks for more at once got
+  the sound late, or none. The delay now grows with what the engine is asked for
+  (`gscore_guitar::Chain::set_asked`, `RemoteEffect::set_asked`), up to 4096 frames, in
+  playback and in input monitoring. The
+  audio side keeps its own packets, so no second queue is needed; blocks lost in a stall no
+  longer leave a note hanging or a knob unturned.
+- Exports: decided to write the file and warn when a plugin did not play
+  (`Event::AudioExportedWithout`), rather than fail the whole export.
+- Control channel: waiting requests are matched by a number of the app's own
+  (`Pending::ticket`).
+- Updates: one window at a time prepares or installs (`gscore-update/src/hold.rs`, a lock
+  file beside the journal); cancel and quit clean up; the new app is started once with
+  `--version` before the update is offered.

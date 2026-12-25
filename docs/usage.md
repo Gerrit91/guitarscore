@@ -313,8 +313,9 @@ master); an instrument plays a track: choose "Plugin" under "Played by" in the S
 window, then the instrument. Both show their parameters in the window, open their own
 editor ("Open editor"), are kept with the song, and are rendered in a WAV export. Each
 plugin runs in a process of its own: one that crashes or hangs is stopped and bypassed,
-and "Restart" starts it again. Plugins add a little latency (about 11 ms), which the mixer
-makes up. `gscore-cli plugins --check` lists and tries every installed plugin.
+and "Restart" starts it again. Plugins add a little latency (about 11 ms, more with a
+large device buffer), which the mixer makes up. If a plugin does not play in an audio export,
+the file is still written and a message names the plugin. `gscore-cli plugins --check` lists and tries every installed plugin.
 
 ```bash
 gscore-cli play testdata/basic/note_lengths.gp                        # built-in synthesizer
@@ -490,7 +491,7 @@ release of any kind is (on the desktop).
 "Download and replace" works for a Linux AppImage, an extracted Linux folder, a Windows
 zip folder in a place you can write, and a macOS app in a folder you own. It downloads the
 release's archive, checks it against the release's `SHA256SUMS`, unpacks it into a folder
-beside the install, runs the new `gscore-cli --version` once, and offers **Restart now**.
+beside the install, runs the new app and `gscore-cli` with `--version` once, and offers **Restart now**.
 All of this runs in the background: the notifications (the bell) open with the download's
 progress and a **Cancel**, the bell shows a ring while it runs, and you can keep working.
 When it is ready, a notification with **Restart now** opens; quitting without it removes
@@ -498,7 +499,8 @@ the downloaded copy. A failure is a notification too, whose **Show** brings the 
 back. Nothing in the install folder changes until you choose Restart now. On restart the files are
 swapped (the old ones kept as `.old`); if the new version crashes before its window has
 stayed up for five seconds (quitting it normally is fine), the next start restores the
-previous version. Your songs,
+previous version. A second GuitarScore window leaves an update
+that another one is preparing or installing alone. Your songs,
 settings, keymap, tones and presets live outside the install folder and are not touched.
 
 A copy installed by a distribution package (`.deb`, Flatpak, Snap), a read-only folder, or

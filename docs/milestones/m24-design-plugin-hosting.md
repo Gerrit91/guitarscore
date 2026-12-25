@@ -199,7 +199,9 @@ amp model, an impulse response, a sample library).
 - The audio thread never waits: it hands 64-frame blocks to a writer thread and takes
   answers from a reader thread through bounded channels, with packets that circulate (no
   allocation on the audio thread), and plays each block 8 blocks (512 frames) after it
-  sent it. That fixed delay is added to the plugin's latency and made up by the mixer. A
+  sent it. When the device asks for more than 512 frames at once, the delay grows with it
+  (2026-12-25, up to 4096 frames), as nothing can come back within the turn it was sent
+  in. The delay is added to the plugin's latency and made up by the mixer. A
   block not back in time is silence and is dropped when it comes. An export renders
   offline: there each block is waited for.
 - A watchdog thread stops a host that leaves blocks unanswered for 2 s. A crash (the pipe
@@ -262,7 +264,7 @@ formatted.
   bend; a VST3 one gets its bends on its MIDI-mapped pitch wheel (both ±2 semitones, the
   wheel moves the channel).
 - The instrument runs in a host process like an effect (watchdog, Restart, editor); its
-  sound is late by the pipeline (512 frames) plus its own latency, made up by the mixer like
+  sound is late by the pipeline (512 frames or more) plus its own latency, made up by the mixer like
   a chain's.
 - An instrument that fails is silent (not the dry input, there is none); the SoundFont does
   not take over while the song plays, Restart starts it again.

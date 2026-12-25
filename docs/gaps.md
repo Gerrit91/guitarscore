@@ -107,7 +107,9 @@ open-string tunings. Separate guitar presets are unavailable.
   (Win32) and macOS (Cocoa); plugins were checked on Windows (2026-12-10), macOS was not
   tried (no Mac). Known limits: instruments without per-note tuning bend
   through the pitch wheel, which moves every note sounding on the track and assumes the
-  plugin's range is MIDI's ±2 semitones. Notes start on 64-frame blocks. Drum-part plugin
+  plugin's range is MIDI's ±2 semitones. Notes start on 64-frame blocks. With a device
+  buffer above 4096 frames part of a plugin's sound is lost. More than 256 knobs turned at
+  once are cut. Drum-part plugin
   latency is made up for up to four kits.
 - **Play along with media (M27, 2026-12-05; updated 2026-12-07).** Recording playback,
   the sync strip, GP8 backing-track sync, automatic sync and the browser's YouTube player
