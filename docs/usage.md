@@ -218,6 +218,12 @@ with song playback. The full response still plays. Recorded pre-delay in a room
 response, plugin latency and device buffers still affect what you hear.
 The MIDI input controls below them work independently.
 
+The monitored track's sound changes apply to your instrument too: it plays through the
+sound the song is at, or while stopped, the one at the cursor. This also works with
+the track muted, so you can play its part yourself. A delay set to Sync follows
+the song's tempo and the playback speed. The song's volume and pan changes do not reach
+the monitor; its level stays where you set it.
+
 ### Modelled guitars and basses
 
 Guitar and bass tracks (General MIDI programs 24 to 39) are played by modelled strings

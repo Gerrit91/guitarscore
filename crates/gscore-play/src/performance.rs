@@ -253,6 +253,10 @@ pub struct Performance {
     /// plays drums: the MIDI channels are given out by them, so muting one track leaves
     /// the others on theirs. Empty: the tracks that play.
     pub places: Vec<(TrackIndex, bool)>,
+    /// The tracks left out of [`Performance::tracks`] (muted, not soloed), without their
+    /// notes: a live input on such a track still plays through its sounds and follows
+    /// their changes. Not sent to the browser's audio thread.
+    pub silent: Vec<PerformanceTrack>,
     /// The notes, track by track in the order they were gathered (not sorted by time).
     pub notes: Vec<PlayedNote>,
     /// Tempo changes.
@@ -295,6 +299,7 @@ impl Performance {
                 .map(|track| (track.track, track.sound.percussion))
                 .collect(),
             tracks: collected.tracks,
+            silent: Vec::new(),
             notes: collected.notes,
             tempo,
             measures,
@@ -313,7 +318,8 @@ impl Performance {
         Ok(performance)
     }
 
-    /// Leaves out the tracks `keep` does not accept, with their notes. Returns the new
+    /// Leaves out the tracks `keep` does not accept, with their notes; they are kept as
+    /// [`Performance::silent`]. Returns the new
     /// position of each track there was (`None`: left out).
     pub(crate) fn keep_tracks(&mut self, keep: impl Fn(TrackIndex) -> bool) -> Vec<Option<usize>> {
         let mut kept = 0..;
@@ -322,7 +328,8 @@ impl Performance {
             .iter()
             .map(|track| keep(track.track).then(|| kept.next()).flatten())
             .collect();
-        self.tracks.retain(|track| keep(track.track));
+        let silent = self.tracks.extract_if(.., |track| !keep(track.track));
+        self.silent.extend(silent);
         self.notes.retain_mut(|note| {
             let position = positions.get(note.track).copied().flatten();
             note.track = position.unwrap_or(note.track);
@@ -370,7 +377,7 @@ impl Performance {
     /// The same, the kind of string each preset starts from decided by `kind_of` (the
     /// app's per-preset tones, or [`StringKind::for_program`]).
     pub fn model_guitars_where(&mut self, kind_of: impl Fn(u8) -> Option<StringKind>) {
-        for track in &mut self.tracks {
+        for track in self.tracks.iter_mut().chain(&mut self.silent) {
             for lane in &mut track.lanes {
                 if track.kind == InstrumentKind::Strings
                     && !lane.sound.percussion

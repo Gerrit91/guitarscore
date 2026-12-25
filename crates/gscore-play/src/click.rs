@@ -291,6 +291,11 @@ pub fn lead_in(sequence: &Sequence, clicks: &Sequence, start: u64) -> Sequence {
             .iter()
             .map(|track| track.starting_at(start, moved))
             .collect(),
+        silent: source
+            .silent
+            .iter()
+            .map(|track| track.starting_at(start, moved))
+            .collect(),
         notes: source
             .notes
             .iter()

@@ -223,6 +223,29 @@ impl Sequence {
         Some(performed.sound_at(tick))
     }
 
+    /// Which of its sounds `track` of `song` (the song this sequence was made from) plays
+    /// at `tick`, also while it is silent (muted, not soloed): 0 is its own.
+    pub fn sound_index_at(&self, song: &Song, track: TrackIndex, tick: u64) -> usize {
+        let performed = self
+            .performance
+            .tracks
+            .iter()
+            .chain(&self.performance.silent)
+            .find(|performed| performed.track == track);
+        let changed = performed.and_then(|performed| {
+            let change = performed
+                .sound_changes
+                .iter()
+                .rev()
+                .find(|change| change.tick <= tick)?;
+            Some(performed.lanes.get(change.lane)?.sound_index)
+        });
+        changed.unwrap_or_else(|| {
+            let first = self.measures.first().map(|span| span.measure);
+            first.map_or(0, |first| song.sound_at(track, first, 0.0))
+        })
+    }
+
     /// What must reach the synth before playing from `tick`: the setup at the start
     /// (program, volume, pan), then the sound in force for each track that changed it
     /// before `tick`. Nothing is allocated, for an audio callback.

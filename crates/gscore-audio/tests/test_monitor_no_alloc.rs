@@ -1,5 +1,5 @@
 //! The input monitor's callback never allocates: reading the input, running the chain,
-//! taking a new chain or new knob values, and handing the old chain back.
+//! taking a new chain or new knob values, moving to another sound, and handing the old chain back.
 //!
 //! One test only: the counter sees every thread, so nothing may run beside it.
 
@@ -35,6 +35,8 @@ fn monitoring_through_a_chain_never_allocates() {
     rig.render(64 * 8);
     // The next chain is prepared before the region, as the worker does.
     rig.set_chain(&spec, &ChainKnobs::default());
+    rig.set_sound_chain(1, &spec, &ChainKnobs::default());
+    rig.set_sound(1);
     rig.set_knobs(ChainKnobs {
         output_db: -3.0,
         ..ChainKnobs::default()

@@ -42,8 +42,10 @@ pub(super) struct LiveInput {
     monitor: Option<Monitor>,
     monitor_buffer: Option<u32>,
     latency: latency::Readout,
-    /// The chain the monitor was given last.
-    sent: Option<ChainSetting>,
+    /// The chains the monitor was given last, by the track's sound, and the sound the
+    /// input plays through.
+    sent: Vec<(usize, ChainSetting)>,
+    sound: usize,
     buses: buses::Sent,
     /// Why monitoring stopped by itself (loud input, output failed).
     pub(super) monitor_error: Option<String>,
@@ -75,7 +77,7 @@ impl LiveInput {
     fn close(&mut self) {
         self.latency = latency::Readout::default();
         self.monitor = None;
-        self.sent = None;
+        self.sent.clear();
         self.session = None;
         self.fresh = None;
         self.latest = None;
@@ -247,14 +249,14 @@ impl GuitarScoreApp {
     fn keep_monitor(&mut self, input: &AudioInputSettings) {
         let Some((_, track)) = self.live_input.monitored else {
             self.live_input.monitor = None;
-            self.live_input.sent = None;
+            self.live_input.sent.clear();
             return;
         };
         if let Some(error) = self.live_input.monitor.as_ref().and_then(Monitor::error) {
             self.notice = Some(format!("Monitoring stopped. {error}"));
             self.live_input.monitor_error = Some(error.to_owned());
             self.live_input.monitor = None;
-            self.live_input.sent = None;
+            self.live_input.sent.clear();
             self.live_input.monitored = None;
             return;
         }
@@ -263,7 +265,7 @@ impl GuitarScoreApp {
         {
             // Drop only the output. Give its worker a frame to release the device.
             self.live_input.monitor = None;
-            self.live_input.sent = None;
+            self.live_input.sent.clear();
             return;
         }
         let settings = MonitorSettings {
@@ -283,7 +285,7 @@ impl GuitarScoreApp {
                 Ok(monitor) => {
                     self.live_input.monitor = Some(monitor);
                     self.live_input.monitor_buffer = settings.buffer_frames;
-                    self.live_input.sent = None;
+                    self.live_input.sent.clear();
                     self.live_input.buses = buses::Sent::default();
                 }
                 Err(error) => {
@@ -294,36 +296,98 @@ impl GuitarScoreApp {
                 }
             }
         }
-        let wanted = self.playback.monitor_chain(track);
-        if wanted != self.live_input.sent
-            && let Some(setting) = &wanted
-        {
-            let same = self
-                .live_input
-                .sent
-                .as_ref()
-                .is_some_and(|sent| sent.same_structure(setting));
-            if same {
-                if let Some(monitor) = &self.live_input.monitor {
-                    monitor.set_knobs(setting.chain_knobs());
-                }
-            } else {
-                let (spec, knobs) = self.playback.monitor_spec(track, setting);
-                if let Some(monitor) = &self.live_input.monitor
-                    && let Err(error) = monitor.set_chain(spec, knobs)
-                {
-                    self.status = Some(error);
-                    return;
-                }
-            }
-            self.live_input.sent = wanted;
-        }
+        self.send_monitor_chains(track);
         self.update_monitor_buses(track);
         if let Some(monitor) = &self.live_input.monitor {
             monitor.set_level(settings.level);
             monitor.set_trim_db(settings.trim_db);
             monitor.set_passthrough(settings.passthrough);
+            monitor.set_tempo(self.monitor_tempo());
         }
+    }
+
+    /// Gives the monitor the chains of `track`'s sounds that changed, and moves it to the
+    /// sound the song plays now.
+    fn send_monitor_chains(&mut self, track: usize) {
+        let mut chains = self.playback.monitor_chains(track);
+        // A sound without a chain of its own plays through the track's.
+        let sound = Some(self.sound_now(track))
+            .filter(|sound| chains.iter().any(|chain| chain.sound == *sound))
+            .unwrap_or(0);
+        self.live_input.sound = sound;
+        // The one to hear is prepared first.
+        chains.sort_by_key(|chain| chain.sound != sound);
+        for wanted in chains {
+            let sent = self
+                .live_input
+                .sent
+                .iter()
+                .position(|(known, _)| *known == wanted.sound);
+            let old = sent.and_then(|at| self.live_input.sent.get(at));
+            if old.is_some_and(|(_, old)| *old == wanted.setting) {
+                continue;
+            }
+            if old.is_some_and(|(_, old)| old.same_structure(&wanted.setting)) {
+                if let Some(monitor) = &self.live_input.monitor {
+                    monitor.set_knobs(wanted.sound, wanted.setting.chain_knobs());
+                }
+            } else {
+                let (spec, knobs) = self.playback.monitor_spec(wanted.lane, &wanted.setting);
+                if let Some(monitor) = &self.live_input.monitor
+                    && let Err(error) = monitor.set_chain(wanted.sound, spec, knobs)
+                {
+                    self.status = Some(error);
+                    return;
+                }
+            }
+            let entry = (wanted.sound, wanted.setting);
+            match sent.and_then(|at| self.live_input.sent.get_mut(at)) {
+                Some(slot) => *slot = entry,
+                None => self.live_input.sent.push(entry),
+            }
+        }
+        if let Some(monitor) = &self.live_input.monitor {
+            monitor.set_sound(sound);
+        }
+    }
+
+    /// Which of `track`'s sounds the song plays now: where playback is, or stopped, at the
+    /// cursor. A pinned track keeps its pinned sound.
+    pub(super) fn sound_now(&self, track: usize) -> usize {
+        let Some(tab) = self.tabs.get(self.active) else {
+            return 0;
+        };
+        if let Some(pinned) = tab.pinned_sound(track) {
+            return pinned;
+        }
+        let song = tab.document.song();
+        let index = gscore_model::TrackIndex::new(track);
+        if self.playback.state() != gscore_play::PlayState::Stopped
+            && let Some(sequence) = self.playback.sequence()
+        {
+            return sequence.sound_index_at(song, index, self.playback.display_position());
+        }
+        let cursor = tab.document.editor().cursor().position();
+        let place = super::sound_automation::beat_share(song, cursor);
+        song.sound_at(index, cursor.measure, place)
+    }
+
+    /// The tempo synced effects follow, quarter notes a minute: the song's where playback
+    /// is, or stopped, at the cursor, with the playback speed.
+    pub(super) fn monitor_tempo(&self) -> f32 {
+        let Some(tab) = self.tabs.get(self.active) else {
+            return 120.0;
+        };
+        let playing = self.playback.state() != gscore_play::PlayState::Stopped;
+        let bpm = match self.playback.sequence() {
+            Some(sequence) if playing => sequence.tempo.bpm_at(self.playback.display_position()),
+            _ => {
+                let measure = tab.document.editor().cursor().measure;
+                let tempos = tab.document.song().measure_tempos();
+                tempos.get(measure.get()).copied().unwrap_or(120)
+            }
+        };
+        bpm as f32 * self.playback.speed()
     }
 
     /// The grid's loudspeaker on `track`: monitor through its chain, move monitoring
@@ -362,7 +426,7 @@ impl GuitarScoreApp {
         if live.monitored.is_some_and(|(_, old)| old != track) {
             // Another chain: the old one is not heard while the new one is prepared.
             live.monitor = None;
-            live.sent = None;
+            live.sent.clear();
         }
         live.monitored = Some((tab, track));
         // Unmuting by choosing a track would surprise; the mute stays as it is.
@@ -525,7 +589,7 @@ mod tests {
         assert_eq!(app.live_input.monitored.map(|(_, track)| track), Some(0));
         assert!(app.live_input.confirmed, "asked once per session");
         assert!(
-            app.playback.monitor_chain(0).is_some(),
+            !app.playback.monitor_chains(0).is_empty(),
             "the track's chain is known before anything played"
         );
     }

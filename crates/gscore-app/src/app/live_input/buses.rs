@@ -16,7 +16,11 @@ impl GuitarScoreApp {
         let Some(tab) = self.tabs.get(self.active) else {
             return;
         };
-        let Some(sound) = tab.document.song().track_sound(TrackIndex::new(track)) else {
+        let Some(sound) = tab
+            .document
+            .song()
+            .track_sound_at(TrackIndex::new(track), self.live_input.sound)
+        else {
             return;
         };
         let comp = tab.sound().tracks.get(track).map_or(0, |t| t.comp_send);
@@ -28,8 +32,9 @@ impl GuitarScoreApp {
         let overrides = self
             .live_input
             .sent
-            .as_ref()
-            .and_then(|chain| {
+            .iter()
+            .find(|(sound, _)| *sound == self.live_input.sound)
+            .and_then(|(_, chain)| {
                 chain.blocks.iter().rev().find(|block| {
                     block.choice == BlockChoice::Sends
                         && !block.is_external()
