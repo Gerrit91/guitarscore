@@ -77,7 +77,56 @@ pub(super) fn round_knob(
     logarithmic: bool,
     tip: &str,
 ) -> KnobEdit {
+    knob(ui, value, limits, label, unit, reset, logarithmic, tip, &[])
+}
+
+/// A round knob that clicks from one of `names` to the next: `index` is the one chosen,
+/// `reset` the one a double-click goes back to. A name can be typed too.
+pub(super) fn stepped_knob(
+    ui: &mut egui::Ui,
+    index: &mut usize,
+    names: &[&str],
+    label: &str,
+    reset: usize,
+    tip: &str,
+) -> KnobEdit {
+    let mut value = *index as f32;
+    let limits = (0.0, names.len().saturating_sub(1).max(1) as f32);
+    let edit = knob(
+        ui,
+        &mut value,
+        limits,
+        label,
+        "",
+        reset as f32,
+        false,
+        tip,
+        names,
+    );
+    if edit.changed {
+        *index = value.round() as usize;
+    }
+    edit
+}
+
+/// [`round_knob`], in steps called `names` unless there are none.
+#[allow(clippy::too_many_arguments)]
+fn knob(
+    ui: &mut egui::Ui,
+    value: &mut f32,
+    limits: (f32, f32),
+    label: &str,
+    unit: &str,
+    reset: f32,
+    logarithmic: bool,
+    tip: &str,
+    names: &[&str],
+) -> KnobEdit {
     let (low, high) = limits;
+    let shown = |value: f32| match names.get(value.round() as usize) {
+        Some(name) => (*name).to_owned(),
+        None => value_text(value, unit),
+    };
     let fraction = |value: f32| -> f32 {
         let share = if logarithmic {
             (value.max(low).ln() - low.ln()) / (high.ln() - low.ln())
@@ -92,7 +141,12 @@ pub(super) fn round_knob(
         } else {
             low + fraction.clamp(0.0, 1.0) * (high - low)
         };
-        value.clamp(low, high)
+        let value = value.clamp(low, high);
+        if names.is_empty() {
+            value
+        } else {
+            value.round()
+        }
     };
     let tokens = style::tokens(ui);
     let (rect, _) = ui.allocate_exact_size(CELL, Sense::hover());
@@ -111,7 +165,11 @@ pub(super) fn round_knob(
         ui.scope_id().with(("knob", label)),
         Sense::click_and_drag(),
     );
-    let hover = format!("{label}: {}{unit}\n{tip}", value_text(*value, unit));
+    let hover = if names.is_empty() {
+        format!("{label}: {}{unit}\n{tip}", value_text(*value, unit))
+    } else {
+        format!("{label}: {}\n{tip}", shown(*value))
+    };
     let response = response.on_hover_text(hover);
     if response.clicked() && !response.double_clicked() {
         response.request_focus();
@@ -122,6 +180,9 @@ pub(super) fn round_knob(
         node.set_min_numeric_value(f64::from(low));
         node.set_max_numeric_value(f64::from(high));
         node.set_numeric_value(f64::from(*value));
+        if !names.is_empty() {
+            node.set_value(shown(*value));
+        }
     });
     let mut edit = KnobEdit::default();
     if response.double_clicked() {
@@ -224,12 +285,19 @@ pub(super) fn round_knob(
         if cancel {
             typing = None;
         } else if done || (had_focus && field.lost_focus()) {
-            if let Ok(number) = text.trim().replace(',', ".").parse::<f32>() {
-                let new = number.clamp(low, high);
-                if (new - *value).abs() > f32::EPSILON {
-                    *value = new;
-                    edit.changed = true;
-                }
+            let typed = text.trim();
+            let new = if names.is_empty() {
+                let number = typed.replace(',', ".").parse::<f32>().ok();
+                number.map(|number| number.clamp(low, high))
+            } else {
+                let named = |name: &&str| name.eq_ignore_ascii_case(typed);
+                names.iter().position(named).map(|index| index as f32)
+            };
+            if let Some(new) = new
+                && (new - *value).abs() > f32::EPSILON
+            {
+                *value = new;
+                edit.changed = true;
             }
             typing = None;
         }
@@ -243,12 +311,17 @@ pub(super) fn round_knob(
         ui.painter().text(
             pos2(rect.center().x, rect.top() + CENTRE_Y + RADIUS + 14.0),
             Align2::CENTER_TOP,
-            value_text(*value, unit),
+            shown(*value),
             FontId::proportional(9.0),
             tokens.text,
         );
         if value_response.clicked() {
-            typing = Some((format!("{value:.2}"), false));
+            let text = if names.is_empty() {
+                format!("{value:.2}")
+            } else {
+                shown(*value)
+            };
+            typing = Some((text, false));
         }
     }
     if let Some(typing) = typing {

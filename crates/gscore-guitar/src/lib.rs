@@ -57,7 +57,7 @@ pub use chain::{BLOCKS, BlockKind, Chain, ChainSpec, PreparedChain};
 pub use chorus::{CENTRE_MS, ChorusKnobs};
 pub use compressor::{BusAttack, BusRatio, BusRelease, CompModel, CompRatio, CompressorKnobs};
 pub use drive::{DriveKind, DriveKnobs};
-pub use echo::{DelayKnobs, DelayNote, MAX_DELAY_SECONDS};
+pub use echo::{DelayKnobs, DelayNote, DelayTime, MAX_DELAY_SECONDS};
 pub use eq::{BANDS, BandShape, EqKnobs, EqResponse};
 pub use external::{External, ExternalBlock, ExternalSource, Transport};
 pub use flanger::{FLANGER_MIN_MS, FlangerKnobs};

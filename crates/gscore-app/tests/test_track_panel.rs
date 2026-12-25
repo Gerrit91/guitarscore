@@ -3178,19 +3178,45 @@ fn a_delay_block_syncs_to_a_note_value_or_runs_free() {
     let block = delay(&harness);
     assert_eq!(block.choice, BlockChoice::Delay);
     assert!(block.delay_sync, "synced by default");
-    // A dotted eighth, the lead player's classic.
-    click_in_chain(&harness, "1/8.");
-    harness.run();
+    // One time for both sides, on one knob: a dotted eighth, the lead player's classic, typed.
+    let type_time = |harness: &mut Harness<'static, GuitarScoreApp>, knob: &str, text: &str| {
+        click_in_chain(harness, &format!("{knob} value"));
+        harness.run();
+        harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+        harness.event(egui::Event::Text(text.to_owned()));
+        harness.run();
+        harness.key_press(egui::Key::Enter);
+        harness.run();
+    };
+    type_time(&mut harness, "Time", "1/8.");
     harness.get_by_label("Block 3: Delay");
     harness.hover_at(egui::pos2(600.0, 1090.0));
     harness.run();
     harness.snapshot("sound_chain_delay");
     assert_eq!(delay(&harness).delay_note, DelayNoteSetting::DottedEighth);
-    // Free: the time in milliseconds instead of the note values.
+    assert_eq!(delay(&harness).delay_right, None, "mono by default");
+    // In stereo the right side starts at the same time and turns by itself.
+    click_in_chain(&harness, "Stereo");
+    harness.run();
+    let right = |harness: &Harness<'static, GuitarScoreApp>| {
+        delay(harness).delay_right.map(|right| right.note)
+    };
+    assert_eq!(right(&harness), Some(DelayNoteSetting::DottedEighth));
+    type_time(&mut harness, "Time right", "1/4t");
+    assert_eq!(right(&harness), Some(DelayNoteSetting::QuarterTriplet));
+    assert_eq!(delay(&harness).delay_note, DelayNoteSetting::DottedEighth);
+    harness.hover_at(egui::pos2(600.0, 1090.0));
+    harness.run();
+    harness.snapshot("sound_chain_delay_dual");
+    // Free: milliseconds instead of the note values, on both sides.
     click_in_chain(&harness, "Free");
     harness.run();
     assert!(!delay(&harness).delay_sync);
-    assert!(harness.query_all_by_label("1/8.").next().is_none());
+    assert!(harness.query_all_by_label("Time left").next().is_some());
+    // In mono again, both have the left's time.
+    click_in_chain(&harness, "Mono");
+    harness.run();
+    assert_eq!(right(&harness), None);
     assert!(harness.query_all_by_label("Time").next().is_some());
 }
 

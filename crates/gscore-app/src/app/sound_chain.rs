@@ -331,8 +331,17 @@ fn box_text(block: &BlockSetting) -> (String, String) {
         BlockChoice::Tremolo => format!("{:.1} Hz", block.tremolo_rate),
         BlockChoice::Phaser => format!("{:.2} Hz", block.phaser_rate),
         BlockChoice::Flanger => format!("{:.2} Hz", block.flanger_rate),
-        BlockChoice::Delay if block.delay_sync => block.delay_note.note().label().to_owned(),
-        BlockChoice::Delay => format!("{:.0} ms", block.delay_ms),
+        BlockChoice::Delay => {
+            let left = block.delay_note.note().label();
+            match block.delay_right {
+                Some(right) if block.delay_sync => {
+                    format!("{left} · {}", right.note.note().label())
+                }
+                Some(right) => format!("{:.0} · {:.0} ms", block.delay_ms, right.ms),
+                None if block.delay_sync => left.to_owned(),
+                None => format!("{:.0} ms", block.delay_ms),
+            }
+        }
         BlockChoice::Spectrum => "live".to_owned(),
         BlockChoice::Sends if block.is_external() => "External".to_owned(),
         BlockChoice::Sends => {

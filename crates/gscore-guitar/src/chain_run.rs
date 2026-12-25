@@ -242,9 +242,10 @@ fn sample(block: &mut Block, settings: &BlockSettings, signal: &mut [f32; 2], st
         }
         Block::Delay(echo) => {
             let (left, right) = echo.process(signal[0], signal[1], *stereo);
-            // Ping-pong makes the sides differ; without it a mono signal stays
-            // mono.
-            *stereo = *stereo || settings.delay.ping_pong > 0.0;
+            // Ping-pong or a time of its own on the right makes the sides differ;
+            // without them a mono signal stays mono.
+            let delay = &settings.delay;
+            *stereo = *stereo || delay.ping_pong > 0.0 || delay.right.is_some();
             *signal = [left, right];
         }
         Block::Impulse(impulse) => {

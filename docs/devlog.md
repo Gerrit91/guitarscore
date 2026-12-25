@@ -12588,3 +12588,21 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
 - `gscore-worklet`: `lib.rs` is the JavaScript wrapper only, `late_engine.rs` the
   synthesizer, tested natively against `SynthEngine` (finding 110). `MidiEvent::from_bytes`
   is the way back from `bytes`; both had been written out by hand on either side.
+
+## 2026-12-25 — A bass's high frets and slides
+
+- Bass takes reach fret 5 (pick) or 12 (fingers); higher notes play them faster. Their loop
+  part stays within its recorded range now, and evening the tone only dims a bass. Takes
+  recorded higher up would replace this (M22.2).
+- A finger sliding up a bass string (`StringVoice::set_slide`) rubs highs off, lands without a
+  hammer-on's tap and leaves the pickup where it is. Slides on other strings are unchanged.
+
+## 2026-12-25 — The delay: a Time knob, stereo, dirt and ducking
+
+- The note values were two rows of buttons, and the row without the chosen one lit its first.
+  They are one stepped knob now (`string_sound::stepped_knob`), short to long.
+- Stereo gives the right side its own time (`delay_right`, absent in mono). Ping-pong works in
+  both: mono only means one time.
+- Dirt saturates inside the feedback, before the cuts, at no more than unity gain, so a long
+  trail still fades; its make-up is outside. Ducking lowers only what is heard.
+- New settings are written only when used, so older files and tones stay as they were.
