@@ -12498,3 +12498,15 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
 - Updates: one window at a time prepares or installs (`gscore-update/src/hold.rs`, a lock
   file beside the journal); cancel and quit clean up; the new app is started once with
   `--version` before the update is offered.
+
+## 2026-12-25 — Beam groups and the tempo's note (M31)
+
+- Beams follow the bar's own groups (`Song::beam_groups`, `BeatSpot::at`) and run across rests
+  shorter than a quarter, clear of them. Checked bar by bar against Guitar Pro's print of
+  `multi_staff`. A group with notes shorter than an eighth is beamed beat by beat: our choice,
+  not yet checked in Guitar Pro.
+- `TempoMark` (`gscore-gp`) keeps the note a tempo counts and its decimals beside the whole
+  quarters everything else uses. It counts only while it says the same tempo, so no edit or
+  undo has to know about it. Drawn by one `TempoSign` in the page header and over bars;
+  compared, merged with its tempo, and carried by share links.
+- What a bar's drawing depends on is one `BarContext` in place of ten arguments.

@@ -581,6 +581,16 @@ Found by playing the way a person practises (`gscore-cli/tests/test_playback_ses
     tried).
 77. On Windows the update helper's copy stayed behind after the update.
 
+### Beams and tempo as the file has them (2026-12-25)
+
+78. **A bar's own beam groups were kept but not drawn**: the eighths of a 6/4 bar came in
+    twos, not in two beams of six as in Guitar Pro.
+79. **A short rest broke the beam**; Guitar Pro beams across it.
+80. **A changed time signature kept the old bar's beam groups** and saved them. It drops them
+    now, and undo brings them back.
+81. **A tempo in dotted quarters (or eighths, halves) was drawn and saved in quarters**, and a
+    tempo with decimals lost them.
+
 Checked too, without a finding: every value of the browser's sound messages comes back in
 its own place (`every_value_comes_back_in_its_own_place`), and a share link carries the
 sound, the score views and the video.
@@ -606,8 +616,8 @@ chosen: every GP5 track names an effect, its instrument's own by default. A swit
 accidental was kept all along, as the note's spelling.
 
 Left in the formats, to be done when they matter: header and footer texts on GuitarScore's
-own pages and from `.gp` back to GP5; drawing a bar's own beam groups; editing volume and pan
-changes.
+own pages and from `.gp` back to GP5 (all 65 `.gp` files at hand with such texts have Guitar
+Pro's standard ones, 2026-12-25); editing volume and pan changes.
 
 Editing and layout went through 30 sessions on each `.gp` song and 10 on each GP5 song
 without a finding left. Playback and audio, session and app, and sync have had their first

@@ -169,8 +169,10 @@ and to the nearest beat. Guitar Pro 7 stores a track's starting volume twice (th
 parameter and its first automation); where they differ, GuitarScore takes the parameter,
 which is not checked against Guitar Pro; the same holds for the master volume. Changes
 of chorus, reverb, phaser, tremolo and wah within a song are not played. A tempo counted in dotted quarters or
-another note is played right but shown and saved in quarter notes. The end of a gradual tempo
-change is not drawn when no beat starts there.
+another note is played, drawn and saved so since 2026-12-25, until it is edited (the app
+edits quarter notes a minute, and its toolbar and metronome show them). Guitar Pro 5 has only
+quarters (an export says so), and so has a change where no beat starts. The end of a gradual
+tempo change is not drawn when no beat starts there.
 
 5. **Second staves are drawn and edited** since 2026-11-13 (read and played since
    2026-11-13). A GP6/GP7 track with two staves (a piano's or synth's treble and bass)
