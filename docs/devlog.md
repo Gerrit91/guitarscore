@@ -12519,3 +12519,24 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
 - Lines a file did not change look as before (ours: "Page 1/2", the bare copyright notice).
   Changed ones have the file's text, switch and alignment; font and size stay ours.
 - 65 `.gp` files at hand have only standard texts, so nothing changes in them.
+
+## 2026-12-25 — The view stays where the user looks (M31)
+
+- The page scrolled to the cursor whenever the song's revision changed. It now does so when
+  the cursor moves or something is edited at it. After an edit made elsewhere (texts, mixer,
+  tracks, tunings, page setup, and undoing them) the cursor is only kept in view if it was.
+- A header text typed in place never scrolls the page.
+
+## 2026-12-25 — Merges under random edits (M31)
+
+- The random editing sessions (`tests/sessions/`) now also feed comparisons and merges:
+  what one side changed must all be there, nothing asked; what two sides changed must merge
+  into a song that can be saved. Short sessions find more: one edit hides what another lost.
+- A merge keeps the order one side gave the tracks and asks when both changed it.
+- Tremolo picking is a beat's, as in Guitar Pro 7: an added note takes it, setting or
+  clearing it reaches the whole chord. GP3-5 files with it on some notes stay as read.
+- A repeat or a jump back plays the bars in the sounds they had the first time, so a riff
+  is not played in the sound of the solo in its first ending (decided by the maintainer; not
+  checked in Guitar Pro). A jump forward, as into the second ending, goes on in the sound
+  playing.
+- The media strip tests wait for a recording however long it takes to load.

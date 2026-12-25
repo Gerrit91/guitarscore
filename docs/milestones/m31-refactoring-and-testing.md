@@ -595,6 +595,31 @@ Found by playing the way a person practises (`gscore-cli/tests/test_playback_ses
     them. They are read from and written to the style sheet, drawn, and go back to GP5.
 83. **Page numbers switched off were still on the later pages in Guitar Pro 7.** The switch
     now reaches every page.
+84. **Any edit took the view back to the cursor**, even one made elsewhere: going from the
+    title to the subtitle, a fader, a track's name. Now only the cursor's own moves and edits
+    at it do (`Command::is_away_from_cursor`).
+
+### Comparing and merging at random (2026-12-25)
+
+`gscore-cli/tests/test_merge_sessions.rs`: one or two people make random edits to copies of
+a song, save, compare and merge. 2640 runs with one side changed and as many with both
+(`SEEDS=240`) leave no finding. The editing sessions ran again with more seeds.
+
+85. **A merge put the tracks back in the original's order**: a track one side had moved, or
+    a copied one, was elsewhere afterwards, unasked. The order is that of the side that
+    moved tracks, and a question when both did (`merge/tracks.rs`, `put_in_order`).
+86. **The comparison did not say that tracks were moved**; it has "order of the tracks" now.
+87. Two tracks of one name that changed places were compared with each other, note by note.
+88. **A second note on a tremolo-picked beat made the song impossible to save** without
+    accepting losses, as did tremolo picking on one note of a chord or a tie running through
+    such a beat. Guitar Pro 7 has it for the whole beat, so edits set it for the whole beat.
+89. **A repeated first bar went on in the sound its first pass ended with**, in a song that
+    names no sound at its start (GP3-5); saved as `.gp` it did not. Any bar a repeat or a
+    jump comes back to now begins with the sound it had the first time (the maintainer,
+    2026-12-25): a riff has its own sound again after a solo in the first ending.
+90. A sound change at the very end of a bar won over one at the start of the next.
+
+`plan_tracks` (230 lines) is now: find the tracks, put them in order, decide on each.
 
 Checked too, without a finding: every value of the browser's sound messages comes back in
 its own place (`every_value_comes_back_in_its_own_place`), and a share link carries the
