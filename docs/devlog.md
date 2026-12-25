@@ -12567,3 +12567,14 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
   put on one string. Volume and pan changes in a file are not read yet (M30).
 - Playback: a whammy bar movement belongs to its own beat when the note is tied on. After it
   the bar stays where it was, as a bend does; not checked in Guitar Pro.
+
+## 2026-12-25 — Printing under random edits (M31)
+
+- The editing sessions are now also laid out on pages: findings 102 to 107 in the milestone.
+  In 60 random runs per file and 40 real songs no bar is cut off or left out any more; the
+  overlaps that remain are in `docs/gaps.md`.
+- Only a bar alone on its line closes up below what its notes need, and only on pages. The
+  tracks of a system share one time grid for this too, so their beats stay in line.
+- Several tracks' lines still take no extra bar by squeezing, as before.
+- The space under a staff follows what hangs there (dynamics, P.M.), so a few systems with
+  several tracks are a little taller; the layout references were made again for this.

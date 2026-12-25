@@ -662,6 +662,24 @@ What a MIDI file cannot say is still lost: palm mutes and fingerings, a repeat i
 and two notes only one string can play are one (the song's notice says so). A note that rings
 on while others go down with the whammy bar ends there, as the bar moves every string.
 
+Printing (`test_print_sessions.rs`: random page setups and edits, each track alone and all
+together; every bar on one page, in order, nothing cut off, nothing over something else):
+
+102. **A bar wider than the page was cut off at its edge**, in two of 40 real songs too. It
+    closes up now, beyond what its notes need if it must. So does one in several tracks.
+103. **A clef change in one track made its bars wider than the other tracks'**, so the rest of
+    the line stood shifted against them, or ran off the page.
+104. A long title, subtitle, copyright line or beat text ran off the page. Header and footer
+    lines are written smaller; a beat text or a tempo mark near the margin starts earlier.
+105. **Rests of two voices were drawn over each other and over the other voice's notes.** The
+    first voice's go up, the other's down; the same rest in both is one sign.
+106. Heads and accidentals of two voices overlapped. The second voice stands beside the
+    first where they would meet (one head's width; it was half of one).
+107. Smaller ones: the two-bar repeat sign on a clef, key or repeat sign; dots on a flag;
+    tremolo strokes on an accidental; the measure number on a clef change or a section name;
+    "8va" and "8vb" on the notes; two tempo or feel marks on each other; dynamics on the
+    next track's marks; lyrics on a low accidental.
+
 Checked too, without a finding: every value of the browser's sound messages comes back in
 its own place (`every_value_comes_back_in_its_own_place`), and a share link carries the
 sound, the score views and the video.

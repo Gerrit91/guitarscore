@@ -235,6 +235,12 @@ so its ids can go stale when tracks are deleted.
 The synthetic stress set still reports 101 overlaps, including new conflicts
 between release amounts and other marks. Beat text uses at most two rows.
 
+**Printing (2026-12-25).** With many random edits (`SEEDS=60`, `test_print_sessions.rs`) and
+in some real songs marks still meet in rare spots: a bar closed up to fit the page is
+crowded, beams and flags of one voice cross the other voice's notes, "P" and "H" of two
+voices, "8va" and a "P" over a tab without notation, a dot under a tab's second beam, a bend
+amount on a dynamic, two long tempo marks at the right margin.
+
 11. **Missing in the score:** lyrics, rhythm under
     the tab (shown in the notation instead), direct printing on Windows (print from the PDF). A system taller than a page goes on over the
     next pages, split between tracks (2026-11-15); a single track taller than a page still
