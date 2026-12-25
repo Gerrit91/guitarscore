@@ -12578,3 +12578,13 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
 - Several tracks' lines still take no extra bar by squeezing, as before.
 - The space under a staff follows what hangs there (dynamics, P.M.), so a few systems with
   several tracks are a little taller; the layout references were made again for this.
+
+## 2026-12-25 — The app used at random, and the browser's synthesizer (M31)
+
+- `app/random_use.rs` clicks, types and drags in the app while it plays: findings 108 and 109
+  in the milestone. Six sessions of 60 steps take about 7 s; `SEEDS=60 STEPS=130 WORKERS=9`
+  looks further, `FROM=1000` at other seeds. In tests a file dialog can be answered with
+  Cancel (`Tasks::cancel_dialogs`), so no window opens, and only a silent player is used.
+- `gscore-worklet`: `lib.rs` is the JavaScript wrapper only, `late_engine.rs` the
+  synthesizer, tested natively against `SynthEngine` (finding 110). `MidiEvent::from_bytes`
+  is the way back from `bytes`; both had been written out by hand on either side.

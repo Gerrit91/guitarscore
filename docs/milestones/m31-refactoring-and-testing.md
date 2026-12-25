@@ -1,8 +1,8 @@
 # M31: Refactoring and broader testing
 
-**Status:** ~80 % (2026-12-24). The scope is wider than first written: M31 also
-looks for faults and tests workflows across two or more crates (M31.9). Open: more
-workflows, and the maintainer's look at the mixer, at closing with unsaved songs and
+**Status:** ~98 % (2026-12-25). The scope is wider than first written: M31 also
+looks for faults and tests workflows across two or more crates (M31.9). Open: plugins
+that crash, hang or answer late (not needed for now), and the maintainer's look at the mixer, at closing with unsaved songs and
 at an older Guitar Pro song's sound. Tests now cover rejected edits with redo
 pending, recovery, save failures and retries, desktop editing and repeat playback.
 Backup policy lives in `gscore-session/src/save/backup.rs`. Browser workflow
@@ -15,7 +15,7 @@ coverage (M31.6) and a performance baseline (M31.8) are in place.
 - [x] Exercise complete editing and playback workflows on desktop and in the browser.
 - [x] Simplify the selected modules in small, independently reviewable changes.
 - [x] Measure slow paths and check the results against the performance budgets.
-- [ ] Test the workflows that join two or more crates, and fix what they find (M31.9).
+- [x] Test the workflows that join two or more crates, and fix what they find (M31.9).
 
 ## Goal
 
@@ -46,7 +46,7 @@ the milestone index from the handoffs. Paths starting with `gscore-` are under
 | M31.6 | Browser mixer and reopen | Claude | Done | `the_saved_file_plays_the_edit_elsewhere` and `a_muted_track_goes_quiet_alone` in the smoke test |
 | M31.7 | Refactoring | Codex, Claude | In progress | Save, close and backup extracted. WAV export, merge choices and mixer strips have named inputs |
 | M31.8 | Performance | Claude | Baseline taken | Devlog 2026-12-24. Modelled strings about 287 ms, budget raised from 250 to 325 ms |
-| M31.9 | Workflows across crates | Claude | In progress | `gscore-cli/tests/test_workflows.rs`, `app/media_workflow.rs`, `app/sound_workflow.rs`, `gscore-app/tests/test_automation.rs` (two clients), `gscore-plugin/tests/test_remote.rs` (large buffers, stalls) |
+| M31.9 | Workflows across crates | Claude | Done | `gscore-cli/tests/test_workflows.rs`, `app/media_workflow.rs`, `app/sound_workflow.rs`, `gscore-app/tests/test_automation.rs` (two clients), `gscore-plugin/tests/test_remote.rs` (large buffers, stalls), the random sessions (`gscore-cli/tests/sessions`, `app/random_use.rs`), `gscore-worklet/src/late_engine/tests.rs` |
 
 For each handoff, give the ID, base revision, files changed, test names, commands
 and results, remaining risk and next action. Include a seed or fixture for any
@@ -679,6 +679,29 @@ together; every bar on one page, in order, nothing cut off, nothing over somethi
     tremolo strokes on an accidental; the measure number on a clef change or a section name;
     "8va" and "8vb" on the notes; two tempo or feel marks on each other; dynamics on the
     next track's marks; lyrics on a low accidental.
+
+The app itself used at random (`gscore-app/src/app/random_use.rs`: keys, clicks on whatever is
+on the screen, drags, several songs, Save, undo, all while playing; after every step the page
+must show the song and the player must hold it; at the end everything is undone and redone,
+the songs are restored as after a crash and saved ones opened again):
+
+108. **A bar repeat sign set or cleared while the song played was not heard** until the next
+    stop. `SetSimileMark` counted as a change of looks only. `test_heard_edits.rs` now holds
+    every command that says so to it, against what plays before and after.
+109. The color picker's copy button was an empty box: no bundled font has its sign.
+
+About 180 sessions of 130 steps found nothing else. A song changes too often there to play all
+the time: it was playing in about a quarter of the steps. Left out: the tuner, live inputs,
+plugins and the update check.
+
+The browser's synthesizer (`gscore-worklet`) had no tests. What it does is now in
+`late_engine.rs`, apart from the JavaScript wrapper, and plays random sessions (songs, sounds,
+recordings, transport) against the desktop's engine, sample for sample, with the SoundFont
+coming at any point:
+
+110. Stop before the SoundFont had loaded also forgot the speed and the loop, and a volume
+    changed then was lost. What is asked early is kept in order now. The app waits for the
+    SoundFont before it plays, so nobody should have met this.
 
 Checked too, without a finding: every value of the browser's sound messages comes back in
 its own place (`every_value_comes_back_in_its_own_place`), and a share link carries the
