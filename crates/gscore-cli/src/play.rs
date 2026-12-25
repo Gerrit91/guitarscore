@@ -55,7 +55,7 @@ pub(crate) fn export(input: &Path, output: &Path, tracks: &[usize]) -> Result<St
     }
     let song = crate::input::read_song(input)?.song;
     let sequence = sequence(&song, tracks)?;
-    let bytes = to_smf(&sequence, song.title()).map_err(|e| CliError::Failed(e.to_string()))?;
+    let bytes = to_smf(&sequence, &song).map_err(|e| CliError::Failed(e.to_string()))?;
     std::fs::write(output, bytes)
         .map_err(|e| CliError::Failed(format!("cannot write {}: {e}", output.display())))?;
     let mut out = format!(
