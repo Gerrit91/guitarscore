@@ -152,9 +152,9 @@ pub(crate) struct Installed {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) use native::Plugins;
+pub(crate) use native::{ExportPlugins, Plugins};
 #[cfg(target_arch = "wasm32")]
-pub(crate) use web::Plugins;
+pub(crate) use web::{ExportPlugins, Plugins};
 
 #[cfg(not(target_arch = "wasm32"))]
 mod native {
@@ -193,6 +193,29 @@ mod native {
         pending_blocked: Vec<PathBuf>,
         controls: HashMap<Owner, Arc<PluginControl>>,
         installed: Option<Asked<Installed, Scanned>>,
+        /// What an export being prepared plays.
+        exported: ExportPlugins,
+    }
+
+    /// The plugins of an export, by name: they play in hosts of their own, so only the
+    /// export can say that one did not.
+    #[derive(Debug, Clone, Default)]
+    pub(crate) struct ExportPlugins(Vec<(String, Arc<PluginControl>)>);
+
+    impl ExportPlugins {
+        fn control(&mut self, name: &str) -> Arc<PluginControl> {
+            let control = Arc::new(PluginControl::default());
+            self.0.push((name.to_owned(), Arc::clone(&control)));
+            control
+        }
+
+        /// Each plugin that could not start or stopped in the last render, and why.
+        pub(crate) fn silent(&self) -> Vec<String> {
+            self.0
+                .iter()
+                .filter_map(|(name, control)| Some(format!("{name}: {}", control.problem()?)))
+                .collect()
+        }
     }
 
     /// Runs `work` on a thread of its own; its answer comes on the receiver (an error if
@@ -270,7 +293,7 @@ mod native {
             }
             let control = match owner {
                 Some(owner) => Arc::clone(self.controls.entry(owner).or_default()),
-                None => Arc::new(PluginControl::default()),
+                None => self.exported.control(&block.name),
             };
             control.set_values(&block.values);
             let source = PluginSource::new(&block.library, &block.id, block.state_bytes(), control);
@@ -290,7 +313,7 @@ mod native {
             }
             let control = match owner {
                 Some(owner) => Arc::clone(self.controls.entry(owner).or_default()),
-                None => Arc::new(PluginControl::default()),
+                None => self.exported.control(&block.name),
             };
             control.set_values(&block.values);
             Some(PluginSource::instrument(
@@ -299,6 +322,11 @@ mod native {
                 block.state_bytes(),
                 control,
             ))
+        }
+
+        /// The plugins made for an export (without an owner) since the last call.
+        pub(crate) fn take_exported(&mut self) -> ExportPlugins {
+            std::mem::take(&mut self.exported)
         }
 
         /// Plays the block at `owner` with `values` from now on.
@@ -708,6 +736,10 @@ mod web {
     #[derive(Debug, Default)]
     pub(crate) struct Plugins;
 
+    /// An export plays none either.
+    #[derive(Debug, Clone, Default)]
+    pub(crate) struct ExportPlugins;
+
     impl Plugins {
         pub(crate) fn enabled(&self) -> bool {
             false
@@ -741,6 +773,10 @@ mod web {
             _owner: Option<Owner>,
         ) -> Option<std::sync::Arc<dyn gscore_audio::InstrumentSource>> {
             None
+        }
+
+        pub(crate) fn take_exported(&mut self) -> ExportPlugins {
+            ExportPlugins
         }
 
         pub(crate) fn set_values(&self, _owner: Owner, _values: &[(u32, f64)]) {}

@@ -669,6 +669,8 @@ impl GuitarScoreApp {
     /// The export settings the player has now (the engine, tones, buses), for rendering
     /// audio files.
     pub(super) fn audio_export(&mut self) -> crate::tasks::AudioExport {
+        // Only this export's.
+        let _ = self.playback.plugins().take_exported();
         crate::tasks::AudioExport {
             soundfont: self.playback.soundfont().map(Path::to_path_buf),
             modelled: self.playback.modelled_guitars(),
@@ -680,6 +682,8 @@ impl GuitarScoreApp {
             rooms: self.playback.export_rooms(),
             parts: self.playback.export_parts(),
             buses: self.playback.export_buses(),
+            // Last: the lines above make them.
+            plugins: self.playback.plugins().take_exported(),
         }
     }
 

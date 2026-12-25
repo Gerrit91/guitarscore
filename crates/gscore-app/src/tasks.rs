@@ -104,6 +104,9 @@ pub(crate) enum Event {
     /// An audio export (a song or its stems) is written; says what.
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     AudioExported(String),
+    /// The same, but some plugins did not play in it: what to tell the user.
+    #[cfg(not(target_arch = "wasm32"))]
+    AudioExportedWithout(String),
     /// The user stopped an audio export; says what is left of it.
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     ExportCancelled(String),
@@ -1363,7 +1366,7 @@ impl Tasks {
                     Err(_) if progress.cancelled() => Event::ExportCancelled(
                         "The audio export was cancelled; no file was written.".to_owned(),
                     ),
-                    Ok(message) => Event::AudioExported(message),
+                    Ok(message) => audio_exported(message, audio.plugins.silent()),
                     Err(error) => Event::Exported(Err(error)),
                 }
             })
@@ -1769,6 +1772,21 @@ pub(crate) struct AudioExport {
     pub(crate) parts: Vec<gscore_audio::PartChoice>,
     /// The mixer's buses (reverb and compressor), rendered as they are set.
     pub(crate) buses: gscore_audio::BusChoices,
+    /// The plugins all these play, to tell which did not.
+    pub(crate) plugins: crate::plugins::ExportPlugins,
+}
+
+/// An export that is written: `message`, and the plugins that were `silent` in it, if any
+/// (in a file made for others nobody would notice before it is too late).
+#[cfg(not(target_arch = "wasm32"))]
+fn audio_exported(message: String, silent: Vec<String>) -> Event {
+    if silent.is_empty() {
+        return Event::AudioExported(message);
+    }
+    Event::AudioExportedWithout(format!(
+        "{message}, but not every plugin played in it ({}). Export it again once they do.",
+        silent.join("; ")
+    ))
 }
 
 /// The work of [`Tasks::export_stems`]. Cancelled, the stems already finished stay (each is
@@ -1782,11 +1800,16 @@ fn export_stems(
     progress: &AudioProgress,
 ) -> Event {
     let written = std::sync::atomic::AtomicUsize::new(0);
-    let result = write_stems(song, base, folder, audio, progress, &written);
+    let silent = Mutex::new(Vec::new());
+    let result = write_stems(song, base, folder, audio, progress, &written, &silent);
     let written = written.into_inner();
     match result {
         Ok(()) => {
-            Event::AudioExported(format!("Wrote {written} stem(s) into {}", folder.display()))
+            let message = format!("Wrote {written} stem(s) into {}", folder.display());
+            audio_exported(
+                message,
+                silent.into_inner().unwrap_or_else(PoisonError::into_inner),
+            )
         }
         Err(_) if progress.cancelled() => Event::ExportCancelled(match written {
             0 => "The stem export was cancelled; no file was written.".to_owned(),
@@ -1829,6 +1852,7 @@ fn write_stems(
     audio: &AudioExport,
     progress: &AudioProgress,
     written: &std::sync::atomic::AtomicUsize,
+    silent: &Mutex<Vec<String>>,
 ) -> Result<(), String> {
     let soundfont = audio
         .soundfont
@@ -1880,6 +1904,15 @@ fn write_stems(
         uses_plugins(chains, &audio.parts, own)
             .then(|| plugins.lock().unwrap_or_else(PoisonError::into_inner))
     };
+    // The next render starts the plugins again: what went wrong is noted after each.
+    let note_silent = || {
+        let mut silent = silent.lock().unwrap_or_else(PoisonError::into_inner);
+        for plugin in audio.plugins.silent() {
+            if !silent.contains(&plugin) {
+                silent.push(plugin);
+            }
+        }
+    };
     let path = |name: &str| folder.join(format!("{base} - {name}.wav"));
     // The buses first: they hear every track, the longest of the renders. One pass over the
     // tracks does for all of them.
@@ -1913,6 +1946,7 @@ fn write_stems(
                     },
                 )
             })?;
+            note_silent();
             for file in 0..buses.len() {
                 progress.finish(file);
             }
@@ -1954,6 +1988,7 @@ fn write_stems(
             )
             .map(|_info| ())
         })?;
+        note_silent();
         progress.finish(file);
         written.fetch_add(1, Ordering::Relaxed);
         Ok(())
@@ -2348,6 +2383,62 @@ mod tests {
             .filter(|entry| entry.path().extension().is_some_and(|e| e == "part"))
             .count();
         assert_eq!(temp_files, 0, "no temporary file was left behind");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// The bass played by a plugin that is no longer there: every kind of export writes its
+    /// file and says so.
+    #[test]
+    fn an_export_names_the_plugins_that_did_not_play() {
+        use gscore_model::testing::{TestNote, song_with_notes};
+        let dir = std::env::temp_dir().join(format!("gscore-silent-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let soundfont = dir.join("sine.sf2");
+        std::fs::write(&soundfont, gscore_audio::testing::sine_soundfont("Sine")).unwrap();
+        let song = song_with_notes(&[(4, &[TestNote::new(1, 5)]), (4, &[])]).unwrap();
+        let mut plugins = crate::plugins::Plugins::default();
+        plugins.set_enabled(true);
+        let block = crate::chain_settings::PluginBlock {
+            library: dir.join("gone.clap"),
+            id: "org.example.bass".to_owned(),
+            name: "Big Bass".to_owned(),
+            vendor: String::new(),
+            state: String::new(),
+            values: Vec::new(),
+        };
+        let source = plugins.instrument_source(&block, None).unwrap();
+        let mut audio = AudioExport {
+            soundfont: Some(soundfont),
+            plugins: plugins.take_exported(),
+            ..AudioExport::default()
+        };
+        audio.buses.instruments = vec![gscore_audio::InstrumentChoice { track: 0, source }];
+        let progress = AudioProgress::default();
+        let stems = dir.join("stems");
+        let named = |event: &Event| matches!(event, Event::AudioExportedWithout(text) if text.contains("Big Bass"));
+        let event = export_stems(&song, "song", &stems, &audio, &progress);
+        assert!(named(&event), "{event:?}");
+        assert_eq!(std::fs::read_dir(&stems).unwrap().count(), 1);
+        let path = dir.join("song.wav");
+        let mut tasks = Tasks::default();
+        let format = gscore_audio::AudioFileFormat::Wav;
+        let ctx = egui::Context::default();
+        tasks
+            .export_audio(song, path.clone(), format, audio, &ctx)
+            .unwrap();
+        let started = crate::Instant::now();
+        let events = loop {
+            let events = tasks.poll();
+            if !events.is_empty() || started.elapsed().as_secs() > 60 {
+                break events;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        };
+        assert!(
+            matches!(events.as_slice(), [event] if named(event)),
+            "{events:?}"
+        );
+        assert!(path.is_file());
         std::fs::remove_dir_all(dir).unwrap();
     }
 

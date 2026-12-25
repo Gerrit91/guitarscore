@@ -162,6 +162,8 @@ impl GuitarScoreApp {
                     self.inform(message.clone());
                     self.status = Some(message);
                 }
+                #[cfg(not(target_arch = "wasm32"))]
+                Event::AudioExportedWithout(message) => self.notice = Some(message),
                 Event::ExportCancelled(message) => self.inform(message),
                 Event::Exported(Err(error)) => {
                     self.notice = Some(format!("Not exported: {error}"));
