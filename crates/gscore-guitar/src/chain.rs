@@ -487,9 +487,19 @@ impl Chain {
     /// everything.
     pub fn set_transport(&mut self, transport: crate::Transport) {
         self.set_tempo(transport.bpm);
+        self.set_asked(transport.asked);
         for block in &mut self.blocks {
             if let Block::External(instance) = block {
                 instance.block.set_transport(transport);
+            }
+        }
+    }
+
+    /// Tells its external blocks how many frames the sound device asks for at once.
+    pub fn set_asked(&mut self, frames: usize) {
+        for block in &mut self.blocks {
+            if let Block::External(instance) = block {
+                instance.block.set_asked(frames);
             }
         }
     }

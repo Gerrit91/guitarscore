@@ -154,6 +154,8 @@ pub struct SynthEngine {
     sample_rate: u32,
     /// Frames rendered so far: the engine's clock.
     frames: u64,
+    /// The frames asked for at once, the last two times.
+    asked: [usize; 2],
     /// The metronome's own click (keys 33 and 34 on the percussion channel).
     click: ClickVoice,
     /// The click held back as the mix is, for the plugins' latency.
@@ -207,6 +209,7 @@ impl SynthEngine {
             transport: Transport::default(),
             sample_rate,
             frames: 0,
+            asked: [0; 2],
             click: ClickVoice::new(sample_rate),
             click_delay: crate::compensation::Delay::default(),
             guitars: Guitars::new(sample_rate),
@@ -314,6 +317,7 @@ impl SynthEngine {
     /// slices must be equally long; extra samples of the longer one are set to silence.
     pub fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
         let frames = left.len().min(right.len());
+        self.asked = [self.asked[1], frames];
         let (left, rest_left) = left.split_at_mut(frames);
         let (right, rest_right) = right.split_at_mut(frames);
         rest_left.fill(0.0);
@@ -340,6 +344,7 @@ impl SynthEngine {
         convert: impl Fn(f32) -> T,
     ) {
         let channels = channels.max(1);
+        self.asked = [self.asked[1], output.len() / channels];
         let mut output = output;
         while !output.is_empty() {
             let count = self.next_block(output.len().div_ceil(channels));
@@ -779,6 +784,8 @@ impl SynthEngine {
             bar,
             numerator,
             denominator,
+            // Not what a device asks for once (as it starts).
+            asked: self.asked[0].min(self.asked[1]),
         })
     }
 

@@ -144,3 +144,39 @@ fn the_same_plugin_and_settings_are_the_same_block() {
     assert_eq!(source(vec![1, 2]), source(vec![1, 2]));
     assert_ne!(source(vec![1, 2]), source(vec![1, 3]));
 }
+
+/// Live input through a plugin is heard whole, however much the device asks for at once.
+#[test]
+fn a_monitored_plugin_is_heard_with_a_large_device_buffer() {
+    use gscore_audio::tuner_input::{MonitorSettings, TestRig};
+    let Some(library) = test_plugin() else {
+        return;
+    };
+    // The mean level heard over the last half of 1.5 s.
+    let heard = |asked: usize| {
+        let control = Arc::new(PluginControl::new(vec![(GAIN, 0.5)]));
+        let source = PluginSource::new(&library, ID, Vec::new(), control);
+        let mut blocks: [Option<BlockKind>; BLOCKS] = Default::default();
+        blocks[0] = Some(BlockKind::External(External(Arc::new(source))));
+        let mut rig = TestRig::new(MonitorSettings::default()).unwrap();
+        rig.set_chain(&ChainSpec { blocks }, &gscore_audio::ChainKnobs::default());
+        let (start, calls) = (std::time::Instant::now(), 72_000 / asked);
+        let mut sum = 0.0;
+        for call in 1..=calls {
+            rig.push(&vec![0.1; asked]);
+            let level = rig.render(asked);
+            if call > calls / 2 {
+                sum += level;
+            }
+            let due = std::time::Duration::from_secs_f64((call * asked) as f64 / 48_000.0);
+            std::thread::sleep(due.saturating_sub(start.elapsed()));
+        }
+        sum / ((calls - calls / 2) * asked) as f32
+    };
+    let small = heard(256);
+    assert!(small > 0.0);
+    for asked in [1024, 2048] {
+        let large = heard(asked);
+        assert!(large > small * 0.9, "{asked} at once: {large}, not {small}");
+    }
+}

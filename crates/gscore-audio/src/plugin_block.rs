@@ -318,6 +318,14 @@ const LOG_LINES: u32 = 400;
 const LOG_BLOCKS: u32 = 24;
 
 impl PluginBlock {
+    /// How much the device asks for at once: the sound is at least that late.
+    fn follow_asked(&mut self, frames: usize) {
+        self.remote.set_asked(frames);
+        self.control
+            .latency
+            .store(self.remote.latency(), Ordering::Release);
+    }
+
     /// Takes the parameter values changed since the last block.
     fn follow_values(&mut self) {
         let version = self.control.version.load(Ordering::Acquire);
@@ -348,6 +356,7 @@ fn transport_of(transport: gscore_guitar::Transport) -> gscore_plugin::Transport
 
 impl crate::Instrument for PluginBlock {
     fn set_transport(&mut self, transport: gscore_guitar::Transport) {
+        self.follow_asked(transport.asked);
         self.remote.set_transport(transport_of(transport));
     }
 
@@ -415,6 +424,10 @@ impl crate::Instrument for PluginBlock {
 }
 
 impl ExternalBlock for PluginBlock {
+    fn set_asked(&mut self, frames: usize) {
+        self.follow_asked(frames);
+    }
+
     fn set_transport(&mut self, transport: gscore_guitar::Transport) {
         self.remote.set_transport(transport_of(transport));
     }

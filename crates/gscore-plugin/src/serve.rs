@@ -161,8 +161,8 @@ struct Running {
     /// What it was activated with, and the latency last told the app.
     config: crate::AudioConfig,
     latency: u32,
-    /// The settings last sent to the app.
-    sent_state: Option<Vec<u8>>,
+    /// The settings last sent to the app (first: those it started with).
+    sent_state: Vec<u8>,
 }
 
 #[derive(Default)]
@@ -259,13 +259,15 @@ impl Host {
                     .map_err(|e| e.to_string()),
             )),
             ToHost::GetState => {
-                // Even unchanged: the app waits for the answer before it saves.
+                // Even unchanged: the app waits for the answer before it saves. A plugin that
+                // cannot give them keeps those it had.
                 let running = self.running.as_mut()?;
                 let saved = running.effect.save_state();
                 plog!("host settings asked: {:?}", saved.as_ref().map(Vec::len));
-                let state = saved.ok()?;
-                running.sent_state = Some(state.clone());
-                Some(FromHost::State(state))
+                if let Ok(state) = saved {
+                    running.sent_state = state;
+                }
+                Some(FromHost::State(running.sent_state.clone()))
             }
             ToHost::Quit => None,
         }
@@ -307,7 +309,7 @@ impl Host {
             audio,
             config,
             latency,
-            sent_state: Some(state.to_vec()),
+            sent_state: state.to_vec(),
         });
         Ok(latency)
     }
@@ -411,10 +413,10 @@ impl Host {
 /// Sends the plugin's settings if they differ from those last sent.
 fn send_state(running: &mut Running, output: &Output) {
     if let Ok(state) = running.effect.save_state()
-        && running.sent_state.as_ref() != Some(&state)
+        && running.sent_state != state
     {
         let _ = send(output, &FromHost::State(state.clone()));
-        running.sent_state = Some(state);
+        running.sent_state = state;
     }
 }
 
