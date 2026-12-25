@@ -54,6 +54,16 @@ pub(super) struct ToneTarget {
     drums: bool,
 }
 
+/// The chain of one of a track's sounds, for the live input.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MonitorChain {
+    /// The sound's index in the track's sounds (0 is the track's own).
+    pub sound: usize,
+    /// The engine key of the lane that plays it.
+    pub lane: usize,
+    pub setting: ChainSetting,
+}
+
 /// What the synthesizer was given for one mixer bus: whether it was prepared, and what it
 /// runs (another kind of block or another impulse response prepares it again).
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -72,10 +82,19 @@ pub(super) struct SentTone {
 
 /// The tracks of `sequence`, with what plays them.
 fn targets(sequence: &Sequence) -> Vec<ToneTarget> {
-    sequence
-        .performance
-        .tracks
-        .iter()
+    targets_of(sequence.performance.tracks.iter())
+}
+
+/// The same for the live input: the silent tracks (muted, not soloed) too.
+pub(super) fn monitor_targets(sequence: &Sequence) -> Vec<ToneTarget> {
+    let performance = &sequence.performance;
+    targets_of(performance.tracks.iter().chain(&performance.silent))
+}
+
+fn targets_of<'a>(
+    tracks: impl Iterator<Item = &'a gscore_play::PerformanceTrack>,
+) -> Vec<ToneTarget> {
+    tracks
         .flat_map(|track| {
             let song_track = track.track.get();
             track.lanes.iter().filter_map(move |lane| {
@@ -959,27 +978,32 @@ impl Playback {
         }
     }
 
-    /// The chain the input monitor plays through for the song's `track`: the one its own
-    /// sound plays (sound automation lanes aside), worked out as playback does, so it is
-    /// there before anything played. `None` while no sequence was built for the song.
-    pub fn monitor_chain(&self, track: usize) -> Option<ChainSetting> {
-        let target = self
-            .tone_targets
-            .iter()
-            .find(|target| target.song_track == track && target.sound_index == 0)?;
-        // What the running synthesizer has (a plugin's state it reported back), else the
-        // tone: without the synthesizer nothing is sent, so what was sent may be old.
-        let sent = self
-            .synth_running()
-            .then(|| self.sent_tones.get(&target.track))
-            .flatten();
-        Some(
-            sent.map_or_else(|| self.wanted_tone(target), Clone::clone)
-                .chain,
-        )
+    /// The chains the live input can play through on `track`: one for each of its sounds
+    /// that has its own, whether the track is heard or silent (muted, not soloed). Empty
+    /// before the track's tone is known.
+    pub fn monitor_chains(&self, track: usize) -> Vec<MonitorChain> {
+        let targets = self.monitor_targets.iter();
+        targets
+            .filter(|target| target.song_track == track)
+            .map(|target| {
+                // What the running synthesizer has (a plugin's state it reported back), else
+                // the tone: without the synthesizer, or while the track is silent, nothing is
+                // sent, so what was sent may be old.
+                let sent = (self.synth_running() && self.tone_targets.contains(target))
+                    .then(|| self.sent_tones.get(&target.track))
+                    .flatten();
+                MonitorChain {
+                    sound: target.sound_index,
+                    lane: target.track,
+                    setting: sent
+                        .map_or_else(|| self.wanted_tone(target), Clone::clone)
+                        .chain,
+                }
+            })
+            .collect()
     }
 
-    /// The engine's chain for the monitor's `setting` of `track`. Its plugins are
+    /// The engine's chain for the monitor's `setting` of the lane `track`. Its plugins are
     /// started on their own and share the track's parameter values.
     pub fn monitor_spec(
         &mut self,

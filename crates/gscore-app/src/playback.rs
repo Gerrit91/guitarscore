@@ -366,6 +366,9 @@ pub struct Playback {
     /// The modelled tracks of the sequence the synthesizer has, and what each place of it
     /// was given (see `chains`).
     tone_targets: Vec<chains::ToneTarget>,
+    /// Those of the whole song for the live input, silent ones too. An excerpt being heard
+    /// does not change them.
+    monitor_targets: Vec<chains::ToneTarget>,
     sent_tones: std::collections::BTreeMap<usize, chains::SentTone>,
     /// What each drum track's parts were given (by song track and part), so a part's
     /// chain is prepared again only when its blocks change.
@@ -485,6 +488,7 @@ impl Default for Playback {
             drum_rooms: std::collections::BTreeMap::new(),
             sent_rooms: std::collections::BTreeMap::new(),
             tone_targets: Vec::new(),
+            monitor_targets: Vec::new(),
             sent_tones: std::collections::BTreeMap::new(),
             sent_parts: std::collections::BTreeMap::new(),
             instruments: std::collections::BTreeMap::new(),
@@ -1725,6 +1729,7 @@ impl Playback {
         let sequence = self.sequence_of(song)?;
         let (primary, midi) = self.route_sequences(&sequence);
         self.sync_chains(&primary);
+        self.monitor_targets = chains::monitor_targets(&sequence);
         self.primary_sequence = Some(primary);
         self.midi_sequences = midi;
         Ok(sequence)
@@ -1745,16 +1750,19 @@ impl Playback {
             pinned = song.with_sounds_pinned(&pins);
             &pinned
         };
-        let tracks = Self::score_silent(song).then(Vec::new);
-        let sequence = Sequence::with_click(
-            song,
-            tracks.as_deref(),
-            self.metronome.then(|| self.click()),
-        )
-        .map(|sequence| self.engines(sequence))
-        .map(|sequence| self.synchronized(song, sequence))
-        .map(Arc::new)
-        .map_err(|e| e.to_string())?;
+        let silent = Self::score_silent(song);
+        let sequence = Sequence::with_click(song, None, self.metronome.then(|| self.click()))
+            .map(|sequence| self.engines(sequence))
+            .map(|sequence| {
+                if silent {
+                    sequence.with_tracks(|_| false)
+                } else {
+                    sequence
+                }
+            })
+            .map(|sequence| self.synchronized(song, sequence))
+            .map(Arc::new)
+            .map_err(|e| e.to_string())?;
         #[cfg(not(target_arch = "wasm32"))]
         if gscore_plugin::log::enabled() {
             for (position, track) in sequence.performance.tracks.iter().enumerate() {
@@ -2645,7 +2653,7 @@ pub(crate) fn with_lane_engines(
         return sequence;
     }
     let performance = Arc::make_mut(&mut sequence.performance);
-    for track in &mut performance.tracks {
+    for track in performance.tracks.iter_mut().chain(&mut performance.silent) {
         let chosen = engines
             .iter()
             .find(|(index, _)| *index == track.track.get())

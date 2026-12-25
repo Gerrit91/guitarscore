@@ -244,6 +244,7 @@ pub(crate) fn decode_performance(
     }
     let mut performance = Performance {
         places: Vec::new(),
+        silent: Vec::new(),
         tracks,
         notes,
         tempo: tempo.clone(),

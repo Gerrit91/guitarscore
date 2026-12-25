@@ -296,6 +296,66 @@ fn a_sound_change_is_heard_the_same_after_saving_and_after_a_crash() {
 }
 
 #[test]
+fn the_live_input_plays_through_the_sound_the_song_is_at() {
+    let ctx = egui::Context::default();
+    let dir = TempDir::new("monitor");
+    let path = dir.0.join("song.gp");
+    copy_song(&path);
+    let mut app = app(&ctx, &dir.0);
+    open(&mut app, &ctx, &path);
+    switch_to_amp(&mut app);
+    app.sync_song_sound();
+    let song = app.document().unwrap().song().clone();
+    app.playback.follow_song(&song).unwrap();
+    // Both sounds have their chain ready, each its own.
+    let chains = app.playback.monitor_chains(0);
+    let amp = |sound: usize| {
+        let chain = chains.iter().find(|chain| chain.sound == sound).unwrap();
+        chain.setting.blocks[0].choice == BlockChoice::Amp && chain.setting.blocks[0].drive == 0.9
+    };
+    assert_eq!((amp(0), amp(1)), (false, true));
+    // Stopped, the sound at the cursor; playing, the one at playback's place.
+    assert_eq!(app.sound_now(0), 0);
+    app.playback.play_pause(&song, None).unwrap();
+    settle(&mut app, &ctx);
+    let bar = app.playback.sequence().unwrap().measures[0].clone();
+    let middle = bar.start + (bar.end - bar.start) / 2;
+    for (tick, sound) in [(bar.start, 0), (middle, 1), (middle - 1, 0)] {
+        app.playback.seek_tick(tick).unwrap();
+        assert_eq!(app.sound_now(0), sound, "at {tick}");
+    }
+    // Silent, the track keeps its chains and the input goes on following its changes.
+    let mute = |mute| Command::SetTrackMute {
+        track: TrackIndex::new(0),
+        mute,
+    };
+    let master = r#"{"song_muted":true,"rows":true}"#.to_owned();
+    for silence in ["mute", "master"] {
+        if silence == "mute" {
+            app.apply_command(mute(true), false);
+        } else {
+            app.apply_command(mute(false), false);
+            let sequence = app.playback.sequence().unwrap();
+            assert!(!sequence.performance.tracks.is_empty());
+            let mut song = song.clone();
+            let _ = song.set_media_state(Some(master.clone())).unwrap();
+            app.playback.score_mute_changed(&song).unwrap();
+        }
+        let sequence = app.playback.sequence().unwrap();
+        assert!(sequence.performance.tracks.is_empty(), "{silence}");
+        assert_eq!(app.playback.monitor_chains(0), chains, "{silence}");
+        for (tick, sound) in [(bar.start, 0), (middle, 1)] {
+            app.playback.seek_tick(tick).unwrap();
+            assert_eq!(app.sound_now(0), sound, "{silence} at {tick}");
+        }
+    }
+    // The tempo is the one heard.
+    let written = song.measure_tempos()[0] as f32;
+    app.playback.set_speed(0.5).unwrap();
+    assert!((app.monitor_tempo() - 0.5 * written).abs() < 0.01);
+}
+
+#[test]
 fn a_sound_change_stays_at_its_music_when_the_other_side_inserted_a_bar() {
     let ctx = egui::Context::default();
     let dir = TempDir::new("automation-merge");

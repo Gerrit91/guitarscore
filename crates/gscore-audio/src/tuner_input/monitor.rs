@@ -16,7 +16,7 @@ use crate::limiter::Limiter;
 use cpal::traits::{DeviceTrait, StreamTrait};
 use cpal::{FromSample, SampleFormat, SizedSample};
 use gscore_guitar::{Chain, ChainSpec};
-use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicUsize, Ordering::Relaxed};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
@@ -30,7 +30,9 @@ const LOUD: u8 = 2;
 const FAILED: u8 = 3;
 
 /// Chain requests waiting for the worker; a full queue refuses the newest.
-const REQUESTS: usize = 16;
+const REQUESTS: usize = SOUNDS + 16;
+/// The sounds a track can switch between.
+const SOUNDS: usize = gscore_play::MAX_LANES;
 /// Prepared chains and knob changes waiting for the callback.
 const APPLIES: usize = 4;
 /// Replaced chains waiting to be freed by the worker.
@@ -68,6 +70,10 @@ struct Controls {
     level: AtomicU32,
     trim: AtomicU32,
     passthrough: AtomicBool,
+    /// Which of the track's sounds the input plays through.
+    sound: AtomicUsize,
+    /// The song's tempo as played, quarter notes a minute.
+    bpm: AtomicU32,
     /// Frames late beyond the input stream: ring, chain and output, in µs.
     latency_us: AtomicU32,
     /// Frames the chain adds (its plugins).
@@ -81,6 +87,8 @@ impl Controls {
             level: AtomicU32::new(0),
             trim: AtomicU32::new(0),
             passthrough: AtomicBool::new(settings.passthrough),
+            sound: AtomicUsize::new(0),
+            bpm: AtomicU32::new(120.0_f32.to_bits()),
             latency_us: AtomicU32::new(0),
             chain_frames: AtomicU32::new(0),
             output_frames: AtomicU32::new(0),
@@ -99,6 +107,12 @@ impl Controls {
         self.level.store(level.to_bits(), Relaxed);
     }
 
+    fn set_tempo(&self, bpm: f32) {
+        if bpm.is_finite() && bpm > 0.0 {
+            self.bpm.store(bpm.to_bits(), Relaxed);
+        }
+    }
+
     fn set_trim_db(&self, db: f32) {
         let db = if db.is_finite() {
             db.clamp(-24.0, 24.0)
@@ -109,10 +123,10 @@ impl Controls {
     }
 }
 
-/// What the app asks the worker for.
+/// What the app asks the worker for: the chains and knobs by the track's sound.
 enum Request {
-    Chain(ChainSpec, ChainKnobs),
-    Knobs(ChainKnobs),
+    Chain(usize, ChainSpec, ChainKnobs),
+    Knobs(usize, ChainKnobs),
     Bus(MonitorSend, Option<ChainSpec>),
 }
 
@@ -120,9 +134,9 @@ enum Request {
 /// audio thread.
 #[allow(clippy::large_enum_variant)]
 enum Apply {
-    /// A prepared chain (`None`: the chain is empty, the input passes dry).
-    Chain(Option<Box<Chain>>),
-    Knobs(ChainKnobs),
+    /// A sound's prepared chain (`None`: the chain is empty, the input passes dry).
+    Chain(usize, Option<Box<Chain>>),
+    Knobs(usize, ChainKnobs),
     Bus(BusUpdate),
 }
 
@@ -160,7 +174,7 @@ impl std::fmt::Debug for Request {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
             Request::Chain(..) => "Chain",
-            Request::Knobs(_) => "Knobs",
+            Request::Knobs(..) => "Knobs",
             Request::Bus(..) => "Bus",
         })
     }
@@ -188,16 +202,34 @@ impl Monitor {
         }
     }
 
-    /// Plays the input through `spec` with `knobs` from when it is prepared on.
-    pub fn set_chain(&self, spec: ChainSpec, knobs: ChainKnobs) -> Result<(), String> {
+    /// Prepares `spec` with `knobs` as the chain of the track's sound `sound`. The input
+    /// plays through it from then on while that sound is the chosen one
+    /// ([`Self::set_sound`]).
+    pub fn set_chain(
+        &self,
+        sound: usize,
+        spec: ChainSpec,
+        knobs: ChainKnobs,
+    ) -> Result<(), String> {
         self.requests
-            .try_send(Request::Chain(spec, knobs))
+            .try_send(Request::Chain(sound, spec, knobs))
             .map_err(|_| "The monitor is not keeping up.".to_owned())
     }
 
-    /// New knob values for the chain playing now.
-    pub fn set_knobs(&self, knobs: ChainKnobs) {
-        let _ = self.requests.try_send(Request::Knobs(knobs));
+    /// New knob values for the chain of the sound `sound`.
+    pub fn set_knobs(&self, sound: usize, knobs: ChainKnobs) {
+        let _ = self.requests.try_send(Request::Knobs(sound, knobs));
+    }
+
+    /// Plays the input through the chain of the sound `sound`, once it is prepared; the
+    /// one before rings out.
+    pub fn set_sound(&self, sound: usize) {
+        self.controls.sound.store(sound, Relaxed);
+    }
+
+    /// The song's tempo as played, quarter notes a minute: synced effects follow it.
+    pub fn set_tempo(&self, bpm: f32) {
+        self.controls.set_tempo(bpm);
     }
 
     /// Linear output gain after the chain, 0 to 4.
@@ -303,7 +335,7 @@ impl Worker {
         self.state.load(Relaxed) == 0 && !self.stopped.load(Relaxed)
     }
 
-    /// Until muted or the input stops: chains as they are asked for, the newest wins.
+    /// Until muted or the input stops: chains as they are asked for, a sound's newest wins.
     fn serve(&self) {
         while self.running() {
             let first = match self.requests.recv_timeout(Duration::from_millis(10)) {
@@ -311,8 +343,7 @@ impl Worker {
                 Err(RecvTimeoutError::Timeout) => None,
                 Err(RecvTimeoutError::Disconnected) => break,
             };
-            let mut chain = None;
-            let mut knobs = None;
+            let mut chains: Vec<(usize, Option<ChainSpec>, ChainKnobs)> = Vec::new();
             let mut buses = crate::Bus::ALL.map(|bus| (bus, None, None));
             for request in first
                 .into_iter()
@@ -320,11 +351,16 @@ impl Worker {
                 .take(REQUESTS)
             {
                 match request {
-                    Request::Chain(spec, k) => {
-                        chain = Some((spec, k));
-                        knobs = None;
+                    Request::Chain(sound, spec, knobs) => {
+                        chains.retain(|(known, ..)| *known != sound);
+                        chains.push((sound, Some(spec), knobs));
                     }
-                    Request::Knobs(k) => knobs = Some(k),
+                    Request::Knobs(sound, new) => {
+                        match chains.iter_mut().find(|(known, ..)| *known == sound) {
+                            Some((_, _, knobs)) => *knobs = new,
+                            None => chains.push((sound, None, new)),
+                        }
+                    }
                     Request::Bus(send, spec) => {
                         if let Some((_, controls, replacement)) =
                             buses.iter_mut().find(|(bus, ..)| *bus == send.bus)
@@ -337,16 +373,14 @@ impl Worker {
                     }
                 }
             }
-            if let Some((spec, k)) = chain {
-                let prepared = prepare_chain(&spec, &k, self.rate);
-                if !self.deliver(Apply::Chain(prepared)) {
-                    break;
+            for (sound, spec, knobs) in chains {
+                let update = match spec {
+                    Some(spec) => Apply::Chain(sound, prepare_chain(&spec, &knobs, self.rate)),
+                    None => Apply::Knobs(sound, knobs),
+                };
+                if !self.deliver(update) {
+                    return;
                 }
-            }
-            if let Some(k) = knobs
-                && !self.deliver(Apply::Knobs(k))
-            {
-                break;
             }
             for (_, send, spec) in buses {
                 if let Some(send) = send
@@ -444,6 +478,17 @@ fn play(
     Ok(())
 }
 
+/// One of the track's sounds.
+#[derive(Default)]
+struct Sound {
+    /// Its chain arrived; until then nothing is heard of it, not a dry surprise.
+    ready: bool,
+    chain: Option<Box<Chain>>,
+    /// Frames it still runs for after the input left it, though it seems silent (a room's
+    /// pre-delay).
+    hold: u32,
+}
+
 /// The callback's side.
 struct Engine {
     source: CaptureReader,
@@ -457,9 +502,9 @@ struct Engine {
     rate: u32,
     /// The frames the device asked for at once, the last two times.
     asked: [usize; 2],
-    /// No chain arrived yet: silence, not a dry surprise.
-    ready: bool,
-    chain: Option<Box<Chain>>,
+    /// The track's sounds, and the one the input plays through.
+    sounds: Vec<Sound>,
+    sound: usize,
     buses: [Return; 3],
     send_delay: crate::compensation::Delay,
     input: [f32; BLOCK],
@@ -494,8 +539,10 @@ impl Engine {
             retire,
             held: None,
             rate,
-            ready: false,
-            chain: None,
+            sounds: std::iter::repeat_with(Sound::default)
+                .take(SOUNDS)
+                .collect(),
+            sound: 0,
             buses: crate::Bus::ALL.map(Return::new),
             send_delay: crate::compensation::Delay::default(),
             input: [0.0; BLOCK],
@@ -543,7 +590,7 @@ impl Engine {
                         [] => {}
                     }
                 }
-                let chain = self.chain.as_deref().map_or(0, Chain::latency);
+                let chain = self.chain().map_or(0, Chain::latency);
                 self.controls.chain_frames.store(chain, Relaxed);
                 let frames = f64::from(chain) + f64::from(self.backlog) * BLOCK as f64;
                 let micros = output.as_secs_f64().mul_add(1e6, frames / rate * 1e6);
@@ -590,6 +637,11 @@ impl Engine {
         )
     }
 
+    /// The chain the input plays through.
+    fn chain(&self) -> Option<&Chain> {
+        self.sounds.get(self.sound)?.chain.as_deref()
+    }
+
     /// Takes what the worker prepared; hands back what it replaces.
     fn take_applies(&mut self) {
         if let Some(old) = self.held.take()
@@ -602,17 +654,22 @@ impl Engine {
             && let Ok(apply) = self.applies.try_recv()
         {
             let old = match apply {
-                Apply::Chain(chain) => {
-                    self.ready = true;
-                    self.send_delay.clear();
-                    std::mem::replace(&mut self.chain, chain)
-                }
+                Apply::Chain(at, chain) => match self.sounds.get_mut(at) {
+                    Some(sound) => {
+                        sound.ready = true;
+                        if at == self.sound {
+                            self.send_delay.clear();
+                        }
+                        std::mem::replace(&mut sound.chain, chain)
+                    }
+                    None => chain,
+                },
                 Apply::Bus(update) => update.install(&mut self.buses),
-                Apply::Knobs(knobs) => {
-                    if let Some(chain) = &mut self.chain {
+                Apply::Knobs(at, knobs) => {
+                    if let Some(chain) = self.sounds.get_mut(at).and_then(|s| s.chain.as_mut()) {
                         chain.set_settings(&knobs.settings);
                         chain.set_output_db(knobs.output_db);
-                        if chain.send_tap().is_none() {
+                        if at == self.sound && chain.send_tap().is_none() {
                             self.send_delay.clear();
                         }
                     }
@@ -644,16 +701,74 @@ impl Engine {
         }
     }
 
+    /// Moves to the sound the app chose, once its chain is there. Returns the one before if
+    /// it moved.
+    fn choose_sound(&mut self) -> Option<usize> {
+        let wanted = self.controls.sound.load(Relaxed);
+        if wanted == self.sound || !self.sounds.get(wanted).is_some_and(|sound| sound.ready) {
+            return None;
+        }
+        let before = std::mem::replace(&mut self.sound, wanted);
+        self.send_delay.clear();
+        let sound = self.sounds.get_mut(before)?;
+        sound.hold = self.rate / 2;
+        sound.ready.then_some(before)
+    }
+
+    /// The input through the chosen sound's chain, and what the others still ring with.
+    /// Coming from the sound `before`, the input fades from its chain to the new one over
+    /// the block.
+    fn run_sounds(&mut self, before: Option<usize>) {
+        self.left = [0.0; BLOCK];
+        self.right = [0.0; BLOCK];
+        for (at, sound) in self.sounds.iter_mut().enumerate() {
+            let mut input = [0.0; BLOCK];
+            if at == self.sound || before == Some(at) {
+                input = self.input;
+                if before.is_some() {
+                    for (frame, sample) in input.iter_mut().enumerate() {
+                        let new = (frame as f32 + 0.5) / BLOCK as f32;
+                        *sample *= if at == self.sound { new } else { 1.0 - new };
+                    }
+                }
+            } else if !sound
+                .chain
+                .as_ref()
+                .is_some_and(|chain| sound.hold > 0 || chain.ringing())
+            {
+                continue;
+            }
+            sound.hold = sound.hold.saturating_sub(BLOCK as u32);
+            let (mut left, mut right) = (input, input);
+            if let Some(chain) = &mut sound.chain {
+                chain.process(&input, &mut left, &mut right);
+            }
+            let out = self.left.iter_mut().chain(self.right.iter_mut());
+            for (out, heard) in out.zip(left.iter().chain(&right)) {
+                *out += heard;
+            }
+        }
+    }
+
     /// One block: input, trim, guard, passthrough, chain, sends, level, limiter.
     fn render(&mut self) {
         self.take_applies();
         self.shed_backlog();
         // Not what a device asks for once (as it starts).
         let asked = self.asked[0].min(self.asked[1]);
-        let returns = self.buses.iter_mut().filter_map(Return::chain);
-        for chain in self.chain.as_deref_mut().into_iter().chain(returns) {
-            chain.set_asked(asked);
+        let transport = gscore_guitar::Transport {
+            bpm: f32::from_bits(self.controls.bpm.load(Relaxed)),
+            asked,
+            ..gscore_guitar::Transport::default()
+        };
+        let chains = self
+            .sounds
+            .iter_mut()
+            .filter_map(|s| s.chain.as_deref_mut());
+        for chain in chains.chain(self.buses.iter_mut().filter_map(Return::chain)) {
+            chain.set_transport(transport);
         }
+        let before = self.choose_sound();
         let block = self.source.read();
         let trim = f32::from_bits(self.controls.trim.load(Relaxed));
         let through = self.controls.passthrough.load(Relaxed);
@@ -681,19 +796,17 @@ impl Engine {
             self.right = [0.0; BLOCK];
             return;
         }
-        if !self.ready {
+        if !self.sounds.get(self.sound).is_some_and(|sound| sound.ready) {
             self.left = [0.0; BLOCK];
             self.right = [0.0; BLOCK];
             return;
         }
-        match &mut self.chain {
-            Some(chain) => chain.process(&self.input, &mut self.left, &mut self.right),
-            None => {
-                self.left = self.input;
-                self.right = self.input;
-            }
-        }
-        let tap = self.chain.as_deref_mut().and_then(Chain::send_tap);
+        self.run_sounds(before);
+        let tap = self
+            .sounds
+            .get_mut(self.sound)
+            .and_then(|sound| sound.chain.as_deref_mut())
+            .and_then(Chain::send_tap);
         buses::mix(
             &mut self.buses,
             &mut self.left,
@@ -760,11 +873,21 @@ impl TestRig {
         let _ = self.writer.push(samples);
     }
 
-    /// Prepares a chain here (as the worker does) and queues it for the callback.
+    /// Prepares the chain of the first sound here (as the worker does) and queues it for
+    /// the callback.
     pub fn set_chain(&self, spec: &ChainSpec, knobs: &ChainKnobs) {
-        let _ = self
-            .apply
-            .try_send(Apply::Chain(prepare_chain(spec, knobs, 48_000)));
+        self.set_sound_chain(0, spec, knobs);
+    }
+
+    /// The same for the sound `sound`.
+    pub fn set_sound_chain(&self, sound: usize, spec: &ChainSpec, knobs: &ChainKnobs) {
+        let chain = prepare_chain(spec, knobs, 48_000);
+        let _ = self.apply.try_send(Apply::Chain(sound, chain));
+    }
+
+    /// Moves the input to the sound `sound`.
+    pub fn set_sound(&self, sound: usize) {
+        self.engine.controls.sound.store(sound, Relaxed);
     }
 
     /// Queues a bus effect prepared off the callback.
@@ -776,7 +899,7 @@ impl TestRig {
 
     /// Queues knob values for the callback.
     pub fn set_knobs(&self, knobs: ChainKnobs) {
-        let _ = self.apply.try_send(Apply::Knobs(knobs));
+        let _ = self.apply.try_send(Apply::Knobs(0, knobs));
     }
 
     /// Renders `frames` as the output callback would; returns their summed magnitude.

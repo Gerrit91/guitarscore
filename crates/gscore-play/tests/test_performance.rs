@@ -653,6 +653,20 @@ fn starting_after_a_sound_change_plays_the_new_sound() {
     assert_eq!(programs(second + 1).last(), Some(&30));
 }
 
+#[test]
+fn the_sound_in_force_is_known_at_every_tick() {
+    let song = song_with_a_second_sound(false);
+    let sequence = Sequence::new(&song, None).unwrap();
+    let second = sequence.measures[1].start;
+    let sound = |tick| sequence.sound_index_at(&song, TrackIndex::new(0), tick);
+    assert_eq!([sound(0), sound(second - 1), sound(second)], [0, 0, 1]);
+    assert_eq!(sound(sequence.end + 1), 1);
+    // A song that begins with its second sound, without a change there.
+    let pinned = song.with_sounds_pinned(&[(TrackIndex::new(0), 1)]);
+    let sequence = Sequence::new(&pinned, None).unwrap();
+    assert_eq!(sequence.sound_index_at(&pinned, TrackIndex::new(0), 0), 1);
+}
+
 /// The sound each note of `song` plays, by its index in the track.
 fn sounds_heard(song: &Song) -> Vec<usize> {
     let performance = Sequence::new(song, None).unwrap().performance;
