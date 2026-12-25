@@ -62,6 +62,7 @@ pub use compare::{Difference, differences, gp7_format_losses, settings_differenc
 pub use diff::{
     BarAlignment, BarDiff, BarPair, BeatChange, BeatPos, FieldChange, Fraction, HeaderChange,
     NoteChange, SongDiff, SoundPointChange, Summary, TrackDiff, TrackPairing, VoiceDiff, diff,
+    linked_media_lines,
 };
 pub use duration::{Duration, NoteValue, TimeSignature};
 pub use dynamics::Dynamic;

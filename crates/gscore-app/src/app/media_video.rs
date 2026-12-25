@@ -363,8 +363,9 @@ pub(super) fn video_id(text: &str) -> Option<String> {
 
 impl GuitarScoreApp {
     /// The open song's video, if it links one and play along is on.
+    /// None in a diff or merge view, which plays no linked media.
     pub(super) fn linked_video(&self) -> Option<(String, MediaState)> {
-        let tab = self.tabs.get(self.active)?;
+        let tab = self.tabs.get(self.active).filter(|tab| tab.shows_media())?;
         let state = MediaState::of_song(tab.document.song())?;
         let id = state.active_video().map(|video| video.video.clone());
         if state.enabled {
@@ -374,10 +375,12 @@ impl GuitarScoreApp {
         }
     }
 
-    /// Whether the open song links a YouTube video (play along on or off).
+    /// Whether the open song links a YouTube video (play along on or off); never in a diff
+    /// or merge view.
     pub(super) fn links_video(&self) -> bool {
         self.tabs
             .get(self.active)
+            .filter(|tab| tab.shows_media())
             .and_then(|tab| MediaState::of_song(tab.document.song()))
             .is_some_and(|state| state.has_video())
     }

@@ -40,6 +40,9 @@ fn beats_wav(path: &Path) {
     mono_wav(path, rate, &samples);
 }
 
+/// How tall the title bar of the app's windows is.
+const TITLE_BAR: f32 = 34.0;
+
 /// Writes `samples` as a mono 16-bit WAV file.
 fn mono_wav(path: &Path, rate: u32, samples: &[i16]) {
     let data: Vec<u8> = samples.iter().flat_map(|s| s.to_le_bytes()).collect();
@@ -2093,6 +2096,11 @@ fn the_native_picture_never_leaves_the_window_or_the_app() {
                 window.expand(0.5).contains_rect(picture),
                 "{what}, frame {frame}: the picture is outside its window: {picture:?} vs {window:?}"
             );
+            // The window's title bar stays free: it moves and closes the window.
+            assert!(
+                picture.top() >= window.top() + TITLE_BAR - 0.5,
+                "{what}, frame {frame}: the picture covers the title bar: {picture:?} vs {window:?}"
+            );
         }
     };
     harness.get_by_label("Float the video").click();
@@ -2109,6 +2117,82 @@ fn the_native_picture_never_leaves_the_window_or_the_app() {
         harness.step();
         check(&harness, "docking", frame);
     }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A diff compares two songs and plays none of their linked media: it opens without the
+/// Video window, and with only a sync marker moved it opens on that change, not on a bar
+/// whose staves are equal.
+#[test]
+fn a_diff_of_a_moved_sync_marker_opens_on_it_without_the_video() {
+    let dir = std::env::temp_dir().join(format!("gscore-video-diff-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let source =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../testdata/basic/note_lengths.gp");
+    let saved = |name: &str, micros: i64| {
+        let state = serde_json::json!({
+            "source": {"kind": "local", "path": "take.wav", "name": "take.wav"},
+            "rows": true,
+            "videos": [{"video": "dQw4w9WgXcQ", "offset_micros": 0}],
+            "video_level": {"muted": false, "soloed": true},
+            "points": [
+                {"measure": 0, "media_micros": 500_000},
+                {"measure": 4, "media_micros": micros},
+            ],
+        });
+        let song = gscore_io::import_guitar_pro_from_bytes(&std::fs::read(&source).unwrap())
+            .unwrap()
+            .song;
+        let mut editor = gscore_edit::Editor::new(song);
+        editor
+            .execute(Command::SetSongMedia {
+                state: Some(state.to_string()),
+            })
+            .unwrap();
+        // Saved as the app does.
+        let (song, _) = gscore_sound_state::state::for_saving(editor.song().clone());
+        let path = dir.join(name);
+        let bytes = gscore_io::export_to_bytes(&song, gscore_io::FileFormat::Gp).unwrap();
+        std::fs::write(&path, bytes).unwrap();
+        path
+    };
+    let old = saved("old.gp", 8_500_000);
+    let new = saved("new.gp", 9_000_000);
+    let start = |diff: bool| {
+        let (old, new) = (old.clone(), new.clone());
+        let fake = FakeVideo::new(0);
+        let state = fake.state.clone();
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(1100.0, 720.0))
+            .build_eframe(move |cc| {
+                let file = (!diff).then(|| new.clone());
+                let mut app = GuitarScoreApp::new(&cc.egui_ctx, file);
+                app.set_video_player(Some(Box::new(fake)));
+                if diff {
+                    app.open_diff(old, new, None, &cc.egui_ctx);
+                }
+                app
+            });
+        settle(&mut harness);
+        harness.run_steps(6);
+        (harness, state)
+    };
+    // The song itself opens with its video, which is heard.
+    let (_song, state) = start(false);
+    assert!(state.lock().unwrap().shown, "the song shows its video");
+
+    let (harness, state) = start(true);
+    let info = harness.state().diff_info().expect("a diff tab");
+    assert_eq!(info.changed_bars, 0);
+    assert_eq!(info.chosen, "Media sync markers");
+    assert!(
+        harness
+            .query_by_role_and_label(egui::accesskit::Role::Window, "Video")
+            .is_none(),
+        "the diff opened the Video window"
+    );
+    let state = state.lock().unwrap();
+    assert!(!state.shown && state.picture.is_none(), "{state:?}");
     let _ = std::fs::remove_dir_all(dir);
 }
 

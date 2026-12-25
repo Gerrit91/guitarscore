@@ -60,6 +60,7 @@ impl GuitarScoreApp {
         let Some(state) = self
             .tabs
             .get(self.active)
+            .filter(|tab| tab.shows_media())
             .and_then(|tab| MediaState::of_song(tab.sound_song()))
             .filter(|state| state.enabled)
         else {

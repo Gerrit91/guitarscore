@@ -15,6 +15,7 @@ use std::path::Path;
 
 use gscore_io::{MAX_INPUT_BYTES, detect_format, import_guitar_pro_from_bytes};
 use gscore_model::Song;
+use gscore_sound_state::state::with_state_applied;
 
 use crate::diff_text::{self, ColorChoice, Paint, RenderOptions};
 use crate::{CliError, CliOutput};
@@ -127,7 +128,9 @@ fn classify(bytes: &[u8]) -> Classified {
         return Classified::Other;
     }
     match import_guitar_pro_from_bytes(bytes) {
-        Ok(imported) => Classified::Song(Box::new(imported.song)),
+        // With GuitarScore's own state (linked media, score views) read from its notes, as
+        // the app compares songs.
+        Ok(imported) => Classified::Song(Box::new(with_state_applied(imported.song))),
         Err(error) => Classified::Broken(error.to_string()),
     }
 }

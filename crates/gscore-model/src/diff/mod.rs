@@ -11,11 +11,14 @@ mod content;
 mod describe;
 mod fields;
 mod fingerprint;
+mod media;
 mod summary;
 #[cfg(test)]
 mod tests;
 mod track;
 mod values;
+
+pub use media::linked_media_lines;
 
 use std::fmt;
 
@@ -435,7 +438,7 @@ pub fn diff(before: &crate::Song, after: &crate::Song) -> SongDiff {
             }
         })
         .collect();
-    let summaries = summary::summaries(before, after);
+    let summaries = summary::summaries(before, after, &bars);
     SongDiff {
         song,
         bars,

@@ -123,14 +123,19 @@ pub(super) fn columns(diff: &DiffTab, new_song: &Song, entry: ChangeEntry) -> (S
             let fields: Vec<&str> = diff.song_diff.song.iter().map(|field| field.what).collect();
             ("Song".to_owned(), fields.join(", "))
         }
-        ChangeEntry::Summary(index) => (
-            "Layout".to_owned(),
-            diff.song_diff
-                .summaries
-                .get(index)
-                .map(|summary| summary.what.to_owned())
-                .unwrap_or_default(),
-        ),
+        ChangeEntry::Summary(index) => match diff.song_diff.summaries.get(index) {
+            Some(summary) if summary.what == "media" => {
+                let markers = summary.after.contains("sync marker");
+                let text = if markers {
+                    "sync markers"
+                } else {
+                    "recording, video"
+                };
+                ("Media".to_owned(), text.to_owned())
+            }
+            Some(summary) => ("Layout".to_owned(), summary.what.to_owned()),
+            None => ("Layout".to_owned(), String::new()),
+        },
         ChangeEntry::Track(index) => {
             let text = match diff.song_diff.tracks.get(index) {
                 Some(TrackDiff::Added { new, .. }) => {
