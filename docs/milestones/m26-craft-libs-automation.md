@@ -1,12 +1,40 @@
 # M26: craft-libs and an automation channel for agents
 
-**Status:** done (closed 2026-12-03), about 98 %. One hand check is left (2026-12-16, the
-maintainer's answers).
+**Status:** closed 2026-12-03; one hand check is left (2026-12-16, the maintainer's
+answers). Added since: a MIDI import window (2026-12-25, not started).
 
 ## What is missing
 
 - [ ] In Chrome or Edge, Save and an export ask where to save (Firefox downloads): the
       maintainer's check.
+- [ ] A MIDI import window (next section).
+
+## MIDI import window (added 2026-12-25, maintainer)
+
+**Why:** a MIDI file does not say which instrument, how many strings or which tuning was
+used. The import (`crates/gscore-gp/src/io/smf.rs`) guesses, and only the song's notices say
+afterwards which notes did not fit.
+
+**What:** opening a MIDI file shows what was found and a proposed layout, which is what the
+import does today. The user can change it until the notes fit, then import.
+
+Proposed, to be confirmed before building:
+
+- [ ] A row for each track: name, number of notes, lowest and highest note, import it or not.
+- [ ] Its instrument: guitar, bass, drums or notation only, and its sound.
+- [ ] Its strings and tuning: the proposed one, then the usual ones, those that fit first.
+- [ ] How well it fits, updated with every change: "all notes fit", or how many would be moved
+      by an octave or left out.
+- [ ] Join tracks, or split one by its MIDI channels.
+- [ ] For the file, the rhythm grid: automatic, sixteenths only, or with triplets.
+- [ ] `gscore-cli` takes the same choices.
+
+Not at first: a preview of the score, and moving single notes to other strings (the editor
+does that after the import).
+
+**Starting point:** instrument, tuning, note grid and places on the strings are steps of their
+own in `smf.rs` (`parts`, `tuning_for`, `Grid`, `place_notes`). They have to take the user's
+choices instead of only their own, and report the fit without building the song.
 
 ## Settled 2026-12-16 (maintainer)
 

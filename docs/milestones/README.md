@@ -55,7 +55,7 @@ table was `AGENTS.md` section 9 until 2026-12-18.
 | M23 Step entry and MIDI input | ~90 % | `m23-step-entry.md` |
 | M24 Plugin hosting | done 2026-12-16 | `m24-plugins.md` |
 | M25 Practice on phones and tablets | ~90 % | `m25-practice-mobile.md` |
-| M26 craft-libs, automation channel | done 2026-12-03 (~98 %) | `m26-craft-libs-automation.md` |
+| M26 craft-libs, automation channel | closed 2026-12-03 (~98 %); a MIDI import window added 2026-12-25, open | `m26-craft-libs-automation.md` |
 | M27 Play along with a recording or video | done 2026-12-16 | `m27-play-along.md` |
 | M28 Real audio input | ~90 % (hardware checks left) | `m28-audio-input.md` |
 | M29 Diff and merge tabs in version control | ~95 % (steps 1–3 built, in `main` since 2026-12-17; the maintainer's look and a Guitar Pro 7 check left) | `m29-tab-diff.md` |
