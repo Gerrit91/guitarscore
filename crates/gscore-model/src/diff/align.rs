@@ -235,6 +235,31 @@ fn track_instrument(song: &Song, track: usize) -> String {
     }
 }
 
+/// The tracks of both songs in each song's order, by name, when the two orders differ.
+pub(crate) fn moved_tracks(after: &Song, matched: &[MatchedTrack]) -> Option<(String, String)> {
+    // In the order of `after`; a renamed track goes by its new name in both.
+    let mut pairs: Vec<(usize, String)> = matched
+        .iter()
+        .filter_map(|track| match track {
+            MatchedTrack::Pair { old, new, .. } => {
+                let name = after.track(TrackIndex::new(*new))?.name().to_owned();
+                Some((*old, name))
+            }
+            _ => None,
+        })
+        .collect();
+    let names = |pairs: &[(usize, String)]| {
+        let names: Vec<&str> = pairs.iter().map(|(_, name)| name.as_str()).collect();
+        names.join(", ")
+    };
+    let now = names(&pairs);
+    if pairs.is_sorted_by_key(|(old, _)| *old) {
+        return None;
+    }
+    pairs.sort_by_key(|(old, _)| *old);
+    Some((names(&pairs), now))
+}
+
 /// Matches two songs' tracks: by name, rename at the same position, then position among
 /// the unmatched, then instrument.
 pub(crate) fn match_tracks(before: &Song, after: &Song) -> Vec<MatchedTrack> {
@@ -270,8 +295,12 @@ pub(crate) fn match_tracks(before: &Song, after: &Song) -> Vec<MatchedTrack> {
         pairs.push((old, new, false));
     };
 
-    // 1. Same name (including GP3-5 binary-form equivalence).
-    for old in 0..old_count {
+    // 1. Same name (including GP3-5 binary-form equivalence): first those that mostly play
+    // the same, as several tracks may share a name.
+    for (old, alike) in [true, false]
+        .into_iter()
+        .flat_map(|alike| (0..old_count).map(move |old| (old, alike)))
+    {
         if old_matched.get(old).copied().unwrap_or(false) {
             continue;
         }
@@ -283,6 +312,7 @@ pub(crate) fn match_tracks(before: &Song, after: &Song) -> Vec<MatchedTrack> {
                 let candidate = new_name(new);
                 same_track_name(&old_track_name, &candidate)
             })
+            .filter(|&new| !alike || mostly_same_bars(before, after, old, new))
             .min_by_key(|&new| {
                 let instrument_penalty =
                     usize::from(track_instrument(after, new) != old_instrument);

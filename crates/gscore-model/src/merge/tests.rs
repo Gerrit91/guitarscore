@@ -290,6 +290,56 @@ fn added_track_is_kept_and_removed_vs_changed_track_conflicts() {
     );
 }
 
+/// The track names of `song`, first to last.
+fn track_names(song: &Song) -> Vec<String> {
+    song.tracks().map(|track| track.name().to_owned()).collect()
+}
+
+/// A merge put the tracks back in the original's order.
+#[test]
+fn the_order_one_side_gave_the_tracks_is_kept() {
+    let mut base = base_song(1);
+    for (index, name) in ["A", "B", "C"].into_iter().enumerate() {
+        let track = TrackIndex::new(index);
+        if index > 0 {
+            let _ = base.insert_track(track).unwrap();
+        }
+        let _ = base.rename_track(track, name).unwrap();
+    }
+    let moved = |from: usize, to: usize| {
+        let mut song = base.clone();
+        let _ = song
+            .move_track(TrackIndex::new(from), TrackIndex::new(to))
+            .unwrap();
+        song
+    };
+    let last_first = moved(2, 0);
+    let mut with_new = base.clone();
+    let _ = with_new.insert_track(TrackIndex::new(1)).unwrap();
+    let _ = with_new.rename_track(TrackIndex::new(1), "New").unwrap();
+
+    // One side moved a track, the other added one behind A.
+    for (mine, theirs) in [(&last_first, &with_new), (&with_new, &last_first)] {
+        let merged = merge(&base, mine, theirs, &[]);
+        assert!(merged.conflicts.is_empty(), "{:?}", merged.conflicts);
+        assert_eq!(track_names(&merged.song), ["C", "A", "New", "B"]);
+    }
+    // Both moved one: a question, unless they agree.
+    let first_last = moved(0, 1);
+    let merged = merge(&base, &last_first, &first_last, &[]);
+    assert_eq!(merged.conflicts.len(), 1, "{:?}", merged.conflicts);
+    assert_eq!(merged.conflicts[0].location, "Order of the tracks");
+    assert_eq!(track_names(&merged.song), ["C", "A", "B"]);
+    let merged = merge(&base, &last_first, &first_last, &[Choice::Theirs]);
+    assert_eq!(track_names(&merged.song), ["B", "A", "C"]);
+    let merged = merge(&base, &last_first, &last_first, &[]);
+    assert!(merged.conflicts.is_empty(), "{:?}", merged.conflicts);
+    // Without the original, another order is a question too.
+    let merged = merge_two(&base, &last_first, &[Choice::Theirs]);
+    assert_eq!(merged.conflicts.len(), 1, "{:?}", merged.conflicts);
+    assert_eq!(track_names(&merged.song), ["C", "A", "B"]);
+}
+
 #[test]
 fn each_merged_bar_knows_its_bar_on_every_side() {
     // Mine inserts a bar after bar 1; theirs changes bar 3. The merged song's bar 4 (base

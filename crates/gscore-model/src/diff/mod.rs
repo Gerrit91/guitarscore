@@ -394,7 +394,14 @@ impl SongDiff {
 pub fn diff(before: &crate::Song, after: &crate::Song) -> SongDiff {
     let matched = align::match_tracks(before, after);
     let bars = align::align_bars(before, after, &matched);
-    let song = content::compare_song(before, after);
+    let mut song = content::compare_song(before, after);
+    if let Some((before, after)) = align::moved_tracks(after, &matched) {
+        song.push(FieldChange {
+            what: "order of the tracks",
+            before,
+            after,
+        });
+    }
     let headers = content::compare_headers(before, after, &bars);
     let tracks = matched
         .into_iter()
