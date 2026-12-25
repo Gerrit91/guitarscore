@@ -405,9 +405,11 @@ and the recording are lined up exactly, and the bars in between are looked for f
 (so a band without a click cannot drift far). **Sync Automatically** does it again; a
 bar you placed by hand changes only the bars up to the nearest such moment or other placed
 bar on each side, the rest stay where they were. To correct
-a bar, zoom in (Ctrl + mouse wheel over the waveform, or +) and drag its marker; it stays
-between its neighbours. Right-click the waveform to pin the cursor's bar there, or a marker
-to remove it. You can still correct the tab: inserting or deleting a bar moves no marker in
+a bar, zoom in (Ctrl + mouse wheel over the waveform, or +) and drag its marker, or
+right-click the waveform to pin the cursor's bar there. It stays between the bars you placed
+by hand. Automatic markers in its way move: those up to the next bar you placed by hand
+share the time in between, and without one they keep their spacing. Right-click a marker to
+remove it. You can still correct the tab: inserting or deleting a bar moves no marker in
 the recording, and the bars between two markers share the time there. Sync again after
 larger corrections. Bars you place by hand guide the next **Sync Automatically**: they stay
 (snapped onto the nearest notes), and the other bars are looked for near them, where the

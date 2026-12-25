@@ -2394,156 +2394,44 @@ fn occurrence(sequence: &Sequence, index: usize) -> usize {
         .count()
 }
 
-/// The played pass of `measure` that plays nearest to `micros` now, and its start tick.
-fn closest_pass(sequence: &Sequence, measure: usize, micros: i64) -> Option<(usize, u64)> {
+/// The played pass of `measure` that plays nearest to `micros` now, of those `fits` accepts,
+/// and its start tick.
+fn closest_pass(
+    sequence: &Sequence,
+    measure: usize,
+    micros: i64,
+    fits: impl Fn(&gscore_play::MeasureSpan) -> bool,
+) -> Option<(usize, u64)> {
     sequence
         .measures
         .iter()
         .enumerate()
-        .filter(|(_, span)| span.measure.get() == measure)
+        .filter(|(_, span)| span.measure.get() == measure && fits(span))
         .min_by_key(|(_, span)| (sequence.tempo.micros_at(span.start) as i64).abs_diff(micros))
         .map(|(index, span)| (index, span.start))
 }
 
-/// The points after moving point `index` to `micros`: a hand-set point pushes the automatic
-/// points it crosses along with it by the same amount. `None` when that would put the points
-/// out of order (the drag stops there).
+/// The points after moving point `index` to `micros`; the automatic points it crosses make
+/// room as for a pin set there ([`make_room`]). `None` when it would cross a hand-set point
+/// (the drag stops there).
 pub(super) fn move_point(
     points: &[MediaPoint],
     index: usize,
     micros: i64,
 ) -> Option<Vec<MediaPoint>> {
-    let point = points.get(index)?;
-    let old = point.media_micros;
-    if micros == old {
-        return Some(points.to_vec());
-    }
+    let old = points.get(index)?.media_micros;
     let mut moved = points.to_vec();
-    if point.auto {
-        // An automatic point is bounded by its neighbours on screen; it pushes the
-        // automatic points it crosses but never moves a hand-set one, and stops where the
-        // pushed point would reach the next hand-set one.
-        let delta = micros.checked_sub(old)?;
-        for (other, pushed) in moved.iter_mut().enumerate() {
-            if other == index || !pushed.auto {
-                continue;
-            }
-            let swept = if delta > 0 {
-                pushed.media_micros > old && pushed.media_micros <= micros
-            } else {
-                pushed.media_micros >= micros && pushed.media_micros < old
-            };
-            if swept {
-                pushed.media_micros = pushed.media_micros.checked_add(delta)?;
-            }
-        }
-        // A pushed automatic marker stays between the same hand-set points; it never
-        // crosses one.
-        if delta > 0 {
-            let next_hand = points
-                .iter()
-                .filter(|point| !point.auto && point.media_micros > old)
-                .map(|point| point.media_micros)
-                .min();
-            if let Some(next_hand) = next_hand
-                && points.iter().zip(&moved).any(|(before, after)| {
-                    before.auto
-                        && before.media_micros > old
-                        && before.media_micros <= micros
-                        && after.media_micros >= next_hand
-                })
-            {
-                return None;
-            }
-        } else {
-            let previous_hand = points
-                .iter()
-                .filter(|point| !point.auto && point.media_micros < old)
-                .map(|point| point.media_micros)
-                .max();
-            if let Some(previous_hand) = previous_hand
-                && points.iter().zip(&moved).any(|(before, after)| {
-                    before.auto
-                        && before.media_micros >= micros
-                        && before.media_micros < old
-                        && after.media_micros <= previous_hand
-                })
-            {
-                return None;
-            }
-        }
-        if let Some(point) = moved.get_mut(index) {
-            point.media_micros = micros;
-        }
-        return Some(moved);
-    }
-    // A hand-set point drags the automatic points after it (or before it) along, keeping
-    // their spacing, until it reaches the next hand-set point. Moving only the crossed ones
-    // would let the first pushed point overtake an untouched one further on, which the
-    // ordered check below used to refuse: with automatic points at every bar, a hand-set
-    // marker then could not move at all.
-    if micros > old {
-        let next_hand = points
-            .iter()
-            .skip(index.saturating_add(1))
-            .find(|point| !point.auto)
-            .map(|point| point.media_micros);
-        if next_hand.is_some_and(|next_hand| micros >= next_hand) {
-            return None;
-        }
-        if let Some(point) = moved.get_mut(index) {
-            point.media_micros = micros;
-        }
-        let mut prev_new = micros;
-        let mut prev_old = old;
-        for other in index.saturating_add(1)..moved.len() {
-            let pushed = *points.get(other)?;
-            if !pushed.auto || pushed.media_micros > prev_new {
-                break;
-            }
-            let spacing = pushed.media_micros.saturating_sub(prev_old);
-            let next = prev_new.checked_add(spacing)?;
-            if next_hand.is_some_and(|next_hand| next >= next_hand) {
-                return None;
-            }
-            if let Some(point) = moved.get_mut(other) {
-                point.media_micros = next;
-            }
-            prev_new = next;
-            prev_old = pushed.media_micros;
-        }
+    let later = micros > old;
+    // The points on the side it moves to, the nearest first.
+    let side = if later {
+        moved.iter_mut().skip(index.saturating_add(1)).collect()
     } else {
-        let previous_hand = points
-            .iter()
-            .take(index)
-            .rev()
-            .find(|point| !point.auto)
-            .map(|point| point.media_micros);
-        if previous_hand.is_some_and(|previous_hand| micros <= previous_hand) {
-            return None;
-        }
-        if let Some(point) = moved.get_mut(index) {
-            point.media_micros = micros;
-        }
-        let mut prev_new = micros;
-        let mut prev_old = old;
-        for other in (0..index).rev() {
-            let pushed = *points.get(other)?;
-            if !pushed.auto || pushed.media_micros < prev_new {
-                break;
-            }
-            let spacing = prev_old.saturating_sub(pushed.media_micros);
-            let next = prev_new.checked_sub(spacing)?;
-            if previous_hand.is_some_and(|previous_hand| next <= previous_hand) {
-                return None;
-            }
-            if let Some(point) = moved.get_mut(other) {
-                point.media_micros = next;
-            }
-            prev_new = next;
-            prev_old = pushed.media_micros;
-        }
+        moved.iter_mut().take(index).rev().collect()
+    };
+    if micros != old {
+        make_room(side, later, (old, micros), NEIGHBOUR_GAP_MICROS).ok()?;
     }
+    moved.get_mut(index)?.media_micros = micros;
     Some(moved)
 }
 
@@ -2566,8 +2454,8 @@ pub(super) struct PinPlan {
 }
 
 /// The state a Pin would write for the dialogue's bar, beat and time, or why it cannot:
-/// the automatic points the new pin crosses move to keep their play order and spacing,
-/// hand-set points never move, and a pin that would cross one is refused.
+/// the automatic points the new pin crosses make room ([`insert_point`]), hand-set points
+/// never move, and a pin that would cross one is refused.
 pub(super) fn pin_preview(
     song: &Song,
     sequence: &Sequence,
@@ -2601,8 +2489,20 @@ pub(super) fn pin_preview(
     let micros = micros.clamp(-MAX_LEAD_MICROS, MAX_MEDIA_MICROS as i64);
     let lead = state.lead() as i64;
     let piece = micros.saturating_add(lead);
-    let (index, _) = closest_pass(sequence, bar - 1, piece)
-        .ok_or_else(|| format!("The score does not play bar {bar}."))?;
+    let hands: Vec<(u64, i64)> = point_ticks(song, sequence, &state.points)
+        .into_iter()
+        .zip(&state.points)
+        .filter(|(_, point)| !point.auto)
+        .filter_map(|(at, point)| Some((at?, point.media_micros)))
+        .collect();
+    // Of a repeated bar, a pass that is in order with the hand-set points, if there is one.
+    let (index, _) = closest_pass(sequence, bar - 1, piece, |span| {
+        hands.iter().all(|&(at, time)| {
+            (at >= span.start || time < micros) && (at < span.end || time > micros)
+        })
+    })
+    .or_else(|| closest_pass(sequence, bar - 1, piece, |_| true))
+    .ok_or_else(|| format!("The score does not play bar {bar}."))?;
     let point = MediaPoint {
         measure: bar - 1,
         beat,
@@ -2658,10 +2558,9 @@ pub(super) fn pin_preview(
     })
 }
 
-/// The points after inserting `new` (whose beat plays at `tick`). Automatic points after it
-/// in play order whose time is at or before it move later (the first to `time + gap`, the
-/// rest keeping their spacing); automatic points before it in play order at or after its
-/// time move earlier the same way. Hand-set points never move: a crossing refuses the pin.
+/// The points after inserting `new` (whose beat plays at `tick`). Hand-set points never
+/// move: a pin that would cross one is refused. Automatic points the pin crosses move out of
+/// its way ([`make_room`]).
 pub(super) fn insert_point(
     song: &Song,
     sequence: &Sequence,
@@ -2670,7 +2569,6 @@ pub(super) fn insert_point(
     tick: u64,
     gap: i64,
 ) -> Result<Vec<MediaPoint>, PinConflict> {
-    let gap = gap.max(1);
     let ticks = point_ticks(song, sequence, points);
     // A pin on a beat replaces that beat's pass.
     let mut kept: Vec<(MediaPoint, Option<u64>)> = points
@@ -2683,72 +2581,111 @@ pub(super) fn insert_point(
                 && point.occurrence == new.occurrence)
         })
         .collect();
-    let mut after: Vec<usize> = kept
-        .iter()
-        .enumerate()
-        .filter(|(_, (_, at))| at.is_some_and(|at| at > tick))
-        .map(|(index, _)| index)
-        .collect();
-    after.sort_by_key(|index| kept.get(*index).and_then(|(_, at)| *at));
-    let mut prev_new = new.media_micros;
-    let mut prev_old = new.media_micros;
-    for index in after {
-        let Some((point, _)) = kept.get(index) else {
+    for later in [true, false] {
+        // The points on this side in play order, the nearest first.
+        let mut side: Vec<(u64, &mut MediaPoint)> = kept
+            .iter_mut()
+            .filter_map(|(point, at)| at.map(|at| (at, point)))
+            .filter(|(at, _)| if later { *at > tick } else { *at < tick })
+            .collect();
+        side.sort_by_key(|(at, _)| at.abs_diff(tick));
+        let Some((nearest, point)) = side.first() else {
             continue;
         };
-        if point.media_micros > prev_new {
-            prev_new = point.media_micros;
-            prev_old = point.media_micros;
-            continue;
-        }
-        if !point.auto {
-            return Err(PinConflict { hand: *point });
-        }
-        let spacing = point.media_micros.saturating_sub(prev_old).max(gap);
-        let moved_to = prev_new.saturating_add(spacing);
-        prev_new = moved_to;
-        prev_old = point.media_micros;
-        if let Some((point, _)) = kept.get_mut(index) {
-            point.media_micros = moved_to;
-        }
-    }
-    let mut before: Vec<usize> = kept
-        .iter()
-        .enumerate()
-        .filter(|(_, (_, at))| at.is_some_and(|at| at < tick))
-        .map(|(index, _)| index)
-        .collect();
-    before.sort_by_key(|index| {
-        kept.get(*index)
-            .and_then(|(_, at)| *at)
-            .map(std::cmp::Reverse)
-    });
-    let mut prev_new = new.media_micros;
-    let mut prev_old = new.media_micros;
-    for index in before {
-        let Some((point, _)) = kept.get(index) else {
-            continue;
-        };
-        if point.media_micros < prev_new {
-            prev_new = point.media_micros;
-            prev_old = point.media_micros;
-            continue;
-        }
-        if !point.auto {
-            return Err(PinConflict { hand: *point });
-        }
-        let spacing = prev_old.saturating_sub(point.media_micros).max(gap);
-        let moved_to = prev_new.saturating_sub(spacing);
-        prev_new = moved_to;
-        prev_old = point.media_micros;
-        if let Some((point, _)) = kept.get_mut(index) {
-            point.media_micros = moved_to;
-        }
+        // Where the pinned beat was until now, by the tempo it was played in.
+        let played = |at: u64| i64::try_from(sequence.tempo.micros_at(at)).unwrap_or(i64::MAX);
+        let old = point
+            .media_micros
+            .saturating_add(played(tick).saturating_sub(played(*nearest)));
+        let side = side.into_iter().map(|(_, point)| point).collect();
+        make_room(side, later, (old, new.media_micros), gap.max(1))?;
     }
     let mut points: Vec<MediaPoint> = kept.into_iter().map(|(point, _)| point).collect();
     points.push(new);
     points.sort_by_key(|point| point.media_micros);
     Ok(points)
+}
+
+/// Moves the automatic points on one side of a beat out of its way, if it crosses any as it
+/// goes from the time `old` to `pin` in the recording. Those up to the next hand-set point
+/// share the time there as before; with no hand-set point that way they keep their spacing.
+/// `side`: that side's points (`later` in the song, or earlier), the nearest first.
+fn make_room(
+    mut side: Vec<&mut MediaPoint>,
+    later: bool,
+    (old, pin): (i64, i64),
+    gap: i64,
+) -> Result<(), PinConflict> {
+    // Times counted away from the pin, whichever side it is.
+    let away = |micros: i64| {
+        let away = micros.saturating_sub(pin);
+        if later { away } else { away.saturating_neg() }
+    };
+    let place = |away: i64| pin.saturating_add(if later { away } else { away.saturating_neg() });
+    if let Some(hand) = side
+        .iter()
+        .find(|point| !point.auto && away(point.media_micros) <= 0)
+    {
+        return Err(PinConflict { hand: **hand });
+    }
+    let hand = side.iter().position(|point| !point.auto);
+    let bound = hand.and_then(|hand| side.get(hand)).map(|hand| **hand);
+    side.truncate(hand.unwrap_or(side.len()));
+    if side.iter().all(|point| away(point.media_micros) > 0) {
+        return Ok(());
+    }
+    let start = away(old);
+    let times: Vec<i64> = side.iter().map(|point| away(point.media_micros)).collect();
+    let new = match bound {
+        Some(hand) => shared(&times, start, away(hand.media_micros)).ok_or(PinConflict { hand })?,
+        None => {
+            let (mut at, mut before) = (0, start);
+            times
+                .iter()
+                .map(|&time| {
+                    let spacing = time.saturating_sub(before).max(gap);
+                    at = if time > at {
+                        time
+                    } else {
+                        at.saturating_add(spacing)
+                    };
+                    before = time;
+                    at
+                })
+                .collect()
+        }
+    };
+    for (point, new) in side.iter_mut().zip(new) {
+        point.media_micros = place(new);
+    }
+    Ok(())
+}
+
+/// `times`, which shared the time from `start` to `end`, sharing that from 0 to `end` in the
+/// same proportions, or evenly when they were not in order there. `None`: no room.
+fn shared(times: &[i64], start: i64, end: i64) -> Option<Vec<i64>> {
+    let in_order = |times: &[i64]| {
+        let mut before = 0;
+        times
+            .iter()
+            .all(|&time| time > std::mem::replace(&mut before, time))
+            && before < end
+    };
+    let scale = |part: i128, whole: i128| -> Option<i64> {
+        let time = i128::from(end)
+            .checked_mul(part)?
+            .checked_div(whole.max(1))?;
+        i64::try_from(time).ok()
+    };
+    let whole = i128::from(end).saturating_sub(start.into());
+    let kept: Option<Vec<i64>> = times
+        .iter()
+        .map(|&time| scale(i128::from(time).saturating_sub(start.into()), whole))
+        .collect();
+    let steps = i128::try_from(times.len()).ok()?.saturating_add(1);
+    kept.filter(|times| in_order(times))
+        .or_else(|| (1..steps).map(|step| scale(step, steps)).collect())
+        .filter(|times| in_order(times))
 }
 
 /// The automatic points that `after` moves from `before`: (measure, before, after), in
@@ -2778,7 +2715,16 @@ fn move_summary(moved: &[(usize, i64, i64)]) -> Option<String> {
     let (_, old, new) = moved.first()?;
     let delta = new.saturating_sub(*old);
     let direction = if delta < 0 { "earlier" } else { "later" };
-    let seconds = delta.unsigned_abs() as f64 / 1e6;
+    let shift = |(_, old, new): &(usize, i64, i64)| new.abs_diff(*old);
+    let most = moved.iter().map(shift).max()?;
+    // The points between two pins share the time, so they move by different amounts.
+    let least = moved.iter().map(shift).min()?;
+    let up_to = if most.abs_diff(least) < 100_000 {
+        ""
+    } else {
+        "up to "
+    };
+    let seconds = most as f64 / 1e6;
     Some(if first == last {
         format!(
             "Bar {} moves {seconds:.1} s {direction}.",
@@ -2786,7 +2732,7 @@ fn move_summary(moved: &[(usize, i64, i64)]) -> Option<String> {
         )
     } else {
         format!(
-            "Bars {}–{} move {seconds:.1} s {direction}.",
+            "Bars {}–{} move {up_to}{seconds:.1} s {direction}.",
             first.saturating_add(1),
             last.saturating_add(1)
         )
@@ -3180,7 +3126,7 @@ mod tests {
         ];
         let moved = move_point(&points, 0, 2_500_000).expect("the auto point pushes");
         assert_eq!(moved[0].media_micros, 2_500_000);
-        assert_eq!(moved[1].media_micros, 3_500_000);
+        assert!(moved[1].media_micros > 2_500_000 && moved[1].media_micros < 5_000_000);
     }
 
     #[test]
@@ -3319,14 +3265,16 @@ mod tests {
         assert_eq!(moved[1].media_micros, 12_000_000);
         assert!(moved[1].auto);
 
-        // Room before the next hand-set point: it is pushed there.
+        // Before the next hand-set point, it keeps its share of the time (a quarter).
         let room = vec![point(0, 0, 0), auto(1, 5_000_000), point(2, 0, 20_000_000)];
         let moved = move_point(&room, 0, 7_000_000).expect("pushes with room");
-        assert_eq!(moved[1].media_micros, 12_000_000);
+        assert_eq!(moved[1].media_micros, 10_250_000);
 
-        // It would cross the next hand-set point: the drag stops.
+        // Also where pushing it along would cross that point; only the drag itself may not.
         let blocked = vec![point(0, 0, 0), auto(1, 5_000_000), point(2, 0, 10_000_000)];
-        assert!(move_point(&blocked, 0, 6_000_000).is_none());
+        let moved = move_point(&blocked, 0, 6_000_000).expect("they share the time");
+        assert_eq!(moved[1].media_micros, 8_000_000);
+        assert!(move_point(&blocked, 0, 10_000_000).is_none());
 
         // Two automatic points ahead: the tail follows, keeping its spacing, instead of the
         // first pushed one overtaking the second and refusing the whole drag (a hand marker
@@ -3336,22 +3284,26 @@ mod tests {
         assert_eq!(moved[0].media_micros, 2_000_000);
         assert_eq!(moved[1].media_micros, 3_000_000);
         assert_eq!(moved[2].media_micros, 4_000_000);
-        // The tail does not reach the next hand-set point: the drag stops there.
+        // With a hand-set point after it, the tail shares the time up to there.
         let dense_blocked = vec![
             point(0, 0, 500_000),
             auto(1, 1_500_000),
             auto(2, 2_500_000),
             point(3, 0, 3_500_000),
         ];
-        assert!(move_point(&dense_blocked, 0, 2_000_000).is_none());
+        let moved = move_point(&dense_blocked, 0, 2_000_000).expect("they share the time");
+        let times: Vec<i64> = moved.iter().map(|point| point.media_micros).collect();
+        assert_eq!(times, [2_000_000, 2_500_000, 3_000_000, 3_500_000]);
 
         // To the left, the same, with no previous hand-set point.
         let left = vec![auto(0, 5_000_000), point(1, 0, 10_000_000)];
         let moved = move_point(&left, 1, 4_000_000).expect("pushes left");
         assert_eq!(moved[0].media_micros, -1_000_000);
         assert_eq!(moved[1].media_micros, 4_000_000);
-        // A previous hand-set point stops it.
-        assert!(move_point(&blocked, 2, 4_000_000).is_none());
+        // Towards a previous hand-set point, up to it.
+        let moved = move_point(&blocked, 2, 4_000_000).expect("they share the time");
+        assert_eq!(moved[1].media_micros, 2_000_000);
+        assert!(move_point(&blocked, 2, 0).is_none());
     }
 
     #[test]
@@ -3475,11 +3427,11 @@ mod tests {
         let second = sequence.measures[3].clone();
         let micros = sequence.tempo.micros_at(second.start) as i64;
         assert_eq!(
-            closest_pass(&sequence, 1, micros + 1),
+            closest_pass(&sequence, 1, micros + 1, |_| true),
             Some((3, second.start))
         );
         assert_eq!(occurrence(&sequence, 3), 1);
-        assert_eq!(closest_pass(&sequence, 9, micros), None);
+        assert_eq!(closest_pass(&sequence, 9, micros, |_| true), None);
     }
 
     #[test]
@@ -3504,14 +3456,10 @@ mod tests {
             .iter()
             .map(|point| (point.measure, point.media_micros))
             .collect();
-        // The first crossed point goes just after the pin; the next keeps its spacing.
+        // Bar 3 was at 3 s: the points after it move by the same 6 s.
         assert_eq!(
             times,
-            vec![
-                (2, 9_000_000),
-                (4, 9_000_000 + NEIGHBOUR_GAP_MICROS),
-                (5, 10_000_000 + NEIGHBOUR_GAP_MICROS),
-            ]
+            vec![(2, 9_000_000), (4, 13_000_000), (5, 14_000_000),]
         );
     }
 
@@ -3537,14 +3485,90 @@ mod tests {
             .iter()
             .map(|point| (point.measure, point.media_micros))
             .collect();
-        assert_eq!(
-            times,
-            vec![
-                (0, -500_000 - NEIGHBOUR_GAP_MICROS),
-                (1, 500_000 - NEIGHBOUR_GAP_MICROS),
-                (2, 500_000),
-            ]
-        );
+        assert_eq!(times, vec![(0, -2_500_000), (1, -1_500_000), (2, 500_000),]);
+    }
+
+    #[test]
+    fn automatic_points_between_a_pin_and_a_hand_point_share_the_time_there() {
+        let (song, sequence) = sequence(12, None);
+        let auto = |measure: usize, micros: i64| MediaPoint {
+            auto: true,
+            ..point(measure, 0, micros)
+        };
+        // Bars two seconds long; the last one set by hand, the automatic ones too early.
+        let mut points: Vec<MediaPoint> = (0..11).map(|m| auto(m, m as i64 * 2_000_000)).collect();
+        points.push(point(11, 0, 30_000_000));
+        let pin = |points: &[MediaPoint], measure: usize, micros: i64| {
+            let tick = sequence.measures[measure].start;
+            let new = point(measure, 0, micros);
+            let out = insert_point(&song, &sequence, points, new, tick, NEIGHBOUR_GAP_MICROS);
+            let out = out.expect("only automatic points are in the way");
+            assert!(
+                out.windows(2).all(|w| w[0].measure < w[1].measure),
+                "{out:?}"
+            );
+            assert!(
+                out.windows(2)
+                    .all(|w| w[0].media_micros < w[1].media_micros)
+            );
+            assert_eq!(out[measure], new);
+            out
+        };
+        // Bar 6 from 10 s to 20 s: 5 bars had 20 s to the hand-set one, now they have 10.
+        let out = pin(&points, 5, 20_000_000);
+        let times: Vec<i64> = out.iter().map(|point| point.media_micros).collect();
+        assert_eq!(times[..5], [0, 2_000_000, 4_000_000, 6_000_000, 8_000_000]);
+        assert_eq!(times[6..], [21, 22, 23, 24, 25, 30].map(|s| s * 1_000_000));
+        // The other way, towards a hand-set one before it.
+        points[0].auto = false;
+        points[11].auto = true;
+        let out = pin(&points, 5, 1_000_000);
+        let times: Vec<i64> = out.iter().map(|point| point.media_micros).collect();
+        assert_eq!(times[..5], [0, 200_000, 400_000, 600_000, 800_000]);
+        assert_eq!(times[6..], [12, 14, 16, 18, 20, 30].map(|s| s * 1_000_000));
+    }
+
+    #[test]
+    fn dragging_a_marker_and_setting_it_give_the_same_points() {
+        let (song, sequence) = sequence(12, None);
+        // Bars two seconds long; all automatic, or with hand-set ones on both sides.
+        for hands in [vec![5], vec![0, 5, 11], vec![5, 8], vec![2, 5]] {
+            let points: Vec<MediaPoint> = (0..12)
+                .map(|measure| MediaPoint {
+                    auto: !hands.contains(&measure),
+                    ..point(measure, 0, measure as i64 * 2_000_000)
+                })
+                .collect();
+            let tick = sequence.measures[5].start;
+            for time in [-3, 1, 5, 7, 9, 10, 11, 13, 15, 17, 21, 30].map(|s| s * 1_000_000) {
+                let new = point(5, 0, time);
+                let gap = NEIGHBOUR_GAP_MICROS;
+                let set = insert_point(&song, &sequence, &points, new, tick, gap).ok();
+                assert_eq!(move_point(&points, 5, time), set, "{hands:?} to {time}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_repeated_bar_is_pinned_in_the_pass_the_hand_points_leave() {
+        // Bars 2–3 repeated: 1 2 3 2 3 4. The first bar 3 is set by hand at 9 s, so bar 2
+        // at 8 s is its first pass, though its second plays nearer to that.
+        let (song, sequence) = sequence(4, Some((1, 2)));
+        let state = MediaState {
+            points: vec![point(2, 0, 9_000_000)],
+            ..MediaState::default()
+        };
+        let dialog = SyncMarkerDialog {
+            bar: "2".to_owned(),
+            time: "0:08.000".to_owned(),
+            tab: TabId::for_tests(1),
+            beat: String::new(),
+            pos: None,
+            focused: false,
+            error: None,
+        };
+        let plan = pin_preview(&song, &sequence, &state, &dialog).expect("a pass fits");
+        assert_eq!(plan.state.points[0], point(1, 0, 8_000_000));
     }
 
     #[test]
@@ -3614,9 +3638,9 @@ mod tests {
         };
         assert_eq!(by_measure(0, 0), Some(1_000_000));
         assert_eq!(by_measure(1, 1), Some(8_000_000));
-        // Bar 3's second pass plays after the pin and is crossed; bar 4 stays after both.
-        assert_eq!(by_measure(2, 1), Some(8_000_000 + NEIGHBOUR_GAP_MICROS));
-        assert_eq!(by_measure(3, 0), Some(10_000_000));
+        // Bar 3's second pass plays after the pin and is crossed; bar 4 follows it.
+        assert_eq!(by_measure(2, 1), Some(10_000_000));
+        assert_eq!(by_measure(3, 0), Some(14_000_000));
     }
 
     #[test]
