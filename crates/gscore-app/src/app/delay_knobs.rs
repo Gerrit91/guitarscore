@@ -1,41 +1,64 @@
 //! A delay block's knobs in the Sound chain window: its time (a note value synced to the
-//! song's tempo, or free in milliseconds), feedback, echo level, cuts and ping-pong.
+//! song's tempo, or free in milliseconds; one for both sides, or in stereo one for each),
+//! feedback, echo level, cuts, ping-pong, dirt and ducking.
 
 use gscore_guitar::{DelayNote, knob_ranges};
 
-use super::string_sound::round_knob;
-use crate::chain_settings::{BlockSetting, DelayNoteSetting};
+use super::string_sound::{round_knob, stepped_knob};
+use crate::chain_settings::{BlockSetting, DelayNoteSetting, DelayRight};
 use gscore_sound_state::labels as knobs;
 
-/// What a note value means, for its tooltip.
-fn note_tip(note: DelayNote) -> String {
-    let kind = match note {
-        DelayNote::DottedQuarter | DelayNote::DottedEighth | DelayNote::DottedSixteenth => {
-            "dotted: the classic rhythmic echo between the beats"
-        }
-        DelayNote::QuarterTriplet | DelayNote::EighthTriplet | DelayNote::SixteenthTriplet => {
-            "a triplet"
-        }
-        _ => "straight",
-    };
-    format!(
-        "Echoes every {} of a quarter note at the song's tempo ({kind})",
-        match note {
-            DelayNote::Half => "2",
-            DelayNote::DottedQuarter => "1.5",
-            DelayNote::Quarter => "1",
-            DelayNote::QuarterTriplet => "2/3",
-            DelayNote::DottedEighth => "3/4",
-            DelayNote::Eighth => "1/2",
-            DelayNote::EighthTriplet => "1/3",
-            DelayNote::DottedSixteenth => "3/8",
-            DelayNote::Sixteenth => "1/4",
-            DelayNote::SixteenthTriplet => "1/6",
-        }
-    )
+/// The note values as the Time knob turns through them: short to long.
+fn notes() -> [DelayNote; 10] {
+    let mut notes = DelayNote::ALL;
+    notes.sort_by(|one, other| one.quarters().total_cmp(&other.quarters()));
+    notes
 }
 
-/// The delay's time: Sync or Free, then the note values or the milliseconds.
+/// One Time knob: through the note values while synced, else in milliseconds.
+fn time_knob(
+    ui: &mut egui::Ui,
+    sync: bool,
+    note: &mut DelayNoteSetting,
+    ms: &mut f32,
+    label: &str,
+) -> bool {
+    if !sync {
+        return round_knob(
+            ui,
+            ms,
+            knob_ranges::DELAY_MS,
+            label,
+            " ms",
+            350.0,
+            true,
+            "The time between echoes, in milliseconds.",
+        )
+        .changed;
+    }
+    let notes = notes();
+    let names = notes.map(DelayNote::label);
+    let place = |wanted: DelayNote| notes.iter().position(|note| *note == wanted).unwrap_or(0);
+    let mut index = place(note.note());
+    let edit = stepped_knob(
+        ui,
+        &mut index,
+        &names,
+        label,
+        place(DelayNote::default()),
+        "The time between echoes, as a note value at the song's tempo. A dot is a dotted note \
+         (1/8.: the classic rhythmic echo between the beats), T a triplet.",
+    );
+    if edit.changed
+        && let Some(chosen) = notes.get(index)
+    {
+        *note = (*chosen).into();
+    }
+    edit.changed
+}
+
+/// The delay's time: Sync or Free, Mono or Stereo (the right side with a time of its
+/// own), then the Time knobs.
 fn time(ui: &mut egui::Ui, block: &mut BlockSetting) -> bool {
     let mut changed = false;
     let items = [
@@ -57,41 +80,50 @@ fn time(ui: &mut egui::Ui, block: &mut BlockSetting) -> bool {
         }
     }
     ui.add_space(6.0);
-    if block.delay_sync {
-        // Two rows: the longer values, then the shorter ones.
-        for row in DelayNote::ALL.chunks(5) {
-            let tips: Vec<String> = row.iter().map(|note| note_tip(*note)).collect();
-            let items: Vec<(&str, &str, &str, bool)> = row
-                .iter()
-                .zip(&tips)
-                .map(|(note, tip)| (note.label(), note.label(), tip.as_str(), true))
-                .collect();
-            let chosen = row
-                .iter()
-                .position(|note| block.delay_note == DelayNoteSetting::from(*note))
-                .unwrap_or(0);
-            if let Some(index) = super::tiles::segments_with_tips_enabled(ui, &items, chosen)
-                && let Some(note) = row.get(index)
-            {
-                block.delay_note = DelayNoteSetting::from(*note);
-                changed = true;
-            }
-            ui.add_space(2.0);
-        }
-        ui.add_space(4.0);
-    } else {
-        changed |= round_knob(
-            ui,
-            &mut block.delay_ms,
-            knob_ranges::DELAY_MS,
-            knobs::TIME,
-            " ms",
-            350.0,
+    let items = [
+        ("Mono", "Mono", "Left and right echo at the same time", true),
+        (
+            "Stereo",
+            "Stereo",
+            "Left and right each have their own time. Back to Mono, both take the left one",
             true,
-            "The time between echoes, in milliseconds.",
-        )
-        .changed;
+        ),
+    ];
+    let mono = block.delay_right.is_none();
+    if let Some(index) = super::tiles::segments_with_tips_vertical(ui, &items, usize::from(!mono))
+        && (index == 0) != mono
+    {
+        // The right starts at the time both had.
+        block.delay_right = mono.then_some(DelayRight {
+            note: block.delay_note,
+            ms: block.delay_ms,
+        });
+        changed = true;
     }
+    ui.add_space(6.0);
+    let label = if block.delay_right.is_none() {
+        knobs::TIME
+    } else {
+        knobs::TIME_LEFT
+    };
+    changed |= time_knob(
+        ui,
+        block.delay_sync,
+        &mut block.delay_note,
+        &mut block.delay_ms,
+        label,
+    );
+    if let Some(right) = &mut block.delay_right {
+        changed |= time_knob(
+            ui,
+            block.delay_sync,
+            &mut right.note,
+            &mut right.ms,
+            knobs::TIME_RIGHT,
+        );
+    }
+    // The times have a row of their own: Stereo moves none of the other knobs.
+    ui.end_row();
     changed
 }
 
@@ -146,6 +178,26 @@ pub(super) fn delay_knobs(ui: &mut egui::Ui, block: &mut BlockSetting) -> bool {
             0.0,
             false,
             "0: the echoes stay in the middle; 1: they bounce from left to right.",
+        ),
+        (
+            &mut block.delay_dirt,
+            knob_ranges::MIX,
+            knobs::DIRT,
+            "",
+            0.0,
+            false,
+            "A warm tube saturation on the echoes, rougher with every repeat; the guitar itself \
+             stays clean.",
+        ),
+        (
+            &mut block.delay_ducking,
+            knob_ranges::MIX,
+            knobs::DUCKING,
+            "",
+            0.0,
+            false,
+            "How far the echoes step back while you play; they come up again in the pauses. 0 \
+             leaves them as they are.",
         ),
     ] {
         changed |= round_knob(ui, value, range, name, unit, default, log, tip).changed;

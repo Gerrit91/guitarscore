@@ -234,7 +234,9 @@ synthesis)", on by default). Every other instrument, and the drums, stay on the 
   Room, Reverb, Comp, EQ, Gate, Chorus, Tremolo, Phaser, Flanger and Delay. The Amp plays
   direct; put a Cab block after it for its speaker (a built-in cabinet, or an impulse
   response from a WAV file). A Gate goes first, before a Drive or the Amp, to close the
-  pauses on a hissy high-gain sound. "Save
+  pauses on a hissy high-gain sound. A Delay echoes at a note value (Sync) or in
+  milliseconds (Free); Stereo gives left and right a time each. Its Ducking holds
+  the echoes down while you play, its Dirt saturates them more with every repeat. "Save
   tone" and "Save as…" keep the sound under a name for other tracks and songs.
   Click an effect to show its controls. Clicking the highlighted effect opens
   the replacement list, including just after adding it.

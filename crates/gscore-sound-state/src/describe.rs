@@ -323,16 +323,27 @@ pub(crate) fn block_entries(block: &BlockSetting) -> Vec<(&'static str, String)>
                 labels::SYNC,
                 if block.delay_sync { "sync" } else { "free" }.to_owned(),
             ));
-            if block.delay_sync {
-                entries.push((labels::NOTE, block.delay_note.note().label().to_owned()));
+            let time = |note: crate::chain_settings::DelayNoteSetting, ms: f32| {
+                if block.delay_sync {
+                    note.note().label().to_owned()
+                } else {
+                    with_unit(ms, Unit::Ms)
+                }
+            };
+            let left = time(block.delay_note, block.delay_ms);
+            if let Some(right) = block.delay_right {
+                entries.push((labels::TIME_LEFT, left));
+                entries.push((labels::TIME_RIGHT, time(right.note, right.ms)));
             } else {
-                entries.push((labels::TIME, with_unit(block.delay_ms, Unit::Ms)));
+                entries.push((labels::TIME, left));
             }
             entries.push((labels::FEEDBACK, number(block.delay_feedback)));
             entries.push((labels::LEVEL, percent(block.mix)));
             entries.push((labels::LOW_CUT, with_unit(block.low_cut, Unit::Hz)));
             entries.push((labels::HIGH_CUT, with_unit(block.high_cut, Unit::Hz)));
             entries.push((labels::PING_PONG, number(block.width)));
+            entries.push((labels::DIRT, number(block.delay_dirt)));
+            entries.push((labels::DUCKING, number(block.delay_ducking)));
         }
         BlockChoice::Gate => {
             entries.push((

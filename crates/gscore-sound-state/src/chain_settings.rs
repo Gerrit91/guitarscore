@@ -548,6 +548,30 @@ fn default_eq_band_shape() -> [BandShapeSetting; BANDS] {
     std::array::from_fn(|band| BandShapeSetting::from(BandShape::of(band)))
 }
 
+/// Whether a knob is at zero, its state before it existed.
+#[allow(clippy::trivially_copy_pass_by_ref)] // serde passes a reference
+fn is_zero(value: &f32) -> bool {
+    *value == 0.0
+}
+
+/// The right side's time of a stereo delay: its note value and its free time.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DelayRight {
+    pub note: DelayNoteSetting,
+    pub ms: f32,
+}
+
+impl Default for DelayRight {
+    fn default() -> Self {
+        let delay = DelayKnobs::default();
+        DelayRight {
+            note: delay.note.into(),
+            ms: delay.time_ms,
+        }
+    }
+}
+
 /// One place of a chain.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -622,7 +646,17 @@ pub struct BlockSetting {
     pub delay_sync: bool,
     pub delay_note: DelayNoteSetting,
     pub delay_ms: f32,
+    /// The right side's own time (`delay_note` and `delay_ms` are the left's then); none
+    /// while both share one, as in every setting saved before it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub delay_right: Option<DelayRight>,
     pub delay_feedback: f32,
+    /// How far a delay's echoes duck under the playing (not written while off).
+    #[serde(skip_serializing_if = "is_zero")]
+    pub delay_ducking: f32,
+    /// How much a delay's echoes saturate (not written while off).
+    #[serde(skip_serializing_if = "is_zero")]
+    pub delay_dirt: f32,
     /// A gate's threshold (dBFS) and release (ms).
     pub gate_threshold_db: f32,
     pub gate_release_ms: f32,
@@ -830,7 +864,10 @@ impl BlockSetting {
             delay_sync: DelayKnobs::default().sync,
             delay_note: DelayKnobs::default().note.into(),
             delay_ms: DelayKnobs::default().time_ms,
+            delay_right: None,
             delay_feedback: DelayKnobs::default().feedback,
+            delay_ducking: DelayKnobs::default().ducking,
+            delay_dirt: DelayKnobs::default().dirt,
             gate_threshold_db: gscore_guitar::GateKnobs::default().threshold_db,
             gate_release_ms: gscore_guitar::GateKnobs::default().release_ms,
             tremolo_rate: gscore_guitar::TremoloKnobs::default().rate_hz,
@@ -932,11 +969,17 @@ impl BlockSetting {
                 sync: self.delay_sync,
                 note: self.delay_note.note(),
                 time_ms: self.delay_ms,
+                right: self.delay_right.map(|right| gscore_guitar::DelayTime {
+                    note: right.note.note(),
+                    time_ms: right.ms,
+                }),
                 feedback: self.delay_feedback,
                 level: self.mix,
                 low_cut: self.low_cut,
                 high_cut: self.high_cut,
                 ping_pong: self.width,
+                ducking: self.delay_ducking,
+                dirt: self.delay_dirt,
             },
             gate: gscore_guitar::GateKnobs {
                 threshold_db: self.gate_threshold_db,
@@ -1267,6 +1310,23 @@ mod tests {
         let knobs = back.knobs().delay;
         assert_eq!(knobs.note, DelayNote::DottedEighth);
         assert_eq!((knobs.feedback, knobs.ping_pong), (0.6, 1.0));
+        // A mono delay leaves the file as it was; the right's own time is kept.
+        assert!(!text.contains("delay_right"), "{text}");
+        assert!(!text.contains("delay_ducking"), "{text}");
+        assert!(!text.contains("delay_dirt"), "{text}");
+        delay.delay_dirt = 0.4;
+        delay.delay_ducking = 0.5;
+        delay.delay_right = Some(DelayRight {
+            note: DelayNoteSetting::Quarter,
+            ms: 500.0,
+        });
+        let text = serde_json::to_string(&delay).unwrap();
+        let back: BlockSetting = serde_json::from_str(&text).unwrap();
+        assert_eq!(back, delay);
+        assert_eq!(
+            back.knobs().delay.right.map(|right| right.note),
+            Some(DelayNote::Quarter)
+        );
         // A hand-edited feedback above its range is held below runaway.
         delay.delay_feedback = 3.0;
         assert!(delay.knobs().delay.feedback < 1.0);

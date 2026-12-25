@@ -11,7 +11,7 @@ use std::sync::Arc;
 use gscore_guitar::{
     AmpKnobs, AmpVoice, BANDS, BLOCKS, BandShape, BlockKind, BlockSettings, BusAttack, BusRatio,
     BusRelease, ChainSpec, ChorusKnobs, CompModel, CompRatio, CompressorKnobs, DelayKnobs,
-    DelayNote, DriveKind, DriveKnobs, EqKnobs, FlangerKnobs, GateKnobs, ImpulseKnobs,
+    DelayNote, DelayTime, DriveKind, DriveKnobs, EqKnobs, FlangerKnobs, GateKnobs, ImpulseKnobs,
     ImpulseResponse, PhaserKnobs, Pickup, PluckStyle, ReverbKnobs, RoomKnobs, StringModel,
     TremoloKnobs,
 };
@@ -674,15 +674,25 @@ impl Writer {
             sync,
             note,
             time_ms,
+            right,
             feedback,
             level,
             low_cut,
             high_cut,
             ping_pong,
+            ducking,
+            dirt,
         } = delay;
         self.bool(sync);
         self.u8(code_of(&NOTES, &note));
-        for value in [time_ms, feedback, level, low_cut, high_cut, ping_pong] {
+        self.bool(right.is_some());
+        if let Some(DelayTime { note, time_ms }) = right {
+            self.u8(code_of(&NOTES, &note));
+            self.f32(time_ms);
+        }
+        for value in [
+            time_ms, feedback, level, low_cut, high_cut, ping_pong, ducking, dirt,
+        ] {
             self.f32(value);
         }
         let GateKnobs {
@@ -1006,16 +1016,36 @@ impl<'a> Reader<'a> {
         };
         let sync = self.bool()?;
         let note = choice_of(&NOTES, self.u8()?, "delay note")?;
-        let [time_ms, feedback, level, low_cut, high_cut, ping_pong] = self.floats()?;
-        let delay = DelayKnobs {
-            sync,
-            note,
+        let right = if self.bool()? {
+            Some(DelayTime {
+                note: choice_of(&NOTES, self.u8()?, "delay note")?,
+                time_ms: self.f32()?,
+            })
+        } else {
+            None
+        };
+        let [
             time_ms,
             feedback,
             level,
             low_cut,
             high_cut,
             ping_pong,
+            ducking,
+            dirt,
+        ] = self.floats()?;
+        let delay = DelayKnobs {
+            sync,
+            note,
+            time_ms,
+            right,
+            feedback,
+            level,
+            low_cut,
+            high_cut,
+            ping_pong,
+            ducking,
+            dirt,
         };
         let [threshold_db, release_ms] = self.floats()?;
         let gate = GateKnobs {
@@ -1086,6 +1116,12 @@ mod tests {
         knobs.settings[2].impulse.high_cut = 12_000.0;
         knobs.settings[3].bypass = true;
         knobs.settings[4].delay.note = DelayNote::SixteenthTriplet;
+        knobs.settings[4].delay.ducking = 0.6;
+        knobs.settings[4].delay.dirt = 0.4;
+        knobs.settings[4].delay.right = Some(DelayTime {
+            note: DelayNote::DottedQuarter,
+            time_ms: 480.0,
+        });
         knobs.settings[4].compressor.ratio = CompRatio::All;
         knobs.settings[0].compressor.model = CompModel::Bus;
         knobs.settings[0].compressor.limit = true;
