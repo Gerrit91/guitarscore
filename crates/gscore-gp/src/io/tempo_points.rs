@@ -12,7 +12,7 @@ use crate::io::gpif_import::tempo::{MidTempo, beat_tempo, mid_bar_tempos, place_
 use crate::io::mix_points::{
     Change, Place, bars, drop_empty, places_of, table_changes, tables, value_at,
 };
-use crate::model::{MeasureHeader, MixTableChange, MixTableItem, Song, Track};
+use crate::model::{MeasureHeader, MixTableChange, MixTableItem, Song, TempoMark, Track};
 
 /// A tempo change at its place in the written song.
 #[derive(Debug, Clone, PartialEq)]
@@ -315,6 +315,7 @@ impl Song {
                     bar,
                     position: f64::from(position),
                     tempo: short.unsigned_abs(),
+                    mark: TempoMark::default(),
                     gradual: place.gradual,
                     hidden,
                     name,

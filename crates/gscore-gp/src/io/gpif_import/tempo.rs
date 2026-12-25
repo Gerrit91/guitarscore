@@ -5,7 +5,9 @@
 //! the bar's tempo, so a written ritardando lost all but its last step.
 
 use crate::io::Song;
-use crate::model::{Beat, BeatStatus, MeasureHeader, MixTableChange, MixTableItem, Voice};
+use crate::model::{
+    Beat, BeatStatus, MeasureHeader, MixTableChange, MixTableItem, TempoMark, Voice,
+};
 
 /// How close (a fraction of the bar) a beat must start to a change's position to take it.
 const SLACK: f64 = 1e-3;
@@ -44,6 +46,7 @@ pub(crate) struct MidTempo {
     /// A fraction of the bar, from 0.
     pub(crate) position: f64,
     pub(crate) tempo: u16,
+    pub(crate) mark: TempoMark,
     pub(crate) gradual: bool,
     pub(crate) hidden: bool,
     pub(crate) name: String,
@@ -83,6 +86,7 @@ pub(crate) fn place_mid_bar_tempos(song: &mut Song, changes: &[MidTempo]) {
                 && next.tempo <= 0
             {
                 next.tempo = i32::from(tempo);
+                next.tempo_mark = change.mark;
                 next.gradual_tempo = change.gradual;
                 next.hide_tempo = change.hidden;
                 next.tempo_name.clone_from(&change.name);
@@ -112,6 +116,7 @@ pub(crate) fn place_mid_bar_tempos(song: &mut Song, changes: &[MidTempo]) {
                 value: tempo,
                 ..MixTableItem::default()
             });
+            mix.tempo_mark = change.mark;
             mix.gradual_tempo = change.gradual;
             mix.hide_tempo = change.hidden;
             mix.tempo_name.clone_from(&change.name);
@@ -168,6 +173,7 @@ pub(crate) fn mid_bar_tempos(song: &Song) -> Vec<MidTempo> {
                             bar,
                             position,
                             tempo,
+                            mark: table.map_or_else(TempoMark::default, |t| t.tempo_mark),
                             gradual: table.is_some_and(|table| table.gradual_tempo),
                             hidden: table.is_some_and(|table| table.hide_tempo),
                             name: table.map_or_else(String::new, |t| t.tempo_name.clone()),

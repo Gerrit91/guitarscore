@@ -395,6 +395,16 @@ impl Song {
             .map(|header| header.free_time)
     }
 
+    /// How many eighths each beam of `measure` joins, where the file says so for the bar;
+    /// empty when it does not (beat by beat).
+    pub fn beam_groups(&self, measure: MeasureIndex) -> Vec<u8> {
+        self.inner()
+            .measure_headers
+            .get(measure.get())
+            .map(|header| gscore_gp::beam_groups(&header.x_properties))
+            .unwrap_or_default()
+    }
+
     /// Whether `measure` ends with a double barline (the same for every track), or `None`
     /// if there is no such measure.
     pub fn double_bar(&self, measure: MeasureIndex) -> Option<bool> {
@@ -493,6 +503,18 @@ impl Song {
     pub fn tempo_change(&self, measure: MeasureIndex) -> Option<u32> {
         let header = self.inner().measure_headers.get(measure.get())?;
         u32::try_from(header.tempo).ok().filter(|&tempo| tempo > 0)
+    }
+
+    /// How the tempo that starts at `measure` is written, if not in whole quarters a minute.
+    /// The first measure's is the song's.
+    pub fn tempo_mark(&self, measure: MeasureIndex) -> Option<gscore_gp::TempoMark> {
+        let header = self.inner().measure_headers.get(measure.get())?;
+        let tempo = if measure.get() == 0 {
+            i32::from(self.inner().start_tempo())
+        } else {
+            header.tempo
+        };
+        header.tempo_mark.saying(tempo)
     }
 
     /// Whether the tempo that starts at `measure` is played and not shown. The first
@@ -675,6 +697,14 @@ impl BeatView<'_> {
             .and_then(|mix| mix.tempo.as_ref())
             .map(|tempo| u32::from(tempo.value))
             .filter(|&tempo| tempo > 0)
+    }
+
+    /// How the tempo this beat sets is written, if not in whole quarters a minute.
+    pub fn tempo_mark(&self) -> Option<gscore_gp::TempoMark> {
+        let table = self.inner.effect.mix_table_change.as_ref()?;
+        table
+            .tempo_mark
+            .saying(i32::from(table.tempo.as_ref()?.value))
     }
 
     /// Whether the tempo this beat sets is played and not shown.

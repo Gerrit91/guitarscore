@@ -749,6 +749,17 @@ pub fn with_beams(song: &Song, set: &[(usize, usize, bool, bool, Option<bool>)])
     song
 }
 
+/// `song` with bar `bar` starting at a tempo that counts Guitar Pro's `unit` (3: a dotted
+/// quarter): `count` of them a minute, `quarters` quarter notes.
+pub fn with_tempo_mark(song: &Song, bar: usize, unit: u8, count: f64, quarters: i32) -> Song {
+    let mut song = song.clone();
+    if let Some(header) = song.inner_mut().measure_headers.get_mut(bar) {
+        header.tempo = quarters;
+        header.tempo_mark = gscore_gp::TempoMark::new(unit, count);
+    }
+    song
+}
+
 /// `song` with settings of Guitar Pro 5 that a `.gp` file has no place for: an equalizer and
 /// a humanize level on the first track.
 pub fn with_old_sound(song: &Song) -> Song {

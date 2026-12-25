@@ -1009,3 +1009,22 @@ fn clearing_a_note_clears_the_notes_tied_to_it_across_the_barline() {
     song.revert(&change).unwrap();
     assert_unchanged(&before, &song);
 }
+
+/// A bar's own beam groups fit its time signature only: another signature drops them, the
+/// same one keeps them, and undo brings them back.
+#[test]
+fn a_new_time_signature_drops_the_bars_beam_groups() {
+    let notes = vec![measure((6, 4), vec![vec![beat(4, &[(1, 3)])]])];
+    let mut inner = test_song(vec![track("Guitar", GUITAR_6, notes)]);
+    gscore_gp::set_beam_groups(&mut inner.measure_headers[0].x_properties, &[6, 6]);
+    let mut song = from_gp(inner).unwrap();
+    let before = song.clone();
+    let bar = MeasureIndex::new(0);
+    let _ = song.set_time_signature(bar, 6, 4).unwrap();
+    assert_eq!(song.beam_groups(bar), [6, 6]);
+    let change = song.set_time_signature(bar, 4, 4).unwrap();
+    assert!(song.beam_groups(bar).is_empty());
+    song.revert(&change).unwrap();
+    assert_eq!(song.beam_groups(bar), [6, 6]);
+    assert_unchanged(&before, &song);
+}

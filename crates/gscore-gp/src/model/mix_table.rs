@@ -46,6 +46,8 @@ pub struct MixTableChange {
     pub tremolo: Option<MixTableItem>,
     pub tempo_name: String,
     pub tempo: Option<MixTableItem>,
+    /// GuitarScore addition: how the tempo is written, if not in whole quarters.
+    pub tempo_mark: crate::model::TempoMark,
     pub hide_tempo: bool,
     /// GuitarScore addition: the tempo moves gradually from this one to the next change.
     pub gradual_tempo: bool,

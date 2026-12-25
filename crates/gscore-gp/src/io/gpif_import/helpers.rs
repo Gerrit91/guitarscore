@@ -6,6 +6,7 @@
 
 use super::*;
 use crate::io::get_bend_type;
+use crate::model::TempoMark;
 
 // ---------------------------------------------------------------------------
 // Helper functions
@@ -16,11 +17,10 @@ use crate::io::get_bend_type;
 /// structured element (`SyncPoint` wraps `<BarIndex>`, `<ModifiedTempo>`, …);
 /// [`AutomationValue`] collects both shapes into a list of text items.
 pub(super) fn automation_tempo(auto: &Automation) -> Option<f64> {
-    let mut words = auto.value.as_ref()?.items.first()?.split_whitespace();
-    let tempo: f64 = words.next()?.parse().ok()?;
+    let (tempo, unit) = written_tempo(auto)?;
     // GuitarScore fix: the note the tempo counts, which was not read ("80 3" is 80 dotted
     // quarters, 120 quarters).
-    let quarters = match words.next() {
+    let quarters = match unit {
         Some("1") => 0.5,
         Some("3") => 1.5,
         Some("4") => 2.0,
@@ -28,6 +28,19 @@ pub(super) fn automation_tempo(auto: &Automation) -> Option<f64> {
         _ => 1.0,
     };
     Some(tempo * quarters)
+}
+
+/// The tempo as written, and Guitar Pro's number of the note it counts.
+fn written_tempo(auto: &Automation) -> Option<(f64, Option<&str>)> {
+    let mut words = auto.value.as_ref()?.items.first()?.split_whitespace();
+    Some((words.next()?.parse().ok()?, words.next()))
+}
+
+/// How the tempo is written, if not in whole quarters.
+pub(super) fn automation_mark(auto: &Automation) -> TempoMark {
+    written_tempo(auto).map_or_else(TempoMark::default, |(count, unit)| {
+        TempoMark::new(unit.and_then(|unit| unit.parse().ok()).unwrap_or(2), count)
+    })
 }
 
 /// Whether the tempo moves gradually to the next change.

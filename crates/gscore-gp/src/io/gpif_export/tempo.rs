@@ -2,7 +2,7 @@
 
 use super::cdata;
 use crate::io::gpif_import::tempo::mid_bar_tempos;
-use crate::model::Song;
+use crate::model::{Song, TempoMark};
 
 /// One `Tempo` automation.
 struct TempoAutomation<'a> {
@@ -10,6 +10,8 @@ struct TempoAutomation<'a> {
     position: f64,
     /// Quarter notes per minute.
     tempo: i32,
+    /// How it is written, while it says that tempo.
+    mark: TempoMark,
     /// Moves gradually to the next one.
     gradual: bool,
     hidden: bool,
@@ -23,9 +25,13 @@ impl TempoAutomation<'_> {
         } else {
             format!("<Text>{}</Text>", cdata(self.name))
         };
+        let value = match self.mark.saying(self.tempo) {
+            Some(mark) => format!("{} {}", mark.count(), mark.unit),
+            None => format!("{} 2", self.tempo),
+        };
         xml.push_str(&format!(
-            "<Automation><Type>Tempo</Type><Linear>{}</Linear><Bar>{}</Bar><Position>{}</Position><Visible>{}</Visible>{name}<Value>{} 2</Value></Automation>",
-            self.gradual, self.bar, self.position, !self.hidden, self.tempo
+            "<Automation><Type>Tempo</Type><Linear>{}</Linear><Bar>{}</Bar><Position>{}</Position><Visible>{}</Visible>{name}<Value>{value}</Value></Automation>",
+            self.gradual, self.bar, self.position, !self.hidden
         ));
     }
 }
@@ -45,6 +51,7 @@ impl Song {
                 bar: bar_at(index),
                 position: 0.0,
                 tempo: header.tempo,
+                mark: header.tempo_mark,
                 gradual: header.gradual_tempo,
                 hidden: header.hide_tempo,
                 name: &header.tempo_name,
@@ -80,6 +87,7 @@ impl Song {
                     bar: bar_at(index),
                     position: exact(position),
                     tempo: i32::from(tempo),
+                    mark: TempoMark::default(),
                     gradual: false,
                     hidden: false,
                     name: "",
@@ -92,6 +100,7 @@ impl Song {
                     bar: bar_at(index),
                     position: exact(position),
                     tempo: i32::from(tempo),
+                    mark: TempoMark::default(),
                     gradual,
                     hidden: false,
                     name: "",
@@ -105,6 +114,7 @@ impl Song {
                 bar: i64::from(bar),
                 position: exact(position),
                 tempo: i32::from(tempo),
+                mark: TempoMark::default(),
                 gradual: false,
                 hidden: true,
                 name: "",
@@ -126,6 +136,7 @@ impl Song {
                     bar: bar_at(change.bar),
                     position: change.position,
                     tempo: i32::from(change.tempo),
+                    mark: change.mark,
                     gradual: change.gradual,
                     hidden: change.hidden,
                     name: &change.name,

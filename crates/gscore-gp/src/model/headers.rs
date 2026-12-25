@@ -44,6 +44,8 @@ pub struct MeasureHeader {
     pub time_signature: TimeSignature,
     /// The tempo that starts here, 0 for none.
     pub tempo: i32,
+    /// GuitarScore addition: how the tempo is written, if not in whole quarters.
+    pub tempo_mark: TempoMark,
     /// GuitarScore addition: what is written at this bar's tempo ("rit.").
     pub tempo_name: String,
     /// GuitarScore addition: this bar's tempo is played and not shown.
@@ -100,6 +102,7 @@ impl Default for MeasureHeader {
             number: 1,
             start: DURATION_QUARTER_TIME,
             tempo: 0,
+            tempo_mark: TempoMark::default(),
             tempo_name: String::new(),
             hide_tempo: false,
             gradual_tempo: false,

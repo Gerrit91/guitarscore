@@ -200,6 +200,12 @@ pub fn differences(before: &Song, after: &Song) -> Vec<Difference> {
             before.section(measure),
             after.section(measure),
         );
+        diff.check(
+            &at,
+            "tempo's note",
+            before.tempo_mark(measure),
+            after.tempo_mark(measure),
+        );
         // Measure 1's tempo is the song's initial tempo, compared above; a redundant
         // header value there is not a difference.
         if index > 0 {

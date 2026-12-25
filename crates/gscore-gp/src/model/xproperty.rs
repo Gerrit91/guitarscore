@@ -149,6 +149,15 @@ pub fn set_beam_groups(properties: &mut Vec<XProperty>, groups: &[u8]) {
     }
 }
 
+/// Removes a master bar's beam groups: they were made for another time signature.
+pub fn clear_beam_groups(properties: &mut Vec<XProperty>) {
+    let groups = FIRST_BEAM_GROUP..FIRST_BEAM_GROUP.saturating_add(BEAM_GROUP_COUNT);
+    properties.retain(|property| {
+        let id = property.id.parse::<u32>();
+        property.id != BEAM_GROUP_UNIT && !id.is_ok_and(|id| groups.contains(&id))
+    });
+}
+
 /// Sets the width scale `id` of `properties` to `scale`, or removes it with `None`. A value
 /// that is not a finite number removes it too.
 pub fn set_property_scale(properties: &mut Vec<XProperty>, id: &str, scale: Option<f32>) {

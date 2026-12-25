@@ -488,4 +488,6 @@ pub(crate) const KNOWN_KEYS: &[&str] = &[
     "MeasureHeader.mid_tempos[].2",
     "MixTableChange.gradual_tempo",
     "GpifBeatKept.own_grace",
+    "TempoMark.hundredths",
+    "TempoMark.unit",
 ];

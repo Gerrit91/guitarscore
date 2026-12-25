@@ -402,10 +402,12 @@ enum ChangeKind {
         /// the new tempo replaces.
         previous_end_tempos: Vec<(f32, i16)>,
     },
-    /// A measure's time signature changed, in the header and every track.
+    /// A measure's time signature changed, in the header and every track, and the bar's own
+    /// beam groups (in its layout properties) went.
     TimeSignature {
         measure: MeasureIndex,
         previous_header: gscore_gp::TimeSignature,
+        previous_properties: Vec<gscore_gp::XProperty>,
         previous_measures: Vec<gscore_gp::TimeSignature>,
     },
     /// A measure's key signature changed, in the header and every track.
@@ -1381,6 +1383,7 @@ impl Song {
             ChangeKind::TimeSignature {
                 measure,
                 previous_header,
+                previous_properties,
                 previous_measures,
             } => self
                 .edit_headers(|inner| {
@@ -1391,6 +1394,7 @@ impl Song {
                             ModelError::Invalid(format!("{measure}: no such measure"))
                         })?;
                     header.time_signature = previous_header.clone();
+                    header.x_properties.clone_from(previous_properties);
                     let lists = inner
                         .tracks
                         .iter_mut()

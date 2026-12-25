@@ -380,6 +380,7 @@ impl SongGpifOps for Song {
                         mh.end_tempos.push((auto.position, clamp_i16(tempo)));
                     } else if auto.position <= 0.0 {
                         mh.tempo = tempo;
+                        mh.tempo_mark = automation_mark(auto);
                         mh.gradual_tempo = is_gradual(auto);
                         // The first bar's name and mark are the song's.
                         if mh_idx > 0 {
@@ -847,6 +848,7 @@ impl SongGpifOps for Song {
                     bar: usize::try_from(auto.bar).ok()?,
                     position: f64::from(auto.position),
                     tempo: u16::try_from(truncate_f64_to_i32(tempo)).ok()?,
+                    mark: automation_mark(auto),
                     gradual: is_gradual(auto),
                     hidden: is_hidden(auto),
                     name: automation_name(auto),

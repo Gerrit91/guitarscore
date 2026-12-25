@@ -490,6 +490,12 @@ pub(super) fn merge_headers(
                     }
                 );
                 merge_header_field!(resolver, base_h, mine_h, theirs_h, merged, tempo_name, bar);
+                // Not a choice of its own: it belongs to the tempo taken, the side's that
+                // changed it.
+                let taken = [&mine_h, &theirs_h].into_iter().find(|side| {
+                    side.tempo == merged.tempo && side.tempo_mark != base_h.tempo_mark
+                });
+                merged.tempo_mark = taken.unwrap_or(&mine_h).tempo_mark;
                 merge_header_field!(resolver, base_h, mine_h, theirs_h, merged, hide_tempo, bar);
                 merge_header_field!(
                     resolver,

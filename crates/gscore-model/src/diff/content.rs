@@ -101,8 +101,8 @@ pub(crate) fn compare_song(before: &Song, after: &Song) -> Vec<FieldChange> {
     describe::push(
         &mut out,
         "tempo",
-        format!("{} BPM", before.tempo()),
-        format!("{} BPM", after.tempo()),
+        tempo_text(before, MeasureIndex::new(0), before.tempo()),
+        tempo_text(after, MeasureIndex::new(0), after.tempo()),
     );
     let old_mix = before.master_mix();
     let new_mix = after.master_mix();
@@ -230,7 +230,7 @@ impl BarHeader {
             "nothing".to_owned()
         } else {
             song.tempo_change(at)
-                .map_or_else(|| "nothing".to_owned(), |tempo| format!("{tempo} BPM"))
+                .map_or_else(|| "nothing".to_owned(), |tempo| tempo_text(song, at, tempo))
         };
         let key = song.key_signature(at).map_or_else(
             || {
@@ -372,5 +372,13 @@ pub(crate) fn matched_track(
         fields,
         sound_changes,
         bars,
+    }
+}
+
+/// The tempo starting at `at`: "120 BPM", or "120 BPM (dotted quarter = 80)".
+fn tempo_text(song: &Song, at: MeasureIndex, tempo: u32) -> String {
+    match song.tempo_mark(at) {
+        Some(mark) => format!("{tempo} BPM ({mark})"),
+        None => format!("{tempo} BPM"),
     }
 }
