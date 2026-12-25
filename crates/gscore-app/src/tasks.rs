@@ -558,6 +558,9 @@ pub struct Tasks {
     /// A file or folder dialog is open on its own thread: another one is not shown over
     /// it, and the app's own interface waits.
     dialog_open: bool,
+    /// Whether every file dialog is answered with Cancel instead of being shown.
+    #[cfg(test)]
+    pub(crate) cancel_dialogs: bool,
     /// Results that show another song, kept until the open dialog is answered: its answer
     /// is meant for the song shown when it was asked for.
     held: Vec<Event>,
@@ -584,6 +587,8 @@ impl Default for Tasks {
             picked_bytes: HashMap::new(),
             last_dir: Arc::new(Mutex::new(None)),
             dialog_open: false,
+            #[cfg(test)]
+            cancel_dialogs: false,
             #[cfg(not(target_arch = "wasm32"))]
             dialogs: DialogQueue::default(),
         }
@@ -685,6 +690,13 @@ impl Tasks {
         mut dialog: craft_dialogs::FileDialog,
         then: impl FnOnce(Result<Vec<PathBuf>, String>) -> Event + 'static,
     ) -> Result<(), String> {
+        // No test opens a window on the screen it runs on: a dialog is cancelled at once.
+        #[cfg(test)]
+        if self.cancel_dialogs {
+            let event = then(Ok(Vec::new()));
+            let _ = self.sender.send(event);
+            return Ok(());
+        }
         if !self.begin_dialog() {
             return Ok(());
         }

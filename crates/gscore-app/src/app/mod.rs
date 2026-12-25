@@ -55,6 +55,8 @@ mod master_chain_window;
 mod media;
 #[cfg(test)]
 mod media_workflow;
+#[cfg(test)]
+mod random_use;
 mod save_close;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod sound_workflow;

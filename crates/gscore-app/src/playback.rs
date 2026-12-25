@@ -274,6 +274,9 @@ impl SpeedTrainer {
 /// The app's playback state.
 #[derive(Debug)]
 pub struct Playback {
+    /// Only device-free players, also after another output is chosen.
+    #[cfg(test)]
+    test_player: bool,
     /// MIDI output ports, as last listed.
     ports: Vec<String>,
     /// The chosen output.
@@ -441,6 +444,8 @@ pub struct Playback {
 impl Default for Playback {
     fn default() -> Self {
         Playback {
+            #[cfg(test)]
+            test_player: false,
             ports: Vec::new(),
             output: Output::default(),
             soundfont: None,
@@ -1015,6 +1020,10 @@ impl Playback {
     /// Connects the output if nothing is connected yet (the synthesizer then loads its
     /// SoundFont in the background).
     fn connect(&mut self) -> Result<(), String> {
+        #[cfg(test)]
+        if self.player.is_none() && self.test_player {
+            self.use_test_player();
+        }
         if self.player.is_none() {
             #[cfg(not(target_arch = "wasm32"))]
             let loops = self.new_loop_board();
@@ -1712,6 +1721,17 @@ impl Playback {
     /// MIDI-out tracks are split off: the main output gets the others, each MIDI port its
     /// own tracks.
     fn build_sequence(&mut self, song: &Song) -> Result<Arc<Sequence>, String> {
+        self.score_silent = Self::score_silent(song);
+        let sequence = self.sequence_of(song)?;
+        let (primary, midi) = self.route_sequences(&sequence);
+        self.sync_chains(&primary);
+        self.primary_sequence = Some(primary);
+        self.midi_sequences = midi;
+        Ok(sequence)
+    }
+
+    /// What `song` plays, on every output together.
+    fn sequence_of(&mut self, song: &Song) -> Result<Arc<Sequence>, String> {
         // A pinned track plays only its pinned sound.
         let pinned;
         let song = if self.pinned_sounds.is_empty() {
@@ -1725,9 +1745,7 @@ impl Playback {
             pinned = song.with_sounds_pinned(&pins);
             &pinned
         };
-        let silent = Self::score_silent(song);
-        self.score_silent = silent;
-        let tracks = silent.then(Vec::new);
+        let tracks = Self::score_silent(song).then(Vec::new);
         let sequence = Sequence::with_click(
             song,
             tracks.as_deref(),
@@ -1748,10 +1766,6 @@ impl Playback {
                 ));
             }
         }
-        let (primary, midi) = self.route_sequences(&sequence);
-        self.sync_chains(&primary);
-        self.primary_sequence = Some(primary);
-        self.midi_sequences = midi;
         Ok(sequence)
     }
 
@@ -1956,6 +1970,10 @@ impl Playback {
     /// track uses any more. A port that cannot be opened is reported once; the other
     /// tracks still play.
     fn connect_midi_outs(&mut self) {
+        #[cfg(test)]
+        if self.test_player {
+            return;
+        }
         #[cfg(not(target_arch = "wasm32"))]
         {
             let needed = self.required_midi_ports();
@@ -2783,11 +2801,54 @@ impl Player for TestPlayer {
 
 #[cfg(test)]
 impl Playback {
+    /// Where what is loaded does not sound like `song` now: `None` with nothing loaded, or
+    /// a preview or a count-in.
+    pub(crate) fn plays_song(&mut self, song: &Song) -> Option<Result<(), String>> {
+        if self.preview.is_some() || self.lead.is_some() {
+            return None;
+        }
+        let mut loaded = Sequence::clone(self.sequence.as_ref()?);
+        let mut wanted = Sequence::clone(&*self.sequence_of(song).ok()?);
+        // A new name is not heard, so it waits for the next time something is loaded.
+        for sequence in [&mut loaded, &mut wanted] {
+            for track in &mut sequence.tracks {
+                track.name.clear();
+            }
+            for track in &mut Arc::make_mut(&mut sequence.performance).tracks {
+                track.name.clear();
+            }
+        }
+        if loaded == wanted {
+            return Some(Ok(()));
+        }
+        let (loaded, wanted) = (format!("{loaded:#?}"), format!("{wanted:#?}"));
+        let mut lines = loaded.lines().zip(wanted.lines()).enumerate();
+        let first = lines.find(|(_, (loaded, wanted))| loaded != wanted);
+        Some(Err(format!("{first:?}")))
+    }
+
     /// Connect a device-free player before opening a test score.
     pub(crate) fn use_test_player(&mut self) {
+        self.test_player = true;
         self.player = Some(Active::Test(TestPlayer::new(Arc::new(AtomicBool::new(
             false,
         )))));
+    }
+
+    /// The test player goes on by `ticks`, as a real one does while it plays.
+    pub(crate) fn test_advance(&mut self, ticks: u64) {
+        if let Some(Active::Test(player)) = &mut self.player
+            && player.state == PlayState::Playing
+        {
+            player.tick = player.tick.saturating_add(ticks);
+            if player
+                .loaded
+                .as_ref()
+                .is_some_and(|loaded| player.tick >= loaded.end)
+            {
+                player.state = PlayState::Stopped;
+            }
+        }
     }
 
     /// What reached the output, including the requested start position.
