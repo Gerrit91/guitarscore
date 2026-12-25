@@ -12555,3 +12555,15 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
   gradual change, not marks.
 - Writing: keys and sections (as markers) are in the file. A fermata slows the tempo from the
   last note before the hold, within its bar, by just the time it takes.
+
+## 2026-12-25 — Bends and sounds in MIDI files (M31)
+
+- Export: a bent note borrows any channel that is quiet for as long as it sounds, also another
+  track's, which gets its sound and centred wheel back before its next note. Notes of a chord
+  that move alike share a channel, in live playback too.
+- Import: the wheel is a slide when it moves only at the end (or start) of a note, a vibrato
+  when it swings four times or more, the whammy bar when it goes below the note, else a bend.
+  A vibrato is taken off first, so a bend with vibrato keeps both. Both notes of a slide are
+  put on one string. Volume and pan changes in a file are not read yet (M30).
+- Playback: a whammy bar movement belongs to its own beat when the note is tied on. After it
+  the bar stays where it was, as a bend does; not checked in Guitar Pro.

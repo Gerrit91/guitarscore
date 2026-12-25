@@ -643,9 +643,24 @@ the test songs open whole.
 97. **A fermata was missing in an exported MIDI file**, so everything after it came earlier
     than in the exported audio. It is a slower tempo now; the bars stay on the grid.
 
-What a MIDI file cannot say is still lost: bends, slides and palm mutes come back as plain
-notes, a repeat is written out, and two notes only one string can play are one (the song's
-notice says so).
+98. **An exported MIDI file left out bends and slides** when no channel was free: 19 of 40
+    real songs lost some. A bend now takes any channel that is quiet for its time, notes of a
+    chord that move alike share one, and the export says how many are left out, if any
+    (`gscore-play/src/file_channels.rs`; none in those 40 songs).
+99. **An opened MIDI file lost its bends, slides, vibratos and sound changes.** The pitch
+    wheel is read back as what a guitarist does (`gscore-gp/src/io/smf_pitch.rs`), program
+    changes as the track's sounds.
+100. **A dive on the first of two tied beats was stretched over both**, and the bar's movement
+    on the second beat was not played at all. Each beat has its own now, as a bend had.
+101. Swung 64ths met on the note grid and were left out, one of them without a notice.
+
+The test now also compares pitch and sound of every note, and `SONGS=<folder>` runs it on
+other songs: in those 40 nothing differs but one to eight notes in six of them, which the
+notice names.
+
+What a MIDI file cannot say is still lost: palm mutes and fingerings, a repeat is written out,
+and two notes only one string can play are one (the song's notice says so). A note that rings
+on while others go down with the whammy bar ends there, as the bar moves every string.
 
 Checked too, without a finding: every value of the browser's sound messages comes back in
 its own place (`every_value_comes_back_in_its_own_place`), and a share link carries the

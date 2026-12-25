@@ -618,4 +618,6 @@ Code comments mark changed spots with "GuitarScore". Each fix could be offered u
     others where they can, a string struck again ends its note, and drum hits at one time
     each get a string. Since 2026-12-25 also: title, keys, markers, tempo changes inside a
     bar, tuplets and short notes, one track for channels that play one instrument, and a
-    guitar tuned down (or with a seventh string) for low notes.
+    guitar tuned down (or with a seventh string) for low notes. The pitch wheel
+    (`src/io/smf_pitch.rs`) becomes bends, slides, vibratos or the whammy bar, and program
+    changes become the track's sounds.

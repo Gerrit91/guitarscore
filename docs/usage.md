@@ -587,7 +587,8 @@ D |--0-------------------------||
   files (`.mid`, `.midi`; M26: one track per instrument with its volume, pan and sends, notes
 on a 24-fret guitar or a five-string bass by the program, tuned down for lower notes, the drum
 kit for channel 10; a note still out of range is moved by an octave and the notices say so;
-triplets and notes down to a 64th keep their places; a keyboard or synth part keeps its own pitches on a notation-only pitched
+triplets and notes down to a 64th keep their places; bends, slides, vibratos, the whammy bar
+and sound changes are read; a keyboard or synth part keeps its own pitches on a notation-only pitched
 track).
 - **`dump`:** the tablature as ASCII tab.
 - **`convert`:** saves a file (Guitar Pro 3 to 7+ or TuxGuitar 2.x) as Guitar Pro 7+
