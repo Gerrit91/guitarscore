@@ -6,10 +6,10 @@ use crate::diff::Summary;
 use crate::page::{PageSetup, PaperSize, SystemBreak};
 use crate::position::MeasureIndex;
 
-use super::describe;
+use super::{BarAlignment, describe, media};
 
 /// One-line summaries of changes outside the music.
-pub(crate) fn summaries(before: &Song, after: &Song) -> Vec<Summary> {
+pub(crate) fn summaries(before: &Song, after: &Song, bars: &BarAlignment) -> Vec<Summary> {
     let mut out = Vec::new();
     let old_layout = layout_text(before);
     let new_layout = layout_text(after);
@@ -29,23 +29,8 @@ pub(crate) fn summaries(before: &Song, after: &Song) -> Vec<Summary> {
             after: new_views,
         });
     }
-    let old_media = media_text(before);
-    let new_media = media_text(after);
-    let old_points: Vec<_> = before.embedded_sync_points().collect();
-    let new_points: Vec<_> = after.embedded_sync_points().collect();
-    let media_changed = old_media != new_media
-        || before.media_state() != after.media_state()
-        || audio_differs(before, after)
-        || old_points != new_points;
-    if media_changed {
-        let (moved, added, removed) = sync_changes(&old_points, &new_points);
-        out.push(Summary {
-            what: "media",
-            before: old_media,
-            after: format!(
-                "{new_media} ({moved} sync point(s) moved, {added} added, {removed} removed)"
-            ),
-        });
+    if let Some(media) = media_summary(before, after, bars) {
+        out.push(media);
     }
     let old_metadata = metadata_text(before);
     let new_metadata = metadata_text(after);
@@ -251,14 +236,45 @@ fn audio_differs(before: &Song, after: &Song) -> bool {
     }
 }
 
-/// Linked media, embedded audio and sync point count in one canonical line.
-fn media_text(song: &Song) -> String {
-    let linked = match song.media_state() {
-        Some(state) => format!("linked media: {}", shorten(state)),
-        None => "no linked media".to_owned(),
+/// The linked media and its sync markers, and the audio in the file with Guitar Pro's sync
+/// points: what differs, as "name: value" parts on both sides.
+fn media_summary(before: &Song, after: &Song, bars: &BarAlignment) -> Option<Summary> {
+    let mut parts = media::changes(before, after, bars);
+    if audio_differs(before, after) {
+        parts.push((
+            "audio in the file".to_owned(),
+            audio_text(before),
+            audio_text(after),
+        ));
+    }
+    let old: Vec<_> = before.embedded_sync_points().collect();
+    let new: Vec<_> = after.embedded_sync_points().collect();
+    if old != new {
+        let (moved, added, removed) = sync_changes(&old, &new);
+        parts.push((
+            "Guitar Pro sync points".to_owned(),
+            old.len().to_string(),
+            format!(
+                "{} ({moved} moved, {added} added, {removed} removed)",
+                new.len()
+            ),
+        ));
+    }
+    if parts.is_empty() {
+        return None;
+    }
+    let side = |value: fn(&(String, String, String)) -> &String| {
+        parts
+            .iter()
+            .map(|part| format!("{}: {}", part.0, value(part)))
+            .collect::<Vec<_>>()
+            .join("; ")
     };
-    let points = song.embedded_sync_points().count();
-    format!("{linked}; {}; {points} sync point(s)", audio_text(song))
+    Some(Summary {
+        what: "media",
+        before: side(|part| &part.1),
+        after: side(|part| &part.2),
+    })
 }
 
 /// How many sync points moved, were added or were removed.

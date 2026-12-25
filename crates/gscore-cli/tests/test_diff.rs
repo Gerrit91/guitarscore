@@ -377,3 +377,36 @@ fn binary_diff_exit_codes_0_1_2_match_gnu_diff() {
     assert!(different.stderr.is_empty());
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn a_moved_sync_marker_is_shown_by_diff_and_diff_text() {
+    let dir = temp_dir("markers");
+    let loaded = std::fs::read(testdata("basic/steel_guitar_dadgad.gp")).unwrap();
+    let loaded = gscore_io::import_guitar_pro_from_bytes(&loaded).unwrap();
+    let save = |name: &str, micros: i64| {
+        let mut song = loaded.song.clone();
+        let state = format!(
+            r#"{{"source":{{"kind":"local","path":"/x/take.wav","name":"take.wav"}},"enabled":true,"points":[{{"measure":0,"media_micros":{micros}}}]}}"#
+        );
+        let _ = song.set_media_state(Some(state)).unwrap();
+        // Saved as the app does.
+        let (song, _) = gscore_sound_state::state::for_saving(song);
+        let path = dir.join(name);
+        let bytes = gscore_io::export_to_bytes(&song, gscore_io::FileFormat::Gp).unwrap();
+        std::fs::write(&path, bytes).unwrap();
+        path.to_str().unwrap().to_owned()
+    };
+    let (old, new) = (save("old.gp", 1_000_000), save("new.gp", 61_500_000));
+    let diff = binary(&["diff", &old, &new]);
+    let text = String::from_utf8(diff.stdout).unwrap();
+    assert_eq!(diff.status.code(), Some(1), "{text}");
+    let line = "media: sync marker bar 1: 0:01.000 by hand → sync marker bar 1: 1:01.500 by hand";
+    assert!(text.contains(line), "{text}");
+    let shown = binary(&["diff-text", &new]);
+    let text = String::from_utf8(shown.stdout).unwrap();
+    assert!(
+        text.contains("sync marker bar 1 = 1:01.500 by hand"),
+        "{text}"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}

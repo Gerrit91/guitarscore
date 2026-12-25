@@ -74,7 +74,7 @@ fn layout_score_view_media_and_metadata_are_one_line_summaries() {
     assert!(
         media
             .after
-            .contains("1 sync point(s) moved, 1 added, 0 removed"),
+            .contains("Guitar Pro sync points: 3 (1 moved, 1 added, 0 removed)"),
         "{}",
         media.after
     );
@@ -90,7 +90,7 @@ fn layout_score_view_media_and_metadata_are_one_line_summaries() {
     assert!(
         removed
             .after
-            .contains("0 sync point(s) moved, 0 added, 1 removed"),
+            .contains("Guitar Pro sync points: 1 (0 moved, 0 added, 1 removed)"),
         "{}",
         removed.after
     );
@@ -151,4 +151,91 @@ fn layout_score_view_media_and_metadata_are_one_line_summaries() {
         );
     }
     assert_ne!(metadata.before, metadata.after);
+}
+
+/// `song` linked to a recording, with markers `(bar, micros, auto)`.
+fn with_markers(song: &Song, markers: &[(usize, i64, bool)]) -> Song {
+    let points: Vec<String> = markers
+        .iter()
+        .map(|(bar, micros, auto)| {
+            format!(r#"{{"measure":{bar},"media_micros":{micros},"auto":{auto}}}"#)
+        })
+        .collect();
+    // A path so long that the state's start alone tells nothing.
+    let path = "x".repeat(200);
+    let state = format!(
+        r#"{{"source":{{"kind":"local","path":"{path}"}},"enabled":true,"points":[{}]}}"#,
+        points.join(",")
+    );
+    let mut song = song.clone();
+    song.set_media_state(Some(state)).unwrap();
+    song
+}
+
+fn media_of(before: &Song, after: &Song) -> Option<(String, String)> {
+    let summaries = diff(before, after).summaries;
+    let media = summaries
+        .into_iter()
+        .find(|summary| summary.what == "media");
+    media.map(|media| (media.before, media.after))
+}
+
+#[test]
+fn changed_sync_markers_are_named_with_their_times() {
+    let song = rest_bars(6);
+    let before = with_markers(
+        &song,
+        &[
+            (0, 0, true),
+            (1, 2_000_000, true),
+            (2, 4_000_000, true),
+            (5, 10_000_000, false),
+        ],
+    );
+    assert_eq!(media_of(&before, &before), None);
+    // Bar 3 pinned by hand, bar 2 pushed along, bar 5 new, bar 6 no longer pinned.
+    let after = with_markers(
+        &song,
+        &[
+            (0, 0, true),
+            (1, 3_500_000, true),
+            (2, 63_250_000, false),
+            (4, 70_000_000, true),
+        ],
+    );
+    let (old, new) = media_of(&before, &after).unwrap();
+    assert_eq!(
+        old,
+        "sync marker bar 3: 0:04.000 automatic; sync marker bar 6: 0:10.000 by hand; \
+         automatic sync markers: 3"
+    );
+    assert_eq!(
+        new,
+        "sync marker bar 3: 1:03.250 by hand; sync marker bar 6: none; \
+         automatic sync markers: 3 (1 moved by up to 1.500 s, 1 added)"
+    );
+    // The whole link new.
+    let (old, new) = media_of(&song, &before).unwrap();
+    assert!(old.contains("recording: none; ") && new.contains("sync marker bar 6: 0:10.000"));
+}
+
+#[test]
+fn markers_that_went_with_their_bars_are_no_change() {
+    let mut song = rest_bars(3);
+    for bar in 0..3 {
+        let name = format!("Part {bar}");
+        song.inner_mut().measure_headers[bar].marker = Some(gscore_gp::Marker {
+            title: name,
+            ..gscore_gp::Marker::default()
+        });
+    }
+    let before = with_markers(&song, &[(0, 0, false), (2, 4_000_000, false)]);
+    let mut longer = song.clone();
+    let _ = longer.insert_measure(MeasureIndex::new(1)).unwrap();
+    let same = with_markers(&longer, &[(0, 0, false), (3, 4_000_000, false)]);
+    assert_eq!(media_of(&before, &same), None);
+    let moved = with_markers(&longer, &[(0, 0, false), (3, 4_500_000, false)]);
+    let (old, new) = media_of(&before, &moved).unwrap();
+    assert_eq!(old, "sync marker bar 4: 0:04.000 by hand");
+    assert_eq!(new, "sync marker bar 4: 0:04.500 by hand");
 }

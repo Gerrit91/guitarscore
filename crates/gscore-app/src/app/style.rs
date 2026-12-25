@@ -379,17 +379,17 @@ fn window_title_bar_impl(
                 egui::pos2(rect.left() + 4.0, rect.top()),
                 egui::pos2(rect.left() + 74.0, rect.bottom()),
             );
-            let done = ui.scope_builder(
+            // A child that takes no room of its own: the bar is allocated already, and a
+            // scope without controls would put what follows back over the bar's lower half.
+            let mut child = ui.new_child(
                 egui::UiBuilder::new()
                     .max_rect(room)
                     .layout(egui::Layout::left_to_right(egui::Align::Center)),
-                |ui| {
-                    ui.spacing_mut().item_spacing.x = 4.0;
-                    ui.set_row_height(rect.height());
-                    controls(ui);
-                },
             );
-            done.response.rect.right().max(rect.left() + 4.0)
+            child.spacing_mut().item_spacing.x = 4.0;
+            child.set_row_height(rect.height());
+            controls(&mut child);
+            child.min_rect().right().max(rect.left() + 4.0)
         }
         None => rect.left(),
     };

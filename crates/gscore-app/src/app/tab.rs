@@ -379,6 +379,12 @@ impl Tab {
         self.merge.as_ref().is_some_and(|merge| !merge.is_editing())
     }
 
+    /// Whether the song's linked recording and video belong to this tab's view: not in a
+    /// diff or a merge, which only compare songs and play the bars they show.
+    pub(super) fn shows_media(&self) -> bool {
+        !self.is_diff() && !self.is_merge()
+    }
+
     /// Whether this merge tab holds a bar being edited for an own version (the normal
     /// editor shows it, with the merge's banner on top).
     pub(super) fn is_merge_edit(&self) -> bool {

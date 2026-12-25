@@ -28,6 +28,9 @@ work line by line. Git and Subversion can call both.
 - **One-line summaries:** layout (page setup, line breaks, bars per line, multi-track line
   starts, bar widths), score views, linked recording/video and embedded audio with sync
   points (moved/added/removed counts), and file metadata Guitar Pro writes itself.
+- **Sync markers:** each marker placed by hand that changed, with its bar and time before
+  and after; those of the automatic sync as a count and how far they moved. A marker that
+  only went along with its bar is no change.
 
 A file that is not a Guitar Pro/TuxGuitar/MIDI song falls back to a normal unified text
 diff (`diffy`). Binary files (a NUL in the first 8 kB) print
@@ -155,6 +158,10 @@ before, and `--labels` needs two files to compare. The tab is named from the two
 that cannot be read shows a notice and opens no tab. A diff tab is never a recent file,
 never enters the recovery journal, and closing it never asks about unsaved changes.
 
+The tab opens on the first changed bar, or on the first other change (a sync marker, a
+sound) when no bar changed. The songs' linked video and recording do not play in it, so
+the Video window stays away.
+
 The diff tab is read-only: edits, saving, playback and recovery ignore or refuse it, and
 closing it leaves both songs unchanged. Its header shows the labels, a read-only badge, the
 staff switches of the bar preview, and on the right the GitHub-style counts of the change
@@ -192,7 +199,7 @@ side, unsaved edits included). The switch button after the diff's title swaps th
   red, half green). Clicking a column selects the bar, clicking a row selects the track; a
   bar chosen elsewhere (Changes panel, Next change) scrolls into view.
 - **Changes panel:** the right-hand panel is a table of every change, one row each: kind
-  (Bar, Song, Layout, Track, Sound), what, and its `+N −M`. Rows: each changed bar, the
+  (Bar, Song, Layout, Media, Track, Sound), what, and its `+N −M`. Rows: each changed bar, the
   song's info, each layout/media summary, each changed track, each track's sound, the
   mixer buses, the master chain. The chosen row is selected as in the app's other tables
   (accent fill and bar). A bar row's arrow folds out its per-track beat/note and header

@@ -586,3 +586,39 @@ fn a_song_restored_after_a_crash_still_has_its_recording_and_sounds() {
     assert_eq!(sound(back), sound(&left));
     assert!(back.notes().eq(left.notes()));
 }
+
+#[test]
+fn a_diff_of_two_saved_songs_shows_the_marker_that_moved() {
+    let mut desk = Desk::new("diff");
+    let song = tune(5);
+    let recording = desk.dir.join("take.wav");
+    record(&song, &recording);
+    let mut saved = Vec::new();
+    for (name, micros) in [("old.gp", 4_000_000), ("new.gp", 4_500_000)] {
+        let points = vec![by_hand(0, 0), by_hand(2, micros)];
+        desk.open(name, &song, &recording, points);
+        desk.settle();
+        let path = desk.dir.join(name);
+        let id = desk.app.tabs[desk.app.active].id;
+        assert!(desk.app.save_close.begin(id, None));
+        desk.app.start_save(path.clone(), false, &desk.ctx);
+        desk.settle();
+        desk.app.tabs.clear();
+        desk.app.open(path, &desk.ctx);
+        desk.settle();
+        saved.push(desk.app.document().unwrap().song().clone());
+        desk.app.tabs.clear();
+    }
+    let diff = gscore_model::diff(&saved[0], &saved[1]);
+    let [media] = &diff.summaries[..] else {
+        panic!("{:?}", diff.summaries);
+    };
+    assert_eq!(media.before, "sync marker bar 3: 0:04.000 by hand");
+    assert_eq!(media.after, "sync marker bar 3: 0:04.500 by hand");
+    // The text form for git shows it too.
+    let line = (
+        "sync marker bar 3".to_owned(),
+        "0:04.500 by hand".to_owned(),
+    );
+    assert!(gscore_model::linked_media_lines(&saved[1]).contains(&line));
+}

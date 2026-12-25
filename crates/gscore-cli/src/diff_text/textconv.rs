@@ -327,9 +327,12 @@ fn push_summaries(out: &mut String, song: &Song) {
             on_off(audio.enabled)
         ));
     } else if song.media_state().is_some() {
-        out.push_str("  media = linked media state\n");
+        out.push_str("  media = linked media\n");
     } else {
         out.push_str("  media = none\n");
+    }
+    for (name, value) in gscore_model::linked_media_lines(song) {
+        out.push_str(&format!("  {name} = {value}\n"));
     }
     let views = song.score_views();
     out.push_str(&format!("  score views = {}", views.len()));

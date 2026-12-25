@@ -619,7 +619,8 @@ where
         }
         Command::DiffText { file } => {
             let imported = input::read_song(&file)?;
-            Ok(diff_text::render_song_text(&imported.song))
+            let song = gscore_sound_state::state::with_state_applied(imported.song);
+            Ok(diff_text::render_song_text(&song))
         }
         Command::Info { file } => info::run(&file),
         Command::Dump { file, track, width } => dump::run(&file, track, width),

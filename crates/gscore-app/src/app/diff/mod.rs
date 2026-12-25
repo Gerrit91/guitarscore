@@ -149,8 +149,8 @@ pub(super) struct PlayingBars {
 }
 
 impl DiffTab {
-    /// A diff tab for `old_song` and `new_song`, choosing the first changed bar (or bar
-    /// one when nothing changed).
+    /// A diff tab for `old_song` and `new_song`, choosing the first changed bar, else the
+    /// first other change (or bar one when nothing changed).
     pub(super) fn new(
         old_song: Song,
         labels: (String, String),
@@ -188,6 +188,12 @@ impl DiffTab {
         let tracks = tab.song_diff.tracks.len();
         tab.selected_track = tab.selected_track.clamp(0, tracks.saturating_sub(1));
         tab.choose_changed_track();
+        // No bar changed: open on what did, not on two equal staves.
+        if !tab.has_bar_changes()
+            && let Some(&first) = entries::entries(&tab).first()
+        {
+            tab.choose(first);
+        }
         tab
     }
 
