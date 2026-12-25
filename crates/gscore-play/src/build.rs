@@ -2,7 +2,7 @@
 //! the notes with their timing, velocity and effects. The whole song and a one-beat excerpt
 //! share it; `midi` turns the notes into MIDI events.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use gscore_model::{
     BeatKind, BeatView, BendKind, Duration, Fret, ModelError, NoteKind, SlideKind, Song,
@@ -60,8 +60,26 @@ fn track_sound_plan(song: &Song, track: TrackIndex, measures: &[MeasureSpan]) ->
         .track_sound_at(track, initial_index)
         .map(|sound| master.apply(sound));
     let mut changes: Vec<(u64, usize, TrackSound)> = Vec::new();
+    // The sound playing now, the bar before, and the sound each bar began with when it was
+    // first played.
+    let mut playing = initial_index;
+    let mut before = None;
+    let mut began_with = BTreeMap::new();
     for span in measures {
         let length = span.end.saturating_sub(span.start);
+        // A repeat or a jump back plays the bars as they were: a riff has its own sound
+        // again after a solo in the first ending.
+        if before.is_some_and(|before| span.measure <= before) {
+            playing = began_with
+                .get(&span.measure)
+                .copied()
+                .unwrap_or_else(|| song.sound_at(track, span.measure, 0.0));
+            if let Some(sound) = song.track_sound_at(track, playing) {
+                changes.push((span.start, playing, master.apply(sound)));
+            }
+        }
+        before = Some(span.measure);
+        began_with.entry(span.measure).or_insert(playing);
         for switch in song.sound_switches(track, span.measure) {
             let Some(sound) = song.track_sound_at(track, switch.sound) else {
                 continue;
@@ -79,6 +97,7 @@ fn track_sound_plan(song: &Song, track: TrackIndex, measures: &[MeasureSpan]) ->
                     / 1000,
             )
             .unwrap_or(length);
+            playing = switch.sound;
             let tick = span.start.saturating_add(offset.min(length));
             if tick == first.start {
                 continue;
@@ -90,7 +109,7 @@ fn track_sound_plan(song: &Song, track: TrackIndex, measures: &[MeasureSpan]) ->
     // At one tick the last switch wins.
     changes.dedup_by(|a, b| {
         if a.0 == b.0 {
-            *a = *b;
+            *b = *a;
             true
         } else {
             false

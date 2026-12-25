@@ -14,8 +14,8 @@
 use gscore_model::testing::{self, TestNote};
 use gscore_model::{
     BeatEffect, BeatIndex, BeatPosition, BendShape, Fret, HarmonicKind, InstrumentKind,
-    MeasureIndex, NoteEffect, SlapKind, SlideKind, Song, SoundEntry, SoundSwitch, StringNumber,
-    StrokeDirection, TrackIndex, Trill, TrillSpeed, Vibrato, VoiceIndex,
+    MeasureIndex, NoteEffect, Repeat, SlapKind, SlideKind, Song, SoundEntry, SoundSwitch,
+    StringNumber, StrokeDirection, TrackIndex, Trill, TrillSpeed, Vibrato, VoiceIndex,
 };
 use gscore_play::{
     Attack, Click, MidiEvent, PPQ, Performance, PlayedNote, Sequence, count_in, lead_in,
@@ -653,6 +653,72 @@ fn starting_after_a_sound_change_plays_the_new_sound() {
     assert_eq!(programs(second + 1).last(), Some(&30));
 }
 
+/// The sound each note of `song` plays, by its index in the track.
+fn sounds_heard(song: &Song) -> Vec<usize> {
+    let performance = Sequence::new(song, None).unwrap().performance;
+    let lanes = &performance.tracks[0].lanes;
+    let notes = performance.notes.iter();
+    notes.map(|note| lanes[note.lane].sound_index).collect()
+}
+
+/// A song that names no sound at its start (GP3-5, a new one) kept the last pass's sound
+/// when it came back to the first bar; saved as `.gp`, which names it, it did not.
+#[test]
+fn back_at_the_first_bar_the_track_plays_its_first_sound() {
+    let mut song = song_with_a_second_sound(false);
+    let once = Repeat {
+        end_repeats: Some(1),
+        ..Repeat::default()
+    };
+    let _ = song.set_repeat(MeasureIndex::new(1), once).unwrap();
+    assert_eq!(sounds_heard(&song), [0, 1, 0, 1]);
+}
+
+/// A riff, a solo in another sound as its first ending, and a second ending: the riff has
+/// its own sound again when repeated, and the second ending goes on in it.
+#[test]
+fn a_repeated_riff_has_its_own_sound_after_a_solo_in_the_first_ending() {
+    let mut song = song_with_a_second_sound(false);
+    let track = TrackIndex::new(0);
+    let fret = Fret::new(3).unwrap();
+    // An intro before it in the riff's sound, so the riff is not the song's first bar.
+    let _ = song.insert_measure(MeasureIndex::new(0)).unwrap();
+    let _ = song.insert_measure(MeasureIndex::new(3)).unwrap();
+    for measure in [0, 3] {
+        let place = BeatPosition {
+            measure: MeasureIndex::new(measure),
+            ..at(0)
+        };
+        let _ = song.set_note(place, string(3), fret).unwrap();
+    }
+    let repeats = [
+        (1, true, None, 0),
+        (2, false, Some(1), 0b1),
+        (3, false, None, 0b10),
+    ];
+    for (measure, start, end_repeats, endings) in repeats {
+        let repeat = Repeat {
+            start,
+            end_repeats,
+            endings,
+        };
+        let _ = song.set_repeat(MeasureIndex::new(measure), repeat).unwrap();
+    }
+    assert_eq!(song.sound_switches(track, MeasureIndex::new(2)).len(), 1);
+    // Intro, riff, solo, riff, second ending.
+    assert_eq!(sounds_heard(&song), [0, 0, 1, 0, 0]);
+}
+
+#[test]
+fn a_change_at_a_bars_start_wins_over_one_at_the_end_of_the_bar_before() {
+    let mut song = song_with_a_second_sound(false);
+    let end = SoundSwitch::new(1.0, 0, None);
+    let _ = song
+        .set_sound_switch(TrackIndex::new(0), MeasureIndex::new(0), end)
+        .unwrap();
+    assert_eq!(sounds_heard(&song), [0, 1]);
+}
+
 #[test]
 fn a_bent_note_after_a_sound_change_plays_the_new_sound() {
     let sequence = Sequence::new(&song_with_a_second_sound(true), None).unwrap();
@@ -721,14 +787,14 @@ fn a_volume_change_is_played_again_in_a_repeat_and_known_when_starting_after_it(
         (0, 1, volume(0.75, 120, false)),
     ];
     let song = testing::with_mix_points(&song, &points);
-    let repeated = gscore_model::Repeat {
+    let repeated = Repeat {
         start: true,
         end_repeats: None,
         endings: 0,
     };
     let mut song = song;
     let _ = song.set_repeat(MeasureIndex::new(0), repeated).unwrap();
-    let back = gscore_model::Repeat {
+    let back = Repeat {
         start: false,
         end_repeats: Some(1),
         endings: 0,
