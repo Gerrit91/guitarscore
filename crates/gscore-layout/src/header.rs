@@ -6,6 +6,7 @@ use crate::Context;
 use crate::draw::{ColorToken, DrawOp, Point, Rect, TextAnchor, TextFont};
 use crate::error::LayoutError;
 use crate::glyph::Glyph;
+use crate::marks::TempoSign;
 use crate::score_mark::{ScoreMark, ScoreMarkKind};
 
 /// A text of the score's header that can be clicked to edit it in place: which song field
@@ -62,8 +63,6 @@ const LINE_HEIGHT: f32 = 1.3;
 const TITLE_GAP: f32 = 1.2;
 /// Scale of the note in the tempo mark.
 const TEMPO_NOTE_SCALE: f32 = 0.8;
-/// Gap between the tempo note and "= 120".
-const TEMPO_NOTE_GAP: f32 = 0.4;
 
 /// Header text, one line after another.
 struct Lines<'o> {
@@ -178,14 +177,15 @@ pub(crate) fn draw(
         let y = lines.y;
         return Ok((y, texts, marks));
     }
-    // Tempo mark: a quarter note, then "= 120". The note's stem reaches above the text, so
-    // the line is moved down by the stem's height, not the text's.
-    let note = Glyph::MetronomeQuarter;
-    let font = &ctx.fonts.music;
-    let stem = font.bbox(note).y_max * TEMPO_NOTE_SCALE;
+    // Tempo mark: a note, then "= 120". The note's stem reaches above the text, so the line
+    // is moved down by the stem's height, not the text's.
+    let first = MeasureIndex::new(0);
+    let sign = TempoSign::new(song.tempo(), song.tempo_mark(first));
+    let stem = ctx.fonts.music.bbox(Glyph::MetronomeQuarter).y_max * TEMPO_NOTE_SCALE;
     lines.y += stem.max(TEMPO.size * LINE_HEIGHT) - TEMPO.size * LINE_HEIGHT + 0.5;
-    let text_x = left + font.advance(note) * TEMPO_NOTE_SCALE + TEMPO_NOTE_GAP;
-    let tempo = format!("= {}", song.tempo());
+    let note_at = Point::new(left, lines.y + TEMPO.size * LINE_HEIGHT);
+    let text_x = sign.draw_note(note_at, TEMPO_NOTE_SCALE, ctx, lines.ops);
+    let tempo = sign.text();
     lines.push(&tempo, text_x, &TEMPO);
     let y = lines.y;
     // The header's tempo is the one the first bar starts at.
@@ -198,12 +198,6 @@ pub(crate) fn draw(
         text_x + ctx.fonts.text.width(&tempo, TEMPO.size) * 1.08,
         y + 0.3,
     ));
-    ops.push(DrawOp::Glyph {
-        glyph: note,
-        at: Point::new(left, y),
-        scale: TEMPO_NOTE_SCALE,
-        color: ColorToken::Annotation,
-    });
     Ok((y, texts, marks))
 }
 

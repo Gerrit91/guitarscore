@@ -673,3 +673,52 @@ fn master_volume_changes_are_played_saved_and_named_when_lost() {
         Some("bar 3 at 50%: 0")
     );
 }
+
+/// Saved and opened, a tempo is written with the note it counted; a changed one counts
+/// quarters. Guitar Pro 5 has only quarters, and the comparison says so.
+#[test]
+fn a_tempo_in_dotted_quarters_looks_the_same_after_a_save() {
+    let bytes = std::fs::read(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/basic/multi_staff.gp"),
+    )
+    .unwrap();
+    let song = gscore_session::open_bytes(Path::new("a.gp"), bytes).unwrap();
+    let song = gscore_model::testing::with_tempo_mark(&song.0.song, 1, 3, 80.0, 120);
+    let saved = |song: &Song, format, name: &str| {
+        let (bytes, _) = gscore_session::export_bytes(song, format).unwrap();
+        gscore_session::open_bytes(Path::new(name), bytes)
+            .unwrap()
+            .0
+            .song
+    };
+    let signs = |song: &Song| -> Vec<String> {
+        let fonts = Fonts::bundled().unwrap();
+        let first = [TrackIndex::new(0)];
+        let layout =
+            layout_tracks(song, &first, first[0], &LayoutOptions::default(), &fonts).unwrap();
+        let texts = layout.ops.iter().filter_map(|op| match op {
+            gscore_layout::DrawOp::Text { text, .. } => Some(text.clone()),
+            _ => None,
+        });
+        texts.filter(|text| text.starts_with("= ")).collect()
+    };
+    let bar = gscore_model::MeasureIndex::new(1);
+    assert!(signs(&song).contains(&"= 80".to_owned()));
+    let opened = saved(&song, FileFormat::Gp, "a.gp");
+    assert_eq!(opened.tempo_mark(bar), song.tempo_mark(bar));
+    assert_eq!(signs(&opened), signs(&song));
+
+    let old = saved(&song, FileFormat::Gp5, "a.gp5");
+    assert_eq!(old.tempo_mark(bar), None);
+    let named = differences(&song, &old);
+    assert!(
+        named.iter().any(|loss| loss.what == "tempo's note"),
+        "{named:?}"
+    );
+
+    let mut edited = opened;
+    let _ = edited.set_measure_tempo(bar, 90).unwrap();
+    let again = saved(&edited, FileFormat::Gp, "a.gp");
+    assert_eq!(again.tempo_mark(bar), None);
+    assert!(signs(&again).contains(&"= 90".to_owned()));
+}

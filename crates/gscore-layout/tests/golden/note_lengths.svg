@@ -5,8 +5,8 @@
 <text x="70" y="21.42" font-family="Noto Sans" font-size="2.2" font-weight="bold" text-anchor="middle" fill="#101010">GuitarScore</text>
 <text x="70" y="24.28" font-family="Noto Sans" font-size="2.2" text-anchor="middle" fill="#101010">Basic Tests</text>
 <text x="8" y="27.73" font-family="Noto Sans" font-size="1.5" fill="#404040">Tuning: E standard (E A D G B E)</text>
-<text x="9.46" y="30.44" font-family="Noto Sans" font-size="1.7" font-weight="bold" fill="#404040">= 120</text>
 <text x="8" y="30.44" font-family="Bravura" font-size="3.2" fill="#404040" data-glyph="metNoteQuarterUp">&#xECA5;</text>
+<text x="9.46" y="30.44" font-family="Noto Sans" font-size="1.7" font-weight="bold" fill="#404040">= 120</text>
 <line x1="8" y1="47.94" x2="132" y2="47.94" stroke="#707070" stroke-width="0.13"/>
 <line x1="8" y1="49.44" x2="132" y2="49.44" stroke="#707070" stroke-width="0.13"/>
 <line x1="8" y1="50.94" x2="132" y2="50.94" stroke="#707070" stroke-width="0.13"/>

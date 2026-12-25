@@ -268,21 +268,9 @@ pub fn layout_tracks(
         primary,
         options,
         fonts,
-        &mut |track, staff, measure, show, free_time, key, prev, clef, previous_clef, held, ctx| {
+        &mut |track, staff, measure, bar, ctx| {
             let scale = song.measure_scale(track, staff, measure.index());
-            MeasureLayout::new(
-                measure,
-                show,
-                free_time,
-                key,
-                prev,
-                clef,
-                previous_clef,
-                held,
-                scale,
-                ctx,
-            )
-            .map(Arc::new)
+            MeasureLayout::new(measure, &bar, scale, ctx).map(Arc::new)
         },
         &mut |_, column| measure::align(column, &options.spacing),
     )
@@ -292,20 +280,13 @@ pub fn layout_tracks(
 /// tracks: [`measure::align`], or a cache of it.
 type AlignSource<'s> = dyn FnMut(usize, &[Arc<MeasureLayout>]) -> Vec<Arc<MeasureLayout>> + 's;
 
-/// Lays out one measure: its track, its staff, the measure, whether it shows its time
-/// signature, its key, the key before it, the clef and the clef before it, the bends held
-/// into it, and the context.
+/// Lays out one measure: its track, its staff, the measure, what it depends on besides, and
+/// the context.
 type MeasureSource<'s> = dyn FnMut(
         TrackIndex,
         StaffIndex,
         MeasureView<'_>,
-        bool,
-        bool,
-        i8,
-        Option<i8>,
-        notation::Clef,
-        Option<notation::Clef>,
-        measure::HeldIn,
+        measure::BarContext,
         &Context<'_>,
     ) -> Result<Arc<MeasureLayout>, LayoutError>
     + 's;

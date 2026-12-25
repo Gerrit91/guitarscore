@@ -171,7 +171,9 @@ fn expected(a: &InkBox, b: &InkBox) -> bool {
         (Ink::Rect(_), Ink::Rect(_)) => true,
         // A metronome mark's note and its dot.
         (
-            Ink::Glyph(MetronomeQuarter | Metronome8th | Metronome16th | Metronome32nd),
+            Ink::Glyph(
+                MetronomeHalf | MetronomeQuarter | Metronome8th | Metronome16th | Metronome32nd,
+            ),
             Ink::Glyph(MetronomeDot),
         ) => true,
         // The system's bracket or brace hooks over the clef's top: the font boxes touch,

@@ -3,8 +3,8 @@
 <text x="8" y="11.45" font-family="Noto Sans" font-size="1.5" fill="#404040">Piano</text>
 <text x="15.35" y="11.45" font-family="Noto Sans" font-size="1.5" fill="#404040">Track 2</text>
 <text x="15.35" y="13.4" font-family="Noto Sans" font-size="1.5" fill="#404040">E standard</text>
-<text x="9.46" y="16.11" font-family="Noto Sans" font-size="1.7" font-weight="bold" fill="#404040">= 120</text>
 <text x="8" y="16.11" font-family="Bravura" font-size="3.2" fill="#404040" data-glyph="metNoteQuarterUp">&#xECA5;</text>
+<text x="9.46" y="16.11" font-family="Noto Sans" font-size="1.7" font-weight="bold" fill="#404040">= 120</text>
 <line x1="8" y1="20.61" x2="36.25" y2="20.61" stroke="#707070" stroke-width="0.13"/>
 <line x1="8" y1="21.61" x2="36.25" y2="21.61" stroke="#707070" stroke-width="0.13"/>
 <line x1="8" y1="22.61" x2="36.25" y2="22.61" stroke="#707070" stroke-width="0.13"/>

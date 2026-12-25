@@ -1081,10 +1081,10 @@ impl MeasureLayout {
             .or_else(|| (!self.columns.is_empty()).then_some(0))
     }
 
-    /// Each column's dynamic and tempo change (and whether that is shown), in order.
+    /// Each column's dynamic and tempo change, in order.
     pub(crate) fn column_marks(
         &self,
-    ) -> impl Iterator<Item = (Option<Dynamic>, Option<(u32, bool)>)> {
+    ) -> impl Iterator<Item = (Option<Dynamic>, Option<super::ColumnTempo>)> {
         self.columns.iter().map(|c| (c.dynamic, c.tempo))
     }
 

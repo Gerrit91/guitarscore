@@ -5,6 +5,7 @@ use super::Ending;
 use crate::Context;
 use crate::draw::{ColorToken, DrawOp, Point, TextAnchor, TextFont};
 use crate::glyph::Glyph;
+use gscore_model::TempoMark;
 
 /// Font size of section names.
 const SECTION_SIZE: f32 = 1.5;
@@ -15,29 +16,81 @@ const FRAME_THICKNESS: f32 = 0.12;
 /// Font size of tempo marks ("= 120") and ending numbers.
 const TEMPO_SIZE: f32 = 1.3;
 const ENDING_SIZE: f32 = 1.1;
-/// Scale of the quarter note in a tempo mark, and the gap before "= 120".
+/// Scale of the note in a tempo mark, and the gap before "= 120".
 const TEMPO_NOTE_SCALE: f32 = 0.8;
 const TEMPO_NOTE_GAP: f32 = 0.4;
+/// Between the note and its dot.
+const TEMPO_DOT_GAP: f32 = 0.12;
 /// How far an ending bracket's hooks reach down.
 const ENDING_HOOK: f32 = 1.2;
 
-/// A quarter note and "= 120" with the note's left edge at `x`; returns its width.
+/// A tempo as it is written: the note it counts and how many a minute.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct TempoSign {
+    note: Glyph,
+    dotted: bool,
+    count: String,
+}
+
+impl TempoSign {
+    /// The sign of `quarters` a minute, or of the `mark` that says it otherwise.
+    pub(crate) fn new(quarters: u32, mark: Option<TempoMark>) -> Self {
+        let (note, dotted) = match mark.map(|mark| mark.unit) {
+            Some(1) => (Glyph::Metronome8th, false),
+            Some(3) => (Glyph::MetronomeQuarter, true),
+            Some(4) => (Glyph::MetronomeHalf, false),
+            Some(5) => (Glyph::MetronomeHalf, true),
+            _ => (Glyph::MetronomeQuarter, false),
+        };
+        let count = mark.map_or_else(|| quarters.to_string(), TempoMark::count);
+        TempoSign {
+            note,
+            dotted,
+            count,
+        }
+    }
+
+    /// Draws the note, `scale` times its size, and returns where "= 120" starts.
+    pub(crate) fn draw_note(
+        &self,
+        at: Point,
+        scale: f32,
+        ctx: &Context<'_>,
+        ops: &mut Vec<DrawOp>,
+    ) -> f32 {
+        let music = &ctx.fonts.music;
+        let mut x = at.x;
+        for glyph in std::iter::once(self.note).chain(self.dotted.then_some(Glyph::MetronomeDot)) {
+            if x > at.x {
+                x += TEMPO_DOT_GAP;
+            }
+            ops.push(DrawOp::Glyph {
+                glyph,
+                at: Point::new(x, at.y),
+                scale,
+                color: ColorToken::Annotation,
+            });
+            x += music.advance(glyph) * scale;
+        }
+        x + TEMPO_NOTE_GAP
+    }
+
+    /// "= 120".
+    pub(crate) fn text(&self) -> String {
+        format!("= {}", self.count)
+    }
+}
+
+/// A tempo sign with its left edge at `x`; returns its width.
 pub(super) fn draw_tempo(
     x: f32,
     baseline: f32,
-    tempo: u32,
+    tempo: &TempoSign,
     ctx: &Context<'_>,
     ops: &mut Vec<DrawOp>,
 ) -> f32 {
-    let note = Glyph::MetronomeQuarter;
-    ops.push(DrawOp::Glyph {
-        glyph: note,
-        at: Point::new(x, baseline),
-        scale: TEMPO_NOTE_SCALE,
-        color: ColorToken::Annotation,
-    });
-    let text_x = x + ctx.fonts.music.advance(note) * TEMPO_NOTE_SCALE + TEMPO_NOTE_GAP;
-    let text = format!("= {tempo}");
+    let text_x = tempo.draw_note(Point::new(x, baseline), TEMPO_NOTE_SCALE, ctx, ops);
+    let text = tempo.text();
     // Bold runs a little wider than the regular face the metrics are for.
     let text_width = ctx.fonts.text.width(&text, TEMPO_SIZE) * 1.08;
     ops.push(DrawOp::Text {

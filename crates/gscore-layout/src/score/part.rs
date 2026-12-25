@@ -135,13 +135,16 @@ impl<'a> Part<'a> {
                 track,
                 staff,
                 measure,
-                show,
-                free_time,
-                key,
-                previous_key,
-                clef,
-                previous_clef,
-                held,
+                crate::measure::BarContext {
+                    show_time_signature: show,
+                    free_time,
+                    key,
+                    previous_key,
+                    clef,
+                    previous_clef,
+                    held_in: held,
+                    beam_groups: song.beam_groups(measure.index()),
+                },
                 &ctx,
             )?);
             held = crate::measure::held_into_next(

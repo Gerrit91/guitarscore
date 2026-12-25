@@ -22,6 +22,7 @@ use crate::glyph::Glyph;
 use crate::measure::{MeasureLayout, Tops};
 use crate::score_mark::{ScoreMark, ScoreMarkKind};
 use crate::staff::Staff;
+pub(crate) use text::TempoSign;
 
 /// Distance from the top staff line up to the baseline of the first row of marks.
 const FIRST_ROW: f32 = 2.6;
@@ -67,9 +68,9 @@ pub(crate) struct MeasureMarks {
     /// The section starting here.
     pub(crate) section: Option<String>,
     /// A tempo change written at the start of the measure.
-    pub(crate) tempo: Option<u32>,
+    pub(crate) tempo: Option<TempoSign>,
     /// Tempo changes on beats: column index and tempo.
-    pub(crate) column_tempos: Vec<(usize, u32)>,
+    pub(crate) column_tempos: Vec<(usize, TempoSign)>,
     /// Dynamics written under columns: column index and mark.
     pub(crate) dynamics: Vec<(usize, Dynamic)>,
     /// Repeat signs and alternative endings.
@@ -203,15 +204,18 @@ pub(crate) fn plan(
             if let Some(change) = song.tempo_change(index)
                 && change != tempo
             {
-                marks.tempo = (!song.tempo_is_hidden(index)).then_some(change);
+                marks.tempo = (!song.tempo_is_hidden(index))
+                    .then(|| TempoSign::new(change, song.tempo_mark(index)));
                 tempo = change;
             }
             for (column, (column_dynamic, column_tempo)) in measure.column_marks().enumerate() {
-                if let Some((change, shown)) = column_tempo
+                if let Some((change, mark, shown)) = column_tempo
                     && change != tempo
                 {
                     if shown {
-                        marks.column_tempos.push((column, change));
+                        marks
+                            .column_tempos
+                            .push((column, TempoSign::new(change, mark)));
                     }
                     tempo = change;
                 }
@@ -650,12 +654,12 @@ pub(crate) fn draw(
             tempo_y + 0.3,
         ));
     };
-    if let Some(tempo) = marks.tempo {
+    if let Some(tempo) = &marks.tempo {
         let width = text::draw_tempo(start, tempo_y, tempo, ctx, ops);
         bar_tempo(width);
         feel_x += width + FEEL_GAP;
     }
-    for &(column, tempo) in &marks.column_tempos {
+    for &(column, ref tempo) in &marks.column_tempos {
         // A beat's change at the measure start is written where a measure's would be.
         if column == 0 && marks.tempo.is_none() {
             let width = text::draw_tempo(start, tempo_y, tempo, ctx, ops);

@@ -906,3 +906,39 @@ fn a_let_ring_that_changes_row_starts_again() {
     assert_eq!(labels(&laid, "let ring"), 2);
     assert_eq!(labels(&laid, "P.M."), 1);
 }
+
+/// A tempo is written with the note it counts, in the page's header and over a bar; once
+/// the tempo is edited it counts quarters again.
+#[test]
+fn a_tempo_is_drawn_with_the_note_it_counts() {
+    let song = testing::song(&[testing::GUITAR_6], 2).unwrap();
+    let song = testing::with_tempo_mark(&song, 0, 3, 80.0, 120);
+    let mut song = testing::with_tempo_mark(&song, 1, 4, 72.5, 145);
+    let fonts = Fonts::bundled().unwrap();
+    let drawn = |song: &Song| -> (Vec<Glyph>, Vec<String>) {
+        let options = LayoutOptions::default();
+        let layout = layout_track(song, TrackIndex::new(0), &options, &fonts).unwrap();
+        let glyphs = layout.ops.iter().filter_map(|op| match op {
+            DrawOp::Glyph { glyph, .. } => Some(*glyph),
+            _ => None,
+        });
+        use Glyph::{MetronomeDot, MetronomeHalf, MetronomeQuarter};
+        let notes = [MetronomeDot, MetronomeHalf, MetronomeQuarter];
+        let texts = layout.ops.iter().filter_map(|op| match op {
+            DrawOp::Text { text, .. } if text.starts_with("= ") => Some(text.clone()),
+            _ => None,
+        });
+        (
+            glyphs.filter(|g| notes.contains(g)).collect(),
+            texts.collect(),
+        )
+    };
+    use Glyph::{MetronomeDot, MetronomeHalf, MetronomeQuarter};
+    let (glyphs, texts) = drawn(&song);
+    assert_eq!(glyphs, [MetronomeQuarter, MetronomeDot, MetronomeHalf]);
+    assert_eq!(texts, ["= 80", "= 72.5"]);
+    let _ = song.set_measure_tempo(MeasureIndex::new(1), 90).unwrap();
+    let (glyphs, texts) = drawn(&song);
+    assert_eq!(glyphs, [MetronomeQuarter, MetronomeDot, MetronomeQuarter]);
+    assert_eq!(texts, ["= 80", "= 90"]);
+}

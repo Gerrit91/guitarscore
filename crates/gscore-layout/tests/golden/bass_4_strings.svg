@@ -1,8 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="210mm" height="69.99mm" viewBox="0 0 140 46.66">
 <rect width="100%" height="100%" fill="#ffffff"/>
 <text x="8" y="11.45" font-family="Noto Sans" font-size="1.5" fill="#404040">Tuning: E standard (E A D G)</text>
-<text x="9.46" y="14.16" font-family="Noto Sans" font-size="1.7" font-weight="bold" fill="#404040">= 120</text>
 <text x="8" y="14.16" font-family="Bravura" font-size="3.2" fill="#404040" data-glyph="metNoteQuarterUp">&#xECA5;</text>
+<text x="9.46" y="14.16" font-family="Noto Sans" font-size="1.7" font-weight="bold" fill="#404040">= 120</text>
 <line x1="8" y1="34.16" x2="55.2" y2="34.16" stroke="#707070" stroke-width="0.13"/>
 <line x1="8" y1="35.66" x2="55.2" y2="35.66" stroke="#707070" stroke-width="0.13"/>
 <line x1="8" y1="37.16" x2="55.2" y2="37.16" stroke="#707070" stroke-width="0.13"/>

@@ -35,6 +35,29 @@ use columns::{as_f64, beat_length, beat_starts, column_items};
 use graces::Grace;
 pub(crate) use rest_run::{RestRun, RunEnd};
 
+/// What a measure's layout depends on besides the measure itself, from the bars around it
+/// and the song.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub(crate) struct BarContext {
+    /// It starts the piece or changes the time signature.
+    pub(crate) show_time_signature: bool,
+    pub(crate) free_time: bool,
+    /// The key here, and before: a change is written at the measure's start.
+    pub(crate) key: i8,
+    pub(crate) previous_key: Option<i8>,
+    /// The clef here, and before.
+    pub(crate) clef: notation::Clef,
+    pub(crate) previous_clef: Option<notation::Clef>,
+    /// The bends tied notes hold into it.
+    pub(crate) held_in: HeldIn,
+    /// How many eighths its beams join, group by group; empty: beat by beat.
+    pub(crate) beam_groups: Vec<u8>,
+}
+
+/// The tempo that starts at a column: in quarters a minute, as written if otherwise, and
+/// whether it is shown.
+type ColumnTempo = (u32, Option<gscore_model::TempoMark>, bool);
+
 /// Space before and after a time signature.
 const TIME_SIG_PAD: (f32, f32) = (0.8, 0.6);
 /// How close a column moved in Guitar Pro's design mode may come to the one before it, in
@@ -205,8 +228,7 @@ struct Column {
     /// The dynamic of the first voice's beat (else another voice's), if it has notes.
     dynamic: Option<Dynamic>,
     /// A tempo change on one of the beats (GP3-5 store tempo changes on beats).
-    /// The tempo that starts there, and whether it is shown.
-    tempo: Option<(u32, bool)>,
+    tempo: Option<ColumnTempo>,
 }
 
 /// The notes of one column and the effects that belong to its beat.
@@ -356,23 +378,23 @@ impl MeasureLayout {
         }
     }
 
-    /// Lays out `measure` in `key`, which `previous` differs from when the key signature
-    /// changes here; `show_time_signature` when it starts the piece or changes the time
-    /// signature. `clef` is the clef in effect here and `previous_clef` the one before, so
-    /// a change is written at the measure's start.
-    #[allow(clippy::too_many_arguments)]
+    /// Lays out `measure`, `scale` times its natural width.
     pub(crate) fn new(
         measure: MeasureView<'_>,
-        show_time_signature: bool,
-        free_time: bool,
-        key: i8,
-        previous_key: Option<i8>,
-        clef: notation::Clef,
-        previous_clef: Option<notation::Clef>,
-        held_in: HeldIn,
+        bar: &BarContext,
         scale: f32,
         ctx: &Context<'_>,
     ) -> Result<Self, LayoutError> {
+        let &BarContext {
+            show_time_signature,
+            free_time,
+            key,
+            previous_key,
+            clef,
+            previous_clef,
+            held_in,
+            ref beam_groups,
+        } = bar;
         // The staff's items and key signature are laid out in this measure's clef.
         let local;
         let ctx = match ctx.notation {
@@ -409,7 +431,7 @@ impl MeasureLayout {
         };
         let starts = beat_starts(measure, signature)?;
         let beat_length = as_f64(beat_length(signature)?);
-        type Pending = (ColumnData, f32, Option<Dynamic>, Option<(u32, bool)>);
+        type Pending = (ColumnData, f32, Option<Dynamic>, Option<ColumnTempo>);
         let mut columns: Vec<Pending> = Vec::with_capacity(starts.onsets.len());
         // Each column's start, beside `columns`.
         let mut onsets: Vec<Duration> = Vec::with_capacity(starts.onsets.len());
@@ -482,16 +504,7 @@ impl MeasureLayout {
                 }
             }
             data.grace_width = graces::width(&data.graces, ctx);
-            // A tiny epsilon keeps exact beat starts (computed in floats) in their beat.
-            data.beat = notation::BeatSpot {
-                index: if beat_length > 0.0 {
-                    (as_f64(*onset) / beat_length + 1e-9).floor() as u64
-                } else {
-                    0
-                },
-                onset: as_f64(*onset),
-                length: beat_length,
-            };
+            data.beat = notation::BeatSpot::at(as_f64(*onset), beat_length, beam_groups);
             data.beats = beats
                 .iter()
                 .map(|&(voice, beat)| (VoiceIndex::new(voice), beat.index()))
@@ -501,7 +514,7 @@ impl MeasureLayout {
             let dynamic = by_voice.iter().find_map(|(_, beat)| beat.dynamic());
             let tempo = beats.iter().find_map(|(_, beat)| {
                 let tempo = beat.tempo_change()?;
-                Some((tempo, !beat.tempo_is_hidden()))
+                Some((tempo, beat.tempo_mark(), !beat.tempo_is_hidden()))
             });
             columns.push((data, ctx.options.spacing.after(length), dynamic, tempo));
             onsets.push(*onset);

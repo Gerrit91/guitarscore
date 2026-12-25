@@ -21,6 +21,8 @@ const FLAG_GAP: f32 = 0.2;
 const TREMOLO_GAP: f32 = 0.25;
 /// Gap between a beam and the stems of grace notes under it.
 const GRACE_BEAM_GAP: f32 = 0.3;
+/// Between a rest and the beam over or under it.
+const REST_BEAM_GAP: f32 = 0.3;
 /// Gap between an accidental and its notehead.
 const ACCIDENTAL_GAP: f32 = 0.25;
 /// Ledger lines start two positions outside the staff.
@@ -573,6 +575,17 @@ pub(crate) fn draw_measure(
                 })
             })
             .fold(beam_y, |a, b| if up { a.min(b) } else { a.max(b) });
+        // Rests between the chords stay clear of the beam over or under them.
+        let beam_y = rests_under(group, placed)
+            .map(|glyph| {
+                let (rest_top, rest_bottom) = rest_ink(glyph, top, ctx);
+                if up {
+                    rest_top - REST_BEAM_GAP - stack
+                } else {
+                    rest_bottom + REST_BEAM_GAP + stack
+                }
+            })
+            .fold(beam_y, |a, b| if up { a.min(b) } else { a.max(b) });
         let beam_y = if up {
             chords
                 .iter()
@@ -1092,4 +1105,29 @@ fn draw_rest(
         draw_dot(dot_x, y_of(top, MIDDLE + 1), ctx, ops);
         dot_x += font.advance(Glyph::AugmentationDot) + DOT_GAP;
     }
+}
+
+/// The rests between the first and the last chord of a beamed `group`.
+fn rests_under<'p>(
+    group: &[usize],
+    placed: &'p [BeamPlan<'_>],
+) -> impl Iterator<Item = Glyph> + 'p {
+    let first = group.first().copied().unwrap_or(0);
+    let last = group.last().copied().unwrap_or(0);
+    placed
+        .iter()
+        .take(last)
+        .skip(first)
+        .filter_map(|p| match p.item {
+            NotationItem::Rest { glyph, .. } => Some(*glyph),
+            NotationItem::Chord(_) => None,
+        })
+}
+
+/// The top and the bottom of a short rest's ink (it is centered on the staff).
+fn rest_ink(glyph: Glyph, top: f32, ctx: &Context<'_>) -> (f32, f32) {
+    let bbox = ctx.fonts.music.bbox(glyph);
+    let half = (bbox.y_max - bbox.y_min) / 2.0;
+    let middle = y_of(top, MIDDLE);
+    (middle - half, middle + half)
 }
