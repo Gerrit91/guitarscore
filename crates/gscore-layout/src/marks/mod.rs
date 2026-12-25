@@ -535,12 +535,53 @@ fn thousandths(position: f32) -> u16 {
     }
 }
 
+/// The marks of a system's tempo row ("Free time", tempos, feels), written from left to
+/// right: each starts where it belongs, or after the one before it.
+#[derive(Debug)]
+pub(crate) struct TempoRow {
+    end: f32,
+    /// Where the page's text ends (infinite on the screen).
+    limit: f32,
+}
+
+impl TempoRow {
+    pub(crate) fn up_to(limit: f32) -> Self {
+        let end = f32::NEG_INFINITY;
+        TempoRow { end, limit }
+    }
+
+    /// Writes a mark at `x` with `draw`, which returns its width; returns its left and
+    /// right edge.
+    fn put(
+        &mut self,
+        x: f32,
+        ops: &mut Vec<DrawOp>,
+        draw: impl Fn(f32, &mut Vec<DrawOp>) -> f32,
+    ) -> (f32, f32) {
+        let start = x.max(self.end + FEEL_GAP);
+        let drawn = ops.len();
+        let width = draw(start, ops);
+        // One that would run off the page ends at its margin.
+        let back = (start + width - self.limit).max(0.0);
+        let start = if back > 0.0 {
+            ops.truncate(drawn);
+            draw(start - back, ops);
+            start - back
+        } else {
+            start
+        };
+        self.end = start + width;
+        (start, self.end)
+    }
+}
+
 /// Draws a measure's marks above its top staff (`top`) and its dynamics.
 pub(crate) fn draw(
     placed: Placed<'_>,
     rows: Rows,
     tops: Tops,
     ctx: &Context<'_>,
+    tempo_row: &mut TempoRow,
     ops: &mut Vec<DrawOp>,
     clickable: &mut Vec<ScoreMark>,
 ) {
@@ -558,13 +599,15 @@ pub(crate) fn draw(
             continue;
         };
         let row = if rows.beat_text_second { row } else { 0 };
+        let (size, width) = ctx.fitted(text, 1.0);
+        let x = x.min(tempo_row.limit - width);
         ops.push(DrawOp::Text {
             text: text.to_owned(),
             at: Point::new(
                 x,
                 rows.baseline(rows.beat_text_row().saturating_add(row), top),
             ),
-            size: 1.0,
+            size,
             font: TextFont::Regular,
             anchor: TextAnchor::Start,
             color: ColorToken::Annotation,
@@ -629,49 +672,58 @@ pub(crate) fn draw(
         );
     }
     let tempo_y = rows.baseline(rows.tempo_row(), top);
-    let mut start = placed.left + 0.3;
+    let start = placed.left + 0.3;
     if marks.free_time_starts {
         // Guitar Pro writes "Free time" above the first measure whose metronome is off.
-        ops.push(DrawOp::Text {
-            text: "Free time".to_owned(),
-            at: Point::new(start, tempo_y),
-            size: 1.0,
-            font: TextFont::Regular,
-            anchor: TextAnchor::Start,
-            color: ColorToken::Annotation,
+        tempo_row.put(start, ops, |x, ops| {
+            ops.push(DrawOp::Text {
+                text: "Free time".to_owned(),
+                at: Point::new(x, tempo_y),
+                size: 1.0,
+                font: TextFont::Regular,
+                anchor: TextAnchor::Start,
+                color: ColorToken::Annotation,
+            });
+            5.2
         });
-        start += 5.2;
     }
-    // The feel mark follows a tempo mark at the measure start.
-    let mut feel_x = start;
-    // The bar's own tempo mark can be clicked (a change inside the bar belongs to a beat).
-    let mut bar_tempo = |width: f32| {
-        clickable.push(ScoreMark::new(
-            ScoreMarkKind::Tempo { measure },
-            start,
-            tempo_y - text::tempo_height(ctx),
-            start + width,
-            tempo_y + 0.3,
-        ));
-    };
-    if let Some(tempo) = &marks.tempo {
-        let width = text::draw_tempo(start, tempo_y, tempo, ctx, ops);
-        bar_tempo(width);
-        feel_x += width + FEEL_GAP;
-    }
-    for &(column, ref tempo) in &marks.column_tempos {
+    let own = marks.tempo.iter().map(|tempo| (0, true, tempo));
+    let beats = marks.column_tempos.iter().map(|(column, tempo)| {
         // A beat's change at the measure start is written where a measure's would be.
-        if column == 0 && marks.tempo.is_none() {
-            let width = text::draw_tempo(start, tempo_y, tempo, ctx, ops);
-            bar_tempo(width);
-            feel_x += width + FEEL_GAP;
+        (*column, *column == 0 && marks.tempo.is_none(), tempo)
+    });
+    let mut feel = marks.feel;
+    for (column, at_start, tempo) in own.chain(beats) {
+        // The feel mark follows a tempo mark at the measure start.
+        if !at_start && let Some(feel) = feel.take() {
+            tempo_row.put(start, ops, |x, ops| {
+                feel::draw_feel(x, tempo_y, feel, ctx, ops)
+            });
+        }
+        let at = if at_start {
+            start
         } else {
-            let x = xs.get(column).copied().unwrap_or(placed.left) - 0.5;
-            text::draw_tempo(x, tempo_y, tempo, ctx, ops);
+            xs.get(column).copied().unwrap_or(placed.left) - 0.5
+        };
+        let (left, right) = tempo_row.put(at, ops, |x, ops| {
+            text::draw_tempo(x, tempo_y, tempo, ctx, ops)
+        });
+        // The bar's own tempo mark can be clicked (a change inside the bar belongs to a
+        // beat).
+        if at_start {
+            clickable.push(ScoreMark::new(
+                ScoreMarkKind::Tempo { measure },
+                left,
+                tempo_y - text::tempo_height(ctx),
+                right,
+                tempo_y + 0.3,
+            ));
         }
     }
-    if let Some(feel) = marks.feel {
-        feel::draw_feel(feel_x, tempo_y, feel, ctx, ops);
+    if let Some(feel) = feel {
+        tempo_row.put(start, ops, |x, ops| {
+            feel::draw_feel(x, tempo_y, feel, ctx, ops)
+        });
     }
     if let Some(title) = &marks.section {
         let (left, frame_top, right, frame_bottom) = text::draw_section(

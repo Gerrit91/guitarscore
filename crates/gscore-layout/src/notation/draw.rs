@@ -401,6 +401,12 @@ pub(crate) fn clef_change_width(clef: Clef, ctx: &Context<'_>) -> f32 {
     CLEF_GAPS.0 + ctx.fonts.music.advance(glyph) + CLEF_GAPS.1
 }
 
+/// How far a clef stands out over the staff's top line.
+pub(crate) fn clef_reach(clef: Clef, ctx: &Context<'_>) -> f32 {
+    let (glyph, position) = clef.glyph();
+    (ctx.fonts.music.bbox(glyph).y_max - y_of(0.0, position)).max(0.0)
+}
+
 /// Draws a clef change at a measure start whose left edge is `x`.
 pub(crate) fn draw_clef_change(x: f32, top: f32, clef: Clef, ops: &mut Vec<DrawOp>) {
     let (glyph, position) = clef.glyph();
@@ -577,8 +583,8 @@ pub(crate) fn draw_measure(
             .fold(beam_y, |a, b| if up { a.min(b) } else { a.max(b) });
         // Rests between the chords stay clear of the beam over or under them.
         let beam_y = rests_under(group, placed)
-            .map(|glyph| {
-                let (rest_top, rest_bottom) = rest_ink(glyph, top, ctx);
+            .map(|(glyph, shift)| {
+                let (rest_top, rest_bottom) = rest_ink(glyph, shift, top, ctx);
                 if up {
                     rest_top - REST_BEAM_GAP - stack
                 } else {
@@ -646,11 +652,30 @@ pub(crate) fn draw_measure(
                 glyph,
                 dots,
                 on_line,
+                shift,
                 ..
-            } => draw_rest(p.x, *glyph, *dots, *on_line, top, ctx, ops),
+            } => {
+                // Its place on the staff moves; the staff's lines do not.
+                let moved = top - *shift as f32 * 0.5;
+                draw_rest(p.x, *glyph, *dots, *on_line, moved, ctx, ops);
+                if *shift != 0 {
+                    draw_rest_line(p.x, *glyph, *shift, top, ctx, ops);
+                    if let Some(slot) = ceilings.get_mut(i) {
+                        *slot = rest_ink(*glyph, *shift, top, ctx).0;
+                    }
+                }
+            }
             NotationItem::Chord(chord) => {
                 let up = stem.is_none_or(|s| s.up);
-                draw_heads(p.x, chord, up, top, ctx, ops);
+                let flagged = !beamed.get(i).copied().unwrap_or(false);
+                let flag = stem
+                    .filter(|stem| stem.up && flagged)
+                    .and_then(|stem| Some((stem, Flag::new(chord.beams(), true)?)))
+                    .map(|(stem, flag)| {
+                        let flag = ctx.fonts.music.bbox(Glyph::Flag(flag));
+                        Point::new(stem.x + flag.x_max, stem.to - flag.y_min)
+                    });
+                draw_heads(p.x, chord, up, flag, top, ctx, ops);
                 let mut highest = marks::draw_articulations(chord, p.x, stem, top, ctx, ops);
                 if let Some(head) = chord.heads.last() {
                     highest = highest.min(y_of(top, head.position) - 0.5);
@@ -920,8 +945,17 @@ fn draw_rhythm_slash(x: f32, y: f32, hollow: bool, ops: &mut Vec<DrawOp>) {
     }
 }
 
-/// Noteheads (seconds side by side), ledger lines, accidentals and dots.
-fn draw_heads(x: f32, chord: &Chord, up: bool, top: f32, ctx: &Context<'_>, ops: &mut Vec<DrawOp>) {
+/// Noteheads (seconds side by side), ledger lines, accidentals and dots, these clear of a
+/// `flag` whose lower right end is given.
+fn draw_heads(
+    x: f32,
+    chord: &Chord,
+    up: bool,
+    flag: Option<Point>,
+    top: f32,
+    ctx: &Context<'_>,
+    ops: &mut Vec<DrawOp>,
+) {
     if chord.slash {
         draw_rhythm_slash(x, y_of(top, MIDDLE), chord.value <= 2, ops);
         return;
@@ -946,7 +980,7 @@ fn draw_heads(x: f32, chord: &Chord, up: bool, top: f32, ctx: &Context<'_>, ops:
     } else {
         0.0
     };
-    let chord_left = x - head_width / 2.0 - second_left - chord_paren;
+    let chord_left = x - head_width / 2.0 - second_left - chord_paren - chord.tremolo_room(up);
     let (accidental_offsets, _) = chord.accidental_columns(font);
     // The fingering signs placed so far: left, right, top, bottom.
     let mut fingers: Vec<(f32, f32, f32, f32)> = Vec::new();
@@ -954,7 +988,7 @@ fn draw_heads(x: f32, chord: &Chord, up: bool, top: f32, ctx: &Context<'_>, ops:
         let glyph = chord.head_glyph(head);
         let width = font.advance(glyph);
         let shift = if shifted.get(index).copied().unwrap_or(false) {
-            let by = chord.second_shift(width, font);
+            let by = chord.second_shift(head_width, font);
             if up { by } else { -by }
         } else {
             0.0
@@ -1043,6 +1077,13 @@ fn draw_heads(x: f32, chord: &Chord, up: bool, top: f32, ctx: &Context<'_>, ops:
     if chord.dots > 0 {
         let (_, second_right) = chord.second_reach(chord.second_shift(head_width, font), up);
         let start = x + head_width / 2.0 + second_right + chord_paren + DOT_GAP;
+        let half = font.bbox(Glyph::AugmentationDot).y_max;
+        let start = flag
+            .filter(|flag| {
+                let mut dots = chord.dot_positions().into_iter();
+                dots.any(|position| y_of(top, position) - half < flag.y)
+            })
+            .map_or(start, |flag| start.max(flag.x + 0.1));
         for position in chord.dot_positions() {
             let mut dot_x = start;
             for _ in 0..chord.dots {
@@ -1107,11 +1148,40 @@ fn draw_rest(
     }
 }
 
-/// The rests between the first and the last chord of a beamed `group`.
+/// The line a whole or half rest hangs from or stands on, when `shift` takes it off the staff.
+fn draw_rest_line(
+    x: f32,
+    glyph: Glyph,
+    shift: i32,
+    top: f32,
+    ctx: &Context<'_>,
+    ops: &mut Vec<DrawOp>,
+) {
+    let position = match glyph {
+        Glyph::RestWhole => (MIDDLE + 2).saturating_add(shift),
+        Glyph::RestHalf => MIDDLE.saturating_add(shift),
+        _ => return,
+    };
+    if (0..=8).contains(&position) {
+        return;
+    }
+    let engraving = ctx.fonts.music.engraving();
+    let half = ctx.fonts.music.advance(glyph) / 2.0 + engraving.leger_line_extension;
+    let y = y_of(top, position);
+    ops.push(DrawOp::Line {
+        from: Point::new(x - half, y),
+        to: Point::new(x + half, y),
+        thickness: engraving.leger_line_thickness,
+        color: ColorToken::Staff,
+    });
+}
+
+/// The rests between the first and the last chord of a beamed `group`, and how far each is
+/// moved.
 fn rests_under<'p>(
     group: &[usize],
     placed: &'p [BeamPlan<'_>],
-) -> impl Iterator<Item = Glyph> + 'p {
+) -> impl Iterator<Item = (Glyph, i32)> + 'p {
     let first = group.first().copied().unwrap_or(0);
     let last = group.last().copied().unwrap_or(0);
     placed
@@ -1119,15 +1189,17 @@ fn rests_under<'p>(
         .take(last)
         .skip(first)
         .filter_map(|p| match p.item {
-            NotationItem::Rest { glyph, .. } => Some(*glyph),
+            NotationItem::Rest { glyph, shift, .. } => Some((*glyph, *shift)),
             NotationItem::Chord(_) => None,
         })
 }
 
-/// The top and the bottom of a short rest's ink (it is centered on the staff).
-fn rest_ink(glyph: Glyph, top: f32, ctx: &Context<'_>) -> (f32, f32) {
+/// The top and the bottom of a rest's ink, `shift` staff positions above its usual place.
+fn rest_ink(glyph: Glyph, shift: i32, top: f32, ctx: &Context<'_>) -> (f32, f32) {
     let bbox = ctx.fonts.music.bbox(glyph);
     let half = (bbox.y_max - bbox.y_min) / 2.0;
-    let middle = y_of(top, MIDDLE);
+    let (low, high) = super::rest_span(glyph);
+    let center = low.saturating_add(high) as f32 / 2.0 + shift as f32;
+    let middle = top + 4.0 - center * 0.5;
     (middle - half, middle + half)
 }

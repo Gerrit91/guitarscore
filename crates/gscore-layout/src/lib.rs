@@ -233,10 +233,25 @@ pub(crate) struct Context<'a> {
 }
 
 impl Context<'_> {
+    /// [`fitted`] with this layout's options and fonts.
+    pub(crate) fn fitted(&self, text: &str, size: f32) -> (f32, f32) {
+        fitted(text, size, self.options, self.fonts)
+    }
+
     /// Whether the tab carries the rhythm (stems, beams, flags) under it: when no
     /// notation or slash staff shows it, as Guitar Pro does.
     pub(crate) fn tab_rhythm(&self) -> bool {
         self.notation.is_none() && !self.slash
+    }
+}
+
+/// The font size, at most `size`, and the width of `text` between the page's margins.
+pub(crate) fn fitted(text: &str, size: f32, options: &LayoutOptions, fonts: &Fonts) -> (f32, f32) {
+    let (width, line) = (fonts.text.width(text, size), options.line_width());
+    if width > line && line > 0.0 {
+        (size * line / width, line)
+    } else {
+        (size, width)
     }
 }
 

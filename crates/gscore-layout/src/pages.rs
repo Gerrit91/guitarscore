@@ -221,15 +221,23 @@ impl PageDecor {
 
     /// Page numbers at the bottom ("Page 2/5"), the copyright at the bottom of the first
     /// page, the running header atop the others.
-    pub(crate) fn draw(&self, pages: &[Rect], options: &LayoutOptions, ops: &mut Vec<DrawOp>) {
+    pub(crate) fn draw(
+        &self,
+        pages: &[Rect],
+        options: &LayoutOptions,
+        fonts: &crate::Fonts,
+        ops: &mut Vec<DrawOp>,
+    ) {
         let count = pages.len();
         let right = options.page_width - options.margin_right;
         let mut write = |line: &EdgeLine, index: usize, y: f32| {
             let number = index.saturating_add(1);
+            let text = PageLine::fill_page_number(&line.text, number, count);
+            let (size, _) = crate::fitted(&text, options.measure_number_size, options, fonts);
             ops.push(DrawOp::Text {
-                text: PageLine::fill_page_number(&line.text, number, count),
+                text,
                 at: Point::new(line_x(line.anchor, options.margin_left, right), y),
-                size: options.measure_number_size,
+                size,
                 font: TextFont::Regular,
                 anchor: line.anchor,
                 color: ColorToken::Annotation,

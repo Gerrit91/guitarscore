@@ -10,8 +10,8 @@ use std::sync::Arc;
 
 use gscore_model::Duration;
 
-use super::MeasureLayout;
 use super::columns::as_f64;
+use super::{Column, MeasureLayout};
 use crate::options::Spacing;
 
 /// The layouts of one measure in several tracks, with their columns on a common time grid:
@@ -33,6 +33,8 @@ pub(crate) fn align(measures: &[Arc<MeasureLayout>], spacing: &Spacing) -> Vec<A
     let widest =
         |f: &dyn Fn(&MeasureLayout) -> f32| measures.iter().map(|m| f(m)).fold(0.0_f32, f32::max);
     let keys = widest(&key_width);
+    // A clef may change in one track only.
+    let clefs = widest(&|m| m.clef_width);
     let times = widest(&time_width);
     let lead = widest(&MeasureLayout::lead);
 
@@ -82,7 +84,7 @@ pub(crate) fn align(measures: &[Arc<MeasureLayout>], spacing: &Spacing) -> Vec<A
         }
     }
     // Every column's span on the grid: its gap index and the next column's (or the end).
-    let spans: Vec<Vec<(usize, usize, f32)>> = measures
+    let spans: Vec<Vec<(usize, usize)>> = measures
         .iter()
         .map(|measure| {
             let columns = &measure.columns;
@@ -95,47 +97,43 @@ pub(crate) fn align(measures: &[Arc<MeasureLayout>], spacing: &Spacing) -> Vec<A
                         .get(index.saturating_add(1))
                         .and_then(|next| at(next.onset))
                         .unwrap_or(grid.len());
-                    Some((from, to.max(from.saturating_add(1)), column.space))
+                    Some((from, to.max(from.saturating_add(1))))
                 })
                 .collect()
         })
         .collect();
-    // Neighbouring columns of one track keep their natural distance...
-    for &(from, to, space) in spans.iter().flatten() {
-        if to == from.saturating_add(1)
-            && let Some(gap) = gaps.get_mut(from)
-        {
-            *gap = gap.max(space);
-        }
+    let needs = |need: fn(&Column) -> f32| -> Vec<Vec<f32>> {
+        let columns = measures.iter().map(|measure| measure.columns.iter());
+        columns.map(|columns| columns.map(need).collect()).collect()
+    };
+    widen(&mut gaps, &spans, &needs(|column| column.space));
+    // What the notes need, for a line too short for the measure.
+    let mut floors = vec![0.0; gaps.len()];
+    widen(&mut floors, &spans, &needs(|column| column.floor));
+    for (floor, gap) in floors.iter_mut().zip(&gaps) {
+        *floor = floor.min(*gap);
     }
-    // ...and so does a column with other tracks' beats in between: the missing room goes
-    // into the last gap it spans.
-    for &(from, to, space) in spans.iter().flatten() {
-        let sum: f32 = gaps.get(from..to).map_or(0.0, |gaps| gaps.iter().sum());
-        if sum < space
-            && let Some(last) = gaps.get_mut(to.saturating_sub(1))
-        {
-            *last += space - sum;
-        }
-    }
+    let sum = |gaps: &[f32], from: usize, to: usize| -> f32 {
+        gaps.get(from..to).map_or(0.0, |gaps| gaps.iter().sum())
+    };
 
     measures
         .iter()
         .zip(&spans)
         .map(|(measure, spans)| {
             let mut aligned = MeasureLayout::clone(measure);
-            aligned.signature_pad = keys - key_width(measure);
+            aligned.signature_pad = (clefs + keys) - (measure.clef_width + key_width(measure));
             aligned.lead = lead + (times - time_width(measure));
             // The widest lead already keeps a measure number free.
             aligned.number_room = None;
             // Each column moves by the offsets of every start time since the column before
             // it; what comes after the last column moves the barline.
             let mut taken = 0;
-            for (column, &(from, to, _)) in aligned.columns.iter_mut().zip(spans) {
-                column.space = gaps.get(from..to).map_or(0.0, |gaps| gaps.iter().sum());
-                // Lined up across tracks, a column is not squeezed: the tracks' columns
-                // would part.
-                column.floor = column.space;
+            for (column, &(from, to)) in aligned.columns.iter_mut().zip(spans) {
+                // Both are sums over the common grid, so a squeezed line keeps the tracks'
+                // columns one above the other.
+                column.space = sum(&gaps, from, to);
+                column.floor = sum(&floors, from, to);
                 let upto = from.saturating_add(1).max(taken);
                 column.spacing = shifts.get(taken..upto).map_or(0.0, |s| s.iter().sum());
                 taken = upto;
@@ -144,4 +142,31 @@ pub(crate) fn align(measures: &[Arc<MeasureLayout>], spacing: &Spacing) -> Vec<A
             Arc::new(aligned)
         })
         .collect()
+}
+
+/// Widens the `gaps` of the time grid to what the columns of every track need, each from
+/// its span's first gap to its last.
+fn widen(gaps: &mut [f32], spans: &[Vec<(usize, usize)>], needs: &[Vec<f32>]) {
+    let columns = || {
+        let tracks = spans.iter().zip(needs);
+        tracks.flat_map(|(spans, needs)| spans.iter().zip(needs))
+    };
+    // Neighbouring columns of one track keep their distance...
+    for (&(from, to), &need) in columns() {
+        if to == from.saturating_add(1)
+            && let Some(gap) = gaps.get_mut(from)
+        {
+            *gap = gap.max(need);
+        }
+    }
+    // ...and so does a column with other tracks' beats in between: the missing room goes
+    // into the last gap it spans.
+    for (&(from, to), &need) in columns() {
+        let sum: f32 = gaps.get(from..to).map_or(0.0, |gaps| gaps.iter().sum());
+        if sum < need
+            && let Some(last) = gaps.get_mut(to.saturating_sub(1))
+        {
+            *last += need - sum;
+        }
+    }
 }

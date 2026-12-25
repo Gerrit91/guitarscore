@@ -19,6 +19,9 @@ pub(crate) struct MeasureWidth {
     pub(crate) stretchable: f32,
     /// The least the stretchable width can be squeezed to (what its notes need).
     pub(crate) floor: f32,
+    /// The least it takes alone on a page's line that is too short for it. The same as the
+    /// floor, but for several tracks, whose lines are not squeezed to take one more measure.
+    pub(crate) tightest: f32,
 }
 
 impl MeasureWidth {
@@ -29,6 +32,23 @@ impl MeasureWidth {
     /// The room beyond the floor, which a squeezed line shrinks.
     fn squeezable(&self) -> f32 {
         (self.stretchable - self.floor.clamp(0.0, self.stretchable.max(0.0))).max(0.0)
+    }
+
+    /// The factor that keeps it within `room`: when even its floor is too wide, below 0,
+    /// which closes up the notes beyond what they need (crowded is better than cut off).
+    fn whole_on(&self, room: f32) -> f32 {
+        let excess = self.natural() - room;
+        let beyond = self.stretchable - self.tightest;
+        let factor = if excess <= beyond {
+            1.0 - excess / beyond
+        } else {
+            -(excess - beyond) / self.tightest
+        };
+        if factor.is_finite() {
+            factor.clamp(-1.0, 1.0)
+        } else {
+            1.0
+        }
     }
 
     /// The width squeezed as far as a line may.
@@ -43,7 +63,8 @@ pub(crate) struct SystemPlan {
     /// The measures on this line (indices into the measure list).
     pub(crate) measures: Range<usize>,
     /// Factor for the stretchable widths: above 1 a justified line, below 1 a squeezed one
-    /// (only the room beyond each column's floor shrinks, by this factor).
+    /// (only the room beyond each column's floor shrinks, by this factor; below 0 the
+    /// floors do, see [`MeasureWidth::whole_on`]).
     pub(crate) stretch: f32,
 }
 
@@ -60,6 +81,8 @@ pub(crate) struct Breaks<'a> {
     pub(crate) max_measures: Option<usize>,
     /// Put every measure on one line, however wide it gets.
     pub(crate) single_line: bool,
+    /// On pages, where nothing may run past the margin.
+    pub(crate) whole: bool,
 }
 
 /// Breaks measures into systems of at most `line_width`, each starting with the prefix of
@@ -119,7 +142,11 @@ pub(crate) fn break_systems(
             let natural = fixed + stretchable;
             let is_last = number.saturating_add(1) == count;
             let stretch = if natural > line_width {
-                squeeze(natural - line_width, squeezable)
+                // A measure too wide for a page would be cut off: its notes close up.
+                match line {
+                    [alone] if breaks.whole => alone.whole_on(line_width - prefix),
+                    _ => squeeze(natural - line_width, squeezable, MIN_SQUEEZE),
+                }
             } else if is_last && natural < line_width * LAST_SYSTEM_STRETCH_FROM {
                 1.0
             } else {
@@ -142,12 +169,12 @@ fn justify(room: f32, stretchable: f32) -> f32 {
 }
 
 /// The factor that takes `excess` off a line whose columns have `squeezable` room beyond
-/// their floors; never below [`MIN_SQUEEZE`] (a measure wider than the line stays
+/// their floors; never below `least` (a measure wider than the line stays
 /// overfull) and 1 for nonsense input.
-fn squeeze(excess: f32, squeezable: f32) -> f32 {
+fn squeeze(excess: f32, squeezable: f32, least: f32) -> f32 {
     let factor = 1.0 - excess / squeezable;
     if factor.is_finite() {
-        factor.clamp(MIN_SQUEEZE, 1.0)
+        factor.clamp(least, 1.0)
     } else {
         1.0
     }
@@ -166,6 +193,7 @@ mod tests {
             fixed,
             stretchable,
             floor: stretchable,
+            tightest: stretchable,
         }
     }
 
@@ -177,6 +205,7 @@ mod tests {
             fixed: 1.0,
             stretchable: 12.0,
             floor: 6.0,
+            tightest: 6.0,
         };
         let plans = break_systems(&[roomy; 4], 36.0, &[0.0; 4], Breaks::default());
         assert_eq!(ranges(&plans), vec![0..3, 3..4]);
@@ -184,9 +213,31 @@ mod tests {
         // Never below the floors' share: a fourth one would need more.
         let tight = break_systems(&[roomy; 4], 30.0, &[0.0; 4], Breaks::default());
         assert_eq!(ranges(&tight)[0], 0..2);
-        assert_eq!(squeeze(100.0, 1.0), MIN_SQUEEZE);
-        assert_eq!(squeeze(1.0, 0.0), 1.0);
-        assert_eq!(squeeze(f32::NAN, 1.0), 1.0);
+        assert_eq!(squeeze(100.0, 1.0, MIN_SQUEEZE), MIN_SQUEEZE);
+        assert_eq!(squeeze(1.0, 0.0, MIN_SQUEEZE), 1.0);
+        assert_eq!(squeeze(f32::NAN, 1.0, MIN_SQUEEZE), 1.0);
+    }
+
+    #[test]
+    fn a_measure_too_wide_for_a_page_closes_up() {
+        let wide = MeasureWidth {
+            fixed: 1.0,
+            stretchable: 40.0,
+            floor: 40.0,
+            tightest: 10.0,
+        };
+        let on = |whole, line| {
+            let breaks = Breaks {
+                whole,
+                ..Breaks::default()
+            };
+            break_systems(&[wide], line, &[0.0], breaks)[0].stretch
+        };
+        // 20 too wide, of 30 of room.
+        assert!((on(true, 21.0) - 1.0 / 3.0).abs() < 1e-5);
+        // Even the floor of 10 has only 5.
+        assert!((on(true, 6.0) + 0.5).abs() < 1e-5);
+        assert_eq!(on(false, 21.0), 1.0);
     }
 
     #[test]
@@ -239,6 +290,7 @@ mod tests {
             glued: &glued,
             max_measures: Some(3),
             single_line: false,
+            whole: false,
         };
         assert_eq!(
             ranges(&break_systems(&widths, 32.0, &PREFIX, breaks)),

@@ -128,7 +128,9 @@ impl Lines<'_> {
         let left = ctx.options.margin_left;
         let right = ctx.options.page_width - ctx.options.margin_right;
         let x = line_x(style.anchor, left, right);
-        let width = ctx.fonts.text.width(&text, style.size);
+        // A text wider than the page is written smaller.
+        let (size, width) = ctx.fitted(&text, style.size);
+        let style = &Style { size, ..*style };
         self.push_field(field, &text, width, x, style);
         if kind == PageLineKind::Title {
             self.y += TITLE_GAP;
@@ -257,10 +259,14 @@ fn track_blocks(
             }
             None => false,
         };
-        let width = block
-            .iter()
-            .map(|line| ctx.fonts.text.width(line, INFO.size))
-            .fold(0.0_f32, f32::max);
+        let block: Vec<(String, f32, f32)> = block
+            .into_iter()
+            .map(|line| {
+                let (size, width) = ctx.fitted(&line, INFO.size);
+                (line, size, width)
+            })
+            .collect();
+        let width = block.iter().map(|line| line.2).fold(0.0_f32, f32::max);
         blocks.push((block, width, tuned.then(|| track.index())));
     }
     let line_height = INFO.size * LINE_HEIGHT;
@@ -274,11 +280,11 @@ fn track_blocks(
             x = left;
             tallest = 0;
         }
-        for (row, text) in block.iter().enumerate() {
+        for (row, (text, size, _)) in block.iter().enumerate() {
             lines.ops.push(DrawOp::Text {
                 text: text.clone(),
                 at: Point::new(x, top + (row as f32 + 1.0) * line_height),
-                size: INFO.size,
+                size: *size,
                 font: INFO.font,
                 anchor: INFO.anchor,
                 color: INFO.color,

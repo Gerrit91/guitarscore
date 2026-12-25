@@ -152,6 +152,13 @@ pub(super) fn draw_part(
         .unwrap_or_default();
     let mut x = system.x;
     let mut content = Vec::new();
+    // On pages nothing runs past the right margin.
+    let options = ctx.options;
+    let mut tempo_row = marks::TempoRow::up_to(if options.page_height.is_some() {
+        options.margin_left + options.line_width()
+    } else {
+        f32::INFINITY
+    });
     let default_marks = MeasureMarks::default();
     // The multi-bar rest being drawn: where its content starts, how wide each of its bars'
     // slices is, and its place. Each bar of the run gets its own slice, in order, so the
@@ -160,9 +167,16 @@ pub(super) fn draw_part(
     for (offset, measure) in line.iter().enumerate() {
         let measure_marks = line_marks.get(offset).unwrap_or(&default_marks);
         let (before, after) = measure_marks.extra_width(ctx);
+        // Whether a repeat sign stands at the bar's start.
+        let repeats = measure_marks.repeat.start
+            || offset
+                .checked_sub(1)
+                .and_then(|before| line_marks.get(before))
+                .is_some_and(|before| before.repeat.end_repeats.is_some());
         let left = x;
         let content_x = x + before;
         let mut place = measure.place(content_x, system.stretch, place_index);
+        let first_column = place.content;
         place.left = left;
         match measure.rest_run() {
             RestRun::Leads { bars, .. } => {
@@ -260,6 +274,7 @@ pub(super) fn draw_part(
             rows,
             tops,
             ctx,
+            &mut tempo_row,
             &mut content,
             &mut drawn.marks,
         );
@@ -296,6 +311,13 @@ pub(super) fn draw_part(
             // on the barline between its two bars.
             let simile = match measure.simile() {
                 Some(SimileMark::Simple) => Some((Glyph::Repeat1Bar, (left + x) / 2.0)),
+                // In the middle of the second when a line, or a clef or signature, starts
+                // there.
+                Some(SimileMark::SecondOfDouble)
+                    if offset == 0 || measure.starts_with_signs() || repeats =>
+                {
+                    Some((Glyph::Repeat2Bars, (first_column + x) / 2.0))
+                }
                 Some(SimileMark::SecondOfDouble) => Some((Glyph::Repeat2Bars, left)),
                 Some(SimileMark::FirstOfDouble) | None => None,
             };

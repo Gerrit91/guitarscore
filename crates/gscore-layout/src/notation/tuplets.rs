@@ -185,7 +185,9 @@ fn draw_bracket(
                     let y = y_of(top, head.position);
                     Some(if up { y - 0.5 } else { y + 0.5 })
                 }
-                NotationItem::Rest { .. } => Some(top + 2.0 + if up { -1.5 } else { 1.5 }),
+                NotationItem::Rest { shift, .. } => {
+                    Some(top + 2.0 - *shift as f32 * 0.5 + if up { -1.5 } else { 1.5 })
+                }
             };
             match (stem, head) {
                 (Some(stem), Some(head)) => Some(if up { stem.min(head) } else { stem.max(head) }),

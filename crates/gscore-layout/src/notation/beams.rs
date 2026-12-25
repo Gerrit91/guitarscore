@@ -346,6 +346,7 @@ mod tests {
             dots: 0,
             tuplet: None,
             on_line: false,
+            shift: 0,
         }
     }
 

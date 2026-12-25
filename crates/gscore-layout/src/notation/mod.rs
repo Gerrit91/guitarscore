@@ -31,7 +31,7 @@ use gscore_model::{
 
 pub(crate) use beams::BeatSpot;
 pub(crate) use draw::{
-    BeamPlan, KEY_GAPS, KeySigLayout, SLASH_HALF, SLASH_PREFIX, clef_change_width,
+    BeamPlan, KEY_GAPS, KeySigLayout, SLASH_HALF, SLASH_PREFIX, clef_change_width, clef_reach,
     draw_clef_change, draw_measure, draw_round_slur, draw_staff_start, draw_tab_staff_start,
     draw_tie_curve, key_start_width, ledger_positions, prefix_width, string_number_spots,
     tab_prefix_width, y_of,
@@ -135,6 +135,9 @@ pub(crate) enum NotationItem {
         /// On the slash staff's one line: a whole rest hangs from it and a half rest sits
         /// on it (on five lines they take the lines around the middle).
         on_line: bool,
+        /// How far it stands above its usual place, in staff positions, out of the way of
+        /// another voice (below it when negative).
+        shift: i32,
     },
 }
 
@@ -350,9 +353,6 @@ impl Chord {
         shifted
     }
 
-    /// How far a head moved beside the stem reaches past the column's heads on the left
-    /// (a second with a down-stem) and on the right (with an up-stem); `up` is the stem's
-    /// direction as drawn.
     /// How far a head moves beside the stem in a second (see [`Chord::shifted`]): a head's
     /// width, and the room of two parentheses when the chord has heads in parentheses, so
     /// the moved head's never meet its neighbour's.
@@ -364,6 +364,20 @@ impl Chord {
         }
     }
 
+    /// How much farther left than usual the accidentals stand: a tremolo's strokes across a
+    /// down-stem reach out left of the heads.
+    pub(crate) fn tremolo_room(&self, up: bool) -> f32 {
+        let signs = self.heads.iter().any(|head| head.accidental.is_some());
+        if self.marks.tremolo.is_some() && !up && signs {
+            0.45
+        } else {
+            0.0
+        }
+    }
+
+    /// How far a head moved beside the stem reaches past the column's heads on the left
+    /// (a second with a down-stem) and on the right (with an up-stem); `up` is the stem's
+    /// direction as drawn.
     pub(crate) fn second_reach(&self, head_width: f32, up: bool) -> (f32, f32) {
         if !self.shifted(up).contains(&true) {
             (0.0, 0.0)
@@ -520,7 +534,67 @@ pub(crate) fn column_items(
             *slot = item;
         }
     }
+    clear_rests(&mut items);
     Ok(items)
+}
+
+/// The staff positions a rest's sign covers at its usual place, lowest and highest.
+pub(crate) fn rest_span(glyph: Glyph) -> (i32, i32) {
+    let half = match glyph {
+        Glyph::RestWhole => return (MIDDLE + 1, MIDDLE + 2),
+        Glyph::RestHalf => return (MIDDLE, MIDDLE + 1),
+        Glyph::Rest8th => 2,
+        Glyph::RestQuarter | Glyph::Rest16th => 3,
+        Glyph::Rest32nd => 4,
+        _ => 5,
+    };
+    (MIDDLE.saturating_sub(half), MIDDLE.saturating_add(half))
+}
+
+/// Moves the rests of a column out of the way of the other voices' notes and rests: the
+/// first voice's up, another's down. The same rest in two voices stays one sign.
+fn clear_rests(items: &mut [Option<NotationItem>]) {
+    const STEM: i32 = 7;
+    let mut taken: Vec<(i32, i32)> = items
+        .iter()
+        .flatten()
+        .filter_map(|item| match item {
+            NotationItem::Chord(chord) => {
+                let (low, high) = (chord.heads.first()?.position, chord.heads.last()?.position);
+                let (down, up) = match (chord.value >= 2, chord.stem_up()) {
+                    (false, _) => (1, 1),
+                    (true, true) => (1, STEM),
+                    (true, false) => (STEM, 1),
+                };
+                Some((low.saturating_sub(down), high.saturating_add(up)))
+            }
+            NotationItem::Rest { .. } => None,
+        })
+        .collect();
+    let mut signs: Vec<(Glyph, u8)> = Vec::new();
+    for (voice, item) in items.iter_mut().enumerate() {
+        let Some(NotationItem::Rest {
+            glyph, dots, shift, ..
+        }) = item
+        else {
+            continue;
+        };
+        if signs.contains(&(*glyph, *dots)) {
+            continue;
+        }
+        signs.push((*glyph, *dots));
+        let (low, high) = rest_span(*glyph);
+        // By whole spaces, so that it keeps its place between the lines.
+        let step = if voice == 0 { 2 } else { -2 };
+        let covers = |shift: i32| {
+            let (low, high) = (low.saturating_add(shift), high.saturating_add(shift));
+            taken.iter().any(|&(from, to)| low <= to && from <= high)
+        };
+        while covers(*shift) && shift.abs() < 40 {
+            *shift = shift.saturating_add(step);
+        }
+        taken.push((low.saturating_add(*shift), high.saturating_add(*shift)));
+    }
 }
 
 /// The slash-notation items of one column: one rhythm slash per voice on the middle line,
@@ -548,6 +622,7 @@ pub(crate) fn slash_column_items(
                 dots: value.dots(),
                 tuplet,
                 on_line: true,
+                shift: 0,
             }),
             BeatKind::Empty => None,
             BeatKind::Normal => Some(NotationItem::Chord(Chord {
@@ -572,6 +647,16 @@ pub(crate) fn slash_column_items(
         };
         if let Some(slot) = items.get_mut(voice) {
             *slot = item;
+        }
+    }
+    // On the one line, another voice's rest would stand on the first one's sign.
+    for voice in 1..items.len() {
+        let (before, rest) = items.split_at_mut(voice);
+        if let Some(item) = rest.first_mut()
+            && matches!(item, Some(NotationItem::Rest { .. }))
+            && before.iter().any(Option::is_some)
+        {
+            *item = None;
         }
     }
     Ok(items)
@@ -600,6 +685,7 @@ fn beat_item(
             dots: value.dots(),
             tuplet,
             on_line: false,
+            shift: 0,
         })),
         BeatKind::Empty => Ok(None),
         BeatKind::Normal => {
@@ -931,14 +1017,16 @@ pub(crate) fn extent(item: &NotationItem, beamed: bool, ctx: &Context<'_>) -> (f
                 .map(|h| font.advance(chord.head_glyph(h)))
                 .fold(0.0, f32::max);
             let half = head_width / 2.0;
+            let up = chord.value < 2 || chord.stem_up();
             let (_, accidental) = chord.accidental_columns(font);
+            let accidental = accidental + chord.tremolo_room(up);
             let (second_left, second) = // A whole note has no stem: its second's head goes right, as drawn.
             chord.second_reach(
                 chord.second_shift(head_width, font),
-                chord.value < 2 || chord.stem_up(),
+                up,
             );
             let dots = f32::from(chord.dots) * (font.advance(Glyph::AugmentationDot) + DOT_GAP);
-            // A flag sticks out to the right of an up-stem.
+            // A flag sticks out to the right of an up-stem, its dots right of it.
             let flag = if chord.beams() > 0 && !beamed {
                 1.0
             } else {
@@ -999,7 +1087,7 @@ pub(crate) fn extent(item: &NotationItem, beamed: bool, ctx: &Context<'_>) -> (f
                     + paren
                     + accidental
                     + (slide_in.max(brush).max(arpeggio) + fingers).max(bend_left),
-                half + second + paren + (dots.max(flag) + slide_out).max(bend_right),
+                half + second + paren + (dots + flag + slide_out).max(bend_right),
             )
         }
     }

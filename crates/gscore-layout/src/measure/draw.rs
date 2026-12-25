@@ -794,6 +794,9 @@ impl MeasureLayout {
                 octave_top,
                 octave_height,
                 octave,
+                tops.notation
+                    .and_then(|_| self.octave_reach(index))
+                    .map(|(_, reach)| reach),
                 ctx,
                 ops,
             );
@@ -1168,13 +1171,11 @@ impl MeasureLayout {
     }
 
     /// How far above the top line the measure number's baseline must stand to clear the
-    /// key signature's accidentals, when they stand out over the staff.
+    /// key signature's accidentals or a clef change, when they stand out over the staff.
     fn key_number_rise(&self) -> Option<f32> {
         const GAP: f32 = 0.3;
-        self.key_signature
-            .as_ref()
-            .map(|key| key.reach + GAP)
-            .filter(|rise| *rise > MEASURE_NUMBER_RISE)
+        let key = self.key_signature.as_ref().map_or(0.0, |key| key.reach);
+        Some(key.max(self.clef_reach) + GAP).filter(|rise| *rise > MEASURE_NUMBER_RISE)
     }
 
     /// The baseline of the measure number: just above the top staff, above a key
@@ -1182,8 +1183,6 @@ impl MeasureLayout {
     /// column (its grace notes too) where they stand over the staff, so the number never
     /// runs into a sharp or a high note at the bar's start.
     fn measure_number_baseline(&self, tops: Tops) -> f32 {
-        const GAP: f32 = 0.3;
-        const HEAD: f32 = 0.5;
         // The key signature stands on the notation staff, or on a tab shown alone; a
         // slash staff above it keeps the number clear of it.
         let key_on_top = tops.slash.is_none();
@@ -1191,15 +1190,23 @@ impl MeasureLayout {
             .key_number_rise()
             .filter(|_| key_on_top)
             .map_or(MEASURE_NUMBER_RISE, |rise| rise.max(MEASURE_NUMBER_RISE));
-        let normal = tops.top_line() - rise;
-        let (Some(notation_top), None) = (tops.notation, tops.slash) else {
-            return normal;
-        };
-        let Some(first) = self.columns.first() else {
-            return normal;
-        };
+        if tops.notation.is_some() && tops.slash.is_none() {
+            tops.top_line() - rise.max(self.number_over_notes())
+        } else {
+            tops.top_line() - rise
+        }
+    }
+
+    /// How far above the notation staff the measure number's baseline must stand to clear
+    /// the first column's heads and grace notes.
+    fn number_over_notes(&self) -> f32 {
+        const GAP: f32 = 0.3;
+        const HEAD: f32 = 0.5;
         // A tie coming in from the bar before arcs over its head.
         const TIE: f32 = 0.9;
+        let Some(first) = self.columns.first() else {
+            return 0.0;
+        };
         let heads = first
             .notation
             .iter()
@@ -1216,9 +1223,33 @@ impl MeasureLayout {
             .map(|position| (position, 0.0));
         heads
             .chain(graces)
-            .fold(normal, |baseline, (position, extra)| {
-                baseline.min(notation::y_of(notation_top, position) - HEAD - extra - GAP)
-            })
+            .map(|(position, extra)| position as f32 / 2.0 - 4.0 + HEAD + extra + GAP)
+            .fold(0.0, f32::max)
+    }
+
+    /// The room of a hammer-on's or pull-off's letter over the beams (0 without one).
+    pub(crate) fn letter_over_beams(&self) -> f32 {
+        let items = self.columns.iter().flat_map(|column| &column.notation);
+        let hammered = items.flatten().any(|item| {
+            matches!(item, NotationItem::Chord(chord)
+                if chord.stem_up() && chord.value >= 8 && chord.heads.iter().any(|h| h.hammer))
+        });
+        if hammered {
+            notation::HAMMER_LETTER_REACH
+        } else {
+            0.0
+        }
+    }
+
+    /// How far the measure number over the notation staff reaches, where the first notes
+    /// lift it from its usual place (0 where they do not).
+    pub(crate) fn lifted_number_reach(&self) -> f32 {
+        let rise = self.number_over_notes();
+        if rise > MEASURE_NUMBER_RISE {
+            rise + self.number_height
+        } else {
+            0.0
+        }
     }
 
     /// Draws every voice of the notation staff at `notation_top` with the columns at `xs`
@@ -1421,14 +1452,19 @@ impl MeasureLayout {
             .key_number_rise()
             .map_or(0.0, |rise| rise + self.number_height);
         let mut below = 0.0_f32;
-        let chords = self
-            .columns
-            .iter()
-            .flat_map(|column| column.notation.iter().flatten())
-            .filter_map(|item| match item {
-                NotationItem::Chord(chord) => Some(chord),
-                NotationItem::Rest { .. } => None,
-            });
+        let items = || {
+            let columns = self.columns.iter();
+            columns.flat_map(|column| column.notation.iter().flatten())
+        };
+        // A rest out of another voice's way.
+        for (low, high) in items().filter_map(moved_rest) {
+            above = above.max(high.saturating_sub(TOP_LINE) as f32 / 2.0);
+            below = below.max(-(low as f32) / 2.0);
+        }
+        let chords = items().filter_map(|item| match item {
+            NotationItem::Chord(chord) => Some(chord),
+            NotationItem::Rest { .. } => None,
+        });
         for chord in chords {
             let (Some(low), Some(high)) = (chord.heads.first(), chord.heads.last()) else {
                 continue;
@@ -1489,6 +1525,10 @@ impl MeasureLayout {
             .max(numbers);
             top = top.max(notation::ornaments_reach(chord, ink));
             let bottom = -(low.position as f32) / 2.0 + HEAD + if stem_down { STEM } else { 0.0 };
+            let signs = chord.heads.iter().filter(|head| head.accidental.is_some());
+            let bottom = signs
+                .map(|head| -(head.position as f32) / 2.0 + ACCIDENTAL_ABOVE)
+                .fold(bottom, f32::max);
             above = above.max(top);
             below = below.max(bottom);
         }
@@ -1510,7 +1550,42 @@ impl MeasureLayout {
                 above = above.max(stem.max(2.2 - super::grace_marks::LETTER_GAP) + GRACE_LETTER);
             }
         }
+        for index in 0..self.columns.len() {
+            match self.octave_reach(index) {
+                Some((true, reach)) => below = below.max(reach),
+                Some((false, reach)) => above = above.max(reach),
+                None => {}
+            }
+        }
         (above, below)
+    }
+
+    /// Whether the octave sign of column `index` goes below the notation staff, and how far
+    /// out of the staff its outer edge is, clear of the column's notes.
+    fn octave_reach(&self, index: usize) -> Option<(bool, f32)> {
+        /// The usual distance, and the sign's height with the gap to a note.
+        const USUAL: (f32, f32) = (1.3, 2.15);
+        const ROOM: f32 = 0.95;
+        const STEM: f32 = 3.5;
+        let column = self.columns.get(index)?;
+        if column.octave?.below() {
+            let notes = self.column_depth(index).unwrap_or(0.0);
+            return Some((true, USUAL.0.max(notes + ROOM)));
+        }
+        let notes = column.notation.iter().flatten().filter_map(|item| {
+            let NotationItem::Chord(chord) = item else {
+                return None;
+            };
+            let high = chord.heads.last()?;
+            let stem = chord.stem_up() && chord.value >= 2;
+            let reach = match (stem, high.accidental) {
+                (true, _) => STEM,
+                (false, Some(_)) => 1.76,
+                (false, None) => 0.5,
+            };
+            Some(high.position.saturating_sub(8) as f32 / 2.0 + reach)
+        });
+        Some((false, USUAL.1.max(notes.fold(0.0, f32::max) + ROOM)))
     }
 
     /// How far below the notation staff's bottom line the lowest ink of column `index`
@@ -1570,7 +1645,12 @@ impl MeasureLayout {
                 NotationItem::Rest { .. } => None,
             })
             .reduce(f32::max);
-        [head, stem, accidental, numbers]
+        let rest = self.columns.get(index)?.notation.iter().flatten();
+        let rest = rest
+            .filter_map(moved_rest)
+            .map(|(low, _)| -(low as f32) / 2.0)
+            .reduce(f32::max);
+        [head, stem, accidental, numbers, rest]
             .into_iter()
             .flatten()
             .reduce(f32::max)
@@ -1602,23 +1682,33 @@ impl MeasureLayout {
     }
 }
 
-/// A large cross across a staff for a dead slapped beat, centered on `x`.
-/// An octave sign over or under the tab staff: "8va", "8vb", "15ma" or "15mb" and a line
-/// to the end of the column's space.
+/// The staff positions a rest covers that was moved out of another voice's way.
+fn moved_rest(item: &NotationItem) -> Option<(i32, i32)> {
+    let NotationItem::Rest { glyph, shift, .. } = item else {
+        return None;
+    };
+    let (low, high) = notation::rest_span(*glyph);
+    (*shift != 0).then(|| (low.saturating_add(*shift), high.saturating_add(*shift)))
+}
+
+/// An octave sign over or under the staff: "8va", "8vb", "15ma" or "15mb" and a line to the
+/// end of the column's space; its outer edge is `reach` out of the staff.
+#[allow(clippy::too_many_arguments)]
 fn draw_octave(
     x: f32,
     end: f32,
     top: f32,
     staff_height: f32,
     octave: gscore_model::OctaveSign,
+    reach: Option<f32>,
     ctx: &Context<'_>,
     ops: &mut Vec<DrawOp>,
 ) {
     let below = octave.below();
     let y = if below {
-        top + staff_height + 1.3
+        top + staff_height + reach.unwrap_or(1.3)
     } else {
-        top - 1.5
+        top - reach.map_or(1.5, |reach| reach - 0.65)
     };
     let label = octave.label();
     ops.push(DrawOp::Text {

@@ -89,9 +89,6 @@ const DOT_GAP: f32 = 0.3;
 const UNREADABLE: &str = "?";
 /// How far measure numbers sit above the staff (to its baseline).
 const MEASURE_NUMBER_RISE: f32 = 0.8;
-/// How far a second voice's noteheads move right when they share a staff position with the
-/// first voice's.
-const VOICE_OFFSET: f32 = 0.6;
 /// Half the width of a dead slapped beat's cross.
 pub(crate) const DEAD_SLAP_HALF: f32 = 1.4;
 /// Where a system's staves are: the tab's top line, and the notation staff's top line if
@@ -133,6 +130,8 @@ pub(crate) struct MeasureLayout {
     clef: notation::Clef,
     /// Whether the measure starts with a clef change (drawn before its key signature).
     clef_change: bool,
+    /// How far a clef change stands out over the staff.
+    clef_reach: f32,
     /// Room the clef change takes, including the gaps around it.
     clef_width: f32,
     /// The key signature when it changes here (or starts the score), on the staff that
@@ -286,12 +285,15 @@ impl Column {
     }
 
     /// Its space in a line stretched by `stretch`: at least 1 multiplies the space; below
-    /// 1 (a squeezed line) only the room beyond the floor shrinks, by that factor.
+    /// 1 (a squeezed line) only the room beyond the floor shrinks, by that factor; below 0
+    /// (a measure that no page is wide enough for) the floor too, by what is missing.
     fn advance(&self, stretch: f32) -> f32 {
         if stretch >= 1.0 {
             self.space * stretch
+        } else if stretch >= 0.0 {
+            self.floor + (self.space - self.floor).max(0.0) * stretch
         } else {
-            self.floor + (self.space - self.floor).max(0.0) * stretch.max(0.0)
+            self.floor * (1.0 + stretch).max(0.0)
         }
     }
 }
@@ -587,7 +589,7 @@ impl MeasureLayout {
         // voice whose notehead shares a staff position with the first moves right.
         let offsets: Vec<f32> = columns
             .iter()
-            .map(|(data, _, _, _)| voice_offset(&data.notation))
+            .map(|(data, _, _, _)| voice_offset(&data.notation, ctx))
             .collect();
         let voices = columns
             .iter()
@@ -633,7 +635,7 @@ impl MeasureLayout {
                     } else {
                         0.0
                     };
-                    left = left.max(item_left + shift);
+                    left = left.max(item_left - shift);
                     right = right.max(item_right + shift);
                 }
                 // What spans every string: rests, and the arrows left of the numbers.
@@ -779,6 +781,11 @@ impl MeasureLayout {
             index: measure.index(),
             clef,
             clef_change,
+            clef_reach: if clef_change {
+                notation::clef_reach(clef, ctx)
+            } else {
+                0.0
+            },
             clef_width,
             key_signature,
             number_height: ctx.fonts.text.cap_height * ctx.options.measure_number_size,
@@ -917,6 +924,11 @@ impl MeasureLayout {
     /// The least the stretchable width may be squeezed to: what the notes need.
     pub(crate) fn floor_width(&self) -> f32 {
         self.columns.iter().map(|c| c.floor).sum()
+    }
+
+    /// Whether a clef or a signature stands before the first note.
+    pub(crate) fn starts_with_signs(&self) -> bool {
+        self.clef_change || self.key_signature.is_some() || self.time_signature.is_some()
     }
 
     /// The width with the columns stretched by `stretch`, the design mode's offsets
@@ -1110,18 +1122,57 @@ fn half_width(items: &[Item], ctx: &Context<'_>) -> f32 {
         .fold(0.0, f32::max)
 }
 
-/// How far the second and further voices move right: enough to clear the first voice's
-/// noteheads when a notehead of theirs sits on the same staff position.
-fn voice_offset(items: &[Option<NotationItem>]) -> f32 {
-    let Some(NotationItem::Chord(first)) = items.first().and_then(Option::as_ref) else {
-        return 0.0;
+/// How far the second and further voices move right: enough for their heads and accidentals
+/// to clear the first voice's.
+fn voice_offset(items: &[Option<NotationItem>], ctx: &Context<'_>) -> f32 {
+    /// Between the heads of two voices side by side.
+    const GAP: f32 = 0.1;
+    let font = &ctx.fonts.music;
+    // What a chord covers: left, right, lowest and highest.
+    let boxes = |chord: &notation::Chord| -> Vec<[f32; 4]> {
+        let width = |head| font.advance(chord.head_glyph(head));
+        let half = chord.heads.iter().map(width).fold(0.0, f32::max) / 2.0;
+        // The heads beside the stem in a second.
+        let up = chord.value < 2 || chord.stem_up();
+        let beside = chord.second_shift(half * 2.0, font) * if up { 1.0 } else { -1.0 };
+        let (reach, _) = chord.second_reach(beside.abs(), up);
+        let shifted = chord.shifted(up);
+        let (signs, _) = chord.accidental_columns(font);
+        let mut boxes = Vec::new();
+        for ((head, right), shifted) in chord.heads.iter().zip(signs).zip(shifted) {
+            let y = head.position as f32 / 2.0;
+            let at = if shifted { beside } else { 0.0 };
+            boxes.push([at - half, at + half, y - 0.5, y + 0.5]);
+            if let (Some(sign), Some(right)) = (head.accidental, right) {
+                let (right, bbox) = (-half - reach - right, font.bbox(sign));
+                let left = right - font.advance(sign);
+                boxes.push([left, right, y + bbox.y_min, y + bbox.y_max]);
+            }
+        }
+        boxes
     };
-    let collides = items.iter().skip(1).any(|item| match item {
-        Some(NotationItem::Chord(chord)) => chord
-            .heads
-            .iter()
-            .any(|head| first.heads.iter().any(|h| h.position == head.position)),
-        _ => false,
+    let mut chords = items.iter().map(|item| match item {
+        Some(NotationItem::Chord(chord)) if !chord.slash => boxes(chord),
+        _ => Vec::new(),
     });
-    if collides { VOICE_OFFSET } else { 0.0 }
+    let first = chords.next().unwrap_or_default();
+    let others: Vec<[f32; 4]> = chords.flatten().collect();
+    let clash = |by: f32| {
+        others.iter().any(|other| {
+            first.iter().any(|own| {
+                other[0] + by < own[1] - 0.05
+                    && own[0] < other[1] + by - 0.05
+                    && other[2] < own[3] - 0.05
+                    && own[2] < other[3] - 0.05
+            })
+        })
+    };
+    let right = first.iter().map(|own| own[1]).fold(0.0, f32::max);
+    let heads = others.iter().map(|other| other[1]).fold(0.0, f32::max);
+    let signs = others.iter().map(|other| -other[0]).fold(0.0, f32::max);
+    // Head beside head, or with the accidentals between them.
+    [0.0, right + heads + GAP]
+        .into_iter()
+        .find(|by| !clash(*by))
+        .unwrap_or(right + signs + GAP)
 }
