@@ -62,7 +62,7 @@ pub(super) struct Updates {
     /// would let the helper run while the app is still using its files).
     #[cfg(not(target_arch = "wasm32"))]
     #[allow(dead_code)]
-    helper_stdin: Option<std::process::ChildStdin>,
+    helper: Option<(std::process::ChildStdin, gscore_update::Hold)>,
 }
 
 /// The version the update check compares with GitHub's latest release: this build's, or
@@ -830,6 +830,7 @@ mod tests {
                 journal: std::path::PathBuf::from("/tmp/does-not-exist.json"),
                 entry: std::path::PathBuf::from("/tmp/guitarscore"),
                 sha256: "a".repeat(64),
+                hold: gscore_update::Hold::default(),
             },
         });
         app.cancel_pending_update();

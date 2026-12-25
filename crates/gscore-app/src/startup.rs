@@ -607,7 +607,7 @@ pub fn shutdown(automation_connection: Option<&Path>) {
 /// spawns it and exits this process, because its own image cannot be replaced while it
 /// runs.
 #[cfg(not(target_arch = "wasm32"))]
-fn update_recovery() -> (Option<String>, Option<PathBuf>) {
+fn update_recovery() -> (Option<String>, Option<(PathBuf, gscore_update::Hold)>) {
     let Ok(exe) = std::env::current_exe() else {
         return (None, None);
     };
@@ -622,8 +622,12 @@ fn update_recovery() -> (Option<String>, Option<PathBuf>) {
         return (None, None);
     };
     match gscore_update::recover_at_startup(&journal, gscore_version::VERSION) {
-        Ok(gscore_update::Recovery::None | gscore_update::Recovery::Cleaned) => (None, None),
-        Ok(gscore_update::Recovery::Probation { journal }) => (None, Some(journal)),
+        Ok(
+            gscore_update::Recovery::None
+            | gscore_update::Recovery::InUse
+            | gscore_update::Recovery::Cleaned,
+        ) => (None, None),
+        Ok(gscore_update::Recovery::Probation { journal, hold }) => (None, Some((journal, hold))),
         Ok(gscore_update::Recovery::RolledBack) => (
             Some(
                 "The last update did not start, so the previous version was restored. \

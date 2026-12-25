@@ -1219,7 +1219,7 @@ impl GuitarScoreApp {
         self.exited = true;
         // A download still running must not keep going after the window is gone.
         #[cfg(not(target_arch = "wasm32"))]
-        self.cancel_install();
+        self.stop_install_at_exit();
         // A new build that started and is quit normally is healthy, however soon.
         #[cfg(not(target_arch = "wasm32"))]
         self.confirm_update_at_exit();

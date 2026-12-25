@@ -3,13 +3,14 @@
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use crate::archive::{self, ArchiveKind};
 use crate::detect::{DirectoryKind, Layout};
 use crate::download;
 use crate::error::{Error, Result};
+use crate::hold::Hold;
 use crate::journal::{self, Journal, JournalFile};
 use crate::release::ReleaseAsset;
 
@@ -63,6 +64,8 @@ pub struct Prepared {
     pub entry: PathBuf,
     /// The SHA-256 the archive matched (shown in the window).
     pub sha256: String,
+    /// Kept while the update waits for its restart; [`crate::apply`] needs it dropped.
+    pub hold: Hold,
 }
 
 /// Downloads, verifies, unpacks and preflights `request`, then writes its journal.
@@ -83,6 +86,9 @@ pub fn prepare(
         });
     }
     let staging = staging_dir(&request.layout, &request.tag)?;
+    let journal_path = journal::journal_path(&request.layout)
+        .ok_or_else(|| Error::NotSupported("this copy has no place for a journal".to_owned()))?;
+    let hold = Hold::take(&journal_path).ok_or_else(crate::hold::busy)?;
     if staging.exists() {
         std::fs::remove_dir_all(&staging).map_err(|source| {
             Error::io(
@@ -94,24 +100,31 @@ pub fn prepare(
     std::fs::create_dir_all(&staging)
         .map_err(|source| Error::io(format!("cannot create {}", staging.display()), source))?;
 
-    let result = prepare_into(request, kind, &staging, cancel, progress);
-    if let Err(error) = &result {
+    let result = prepare_into(request, kind, &staging, hold, cancel, progress);
+    if result.is_err() {
         let _ = std::fs::remove_dir_all(&staging);
-        if matches!(error, Error::Cancelled) {
-            return Err(Error::Cancelled);
-        }
     }
     result
+}
+
+/// Says that `next` begins, unless the update was cancelled.
+fn step(cancel: &AtomicBool, progress: &mut dyn FnMut(Progress), next: Progress) -> Result<()> {
+    progress(next);
+    if cancel.load(Ordering::Relaxed) {
+        return Err(Error::Cancelled);
+    }
+    Ok(())
 }
 
 fn prepare_into(
     request: &InstallRequest,
     kind: ArchiveKind,
     staging: &Path,
+    hold: Hold,
     cancel: &AtomicBool,
     progress: &mut dyn FnMut(Progress),
 ) -> Result<Prepared> {
-    progress(Progress::Checksums);
+    step(cancel, progress, Progress::Checksums)?;
     let checksums = download::fetch_text(&request.checksums_url)?;
     // No checksum is trusted before the file is known to come from the project.
     let signature = download::fetch_text(&format!(
@@ -127,7 +140,7 @@ fn prepare_into(
     })?;
     crate::verify_checksums(&checksums, &signature, &request.release_keys)?;
     let expected = crate::release::checksum_for(&checksums, &request.asset.name)?;
-    progress(Progress::Downloading(0));
+    step(cancel, progress, Progress::Downloading(0))?;
     let bytes = download::fetch(
         &request.asset.url,
         MAX_ARCHIVE_BYTES,
@@ -143,7 +156,7 @@ fn prepare_into(
             limit: request.asset.size,
         });
     }
-    progress(Progress::Verifying);
+    step(cancel, progress, Progress::Verifying)?;
     let actual = crate::sha256_hex(&bytes);
     if actual != expected {
         return Err(Error::Checksum { expected, actual });
@@ -183,7 +196,7 @@ fn prepare_into(
             }];
         }
         ArchiveKind::Zip | ArchiveKind::TarGz => {
-            progress(Progress::Extracting);
+            step(cancel, progress, Progress::Extracting)?;
             let new = staging.join("new");
             let extracted = archive::extract(kind, &bytes, &new)?;
             let (root, prefix) = match &request.layout {
@@ -205,8 +218,15 @@ fn prepare_into(
             };
             check_expected(&request.layout, &root)?;
             let cli = cli_binary(&request.layout, &root)?;
-            progress(Progress::Preflight);
+            staged_entry = match entry.strip_prefix(&install) {
+                Ok(relative) => root.join(relative),
+                Err(_) => root.join("guitarscore"),
+            };
+            step(cancel, progress, Progress::Preflight)?;
             preflight(&cli, staging)?;
+            // The app too: the rollback runs in it, so one that cannot start (a library
+            // this system lacks) could never be undone.
+            preflight(&staged_entry, staging)?;
             files = extracted
                 .files
                 .iter()
@@ -218,15 +238,14 @@ fn prepare_into(
                     })
                 })
                 .collect();
-            staged_entry = match entry.strip_prefix(&install) {
-                Ok(relative) => root.join(relative),
-                Err(_) => root.join("guitarscore"),
-            };
         }
     }
     if kind == ArchiveKind::AppImage {
-        progress(Progress::Preflight);
+        step(cancel, progress, Progress::Preflight)?;
         preflight(&staged_entry, staging)?;
+    }
+    if cancel.load(Ordering::Relaxed) {
+        return Err(Error::Cancelled);
     }
     let journal = Journal::new(
         &request.layout,
@@ -260,6 +279,7 @@ fn prepare_into(
         journal: journal_path,
         entry: staged_entry,
         sha256: actual,
+        hold,
     })
 }
 
@@ -369,8 +389,9 @@ fn preflight(exe: &Path, staging: &Path) -> Result<()> {
 }
 
 /// Runs `exe --version` with its settings in `config` (never the user's), waiting at most
-/// [`PREFLIGHT_TIMEOUT`]. The error says what happened to "gscore-cli".
+/// [`PREFLIGHT_TIMEOUT`]. The error begins with the program's name.
 fn answers_version(exe: &Path, config: &Path) -> std::result::Result<(), String> {
+    let name = exe.file_stem().unwrap_or_default().to_string_lossy();
     let mut command = Command::new(exe);
     command
         .arg("--version")
@@ -392,22 +413,22 @@ fn answers_version(exe: &Path, config: &Path) -> std::result::Result<(), String>
     }
     let mut child = command
         .spawn()
-        .map_err(|source| format!("gscore-cli cannot start: {source}"))?;
+        .map_err(|source| format!("{name} cannot start: {source}"))?;
     let started = Instant::now();
     loop {
         match child.try_wait() {
             Ok(Some(status)) if status.success() => return Ok(()),
-            Ok(Some(status)) => return Err(format!("gscore-cli failed ({status})")),
+            Ok(Some(status)) => return Err(format!("{name} failed ({status})")),
             Ok(None) if started.elapsed() >= PREFLIGHT_TIMEOUT => {
                 let _ = child.kill();
                 let _ = child.wait();
                 return Err(format!(
-                    "gscore-cli did not answer within {} s",
+                    "{name} did not answer within {} s",
                     PREFLIGHT_TIMEOUT.as_secs()
                 ));
             }
             Ok(None) => std::thread::sleep(Duration::from_millis(100)),
-            Err(source) => return Err(format!("gscore-cli could not be watched: {source}")),
+            Err(source) => return Err(format!("{name} could not be watched: {source}")),
         }
     }
 }
@@ -615,6 +636,7 @@ mod end_to_end {
         assert!(install.join("guitarscore").exists());
 
         let journal = prepared.journal.clone();
+        drop(prepared);
         let entry = crate::apply(&journal).unwrap();
         assert_eq!(entry, install.join("guitarscore"));
         assert_eq!(std::fs::read(install.join("guitarscore")).unwrap(), app);
@@ -624,12 +646,10 @@ mod end_to_end {
             b"old app"
         );
 
-        assert_eq!(
+        assert!(matches!(
             crate::recover_at_startup(&journal, "v2").unwrap(),
-            crate::Recovery::Probation {
-                journal: journal.clone()
-            }
-        );
+            crate::Recovery::Probation { .. }
+        ));
         crate::confirm_healthy(&journal).unwrap();
         assert!(!install.join("guitarscore.old").exists());
         assert!(!journal.exists());
@@ -638,12 +658,17 @@ mod end_to_end {
 
     /// A release of `guitarscore` and `gscore-cli` for `install`, served once.
     fn served_release(install: &Path) -> (InstallRequest, std::thread::JoinHandle<()>) {
+        served_release_of(install, b"#!/bin/sh\nexit 0\n")
+    }
+
+    /// The same with `app` as its `guitarscore`.
+    fn served_release_of(
+        install: &Path,
+        app: &[u8],
+    ) -> (InstallRequest, std::thread::JoinHandle<()>) {
         let script = b"#!/bin/sh\nexit 0\n";
         let archive = zip(&[
-            (
-                "guitarscore-v2-x86_64-unknown-linux-gnu/guitarscore",
-                script,
-            ),
+            ("guitarscore-v2-x86_64-unknown-linux-gnu/guitarscore", app),
             ("guitarscore-v2-x86_64-unknown-linux-gnu/gscore-cli", script),
         ]);
         let name = "guitarscore-v2-x86_64-unknown-linux-gnu.zip";
@@ -668,6 +693,107 @@ mod end_to_end {
         (request, server)
     }
 
+    /// An installed "v1" in `dir`, and the update to "v2" prepared by its open window.
+    fn installed_and_prepared(dir: &Path) -> (PathBuf, Prepared) {
+        let install = dir.join("install");
+        std::fs::create_dir_all(&install).unwrap();
+        std::fs::write(install.join("guitarscore"), b"old app").unwrap();
+        std::fs::write(install.join("gscore-cli"), b"old cli").unwrap();
+        let (request, server) = served_release(&install);
+        let prepared = prepare(&request, &AtomicBool::new(false), &mut |_| {}).unwrap();
+        server.join().unwrap();
+        (install, prepared)
+    }
+
+    /// A song opened from the file manager starts a second copy while the first window's
+    /// update waits for its restart: the update stays.
+    #[test]
+    fn a_second_window_leaves_an_update_that_waits() {
+        let dir = temp("second-window");
+        let (install, prepared) = installed_and_prepared(&dir);
+        let journal = prepared.journal.clone();
+        let _second = crate::recover_at_startup(&journal, "v1").unwrap();
+        assert!(journal.exists(), "the second window removed the update");
+        drop(prepared);
+        crate::apply(&journal).unwrap();
+        assert_ne!(
+            std::fs::read(install.join("guitarscore")).unwrap(),
+            b"old app"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The same right after the update, while the new build proves itself: a second window
+    /// is no failed first start. A crash of the first still is.
+    #[test]
+    fn a_second_window_does_not_roll_a_running_update_back() {
+        let dir = temp("second-start");
+        let (install, prepared) = installed_and_prepared(&dir);
+        let journal = prepared.journal.clone();
+        drop(prepared);
+        crate::apply(&journal).unwrap();
+        let app = || std::fs::read(install.join("guitarscore")).unwrap();
+        let first = crate::recover_at_startup(&journal, "v2").unwrap();
+        let _second = crate::recover_at_startup(&journal, "v2").unwrap();
+        assert_ne!(app(), b"old app", "rolled back under the running window");
+        // The first window crashes before it confirmed: the next start goes back.
+        drop(first);
+        assert_eq!(
+            crate::recover_at_startup(&journal, "v2").unwrap(),
+            crate::Recovery::RolledBack
+        );
+        assert_eq!(app(), b"old app");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Cancel is heard after the download too, and leaves nothing behind.
+    #[test]
+    fn a_cancel_while_unpacking_stops_the_update() {
+        for at in [
+            Progress::Verifying,
+            Progress::Extracting,
+            Progress::Preflight,
+        ] {
+            let dir = temp("cancel");
+            let install = dir.join("install");
+            std::fs::create_dir_all(&install).unwrap();
+            let (request, server) = served_release(&install);
+            let cancel = AtomicBool::new(false);
+            let result = prepare(&request, &cancel, &mut |step| {
+                if step == at {
+                    cancel.store(true, Ordering::Relaxed);
+                }
+            });
+            server.join().unwrap();
+            assert!(
+                matches!(result, Err(Error::Cancelled)),
+                "{at:?}: {result:?}"
+            );
+            let left: Vec<_> = std::fs::read_dir(&install).unwrap().collect();
+            assert!(left.is_empty(), "{at:?}: {left:?}");
+            assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1, "{at:?}");
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
+    /// The rollback runs in the new app, so an app that cannot start at all (a library the
+    /// system lacks) could never undo itself: it is refused before the swap.
+    #[test]
+    fn a_new_app_that_cannot_start_is_refused() {
+        let dir = temp("no-start");
+        let install = dir.join("install");
+        std::fs::create_dir_all(&install).unwrap();
+        let (request, server) = served_release_of(&install, b"#!/bin/sh\nexit 127\n");
+        let result = prepare(&request, &AtomicBool::new(false), &mut |_| {});
+        server.join().unwrap();
+        assert!(
+            matches!(&result, Err(Error::Preflight(why)) if why.contains("guitarscore")),
+            "{result:?}"
+        );
+        assert_eq!(std::fs::read_dir(&install).unwrap().count(), 0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// Backups of an update that is over are removed by the next one; another `.old`
     /// file in the folder is not the updater's and stays.
     #[test]
@@ -688,7 +814,9 @@ mod end_to_end {
             std::fs::read(install.join("notes.old")).unwrap(),
             b"the user's"
         );
-        crate::apply(&prepared.journal).unwrap();
+        let journal = prepared.journal.clone();
+        drop(prepared);
+        crate::apply(&journal).unwrap();
         assert_eq!(
             std::fs::read(install.join("gscore-cli.old")).unwrap(),
             b"old cli"

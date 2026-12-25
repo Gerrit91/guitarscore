@@ -2,10 +2,16 @@
 //! in the notifications), the ready and failure notifications, the restart, and the
 //! probation confirmation. Kept apart from the check itself.
 
+#[cfg(not(target_arch = "wasm32"))]
+use std::sync::atomic::Ordering;
 use std::sync::mpsc::{Receiver, TryRecvError, sync_channel};
 
 use super::super::GuitarScoreApp;
 use crate::update::Release;
+
+/// How long quitting waits for a download that was told to stop to remove its files.
+#[cfg(not(target_arch = "wasm32"))]
+const STOP_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
 
 /// How long the new build must stay up before its first start counts as healthy.
 const HEALTH_SECONDS: u64 = 5;
@@ -63,6 +69,8 @@ pub(super) enum InstallEvent {
 #[derive(Debug)]
 pub(super) struct Health {
     journal: std::path::PathBuf,
+    /// Kept until the build is confirmed ([`gscore_update::Recovery::Probation`]).
+    _hold: gscore_update::Hold,
     since: crate::Instant,
 }
 
@@ -225,6 +233,7 @@ impl GuitarScoreApp {
         let mut done = None;
         if let Install::Working {
             events,
+            cancel,
             phase,
             total,
             ..
@@ -236,7 +245,14 @@ impl GuitarScoreApp {
                         *phase = progress_line(progress, *total);
                     }
                     Ok(InstallEvent::Done(result)) => {
-                        done = Some(result);
+                        // Cancelled just as it became ready: it goes, as asked.
+                        done = Some(match result {
+                            Ok(prepared) if cancel.load(Ordering::Relaxed) => {
+                                discard(&prepared);
+                                Err(gscore_update::Error::Cancelled.to_string())
+                            }
+                            result => result,
+                        });
                         break;
                     }
                     Err(TryRecvError::Empty) => break,
@@ -265,7 +281,7 @@ impl GuitarScoreApp {
                 );
                 self.inbox.open = true;
             }
-            Some(Err(error)) if error == "the update was cancelled" => {
+            Some(Err(error)) if error == gscore_update::Error::Cancelled.to_string() => {
                 self.updates.install = Install::Idle;
                 self.updates.found = None;
                 self.inform("The update download was cancelled.");
@@ -288,7 +304,7 @@ impl GuitarScoreApp {
                 title: format!("Downloading {title}"),
                 detail: phase.text.clone(),
                 fraction: phase.fraction,
-                cancelling: cancel.load(std::sync::atomic::Ordering::Relaxed),
+                cancelling: cancel.load(Ordering::Relaxed),
             }),
             Install::Idle | Install::Ready { .. } => None,
         };
@@ -347,31 +363,53 @@ impl GuitarScoreApp {
                 .ok_or_else(|| "the app's folder is unknown".to_owned())?;
             let stdin = gscore_update::spawn_helper(&journal, &cli, false)
                 .map_err(|error| error.to_string())?;
-            self.updates.helper_stdin = Some(stdin);
+            // The update stays this window's until the process is gone.
+            self.updates.helper = Some((stdin, relaunch.prepared.hold));
             Ok(())
         }
         #[cfg(not(windows))]
         {
+            drop(relaunch);
             let entry = gscore_update::apply(&journal).map_err(|error| error.to_string())?;
             gscore_update::start_new(&entry).map_err(|error| error.to_string())
         }
     }
 
-    /// Stops a download that is still running when the app quits (its staging folder is
-    /// removed by `prepare`; the next start removes any journal left by an older attempt).
+    /// Quitting: a download still running stops, and is waited for shortly, so that its
+    /// staging folder does not stay on the disk.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn stop_install_at_exit(&mut self) {
+        self.cancel_install();
+        let Install::Working { events, .. } = &self.updates.install else {
+            return;
+        };
+        let started = crate::Instant::now();
+        while let Some(left) = STOP_WAIT.checked_sub(started.elapsed()) {
+            match events.recv_timeout(left) {
+                Ok(InstallEvent::Progress(_)) => {}
+                Ok(InstallEvent::Done(Ok(prepared))) => {
+                    discard(&prepared);
+                    break;
+                }
+                Ok(InstallEvent::Done(Err(_))) | Err(_) => break,
+            }
+        }
+        self.updates.install = Install::Idle;
+    }
+
+    /// Stops a download that is still running (its staging folder is removed by `prepare`),
+    /// or removes one that is ready.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn cancel_install(&mut self) {
         match &self.updates.install {
             Install::Working { cancel, .. } => {
-                cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+                cancel.store(true, Ordering::Relaxed);
                 self.sync_install_activity();
             }
             // Downloaded but not restarted for: the staged copy goes now, as "Not now"
             // did. A restart that was chosen took the state already.
             Install::Ready { prepared } => {
-                if let Err(error) = gscore_update::discard(&prepared.journal) {
-                    eprintln!("guitarscore: the staged update was not removed: {error}");
-                }
+                discard(prepared);
                 self.updates.install = Install::Idle;
             }
             Install::Idle => {}
@@ -399,7 +437,7 @@ impl GuitarScoreApp {
     pub(crate) fn set_update_recovery(
         &mut self,
         notice: Option<String>,
-        health: Option<std::path::PathBuf>,
+        health: Option<(std::path::PathBuf, gscore_update::Hold)>,
     ) {
         if let Some(notice) = notice {
             self.notice = Some(match self.notice.take() {
@@ -407,9 +445,10 @@ impl GuitarScoreApp {
                 None => notice,
             });
         }
-        if let Some(journal) = health {
+        if let Some((journal, hold)) = health {
             self.updates.health = Some(Health {
                 journal,
+                _hold: hold,
                 since: crate::Instant::now(),
             });
         }
@@ -431,22 +470,30 @@ impl GuitarScoreApp {
     /// files. Before that a crash loop restores the previous version at the next start.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn update_health_tick(&mut self, ctx: &egui::Context) {
-        let Some(health) = &self.updates.health else {
+        let Some(health) = self.updates.health.take() else {
             return;
         };
         if health.since.elapsed().as_secs() < HEALTH_SECONDS {
             ctx.request_repaint_after(std::time::Duration::from_millis(500));
+            self.updates.health = Some(health);
             return;
         }
-        let journal = health.journal.clone();
-        self.updates.health = None;
-        if let Err(error) = gscore_update::confirm_healthy(&journal) {
+        if let Err(error) = gscore_update::confirm_healthy(&health.journal) {
             self.notice = Some(format!(
                 "The new version is running, but the old files could not be removed: {error}"
             ));
         }
     }
 }
+
+/// Removes an update that was downloaded and will not be installed.
+#[cfg(not(target_arch = "wasm32"))]
+fn discard(prepared: &gscore_update::Prepared) {
+    if let Err(error) = gscore_update::discard(&prepared.journal) {
+        eprintln!("guitarscore: the staged update was not removed: {error}");
+    }
+}
+
 /// What the notifications say about `progress`, with how far it is when bytes arrive
 /// against a known `total`.
 #[cfg(not(target_arch = "wasm32"))]
@@ -475,8 +522,10 @@ fn progress_line(progress: gscore_update::Progress, total: u64) -> ProgressLine 
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
+    #![allow(clippy::unwrap_used)]
+
     use std::sync::Arc;
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::atomic::AtomicBool;
     use std::sync::mpsc::{SyncSender, sync_channel};
 
     use super::*;
@@ -487,6 +536,7 @@ mod tests {
             journal: std::path::PathBuf::from("/tmp/gscore-no-such-journal.json"),
             entry: std::path::PathBuf::from("/tmp/guitarscore"),
             sha256: "a".repeat(64),
+            hold: gscore_update::Hold::default(),
         }
     }
 
@@ -598,6 +648,73 @@ mod tests {
         assert!(!app.install_busy());
         assert!(app.inbox.activity.is_none());
         assert!(app.updates.found.is_none());
+    }
+
+    /// An update staged in a folder of its own, as the download leaves it, and that folder.
+    fn staged(name: &str) -> (std::path::PathBuf, gscore_update::Prepared) {
+        let dir = std::env::temp_dir().join(format!("gscore-staged-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let install = dir.join("install");
+        let staging = dir.join("staging/new");
+        std::fs::create_dir_all(&install).unwrap();
+        std::fs::create_dir_all(&staging).unwrap();
+        let layout = gscore_update::Layout::Directory {
+            root: install.clone(),
+            kind: gscore_update::DirectoryKind::LinuxTarball,
+        };
+        let entry = install.join("guitarscore");
+        let journal = gscore_update::Journal::new(
+            &layout,
+            "v8",
+            "v9",
+            install,
+            staging,
+            entry.clone(),
+            Vec::new(),
+        );
+        let path = gscore_update::journal_path(&layout).unwrap();
+        std::fs::write(&path, serde_json::to_vec(&journal.unwrap()).unwrap()).unwrap();
+        let prepared = gscore_update::Prepared {
+            journal: path,
+            entry,
+            ..prepared()
+        };
+        (dir, prepared)
+    }
+
+    #[test]
+    fn a_cancel_as_the_download_becomes_ready_still_counts() {
+        let (mut app, sender, _cancel) = downloading();
+        let (dir, prepared) = staged("cancel");
+        let journal = prepared.journal.clone();
+        app.cancel_install();
+        sender.send(InstallEvent::Done(Ok(prepared))).unwrap();
+        app.poll_install();
+        assert!(!app.install_busy(), "no restart is offered");
+        let last = app.inbox.latest().expect("a notification");
+        assert_eq!(last.text, "The update download was cancelled.");
+        assert!(!journal.exists() && !dir.join("staging").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn quitting_during_a_download_leaves_nothing_on_the_disk() {
+        let (mut app, sender, cancel) = downloading();
+        let (dir, prepared) = staged("quit");
+        let journal = prepared.journal.clone();
+        // The download notices the cancel a moment later, when it had just become ready.
+        let thread = std::thread::spawn(move || {
+            while !cancel.load(Ordering::Relaxed) {
+                std::thread::yield_now();
+            }
+            let step = gscore_update::Progress::Verifying;
+            sender.send(InstallEvent::Progress(step)).unwrap();
+            sender.send(InstallEvent::Done(Ok(prepared))).unwrap();
+        });
+        app.stop_install_at_exit();
+        assert!(!journal.exists() && !dir.join("staging").exists());
+        thread.join().unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
