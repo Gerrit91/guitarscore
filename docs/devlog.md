@@ -12540,3 +12540,18 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
   checked in Guitar Pro). A jump forward, as into the second ending, goes on in the sound
   playing.
 - The media strip tests wait for a recording however long it takes to load.
+
+## 2026-12-25 — MIDI files out and in (M31)
+
+- A song exported as a MIDI file and opened again has its tracks, bars, rhythm and pitches.
+  It had none of these reliably: see findings 91 to 97 in the milestone.
+- Reading: channels with one program in one MIDI track are one song track (not in a format-0
+  file, which has all instruments in one track). Each quarter note takes sixteenths, triplets
+  when they are clearly nearer, or a finer grid only when its notes lie exactly on it, so
+  that a part played by hand does not turn into 64ths.
+- A guitar or bass below its lowest string is tuned down as a whole, not only its lowest
+  string: every chord stays playable. Which tuning was really used a MIDI file does not say.
+- Tempo changes less than a quarter note after another are kept and hidden: the steps of a
+  gradual change, not marks.
+- Writing: keys and sections (as markers) are in the file. A fermata slows the tempo from the
+  last note before the hold, within its bar, by just the time it takes.

@@ -616,4 +616,6 @@ Code comments mark changed spots with "GuitarScore". Each fix could be offered u
     twice once.
 68. MIDI import (`src/io/smf.rs`, 2026-12-24): a held note keeps its string and new ones take
     others where they can, a string struck again ends its note, and drum hits at one time
-    each get a string.
+    each get a string. Since 2026-12-25 also: title, keys, markers, tempo changes inside a
+    bar, tuplets and short notes, one track for channels that play one instrument, and a
+    guitar tuned down (or with a seventh string) for low notes.

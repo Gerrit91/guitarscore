@@ -621,6 +621,32 @@ a song, save, compare and merge. 2640 runs with one side changed and as many wit
 
 `plan_tracks` (230 lines) is now: find the tracks, put them in order, decide on each.
 
+### MIDI files out and in (2026-12-25)
+
+`gscore-cli/tests/test_midi_sessions.rs`: a song after random edits is exported as a MIDI
+file, opened again and saved; it must have the tracks, bars, keys, sections and notes that
+were played. 660 sessions (`SEEDS=60`) leave no finding, and Guitar Pro's own MIDI files of
+the test songs open whole.
+
+91. **One guitar came back as up to 15 tracks**: a bent, muted or fading note has a MIDI
+    channel of its own, and each channel became a track. Channels of a MIDI track that play
+    one instrument are one track now (`parts` in `gscore-gp/src/io/smf.rs`).
+92. **Triplets and notes shorter than a sixteenth were put on sixteenths**, and those that
+    met there were left out. Each quarter note of a track has its own grid now (`Grid`).
+93. **Low guitars lost their pitch**: notes below a low E went up an octave. The guitar is
+    tuned down instead, or has seven strings when it needs its highest frets too.
+94. **Chords lost notes and lay all over the neck**: the lowest note took the highest string.
+95. **A tempo change inside a bar moved to the next bar**, and every bar had a tempo of its
+    own, so changing one changed only that bar.
+96. The title, the key signatures and the markers were not read, and an empty bar was added
+    when the last note ended with its bar. The export wrote no keys and no sections.
+97. **A fermata was missing in an exported MIDI file**, so everything after it came earlier
+    than in the exported audio. It is a slower tempo now; the bars stay on the grid.
+
+What a MIDI file cannot say is still lost: bends, slides and palm mutes come back as plain
+notes, a repeat is written out, and two notes only one string can play are one (the song's
+notice says so).
+
 Checked too, without a finding: every value of the browser's sound messages comes back in
 its own place (`every_value_comes_back_in_its_own_place`), and a share link carries the
 sound, the score views and the video.
