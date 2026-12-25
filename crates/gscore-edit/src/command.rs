@@ -1438,6 +1438,63 @@ impl Command {
         }
     }
 
+    /// True for commands that change the song somewhere else than at the cursor: its texts,
+    /// a track's name, sound, mix or tuning, the page's setup, the score views. The view
+    /// does not go back to the cursor for them.
+    pub fn is_away_from_cursor(&self) -> bool {
+        match self {
+            Command::RenameTrack { .. }
+            | Command::SetTrackShortName { .. }
+            | Command::SetTrackColor { .. }
+            | Command::SetTrackSymbol { .. }
+            | Command::SetTrackSound { .. }
+            | Command::AddTrackSound { .. }
+            | Command::RenameTrackSound { .. }
+            | Command::SetTrackSoundProgram { .. }
+            | Command::DeleteTrackSound { .. }
+            | Command::MoveTrackSound { .. }
+            | Command::SetSoundSwitch { .. }
+            | Command::RemoveSoundSwitch { .. }
+            | Command::SetSongSound { .. }
+            | Command::SetSongMedia { .. }
+            | Command::SetTrackVolume { .. }
+            | Command::SetTrackStaves { .. }
+            | Command::SetMasterVolume { .. }
+            | Command::SetMasterPan { .. }
+            | Command::SetTrackPan { .. }
+            | Command::SetTrackReverb { .. }
+            | Command::SetTrackChorus { .. }
+            | Command::SetTrackMute { .. }
+            | Command::SetTrackSolo { .. }
+            | Command::SetTrackProgram { .. }
+            | Command::SetTrackDrums { .. }
+            | Command::SetTrackCapo { .. }
+            | Command::SetTrackStrings { .. }
+            | Command::SetTrackStringPitch { .. }
+            | Command::SetPageSetup { .. }
+            | Command::SetBarsPerSystem { .. }
+            | Command::SetSongText { .. }
+            | Command::SetTempo { .. }
+            | Command::TransposeSong { .. }
+            | Command::SetTransposition { .. }
+            | Command::TransposeTrack { .. }
+            | Command::TransposeTunings { .. }
+            | Command::SetTransposeActive { .. }
+            | Command::SetLyricLine { .. }
+            | Command::SetScoreView { .. }
+            | Command::DeleteScoreView { .. }
+            | Command::SetTrackVisible { .. }
+            | Command::InsertTrack { .. }
+            | Command::DeleteTrack { .. }
+            | Command::DuplicateTrack { .. }
+            | Command::MoveTrack { .. } => true,
+            Command::Batch { commands } => {
+                !commands.is_empty() && commands.iter().all(Command::is_away_from_cursor)
+            }
+            _ => false,
+        }
+    }
+
     /// True for the master volume and pan, which change how every track sounds. Playback
     /// sends every track's new sound at once, like [`Command::changes_sound`] for one.
     pub fn changes_master(&self) -> bool {

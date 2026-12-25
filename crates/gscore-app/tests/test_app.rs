@@ -5825,6 +5825,84 @@ fn a_bar_clicked_in_the_song_grid_turns_the_score_to_its_line() {
     assert_eq!(page_top(&harness), turned);
 }
 
+/// A song with its cursor far down and the view scrolled back to the top, and where the
+/// page's top is then.
+fn scrolled_away_from_the_cursor() -> (Harness<'static, GuitarScoreApp>, f32) {
+    let mut harness = app_with(Some(testdata("basic/staff.gp")));
+    let start = harness.get_by_label("Score page").rect().top();
+    let editor = harness.state_mut().document_mut().unwrap().editor_mut();
+    for (field, text) in [
+        (gscore_model::SongTextField::Title, "First"),
+        (gscore_model::SongTextField::Subtitle, "Second"),
+    ] {
+        let text = text.to_owned();
+        editor
+            .execute_command(gscore_edit::Command::SetSongText { field, text })
+            .unwrap();
+    }
+    let cursor = gscore_edit::Cursor {
+        measure: gscore_model::MeasureIndex::new(20),
+        ..editor.cursor()
+    };
+    editor.set_cursor(cursor);
+    harness.run_steps(30);
+    let page_top = harness.get_by_label("Score page").rect().top();
+    assert!(page_top < start - 100.0, "the view followed the cursor");
+    for _ in 0..10 {
+        harness.key_press(egui::Key::PageUp);
+        harness.run_steps(30);
+    }
+    let page_top = harness.get_by_label("Score page").rect().top();
+    assert!(
+        page_top >= start,
+        "back at the start: {page_top} vs {start}"
+    );
+    (harness, page_top)
+}
+
+/// Clicking from one header text into the next saves the first, which is an edit: the view
+/// went back to the cursor, away from the text being typed.
+#[test]
+fn typing_the_header_texts_leaves_the_view_where_it_is() {
+    let (mut harness, top) = scrolled_away_from_the_cursor();
+    harness.get_by_label("Edit title").click();
+    harness.run_steps(5);
+    harness.get_by_label("Score title").type_text("!");
+    harness.run_steps(5);
+    harness.get_by_label("Edit subtitle").click();
+    harness.run_steps(30);
+    let song = harness.state().document().unwrap().song();
+    assert!(song.title().contains('!'), "the title was kept");
+    harness.get_by_label("Score subtitle");
+    assert_eq!(harness.get_by_label("Score page").rect().top(), top);
+}
+
+/// Edits made elsewhere (the mixer, a track's name) and their undo leave a view that was
+/// scrolled away alone; a note typed at the cursor brings the view back to it.
+#[test]
+fn only_an_edit_at_the_cursor_brings_the_view_back_to_it() {
+    let (mut harness, top) = scrolled_away_from_the_cursor();
+    let page_top = |harness: &Harness<'static, GuitarScoreApp>| {
+        harness.get_by_label("Score page").rect().top()
+    };
+    let track = gscore_model::TrackIndex::new(0);
+    let editor = harness.state_mut().document_mut().unwrap().editor_mut();
+    editor
+        .execute_command(gscore_edit::Command::RenameTrack {
+            track,
+            name: "Lead".to_owned(),
+        })
+        .unwrap();
+    harness.run_steps(30);
+    assert_eq!(page_top(&harness), top, "a track's new name");
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+    harness.run_steps(30);
+    assert_eq!(page_top(&harness), top, "its undo");
+    harness.key_press(egui::Key::Num5);
+    harness.run_steps(30);
+    assert!(page_top(&harness) < top - 100.0, "a note at the cursor");
+}
+
 #[test]
 fn page_down_and_page_up_scroll_the_score_by_a_view_and_leave_the_cursor() {
     let mut harness = app_with(Some(testdata("basic/staff.gp")));

@@ -430,7 +430,20 @@ impl GuitarScoreApp {
         } else {
             None
         };
-        let scroll_to_cursor = grid_jump || tab.shown_cursor != Some((cursor, revision));
+        // The view follows the cursor when it moves and when something is edited at it. An
+        // edit made elsewhere (a header text, the mixer) only keeps a cursor in view that
+        // was: a view scrolled away from it stays where the user is looking.
+        let edited_elsewhere = document
+            .editor()
+            .last_command()
+            .is_some_and(Command::is_away_from_cursor);
+        let scroll_to_cursor = grid_jump
+            || match tab.shown_cursor {
+                Some((shown, _)) if shown != cursor => true,
+                Some((_, seen)) if seen != revision => tab.cursor_in_view || !edited_elsewhere,
+                Some(_) => false,
+                None => true,
+            };
         // In the practice view a finger's swipe scrolls the page itself (see below): the
         // scroll area's own drag would move it a second time, and start before a long
         // press has decided between scrolling and selecting bars.
@@ -718,6 +731,7 @@ impl GuitarScoreApp {
                     // the rest; the selection's one shade covers it already.
                     let column_band = (!in_selection || practice_loop).then_some(shown);
                     canvas::paint_cursor(&painter, column_band, string, theme);
+                    tab.cursor_in_view = ui.clip_rect().intersects(column);
                     if scroll_to_cursor {
                         if score_view.pages_side_by_side() {
                             // Side-by-side pages follow page by page: bring the whole page
@@ -1063,6 +1077,11 @@ impl GuitarScoreApp {
         if text_commit.is_some() || text_cancel {
             if let Some((field, text)) = text_commit {
                 self.apply_command(Command::SetSongText { field, text }, false);
+                // The header may have grown by a line: the view stays with the text typed.
+                if let Some(tab) = self.tabs.get_mut(self.active) {
+                    let editor = tab.document.editor();
+                    tab.shown_cursor = Some((editor.cursor(), editor.revision()));
+                }
             }
             // A text opened this frame (another one was clicked) stays open.
             if !text_opened && let Some(tab) = self.tabs.get_mut(self.active) {

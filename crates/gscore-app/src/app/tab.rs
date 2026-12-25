@@ -110,6 +110,8 @@ pub(super) struct Tab {
     pub(super) tone_choice: std::collections::BTreeMap<usize, super::tone_picker::PickerChoice>,
     /// The cursor and revision the view last scrolled to, to scroll only on a change.
     pub(super) shown_cursor: Option<(Cursor, u64)>,
+    /// Whether the cursor's beat was in view when the page was last drawn.
+    pub(super) cursor_in_view: bool,
     /// The song's bar count when the page was last drawn (`None` before the first frame):
     /// when it grows, the empty bar the cursor lands on was just added.
     pub(super) seen_bars: Option<usize>,
@@ -318,6 +320,7 @@ impl Tab {
             tone_basis: std::collections::BTreeMap::new(),
             tone_choice: std::collections::BTreeMap::new(),
             shown_cursor: None,
+            cursor_in_view: false,
             seen_bars: None,
             fresh_bar: None,
             turn_to_cursor: false,
