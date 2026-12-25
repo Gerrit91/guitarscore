@@ -645,7 +645,8 @@ defaults (`Song::lost_in_gp7`). An old RSE sound is named only where the file sh
 chosen: every GP5 track names an effect, its instrument's own by default. A switched
 accidental was kept all along, as the note's spelling.
 
-Left in the formats, to be done when they matter: editing volume and pan changes.
+Editing volume, pan and tempo changes, and what they do after a repeat, is M30
+work now (the maintainer, 2026-12-25).
 
 Editing and layout went through 30 sessions on each `.gp` song and 10 on each GP5 song
 without a finding left. Playback and audio, session and app, and sync have had their first

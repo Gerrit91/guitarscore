@@ -59,7 +59,7 @@ table was `AGENTS.md` section 9 until 2026-12-18.
 | M27 Play along with a recording or video | done 2026-12-16 | `m27-play-along.md` |
 | M28 Real audio input | ~90 % (hardware checks left) | `m28-audio-input.md` |
 | M29 Diff and merge tabs in version control | ~95 % (steps 1–3 built, in `main` since 2026-12-17; the maintainer's look and a Guitar Pro 7 check left) | `m29-tab-diff.md` |
-| M30 Sound automation (numbered after it was built) | ~90 % | `m30-sound-automation.md` |
+| M30 Automation: sounds, volume, pan and tempo | sounds ~90 %; volume, pan and tempo open (added 2026-12-25) | `m30-sound-automation.md` |
 | M31 Refactoring and testing | ~80 % (2026-12-24; workflows across crates in progress) | `m31-refactoring-and-testing.md` |
 | M32 External sends and returns | ~65 % (plays in playback, delay measured; monitor, export and a real pedal open) | `m32-external-sends-and-returns.md` |
 
