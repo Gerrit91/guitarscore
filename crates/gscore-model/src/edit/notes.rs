@@ -105,7 +105,8 @@ pub(super) fn restore(
 }
 
 /// Replaces the note on `gp_string`, or adds a normal note played at `velocity`; returns
-/// the previous note. A replaced note keeps its own velocity and effects.
+/// the previous note. A replaced note keeps its own velocity and effects; an added one is
+/// tremolo picked with the rest of its beat, as Guitar Pro 7 has it for the whole beat.
 fn replace_or_add(beat: &mut GpBeat, gp_string: i8, fret: Fret, velocity: i16) -> Option<GpNote> {
     let value = i16::from(fret.get());
     match find(beat, gp_string).and_then(|index| beat.notes.get_mut(index)) {
@@ -116,13 +117,18 @@ fn replace_or_add(beat: &mut GpBeat, gp_string: i8, fret: Fret, velocity: i16) -
             Some(previous)
         }
         None => {
-            beat.notes.push(GpNote {
+            let mut note = GpNote {
                 string: gp_string,
                 value,
                 kind: NoteType::Normal,
                 velocity,
                 ..GpNote::default()
-            });
+            };
+            note.effect.tremolo_picking = beat
+                .notes
+                .iter()
+                .find_map(|note| note.effect.tremolo_picking.clone());
+            beat.notes.push(note);
             None
         }
     }

@@ -315,6 +315,30 @@ fn tremolo_picking_toggles() {
     );
 }
 
+/// Guitar Pro 7 has tremolo picking for a whole beat: on some notes of a chord only, the
+/// song could not be saved.
+#[test]
+fn tremolo_picking_is_the_whole_beats() {
+    let mut song = from_gp(one_measure(vec![beat(4, &[(1, 7), (2, 8)])])).unwrap();
+    let plain = song.clone();
+    let picked = |song: &Song| -> Vec<bool> {
+        let beat = song.beat(at(0)).unwrap();
+        beat.notes()
+            .map(|note| note.has_tremolo_picking())
+            .collect()
+    };
+    let eighths = NoteEffect::TremoloPicking(Some(crate::TremoloSpeed::Eighth));
+    let set = song.set_note_effect(at(0), string(2), eighths).unwrap();
+    assert_eq!(picked(&song), [true, true]);
+    let fret = crate::Fret::new(9).unwrap();
+    let added = song.set_note(at(0), string(3), fret).unwrap();
+    assert_eq!(picked(&song), [true, true, true]);
+    assert!(crate::gp7_format_losses(&song).is_empty());
+    song.revert(&added).unwrap();
+    song.revert(&set).unwrap();
+    assert_unchanged(&plain, &song);
+}
+
 #[test]
 fn vibrato_set_slight_wide_and_none() {
     let mut song = song_with_note();

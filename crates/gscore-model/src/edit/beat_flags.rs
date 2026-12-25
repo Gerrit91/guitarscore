@@ -101,7 +101,7 @@ impl Song {
             let notes = std::mem::take(&mut beat.notes);
             beat.status = BeatStatus::Rest;
             Ok(Change {
-                kind: ChangeKind::BeatRest {
+                kind: ChangeKind::BeatNotes {
                     at,
                     previous_status,
                     notes,

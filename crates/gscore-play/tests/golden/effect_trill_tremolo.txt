@@ -31,12 +31,24 @@ measure 0 0..3840 pause 0
 960 t0 on ch0 43 95
 960 t0 on ch0 50 95
 960 t0 on ch0 55 95
+1200 t0 off ch0 43
 1200 t0 off ch0 50
+1200 t0 off ch0 55
+1200 t0 on ch0 43 95
 1200 t0 on ch0 50 95
+1200 t0 on ch0 55 95
+1440 t0 off ch0 43
 1440 t0 off ch0 50
+1440 t0 off ch0 55
+1440 t0 on ch0 43 95
 1440 t0 on ch0 50 95
+1440 t0 on ch0 55 95
+1680 t0 off ch0 43
 1680 t0 off ch0 50
+1680 t0 off ch0 55
+1680 t0 on ch0 43 95
 1680 t0 on ch0 50 95
+1680 t0 on ch0 55 95
 1920 t0 off ch0 43
 1920 t0 off ch0 50
 1920 t0 off ch0 55
@@ -97,12 +109,24 @@ tempo 0 500000
 0 t0 on ch0 43 95
 0 t0 on ch0 50 95
 0 t0 on ch0 55 95
+240 t0 off ch0 43
 240 t0 off ch0 50
+240 t0 off ch0 55
+240 t0 on ch0 43 95
 240 t0 on ch0 50 95
+240 t0 on ch0 55 95
+480 t0 off ch0 43
 480 t0 off ch0 50
+480 t0 off ch0 55
+480 t0 on ch0 43 95
 480 t0 on ch0 50 95
+480 t0 on ch0 55 95
+720 t0 off ch0 43
 720 t0 off ch0 50
+720 t0 off ch0 55
+720 t0 on ch0 43 95
 720 t0 on ch0 50 95
+720 t0 on ch0 55 95
 960 t0 off ch0 43
 960 t0 off ch0 50
 960 t0 off ch0 55

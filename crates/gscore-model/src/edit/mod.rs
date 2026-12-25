@@ -355,8 +355,8 @@ enum ChangeKind {
         at: BeatPosition,
         previous: Option<Box<crate::techniques::ChordDiagram>>,
     },
-    /// A beat was made a rest; its notes are kept to put them back.
-    BeatRest {
+    /// All notes of a beat changed (it was made a rest, or tremolo picked); as they were.
+    BeatNotes {
         at: BeatPosition,
         previous_status: BeatStatus,
         notes: Vec<GpNote>,
@@ -641,7 +641,7 @@ impl Change {
                     .saturating_add(diagram.frets.len().saturating_mul(size_of::<(u8, i8)>()))
             }),
             ChangeKind::SongTempo { .. } => 0,
-            ChangeKind::BeatRest { notes, .. } => notes.len().saturating_mul(size_of::<GpNote>()),
+            ChangeKind::BeatNotes { notes, .. } => notes.len().saturating_mul(size_of::<GpNote>()),
             ChangeKind::NoteTie { .. } | ChangeKind::NoteDead { .. } => 0,
             ChangeKind::BeatDynamic { previous, .. } => {
                 previous.len().saturating_mul(size_of::<i16>())
@@ -1284,7 +1284,7 @@ impl Song {
                     previous.as_ref().map(|diagram| diagram.to_gp());
                 Ok(())
             }),
-            ChangeKind::BeatRest {
+            ChangeKind::BeatNotes {
                 at,
                 previous_status,
                 notes,

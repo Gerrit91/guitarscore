@@ -9,7 +9,8 @@ use crate::song::Song;
 impl Song {
     /// Sets or clears one effect of the note on `string` of the beat at `at`. Every other
     /// effect of the note stays as it was, and so do the beat's effects. The note must
-    /// exist; the change fails (and changes nothing) otherwise.
+    /// exist; the change fails (and changes nothing) otherwise. Tremolo picking is set for
+    /// every note of the beat: Guitar Pro 7 has it for the whole beat.
     pub fn set_note_effect(
         &mut self,
         at: BeatPosition,
@@ -31,11 +32,25 @@ impl Song {
             .map_err(|_| ModelError::Invalid(format!("{at}: {string} is out of range")))?;
         self.edit_measure_at(at, |measure| {
             let beat = beat_in(measure, at)?;
+            let whole_beat = matches!(effect, NoteEffect::TremoloPicking(_));
+            let before = whole_beat.then(|| (beat.status.clone(), beat.notes.clone()));
             let note = beat
                 .notes
                 .iter_mut()
                 .find(|note| note.string == gp_string)
                 .ok_or_else(|| ModelError::Invalid(format!("{at}: no note on {string}")))?;
+            if let Some((previous_status, notes)) = before {
+                for note in &mut beat.notes {
+                    effect.apply(note)?;
+                }
+                return Ok(Change {
+                    kind: ChangeKind::BeatNotes {
+                        at,
+                        previous_status,
+                        notes,
+                    },
+                });
+            }
             let previous = Box::new(note.effect.clone());
             effect.apply(note)?;
             Ok(Change {
