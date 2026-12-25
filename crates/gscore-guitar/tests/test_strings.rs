@@ -285,6 +285,128 @@ fn a_bend_reaches_its_pitch_while_the_string_rings() {
 }
 
 #[test]
+fn a_slide_up_the_string_does_not_turn_its_middle_into_treble() {
+    // 2026-12-25: a bass's slide from the open A to fret 16 was heard very bright: every
+    // overtone went up with the pitch at its full strength, and the note it reached was
+    // tapped like a hammer-on.
+    let open = 55.0_f32;
+    let to = open * (16.0_f32 / 12.0).exp2();
+    let highs = |slide: bool, lands: bool| {
+        let mut voice = StringVoice::new(RATE, 25.0, GuitarModel::Bass.strings());
+        voice.set_open(open);
+        voice.pluck(pick(open));
+        let _ = render(&mut voice, 0.14, |_| {});
+        let mut blocks = 0_usize;
+        let _ = render(&mut voice, 0.05, |voice| {
+            blocks += 1;
+            let cents = 1_600.0 * ((blocks * BLOCK) as f32 / RATE / 0.047).min(1.0);
+            if slide {
+                voice.set_slide(cents);
+            } else {
+                voice.set_bend(cents);
+            }
+        });
+        if lands {
+            voice.pluck(Pluck {
+                attack: Attack::Legato,
+                velocity: 0.6,
+                ..pick(to)
+            });
+        }
+        let out = render(&mut voice, 0.4, |_| {});
+        let off = cents_off(seconds(&out, 0.1, 0.4), to);
+        assert!(off.abs() < 5.0, "{off:.2} cents off the note slid to");
+        let ring = seconds(&out, 0.05, 0.25);
+        // The overtones around 1.5-3 kHz, and around 6-10 kHz (a click going round the
+        // string), against the fundamental, dB.
+        let against = |overtones: std::ops::RangeInclusive<u8>| {
+            let top: f64 = overtones.map(|n| power_at(ring, to * f32::from(n))).sum();
+            10.0 * (top / power_at(ring, to)).log10()
+        };
+        (against(11..=21), against(43..=72))
+    };
+    let ((slid, _), (bent, _)) = (highs(true, false), highs(false, false));
+    assert!(
+        slid < bent - 6.0,
+        "a sliding finger rubs highs off: {slid:.1} dB, moved like a bend {bent:.1}"
+    );
+    let ((_, landed), (_, tapped)) = (highs(true, true), highs(false, true));
+    assert!(
+        landed < tapped - 10.0,
+        "no tap where the finger slid: {landed:.1} dB, with one {tapped:.1}"
+    );
+}
+
+#[test]
+fn a_slide_up_the_string_lands_without_a_click() {
+    // 2026-12-25: the pickup's comb followed the slide as if the string's tension rose, and
+    // jumped back to the pickup's real spot on the fret as the slide landed: a click there,
+    // 25 dB over the note around it.
+    let open = 55.0_f32;
+    let mut voice = StringVoice::new(RATE, 25.0, GuitarModel::Bass.strings());
+    voice.set_open(open);
+    voice.pluck(pick(open));
+    let _ = render(&mut voice, 0.14, |_| {});
+    let mut blocks = 0_usize;
+    let mut out = render(&mut voice, 0.05, |voice| {
+        blocks += 1;
+        voice.set_slide(1_600.0 * ((blocks * BLOCK) as f32 / RATE / 0.047).min(1.0));
+    });
+    let landing = out.len();
+    voice.pluck(Pluck {
+        attack: Attack::Legato,
+        velocity: 0.6,
+        ..pick(open * (16.0_f32 / 12.0).exp2())
+    });
+    out.extend(render(&mut voice, 0.1, |_| {}));
+    // The sharpest corner (third difference) as it lands, against the note after it.
+    let corner = |from: usize, to: usize| {
+        out[from..to]
+            .windows(4)
+            .map(|w| (w[3] - 3.0 * w[2] + 3.0 * w[1] - w[0]).abs())
+            .fold(0.0_f32, f32::max)
+    };
+    let millis = |ms: f32| (ms / 1_000.0 * RATE) as usize;
+    let (click, after) = (
+        corner(landing - 4, landing + millis(10.0)),
+        corner(landing + millis(30.0), landing + millis(90.0)),
+    );
+    println!("landing {click}, after {after}");
+    assert!(
+        click < 2.0 * after,
+        "a click as it lands: {click}, then {after}"
+    );
+}
+
+#[test]
+fn a_vibrato_on_a_slid_note_does_not_wear_its_highs_down() {
+    let play = |slide: bool| {
+        let mut voice = StringVoice::new(RATE, 25.0, GuitarModel::Bass.strings());
+        voice.pluck(pick(55.0));
+        let mut blocks = 0_usize;
+        render(&mut voice, 1.0, |voice| {
+            blocks += 1;
+            let t = (blocks * BLOCK) as f32 / RATE;
+            let cents = 30.0 * (std::f32::consts::TAU * 6.0 * t).sin();
+            if slide {
+                voice.set_slide(cents);
+            } else {
+                voice.set_bend(cents);
+            }
+        })
+    };
+    let (slid, bent) = (play(true), play(false));
+    let level = |out: &[f32]| {
+        let top: f64 = (28..=54)
+            .map(|n| power_at(seconds(out, 0.6, 1.0), 55.0 * n as f32))
+            .sum();
+        10.0 * top.log10()
+    };
+    let lost = level(&bent) - level(&slid);
+    assert!(lost.abs() < 1.5, "{lost:.1} dB of highs lost");
+}
+
+#[test]
 fn a_hammer_on_changes_the_pitch_without_a_new_pick() {
     let from = frequency(57, 0.0);
     let to = frequency(59, 0.0);

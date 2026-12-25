@@ -31,6 +31,9 @@ use crate::string_loop::{CONTACT_SECONDS, Loop, MAX_STIFFNESS_STAGES, Tuning, di
 
 /// A hammer-on or pull-off reaches its new pitch within this long, in seconds.
 const LEGATO_GLIDE: f32 = 0.002;
+/// How much of the highs a finger sliding up the string rubs off, dB an octave climbed
+/// (see [`StringVoice::set_slide`]).
+const SLIDE_RUB_DB: f32 = 24.0;
 /// How long damping changes take to settle (time constant, seconds).
 const DAMPING_SETTLE: f32 = 0.004;
 /// `source` played `speed` times as fast into `out` (scaled by `scale`), lined up so its
@@ -338,6 +341,11 @@ pub struct StringVoice {
     /// The note's frequency and the bend on top of it (cents).
     frequency: f32,
     bend: f32,
+    /// How high a finger has slid on this note (cents; `None` before a slide), how far of
+    /// that since the last block, and the highs it rubs off in this one (dB a second).
+    slid: Option<f32>,
+    climbed: f32,
+    rub: f32,
     /// Damping now and where it is going: the 60 dB decay times of the fundamental and of
     /// the harmonics around 2 kHz.
     damping: Damping,
@@ -418,6 +426,9 @@ impl StringVoice {
             tension: Tension::default(),
             frequency: 110.0,
             bend: 0.0,
+            slid: None,
+            climbed: 0.0,
+            rub: 0.0,
             damping: Damping::Released,
             decay: model.sustain_at(110.0),
             high_decay: model.brilliance,
@@ -528,7 +539,10 @@ impl StringVoice {
         } else {
             0.0
         };
+        let slid = self.slid.is_some();
         self.bend = 0.0;
+        self.slid = None;
+        self.climbed = 0.0;
         let damping = if pluck.dead {
             Damping::Dead
         } else if pluck.palm_mute {
@@ -541,8 +555,13 @@ impl StringVoice {
             self.design_dispersion();
             self.set_damping(damping, false);
             self.update(self.glide_samples());
-            // The finger hitting the fret (or leaving it) adds a little energy.
-            self.excite(0.15 * velocity, 0.35, 1.0, 0.0);
+            // The finger hitting the fret (or leaving it) adds a little energy. One that slid
+            // there is on the string already: no tap, only a push.
+            if slid {
+                self.push(0.15 * velocity);
+            } else {
+                self.excite(0.15 * velocity, 0.35, 1.0, 0.0);
+            }
             return;
         }
         self.frequency = frequency;
@@ -676,7 +695,7 @@ impl StringVoice {
     /// note's attack, [`crate::RecordedPluck::onset`] samples in (not
     /// [`crate::PRE_SECONDS`]), so the attack still comes [`crate::PRE_SECONDS`] after it
     /// starts; its loop part rings as high as its set was cut
-    /// ([`crate::RecordedPluck::loop_top`]), coloured by `colour`.
+    /// ([`crate::RecordedPluck::sped_top`]), coloured by `colour`.
     pub fn pluck_recorded_onset(
         &mut self,
         frequency: f32,
@@ -689,7 +708,7 @@ impl StringVoice {
             frequency,
             amplitude,
             speed,
-            (pluck.onset, pluck.loop_top, colour, Damping::Ringing),
+            (pluck.onset, pluck.sped_top, colour, Damping::Ringing),
             (&pluck.excitation, &pluck.direct),
             (crate::PRE_SECONDS, None),
         );
@@ -711,7 +730,7 @@ impl StringVoice {
             frequency,
             amplitude,
             speed,
-            (pluck.onset, pluck.loop_top, colour, Damping::PalmMuted),
+            (pluck.onset, pluck.sped_top, colour, Damping::PalmMuted),
             (&pluck.excitation, &pluck.direct),
             (crate::PRE_SECONDS, None),
         );
@@ -743,7 +762,7 @@ impl StringVoice {
             frequency,
             lead_amplitude,
             speed,
-            (lead.onset, lead.loop_top, colour, Damping::PalmMuted),
+            (lead.onset, lead.sped_top, colour, Damping::PalmMuted),
             (&lead.excitation, &lead.direct),
             (crate::PRE_SECONDS, (share > 0.0).then_some((other, share))),
         );
@@ -766,7 +785,7 @@ impl StringVoice {
             frequency,
             amplitude,
             speed,
-            (pluck.onset, pluck.loop_top, colour, Damping::Dead),
+            (pluck.onset, pluck.sped_top, colour, Damping::Dead),
             (&pluck.excitation, &pluck.direct),
             (crate::PRE_SECONDS, None),
         );
@@ -788,7 +807,7 @@ impl StringVoice {
             frequency,
             amplitude,
             speed,
-            (pluck.onset, pluck.loop_top, colour, Damping::Ringing),
+            (pluck.onset, pluck.sped_top, colour, Damping::Ringing),
             (&pluck.excitation, &pluck.direct),
             (LIVE_LEAD, None),
         );
@@ -822,8 +841,8 @@ impl StringVoice {
         }
     }
 
-    /// Starts a recorded pluck whose attack is `onset` samples in, its loop part the
-    /// recording's below `loop_top` Hz, coloured by `colour`, the string damped as `damping`
+    /// Starts a recorded pluck whose attack is `onset` samples in, its loop part cut above
+    /// `sped_top` Hz when played faster, coloured by `colour`, the string damped as `damping`
     /// says (ringing, the palm's or a dead note's). With a `second` take, that one plays
     /// with it, lined up on its own attack and scaled by its share against the first.
     fn strike_recorded(
@@ -831,7 +850,7 @@ impl StringVoice {
         frequency: f32,
         amplitude: f32,
         speed: f32,
-        (onset, loop_top, colour, damping): (f32, f32, PluckColour, Damping),
+        (onset, sped_top, colour, damping): (f32, f32, PluckColour, Damping),
         (excitation, direct): (&[f32], &[f32]),
         (lead_seconds, second): (f32, Option<(&crate::RecordedPluck, f32)>),
     ) {
@@ -880,12 +899,11 @@ impl StringVoice {
         // direct part is band-limited before it is sped up, or its top would fold down.
         // (2026-11-28: a picked low E at fret 12, its fret-5 pluck 1.5 times as fast, rang
         // with 15-20 dB more above 3 kHz than its neighbours: a crackle inside the note.)
-        let loop_band = 2.0
-            * if loop_top.is_finite() && loop_top > 0.0 {
-                loop_top
-            } else {
-                crate::plucks::LOOP_TOP
-            };
+        let loop_band = if sped_top.is_finite() && sped_top > 0.0 {
+            sped_top
+        } else {
+            2.0 * crate::plucks::LOOP_TOP
+        };
         let mut excitation_len = carry(
             &mut self.carried,
             excitation,
@@ -1036,6 +1054,8 @@ impl StringVoice {
             std::mem::swap(&mut self.direct, &mut self.pending_direct);
         }
         self.bend = 0.0;
+        self.slid = None;
+        self.climbed = 0.0;
         self.frequency = start.frequency;
         self.design_dispersion();
         self.set_damping(start.damping, true);
@@ -1097,6 +1117,19 @@ impl StringVoice {
         }
     }
 
+    /// Like [`StringVoice::set_bend`], the pitch moved by a finger sliding on the string: as
+    /// it climbs, it rubs off highs. Without that every overtone the string holds goes up
+    /// with the pitch at its full strength: a bass's slide from the open string to fret 16
+    /// (2.5 times the pitch) turned its middle into treble, 30 dB more at 1.5-3 kHz, and
+    /// the note it reached rang on with it (2026-12-25). Only a new highest point rubs, so a
+    /// vibrato on a slid note does not wear it down.
+    pub fn set_slide(&mut self, cents: f32) {
+        self.set_bend(cents);
+        let highest = self.slid.unwrap_or(self.bend);
+        self.climbed += (self.bend - highest).max(0.0);
+        self.slid = Some(highest.max(self.bend));
+    }
+
     /// Ends the note.
     pub fn release(&mut self, release: Release) {
         let damping = match release {
@@ -1134,7 +1167,10 @@ impl StringVoice {
         }
         self.tension.settle(out.len(), self.sample_rate);
         self.settle(out.len());
+        self.rub = SLIDE_RUB_DB * self.climbed / 1_200.0 * self.sample_rate / out.len() as f32;
+        self.climbed = 0.0;
         self.update(out.len());
+        self.rub = 0.0;
         self.retune_pickup(false);
         let pickup = self.model.pickup;
         let blend = self.model.pickup_blend;
@@ -1338,10 +1374,17 @@ impl StringVoice {
     /// note, gliding for a bend.
     fn retune_pickup(&mut self, jump: bool) {
         let frequency = (self.frequency * (self.cents() / 1200.0).exp2()).max(8.0);
+        // A bend raises the tension of the same length of string; a sliding finger shortens
+        // it, so the pickup is a larger share of it all the way, not only from the landing
+        // on (where the comb jumped: a click, 2026-12-25).
+        let fretted = if self.slid.is_some() {
+            self.frequency * (self.bend / 1200.0).exp2()
+        } else {
+            self.frequency
+        };
         self.pickup.retune(
             self.sample_rate / frequency,
-            [self.model.pickup_position, self.model.second_pickup]
-                .map(|at| self.spot(at, self.frequency)),
+            [self.model.pickup_position, self.model.second_pickup].map(|at| self.spot(at, fretted)),
             jump,
         );
     }
@@ -1351,10 +1394,19 @@ impl StringVoice {
     fn update(&mut self, glide: usize) {
         let cents = self.cents() + self.stretch_tuning;
         let frequency = (self.frequency * (cents / 1200.0).exp2()).max(8.0);
+        // A sliding finger takes the highs down faster (see [`StringVoice::set_slide`]).
+        let rub = self.rub;
+        let rubbed = |decay: f32| {
+            if rub > 0.0 {
+                60.0 / (60.0 / decay.max(1e-4) + rub)
+            } else {
+                decay
+            }
+        };
         let first = Tuning {
             frequency,
             decay: self.decay,
-            high_decay: self.high_decay,
+            high_decay: rubbed(self.high_decay),
             // The inharmonicity's allpasses, or (without one) the plain stiffness knobs.
             stiffness: if self.model.inharmonicity > 0.0 {
                 self.dispersion
@@ -1385,17 +1437,33 @@ impl StringVoice {
         let second = Tuning {
             frequency: frequency * (self.model.detune / 1200.0).exp2(),
             decay: self.decay * SECOND_DECAY,
-            high_decay: self.high_decay
-                * if self.model.pickup == Pickup::None {
-                    SECOND_HIGH_DECAY_AT_BRIDGE
-                } else {
-                    SECOND_HIGH_DECAY
-                },
+            high_decay: rubbed(
+                self.high_decay
+                    * if self.model.pickup == Pickup::None {
+                        SECOND_HIGH_DECAY_AT_BRIDGE
+                    } else {
+                        SECOND_HIGH_DECAY
+                    },
+            ),
             ..first
         };
         let [first_loop, second_loop] = &mut self.loops;
         first_loop.update(self.sample_rate, first, glide);
         second_loop.update(self.sample_rate, second, glide);
+    }
+
+    /// Adds one period of the fundamental alone to the vibrating string. It starts and ends
+    /// at zero: a tap's one period (see [`StringVoice::excite`]) starts and ends in a step,
+    /// which goes round the loop as a click every period.
+    fn push(&mut self, amplitude: f32) {
+        let shares = [1.0 - 0.5 * self.model.second, self.model.second];
+        for (string, share) in self.loops.iter_mut().zip(shares) {
+            let period = (string.full_period().round() as usize).max(2);
+            string.strike(1.0, period, |position| {
+                amplitude * share * (TAU * position as f32 / period as f32).sin()
+            });
+        }
+        self.peak = self.peak.max(amplitude);
     }
 
     /// Adds one period of excitation to the string, after scaling what vibrates by

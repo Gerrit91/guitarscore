@@ -183,6 +183,12 @@ impl PitchShape {
         self.start == 0 && self.target == 0
     }
 
+    /// Whether a finger slides up the string: to a higher note, out upwards or in from a
+    /// lower one (a bend and its release move the pitch without sliding).
+    pub fn slides_up(&self) -> bool {
+        self.target > self.start && (self.hold > 0 || self.start < 0)
+    }
+
     /// This shape with `wave` on top.
     pub(crate) fn with_vibrato(self, wave: Wave) -> Self {
         PitchShape {
@@ -517,6 +523,19 @@ mod tests {
         assert_eq!(pitch_bend_value(4, range), 8192 + 2730);
         // ... and a sixth of a twelve-semitone range.
         assert_eq!(pitch_bend_value(4, 12), 8192 + 1365);
+    }
+
+    #[test]
+    fn only_a_finger_moving_up_the_string_slides_up() {
+        assert!(PitchShape::slide_to(16, 480).slides_up());
+        assert!(PitchShape::slide_in(-2, 480, 120).slides_up());
+        assert!(PitchShape::slide_out(true, 480).slides_up());
+        assert!(!PitchShape::slide_to(-5, 480).slides_up());
+        assert!(!PitchShape::slide_in(2, 480, 120).slides_up());
+        assert!(!PitchShape::slide_out(false, 480).slides_up());
+        assert!(!PitchShape::up(4, 480, 120).slides_up(), "a bend");
+        assert!(!PitchShape::release(4, 480).slides_up(), "a bend's release");
+        assert!(!PitchShape::steady().slides_up());
     }
 
     #[test]

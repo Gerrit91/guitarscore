@@ -803,12 +803,18 @@ impl Guitars {
         }
         self.look_ahead(performance, place);
         // Bends, slides, vibrato and whammy follow the note's pitch shape; fades its level.
-        for (voice, note) in self.voices.iter_mut().zip(&self.playing) {
+        for (index, (voice, note)) in self.voices.iter_mut().zip(&self.playing).enumerate() {
             let Some(note) = note else {
                 continue;
             };
             if let Some(shape) = note.pitch {
-                voice.set_bend(shape.cents_at(tick.saturating_sub(note.start)) as f32);
+                let cents = shape.cents_at(tick.saturating_sub(note.start)) as f32;
+                let slot = self.slots.get(index / STRINGS).copied().flatten();
+                if shape.slides_up() && slot.is_some_and(|slot| slot.kind == StringKind::Bass) {
+                    voice.set_slide(cents);
+                } else {
+                    voice.set_bend(cents);
+                }
             }
             if note.fade.is_some() {
                 voice.set_level(fade_level(note, tick));

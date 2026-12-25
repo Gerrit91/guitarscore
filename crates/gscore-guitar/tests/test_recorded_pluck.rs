@@ -356,6 +356,65 @@ fn a_five_string_bass_low_b_plays_its_own_recorded_plucks() {
 }
 
 #[test]
+fn a_bass_keeps_its_highs_down_up_the_neck() {
+    // 2026-12-25: a picked bass at frets 16 to 19 was heard harsh and bright. Its takes
+    // reach fret 5 (pick) or 12 (fingers), and played up to an octave and a half faster
+    // their highs moved up with them, the pick's own sound raised by up to 20 dB on top.
+    use gscore_guitar::{PRE_SECONDS, PluckBank, PluckColour, PluckSet};
+    let model = PluckSet::BassPick.instrument().strings();
+    let from = (PRE_SECONDS * RATE) as usize;
+    let highs = |bank: &PluckBank, open: f32, fret: u8| {
+        let (pluck, amplitude, speed) = bank.choose(open, fret, 0.75).unwrap();
+        let colour = PluckColour {
+            tone: bank.tone(bank.fret_for(open, fret, 0.75), 0.75, pluck, speed),
+            ..PluckColour::default()
+        };
+        let mut voice = StringVoice::new(RATE, 25.0, model);
+        voice.set_open(open);
+        let frequency = open * (f32::from(fret) / 12.0).exp2();
+        voice.pluck_recorded_onset(frequency, amplitude, speed, pluck, colour);
+        let mut out = vec![0.0_f32; from + 9_600];
+        for block in out.chunks_mut(BLOCK) {
+            voice.render(block);
+        }
+        let heard = &out[from..];
+        // The level of 1.5-8 kHz against the whole note, dB (a Hann window).
+        let (mut top, mut all) = (0.0_f32, 0.0_f32);
+        for step in 6..320_u16 {
+            let hz = f32::from(step) * 25.0;
+            let turn = std::f32::consts::TAU * hz / RATE;
+            let (mut re, mut im) = (0.0_f32, 0.0_f32);
+            for (n, x) in heard.iter().enumerate() {
+                let share = n as f32 / heard.len() as f32;
+                let hann = 0.5 - 0.5 * (std::f32::consts::TAU * share).cos();
+                let (sin, cos) = (turn * n as f32).sin_cos();
+                re += x * hann * cos;
+                im += x * hann * sin;
+            }
+            let power = re * re + im * im;
+            all += power;
+            if hz >= 1_500.0 {
+                top += power;
+            }
+        }
+        10.0 * (top / all).log10()
+    };
+    for set in [PluckSet::BassPick, PluckSet::BassFinger] {
+        let bank = PluckBank::load(set, RATE as u32).unwrap();
+        for open in [36.71, 55.0, 73.42] {
+            for fret in [12_u8, 15, 17, 19] {
+                let high = highs(&bank, open, fret);
+                // (Before: up to -4; now -15 at most.)
+                assert!(
+                    high < -14.0,
+                    "{set:?} {open} Hz fret {fret}: highs {high:.1} dB under the note"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn every_recorded_pluck_has_its_attack_on_its_note() {
     // 2026-11-28: cut from the recordings by a plain threshold, many plucks came 5 to 40 ms
     // after their nominal attack: straight sixteenths sounded uneven. Each pluck's attack
@@ -563,7 +622,7 @@ fn two_palm_takes_add_up() {
         excitation,
         direct,
         onset: gscore_guitar::PRE_SECONDS * RATE,
-        loop_top: gscore_guitar::LOOP_TOP,
+        sped_top: 2.0 * gscore_guitar::LOOP_TOP,
         ..gscore_guitar::RecordedPluck::default()
     };
     let at = (gscore_guitar::PRE_SECONDS * RATE) as usize;

@@ -191,8 +191,10 @@ pub struct RecordedPluck {
     /// Far rougher than its string's other takes (see [`ROUGH_DB`]): not played while a
     /// clean take is there.
     pub rough: bool,
-    /// Its set's loop top, Hz ([`PluckFile::loop_top`]).
-    pub loop_top: f32,
+    /// How high (Hz) its loop part may reach played faster than recorded: twice its set's
+    /// loop top ([`PluckFile::loop_top`]), a bass's the loop top itself (see
+    /// [`PluckBank::load_from`]).
+    pub sped_top: f32,
     /// How bright its recording rang ([`PluckEntry::recorded_brightness`]).
     pub recorded_brightness: Option<f32>,
     /// The brightness playback evens it to at its own fret (dB, as
@@ -518,6 +520,8 @@ pub struct PluckBank {
     /// string, and a chord across the strings, alike up the neck. `None`: the nearest
     /// fret's take (the electric's and the bass's).
     home: Option<u8>,
+    /// Whether [`PluckBank::tone`] may brighten a take, not only dim it: not a bass's.
+    brightens: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -544,6 +548,19 @@ impl PluckBank {
             crate::GuitarModel::Steel | crate::GuitarModel::Nylon
         ) {
             bank.home = Some(HOME_FRET);
+        }
+        // A bass's takes reach fret 5 (pick) or 12 (fingers), so its high notes play them up
+        // to an octave and a half faster. The loop part then rang an octave higher too, 25 dB
+        // too strong at 1.5-3 kHz; and nothing of a bass's ring is left where the tone is
+        // measured (above 3 kHz), so evening it raised the pick's own sound by up to 24 dB.
+        // (2026-12-25: a picked bass at frets 16 to 19, heard harsh and bright.)
+        if set.instrument() == crate::GuitarModel::Bass {
+            bank.brightens = false;
+            for string in &mut bank.strings {
+                for (_, _, pluck) in &mut string.entries {
+                    pluck.sped_top = file.loop_top;
+                }
+            }
         }
         let mut model = set.instrument().strings();
         if let Some(weight) = set.palm_weight() {
@@ -1035,7 +1052,8 @@ impl PluckBank {
         let played = pluck.brightness + brightening_at(&pluck.brightening, shifted);
         let tone = (wanted - played) / pluck.tone_reach;
         if tone.is_finite() {
-            tone.clamp(-MAX_TONE_DB, MAX_TONE_DB)
+            let most = if self.brightens { MAX_TONE_DB } else { 0.0 };
+            tone.clamp(-MAX_TONE_DB, most)
         } else {
             0.0
         }
@@ -1122,7 +1140,7 @@ impl PluckBank {
                                 roughness: 0.0,
                                 tone_reach: 1.0,
                                 rough: false,
-                                loop_top: file.loop_top,
+                                sped_top: 2.0 * file.loop_top,
                                 recorded_brightness: entry.recorded_brightness,
                                 aim: 0.0,
                             },
@@ -1138,6 +1156,7 @@ impl PluckBank {
             median_top: 0.0,
             palm: false,
             home: None,
+            brightens: true,
         })
     }
 

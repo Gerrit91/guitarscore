@@ -424,7 +424,7 @@ fn recorded(
             excitation: e.to_vec(),
             direct: d.to_vec(),
             onset: PRE_SECONDS * RATE_F,
-            loop_top: LOOP_TOP,
+            sped_top: 2.0 * LOOP_TOP,
             ..gscore_guitar::RecordedPluck::default()
         };
         v.pluck_recorded_onset_palm(f, 1.0, 1.0, &pluck, PluckColour::default());
