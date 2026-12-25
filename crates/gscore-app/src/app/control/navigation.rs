@@ -13,7 +13,7 @@ use serde_json::Value;
 use crate::state::MeasureSelection;
 
 use super::super::GuitarScoreApp;
-use super::{OPEN_TIMEOUT, Pending, PendingKind, boolean, number, text};
+use super::{OPEN_TIMEOUT, PendingKind, boolean, number, text};
 
 impl GuitarScoreApp {
     /// Opens `song.open`'s file, or shows the tab that already has it.
@@ -54,14 +54,7 @@ impl GuitarScoreApp {
             return;
         }
         if let Some(control) = self.control.as_mut() {
-            control.pending.push(Pending {
-                id,
-                reply,
-                deadline: crate::Instant::now()
-                    .checked_add(OPEN_TIMEOUT)
-                    .unwrap_or_else(crate::Instant::now),
-                kind: PendingKind::Open(path.clone()),
-            });
+            let _ = control.park(id, reply, OPEN_TIMEOUT, PendingKind::Open(path.clone()));
         }
         self.open(path, ctx);
     }

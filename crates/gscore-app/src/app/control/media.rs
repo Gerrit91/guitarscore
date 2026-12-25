@@ -10,9 +10,7 @@ use gscore_automation::Reply;
 use serde_json::{Value, json};
 
 use super::super::GuitarScoreApp;
-use super::{
-    AUDIO_TAIL_SECONDS, MAX_INLINE_PNG, Pending, PendingKind, SCREENSHOT_TIMEOUT, number, text,
-};
+use super::{AUDIO_TAIL_SECONDS, MAX_INLINE_PNG, PendingKind, SCREENSHOT_TIMEOUT, number, text};
 
 impl GuitarScoreApp {
     /// Asks the renderer for the next frame as a PNG.
@@ -33,14 +31,7 @@ impl GuitarScoreApp {
         let Some(control) = self.control.as_mut() else {
             return;
         };
-        control.pending.push(Pending {
-            id,
-            reply,
-            deadline: crate::Instant::now()
-                .checked_add(SCREENSHOT_TIMEOUT)
-                .unwrap_or_else(crate::Instant::now),
-            kind: PendingKind::Screenshot,
-        });
+        let ticket = control.park(id, reply, SCREENSHOT_TIMEOUT, PendingKind::Screenshot);
         let completer = control.completer();
         ctx.request_screenshot(move |image| {
             // The callback runs on the UI thread: deflating a large window takes longer
@@ -49,13 +40,13 @@ impl GuitarScoreApp {
                 let completer = completer.clone();
                 let image = std::sync::Arc::clone(&image);
                 let path = path.clone();
-                move || completer.finish(id, encode_screenshot(&image, path.as_deref()))
+                move || completer.finish(ticket, encode_screenshot(&image, path.as_deref()))
             };
             let spawned = std::thread::Builder::new()
                 .name("gscore-control-screenshot".to_owned())
                 .spawn(work);
             if spawned.is_err() {
-                completer.finish(id, encode_screenshot(&image, path.as_deref()));
+                completer.finish(ticket, encode_screenshot(&image, path.as_deref()));
             }
         });
     }
@@ -94,21 +85,17 @@ impl GuitarScoreApp {
         let Some(control) = self.control.as_mut() else {
             return;
         };
-        control.pending.push(Pending {
-            id,
-            reply,
-            deadline: crate::Instant::now()
-                .checked_add(Duration::from_secs(600))
-                .unwrap_or_else(crate::Instant::now),
-            kind: PendingKind::Audio,
-        });
+        let ticket = control.park(id, reply, Duration::from_secs(600), PendingKind::Audio);
         let completer = control.completer();
         let spawned = std::thread::Builder::new()
             .name("gscore-control-audio".to_owned())
-            .spawn(move || completer.finish(id, render_bars(&song, &audio, from, to, &path)));
+            .spawn(move || completer.finish(ticket, render_bars(&song, &audio, from, to, &path)));
         if spawned.is_err()
             && let Some(control) = self.control.as_mut()
-            && let Some(index) = control.pending.iter().position(|pending| pending.id == id)
+            && let Some(index) = control
+                .pending
+                .iter()
+                .position(|pending| pending.ticket == ticket)
         {
             let pending = control.pending.remove(index);
             let _ =

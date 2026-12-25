@@ -96,6 +96,8 @@ pub(super) struct Control {
     connection_path: Option<PathBuf>,
     /// Requests that need more than one frame to answer.
     pending: Vec<Pending>,
+    /// The number of the last one ([`Pending::ticket`]).
+    tickets: u64,
     /// What finished on another thread (audio, a screenshot).
     completions: Receiver<Completion>,
     completion_tx: Sender<Completion>,
@@ -119,7 +121,10 @@ struct QueuedInput {
 /// One request waiting for its answer.
 #[derive(Debug)]
 struct Pending {
+    /// The client's number for the request: two clients may use the same one.
     id: u64,
+    /// This app's own number for it.
+    ticket: u64,
     /// Where the reply goes; the connection thread is waiting for it.
     reply: Sender<Reply>,
     deadline: crate::Instant,
@@ -140,7 +145,7 @@ enum PendingKind {
 /// A request that finished off the UI thread.
 #[derive(Debug)]
 struct Completion {
-    id: u64,
+    ticket: u64,
     result: Result<Value, String>,
 }
 
@@ -154,14 +159,28 @@ struct Completer {
 }
 
 impl Completer {
-    /// Reports `result` for request `id` and wakes the app to answer it.
-    fn finish(&self, id: u64, result: Result<Value, String>) {
-        let _ = self.sender.send(Completion { id, result });
+    /// Reports `result` for the pending request `ticket` and wakes the app to answer it.
+    fn finish(&self, ticket: u64, result: Result<Value, String>) {
+        let _ = self.sender.send(Completion { ticket, result });
         self.waker.wake();
     }
 }
 
 impl Control {
+    /// Parks request `id` for at most `wait`; its ticket.
+    fn park(&mut self, id: u64, reply: Sender<Reply>, wait: Duration, kind: PendingKind) -> u64 {
+        self.tickets = self.tickets.wrapping_add(1);
+        let now = crate::Instant::now();
+        self.pending.push(Pending {
+            id,
+            ticket: self.tickets,
+            reply,
+            deadline: now.checked_add(wait).unwrap_or(now),
+            kind,
+        });
+        self.tickets
+    }
+
     /// A handle for work that finishes off the UI thread.
     fn completer(&self) -> Completer {
         Completer {
@@ -176,6 +195,7 @@ impl Control {
             link,
             connection_path,
             pending: Vec::new(),
+            tickets: 0,
             completions,
             completion_tx,
             queued_input: None,
@@ -246,7 +266,7 @@ impl GuitarScoreApp {
         let Some(index) = control
             .pending
             .iter()
-            .position(|pending| pending.id == completion.id)
+            .position(|pending| pending.ticket == completion.ticket)
         else {
             return;
         };
