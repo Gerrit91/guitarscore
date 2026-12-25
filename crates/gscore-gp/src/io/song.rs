@@ -465,7 +465,6 @@ impl Song {
     /// such change becomes a sound named after its program and a switch on its bar, so the
     /// song keeps the change as one of the track's sounds.
     fn import_mix_sounds(&mut self) {
-        use crate::model::{SoundEntry, SoundSwitch};
         let programs: Vec<Option<u16>> = self
             .tracks
             .iter()
@@ -492,55 +491,66 @@ impl Song {
             }
         }
         for (index, list) in changes.into_iter().enumerate() {
-            if list.is_empty() {
-                continue;
+            if let Some(track) = self.tracks.get_mut(index) {
+                change_programs(track, programs.get(index).copied().flatten(), list);
             }
-            let Some(track) = self.tracks.get_mut(index) else {
-                continue;
-            };
-            if track.sound_entries.is_empty() {
-                let program = track
-                    .midi_program_gpif
-                    .and_then(|program| u16::try_from(program).ok())
-                    .or(programs.get(index).copied().flatten())
-                    .unwrap_or(25);
+        }
+    }
+}
+
+/// Gives `track`, which starts with program `first`, a sound for each program in `changes`
+/// (bar, place in the bar, program) and a switch to it there.
+pub(crate) fn change_programs(
+    track: &mut Track,
+    first: Option<u16>,
+    changes: Vec<(usize, f32, u16)>,
+) {
+    use crate::model::{SoundEntry, SoundSwitch};
+    if changes.is_empty() {
+        return;
+    }
+    if track.sound_entries.is_empty() {
+        let program = track
+            .midi_program_gpif
+            .and_then(|program| u16::try_from(program).ok())
+            .or(first)
+            .unwrap_or(25);
+        track.sound_entries.push(SoundEntry {
+            name: gpif_export::program_name(i32::from(program)).to_owned(),
+            path: String::new(),
+            role: None,
+            program: Some(i32::from(program)),
+        });
+    }
+    for (measure_index, position, program) in changes {
+        let program = i32::from(program);
+        let sound = track
+            .sound_entries
+            .iter()
+            .position(|entry| entry.program == Some(program))
+            .unwrap_or_else(|| {
                 track.sound_entries.push(SoundEntry {
-                    name: gpif_export::program_name(i32::from(program)).to_owned(),
+                    name: gpif_export::program_name(program).to_owned(),
                     path: String::new(),
                     role: None,
-                    program: Some(i32::from(program)),
+                    program: Some(program),
                 });
-            }
-            for (measure_index, position, program) in list {
-                let program = i32::from(program);
-                let sound = track
-                    .sound_entries
-                    .iter()
-                    .position(|entry| entry.program == Some(program))
-                    .unwrap_or_else(|| {
-                        track.sound_entries.push(SoundEntry {
-                            name: gpif_export::program_name(program).to_owned(),
-                            path: String::new(),
-                            role: None,
-                            program: Some(program),
-                        });
-                        track.sound_entries.len().saturating_sub(1)
-                    });
-                if let Some(measure) = track.measures.get_mut(measure_index)
-                    && !measure.sound_switches.iter().any(|switch| {
-                        switch.sound == sound && (switch.position - position).abs() < 1e-4
-                    })
-                {
-                    measure.sound_switches.push(SoundSwitch {
-                        position,
-                        sound,
-                        value: None,
-                    });
-                    measure
-                        .sound_switches
-                        .sort_by(|a, b| a.position.total_cmp(&b.position));
-                }
-            }
+                track.sound_entries.len().saturating_sub(1)
+            });
+        if let Some(measure) = track.measures.get_mut(measure_index)
+            && !measure
+                .sound_switches
+                .iter()
+                .any(|switch| switch.sound == sound && (switch.position - position).abs() < 1e-4)
+        {
+            measure.sound_switches.push(SoundSwitch {
+                position,
+                sound,
+                value: None,
+            });
+            measure
+                .sound_switches
+                .sort_by(|a, b| a.position.total_cmp(&b.position));
         }
     }
 }

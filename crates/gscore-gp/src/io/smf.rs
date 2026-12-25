@@ -16,6 +16,8 @@ use fraction::ToPrimitive;
 use crate::io::error::GpResult;
 use crate::io::gpif_import::tempo::{MidTempo, place_mid_bar_tempos};
 use crate::io::primitive::{low_i8, low_u8};
+use crate::io::smf_pitch::{Kind, Movement, Wheel, follows};
+use crate::io::song::change_programs;
 use crate::model::*;
 
 /// Standard guitar tuning: (legacy string, MIDI pitch of the open string), highest first
@@ -47,11 +49,12 @@ const GRID: i64 = DURATION_QUARTER_TIME / 4;
 const TRIPLETS: i64 = DURATION_QUARTER_TIME / 6;
 /// Grids only for notes that lie exactly on them, as a program writes them and a player does
 /// not: 32nds, quintuplets, 32nd triplets and 64ths.
-const FINE_GRIDS: [i64; 4] = [
+const FINE_GRIDS: [i64; 5] = [
     DURATION_QUARTER_TIME / 8,
     DURATION_QUARTER_TIME / 5,
     DURATION_QUARTER_TIME / 12,
     DURATION_QUARTER_TIME / 16,
+    DURATION_QUARTER_TIME / 24,
 ];
 /// How far from a grid a note may be, in ticks, and still lie on it exactly (rounding from
 /// another resolution).
@@ -75,15 +78,25 @@ struct Placed {
     /// The fret, or a drum's articulation.
     value: i16,
     velocity: i16,
+    /// How it moves in pitch, by its place in [`Places::movements`].
+    movement: Option<usize>,
 }
 
-/// A note still sounding when the next beat starts: it gets a tie there.
-#[derive(Debug, Clone, Copy)]
-struct Open {
-    string: i8,
-    value: i16,
-    velocity: i16,
-    end: i64,
+/// A part's notes on the instrument.
+#[derive(Debug, Default)]
+struct Places {
+    /// In order of their start.
+    notes: Vec<Placed>,
+    movements: Vec<Movement>,
+}
+
+/// What did not fit the instruments.
+#[derive(Debug, Default)]
+struct Misfits {
+    /// Notes moved by an octave.
+    moved: usize,
+    /// Notes no string was left for.
+    dropped: usize,
 }
 
 /// The bar layout: one header per measure and each measure's length in ticks.
@@ -117,11 +130,10 @@ fn from_smf(smf: &Smf) -> GpResult<Song> {
         measure_headers: layout.headers.clone(),
         ..Default::default()
     };
-    // Notes the instrument could not reach were moved by an octave, or left out.
-    let mut moved = 0usize;
-    let mut dropped = 0usize;
+    let mut misfits = Misfits::default();
     for source in &smf.tracks {
         let parts = parts(source, smf.format == 0);
+        let wheel = Wheel::of(&source.sequence.ctrls);
         let melodic = parts.iter().filter(|part| !part.percussion).count();
         for part in &parts {
             let program = if part.percussion { 0 } else { part.program };
@@ -134,22 +146,25 @@ fn from_smf(smf: &Smf) -> GpResult<Song> {
             };
             let tuning = tuning_for(program, placement, &part.notes);
             let grid = Grid::of(&part.notes, &layout);
-            let placed = place_notes(
-                &part.notes,
+            let instrument = Instrument {
                 placement,
-                &tuning,
-                &grid,
-                &mut moved,
-                &mut dropped,
-            );
-            if placed.is_empty() {
+                tuning: &tuning,
+                grid: &grid,
+            };
+            let wheel = (placement != Placement::Drums).then_some(&wheel);
+            let places = place_notes(&part.notes, &instrument, wheel, &mut misfits);
+            if places.notes.is_empty() {
                 continue;
             }
             let name = track_name(source.name.trim(), program, part.percussion, melodic);
             let number = song.tracks.len();
-            let measures = measures(&layout, &grid, &placed, number);
-            song.tracks
-                .push(track(number, name, placement, program, &tuning, measures));
+            let measures = measures(&layout, &grid, &places, number);
+            let mut track = track(number, name, placement, program, &tuning, measures);
+            if !part.percussion {
+                let changes = program_changes(part, &grid);
+                change_programs(&mut track, u16::try_from(program).ok(), changes);
+            }
+            song.tracks.push(track);
             song.channels.push(MidiChannel {
                 channel: low_u8(i32::from(part.channel)),
                 effect_channel: low_u8(i32::from(part.channel).saturating_add(1)),
@@ -164,6 +179,7 @@ fn from_smf(smf: &Smf) -> GpResult<Song> {
     place_tempos(&mut song, smf, &layout);
     // What the model could not hold, said in the song's notices (Guitar Pro writes
     // "imported from ..." lines there too): nothing is changed silently.
+    let Misfits { moved, dropped } = misfits;
     if moved > 0 {
         song.notice.push(format!(
             "Imported from MIDI: {moved} note(s) outside the range of a 24-fret guitar or bass were moved by an octave."
@@ -219,10 +235,11 @@ struct Part<'a> {
     /// The channel that is set up first.
     channel: u8,
     percussion: bool,
-    /// The first program it plays.
+    /// The program of its first note.
     program: i32,
-    /// All of them, by which channels are joined.
-    programs: Vec<i32>,
+    /// Every program a channel of it is set to, in order: when, on which channel. Channels
+    /// that share one are joined.
+    programs: Vec<(i64, u8, i32)>,
     notes: Vec<&'a MidiNote>,
 }
 
@@ -245,18 +262,22 @@ fn parts(source: &craft_midi::SmfTrack, together: bool) -> Vec<Part<'_>> {
                 && matches!(ctrl.kind, CtrlKind::Program)
                 && (0..=127).contains(&ctrl.value)
         });
-        let mut programs: Vec<i32> = set.map(|ctrl| ctrl.value).collect();
+        let set = set.map(|ctrl| (ctrl.tick, channel, ctrl.value));
+        let mut programs: Vec<(i64, u8, i32)> = set.collect();
         if programs.is_empty() {
             if notes.is_empty() {
                 continue;
             }
-            programs.push(DEFAULT_PROGRAM);
+            programs.push((0, channel, DEFAULT_PROGRAM));
         }
         let percussion = channel == DRUM_CHANNEL;
         let same = parts.iter_mut().find(|part| {
             !together
                 && part.percussion == percussion
-                && part.programs.iter().any(|own| programs.contains(own))
+                && part
+                    .programs
+                    .iter()
+                    .any(|(.., own)| programs.iter().any(|(.., other)| own == other))
         });
         if let Some(part) = same {
             part.notes.append(&mut notes);
@@ -265,15 +286,56 @@ fn parts(source: &craft_midi::SmfTrack, together: bool) -> Vec<Part<'_>> {
             parts.push(Part {
                 channel,
                 percussion,
-                program: programs.first().copied().unwrap_or(DEFAULT_PROGRAM),
+                program: DEFAULT_PROGRAM,
                 programs,
                 notes,
             });
         }
     }
     parts.retain(|part| !part.notes.is_empty());
+    for part in &mut parts {
+        part.notes.sort_by_key(|note| (note.start, note.pitch));
+        part.program = part
+            .notes
+            .first()
+            .map_or(DEFAULT_PROGRAM, |note| part.program_of(note));
+    }
     parts.sort_by_key(|part| part.channel);
     parts
+}
+
+impl Part<'_> {
+    /// The program `note` plays.
+    fn program_of(&self, note: &MidiNote) -> i32 {
+        let own = self
+            .programs
+            .iter()
+            .filter(|(_, channel, _)| *channel == note.channel);
+        let before = own.clone().rfind(|(tick, ..)| *tick <= note.start);
+        before
+            .or(own.clone().next())
+            .map_or(DEFAULT_PROGRAM, |(.., program)| *program)
+    }
+}
+
+/// Where `part` goes on with another program, as `(bar, place in the bar, program)`: at the
+/// first note that plays it.
+fn program_changes(part: &Part, grid: &Grid) -> Vec<(usize, f32, u16)> {
+    let mut current = part.program;
+    let mut changes = Vec::new();
+    for note in &part.notes {
+        let program = part.program_of(note);
+        if program == current {
+            continue;
+        }
+        current = program;
+        let place = grid.layout.bar_at(grid.start(note.start));
+        if let (Some((bar, start, length)), Ok(program)) = (place, u16::try_from(program)) {
+            let offset = grid.start(note.start).saturating_sub(start);
+            changes.push((bar, offset as f32 / length as f32, program));
+        }
+    }
+    changes
 }
 
 /// Puts the tempo changes of `smf` into `song`: the first is the song's, one at a bar's start
@@ -326,6 +388,13 @@ fn place_tempos(song: &mut Song, smf: &Smf, layout: &Layout) {
         last = Some(tick);
     }
     place_mid_bar_tempos(song, &inside);
+}
+
+/// What a part's notes are placed on.
+struct Instrument<'a> {
+    placement: Placement,
+    tuning: &'a [(i8, i8)],
+    grid: &'a Grid<'a>,
 }
 
 /// A channel's mix as the file sets it: its first volume (controller 7), pan (10), reverb
@@ -556,6 +625,15 @@ impl<'a> Grid<'a> {
         })
     }
 
+    /// Where a note that starts at `tick` starts on the grid: never at the end of the last bar.
+    fn start(&self, tick: i64) -> i64 {
+        let start = self.snapped(tick);
+        match self.quarter(start) {
+            Some(_) => start,
+            None => start.saturating_sub(self.step(tick)),
+        }
+    }
+
     /// The step of the grid at `tick`.
     fn step(&self, tick: i64) -> i64 {
         self.quarter(tick).map_or(GRID, |quarter| quarter.step)
@@ -678,7 +756,7 @@ impl QuarterNotes {
 /// The tuplet whose notes make a grid of `step`, as `(notes, in the time of)`.
 fn tuplet(step: i64) -> (u8, u8) {
     match DURATION_QUARTER_TIME.checked_div(step) {
-        Some(6 | 12) => (3, 2),
+        Some(6 | 12 | 24) => (3, 2),
         Some(5) => (5, 4),
         _ => (1, 1),
     }
@@ -688,7 +766,7 @@ fn tuplet(step: i64) -> (u8, u8) {
 /// `step`, the notes of a tuplet: one of them, or a plain note that takes a whole number.
 fn choose_in_tuplet(offset: i64, room: i64, step: i64, tuplet: (u8, u8)) -> Option<Duration> {
     let mut best: Option<(i64, Duration)> = None;
-    for value in [4_u16, 8, 16, 32] {
+    for value in [4_u16, 8, 16, 32, 64] {
         for (enters, times) in [(1, 1), tuplet] {
             let duration = Duration {
                 value,
@@ -782,19 +860,26 @@ fn clamp_tempo(bpm: f64) -> i16 {
 
 /// The notes of `notes` placed on the guitar (or drums), quantized. A chord's notes take
 /// different strings, as many as the chord has, and leave the strings of held notes alone
-/// where they can; `moved` counts notes moved by an octave because the guitar cannot reach
-/// them, `dropped` those no string was left for.
+/// where they can. With a `wheel`, notes move as it says, and one that slides to another has
+/// it on its string.
 fn place_notes(
     notes: &[&MidiNote],
-    placement: Placement,
-    tuning: &[(i8, i8)],
-    grid: &Grid,
-    moved: &mut usize,
-    dropped: &mut usize,
-) -> Vec<Placed> {
+    instrument: &Instrument,
+    wheel: Option<&Wheel>,
+    misfits: &mut Misfits,
+) -> Places {
+    let &Instrument {
+        placement,
+        tuning,
+        grid,
+    } = instrument;
     let mut sorted: Vec<&MidiNote> = notes.to_vec();
     sorted.sort_by_key(|note| (note.start, note.pitch));
     let mut placed = Vec::with_capacity(notes.len());
+    let mut movements: Vec<Movement> = Vec::new();
+    // Slides under way: when they end, on which string, and the movement.
+    let mut slides: Vec<(i64, i8, usize)> = Vec::new();
+    let mut arrived: Vec<usize> = Vec::new();
     // Until when each string sounds.
     let mut sounding = [0_i64; 8];
     let mut index = 0usize;
@@ -802,17 +887,17 @@ fn place_notes(
         let Some(first) = sorted.get(index) else {
             break;
         };
-        let start = grid.snapped(first.start);
+        let start = grid.start(first.start);
         let mut end_of_group = index;
         while sorted
             .get(end_of_group)
-            .is_some_and(|note| grid.snapped(note.start) == start)
+            .is_some_and(|note| grid.start(note.start) == start)
         {
             end_of_group = end_of_group.saturating_add(1);
         }
         let group = sorted.get(index..end_of_group).unwrap_or_default();
         let quantized = |note: &&MidiNote| {
-            let start = grid.snapped(note.start);
+            let start = grid.start(note.start);
             let end = grid
                 .snapped(note.end())
                 .max(start.saturating_add(grid.step(start)));
@@ -834,7 +919,7 @@ fn place_notes(
                     .chain(1..=6)
                     .find(|string| !is_used(&used, *string))
                 else {
-                    *dropped = dropped.saturating_add(1);
+                    misfits.dropped = misfits.dropped.saturating_add(1);
                     continue;
                 };
                 take(&mut used, string);
@@ -844,6 +929,7 @@ fn place_notes(
                     string,
                     value: i16::from(note.pitch),
                     velocity: i16::from(note.velocity.clamp(1, 127)),
+                    movement: None,
                 });
             }
         } else {
@@ -852,28 +938,69 @@ fn place_notes(
             let mut group = group.to_vec();
             group.sort_by_key(|note| std::cmp::Reverse(note.pitch));
             let mut last = None;
-            let (twice, mut group): (Vec<_>, Vec<_>) = group
+            let (twice, mut group): (Vec<&MidiNote>, Vec<&MidiNote>) = group
                 .into_iter()
                 .partition(|note| last.replace(note.pitch) == Some(note.pitch));
             group.extend(twice);
             // A note that ends just after the next one starts is a run played smoothly: its
             // string is free. One that goes on keeps it, if the chord can do without.
             let held = sounding.map(|until| until > start.saturating_add(GRID));
-            let mut spots = chord_places(&group, placement, tuning, held);
+            let slid_to = |note: &MidiNote| {
+                slides.iter().find(|(until, _, movement)| {
+                    let kind = movements.get(*movement).map(|movement| movement.kind);
+                    kind == Some(Some(Kind::SlideTo(note.pitch))) && follows(note.start, *until)
+                })
+            };
+            let from: Vec<_> = group.iter().map(|note| slid_to(note).copied()).collect();
+            let moves: Vec<Option<Movement>> = group
+                .iter()
+                .map(|note| wheel?.movement(note, notes_after(&sorted, note)))
+                .collect();
+            // Both notes of a slide are on one string.
+            let slides_on = |(from, moves): (&Option<(i64, i8, usize)>, &Option<Movement>)| {
+                let kind = moves.as_ref().and_then(|movement| movement.kind);
+                let from = from.map(|(_, string, _)| string);
+                let fits = |string: i8, open: i8| match kind {
+                    Some(Kind::SlideTo(pitch)) => {
+                        (0..=MAX_FRET).contains(&i16::from(pitch).saturating_sub(open.into()))
+                            && from.is_none_or(|from| from == string)
+                    }
+                    _ => from == Some(string),
+                };
+                let strings = tuning.iter();
+                let strings = strings.filter(|(string, open)| fits(*string, *open));
+                let strings: Vec<i8> = strings.map(|(string, _)| *string).collect();
+                if strings.is_empty() {
+                    return from.into_iter().collect();
+                }
+                strings
+            };
+            let wanted: Vec<Vec<i8>> = from.iter().zip(&moves).map(slides_on).collect();
+            let mut spots = chord_places(&group, &wanted, instrument, held);
             if spots.contains(&None) {
-                spots = chord_places(&group, placement, tuning, [false; 8]);
+                spots = chord_places(&group, &wanted, instrument, [false; 8]);
             }
-            for (note, spot) in group.iter().zip(spots) {
+            for (((note, spot), from), movement) in group.iter().zip(spots).zip(from).zip(moves) {
                 let (start, end) = quantized(note);
                 let Some(((string, value), shifted)) = spot else {
-                    *dropped = dropped.saturating_add(1);
+                    misfits.dropped = misfits.dropped.saturating_add(1);
                     continue;
                 };
+                arrived.extend(
+                    from.filter(|(_, on, _)| *on == string)
+                        .map(|(.., slide)| slide),
+                );
+                let movement = movement.map(|movement| {
+                    movements.push(movement);
+                    movements.len().saturating_sub(1)
+                });
+                slides.retain(|(_, on, _)| *on != string);
+                slides.extend(movement.map(|movement| (note.end(), string, movement)));
                 if let Some(until) = sounding.get_mut(usize::try_from(string).unwrap_or(0)) {
                     *until = end;
                 }
                 if shifted {
-                    *moved = moved.saturating_add(1);
+                    misfits.moved = misfits.moved.saturating_add(1);
                 }
                 placed.push(Placed {
                     start,
@@ -881,33 +1008,71 @@ fn place_notes(
                     string,
                     value,
                     velocity: i16::from(note.velocity.clamp(1, 127)),
+                    movement,
                 });
             }
         }
         index = end_of_group;
     }
-    placed
+    for (index, movement) in movements.iter_mut().enumerate() {
+        if !arrived.contains(&index) {
+            movement.ends_free();
+        }
+    }
+    let mut places = Places {
+        notes: placed,
+        movements,
+    };
+    places.end_under_the_bar();
+    places
+}
+
+/// The notes of `sorted` that `note` could slide to.
+fn notes_after<'a, 'b>(sorted: &'a [&'b MidiNote], note: &MidiNote) -> &'a [&'b MidiNote] {
+    let end = note.end();
+    let from = sorted.partition_point(|other| other.start < end && !follows(other.start, end));
+    let after = sorted.get(from..).unwrap_or_default();
+    let count = after.partition_point(|other| follows(other.start, end));
+    after.get(..count).unwrap_or_default()
 }
 
 /// The string and fret of each note of a chord, and whether it was moved by an octave; `None`
-/// for one no string is left for. A `held` string is taken only when no other will do.
+/// for one no string is left for. A note gets one of the strings it is `wanted` on if it can; a
+/// `held` string is taken only when no other will do.
 fn chord_places(
     group: &[&MidiNote],
-    placement: Placement,
-    tuning: &[(i8, i8)],
+    wanted: &[Vec<i8>],
+    instrument: &Instrument,
     held: [bool; 8],
 ) -> Vec<Option<((i8, i16), bool)>> {
     let mut used = [false; 8];
-    let places = group.iter().map(|note| {
-        let place = |used: &[bool; 8]| match placement {
-            Placement::Strings => place_free(note.pitch, used, tuning),
-            _ => place_pitched(note.pitch, used, tuning),
-        };
+    let place = |note: &MidiNote, used: &[bool; 8]| match instrument.placement {
+        Placement::Strings => place_free(note.pitch, used, instrument.tuning),
+        _ => place_pitched(note.pitch, used, instrument.tuning),
+    };
+    let mut first = Vec::with_capacity(group.len());
+    for (note, wanted) in group.iter().zip(wanted) {
+        let mut others = [true; 8];
+        for string in wanted {
+            if let Some(other) = others.get_mut(usize::try_from(*string).unwrap_or(0)) {
+                *other = is_used(&used, *string);
+            }
+        }
+        let spot = place(note, &others);
+        if let Some(((string, _), _)) = spot {
+            take(&mut used, string);
+        }
+        first.push(spot);
+    }
+    let places = group.iter().zip(first).map(|(note, spot)| {
+        if spot.is_some() {
+            return spot;
+        }
         let mut taken = used;
         for (taken, held) in taken.iter_mut().zip(held) {
             *taken |= held;
         }
-        let spot = place(&taken).or_else(|| place(&used));
+        let spot = place(note, &taken).or_else(|| place(note, &used));
         if let Some(((string, _), _)) = spot {
             take(&mut used, string);
         }
@@ -1002,9 +1167,10 @@ fn drum_string(articulation: u8) -> i8 {
 
 /// The measures of one track: beats with the notes and ties, rests where nothing sounds,
 /// each measure filled exactly.
-fn measures(layout: &Layout, grid: &Grid, placed: &[Placed], track: usize) -> Vec<Measure> {
+fn measures(layout: &Layout, grid: &Grid, places: &Places, track: usize) -> Vec<Measure> {
     let mut measures = Vec::with_capacity(layout.headers.len());
-    let mut open: Vec<Open> = Vec::new();
+    let placed = &places.notes;
+    let mut open: Vec<Placed> = Vec::new();
     let mut next = 0usize;
     for (index, header) in layout.headers.iter().enumerate() {
         let start = header.start;
@@ -1050,33 +1216,20 @@ fn measures(layout: &Layout, grid: &Grid, placed: &[Placed], track: usize) -> Ve
             let mut beat = Beat {
                 duration,
                 status: BeatStatus::Normal,
-                notes: open.iter().map(tie).collect(),
                 ..Default::default()
             };
-            for note in onsets {
-                // A re-struck string replaces its tie.
-                beat.notes.retain(|held| held.string != note.string);
-                beat.notes.push(Note {
-                    string: note.string,
-                    value: note.value,
-                    velocity: note.velocity,
-                    kind: NoteType::Normal,
-                    ..Default::default()
-                });
-            }
+            // A re-struck string replaces its tie.
+            let struck = |string| onsets.iter().any(|note| note.string == string);
+            let held = open.iter().filter(|note| !struck(note.string));
+            let sounding = held
+                .map(|note| (note, true))
+                .chain(onsets.iter().map(|note| (note, false)));
+            places.write(&mut beat, sounding, (at, at.saturating_add(ticks)));
             beats.push(beat);
             at = at.saturating_add(ticks);
             // A string struck again has ended the note it held.
-            let struck = |string| onsets.iter().any(|note| note.string == string);
             open.retain(|note| note.end > at && !struck(note.string));
-            for note in onsets.iter().filter(|note| note.end > at) {
-                open.push(Open {
-                    string: note.string,
-                    value: note.value,
-                    velocity: note.velocity,
-                    end: note.end,
-                });
-            }
+            open.extend(onsets.iter().filter(|note| note.end > at));
         }
         let mut measure = Measure {
             number: index.saturating_add(1),
@@ -1095,14 +1248,93 @@ fn measures(layout: &Layout, grid: &Grid, placed: &[Placed], track: usize) -> Ve
     measures
 }
 
-/// A tie note for `note`.
-fn tie(note: &Open) -> Note {
-    Note {
-        string: note.string,
-        value: note.value,
-        velocity: note.velocity,
-        kind: NoteType::Tie,
-        ..Default::default()
+impl Places {
+    fn is_barred(&self, note: &Placed) -> bool {
+        let movement = note.movement.and_then(|at| self.movements.get(at));
+        movement.is_some_and(|movement| movement.kind == Some(Kind::Whammy))
+    }
+
+    /// The whammy bar moves every string: a note that keeps its pitch ends where one struck
+    /// after it goes down with the bar, or with one it sounds together with.
+    fn end_under_the_bar(&mut self) {
+        let barred = self.notes.iter().filter(|note| self.is_barred(note));
+        let barred: Vec<(i64, i64)> = barred.map(|note| (note.start, note.end)).collect();
+        let mut barred = barred.as_slice();
+        let steady: Vec<bool> = self
+            .notes
+            .iter()
+            .map(|note| !self.is_barred(note))
+            .collect();
+        for (note, _) in self
+            .notes
+            .iter_mut()
+            .zip(steady)
+            .filter(|(_, steady)| *steady)
+        {
+            while let Some(((_, end), later)) = barred.split_first()
+                && *end <= note.start
+            {
+                barred = later;
+            }
+            if let Some(&(start, end)) = barred.first() {
+                note.end = note.end.min(if start > note.start { start } else { end });
+            }
+        }
+    }
+
+    /// Writes the notes `sounding` during `beat`, which lasts from tick `from` to `to`, each
+    /// with whether it is tied, and the part of their movement that falls on the beat.
+    fn write<'a>(
+        &self,
+        beat: &mut Beat,
+        sounding: impl Iterator<Item = (&'a Placed, bool)>,
+        (from, to): (i64, i64),
+    ) {
+        for (placed, tied) in sounding {
+            let mut note = Note {
+                string: placed.string,
+                value: placed.value,
+                velocity: placed.velocity,
+                kind: if tied {
+                    NoteType::Tie
+                } else {
+                    NoteType::Normal
+                },
+                ..Default::default()
+            };
+            let movement = placed.movement.and_then(|at| self.movements.get(at));
+            let length = placed.end.saturating_sub(placed.start).max(1) as f64;
+            let share = |tick: i64| tick.saturating_sub(placed.start) as f64 / length;
+            let ends = to >= placed.end;
+            if let Some(movement) = movement {
+                let effect = &mut note.effect;
+                effect.vibrato = movement.vibrato;
+                match movement.kind {
+                    Some(Kind::Bend) => effect.bend = movement.piece(share(from), share(to), tied),
+                    Some(Kind::Whammy) => {
+                        let bar = movement.piece(share(from), share(to), false);
+                        // A note struck here says how the bar goes, or else one held.
+                        let moves = &mut beat.effect.tremolo_bar;
+                        if !tied || moves.is_none() {
+                            *moves = bar.or(moves.take());
+                        }
+                    }
+                    Some(Kind::SlideTo(_)) if ends => effect.slides.push(SlideType::ShiftSlideTo),
+                    Some(Kind::SlideOut { up }) if ends => effect.slides.push(if up {
+                        SlideType::OutUpWards
+                    } else {
+                        SlideType::OutDownwards
+                    }),
+                    Some(Kind::SlideIn { above }) if !tied => effect.slides.push(if above {
+                        SlideType::IntoFromAbove
+                    } else {
+                        SlideType::IntoFromBelow
+                    }),
+                    _ => {}
+                }
+            }
+            beat.notes.push(note);
+        }
     }
 }
 

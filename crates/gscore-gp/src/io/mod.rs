@@ -42,6 +42,7 @@ mod page_tests;
 pub(crate) mod page_texts;
 mod rse;
 mod smf;
+mod smf_pitch;
 mod song;
 pub(crate) mod strip_points;
 mod tempo_points;

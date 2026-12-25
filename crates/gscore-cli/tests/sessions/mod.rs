@@ -3,7 +3,7 @@
 
 #![allow(dead_code, unreachable_pub)]
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use gscore_edit::TabEditor;
 use gscore_model::{Song, TrackIndex};
@@ -52,6 +52,10 @@ pub const EDITS: &[&str] = &[
     "set_note_effect track=T measure=M beat=B string=S effect=bend value=up:0:4|none",
     "set_note_effect track=T measure=M beat=B string=S \
      effect=hammer|ghost|let_ring|staccato|palm_mute value=true|false",
+    "set_note_effect track=T measure=M beat=B string=S effect=slide \
+     value=shift_slide_to:true|out_downwards:true|into_from_below:true",
+    "set_note_effect track=T measure=M beat=B string=S effect=vibrato value=slight|wide|none",
+    "set_note_effect track=T measure=M beat=B string=S effect=bend value=up:0:0,6:4,12:0",
     "set_beat_effect track=T measure=M beat=B effect=pick_stroke value=down|up|none",
     "set_beat_effect track=T measure=M beat=B effect=whammy value=0:0,12:-4|none",
     "set_palm_mutes track=T from=M to=M strings=5,6 on=true|false",
@@ -141,7 +145,10 @@ pub const MEDIA: &str = r#"{"enabled":true,"points":[{"measure":0,"beat":0,"medi
 
 /// The test songs a session starts from, by name, each linked to a recording.
 pub fn songs() -> Vec<(String, Song)> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/basic");
+    let dir = std::env::var_os("SONGS").map_or_else(
+        || Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/basic"),
+        PathBuf::from,
+    );
     let mut paths: Vec<_> = std::fs::read_dir(dir)
         .unwrap()
         .map(|entry| entry.unwrap().path())
