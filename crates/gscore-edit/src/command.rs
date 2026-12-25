@@ -1567,7 +1567,9 @@ impl Command {
             | Command::SetFeel { .. }
             | Command::SetFermata { .. }
             | Command::SetDirections { .. }
-            | Command::SetFreeTime { .. } => true,
+            | Command::SetFreeTime { .. }
+            // A bar with a repeat sign plays the bar before it.
+            | Command::SetSimileMark { .. } => true,
             Command::Batch { commands } => commands.iter().any(Command::rebuilds_playback),
             _ => false,
         }
@@ -1596,8 +1598,7 @@ impl Command {
             | Command::ClearSection { .. }
             | Command::SetDoubleBar { .. }
             | Command::SetKeySignature { .. }
-            | Command::SetClef { .. }
-            | Command::SetSimileMark { .. } => true,
+            | Command::SetClef { .. } => true,
             Command::Batch { commands } => commands.iter().all(Command::changes_display_only),
             _ => false,
         }
