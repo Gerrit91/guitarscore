@@ -1,5 +1,11 @@
 //! Tempo map: converts between ticks and microseconds.
 
+use gscore_model::Song;
+
+use crate::line::Line;
+use crate::sequence::MeasureSpan;
+use crate::swing::swing_offset;
+
 /// Ticks per quarter note. 960 divides evenly by 2, 3, 4, 5, 6, 8, ... so most tuplets land
 /// on exact ticks.
 pub const PPQ: u32 = 960;
@@ -38,6 +44,44 @@ pub fn micros_per_quarter(bpm: u32) -> u32 {
 }
 
 impl TempoMap {
+    /// The tempo while `measures` of `song` are played, with every change written in them,
+    /// whichever track it is on. A bar without one goes on in the tempo before it.
+    pub(crate) fn of_song(song: &Song, measures: &[MeasureSpan]) -> Self {
+        let bars = crate::timeline::written_bars(song);
+        let points = song.tempo_points().into_iter().map(|point| {
+            let tick = point.tick.max(0).unsigned_abs();
+            (tick, f64::from(point.tempo), point.gradual)
+        });
+        let mut points: Vec<_> = points.collect();
+        // The first bar has the song's tempo, also when a repeat or a jump comes back to it.
+        if points.first().is_none_or(|&(tick, ..)| tick > 0) {
+            points.insert(0, (0, f64::from(song.tempo()), false));
+        }
+        let line = Line::new(f64::from(song.tempo()), points);
+        let mut tempo = TempoMap::new(song.tempo());
+        for span in measures {
+            let Some(&(bar, length)) = bars.get(span.measure.get()) else {
+                continue;
+            };
+            let feel = song.feel(span.measure).unwrap_or_default();
+            let played = span.end.saturating_sub(span.start);
+            for tick in line.ticks_between(bar, bar.saturating_add(length)) {
+                let offset = swing_offset(tick.saturating_sub(bar), played, feel);
+                let bpm = line.at(tick).round().clamp(1.0, 65_535.0) as u32;
+                tempo.set(span.start.saturating_add(offset), bpm);
+            }
+        }
+        tempo
+    }
+
+    /// Holds at every fermata of `measures`.
+    pub(crate) fn with_holds(mut self, measures: &[MeasureSpan]) -> Self {
+        for &(tick, hold) in measures.iter().flat_map(|span| &span.holds) {
+            self.hold_ticks(tick, hold);
+        }
+        self
+    }
+
     /// A map that starts at `bpm`.
     pub fn new(bpm: u32) -> Self {
         TempoMap {

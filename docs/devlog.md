@@ -12281,3 +12281,310 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
 - Raised the modelled strings' worst case from 250 to 325 ms per second of audio
   (maintainer's decision). It had failed on every run, so a real slowdown would not have
   been noticed. The strings themselves are unchanged.
+
+## 2026-12-24 — M31: workflow tests across crates, and six faults they found
+
+- New tests follow a song through edit, save or crash, open, play, draw and render, over
+  every test song of every format, and through the app with a tone, a reverb and a linked
+  recording (list and findings: `docs/milestones/m31-refactoring-and-testing.md` M31.9).
+- **GP3-5 mixer values are steps of 8.** Volume, pan and the sends are 0 to 16 in the
+  file's channel table; they were read as MIDI's 0 to 127, so these songs played at an
+  eighth of their volume and far to the left. Checked against PyGuitarPro's reader and the
+  same songs saved as `.gp`. A value above 16 is from our own older exports and is kept.
+  The five GP5 golden files changed in volume (15 to 120) and pan (8 to 64) only.
+- **Channel entries past 64** (a track added to a song with a full table) move to a free
+  entry in the written copy. Before, the `.gp` save was refused and the GP5 export
+  unreadable. A `.gp` song exported as GP5 keeps its tracks' volume and pan.
+- **Background answers know their song.** A sync belongs to its tab and starts again if
+  the song changed meanwhile; a cancelled decode or sync says nothing. While a file dialog
+  is open, a song that finishes loading waits for its answer.
+- **A merge that kept a track from each side could not be saved**: both were on the same
+  MIDI channel. The rules of the channel table, spelled out in a dozen places, are now in
+  `gscore-gp/src/io/channel_table.rs`, which gives every track a channel before a write.
+- **Comparisons and merges of files played with default sounds**: the tones and buses were
+  in the songs' notes and never reached playback. The saved merge was right.
+- **A change to a sound added in GuitarScore was gone after saving and opening**: the file
+  named it differently from the sound itself. Older saves get theirs back where only one
+  added sound fits.
+- Two sounds of a track cannot have the same name any more: the second gets a number, when
+  added and when renamed. In a file their changes could not be told apart.
+- **Inserting a bar at the start against a changed first bar** was a conflict with the music
+  twice; bars are paired by their notes before their position now.
+- **GP5 export failed for every song with a 3/4, 6/8 or other signature than four beats set
+  in GuitarScore**, and GP3/GP4 export for songs with a bar without a voice. Every test song
+  now goes through every format in five signatures.
+- Merging a track added on one side with a score view changed on the other is no conflict
+  any more.
+- Undoing a change to a track's sounds leaves nothing behind in a song from an older format.
+- Playback from after a sound change, and bent notes there, play the new sound.
+- Volume and pan changes within a song are played (gradual ones too) and saved, from GP3-5
+  and GP7. A change on the song's first beat sets the mixer. They cannot be edited yet.
+- Tempo changes of GP3-5 songs survive a save as `.gp` and a link (those at a bar's start
+  were lost); gradual ones are played gradually, also from GP7; a tempo Guitar Pro hides is
+  not drawn, until the user sets it; GP7 tempos counted in dotted quarters and the like play
+  at their speed.
+- Beam breaks, joined beams and stem directions the user set in Guitar Pro are drawn, and
+  those of GP5 songs survive a save as `.gp`.
+- Header and footer texts of a GP5 song go into the `.gp` file, and the first save as `.gp`
+  says in one line what Guitar Pro 7 has no place for ("Not kept: equalizers, humanize").
+- GP3 and GP4 exports keep tempo, instrument, volume and pan changes; a sound change keeps
+  its place in every older format.
+- Open: a `.gp` saved from a GP3-5 song before today still holds the quiet values.
+
+## 2026-12-24 — M31: long editing sessions
+
+- `gscore-cli/tests/test_editing_sessions.rs` runs 40 random edits in a row on every test
+  song: the cached drawing must equal a fresh one, a save must come back the same in notes,
+  sound and drawing, and undo must give the opened song. A failing session is cut down to the
+  edits that matter. Two sessions per song take about 5 s; `SEEDS=30` runs more.
+- Fixed (findings 29-37 in `milestones/m31-refactoring-and-testing.md`): bass bars saved with
+  a treble clef, `gscore-cli edit` losing transposition, tones and score views, grace beats
+  and former drum tracks that could not be saved, voice 2 alone in a bar, two-point whammy
+  bars, the tempo after a jump back to bar 1, undo of a removed drum hit, keyboard ties.
+- The check for losses also compares clefs, whammy shapes and added sounds.
+- Open: a `.gp` file saved before with a wrong bass clef keeps it; opening the original again
+  or setting the clef repairs it.
+
+## 2026-12-24 — M31: playing, moving about and changing things meanwhile
+
+- `gscore-cli/tests/test_playback_sessions.rs`: from every bar and half bar of every test
+  song, each note comes with the same sound as when played through; speed changes, pauses and
+  a metronome turned on and off send every event once; swapping in the same song leaves every
+  sample of the synthesizer as it was.
+- Fixed (findings 38-40): muting a track reset the practice speed; notes lost or doubled while
+  a mixer control moved; a beat sent twice, a jump in time and a fermata begun again.
+- `Scheduler` keeps its place in the piece's time, holds included. `NoteCursor` replaces two
+  copies of the search for due notes.
+- Open: muting ends the sounding notes of the other tracks.
+
+## 2026-12-24 — Loops start over on the beat (M31)
+
+- `Command::Loop`: the transport starts a loop over on its own clock and carries what it ran
+  past the end into the next pass, so passes do not drift. All players have it (synthesizer,
+  MIDI output, browser worklet). `Playback::poll_loop` gives them the range, counts their
+  passes for the speed trainer and catches the rest.
+- The strings begin the recorded plucks of the next pass before the loop's end
+  (`Guitars::look_ahead`), and look as far ahead as the speed asks for: at half speed plucked
+  notes were 38 ms early.
+- Measured: at 50, 100 and 150 % every note of three passes within 4 ms of its written time.
+- Open: the first plucked note after Play is 40 ms late. MIDI output keeps its own clock
+  through a loop, as it does through a song.
+
+## 2026-12-24 — Exports on the grid (M31)
+
+- Wanted by the maintainer: an exported file must be aligned with a DAW's grid.
+- A render starts 40 ms before the song (the first plucks' run-up) and drops it, like a
+  plugin's latency. Blocks end where a note starts, for which the RustySynth fork renders
+  blocks of any length. MP3 files carry LAME's tag with the encoder's delay.
+- Measured in exported files at 120 and 133 bpm, 44.1 and 48 kHz: clicks 1 to 2 samples after
+  the grid (the click's own rise), plucks 1 ms (the pick's), the same for every note.
+- Found on the way: the metronome was silent with modelled strings since 2026-12-13.
+- The chains of a track's separate sounds rest while silent, as the chain of a track with
+  one sound does: a sound that is never used changes no sample.
+- Tests are not heard: the browser smoke test played through the speakers (Chromium runs
+  muted and without the sound system now, its analyser still hears the page), and monitoring in a test program
+  writes silence, like the synthesizer.
+- Open: tempos are whole microseconds a quarter, at most 0.5 ms off after 1000 beats.
+
+## 2026-12-24 — Crash recovery under long sessions (M31)
+
+- Random sessions of 40 edits, undos and redos on every test song come back whole after a
+  crash, from the journal and from the last snapshot alone (12 sessions a song tried, 2 in the
+  test run; `SEEDS=12` for more).
+- Fixed: a restored song replaced an open tab of its file even with unsaved edits in it, and
+  deleted that tab's recovery copy (`GuitarScoreApp::recovered`).
+- Fixed: Save after a restore replaced a file that another program had written since the crash
+  without the "changed on disk" question. The journal's `meta` has the file's checksum now; a
+  folder of an older version without it compares with the file as it was opened.
+- Fixed: a restored song had none of the sounds, mixer settings and linked media saved in its
+  file. `gscore-session` depends on `gscore-sound-state` for it.
+- The random sessions run on songs with a linked recording now, and compare it.
+
+## 2026-12-24 — Sync points follow their bars (M31)
+
+- Inserting and deleting a bar moves the sync points of the linked recording, a GP8 file's own
+  and the master effects' automation points (`edit/anchors.rs`); `gscore-model` reads the
+  points in the media state for it (`serde_json`).
+- For now, moved bars leave the markers at their times, because the recording's order does not
+  change. What markers do when a song gets longer or shorter is to be discussed with the
+  maintainer. A marker without a place is left out of the time map instead of ending the sync.
+
+## 2026-12-24 — Muting leaves the other tracks alone (M31)
+
+- Mute and solo swap the rebuilt song in instead of stopping and starting it, so the other
+  tracks' notes ring on. A silent track keeps its MIDI channel, its strings and the keys of its
+  sounds; bent notes borrow a silent track's channel last.
+- `Scheduler::replace` returns `Replaced`; `Scheduler::settle` sends the ends of the notes the
+  new sequence lost and the sound of tracks that come back. It allocates nothing.
+- Resuming after a mute while paused strikes the held notes again.
+- Fixed: a MIDI port whose only track was muted went on playing it.
+- Each part switched off makes `muting_a_track_leaves_the_others_ringing` fail (SoundFont and
+  modelled strings).
+
+## 2026-12-24 — Volume and pan changes in comparisons and merges (M31)
+
+- `SoundPointChange` (was `SoundSwitchChange`) has every point along a track where its sound,
+  volume or pan changes; the diff view, the merge's list, `gscore-cli diff` and `diff-text`
+  show them. Two near-identical comparison functions became one.
+- Fixed: a merge deleted a bar or track without a question when the other side had changed
+  only how it sounds.
+- A new rhythm on one side merges with a sound, volume or pan change on the other. The same
+  new track on both sides is one track, compared with its notes.
+- Open: volume and pan changes cannot be edited; a comparison without a changed bar opens on
+  bar 1, the change is the first row of the Changes panel.
+
+## 2026-12-24 — Master volume and pan changes are played (M31)
+
+- `Song::master_points` reads them from the kept master effect; `mix.rs` plays them on every
+  track, multiplied with the track's own changes. The file keeps them as before.
+- Points that Guitar Pro has switched off (`ByPassedAutomations`, a bypassed effect) stay
+  silent.
+- An export to an older format names them as lost; a comparison lists them.
+- Open: which starting volume Guitar Pro 7 takes when the parameter and the first point
+  differ (`docs/gaps.md`).
+
+## 2026-12-24 — A deleted bar's sync marker goes to the next bar (M31)
+
+- Decided: bars inserted or deleted in a synced song correct the tab. No edit moves a marker
+  in the recording (`gscore-model/src/edit/anchors.rs`).
+- Fixed: with few markers, deleting a bar that had one shifted the bars before it, and
+  deleting the first bar moved the start to the start of the recording. The next bar inherits
+  the marker unless it has its own or a repeat leaves the order open. It counts as automatic,
+  so the next sync may correct it.
+- Open: the song's last bar takes its marker along (`docs/gaps.md`).
+
+## 2026-12-24 — One notification when a sync no longer fits (M31)
+
+- It repeated with nearly every edit, because its text named a bar. The song's tab remembers
+  that it was said until the next automatic sync; playback only says that the points made no
+  map.
+
+## 2026-12-24 — A share link opens as the song that was sent (M31)
+
+- Compared, for every track alone and all together: notes, tempo, volume, pan and master
+  changes, sound changes, video and the time each quarter note is heard. The songs at hand
+  (252 tracks) play the same through a link and through a `.gp` save.
+- Fixed: a link lost volume and pan changes, Guitar Pro's sounds and which staves a track
+  shows (its reader skipped what the file reader does); deleting a track or leaving it out
+  lost tempo changes on its beats; markers inside a bar named a wrong beat with another first
+  track; rounded last markers drifted.
+- The link format is the same (2). A marker may have a sixth number, which older builds
+  ignore.
+- Fixed in MIDI import: a held note beside a new one on its string, and two drum hits at once
+  on one string.
+
+## 2026-12-25 — Sync markers follow their notes; tests side by side (M31)
+
+- Decided: a marker inside a bar follows its note when beats are inserted, deleted or pasted
+  before it. Without its note it keeps its time in the bar; one that would be out of order is
+  dropped. A marker on a bar's start stays with the bar
+  (`gscore-model/src/edit/beat_anchors.rs`, `Song::keep_sync_points`; a batch is one step).
+- `cargo xtask ci` runs six test suites at a time on 16 cores, each with a home folder of its
+  own; seven that measure time run alone after them. With seven at a time the suites took
+  74 s instead of 236 s, with the same tests. `cargo xtask test` runs only the tests.
+
+## 2026-12-25 — Plugins, control channel and updates checked (M31)
+
+- Plugins: the host's delay was fixed at 512 frames. A device that asks for more at once got
+  the sound late, or none. The delay now grows with what the engine is asked for
+  (`gscore_guitar::Chain::set_asked`, `RemoteEffect::set_asked`), up to 4096 frames, in
+  playback and in input monitoring. The
+  audio side keeps its own packets, so no second queue is needed; blocks lost in a stall no
+  longer leave a note hanging or a knob unturned.
+- Exports: decided to write the file and warn when a plugin did not play
+  (`Event::AudioExportedWithout`), rather than fail the whole export.
+- Control channel: waiting requests are matched by a number of the app's own
+  (`Pending::ticket`).
+- Updates: one window at a time prepares or installs (`gscore-update/src/hold.rs`, a lock
+  file beside the journal); cancel and quit clean up; the new app is started once with
+  `--version` before the update is offered.
+
+## 2026-12-25 — Beam groups and the tempo's note (M31)
+
+- Beams follow the bar's own groups (`Song::beam_groups`, `BeatSpot::at`) and run across rests
+  shorter than a quarter, clear of them. Checked bar by bar against Guitar Pro's print of
+  `multi_staff`. A group with notes shorter than an eighth is beamed beat by beat: our choice,
+  not yet checked in Guitar Pro.
+- `TempoMark` (`gscore-gp`) keeps the note a tempo counts and its decimals beside the whole
+  quarters everything else uses. It counts only while it says the same tempo, so no edit or
+  undo has to know about it. Drawn by one `TempoSign` in the page header and over bars;
+  compared, merged with its tempo, and carried by share links.
+- What a bar's drawing depends on is one `BarContext` in place of ten arguments.
+
+## 2026-12-25 — The lines around the music come from the file (M31)
+
+- Decided: draw the header and footer texts a file has. One form in the model, GP5's page
+  setup (a text and a switch for each line); `gscore-gp/src/io/page_texts.rs` reads it from
+  Guitar Pro 7's style sheet and writes it there. The conversion to HTML blocks is gone.
+- Lines a file did not change look as before (ours: "Page 1/2", the bare copyright notice).
+  Changed ones have the file's text, switch and alignment; font and size stay ours.
+- 65 `.gp` files at hand have only standard texts, so nothing changes in them.
+
+## 2026-12-25 — The view stays where the user looks (M31)
+
+- The page scrolled to the cursor whenever the song's revision changed. It now does so when
+  the cursor moves or something is edited at it. After an edit made elsewhere (texts, mixer,
+  tracks, tunings, page setup, and undoing them) the cursor is only kept in view if it was.
+- A header text typed in place never scrolls the page.
+
+## 2026-12-25 — Merges under random edits (M31)
+
+- The random editing sessions (`tests/sessions/`) now also feed comparisons and merges:
+  what one side changed must all be there, nothing asked; what two sides changed must merge
+  into a song that can be saved. Short sessions find more: one edit hides what another lost.
+- A merge keeps the order one side gave the tracks and asks when both changed it.
+- Tremolo picking is a beat's, as in Guitar Pro 7: an added note takes it, setting or
+  clearing it reaches the whole chord. GP3-5 files with it on some notes stay as read.
+- A repeat or a jump back plays the bars in the sounds they had the first time, so a riff
+  is not played in the sound of the solo in its first ending (decided by the maintainer; not
+  checked in Guitar Pro). A jump forward, as into the second ending, goes on in the sound
+  playing.
+- The media strip tests wait for a recording however long it takes to load.
+
+## 2026-12-25 — MIDI files out and in (M31)
+
+- A song exported as a MIDI file and opened again has its tracks, bars, rhythm and pitches.
+  It had none of these reliably: see findings 91 to 97 in the milestone.
+- Reading: channels with one program in one MIDI track are one song track (not in a format-0
+  file, which has all instruments in one track). Each quarter note takes sixteenths, triplets
+  when they are clearly nearer, or a finer grid only when its notes lie exactly on it, so
+  that a part played by hand does not turn into 64ths.
+- A guitar or bass below its lowest string is tuned down as a whole, not only its lowest
+  string: every chord stays playable. Which tuning was really used a MIDI file does not say.
+- Tempo changes less than a quarter note after another are kept and hidden: the steps of a
+  gradual change, not marks.
+- Writing: keys and sections (as markers) are in the file. A fermata slows the tempo from the
+  last note before the hold, within its bar, by just the time it takes.
+
+## 2026-12-25 — Bends and sounds in MIDI files (M31)
+
+- Export: a bent note borrows any channel that is quiet for as long as it sounds, also another
+  track's, which gets its sound and centred wheel back before its next note. Notes of a chord
+  that move alike share a channel, in live playback too.
+- Import: the wheel is a slide when it moves only at the end (or start) of a note, a vibrato
+  when it swings four times or more, the whammy bar when it goes below the note, else a bend.
+  A vibrato is taken off first, so a bend with vibrato keeps both. Both notes of a slide are
+  put on one string. Volume and pan changes in a file are not read yet (M30).
+- Playback: a whammy bar movement belongs to its own beat when the note is tied on. After it
+  the bar stays where it was, as a bend does; not checked in Guitar Pro.
+
+## 2026-12-25 — Printing under random edits (M31)
+
+- The editing sessions are now also laid out on pages: findings 102 to 107 in the milestone.
+  In 60 random runs per file and 40 real songs no bar is cut off or left out any more; the
+  overlaps that remain are in `docs/gaps.md`.
+- Only a bar alone on its line closes up below what its notes need, and only on pages. The
+  tracks of a system share one time grid for this too, so their beats stay in line.
+- Several tracks' lines still take no extra bar by squeezing, as before.
+- The space under a staff follows what hangs there (dynamics, P.M.), so a few systems with
+  several tracks are a little taller; the layout references were made again for this.
+
+## 2026-12-25 — The app used at random, and the browser's synthesizer (M31)
+
+- `app/random_use.rs` clicks, types and drags in the app while it plays: findings 108 and 109
+  in the milestone. Six sessions of 60 steps take about 7 s; `SEEDS=60 STEPS=130 WORKERS=9`
+  looks further, `FROM=1000` at other seeds. In tests a file dialog can be answered with
+  Cancel (`Tasks::cancel_dialogs`), so no window opens, and only a silent player is used.
+- `gscore-worklet`: `lib.rs` is the JavaScript wrapper only, `late_engine.rs` the
+  synthesizer, tested natively against `SynthEngine` (finding 110). `MidiEvent::from_bytes`
+  is the way back from `bytes`; both had been written out by hand on either side.

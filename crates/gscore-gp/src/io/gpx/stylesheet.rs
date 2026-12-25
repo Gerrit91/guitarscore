@@ -7,10 +7,8 @@
 //! UTF-8), 7 color (four bytes), all big-endian. The page setup is read from it, and saving
 //! writes every entry back with the page setup's values, so nothing else is lost.
 
-use crate::model::page::{
-    HEADER_FOOTER_COPYRIGHT, HEADER_FOOTER_PAGE_NUMBER, HEADER_FOOTER_RUNNING_HEADER, PageSetup,
-    StyleValue, Stylesheet,
-};
+use crate::io::page_texts;
+use crate::model::page::{HEADER_FOOTER_RUNNING_HEADER, PageSetup, StyleValue, Stylesheet};
 
 /// The file's name in the archive.
 pub(crate) const STYLESHEET: &str = "Content/BinaryStylesheet";
@@ -26,8 +24,6 @@ const LEFT: &str = "PageSetup/pageLeftMargin";
 const RIGHT: &str = "PageSetup/pageRightMargin";
 const BOTTOM: &str = "PageSetup/pageBottomMargin";
 const SCALE: &str = "PageSetup/pageScale";
-const PAGE_NUMBER: &str = "Footer/drawPageNumber";
-const COPYRIGHT: &str = "Footer/drawCopyright";
 const RUNNING_HEADER: &str = "Odd/drawOddHeader";
 
 /// The style sheet in `data`, or `None` if it is not one (an unknown value type, a
@@ -168,17 +164,12 @@ pub(crate) fn apply_page_setup(sheet: &Stylesheet, setup: &mut PageSetup) {
     {
         setup.score_size_proportion = scale.clamp(0.25, 4.0);
     }
-    for (name, bit) in [
-        (PAGE_NUMBER, HEADER_FOOTER_PAGE_NUMBER),
-        (COPYRIGHT, HEADER_FOOTER_COPYRIGHT),
-        (RUNNING_HEADER, HEADER_FOOTER_RUNNING_HEADER),
-    ] {
-        match flag(sheet, name) {
-            Some(true) => setup.header_and_footer |= bit,
-            Some(false) => setup.header_and_footer &= !bit,
-            None => {}
-        }
+    match flag(sheet, RUNNING_HEADER) {
+        Some(true) => setup.header_and_footer |= HEADER_FOOTER_RUNNING_HEADER,
+        Some(false) => setup.header_and_footer &= !HEADER_FOOTER_RUNNING_HEADER,
+        None => {}
     }
+    page_texts::load(sheet, setup);
 }
 
 /// Writes `setup`'s page size, margins, score size and header and footer switches into
@@ -198,13 +189,9 @@ pub(crate) fn store_page_setup(setup: &PageSetup, sheet: &mut Stylesheet) {
         StyleValue::Float(f32::from(setup.page_margin.bottom)),
     );
     sheet.set(SCALE, StyleValue::Float(setup.score_size_proportion));
-    for (name, bit) in [
-        (PAGE_NUMBER, HEADER_FOOTER_PAGE_NUMBER),
-        (COPYRIGHT, HEADER_FOOTER_COPYRIGHT),
-        (RUNNING_HEADER, HEADER_FOOTER_RUNNING_HEADER),
-    ] {
-        sheet.set(name, StyleValue::Bool(setup.header_and_footer & bit != 0));
-    }
+    let running = setup.header_and_footer & HEADER_FOOTER_RUNNING_HEADER != 0;
+    sheet.set(RUNNING_HEADER, StyleValue::Bool(running));
+    page_texts::store(setup, sheet);
 }
 
 /// The style sheet to save for `setup`: the file's own one updated, or (for a file that
@@ -212,7 +199,7 @@ pub(crate) fn store_page_setup(setup: &PageSetup, sheet: &mut Stylesheet) {
 pub(crate) fn for_saving(original: Option<&Stylesheet>, setup: &PageSetup) -> Option<Stylesheet> {
     let mut sheet = match original {
         Some(sheet) => sheet.clone(),
-        None if setup.same_layout(&PageSetup::default()) => return None,
+        None if *setup == PageSetup::default() => return None,
         None => Stylesheet::default(),
     };
     store_page_setup(setup, &mut sheet);
@@ -222,6 +209,9 @@ pub(crate) fn for_saving(original: Option<&Stylesheet>, setup: &PageSetup) -> Op
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::page::HEADER_FOOTER_PAGE_NUMBER;
+
+    const PAGE_NUMBER: &str = "Footer/drawPageNumber";
 
     fn sheet() -> Stylesheet {
         Stylesheet {

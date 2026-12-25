@@ -23,7 +23,7 @@ fn app_with_multi_staff() -> Harness<'static, GuitarScoreApp> {
         .with_max_steps(64)
         .build_eframe(|cc| GuitarScoreApp::new(&cc.egui_ctx, Some(file)));
     let started = Instant::now();
-    harness.run();
+    harness.step();
     while harness.state().is_busy() {
         assert!(started.elapsed() < Duration::from_secs(30), "timed out");
         harness.step();

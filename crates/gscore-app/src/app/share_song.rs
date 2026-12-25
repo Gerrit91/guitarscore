@@ -125,6 +125,10 @@ pub(crate) fn reduce(
         return Ok((song, None));
     };
     remap_state(&mut state, &moved);
+    // The song's own copy: leaving tracks out may have moved sync points to other beats.
+    if let Some(media) = song.media_state() {
+        state.media = Some(media.to_owned());
+    }
     if options.sound {
         for entry in &mut state.tracks {
             strip_local_sound(&mut entry.sound);
@@ -269,7 +273,7 @@ mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)]
 
     use super::*;
-    use crate::app::media::{MediaState, VideoLink};
+    use crate::app::media::{MediaPoint, MediaState, VideoLink};
     use crate::app::song_state::{TrackIdentity, TrackState, ViewState, ViewTrackState};
 
     /// A song of `tracks` six-string guitar tracks, `measures` empty bars each.
@@ -573,5 +577,201 @@ mod tests {
             "the first kept track was the second"
         );
         assert_eq!(TrackSound::of_song(&opened, 1).comp_send, 3);
+    }
+
+    /// `song` with only `track`, sent through a link.
+    fn shared_alone(song: &Song, track: usize) -> Song {
+        let mut options = ShareOptions::all(song.track_count(), 0);
+        for (index, keep) in options.tracks.iter_mut().enumerate() {
+            *keep = index == track;
+        }
+        let (reduced, _) = reduce(song.clone(), None, &options).expect("reduced");
+        let payload = gscore_io::share_bytes(&reduced).expect("shared");
+        gscore_io::import_shared_bytes(&payload).expect("read").song
+    }
+
+    /// What `track` of `song` plays, as text: when each bar, note and change comes.
+    fn plays(song: &Song, track: usize) -> Vec<String> {
+        let at = TrackIndex::new(track);
+        let played = gscore_play::Performance::new(song, Some(&[at])).expect("a performance");
+        let own = played.tracks.first().expect("it plays");
+        let mut lines = vec![
+            format!("{:?}", played.tempo),
+            format!("{:?}", played.measures),
+            format!("{:?} {:?}", own.sound, own.mix_changes),
+        ];
+        let switches = own.sound_changes.iter();
+        lines.extend(switches.map(|change| format!("{} {:?}", change.tick, change.sound)));
+        lines.extend(played.notes.iter().map(|note| {
+            let note = gscore_play::PlayedNote { track: 0, ..*note };
+            format!("{note:?}")
+        }));
+        lines
+    }
+
+    /// A link with one track, and the song with every other track deleted, play it as the
+    /// whole song does: tempo changes on another track's beats are the song's.
+    #[test]
+    fn a_track_alone_plays_as_in_the_song() {
+        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/basic");
+        let mut tracks = 0_usize;
+        for name in [
+            "multi_staff.gp",
+            "ornaments.gp",
+            "advanced_ornaments.gp5",
+            "steel_guitar_dadgad.gp",
+        ] {
+            let plain = gscore_session::open(&folder.join(name))
+                .expect("opens")
+                .song;
+            // Inside bars, on different tracks; the last on a beat few tracks have.
+            let last = plain.track_count().saturating_sub(1);
+            let changes = [(0, 1, 1, 90, 0), (last, 2, 1, 150, 3), (last, 3, 2, 70, 0)];
+            let changing = gscore_model::testing::with_tempo_changes(&plain, &changes);
+            for (what, song) in [("as it is", &plain), ("with tempo changes", &changing)] {
+                for track in 0..song.track_count() {
+                    let alone = shared_alone(song, track);
+                    let same = plays(&alone, 0) == plays(song, track);
+                    assert!(same, "{name} {what}: track {track}");
+                    tracks = tracks.saturating_add(1);
+                }
+            }
+        }
+        assert!(tracks > 10, "{tracks}");
+    }
+
+    /// When the recording plays each bar and each quarter of `song`, in microseconds.
+    fn heard_at(song: &Song) -> Vec<u64> {
+        let sequence = gscore_play::Sequence::new(song, None).expect("a sequence");
+        let media = MediaState::of_song(song).expect("linked media");
+        let sync =
+            gscore_play::MediaSync::new(song, &sequence, &media.sync_points()).expect("synced");
+        let quarters = sequence.measures.iter().flat_map(|bar| {
+            (bar.start..bar.end)
+                .step_by(960)
+                .map(|tick| sync.media_micros_at(tick))
+        });
+        quarters.collect()
+    }
+
+    /// The whole way of a synced song with a video: Share Link, the link, and Open. Every
+    /// track alone, and all together, sound as before and stay in time with the video,
+    /// also with points on beats only the first track has.
+    #[test]
+    fn a_synced_song_arrives_through_a_link_as_it_was_sent() {
+        use crate::app::files::{with_link_sync_points, with_song_state};
+        use gscore_model::testing;
+        use gscore_model::{MixPoint, MixTarget};
+
+        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/basic");
+        let song = gscore_session::open(&folder.join("multi_staff.gp"))
+            .expect("opens")
+            .song;
+        let last = song.track_count().saturating_sub(1);
+        let point = |position, target, value, gradual| MixPoint {
+            position,
+            target,
+            value,
+            gradual,
+        };
+        let song = testing::with_tempo_changes(&song, &[(0, 1, 1, 90, 0)]);
+        let song = testing::with_mix_points(
+            &song,
+            &[
+                (0, 1, point(0.5, MixTarget::Volume, 40, false)),
+                (last, 2, point(0.0, MixTarget::Pan, 10, true)),
+                (last, 3, point(0.0, MixTarget::Pan, 100, false)),
+            ],
+        );
+        let mut song = testing::with_master_points(
+            &song,
+            &[
+                (0, point(0.0, MixTarget::Volume, 100, false)),
+                (2, point(0.0, MixTarget::Volume, 20, false)),
+            ],
+            None,
+        );
+        // The recording is a little slower than written, with the beat after each bar's
+        // first pinned too.
+        let sequence = gscore_play::Sequence::new(&song, None).expect("a sequence");
+        let mut points = Vec::new();
+        for bar in 0..song.measure_count().min(4) {
+            for beat in 0..2 {
+                let mut point = MediaPoint {
+                    measure: bar,
+                    beat,
+                    occurrence: 0,
+                    media_micros: 0,
+                    auto: false,
+                };
+                let at = gscore_play::SyncPoint {
+                    measure: gscore_model::MeasureIndex::new(bar),
+                    beat: gscore_model::BeatIndex::new(beat),
+                    occurrence: 0,
+                    media_micros: 0,
+                };
+                if let Ok(tick) = gscore_play::resolve_point(&song, &sequence, &at) {
+                    let written = i64::try_from(sequence.tempo.micros_at(tick)).expect("fits");
+                    point.media_micros = 700_000 + written * 103 / 100;
+                    points.push(point);
+                }
+            }
+        }
+        assert!(points.iter().any(|point| point.beat > 0), "{points:?}");
+        let media = MediaState {
+            videos: vec![VideoLink {
+                video: "aB3_dE5-gH7".to_owned(),
+                title: String::new(),
+                offset_micros: 1_500_000,
+            }],
+            points,
+            ..MediaState::default()
+        };
+        let _ = song.set_media_state(Some(media.to_json())).expect("set");
+        let state = SongState {
+            media: song.media_state().map(str::to_owned),
+            ..state_of(&song)
+        };
+
+        let heard = heard_at(&song);
+        let count = song.track_count();
+        let every = (0..count).map(|track| (vec![track], ShareOptions::all(count, 1)));
+        for (kept, mut options) in
+            every.chain([((0..count).collect(), ShareOptions::all(count, 1))])
+        {
+            for (index, keep) in options.tracks.iter_mut().enumerate() {
+                *keep = kept.contains(&index);
+            }
+            let (reduced, state) =
+                reduce(song.clone(), Some(state.clone()), &options).expect("reduced");
+            let notes = crate::app::song_state::encode_for_link(
+                reduced.notes().map(str::to_owned),
+                state.as_ref(),
+            );
+            let payload = gscore_io::share_bytes(&reduced.with_notes(notes)).expect("shared");
+            let read = gscore_io::import_shared_bytes(&payload).expect("read").song;
+            let opened = with_song_state(with_link_sync_points(read));
+            for (now, before) in kept.iter().enumerate() {
+                assert!(
+                    plays(&opened, now) == plays(&song, *before),
+                    "track {before} of {kept:?}"
+                );
+            }
+            for target in [MixTarget::Volume, MixTarget::Pan] {
+                assert_eq!(
+                    opened.master_points(target),
+                    song.master_points(target),
+                    "{kept:?}"
+                );
+            }
+            let videos = MediaState::of_song(&opened).expect("media").videos;
+            assert_eq!(videos, media.videos, "{kept:?}");
+            let now = heard_at(&opened);
+            assert_eq!(now.len(), heard.len(), "{kept:?}");
+            let off = now.iter().zip(&heard).map(|(a, b)| a.abs_diff(*b)).max();
+            // Less than anyone hears: a point moved to another beat goes there at the
+            // written tempo.
+            assert!(off < Some(30_000), "{kept:?}: {off:?} microseconds off");
+        }
     }
 }

@@ -39,6 +39,8 @@ use crate::{ChainKnobs, SoundMessage};
 #[derive(Debug)]
 struct Shared {
     position: RefCell<u64>,
+    /// How often a loop has started over.
+    passes: Cell<u64>,
     state: RefCell<PlayState>,
     /// The last report while playing, for the cursor between reports.
     clock: RefCell<WebClock>,
@@ -67,6 +69,7 @@ impl Default for Shared {
     fn default() -> Self {
         Shared {
             position: RefCell::new(0),
+            passes: Cell::new(0),
             state: RefCell::new(PlayState::Stopped),
             clock: RefCell::new(WebClock::default()),
             requested: Cell::new(None),
@@ -364,6 +367,9 @@ fn handle_message(shared: &Shared, data: JsValue) {
                     });
                 }
             }
+            if let Some(passes) = get(object, "passes").and_then(|value| value.as_f64()) {
+                shared.passes.set(passes.max(0.0) as u64);
+            }
             let state = get(object, "state").and_then(|value| value.as_f64());
             let state = match state {
                 Some(1.0) => PlayState::Playing,
@@ -524,31 +530,28 @@ impl Player for WebPlayer {
         self.command("tempo", Some(f64::from(scale)))
     }
 
+    fn set_loop(&mut self, looped: Option<(u64, u64)>) -> Result<(), PlayError> {
+        if let Some(error) = self.error() {
+            return Err(PlayError::Device(error));
+        }
+        // An empty range plays on.
+        let (start, end) = looped.unwrap_or_default();
+        let message = object("loop");
+        set(&message, "start", &JsValue::from_f64(start as f64));
+        set(&message, "end", &JsValue::from_f64(end as f64));
+        self.send(message.into());
+        Ok(())
+    }
+
+    fn loop_passes(&self) -> u64 {
+        self.shared.passes.get()
+    }
+
     fn send_event(&mut self, event: MidiEvent) -> Result<(), PlayError> {
-        let (status, data1, data2) = match event {
-            MidiEvent::NoteOn {
-                channel,
-                key,
-                velocity,
-            } => (0x90 | channel.get(), key, velocity),
-            MidiEvent::NoteOff { channel, key } => (0x80 | channel.get(), key, 0),
-            MidiEvent::ProgramChange { channel, program } => (0xC0 | channel.get(), program, 0),
-            MidiEvent::Control {
-                channel,
-                controller,
-                value,
-            } => (0xB0 | channel.get(), controller, value),
-            MidiEvent::PitchBend { channel, value } => {
-                let value = value.min(0x3FFF);
-                let lsb = u8::try_from(value & 0x7F).unwrap_or(0);
-                let msb = u8::try_from(value >> 7).unwrap_or(0x40);
-                (0xE0 | channel.get(), lsb, msb)
-            }
-        };
         let message = object("midi");
-        set(&message, "status", &JsValue::from_f64(f64::from(status)));
-        set(&message, "data1", &JsValue::from_f64(f64::from(data1)));
-        set(&message, "data2", &JsValue::from_f64(f64::from(data2)));
+        for (name, byte) in ["status", "data1", "data2"].into_iter().zip(event.bytes()) {
+            set(&message, name, &JsValue::from_f64(f64::from(byte)));
+        }
         self.send(message.into());
         Ok(())
     }

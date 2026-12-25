@@ -35,6 +35,29 @@ use columns::{as_f64, beat_length, beat_starts, column_items};
 use graces::Grace;
 pub(crate) use rest_run::{RestRun, RunEnd};
 
+/// What a measure's layout depends on besides the measure itself, from the bars around it
+/// and the song.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub(crate) struct BarContext {
+    /// It starts the piece or changes the time signature.
+    pub(crate) show_time_signature: bool,
+    pub(crate) free_time: bool,
+    /// The key here, and before: a change is written at the measure's start.
+    pub(crate) key: i8,
+    pub(crate) previous_key: Option<i8>,
+    /// The clef here, and before.
+    pub(crate) clef: notation::Clef,
+    pub(crate) previous_clef: Option<notation::Clef>,
+    /// The bends tied notes hold into it.
+    pub(crate) held_in: HeldIn,
+    /// How many eighths its beams join, group by group; empty: beat by beat.
+    pub(crate) beam_groups: Vec<u8>,
+}
+
+/// The tempo that starts at a column: in quarters a minute, as written if otherwise, and
+/// whether it is shown.
+type ColumnTempo = (u32, Option<gscore_model::TempoMark>, bool);
+
 /// Space before and after a time signature.
 const TIME_SIG_PAD: (f32, f32) = (0.8, 0.6);
 /// How close a column moved in Guitar Pro's design mode may come to the one before it, in
@@ -66,9 +89,6 @@ const DOT_GAP: f32 = 0.3;
 const UNREADABLE: &str = "?";
 /// How far measure numbers sit above the staff (to its baseline).
 const MEASURE_NUMBER_RISE: f32 = 0.8;
-/// How far a second voice's noteheads move right when they share a staff position with the
-/// first voice's.
-const VOICE_OFFSET: f32 = 0.6;
 /// Half the width of a dead slapped beat's cross.
 pub(crate) const DEAD_SLAP_HALF: f32 = 1.4;
 /// Where a system's staves are: the tab's top line, and the notation staff's top line if
@@ -110,6 +130,8 @@ pub(crate) struct MeasureLayout {
     clef: notation::Clef,
     /// Whether the measure starts with a clef change (drawn before its key signature).
     clef_change: bool,
+    /// How far a clef change stands out over the staff.
+    clef_reach: f32,
     /// Room the clef change takes, including the gaps around it.
     clef_width: f32,
     /// The key signature when it changes here (or starts the score), on the staff that
@@ -205,7 +227,7 @@ struct Column {
     /// The dynamic of the first voice's beat (else another voice's), if it has notes.
     dynamic: Option<Dynamic>,
     /// A tempo change on one of the beats (GP3-5 store tempo changes on beats).
-    tempo: Option<u32>,
+    tempo: Option<ColumnTempo>,
 }
 
 /// The notes of one column and the effects that belong to its beat.
@@ -263,12 +285,15 @@ impl Column {
     }
 
     /// Its space in a line stretched by `stretch`: at least 1 multiplies the space; below
-    /// 1 (a squeezed line) only the room beyond the floor shrinks, by that factor.
+    /// 1 (a squeezed line) only the room beyond the floor shrinks, by that factor; below 0
+    /// (a measure that no page is wide enough for) the floor too, by what is missing.
     fn advance(&self, stretch: f32) -> f32 {
         if stretch >= 1.0 {
             self.space * stretch
+        } else if stretch >= 0.0 {
+            self.floor + (self.space - self.floor).max(0.0) * stretch
         } else {
-            self.floor + (self.space - self.floor).max(0.0) * stretch.max(0.0)
+            self.floor * (1.0 + stretch).max(0.0)
         }
     }
 }
@@ -355,23 +380,23 @@ impl MeasureLayout {
         }
     }
 
-    /// Lays out `measure` in `key`, which `previous` differs from when the key signature
-    /// changes here; `show_time_signature` when it starts the piece or changes the time
-    /// signature. `clef` is the clef in effect here and `previous_clef` the one before, so
-    /// a change is written at the measure's start.
-    #[allow(clippy::too_many_arguments)]
+    /// Lays out `measure`, `scale` times its natural width.
     pub(crate) fn new(
         measure: MeasureView<'_>,
-        show_time_signature: bool,
-        free_time: bool,
-        key: i8,
-        previous_key: Option<i8>,
-        clef: notation::Clef,
-        previous_clef: Option<notation::Clef>,
-        held_in: HeldIn,
+        bar: &BarContext,
         scale: f32,
         ctx: &Context<'_>,
     ) -> Result<Self, LayoutError> {
+        let &BarContext {
+            show_time_signature,
+            free_time,
+            key,
+            previous_key,
+            clef,
+            previous_clef,
+            held_in,
+            ref beam_groups,
+        } = bar;
         // The staff's items and key signature are laid out in this measure's clef.
         let local;
         let ctx = match ctx.notation {
@@ -408,7 +433,7 @@ impl MeasureLayout {
         };
         let starts = beat_starts(measure, signature)?;
         let beat_length = as_f64(beat_length(signature)?);
-        type Pending = (ColumnData, f32, Option<Dynamic>, Option<u32>);
+        type Pending = (ColumnData, f32, Option<Dynamic>, Option<ColumnTempo>);
         let mut columns: Vec<Pending> = Vec::with_capacity(starts.onsets.len());
         // Each column's start, beside `columns`.
         let mut onsets: Vec<Duration> = Vec::with_capacity(starts.onsets.len());
@@ -481,16 +506,7 @@ impl MeasureLayout {
                 }
             }
             data.grace_width = graces::width(&data.graces, ctx);
-            // A tiny epsilon keeps exact beat starts (computed in floats) in their beat.
-            data.beat = notation::BeatSpot {
-                index: if beat_length > 0.0 {
-                    (as_f64(*onset) / beat_length + 1e-9).floor() as u64
-                } else {
-                    0
-                },
-                onset: as_f64(*onset),
-                length: beat_length,
-            };
+            data.beat = notation::BeatSpot::at(as_f64(*onset), beat_length, beam_groups);
             data.beats = beats
                 .iter()
                 .map(|&(voice, beat)| (VoiceIndex::new(voice), beat.index()))
@@ -498,7 +514,10 @@ impl MeasureLayout {
             let mut by_voice: Vec<&(usize, BeatView<'_>)> = beats.iter().collect();
             by_voice.sort_by_key(|(voice, _)| *voice);
             let dynamic = by_voice.iter().find_map(|(_, beat)| beat.dynamic());
-            let tempo = beats.iter().find_map(|(_, beat)| beat.tempo_change());
+            let tempo = beats.iter().find_map(|(_, beat)| {
+                let tempo = beat.tempo_change()?;
+                Some((tempo, beat.tempo_mark(), !beat.tempo_is_hidden()))
+            });
             columns.push((data, ctx.options.spacing.after(length), dynamic, tempo));
             onsets.push(*onset);
         }
@@ -538,7 +557,9 @@ impl MeasureLayout {
         {
             for (data, _, _, _) in &mut columns {
                 for (voice, item) in data.notation.iter_mut().enumerate() {
-                    if let Some(NotationItem::Chord(chord)) = item {
+                    if let Some(NotationItem::Chord(chord)) = item
+                        && !chord.stem_set
+                    {
                         chord.stem_up = Some(voice == 0);
                     }
                 }
@@ -568,7 +589,7 @@ impl MeasureLayout {
         // voice whose notehead shares a staff position with the first moves right.
         let offsets: Vec<f32> = columns
             .iter()
-            .map(|(data, _, _, _)| voice_offset(&data.notation))
+            .map(|(data, _, _, _)| voice_offset(&data.notation, ctx))
             .collect();
         let voices = columns
             .iter()
@@ -614,7 +635,7 @@ impl MeasureLayout {
                     } else {
                         0.0
                     };
-                    left = left.max(item_left + shift);
+                    left = left.max(item_left - shift);
                     right = right.max(item_right + shift);
                 }
                 // What spans every string: rests, and the arrows left of the numbers.
@@ -760,6 +781,11 @@ impl MeasureLayout {
             index: measure.index(),
             clef,
             clef_change,
+            clef_reach: if clef_change {
+                notation::clef_reach(clef, ctx)
+            } else {
+                0.0
+            },
             clef_width,
             key_signature,
             number_height: ctx.fonts.text.cap_height * ctx.options.measure_number_size,
@@ -898,6 +924,11 @@ impl MeasureLayout {
     /// The least the stretchable width may be squeezed to: what the notes need.
     pub(crate) fn floor_width(&self) -> f32 {
         self.columns.iter().map(|c| c.floor).sum()
+    }
+
+    /// Whether a clef or a signature stands before the first note.
+    pub(crate) fn starts_with_signs(&self) -> bool {
+        self.clef_change || self.key_signature.is_some() || self.time_signature.is_some()
     }
 
     /// The width with the columns stretched by `stretch`, the design mode's offsets
@@ -1091,18 +1122,57 @@ fn half_width(items: &[Item], ctx: &Context<'_>) -> f32 {
         .fold(0.0, f32::max)
 }
 
-/// How far the second and further voices move right: enough to clear the first voice's
-/// noteheads when a notehead of theirs sits on the same staff position.
-fn voice_offset(items: &[Option<NotationItem>]) -> f32 {
-    let Some(NotationItem::Chord(first)) = items.first().and_then(Option::as_ref) else {
-        return 0.0;
+/// How far the second and further voices move right: enough for their heads and accidentals
+/// to clear the first voice's.
+fn voice_offset(items: &[Option<NotationItem>], ctx: &Context<'_>) -> f32 {
+    /// Between the heads of two voices side by side.
+    const GAP: f32 = 0.1;
+    let font = &ctx.fonts.music;
+    // What a chord covers: left, right, lowest and highest.
+    let boxes = |chord: &notation::Chord| -> Vec<[f32; 4]> {
+        let width = |head| font.advance(chord.head_glyph(head));
+        let half = chord.heads.iter().map(width).fold(0.0, f32::max) / 2.0;
+        // The heads beside the stem in a second.
+        let up = chord.value < 2 || chord.stem_up();
+        let beside = chord.second_shift(half * 2.0, font) * if up { 1.0 } else { -1.0 };
+        let (reach, _) = chord.second_reach(beside.abs(), up);
+        let shifted = chord.shifted(up);
+        let (signs, _) = chord.accidental_columns(font);
+        let mut boxes = Vec::new();
+        for ((head, right), shifted) in chord.heads.iter().zip(signs).zip(shifted) {
+            let y = head.position as f32 / 2.0;
+            let at = if shifted { beside } else { 0.0 };
+            boxes.push([at - half, at + half, y - 0.5, y + 0.5]);
+            if let (Some(sign), Some(right)) = (head.accidental, right) {
+                let (right, bbox) = (-half - reach - right, font.bbox(sign));
+                let left = right - font.advance(sign);
+                boxes.push([left, right, y + bbox.y_min, y + bbox.y_max]);
+            }
+        }
+        boxes
     };
-    let collides = items.iter().skip(1).any(|item| match item {
-        Some(NotationItem::Chord(chord)) => chord
-            .heads
-            .iter()
-            .any(|head| first.heads.iter().any(|h| h.position == head.position)),
-        _ => false,
+    let mut chords = items.iter().map(|item| match item {
+        Some(NotationItem::Chord(chord)) if !chord.slash => boxes(chord),
+        _ => Vec::new(),
     });
-    if collides { VOICE_OFFSET } else { 0.0 }
+    let first = chords.next().unwrap_or_default();
+    let others: Vec<[f32; 4]> = chords.flatten().collect();
+    let clash = |by: f32| {
+        others.iter().any(|other| {
+            first.iter().any(|own| {
+                other[0] + by < own[1] - 0.05
+                    && own[0] < other[1] + by - 0.05
+                    && other[2] < own[3] - 0.05
+                    && own[2] < other[3] - 0.05
+            })
+        })
+    };
+    let right = first.iter().map(|own| own[1]).fold(0.0, f32::max);
+    let heads = others.iter().map(|other| other[1]).fold(0.0, f32::max);
+    let signs = others.iter().map(|other| -other[0]).fold(0.0, f32::max);
+    // Head beside head, or with the accidentals between them.
+    [0.0, right + heads + GAP]
+        .into_iter()
+        .find(|by| !clash(*by))
+        .unwrap_or(right + signs + GAP)
 }

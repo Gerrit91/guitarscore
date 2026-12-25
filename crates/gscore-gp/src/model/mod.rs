@@ -17,6 +17,7 @@ pub mod note;
 pub mod page;
 pub mod rse;
 pub mod song;
+pub mod tempo_mark;
 pub mod track;
 pub mod xproperty;
 
@@ -35,5 +36,6 @@ pub use note::*;
 pub use page::*;
 pub use rse::*;
 pub use song::*;
+pub use tempo_mark::*;
 pub use track::*;
 pub use xproperty::*;

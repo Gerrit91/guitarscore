@@ -1,0 +1,206 @@
+//! Random editing sessions for the workflow tests: a seed names a session, and one that
+//! fails is cut down to the edits that matter.
+
+#![allow(dead_code, unreachable_pub)]
+
+use std::path::{Path, PathBuf};
+
+use gscore_edit::TabEditor;
+use gscore_model::{Song, TrackIndex};
+
+/// A tiny linear congruential generator (the constants are Knuth's), so that a seed names
+/// a session.
+pub struct Rng(pub u64);
+
+impl Rng {
+    /// A number from `from` to `to`.
+    pub fn number(&mut self, from: i32, to: i32) -> i32 {
+        self.0 = self
+            .0
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        let span = u64::try_from(to - from + 1).unwrap();
+        from + i32::try_from((self.0 >> 33) % span).unwrap()
+    }
+
+    pub fn one<'a>(&mut self, of: &[&'a str]) -> &'a str {
+        let last = i32::try_from(of.len()).unwrap() - 1;
+        of[usize::try_from(self.number(0, last)).unwrap()]
+    }
+}
+
+/// Edits, with `T`, `M`, `B` and `S` for a track, a bar, a beat and a string, `a..b` for a
+/// number, and `x|y` for one of several words.
+pub const EDITS: &[&str] = &[
+    "set_fret track=T measure=M beat=B string=S fret=0..24",
+    "set_fret track=T measure=M beat=B string=S fret=0..12",
+    "set_fret track=T measure=M voice=2 beat=1..3 string=S fret=0..12",
+    "clear_note track=T measure=M beat=B string=S",
+    "set_duration track=T measure=M beat=B duration=1/2|1/4|1/8|1/16|1/8.|1/8*3:2|1/16*3:2",
+    "insert_beat track=T measure=M beat=B duration=1/4|1/8|1/16|1/8*3:2",
+    "insert_beat track=T measure=M voice=2 beat=1 duration=1/4|1/8",
+    "delete_beat track=T measure=M beat=B",
+    "set_beat_rest track=T measure=M beat=B",
+    "set_tie track=T measure=M beat=B string=S tie=yes|no",
+    "set_beat_tie track=T measure=M beat=B tie=yes|no",
+    "set_grace_beat track=T measure=M beat=B grace=yes|no",
+    "set_beat_text track=T measure=M beat=B text=Hello|a|%%",
+    "set_chord_diagram track=T measure=M beat=B name=C|Am7 frets=x,3,2,0,1,0",
+    "set_dead_note track=T measure=M beat=B string=S dead=yes|no",
+    "set_dynamic track=T measure=M beat=B dynamic=pp|mf|fff",
+    "set_beat_spacing track=T measure=M beat=B offset=-100..200",
+    "set_note_effect track=T measure=M beat=B string=S effect=bend value=up:0:4|none",
+    "set_note_effect track=T measure=M beat=B string=S \
+     effect=hammer|ghost|let_ring|staccato|palm_mute value=true|false",
+    "set_note_effect track=T measure=M beat=B string=S effect=slide \
+     value=shift_slide_to:true|out_downwards:true|into_from_below:true",
+    "set_note_effect track=T measure=M beat=B string=S effect=vibrato value=slight|wide|none",
+    "set_note_effect track=T measure=M beat=B string=S effect=bend value=up:0:0,6:4,12:0",
+    "set_beat_effect track=T measure=M beat=B effect=pick_stroke value=down|up|none",
+    "set_beat_effect track=T measure=M beat=B effect=whammy value=0:0,12:-4|none",
+    "set_palm_mutes track=T from=M to=M strings=5,6 on=true|false",
+    "insert_measure measure=M",
+    "insert_measure measure=M",
+    "delete_measure measure=M",
+    "move_measures measure=M count=1..2 to=M",
+    "set_time_signature measure=M numerator=3|4|6|7 denominator=4|8",
+    "set_time_signature_here measure=M numerator=2|3|5 denominator=4",
+    "set_key_signature measure=M key=-4..4 minor=false|true",
+    "set_section measure=M title=Verse|Solo",
+    "clear_section measure=M",
+    "set_repeat measure=M start=true|false end=0..3 endings=0..2",
+    "set_double_bar measure=M double_bar=true|false",
+    "set_feel measure=M feel=none|eighth|sixteenth",
+    "set_directions measure=M directions=none|segno|da_coda|coda|da_capo_al_coda|fine",
+    "set_fermata measure=M fermata=long|short|none",
+    "set_clef track=T measure=M clef=treble|bass|alto|tenor",
+    "set_free_time measure=M free_time=true|false",
+    "set_simile_mark track=T measure=M mark=none|simple",
+    "set_measure_tempo measure=M tempo=60..200",
+    "set_tempo tempo=60..200",
+    "set_system_break track=T measure=M break=none|line|page",
+    "set_score_line_break measure=M on=true|false",
+    "set_bars_per_system track=T bars=1..5",
+    "set_measure_scale measure=M width=50..200",
+    "set_measure_scale track=T measure=M width=50..200",
+    "insert_track track=T",
+    "duplicate_track track=T",
+    "move_track from=T to=T",
+    "delete_track track=T",
+    "rename_track track=T name=Lead|Rhythm",
+    "set_track_volume track=T volume=0..127",
+    "set_track_pan track=T pan=0..127",
+    "set_track_program track=T program=0..100",
+    "set_track_capo track=T capo=0..5",
+    "set_track_strings track=T strings=4..8",
+    "set_track_string_pitch track=T string=6 pitch=D2|E2",
+    "set_track_staves track=T staves=both|tab|notation",
+    "set_track_drums track=T drums=true|false",
+    "add_track_sound track=T name=Lead|Clean program=0..100",
+    "set_sound_switch track=T measure=M position=0|250|500 sound=1..2",
+    "delete_track_sound track=T sound=1..2",
+    "transpose_notes track=T semitones=-2|2",
+    "transpose_tunings track=T semitones=-2|1",
+    "transpose_track track=T semitones=-3|3",
+    "set_lyric_line track=T line=1 measure=M text=%%la%20la|oh-no",
+];
+
+/// One of [`EDITS`] at a place in `song`.
+pub fn random_edit(rng: &mut Rng, song: &Song) -> String {
+    let count = |count: usize| i32::try_from(count).unwrap().max(1);
+    let edit = rng.one(EDITS);
+    let words = edit.split(' ').filter(|word| !word.is_empty());
+    let words = words.map(|word| {
+        let Some((name, value)) = word.split_once('=') else {
+            return word.to_owned();
+        };
+        let value = match value {
+            "T" => rng.number(1, count(song.track_count())).to_string(),
+            "M" => rng.number(1, count(song.measure_count())).to_string(),
+            "B" => rng.number(1, 6).to_string(),
+            "S" => rng.number(1, 6).to_string(),
+            _ => match value.split_once("..") {
+                Some((from, to)) => rng
+                    .number(from.parse().unwrap(), to.parse().unwrap())
+                    .to_string(),
+                None => rng.one(&value.split('|').collect::<Vec<_>>()).to_owned(),
+            },
+        };
+        format!("{name}={value}")
+    });
+    words.collect::<Vec<_>>().join(" ")
+}
+
+/// Runs `line`; whether the song took it.
+pub fn run(editor: &mut TabEditor, line: &str) -> bool {
+    let command = gscore_edit::parse_line(line).unwrap_or_else(|error| panic!("{line}: {error}"));
+    editor.execute_command(command.unwrap()).is_ok()
+}
+
+/// A linked recording with a sync point on every other bar and on notes inside some.
+pub const MEDIA: &str = r#"{"enabled":true,"points":[{"measure":0,"beat":0,"media_micros":0},
+    {"measure":0,"beat":1,"media_micros":600000},{"measure":0,"beat":2,"media_micros":1100000},
+    {"measure":2,"beat":0,"media_micros":4000000},{"measure":3,"beat":1,"media_micros":6500000},
+    {"measure":4,"beat":0,"media_micros":8000000}]}"#;
+
+/// The test songs a session starts from, by name, each linked to a recording.
+pub fn songs() -> Vec<(String, Song)> {
+    let dir = std::env::var_os("SONGS").map_or_else(
+        || Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/basic"),
+        PathBuf::from,
+    );
+    let mut paths: Vec<_> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| {
+            let extension = path.extension().and_then(|extension| extension.to_str());
+            matches!(extension, Some("gp" | "gp5"))
+        })
+        .collect();
+    paths.sort();
+    assert!(!paths.is_empty());
+    paths
+        .iter()
+        .map(|path| {
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            let mut song = gscore_session::open(path).unwrap().song;
+            let _ = song.set_media_state(Some(MEDIA.to_owned())).unwrap();
+            (name, song)
+        })
+        .collect()
+}
+
+/// `length` random edits that `song` takes, one after the other.
+pub fn session(song: &Song, seed: u64, length: usize) -> Vec<String> {
+    let mut rng = Rng(seed);
+    let mut editor = TabEditor::new(song.clone(), TrackIndex::new(0));
+    let mut lines = Vec::new();
+    while lines.len() < length {
+        let line = random_edit(&mut rng, editor.song());
+        if run(&mut editor, &line) {
+            lines.push(line);
+        }
+    }
+    lines
+}
+
+/// `lines` without the edits that `fails` does without.
+pub fn shortened(mut lines: Vec<String>, fails: impl Fn(&[String]) -> bool) -> Vec<String> {
+    let mut step = lines.len().div_ceil(2).max(1);
+    loop {
+        let mut at = 0;
+        while at < lines.len() {
+            let mut fewer = lines.clone();
+            fewer.drain(at..(at + step).min(lines.len()));
+            if fails(&fewer) {
+                lines = fewer;
+            } else {
+                at += step;
+            }
+        }
+        if step == 1 {
+            return lines;
+        }
+        step = step.div_ceil(2);
+    }
+}

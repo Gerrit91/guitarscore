@@ -10,6 +10,8 @@ repository.workspace = true
 gscore-io = { path = "../gscore-io" }
 gscore-model = { path = "../gscore-model" }
 gscore-edit = { path = "../gscore-edit" }
+# The sounds, mixer and linked media a song carries in its notes, for crash recovery.
+gscore-sound-state = { path = "../gscore-sound-state" }
 gscore-version = { path = "../gscore-version" }
 # The app's log records (the `log` facade; the app installs the writer). No file or
 # thread work here, so it builds for wasm.

@@ -251,14 +251,41 @@ pub struct GpifBeatKept {
     pub concert_stem_orientation: Option<String>,
     /// `<Timer>`: a timer effect, as written.
     pub timer: Option<String>,
+    /// A grace beat the user made, which reading must not fold into the next beat. Set for
+    /// writing ([`Song::with_grace_beats`]).
+    pub own_grace: bool,
+}
+
+impl Beat {
+    /// GuitarScore addition: how the user set this beat's beam to go on to the next.
+    pub fn beam_join(&self) -> BeamJoin {
+        beam_join(&self.x_properties)
+    }
+
+    /// GuitarScore addition: sets [`Self::beam_join`].
+    pub fn set_beam_join(&mut self, join: BeamJoin) {
+        set_beam_join(&mut self.x_properties, join);
+    }
 }
 
 impl GpifBeatKept {
+    /// The stem direction the user chose, `None` when Guitar Pro decides.
+    pub fn user_stem_up(&self) -> Option<bool> {
+        let marked = self.stem_orientation.as_ref();
+        let marked = marked.filter(|_| self.stem_orientation_user_defined);
+        match self.user_stem_orientation.as_ref().or(marked)?.as_str() {
+            "Upward" => Some(true),
+            "Downward" => Some(false),
+            _ => None,
+        }
+    }
+
     /// Whether nothing is kept that a folded (attached) grace note cannot say, so the beat
     /// may fold into the next one. Stem directions are layout only (the editor and Guitar
     /// Pro compute them again), so they do not stop a fold.
     pub fn is_plain_for_grace(&self) -> bool {
         self.hairpin.is_none()
+            && !self.own_grace
             && self.wah.is_none()
             && self.variation.is_none()
             && !self.whammy_extend

@@ -89,6 +89,17 @@ pub struct PerformanceSoundChange {
     pub sound: TrackSound,
 }
 
+/// The volume and pan of a track from `tick` on, the master mix applied.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PerformanceMixChange {
+    /// When it happens, in ticks.
+    pub tick: u64,
+    /// The volume from there on (0 to 127).
+    pub volume: u8,
+    /// The pan from there on (0 left, 64 the middle, 127 right).
+    pub pan: u8,
+}
+
 /// A track as it is performed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PerformanceTrack {
@@ -112,6 +123,9 @@ pub struct PerformanceTrack {
     /// plays this lane (its program, volume, pan and sends). Empty when it keeps one
     /// sound. A note already sounding goes on in the lane it started in.
     pub sound_changes: Vec<PerformanceSoundChange>,
+    /// Where its volume or pan changes within the song, in tick order; a gradual change is
+    /// many small ones. Heard on every sound of the track.
+    pub mix_changes: Vec<PerformanceMixChange>,
 }
 
 /// How a note is set going.
@@ -200,6 +214,26 @@ impl PlayedNote {
             && self.attack != Attack::Scrape
     }
 
+    /// The note `ticks` later: as it comes in a loop's next pass.
+    pub fn later(self, ticks: u64) -> Self {
+        PlayedNote {
+            start: self.start.saturating_add(ticks),
+            end: self.end.saturating_add(ticks),
+            onset: self.onset.saturating_add(ticks),
+            ..self
+        }
+    }
+
+    /// The note `ticks` earlier: undoes [`PlayedNote::later`].
+    pub fn earlier(self, ticks: u64) -> Self {
+        PlayedNote {
+            start: self.start.saturating_sub(ticks),
+            end: self.end.saturating_sub(ticks),
+            onset: self.onset.saturating_sub(ticks),
+            ..self
+        }
+    }
+
     /// The note as it is struck again after a pause: the string is at rest then, so a
     /// hammer-on or pull-off needs a stroke of its own.
     pub fn restruck(mut self) -> Self {
@@ -215,6 +249,10 @@ impl PlayedNote {
 pub struct Performance {
     /// The tracks that play.
     pub tracks: Vec<PerformanceTrack>,
+    /// The tracks asked for, playing or silent (muted, not soloed), each with whether it
+    /// plays drums: the MIDI channels are given out by them, so muting one track leaves
+    /// the others on theirs. Empty: the tracks that play.
+    pub places: Vec<(TrackIndex, bool)>,
     /// The notes, track by track in the order they were gathered (not sorted by time).
     pub notes: Vec<PlayedNote>,
     /// Tempo changes.
@@ -243,41 +281,19 @@ impl Performance {
         // When each played measure starts, by its time signature.
         let (measures, end) = crate::timeline::measure_spans(song)?;
 
-        let mut tempo_changes: Vec<(u64, u32)> = vec![(0, song.tempo())];
-        for span in &measures {
-            if let Some(bpm) = song.tempo_change(span.measure) {
-                tempo_changes.push((span.start, bpm));
-            }
-        }
-
         let selected: Vec<TrackIndex> = match tracks {
             Some(tracks) => tracks.to_vec(),
             None => (0..song.track_count()).map(TrackIndex::new).collect(),
         };
-        let soloed = song.any_soloed();
-        let selected: Vec<TrackIndex> = selected
-            .into_iter()
-            .filter(|&track| match song.track(track) {
-                // A track that does not exist is reported by `collect`.
-                None => true,
-                Some(view) => !view.is_muted() && (!soloed || view.is_soloed()),
-            })
-            .collect();
         let collected = build::collect(song, &selected, &measures, None, None)?;
-        tempo_changes.extend(collected.tempo_changes);
-
-        tempo_changes.sort_by_key(|&(tick, _)| tick);
-        let mut tempo = TempoMap::new(song.tempo());
-        for (tick, bpm) in tempo_changes {
-            tempo.set(tick, bpm);
-        }
-        for span in &measures {
-            for &(tick, hold) in &span.holds {
-                tempo.hold_ticks(tick, hold);
-            }
-        }
+        let tempo = TempoMap::of_song(song, &measures).with_holds(&measures);
 
         let mut performance = Performance {
+            places: collected
+                .tracks
+                .iter()
+                .map(|track| (track.track, track.sound.percussion))
+                .collect(),
             tracks: collected.tracks,
             notes: collected.notes,
             tempo,
@@ -287,9 +303,34 @@ impl Performance {
             by_start: Vec::new(),
             engine_notes: Vec::new(),
         };
-        performance.index_by_start();
-        performance.index_engine_notes();
+        // The silent tracks are left out only now: whatever the others were given beside
+        // them (the keys of their further sounds) stays theirs when one is muted.
+        let soloed = song.any_soloed();
+        let _ = performance.keep_tracks(|track| {
+            song.track(track)
+                .is_some_and(|view| !view.is_muted() && (!soloed || view.is_soloed()))
+        });
         Ok(performance)
+    }
+
+    /// Leaves out the tracks `keep` does not accept, with their notes. Returns the new
+    /// position of each track there was (`None`: left out).
+    pub(crate) fn keep_tracks(&mut self, keep: impl Fn(TrackIndex) -> bool) -> Vec<Option<usize>> {
+        let mut kept = 0..;
+        let positions: Vec<Option<usize>> = self
+            .tracks
+            .iter()
+            .map(|track| keep(track.track).then(|| kept.next()).flatten())
+            .collect();
+        self.tracks.retain(|track| keep(track.track));
+        self.notes.retain_mut(|note| {
+            let position = positions.get(note.track).copied().flatten();
+            note.track = position.unwrap_or(note.track);
+            position.is_some()
+        });
+        self.index_by_start();
+        self.index_engine_notes();
+        positions
     }
 
     /// Builds [`Performance::engine_notes`]: the notes whose lane a modelled or plugin
@@ -379,6 +420,55 @@ impl PerformanceTrack {
                 sound,
             }],
             sound_changes: Vec::new(),
+            mix_changes: Vec::new(),
         })
+    }
+
+    /// The sound in force at `tick`.
+    pub fn sound_at(&self, tick: u64) -> TrackSound {
+        let mut sound = self
+            .sound_changes
+            .iter()
+            .rev()
+            .find(|change| change.tick <= tick)
+            .map_or(self.sound, |change| change.sound);
+        let mix = self
+            .mix_changes
+            .partition_point(|change| change.tick <= tick);
+        // Before the first change the mixer's values hold, which every sound has.
+        if let Some(mix) = mix
+            .checked_sub(1)
+            .and_then(|last| self.mix_changes.get(last))
+        {
+            sound.volume = mix.volume;
+            sound.pan = mix.pan;
+        } else {
+            sound.volume = self.sound.volume;
+            sound.pan = self.sound.pan;
+        }
+        sound
+    }
+
+    /// This track played from `start` on: it starts with the sound in force there, and each
+    /// later change is where `moved` puts it.
+    pub(crate) fn starting_at(&self, start: u64, moved: impl Fn(u64) -> u64) -> Self {
+        let mut track = self.clone();
+        track.sound = self.sound_at(start);
+        track.sound_changes.retain(|change| change.tick > start);
+        for change in &mut track.sound_changes {
+            change.tick = moved(change.tick);
+        }
+        track.mix_changes.retain(|change| change.tick > start);
+        for change in &mut track.mix_changes {
+            change.tick = moved(change.tick);
+        }
+        track
+    }
+
+    /// Whether another sound than the one it starts with may be in force at `tick`.
+    pub(crate) fn changed_by(&self, tick: u64) -> bool {
+        let sound = self.sound_changes.first().map(|change| change.tick);
+        let mix = self.mix_changes.first().map(|change| change.tick);
+        sound.into_iter().chain(mix).any(|first| first <= tick)
     }
 }

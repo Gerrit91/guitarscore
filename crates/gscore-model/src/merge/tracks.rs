@@ -79,7 +79,19 @@ fn track_meta(mut track: gp::Track) -> gp::Track {
     }
     track.channel_index = 0;
     track.number = 0;
+    track.session_key = 0;
     track
+}
+
+/// Whether two added tracks are the same: their settings and their music.
+fn same_track(one: &gp::Track, other: &gp::Track) -> bool {
+    let music = |track: &gp::Track| -> Vec<Vec<gp::Measure>> {
+        std::iter::once(&track.measures)
+            .chain(track.staves.iter().map(|staff| &staff.measures))
+            .map(|bars| bars.iter().cloned().map(bars::measure_body).collect())
+            .collect()
+    };
+    track_meta(one.clone()) == track_meta(other.clone()) && music(one) == music(other)
 }
 
 fn staves_meta(staves: &[gp::Staff]) -> Vec<gp::Staff> {
@@ -93,8 +105,9 @@ fn staves_meta(staves: &[gp::Staff]) -> Vec<gp::Staff> {
         .collect()
 }
 
-/// Plans the merged track list, recording conflicts for tracks removed on one side and
-/// changed on the other or different tracks added at the same place.
+/// Plans the merged track list, recording conflicts for tracks put in another order on
+/// both sides, removed on one side and changed on the other, or added differently at the
+/// same place.
 pub(super) fn plan_tracks(
     resolver: &mut Resolver<'_>,
     base: &Song,
@@ -103,233 +116,248 @@ pub(super) fn plan_tracks(
     mine_diff: &SongDiff,
     theirs_diff: &SongDiff,
 ) -> Vec<TrackItem> {
-    let base_count = base.track_count();
-    let mine_tracks = side_tracks(mine_diff, base_count);
-    let theirs_tracks = side_tracks(theirs_diff, base_count);
-    let mine_gp = mine.inner();
-    let theirs_gp = theirs.inner();
+    let mut found = found_tracks(mine_diff, theirs_diff, base.track_count());
+    let order = decide_order(resolver, &found, mine, theirs);
+    put_in_order(&mut found, order);
     let mut out: Vec<TrackItem> = Vec::new();
-    for gap in 0..=base_count {
-        let m_ins = mine_tracks.inserted.get(gap).cloned().unwrap_or_default();
-        let t_ins = theirs_tracks.inserted.get(gap).cloned().unwrap_or_default();
-        let common = m_ins.len().min(t_ins.len());
-        for offset in 0..common {
-            let (Some(&mine_track), Some(&theirs_track)) = (m_ins.get(offset), t_ins.get(offset))
-            else {
-                continue;
-            };
-            let mine_m = mine_gp
-                .tracks
-                .get(mine_track)
-                .map(|t| track_meta(t.clone()));
-            let theirs_m = theirs_gp
-                .tracks
-                .get(theirs_track)
-                .map(|t| track_meta(t.clone()));
-            if mine_m.is_some() && mine_m == theirs_m {
-                out.push(TrackItem {
-                    origin: TrackOrigin {
-                        base: None,
-                        mine: Some(mine_track),
-                        theirs: None,
-                    },
-                });
-            } else {
-                let track = out.len();
-                let mine_name = mine_m.as_ref().map_or_else(String::new, |t| t.name.clone());
-                let theirs_name = theirs_m
-                    .as_ref()
-                    .map_or_else(String::new, |t| t.name.clone());
-                let choice = resolver.decide_values(
-                    ConflictInfo {
-                        kind: ConflictKind::TrackStructure,
-                        location: format!(
-                            "Track {}: both sides added different tracks",
-                            track.saturating_add(1)
-                        ),
-                        detail: format!("mine: {mine_name:?}; theirs: {theirs_name:?}"),
-                        bar: None,
-                        track: Some(track),
-                        voice: None,
-                        beat: None,
-                    },
-                    (
-                        super::readable::track_value(mine_gp.tracks.get(mine_track)),
-                        super::readable::track_value(theirs_gp.tracks.get(theirs_track)),
-                    ),
-                );
-                let origin = match choice {
-                    Choice::Mine => TrackOrigin {
-                        base: None,
-                        mine: Some(mine_track),
-                        theirs: None,
-                    },
-                    Choice::Theirs => TrackOrigin {
-                        base: None,
-                        mine: None,
-                        theirs: Some(theirs_track),
-                    },
-                };
-                out.push(TrackItem { origin });
-            }
-        }
-        for &mine_track in m_ins.iter().skip(common) {
-            out.push(TrackItem {
-                origin: TrackOrigin {
-                    base: None,
-                    mine: Some(mine_track),
-                    theirs: None,
-                },
-            });
-        }
-        for &theirs_track in t_ins.iter().skip(common) {
+    for origin in found {
+        let mut place = TrackPlace {
+            resolver,
+            mine,
+            theirs,
+            at: out.len(),
+        };
+        let kept = match (origin.base, origin.mine, origin.theirs) {
+            (None, Some(m), Some(t)) => Some(place.both_added(m, t)),
             // Two songs alone: a track only theirs has is a question.
-            if resolver.two_way {
-                let track = out.len();
-                let name = theirs_gp
-                    .tracks
-                    .get(theirs_track)
-                    .map_or_else(String::new, |t| t.name.clone());
-                let choice = resolver.decide_values(
-                    ConflictInfo {
-                        kind: ConflictKind::TrackStructure,
-                        location: format!("Track {}: removed in mine", track.saturating_add(1)),
-                        detail: format!("mine removed the track {name:?}; theirs still has it"),
-                        bar: None,
-                        track: Some(track),
-                        voice: None,
-                        beat: None,
-                    },
-                    (
-                        super::readable::track_value(None),
-                        super::readable::track_value(theirs_gp.tracks.get(theirs_track)),
-                    ),
-                );
-                if choice == Choice::Mine {
-                    continue;
-                }
+            (None, None, Some(t)) if place.resolver.two_way => place.only_theirs(origin, t),
+            (Some(_), Some(m), None) if place.resolver.two_way => place.only_mine(origin, m),
+            (Some(track), None, Some(t)) => {
+                place.removed_here(origin, t, base_track_changed(theirs_diff, track))
             }
-            out.push(TrackItem {
-                origin: TrackOrigin {
-                    base: None,
-                    mine: None,
-                    theirs: Some(theirs_track),
-                },
-            });
-        }
-        if gap == base_count {
-            break;
-        }
-        let base_track = gap;
-        let mine_track = mine_tracks.map.get(base_track).copied().flatten();
-        let theirs_track = theirs_tracks.map.get(base_track).copied().flatten();
-        match (mine_track, theirs_track) {
-            (Some(m), Some(t)) => out.push(TrackItem {
-                origin: TrackOrigin {
-                    base: Some(base_track),
-                    mine: Some(m),
-                    theirs: Some(t),
-                },
-            }),
-            (None, Some(t)) => {
-                if base_track_changed(theirs_diff, base_track) {
-                    let track = out.len();
-                    let choice = resolver.decide_values(
-                        ConflictInfo {
-                            kind: ConflictKind::TrackStructure,
-                            location: format!(
-                                "Track {}: removed on mine, changed on theirs",
-                                track.saturating_add(1)
-                            ),
-                            detail: "mine deleted this track; theirs changed it".to_owned(),
-                            bar: None,
-                            track: Some(track),
-                            voice: None,
-                            beat: None,
-                        },
-                        (
-                            super::readable::track_value(None),
-                            super::readable::track_value(theirs_gp.tracks.get(t)),
-                        ),
-                    );
-                    if choice == Choice::Theirs {
-                        out.push(TrackItem {
-                            origin: TrackOrigin {
-                                base: Some(base_track),
-                                mine: None,
-                                theirs: Some(t),
-                            },
-                        });
-                    }
-                }
+            (Some(track), Some(m), None) => {
+                place.removed_there(origin, m, base_track_changed(mine_diff, track))
             }
-            (Some(m), None) if resolver.two_way => {
-                let track = out.len();
-                let name = mine_gp
-                    .tracks
-                    .get(m)
-                    .map_or_else(String::new, |t| t.name.clone());
-                let choice = resolver.decide_values(
-                    ConflictInfo {
-                        kind: ConflictKind::TrackStructure,
-                        location: format!("Track {}: added in mine", track.saturating_add(1)),
-                        detail: format!("mine added the track {name:?}; theirs does not have it"),
-                        bar: None,
-                        track: Some(track),
-                        voice: None,
-                        beat: None,
-                    },
-                    (
-                        super::readable::track_value(mine_gp.tracks.get(m)),
-                        super::readable::track_value(None),
-                    ),
-                );
-                if choice == Choice::Mine {
-                    out.push(TrackItem {
-                        origin: TrackOrigin {
-                            base: Some(base_track),
-                            mine: Some(m),
-                            theirs: None,
-                        },
-                    });
-                }
-            }
-            (Some(m), None) => {
-                if base_track_changed(mine_diff, base_track) {
-                    let track = out.len();
-                    let choice = resolver.decide_values(
-                        ConflictInfo {
-                            kind: ConflictKind::TrackStructure,
-                            location: format!(
-                                "Track {}: changed on mine, removed on theirs",
-                                track.saturating_add(1)
-                            ),
-                            detail: "theirs deleted this track; mine changed it".to_owned(),
-                            bar: None,
-                            track: Some(track),
-                            voice: None,
-                            beat: None,
-                        },
-                        (
-                            super::readable::track_value(mine_gp.tracks.get(m)),
-                            super::readable::track_value(None),
-                        ),
-                    );
-                    if choice == Choice::Mine {
-                        out.push(TrackItem {
-                            origin: TrackOrigin {
-                                base: Some(base_track),
-                                mine: Some(m),
-                                theirs: None,
-                            },
-                        });
-                    }
-                }
-            }
-            (None, None) => {}
-        }
+            _ => Some(origin),
+        };
+        out.extend(kept.map(|origin| TrackItem { origin }));
     }
     out
+}
+
+/// Every track of the original and those each side added. Tracks both sides added at the
+/// same place are one entry.
+fn found_tracks(
+    mine_diff: &SongDiff,
+    theirs_diff: &SongDiff,
+    base_count: usize,
+) -> Vec<TrackOrigin> {
+    let mine = side_tracks(mine_diff, base_count);
+    let theirs = side_tracks(theirs_diff, base_count);
+    let mut found = Vec::new();
+    for gap in 0..=base_count {
+        let added = |side: &SideTracks| side.inserted.get(gap).cloned().unwrap_or_default();
+        let (m, t) = (added(&mine), added(&theirs));
+        for offset in 0..m.len().max(t.len()) {
+            found.push(TrackOrigin {
+                base: None,
+                mine: m.get(offset).copied(),
+                theirs: t.get(offset).copied(),
+            });
+        }
+        let track = |side: &SideTracks| side.map.get(gap).copied().flatten();
+        let origin = TrackOrigin {
+            base: Some(gap),
+            mine: track(&mine),
+            theirs: track(&theirs),
+        };
+        if origin.mine.is_some() || origin.theirs.is_some() {
+            found.push(origin);
+        }
+    }
+    found
+}
+
+/// A track's place on `side`.
+fn on_side(origin: &TrackOrigin, side: Choice) -> Option<usize> {
+    match side {
+        Choice::Mine => origin.mine,
+        Choice::Theirs => origin.theirs,
+    }
+}
+
+/// Whose order the tracks get: that of the side that moved any, a question when both did.
+fn decide_order(
+    resolver: &mut Resolver<'_>,
+    found: &[TrackOrigin],
+    mine: &Song,
+    theirs: &Song,
+) -> Choice {
+    // The original's tracks, as one side has them in its own order.
+    let order = |side: Choice, both: bool| -> Vec<Option<usize>> {
+        let mut tracks: Vec<&TrackOrigin> = found
+            .iter()
+            .filter(|origin| origin.base.is_some() && on_side(origin, side).is_some())
+            .filter(|origin| !both || (origin.mine.is_some() && origin.theirs.is_some()))
+            .collect();
+        tracks.sort_by_key(|origin| on_side(origin, side));
+        tracks.iter().map(|origin| origin.base).collect()
+    };
+    let moved = |side: Choice| !order(side, false).is_sorted();
+    if !moved(Choice::Theirs) || order(Choice::Mine, true) == order(Choice::Theirs, true) {
+        return Choice::Mine;
+    }
+    if !resolver.two_way && !moved(Choice::Mine) {
+        return Choice::Theirs;
+    }
+    let names = |song: &Song| -> String {
+        let names: Vec<String> = song.tracks().map(|track| track.name().to_owned()).collect();
+        names.join("\n")
+    };
+    resolver.decide_values(
+        ConflictInfo {
+            kind: ConflictKind::TrackStructure,
+            location: "Order of the tracks".to_owned(),
+            detail: "mine and theirs have the tracks in another order".to_owned(),
+            bar: None,
+            track: None,
+            voice: None,
+            beat: None,
+        },
+        (names(mine), names(theirs)),
+    )
+}
+
+/// Puts the tracks in the order `side` has them, each track only the other side has behind
+/// the one it follows there.
+fn put_in_order(found: &mut Vec<TrackOrigin>, side: Choice) {
+    let other = match side {
+        Choice::Mine => Choice::Theirs,
+        Choice::Theirs => Choice::Mine,
+    };
+    let (mut ordered, mut rest): (Vec<TrackOrigin>, Vec<TrackOrigin>) = found
+        .drain(..)
+        .partition(|origin| on_side(origin, side).is_some());
+    ordered.sort_by_key(|origin| on_side(origin, side));
+    rest.sort_by_key(|origin| on_side(origin, other));
+    for origin in rest {
+        let place = on_side(&origin, other);
+        let before = ordered
+            .iter()
+            .enumerate()
+            .filter(|(_, track)| on_side(track, other).is_some_and(|at| Some(at) < place))
+            .max_by_key(|(_, track)| on_side(track, other))
+            .map_or(0, |(index, _)| index.saturating_add(1));
+        // Tracks `side` added at the same place come first.
+        let added = ordered
+            .iter()
+            .skip(before)
+            .take_while(|track| on_side(track, other).is_none())
+            .count();
+        ordered.insert(before.saturating_add(added), origin);
+    }
+    *found = ordered;
+}
+
+/// The question about one track, which would be number `at` of the merged song.
+struct TrackPlace<'a, 'b> {
+    resolver: &'a mut Resolver<'b>,
+    mine: &'a Song,
+    theirs: &'a Song,
+    at: usize,
+}
+
+impl TrackPlace<'_, '_> {
+    /// Asks which side's version to take: mine's track `mine` or theirs' track `theirs`.
+    fn ask(
+        &mut self,
+        what: &str,
+        detail: String,
+        mine: Option<usize>,
+        theirs: Option<usize>,
+    ) -> Choice {
+        let value = |song: &Song, track: Option<usize>| {
+            super::readable::track_value(track.and_then(|track| song.inner().tracks.get(track)))
+        };
+        let values = (value(self.mine, mine), value(self.theirs, theirs));
+        self.resolver.decide_values(
+            ConflictInfo {
+                kind: ConflictKind::TrackStructure,
+                location: format!("Track {}: {what}", self.at.saturating_add(1)),
+                detail,
+                bar: None,
+                track: Some(self.at),
+                voice: None,
+                beat: None,
+            },
+            values,
+        )
+    }
+
+    fn name(song: &Song, track: usize) -> String {
+        let track = song.inner().tracks.get(track);
+        track.map_or_else(String::new, |track| track.name.clone())
+    }
+
+    fn both_added(&mut self, m: usize, t: usize) -> TrackOrigin {
+        let tracks = |song: &Song, track: usize| song.inner().tracks.get(track).cloned();
+        let same = tracks(self.mine, m)
+            .zip(tracks(self.theirs, t))
+            .is_some_and(|(mine, theirs)| same_track(&mine, &theirs));
+        let detail = format!(
+            "mine: {:?}; theirs: {:?}",
+            Self::name(self.mine, m),
+            Self::name(self.theirs, t)
+        );
+        let what = "both sides added different tracks";
+        if same || self.ask(what, detail, Some(m), Some(t)) == Choice::Mine {
+            TrackOrigin {
+                mine: Some(m),
+                ..TrackOrigin::default()
+            }
+        } else {
+            TrackOrigin {
+                theirs: Some(t),
+                ..TrackOrigin::default()
+            }
+        }
+    }
+
+    fn only_theirs(&mut self, origin: TrackOrigin, t: usize) -> Option<TrackOrigin> {
+        let name = Self::name(self.theirs, t);
+        let detail = format!("mine removed the track {name:?}; theirs still has it");
+        (self.ask("removed in mine", detail, None, Some(t)) == Choice::Theirs).then_some(origin)
+    }
+
+    fn only_mine(&mut self, origin: TrackOrigin, m: usize) -> Option<TrackOrigin> {
+        let name = Self::name(self.mine, m);
+        let detail = format!("mine added the track {name:?}; theirs does not have it");
+        (self.ask("added in mine", detail, Some(m), None) == Choice::Mine).then_some(origin)
+    }
+
+    /// Mine deleted the track: it is gone unless theirs `changed` it and is chosen.
+    fn removed_here(
+        &mut self,
+        origin: TrackOrigin,
+        t: usize,
+        changed: bool,
+    ) -> Option<TrackOrigin> {
+        let what = "removed on mine, changed on theirs";
+        let detail = "mine deleted this track; theirs changed it".to_owned();
+        (changed && self.ask(what, detail, None, Some(t)) == Choice::Theirs).then_some(origin)
+    }
+
+    /// Theirs deleted the track: it is gone unless mine `changed` it and is chosen.
+    fn removed_there(
+        &mut self,
+        origin: TrackOrigin,
+        m: usize,
+        changed: bool,
+    ) -> Option<TrackOrigin> {
+        let what = "changed on mine, removed on theirs";
+        let detail = "theirs deleted this track; mine changed it".to_owned();
+        (changed && self.ask(what, detail, Some(m), None) == Choice::Mine).then_some(origin)
+    }
 }
 
 macro_rules! merge_track_field {
@@ -651,7 +679,6 @@ pub(super) fn merge_track(
         // gpif_lyrics follows the lyrics decision (`copy_lyrics`).
         merge_track_attr!(gpif_instrument_set);
         merge_track_attr!(sound_entries);
-        merge_track_attr!(sound_state);
         staff_meta = merged_staves(resolver, merged_track, base_track, mine_track, theirs_track);
         // Channel.
         let base_ch = base_gp

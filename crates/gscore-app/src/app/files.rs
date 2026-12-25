@@ -98,12 +98,7 @@ pub(super) fn with_link_sync_points(mut song: gscore_model::Song) -> gscore_mode
 /// free-text notes ("Notices", which Guitar Pro keeps): it is taken out and put onto the
 /// tracks before the document exists, so every edit (and its undo) carries it from the
 /// start.
-pub(super) fn with_song_state(song: gscore_model::Song) -> gscore_model::Song {
-    as_written(song)
-}
-
-/// The song with the app's state the file carries applied, as the file has it.
-pub(super) fn as_written(mut song: gscore_model::Song) -> gscore_model::Song {
+pub(crate) fn with_song_state(mut song: gscore_model::Song) -> gscore_model::Song {
     let (notes, state) = super::song_state::split(song.notes().map(str::to_owned));
     if state.is_some() {
         song = song.with_notes(notes);
@@ -227,7 +222,11 @@ impl GuitarScoreApp {
     pub fn open(&mut self, path: PathBuf, ctx: &egui::Context) {
         // Never open the same file twice: show the tab that already has it.
         if let Some(index) = self.find_open_tab(&path) {
-            self.switch_tab(index);
+            // Not behind a file dialog (a file dropped on the window): its answer is meant
+            // for the song shown now.
+            if !self.tasks.dialog_open() {
+                self.switch_tab(index);
+            }
             let name = path.file_name().map_or_else(
                 || path.display().to_string(),
                 |n| n.to_string_lossy().into_owned(),
@@ -555,10 +554,7 @@ impl GuitarScoreApp {
             // Another program (Guitar Pro, a sync folder) changed the file since it was
             // opened or saved here: ask before overwriting it.
             #[cfg(not(target_arch = "wasm32"))]
-            if tab
-                .disk
-                .is_some_and(|stamp| crate::tasks::changed_on_disk(&path, stamp))
-            {
+            if tab.changed_on_disk() {
                 self.dialog = Some(Dialog::ChangedOnDisk { path });
                 return;
             }
@@ -673,6 +669,8 @@ impl GuitarScoreApp {
     /// The export settings the player has now (the engine, tones, buses), for rendering
     /// audio files.
     pub(super) fn audio_export(&mut self) -> crate::tasks::AudioExport {
+        // Only this export's.
+        let _ = self.playback.plugins().take_exported();
         crate::tasks::AudioExport {
             soundfont: self.playback.soundfont().map(Path::to_path_buf),
             modelled: self.playback.modelled_guitars(),
@@ -684,6 +682,8 @@ impl GuitarScoreApp {
             rooms: self.playback.export_rooms(),
             parts: self.playback.export_parts(),
             buses: self.playback.export_buses(),
+            // Last: the lines above make them.
+            plugins: self.playback.plugins().take_exported(),
         }
     }
 
@@ -840,7 +840,12 @@ impl GuitarScoreApp {
     }
 
     /// Saves the tab being saved to `path` in the background.
-    pub(super) fn start_save(&mut self, path: PathBuf, allow_losses: bool, ctx: &egui::Context) {
+    pub(in crate::app) fn start_save(
+        &mut self,
+        path: PathBuf,
+        allow_losses: bool,
+        ctx: &egui::Context,
+    ) {
         // What the plugins' open editors changed is in the song first.
         self.take_plugin_states_before_saving();
         // The tab may have been closed meanwhile (while the file dialog was open).

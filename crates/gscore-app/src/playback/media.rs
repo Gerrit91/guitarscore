@@ -14,6 +14,15 @@ use crate::app::Heard;
 
 use super::Playback;
 
+/// Why linked media does not play along as it should.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MediaProblem {
+    /// The sync points made no map: the score plays at its own tempo.
+    Unsynced,
+    /// There is a recording and nothing to play it (a MIDI output).
+    Unheard,
+}
+
 /// The linked media as playback sees it.
 #[derive(Debug)]
 pub(super) struct MediaLink {
@@ -23,10 +32,8 @@ pub(super) struct MediaLink {
     followed: bool,
     /// The map of the sequence built last, when the points made one.
     sync: Option<MediaSync>,
-    /// Why the points made no map, not yet reported.
-    problem: Option<String>,
-    /// The problem last reported, so the same one is reported once.
-    reported: Option<String>,
+    /// What went wrong, not yet reported.
+    problem: Option<MediaProblem>,
     /// The recording the synthesizer plays along (decoded), and its level (0: muted).
     clip: Option<Arc<gscore_audio::Clip>>,
     /// The level of the recording while it is heard.
@@ -44,7 +51,6 @@ impl Default for MediaLink {
             followed: true,
             sync: None,
             problem: None,
-            reported: None,
             clip: None,
             gain: 1.0,
             heard: Heard::song(),
@@ -61,7 +67,6 @@ impl Playback {
             return Ok(());
         }
         self.media.points = points;
-        self.media.reported = None;
         if self.media.points.is_empty() {
             self.media.sync = None;
             self.media.problem = None;
@@ -102,15 +107,9 @@ impl Playback {
         self.media.sync.as_ref()
     }
 
-    /// Why the sync points made no map, once per problem (the score then plays at its own
-    /// tempo).
-    pub fn take_media_problem(&mut self) -> Option<String> {
-        let problem = self.media.problem.take()?;
-        if self.media.reported.as_ref() == Some(&problem) {
-            return None;
-        }
-        self.media.reported = Some(problem.clone());
-        Some(problem)
+    /// What went wrong with the linked media since the last call.
+    pub fn take_media_problem(&mut self) -> Option<MediaProblem> {
+        self.media.problem.take()
     }
 
     /// Plays `clip` along with the song (`None`: no recording); kept for a synthesizer
@@ -127,11 +126,7 @@ impl Playback {
         self.media.clip = clip;
         self.send_recording();
         if self.media.clip.is_some() && !self.plays_recordings() {
-            self.media.problem = Some(
-                "The recording is not heard: playing along with it needs the built-in \
-                 synthesizer (Settings › Audio I/O)."
-                    .to_owned(),
-            );
+            self.media.problem = Some(MediaProblem::Unheard);
         }
     }
 
@@ -247,14 +242,11 @@ impl Playback {
                 let synchronized = sync.synchronize(&sequence);
                 self.media.sync = Some(sync);
                 self.media.problem = None;
-                self.media.reported = None;
                 synchronized
             }
-            Err(error) => {
+            Err(_) => {
                 self.media.sync = None;
-                self.media.problem = Some(format!(
-                    "The score plays at its own tempo: its sync points do not fit ({error})."
-                ));
+                self.media.problem = Some(MediaProblem::Unsynced);
                 sequence
             }
         }
@@ -398,7 +390,7 @@ mod tests {
     }
 
     #[test]
-    fn points_that_do_not_fit_play_the_score_and_are_reported_once() {
+    fn points_that_do_not_fit_play_the_score_and_are_reported() {
         let song = gscore_model::testing::song(&[gscore_model::testing::GUITAR_6], 2)
             .expect("a two-bar song");
         let mut playback = Playback::default();
@@ -409,10 +401,7 @@ mod tests {
             .expect("set");
         assert_eq!(playback.build_sequence(&song).expect("plain"), plain);
         assert!(playback.media_sync().is_none());
-        let problem = playback.take_media_problem().expect("reported");
-        assert!(problem.contains("measure 8"), "{problem}");
-        // Building again finds the same problem: it is not reported again.
-        let _ = playback.build_sequence(&song).expect("plain");
+        assert_eq!(playback.take_media_problem(), Some(MediaProblem::Unsynced));
         assert_eq!(playback.take_media_problem(), None);
     }
 }

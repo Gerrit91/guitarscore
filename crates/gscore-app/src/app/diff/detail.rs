@@ -435,17 +435,17 @@ fn track_rows(diff: &DiffTab, new_song: &Song, index: usize) -> Vec<Row> {
             for field in fields {
                 rows.push(Row::new(field.what, &field.before, &field.after));
             }
-            for switch in sound_changes {
-                let bar = switch
+            for change in sound_changes {
+                let bar = change
                     .new_bar
-                    .or(switch.old_bar)
+                    .or(change.old_bar)
                     .map_or_else(String::new, |bar| {
                         format!(", bar {}", bar.saturating_add(1))
                     });
                 rows.push(Row::new(
-                    format!("sound switch{bar}"),
-                    switch.before.clone().unwrap_or_default(),
-                    switch.after.clone().unwrap_or_default(),
+                    format!("{} change{bar}", change.what),
+                    change.before.clone().unwrap_or_default(),
+                    change.after.clone().unwrap_or_default(),
                 ));
             }
             rows

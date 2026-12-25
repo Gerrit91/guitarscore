@@ -20,6 +20,7 @@ use std::time::{Duration, Instant};
 use egui_kittest::Harness;
 use gscore_app::GuitarScoreApp;
 use gscore_automation::{Client, Link, token};
+use gscore_io::FileFormat;
 use serde_json::json;
 
 fn testdata(relative: &str) -> PathBuf {
@@ -171,4 +172,59 @@ fn a_request_that_arrives_while_the_window_is_idle_is_answered() {
     }
     let state = client.join().unwrap().unwrap();
     assert!(state["songs"].is_array(), "{state}");
+}
+
+/// Every client counts its requests from 1, so two may wait with the same number: each still
+/// gets the answer to its own.
+#[test]
+fn two_clients_with_the_same_request_number_get_their_own_answers() {
+    let link = Link::start("127.0.0.1:0".parse().unwrap(), token::generate(), "test").unwrap();
+    let addr = link.addr();
+    let secret = link.token().to_owned();
+    let dir = std::env::temp_dir().join(format!("gscore-two-clients-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let font = dir.join("sine.sf2");
+    std::fs::write(&font, gscore_audio::testing::sine_soundfont("Sine")).unwrap();
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(800.0, 600.0))
+        .build_eframe(move |cc| {
+            let mut app = GuitarScoreApp::new(&cc.egui_ctx, None);
+            app.playback_mut().use_soundfont(font);
+            app.attach_control(link, None);
+            app
+        });
+    // Each call is the first request of a client of its own.
+    let ask = |method: &'static str, params: serde_json::Value| {
+        let secret = secret.clone();
+        std::thread::spawn(move || Client::connect(addr, secret)?.call(method, params))
+    };
+    let step_until = |harness: &mut Harness<'_, GuitarScoreApp>, done: &dyn Fn() -> bool| {
+        let started = Instant::now();
+        while !done() && started.elapsed() < Duration::from_secs(60) {
+            std::thread::sleep(Duration::from_millis(2));
+            harness.step();
+        }
+    };
+    let song = gscore_model::testing::song(&[&[64, 59, 55, 50, 45, 40]], 400).unwrap();
+    let bytes = gscore_io::export_to_bytes(&song, FileFormat::Gp);
+    let song = dir.join("long.gp");
+    std::fs::write(&song, bytes.unwrap()).unwrap();
+    let opened = ask("song.open", json!({ "path": song }));
+    step_until(&mut harness, &|| opened.is_finished());
+    opened.join().unwrap().unwrap();
+
+    // The whole song first, then one bar, which is written long before it.
+    let render = |to: usize| {
+        let path = dir.join(format!("{to}.wav"));
+        let bars = json!({ "from_measure": 1, "to_measure": to, "path": path });
+        ask("audio.render", bars)
+    };
+    let long = render(400);
+    std::thread::sleep(Duration::from_millis(100));
+    let short = render(1);
+    step_until(&mut harness, &|| short.is_finished() && long.is_finished());
+    for (to, client) in [(400, long), (1, short)] {
+        assert_eq!(client.join().unwrap().unwrap()["to_measure"], to);
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
 }

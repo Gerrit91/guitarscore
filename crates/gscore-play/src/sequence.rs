@@ -171,7 +171,10 @@ impl Sequence {
     pub fn refresh_midi(&mut self) {
         let midi = crate::midi::derive(&self.performance);
         self.tracks = midi.tracks;
-        self.events = midi.events;
+        // The metronome is no part of the performance: its clicks stay.
+        self.events
+            .retain(|event| event.track == crate::click::CLICK_TRACK);
+        self.events.extend(midi.events);
         self.events.sort_by_key(|e| (e.tick, rank(&e.event)));
         self.degraded_pitch_bends = midi.degraded_pitch_bends;
     }
@@ -182,46 +185,17 @@ impl Sequence {
     /// are renumbered, so an engine that plays the notes (the modelled strings) keeps
     /// working.
     pub fn with_tracks(&self, keep: impl Fn(TrackIndex) -> bool) -> Self {
-        let mut new_position = Vec::with_capacity(self.tracks.len());
-        let mut tracks = Vec::with_capacity(self.tracks.len());
-        let mut performance_tracks = Vec::with_capacity(self.tracks.len());
-        for (position, track) in self.tracks.iter().enumerate() {
-            if keep(track.track) {
-                new_position.push(Some(tracks.len()));
-                tracks.push(track.clone());
-                if let Some(entry) = self.performance.tracks.get(position) {
-                    performance_tracks.push(entry.clone());
-                }
-            } else {
-                new_position.push(None);
-            }
-        }
         let mut sequence = self.clone();
-        sequence.tracks = tracks;
-        sequence.events = self
-            .events
-            .iter()
-            .filter_map(|event| {
-                if event.track == crate::click::CLICK_TRACK {
-                    return Some(*event);
-                }
-                let track = new_position.get(event.track).copied().flatten()?;
-                Some(TimedEvent { track, ..*event })
-            })
-            .collect();
-        let performance = Arc::make_mut(&mut sequence.performance);
-        performance.tracks = performance_tracks;
-        performance.notes = self
-            .performance
-            .notes
-            .iter()
-            .filter_map(|note| {
-                let track = new_position.get(note.track).copied().flatten()?;
-                Some(crate::performance::PlayedNote { track, ..*note })
-            })
-            .collect();
-        performance.index_by_start();
-        performance.index_engine_notes();
+        let positions = Arc::make_mut(&mut sequence.performance).keep_tracks(&keep);
+        sequence.tracks.retain(|track| keep(track.track));
+        sequence.events.retain_mut(|event| {
+            if event.track == crate::click::CLICK_TRACK {
+                return true;
+            }
+            let position = positions.get(event.track).copied().flatten();
+            event.track = position.unwrap_or(event.track);
+            position.is_some()
+        });
         sequence
     }
 
@@ -240,6 +214,39 @@ impl Sequence {
             degraded_pitch_bends: midi.degraded_pitch_bends,
             performance,
         }
+    }
+
+    /// The sound `track` plays at `tick`; `None` when it does not play.
+    pub fn sound_at(&self, track: TrackIndex, tick: u64) -> Option<TrackSound> {
+        let mut tracks = self.performance.tracks.iter();
+        let performed = tracks.find(|performed| performed.track == track)?;
+        Some(performed.sound_at(tick))
+    }
+
+    /// What must reach the synth before playing from `tick`: the setup at the start
+    /// (program, volume, pan), then the sound in force for each track that changed it
+    /// before `tick`. Nothing is allocated, for an audio callback.
+    pub fn setup_at(&self, tick: u64) -> impl Iterator<Item = TimedEvent> + '_ {
+        let start = self
+            .events
+            .iter()
+            .take_while(|event| event.tick == 0)
+            .filter(|event| !event.event.is_note())
+            .copied();
+        let changed = self
+            .tracks
+            .iter()
+            .zip(&self.performance.tracks)
+            .enumerate()
+            .filter(move |(_, (_, performed))| performed.changed_by(tick))
+            .flat_map(move |(number, (track, performed))| {
+                sound_events(track.channel, performed.sound_at(tick)).map(|event| TimedEvent {
+                    tick: 0,
+                    track: number,
+                    event,
+                })
+            });
+        start.chain(changed)
     }
 
     /// The length of the whole sequence in microseconds.
@@ -413,26 +420,23 @@ impl BeatSpan {
 /// A drum track's program is its kit: on the percussion channel a program change picks the
 /// kit from the SoundFont's percussion bank (General MIDI: 0 Standard, 8 Room, 24
 /// Electronic, 25 TR-808, 32 Jazz, ...), which is how a kit choice is heard.
-pub fn sound_events(channel: Channel, sound: TrackSound) -> Vec<MidiEvent> {
-    let mut events = Vec::with_capacity(6);
-    events.push(MidiEvent::ProgramChange {
+pub fn sound_events(channel: Channel, sound: TrackSound) -> [MidiEvent; 6] {
+    let control = |controller, value: u8| MidiEvent::Control {
         channel,
-        program: sound.program,
-    });
-    for (controller, value) in [
-        (controller::VOLUME, sound.volume),
-        (controller::PAN, sound.pan),
-        (controller::REVERB, sound.reverb),
-        (controller::CHORUS, sound.chorus),
-        (controller::EXPRESSION, 127),
-    ] {
-        events.push(MidiEvent::Control {
+        controller,
+        value: value.min(127),
+    };
+    [
+        MidiEvent::ProgramChange {
             channel,
-            controller,
-            value: value.min(127),
-        });
-    }
-    events
+            program: sound.program,
+        },
+        control(controller::VOLUME, sound.volume),
+        control(controller::PAN, sound.pan),
+        control(controller::REVERB, sound.reverb),
+        control(controller::CHORUS, sound.chorus),
+        control(controller::EXPRESSION, 127),
+    ]
 }
 
 /// The order of messages at one tick.

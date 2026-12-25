@@ -4,6 +4,7 @@
 
 mod archive;
 pub(crate) mod error;
+mod gp7_lacks;
 pub(crate) mod gpif;
 pub(crate) mod gpif_check;
 pub(crate) mod gpif_export;
@@ -12,7 +13,10 @@ pub(crate) mod gpif_share;
 pub(crate) mod gpx;
 pub(crate) mod primitive;
 
+mod beams;
 mod beat;
+mod beat_places;
+mod channel_table;
 mod chord;
 #[cfg(test)]
 mod crash_tests;
@@ -25,6 +29,9 @@ mod measure;
 #[cfg(test)]
 mod measure_tests;
 mod midi;
+mod mix_points;
+#[cfg(test)]
+mod mix_points_tests;
 #[cfg(test)]
 mod mix_sound_tests;
 mod mix_table;
@@ -32,17 +39,26 @@ mod note;
 mod page;
 #[cfg(test)]
 mod page_tests;
+pub(crate) mod page_texts;
 mod rse;
 mod smf;
+mod smf_pitch;
 mod song;
+pub(crate) mod strip_points;
+mod tempo_points;
+#[cfg(test)]
+mod tempo_points_tests;
 mod tg;
 mod track;
 
+pub use tempo_points::{MovedTempos, TempoPoint};
 pub use track::track_name_as_stored;
 
 pub(crate) use crate::model::*;
 
 pub(crate) use self::beat::*;
+pub(crate) use self::beat_places::*;
+pub(crate) use self::channel_table::*;
 pub(crate) use self::chord::*;
 pub(crate) use self::effects::*;
 pub(crate) use self::enums::*;

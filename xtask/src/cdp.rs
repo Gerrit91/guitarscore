@@ -41,10 +41,16 @@ impl Browser {
                     "--enable-unsafe-swiftshader",
                     "--use-angle=swiftshader",
                     "--autoplay-policy=no-user-gesture-required",
+                    // The page plays into its analyser, not through the speakers.
+                    "--mute-audio",
                     "--window-size=1280,900",
                     &format!("--remote-debugging-port={port}"),
                     "about:blank",
                 ])
+                // Nor may it reach the sound system (Linux): it plays into nothing, as on
+                // the CI runner.
+                .env("PULSE_SERVER", "unix:/nonexistent")
+                .env("ALSA_CONFIG_PATH", "/dev/null")
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
                 .spawn()

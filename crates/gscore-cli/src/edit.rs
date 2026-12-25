@@ -6,6 +6,7 @@ use std::path::Path;
 use gscore_edit::{Editor, parse_line};
 use gscore_io::FileFormat;
 use gscore_session::{SaveOptions, save};
+use gscore_sound_state::state::{for_editing, for_saving};
 
 use crate::CliError;
 use crate::format_arg::FormatArg;
@@ -23,7 +24,7 @@ pub(crate) fn run(
     allow_losses: bool,
 ) -> Result<String, CliError> {
     let imported = crate::input::read_song(input)?;
-    let mut editor = Editor::new(imported.song);
+    let mut editor = Editor::new(for_editing(imported.song));
     let mut applied = 0_usize;
 
     for (index, text) in commands.iter().enumerate() {
@@ -51,8 +52,16 @@ pub(crate) fn run(
             ))
         })?
         .into();
+    let (song, state_dropped) = for_saving(editor.song().clone());
+    if state_dropped && !allow_losses {
+        return Err(CliError::Failed(
+            "GuitarScore's own settings of the song are too large for the file; \
+             --allow-losses saves without them"
+                .to_owned(),
+        ));
+    }
     let report = save(
-        editor.song(),
+        &song,
         output,
         SaveOptions {
             format,

@@ -83,8 +83,10 @@ open-string tunings. Separate guitar presets are unavailable.
    Send for the whole kit, not for single parts (those have the kit's room). Multiple
    SoundFont sounds share one stream.
    Resuming after a pause strikes the held notes again (2026-12-23), but starting or
-   seeking into the middle of a note does not, nor does resuming after a track was muted
-   or soloed while paused; stopping `gscore-cli play --port` with Ctrl+C can leave notes hanging in an external
+   seeking into the middle of a note does not, and a track unmuted while playing comes in with
+   its next note. A bent note on the SoundFont can end early when another track is muted (its
+   lent MIDI channel may change), and with more than 15 melodic tracks a plain one too
+   (2026-12-24). Stopping `gscore-cli play --port` with Ctrl+C can leave notes hanging in an external
    synth. The output device can be chosen since 2026-11-26 (on Linux from PulseAudio's
    list, or a filtered ALSA list without a PulseAudio or PipeWire server); switching it
    while playing stops playback until the next play; `.sf3` SoundFonts are not
@@ -105,7 +107,9 @@ open-string tunings. Separate guitar presets are unavailable.
   (Win32) and macOS (Cocoa); plugins were checked on Windows (2026-12-10), macOS was not
   tried (no Mac). Known limits: instruments without per-note tuning bend
   through the pitch wheel, which moves every note sounding on the track and assumes the
-  plugin's range is MIDI's ±2 semitones. Notes start on 64-frame blocks. Drum-part plugin
+  plugin's range is MIDI's ±2 semitones. Notes start on 64-frame blocks. With a device
+  buffer above 4096 frames part of a plugin's sound is lost. More than 256 knobs turned at
+  once are cut. Drum-part plugin
   latency is made up for up to four kits.
 - **Play along with media (M27, 2026-12-05; updated 2026-12-07).** Recording playback,
   the sync strip, GP8 backing-track sync, automatic sync and the browser's YouTube player
@@ -122,7 +126,10 @@ open-string tunings. Separate guitar presets are unavailable.
   cross (hand points are never moved, and a crossing pin is refused); a recording's path
   can be stored relative to the song; a manual Sync Automatically is quiet (only the first
   automatic sync after linking tells); and disabling the audio dims the waveform and leaves
-  it visible instead of hiding it. The Audio and Video rows sit between the song's tracks
+  it visible instead of hiding it. Inserting and deleting bars leaves the markers at their
+  times (M31); deleting the song's last bar takes its marker along, so with few markers the
+  bars since the one before follow the tempo again. A marker inside a bar follows
+  its note on the first track; if the note goes, the marker keeps its time in the bar. The Audio and Video rows sit between the song's tracks
   and Master and are the playback controls: mute, solo (only that source; the score is
   silent), volume and a mixer strip. The Master row is the score's own source: its mute
   silences its notes (each track keeps its own mute and solo) and its solo silences both
@@ -150,6 +157,26 @@ open-string tunings. Separate guitar presets are unavailable.
   30 minutes).
 
 ## Files
+
+**Mixer values of GP3-5 songs (M31, 2026-12-24).** A `.gp` file GuitarScore saved from a
+GP3-5 song before 2026-12-24 holds an eighth of the volumes and pans far to the left; it
+cannot be told from a song mixed that way, so nothing corrects it (open the original again,
+or set the mixer). Volume and pan changes within a song, a track's and
+the master's, are played and saved since 2026-12-24, and named in a comparison, but not
+edited or shown in the score (M30). The older formats have none for the master (an export says
+so); for tracks they round them to steps of 8
+and to the nearest beat. Guitar Pro 7 stores a track's starting volume twice (the strip's
+parameter and its first automation); where they differ, GuitarScore takes the parameter,
+which is not checked against Guitar Pro; the same holds for the master volume. Changes
+of chorus, reverb, phaser, tremolo and wah within a song are not played. A tempo counted in dotted quarters or
+another note is played, drawn and saved so since 2026-12-25, until it is edited (the app
+edits quarter notes a minute, and its toolbar and metronome show them). Guitar Pro 5 has only
+quarters (an export says so), and so has a change where no beat starts. The end of a gradual
+tempo change is not drawn when no beat starts there. Header and footer lines are
+drawn with the file's texts and alignment since 2026-12-25, in GuitarScore's own fonts and
+sizes; they are not edited. Separate lines for even pages and a copyright on later pages are
+kept and not drawn; Guitar Pro 5 has no tab author line, running header or alignments (an
+export says so).
 
 5. **Second staves are drawn and edited** since 2026-11-13 (read and played since
    2026-11-13). A GP6/GP7 track with two staves (a piano's or synth's treble and bass)
@@ -207,6 +234,12 @@ so its ids can go stale when tracks are deleted.
 **Crowded notation (2026-12-21).** The collision check passes the fixture scores.
 The synthetic stress set still reports 101 overlaps, including new conflicts
 between release amounts and other marks. Beat text uses at most two rows.
+
+**Printing (2026-12-25).** With many random edits (`SEEDS=60`, `test_print_sessions.rs`) and
+in some real songs marks still meet in rare spots: a bar closed up to fit the page is
+crowded, beams and flags of one voice cross the other voice's notes, "P" and "H" of two
+voices, "8va" and a "P" over a tab without notation, a dot under a tab's second beam, a bend
+amount on a dynamic, two long tempo marks at the right margin.
 
 11. **Missing in the score:** lyrics, rhythm under
     the tab (shown in the notation instead), direct printing on Windows (print from the PDF). A system taller than a page goes on over the

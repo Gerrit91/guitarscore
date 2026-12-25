@@ -84,7 +84,7 @@ fn a_second_voice_is_written_on_the_notation_staff() {
 }
 
 #[test]
-fn colliding_voices_shift_the_second_notehead() {
+fn colliding_voices_stand_side_by_side() {
     let mut song = testing::song(&[testing::GUITAR_6], 1).unwrap();
     // The same written pitch (A4) on two strings.
     let _ = song
@@ -101,8 +101,8 @@ fn colliding_voices_shift_the_second_notehead() {
     assert_eq!(heads.len(), 2);
     let shift = (heads[1].0 - heads[0].0).abs();
     assert!(
-        (0.55..=0.65).contains(&shift),
-        "the second voice's head is offset (got {shift})"
+        (1.18..=1.4).contains(&shift),
+        "the second voice's head is beside the first's (got {shift})"
     );
 }
 

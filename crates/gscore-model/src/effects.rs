@@ -827,6 +827,16 @@ impl BeatView<'_> {
         self.inner.effect.tremolo_bar.is_some()
     }
 
+    /// How the user set this beat's beam to go on to the next beat.
+    pub fn beam_join(&self) -> crate::BeamJoin {
+        self.inner.beam_join()
+    }
+
+    /// The stem direction the user chose (up or not), `None` when the notes decide it.
+    pub fn user_stem_up(&self) -> Option<bool> {
+        self.inner.kept.user_stem_up()
+    }
+
     /// How wide the beat's own vibrato is, if it has one. This is separate from a note's
     /// vibrato: Guitar Pro writes it as the `VibratoWTremBar` beat property.
     pub fn vibrato(&self) -> Option<Vibrato> {

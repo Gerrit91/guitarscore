@@ -30,9 +30,10 @@ impl Sequence {
         let none = |_: &crate::sounding::Sounding| false;
         let collected = build::collect(song, &[track], &measures, Some(&none), None)?;
         let mut performance = Performance {
+            places: Vec::new(),
             tracks: collected.tracks,
             notes: Vec::new(),
-            tempo: TempoMap::new(crate::timeline::tempo_at(song, MeasureIndex::new(0))),
+            tempo: TempoMap::new(song.tempo_at(MeasureIndex::new(0))),
             measures: Vec::new(),
             end: 0,
             skipped_notes: 0,
@@ -123,18 +124,13 @@ impl Sequence {
         // are not part of the excerpt (their ticks are the song's, not the excerpt's).
         let mut tracks = collected.tracks;
         for track in &mut tracks {
-            if let Some(change) = track
-                .sound_changes
-                .iter()
-                .rev()
-                .find(|change| change.tick <= origin)
-            {
-                track.sound = change.sound;
-            }
+            track.sound = track.sound_at(origin);
             track.sound_changes.clear();
+            track.mix_changes.clear();
         }
-        let bpm = crate::timeline::tempo_at(song, at.measure);
+        let bpm = song.tempo_at(at.measure);
         let mut performance = Performance {
+            places: Vec::new(),
             tracks,
             notes,
             tempo: TempoMap::new(bpm),

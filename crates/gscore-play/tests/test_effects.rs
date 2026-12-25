@@ -319,8 +319,42 @@ fn a_whammy_dive_bends_every_note_of_the_beat() {
             _ => None,
         })
         .collect();
-    assert_eq!(dived.len(), 2, "both notes dive");
+    // They move alike, so one channel serves both.
+    let mut notes = sequence
+        .events
+        .iter()
+        .filter_map(|event| match event.event {
+            MidiEvent::NoteOn { channel, .. } if event.tick == 0 => Some(channel),
+            _ => None,
+        });
+    assert_eq!(notes.clone().count(), 2);
+    assert!(notes.all(|channel| dived.contains(&channel)), "both dive");
     assert_eq!(sequence.degraded_pitch_bends, 0);
+}
+
+#[test]
+fn a_dive_on_the_first_of_two_tied_beats_takes_only_that_beat() {
+    let mut song = two_beats();
+    let _ = song
+        .set_note(at(1), string(6), Fret::new(3).unwrap())
+        .unwrap();
+    let _ = song.set_note_tie(at(1), string(6), true).unwrap();
+    let mut whammy = |beat, shape: &[(u8, i8)]| {
+        let shape = WhammyShape::new(points(shape)).unwrap();
+        let _ = song
+            .set_beat_effect(at(beat), BeatEffect::Whammy(Some(shape)))
+            .unwrap();
+        let sequence = Sequence::new(&song, None).unwrap();
+        let notes = &sequence.performance.notes;
+        let note = notes.iter().find(|note| note.key == 43).unwrap();
+        let (pitch, length) = (note.pitch.unwrap(), note.end - note.start);
+        [length / 4, length / 2, length * 3 / 4, length - 1]
+            .map(|tick| (pitch.cents_at(tick) / 50.0).round())
+    };
+    // Down two whole steps over the first beat, held through the tie.
+    assert_eq!(whammy(0, &[(0, 0), (12, -8)]), [-4.0, -8.0, -8.0, -8.0]);
+    // And back up over the second.
+    assert_eq!(whammy(1, &[(0, -8), (12, 0)]), [-4.0, -8.0, -4.0, 0.0]);
 }
 
 #[test]

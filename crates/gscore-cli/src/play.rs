@@ -55,8 +55,8 @@ pub(crate) fn export(input: &Path, output: &Path, tracks: &[usize]) -> Result<St
     }
     let song = crate::input::read_song(input)?.song;
     let sequence = sequence(&song, tracks)?;
-    let bytes = to_smf(&sequence, song.title()).map_err(|e| CliError::Failed(e.to_string()))?;
-    std::fs::write(output, bytes)
+    let file = to_smf(&sequence, &song).map_err(|e| CliError::Failed(e.to_string()))?;
+    std::fs::write(output, file.bytes)
         .map_err(|e| CliError::Failed(format!("cannot write {}: {e}", output.display())))?;
     let mut out = format!(
         "Wrote {} ({} track(s), {} measure(s) played).\n",
@@ -70,10 +70,10 @@ pub(crate) fn export(input: &Path, output: &Path, tracks: &[usize]) -> Result<St
             sequence.skipped_notes
         ));
     }
-    if sequence.degraded_pitch_bends > 0 {
+    if file.lost_bends > 0 {
         out.push_str(&format!(
             "{} bend(s) or slide(s) left out: every MIDI channel was in use.\n",
-            sequence.degraded_pitch_bends
+            file.lost_bends
         ));
     }
     Ok(out)

@@ -12,7 +12,9 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use gscore_edit::Recorded;
 use gscore_io::{FileFormat, export_to_bytes};
 use gscore_model::Song;
+use gscore_sound_state::state::for_saving;
 
+use super::restore::Recovered;
 use super::{
     BASE, JOURNAL, LOCK, META, PLACE, PLACE_EVERY, PLACE_MAX, SAVED, SNAPSHOT_EVERY, SNAPSHOT_INFO,
     SNAPSHOT_INTERVAL, SNAPSHOT_SONG, checksum, journal_line,
@@ -109,8 +111,35 @@ impl Journal {
         base: &[u8],
         options: RecoveryOptions,
     ) -> Result<Self, String> {
+        Self::start_from(root, source, base, &checksum(base), options)
+    }
+
+    /// The journal that goes on for `recovered`. It remembers the file as the crashed
+    /// document knew it, so a second crash still tells whether another program changed it.
+    pub fn start_recovered(
+        root: &Path,
+        recovered: &Recovered,
+        options: RecoveryOptions,
+    ) -> Result<Self, String> {
+        let source = recovered.source.as_deref();
+        Self::start_from(
+            root,
+            source,
+            &recovered.base,
+            &recovered.known_file,
+            options,
+        )
+    }
+
+    fn start_from(
+        root: &Path,
+        source: Option<&Path>,
+        base: &[u8],
+        known_file: &str,
+        options: RecoveryOptions,
+    ) -> Result<Self, String> {
         let dir = Self::folder(root);
-        let files = Self::initialize(&dir, source, base)?;
+        let files = Self::initialize(&dir, source, base, known_file)?;
         Self::spawn(dir, options, move |_| Ok(files))
     }
 
@@ -120,7 +149,7 @@ impl Journal {
         Self::spawn(Self::folder(root), options, move |dir| {
             let bytes = export_to_bytes(&song, FileFormat::Gp)
                 .map_err(|error| format!("cannot prepare the recovery score: {error}"))?;
-            Self::initialize(dir, None, &bytes)
+            Self::initialize(dir, None, &bytes, &checksum(&bytes))
         })
     }
 
@@ -136,13 +165,18 @@ impl Journal {
         root.join(folder)
     }
 
-    fn initialize(dir: &Path, source: Option<&Path>, base: &[u8]) -> Result<(File, File), String> {
+    fn initialize(
+        dir: &Path,
+        source: Option<&Path>,
+        base: &[u8],
+        known_file: &str,
+    ) -> Result<(File, File), String> {
         let failed = |what: &str, e: std::io::Error| format!("recovery journal: {what}: {e}");
         std::fs::create_dir_all(dir).map_err(|e| failed("cannot create the folder", e))?;
         let lock = File::create(dir.join(LOCK)).map_err(|e| failed("cannot create the lock", e))?;
         lock.try_lock()
             .map_err(|e| format!("recovery journal: cannot lock {}: {e}", dir.display()))?;
-        write_atomic(dir, META, meta_text(source).as_bytes())
+        write_atomic(dir, META, meta_text(source, known_file).as_bytes())
             .map_err(|e| failed("cannot write the metadata", e))?;
         write_atomic(dir, BASE, base).map_err(|e| failed("cannot write the base", e))?;
         let journal = OpenOptions::new()
@@ -401,14 +435,16 @@ impl Drop for Journal {
     }
 }
 
-/// The metadata file's text.
-fn meta_text(source: Option<&Path>) -> String {
+/// The metadata file's text: the file's path, and its checksum as last read or saved here.
+fn meta_text(source: Option<&Path>, known_file: &str) -> String {
     // A path with a line break cannot be stored on one line; such a document recovers
     // without its file name.
     source
         .map(|p| p.to_string_lossy().into_owned())
         .filter(|p| !p.contains('\n'))
-        .map_or_else(String::new, |p| format!("source={p}\n"))
+        .map_or_else(String::new, |p| {
+            format!("source={p}\nchecksum={known_file}\n")
+        })
 }
 
 /// Writes `bytes` to `dir/name` through a temporary file and a rename, so the file is
@@ -511,7 +547,10 @@ impl Writer<'_> {
                 }
             }
             Job::Source(path) => {
-                let meta = meta_text(Some(&path));
+                // Just saved there: what the file holds now is this document's.
+                let known_file =
+                    std::fs::read(&path).map_or_else(|_| String::new(), |bytes| checksum(&bytes));
+                let meta = meta_text(Some(&path), &known_file);
                 if let Err(e) = write_atomic(self.dir, META, meta.as_bytes()) {
                     self.report(format!("recovery journal: cannot write the metadata: {e}"));
                 }
@@ -524,7 +563,9 @@ impl Writer<'_> {
 /// Writes the snapshot song, then the file saying how many entries it includes and its
 /// checksum (so a snapshot from before a crash between the two renames is detected).
 fn write_snapshot(dir: &Path, song: &Song, entries: usize) -> Result<(), String> {
-    let bytes = export_to_bytes(song, FileFormat::Gp).map_err(|e| e.to_string())?;
+    // With its sounds, mixer and linked media, which lie beside Guitar Pro's data.
+    let (song, _) = for_saving(song.clone());
+    let bytes = export_to_bytes(&song, FileFormat::Gp).map_err(|e| e.to_string())?;
     write_atomic(dir, SNAPSHOT_SONG, &bytes).map_err(|e| e.to_string())?;
     let info = format!("entries={entries}\nchecksum={}\n", checksum(&bytes));
     write_atomic(dir, SNAPSHOT_INFO, info.as_bytes()).map_err(|e| e.to_string())
@@ -574,7 +615,7 @@ mod tests {
         let bytes = export_to_bytes(editor.song(), FileFormat::Gp).unwrap();
         let (mut journal, receiver) = stalled_writer();
         journal.dir = Journal::folder(&root);
-        let (lock, mut file) = Journal::initialize(&journal.dir, None, &bytes).unwrap();
+        let (lock, mut file) = Journal::initialize(&journal.dir, None, &bytes, "").unwrap();
         let mut write_next = |journal: &Journal| {
             let writer = Writer {
                 dir: &journal.dir,

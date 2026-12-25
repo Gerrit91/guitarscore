@@ -19,6 +19,14 @@ impl Song {
             track.gpif_sounds = None;
             track.gpif_audio_engine = None;
             track.gpif_channel_strip = None;
+            // Without the list of what is switched off, those points would be heard.
+            for target in [crate::MixTarget::Volume, crate::MixTarget::Pan] {
+                if !track.plays_mix_points(target) {
+                    for measure in &mut track.measures {
+                        measure.mix_points.retain(|point| point.target != target);
+                    }
+                }
+            }
             track.gpif_bypassed_automations = None;
             track.gpif_playback.clear();
             track.gpif_instrument_set = None;

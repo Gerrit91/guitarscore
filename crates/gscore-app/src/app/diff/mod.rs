@@ -834,7 +834,7 @@ impl GuitarScoreApp {
 
     /// Diffs the active diff tab's songs again the other way round (old ⇄ new), in the same
     /// place of the tab strip; the chosen staves and "With band" stay.
-    fn swap_diff_sides(&mut self) {
+    pub(super) fn swap_diff_sides(&mut self) {
         let _ = self.playback.stop();
         let Some(tab) = self.tabs.get(self.active) else {
             return;

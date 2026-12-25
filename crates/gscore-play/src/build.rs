@@ -2,10 +2,10 @@
 //! the notes with their timing, velocity and effects. The whole song and a one-beat excerpt
 //! share it; `midi` turns the notes into MIDI events.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use gscore_model::{
-    BeatKind, BeatView, BendKind, Duration, Fret, ModelError, NoteKind, SlideKind, Song,
+    BeatKind, BeatView, BendKind, BendPoint, Duration, Fret, ModelError, NoteKind, SlideKind, Song,
     StringNumber, StrokeDirection, TrackIndex, TrackSound,
 };
 
@@ -60,8 +60,26 @@ fn track_sound_plan(song: &Song, track: TrackIndex, measures: &[MeasureSpan]) ->
         .track_sound_at(track, initial_index)
         .map(|sound| master.apply(sound));
     let mut changes: Vec<(u64, usize, TrackSound)> = Vec::new();
+    // The sound playing now, the bar before, and the sound each bar began with when it was
+    // first played.
+    let mut playing = initial_index;
+    let mut before = None;
+    let mut began_with = BTreeMap::new();
     for span in measures {
         let length = span.end.saturating_sub(span.start);
+        // A repeat or a jump back plays the bars as they were: a riff has its own sound
+        // again after a solo in the first ending.
+        if before.is_some_and(|before| span.measure <= before) {
+            playing = began_with
+                .get(&span.measure)
+                .copied()
+                .unwrap_or_else(|| song.sound_at(track, span.measure, 0.0));
+            if let Some(sound) = song.track_sound_at(track, playing) {
+                changes.push((span.start, playing, master.apply(sound)));
+            }
+        }
+        before = Some(span.measure);
+        began_with.entry(span.measure).or_insert(playing);
         for switch in song.sound_switches(track, span.measure) {
             let Some(sound) = song.track_sound_at(track, switch.sound) else {
                 continue;
@@ -79,6 +97,7 @@ fn track_sound_plan(song: &Song, track: TrackIndex, measures: &[MeasureSpan]) ->
                     / 1000,
             )
             .unwrap_or(length);
+            playing = switch.sound;
             let tick = span.start.saturating_add(offset.min(length));
             if tick == first.start {
                 continue;
@@ -90,7 +109,7 @@ fn track_sound_plan(song: &Song, track: TrackIndex, measures: &[MeasureSpan]) ->
     // At one tick the last switch wins.
     changes.dedup_by(|a, b| {
         if a.0 == b.0 {
-            *a = *b;
+            *b = *a;
             true
         } else {
             false
@@ -164,8 +183,6 @@ pub(crate) struct Collected {
     pub(crate) tracks: Vec<PerformanceTrack>,
     /// The notes, with effects applied.
     pub(crate) notes: Vec<PlayedNote>,
-    /// Tempo changes on beats.
-    pub(crate) tempo_changes: Vec<(u64, u32)>,
     /// Notes left out because their pitch could not be worked out.
     pub(crate) skipped_notes: usize,
 }
@@ -183,7 +200,7 @@ pub(crate) fn collect(
 ) -> Result<Collected, ModelError> {
     let mut tracks = Vec::with_capacity(selected.len());
     let mut notes: Vec<Sounding> = Vec::new();
-    let mut tempo_changes = Vec::new();
+    let tempos = song.measure_tempos();
     let mut skipped_notes = 0_usize;
     // The engine keys of the lane 0s are the song's track indices; further lanes take the
     // free keys after them.
@@ -257,6 +274,7 @@ pub(crate) fn collect(
                     sound,
                 })
                 .collect();
+            track.mix_changes = crate::mix::mix_changes(song, track_index, measures);
         }
 
         // Every staff plays (a piano's treble and bass), each on its own strings.
@@ -304,9 +322,6 @@ pub(crate) fn collect(
                             feel,
                         ));
                         onset = next;
-                        if let Some(bpm) = beat.tempo_change() {
-                            tempo_changes.push((start, bpm));
-                        }
                         if beat.kind() != BeatKind::Normal {
                             pending_graces.clear();
                             hammering.retain(|(voice, _)| *voice != voice_index);
@@ -330,7 +345,10 @@ pub(crate) fn collect(
                         let (grace_notes, delays) = graces::place(
                             &graces,
                             start,
-                            crate::timeline::tempo_at(song, span.measure),
+                            tempos
+                                .get(span.measure.get())
+                                .copied()
+                                .unwrap_or_else(|| song.tempo()),
                             number,
                         );
                         notes.extend(grace_notes);
@@ -354,15 +372,15 @@ pub(crate) fn collect(
                                 if let Some(previous) = tied {
                                     // The tied note's own bend goes on from where the
                                     // note's curve ended; without one it holds that pitch.
-                                    let piece = note
-                                        .bend_shape()
-                                        .filter(|_| !sound.percussion)
-                                        .and_then(|shape| {
-                                            Curve::new(
-                                                shape.points.iter().map(|p| (p.position, p.value)),
-                                            )
-                                        });
-                                    previous.hold_into(end, piece);
+                                    let bend =
+                                        note.bend_shape().and_then(|bend| drawn(&bend.points));
+                                    let whammy =
+                                        beat.whammy_shape().and_then(|bar| drawn(&bar.points));
+                                    if sound.percussion {
+                                        previous.hold_into(end, None, None);
+                                    } else {
+                                        previous.hold_into(end, bend, whammy);
+                                    }
                                     // A vibrato on the tied note shakes the held note over
                                     // that note's time (on the bent pitch a bend holds).
                                     if let Some(vibrato) = note
@@ -461,14 +479,14 @@ pub(crate) fn collect(
                             sounding.tremolo = note.tremolo_speed();
                             sounding.trill = trill.filter(|_| pitched);
                             sounding.pick_slide = pick_slide.filter(|_| pitched);
-                            sounding.bend_curve =
-                                note.bend_shape().filter(|_| pitched).and_then(|shape| {
-                                    Curve::new(shape.points.iter().map(|p| (p.position, p.value)))
-                                });
-                            sounding.whammy =
-                                beat.whammy_shape().filter(|_| pitched).and_then(|shape| {
-                                    Curve::new(shape.points.iter().map(|p| (p.position, p.value)))
-                                });
+                            sounding.bend_curve = note
+                                .bend_shape()
+                                .filter(|_| pitched)
+                                .and_then(|bend| drawn(&bend.points));
+                            sounding.whammy = beat
+                                .whammy_shape()
+                                .filter(|_| pitched)
+                                .and_then(|bar| drawn(&bar.points));
                             sounding.dead = kind == NoteKind::Dead;
                             sounding.palm_mute = note.is_palm_muted();
                             sounding.harmonic = note
@@ -544,20 +562,8 @@ pub(crate) fn collect(
     notes = effects::pick_slides(notes);
     notes = effects::rasgueados(notes);
     sounding::apply_bends(&mut notes);
-    // The vibrato's speed is in time: it needs the tempo where each note starts (the
-    // song's, a bar's, or a beat's change).
-    let mut changes: Vec<(u64, u32)> = vec![(0, song.tempo())];
-    changes.extend(
-        measures
-            .iter()
-            .filter_map(|span| song.tempo_change(span.measure).map(|bpm| (span.start, bpm))),
-    );
-    changes.extend(tempo_changes.iter().copied());
-    changes.sort_by_key(|&(tick, _)| tick);
-    let mut tempo = crate::tempo::TempoMap::new(song.tempo());
-    for (tick, bpm) in changes {
-        tempo.set(tick, bpm);
-    }
+    // The vibrato's speed is in time: it needs the tempo where each note starts.
+    let tempo = crate::tempo::TempoMap::of_song(song, measures);
     effects::apply_vibrato(&mut notes, &tempo);
     // The lane each note started in, fixed when it starts (a switch does not move a note
     // already sounding).
@@ -588,7 +594,11 @@ pub(crate) fn collect(
     Ok(Collected {
         tracks,
         notes: played,
-        tempo_changes,
         skipped_notes,
     })
+}
+
+/// The curve through the points drawn for a bend or the whammy bar.
+fn drawn(points: &[BendPoint]) -> Option<Curve> {
+    Curve::new(points.iter().map(|point| (point.position, point.value)))
 }

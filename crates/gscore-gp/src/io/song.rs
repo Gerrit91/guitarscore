@@ -5,9 +5,6 @@
 
 use crate::io::*;
 
-/// GP3-5 files store 64 MIDI channels: 4 ports of 16.
-const MIDI_CHANNEL_COUNT: usize = 64;
-
 /// Parse a GPIF `<GPVersion>` string like `"8.1.3"` into a `(major, minor,
 /// patch)` tuple. Falls back to `(7, 0, 0)` for unparseable values (the `.gp`
 /// container format starts at GP7).
@@ -62,6 +59,8 @@ impl Song {
         self.read_tracks(data, &mut seek, track_count)?;
         self.read_measures(data, &mut seek)?;
         self.import_mix_sounds();
+        self.import_mix_points();
+        self.import_tempo_points();
         Ok(())
     }
     /// Read the song. A song consists of score information, triplet feel, tempo, song key, MIDI channels, measure and track count, measure headers, tracks, measures.
@@ -108,6 +107,8 @@ impl Song {
         self.read_tracks(data, &mut seek, track_count)?;
         self.read_measures(data, &mut seek)?;
         self.import_mix_sounds();
+        self.import_mix_points();
+        self.import_tempo_points();
         Ok(())
     }
     pub fn read_gp5(&mut self, data: &[u8]) -> GpResult<()> {
@@ -144,6 +145,9 @@ impl Song {
         self.read_tracks_v5(data, &mut seek, track_count)?;
         self.read_measures(data, &mut seek)?;
         self.import_mix_sounds();
+        self.import_mix_points();
+        self.import_tempo_points();
+        self.import_beams();
         Ok(())
     }
     /// Read Guitar Pro 7+ file (.gp)
@@ -189,10 +193,16 @@ impl Song {
         // GuitarScore addition: the page setup from the style sheet, which is kept for
         // saving.
         if let Some(sheet) = gpx::read_gp_stylesheet(data) {
-            gpx::stylesheet::apply_page_setup(&sheet, &mut self.page_setup);
             self.stylesheet = Some(sheet);
+            self.load_page_setup();
         }
         Ok(())
+    }
+    /// GuitarScore addition: takes the page setup from the song's style sheet, if it has one.
+    pub fn load_page_setup(&mut self) {
+        if let Some(sheet) = &self.stylesheet {
+            gpx::stylesheet::apply_page_setup(sheet, &mut self.page_setup);
+        }
     }
     /// Read Guitar Pro 6 file (.gpx)
     pub fn read_gpx(&mut self, data: &[u8]) -> GpResult<()> {
@@ -223,7 +233,7 @@ impl Song {
     /// Read GPIF XML on its own (the `Content/score.gpif` text of a Guitar Pro 7+ file).
     /// The version in the document decides what the song reports.
     pub fn read_gpif_xml(&mut self, xml: &str) -> GpResult<()> {
-        let gpif: gpif::Gpif = quick_xml::de::from_str(xml).map_err(|error| error.to_string())?;
+        let gpif = gpif::Gpif::parse(xml)?;
         self.version = match gpif.version.as_deref().map(parse_gpif_version) {
             Some(number) => Version {
                 data: gpif.version.clone().unwrap_or_default(),
@@ -291,7 +301,13 @@ impl Song {
         // GuitarScore addition: a sound switch is a mix-table instrument change on the
         // nearest beat in GP3-5 (the only place those formats keep one).
         song.apply_sound_switches_to_mix();
-        if self.channels.len() >= MIDI_CHANNEL_COUNT {
+        song.import_mix_tables();
+        // GP3 cannot mark a change for all tracks: each gets its own.
+        song.apply_mix_points_to_tables(version.0 > 3);
+        song.apply_tempo_points_to_tables();
+        song.export_beams();
+        if self.channels.len() >= CHANNEL_TABLE {
+            song.fit_channels(MIDI_PORTS);
             return song.write_with_channel_table(version, clipboard);
         }
         song.generate_channel_table();
@@ -325,15 +341,12 @@ impl Song {
                     for beat in measure.voices.iter_mut().flat_map(|voice| &mut voice.beats) {
                         if let Some(change) = &mut beat.effect.mix_table_change {
                             change.instrument = None;
-                            if *change == MixTableChange::default() {
-                                beat.effect.mix_table_change = None;
-                            }
                         }
+                        mix_points::drop_empty(beat);
                     }
                 }
             }
             for measure in &mut track.measures {
-                let start = measure.start;
                 let length = measure_ticks(measure);
                 if length <= 0 {
                     continue;
@@ -342,24 +355,10 @@ impl Song {
                     let Some(program) = programs.get(switch.sound).copied().flatten() else {
                         continue;
                     };
-                    let target = start.saturating_add(
-                        (f64::from(switch.position.clamp(0.0, 1.0)) * length as f64)
-                            .round()
-                            .clamp(0.0, length as f64) as i64,
-                    );
-                    let mut nearest: Option<(u64, &mut Beat)> = None;
-                    for voice in &mut measure.voices {
-                        for beat in &mut voice.beats {
-                            let Some(beat_start) = beat.start else {
-                                continue;
-                            };
-                            let distance = beat_start.abs_diff(target);
-                            if nearest.as_ref().is_none_or(|(best, _)| distance < *best) {
-                                nearest = Some((distance, beat));
-                            }
-                        }
-                    }
-                    if let Some((_, beat)) = nearest {
+                    let target = (f64::from(switch.position.clamp(0.0, 1.0)) * length as f64)
+                        .round()
+                        .clamp(0.0, length as f64) as i64;
+                    if let Some(beat) = nearest_beat(&mut measure.voices, target) {
                         let change = beat
                             .effect
                             .mix_table_change
@@ -370,47 +369,6 @@ impl Song {
                             all_tracks: false,
                         });
                     }
-                }
-            }
-        }
-    }
-
-    /// GuitarScore addition: replaces the channel table with 64 channels (4 ports of 16)
-    /// and assigns one channel per track, skipping channel 10 (index 9), which drum tracks
-    /// get. Instruments come from the GP6/GP7 MIDI program where known.
-    pub(crate) fn generate_channel_table(&mut self) {
-        self.channels = (0..MIDI_CHANNEL_COUNT)
-            .map(|i| {
-                let channel =
-                    u8::try_from(i.checked_rem(16).unwrap_or_default()).unwrap_or_default();
-                MidiChannel {
-                    channel,
-                    effect_channel: channel,
-                    ..MidiChannel::default()
-                }
-            })
-            .collect();
-        let mut next = 0usize;
-        for track in &mut self.tracks {
-            let percussion = usize::from(DEFAULT_PERCUSSION_CHANNEL);
-            let index = if track.percussion_track {
-                percussion
-            } else {
-                if next.checked_rem(16) == Some(percussion) {
-                    next = next.saturating_add(1);
-                }
-                let index = next.min(MIDI_CHANNEL_COUNT.saturating_sub(1));
-                next = next.saturating_add(1);
-                index
-            };
-            track.channel_index = index;
-            // Channels count within a port: the 16th track on goes to the next port.
-            track.port = u8::try_from(index / 16).unwrap_or(0);
-            if let Some(channel) = self.channels.get_mut(index) {
-                if track.percussion_track {
-                    channel.instrument = 0;
-                } else if let Some(program) = track.midi_program_gpif {
-                    channel.instrument = program;
                 }
             }
         }
@@ -441,7 +399,7 @@ impl Song {
             self.write_page_setup(&mut data)?;
             write_int_byte_size_string(&mut data, &self.tempo_name);
         }
-        write_i32(&mut data, self.tempo.to_i32_gp("tempo")?);
+        write_i32(&mut data, self.start_tempo().to_i32_gp("tempo")?);
         if version > (5, 0, 0) {
             write_bool(&mut data, self.hide_tempo);
         }
@@ -507,7 +465,6 @@ impl Song {
     /// such change becomes a sound named after its program and a switch on its bar, so the
     /// song keeps the change as one of the track's sounds.
     fn import_mix_sounds(&mut self) {
-        use crate::model::{SoundEntry, SoundSwitch};
         let programs: Vec<Option<u16>> = self
             .tracks
             .iter()
@@ -520,28 +477,12 @@ impl Song {
         let mut changes: Vec<Vec<(usize, f32, u16)>> = vec![Vec::new(); self.tracks.len()];
         for (index, track) in self.tracks.iter().enumerate() {
             for (measure_index, measure) in track.measures.iter().enumerate() {
-                let start = measure.start;
-                let length = measure_ticks(measure);
-                for voice in &measure.voices {
-                    for beat in &voice.beats {
-                        let Some(item) = beat
-                            .effect
-                            .mix_table_change
-                            .as_ref()
-                            .and_then(|change| change.instrument.as_ref())
-                        else {
-                            continue;
-                        };
-                        let Some(beat_start) = beat.start else {
-                            continue;
-                        };
+                let length = measure_ticks(measure).max(1);
+                for (start, beat) in measure.voices.iter().flat_map(placed_beats) {
+                    let change = beat.effect.mix_table_change.as_ref();
+                    if let Some(item) = change.and_then(|change| change.instrument.as_ref()) {
                         let program = item.value.min(127);
-                        let position = if length > 0 {
-                            (beat_start.saturating_sub(start) as f32 / length as f32)
-                                .clamp(0.0, 1.0)
-                        } else {
-                            0.0
-                        };
+                        let position = (start as f32 / length as f32).clamp(0.0, 1.0);
                         if let Some(slot) = changes.get_mut(index) {
                             slot.push((measure_index, position, program));
                         }
@@ -550,67 +491,66 @@ impl Song {
             }
         }
         for (index, list) in changes.into_iter().enumerate() {
-            if list.is_empty() {
-                continue;
-            }
-            let Some(track) = self.tracks.get_mut(index) else {
-                continue;
-            };
-            if track.sound_entries.is_empty() {
-                let program = track
-                    .midi_program_gpif
-                    .and_then(|program| u16::try_from(program).ok())
-                    .or(programs.get(index).copied().flatten())
-                    .unwrap_or(25);
-                track.sound_entries.push(SoundEntry {
-                    name: gpif_export::program_name(i32::from(program)).to_owned(),
-                    path: String::new(),
-                    role: None,
-                    program: Some(i32::from(program)),
-                });
-            }
-            for (measure_index, position, program) in list {
-                let program = i32::from(program);
-                let sound = track
-                    .sound_entries
-                    .iter()
-                    .position(|entry| entry.program == Some(program))
-                    .unwrap_or_else(|| {
-                        track.sound_entries.push(SoundEntry {
-                            name: gpif_export::program_name(program).to_owned(),
-                            path: String::new(),
-                            role: None,
-                            program: Some(program),
-                        });
-                        track.sound_entries.len().saturating_sub(1)
-                    });
-                if let Some(measure) = track.measures.get_mut(measure_index)
-                    && !measure.sound_switches.iter().any(|switch| {
-                        switch.sound == sound && (switch.position - position).abs() < 1e-4
-                    })
-                {
-                    measure.sound_switches.push(SoundSwitch {
-                        position,
-                        sound,
-                        value: None,
-                    });
-                    measure
-                        .sound_switches
-                        .sort_by(|a, b| a.position.total_cmp(&b.position));
-                }
+            if let Some(track) = self.tracks.get_mut(index) {
+                change_programs(track, programs.get(index).copied().flatten(), list);
             }
         }
     }
 }
 
-/// The length of `measure` in ticks, from its time signature (GP3-5 headers do not carry
-/// a usable start, so the bars' lengths cannot be read from them).
-fn measure_ticks(measure: &Measure) -> i64 {
-    let numerator = i64::from(measure.time_signature.numerator.max(1));
-    let denominator = i64::from(measure.time_signature.denominator.value.max(1));
-    numerator
-        .saturating_mul(4_i64.saturating_mul(DURATION_QUARTER_TIME))
-        .checked_div(denominator)
-        .unwrap_or(0)
-        .max(0)
+/// Gives `track`, which starts with program `first`, a sound for each program in `changes`
+/// (bar, place in the bar, program) and a switch to it there.
+pub(crate) fn change_programs(
+    track: &mut Track,
+    first: Option<u16>,
+    changes: Vec<(usize, f32, u16)>,
+) {
+    use crate::model::{SoundEntry, SoundSwitch};
+    if changes.is_empty() {
+        return;
+    }
+    if track.sound_entries.is_empty() {
+        let program = track
+            .midi_program_gpif
+            .and_then(|program| u16::try_from(program).ok())
+            .or(first)
+            .unwrap_or(25);
+        track.sound_entries.push(SoundEntry {
+            name: gpif_export::program_name(i32::from(program)).to_owned(),
+            path: String::new(),
+            role: None,
+            program: Some(i32::from(program)),
+        });
+    }
+    for (measure_index, position, program) in changes {
+        let program = i32::from(program);
+        let sound = track
+            .sound_entries
+            .iter()
+            .position(|entry| entry.program == Some(program))
+            .unwrap_or_else(|| {
+                track.sound_entries.push(SoundEntry {
+                    name: gpif_export::program_name(program).to_owned(),
+                    path: String::new(),
+                    role: None,
+                    program: Some(program),
+                });
+                track.sound_entries.len().saturating_sub(1)
+            });
+        if let Some(measure) = track.measures.get_mut(measure_index)
+            && !measure
+                .sound_switches
+                .iter()
+                .any(|switch| switch.sound == sound && (switch.position - position).abs() < 1e-4)
+        {
+            measure.sound_switches.push(SoundSwitch {
+                position,
+                sound,
+                value: None,
+            });
+            measure
+                .sound_switches
+                .sort_by(|a, b| a.position.total_cmp(&b.position));
+        }
+    }
 }

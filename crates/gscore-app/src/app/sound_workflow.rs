@@ -1,0 +1,523 @@
+//! A song's own sound across the crates that carry it: a tone and a reverb set in the app
+//! (`gscore-sound-state`) are saved and opened, or lost in a crash and recovered
+//! (`gscore-session`, `gscore-io`), and must then render the same samples (`gscore-play`,
+//! `gscore-guitar`, `gscore-audio`).
+#![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use super::{GuitarScoreApp, Keymap, Settings};
+use crate::chain_settings::{BlockChoice, BlockSetting};
+use gscore_edit::Command;
+use gscore_model::TrackIndex;
+
+struct TempDir(PathBuf);
+
+impl TempDir {
+    fn new(name: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("gscore-sound-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        TempDir(dir)
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// The app playing with a small SoundFont, its journals in `dir`.
+fn app(ctx: &egui::Context, dir: &Path) -> GuitarScoreApp {
+    let font = dir.join("sine.sf2");
+    std::fs::write(&font, gscore_audio::testing::sine_soundfont("Sine")).unwrap();
+    let mut app = GuitarScoreApp::with_settings(
+        ctx,
+        None,
+        Keymap::default(),
+        None,
+        Settings::default(),
+        None,
+    );
+    // Its own font: a test must not depend on what is installed.
+    app.playback.use_soundfont(font);
+    app.playback.use_test_player();
+    app.recovery_dir = Some(dir.join("recovery"));
+    app
+}
+
+fn settle(app: &mut GuitarScoreApp, ctx: &egui::Context) {
+    let started = crate::Instant::now();
+    app.handle_events(ctx);
+    while app.is_busy() {
+        assert!(started.elapsed() < Duration::from_secs(60), "timed out");
+        std::thread::sleep(Duration::from_millis(2));
+        app.handle_events(ctx);
+    }
+    assert_eq!(app.notice, None);
+}
+
+/// The test song every workflow starts from.
+fn copy_song(path: &Path) {
+    let source =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/basic/steel_guitar_dadgad.gp");
+    std::fs::copy(source, path).unwrap();
+}
+
+fn open(app: &mut GuitarScoreApp, ctx: &egui::Context, path: &Path) {
+    app.open(path.to_path_buf(), ctx);
+    settle(app, ctx);
+}
+
+fn save(app: &mut GuitarScoreApp, ctx: &egui::Context, path: &Path) {
+    let id = app.tabs[app.active].id;
+    assert!(app.save_close.begin(id, None));
+    app.start_save(path.to_path_buf(), false, ctx);
+    settle(app, ctx);
+    assert!(!app.tabs[app.active].document.is_dirty());
+}
+
+fn set_amp(app: &mut GuitarScoreApp) {
+    let mut tone = app.track_tone(0, gscore_play::StringKind::Steel);
+    let mut amp = BlockSetting::of(BlockChoice::Amp);
+    amp.drive = 0.9;
+    tone.chain.blocks[0] = amp;
+    app.set_track_tone(0, tone);
+    let song = app.document().unwrap().song();
+    let state = song.track(TrackIndex::new(0)).unwrap().sound_state();
+    assert!(state.is_some(), "the tone is the song's");
+}
+
+fn set_reverb(app: &mut GuitarScoreApp) {
+    let mut reverb = crate::settings::ReverbBus::default();
+    reverb.block.size = 0.3;
+    app.set_song_reverb_bus(reverb);
+    // Without a send, nothing of it is heard.
+    let track = TrackIndex::new(0);
+    app.apply_command(Command::SetTrackReverb { track, reverb: 100 }, false);
+}
+
+/// Each score view's name, with the names and staves of its tracks.
+fn views(app: &GuitarScoreApp) -> Vec<(String, Vec<(String, &'static str)>)> {
+    let song = app.document().unwrap().song();
+    let track = |entry: &gscore_model::ViewTrack| {
+        let name = song.track(entry.track).unwrap().name().to_owned();
+        (name, entry.staves.id())
+    };
+    let views = song.score_views().into_iter();
+    views
+        .map(|view| (view.name, view.tracks.iter().map(track).collect()))
+        .collect()
+}
+
+/// What File › Export writes for the song shown.
+fn exported(app: &mut GuitarScoreApp, ctx: &egui::Context, dir: &Path) -> Vec<u8> {
+    let path = dir.join("export.wav");
+    app.sync_song_sound();
+    let song = app.document().unwrap().song().clone();
+    let audio = app.audio_export();
+    let format = gscore_audio::AudioFileFormat::Wav;
+    app.tasks
+        .export_audio(song, path.clone(), format, audio, ctx)
+        .unwrap();
+    settle(app, ctx);
+    std::fs::read(path).unwrap()
+}
+
+#[test]
+fn a_songs_own_sound_is_heard_the_same_after_saving_and_opening() {
+    let ctx = egui::Context::default();
+    let dir = TempDir::new("saved");
+    let path = dir.0.join("song.gp");
+    copy_song(&path);
+    let mut first = app(&ctx, &dir.0);
+    open(&mut first, &ctx, &path);
+    let plain = exported(&mut first, &ctx, &dir.0);
+    set_amp(&mut first);
+    let with_amp = exported(&mut first, &ctx, &dir.0);
+    set_reverb(&mut first);
+    let with_both = exported(&mut first, &ctx, &dir.0);
+    // Both are heard, or the comparison below would prove nothing.
+    assert!(plain != with_amp, "the amplifier is heard");
+    assert!(with_amp != with_both, "the reverb is heard");
+    save(&mut first, &ctx, &path);
+
+    let mut second = app(&ctx, &dir.0);
+    open(&mut second, &ctx, &path);
+    assert!(exported(&mut second, &ctx, &dir.0) == with_both);
+}
+
+#[test]
+fn a_songs_own_sound_is_heard_the_same_after_a_crash() {
+    let ctx = egui::Context::default();
+    let dir = TempDir::new("crashed");
+    let path = dir.0.join("song.gp");
+    copy_song(&path);
+    let mut first = app(&ctx, &dir.0);
+    open(&mut first, &ctx, &path);
+    set_amp(&mut first);
+    set_reverb(&mut first);
+    let with_sound = exported(&mut first, &ctx, &dir.0);
+    assert!(first.tabs[0].document.record_changes().is_none());
+    // Dropped without closing, as in a crash.
+    drop(first);
+    let mut sessions = gscore_session::find_sessions(&dir.0.join("recovery"));
+    assert_eq!(sessions.len(), 1);
+
+    let mut second = app(&ctx, &dir.0);
+    second.start_recovery(sessions.remove(0), &ctx);
+    settle(&mut second, &ctx);
+    assert_eq!(second.tabs.len(), 1);
+    assert!(exported(&mut second, &ctx, &dir.0) == with_sound);
+}
+
+#[test]
+fn a_merge_plays_the_sound_each_side_changed_before_and_after_its_save() {
+    let ctx = egui::Context::default();
+    let dir = TempDir::new("merged");
+    let base = dir.0.join("base.gp");
+    copy_song(&base);
+    let side = |name: &str, change: &dyn Fn(&mut GuitarScoreApp)| {
+        let mut app = app(&ctx, &dir.0);
+        open(&mut app, &ctx, &base);
+        change(&mut app);
+        let path = dir.0.join(name);
+        save(&mut app, &ctx, &path);
+        path
+    };
+    // One side sets the amplifier, the other the reverb and a recording to play along with.
+    let set_reverb_and_recording = |app: &mut GuitarScoreApp| {
+        set_reverb(app);
+        app.use_picked_recording(dir.0.join("take.wav"));
+    };
+    let mine = side("mine.gp", &set_amp);
+    let theirs = side("theirs.gp", &set_reverb_and_recording);
+    let both = side("both.gp", &|app| {
+        set_amp(app);
+        set_reverb_and_recording(app);
+    });
+    let heard = |path: &Path| {
+        let mut app = app(&ctx, &dir.0);
+        open(&mut app, &ctx, path);
+        let media = app.document().unwrap().song().media_state();
+        assert!(media.is_some(), "the recording's link is kept");
+        exported(&mut app, &ctx, &dir.0)
+    };
+    let expected = heard(&both);
+
+    let mut app = app(&ctx, &dir.0);
+    let output = dir.0.join("merged.gp");
+    app.open_merge(base.clone(), mine, theirs, output.clone(), &ctx);
+    settle(&mut app, &ctx);
+    assert!(app.is_merge_tab());
+    app.sync_song_sound();
+    assert!(exported(&mut app, &ctx, &dir.0) == expected, "the tab");
+    save(&mut app, &ctx, &output);
+    assert!(heard(&output) == expected, "the saved file");
+}
+
+#[test]
+fn both_sides_of_a_comparison_are_heard_with_their_own_sound() {
+    let ctx = egui::Context::default();
+    let dir = TempDir::new("compared");
+    let (plain, changed) = (dir.0.join("plain.gp"), dir.0.join("changed.gp"));
+    copy_song(&plain);
+    let mut editor = app(&ctx, &dir.0);
+    open(&mut editor, &ctx, &plain);
+    set_amp(&mut editor);
+    save(&mut editor, &ctx, &changed);
+    let expected = exported(&mut editor, &ctx, &dir.0);
+
+    let mut app = app(&ctx, &dir.0);
+    app.open_diff(plain, changed, None, &ctx);
+    settle(&mut app, &ctx);
+    assert!(exported(&mut app, &ctx, &dir.0) == expected, "the new side");
+    app.swap_diff_sides();
+    let diff = app.tabs[app.active].diff.as_deref_mut().unwrap();
+    diff.heard_old = true;
+    assert!(exported(&mut app, &ctx, &dir.0) == expected, "the old side");
+}
+
+/// Runs one command line on the open song.
+fn command(app: &mut GuitarScoreApp, line: &str) {
+    let command = gscore_edit::parse_line(line).unwrap().unwrap();
+    app.apply_command(command, false);
+    assert!(app.notice.is_none(), "{line}: {:?}", app.notice);
+}
+
+/// A second sound through the amplifier, from the middle of the bar on; the first stays clean.
+fn switch_to_amp(app: &mut GuitarScoreApp) {
+    app.add_track_sound(0, Some("Lead"));
+    set_amp(app);
+    command(
+        app,
+        "set_sound_switch track=1 measure=1 position=500 sound=2",
+    );
+}
+
+#[test]
+fn a_sound_change_is_heard_the_same_after_saving_and_after_a_crash() {
+    let ctx = egui::Context::default();
+    let dir = TempDir::new("automation");
+    let path = dir.0.join("song.gp");
+    copy_song(&path);
+    let mut first = app(&ctx, &dir.0);
+    open(&mut first, &ctx, &path);
+    let clean = exported(&mut first, &ctx, &dir.0);
+    switch_to_amp(&mut first);
+    let switched = exported(&mut first, &ctx, &dir.0);
+    command(
+        &mut first,
+        "remove_sound_switch track=1 measure=1 position=500",
+    );
+    let without = exported(&mut first, &ctx, &dir.0);
+    command(
+        &mut first,
+        "set_sound_switch track=1 measure=1 position=500 sound=2",
+    );
+    assert!(switched != clean, "the change is heard");
+    assert!(without == clean, "and nothing of the sound without it");
+    assert!(first.tabs[0].document.record_changes().is_none());
+    drop(first);
+
+    let mut sessions = gscore_session::find_sessions(&dir.0.join("recovery"));
+    let mut second = app(&ctx, &dir.0);
+    second.start_recovery(sessions.remove(0), &ctx);
+    settle(&mut second, &ctx);
+    assert!(exported(&mut second, &ctx, &dir.0) == switched, "recovered");
+    save(&mut second, &ctx, &path);
+
+    let mut third = app(&ctx, &dir.0);
+    third.recovery_dir = None;
+    open(&mut third, &ctx, &path);
+    assert!(exported(&mut third, &ctx, &dir.0) == switched, "opened");
+}
+
+#[test]
+fn a_sound_change_stays_at_its_music_when_the_other_side_inserted_a_bar() {
+    let ctx = egui::Context::default();
+    let dir = TempDir::new("automation-merge");
+    let base = dir.0.join("base.gp");
+    copy_song(&base);
+    let side = |name: &str, change: &dyn Fn(&mut GuitarScoreApp)| {
+        let mut app = app(&ctx, &dir.0);
+        app.recovery_dir = None;
+        open(&mut app, &ctx, &base);
+        change(&mut app);
+        let path = dir.0.join(name);
+        save(&mut app, &ctx, &path);
+        (path, exported(&mut app, &ctx, &dir.0))
+    };
+    let insert = |app: &mut GuitarScoreApp| command(app, "insert_measure measure=1");
+    let (mine, _) = side("mine.gp", &switch_to_amp);
+    let (theirs, _) = side("theirs.gp", &insert);
+    let (_, expected) = side("both.gp", &|app| {
+        switch_to_amp(app);
+        insert(app);
+    });
+    let mut app = app(&ctx, &dir.0);
+    let output = dir.0.join("merged.gp");
+    app.open_merge(base.clone(), mine, theirs, output.clone(), &ctx);
+    settle(&mut app, &ctx);
+    assert!(exported(&mut app, &ctx, &dir.0) == expected, "the tab");
+    save(&mut app, &ctx, &output);
+    let mut opened = self::app(&ctx, &dir.0);
+    open(&mut opened, &ctx, &output);
+    assert!(exported(&mut opened, &ctx, &dir.0) == expected, "the file");
+}
+
+#[test]
+fn a_change_goes_to_the_right_one_of_two_sounds_added_with_one_name() {
+    let ctx = egui::Context::default();
+    let dir = TempDir::new("same-name");
+    let path = dir.0.join("song.gp");
+    copy_song(&path);
+    let mut first = app(&ctx, &dir.0);
+    open(&mut first, &ctx, &path);
+    // Two of the same name and program: the first stays clean, the change is to the second.
+    first.add_track_sound(0, Some("Lead"));
+    first.add_track_sound(0, Some("Lead"));
+    set_amp(&mut first);
+    command(
+        &mut first,
+        "set_sound_switch track=1 measure=1 position=500 sound=3",
+    );
+    let expected = exported(&mut first, &ctx, &dir.0);
+    save(&mut first, &ctx, &path);
+
+    let mut second = app(&ctx, &dir.0);
+    open(&mut second, &ctx, &path);
+    assert!(exported(&mut second, &ctx, &dir.0) == expected);
+    let song = second.document().unwrap().song();
+    let names = song.sound_entries(TrackIndex::new(0)).into_iter();
+    let names: Vec<String> = names.map(|entry| entry.name).collect();
+    assert_eq!(names[1..], ["Lead", "Lead 2"]);
+}
+
+#[test]
+fn a_score_view_follows_its_tracks_through_saves_and_merges() {
+    let ctx = egui::Context::default();
+    let dir = TempDir::new("views");
+    let base = dir.0.join("base.gp");
+    let mut app = app(&ctx, &dir.0);
+    copy_song(&base);
+    open(&mut app, &ctx, &base);
+    command(&mut app, "insert_track track=2");
+    command(&mut app, "rename_track track=2 name=Lead");
+    command(&mut app, "set_score_view view=1 name=Solo tracks=2:tab");
+    save(&mut app, &ctx, &base);
+    let lead = |name: &str, staves| (name.to_owned(), vec![("Lead".to_owned(), staves)]);
+
+    // One adds a track above; the other changes the view.
+    let side = |name: &str, lines: &[&str]| {
+        let mut app = self::app(&ctx, &dir.0);
+        open(&mut app, &ctx, &base);
+        assert_eq!(views(&app), [lead("Solo", "tab")]);
+        for line in lines {
+            command(&mut app, line);
+        }
+        let path = dir.0.join(name);
+        save(&mut app, &ctx, &path);
+        path
+    };
+    let above = ["insert_track track=1", "rename_track track=1 name=Voice"];
+    let added = side("added.gp", &above);
+    let changed = side(
+        "changed.gp",
+        &["set_score_view view=1 name=Everything tracks=2:both"],
+    );
+    let untouched = side("untouched.gp", &["set_tempo tempo=99"]);
+    for (mine, theirs, expected) in [
+        (&added, &untouched, lead("Solo", "tab")),
+        (&untouched, &added, lead("Solo", "tab")),
+        (&added, &changed, lead("Everything", "both")),
+        (&changed, &added, lead("Everything", "both")),
+    ] {
+        let mut app = self::app(&ctx, &dir.0);
+        let output = dir.0.join("merged.gp");
+        app.open_merge(
+            base.clone(),
+            mine.clone(),
+            theirs.clone(),
+            output.clone(),
+            &ctx,
+        );
+        settle(&mut app, &ctx);
+        let info = app.merge_info().unwrap();
+        assert!(info.conflicts.is_empty(), "{:?}", info.conflicts);
+        assert_eq!(views(&app), std::slice::from_ref(&expected));
+        save(&mut app, &ctx, &output);
+        let mut opened = self::app(&ctx, &dir.0);
+        open(&mut opened, &ctx, &output);
+        assert_eq!(views(&opened), [expected]);
+    }
+}
+
+#[test]
+fn a_share_link_carries_the_sound_the_views_and_the_video() {
+    use super::media::{MediaState, VideoLink};
+    use super::share_dialog::{ShareBuild, ShareDialog, link_payload};
+
+    let ctx = egui::Context::default();
+    let dir = TempDir::new("shared");
+    let path = dir.0.join("song.gp");
+    copy_song(&path);
+    let mut sender = app(&ctx, &dir.0);
+    open(&mut sender, &ctx, &path);
+    set_amp(&mut sender);
+    set_reverb(&mut sender);
+    command(&mut sender, "rename_track track=1 name=Lead");
+    command(&mut sender, "insert_track track=1");
+    command(&mut sender, "rename_track track=1 name=Voice");
+    command(&mut sender, "set_score_view view=1 name=Solo tracks=2:tab");
+    let videos = vec![VideoLink {
+        video: "aB3_dE5-gH7".to_owned(),
+        title: String::new(),
+        offset_micros: 1_500_000,
+    }];
+    let state = MediaState {
+        videos: videos.clone(),
+        ..MediaState::default()
+    };
+    let state = Some(state.to_json());
+    sender.apply_command(Command::SetSongMedia { state }, false);
+    let heard = exported(&mut sender, &ctx, &dir.0);
+    let solo = [("Solo".to_owned(), vec![("Lead".to_owned(), "tab")])];
+    assert_eq!(views(&sender), solo);
+
+    // The whole song, then without the empty track above the one the view shows.
+    for keep_voice in [true, false] {
+        sender.share_link_active(&ctx);
+        settle(&mut sender, &ctx);
+        if let Some(ShareDialog::Make(make)) = &mut sender.share_dialog {
+            make.options.tracks = vec![keep_voice, true];
+        }
+        sender.share_options_changed(&ctx);
+        settle(&mut sender, &ctx);
+        let Some(ShareDialog::Make(make)) = &sender.share_dialog else {
+            panic!("the link's window");
+        };
+        let ShareBuild::Ready { url, .. } = &make.build else {
+            panic!("no link: {:?}", make.build);
+        };
+        let payload = link_payload(url).unwrap();
+
+        let mut receiver = app(&ctx, &dir.0);
+        let imported = gscore_io::import_shared_bytes(&payload).unwrap();
+        receiver.open_shared("Shared.gp".into(), imported, &ctx);
+        settle(&mut receiver, &ctx);
+        let saved = dir.0.join(format!("shared-{keep_voice}.gp"));
+        // As it opens, then saved and opened again.
+        for step in ["opened", "saved"] {
+            let context = format!("{step}, with the empty track: {keep_voice}");
+            let song = receiver.document().unwrap().song();
+            assert_eq!(song.track_count(), if keep_voice { 2 } else { 1 });
+            let media = MediaState::of_song(song).unwrap();
+            assert_eq!(media.videos, videos, "{context}");
+            assert_eq!(views(&receiver), solo, "{context}");
+            assert!(exported(&mut receiver, &ctx, &dir.0) == heard, "{context}");
+            if step == "opened" {
+                save(&mut receiver, &ctx, &saved);
+                receiver = app(&ctx, &dir.0);
+                open(&mut receiver, &ctx, &saved);
+            }
+        }
+    }
+}
+
+/// Settings of an older Guitar Pro that a `.gp` file has no place for are named once: with
+/// the first save, not with the next one or after opening the new file.
+#[test]
+fn what_an_old_songs_first_save_leaves_out_is_said_once() {
+    let ctx = egui::Context::default();
+    let dir = TempDir::new("old-format");
+    let source = dir.0.join("source.gp");
+    copy_song(&source);
+    let plain = gscore_session::open(&source).unwrap().song;
+    let old = gscore_model::testing::with_old_sound(&plain);
+    let gp5 = dir.0.join("old.gp5");
+    let (bytes, _) = gscore_session::export_bytes(&old, gscore_session::FileFormat::Gp5).unwrap();
+    std::fs::write(&gp5, bytes).unwrap();
+    let mut app = app(&ctx, &dir.0);
+    open(&mut app, &ctx, &gp5);
+    let path = dir.0.join("new.gp");
+    let note = "Not kept: equalizers, humanize";
+    save(&mut app, &ctx, &path);
+    assert_eq!(
+        app.status.as_deref(),
+        Some(format!("Saved new.gp. {note}").as_str())
+    );
+    let listed = |app: &GuitarScoreApp| {
+        let latest = app.inbox.latest().map(|message| message.text.clone());
+        latest.is_some_and(|text| text == format!("new.gp: {note}"))
+    };
+    assert!(listed(&app));
+    save(&mut app, &ctx, &path);
+    assert_eq!(app.status.as_deref(), Some("Saved new.gp"));
+    let again = dir.0.join("again.gp");
+    open(&mut app, &ctx, &path);
+    save(&mut app, &ctx, &again);
+    assert_eq!(app.status.as_deref(), Some("Saved again.gp"));
+}

@@ -271,6 +271,8 @@ pub(super) fn convert_beat(
                 "WhammyBarDestinationValue" => whammy_destination = bp.float,
                 // GuitarScore addition: the design mode's offset of this beat's column, in
                 // staff spaces (the format has no field this code knows for it).
+                // GuitarScore addition: the user made this grace beat, so it stays one.
+                "GuitarScoreGraceBeat" => s_beat.kept.own_grace = true,
                 "GuitarScoreSpacing" => {
                     s_beat.spacing = bp.float.and_then(beat_spacing);
                 }

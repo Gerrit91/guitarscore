@@ -157,6 +157,28 @@ fn dash_c_and_a_script_apply_the_same_edits() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// GuitarScore's own settings, a transposition here, have no place in a Guitar Pro file but
+/// the notices: an edit must keep the one it finds and save the one it makes.
+#[test]
+fn a_transposition_survives_the_edit_and_the_next_one() {
+    let dir = temp_dir("transposed");
+    let (first, second) = (dir.join("first.gp"), dir.join("second.gp"));
+    let edit = |from: &Path, to: &Path, command: &str| {
+        let mut args: Vec<OsString> = vec!["edit".into(), from.into(), "-o".into(), to.into()];
+        args.extend(["-c".into(), command.into()]);
+        gscore_cli::run_cli(args).unwrap();
+        let song = gscore_session::open(to).unwrap().song;
+        let song = gscore_sound_state::state::for_editing(song);
+        let track = song.track(gscore_model::TrackIndex::new(0)).unwrap();
+        track.transposition()
+    };
+    let input = testdata("basic/steel_guitar_dadgad.gp");
+    let transposed = edit(&input, &first, "transpose_track track=1 semitones=-3");
+    assert_eq!(transposed, -3);
+    assert_eq!(edit(&first, &second, "set_tempo tempo=90"), -3);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 #[test]
 fn undoing_every_script_edit_restores_the_input() {
     let dir = temp_dir("undo");

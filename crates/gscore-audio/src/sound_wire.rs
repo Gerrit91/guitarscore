@@ -1149,6 +1149,30 @@ mod tests {
         }
     }
 
+    /// Every value alone, moved by a little: read into another knob than it was written
+    /// from (two of the same default hide that), it would come back in another place. The
+    /// messages with impulse responses are left out: those are levelled when read, and the
+    /// knobs beside them are the same as here.
+    #[test]
+    fn every_value_comes_back_in_its_own_place() {
+        let has_responses =
+            |message: &SoundMessage| format!("{message:?}").contains("ImpulseResponse");
+        for message in messages().into_iter().filter(|m| !has_responses(m)) {
+            let bytes = encode_sound(&message);
+            let mut read = 0;
+            for place in MAGIC.len()..bytes.len() {
+                let mut changed = bytes.clone();
+                changed[place] ^= 1;
+                let Ok(back) = decode_sound(&changed) else {
+                    continue;
+                };
+                read += 1;
+                assert_eq!(encode_sound(&back), changed, "byte {place} of {message:?}");
+            }
+            assert!(read > 0, "{message:?}");
+        }
+    }
+
     #[test]
     fn damaged_bytes_are_refused_not_trusted() {
         let bytes = encode_sound(&messages().remove(3));

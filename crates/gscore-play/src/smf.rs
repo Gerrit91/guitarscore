@@ -1,5 +1,9 @@
 //! Writes a [`Sequence`] as a Standard MIDI File (format 1): a conductor track with the
-//! title, tempo changes and time signatures, then one track per song track.
+//! title, tempo changes, time and key signatures and the sections as markers, then one track
+//! per song track. A fermata is a slower tempo, so that bars and time are those of the
+//! exported audio.
+
+use gscore_model::Song;
 
 use crate::event::MidiEvent;
 use crate::sequence::Sequence;
@@ -22,12 +26,18 @@ impl std::fmt::Display for SmfError {
 
 impl std::error::Error for SmfError {}
 
-/// The sequence as the bytes of a `.mid` file, named `title`.
-pub fn to_smf(sequence: &Sequence, title: &str) -> Result<Vec<u8>, SmfError> {
-    // Every drum track on channel 10, as General MIDI players expect (the built-in
-    // synthesizer gives each its own channel).
-    let general = sequence.general_midi();
-    let sequence = general.as_ref().unwrap_or(sequence);
+/// A `.mid` file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MidiFile {
+    /// What to write.
+    pub bytes: Vec<u8>,
+    /// Notes whose bend or slide is left out: every channel was in use.
+    pub lost_bends: usize,
+}
+
+/// `sequence`, made from `song`, as a `.mid` file.
+pub fn to_smf(sequence: &Sequence, song: &Song) -> Result<MidiFile, SmfError> {
+    let midi = crate::midi::derive_for_file(&sequence.performance);
     let track_count = u16::try_from(sequence.tracks.len().saturating_add(1))
         .map_err(|_| SmfError("too many tracks".to_owned()))?;
     let ppq = u16::try_from(PPQ).map_err(|_| SmfError("tick resolution".to_owned()))?;
@@ -39,15 +49,26 @@ pub fn to_smf(sequence: &Sequence, title: &str) -> Result<Vec<u8>, SmfError> {
     out.extend_from_slice(&ppq.to_be_bytes());
 
     // Conductor track: name, time signatures and tempo, merged by tick.
-    let mut conductor: Vec<(u64, Vec<u8>)> = vec![(0, text_meta(0x03, title))];
+    let mut conductor: Vec<(u64, Vec<u8>)> = vec![(0, text_meta(0x03, song.title()))];
     let mut previous = None;
+    let mut previous_key = None;
     for span in &sequence.measures {
         if previous != Some(span.signature) {
             conductor.push((span.start, time_signature_meta(span.signature)));
             previous = Some(span.signature);
         }
+        let key = song.key_signature(span.measure);
+        if let Some(key) = key.filter(|key| previous_key != Some(*key)) {
+            let [sharps] = key.key.to_be_bytes();
+            let bytes = vec![0xFF, 0x59, 0x02, sharps, u8::from(key.minor)];
+            conductor.push((span.start, bytes));
+            previous_key = Some(key);
+        }
+        if let Some(section) = song.section(span.measure) {
+            conductor.push((span.start, text_meta(0x06, &section.title)));
+        }
     }
-    for &(tick, micros) in sequence.tempo.points() {
+    for &(tick, micros) in &tempo_with_holds(sequence) {
         let [_, a, b, c] = micros.min(0x00FF_FFFF).to_be_bytes();
         conductor.push((tick, vec![0xFF, 0x51, 0x03, a, b, c]));
     }
@@ -57,15 +78,60 @@ pub fn to_smf(sequence: &Sequence, title: &str) -> Result<Vec<u8>, SmfError> {
     for (number, track) in sequence.tracks.iter().enumerate() {
         let mut events: Vec<(u64, Vec<u8>)> = vec![(0, text_meta(0x03, &track.name))];
         events.extend(
-            sequence
-                .events
+            midi.events
                 .iter()
                 .filter(|e| e.track == number)
                 .map(|e| (e.tick, MidiEvent::bytes(&e.event))),
         );
         write_track(&mut out, &events, sequence.end)?;
     }
-    Ok(out)
+    Ok(MidiFile {
+        bytes: out,
+        lost_bends: midi.degraded_pitch_bends,
+    })
+}
+
+/// Slowest tempo the format can hold, in microseconds per quarter note.
+const SLOWEST: u64 = 0x00FF_FFFF;
+
+/// The tempo points of `sequence`, its fermatas among them: a MIDI file cannot stop the time,
+/// so the tempo is slower from the last note before the hold, just enough to take as long.
+/// Bars before the fermata's keep their time.
+fn tempo_with_holds(sequence: &Sequence) -> Vec<(u64, u32)> {
+    let ppq = u64::from(PPQ);
+    let mut points = sequence.tempo.points().to_vec();
+    for &(end, hold) in sequence.tempo.pauses() {
+        let strikes = sequence
+            .events
+            .iter()
+            .filter(|event| event.tick < end && matches!(event.event, MidiEvent::NoteOn { .. }));
+        let after = points.partition_point(|&(tick, _)| tick < end);
+        let Some(&(changed, rate)) = after.checked_sub(1).and_then(|last| points.get(last)) else {
+            continue;
+        };
+        let struck = strikes.map(|event| event.tick).max().unwrap_or(0);
+        // Not over a tempo change, and long enough for the slowest tempo.
+        let least = hold
+            .saturating_mul(ppq)
+            .div_ceil(SLOWEST.saturating_sub(rate.into()).max(1));
+        let bars = sequence.measures.iter().map(|bar| bar.start);
+        let bar = bars.filter(|start| *start < end).max().unwrap_or(0);
+        let from = struck.max(bar).min(end.saturating_sub(least)).max(changed);
+        let length = end.saturating_sub(from).max(1);
+        let more = hold.saturating_mul(ppq).checked_div(length).unwrap_or(0);
+        let slow = u64::from(rate).saturating_add(more).min(SLOWEST);
+        let slow = u32::try_from(slow).unwrap_or(u32::MAX);
+        let back = points.get(after).is_none_or(|&(tick, _)| tick > end);
+        if from == changed {
+            points.retain(|&(tick, _)| tick != changed);
+        }
+        points.push((from, slow));
+        if back {
+            points.push((end, rate));
+        }
+        points.sort_by_key(|&(tick, _)| tick);
+    }
+    points
 }
 
 /// Appends an `MTrk` chunk with `events` (sorted by tick) and the end-of-track at `end`.

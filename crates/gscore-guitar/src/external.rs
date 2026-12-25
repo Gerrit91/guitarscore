@@ -21,6 +21,8 @@ pub struct Transport {
     /// Its time signature.
     pub numerator: u8,
     pub denominator: u16,
+    /// The frames the sound device asks for at once ([`ExternalBlock::set_asked`]).
+    pub asked: usize,
 }
 
 impl Default for Transport {
@@ -33,6 +35,7 @@ impl Default for Transport {
             bar: 0,
             numerator: 4,
             denominator: 4,
+            asked: 0,
         }
     }
 }
@@ -55,6 +58,10 @@ pub trait ExternalBlock: Send {
     /// Rendering offline (an export, faster than real time): the block may wait for its
     /// sound instead of dropping what is not ready in time.
     fn set_offline(&mut self, _offline: bool) {}
+
+    /// How many frames the sound device asks for at once (0: not known): a block whose sound
+    /// is made elsewhere must be at least that late, or it is not back in time.
+    fn set_asked(&mut self, _frames: usize) {}
 
     /// Where the song is from the next block on (called before each block is processed).
     fn set_transport(&mut self, _transport: Transport) {}

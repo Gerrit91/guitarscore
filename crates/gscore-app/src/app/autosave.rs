@@ -87,10 +87,7 @@ impl GuitarScoreApp {
         }
         let path = tab.document.path().to_path_buf();
         #[cfg(not(target_arch = "wasm32"))]
-        if tab
-            .disk
-            .is_some_and(|stamp| crate::tasks::changed_on_disk(&path, stamp))
-        {
+        if tab.changed_on_disk() {
             self.notice = Some(format!(
                 "Not saved automatically: another program changed {} since it was opened. \
                  Save asks what to do.",

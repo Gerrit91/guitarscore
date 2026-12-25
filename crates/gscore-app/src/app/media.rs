@@ -550,15 +550,19 @@ fn link_millis(micros: i64) -> i64 {
 
 /// `points` as a share link writes them (each with whether the points before it were left
 /// out), a few small numbers each: `[measure step, time step]`, then the flags
-/// ([`PACKED_AUTO`], [`PACKED_FILLED`]), then the beat and the pass when either is not 0. A
+/// ([`PACKED_AUTO`], [`PACKED_FILLED`]), then the beat and the pass when either is not 0 (or more follows). A
 /// step is the difference to the point before (the first counts from 0), and the time is
 /// in milliseconds: a fifth of the characters of the points as saved, at most half a
-/// millisecond off.
+/// millisecond off. The last two points say how fast the rest of the song goes, where that
+/// half would add up from beat to beat: they end with the microseconds the milliseconds
+/// leave out (an older build does not read them).
 fn pack_points(points: &[(MediaPoint, bool)]) -> Vec<Vec<i64>> {
     let mut previous = (0_i64, 0_i64);
+    let exact_from = points.len().saturating_sub(2);
     points
         .iter()
-        .map(|&(point, filled)| {
+        .enumerate()
+        .map(|(index, &(point, filled))| {
             let measure = i64::try_from(point.measure).unwrap_or(i64::MAX);
             let millis = link_millis(point.media_micros);
             let mut packed = vec![
@@ -566,7 +570,11 @@ fn pack_points(points: &[(MediaPoint, bool)]) -> Vec<Vec<i64>> {
                 millis.saturating_sub(previous.1),
             ];
             previous = (measure, millis);
-            let place = point.beat != 0 || point.occurrence != 0;
+            let left_out = point
+                .media_micros
+                .saturating_sub(millis.saturating_mul(1000));
+            let exact = index >= exact_from && left_out != 0;
+            let place = point.beat != 0 || point.occurrence != 0 || exact;
             let flags =
                 if point.auto { PACKED_AUTO } else { 0 } | if filled { PACKED_FILLED } else { 0 };
             if flags != 0 || place {
@@ -575,6 +583,9 @@ fn pack_points(points: &[(MediaPoint, bool)]) -> Vec<Vec<i64>> {
             if place {
                 packed.push(i64::try_from(point.beat).unwrap_or(i64::MAX));
                 packed.push(i64::try_from(point.occurrence).unwrap_or(i64::MAX));
+            }
+            if exact {
+                packed.push(left_out);
             }
             packed
         })
@@ -602,12 +613,13 @@ fn unpack_points(packed: &[Vec<i64>]) -> Vec<(MediaPoint, bool)> {
                     .unwrap_or(0)
             };
             let flags = numbers.get(2).copied().unwrap_or(0);
+            let left_out = numbers.get(5).copied().unwrap_or(0).clamp(-500, 500);
             Some((
                 MediaPoint {
                     measure: usize::try_from(previous.0).ok()?,
                     beat: number(3),
                     occurrence: number(4),
-                    media_micros: previous.1.saturating_mul(1000),
+                    media_micros: previous.1.saturating_mul(1000).saturating_add(left_out),
                     auto: flags & PACKED_AUTO != 0,
                 },
                 flags & PACKED_FILLED != 0,
@@ -795,6 +807,11 @@ impl MediaState {
     /// Whether the song links any video.
     pub(crate) fn has_video(&self) -> bool {
         !self.videos.is_empty()
+    }
+
+    /// Whether the recording is the song file's own backing track.
+    pub(crate) fn embedded(&self) -> bool {
+        matches!(self.source, Some(MediaSource::Embedded { .. }))
     }
 
     /// The media state `song` carries, or `None` when it has none (or one that does not
@@ -1231,7 +1248,7 @@ mod tests {
     pub(super) fn through_a_link(song: &Song) -> Song {
         let payload = gscore_io::share_bytes(song).expect("shared");
         let read = gscore_io::import_shared_bytes(&payload).expect("read").song;
-        super::super::files::as_written(read)
+        super::super::files::with_song_state(read)
     }
 
     /// A short song with no media, for the tests that share a state.
@@ -1258,7 +1275,8 @@ mod tests {
     }
 
     /// A share link packs the points into a few small numbers each and reads them back,
-    /// at most half a millisecond off; a damaged packed point is skipped.
+    /// at most half a millisecond off, the last two exactly; a damaged packed point is
+    /// skipped.
     #[test]
     fn a_share_link_packs_the_points() {
         let points = vec![
@@ -1295,8 +1313,8 @@ mod tests {
             packed,
             vec![
                 vec![0, -250],
-                vec![4, 8250, 1, 2, 0],
-                vec![-3, 4346, 0, 0, 1]
+                vec![4, 8250, 1, 2, 0, 499],
+                vec![-3, 4346, 0, 0, 1, -322]
             ]
         );
         let read: Vec<MediaPoint> = unpack_points(&packed)
@@ -1316,6 +1334,7 @@ mod tests {
             );
             assert!((read.media_micros - written.media_micros).abs() <= 500);
         }
+        assert_eq!(read[1..], points[1..]);
         // A step below measure 0 and a point with one number do not read.
         assert_eq!(unpack_points(&[vec![-1, 5], vec![3]]).len(), 0);
         // The link's payload has the packed form and reads as a state with the points.

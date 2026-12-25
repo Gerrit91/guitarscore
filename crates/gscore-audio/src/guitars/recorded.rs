@@ -18,9 +18,8 @@ use std::sync::Arc;
 
 use gscore_play::{Attack, Performance, PlayedNote};
 
-/// How many notes may wait started early at once (a few dozen notes fit in the look-ahead
-/// even in a fast chord passage; one more simply starts on time).
-const EARLY: usize = 64;
+use crate::transport::Place;
+
 /// The acoustic's lift on every recorded pluck, and the extra on a strummed note, dB (see
 /// [`Recorded::colour`]).
 const STEEL_LIFT: f32 = 6.0;
@@ -48,9 +47,8 @@ pub(super) struct Recorded {
     turns: [usize; 2],
     /// The next entry of the performance's `by_start` the look-ahead looks at.
     pub(super) ahead: usize,
-    /// The `by_start` entries started early that the cursor has not reached yet.
-    early: [usize; EARLY],
-    early_len: usize,
+    /// The same for the next pass of the loop, near its end.
+    pub(super) wrapped: Option<usize>,
 }
 
 /// Loads every recorded pluck set and the stroke air at `sample_rate` into their shared
@@ -77,16 +75,19 @@ impl Recorded {
             air: StrokeAir::shared(sample_rate),
             turns: [0; 2],
             ahead: 0,
-            early: [0; EARLY],
-            early_len: 0,
+            wrapped: None,
         }
     }
 
-    /// Forgets the notes started early (after a seek, stop or new sequence); the look-ahead
-    /// goes on from `cursor`.
+    /// The look-ahead goes on from `cursor` (after a seek, stop or new sequence).
     pub(super) fn resync(&mut self, cursor: usize) {
         self.ahead = cursor;
-        self.early_len = 0;
+        self.wrapped = None;
+    }
+
+    /// The loop starts over: what was looked at for its next pass is this one's now.
+    pub(super) fn wrap(&mut self) {
+        self.ahead = self.wrapped.take().unwrap_or(0);
     }
 
     /// The pluck `note` is struck with on strings of `model` (an `instrument`), its
@@ -237,39 +238,47 @@ impl Recorded {
         let size = (strings.clamp(1, 6) as f32 / 6.0).powf(AIR_STRINGS_POWER);
         Some((samples, AIR_GAIN * size * velocity / recorded.max(0.01)))
     }
-
-    /// Whether another note can be started early.
-    pub(super) fn has_room(&self) -> bool {
-        self.early_len < EARLY
-    }
-
-    /// Remembers that the `by_start` entry `position` was started early.
-    pub(super) fn remember(&mut self, position: usize) {
-        if let Some(slot) = self.early.get_mut(self.early_len) {
-            *slot = position;
-            self.early_len = self.early_len.saturating_add(1);
-        }
-    }
-
-    /// Whether the `by_start` entry `position` was started early (it is forgotten then).
-    pub(super) fn started_early(&mut self, position: usize) -> bool {
-        let waiting = self.early.get(..self.early_len).unwrap_or_default();
-        let Some(found) = waiting.iter().position(|each| *each == position) else {
-            return false;
-        };
-        let last = self.early_len.saturating_sub(1);
-        self.early.swap(found, last);
-        self.early_len = last;
-        true
-    }
 }
 
-/// The tick [`PRE_SECONDS`] after `tick`: notes starting by then start their recorded
-/// pluck now.
-pub(super) fn ahead_of(performance: &Performance, tick: u64) -> u64 {
-    let tempo = &performance.tempo;
-    let micros = (PRE_SECONDS * 1_000_000.0) as u64;
-    tempo.tick_at(tempo.micros_at(tick).saturating_add(micros))
+/// [`PRE_SECONDS`] in microseconds.
+pub(crate) const PRE_MICROS: u64 = (PRE_SECONDS * 1_000_000.0) as u64;
+
+/// How far the look-ahead sees: notes starting by then start their recorded pluck now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Ahead {
+    /// `None`: before the song's start.
+    pub(super) until: Option<u64>,
+    /// Where a loop's next pass is seen up to, once its end is.
+    pub(super) next_pass: Option<u64>,
+}
+
+impl Ahead {
+    /// [`PRE_SECONDS`] from `place`, as fast as it plays.
+    pub(super) fn of(performance: &Performance, place: Place) -> Self {
+        let tempo = &performance.tempo;
+        // To the nearest microsecond: the engine starts a block just then.
+        let ahead = (PRE_MICROS as f64 * f64::from(place.speed)).round() as i64;
+        let Ok(seen) = u64::try_from(place.micros.saturating_add(ahead)) else {
+            return Ahead {
+                until: None,
+                next_pass: None,
+            };
+        };
+        let until = tempo.tick_at(seen);
+        let Some((start, end)) = place.looped.filter(|&(_, end)| until >= end) else {
+            return Ahead {
+                until: Some(until),
+                next_pass: None,
+            };
+        };
+        let past = seen.saturating_sub(tempo.micros_at(end));
+        let next = tempo.tick_at(tempo.micros_at(start).saturating_add(past));
+        let last = end.saturating_sub(1);
+        Ahead {
+            until: Some(last),
+            next_pass: Some(next.min(last)),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -392,29 +401,5 @@ mod tests {
             .unwrap()
             .1;
         assert!(four < six && 20.0 * (six / four).log10() > 1.0);
-    }
-
-    #[test]
-    fn notes_started_early_are_remembered_until_reached() {
-        let mut recorded = Recorded {
-            banks: Default::default(),
-            air: None,
-            turns: [0; 2],
-            ahead: 0,
-            early: [0; EARLY],
-            early_len: 0,
-        };
-        recorded.remember(4);
-        recorded.remember(7);
-        assert!(!recorded.started_early(5));
-        assert!(recorded.started_early(7));
-        assert!(!recorded.started_early(7), "forgotten once reached");
-        assert!(recorded.started_early(4));
-        for position in 0..EARLY {
-            recorded.remember(position);
-        }
-        assert!(!recorded.has_room());
-        recorded.resync(10);
-        assert!(recorded.has_room() && recorded.ahead == 10);
     }
 }

@@ -40,7 +40,7 @@ pub(crate) use chains::ExportTones;
 mod demo;
 #[cfg(not(target_arch = "wasm32"))]
 mod loops;
-mod media;
+pub(crate) mod media;
 mod monitor;
 mod preview;
 
@@ -274,6 +274,9 @@ impl SpeedTrainer {
 /// The app's playback state.
 #[derive(Debug)]
 pub struct Playback {
+    /// Only device-free players, also after another output is chosen.
+    #[cfg(test)]
+    test_player: bool,
     /// MIDI output ports, as last listed.
     ports: Vec<String>,
     /// The chosen output.
@@ -408,6 +411,11 @@ pub struct Playback {
     lead: Option<Lead>,
     /// Whether playback loops the selected measures.
     loop_selection: bool,
+    /// The song's ticks to loop, the same as the players were told it (in their own ticks),
+    /// and the loop's passes seen so far.
+    looped: Option<(u64, u64)>,
+    told_loop: Option<(u64, u64)>,
+    loops_seen: u64,
     /// The entered note that is sounding, until its note-off is due.
     audition: Option<Audition>,
     /// While a beat excerpt plays (a palette click is heard): the position the song was
@@ -436,6 +444,8 @@ pub struct Playback {
 impl Default for Playback {
     fn default() -> Self {
         Playback {
+            #[cfg(test)]
+            test_player: false,
             ports: Vec::new(),
             output: Output::default(),
             soundfont: None,
@@ -499,6 +509,9 @@ impl Default for Playback {
             passes: 0,
             lead: None,
             loop_selection: false,
+            looped: None,
+            told_loop: None,
+            loops_seen: 0,
             audition: None,
             preview: None,
             preview_sequence: None,
@@ -1007,6 +1020,10 @@ impl Playback {
     /// Connects the output if nothing is connected yet (the synthesizer then loads its
     /// SoundFont in the background).
     fn connect(&mut self) -> Result<(), String> {
+        #[cfg(test)]
+        if self.player.is_none() && self.test_player {
+            self.use_test_player();
+        }
         if self.player.is_none() {
             #[cfg(not(target_arch = "wasm32"))]
             let loops = self.new_loop_board();
@@ -1256,9 +1273,11 @@ impl Playback {
         self.loop_selection = enabled;
     }
 
-    /// Keeps playback inside `range` (first and last tick) when the loop is on: a position
-    /// outside it jumps to its start, and reaching its end starts it again. Does nothing
-    /// while paused or stopped (except to restart at the song's end, where playback stops).
+    /// Keeps playback inside `range` (first and last tick) when the loop is on. The players
+    /// start it over themselves, in time; this gives them the range, jumps to its start
+    /// from outside it, and catches what they could not do (a range chosen behind the
+    /// position, the first count-in of a loop). Does nothing more while paused or stopped
+    /// (except to restart at the song's end, where playback stops).
     ///
     /// `first` is the loop's first beat: with the count-in on and
     /// [`Playback::count_in_loops`], each new pass is counted in there.
@@ -1268,13 +1287,13 @@ impl Playback {
         range: Option<(u64, u64)>,
         first: BeatPosition,
     ) -> Result<(), String> {
-        if !self.loop_selection || self.count_in_pending() {
-            return Ok(());
-        }
+        let range = range.filter(|&(start, end)| self.loop_selection && start < end);
+        self.set_looped(range)?;
         let Some((start, end)) = range else {
             return Ok(());
         };
-        if end <= start {
+        self.take_passes()?;
+        if self.count_in_pending() {
             return Ok(());
         }
         let position = self.position();
@@ -1336,10 +1355,9 @@ impl Playback {
         if self.sequence.is_none() {
             return Ok(());
         }
-        let (primary, midi) = self.loading_sequences();
         if self.player.is_some() {
             self.transport_all(|player| player.stop())?;
-            self.load_sequences(primary, &midi)?;
+            self.load_song()?;
         }
         Ok(())
     }
@@ -1460,18 +1478,25 @@ impl Playback {
         if self.sequence.is_none() {
             return Ok(());
         }
-        self.mix_changed(song)
+        self.heard_tracks_changed(song)
     }
 
-    /// The song's mix (volume, pan, mute, solo) changed: rebuild the sequence. While it is
-    /// playing or paused, the new mix takes over at the same position, so a slider is heard
-    /// at once.
+    /// Tracks were muted, soloed or are heard again: only they stop or come in, the others'
+    /// notes ring on.
+    pub fn heard_tracks_changed(&mut self, song: &Song) -> Result<(), String> {
+        if self.end_preview() {
+            return Ok(());
+        }
+        self.rebuild_sequence(song)
+    }
+
+    /// What the song's tracks play changed (notes, tuning, drum kit): rebuild the sequence.
+    /// While it is playing or paused, it goes on at the same position; what sounded ends.
     pub fn mix_changed(&mut self, song: &Song) -> Result<(), String> {
         if self.end_preview() {
             return Ok(());
         }
         let sequence = self.build_sequence(song)?;
-        let (primary, midi) = self.loading_sequences();
         let Some(active) = &self.player else {
             // Nothing is connected: the next play builds the sequence again.
             self.sequence = None;
@@ -1482,7 +1507,7 @@ impl Playback {
         let state = active.player().state();
         let position = active.player().position();
         self.transport_all(|player| player.stop())?;
-        if let Err(error) = self.load_sequences(primary, &midi) {
+        if let Err(error) = self.load_song() {
             self.sequence = None;
             return Err(error);
         }
@@ -1562,8 +1587,7 @@ impl Playback {
             Some(sequence) => Arc::clone(sequence),
             None => {
                 let sequence = self.build_sequence(song)?;
-                let (primary, midi) = self.loading_sequences();
-                self.load_sequences(primary, &midi)?;
+                self.load_song()?;
                 self.sequence = Some(Arc::clone(&sequence));
                 sequence
             }
@@ -1574,8 +1598,6 @@ impl Playback {
         {
             self.transport_all(|player| player.seek(tick))?;
         }
-        let speed = self.speed;
-        self.transport_all(|player| player.set_tempo_scale(speed))?;
         self.play_rate_limited()
     }
 
@@ -1610,8 +1632,7 @@ impl Playback {
             return Ok(());
         }
         let sequence = self.build_sequence(song)?;
-        let (primary, midi) = self.loading_sequences();
-        self.load_sequences(primary, &midi)?;
+        self.load_song()?;
         self.sequence = Some(sequence);
         Ok(())
     }
@@ -1637,11 +1658,8 @@ impl Playback {
             passed: false,
         });
         self.sequence = Some(sequence);
-        let (primary, midi) = self.loading_sequences();
-        let speed = self.speed;
         self.transport_all(|player| player.stop())?;
-        self.load_sequences(primary, &midi)?;
-        self.transport_all(|player| player.set_tempo_scale(speed))?;
+        self.load_song()?;
         self.play_rate_limited()
     }
 
@@ -1703,6 +1721,17 @@ impl Playback {
     /// MIDI-out tracks are split off: the main output gets the others, each MIDI port its
     /// own tracks.
     fn build_sequence(&mut self, song: &Song) -> Result<Arc<Sequence>, String> {
+        self.score_silent = Self::score_silent(song);
+        let sequence = self.sequence_of(song)?;
+        let (primary, midi) = self.route_sequences(&sequence);
+        self.sync_chains(&primary);
+        self.primary_sequence = Some(primary);
+        self.midi_sequences = midi;
+        Ok(sequence)
+    }
+
+    /// What `song` plays, on every output together.
+    fn sequence_of(&mut self, song: &Song) -> Result<Arc<Sequence>, String> {
         // A pinned track plays only its pinned sound.
         let pinned;
         let song = if self.pinned_sounds.is_empty() {
@@ -1716,9 +1745,7 @@ impl Playback {
             pinned = song.with_sounds_pinned(&pins);
             &pinned
         };
-        let silent = Self::score_silent(song);
-        self.score_silent = silent;
-        let tracks = silent.then(Vec::new);
+        let tracks = Self::score_silent(song).then(Vec::new);
         let sequence = Sequence::with_click(
             song,
             tracks.as_deref(),
@@ -1739,10 +1766,6 @@ impl Playback {
                 ));
             }
         }
-        let (primary, midi) = self.route_sequences(&sequence);
-        self.sync_chains(&primary);
-        self.primary_sequence = Some(primary);
-        self.midi_sequences = midi;
         Ok(sequence)
     }
 
@@ -1894,11 +1917,16 @@ impl Playback {
             .filter(|track| track.engine == gscore_play::TrackEngine::MidiOut)
             .map(|track| track.track.get())
             .collect();
-        if midi_tracks.is_empty() {
+        // A port whose tracks are all muted gets a sequence too: it must stop playing them.
+        let mut groups: Vec<(Option<String>, Vec<TrackIndex>)> = self
+            .required_midi_ports()
+            .into_iter()
+            .map(|port| (port, Vec::new()))
+            .collect();
+        if midi_tracks.is_empty() && groups.is_empty() {
             return (Arc::clone(full), Vec::new());
         }
         let primary = Arc::new(full.with_tracks(|track| !midi_tracks.contains(&track.get())));
-        let mut groups: Vec<(Option<String>, Vec<TrackIndex>)> = Vec::new();
         for &track in &midi_tracks {
             let port = self.midi_route(track).port;
             match groups.iter_mut().find(|(other, _)| *other == port) {
@@ -1942,6 +1970,10 @@ impl Playback {
     /// track uses any more. A port that cannot be opened is reported once; the other
     /// tracks still play.
     fn connect_midi_outs(&mut self) {
+        #[cfg(test)]
+        if self.test_player {
+            return;
+        }
         #[cfg(not(target_arch = "wasm32"))]
         {
             let needed = self.required_midi_ports();
@@ -2050,6 +2082,72 @@ impl Playback {
             })
             .collect();
         (Some(primary), midi)
+    }
+
+    /// Loads the song's sequences (stopped at their start), to be played at the chosen
+    /// speed: a player takes every sequence at its written one.
+    fn load_song(&mut self) -> Result<(), String> {
+        let (primary, midi) = self.loading_sequences();
+        self.load_sequences(primary, &midi)?;
+        let speed = self.speed;
+        self.transport_all(|player| player.set_tempo_scale(speed))?;
+        self.send_loop()
+    }
+
+    /// Lets the players loop the song's ticks `looped` (`None`: they play on), if they do
+    /// not already.
+    fn set_looped(&mut self, looped: Option<(u64, u64)>) -> Result<(), String> {
+        self.looped = looped;
+        if self.player_loop() == self.told_loop {
+            return Ok(());
+        }
+        self.send_loop()
+    }
+
+    /// Tells the players their loop, in their own ticks.
+    fn send_loop(&mut self) -> Result<(), String> {
+        let looped = self.player_loop();
+        self.told_loop = looped;
+        self.transport_all(|player| player.set_loop(looped))
+    }
+
+    /// The loop in the players' ticks. With a count-in before every pass, its clicks are
+    /// part of the loop; `None` until such a count-in is loaded, and for a preview.
+    fn player_loop(&self) -> Option<(u64, u64)> {
+        let (start, end) = self.looped.filter(|_| self.preview.is_none())?;
+        let counted = self.counts_in() && self.count_in_loops;
+        match &self.lead {
+            None => (!counted).then_some((start, end)),
+            Some(lead) if start < lead.start => None,
+            Some(lead) => {
+                let at = |tick: u64| tick.saturating_sub(lead.start).saturating_add(lead.bar);
+                match counted {
+                    true => (start == lead.start).then_some((0, at(end))),
+                    false => Some((at(start), at(end))),
+                }
+            }
+        }
+    }
+
+    /// Takes the loop passes the player finished since the last look: the trainer counts
+    /// them, and a count-in that is part of the loop runs again.
+    fn take_passes(&mut self) -> Result<(), String> {
+        let passes = self.player.as_ref().map_or(0, |a| a.player().loop_passes());
+        // A new player counts from 0.
+        let new = passes.saturating_sub(self.loops_seen);
+        self.loops_seen = passes;
+        if new == 0 {
+            return Ok(());
+        }
+        let counted = self.player_loop().is_some_and(|(start, _)| start == 0);
+        if let Some(lead) = self.lead.as_mut().filter(|_| counted) {
+            lead.passed = false;
+            lead.armed = false;
+        }
+        for _ in 0..new {
+            let _ = self.trainer_pass()?;
+        }
+        Ok(())
     }
 
     /// Loads the sequences for the main output and the MIDI ports (stopped at their
@@ -2268,7 +2366,8 @@ impl Playback {
         }
         // The synthesizer's channel gain is (volume / 127)²; the sequence's volumes already
         // include the master.
-        let gain = f32::from(entry.sound.volume) / 127.0;
+        let sound = sequence.sound_at(track, position).unwrap_or(entry.sound);
+        let gain = f32::from(sound.volume) / 127.0;
         peak * gain * gain
     }
 
@@ -2341,8 +2440,13 @@ impl Playback {
         } else {
             None
         };
+        let position = self.position();
         for track in tracks {
-            let Some(sound) = song.played_sound(track) else {
+            // The one in force where playback is: the song may have changed it before.
+            let in_force = rebuilt
+                .as_ref()
+                .and_then(|sequence| sequence.sound_at(track, position));
+            let Some(sound) = in_force.or_else(|| song.played_sound(track)) else {
                 continue;
             };
             if self.track_is_midi_out(track.get()) {
@@ -2600,8 +2704,11 @@ pub(crate) fn with_lane_engines(
 struct TestPlayer {
     loaded: Option<Arc<Sequence>>,
     tick: u64,
+    speed: f32,
     loading: Arc<AtomicBool>,
     state: PlayState,
+    looped: Option<(u64, u64)>,
+    passes: u64,
     loads: usize,
     plays: usize,
     error: Option<String>,
@@ -2613,8 +2720,11 @@ impl TestPlayer {
         TestPlayer {
             loaded: None,
             tick: 0,
+            speed: 1.0,
             loading,
             state: PlayState::Stopped,
+            looped: None,
+            passes: 0,
             loads: 0,
             plays: 0,
             error: None,
@@ -2627,6 +2737,9 @@ impl Player for TestPlayer {
     fn load(&mut self, sequence: Arc<Sequence>) -> Result<(), gscore_play::PlayError> {
         self.loaded = Some(sequence);
         self.tick = 0;
+        // As the real players: a loaded sequence starts at its written speed.
+        self.speed = 1.0;
+        self.looped = None;
         self.loads = self.loads.saturating_add(1);
         self.state = PlayState::Stopped;
         Ok(())
@@ -2653,8 +2766,18 @@ impl Player for TestPlayer {
         Ok(())
     }
 
-    fn set_tempo_scale(&mut self, _scale: f32) -> Result<(), gscore_play::PlayError> {
+    fn set_tempo_scale(&mut self, scale: f32) -> Result<(), gscore_play::PlayError> {
+        self.speed = scale;
         Ok(())
+    }
+
+    fn set_loop(&mut self, looped: Option<(u64, u64)>) -> Result<(), gscore_play::PlayError> {
+        self.looped = looped;
+        Ok(())
+    }
+
+    fn loop_passes(&self) -> u64 {
+        self.passes
     }
 
     fn send_event(&mut self, _event: MidiEvent) -> Result<(), gscore_play::PlayError> {
@@ -2678,11 +2801,54 @@ impl Player for TestPlayer {
 
 #[cfg(test)]
 impl Playback {
+    /// Where what is loaded does not sound like `song` now: `None` with nothing loaded, or
+    /// a preview or a count-in.
+    pub(crate) fn plays_song(&mut self, song: &Song) -> Option<Result<(), String>> {
+        if self.preview.is_some() || self.lead.is_some() {
+            return None;
+        }
+        let mut loaded = Sequence::clone(self.sequence.as_ref()?);
+        let mut wanted = Sequence::clone(&*self.sequence_of(song).ok()?);
+        // A new name is not heard, so it waits for the next time something is loaded.
+        for sequence in [&mut loaded, &mut wanted] {
+            for track in &mut sequence.tracks {
+                track.name.clear();
+            }
+            for track in &mut Arc::make_mut(&mut sequence.performance).tracks {
+                track.name.clear();
+            }
+        }
+        if loaded == wanted {
+            return Some(Ok(()));
+        }
+        let (loaded, wanted) = (format!("{loaded:#?}"), format!("{wanted:#?}"));
+        let mut lines = loaded.lines().zip(wanted.lines()).enumerate();
+        let first = lines.find(|(_, (loaded, wanted))| loaded != wanted);
+        Some(Err(format!("{first:?}")))
+    }
+
     /// Connect a device-free player before opening a test score.
     pub(crate) fn use_test_player(&mut self) {
+        self.test_player = true;
         self.player = Some(Active::Test(TestPlayer::new(Arc::new(AtomicBool::new(
             false,
         )))));
+    }
+
+    /// The test player goes on by `ticks`, as a real one does while it plays.
+    pub(crate) fn test_advance(&mut self, ticks: u64) {
+        if let Some(Active::Test(player)) = &mut self.player
+            && player.state == PlayState::Playing
+        {
+            player.tick = player.tick.saturating_add(ticks);
+            if player
+                .loaded
+                .as_ref()
+                .is_some_and(|loaded| player.tick >= loaded.end)
+            {
+                player.state = PlayState::Stopped;
+            }
+        }
     }
 
     /// What reached the output, including the requested start position.
@@ -2844,6 +3010,121 @@ mod tests {
     }
 
     #[test]
+    fn a_slowed_song_stays_slow_whatever_loads_it_again() {
+        let speed = |playback: &Playback| match &playback.player {
+            Some(Active::Test(player)) => player.speed,
+            _ => panic!("the test player"),
+        };
+        let mut playback = playback_with(TestPlayer::new(Arc::new(AtomicBool::new(false))));
+        let mut song = gscore_model::testing::song_with_notes(&[(
+            1,
+            &[gscore_model::testing::TestNote::new(3, 2)],
+        )])
+        .unwrap();
+        playback.set_speed(0.5).unwrap();
+        playback.play_pause(&song, None).unwrap();
+        assert_eq!(speed(&playback), 0.5);
+
+        // Muting a track changes the song in place; a new tuning loads it again.
+        let _ = song.set_track_mute(TrackIndex::new(0), true).unwrap();
+        playback.heard_tracks_changed(&song).unwrap();
+        assert_eq!(playback.state(), PlayState::Playing);
+        assert_eq!(speed(&playback), 0.5, "after a mute");
+        playback.mix_changed(&song).unwrap();
+        assert_eq!(playback.state(), PlayState::Playing);
+        assert_eq!(speed(&playback), 0.5, "after a rebuild");
+
+        // A loop that starts before the place that was counted in leaves the count-in.
+        playback.stop().unwrap();
+        playback.set_count_in(&song, true).unwrap();
+        playback.play_pause(&song, None).unwrap();
+        assert_eq!(speed(&playback), 0.5, "counted in");
+        playback.drop_lead().unwrap();
+        assert_eq!(speed(&playback), 0.5, "after the count-in");
+    }
+
+    /// The metronome is heard whatever plays the guitars.
+    #[test]
+    fn the_metronome_clicks_with_every_engine() {
+        let song = gscore_model::testing::song(&[&[64, 59, 55, 50, 45, 40]], 4).unwrap();
+        let mut playback = playback_with(TestPlayer::new(Arc::new(AtomicBool::new(false))));
+        playback.metronome = true;
+        for modelled in [false, true] {
+            playback.modelled_guitars = modelled;
+            let sequence = playback.build_sequence(&song).unwrap();
+            let clicks = sequence.events.iter().filter(|event| {
+                matches!(event.event, MidiEvent::NoteOn { channel, .. }
+                    if channel == Channel::PERCUSSION)
+            });
+            assert!(clicks.count() >= 4, "modelled guitars: {modelled}");
+        }
+    }
+
+    /// The players loop by themselves: they get the range in their own ticks (a count-in
+    /// before every pass is part of it), and what they did is taken over.
+    #[test]
+    fn the_players_get_the_loop_and_their_passes_count() {
+        fn player(playback: &mut Playback) -> &mut TestPlayer {
+            match &mut playback.player {
+                Some(Active::Test(player)) => player,
+                _ => panic!("the test player"),
+            }
+        }
+        let song = gscore_model::testing::song(&[&[64, 59, 55, 50, 45, 40]], 4).unwrap();
+        let first = first_beat();
+        let bar = 4 * u64::from(PPQ);
+        let range = Some((0, bar));
+        let mut playback = playback_with(TestPlayer::new(Arc::new(AtomicBool::new(false))));
+        playback.set_loop_selection(true);
+        playback.set_trainer(SpeedTrainer {
+            enabled: true,
+            every: 2,
+            ..SpeedTrainer::default()
+        });
+        playback.set_speed(0.5).unwrap();
+        playback.play_pause(&song, None).unwrap();
+        playback.poll_loop(&song, range, first).unwrap();
+        assert_eq!(player(&mut playback).looped, range);
+
+        // Two passes: the trainer's step. A rebuilt song is looped again.
+        player(&mut playback).passes = 1;
+        playback.poll_loop(&song, range, first).unwrap();
+        assert_eq!(playback.trainer_passes(), 1);
+        assert_eq!(playback.speed(), 0.5);
+        player(&mut playback).passes = 2;
+        playback.poll_loop(&song, range, first).unwrap();
+        assert!(playback.speed() > 0.5);
+        playback.mix_changed(&song).unwrap();
+        assert_eq!(player(&mut playback).looped, range);
+
+        // Counted in before every pass: the clicks are looped with the bar.
+        playback.set_count_in(&song, true).unwrap();
+        playback.set_count_in_loops(true);
+        playback.poll_loop(&song, range, first).unwrap();
+        assert_eq!(player(&mut playback).looped, None, "no count-in loaded yet");
+        player(&mut playback).tick = bar;
+        playback.poll_loop(&song, range, first).unwrap();
+        playback.poll_loop(&song, range, first).unwrap();
+        assert_eq!(player(&mut playback).looped, Some((0, 2 * bar)));
+        playback.poll_count_in(&song).unwrap();
+        player(&mut playback).tick = bar + 10;
+        playback.poll_count_in(&song).unwrap();
+        assert!(!playback.count_in_pending());
+        assert_eq!(playback.position(), 10);
+        player(&mut playback).passes = 3;
+        player(&mut playback).tick = 5;
+        playback.poll_loop(&song, range, first).unwrap();
+        assert!(playback.count_in_pending(), "the next pass is counted in");
+        assert_eq!(playback.position(), 0);
+
+        // The loop turned off: played on.
+        playback.set_count_in(&song, false).unwrap();
+        playback.set_loop_selection(false);
+        playback.poll_loop(&song, None, first).unwrap();
+        assert_eq!(player(&mut playback).looped, None);
+    }
+
+    #[test]
     fn a_muted_master_leaves_the_scores_notes_out_of_the_sequence() {
         let mut song = gscore_model::testing::song_with_notes(&[(
             1,
@@ -2944,6 +3225,31 @@ mod tests {
         playback.build_sequence(&song).unwrap();
         assert_eq!(playback.midi_sequences().len(), 0);
         assert_eq!(playback.primary_sequence().unwrap().tracks.len(), 2);
+    }
+
+    /// A muted track's hardware synthesizer must hear of it: it plays nothing then.
+    #[test]
+    fn a_port_whose_only_track_is_muted_plays_nothing() {
+        let note = [gscore_model::testing::TestNote::new(3, 2)];
+        let mut song =
+            gscore_model::testing::song_with_notes_on_tracks(2, &[(1, &note[..])]).unwrap();
+        let mut playback = Playback::default();
+        let route = MidiOutRoute {
+            port: Some("Hardware".to_owned()),
+            channel: Some(5),
+        };
+        playback.set_midi_routes(&song, vec![(0, route)]).unwrap();
+        playback
+            .set_track_engines(&song, vec![(0, gscore_play::TrackEngine::MidiOut)])
+            .unwrap();
+        for muted in [false, true, false] {
+            let _ = song.set_track_mute(TrackIndex::new(0), muted).unwrap();
+            playback.build_sequence(&song).unwrap();
+            let [(_, sequence)] = playback.midi_sequences() else {
+                panic!("the port's sequence, muted: {muted}");
+            };
+            assert_eq!(sequence.events.is_empty(), muted);
+        }
     }
 
     #[test]

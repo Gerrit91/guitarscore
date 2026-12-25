@@ -43,7 +43,7 @@ fn scratch_copy(name: &str, test: &str) -> (PathBuf, PathBuf) {
 /// Runs frames until background jobs are done.
 fn settle(harness: &mut Harness<'static, GuitarScoreApp>) {
     let started = Instant::now();
-    harness.run();
+    harness.step();
     while harness.state().is_busy() {
         assert!(started.elapsed() < Duration::from_secs(30), "timed out");
         harness.step();

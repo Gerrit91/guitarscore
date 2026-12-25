@@ -42,24 +42,20 @@ fn a_soloed_track_keeps_its_sends_in_the_buses() {
     assert!(Bus::ALL.iter().all(|bus| !mixer.buses[bus.index()].mix.1));
 }
 
-/// Review A-2: muting a track rebuilds the sequence without it, and the later tracks may
-/// get other channels; a kept strip went on looking for its old one (a drum kit then fell
+/// Review A-2: muting a track rebuilds the sequence without it, and with more tracks than
+/// channels the later ones get other channels; a kept strip went on looking for its old one (a drum kit then fell
 /// silent, or played through another track's strip).
 #[test]
 fn a_kept_strip_follows_its_track_to_a_new_channel() {
     use gscore_model::TrackIndex;
 
-    let mut song = testing::song(
-        &[testing::GUITAR_6, testing::GUITAR_6, testing::GUITAR_6],
-        1,
-    )
-    .unwrap();
+    let mut song = testing::song(&[testing::GUITAR_6; 17], 1).unwrap();
     let all = Arc::new(Sequence::new(&song, None).unwrap());
     let mut mixer = Mixer::new(48_000);
     mixer.follow(&all);
     let _ = song.set_track_mute(TrackIndex::new(0), true).unwrap();
     let muted = Arc::new(Sequence::new(&song, None).unwrap());
-    assert_eq!(muted.tracks.len(), 2);
+    assert_eq!(muted.tracks.len(), 16);
     let moved = muted
         .tracks
         .iter()

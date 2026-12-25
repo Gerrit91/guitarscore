@@ -42,7 +42,17 @@ pub struct MeasureHeader {
     pub number: u16,
     pub start: i64,
     pub time_signature: TimeSignature,
+    /// The tempo that starts here, 0 for none.
     pub tempo: i32,
+    /// GuitarScore addition: how the tempo is written, if not in whole quarters.
+    pub tempo_mark: TempoMark,
+    /// GuitarScore addition: what is written at this bar's tempo ("rit.").
+    pub tempo_name: String,
+    /// GuitarScore addition: this bar's tempo is played and not shown.
+    pub hide_tempo: bool,
+    /// GuitarScore addition: the tempo moves gradually from this bar's start to the next
+    /// change.
+    pub gradual_tempo: bool,
     pub marker: Option<Marker>,
     pub repeat_open: bool,
     pub repeat_alternative: u8,
@@ -63,8 +73,9 @@ pub struct MeasureHeader {
     /// kept as written so a save does not lose them; the next bar's tempo is the one heard.
     pub end_tempos: Vec<(f32, i16)>,
     /// GuitarScore addition: tempo automations inside this bar (position between 0 and 1),
-    /// kept with their exact position so a save writes them back even where no beat starts.
-    pub mid_tempos: Vec<(f32, i16)>,
+    /// where no beat starts: the position, the tempo, and whether it moves gradually to the
+    /// next change. One where a beat starts is on that beat's mix table.
+    pub mid_tempos: Vec<(f32, i16, bool)>,
     /// Free time (no metronome) from GPIF (GP6/GP7)
     pub free_time: bool,
     /// GuitarScore addition: Guitar Pro's opaque layout properties for the whole song's
@@ -91,6 +102,10 @@ impl Default for MeasureHeader {
             number: 1,
             start: DURATION_QUARTER_TIME,
             tempo: 0,
+            tempo_mark: TempoMark::default(),
+            tempo_name: String::new(),
+            hide_tempo: false,
+            gradual_tempo: false,
             repeat_open: false,
             repeat_alternative: 0,
             repeat_close: -1,

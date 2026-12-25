@@ -38,6 +38,7 @@ pub fn midi_output_ports() -> Result<Vec<String>, PlayError> {
 #[derive(Debug, Clone)]
 struct Status {
     position: u64,
+    passes: u64,
     state: PlayState,
     error: Option<String>,
 }
@@ -89,6 +90,7 @@ impl MidiOutPlayer {
         let (commands, receiver) = mpsc::sync_channel(QUEUE);
         let status = Arc::new(Mutex::new(Status {
             position: 0,
+            passes: 0,
             state: PlayState::Stopped,
             error: None,
         }));
@@ -174,6 +176,14 @@ impl Player for MidiOutPlayer {
 
     fn set_tempo_scale(&mut self, scale: f32) -> Result<(), PlayError> {
         self.send(Command::TempoScale(scale))
+    }
+
+    fn set_loop(&mut self, looped: Option<(u64, u64)>) -> Result<(), PlayError> {
+        self.send(Command::Loop(looped))
+    }
+
+    fn loop_passes(&self) -> u64 {
+        self.status().passes
     }
 
     fn send_event(&mut self, event: MidiEvent) -> Result<(), PlayError> {
@@ -299,6 +309,7 @@ fn run(
         }
         let mut shared = lock(status);
         shared.position = transport.position();
+        shared.passes = transport.passes();
         shared.state = transport.state();
         shared.error.clone_from(&out.error);
     }

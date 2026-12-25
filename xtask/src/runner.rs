@@ -7,7 +7,8 @@
 //! (the PipeWire and PulseAudio sockets, the display) are fresh empty ones. Everything else
 //! is the machine's own, read-write as before.
 
-use std::path::Path;
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::TaskResult;
@@ -26,22 +27,30 @@ const KEPT: [&str; 6] = [
     "LANG",
 ];
 
-/// Runs `cargo test --workspace --no-fail-fast` in `root`: in the CI-like sandbox when
-/// `sandboxed` and it can be made, plainly otherwise.
-pub(crate) fn test(root: &Path, sandboxed: bool) -> TaskResult {
-    let args = ["test", "--workspace", "--no-fail-fast"];
-    if sandboxed && std::env::var_os("CI").is_none() && cfg!(target_os = "linux") && has_bwrap() {
-        println!(
-            "==> cargo {} (as the CI runner: no sound card, SoundFont or settings)",
-            args.join(" ")
-        );
-        return sandboxed_test(root, &args);
-    }
-    if sandboxed && std::env::var_os("CI").is_none() && cfg!(target_os = "linux") {
+/// Runs the workspace's tests, several suites at a time ([`crate::suites`]): in the CI-like
+/// sandbox when `sandboxed` and it can be made, plainly otherwise.
+pub(crate) fn test(root: &Path, sandboxed: bool, jobs: Option<usize>) -> TaskResult {
+    let wanted = sandboxed && std::env::var_os("CI").is_none() && cfg!(target_os = "linux");
+    let sandboxed = wanted && has_bwrap();
+    if sandboxed {
+        println!("==> tests as the CI runner has them: no sound card, SoundFont or settings");
+    } else if wanted {
         println!("note: install bubblewrap (`bwrap`) to run the tests as the CI runner does");
     }
-    println!("==> cargo {}", args.join(" "));
-    crate::cmd::run_status(&crate::cmd::cargo(), &args, root)
+    let place = Place {
+        // The usual target folder: a second one doubled the build on disk (14 GB) and
+        // filled it.
+        folder: root.join("target").join("ci-env"),
+        sandboxed,
+    };
+    place.fresh("homes")?;
+    crate::suites::run(root, &place, jobs).map_err(|error| {
+        if sandboxed {
+            format!("{error}; `cargo xtask ci --no-sandbox` tests on this machine as it is")
+        } else {
+            error
+        }
+    })
 }
 
 fn has_bwrap() -> bool {
@@ -51,61 +60,75 @@ fn has_bwrap() -> bool {
         .is_ok_and(|output| output.status.success())
 }
 
-fn sandboxed_test(root: &Path, args: &[&str]) -> TaskResult {
-    // The usual target folder: a second one doubled the build on disk (14 GB) and filled
-    // it. Only the empty home and runtime folders are the sandbox's own.
-    let place = root.join("target").join("ci-env");
-    let home = place.join("home");
-    let runtime = place.join("run");
-    for folder in [&home, &runtime] {
-        // A fresh one every run: nothing a test wrote last time is found again.
+/// Where the tests run: the sandbox, or this machine as it is.
+#[derive(Debug)]
+pub(crate) struct Place {
+    folder: PathBuf,
+    sandboxed: bool,
+}
+
+impl Place {
+    /// The folder for what the test run keeps.
+    pub(crate) fn folder(&self) -> &Path {
+        &self.folder
+    }
+
+    /// The folder `name` in it, empty: nothing a test wrote last time is found again.
+    pub(crate) fn fresh(&self, name: &str) -> Result<PathBuf, String> {
+        let folder = self.folder.join(name);
         if folder.exists() {
-            std::fs::remove_dir_all(folder)
+            std::fs::remove_dir_all(&folder)
                 .map_err(|e| format!("cannot empty {}: {e}", folder.display()))?;
         }
-        std::fs::create_dir_all(folder)
+        std::fs::create_dir_all(&folder)
             .map_err(|e| format!("cannot create {}: {e}", folder.display()))?;
+        Ok(folder)
     }
-    let mut command = Command::new("bwrap");
-    command.args(["--dev-bind", "/", "/"]);
-    for hidden in HIDDEN.iter().filter(|path| Path::new(path).exists()) {
-        command.args(["--tmpfs", hidden]);
+
+    /// The home folder for `name`, with a runtime folder in it.
+    pub(crate) fn home(&self, name: &str) -> Result<PathBuf, String> {
+        let home = self.folder.join("homes").join(name);
+        std::fs::create_dir_all(home.join("run"))
+            .map_err(|e| format!("cannot create {}: {e}", home.display()))?;
+        Ok(home)
     }
-    command
-        .arg("--chdir")
-        .arg(root)
-        .arg(crate::cmd::cargo())
-        .args(args);
-    command.env_clear();
-    for name in KEPT {
-        if let Some(value) = std::env::var_os(name) {
-            command.env(name, value);
+
+    /// `program`, to be started in `folder`. In the sandbox it sees `home` as its home and
+    /// little of this machine's environment.
+    pub(crate) fn command(&self, program: &OsString, folder: &Path, home: &Path) -> Command {
+        if !self.sandboxed {
+            let mut command = Command::new(program);
+            command.current_dir(folder);
+            return command;
         }
-    }
-    // cargo finds its home through HOME unless told; keep the real one.
-    if std::env::var_os("CARGO_HOME").is_none()
-        && let Some(real_home) = std::env::var_os("HOME")
-    {
-        command.env("CARGO_HOME", Path::new(&real_home).join(".cargo"));
-    }
-    command.env("HOME", &home).env("XDG_RUNTIME_DIR", &runtime);
-    // `craft-testkit`'s hostile-input sweeps run every truncation and every mutation by
-    // default (about a minute over the readers' test files). The gate runs a tenth of them,
-    // as craft-testkit's own gate does; `CRAFT_HOSTILE_DIVISOR=1 cargo test -p gscore-io
-    // --test test_testdata` sweeps everything.
-    let divisor = std::env::var_os("CRAFT_HOSTILE_DIVISOR").unwrap_or_else(|| "10".into());
-    command.env("CRAFT_HOSTILE_DIVISOR", divisor);
-    let status = command
-        .current_dir(root)
-        .status()
-        .map_err(|e| format!("cannot run the tests in bwrap: {e}"))?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err(format!(
-            "the tests failed as the CI runner runs them ({status}); \
-             `cargo xtask ci --no-sandbox` runs them on this machine as it is"
-        ))
+        let mut command = Command::new("bwrap");
+        command.args(["--dev-bind", "/", "/"]);
+        for hidden in HIDDEN.iter().filter(|path| Path::new(path).exists()) {
+            command.args(["--tmpfs", hidden]);
+        }
+        command.arg("--chdir").arg(folder).arg(program);
+        command.env_clear();
+        for name in KEPT {
+            if let Some(value) = std::env::var_os(name) {
+                command.env(name, value);
+            }
+        }
+        // cargo finds its home through HOME unless told; keep the real one.
+        if std::env::var_os("CARGO_HOME").is_none()
+            && let Some(real_home) = std::env::var_os("HOME")
+        {
+            command.env("CARGO_HOME", Path::new(&real_home).join(".cargo"));
+        }
+        command
+            .env("HOME", home)
+            .env("XDG_RUNTIME_DIR", home.join("run"));
+        // `craft-testkit`'s hostile-input sweeps run every truncation and every mutation by
+        // default (about a minute over the readers' test files). The gate runs a tenth of
+        // them, as craft-testkit's own gate does; `CRAFT_HOSTILE_DIVISOR=1 cargo test -p
+        // gscore-io --test test_testdata` sweeps everything.
+        let divisor = std::env::var_os("CRAFT_HOSTILE_DIVISOR").unwrap_or_else(|| "10".into());
+        command.env("CRAFT_HOSTILE_DIVISOR", divisor);
+        command
     }
 }
 

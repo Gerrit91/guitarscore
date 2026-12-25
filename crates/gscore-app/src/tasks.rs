@@ -22,6 +22,7 @@ pub(crate) use audio_progress::AudioProgress;
 use gscore_model::Song;
 use gscore_play::{Sequence, to_smf};
 use gscore_session::{FileFormat, FoundSession, Journal, Recovered, RecoveryOptions};
+use gscore_sound_state::state::with_state_applied;
 
 /// A finished background job.
 #[derive(Debug)]
@@ -74,13 +75,16 @@ pub(crate) enum Event {
         path: PathBuf,
         /// The recording, or why it cannot be played.
         result: Result<Arc<gscore_audio::Recording>, String>,
+        /// The job's cancel switch: a cancelled job's answer is no longer wanted, also when
+        /// the same file is being read again.
+        cancel: Arc<AtomicBool>,
     },
     /// The score was matched with a recording: the sync points (measure, pass, time), or
     /// why there are none.
     AutoSynced {
-        /// The recording's file.
-        path: PathBuf,
         result: Result<Vec<(usize, usize, i64, bool)>, String>,
+        /// The job's cancel switch, as for [`Event::DecodedRecording`].
+        cancel: Arc<AtomicBool>,
     },
     /// The export dialog closed; `None` if it was cancelled.
     PickedExport {
@@ -100,6 +104,9 @@ pub(crate) enum Event {
     /// An audio export (a song or its stems) is written; says what.
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     AudioExported(String),
+    /// The same, but some plugins did not play in it: what to tell the user.
+    #[cfg(not(target_arch = "wasm32"))]
+    AudioExportedWithout(String),
     /// The user stopped an audio export; says what is left of it.
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     ExportCancelled(String),
@@ -209,6 +216,17 @@ impl Event {
                 | Event::PickedTone(_)
         )
     }
+
+    /// Whether handling this shows another song than the one shown now.
+    fn shows_a_song(&self) -> bool {
+        matches!(
+            self,
+            Event::Opened { .. }
+                | Event::Diffed { .. }
+                | Event::Merged { .. }
+                | Event::Recovered { .. }
+        )
+    }
 }
 
 /// A file the user picked. A browser hands the bytes over with the name (there is no
@@ -271,6 +289,8 @@ impl Diffed {
         new_path: PathBuf,
         labels: (String, String),
     ) -> Box<Self> {
+        let old_song = with_state_applied(old_song);
+        let new_song = with_state_applied(new_song);
         let song_diff = gscore_model::diff(&old_song, &new_song);
         let sound_diff =
             gscore_sound_state::sound_diff(&old_song, &new_song, &song_diff.track_pairings());
@@ -329,6 +349,12 @@ pub(crate) struct MergeSides {
     pub(crate) labels: (String, String),
 }
 
+/// Reads the file at `path`, to compare or merge.
+#[cfg(not(target_arch = "wasm32"))]
+fn read_file(path: &std::path::Path) -> Result<gscore_io::Imported, String> {
+    gscore_session::open(path).map_err(|error| format!("cannot read {}: {error}", path.display()))
+}
+
 /// Merges `mine` and `theirs` against `base` (without one, every difference is a
 /// conflict) into what a merge tab shows.
 #[cfg(not(target_arch = "wasm32"))]
@@ -339,6 +365,9 @@ pub(crate) fn merged_load(
     (output, output_chosen): (PathBuf, bool),
     labels: (String, String),
 ) -> Box<MergedLoad> {
+    let base = base.map(with_state_applied);
+    let mine = with_state_applied(mine);
+    let theirs = with_state_applied(theirs);
     let two_way = base.is_none();
     let merged = match &base {
         Some(base) => gscore_sound_state::merge_all(base, &mine, &theirs, Default::default()),
@@ -384,6 +413,10 @@ pub(crate) struct RecoveredDocument {
     pub(crate) recovered: Recovered,
     /// The new journal (already holding the replayed edits), or why there is none.
     pub(crate) journal: Result<Journal, String>,
+    /// Its file as it is on disk now.
+    pub(crate) disk: Option<DiskStamp>,
+    /// Another program wrote the file since the crashed document read or saved it.
+    pub(crate) file_changed: bool,
 }
 
 /// Why a save did not happen.
@@ -525,6 +558,12 @@ pub struct Tasks {
     /// A file or folder dialog is open on its own thread: another one is not shown over
     /// it, and the app's own interface waits.
     dialog_open: bool,
+    /// Whether every file dialog is answered with Cancel instead of being shown.
+    #[cfg(test)]
+    pub(crate) cancel_dialogs: bool,
+    /// Results that show another song, kept until the open dialog is answered: its answer
+    /// is meant for the song shown when it was asked for.
+    held: Vec<Event>,
     /// The file dialogs waiting, open or answered (see [`Tasks::show_dialogs`]).
     #[cfg(not(target_arch = "wasm32"))]
     dialogs: DialogQueue,
@@ -543,10 +582,13 @@ impl Default for Tasks {
             next_audio_export: 0,
             open_path: None,
             open_cancelled: false,
+            held: Vec::new(),
             #[cfg(target_arch = "wasm32")]
             picked_bytes: HashMap::new(),
             last_dir: Arc::new(Mutex::new(None)),
             dialog_open: false,
+            #[cfg(test)]
+            cancel_dialogs: false,
             #[cfg(not(target_arch = "wasm32"))]
             dialogs: DialogQueue::default(),
         }
@@ -604,7 +646,7 @@ impl Tasks {
 
     /// Whether a job is still running.
     pub(crate) fn busy(&self) -> bool {
-        self.running > 0
+        self.running > 0 || !self.held.is_empty()
     }
 
     /// Whether a file or folder dialog is open (the app's interface waits for it then).
@@ -648,6 +690,13 @@ impl Tasks {
         mut dialog: craft_dialogs::FileDialog,
         then: impl FnOnce(Result<Vec<PathBuf>, String>) -> Event + 'static,
     ) -> Result<(), String> {
+        // No test opens a window on the screen it runs on: a dialog is cancelled at once.
+        #[cfg(test)]
+        if self.cancel_dialogs {
+            let event = then(Ok(Vec::new()));
+            let _ = self.sender.send(event);
+            return Ok(());
+        }
         if !self.begin_dialog() {
             return Ok(());
         }
@@ -797,10 +846,8 @@ impl Tasks {
     ) -> Result<(), String> {
         self.spawn("diff", ctx, move || {
             let result = catch_unwind(AssertUnwindSafe(|| -> Result<Box<Diffed>, String> {
-                let old_opened = gscore_session::open(&old)
-                    .map_err(|error| format!("cannot read {}: {error}", old.display()))?;
-                let new_opened = gscore_session::open(&new)
-                    .map_err(|error| format!("cannot read {}: {error}", new.display()))?;
+                let old_opened = read_file(&old)?;
+                let new_opened = read_file(&new)?;
                 let labels = labels.unwrap_or_else(|| (file_label(&old), file_label(&new)));
                 Ok(Diffed::of(
                     old_opened.song,
@@ -830,8 +877,7 @@ impl Tasks {
         let (new_song, new_path, new_format) = new;
         self.spawn("diff", ctx, move || {
             let result = catch_unwind(AssertUnwindSafe(|| -> Result<Box<Diffed>, String> {
-                let old_opened = gscore_session::open(&old)
-                    .map_err(|error| format!("cannot read {}: {error}", old.display()))?;
+                let old_opened = read_file(&old)?;
                 Ok(Diffed::of(
                     old_opened.song,
                     new_song,
@@ -860,20 +906,11 @@ impl Tasks {
     ) -> Result<(), String> {
         self.spawn("merge", ctx, move || {
             let result = catch_unwind(AssertUnwindSafe(|| -> Result<Box<MergedLoad>, String> {
-                let base_song = gscore_session::open(&base)
-                    .map_err(|error| format!("cannot read {}: {error}", base.display()))?
-                    .song;
-                let mine_song = gscore_session::open(&mine)
-                    .map_err(|error| format!("cannot read {}: {error}", mine.display()))?
-                    .song;
-                let theirs_song = gscore_session::open(&theirs)
-                    .map_err(|error| format!("cannot read {}: {error}", theirs.display()))?
-                    .song;
                 let labels = (file_label(&mine), file_label(&theirs));
                 Ok(merged_load(
-                    Some(base_song),
-                    mine_song,
-                    theirs_song,
+                    Some(read_file(&base)?.song),
+                    read_file(&mine)?.song,
+                    read_file(&theirs)?.song,
                     (output, true),
                     labels,
                 ))
@@ -897,14 +934,8 @@ impl Tasks {
     ) -> Result<(), String> {
         self.spawn("merge", ctx, move || {
             let result = catch_unwind(AssertUnwindSafe(|| -> Result<Box<MergedLoad>, String> {
-                let base = match original {
-                    Some(path) => Some(
-                        gscore_session::open(&path)
-                            .map_err(|error| format!("cannot read {}: {error}", path.display()))?
-                            .song,
-                    ),
-                    None => None,
-                };
+                let base = original.as_deref().map(read_file).transpose()?;
+                let base = base.map(|imported| imported.song);
                 let MergeSides {
                     mine,
                     theirs,
@@ -1155,37 +1186,47 @@ impl Tasks {
         ctx: &egui::Context,
     ) -> Result<(), String> {
         self.spawn("recovery", ctx, move || {
-            let result = gscore_session::recover(&session).map(|mut recovered| {
-                // The replayed edits start the new journal, so a second crash loses
-                // nothing either; only then does the old folder go.
-                let journal = Journal::start_with_options(
-                    &recovery,
-                    recovered.source.as_deref(),
-                    &recovered.base,
-                    options,
-                )
-                .map(|mut journal| {
-                    let applied = recovered.editor.take_applied();
-                    journal.record(&applied, recovered.editor.song());
-                    (journal, applied.len())
-                })
-                .and_then(|(journal, count)| {
-                    // Wait (on this background thread) until the new journal has every
-                    // edit on disk before the old copy goes.
-                    let started = crate::Instant::now();
-                    while journal.written() < count && journal.error().is_none() {
-                        if started.elapsed() > std::time::Duration::from_secs(10) {
-                            return Err("the new recovery journal is not written".to_owned());
-                        }
-                        std::thread::sleep(std::time::Duration::from_millis(5));
+            let result = gscore_session::recover_with(&session, crate::app::with_song_state).map(
+                |mut recovered| {
+                    // Before the comparison: a change meanwhile counts as a change too.
+                    #[cfg(not(target_arch = "wasm32"))]
+                    let disk = recovered.source.as_deref().and_then(DiskStamp::at);
+                    #[cfg(target_arch = "wasm32")]
+                    let disk = None;
+                    let file_changed = recovered.file_changed();
+                    // The replayed edits start the new journal, so a second crash loses
+                    // nothing either; only then does the old folder go.
+                    let journal = Journal::start_recovered(&recovery, &recovered, options)
+                        .map(|mut journal| {
+                            let applied = recovered.editor.take_applied();
+                            journal.record(&applied, recovered.editor.song());
+                            (journal, applied.len())
+                        })
+                        .and_then(|(journal, count)| {
+                            // Wait (on this background thread) until the new journal has every
+                            // edit on disk before the old copy goes.
+                            let started = crate::Instant::now();
+                            while journal.written() < count && journal.error().is_none() {
+                                if started.elapsed() > std::time::Duration::from_secs(10) {
+                                    return Err(
+                                        "the new recovery journal is not written".to_owned()
+                                    );
+                                }
+                                std::thread::sleep(std::time::Duration::from_millis(5));
+                            }
+                            journal.error().map_or(Ok(journal), Err)
+                        });
+                    if journal.is_ok() {
+                        let _ = gscore_session::discard(&session);
                     }
-                    journal.error().map_or(Ok(journal), Err)
-                });
-                if journal.is_ok() {
-                    let _ = gscore_session::discard(&session);
-                }
-                Box::new(RecoveredDocument { recovered, journal })
-            });
+                    Box::new(RecoveredDocument {
+                        recovered,
+                        journal,
+                        disk,
+                        file_changed,
+                    })
+                },
+            );
             Event::Recovered {
                 session: Box::new(session),
                 result,
@@ -1337,7 +1378,7 @@ impl Tasks {
                     Err(_) if progress.cancelled() => Event::ExportCancelled(
                         "The audio export was cancelled; no file was written.".to_owned(),
                     ),
-                    Ok(message) => Event::AudioExported(message),
+                    Ok(message) => audio_exported(message, audio.plugins.silent()),
                     Err(error) => Event::Exported(Err(error)),
                 }
             })
@@ -1359,7 +1400,8 @@ impl Tasks {
     }
 
     /// The events of jobs that finished since the last call. A cancelled open's result is
-    /// dropped here.
+    /// dropped here. While a file dialog is open, a result that shows another song waits;
+    /// the dialog's answer then comes before it.
     pub(crate) fn poll(&mut self) -> Vec<Event> {
         #[cfg(not(target_arch = "wasm32"))]
         let mut events = self.dialog_answers();
@@ -1372,6 +1414,18 @@ impl Tasks {
                 self.dialog_open = false;
             }
             events.push(event);
+        }
+        let (mut events, others): (Vec<_>, Vec<_>) =
+            events.into_iter().partition(Event::answers_dialog);
+        self.held.extend(others);
+        if self.dialog_open {
+            let (held, ready): (Vec<_>, Vec<_>) = std::mem::take(&mut self.held)
+                .into_iter()
+                .partition(Event::shows_a_song);
+            self.held = held;
+            events.extend(ready);
+        } else {
+            events.append(&mut self.held);
         }
         self.audio_exports
             .retain(|job| Arc::strong_count(&job.progress) > 1);
@@ -1404,7 +1458,7 @@ impl Tasks {
         &mut self,
         name: &str,
         ctx: &egui::Context,
-        failure: fn(String) -> Event,
+        failure: impl FnOnce(String) -> Event + Send + 'static,
         job: impl FnOnce() -> Event + Send + 'static,
     ) -> Result<(), String> {
         let sender = self.sender.clone();
@@ -1434,8 +1488,19 @@ impl Tasks {
         ctx: &egui::Context,
         job: impl FnOnce() -> Event + 'static,
     ) -> Result<(), String> {
+        self.spawn_with_failure(name, ctx, Event::Failed, job)
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn spawn_with_failure(
+        &mut self,
+        name: &str,
+        ctx: &egui::Context,
+        failure: impl FnOnce(String) -> Event + 'static,
+        job: impl FnOnce() -> Event + 'static,
+    ) -> Result<(), String> {
         let failed = format!("the {name} failed unexpectedly; a crash report was written");
-        let event = catch_unwind(AssertUnwindSafe(job)).unwrap_or(Event::Failed(failed));
+        let event = catch_unwind(AssertUnwindSafe(job)).unwrap_or_else(|_| failure(failed));
         self.deliver(event, ctx);
         Ok(())
     }
@@ -1679,11 +1744,15 @@ fn export_midi(song: &Song, path: &std::path::Path) -> Result<String, String> {
             .map_err(|e| e.to_string())?;
     }
     let sequence = Sequence::new(&song, None).map_err(|e| e.to_string())?;
-    let bytes = to_smf(&sequence, song.title()).map_err(|e| e.to_string())?;
+    let file = to_smf(&sequence, &song).map_err(|e| e.to_string())?;
     let name = file_name(path, "export.mid");
-    write_export(path, &bytes)?;
+    write_export(path, &file.bytes)?;
+    let lost = match file.lost_bends {
+        0 => String::new(),
+        bends => format!("; bends or slides left out: {bends}, no MIDI channel was free"),
+    };
     Ok(format!(
-        "Exported {name} ({} track{}, {} measure{})",
+        "Exported {name} ({} track{}, {} measure{}){lost}",
         sequence.tracks.len(),
         if sequence.tracks.len() == 1 { "" } else { "s" },
         sequence.measures.len(),
@@ -1719,6 +1788,21 @@ pub(crate) struct AudioExport {
     pub(crate) parts: Vec<gscore_audio::PartChoice>,
     /// The mixer's buses (reverb and compressor), rendered as they are set.
     pub(crate) buses: gscore_audio::BusChoices,
+    /// The plugins all these play, to tell which did not.
+    pub(crate) plugins: crate::plugins::ExportPlugins,
+}
+
+/// An export that is written: `message`, and the plugins that were `silent` in it, if any
+/// (in a file made for others nobody would notice before it is too late).
+#[cfg(not(target_arch = "wasm32"))]
+fn audio_exported(message: String, silent: Vec<String>) -> Event {
+    if silent.is_empty() {
+        return Event::AudioExported(message);
+    }
+    Event::AudioExportedWithout(format!(
+        "{message}, but not every plugin played in it ({}). Export it again once they do.",
+        silent.join("; ")
+    ))
 }
 
 /// The work of [`Tasks::export_stems`]. Cancelled, the stems already finished stay (each is
@@ -1732,11 +1816,16 @@ fn export_stems(
     progress: &AudioProgress,
 ) -> Event {
     let written = std::sync::atomic::AtomicUsize::new(0);
-    let result = write_stems(song, base, folder, audio, progress, &written);
+    let silent = Mutex::new(Vec::new());
+    let result = write_stems(song, base, folder, audio, progress, &written, &silent);
     let written = written.into_inner();
     match result {
         Ok(()) => {
-            Event::AudioExported(format!("Wrote {written} stem(s) into {}", folder.display()))
+            let message = format!("Wrote {written} stem(s) into {}", folder.display());
+            audio_exported(
+                message,
+                silent.into_inner().unwrap_or_else(PoisonError::into_inner),
+            )
         }
         Err(_) if progress.cancelled() => Event::ExportCancelled(match written {
             0 => "The stem export was cancelled; no file was written.".to_owned(),
@@ -1779,6 +1868,7 @@ fn write_stems(
     audio: &AudioExport,
     progress: &AudioProgress,
     written: &std::sync::atomic::AtomicUsize,
+    silent: &Mutex<Vec<String>>,
 ) -> Result<(), String> {
     let soundfont = audio
         .soundfont
@@ -1830,6 +1920,15 @@ fn write_stems(
         uses_plugins(chains, &audio.parts, own)
             .then(|| plugins.lock().unwrap_or_else(PoisonError::into_inner))
     };
+    // The next render starts the plugins again: what went wrong is noted after each.
+    let note_silent = || {
+        let mut silent = silent.lock().unwrap_or_else(PoisonError::into_inner);
+        for plugin in audio.plugins.silent() {
+            if !silent.contains(&plugin) {
+                silent.push(plugin);
+            }
+        }
+    };
     let path = |name: &str| folder.join(format!("{base} - {name}.wav"));
     // The buses first: they hear every track, the longest of the renders. One pass over the
     // tracks does for all of them.
@@ -1863,6 +1962,7 @@ fn write_stems(
                     },
                 )
             })?;
+            note_silent();
             for file in 0..buses.len() {
                 progress.finish(file);
             }
@@ -1904,6 +2004,7 @@ fn write_stems(
             )
             .map(|_info| ())
         })?;
+        note_silent();
         progress.finish(file);
         written.fetch_add(1, Ordering::Relaxed);
         Ok(())
@@ -2298,6 +2399,62 @@ mod tests {
             .filter(|entry| entry.path().extension().is_some_and(|e| e == "part"))
             .count();
         assert_eq!(temp_files, 0, "no temporary file was left behind");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// The bass played by a plugin that is no longer there: every kind of export writes its
+    /// file and says so.
+    #[test]
+    fn an_export_names_the_plugins_that_did_not_play() {
+        use gscore_model::testing::{TestNote, song_with_notes};
+        let dir = std::env::temp_dir().join(format!("gscore-silent-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let soundfont = dir.join("sine.sf2");
+        std::fs::write(&soundfont, gscore_audio::testing::sine_soundfont("Sine")).unwrap();
+        let song = song_with_notes(&[(4, &[TestNote::new(1, 5)]), (4, &[])]).unwrap();
+        let mut plugins = crate::plugins::Plugins::default();
+        plugins.set_enabled(true);
+        let block = crate::chain_settings::PluginBlock {
+            library: dir.join("gone.clap"),
+            id: "org.example.bass".to_owned(),
+            name: "Big Bass".to_owned(),
+            vendor: String::new(),
+            state: String::new(),
+            values: Vec::new(),
+        };
+        let source = plugins.instrument_source(&block, None).unwrap();
+        let mut audio = AudioExport {
+            soundfont: Some(soundfont),
+            plugins: plugins.take_exported(),
+            ..AudioExport::default()
+        };
+        audio.buses.instruments = vec![gscore_audio::InstrumentChoice { track: 0, source }];
+        let progress = AudioProgress::default();
+        let stems = dir.join("stems");
+        let named = |event: &Event| matches!(event, Event::AudioExportedWithout(text) if text.contains("Big Bass"));
+        let event = export_stems(&song, "song", &stems, &audio, &progress);
+        assert!(named(&event), "{event:?}");
+        assert_eq!(std::fs::read_dir(&stems).unwrap().count(), 1);
+        let path = dir.join("song.wav");
+        let mut tasks = Tasks::default();
+        let format = gscore_audio::AudioFileFormat::Wav;
+        let ctx = egui::Context::default();
+        tasks
+            .export_audio(song, path.clone(), format, audio, &ctx)
+            .unwrap();
+        let started = crate::Instant::now();
+        let events = loop {
+            let events = tasks.poll();
+            if !events.is_empty() || started.elapsed().as_secs() > 60 {
+                break events;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        };
+        assert!(
+            matches!(events.as_slice(), [event] if named(event)),
+            "{events:?}"
+        );
+        assert!(path.is_file());
         std::fs::remove_dir_all(dir).unwrap();
     }
 

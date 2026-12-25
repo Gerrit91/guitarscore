@@ -1,33 +1,31 @@
-//! A Standard MIDI File read as a song (M26, `craft-midi`): its tracks, tempo and time
-//! signatures, and every note placed on a six-string guitar (or on the drum kit) and
-//! quantized to a 16th-note grid, as Guitar Pro's MIDI import does.
+//! A Standard MIDI File read as a song (M26, `craft-midi`): its title, tracks, tempos, time
+//! and key signatures and markers, and every note placed on a guitar or a bass (or on the
+//! drum kit) and put on the note grid.
 //!
-//! What a MIDI file cannot say is chosen here: a melodic track plays a guitar in standard
-//! tuning, its notes on the string with the lowest fret, an octave shifted into the guitar's
-//! range when there is none; a note longer than its beat is tied on; channel 10 (General
-//! MIDI's drums) becomes a percussion track. Time signature changes apply at the next bar
-//! line when a file puts them mid-bar.
+//! What a MIDI file cannot say is chosen here. A melodic track plays a guitar in standard
+//! tuning, tuned down as far as its lowest note needs, each note on the string with the
+//! lowest fret; one still out of reach is moved by an octave. Each quarter note of a track
+//! has the grid its notes fit: sixteenths, triplets, or finer where they lie exactly on it.
+//! A note longer than its beat is tied on; channel 10 (General MIDI's drums) becomes a
+//! percussion track. Time signature changes apply at the next bar line when a file puts
+//! them mid-bar.
 
 use craft_midi::{CtrlKind, Note as MidiNote, Smf, read_smf};
+use fraction::ToPrimitive;
 
 use crate::io::error::GpResult;
+use crate::io::gpif_import::tempo::{MidTempo, place_mid_bar_tempos};
 use crate::io::primitive::{low_i8, low_u8};
+use crate::io::smf_pitch::{Kind, Movement, Wheel, follows};
+use crate::io::song::change_programs;
 use crate::model::*;
 
-/// An instrument's strings: (legacy string, MIDI pitch of the open string), highest first.
-struct Tuning {
-    strings: &'static [(i8, i8)],
-}
-
-/// Standard guitar tuning (string 1 = high E).
-const GUITAR: Tuning = Tuning {
-    strings: &[(1, 64), (2, 59), (3, 55), (4, 50), (5, 45), (6, 40)],
-};
+/// Standard guitar tuning: (legacy string, MIDI pitch of the open string), highest first
+/// (string 1 = high E).
+const GUITAR: &[(i8, i8)] = &[(1, 64), (2, 59), (3, 55), (4, 50), (5, 45), (6, 40)];
 /// A five-string bass in standard tuning (string 1 = high G), which reaches the low notes
 /// a bass part has without moving them.
-const BASS: Tuning = Tuning {
-    strings: &[(1, 43), (2, 38), (3, 33), (4, 28), (5, 23)],
-};
+const BASS: &[(i8, i8)] = &[(1, 43), (2, 38), (3, 33), (4, 28), (5, 23)];
 /// The longest fret a stringed instrument's note is placed on; a pitch beyond the strings'
 /// reach is octave-shifted.
 const MAX_FRET: i16 = 24;
@@ -45,10 +43,26 @@ enum Placement {
     /// The drum kit: its "frets" are the MIDI drum notes.
     Drums,
 }
-/// The note grid a start or end snaps to: a 16th note.
+/// The note grid a start or end snaps to unless its notes ask for another: a 16th note.
 const GRID: i64 = DURATION_QUARTER_TIME / 4;
+/// A grid of triplets (sixteenths, and with them eighths).
+const TRIPLETS: i64 = DURATION_QUARTER_TIME / 6;
+/// Grids only for notes that lie exactly on them, as a program writes them and a player does
+/// not: 32nds, quintuplets, 32nd triplets and 64ths.
+const FINE_GRIDS: [i64; 5] = [
+    DURATION_QUARTER_TIME / 8,
+    DURATION_QUARTER_TIME / 5,
+    DURATION_QUARTER_TIME / 12,
+    DURATION_QUARTER_TIME / 16,
+    DURATION_QUARTER_TIME / 24,
+];
+/// How far from a grid a note may be, in ticks, and still lie on it exactly (rounding from
+/// another resolution).
+const EXACT: i64 = 4;
 /// The most measures one file may become (far above any song; bounds a hostile length).
 const MAX_MEASURES: usize = 10_000;
+/// The program of a channel that names none: a steel guitar.
+const DEFAULT_PROGRAM: i32 = 25;
 /// The tempo when the file has none.
 const DEFAULT_TEMPO: i16 = 120;
 
@@ -64,15 +78,25 @@ struct Placed {
     /// The fret, or a drum's articulation.
     value: i16,
     velocity: i16,
+    /// How it moves in pitch, by its place in [`Places::movements`].
+    movement: Option<usize>,
 }
 
-/// A note still sounding when the next beat starts: it gets a tie there.
-#[derive(Debug, Clone, Copy)]
-struct Open {
-    string: i8,
-    value: i16,
-    velocity: i16,
-    end: i64,
+/// A part's notes on the instrument.
+#[derive(Debug, Default)]
+struct Places {
+    /// In order of their start.
+    notes: Vec<Placed>,
+    movements: Vec<Movement>,
+}
+
+/// What did not fit the instruments.
+#[derive(Debug, Default)]
+struct Misfits {
+    /// Notes moved by an octave.
+    moved: usize,
+    /// Notes no string was left for.
+    dropped: usize,
 }
 
 /// The bar layout: one header per measure and each measure's length in ticks.
@@ -88,6 +112,7 @@ impl Song {
     pub fn read_midi(&mut self, bytes: &[u8]) -> GpResult<()> {
         let smf = read_smf(bytes).map_err(|error| format!("MIDI: {error}"))?;
         *self = from_smf(&smf)?;
+        self.name = title(bytes).unwrap_or_default();
         Ok(())
     }
 }
@@ -102,75 +127,59 @@ fn from_smf(smf: &Smf) -> GpResult<Song> {
         .unwrap_or(0);
     let layout = layout(smf, end);
     let mut song = Song {
-        tempo: smf
-            .tempos
-            .first()
-            .map_or(DEFAULT_TEMPO, |(_, bpm)| clamp_tempo(*bpm)),
         measure_headers: layout.headers.clone(),
         ..Default::default()
     };
-    // Notes the instrument could not reach were moved by an octave, or left out.
-    let mut moved = 0usize;
-    let mut dropped = 0usize;
-    for (index, source) in smf.tracks.iter().enumerate() {
-        // One track per channel with notes: a format-0 file keeps every instrument on one
-        // channel strip otherwise, and each channel names its own program.
-        let mut by_channel: [Vec<&MidiNote>; 16] = Default::default();
-        for note in &source.sequence.notes {
-            if let Some(notes) = by_channel.get_mut(usize::from(note.channel)) {
-                notes.push(note);
-            }
-        }
-        let melodic_channels = by_channel
-            .iter()
-            .enumerate()
-            .filter(|(channel, notes)| *channel != usize::from(DRUM_CHANNEL) && !notes.is_empty())
-            .count();
-        let base = source.name.trim();
-        for (channel, notes) in by_channel.iter().enumerate() {
-            if notes.is_empty() {
-                continue;
-            }
-            let Ok(channel) = u8::try_from(channel) else {
-                continue;
-            };
-            let percussion = channel == DRUM_CHANNEL;
-            let program = if percussion {
-                0
-            } else {
-                program_at(smf, index, channel)
-            };
-            let tuning = tuning_for(program);
-            let placement = if percussion {
+    let mut misfits = Misfits::default();
+    for source in &smf.tracks {
+        let parts = parts(source, smf.format == 0);
+        let wheel = Wheel::of(&source.sequence.ctrls);
+        let melodic = parts.iter().filter(|part| !part.percussion).count();
+        for part in &parts {
+            let program = if part.percussion { 0 } else { part.program };
+            let placement = if part.percussion {
                 Placement::Drums
             } else if is_stringed(program) {
                 Placement::Strings
             } else {
                 Placement::Pitched
             };
-            let placed = place_notes(notes, placement, &tuning, &mut moved, &mut dropped);
-            if placed.is_empty() {
+            let tuning = tuning_for(program, placement, &part.notes);
+            let grid = Grid::of(&part.notes, &layout);
+            let instrument = Instrument {
+                placement,
+                tuning: &tuning,
+                grid: &grid,
+            };
+            let wheel = (placement != Placement::Drums).then_some(&wheel);
+            let places = place_notes(&part.notes, &instrument, wheel, &mut misfits);
+            if places.notes.is_empty() {
                 continue;
             }
-            let name = track_name(base, program, percussion, melodic_channels);
+            let name = track_name(source.name.trim(), program, part.percussion, melodic);
             let number = song.tracks.len();
-            let measures = measures(&layout, &placed, number);
-            song.tracks
-                .push(track(number, name, placement, program, &tuning, measures));
-            let mix = channel_mix(source, channel);
+            let measures = measures(&layout, &grid, &places, number);
+            let mut track = track(number, name, placement, program, &tuning, measures);
+            if !part.percussion {
+                let changes = program_changes(part, &grid);
+                change_programs(&mut track, u16::try_from(program).ok(), changes);
+            }
+            song.tracks.push(track);
             song.channels.push(MidiChannel {
-                channel: low_u8(i32::from(channel)),
-                effect_channel: low_u8(i32::from(channel).saturating_add(1)),
+                channel: low_u8(i32::from(part.channel)),
+                effect_channel: low_u8(i32::from(part.channel).saturating_add(1)),
                 instrument: program,
-                ..mix
+                ..channel_mix(source, part.channel)
             });
         }
     }
     if song.tracks.is_empty() {
         return Err("the MIDI file has no notes to place".to_owned().into());
     }
+    place_tempos(&mut song, smf, &layout);
     // What the model could not hold, said in the song's notices (Guitar Pro writes
     // "imported from ..." lines there too): nothing is changed silently.
+    let Misfits { moved, dropped } = misfits;
     if moved > 0 {
         song.notice.push(format!(
             "Imported from MIDI: {moved} note(s) outside the range of a 24-fret guitar or bass were moved by an octave."
@@ -182,6 +191,210 @@ fn from_smf(smf: &Smf) -> GpResult<Song> {
         ));
     }
     Ok(song)
+}
+
+/// The song's title: the name of the first track when that one only conducts (a file with
+/// several tracks keeps its tempos there and names the song). `craft-midi` leaves such a
+/// track out, so it is read here.
+fn title(bytes: &[u8]) -> Option<String> {
+    let at = bytes.windows(4).position(|chunk| chunk == b"MTrk")?;
+    let mut rest = bytes.get(at.checked_add(8)?..)?;
+    let mut name = None;
+    loop {
+        let (_, event) = number(rest)?;
+        // Only a conducting track has nothing but meta events.
+        let [0xFF, kind, event @ ..] = event else {
+            return None;
+        };
+        let (length, event) = number(event)?;
+        let (text, after) = event.split_at_checked(length)?;
+        match kind {
+            0x2F => return name,
+            0x03 if name.is_none() => {
+                name = Some(String::from_utf8_lossy(text).trim().to_owned());
+            }
+            _ => {}
+        }
+        rest = after;
+    }
+}
+
+/// The variable-length number `bytes` start with, and what follows it.
+fn number(bytes: &[u8]) -> Option<(usize, &[u8])> {
+    let last = bytes.iter().take(4).position(|byte| *byte < 0x80)?;
+    let (number, rest) = bytes.split_at_checked(last.checked_add(1)?)?;
+    let value = number.iter().fold(0_usize, |value, byte| {
+        (value << 7) | usize::from(byte & 0x7F)
+    });
+    Some((value, rest))
+}
+
+/// What becomes one track of the song: the notes of a MIDI track on one channel, or on
+/// several that play one instrument.
+struct Part<'a> {
+    /// The channel that is set up first.
+    channel: u8,
+    percussion: bool,
+    /// The program of its first note.
+    program: i32,
+    /// Every program a channel of it is set to, in order: when, on which channel. Channels
+    /// that share one are joined.
+    programs: Vec<(i64, u8, i32)>,
+    notes: Vec<&'a MidiNote>,
+}
+
+/// The parts of a MIDI track. Channels that play the same program are one instrument: a
+/// string or a bent note often has a channel of its own (GuitarScore's export and Guitar
+/// Pro's do so). When the file has all its instruments in one track (`together`), each
+/// channel is an instrument.
+fn parts(source: &craft_midi::SmfTrack, together: bool) -> Vec<Part<'_>> {
+    let ctrls = &source.sequence.ctrls;
+    let first_set = |channel: u8| ctrls.iter().find(|c| c.channel == channel).map(|c| c.tick);
+    let mut channels: Vec<u8> = (0..16).collect();
+    // Stable: channels set up at one time, or never, stay in their order.
+    channels.sort_by_key(|channel| first_set(*channel).unwrap_or(i64::MAX));
+    let mut parts: Vec<Part> = Vec::new();
+    for channel in channels {
+        let notes = source.sequence.notes.iter();
+        let mut notes: Vec<&MidiNote> = notes.filter(|note| note.channel == channel).collect();
+        let set = ctrls.iter().filter(|ctrl| {
+            ctrl.channel == channel
+                && matches!(ctrl.kind, CtrlKind::Program)
+                && (0..=127).contains(&ctrl.value)
+        });
+        let set = set.map(|ctrl| (ctrl.tick, channel, ctrl.value));
+        let mut programs: Vec<(i64, u8, i32)> = set.collect();
+        if programs.is_empty() {
+            if notes.is_empty() {
+                continue;
+            }
+            programs.push((0, channel, DEFAULT_PROGRAM));
+        }
+        let percussion = channel == DRUM_CHANNEL;
+        let same = parts.iter_mut().find(|part| {
+            !together
+                && part.percussion == percussion
+                && part
+                    .programs
+                    .iter()
+                    .any(|(.., own)| programs.iter().any(|(.., other)| own == other))
+        });
+        if let Some(part) = same {
+            part.notes.append(&mut notes);
+            part.programs.append(&mut programs);
+        } else {
+            parts.push(Part {
+                channel,
+                percussion,
+                program: DEFAULT_PROGRAM,
+                programs,
+                notes,
+            });
+        }
+    }
+    parts.retain(|part| !part.notes.is_empty());
+    for part in &mut parts {
+        part.notes.sort_by_key(|note| (note.start, note.pitch));
+        part.program = part
+            .notes
+            .first()
+            .map_or(DEFAULT_PROGRAM, |note| part.program_of(note));
+    }
+    parts.sort_by_key(|part| part.channel);
+    parts
+}
+
+impl Part<'_> {
+    /// The program `note` plays.
+    fn program_of(&self, note: &MidiNote) -> i32 {
+        let own = self
+            .programs
+            .iter()
+            .filter(|(_, channel, _)| *channel == note.channel);
+        let before = own.clone().rfind(|(tick, ..)| *tick <= note.start);
+        before
+            .or(own.clone().next())
+            .map_or(DEFAULT_PROGRAM, |(.., program)| *program)
+    }
+}
+
+/// Where `part` goes on with another program, as `(bar, place in the bar, program)`: at the
+/// first note that plays it.
+fn program_changes(part: &Part, grid: &Grid) -> Vec<(usize, f32, u16)> {
+    let mut current = part.program;
+    let mut changes = Vec::new();
+    for note in &part.notes {
+        let program = part.program_of(note);
+        if program == current {
+            continue;
+        }
+        current = program;
+        let place = grid.layout.bar_at(grid.start(note.start));
+        if let (Some((bar, start, length)), Ok(program)) = (place, u16::try_from(program)) {
+            let offset = grid.start(note.start).saturating_sub(start);
+            changes.push((bar, offset as f32 / length as f32, program));
+        }
+    }
+    changes
+}
+
+/// Puts the tempo changes of `smf` into `song`: the first is the song's, one at a bar's start
+/// the bar's, any other goes to the beat that starts there or stays in its bar. A change less
+/// than a quarter note after the one before is a step of a gradual one: played, not shown.
+fn place_tempos(song: &mut Song, smf: &Smf, layout: &Layout) {
+    let mut tempos = smf.tempos.clone();
+    tempos.sort_by_key(|(tick, _)| *tick);
+    song.tempo = DEFAULT_TEMPO;
+    let mut current = DEFAULT_TEMPO;
+    let mut last = None;
+    let mut inside = Vec::new();
+    for (tick, bpm) in tempos {
+        let tempo = clamp_tempo(bpm);
+        if tick <= 0 {
+            song.tempo = tempo;
+            current = tempo;
+            continue;
+        }
+        if tempo == current {
+            continue;
+        }
+        let Some((bar, start, length)) = layout.bar_at(tick) else {
+            break;
+        };
+        let hidden = last.is_some_and(|last| tick.saturating_sub(last) < DURATION_QUARTER_TIME);
+        let offset = tick.saturating_sub(start);
+        let Some(header) = song.measure_headers.get_mut(bar) else {
+            break;
+        };
+        if offset == 0 {
+            header.tempo = i32::from(tempo);
+            header.hide_tempo = hidden;
+        } else {
+            let position = offset as f64 / length as f64;
+            header
+                .mid_tempos
+                .push((position.to_f32().unwrap_or(0.0), tempo, false));
+            inside.push(MidTempo {
+                bar,
+                position,
+                tempo: tempo.unsigned_abs(),
+                mark: TempoMark::default(),
+                gradual: false,
+                hidden,
+                name: String::new(),
+            });
+        }
+        current = tempo;
+        last = Some(tick);
+    }
+    place_mid_bar_tempos(song, &inside);
+}
+
+/// What a part's notes are placed on.
+struct Instrument<'a> {
+    placement: Placement,
+    tuning: &'a [(i8, i8)],
+    grid: &'a Grid<'a>,
 }
 
 /// A channel's mix as the file sets it: its first volume (controller 7), pan (10), reverb
@@ -243,29 +456,43 @@ fn track_name(base: &str, program: i32, percussion: bool, channels: usize) -> St
     }
 }
 
-/// The first program change for `channel` in track `index` of `smf`; 25 (steel guitar) when
-/// the file names none.
-fn program_at(smf: &Smf, index: usize, channel: u8) -> i32 {
-    smf.tracks
-        .get(index)
-        .and_then(|track| {
-            track.sequence.ctrls.iter().find(|ctrl| {
-                ctrl.channel == channel
-                    && matches!(ctrl.kind, CtrlKind::Program)
-                    && (0..=127).contains(&ctrl.value)
-            })
-        })
-        .map_or(25, |ctrl| ctrl.value)
+/// The instrument a MIDI program is a bass of (General MIDI programs 32 to 39), else the
+/// guitar every other melodic track is placed on, or a part above a bass's frets with a
+/// bass's sound. A guitar or bass that plays lower than its
+/// open strings is tuned down, all strings alike and at most an octave, so that chords keep
+/// their shapes and every note its pitch. A guitar whose highest notes would then be beyond
+/// its frets has seven strings: the highest as it was, and the tuned-down ones below it.
+fn tuning_for(program: i32, placement: Placement, notes: &[&MidiNote]) -> Vec<(i8, i8)> {
+    let above = |note: &&MidiNote| i16::from(note.pitch) > highest_pitch(BASS);
+    let below = |note: &&MidiNote| note.pitch < 28;
+    let bass =
+        (32..=39).contains(&program) && (!notes.iter().any(above) || notes.iter().any(below));
+    let strings = if bass { BASS } else { GUITAR };
+    let open = strings.last().map_or(0, |(_, pitch)| *pitch);
+    let down = notes
+        .iter()
+        .filter_map(|note| open.checked_sub(i8::try_from(note.pitch).ok()?))
+        .filter(|down| placement == Placement::Strings && (1..=12).contains(down))
+        .max()
+        .unwrap_or(0);
+    let tuned = strings.iter();
+    let tuned: Vec<(i8, i8)> = tuned
+        .map(|&(string, pitch)| (string, pitch.saturating_sub(down)))
+        .collect();
+    let lost = highest_pitch(&tuned)..highest_pitch(strings);
+    let high = |note: &&MidiNote| lost.contains(&i16::from(note.pitch).saturating_sub(1));
+    if bass || !notes.iter().any(high) {
+        return tuned;
+    }
+    let below = tuned
+        .iter()
+        .map(|&(string, pitch)| (string.saturating_add(1), pitch));
+    strings.iter().take(1).copied().chain(below).collect()
 }
 
-/// The instrument a MIDI program is a bass of (General MIDI programs 32 to 39), else the
-/// guitar every other melodic track is placed on.
-fn tuning_for(program: i32) -> Tuning {
-    if (32..=39).contains(&program) {
-        Tuning { ..BASS }
-    } else {
-        Tuning { ..GUITAR }
-    }
+/// The highest pitch on a tuning's strings.
+fn highest_pitch(tuning: &[(i8, i8)]) -> i16 {
+    i16::from(tuning.first().map_or(64, |(_, pitch)| *pitch)).saturating_add(MAX_FRET)
 }
 
 /// Whether a program is a stringed instrument (a guitar or a bass); a keyboard, a synth or
@@ -298,7 +525,11 @@ fn length_of(duration: &Duration) -> i64 {
     } else if duration.double_dotted {
         length = length.saturating_add(base / 2).saturating_add(base / 4);
     }
-    length.max(1)
+    length
+        .saturating_mul(i64::from(duration.tuplet_times))
+        .checked_div(i64::from(duration.tuplet_enters))
+        .unwrap_or(length)
+        .max(1)
 }
 
 /// The longest standard duration that fits in `room` ticks, or `None` when even a 64th
@@ -324,70 +555,293 @@ fn choose(room: i64) -> Option<Duration> {
     best.map(|(_, duration)| duration)
 }
 
-/// A whole number of ticks snapped to the grid.
-fn snapped(tick: i64) -> i64 {
-    let grid = GRID.max(1);
-    let rounded = tick
-        .max(0)
-        .saturating_add(grid / 2)
-        .checked_div(grid)
-        .unwrap_or(0)
-        .saturating_mul(grid);
-    rounded.max(0)
+/// The note grid of a part: a step for every quarter note of every bar, counted from the
+/// bar's start (the last one of a bar may be shorter).
+struct Grid<'a> {
+    layout: &'a Layout,
+    /// By bar and quarter note.
+    steps: Vec<Vec<i64>>,
 }
 
-/// The bars of `smf` and their lengths: one measure per time signature in effect, from tick
-/// 0 to the measure that holds the last note, at most [`MAX_MEASURES`].
-fn layout(smf: &Smf, end: i64) -> Layout {
-    let mut meters = smf.meters.clone();
-    meters.sort_by_key(|(tick, ..)| *tick);
-    let mut tempos = smf.tempos.clone();
-    tempos.sort_by_key(|(tick, _)| *tick);
-    let mut headers = Vec::new();
-    let mut lengths = Vec::new();
-    let mut at = 0_i64;
-    let mut meter_index = 0usize;
-    let mut tempo_index = 0usize;
-    let mut signature = TimeSignature::default();
-    let mut tempo = DEFAULT_TEMPO;
-    while headers.len() < MAX_MEASURES {
-        while let Some(&(tick, numerator, denominator)) = meters.get(meter_index) {
-            if tick > at {
-                break;
+/// A quarter note of a [`Grid`].
+struct Quarter {
+    start: i64,
+    length: i64,
+    step: i64,
+}
+
+impl<'a> Grid<'a> {
+    fn of(notes: &[&MidiNote], layout: &'a Layout) -> Self {
+        let quarters = |length: &i64| {
+            let last = in_quarters(length.saturating_sub(1)).0;
+            vec![QuarterNotes::default(); last.saturating_add(1)]
+        };
+        let mut found: Vec<Vec<QuarterNotes>> = layout.lengths.iter().map(quarters).collect();
+        for note in notes {
+            for (tick, starts) in [(note.start, true), (note.end(), false)] {
+                let Some((bar, start, _)) = layout.bar_at(tick) else {
+                    continue;
+                };
+                let (quarter, offset) = in_quarters(tick.saturating_sub(start));
+                let bar = found.get_mut(bar);
+                if let Some(own) = bar.and_then(|quarters| quarters.get_mut(quarter)) {
+                    if starts {
+                        own.starts.push((note.pitch, offset));
+                    } else {
+                        own.ends.push(offset);
+                    }
+                }
             }
-            if numerator > 0 && denominator > 0 {
-                signature.numerator = low_i8(i32::from(numerator));
-                signature.denominator.value = u16::from(denominator.max(1));
-            }
-            meter_index = meter_index.saturating_add(1);
         }
-        while let Some(&(tick, bpm)) = tempos.get(tempo_index) {
-            if tick > at {
-                break;
-            }
-            if bpm.is_finite() && bpm >= 1.0 {
-                tempo = clamp_tempo(bpm);
-            }
-            tempo_index = tempo_index.saturating_add(1);
-        }
-        let length = measure_length(&signature);
-        headers.push(MeasureHeader {
-            number: u16::try_from(headers.len().saturating_add(1)).unwrap_or(u16::MAX),
-            start: at,
-            time_signature: signature.clone(),
-            tempo: i32::from(tempo),
-            ..Default::default()
+        let steps = found.into_iter().zip(&layout.lengths);
+        let steps = steps.map(|(quarters, &length)| {
+            let steps = quarters.into_iter().enumerate();
+            let steps = steps.map(|(index, notes)| notes.step(quarter_length(length, index)));
+            steps.collect()
         });
-        lengths.push(length);
-        if at > end {
-            break;
-        }
-        at = at.saturating_add(length);
-        if at > end {
-            break;
+        Grid {
+            layout,
+            steps: steps.collect(),
         }
     }
-    Layout { headers, lengths }
+
+    /// The quarter note `tick` is in.
+    fn quarter(&self, tick: i64) -> Option<Quarter> {
+        let (bar, start, length) = self.layout.bar_at(tick)?;
+        let (index, offset) = in_quarters(tick.saturating_sub(start));
+        Some(Quarter {
+            start: tick.saturating_sub(offset),
+            length: quarter_length(length, index),
+            step: self.steps.get(bar)?.get(index).copied()?,
+        })
+    }
+
+    /// `tick` on the grid.
+    fn snapped(&self, tick: i64) -> i64 {
+        let tick = tick.max(0);
+        self.quarter(tick).map_or(tick, |quarter| {
+            let offset = nearest(tick.saturating_sub(quarter.start), quarter.step);
+            quarter.start.saturating_add(offset.min(quarter.length))
+        })
+    }
+
+    /// Where a note that starts at `tick` starts on the grid: never at the end of the last bar.
+    fn start(&self, tick: i64) -> i64 {
+        let start = self.snapped(tick);
+        match self.quarter(start) {
+            Some(_) => start,
+            None => start.saturating_sub(self.step(tick)),
+        }
+    }
+
+    /// The step of the grid at `tick`.
+    fn step(&self, tick: i64) -> i64 {
+        self.quarter(tick).map_or(GRID, |quarter| quarter.step)
+    }
+
+    /// The longest duration for a beat at `at` that something ends or follows at `until`, and
+    /// the ticks it takes. A tuplet stays within its quarter note.
+    fn duration(&self, at: i64, until: i64) -> (Duration, i64) {
+        let room = until.saturating_sub(at).max(1);
+        let quarter = self.quarter(at);
+        let offset = quarter.as_ref().map_or(0, |q| at.saturating_sub(q.start));
+        let step = quarter.as_ref().map_or(GRID, |quarter| quarter.step);
+        let left = quarter.map_or(room, |q| q.length.saturating_sub(offset));
+        // A duration that ends among a tuplet's notes stops where that quarter note starts.
+        let last = self.quarter(until.saturating_sub(1));
+        let last = last.filter(|last| last.start > at && tuplet(last.step).0 > 1);
+        let whole = last
+            .filter(|last| until < last.start.saturating_add(last.length))
+            .map_or(room, |last| last.start.saturating_sub(at));
+        let (enters, times) = tuplet(step);
+        let chosen = if enters == 1 || (offset == 0 && whole >= DURATION_QUARTER_TIME) {
+            choose(whole)
+        } else {
+            choose_in_tuplet(offset, whole.min(left), step, (enters, times))
+        };
+        let duration = chosen.unwrap_or(Duration {
+            value: 64,
+            ..Duration::default()
+        });
+        let ticks = length_of(&duration).min(room);
+        (duration, ticks)
+    }
+}
+
+/// The quarter note `offset` is in and how far into it.
+fn in_quarters(offset: i64) -> (usize, i64) {
+    let quarter = offset.checked_div(DURATION_QUARTER_TIME).unwrap_or(0);
+    let into = offset.checked_rem(DURATION_QUARTER_TIME).unwrap_or(0);
+    (usize::try_from(quarter).unwrap_or(0), into)
+}
+
+/// How long quarter note `index` of a bar of `length` ticks is: the last may be cut short.
+fn quarter_length(length: i64, index: usize) -> i64 {
+    let before = i64::try_from(index).unwrap_or(i64::MAX);
+    length
+        .saturating_sub(before.saturating_mul(DURATION_QUARTER_TIME))
+        .clamp(1, DURATION_QUARTER_TIME)
+}
+
+/// The multiple of `step` nearest to `offset`.
+fn nearest(offset: i64, step: i64) -> i64 {
+    offset
+        .saturating_add(step / 2)
+        .checked_div(step)
+        .unwrap_or(0)
+        .saturating_mul(step)
+}
+
+/// What happens in a quarter note, by the ticks since its start.
+#[derive(Debug, Clone, Default)]
+struct QuarterNotes {
+    /// The pitch and place of each note that starts.
+    starts: Vec<(u8, i64)>,
+    ends: Vec<i64>,
+}
+
+impl QuarterNotes {
+    /// The grid step for this quarter note, `length` ticks long. Where notes start decides:
+    /// sixteenths, unless triplets come more than twice as near, a finer grid has them
+    /// exactly, or sixteenths would put a note struck twice at one place. When none starts,
+    /// an end exactly on a grid does.
+    fn step(&self, length: i64) -> i64 {
+        let starts: Vec<i64> = self.starts.iter().map(|(_, tick)| *tick).collect();
+        let ticks = if starts.is_empty() {
+            &self.ends
+        } else {
+            &starts
+        };
+        let place = |tick: i64, step: i64| nearest(tick, step).min(length);
+        let off = |step: i64| {
+            let each = ticks.iter();
+            each.map(move |tick| tick.saturating_sub(place(*tick, step)).saturating_abs())
+        };
+        let exact = |step: i64| off(step).all(|off| off <= EXACT);
+        let sum = |step: i64| off(step).fold(0_i64, i64::saturating_add);
+        if exact(GRID) {
+            return GRID;
+        }
+        let grids = [TRIPLETS].into_iter().chain(FINE_GRIDS);
+        let mut grids = grids.filter(|step| length.checked_rem(*step) == Some(0));
+        if let Some(step) = grids.clone().find(|step| exact(*step)) {
+            return step;
+        }
+        let one_place = |step: i64| {
+            let mut struck: Vec<_> = self
+                .starts
+                .iter()
+                .map(|&(pitch, tick)| (pitch, place(tick, step)))
+                .collect();
+            struck.sort_unstable();
+            struck
+                .windows(2)
+                .filter(|two| two.first() == two.last())
+                .count()
+        };
+        if one_place(GRID) > 0 {
+            return grids
+                .min_by_key(|step| (one_place(*step), sum(*step)))
+                .unwrap_or(GRID);
+        }
+        let near = grids.next() == Some(TRIPLETS) && !starts.is_empty();
+        if near && sum(TRIPLETS).saturating_mul(2) < sum(GRID) {
+            TRIPLETS
+        } else {
+            GRID
+        }
+    }
+}
+
+/// The tuplet whose notes make a grid of `step`, as `(notes, in the time of)`.
+fn tuplet(step: i64) -> (u8, u8) {
+    match DURATION_QUARTER_TIME.checked_div(step) {
+        Some(6 | 12 | 24) => (3, 2),
+        Some(5) => (5, 4),
+        _ => (1, 1),
+    }
+}
+
+/// The longest duration that fits in `room` ticks, `offset` into a quarter note whose grid is
+/// `step`, the notes of a tuplet: one of them, or a plain note that takes a whole number.
+fn choose_in_tuplet(offset: i64, room: i64, step: i64, tuplet: (u8, u8)) -> Option<Duration> {
+    let mut best: Option<(i64, Duration)> = None;
+    for value in [4_u16, 8, 16, 32, 64] {
+        for (enters, times) in [(1, 1), tuplet] {
+            let duration = Duration {
+                value,
+                tuplet_enters: enters,
+                tuplet_times: times,
+                ..Duration::default()
+            };
+            let length = length_of(&duration);
+            let fits = length.checked_rem(step) == Some(0)
+                && (enters != 1 || offset.checked_rem(length) == Some(0));
+            if fits && length <= room && best.as_ref().is_none_or(|(most, _)| length > *most) {
+                best = Some((length, duration));
+            }
+        }
+    }
+    best.map(|(_, duration)| duration)
+}
+
+impl Layout {
+    /// The bar `tick` is in, with its start and length.
+    fn bar_at(&self, tick: i64) -> Option<(usize, i64, i64)> {
+        let after = self.headers.partition_point(|header| header.start <= tick);
+        let bar = after.checked_sub(1)?;
+        let (start, length) = (self.headers.get(bar)?.start, *self.lengths.get(bar)?);
+        (tick < start.saturating_add(length)).then_some((bar, start, length))
+    }
+}
+
+/// The bars of `smf` and their lengths, each with the time and key signature in effect: from
+/// tick 0 to the bar in which the last note ends, at most [`MAX_MEASURES`]. A marker is the
+/// section of the bar it is in.
+fn layout(smf: &Smf, end: i64) -> Layout {
+    let mut meters = smf.meters.clone();
+    meters.retain(|(_, numerator, denominator)| *numerator > 0 && *denominator > 0);
+    meters.sort_by_key(|(tick, ..)| *tick);
+    let mut keys = smf.key_sigs.clone();
+    keys.sort_by_key(|(tick, ..)| *tick);
+    let mut layout = Layout {
+        headers: Vec::new(),
+        lengths: Vec::new(),
+    };
+    let mut at = 0_i64;
+    while layout.headers.len() < MAX_MEASURES && (at < end || layout.headers.is_empty()) {
+        let mut signature = TimeSignature::default();
+        let meter = meters.partition_point(|(tick, ..)| *tick <= at);
+        if let Some((_, numerator, denominator)) =
+            meter.checked_sub(1).and_then(|index| meters.get(index))
+        {
+            signature.numerator = low_i8(i32::from(*numerator));
+            signature.denominator.value = u16::from(*denominator);
+        }
+        let key = keys.partition_point(|(tick, ..)| *tick <= at);
+        let key = key.checked_sub(1).and_then(|index| keys.get(index));
+        let length = measure_length(&signature);
+        let next = at.saturating_add(length);
+        let mut markers = smf.markers.iter();
+        let marker =
+            markers.find(|(tick, text)| (at..next).contains(tick) && !text.trim().is_empty());
+        layout.headers.push(MeasureHeader {
+            number: u16::try_from(layout.headers.len().saturating_add(1)).unwrap_or(u16::MAX),
+            start: at,
+            time_signature: signature,
+            key_signature: key.map_or_else(KeySignature::default, |&(_, key, is_minor)| {
+                KeySignature { key, is_minor }
+            }),
+            marker: marker.map(|(_, text)| Marker {
+                title: text.trim().to_owned(),
+                ..Marker::default()
+            }),
+            ..Default::default()
+        });
+        layout.lengths.push(length);
+        at = next;
+    }
+    layout
 }
 
 /// A tempo as the model keeps it (a MIDI file may name any; a song holds 1 to 999).
@@ -405,66 +859,148 @@ fn clamp_tempo(bpm: f64) -> i16 {
 }
 
 /// The notes of `notes` placed on the guitar (or drums), quantized. A chord's notes take
-/// different strings, as many as the chord has; `quiet` counts notes moved by an octave
-/// because the guitar cannot reach them.
+/// different strings, as many as the chord has, and leave the strings of held notes alone
+/// where they can. With a `wheel`, notes move as it says, and one that slides to another has
+/// it on its string.
 fn place_notes(
     notes: &[&MidiNote],
-    placement: Placement,
-    tuning: &Tuning,
-    moved: &mut usize,
-    dropped: &mut usize,
-) -> Vec<Placed> {
+    instrument: &Instrument,
+    wheel: Option<&Wheel>,
+    misfits: &mut Misfits,
+) -> Places {
+    let &Instrument {
+        placement,
+        tuning,
+        grid,
+    } = instrument;
     let mut sorted: Vec<&MidiNote> = notes.to_vec();
     sorted.sort_by_key(|note| (note.start, note.pitch));
     let mut placed = Vec::with_capacity(notes.len());
+    let mut movements: Vec<Movement> = Vec::new();
+    // Slides under way: when they end, on which string, and the movement.
+    let mut slides: Vec<(i64, i8, usize)> = Vec::new();
+    let mut arrived: Vec<usize> = Vec::new();
+    // Until when each string sounds.
+    let mut sounding = [0_i64; 8];
     let mut index = 0usize;
     while index < sorted.len() {
         let Some(first) = sorted.get(index) else {
             break;
         };
-        let start = snapped(first.start);
+        let start = grid.start(first.start);
         let mut end_of_group = index;
         while sorted
             .get(end_of_group)
-            .is_some_and(|note| snapped(note.start) == start)
+            .is_some_and(|note| grid.start(note.start) == start)
         {
             end_of_group = end_of_group.saturating_add(1);
         }
         let group = sorted.get(index..end_of_group).unwrap_or_default();
         let quantized = |note: &&MidiNote| {
-            let start = snapped(note.start);
-            let end = snapped(note.end()).max(start.saturating_add(GRID));
+            let start = grid.start(note.start);
+            let end = grid
+                .snapped(note.end())
+                .max(start.saturating_add(grid.step(start)));
             (start, end)
         };
         if placement == Placement::Drums {
+            let mut used = [false; 8];
+            let mut last = None;
             for note in group {
                 let (start, end) = quantized(note);
+                // The same drum twice at once is one hit.
+                let hit = (note.start, note.pitch);
+                if last.replace(hit) == Some(hit) {
+                    continue;
+                }
+                let own = drum_string(note.pitch);
+                // A drum's string means nothing: a second hit on it goes to a free one.
+                let Some(string) = std::iter::once(own)
+                    .chain(1..=6)
+                    .find(|string| !is_used(&used, *string))
+                else {
+                    misfits.dropped = misfits.dropped.saturating_add(1);
+                    continue;
+                };
+                take(&mut used, string);
                 placed.push(Placed {
                     start,
                     end,
-                    string: drum_string(note.pitch),
+                    string,
                     value: i16::from(note.pitch),
                     velocity: i16::from(note.velocity.clamp(1, 127)),
+                    movement: None,
                 });
             }
         } else {
-            // The lowest notes take the strings first, each the lowest fret still free.
-            let mut used = [false; 7];
-            for note in group {
-                let (start, end) = quantized(note);
-                let spot = match placement {
-                    Placement::Strings => place_free(note.pitch, &used, tuning),
-                    _ => place_pitched(note.pitch, &used, tuning),
+            // The highest note takes its string first, each the lowest fret still free, so
+            // that a chord lies in one place on the neck; a pitch played twice comes last.
+            let mut group = group.to_vec();
+            group.sort_by_key(|note| std::cmp::Reverse(note.pitch));
+            let mut last = None;
+            let (twice, mut group): (Vec<&MidiNote>, Vec<&MidiNote>) = group
+                .into_iter()
+                .partition(|note| last.replace(note.pitch) == Some(note.pitch));
+            group.extend(twice);
+            // A note that ends just after the next one starts is a run played smoothly: its
+            // string is free. One that goes on keeps it, if the chord can do without.
+            let held = sounding.map(|until| until > start.saturating_add(GRID));
+            let slid_to = |note: &MidiNote| {
+                slides.iter().find(|(until, _, movement)| {
+                    let kind = movements.get(*movement).map(|movement| movement.kind);
+                    kind == Some(Some(Kind::SlideTo(note.pitch))) && follows(note.start, *until)
+                })
+            };
+            let from: Vec<_> = group.iter().map(|note| slid_to(note).copied()).collect();
+            let moves: Vec<Option<Movement>> = group
+                .iter()
+                .map(|note| wheel?.movement(note, notes_after(&sorted, note)))
+                .collect();
+            // Both notes of a slide are on one string.
+            let slides_on = |(from, moves): (&Option<(i64, i8, usize)>, &Option<Movement>)| {
+                let kind = moves.as_ref().and_then(|movement| movement.kind);
+                let from = from.map(|(_, string, _)| string);
+                let fits = |string: i8, open: i8| match kind {
+                    Some(Kind::SlideTo(pitch)) => {
+                        (0..=MAX_FRET).contains(&i16::from(pitch).saturating_sub(open.into()))
+                            && from.is_none_or(|from| from == string)
+                    }
+                    _ => from == Some(string),
                 };
+                let strings = tuning.iter();
+                let strings = strings.filter(|(string, open)| fits(*string, *open));
+                let strings: Vec<i8> = strings.map(|(string, _)| *string).collect();
+                if strings.is_empty() {
+                    return from.into_iter().collect();
+                }
+                strings
+            };
+            let wanted: Vec<Vec<i8>> = from.iter().zip(&moves).map(slides_on).collect();
+            let mut spots = chord_places(&group, &wanted, instrument, held);
+            if spots.contains(&None) {
+                spots = chord_places(&group, &wanted, instrument, [false; 8]);
+            }
+            for (((note, spot), from), movement) in group.iter().zip(spots).zip(from).zip(moves) {
+                let (start, end) = quantized(note);
                 let Some(((string, value), shifted)) = spot else {
-                    *dropped = dropped.saturating_add(1);
+                    misfits.dropped = misfits.dropped.saturating_add(1);
                     continue;
                 };
-                if let Some(flag) = used.get_mut(usize::try_from(string).unwrap_or(0)) {
-                    *flag = true;
+                arrived.extend(
+                    from.filter(|(_, on, _)| *on == string)
+                        .map(|(.., slide)| slide),
+                );
+                let movement = movement.map(|movement| {
+                    movements.push(movement);
+                    movements.len().saturating_sub(1)
+                });
+                slides.retain(|(_, on, _)| *on != string);
+                slides.extend(movement.map(|movement| (note.end(), string, movement)));
+                if let Some(until) = sounding.get_mut(usize::try_from(string).unwrap_or(0)) {
+                    *until = end;
                 }
                 if shifted {
-                    *moved = moved.saturating_add(1);
+                    misfits.moved = misfits.moved.saturating_add(1);
                 }
                 placed.push(Placed {
                     start,
@@ -472,20 +1008,96 @@ fn place_notes(
                     string,
                     value,
                     velocity: i16::from(note.velocity.clamp(1, 127)),
+                    movement,
                 });
             }
         }
         index = end_of_group;
     }
-    placed
+    for (index, movement) in movements.iter_mut().enumerate() {
+        if !arrived.contains(&index) {
+            movement.ends_free();
+        }
+    }
+    let mut places = Places {
+        notes: placed,
+        movements,
+    };
+    places.end_under_the_bar();
+    places
 }
 
-/// The free string with the lowest fret for `pitch` (`used[1..=6]` are the taken strings),
+/// The notes of `sorted` that `note` could slide to.
+fn notes_after<'a, 'b>(sorted: &'a [&'b MidiNote], note: &MidiNote) -> &'a [&'b MidiNote] {
+    let end = note.end();
+    let from = sorted.partition_point(|other| other.start < end && !follows(other.start, end));
+    let after = sorted.get(from..).unwrap_or_default();
+    let count = after.partition_point(|other| follows(other.start, end));
+    after.get(..count).unwrap_or_default()
+}
+
+/// The string and fret of each note of a chord, and whether it was moved by an octave; `None`
+/// for one no string is left for. A note gets one of the strings it is `wanted` on if it can; a
+/// `held` string is taken only when no other will do.
+fn chord_places(
+    group: &[&MidiNote],
+    wanted: &[Vec<i8>],
+    instrument: &Instrument,
+    held: [bool; 8],
+) -> Vec<Option<((i8, i16), bool)>> {
+    let mut used = [false; 8];
+    let place = |note: &MidiNote, used: &[bool; 8]| match instrument.placement {
+        Placement::Strings => place_free(note.pitch, used, instrument.tuning),
+        _ => place_pitched(note.pitch, used, instrument.tuning),
+    };
+    let mut first = Vec::with_capacity(group.len());
+    for (note, wanted) in group.iter().zip(wanted) {
+        let mut others = [true; 8];
+        for string in wanted {
+            if let Some(other) = others.get_mut(usize::try_from(*string).unwrap_or(0)) {
+                *other = is_used(&used, *string);
+            }
+        }
+        let spot = place(note, &others);
+        if let Some(((string, _), _)) = spot {
+            take(&mut used, string);
+        }
+        first.push(spot);
+    }
+    let places = group.iter().zip(first).map(|(note, spot)| {
+        if spot.is_some() {
+            return spot;
+        }
+        let mut taken = used;
+        for (taken, held) in taken.iter_mut().zip(held) {
+            *taken |= held;
+        }
+        let spot = place(note, &taken).or_else(|| place(note, &used));
+        if let Some(((string, _), _)) = spot {
+            take(&mut used, string);
+        }
+        spot
+    });
+    places.collect()
+}
+
+/// Whether `string` is among the taken ones, `used[1..=7]`.
+fn is_used(used: &[bool; 8], string: i8) -> bool {
+    used.get(usize::try_from(string).unwrap_or(0)).copied() == Some(true)
+}
+
+/// Marks `string` as taken.
+fn take(used: &mut [bool; 8], string: i8) {
+    if let Some(taken) = used.get_mut(usize::try_from(string).unwrap_or(0)) {
+        *taken = true;
+    }
+}
+
+/// The free string with the lowest fret for `pitch` (`used[1..=7]` are the taken strings),
 /// and whether the pitch had to be moved by an octave; `None` when every string is taken.
-fn place_free(pitch: u8, used: &[bool; 7], tuning: &Tuning) -> Option<((i8, i16), bool)> {
-    let highest =
-        i16::from(tuning.strings.first().map_or(64, |(_, pitch)| *pitch)).saturating_add(MAX_FRET);
-    let lowest = i16::from(tuning.strings.last().map_or(40, |(_, pitch)| *pitch));
+fn place_free(pitch: u8, used: &[bool; 8], tuning: &[(i8, i8)]) -> Option<((i8, i16), bool)> {
+    let highest = highest_pitch(tuning);
+    let lowest = i16::from(tuning.last().map_or(40, |(_, pitch)| *pitch));
     let mut shifted = i16::from(pitch);
     let mut moved = false;
     while shifted > highest {
@@ -497,8 +1109,8 @@ fn place_free(pitch: u8, used: &[bool; 7], tuning: &Tuning) -> Option<((i8, i16)
         moved = true;
     }
     let mut best: Option<(i16, i8)> = None;
-    for &(string, open) in tuning.strings {
-        if used.get(usize::try_from(string).unwrap_or(0)).copied() == Some(true) {
+    for &(string, open) in tuning {
+        if is_used(used, string) {
             continue;
         }
         let fret = shifted.saturating_sub(i16::from(open));
@@ -514,11 +1126,11 @@ fn place_free(pitch: u8, used: &[bool; 7], tuning: &Tuning) -> Option<((i8, i16)
 /// the highest at or below the note (the smallest fret of 0 or more), so the pitch is exact;
 /// a note below every string takes the lowest string with a negative fret, as Guitar Pro
 /// writes a voice's low notes. `None` when every string is taken.
-fn place_pitched(pitch: u8, used: &[bool; 7], tuning: &Tuning) -> Option<((i8, i16), bool)> {
+fn place_pitched(pitch: u8, used: &[bool; 8], tuning: &[(i8, i8)]) -> Option<((i8, i16), bool)> {
     let pitch = i16::from(pitch);
     let mut best: Option<(i16, i8)> = None;
-    for &(string, open) in tuning.strings {
-        if used.get(usize::try_from(string).unwrap_or(0)).copied() == Some(true) {
+    for &(string, open) in tuning {
+        if is_used(used, string) {
             continue;
         }
         let fret = pitch.saturating_sub(i16::from(open));
@@ -527,8 +1139,8 @@ fn place_pitched(pitch: u8, used: &[bool; 7], tuning: &Tuning) -> Option<((i8, i
         }
     }
     if best.is_none() {
-        for &(string, open) in tuning.strings.iter().rev() {
-            if used.get(usize::try_from(string).unwrap_or(0)).copied() != Some(true) {
+        for &(string, open) in tuning.iter().rev() {
+            if !is_used(used, string) {
                 best = Some((pitch.saturating_sub(i16::from(open)), string));
                 break;
             }
@@ -555,9 +1167,10 @@ fn drum_string(articulation: u8) -> i8 {
 
 /// The measures of one track: beats with the notes and ties, rests where nothing sounds,
 /// each measure filled exactly.
-fn measures(layout: &Layout, placed: &[Placed], track: usize) -> Vec<Measure> {
+fn measures(layout: &Layout, grid: &Grid, places: &Places, track: usize) -> Vec<Measure> {
     let mut measures = Vec::with_capacity(layout.headers.len());
-    let mut open: Vec<Open> = Vec::new();
+    let placed = &places.notes;
+    let mut open: Vec<Placed> = Vec::new();
     let mut next = 0usize;
     for (index, header) in layout.headers.iter().enumerate() {
         let start = header.start;
@@ -584,75 +1197,39 @@ fn measures(layout: &Layout, placed: &[Placed], track: usize) -> Vec<Measure> {
                 .chain(open.iter().map(|note| note.end))
                 .filter(|end| *end > at)
                 .min();
-            let span = next_onset
+            let until = next_onset
                 .into_iter()
                 .chain(next_end)
                 .chain([end])
                 .min()
-                .unwrap_or(end)
-                .saturating_sub(at)
-                .max(1);
+                .unwrap_or(end);
+            let (duration, ticks) = grid.duration(at, until);
             if onsets.is_empty() && open.is_empty() {
-                let target = next_onset.unwrap_or(end).min(end);
-                while at < target {
-                    let duration = choose(target.saturating_sub(at)).unwrap_or_default();
-                    let ticks = length_of(&duration).min(target.saturating_sub(at)).max(1);
-                    beats.push(Beat {
-                        duration,
-                        status: BeatStatus::Rest,
-                        ..Default::default()
-                    });
-                    at = at.saturating_add(ticks);
-                }
-                continue;
-            }
-            let Some(duration) = choose(span) else {
-                // Shorter than a 64th: a 64th is the shortest the model holds.
-                let duration = choose(60).unwrap_or_default();
-                let ticks = length_of(&duration).min(end.saturating_sub(at)).max(1);
-                let mut beat = Beat {
+                beats.push(Beat {
                     duration,
-                    status: BeatStatus::Normal,
+                    status: BeatStatus::Rest,
                     ..Default::default()
-                };
-                for note in open.iter().filter(|note| note.end > at) {
-                    beat.notes.push(tie(note));
-                }
-                beats.push(beat);
+                });
                 at = at.saturating_add(ticks);
                 continue;
-            };
-            let ticks = length_of(&duration).min(end.saturating_sub(at)).max(1);
+            }
             let mut beat = Beat {
                 duration,
                 status: BeatStatus::Normal,
                 ..Default::default()
             };
-            for note in open.iter().filter(|note| note.end > at) {
-                beat.notes.push(tie(note));
-            }
-            for note in onsets {
-                // A re-struck string replaces its tie.
-                beat.notes.retain(|held| held.string != note.string);
-                beat.notes.push(Note {
-                    string: note.string,
-                    value: note.value,
-                    velocity: note.velocity,
-                    kind: NoteType::Normal,
-                    ..Default::default()
-                });
-            }
+            // A re-struck string replaces its tie.
+            let struck = |string| onsets.iter().any(|note| note.string == string);
+            let held = open.iter().filter(|note| !struck(note.string));
+            let sounding = held
+                .map(|note| (note, true))
+                .chain(onsets.iter().map(|note| (note, false)));
+            places.write(&mut beat, sounding, (at, at.saturating_add(ticks)));
             beats.push(beat);
             at = at.saturating_add(ticks);
-            open.retain(|note| note.end > at);
-            for note in onsets.iter().filter(|note| note.end > at) {
-                open.push(Open {
-                    string: note.string,
-                    value: note.value,
-                    velocity: note.velocity,
-                    end: note.end,
-                });
-            }
+            // A string struck again has ended the note it held.
+            open.retain(|note| note.end > at && !struck(note.string));
+            open.extend(onsets.iter().filter(|note| note.end > at));
         }
         let mut measure = Measure {
             number: index.saturating_add(1),
@@ -671,14 +1248,93 @@ fn measures(layout: &Layout, placed: &[Placed], track: usize) -> Vec<Measure> {
     measures
 }
 
-/// A tie note for `note`.
-fn tie(note: &Open) -> Note {
-    Note {
-        string: note.string,
-        value: note.value,
-        velocity: note.velocity,
-        kind: NoteType::Tie,
-        ..Default::default()
+impl Places {
+    fn is_barred(&self, note: &Placed) -> bool {
+        let movement = note.movement.and_then(|at| self.movements.get(at));
+        movement.is_some_and(|movement| movement.kind == Some(Kind::Whammy))
+    }
+
+    /// The whammy bar moves every string: a note that keeps its pitch ends where one struck
+    /// after it goes down with the bar, or with one it sounds together with.
+    fn end_under_the_bar(&mut self) {
+        let barred = self.notes.iter().filter(|note| self.is_barred(note));
+        let barred: Vec<(i64, i64)> = barred.map(|note| (note.start, note.end)).collect();
+        let mut barred = barred.as_slice();
+        let steady: Vec<bool> = self
+            .notes
+            .iter()
+            .map(|note| !self.is_barred(note))
+            .collect();
+        for (note, _) in self
+            .notes
+            .iter_mut()
+            .zip(steady)
+            .filter(|(_, steady)| *steady)
+        {
+            while let Some(((_, end), later)) = barred.split_first()
+                && *end <= note.start
+            {
+                barred = later;
+            }
+            if let Some(&(start, end)) = barred.first() {
+                note.end = note.end.min(if start > note.start { start } else { end });
+            }
+        }
+    }
+
+    /// Writes the notes `sounding` during `beat`, which lasts from tick `from` to `to`, each
+    /// with whether it is tied, and the part of their movement that falls on the beat.
+    fn write<'a>(
+        &self,
+        beat: &mut Beat,
+        sounding: impl Iterator<Item = (&'a Placed, bool)>,
+        (from, to): (i64, i64),
+    ) {
+        for (placed, tied) in sounding {
+            let mut note = Note {
+                string: placed.string,
+                value: placed.value,
+                velocity: placed.velocity,
+                kind: if tied {
+                    NoteType::Tie
+                } else {
+                    NoteType::Normal
+                },
+                ..Default::default()
+            };
+            let movement = placed.movement.and_then(|at| self.movements.get(at));
+            let length = placed.end.saturating_sub(placed.start).max(1) as f64;
+            let share = |tick: i64| tick.saturating_sub(placed.start) as f64 / length;
+            let ends = to >= placed.end;
+            if let Some(movement) = movement {
+                let effect = &mut note.effect;
+                effect.vibrato = movement.vibrato;
+                match movement.kind {
+                    Some(Kind::Bend) => effect.bend = movement.piece(share(from), share(to), tied),
+                    Some(Kind::Whammy) => {
+                        let bar = movement.piece(share(from), share(to), false);
+                        // A note struck here says how the bar goes, or else one held.
+                        let moves = &mut beat.effect.tremolo_bar;
+                        if !tied || moves.is_none() {
+                            *moves = bar.or(moves.take());
+                        }
+                    }
+                    Some(Kind::SlideTo(_)) if ends => effect.slides.push(SlideType::ShiftSlideTo),
+                    Some(Kind::SlideOut { up }) if ends => effect.slides.push(if up {
+                        SlideType::OutUpWards
+                    } else {
+                        SlideType::OutDownwards
+                    }),
+                    Some(Kind::SlideIn { above }) if !tied => effect.slides.push(if above {
+                        SlideType::IntoFromAbove
+                    } else {
+                        SlideType::IntoFromBelow
+                    }),
+                    _ => {}
+                }
+            }
+            beat.notes.push(note);
+        }
     }
 }
 
@@ -688,14 +1344,14 @@ fn track(
     name: String,
     placement: Placement,
     program: i32,
-    tuning: &Tuning,
+    tuning: &[(i8, i8)],
     measures: Vec<Measure>,
 ) -> Track {
     let percussion = placement == Placement::Drums;
     let strings = if percussion {
         (1..=6).map(|string| (string, 0)).collect::<Vec<(i8, i8)>>()
     } else {
-        tuning.strings.to_vec()
+        tuning.to_vec()
     };
     let mut settings = TrackSettings::default();
     if placement == Placement::Pitched {
@@ -746,15 +1402,15 @@ mod tests {
     #[test]
     fn pitches_are_placed_on_the_lowest_fret() {
         // C4 (60): the B string's first fret.
-        assert_eq!(place_free(60, &[false; 7], &GUITAR).unwrap().0, (2, 1));
+        assert_eq!(place_free(60, &[false; 8], GUITAR).unwrap().0, (2, 1));
         // Low E (40): the lowest string, open.
-        assert_eq!(place_free(40, &[false; 7], &GUITAR).unwrap().0, (6, 0));
+        assert_eq!(place_free(40, &[false; 8], GUITAR).unwrap().0, (6, 0));
         // E4 (64): the highest string, open.
-        assert_eq!(place_free(64, &[false; 7], &GUITAR).unwrap().0, (1, 0));
+        assert_eq!(place_free(64, &[false; 8], GUITAR).unwrap().0, (1, 0));
         // A bass's low E stays where it is on a bass.
-        assert_eq!(place_free(28, &[false; 7], &BASS).unwrap().0, (4, 0));
+        assert_eq!(place_free(28, &[false; 8], BASS).unwrap().0, (4, 0));
         // A pitch no string reaches falls an octave.
-        let (placement, moved) = place_free(100, &[false; 7], &GUITAR).unwrap();
+        let (placement, moved) = place_free(100, &[false; 8], GUITAR).unwrap();
         assert!(moved);
         assert!((1..=6).contains(&placement.0));
     }
@@ -818,7 +1474,7 @@ mod tests {
         assert_eq!(song.tracks.len(), 1);
         let track = song.tracks.first().expect("a track");
         assert!(!track.percussion_track);
-        assert_eq!(track.strings, GUITAR.strings.to_vec());
+        assert_eq!(track.strings, GUITAR.to_vec());
         let measure = track.measures.first().expect("a measure");
         let beats = &measure.voices.first().expect("a voice").beats;
         assert_eq!(beats.len(), 2, "the quarter note, then rests");
@@ -849,6 +1505,121 @@ mod tests {
         sorted.sort_unstable();
         sorted.dedup();
         assert_eq!(sorted.len(), 3, "different strings: {strings:?}");
+    }
+
+    /// Each note struck in the first track's beats with its pitch, start and length, its
+    /// ties joined to it.
+    #[allow(clippy::arithmetic_side_effects)]
+    fn sounding(song: &Song) -> Vec<(i16, i64, i64)> {
+        let track = &song.tracks[0];
+        let mut notes: Vec<(i8, i16, i64, i64)> = Vec::new();
+        let mut at = 0;
+        for beat in track.measures.iter().flat_map(|bar| &bar.voices[0].beats) {
+            let length = length_of(&beat.duration);
+            let mut strings: Vec<i8> = beat.notes.iter().map(|note| note.string).collect();
+            strings.sort_unstable();
+            strings.dedup();
+            assert_eq!(
+                strings.len(),
+                beat.notes.len(),
+                "one note per string at {at}"
+            );
+            for note in &beat.notes {
+                let open = track
+                    .strings
+                    .iter()
+                    .find(|(string, _)| *string == note.string);
+                let pitch = i16::from(open.expect("a string").1) + note.value;
+                if note.kind == NoteType::Tie {
+                    let held = notes.iter_mut().rev().find(|held| held.0 == note.string);
+                    let held = held.expect("a note to hold");
+                    assert_eq!((held.1, held.2 + held.3), (pitch, at), "the tie holds it");
+                    held.3 += length;
+                } else {
+                    notes.push((note.string, pitch, at, length));
+                }
+            }
+            at += length;
+        }
+        notes
+            .into_iter()
+            .map(|(_, pitch, start, length)| (pitch, start, length))
+            .collect()
+    }
+
+    /// A note held while others are played keeps its string, and they take others.
+    #[test]
+    fn a_held_note_sounds_on_beside_the_notes_after_it() {
+        // E4 for a bar; F#4 and G4 would lie on its string too.
+        let song = read(&smf_bytes(
+            vec![note(64, 0, 3840), note(66, 960, 960), note(67, 1920, 960)],
+            Vec::new(),
+        ));
+        assert_eq!(
+            sounding(&song),
+            [(64, 0, 3840), (66, 960, 960), (67, 1920, 960)]
+        );
+    }
+
+    /// A chord that needs the string of a held note gets it, before a note is left out.
+    #[test]
+    fn a_chord_takes_a_held_notes_string_when_it_needs_it() {
+        let chord = [35, 42, 47].map(|pitch| note(pitch, 960, 960));
+        let held = [note(33, 1920, 960), note(43, 0, 2880)];
+        let song = read(&smf_bytes(
+            chord.into_iter().chain(held).collect(),
+            Vec::new(),
+        ));
+        assert!(song.notice.is_empty(), "{:?}", song.notice);
+        assert_eq!(sounding(&song).len(), 5);
+    }
+
+    /// Notes that overlap a little are a run played smoothly: they stay on one string, and
+    /// each ends where the next begins. So does a held note when no string is free.
+    #[test]
+    fn a_string_struck_again_ends_its_note() {
+        let run = read(&smf_bytes(
+            vec![note(64, 0, 1080), note(66, 960, 1080), note(67, 1920, 960)],
+            Vec::new(),
+        ));
+        assert_eq!(
+            sounding(&run),
+            [(64, 0, 960), (66, 960, 960), (67, 1920, 960)]
+        );
+        assert!(
+            run.tracks[0].measures[0].voices[0]
+                .beats
+                .iter()
+                .flat_map(|beat| &beat.notes)
+                .all(|note| note.string == 1)
+        );
+        let chord = [40, 45, 50, 55, 59, 64].map(|pitch| note(pitch, 0, 3840));
+        let full = read(&smf_bytes(
+            chord.into_iter().chain([note(66, 1920, 1920)]).collect(),
+            Vec::new(),
+        ));
+        let notes = sounding(&full);
+        assert_eq!(notes.len(), 7);
+        assert!(notes.contains(&(66, 1920, 1920)), "{notes:?}");
+        assert_eq!(notes.iter().filter(|note| note.2 == 3840).count(), 5);
+    }
+
+    /// Every drum hit of a beat arrives, also those Guitar Pro's kit has on one string.
+    #[test]
+    fn drums_struck_together_all_arrive() {
+        for first in 35..=59_u8 {
+            for second in first + 1..=59 {
+                let song = read(&smf_bytes(
+                    vec![note(60, 0, 960)],
+                    vec![drum(first, 0), drum(second, 0)],
+                ));
+                let beat = &song.tracks[1].measures[0].voices[0].beats[0];
+                let mut hits: Vec<_> = beat.notes.iter().map(|hit| hit.value).collect();
+                hits.sort_unstable();
+                assert_eq!(hits, [i16::from(first), i16::from(second)]);
+                assert_ne!(beat.notes[0].string, beat.notes[1].string);
+            }
+        }
     }
 
     #[test]
@@ -958,7 +1729,7 @@ mod tests {
             vec![note(28, 0, 960), note(31, 960, 960)],
         ));
         let track = &song.tracks[0];
-        assert_eq!(track.strings, BASS.strings.to_vec());
+        assert_eq!(track.strings, BASS.to_vec());
         let beats = &track.measures[0].voices[0].beats;
         assert_eq!((beats[0].notes[0].string, beats[0].notes[0].value), (4, 0));
         assert_eq!((beats[1].notes[0].string, beats[1].notes[0].value), (4, 3));
@@ -1043,7 +1814,7 @@ mod tests {
         assert!(piano.name.starts_with("Band"));
         assert!(!piano.settings.tablature);
         let bass = &song.tracks[1];
-        assert_eq!(bass.strings, BASS.strings.to_vec());
+        assert_eq!(bass.strings, BASS.to_vec());
         assert_eq!(
             (
                 bass.measures[0].voices[0].beats[0].notes[0].string,
@@ -1071,7 +1842,6 @@ mod tests {
             let note = &track.measures[0].voices[0].beats[beat].notes[0];
             let open = i16::from(
                 GUITAR
-                    .strings
                     .iter()
                     .find(|(string, _)| *string == note.string)
                     .map_or(0, |(_, open)| *open),
@@ -1099,7 +1869,6 @@ mod tests {
         let note = &song.tracks[0].measures[0].voices[0].beats[beat].notes[0];
         let open = i16::from(
             GUITAR
-                .strings
                 .iter()
                 .find(|(string, _)| *string == note.string)
                 .map_or(0, |(_, pitch)| *pitch),
@@ -1136,5 +1905,207 @@ mod tests {
         assert_eq!(drum_string(38), 4);
         assert_eq!(drum_string(42), 5);
         assert_eq!(drum_string(49), 6);
+    }
+
+    /// The lengths of the first track's beats in bar `bar`, as `(value, dotted, tuplet)`.
+    fn values(song: &Song, bar: usize) -> Vec<(u16, bool, u8)> {
+        let beats = song.tracks[0].measures[bar].voices[0].beats.iter();
+        beats
+            .map(|beat| {
+                let duration = &beat.duration;
+                (duration.value, duration.dotted, duration.tuplet_enters)
+            })
+            .collect()
+    }
+
+    /// Each quarter note has the grid its notes are on.
+    #[test]
+    fn triplets_and_short_notes_keep_their_places() {
+        let run = |from: i64, step: i64, count: i64| {
+            (0..count).map(move |index| note(64, from + index * step, step))
+        };
+        let notes: Vec<_> = run(0, 320, 3)
+            .chain(run(960, 160, 6))
+            .chain(run(1920, 120, 8))
+            .chain(run(2880, 192, 5))
+            // A dotted quarter over the beat, an eighth and a triplet that starts late.
+            .chain([note(64, 3840, 1440), note(64, 5280, 480)])
+            .chain([note(64, 6080, 640)])
+            .collect();
+        let wanted: Vec<_> = notes.iter().map(|n| (64, n.start, n.length)).collect();
+        let song = read(&smf_bytes(notes, Vec::new()));
+        assert_eq!(sounding(&song), wanted);
+        let first: Vec<_> = [(8, 3, 3), (16, 6, 3), (32, 8, 1), (16, 5, 5)]
+            .into_iter()
+            .flat_map(|(value, count, tuplet)| vec![(value, false, tuplet); count])
+            .collect();
+        assert_eq!(values(&song, 0), first);
+        assert_eq!(values(&song, 1)[..2], [(4, true, 1), (8, false, 1)]);
+        assert_eq!(values(&song, 1)[2..4], [(8, false, 3), (4, false, 3)]);
+    }
+
+    /// A chord lies in one place on the neck, and its highest note has its string.
+    #[test]
+    fn a_chords_notes_take_the_strings_from_the_highest_down() {
+        for pitches in [vec![57, 60, 64, 71], vec![61, 85], vec![30, 37, 42, 88]] {
+            let chord = pitches.iter().map(|pitch| note(*pitch, 0, 960)).collect();
+            let song = read(&smf_bytes(chord, Vec::new()));
+            assert!(song.notice.is_empty(), "{pitches:?}: {:?}", song.notice);
+            let notes = sounding(&song).into_iter();
+            let mut got: Vec<_> = notes.map(|note| u8::try_from(note.0).unwrap()).collect();
+            got.sort_unstable();
+            assert_eq!(got, pitches);
+        }
+        let chord = [57, 60, 64, 71].map(|pitch| note(pitch, 0, 960)).to_vec();
+        let song = read(&smf_bytes(chord, Vec::new()));
+        let notes = &song.tracks[0].measures[0].voices[0].beats[0].notes;
+        let mut places: Vec<_> = notes.iter().map(|note| (note.string, note.value)).collect();
+        places.sort_unstable();
+        assert_eq!(places, [(1, 7), (2, 5), (3, 5), (4, 7)]);
+    }
+
+    /// What a player plays a little early or late is still sixteenths, or triplets.
+    #[test]
+    fn notes_played_by_hand_go_to_the_nearest_sixteenth_or_triplet() {
+        let hand = [8, 231, 497, 705, 975, 1300, 1587].map(|start| note(64, start, 100));
+        let song = read(&smf_bytes(hand.to_vec(), Vec::new()));
+        let starts: Vec<i64> = sounding(&song).iter().map(|note| note.1).collect();
+        assert_eq!(starts, [0, 240, 480, 720, 960, 1280, 1600]);
+    }
+
+    #[test]
+    fn a_guitar_is_tuned_down_to_its_lowest_note() {
+        // A power chord on a low C sharp.
+        let chord = [37, 44, 49].map(|pitch| note(pitch, 0, 960));
+        let song = read(&smf_bytes(chord.to_vec(), Vec::new()));
+        let open: Vec<i8> = song.tracks[0]
+            .strings
+            .iter()
+            .map(|string| string.1)
+            .collect();
+        assert_eq!(open, [61, 56, 52, 47, 42, 37]);
+        let mut pitches: Vec<i16> = sounding(&song).iter().map(|note| note.0).collect();
+        pitches.sort_unstable();
+        assert_eq!(pitches, [37, 44, 49]);
+        assert!(song.notice.is_empty(), "{:?}", song.notice);
+    }
+
+    /// A part from a low B to the highest fret needs a seventh string.
+    #[test]
+    fn a_low_guitar_keeps_its_highest_notes() {
+        let song = read(&smf_bytes(
+            vec![note(35, 0, 960), note(88, 960, 960), note(42, 1920, 960)],
+            Vec::new(),
+        ));
+        let open: Vec<i8> = song.tracks[0]
+            .strings
+            .iter()
+            .map(|string| string.1)
+            .collect();
+        assert_eq!(open, [64, 59, 54, 50, 45, 40, 35]);
+        assert_eq!(
+            sounding(&song),
+            [(35, 0, 960), (88, 960, 960), (42, 1920, 960)]
+        );
+        assert!(song.notice.is_empty(), "{:?}", song.notice);
+    }
+
+    /// A program change on `channel` at `tick`.
+    fn program(tick: i64, channel: u8, value: i32) -> craft_midi::CtrlEvent {
+        craft_midi::CtrlEvent {
+            tick,
+            channel,
+            kind: CtrlKind::Program,
+            value,
+        }
+    }
+
+    /// A bent note has a channel of its own, set up like its track's: still one guitar. An
+    /// instrument of its own is a track of its own.
+    #[test]
+    fn channels_that_play_one_instrument_are_one_track() {
+        let on = |channel, pitch, start| craft_midi::Note {
+            channel,
+            ..note(pitch, start, 960)
+        };
+        let source = craft_midi::SmfTrack {
+            name: "Lead".to_owned(),
+            sequence: craft_midi::Sequence {
+                notes: vec![on(2, 64, 0), on(5, 66, 960), on(6, 67, 1920), on(7, 60, 0)],
+                ctrls: vec![
+                    program(0, 2, 27),
+                    program(480, 2, 30),
+                    program(960, 5, 30),
+                    program(1920, 6, 27),
+                    program(0, 7, 73),
+                ],
+                sysex: Vec::new(),
+            },
+        };
+        let smf = Smf {
+            tracks: vec![source],
+            ..Smf::default()
+        };
+        let song = read(&craft_midi::write_smf(&smf).expect("writes"));
+        assert_eq!(song.tracks.len(), 2);
+        assert_eq!(
+            sounding(&song),
+            [(64, 0, 960), (66, 960, 960), (67, 1920, 960)]
+        );
+        assert_eq!(song.channels[0].instrument, 27, "the sound it starts with");
+        assert_eq!(song.channels[1].instrument, 73);
+    }
+
+    #[test]
+    fn title_keys_markers_and_tempos_come_with_the_song() {
+        let smf = Smf {
+            tracks: vec![craft_midi::SmfTrack {
+                name: "Guitar".to_owned(),
+                sequence: craft_midi::Sequence {
+                    notes: (0..12).map(|beat| note(60, beat * 960, 960)).collect(),
+                    ctrls: Vec::new(),
+                    sysex: Vec::new(),
+                },
+            }],
+            tempos: vec![(0, 100.0), (1920, 80.0), (3840, 90.0), (3960, 95.0)],
+            meters: vec![(0, 4, 4)],
+            markers: vec![(3840, "Verse".to_owned())],
+            key_sigs: vec![(0, -3, true), (7680, 2, false)],
+            ..Smf::default()
+        };
+        let mut bytes = craft_midi::write_smf(&smf).expect("writes");
+        // The conducting track is the first: its name is the song's title.
+        let body = bytes.windows(4).position(|chunk| chunk == b"MTrk").unwrap() + 4;
+        let length = u32::from_be_bytes(bytes[body..body + 4].try_into().unwrap());
+        let name = b"\x00\xFF\x03\x05Title";
+        bytes.splice(body..body + 4, (length + 9).to_be_bytes());
+        bytes.splice(body + 4..body + 4, *name);
+        let song = read(&bytes);
+        assert_eq!(song.name, "Title");
+        assert_eq!(song.measure_headers.len(), 3, "no empty bar at the end");
+        let keys: Vec<_> = song
+            .measure_headers
+            .iter()
+            .map(|header| (header.key_signature.key, header.key_signature.is_minor))
+            .collect();
+        assert_eq!(keys, [(-3, true), (-3, true), (2, false)]);
+        let sections: Vec<_> = song
+            .measure_headers
+            .iter()
+            .map(|header| header.marker.as_ref().map(|marker| marker.title.as_str()))
+            .collect();
+        assert_eq!(sections, [None, Some("Verse"), None]);
+        assert_eq!(song.tempo, 100);
+        let tempos: Vec<_> = song
+            .tempo_points()
+            .iter()
+            .map(|point| (point.tick, point.tempo, point.hidden))
+            .collect();
+        // The last is a step of a gradual change, where no beat starts.
+        assert_eq!(
+            tempos,
+            [(1920, 80, false), (3840, 90, false), (3960, 95, false)]
+        );
+        assert!(song.measure_headers[2].tempo == 0, "no tempo of its own");
     }
 }

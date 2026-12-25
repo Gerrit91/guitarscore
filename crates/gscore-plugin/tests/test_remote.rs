@@ -20,6 +20,7 @@ const CONFIG: AudioConfig = AudioConfig {
 };
 const CRASH: u32 = 2;
 const HANG: u32 = 3;
+const NO_STATE: u32 = 5;
 
 /// Plays `blocks` blocks of 0.5 through `effect` in real time (as an audio device asks
 /// for them), returning everything that came back.
@@ -413,6 +414,93 @@ fn the_settings_come_when_asked_for_and_not_by_themselves() {
     }
     assert!(status.state_answered(ticket), "answered");
     assert!(status.take_state().is_some(), "its settings");
+}
+
+/// A plugin that cannot save its settings still answers: a save waited its whole second for
+/// it, every time.
+#[test]
+fn a_plugin_that_cannot_give_its_settings_does_not_hold_a_save_up() {
+    let settings = 1.5_f64.to_le_bytes();
+    let mut effect = RemoteEffect::start(&library_path(), ID, &settings, CONFIG).unwrap();
+    effect.set_param(NO_STATE, 1.0);
+    let _ = play(&mut effect, 60);
+    let status = effect.status();
+    let ticket = status.request_state();
+    let start = Instant::now();
+    while !status.state_answered(ticket) && start.elapsed() < Duration::from_secs(5) {
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert!(status.state_answered(ticket), "answered");
+    assert_eq!(
+        status.take_state().as_deref(),
+        Some(&settings[..]),
+        "as before"
+    );
+}
+
+/// A device that asks for much at once gets every block, all as late as the plugin says:
+/// above 512 frames they came later than that, from 2048 on hardly any came.
+#[test]
+fn a_large_device_buffer_makes_the_plugin_later_but_not_silent() {
+    for asked in [480, 1000, 1024, 4096_usize] {
+        let mut effect = RemoteEffect::start(&library_path(), ID, &[], CONFIG).unwrap();
+        effect.set_asked(asked);
+        assert!(effect.latency() as usize >= asked + 64);
+        // A ramp: what comes out says which frame went in.
+        let (mut at, mut out) = (0_u32, Vec::new());
+        let start = Instant::now();
+        while out.len() < 36_000 {
+            for part in (0..asked).step_by(64) {
+                let mut left = [0.0_f32; 64];
+                let left = &mut left[..64.min(asked - part)];
+                for sample in left.iter_mut() {
+                    at += 1;
+                    *sample = at as f32 / 65_536.0;
+                }
+                effect.process(left, &mut [0.0; 64][..left.len()]);
+                out.extend_from_slice(left);
+            }
+            let due = Duration::from_secs_f64(out.len() as f64 / 48_000.0);
+            std::thread::sleep(due.saturating_sub(start.elapsed()));
+        }
+        // The plugin's own 64 frames are only stated: its sound is not late by them.
+        let late = effect.latency() as usize - 64;
+        let heard: Vec<(usize, f32)> = (out.iter().copied().enumerate())
+            .skip(late)
+            .filter(|(_, sample)| *sample != 0.0)
+            .collect();
+        for (index, sample) in &heard {
+            assert_eq!(
+                (sample * 65_536.0) as usize,
+                index + 1 - late,
+                "{asked} at once"
+            );
+        }
+        let share = heard.len() as f64 / (out.len() - late) as f64;
+        assert!(share > 0.9, "{asked} at once: {share} is heard");
+    }
+}
+
+/// Sound asked for faster than the host takes it (as after a stall) loses blocks, but not
+/// the knobs turned in them.
+#[test]
+fn a_knob_turned_while_blocks_are_lost_still_arrives() {
+    let mut effect = RemoteEffect::start(&library_path(), ID, &[], CONFIG).unwrap();
+    for round in 0..20_u32 {
+        let gain = if round % 2 == 0 { 0.5 } else { 1.5 };
+        for block in 0..300 {
+            if block == 200 {
+                effect.set_param(GAIN, gain);
+            }
+            effect.process(&mut [0.5; 64], &mut [0.5; 64]);
+        }
+        let out = play(&mut effect, 60);
+        let last = out.iter().rev().find(|sample| **sample != 0.0).unwrap();
+        assert!(
+            (f64::from(*last) - 0.5 * gain).abs() < 1e-6,
+            "round {round}: {last}"
+        );
+    }
 }
 
 #[test]

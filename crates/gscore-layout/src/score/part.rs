@@ -135,13 +135,16 @@ impl<'a> Part<'a> {
                 track,
                 staff,
                 measure,
-                show,
-                free_time,
-                key,
-                previous_key,
-                clef,
-                previous_clef,
-                held,
+                crate::measure::BarContext {
+                    show_time_signature: show,
+                    free_time,
+                    key,
+                    previous_key,
+                    clef,
+                    previous_clef,
+                    held_in: held,
+                    beam_groups: song.beam_groups(measure.index()),
+                },
                 &ctx,
             )?);
             held = crate::measure::held_into_next(
@@ -319,7 +322,7 @@ impl<'a> Part<'a> {
     }
 
     /// How far the ink under the lowest staff reaches below it, when the lyrics go there.
-    fn ink_below_lowest(&self, measures: std::ops::Range<usize>) -> f32 {
+    pub(super) fn ink_below_lowest(&self, measures: std::ops::Range<usize>) -> f32 {
         if !self.show_tab {
             // Notation only: the notes and dynamics under it.
             return if self.ctx.notation.is_some() {
@@ -487,6 +490,18 @@ impl<'a> Part<'a> {
         }
     }
 
+    /// How far the measure numbers over the top staff reach where high notes lift them.
+    pub(super) fn number_reach(&self, measures: std::ops::Range<usize>) -> f32 {
+        if self.show_slash || self.ctx.notation.is_none() {
+            return 0.0;
+        }
+        let measures = self.measures.get(measures).unwrap_or_default();
+        measures
+            .iter()
+            .map(|measure| measure.lifted_number_reach())
+            .fold(0.0, f32::max)
+    }
+
     /// How far the notation of `measures` reaches above and below the notation staff (0
     /// without notation).
     fn notation_reach(&self, measures: std::ops::Range<usize>) -> (f32, f32) {
@@ -510,7 +525,15 @@ impl<'a> Part<'a> {
         // A beam may stand higher than its notes' own stems.
         let beams = measures
             .iter()
-            .map(|measure| measure.beams_height(self.show_tab, &self.ctx))
+            .map(|measure| {
+                let beams = measure.beams_height(self.show_tab, &self.ctx);
+                // A hammer-on's letter stands over the beam.
+                if beams > 0.0 {
+                    beams + measure.letter_over_beams()
+                } else {
+                    beams
+                }
+            })
             .fold(0.0_f32, f32::max);
         if beams > above + WITHIN_CLEARANCE {
             (beams, below)

@@ -392,6 +392,44 @@ fn a_guitar_pro_sound_automation_names_its_sound_by_path_and_name() {
     );
 }
 
+/// A sound added in GuitarScore has no path and often the first one's program: the change
+/// to it was written as `Midi/<program>`, which named nothing once the file was read.
+#[test]
+fn a_change_to_an_added_sound_round_trips_and_is_found_in_older_saves() {
+    use crate::model::{SoundEntry, SoundSwitch, sound_of_automation};
+    let mut song = Song::default();
+    song.read_gp(include_bytes!(
+        "../../../../../testdata/basic/note_lengths.gp"
+    ))
+    .expect("read");
+    let program = song.tracks[0].sound_entries[0].program;
+    song.tracks[0].sound_entries.push(SoundEntry {
+        name: "Lead".to_owned(),
+        program,
+        ..SoundEntry::default()
+    });
+    song.tracks[0].measures[1].sound_switches = vec![SoundSwitch {
+        position: 0.5,
+        sound: 1,
+        value: None,
+    }];
+    let mut reread = Song::default();
+    reread
+        .read_gp(&song.write_gp().expect("written"))
+        .expect("read back");
+    let track = &reread.tracks[0];
+    let switches = &track.measures[1].sound_switches;
+    assert_eq!(switches.len(), 1);
+    assert_eq!((switches[0].position, switches[0].sound), (0.5, 1));
+    assert!(track.measures[1].sound_changes.is_empty());
+
+    let old = format!("Midi/{}", program.expect("a program"));
+    let mut entries = track.sound_entries.clone();
+    assert_eq!(sound_of_automation(&entries, &old), Some(1));
+    entries.push(entries[1].clone());
+    assert_eq!(sound_of_automation(&entries, &old), None, "either of two");
+}
+
 /// The page header and footer templates, the words-and-music credit, Guitar Pro 8's audio
 /// track list and its score views survive a GP7 round trip.
 #[test]

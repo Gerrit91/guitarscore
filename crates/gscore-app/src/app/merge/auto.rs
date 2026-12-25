@@ -417,8 +417,10 @@ fn side_changes(
                 if !fields.is_empty() {
                     what.push(fields_names(fields));
                 }
-                if !sound_changes.is_empty() {
-                    what.push("sound changes".to_owned());
+                for kind in ["sound", "volume", "pan"] {
+                    if sound_changes.iter().any(|change| change.what == kind) {
+                        what.push(format!("{kind} changes"));
+                    }
                 }
                 if !what.is_empty() {
                     changes.push(change(

@@ -100,6 +100,11 @@ fn hash_header(hasher: &mut Fingerprint, song: &Song, measure: usize) {
     hasher.bool(header.double_bar);
     hasher.debug(&header.fermatas);
     hasher.bool(header.free_time);
+    hasher.string(if measure == 0 { "" } else { &header.tempo_name });
+    hasher.bool(measure > 0 && header.hide_tempo);
+    let mark = header.tempo_mark.saying(header.tempo);
+    hasher.debug(&mark.filter(|_| measure > 0));
+    hasher.bool(header.gradual_tempo);
     hasher.debug(&header.end_tempos);
     hasher.debug(&header.mid_tempos);
 }
@@ -113,6 +118,20 @@ pub(crate) fn bar_fingerprints(song: &Song, tracks: &[usize]) -> Vec<u64> {
         out.push(bar_fingerprint(song, index, tracks));
     }
     out
+}
+
+/// The fingerprint of one bar's notes alone, in the matched order: what stays when a bar
+/// inserted before the first one takes its tempo and signatures.
+pub(crate) fn music_fingerprints(song: &Song, tracks: &[usize]) -> Vec<u64> {
+    (0..song.measure_count())
+        .map(|measure| {
+            let mut hasher = Fingerprint::new();
+            for &track in tracks {
+                hasher.u64(track_measure_content_hash(song, track, measure));
+            }
+            hasher.finish()
+        })
+        .collect()
 }
 
 /// One bar's fingerprint.

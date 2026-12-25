@@ -32,9 +32,12 @@ mod drums;
 mod effects;
 mod event;
 mod excerpt;
+mod file_channels;
 mod graces;
+mod line;
 mod midi;
 mod midi_input;
+mod mix;
 mod order;
 mod performance;
 mod pitch;
@@ -64,19 +67,19 @@ pub use order::playback_order;
 // model.
 pub use gscore_model::{Fade, HarmonicKind, InstrumentKind, StrokeDirection};
 pub use performance::{
-    Attack, MAX_LANES, Performance, PerformanceLane, PerformanceSoundChange, PerformanceTrack,
-    PlayedNote, RESTRIKE_LEAST, StringKind, TrackEngine,
+    Attack, MAX_LANES, Performance, PerformanceLane, PerformanceMixChange, PerformanceSoundChange,
+    PerformanceTrack, PlayedNote, RESTRIKE_LEAST, StringKind, TrackEngine,
 };
 pub use pitch::PitchShape;
-pub use player::{LiveNote, PlayError, PlayState, Player, Scheduler, TEMPO_SCALE_RANGE};
+pub use player::{LiveNote, PlayError, PlayState, Player, Replaced, Scheduler, TEMPO_SCALE_RANGE};
 pub use sequence::{BeatSpan, MeasureSpan, Sequence, SequenceTrack, TimedEvent, sound_events};
-pub use smf::{SmfError, to_smf};
+pub use smf::{MidiFile, SmfError, to_smf};
 pub use sync::{
     MAX_MEDIA_MICROS, MAX_SYNC_POINTS, MediaSync, SyncError, SyncPoint, TickAnchor, resolve_point,
     sync_sequence,
 };
 pub use tempo::{PPQ, TempoMap, micros_per_quarter};
-pub use timeline::{Timeline, tempo_at};
+pub use timeline::Timeline;
 pub use wire::{decode_sequence, encode_sequence};
 
 // The integration tests sequence the files in `testdata/` with `gscore-io`; this marks the

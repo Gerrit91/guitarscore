@@ -50,6 +50,8 @@ const CRASH: u32 = 2;
 const HANG: u32 = 3;
 /// Set to 1: the plugin asks to be restarted, and then reports [`LONG_LATENCY`].
 const LONG: u32 = 4;
+/// Set to 1: the plugin fails to save its settings.
+const NO_STATE: u32 = 5;
 /// Its latency after `LONG`, in frames.
 const LONG_LATENCY: u32 = 128;
 
@@ -117,7 +119,7 @@ impl Shared {
             if let Some(change) = event.as_event::<ParamValueEvent>() {
                 match change.param_id().map(|id| id.get()) {
                     Some(GAIN) => self.set_gain(change.value()),
-                    Some(id @ (CRASH | HANG)) if change.value() >= 1.0 => {
+                    Some(id @ (CRASH | HANG | NO_STATE)) if change.value() >= 1.0 => {
                         self.misbehave.store(id, Ordering::Relaxed);
                     }
                     Some(LONG) if change.value() >= 1.0 && !self.long.load(Ordering::Relaxed) => {
@@ -183,6 +185,9 @@ impl PluginMainThreadParams for MainThread<'_> {
 
 impl PluginStateImpl for MainThread<'_> {
     fn save(&self, output: &mut OutputStream) -> Result<(), PluginError> {
+        if self.shared.misbehave.load(Ordering::Relaxed) == NO_STATE {
+            return Err(PluginError::Message("no settings today"));
+        }
         output.write_all(&self.shared.gain().to_le_bytes())?;
         Ok(())
     }

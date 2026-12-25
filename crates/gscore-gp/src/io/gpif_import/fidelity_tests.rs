@@ -295,7 +295,7 @@ fn an_edited_tempo_change_inside_a_bar_is_saved_with_its_edit() {
     let mut song = read_through_archive(xml);
     assert_eq!(
         song.measure_headers[0].mid_tempos,
-        vec![(0.6, 80)],
+        vec![(0.6, 80, false)],
         "only the change no beat takes is kept verbatim"
     );
     let beat = &mut song.tracks[0].measures[0].voices[0].beats[2];
@@ -336,4 +336,52 @@ fn a_midi_number_beyond_i32_leaves_the_note_readable() {
     assert_eq!(properties.properties.len(), 3);
     assert_eq!(properties.properties[0].fret, Some(2));
     assert_eq!(properties.properties[1].number, None);
+}
+
+/// A tempo that counts another note than a quarter is played in quarters and written back
+/// as it was, on the first bar, on a beat and on a later bar; an edited one counts quarters.
+#[test]
+fn a_tempo_keeps_the_note_it_counts() {
+    use crate::io::gpif_export::SongGpifExportOps as _;
+    let tempo = |bar: u8, at: &str, value: &str| {
+        format!(
+            "<Automation><Type>Tempo</Type><Bar>{bar}</Bar><Position>{at}</Position>\
+             <Value>{value}</Value></Automation>"
+        )
+    };
+    let tempos = [
+        tempo(0, "0", "80 3"),
+        tempo(0, "0.5", "200 1"),
+        tempo(1, "0", "60.5 4"),
+    ]
+    .concat();
+    let xml = format!(
+        "<GPIF><Score><Title>Tempi</Title></Score>\
+        <MasterTrack><Tracks>0</Tracks><Automations>{tempos}</Automations></MasterTrack>\
+        <Tracks><Track id=\"0\"><Name>Guitar</Name><Staves><Staff><Properties>\
+        <Property name=\"Tuning\"><Pitches>40 45 50 55 59 64</Pitches></Property>\
+        </Properties></Staff></Staves></Track></Tracks>\
+        <MasterBars><MasterBar><Time>2/4</Time><Bars>0</Bars></MasterBar>\
+        <MasterBar><Time>2/4</Time><Bars>0</Bars></MasterBar></MasterBars>\
+        <Bars><Bar id=\"0\"><Clef>G2</Clef><Voices>0 -1 -1 -1</Voices></Bar></Bars>\
+        <Voices><Voice id=\"0\"><Beats>0 1</Beats></Voice></Voices>\
+        <Beats><Beat id=\"0\"><Rhythm ref=\"0\"/></Beat>\
+        <Beat id=\"1\"><Rhythm ref=\"0\"/></Beat></Beats><Notes></Notes>\
+        <Rhythms><Rhythm id=\"0\"><NoteValue>Quarter</NoteValue></Rhythm></Rhythms></GPIF>"
+    );
+    let mut song = read_through_archive(&xml);
+    let played: Vec<i32> = song
+        .tempo_points()
+        .iter()
+        .map(|point| point.tempo)
+        .collect();
+    assert_eq!(played, [120, 100, 121]);
+    let written = song.write_gpif_xml().unwrap();
+    for value in ["80 3", "200 1", "60.5 4"] {
+        let value = format!("<Value>{value}</Value>");
+        assert_eq!(written.matches(&value).count(), 1, "{value}");
+    }
+    song.measure_headers[1].tempo = 90;
+    let written = song.write_gpif_xml().unwrap();
+    assert!(written.contains("<Value>90 2</Value>") && !written.contains("60.5"));
 }

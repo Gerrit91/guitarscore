@@ -65,16 +65,16 @@ fn show_strip(harness: &mut Harness<'static, GuitarScoreApp>) {
     harness.state_mut().view_mut().show_sync_strip = true;
 }
 
-/// Runs frames until background jobs are done.
+/// Runs frames until background jobs are done and nothing moves any more, however long that
+/// takes on a busy machine.
 fn settle(harness: &mut Harness<'static, GuitarScoreApp>) {
     let started = Instant::now();
-    harness.run();
-    while harness.state().is_busy() {
+    harness.step();
+    while harness.state().is_busy() || harness.try_run().is_err() {
         assert!(started.elapsed() < Duration::from_secs(30), "timed out");
         harness.step();
         std::thread::sleep(Duration::from_millis(5));
     }
-    harness.run();
 }
 
 /// `note_lengths.gp` in a window, with no recording linked.
@@ -115,16 +115,6 @@ fn linked_with(gpu: bool, step_dt: Option<f32>) -> (Harness<'static, GuitarScore
     };
     let mut harness = builder.build_eframe(|cc| GuitarScoreApp::new(&cc.egui_ctx, Some(file)));
     show_strip(&mut harness);
-    let settle = |harness: &mut Harness<'static, GuitarScoreApp>| {
-        let started = Instant::now();
-        harness.run();
-        while harness.state().is_busy() {
-            assert!(started.elapsed() < Duration::from_secs(30), "timed out");
-            harness.step();
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        harness.run();
-    };
     settle(&mut harness);
     let state = serde_json::json!({
         "source": {"kind": "local", "path": wav.to_string_lossy(), "name": "take.wav"},
@@ -3159,16 +3149,6 @@ fn app_with_media(
                 None,
             )
         });
-    let settle = |harness: &mut Harness<'static, GuitarScoreApp>| {
-        let started = Instant::now();
-        harness.run();
-        while harness.state().is_busy() {
-            assert!(started.elapsed() < Duration::from_secs(30), "timed out");
-            harness.step();
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        harness.run();
-    };
     settle(&mut harness);
     if tracks > 1 {
         let editor = harness.state_mut().document_mut().unwrap().editor_mut();

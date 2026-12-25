@@ -102,6 +102,10 @@ fn break_text(kind: SystemBreak) -> &'static str {
 /// The layout as one canonical line: page setup, line breaks, bar limits and widths.
 fn layout_text(song: &Song) -> String {
     let mut parts = vec![format!("page {}", page_setup_text(&song.page_setup()))];
+    let texts = song.page_texts();
+    if !texts.is_empty() {
+        parts.push(format!("header and footer: {texts}"));
+    }
     let multi_starts: Vec<String> = song
         .score_line_breaks()
         .iter()

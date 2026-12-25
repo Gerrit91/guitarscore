@@ -80,7 +80,7 @@ pub(crate) fn gather(
                     string: string.get(),
                     on_beat: note.grace().is_some_and(|grace| grace.on_beat),
                     value,
-                    hammer: note.grace().is_some_and(|grace| grace.hammer),
+                    hammer: note.is_hammer(),
                     fret: note.fret().ok().map(|fret| fret.get()),
                     dead: note.kind() == NoteKind::Dead,
                 }),

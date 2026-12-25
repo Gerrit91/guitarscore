@@ -462,6 +462,19 @@ impl Document {
         shown.layout.as_ref().ok().cloned()
     }
 
+    /// Whether the page drawn last is what laying out the song afresh gives (`None` with
+    /// no page of the song as it is now).
+    #[cfg(test)]
+    pub(crate) fn shows_song(&self, fonts: &Fonts) -> Option<bool> {
+        let layout = self.shown_layout()?;
+        let shown = self.layouts.shown.as_ref()?;
+        let tracks: Vec<TrackIndex> = shown.tracks.iter().copied().map(TrackIndex::new).collect();
+        let primary = TrackIndex::new(shown.primary);
+        let fresh =
+            gscore_layout::layout_tracks(self.song(), &tracks, primary, &shown.options, fonts);
+        Some(fresh.is_ok_and(|fresh| fresh == *layout))
+    }
+
     /// The layout of `tracks` (top to bottom; their places are `primary`'s) for the
     /// current revision. A panic inside layout is contained and shown as an error (the
     /// panic hook has already written a crash report).

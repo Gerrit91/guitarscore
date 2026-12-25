@@ -1438,6 +1438,63 @@ impl Command {
         }
     }
 
+    /// True for commands that change the song somewhere else than at the cursor: its texts,
+    /// a track's name, sound, mix or tuning, the page's setup, the score views. The view
+    /// does not go back to the cursor for them.
+    pub fn is_away_from_cursor(&self) -> bool {
+        match self {
+            Command::RenameTrack { .. }
+            | Command::SetTrackShortName { .. }
+            | Command::SetTrackColor { .. }
+            | Command::SetTrackSymbol { .. }
+            | Command::SetTrackSound { .. }
+            | Command::AddTrackSound { .. }
+            | Command::RenameTrackSound { .. }
+            | Command::SetTrackSoundProgram { .. }
+            | Command::DeleteTrackSound { .. }
+            | Command::MoveTrackSound { .. }
+            | Command::SetSoundSwitch { .. }
+            | Command::RemoveSoundSwitch { .. }
+            | Command::SetSongSound { .. }
+            | Command::SetSongMedia { .. }
+            | Command::SetTrackVolume { .. }
+            | Command::SetTrackStaves { .. }
+            | Command::SetMasterVolume { .. }
+            | Command::SetMasterPan { .. }
+            | Command::SetTrackPan { .. }
+            | Command::SetTrackReverb { .. }
+            | Command::SetTrackChorus { .. }
+            | Command::SetTrackMute { .. }
+            | Command::SetTrackSolo { .. }
+            | Command::SetTrackProgram { .. }
+            | Command::SetTrackDrums { .. }
+            | Command::SetTrackCapo { .. }
+            | Command::SetTrackStrings { .. }
+            | Command::SetTrackStringPitch { .. }
+            | Command::SetPageSetup { .. }
+            | Command::SetBarsPerSystem { .. }
+            | Command::SetSongText { .. }
+            | Command::SetTempo { .. }
+            | Command::TransposeSong { .. }
+            | Command::SetTransposition { .. }
+            | Command::TransposeTrack { .. }
+            | Command::TransposeTunings { .. }
+            | Command::SetTransposeActive { .. }
+            | Command::SetLyricLine { .. }
+            | Command::SetScoreView { .. }
+            | Command::DeleteScoreView { .. }
+            | Command::SetTrackVisible { .. }
+            | Command::InsertTrack { .. }
+            | Command::DeleteTrack { .. }
+            | Command::DuplicateTrack { .. }
+            | Command::MoveTrack { .. } => true,
+            Command::Batch { commands } => {
+                !commands.is_empty() && commands.iter().all(Command::is_away_from_cursor)
+            }
+            _ => false,
+        }
+    }
+
     /// True for the master volume and pan, which change how every track sounds. Playback
     /// sends every track's new sound at once, like [`Command::changes_sound`] for one.
     pub fn changes_master(&self) -> bool {
@@ -1462,6 +1519,18 @@ impl Command {
                 | Command::SetTrackChorus { .. }
                 | Command::SetTrackProgram { .. }
         )
+    }
+
+    /// True for mute and solo: they change only which tracks are heard. Playback leaves the
+    /// others' sounding notes alone.
+    pub fn changes_heard_tracks(&self) -> bool {
+        match self {
+            Command::SetTrackMute { .. } | Command::SetTrackSolo { .. } => true,
+            Command::Batch { commands } => {
+                !commands.is_empty() && commands.iter().all(Command::changes_heard_tracks)
+            }
+            _ => false,
+        }
     }
 
     /// True for commands that change which notes play, how they are mapped to a channel or
@@ -1498,7 +1567,9 @@ impl Command {
             | Command::SetFeel { .. }
             | Command::SetFermata { .. }
             | Command::SetDirections { .. }
-            | Command::SetFreeTime { .. } => true,
+            | Command::SetFreeTime { .. }
+            // A bar with a repeat sign plays the bar before it.
+            | Command::SetSimileMark { .. } => true,
             Command::Batch { commands } => commands.iter().any(Command::rebuilds_playback),
             _ => false,
         }
@@ -1527,8 +1598,7 @@ impl Command {
             | Command::ClearSection { .. }
             | Command::SetDoubleBar { .. }
             | Command::SetKeySignature { .. }
-            | Command::SetClef { .. }
-            | Command::SetSimileMark { .. } => true,
+            | Command::SetClef { .. } => true,
             Command::Batch { commands } => commands.iter().all(Command::changes_display_only),
             _ => false,
         }
@@ -2020,6 +2090,8 @@ impl Command {
     /// copy first, so an error leaves the song unchanged.
     pub fn apply(&self, song: &mut Song) -> Result<Change, ModelError> {
         match self {
+            // One step for the sync points too: a paste deletes notes and writes them again.
+            Command::Batch { commands } => song.keep_sync_points(|song| batch(commands, song)),
             Command::SetFret { at, string, fret } => song.set_note(*at, *string, *fret),
             // The notes tied to it go too: they only held it.
             Command::ClearNote { at, string } => song.clear_note_and_ties(*at, *string),
@@ -2273,22 +2345,6 @@ impl Command {
                 crate::palm_mutes::set_palm_mutes(song, *range, filter, *on)
             }
             Command::SetBeatEffect { at, effect } => song.set_beat_effect(*at, effect.clone()),
-            Command::Batch { commands } => {
-                let mut changes = Vec::with_capacity(commands.len());
-                for command in commands {
-                    match command.apply(song) {
-                        Ok(change) => changes.push(change),
-                        Err(error) => {
-                            // Undo the parts already applied, newest first.
-                            for change in changes.iter().rev() {
-                                let _ = song.revert(change);
-                            }
-                            return Err(error);
-                        }
-                    }
-                }
-                Ok(Change::batch(changes))
-            }
             Command::Undo | Command::Redo => Err(ModelError::Invalid(
                 "undo and redo are handled by the editor".to_owned(),
             )),
@@ -2305,6 +2361,24 @@ fn note_target(song: &Song, at: BeatPosition, string: StringNumber) -> Option<Be
     }
     // Grace notes are ornaments, not notes to edit on their own.
     song.beat(at).filter(|beat| !beat.is_grace())
+}
+
+/// Applies `commands` in order as one change; if one fails, none is.
+fn batch(commands: &[Command], song: &mut Song) -> Result<Change, ModelError> {
+    let mut changes = Vec::with_capacity(commands.len());
+    for command in commands {
+        match command.apply(song) {
+            Ok(change) => changes.push(change),
+            Err(error) => {
+                // Undo the parts already applied, newest first.
+                for change in changes.iter().rev() {
+                    let _ = song.revert(change);
+                }
+                return Err(error);
+            }
+        }
+    }
+    Ok(Change::batch(changes))
 }
 
 /// One entry of what changed a song, as the recovery journal records it: a command, and

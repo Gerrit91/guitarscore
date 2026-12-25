@@ -209,3 +209,100 @@ fn a_save_refused_while_closing_the_window_lets_the_next_close_ask_again() {
     app.request_close(&ctx);
     assert_eq!(app.dialog, Some(Dialog::Unsaved(ids[0])));
 }
+
+/// A finished open of a file named `path`.
+fn opened(path: &str) -> Event {
+    let song = gscore_model::testing::song(&[gscore_model::testing::GUITAR_6], 1).unwrap();
+    Event::Opened {
+        path: path.into(),
+        result: Ok(Box::new(crate::tasks::Opened {
+            song,
+            format: gscore_session::FileFormat::Gp,
+            journal: Ok(None),
+            disk: None,
+        })),
+    }
+}
+
+/// The app with a file dialog asked for by its only song, while another file loads.
+fn app_with_a_dialog_and_an_open(ctx: &egui::Context) -> GuitarScoreApp {
+    let mut app = app_with_tabs(1);
+    app.tasks.pretend_dialog_open(true);
+    app.tasks.deliver(opened("other.gp"), ctx);
+    app.handle_events(ctx);
+    app
+}
+
+#[test]
+fn a_file_that_finishes_loading_behind_a_dialog_waits_for_its_answer() {
+    let ctx = egui::Context::default();
+    let mut app = app_with_a_dialog_and_an_open(&ctx);
+    assert_eq!((app.tabs.len(), app.active), (1, 0), "the song shown stays");
+    assert!(app.is_busy(), "the open is not done yet");
+    app.tasks.deliver(Event::PickedRecording(None), &ctx);
+    app.handle_events(&ctx);
+    assert_eq!((app.tabs.len(), app.active), (2, 1), "cancelled: it opens");
+    assert!(!app.is_busy());
+}
+
+#[test]
+fn a_picked_recording_is_linked_to_the_song_that_asked_for_it() {
+    let ctx = egui::Context::default();
+    let mut app = app_with_a_dialog_and_an_open(&ctx);
+    // Both in one frame, the open first.
+    app.tasks.deliver(opened("third.gp"), &ctx);
+    app.tasks
+        .deliver(Event::PickedRecording(Some("/x/take.wav".into())), &ctx);
+    app.handle_events(&ctx);
+    let linked: Vec<bool> = app
+        .tabs
+        .iter()
+        .map(|tab| tab.document.song().media_state().is_some())
+        .collect();
+    assert_eq!(linked, [true, false, false]);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn an_export_writes_the_song_its_dialog_was_opened_for() {
+    let ctx = egui::Context::default();
+    let mut app = app_with_a_dialog_and_an_open(&ctx);
+    let path = std::env::temp_dir().join(format!("gscore-export-{}.mid", std::process::id()));
+    let _ = app.tabs[0]
+        .document
+        .editor_mut()
+        .execute_command(gscore_edit::Command::SetTempo { tempo: 177 });
+    app.tasks.deliver(
+        Event::PickedExport {
+            format: crate::export::ExportFormat::Midi,
+            picked: Some(crate::tasks::Picked::from_path(path.clone())),
+        },
+        &ctx,
+    );
+    let started = crate::Instant::now();
+    app.handle_events(&ctx);
+    while app.is_busy() {
+        assert!(started.elapsed().as_secs() < 30, "timed out");
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        app.handle_events(&ctx);
+    }
+    let written = std::fs::read(&path).unwrap();
+    std::fs::remove_file(&path).unwrap();
+    // The tempo event: 60 000 000 / 177 microseconds a quarter.
+    let tempo = (60_000_000_u32 / 177).to_be_bytes();
+    let event = [0xFF, 0x51, 0x03, tempo[1], tempo[2]];
+    assert!(written.windows(5).any(|bytes| bytes == event));
+}
+
+#[test]
+fn a_file_already_open_is_not_shown_behind_a_dialog() {
+    let ctx = egui::Context::default();
+    let mut app = app_with_tabs(2);
+    app.active = 0;
+    app.tasks.pretend_dialog_open(true);
+    app.open("song-1.gp".into(), &ctx);
+    assert_eq!(app.active, 0);
+    app.tasks.pretend_dialog_open(false);
+    app.open("song-1.gp".into(), &ctx);
+    assert_eq!(app.active, 1);
+}

@@ -28,7 +28,7 @@ pub use gscore_io::FileFormat;
 pub use open::{OpenError, open, open_bytes, open_with_bytes, open_with_progress};
 pub use recovery::{
     FoundSession, Journal, Recovered, RecoveryOptions, SNAPSHOT_EVERY, SNAPSHOT_INTERVAL,
-    default_recovery_dir, discard, find_sessions, recover,
+    default_recovery_dir, discard, find_sessions, recover, recover_with,
 };
 pub use save::{
     Backup, SAVE_FORMATS, SaveError, SaveOptions, SaveReport, backup_path, save, save_bytes,

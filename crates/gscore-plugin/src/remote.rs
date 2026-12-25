@@ -4,9 +4,10 @@
 //! it runs. The audio thread then hands it sound through [`RemoteEffect::process`], which
 //! never waits: blocks of [`BLOCK`] frames go to a writer thread that sends them to the
 //! host, a reader thread puts what comes back on a queue, and the audio thread takes each
-//! block [`PIPELINE`] blocks after it sent it. That fixed delay is added to the plugin's
+//! block [`PIPELINE`] blocks after it sent it, or later when the sound device asks for more
+//! than that at once ([`RemoteEffect::set_asked`]). That delay is added to the plugin's
 //! latency, which the mixer makes up. A block that is not back in time is silence, and is
-//! dropped when it comes, so the delay stays fixed.
+//! dropped when it comes, so the delay stays as it is.
 //!
 //! When the host dies, hangs (no answer for [`WATCHDOG`] while blocks wait) or answers
 //! garbage, it is stopped and the effect is bypassed: the sound passes unchanged, and
@@ -14,7 +15,6 @@
 //!
 //! [`describe`] and [`scan`] run a short-lived host of their own each.
 
-use std::collections::VecDeque;
 use std::io::{BufReader, BufWriter, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
@@ -31,14 +31,23 @@ use crate::{
 
 /// Frames in one block sent to a host.
 pub const BLOCK: usize = 64;
-/// Blocks in flight: a block's sound comes back this many blocks after it was sent.
+/// Blocks in flight: a block's sound comes back this many blocks after it was sent, while
+/// the sound device asks for no more than that at once.
 pub const PIPELINE: usize = 8;
-/// The latency the host process adds, in frames.
+/// The most blocks in flight, for a device that asks for 4096 frames at once (or more: then
+/// some sound is lost).
+const MAX_PIPELINE: usize = 65;
+/// The latency the host process adds, in frames (at the least).
 pub const PROCESS_LATENCY: u32 = (BLOCK * PIPELINE) as u32;
 /// A host that does not answer for this long while blocks wait is stopped.
 pub const WATCHDOG: Duration = Duration::from_secs(2);
 /// How long starting a plugin, describing it or scanning a library may take.
 pub const START_WAIT: Duration = Duration::from_secs(20);
+/// Packets there are for one host: those in flight, those of one more turn of the device,
+/// and some for a host that is behind.
+const PACKETS: usize = MAX_PIPELINE * 2 + PIPELINE;
+/// Messages waiting for the writer: every packet, and what the app asks for besides.
+const MAX_OUTGOING: usize = PACKETS * 2;
 /// Parameter changes carried with one block.
 const MAX_PARAMS: usize = 256;
 /// Notes waiting for their block (an instrument's): a few blocks' worth.
@@ -313,12 +322,12 @@ impl Status {
 /// A plugin running in a host process: the audio thread's side.
 #[derive(Debug)]
 pub struct RemoteEffect {
-    /// Blocks to send, and empty packets to fill.
     outgoing: SyncSender<Outgoing>,
-    free: Receiver<Packet>,
-    /// Blocks back from the host, and packets returned for reuse.
+    /// Blocks back from the host.
     incoming: Receiver<Packet>,
-    recycle: SyncSender<Packet>,
+    /// Packets to fill. A block sent takes one, a block that came back gives one, so there
+    /// are never more than [`PACKETS`] and this side needs nobody to go on.
+    spare: Vec<Packet>,
     health: Arc<Health>,
     child: Arc<Mutex<Child>>,
     threads: Vec<JoinHandle<()>>,
@@ -330,8 +339,10 @@ pub struct RemoteEffect {
     playing: Option<Packet>,
     played: usize,
     expected: u64,
-    /// Silence still to play before the first block is due.
+    /// Silence still to play before the next block is due.
     lead: usize,
+    /// Blocks in flight now ([`PIPELINE`] or more).
+    pipeline: usize,
     /// Parameter changes for the next block.
     pending: Vec<(u32, f64)>,
     /// The next block sent asks the plugin to forget its sound first.
@@ -427,14 +438,9 @@ impl RemoteEffect {
         };
         let health = Arc::new(Health::default());
         let child = Arc::new(Mutex::new(child));
-        let (outgoing, to_writer) = mpsc::sync_channel::<Outgoing>(PIPELINE * 2);
-        let (recycle, free_pool) = mpsc::sync_channel::<Packet>(PIPELINE * 4);
-        let (to_audio, incoming) = mpsc::sync_channel::<Packet>(PIPELINE * 2);
-        let (give_free, free) = mpsc::sync_channel::<Packet>(PIPELINE * 4);
+        let (outgoing, to_writer) = mpsc::sync_channel::<Outgoing>(MAX_OUTGOING);
+        let (to_audio, incoming) = mpsc::sync_channel::<Packet>(PACKETS);
         let (sent_seqs, seqs) = mpsc::channel::<u64>();
-        for _ in 0..PIPELINE * 3 {
-            let _ = give_free.try_send(Packet::empty());
-        }
         // The writer: blocks to the host, and the watchdog.
         let writer = {
             let health = Arc::clone(&health);
@@ -444,13 +450,13 @@ impl RemoteEffect {
                 .spawn(move || write_blocks(stdin, &to_writer, &sent_seqs, &health, &child))
                 .map_err(|e| fail(e.to_string()))?
         };
-        // The reader: answers from the host to the audio side; used packets back to free.
+        // The reader: answers from the host to the audio side.
         let reader = {
             let health = Arc::clone(&health);
             std::thread::Builder::new()
                 .name("plugin host reader".into())
                 .spawn(move || {
-                    read_blocks(stdout, &seqs, &free_pool, &give_free, &to_audio, &health);
+                    read_blocks(stdout, &seqs, &to_audio, &health);
                 })
                 .map_err(|e| fail(e.to_string()))?
         };
@@ -464,19 +470,21 @@ impl RemoteEffect {
         };
         Ok(Self {
             outgoing,
-            free,
             incoming,
-            recycle,
+            spare: std::iter::repeat_with(Packet::empty)
+                .take(PACKETS)
+                .collect(),
             health,
             child,
             threads: vec![writer, reader, watchdog],
-            latency: latency.saturating_add(PROCESS_LATENCY),
+            latency,
             gather: Packet::empty(),
             next_seq: 0,
             playing: None,
             played: 0,
             expected: 0,
             lead: BLOCK * PIPELINE,
+            pipeline: PIPELINE,
             pending: Vec::with_capacity(MAX_PARAMS),
             reset: false,
             early: None,
@@ -505,9 +513,27 @@ impl RemoteEffect {
     /// The frames its sound comes back late: the plugin's own latency and the pipeline's
     /// (the plugin's new one after its host restarted it with another).
     pub fn latency(&self) -> u32 {
-        match self.health.latency.load(Ordering::Acquire) {
+        let own = match self.health.latency.load(Ordering::Acquire) {
             u32::MAX => self.latency,
-            own => own.saturating_add(PROCESS_LATENCY),
+            own => own,
+        };
+        own.saturating_add((BLOCK * self.pipeline) as u32)
+    }
+
+    /// The sound device asks for `frames` at once: [`Self::process`] is called for them all
+    /// in one go, so a block must not be due in the turn it is sent in. A larger device
+    /// buffer makes [`Self::latency`] longer from here on (a smaller one leaves it).
+    pub fn set_asked(&mut self, frames: usize) {
+        // Turns that end inside a block can put its start and end a block further apart.
+        let blocks = if frames.is_multiple_of(BLOCK) {
+            frames / BLOCK
+        } else {
+            frames / BLOCK + 2
+        };
+        let blocks = blocks.min(MAX_PIPELINE);
+        if blocks > self.pipeline && !self.offline {
+            self.lead += (blocks - self.pipeline) * BLOCK;
+            self.pipeline = blocks;
         }
     }
 
@@ -575,11 +601,11 @@ impl RemoteEffect {
         // The block covers the frames up to `frames_in`.
         let end = self.frames_in;
         let start = end.saturating_sub(self.gather.left.len() as u64);
-        let Ok(mut packet) = self.free.try_recv() else {
-            // No packet free (the host is far behind): this block is lost. Its notes'
-            // ends wait for the next block, so nothing hangs.
+        let Some(mut packet) = self.spare.pop() else {
+            // No packet free (the host is far behind): this block is lost. The ends of
+            // notes and the knobs turned in it wait for the next block.
             self.notes
-                .retain(|(due, note)| *due >= end || note.kind == NoteKind::Off);
+                .retain(|(due, note)| *due >= end || !matches!(note.kind, NoteKind::On { .. }));
             self.gather.left.clear();
             self.gather.right.clear();
             self.next_seq = self.next_seq.wrapping_add(1);
@@ -613,7 +639,15 @@ impl RemoteEffect {
             | mpsc::TrySendError::Disconnected(Outgoing::Block(packet)),
         ) = self.outgoing.try_send(Outgoing::Block(packet))
         {
-            let _ = self.recycle.try_send(packet);
+            // The writer has ended with the host.
+            self.keep(packet);
+        }
+    }
+
+    /// Keeps `packet` to be filled again.
+    fn keep(&mut self, packet: Packet) {
+        if self.spare.len() < self.spare.capacity() {
+            self.spare.push(packet);
         }
     }
 
@@ -623,9 +657,10 @@ impl RemoteEffect {
             self.lead -= 1;
             return (0.0, 0.0);
         }
-        if self.playing.is_none() {
+        // Looked for once, as its turn begins: started later, it and all after it would stay
+        // late.
+        if self.played == 0 {
             self.playing = self.take_expected();
-            self.played = 0;
         }
         let frame = match &self.playing {
             Some(packet) => (
@@ -638,7 +673,7 @@ impl RemoteEffect {
         self.played += 1;
         if self.played >= BLOCK {
             if let Some(packet) = self.playing.take() {
-                let _ = self.recycle.try_send(packet);
+                self.keep(packet);
             }
             self.expected = self.expected.wrapping_add(1);
             self.played = 0;
@@ -660,54 +695,18 @@ impl RemoteEffect {
                     Err(TryRecvError::Empty | TryRecvError::Disconnected) => return None,
                 },
             };
-            match seq_turn(self.expected, packet.seq) {
-                Turn::This => return Some(packet),
-                Turn::Early => {
+            match packet.seq.cmp(&self.expected) {
+                std::cmp::Ordering::Equal => return Some(packet),
+                std::cmp::Ordering::Greater => {
                     // Early, as the pipeline intends: it waits for its turn.
                     self.early = Some(packet);
                     return None;
                 }
-                Turn::Jump => {
-                    // Far ahead: blocks were lost (a stall, a stop, a burst that filled
-                    // the queue). Waiting for the expected one would keep us behind for
-                    // good, so jump to what is current.
-                    self.early = None;
-                    self.expected = packet.seq;
-                    return Some(packet);
-                }
-                Turn::Late => {}
+                std::cmp::Ordering::Less => {}
             }
             // Too late for its turn.
-            let _ = self.recycle.try_send(packet);
+            self.keep(packet);
         }
-    }
-}
-
-/// What a block that came back means for the block expected now.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Turn {
-    /// It is the block to play now.
-    This,
-    /// It came early, as the pipeline intends: it waits for its turn.
-    Early,
-    /// Too late: the block's turn has passed.
-    Late,
-    /// Far ahead: blocks were lost, so this one is current (jump to it).
-    Jump,
-}
-
-/// How `seq` relates to `expected`.
-fn seq_turn(expected: u64, seq: u64) -> Turn {
-    if seq == expected {
-        return Turn::This;
-    }
-    let ahead = seq.wrapping_sub(expected);
-    if ahead > 0 && ahead <= PIPELINE as u64 {
-        Turn::Early
-    } else if ahead > PIPELINE as u64 && ahead < u64::MAX / 2 {
-        Turn::Jump
-    } else {
-        Turn::Late
     }
 }
 
@@ -859,17 +858,14 @@ fn write_blocks(
     let _ = stdin.flush();
 }
 
-/// The reader thread: each answer into a free packet, on to the audio side.
+/// The reader thread: each answer on to the audio side.
 fn read_blocks(
     stdout: BufReader<ChildStdout>,
     sent_seqs: &Receiver<u64>,
-    used: &Receiver<Packet>,
-    free: &SyncSender<Packet>,
     to_audio: &SyncSender<Packet>,
     health: &Health,
 ) {
     let mut stdout = stdout;
-    let mut spare: VecDeque<Packet> = VecDeque::new();
     loop {
         let frame = match read_frame(&mut stdout) {
             Ok(Some(frame)) => frame,
@@ -921,16 +917,11 @@ fn read_blocks(
                 return;
             }
         };
-        // Packets the audio side used come back here and go to its free pool.
-        while let Ok(packet) = used.try_recv() {
-            spare.push_back(packet);
-        }
         let Ok(seq) = sent_seqs.recv() else {
             return;
         };
-        // A new packet for the answer (this thread may allocate); every packet the audio
-        // side used goes back to its free pool, so the two stay balanced: the writer
-        // keeps one per block sent, the audio side returns one per block played.
+        // A new packet for the answer (this thread may allocate), for the one the writer
+        // took apart.
         let packet = Packet {
             seq,
             left,
@@ -941,30 +932,8 @@ fn read_blocks(
             reset: false,
             offline: false,
         };
-        if let Err(mpsc::TrySendError::Full(packet) | mpsc::TrySendError::Disconnected(packet)) =
-            to_audio.try_send(packet)
-        {
-            // The audio side is not taking blocks (stopped, or behind for a moment).
-            // Give the packet back to the free pool: dropping it would shrink the pool
-            // and silence the plugin for good after a few stops.
-            if let Err(
-                mpsc::TrySendError::Full(packet) | mpsc::TrySendError::Disconnected(packet),
-            ) = free.try_send(packet)
-            {
-                // Kept for later (not a `break`: that would end this reader, and the
-                // plugin would fall silent with no failure shown).
-                spare.push_front(packet);
-            }
-        }
-        while let Some(packet) = spare.pop_front() {
-            if let Err(
-                mpsc::TrySendError::Full(packet) | mpsc::TrySendError::Disconnected(packet),
-            ) = free.try_send(packet)
-            {
-                spare.push_front(packet);
-                break;
-            }
-        }
+        // There is room for every packet there is.
+        let _ = to_audio.try_send(packet);
     }
 }
 
@@ -1147,23 +1116,5 @@ mod tests {
         assert!(self_serves(Path::new("/opt/gscore-cli")));
         assert!(!self_serves(Path::new("/opt/guitarscore-plugin-host")));
         assert!(!self_serves(Path::new("/tmp/test_remote-abc")));
-    }
-
-    #[test]
-    fn a_block_far_ahead_jumps_instead_of_waiting_for_good() {
-        // The block expected now.
-        assert_eq!(seq_turn(10, 10), Turn::This);
-        // Within the pipeline: it waits.
-        assert_eq!(seq_turn(10, 11), Turn::Early);
-        assert_eq!(seq_turn(10, 10 + PIPELINE as u64), Turn::Early);
-        // More than the pipeline ahead: blocks were lost, so play this one.
-        assert_eq!(seq_turn(10, 10 + PIPELINE as u64 + 1), Turn::Jump);
-        assert_eq!(seq_turn(10, 10_000), Turn::Jump);
-        // Behind: too late.
-        assert_eq!(seq_turn(10, 9), Turn::Late);
-        assert_eq!(seq_turn(10, 1), Turn::Late);
-        // Around the counter's end.
-        assert_eq!(seq_turn(u64::MAX - 2, 2), Turn::Early);
-        assert_eq!(seq_turn(u64::MAX - 2, 10), Turn::Jump);
     }
 }

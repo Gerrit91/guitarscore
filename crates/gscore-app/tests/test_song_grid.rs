@@ -42,7 +42,7 @@ fn wide_song_at(tracks: usize, step_dt: Option<f32>) -> Harness<'static, GuitarS
     };
     let mut harness = builder.build_eframe(|cc| GuitarScoreApp::new(&cc.egui_ctx, Some(file)));
     let started = Instant::now();
-    harness.run();
+    harness.step();
     while harness.state().is_busy() {
         assert!(started.elapsed() < Duration::from_secs(30), "timed out");
         harness.step();

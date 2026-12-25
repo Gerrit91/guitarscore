@@ -2,6 +2,17 @@
 
 use super::{Dialog, Document, GuitarScoreApp, with_song_state};
 use crate::tasks::{Event, SaveFailure};
+use std::sync::atomic::Ordering;
+
+/// What `document`, read from an older format, loses with its first save as a `.gp` file. A
+/// song in that format already has nothing left to lose.
+fn not_kept_note(document: &Document) -> Option<String> {
+    if document.format() == gscore_session::FileFormat::Gp {
+        return None;
+    }
+    let lost = document.song().lost_in_gp7();
+    (!lost.is_empty()).then(|| format!("Not kept: {}", lost.join(", ")))
+}
 
 impl GuitarScoreApp {
     /// Handles finished background jobs.
@@ -123,10 +134,13 @@ impl GuitarScoreApp {
                 Event::PickedImpulse { path: None, .. } => {}
                 Event::PickedRecording(Some(path)) => self.use_picked_recording(path),
                 Event::PickedRecording(None) => {}
-                Event::DecodedRecording { path, result } => {
+                // A job given up may still answer, whatever was started after it.
+                Event::DecodedRecording { cancel, .. } | Event::AutoSynced { cancel, .. }
+                    if cancel.load(Ordering::Relaxed) => {}
+                Event::DecodedRecording { path, result, .. } => {
                     self.recording_decoded(path, result, ctx)
                 }
-                Event::AutoSynced { path, result } => self.auto_synced(path, result),
+                Event::AutoSynced { result, .. } => self.auto_synced(result, ctx),
                 Event::PickedBusImpulse(Some(path)) => self.use_bus_impulse(path),
                 Event::PickedBusImpulse(None) => {}
                 Event::PickedMasterImpulse {
@@ -148,6 +162,8 @@ impl GuitarScoreApp {
                     self.inform(message.clone());
                     self.status = Some(message);
                 }
+                #[cfg(not(target_arch = "wasm32"))]
+                Event::AudioExportedWithout(message) => self.notice = Some(message),
                 Event::ExportCancelled(message) => self.inform(message),
                 Event::Exported(Err(error)) => {
                     self.notice = Some(format!("Not exported: {error}"));
@@ -180,14 +196,17 @@ impl GuitarScoreApp {
                 } => match result {
                     Ok(message) => {
                         self.settings.last_file = Some(path.clone());
+                        let mut not_kept = None;
                         if let Some(index) = self
                             .save_close
                             .saving_tab()
                             .and_then(|id| self.tab_index(id))
                             && let Some(tab) = self.tabs.get_mut(index)
                         {
+                            not_kept = not_kept_note(&tab.document);
                             tab.document.mark_saved(path.clone(), revision);
                             tab.disk = disk;
+                            tab.overtaken = false;
                         }
                         // A conflict merged for version control still has to be marked
                         // resolved there: that step is the person's.
@@ -208,8 +227,15 @@ impl GuitarScoreApp {
                         self.status = Some(if self.auto_saving.saving.take().is_some() {
                             format!("{message} automatically")
                         } else {
-                            format!("{message}{resolve}")
+                            let note = not_kept.as_ref();
+                            let note = note.map(|note| format!(". {note}"));
+                            format!("{message}{resolve}{}", note.unwrap_or_default())
                         });
+                        // In the list too: the status line soon shows something else.
+                        if let Some(note) = not_kept {
+                            let name = crate::tasks::file_label(&path);
+                            self.inform(format!("{name}: {note}"));
+                        }
                         self.continue_after_save(ctx);
                     }
                     Err(SaveFailure::Losses(_)) if self.auto_saving.saving.is_some() => {

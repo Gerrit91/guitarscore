@@ -1,12 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="210mm" height="247.71mm" viewBox="0 0 140 165.14">
+<svg xmlns="http://www.w3.org/2000/svg" width="210mm" height="250.97mm" viewBox="0 0 140 167.31">
 <rect width="100%" height="100%" fill="#ffffff"/>
 <text x="70" y="14.5" font-family="Noto Sans" font-size="5" text-anchor="middle" fill="#101010">Basic Ornaments</text>
 <text x="70" y="18.56" font-family="Noto Sans" font-size="2.2" text-anchor="middle" fill="#101010">Test Material</text>
 <text x="70" y="21.42" font-family="Noto Sans" font-size="2.2" font-weight="bold" text-anchor="middle" fill="#101010">GuitarScore</text>
 <text x="70" y="24.28" font-family="Noto Sans" font-size="2.2" text-anchor="middle" fill="#101010">Basic Tests</text>
 <text x="8" y="27.73" font-family="Noto Sans" font-size="1.5" fill="#404040">Tuning: E standard (E A D G B E)</text>
-<text x="9.46" y="30.44" font-family="Noto Sans" font-size="1.7" font-weight="bold" fill="#404040">= 120</text>
 <text x="8" y="30.44" font-family="Bravura" font-size="3.2" fill="#404040" data-glyph="metNoteQuarterUp">&#xECA5;</text>
+<text x="9.46" y="30.44" font-family="Noto Sans" font-size="1.7" font-weight="bold" fill="#404040">= 120</text>
 <line x1="8" y1="48.84" x2="132" y2="48.84" stroke="#707070" stroke-width="0.13"/>
 <line x1="8" y1="50.34" x2="132" y2="50.34" stroke="#707070" stroke-width="0.13"/>
 <line x1="8" y1="51.84" x2="132" y2="51.84" stroke="#707070" stroke-width="0.13"/>
@@ -276,254 +276,254 @@
 <line x1="7.5" y1="71.64" x2="7.5" y2="91.14" stroke="#303030" stroke-width="0.5"/>
 <text x="7.25" y="71.64" font-family="Bravura" font-size="4" fill="#303030" data-glyph="bracketTop">&#xE003;</text>
 <text x="7.25" y="91.14" font-family="Bravura" font-size="4" fill="#303030" data-glyph="bracketBottom">&#xE004;</text>
-<line x1="8" y1="116.64" x2="132" y2="116.64" stroke="#707070" stroke-width="0.13"/>
-<line x1="8" y1="118.14" x2="132" y2="118.14" stroke="#707070" stroke-width="0.13"/>
-<line x1="8" y1="119.64" x2="132" y2="119.64" stroke="#707070" stroke-width="0.13"/>
-<line x1="8" y1="121.14" x2="132" y2="121.14" stroke="#707070" stroke-width="0.13"/>
-<line x1="8" y1="122.64" x2="132" y2="122.64" stroke="#707070" stroke-width="0.13"/>
-<line x1="8" y1="124.14" x2="132" y2="124.14" stroke="#707070" stroke-width="0.13"/>
-<text x="8.6" y="120.42" font-family="Bravura" font-size="3.97" fill="#101010" data-glyph="6stringTabClef">&#xE06D;</text>
-<line x1="8" y1="104.64" x2="132" y2="104.64" stroke="#707070" stroke-width="0.13"/>
-<line x1="8" y1="105.64" x2="132" y2="105.64" stroke="#707070" stroke-width="0.13"/>
-<line x1="8" y1="106.64" x2="132" y2="106.64" stroke="#707070" stroke-width="0.13"/>
-<line x1="8" y1="107.64" x2="132" y2="107.64" stroke="#707070" stroke-width="0.13"/>
-<line x1="8" y1="108.64" x2="132" y2="108.64" stroke="#707070" stroke-width="0.13"/>
-<text x="8.6" y="107.64" font-family="Bravura" font-size="4" fill="#101010" data-glyph="gClef">&#xE050;</text>
-<text x="12.28" y="103.84" font-family="Noto Sans" font-size="1.1" fill="#404040">7</text>
-<rect x="13.68" y="118.9" width="2.06" height="1.47" fill="#ffffff"/>
-<text x="14.71" y="120.18" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">(0)</text>
-<rect x="29.44" y="118.9" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="30.02" y="120.18" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
-<rect x="44.76" y="118.9" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="45.34" y="120.18" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
-<rect x="60.07" y="118.9" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="60.65" y="120.18" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
-<text x="14.12" y="107.64" font-family="Bravura" font-size="4" fill="#101010" data-glyph="noteheadBlack">&#xE0A4;</text>
-<text x="13.48" y="107.64" font-family="Bravura" font-size="4" fill="#101010" data-glyph="noteheadParenthesisLeft">&#xE0F5;</text>
-<text x="15.64" y="107.64" font-family="Bravura" font-size="4" fill="#101010" data-glyph="noteheadParenthesisRight">&#xE0F6;</text>
-<line x1="15.24" y1="107.47" x2="15.24" y2="104.14" stroke="#101010" stroke-width="0.12"/>
-<text x="29.43" y="107.64" font-family="Bravura" font-size="4" fill="#101010" data-glyph="noteheadBlack">&#xE0A4;</text>
-<text x="29.34" y="109.14" font-family="Bravura" font-size="4" fill="#101010" data-glyph="articAccentBelow">&#xE4A1;</text>
-<line x1="30.55" y1="107.47" x2="30.55" y2="104.14" stroke="#101010" stroke-width="0.12"/>
-<text x="44.75" y="107.64" font-family="Bravura" font-size="4" fill="#101010" data-glyph="noteheadBlack">&#xE0A4;</text>
-<text x="44.87" y="109.14" font-family="Bravura" font-size="4" fill="#101010" data-glyph="articMarcatoBelow">&#xE4AD;</text>
-<line x1="45.87" y1="107.47" x2="45.87" y2="104.14" stroke="#101010" stroke-width="0.12"/>
-<text x="60.06" y="107.64" font-family="Bravura" font-size="4" fill="#101010" data-glyph="noteheadBlack">&#xE0A4;</text>
-<text x="60.48" y="108.97" font-family="Bravura" font-size="4" fill="#101010" data-glyph="articStaccatoBelow">&#xE4A3;</text>
-<line x1="61.18" y1="107.47" x2="61.18" y2="104.14" stroke="#101010" stroke-width="0.12"/>
+<line x1="8" y1="117.73" x2="132" y2="117.73" stroke="#707070" stroke-width="0.13"/>
+<line x1="8" y1="119.23" x2="132" y2="119.23" stroke="#707070" stroke-width="0.13"/>
+<line x1="8" y1="120.73" x2="132" y2="120.73" stroke="#707070" stroke-width="0.13"/>
+<line x1="8" y1="122.23" x2="132" y2="122.23" stroke="#707070" stroke-width="0.13"/>
+<line x1="8" y1="123.73" x2="132" y2="123.73" stroke="#707070" stroke-width="0.13"/>
+<line x1="8" y1="125.23" x2="132" y2="125.23" stroke="#707070" stroke-width="0.13"/>
+<text x="8.6" y="121.51" font-family="Bravura" font-size="3.97" fill="#101010" data-glyph="6stringTabClef">&#xE06D;</text>
+<line x1="8" y1="105.73" x2="132" y2="105.73" stroke="#707070" stroke-width="0.13"/>
+<line x1="8" y1="106.73" x2="132" y2="106.73" stroke="#707070" stroke-width="0.13"/>
+<line x1="8" y1="107.73" x2="132" y2="107.73" stroke="#707070" stroke-width="0.13"/>
+<line x1="8" y1="108.73" x2="132" y2="108.73" stroke="#707070" stroke-width="0.13"/>
+<line x1="8" y1="109.73" x2="132" y2="109.73" stroke="#707070" stroke-width="0.13"/>
+<text x="8.6" y="108.73" font-family="Bravura" font-size="4" fill="#101010" data-glyph="gClef">&#xE050;</text>
+<text x="12.28" y="104.93" font-family="Noto Sans" font-size="1.1" fill="#404040">7</text>
+<rect x="13.68" y="119.99" width="2.06" height="1.47" fill="#ffffff"/>
+<text x="14.71" y="121.26" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">(0)</text>
+<rect x="29.44" y="119.99" width="1.16" height="1.47" fill="#ffffff"/>
+<text x="30.02" y="121.26" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
+<rect x="44.76" y="119.99" width="1.16" height="1.47" fill="#ffffff"/>
+<text x="45.34" y="121.26" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
+<rect x="60.07" y="119.99" width="1.16" height="1.47" fill="#ffffff"/>
+<text x="60.65" y="121.26" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
+<text x="14.12" y="108.73" font-family="Bravura" font-size="4" fill="#101010" data-glyph="noteheadBlack">&#xE0A4;</text>
+<text x="13.48" y="108.73" font-family="Bravura" font-size="4" fill="#101010" data-glyph="noteheadParenthesisLeft">&#xE0F5;</text>
+<text x="15.64" y="108.73" font-family="Bravura" font-size="4" fill="#101010" data-glyph="noteheadParenthesisRight">&#xE0F6;</text>
+<line x1="15.24" y1="108.56" x2="15.24" y2="105.23" stroke="#101010" stroke-width="0.12"/>
+<text x="29.43" y="108.73" font-family="Bravura" font-size="4" fill="#101010" data-glyph="noteheadBlack">&#xE0A4;</text>
+<text x="29.34" y="110.23" font-family="Bravura" font-size="4" fill="#101010" data-glyph="articAccentBelow">&#xE4A1;</text>
+<line x1="30.55" y1="108.56" x2="30.55" y2="105.23" stroke="#101010" stroke-width="0.12"/>
+<text x="44.75" y="108.73" font-family="Bravura" font-size="4" fill="#101010" data-glyph="noteheadBlack">&#xE0A4;</text>
+<text x="44.87" y="110.23" font-family="Bravura" font-size="4" fill="#101010" data-glyph="articMarcatoBelow">&#xE4AD;</text>
+<line x1="45.87" y1="108.56" x2="45.87" y2="105.23" stroke="#101010" stroke-width="0.12"/>
+<text x="60.06" y="108.73" font-family="Bravura" font-size="4" fill="#101010" data-glyph="noteheadBlack">&#xE0A4;</text>
+<text x="60.48" y="110.06" font-family="Bravura" font-size="4" fill="#101010" data-glyph="articStaccatoBelow">&#xE4A3;</text>
+<line x1="61.18" y1="108.56" x2="61.18" y2="105.23" stroke="#101010" stroke-width="0.12"/>
 <text x="14.71" y="101.14" font-family="Noto Sans" font-size="1" fill="#404040">Accents</text>
-<line x1="75.88" y1="116.64" x2="75.88" y2="124.14" stroke="#303030" stroke-width="0.16"/>
-<line x1="75.88" y1="104.64" x2="75.88" y2="108.64" stroke="#303030" stroke-width="0.16"/>
-<text x="75.96" y="103.84" font-family="Noto Sans" font-size="1.1" fill="#404040">8</text>
-<rect x="77.43" y="121.9" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="78.01" y="123.18" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
-<rect x="77.43" y="120.4" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="78.01" y="121.68" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">2</text>
-<rect x="77.43" y="118.9" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="78.01" y="120.18" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">4</text>
-<rect x="77.43" y="117.4" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="78.01" y="118.68" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">1</text>
-<line x1="76.76" y1="110.64" x2="79.25" y2="110.64" stroke="#707070" stroke-width="0.16"/>
-<line x1="76.76" y1="109.64" x2="79.25" y2="109.64" stroke="#707070" stroke-width="0.16"/>
-<text x="77.16" y="110.64" font-family="Bravura" font-size="4" fill="#101010" data-glyph="noteheadWhole">&#xE0A2;</text>
-<text x="77.16" y="108.64" font-family="Bravura" font-size="4" fill="#101010" data-glyph="noteheadWhole">&#xE0A2;</text>
-<text x="77.16" y="106.64" font-family="Bravura" font-size="4" fill="#101010" data-glyph="noteheadWhole">&#xE0A2;</text>
-<text x="78.85" y="106.14" font-family="Bravura" font-size="4" fill="#101010" data-glyph="noteheadWhole">&#xE0A2;</text>
-<text x="77.31" y="126.34" font-family="Noto Sans" font-size="1" font-weight="bold" fill="#404040">let ring</text>
-<line x1="82.25" y1="125.99" x2="82.75" y2="125.99" stroke="#404040" stroke-width="0.2"/>
-<line x1="83.05" y1="125.99" x2="83.55" y2="125.99" stroke="#404040" stroke-width="0.2"/>
-<line x1="83.85" y1="125.99" x2="84.35" y2="125.99" stroke="#404040" stroke-width="0.2"/>
-<line x1="84.65" y1="125.99" x2="85.15" y2="125.99" stroke="#404040" stroke-width="0.2"/>
-<line x1="85.45" y1="125.99" x2="85.95" y2="125.99" stroke="#404040" stroke-width="0.2"/>
-<line x1="86.25" y1="125.99" x2="86.75" y2="125.99" stroke="#404040" stroke-width="0.2"/>
-<line x1="87.05" y1="125.99" x2="87.55" y2="125.99" stroke="#404040" stroke-width="0.2"/>
-<line x1="87.85" y1="125.99" x2="88.35" y2="125.99" stroke="#404040" stroke-width="0.2"/>
-<line x1="88.65" y1="125.99" x2="89.15" y2="125.99" stroke="#404040" stroke-width="0.2"/>
-<line x1="89.45" y1="125.99" x2="89.95" y2="125.99" stroke="#404040" stroke-width="0.2"/>
-<line x1="90.25" y1="125.99" x2="90.75" y2="125.99" stroke="#404040" stroke-width="0.2"/>
-<line x1="91.05" y1="125.99" x2="91.55" y2="125.99" stroke="#404040" stroke-width="0.2"/>
-<line x1="91.85" y1="125.99" x2="92.35" y2="125.99" stroke="#404040" stroke-width="0.2"/>
-<line x1="92.65" y1="125.99" x2="93.15" y2="125.99" stroke="#404040" stroke-width="0.2"/>
-<line x1="93.45" y1="125.99" x2="93.95" y2="125.99" stroke="#404040" stroke-width="0.2"/>
-<line x1="94.25" y1="125.99" x2="94.75" y2="125.99" stroke="#404040" stroke-width="0.2"/>
-<line x1="95.05" y1="125.99" x2="95.55" y2="125.99" stroke="#404040" stroke-width="0.2"/>
-<line x1="95.85" y1="125.99" x2="96.35" y2="125.99" stroke="#404040" stroke-width="0.2"/>
-<line x1="96.65" y1="125.99" x2="97.15" y2="125.99" stroke="#404040" stroke-width="0.2"/>
-<line x1="97.45" y1="125.99" x2="97.95" y2="125.99" stroke="#404040" stroke-width="0.2"/>
-<line x1="98.25" y1="125.99" x2="98.75" y2="125.99" stroke="#404040" stroke-width="0.2"/>
-<line x1="99.05" y1="125.99" x2="99.55" y2="125.99" stroke="#404040" stroke-width="0.2"/>
-<line x1="99.85" y1="125.99" x2="100.35" y2="125.99" stroke="#404040" stroke-width="0.2"/>
-<line x1="100.65" y1="125.99" x2="101.15" y2="125.99" stroke="#404040" stroke-width="0.2"/>
-<line x1="101.45" y1="125.99" x2="101.95" y2="125.99" stroke="#404040" stroke-width="0.2"/>
-<line x1="102.25" y1="125.99" x2="102.75" y2="125.99" stroke="#404040" stroke-width="0.2"/>
-<line x1="103.05" y1="125.99" x2="103.55" y2="125.99" stroke="#404040" stroke-width="0.2"/>
-<line x1="103.85" y1="125.99" x2="103.88" y2="125.99" stroke="#404040" stroke-width="0.2"/>
-<line x1="103.88" y1="125.69" x2="103.88" y2="126.29" stroke="#404040" stroke-width="0.2"/>
+<line x1="75.88" y1="117.73" x2="75.88" y2="125.23" stroke="#303030" stroke-width="0.16"/>
+<line x1="75.88" y1="105.73" x2="75.88" y2="109.73" stroke="#303030" stroke-width="0.16"/>
+<text x="75.96" y="104.93" font-family="Noto Sans" font-size="1.1" fill="#404040">8</text>
+<rect x="77.43" y="122.99" width="1.16" height="1.47" fill="#ffffff"/>
+<text x="78.01" y="124.26" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
+<rect x="77.43" y="121.49" width="1.16" height="1.47" fill="#ffffff"/>
+<text x="78.01" y="122.76" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">2</text>
+<rect x="77.43" y="119.99" width="1.16" height="1.47" fill="#ffffff"/>
+<text x="78.01" y="121.26" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">4</text>
+<rect x="77.43" y="118.49" width="1.16" height="1.47" fill="#ffffff"/>
+<text x="78.01" y="119.76" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">1</text>
+<line x1="76.76" y1="111.73" x2="79.25" y2="111.73" stroke="#707070" stroke-width="0.16"/>
+<line x1="76.76" y1="110.73" x2="79.25" y2="110.73" stroke="#707070" stroke-width="0.16"/>
+<text x="77.16" y="111.73" font-family="Bravura" font-size="4" fill="#101010" data-glyph="noteheadWhole">&#xE0A2;</text>
+<text x="77.16" y="109.73" font-family="Bravura" font-size="4" fill="#101010" data-glyph="noteheadWhole">&#xE0A2;</text>
+<text x="77.16" y="107.73" font-family="Bravura" font-size="4" fill="#101010" data-glyph="noteheadWhole">&#xE0A2;</text>
+<text x="78.85" y="107.23" font-family="Bravura" font-size="4" fill="#101010" data-glyph="noteheadWhole">&#xE0A2;</text>
+<text x="77.31" y="127.43" font-family="Noto Sans" font-size="1" font-weight="bold" fill="#404040">let ring</text>
+<line x1="82.25" y1="127.08" x2="82.75" y2="127.08" stroke="#404040" stroke-width="0.2"/>
+<line x1="83.05" y1="127.08" x2="83.55" y2="127.08" stroke="#404040" stroke-width="0.2"/>
+<line x1="83.85" y1="127.08" x2="84.35" y2="127.08" stroke="#404040" stroke-width="0.2"/>
+<line x1="84.65" y1="127.08" x2="85.15" y2="127.08" stroke="#404040" stroke-width="0.2"/>
+<line x1="85.45" y1="127.08" x2="85.95" y2="127.08" stroke="#404040" stroke-width="0.2"/>
+<line x1="86.25" y1="127.08" x2="86.75" y2="127.08" stroke="#404040" stroke-width="0.2"/>
+<line x1="87.05" y1="127.08" x2="87.55" y2="127.08" stroke="#404040" stroke-width="0.2"/>
+<line x1="87.85" y1="127.08" x2="88.35" y2="127.08" stroke="#404040" stroke-width="0.2"/>
+<line x1="88.65" y1="127.08" x2="89.15" y2="127.08" stroke="#404040" stroke-width="0.2"/>
+<line x1="89.45" y1="127.08" x2="89.95" y2="127.08" stroke="#404040" stroke-width="0.2"/>
+<line x1="90.25" y1="127.08" x2="90.75" y2="127.08" stroke="#404040" stroke-width="0.2"/>
+<line x1="91.05" y1="127.08" x2="91.55" y2="127.08" stroke="#404040" stroke-width="0.2"/>
+<line x1="91.85" y1="127.08" x2="92.35" y2="127.08" stroke="#404040" stroke-width="0.2"/>
+<line x1="92.65" y1="127.08" x2="93.15" y2="127.08" stroke="#404040" stroke-width="0.2"/>
+<line x1="93.45" y1="127.08" x2="93.95" y2="127.08" stroke="#404040" stroke-width="0.2"/>
+<line x1="94.25" y1="127.08" x2="94.75" y2="127.08" stroke="#404040" stroke-width="0.2"/>
+<line x1="95.05" y1="127.08" x2="95.55" y2="127.08" stroke="#404040" stroke-width="0.2"/>
+<line x1="95.85" y1="127.08" x2="96.35" y2="127.08" stroke="#404040" stroke-width="0.2"/>
+<line x1="96.65" y1="127.08" x2="97.15" y2="127.08" stroke="#404040" stroke-width="0.2"/>
+<line x1="97.45" y1="127.08" x2="97.95" y2="127.08" stroke="#404040" stroke-width="0.2"/>
+<line x1="98.25" y1="127.08" x2="98.75" y2="127.08" stroke="#404040" stroke-width="0.2"/>
+<line x1="99.05" y1="127.08" x2="99.55" y2="127.08" stroke="#404040" stroke-width="0.2"/>
+<line x1="99.85" y1="127.08" x2="100.35" y2="127.08" stroke="#404040" stroke-width="0.2"/>
+<line x1="100.65" y1="127.08" x2="101.15" y2="127.08" stroke="#404040" stroke-width="0.2"/>
+<line x1="101.45" y1="127.08" x2="101.95" y2="127.08" stroke="#404040" stroke-width="0.2"/>
+<line x1="102.25" y1="127.08" x2="102.75" y2="127.08" stroke="#404040" stroke-width="0.2"/>
+<line x1="103.05" y1="127.08" x2="103.55" y2="127.08" stroke="#404040" stroke-width="0.2"/>
+<line x1="103.85" y1="127.08" x2="103.88" y2="127.08" stroke="#404040" stroke-width="0.2"/>
+<line x1="103.88" y1="126.78" x2="103.88" y2="127.38" stroke="#404040" stroke-width="0.2"/>
 <text x="78.01" y="101.14" font-family="Noto Sans" font-size="1" fill="#404040">Let ring</text>
-<line x1="103.8" y1="116.64" x2="103.8" y2="124.14" stroke="#303030" stroke-width="0.16"/>
-<line x1="103.8" y1="104.64" x2="103.8" y2="108.64" stroke="#303030" stroke-width="0.16"/>
-<text x="103.88" y="101.34" font-family="Noto Sans" font-size="1.1" fill="#404040">9</text>
-<rect x="105.11" y="117.4" width="2.02" height="1.47" fill="#ffffff"/>
-<text x="106.12" y="118.68" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">15</text>
-<line x1="104.88" y1="103.64" x2="107.37" y2="103.64" stroke="#707070" stroke-width="0.16"/>
-<line x1="104.88" y1="102.64" x2="107.37" y2="102.64" stroke="#707070" stroke-width="0.16"/>
-<text x="105.28" y="102.14" font-family="Bravura" font-size="4" fill="#101010" data-glyph="noteheadWhole">&#xE0A2;</text>
-<line x1="106.92" y1="113.24" x2="115.01" y2="113.89" stroke="#404040" stroke-width="0.15"/>
-<line x1="115.01" y1="113.89" x2="131.2" y2="114.54" stroke="#404040" stroke-width="0.15"/>
-<text x="131.2" y="112.74" font-family="Noto Sans" font-size="0.9" text-anchor="end" fill="#404040">-3</text>
+<line x1="103.8" y1="117.73" x2="103.8" y2="125.23" stroke="#303030" stroke-width="0.16"/>
+<line x1="103.8" y1="105.73" x2="103.8" y2="109.73" stroke="#303030" stroke-width="0.16"/>
+<text x="103.88" y="102.43" font-family="Noto Sans" font-size="1.1" fill="#404040">9</text>
+<rect x="105.11" y="118.49" width="2.02" height="1.47" fill="#ffffff"/>
+<text x="106.12" y="119.76" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">15</text>
+<line x1="104.88" y1="104.73" x2="107.37" y2="104.73" stroke="#707070" stroke-width="0.16"/>
+<line x1="104.88" y1="103.73" x2="107.37" y2="103.73" stroke="#707070" stroke-width="0.16"/>
+<text x="105.28" y="103.23" font-family="Bravura" font-size="4" fill="#101010" data-glyph="noteheadWhole">&#xE0A2;</text>
+<line x1="106.92" y1="114.33" x2="115.01" y2="114.98" stroke="#404040" stroke-width="0.15"/>
+<line x1="115.01" y1="114.98" x2="131.2" y2="115.63" stroke="#404040" stroke-width="0.15"/>
+<text x="131.2" y="113.83" font-family="Noto Sans" font-size="0.9" text-anchor="end" fill="#404040">-3</text>
 <text x="106.12" y="101.14" font-family="Noto Sans" font-size="1" fill="#404040">Dive bomb</text>
-<line x1="131.92" y1="116.64" x2="131.92" y2="124.14" stroke="#303030" stroke-width="0.16"/>
-<line x1="131.92" y1="104.64" x2="131.92" y2="108.64" stroke="#303030" stroke-width="0.16"/>
-<line x1="8.08" y1="104.64" x2="8.08" y2="124.14" stroke="#303030" stroke-width="0.16"/>
-<line x1="7.5" y1="104.64" x2="7.5" y2="124.14" stroke="#303030" stroke-width="0.5"/>
-<text x="7.25" y="104.64" font-family="Bravura" font-size="4" fill="#303030" data-glyph="bracketTop">&#xE003;</text>
-<text x="7.25" y="124.14" font-family="Bravura" font-size="4" fill="#303030" data-glyph="bracketBottom">&#xE004;</text>
-<line x1="8" y1="149.64" x2="72.62" y2="149.64" stroke="#707070" stroke-width="0.13"/>
-<line x1="8" y1="151.14" x2="72.62" y2="151.14" stroke="#707070" stroke-width="0.13"/>
-<line x1="8" y1="152.64" x2="72.62" y2="152.64" stroke="#707070" stroke-width="0.13"/>
-<line x1="8" y1="154.14" x2="72.62" y2="154.14" stroke="#707070" stroke-width="0.13"/>
-<line x1="8" y1="155.64" x2="72.62" y2="155.64" stroke="#707070" stroke-width="0.13"/>
-<line x1="8" y1="157.14" x2="72.62" y2="157.14" stroke="#707070" stroke-width="0.13"/>
-<text x="8.6" y="153.42" font-family="Bravura" font-size="3.97" fill="#101010" data-glyph="6stringTabClef">&#xE06D;</text>
-<line x1="8" y1="137.64" x2="72.62" y2="137.64" stroke="#707070" stroke-width="0.13"/>
-<line x1="8" y1="138.64" x2="72.62" y2="138.64" stroke="#707070" stroke-width="0.13"/>
-<line x1="8" y1="139.64" x2="72.62" y2="139.64" stroke="#707070" stroke-width="0.13"/>
-<line x1="8" y1="140.64" x2="72.62" y2="140.64" stroke="#707070" stroke-width="0.13"/>
-<line x1="8" y1="141.64" x2="72.62" y2="141.64" stroke="#707070" stroke-width="0.13"/>
-<text x="8.6" y="140.64" font-family="Bravura" font-size="4" fill="#101010" data-glyph="gClef">&#xE050;</text>
-<text x="12.28" y="136.84" font-family="Noto Sans" font-size="1.1" fill="#404040">10</text>
-<rect x="14.74" y="148.9" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="15.32" y="150.18" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">2</text>
-<rect x="17.74" y="148.9" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="18.32" y="150.18" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">3</text>
-<rect x="20.74" y="148.9" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="21.32" y="150.18" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">4</text>
-<rect x="23.74" y="148.9" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="24.32" y="150.18" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">5</text>
-<rect x="26.74" y="148.9" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="27.32" y="150.18" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">4</text>
-<rect x="29.74" y="148.9" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="30.32" y="150.18" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">3</text>
-<rect x="32.74" y="148.9" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="33.32" y="150.18" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">2</text>
-<text x="14.73" y="137.64" font-family="Bravura" font-size="4" fill="#101010" data-glyph="noteheadBlack">&#xE0A4;</text>
-<text x="13.48" y="137.64" font-family="Bravura" font-size="4" fill="#101010" data-glyph="accidentalSharp">&#xE262;</text>
-<line x1="14.79" y1="137.81" x2="14.79" y2="141.14" stroke="#101010" stroke-width="0.12"/>
-<text x="17.73" y="137.14" font-family="Bravura" font-size="4" fill="#101010" data-glyph="noteheadBlack">&#xE0A4;</text>
-<line x1="17.79" y1="137.31" x2="17.79" y2="141.14" stroke="#101010" stroke-width="0.12"/>
-<text x="20.73" y="137.14" font-family="Bravura" font-size="4" fill="#101010" data-glyph="noteheadBlack">&#xE0A4;</text>
-<text x="19.48" y="137.14" font-family="Bravura" font-size="4" fill="#101010" data-glyph="accidentalSharp">&#xE262;</text>
-<line x1="20.79" y1="137.31" x2="20.79" y2="140.64" stroke="#101010" stroke-width="0.12"/>
-<line x1="23.33" y1="136.64" x2="25.31" y2="136.64" stroke="#707070" stroke-width="0.16"/>
-<text x="23.73" y="136.64" font-family="Bravura" font-size="4" fill="#101010" data-glyph="noteheadBlack">&#xE0A4;</text>
-<line x1="23.79" y1="136.81" x2="23.79" y2="140.64" stroke="#101010" stroke-width="0.12"/>
-<text x="26.73" y="137.14" font-family="Bravura" font-size="4" fill="#101010" data-glyph="noteheadBlack">&#xE0A4;</text>
-<line x1="26.79" y1="137.31" x2="26.79" y2="140.64" stroke="#101010" stroke-width="0.12"/>
-<text x="29.73" y="137.14" font-family="Bravura" font-size="4" fill="#101010" data-glyph="noteheadBlack">&#xE0A4;</text>
-<text x="28.81" y="137.14" font-family="Bravura" font-size="4" fill="#101010" data-glyph="accidentalNatural">&#xE261;</text>
-<line x1="29.79" y1="137.31" x2="29.79" y2="140.64" stroke="#101010" stroke-width="0.12"/>
-<text x="32.73" y="137.64" font-family="Bravura" font-size="4" fill="#101010" data-glyph="noteheadBlack">&#xE0A4;</text>
-<line x1="32.79" y1="137.81" x2="32.79" y2="141.14" stroke="#101010" stroke-width="0.12"/>
-<rect x="14.73" y="140.64" width="3.12" height="0.5" fill="#101010"/>
-<rect x="20.73" y="140.14" width="3.12" height="0.5" fill="#101010"/>
-<rect x="26.73" y="140.14" width="3.12" height="0.5" fill="#101010"/>
-<polygon points="15.33,136.86 16.08,136.66 16.83,136.47 17.58,136.31 18.33,136.16 19.08,136.02 19.83,135.91 20.58,135.81 21.33,135.73 22.08,135.67 22.82,135.63 23.57,135.6 24.32,135.59 25.07,135.6 25.82,135.63 26.56,135.67 27.31,135.73 28.06,135.81 28.81,135.91 29.56,136.02 30.31,136.16 31.06,136.31 31.81,136.47 32.56,136.66 33.31,136.86 33.33,136.82 32.58,136.59 31.83,136.38 31.08,136.19 30.33,136.02 29.58,135.88 28.83,135.75 28.08,135.64 27.33,135.55 26.58,135.48 25.82,135.43 25.07,135.4 24.32,135.39 23.57,135.4 22.82,135.43 22.06,135.48 21.31,135.55 20.56,135.64 19.81,135.75 19.06,135.88 18.31,136.02 17.56,136.19 16.81,136.38 16.06,136.59 15.31,136.82" fill="#101010"/>
-<path d="M 14.72 147.74 C 21.12 146.74 27.52 146.74 33.92 147.74" fill="none" stroke="#101010" stroke-width="0.15" stroke-linecap="round"/>
-<text x="15.32" y="134.14" font-family="Noto Sans" font-size="1" fill="#404040">Legato</text>
-<line x1="37.74" y1="149.64" x2="37.74" y2="157.14" stroke="#303030" stroke-width="0.16"/>
-<line x1="37.74" y1="137.64" x2="37.74" y2="141.64" stroke="#303030" stroke-width="0.16"/>
-<text x="37.82" y="134.34" font-family="Noto Sans" font-size="1.1" fill="#404040">11</text>
-<rect x="39.68" y="151.9" width="2.9" height="1.47" fill="#ffffff"/>
-<text x="41.13" y="153.18" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">&lt;7&gt;</text>
-<rect x="44.24" y="151.9" width="5.48" height="1.47" fill="#ffffff"/>
-<text x="46.98" y="153.18" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">7 &lt;19&gt;</text>
-<text x="46.98" y="147.44" font-family="Noto Sans" font-size="1" text-anchor="middle" fill="#101010">PH</text>
-<line x1="40.16" y1="136.64" x2="42.09" y2="136.64" stroke="#707070" stroke-width="0.16"/>
-<line x1="40.16" y1="135.64" x2="42.09" y2="135.64" stroke="#707070" stroke-width="0.16"/>
-<text x="40.56" y="135.14" font-family="Bravura" font-size="4" fill="#101010" data-glyph="noteheadDiamondWhite">&#xE0DD;</text>
-<line x1="40.62" y1="135.14" x2="40.62" y2="139.64" stroke="#101010" stroke-width="0.12"/>
-<line x1="45.99" y1="136.64" x2="47.97" y2="136.64" stroke="#707070" stroke-width="0.16"/>
-<line x1="45.99" y1="135.64" x2="47.97" y2="135.64" stroke="#707070" stroke-width="0.16"/>
-<text x="46.39" y="135.14" font-family="Bravura" font-size="4" fill="#101010" data-glyph="noteheadHalf">&#xE0A3;</text>
-<line x1="46.45" y1="135.31" x2="46.45" y2="139.64" stroke="#101010" stroke-width="0.12"/>
-<text x="41.13" y="134.14" font-family="Noto Sans" font-size="1" fill="#404040">Harmonics</text>
-<line x1="52.75" y1="149.64" x2="52.75" y2="157.14" stroke="#303030" stroke-width="0.16"/>
-<line x1="52.75" y1="137.64" x2="52.75" y2="141.64" stroke="#303030" stroke-width="0.16"/>
-<text x="52.83" y="136.84" font-family="Noto Sans" font-size="1.1" fill="#404040">12</text>
-<rect x="54.04" y="154.9" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="54.62" y="156.18" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">2</text>
-<rect x="54.04" y="156.4" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="54.62" y="157.68" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
-<rect x="58.54" y="154.9" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="59.12" y="156.18" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">2</text>
-<rect x="58.54" y="156.4" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="59.12" y="157.68" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
-<rect x="63.04" y="154.9" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="63.62" y="156.18" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">2</text>
-<rect x="63.04" y="156.4" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="63.62" y="157.68" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
-<rect x="67.54" y="154.9" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="68.12" y="156.18" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">2</text>
-<rect x="67.54" y="156.4" width="1.16" height="1.47" fill="#ffffff"/>
-<text x="68.12" y="157.68" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
-<line x1="53.63" y1="144.64" x2="55.61" y2="144.64" stroke="#707070" stroke-width="0.16"/>
-<line x1="53.63" y1="143.64" x2="55.61" y2="143.64" stroke="#707070" stroke-width="0.16"/>
-<line x1="53.63" y1="142.64" x2="55.61" y2="142.64" stroke="#707070" stroke-width="0.16"/>
-<text x="54.03" y="145.14" font-family="Bravura" font-size="4" fill="#101010" data-glyph="noteheadBlack">&#xE0A4;</text>
-<line x1="53.63" y1="142.64" x2="55.61" y2="142.64" stroke="#707070" stroke-width="0.16"/>
-<text x="54.03" y="143.14" font-family="Bravura" font-size="4" fill="#101010" data-glyph="noteheadBlack">&#xE0A4;</text>
-<line x1="55.15" y1="144.97" x2="55.15" y2="139.64" stroke="#101010" stroke-width="0.12"/>
-<line x1="58.13" y1="144.64" x2="60.11" y2="144.64" stroke="#707070" stroke-width="0.16"/>
-<line x1="58.13" y1="143.64" x2="60.11" y2="143.64" stroke="#707070" stroke-width="0.16"/>
-<line x1="58.13" y1="142.64" x2="60.11" y2="142.64" stroke="#707070" stroke-width="0.16"/>
-<text x="58.53" y="145.14" font-family="Bravura" font-size="4" fill="#101010" data-glyph="noteheadBlack">&#xE0A4;</text>
-<line x1="58.13" y1="142.64" x2="60.11" y2="142.64" stroke="#707070" stroke-width="0.16"/>
-<text x="58.53" y="143.14" font-family="Bravura" font-size="4" fill="#101010" data-glyph="noteheadBlack">&#xE0A4;</text>
-<line x1="59.65" y1="144.97" x2="59.65" y2="139.64" stroke="#101010" stroke-width="0.12"/>
-<line x1="62.63" y1="144.64" x2="64.61" y2="144.64" stroke="#707070" stroke-width="0.16"/>
-<line x1="62.63" y1="143.64" x2="64.61" y2="143.64" stroke="#707070" stroke-width="0.16"/>
-<line x1="62.63" y1="142.64" x2="64.61" y2="142.64" stroke="#707070" stroke-width="0.16"/>
-<text x="63.03" y="145.14" font-family="Bravura" font-size="4" fill="#101010" data-glyph="noteheadBlack">&#xE0A4;</text>
-<line x1="62.63" y1="142.64" x2="64.61" y2="142.64" stroke="#707070" stroke-width="0.16"/>
-<text x="63.03" y="143.14" font-family="Bravura" font-size="4" fill="#101010" data-glyph="noteheadBlack">&#xE0A4;</text>
-<line x1="64.15" y1="144.97" x2="64.15" y2="139.64" stroke="#101010" stroke-width="0.12"/>
-<line x1="67.13" y1="144.64" x2="69.11" y2="144.64" stroke="#707070" stroke-width="0.16"/>
-<line x1="67.13" y1="143.64" x2="69.11" y2="143.64" stroke="#707070" stroke-width="0.16"/>
-<line x1="67.13" y1="142.64" x2="69.11" y2="142.64" stroke="#707070" stroke-width="0.16"/>
-<text x="67.53" y="145.14" font-family="Bravura" font-size="4" fill="#101010" data-glyph="noteheadBlack">&#xE0A4;</text>
-<line x1="67.13" y1="142.64" x2="69.11" y2="142.64" stroke="#707070" stroke-width="0.16"/>
-<text x="67.53" y="143.14" font-family="Bravura" font-size="4" fill="#101010" data-glyph="noteheadBlack">&#xE0A4;</text>
-<line x1="68.65" y1="144.97" x2="68.65" y2="139.64" stroke="#101010" stroke-width="0.12"/>
-<text x="53.92" y="159.34" font-family="Noto Sans" font-size="1" font-weight="bold" fill="#404040">P.M.</text>
-<line x1="56.54" y1="158.99" x2="57.04" y2="158.99" stroke="#404040" stroke-width="0.2"/>
-<line x1="57.34" y1="158.99" x2="57.84" y2="158.99" stroke="#404040" stroke-width="0.2"/>
-<line x1="58.14" y1="158.99" x2="58.64" y2="158.99" stroke="#404040" stroke-width="0.2"/>
-<line x1="58.94" y1="158.99" x2="59.44" y2="158.99" stroke="#404040" stroke-width="0.2"/>
-<line x1="59.74" y1="158.99" x2="60.24" y2="158.99" stroke="#404040" stroke-width="0.2"/>
-<line x1="60.54" y1="158.99" x2="61.04" y2="158.99" stroke="#404040" stroke-width="0.2"/>
-<line x1="61.34" y1="158.99" x2="61.84" y2="158.99" stroke="#404040" stroke-width="0.2"/>
-<line x1="62.14" y1="158.99" x2="62.64" y2="158.99" stroke="#404040" stroke-width="0.2"/>
-<line x1="62.94" y1="158.99" x2="63.44" y2="158.99" stroke="#404040" stroke-width="0.2"/>
-<line x1="63.74" y1="158.99" x2="64.24" y2="158.99" stroke="#404040" stroke-width="0.2"/>
-<line x1="64.54" y1="158.99" x2="65.04" y2="158.99" stroke="#404040" stroke-width="0.2"/>
-<line x1="65.34" y1="158.99" x2="65.84" y2="158.99" stroke="#404040" stroke-width="0.2"/>
-<line x1="66.14" y1="158.99" x2="66.64" y2="158.99" stroke="#404040" stroke-width="0.2"/>
-<line x1="66.94" y1="158.99" x2="67.44" y2="158.99" stroke="#404040" stroke-width="0.2"/>
-<line x1="67.74" y1="158.99" x2="68.24" y2="158.99" stroke="#404040" stroke-width="0.2"/>
-<line x1="68.54" y1="158.99" x2="69.04" y2="158.99" stroke="#404040" stroke-width="0.2"/>
-<line x1="69.34" y1="158.99" x2="69.84" y2="158.99" stroke="#404040" stroke-width="0.2"/>
-<line x1="70.14" y1="158.99" x2="70.64" y2="158.99" stroke="#404040" stroke-width="0.2"/>
-<line x1="70.94" y1="158.99" x2="71.44" y2="158.99" stroke="#404040" stroke-width="0.2"/>
-<line x1="71.74" y1="158.99" x2="72.24" y2="158.99" stroke="#404040" stroke-width="0.2"/>
-<line x1="72.54" y1="158.99" x2="72.62" y2="158.99" stroke="#404040" stroke-width="0.2"/>
-<line x1="72.62" y1="158.69" x2="72.62" y2="159.29" stroke="#404040" stroke-width="0.2"/>
-<text x="54.62" y="134.14" font-family="Noto Sans" font-size="1" fill="#404040">Palm Mute</text>
-<line x1="71.64" y1="149.64" x2="71.64" y2="157.14" stroke="#303030" stroke-width="0.16"/>
-<line x1="72.37" y1="149.64" x2="72.37" y2="157.14" stroke="#303030" stroke-width="0.5"/>
-<line x1="71.64" y1="137.64" x2="71.64" y2="141.64" stroke="#303030" stroke-width="0.16"/>
-<line x1="72.37" y1="137.64" x2="72.37" y2="141.64" stroke="#303030" stroke-width="0.5"/>
-<line x1="8.08" y1="137.64" x2="8.08" y2="157.14" stroke="#303030" stroke-width="0.16"/>
-<line x1="7.5" y1="137.64" x2="7.5" y2="157.14" stroke="#303030" stroke-width="0.5"/>
-<text x="7.25" y="137.64" font-family="Bravura" font-size="4" fill="#303030" data-glyph="bracketTop">&#xE003;</text>
-<text x="7.25" y="157.14" font-family="Bravura" font-size="4" fill="#303030" data-glyph="bracketBottom">&#xE004;</text>
+<line x1="131.92" y1="117.73" x2="131.92" y2="125.23" stroke="#303030" stroke-width="0.16"/>
+<line x1="131.92" y1="105.73" x2="131.92" y2="109.73" stroke="#303030" stroke-width="0.16"/>
+<line x1="8.08" y1="105.73" x2="8.08" y2="125.23" stroke="#303030" stroke-width="0.16"/>
+<line x1="7.5" y1="105.73" x2="7.5" y2="125.23" stroke="#303030" stroke-width="0.5"/>
+<text x="7.25" y="105.73" font-family="Bravura" font-size="4" fill="#303030" data-glyph="bracketTop">&#xE003;</text>
+<text x="7.25" y="125.23" font-family="Bravura" font-size="4" fill="#303030" data-glyph="bracketBottom">&#xE004;</text>
+<line x1="8" y1="151.81" x2="72.62" y2="151.81" stroke="#707070" stroke-width="0.13"/>
+<line x1="8" y1="153.31" x2="72.62" y2="153.31" stroke="#707070" stroke-width="0.13"/>
+<line x1="8" y1="154.81" x2="72.62" y2="154.81" stroke="#707070" stroke-width="0.13"/>
+<line x1="8" y1="156.31" x2="72.62" y2="156.31" stroke="#707070" stroke-width="0.13"/>
+<line x1="8" y1="157.81" x2="72.62" y2="157.81" stroke="#707070" stroke-width="0.13"/>
+<line x1="8" y1="159.31" x2="72.62" y2="159.31" stroke="#707070" stroke-width="0.13"/>
+<text x="8.6" y="155.59" font-family="Bravura" font-size="3.97" fill="#101010" data-glyph="6stringTabClef">&#xE06D;</text>
+<line x1="8" y1="139.81" x2="72.62" y2="139.81" stroke="#707070" stroke-width="0.13"/>
+<line x1="8" y1="140.81" x2="72.62" y2="140.81" stroke="#707070" stroke-width="0.13"/>
+<line x1="8" y1="141.81" x2="72.62" y2="141.81" stroke="#707070" stroke-width="0.13"/>
+<line x1="8" y1="142.81" x2="72.62" y2="142.81" stroke="#707070" stroke-width="0.13"/>
+<line x1="8" y1="143.81" x2="72.62" y2="143.81" stroke="#707070" stroke-width="0.13"/>
+<text x="8.6" y="142.81" font-family="Bravura" font-size="4" fill="#101010" data-glyph="gClef">&#xE050;</text>
+<text x="12.28" y="139.01" font-family="Noto Sans" font-size="1.1" fill="#404040">10</text>
+<rect x="14.74" y="151.08" width="1.16" height="1.47" fill="#ffffff"/>
+<text x="15.32" y="152.35" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">2</text>
+<rect x="17.74" y="151.08" width="1.16" height="1.47" fill="#ffffff"/>
+<text x="18.32" y="152.35" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">3</text>
+<rect x="20.74" y="151.08" width="1.16" height="1.47" fill="#ffffff"/>
+<text x="21.32" y="152.35" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">4</text>
+<rect x="23.74" y="151.08" width="1.16" height="1.47" fill="#ffffff"/>
+<text x="24.32" y="152.35" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">5</text>
+<rect x="26.74" y="151.08" width="1.16" height="1.47" fill="#ffffff"/>
+<text x="27.32" y="152.35" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">4</text>
+<rect x="29.74" y="151.08" width="1.16" height="1.47" fill="#ffffff"/>
+<text x="30.32" y="152.35" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">3</text>
+<rect x="32.74" y="151.08" width="1.16" height="1.47" fill="#ffffff"/>
+<text x="33.32" y="152.35" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">2</text>
+<text x="14.73" y="139.81" font-family="Bravura" font-size="4" fill="#101010" data-glyph="noteheadBlack">&#xE0A4;</text>
+<text x="13.48" y="139.81" font-family="Bravura" font-size="4" fill="#101010" data-glyph="accidentalSharp">&#xE262;</text>
+<line x1="14.79" y1="139.98" x2="14.79" y2="143.31" stroke="#101010" stroke-width="0.12"/>
+<text x="17.73" y="139.31" font-family="Bravura" font-size="4" fill="#101010" data-glyph="noteheadBlack">&#xE0A4;</text>
+<line x1="17.79" y1="139.48" x2="17.79" y2="143.31" stroke="#101010" stroke-width="0.12"/>
+<text x="20.73" y="139.31" font-family="Bravura" font-size="4" fill="#101010" data-glyph="noteheadBlack">&#xE0A4;</text>
+<text x="19.48" y="139.31" font-family="Bravura" font-size="4" fill="#101010" data-glyph="accidentalSharp">&#xE262;</text>
+<line x1="20.79" y1="139.48" x2="20.79" y2="142.81" stroke="#101010" stroke-width="0.12"/>
+<line x1="23.33" y1="138.81" x2="25.31" y2="138.81" stroke="#707070" stroke-width="0.16"/>
+<text x="23.73" y="138.81" font-family="Bravura" font-size="4" fill="#101010" data-glyph="noteheadBlack">&#xE0A4;</text>
+<line x1="23.79" y1="138.98" x2="23.79" y2="142.81" stroke="#101010" stroke-width="0.12"/>
+<text x="26.73" y="139.31" font-family="Bravura" font-size="4" fill="#101010" data-glyph="noteheadBlack">&#xE0A4;</text>
+<line x1="26.79" y1="139.48" x2="26.79" y2="142.81" stroke="#101010" stroke-width="0.12"/>
+<text x="29.73" y="139.31" font-family="Bravura" font-size="4" fill="#101010" data-glyph="noteheadBlack">&#xE0A4;</text>
+<text x="28.81" y="139.31" font-family="Bravura" font-size="4" fill="#101010" data-glyph="accidentalNatural">&#xE261;</text>
+<line x1="29.79" y1="139.48" x2="29.79" y2="142.81" stroke="#101010" stroke-width="0.12"/>
+<text x="32.73" y="139.81" font-family="Bravura" font-size="4" fill="#101010" data-glyph="noteheadBlack">&#xE0A4;</text>
+<line x1="32.79" y1="139.98" x2="32.79" y2="143.31" stroke="#101010" stroke-width="0.12"/>
+<rect x="14.73" y="142.81" width="3.12" height="0.5" fill="#101010"/>
+<rect x="20.73" y="142.31" width="3.12" height="0.5" fill="#101010"/>
+<rect x="26.73" y="142.31" width="3.12" height="0.5" fill="#101010"/>
+<polygon points="15.33,139.03 16.08,138.83 16.83,138.64 17.58,138.48 18.33,138.33 19.08,138.19 19.83,138.08 20.58,137.98 21.33,137.9 22.08,137.84 22.82,137.8 23.57,137.77 24.32,137.76 25.07,137.77 25.82,137.8 26.56,137.84 27.31,137.9 28.06,137.98 28.81,138.08 29.56,138.19 30.31,138.33 31.06,138.48 31.81,138.64 32.56,138.83 33.31,139.03 33.33,138.99 32.58,138.76 31.83,138.55 31.08,138.36 30.33,138.2 29.58,138.05 28.83,137.92 28.08,137.81 27.33,137.72 26.58,137.65 25.82,137.6 25.07,137.57 24.32,137.56 23.57,137.57 22.82,137.6 22.06,137.65 21.31,137.72 20.56,137.81 19.81,137.92 19.06,138.05 18.31,138.2 17.56,138.36 16.81,138.55 16.06,138.76 15.31,138.99" fill="#101010"/>
+<path d="M 14.72 149.91 C 21.12 148.91 27.52 148.91 33.92 149.91" fill="none" stroke="#101010" stroke-width="0.15" stroke-linecap="round"/>
+<text x="15.32" y="135.23" font-family="Noto Sans" font-size="1" fill="#404040">Legato</text>
+<line x1="37.74" y1="151.81" x2="37.74" y2="159.31" stroke="#303030" stroke-width="0.16"/>
+<line x1="37.74" y1="139.81" x2="37.74" y2="143.81" stroke="#303030" stroke-width="0.16"/>
+<text x="37.82" y="136.51" font-family="Noto Sans" font-size="1.1" fill="#404040">11</text>
+<rect x="39.68" y="154.08" width="2.9" height="1.47" fill="#ffffff"/>
+<text x="41.13" y="155.35" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">&lt;7&gt;</text>
+<rect x="44.24" y="154.08" width="5.48" height="1.47" fill="#ffffff"/>
+<text x="46.98" y="155.35" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">7 &lt;19&gt;</text>
+<text x="46.98" y="149.61" font-family="Noto Sans" font-size="1" text-anchor="middle" fill="#101010">PH</text>
+<line x1="40.16" y1="138.81" x2="42.09" y2="138.81" stroke="#707070" stroke-width="0.16"/>
+<line x1="40.16" y1="137.81" x2="42.09" y2="137.81" stroke="#707070" stroke-width="0.16"/>
+<text x="40.56" y="137.31" font-family="Bravura" font-size="4" fill="#101010" data-glyph="noteheadDiamondWhite">&#xE0DD;</text>
+<line x1="40.62" y1="137.31" x2="40.62" y2="141.81" stroke="#101010" stroke-width="0.12"/>
+<line x1="45.99" y1="138.81" x2="47.97" y2="138.81" stroke="#707070" stroke-width="0.16"/>
+<line x1="45.99" y1="137.81" x2="47.97" y2="137.81" stroke="#707070" stroke-width="0.16"/>
+<text x="46.39" y="137.31" font-family="Bravura" font-size="4" fill="#101010" data-glyph="noteheadHalf">&#xE0A3;</text>
+<line x1="46.45" y1="137.48" x2="46.45" y2="141.81" stroke="#101010" stroke-width="0.12"/>
+<text x="41.13" y="135.23" font-family="Noto Sans" font-size="1" fill="#404040">Harmonics</text>
+<line x1="52.75" y1="151.81" x2="52.75" y2="159.31" stroke="#303030" stroke-width="0.16"/>
+<line x1="52.75" y1="139.81" x2="52.75" y2="143.81" stroke="#303030" stroke-width="0.16"/>
+<text x="52.83" y="139.01" font-family="Noto Sans" font-size="1.1" fill="#404040">12</text>
+<rect x="54.04" y="157.08" width="1.16" height="1.47" fill="#ffffff"/>
+<text x="54.62" y="158.35" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">2</text>
+<rect x="54.04" y="158.58" width="1.16" height="1.47" fill="#ffffff"/>
+<text x="54.62" y="159.85" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
+<rect x="58.54" y="157.08" width="1.16" height="1.47" fill="#ffffff"/>
+<text x="59.12" y="158.35" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">2</text>
+<rect x="58.54" y="158.58" width="1.16" height="1.47" fill="#ffffff"/>
+<text x="59.12" y="159.85" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
+<rect x="63.04" y="157.08" width="1.16" height="1.47" fill="#ffffff"/>
+<text x="63.62" y="158.35" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">2</text>
+<rect x="63.04" y="158.58" width="1.16" height="1.47" fill="#ffffff"/>
+<text x="63.62" y="159.85" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
+<rect x="67.54" y="157.08" width="1.16" height="1.47" fill="#ffffff"/>
+<text x="68.12" y="158.35" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">2</text>
+<rect x="67.54" y="158.58" width="1.16" height="1.47" fill="#ffffff"/>
+<text x="68.12" y="159.85" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">0</text>
+<line x1="53.63" y1="146.81" x2="55.61" y2="146.81" stroke="#707070" stroke-width="0.16"/>
+<line x1="53.63" y1="145.81" x2="55.61" y2="145.81" stroke="#707070" stroke-width="0.16"/>
+<line x1="53.63" y1="144.81" x2="55.61" y2="144.81" stroke="#707070" stroke-width="0.16"/>
+<text x="54.03" y="147.31" font-family="Bravura" font-size="4" fill="#101010" data-glyph="noteheadBlack">&#xE0A4;</text>
+<line x1="53.63" y1="144.81" x2="55.61" y2="144.81" stroke="#707070" stroke-width="0.16"/>
+<text x="54.03" y="145.31" font-family="Bravura" font-size="4" fill="#101010" data-glyph="noteheadBlack">&#xE0A4;</text>
+<line x1="55.15" y1="147.14" x2="55.15" y2="141.81" stroke="#101010" stroke-width="0.12"/>
+<line x1="58.13" y1="146.81" x2="60.11" y2="146.81" stroke="#707070" stroke-width="0.16"/>
+<line x1="58.13" y1="145.81" x2="60.11" y2="145.81" stroke="#707070" stroke-width="0.16"/>
+<line x1="58.13" y1="144.81" x2="60.11" y2="144.81" stroke="#707070" stroke-width="0.16"/>
+<text x="58.53" y="147.31" font-family="Bravura" font-size="4" fill="#101010" data-glyph="noteheadBlack">&#xE0A4;</text>
+<line x1="58.13" y1="144.81" x2="60.11" y2="144.81" stroke="#707070" stroke-width="0.16"/>
+<text x="58.53" y="145.31" font-family="Bravura" font-size="4" fill="#101010" data-glyph="noteheadBlack">&#xE0A4;</text>
+<line x1="59.65" y1="147.14" x2="59.65" y2="141.81" stroke="#101010" stroke-width="0.12"/>
+<line x1="62.63" y1="146.81" x2="64.61" y2="146.81" stroke="#707070" stroke-width="0.16"/>
+<line x1="62.63" y1="145.81" x2="64.61" y2="145.81" stroke="#707070" stroke-width="0.16"/>
+<line x1="62.63" y1="144.81" x2="64.61" y2="144.81" stroke="#707070" stroke-width="0.16"/>
+<text x="63.03" y="147.31" font-family="Bravura" font-size="4" fill="#101010" data-glyph="noteheadBlack">&#xE0A4;</text>
+<line x1="62.63" y1="144.81" x2="64.61" y2="144.81" stroke="#707070" stroke-width="0.16"/>
+<text x="63.03" y="145.31" font-family="Bravura" font-size="4" fill="#101010" data-glyph="noteheadBlack">&#xE0A4;</text>
+<line x1="64.15" y1="147.14" x2="64.15" y2="141.81" stroke="#101010" stroke-width="0.12"/>
+<line x1="67.13" y1="146.81" x2="69.11" y2="146.81" stroke="#707070" stroke-width="0.16"/>
+<line x1="67.13" y1="145.81" x2="69.11" y2="145.81" stroke="#707070" stroke-width="0.16"/>
+<line x1="67.13" y1="144.81" x2="69.11" y2="144.81" stroke="#707070" stroke-width="0.16"/>
+<text x="67.53" y="147.31" font-family="Bravura" font-size="4" fill="#101010" data-glyph="noteheadBlack">&#xE0A4;</text>
+<line x1="67.13" y1="144.81" x2="69.11" y2="144.81" stroke="#707070" stroke-width="0.16"/>
+<text x="67.53" y="145.31" font-family="Bravura" font-size="4" fill="#101010" data-glyph="noteheadBlack">&#xE0A4;</text>
+<line x1="68.65" y1="147.14" x2="68.65" y2="141.81" stroke="#101010" stroke-width="0.12"/>
+<text x="53.92" y="161.51" font-family="Noto Sans" font-size="1" font-weight="bold" fill="#404040">P.M.</text>
+<line x1="56.54" y1="161.16" x2="57.04" y2="161.16" stroke="#404040" stroke-width="0.2"/>
+<line x1="57.34" y1="161.16" x2="57.84" y2="161.16" stroke="#404040" stroke-width="0.2"/>
+<line x1="58.14" y1="161.16" x2="58.64" y2="161.16" stroke="#404040" stroke-width="0.2"/>
+<line x1="58.94" y1="161.16" x2="59.44" y2="161.16" stroke="#404040" stroke-width="0.2"/>
+<line x1="59.74" y1="161.16" x2="60.24" y2="161.16" stroke="#404040" stroke-width="0.2"/>
+<line x1="60.54" y1="161.16" x2="61.04" y2="161.16" stroke="#404040" stroke-width="0.2"/>
+<line x1="61.34" y1="161.16" x2="61.84" y2="161.16" stroke="#404040" stroke-width="0.2"/>
+<line x1="62.14" y1="161.16" x2="62.64" y2="161.16" stroke="#404040" stroke-width="0.2"/>
+<line x1="62.94" y1="161.16" x2="63.44" y2="161.16" stroke="#404040" stroke-width="0.2"/>
+<line x1="63.74" y1="161.16" x2="64.24" y2="161.16" stroke="#404040" stroke-width="0.2"/>
+<line x1="64.54" y1="161.16" x2="65.04" y2="161.16" stroke="#404040" stroke-width="0.2"/>
+<line x1="65.34" y1="161.16" x2="65.84" y2="161.16" stroke="#404040" stroke-width="0.2"/>
+<line x1="66.14" y1="161.16" x2="66.64" y2="161.16" stroke="#404040" stroke-width="0.2"/>
+<line x1="66.94" y1="161.16" x2="67.44" y2="161.16" stroke="#404040" stroke-width="0.2"/>
+<line x1="67.74" y1="161.16" x2="68.24" y2="161.16" stroke="#404040" stroke-width="0.2"/>
+<line x1="68.54" y1="161.16" x2="69.04" y2="161.16" stroke="#404040" stroke-width="0.2"/>
+<line x1="69.34" y1="161.16" x2="69.84" y2="161.16" stroke="#404040" stroke-width="0.2"/>
+<line x1="70.14" y1="161.16" x2="70.64" y2="161.16" stroke="#404040" stroke-width="0.2"/>
+<line x1="70.94" y1="161.16" x2="71.44" y2="161.16" stroke="#404040" stroke-width="0.2"/>
+<line x1="71.74" y1="161.16" x2="72.24" y2="161.16" stroke="#404040" stroke-width="0.2"/>
+<line x1="72.54" y1="161.16" x2="72.62" y2="161.16" stroke="#404040" stroke-width="0.2"/>
+<line x1="72.62" y1="160.86" x2="72.62" y2="161.46" stroke="#404040" stroke-width="0.2"/>
+<text x="54.62" y="135.23" font-family="Noto Sans" font-size="1" fill="#404040">Palm Mute</text>
+<line x1="71.64" y1="151.81" x2="71.64" y2="159.31" stroke="#303030" stroke-width="0.16"/>
+<line x1="72.37" y1="151.81" x2="72.37" y2="159.31" stroke="#303030" stroke-width="0.5"/>
+<line x1="71.64" y1="139.81" x2="71.64" y2="143.81" stroke="#303030" stroke-width="0.16"/>
+<line x1="72.37" y1="139.81" x2="72.37" y2="143.81" stroke="#303030" stroke-width="0.5"/>
+<line x1="8.08" y1="139.81" x2="8.08" y2="159.31" stroke="#303030" stroke-width="0.16"/>
+<line x1="7.5" y1="139.81" x2="7.5" y2="159.31" stroke="#303030" stroke-width="0.5"/>
+<text x="7.25" y="139.81" font-family="Bravura" font-size="4" fill="#303030" data-glyph="bracketTop">&#xE003;</text>
+<text x="7.25" y="159.31" font-family="Bravura" font-size="4" fill="#303030" data-glyph="bracketBottom">&#xE004;</text>
 </svg>

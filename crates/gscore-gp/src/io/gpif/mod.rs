@@ -135,6 +135,24 @@ pub(crate) struct Gpif {
     pub staff_libraries: Vec<Vec<Vec<String>>>,
 }
 
+impl Gpif {
+    /// Reads a `score.gpif` text, with the parts the serde model does not hold kept
+    /// verbatim. Every reader (`.gp`, `.gpx`, share links) goes through here, so none
+    /// opens a song with less than another.
+    pub(crate) fn parse(xml: &str) -> crate::io::error::GpResult<Self> {
+        let mut gpif: Self = quick_xml::de::from_str(xml)
+            .map_err(|error| format!("XML parse error in score.gpif: {error}"))?;
+        gpif.track_raw = capture_track_raw(xml);
+        let sections = capture_gpif_sections(xml);
+        gpif.audio_tracks_raw = sections.audio_tracks;
+        gpif.score_views_raw = sections.score_views;
+        gpif.assets_raw = sections.assets;
+        gpif.backing_track_raw = sections.backing_track;
+        gpif.staff_libraries = capture_staff_libraries(xml);
+        Ok(gpif)
+    }
+}
+
 /// GP8's `<BackingTrack>` settings that affect media synchronization. Unknown children stay
 /// in `backing_track_raw`; this typed view is only for reading the values we use.
 #[derive(Debug, Deserialize, Default, Clone)]

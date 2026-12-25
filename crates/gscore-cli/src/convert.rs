@@ -43,6 +43,10 @@ pub(crate) fn run(
         original.format
     );
     report::push_save_details(&mut out, &report);
+    let lost = original.song.lost_in_gp7();
+    if original.format != format && !lost.is_empty() {
+        out.push_str(&format!("Not kept: {}.\n", lost.join(", ")));
+    }
     Ok(out)
 }
 

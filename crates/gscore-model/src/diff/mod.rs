@@ -153,19 +153,21 @@ pub struct HeaderChange {
     pub fields: Vec<FieldChange>,
 }
 
-/// A sound switch (a Guitar Pro sound change along a track) that was added, removed or
-/// changed.
+/// A point along a track where its sound, volume or pan changes, that was added, removed
+/// or changed.
 #[derive(Debug, Clone, PartialEq)]
-pub struct SoundSwitchChange {
-    /// Zero-based old bar, when the switch existed before.
+pub struct SoundPointChange {
+    /// What changes there: "sound", "volume" or "pan".
+    pub what: &'static str,
+    /// Zero-based old bar, unless the bar was inserted.
     pub old_bar: Option<usize>,
-    /// Zero-based new bar, when the switch exists now.
+    /// Zero-based new bar, unless the bar was removed.
     pub new_bar: Option<usize>,
     /// Position in the bar (0 to 1).
     pub position: f32,
-    /// Sound name before, when there was one.
+    /// The sound's name or the value before, when there was one.
     pub before: Option<String>,
-    /// Sound name after, when there is one.
+    /// The sound's name or the value after, when there is one.
     pub after: Option<String>,
 }
 
@@ -319,8 +321,8 @@ pub enum TrackDiff {
         renamed: Option<(String, String)>,
         /// Track property changes (instrument, tuning, capo, program, volume, pan, ...).
         fields: Vec<FieldChange>,
-        /// Guitar Pro sound switches along the song.
-        sound_changes: Vec<SoundSwitchChange>,
+        /// Where the sound, volume and pan change along the song.
+        sound_changes: Vec<SoundPointChange>,
         /// Changed, inserted or removed bars.
         bars: Vec<BarDiff>,
     },
@@ -392,7 +394,14 @@ impl SongDiff {
 pub fn diff(before: &crate::Song, after: &crate::Song) -> SongDiff {
     let matched = align::match_tracks(before, after);
     let bars = align::align_bars(before, after, &matched);
-    let song = content::compare_song(before, after);
+    let mut song = content::compare_song(before, after);
+    if let Some((before, after)) = align::moved_tracks(after, &matched) {
+        song.push(FieldChange {
+            what: "order of the tracks",
+            before,
+            after,
+        });
+    }
     let headers = content::compare_headers(before, after, &bars);
     let tracks = matched
         .into_iter()

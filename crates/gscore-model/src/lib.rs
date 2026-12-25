@@ -61,7 +61,7 @@ pub use chord_name::chord_name;
 pub use compare::{Difference, differences, gp7_format_losses, settings_differences};
 pub use diff::{
     BarAlignment, BarDiff, BarPair, BeatChange, BeatPos, FieldChange, Fraction, HeaderChange,
-    NoteChange, SongDiff, SoundSwitchChange, Summary, TrackDiff, TrackPairing, VoiceDiff, diff,
+    NoteChange, SongDiff, SoundPointChange, Summary, TrackDiff, TrackPairing, VoiceDiff, diff,
 };
 pub use duration::{Duration, NoteValue, TimeSignature};
 pub use dynamics::Dynamic;
@@ -76,6 +76,8 @@ pub use effects::{
 };
 pub use error::ModelError;
 pub use grace::{Grace, GraceSpeed};
+pub use gscore_gp::page::{PageAlign, PageLine, PageLineKind};
+pub use gscore_gp::{BeamJoin, TempoMark};
 pub use instrument::{DRUM_KITS, InstrumentKind, InstrumentSymbol, drum_kit_name, program_name};
 pub use issues::{Issue, IssueKind};
 pub use lyrics::{LYRIC_LINES, LyricLine, LyricSyllable, MAX_LYRIC_LINE_CHARS};
@@ -99,7 +101,7 @@ pub use position::{
 };
 pub use score_views::{MAX_SCORE_VIEWS, MAX_VIEW_NAME_CHARS, ScoreView, ViewTrack};
 pub use song::Song;
-pub use sound::{SoundEntry, SoundSwitch};
+pub use sound::{MixPoint, MixTarget, SoundEntry, SoundSwitch};
 pub use staff_view::StaffView;
 pub use style::{Clef, KeySignature, Section, SimileMark, TrackColor, TrackStaves};
 pub use techniques::{

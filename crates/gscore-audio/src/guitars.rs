@@ -17,9 +17,12 @@ use gscore_guitar::{
 use gscore_play::{Attack, Fade, Performance, PlayedNote, Sequence, StringKind, TrackEngine};
 
 use crate::chains::MAX_TONES;
+use crate::note_cursor::NoteCursor;
 use crate::synth::BLOCK;
+use crate::transport::Place;
 
 mod recorded;
+pub(crate) use recorded::PRE_MICROS;
 
 pub(crate) use recorded::prepare as prepare_recorded;
 
@@ -44,6 +47,13 @@ struct Slot {
     kind: StringKind,
 }
 
+impl Slot {
+    /// Whether both are the same sound of the same track, wherever it is in its sequence.
+    fn same(one: Option<Slot>, other: Option<Slot>) -> bool {
+        one.map(|slot| (slot.tone, slot.kind)) == other.map(|slot| (slot.tone, slot.kind))
+    }
+}
+
 /// Most performance tracks the mixer can play (each needs a strip).
 const MAX_TRACKS: usize = 128;
 
@@ -65,12 +75,7 @@ pub(crate) struct Guitars {
     track_models: Vec<Option<StringModel>>,
     /// The sequence the slots were set up for (by address; the transport owns it).
     sequence: usize,
-    /// The next entry of the performance's `by_start` to start.
-    cursor: usize,
-    /// Whether the cursor must be found again (after a stop, pause, seek or load).
-    resync: bool,
-    /// Whether the notes held where playback resumes are struck again.
-    restrike: bool,
+    cursor: NoteCursor,
     /// Each slot's strings this block (mono), for the mixer.
     outputs: [[f32; BLOCK]; SLOTS],
     /// The recorded plucks, and the notes started early with one.
@@ -191,9 +196,7 @@ impl Guitars {
             ]
             .map(default_model),
             sequence: 0,
-            cursor: 0,
-            resync: true,
-            restrike: false,
+            cursor: NoteCursor::new(),
             outputs: [[0.0; BLOCK]; SLOTS],
             track_models: vec![None; MAX_TONES],
             recorded: recorded::Recorded::new(sample_rate),
@@ -290,30 +293,61 @@ impl Guitars {
             voice.silence();
         }
         self.playing.fill(None);
-        self.resync = true;
-        self.restrike = false;
+        self.cursor.silence();
         // Set the slots up again on the next block: a new sequence may live where a freed
         // one did.
         self.sequence = 0;
     }
 
+    /// The loop `looped` starts over: its strings stop, except those whose recorded pluck
+    /// already began for the next pass ([`Guitars::look_ahead`]).
+    pub(crate) fn wrap(&mut self, looped: (u64, u64)) {
+        let (start, end) = looped;
+        let length = end.saturating_sub(start);
+        for (voice, playing) in self.voices.iter_mut().zip(&mut self.playing) {
+            *playing = playing
+                .filter(|note| note.start >= end)
+                .map(|note| note.earlier(length));
+            if playing.is_none() {
+                voice.silence();
+            }
+        }
+        for stroke in self.last_stroke.iter_mut().flatten() {
+            if *stroke >= end {
+                *stroke = stroke.saturating_sub(length);
+            }
+        }
+        self.recorded.wrap();
+        self.cursor.wrap(start);
+    }
+
+    /// The loop `looped` was left: the plucks begun for its next pass stop.
+    pub(crate) fn unloop(&mut self, looped: (u64, u64)) {
+        self.recorded.wrapped = None;
+        for (voice, playing) in self.voices.iter_mut().zip(&mut self.playing) {
+            if playing.is_some_and(|note| note.start >= looped.1) {
+                voice.silence();
+                *playing = None;
+            }
+        }
+    }
+
     /// Strikes the notes held at the position again with the next block (playback resumes
     /// after a pause).
     pub(crate) fn restrike(&mut self) {
-        self.resync = true;
-        self.restrike = true;
+        self.cursor.restrike();
     }
 
-    /// Sets the slots up for `sequence` if it is not the one they are set up for: each
-    /// modelled track takes the next slot. A slot that keeps its track goes on sounding
-    /// (a rebuilt sequence after a mixer change).
+    /// Sets the slots up for `sequence` if it is not the one they are set up for. A track
+    /// that was there keeps its slot and goes on sounding (another one was muted); the
+    /// others take the free ones.
     pub(crate) fn follow(&mut self, sequence: &Arc<Sequence>) {
         let address = Arc::as_ptr(sequence) as usize;
         if address == self.sequence {
             return;
         }
         self.sequence = address;
-        self.resync = true;
+        self.cursor.swap();
         let mut slots = [None; SLOTS];
         let modelled = sequence
             .performance
@@ -337,8 +371,22 @@ impl Guitars {
                         TrackEngine::SoundFont | TrackEngine::MidiOut | TrackEngine::Plugin => None,
                     })
             });
-        for (place, slot) in slots.iter_mut().zip(modelled) {
-            *place = Some(slot);
+        // First those that stay, then the new ones.
+        for slot in modelled.clone() {
+            let before = self
+                .slots
+                .iter()
+                .position(|old| Slot::same(*old, Some(slot)));
+            if let Some(place) = before.and_then(|index| slots.get_mut(index)) {
+                *place = Some(slot);
+            }
+        }
+        for slot in modelled {
+            if !slots.contains(&Some(slot))
+                && let Some(place) = slots.iter_mut().find(|place| place.is_none())
+            {
+                *place = Some(slot);
+            }
         }
         self.slot_counts = [0; MAX_TRACKS];
         self.lane_totals = [0; MAX_TRACKS];
@@ -362,7 +410,7 @@ impl Guitars {
             }
         }
         for (index, (old, new)) in self.slots.iter().zip(&slots).enumerate() {
-            if old == new {
+            if Slot::same(*old, *new) {
                 continue;
             }
             let model = new.map(|slot| self.model_for(slot));
@@ -391,20 +439,14 @@ impl Guitars {
         }
     }
 
-    /// Starts and ends the notes due at `tick` (when `playing`), moves the pitches and
+    /// Starts and ends the notes due at `place` (while it plays), moves the pitches and
     /// fades, and renders `frames` (at most [`BLOCK`]) of each slot's strings, mono, for
     /// the mixer ([`crate::mixer::Strings`]).
-    pub(crate) fn render(
-        &mut self,
-        sequence: Option<&Arc<Sequence>>,
-        tick: u64,
-        playing: bool,
-        frames: usize,
-    ) {
+    pub(crate) fn render(&mut self, sequence: Option<&Arc<Sequence>>, place: Place, frames: usize) {
         if let Some(sequence) = sequence
-            && playing
+            && place.playing
         {
-            self.advance(&sequence.performance, tick);
+            self.advance(&sequence.performance, place);
         }
         let frames = frames.min(BLOCK);
         for (index, output) in self.outputs.iter_mut().enumerate() {
@@ -629,9 +671,18 @@ impl Guitars {
         }
     }
 
+    /// Whether the string of `note` plays it already: its recorded pluck starts early.
+    fn started(&self, note: &PlayedNote) -> bool {
+        let playing = self.voice_index(note).and_then(|at| self.playing.get(at));
+        playing
+            .copied()
+            .flatten()
+            .is_some_and(|playing| (playing.start, playing.key) == (note.start, note.key))
+    }
+
     /// Strikes the notes held at `tick` again.
     fn strike_held(&mut self, performance: &Performance, tick: u64) {
-        for position in 0..self.cursor {
+        for position in 0..self.cursor.next() {
             let held = performance
                 .by_start
                 .get(position)
@@ -643,19 +694,92 @@ impl Guitars {
         }
     }
 
-    fn advance(&mut self, performance: &Performance, tick: u64) {
-        if self.resync {
-            self.cursor = performance.by_start.partition_point(|&index| {
-                performance
-                    .notes
-                    .get(index)
-                    .is_some_and(|note| note.start < tick)
+    /// Recorded plucks start before their notes (the pick loading the string): the notes
+    /// due within the look-ahead start theirs now. Behind a loop's end those are the ones
+    /// at its start.
+    fn look_ahead(&mut self, performance: &Performance, place: Place) {
+        let ahead = recorded::Ahead::of(performance, place);
+        let from = self.recorded.ahead.max(self.cursor.next());
+        if let Some(until) = ahead.until {
+            self.recorded.ahead = self.start_early(performance, place.tick, from, until, None);
+        }
+        if let (Some((start, end)), Some(until)) = (place.looped, ahead.next_pass) {
+            let from = self.recorded.wrapped.unwrap_or_else(|| {
+                performance.by_start.partition_point(|&index| {
+                    let note = performance.notes.get(index);
+                    note.is_some_and(|note| note.start < start)
+                })
             });
-            self.recorded.resync(self.cursor);
-            self.resync = false;
-            if std::mem::take(&mut self.restrike) {
-                self.strike_held(performance, tick);
+            let reached =
+                self.start_early(performance, place.tick, from, until, Some((start, end)));
+            self.recorded.wrapped = Some(reached);
+        }
+    }
+
+    /// Starts the recorded plucks of the notes from place `from` of `by_start` up to the
+    /// tick `until`, of the next pass of the loop `next_pass` if given. Returns the place
+    /// it came to.
+    fn start_early(
+        &mut self,
+        performance: &Performance,
+        tick: u64,
+        from: usize,
+        until: u64,
+        next_pass: Option<(u64, u64)>,
+    ) -> usize {
+        let notes = |places: std::ops::Range<usize>| {
+            let places = performance.by_start.get(places).unwrap_or_default();
+            places
+                .iter()
+                .filter_map(|&index| performance.notes.get(index))
+        };
+        let mut place = from;
+        while let Some(note) = notes(place..place.saturating_add(1)).next().copied() {
+            if note.start > until {
+                break;
             }
+            // Not while an earlier note on its string is still to come: that one would
+            // end the pluck before its note (the note then starts on time).
+            let string = self.voice_index(&note);
+            let on_string = |other: &PlayedNote| self.voice_index(other) == string;
+            let due = self.cursor.next();
+            let taken = match next_pass {
+                None => notes(due..place).any(on_string),
+                Some((start, end)) => {
+                    notes(due..performance.by_start.len())
+                        .take_while(|other| other.start < end)
+                        .any(on_string)
+                        || notes(0..place)
+                            .rev()
+                            .take_while(|other| other.start >= start)
+                            .any(on_string)
+                }
+            };
+            let length = next_pass.map_or(0, |(start, end)| end.saturating_sub(start));
+            let note = note.later(length);
+            if !taken && !self.started(&note) {
+                let _ = self.start_recorded(&note, tick, chord_size(performance, place));
+            }
+            place = place.saturating_add(1);
+        }
+        place
+    }
+
+    fn advance(&mut self, performance: &Performance, place: Place) {
+        let tick = place.tick;
+        if place.waits() {
+            if self.cursor.wait(performance, tick) {
+                self.recorded.resync(self.cursor.next());
+            }
+            self.look_ahead(performance, place);
+            return;
+        }
+        let found = self.cursor.find(performance, tick);
+        if found.moved {
+            self.recorded.resync(self.cursor.next());
+        }
+        if found.restrike {
+            self.strike_held(performance, tick);
         }
         // Notes that are over end first, so the next note on their string follows.
         for (voice, slot) in self.voices.iter_mut().zip(self.playing.iter_mut()) {
@@ -670,55 +794,14 @@ impl Guitars {
                 *slot = None;
             }
         }
-        while let Some(note) = performance
-            .by_start
-            .get(self.cursor)
-            .and_then(|&index| performance.notes.get(index))
-            .copied()
-        {
-            if note.start > tick {
-                break;
-            }
-            let position = self.cursor;
-            self.cursor = self.cursor.saturating_add(1);
-            // Its recorded pluck already started, ahead of it.
-            if self.recorded.started_early(position) {
+        while let Some((position, note)) = self.cursor.due(performance, tick) {
+            // Its recorded pluck may have started already, ahead of it.
+            if self.started(&note) {
                 continue;
             }
             self.strike(performance, position, note, tick);
         }
-        // Recorded plucks start before their notes (the pick loading the string): the
-        // notes due within the look-ahead start theirs now.
-        let until = recorded::ahead_of(performance, tick);
-        let mut ahead = self.recorded.ahead.max(self.cursor);
-        while let Some(note) = performance
-            .by_start
-            .get(ahead)
-            .and_then(|&index| performance.notes.get(index))
-            .copied()
-        {
-            if note.start > until {
-                break;
-            }
-            // Not while an earlier note on its string is still to come: that one would
-            // end the pluck before its note (the note then starts on time).
-            let string = self.voice_index(&note);
-            let earlier_on_string = performance
-                .by_start
-                .get(self.cursor..ahead)
-                .unwrap_or_default()
-                .iter()
-                .filter_map(|&index| performance.notes.get(index))
-                .any(|other| self.voice_index(other) == string);
-            if !earlier_on_string
-                && self.recorded.has_room()
-                && self.start_recorded(&note, tick, chord_size(performance, ahead))
-            {
-                self.recorded.remember(ahead);
-            }
-            ahead = ahead.saturating_add(1);
-        }
-        self.recorded.ahead = ahead;
+        self.look_ahead(performance, place);
         // Bends, slides, vibrato and whammy follow the note's pitch shape; fades its level.
         for (voice, note) in self.voices.iter_mut().zip(&self.playing) {
             let Some(note) = note else {

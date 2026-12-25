@@ -119,6 +119,7 @@ impl MeasureLayout {
         MeasureLayout {
             columns: vec![self.blank_column(0.0, 0.0)],
             clef_change: false,
+            clef_reach: 0.0,
             clef_width: 0.0,
             key_signature: None,
             time_signature: None,

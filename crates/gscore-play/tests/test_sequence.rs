@@ -38,15 +38,17 @@ fn open(relative: &str) -> Song {
 struct Smf {
     ppq: u16,
     tracks: Vec<Vec<(u64, u8, Vec<u8>)>>,
+    /// Each tempo's tick and microseconds per quarter note.
+    tempos: Vec<(u64, u32)>,
 }
 
-/// A small SMF reader for the tests (running status, meta and sysex events skipped).
+/// A small SMF reader for the tests (running status, meta events but tempos and sysex events skipped).
 fn parse_smf(bytes: &[u8]) -> Smf {
     assert_eq!(&bytes[..4], b"MThd");
     let count = u16::from_be_bytes([bytes[10], bytes[11]]);
     let ppq = u16::from_be_bytes([bytes[12], bytes[13]]);
     let mut pos = 14;
-    let mut tracks = Vec::new();
+    let (mut tracks, mut tempos) = (Vec::new(), Vec::new());
     let vlq = |data: &[u8], i: &mut usize| {
         let mut value = 0_u64;
         loop {
@@ -68,8 +70,13 @@ fn parse_smf(bytes: &[u8]) -> Smf {
         while i < data.len() {
             tick += vlq(data, &mut i);
             if data[i] == 0xFF {
+                let kind = data[i + 1];
                 i += 2;
                 let len = vlq(data, &mut i) as usize;
+                if kind == 0x51 {
+                    let rate = [0, data[i], data[i + 1], data[i + 2]];
+                    tempos.push((tick, u32::from_be_bytes(rate)));
+                }
                 i += len;
                 continue;
             }
@@ -93,7 +100,11 @@ fn parse_smf(bytes: &[u8]) -> Smf {
         }
         tracks.push(events);
     }
-    Smf { ppq, tracks }
+    Smf {
+        ppq,
+        tracks,
+        tempos,
+    }
 }
 
 /// Note starts as `(time in 1/480 quarter notes, key)`, sorted, from a parsed file.
@@ -668,7 +679,7 @@ fn tracks_get_their_own_channels_and_drums_channel_ten() {
 fn the_midi_file_reads_back_with_the_same_notes() {
     let song = open("basic/note_lengths.gp");
     let sequence = Sequence::new(&song, None).unwrap();
-    let bytes = to_smf(&sequence, song.title()).unwrap();
+    let bytes = to_smf(&sequence, &song).unwrap().bytes;
     let smf = parse_smf(&bytes);
     assert_eq!(u32::from(smf.ppq), PPQ);
     assert_eq!(smf.tracks.len(), 2, "conductor plus one track");
@@ -693,7 +704,7 @@ fn the_advanced_ornaments_play_all_their_repeats_and_hits() {
 fn songs_without_tracks_or_measures_give_empty_sequences() {
     let empty = Sequence::new(&testing::empty(), None).unwrap();
     assert!(empty.events.is_empty() && empty.measures.is_empty());
-    assert!(to_smf(&empty, "").is_ok());
+    assert!(to_smf(&empty, &testing::empty()).is_ok());
     let no_measures = Sequence::new(&testing::song(&[GUITAR_6], 0).unwrap(), None).unwrap();
     assert_eq!(no_measures.end, 0);
 }
@@ -845,24 +856,31 @@ fn a_release_bend_starts_bent_and_returns_to_center() {
 }
 
 #[test]
-fn a_chord_bends_each_note_on_its_own_channel() {
-    let song = testing::song_with_notes(&[(
-        1,
-        &[
-            TestNote::new(6, 3).with_bend(4),
-            TestNote::new(5, 3).with_bend(4),
-        ],
-    )])
-    .unwrap();
-    let sequence = Sequence::new(&song, None).unwrap();
-    assert_eq!(sequence.degraded_pitch_bends, 0);
-    let base = sequence.tracks[0].channel;
-    let channels: Vec<Channel> = note_ons(&sequence).iter().map(|&(_, c, _)| c).collect();
-    assert_eq!(channels.len(), 2);
-    assert_ne!(channels[0], channels[1]);
-    assert!(channels.iter().all(|&channel| channel != base));
-    assert!(sequence.channels().contains(&channels[0]));
-    assert!(sequence.channels().contains(&channels[1]));
+fn a_chord_bends_on_a_channel_for_each_bend() {
+    for (second, wanted) in [(2, 2), (4, 1)] {
+        let song = testing::song_with_notes(&[(
+            1,
+            &[
+                TestNote::new(6, 3).with_bend(4),
+                TestNote::new(5, 3).with_bend(second),
+            ],
+        )])
+        .unwrap();
+        let sequence = Sequence::new(&song, None).unwrap();
+        assert_eq!(sequence.degraded_pitch_bends, 0);
+        let base = sequence.tracks[0].channel;
+        let mut channels: Vec<Channel> = note_ons(&sequence).iter().map(|&(_, c, _)| c).collect();
+        assert_eq!(channels.len(), 2);
+        channels.dedup();
+        // Notes that bend alike share one.
+        assert_eq!(channels.len(), wanted, "bent by 4 and {second}");
+        assert!(channels.iter().all(|&channel| channel != base));
+        assert!(
+            channels
+                .iter()
+                .all(|channel| sequence.channels().contains(channel))
+        );
+    }
 }
 
 #[test]
@@ -977,13 +995,25 @@ fn bends_degrade_when_every_channel_is_in_use() {
         );
     }
     assert!(pitch_bends(&sequence).is_empty());
+    // In a file each may bend on its track's own channel, where nothing else plays.
+    let file = to_smf(&sequence, &song).unwrap();
+    assert_eq!(file.lost_bends, 0);
+    let bends = |track: &Vec<(u64, u8, Vec<u8>)>| track.iter().any(|e| e.1 & 0xF0 == 0xE0);
+    assert_eq!(
+        parse_smf(&file.bytes)
+            .tracks
+            .iter()
+            .filter(|t| bends(t))
+            .count(),
+        15
+    );
 }
 
 #[test]
 fn the_midi_file_contains_pitch_bends_and_the_range_setup() {
     let song = testing::song_with_notes(&[(1, &[TestNote::new(6, 3).with_bend(4)])]).unwrap();
     let sequence = Sequence::new(&song, None).unwrap();
-    let bytes = to_smf(&sequence, "bend").unwrap();
+    let bytes = to_smf(&sequence, &song).unwrap().bytes;
     let smf = parse_smf(&bytes);
     let mut bends = 0;
     let mut range_setup = 0;
@@ -1263,7 +1293,7 @@ fn the_exported_midi_file_matches_guitar_pros_for_every_reference() {
             let song = open(&format!("basic/{name}.{extension}"));
             let name = format!("{name}.{extension}");
             let sequence = Sequence::new(&song, None).unwrap();
-            let ours = parse_smf(&to_smf(&sequence, song.title()).unwrap());
+            let ours = parse_smf(&to_smf(&sequence, &song).unwrap().bytes);
             let theirs = parse_smf(
                 &std::fs::read(testdata(&format!(
                     "basic/{}.mid",
@@ -1327,4 +1357,37 @@ fn a_note_excerpt_plays_the_one_note_of_its_beat() {
     );
     let empty = StringNumber::new(2).unwrap();
     assert!(Sequence::note_excerpt(&song, at, empty).unwrap().is_none());
+}
+
+/// A fermata's hold is a slower tempo in a MIDI file: every bar comes at its tick and at the
+/// time it has in the exported audio.
+#[test]
+fn a_fermata_takes_its_time_in_the_midi_file() {
+    let mut song = open("basic/note_lengths.gp");
+    let bar = MeasureIndex::new;
+    let fourth = gscore_model::Duration::new(3, 4).unwrap();
+    let _ = song
+        .set_fermata(bar(2), fourth, Some(gscore_model::Fermata::Long))
+        .unwrap();
+    let _ = song.set_measure_tempo(bar(4), 77).unwrap();
+    let sequence = Sequence::new(&song, None).unwrap();
+    assert_eq!(sequence.tempo.pauses().len(), 1);
+    let smf = parse_smf(&to_smf(&sequence, &song).unwrap().bytes);
+    let micros = |end: u64| {
+        let ends = smf
+            .tempos
+            .iter()
+            .skip(1)
+            .map(|&(tick, _)| tick)
+            .chain([u64::MAX]);
+        let spans = smf.tempos.iter().zip(ends);
+        let spans = spans.map(|(&(tick, rate), next)| {
+            next.min(end).saturating_sub(tick.min(end)) * u64::from(rate)
+        });
+        spans.sum::<u64>() / u64::from(PPQ)
+    };
+    for span in &sequence.measures {
+        let wanted = sequence.tempo.micros_at(span.start);
+        assert!(micros(span.start).abs_diff(wanted) <= 5, "{}", span.start);
+    }
 }

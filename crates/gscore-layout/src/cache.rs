@@ -31,20 +31,9 @@ struct StaffKey {
     staves: gscore_model::TrackStaves,
 }
 
-/// A measure's cache entry: its stamp, whether the time signature is shown, the key and
-/// the key before, the clef and the clef before, the bends held into it, and its width
-/// scale in thousandths.
-type Entry = (
-    u64,
-    bool,
-    bool,
-    i8,
-    Option<i8>,
-    crate::notation::Clef,
-    Option<crate::notation::Clef>,
-    crate::measure::HeldIn,
-    i64,
-);
+/// A measure's cache entry: its stamp, what it depends on besides, and its width scale in
+/// thousandths.
+type Entry = (u64, crate::measure::BarContext, i64);
 
 /// One measure lined up across tracks: from these layouts, this result.
 type Aligned = (Vec<Arc<MeasureLayout>>, Vec<Arc<MeasureLayout>>);
@@ -134,27 +123,11 @@ impl LayoutCache {
             primary,
             options,
             fonts,
-            &mut |track,
-                  staff,
-                  measure,
-                  show,
-                  free_time,
-                  key,
-                  previous_key,
-                  clef,
-                  previous_clef,
-                  held,
-                  ctx| {
+            &mut |track, staff, measure, bar, ctx| {
                 let scale = song.measure_scale(track, staff, measure.index());
                 let entry = (
                     song.measure_stamp(measure.index()),
-                    show,
-                    free_time,
-                    key,
-                    previous_key,
-                    clef,
-                    previous_clef,
-                    held,
+                    bar,
                     // Thousandths: the key must be an integer.
                     (scale * 1000.0).round() as i64,
                 );
@@ -165,18 +138,7 @@ impl LayoutCache {
                     Some(cached) => Arc::new(cached.moved_to(measure.index())),
                     None => {
                         laid_out = laid_out.saturating_add(1);
-                        Arc::new(MeasureLayout::new(
-                            measure,
-                            show,
-                            free_time,
-                            key,
-                            previous_key,
-                            clef,
-                            previous_clef,
-                            held,
-                            scale,
-                            ctx,
-                        )?)
+                        Arc::new(MeasureLayout::new(measure, &entry.1, scale, ctx)?)
                     }
                 };
                 if let Some((_, measures)) = kept.get_mut(&at) {

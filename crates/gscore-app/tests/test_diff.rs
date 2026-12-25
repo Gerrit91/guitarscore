@@ -1248,3 +1248,31 @@ fn the_merge_play_buttons_play_each_sides_bars_with_its_sound() {
     settle(&mut harness);
     std::fs::remove_dir_all(dir).ok();
 }
+
+#[test]
+fn a_volume_change_within_the_song_is_in_the_changes_panel() {
+    let dir = temp_dir("volume");
+    let (old, new) = (dir.join("old.gp"), dir.join("new.gp"));
+    let song = load(&testdata("basic/multi_staff.gp"));
+    let with = |value: u8, gradual: bool| {
+        let point = gscore_model::MixPoint {
+            position: 0.5,
+            target: gscore_model::MixTarget::Volume,
+            value,
+            gradual,
+        };
+        gscore_model::testing::with_mix_points(&song, &[(0, 2, point)])
+    };
+    write_song(&old, &with(80, false));
+    write_song(&new, &with(40, true));
+    let mut harness = diff_harness(old, new, None, false, false, Keymap::default());
+    // Only the track changed: its row is the first below the bars.
+    harness.key_press(egui::Key::ArrowDown);
+    harness.run();
+    let chosen = harness.state().diff_info().unwrap().chosen;
+    assert!(chosen.starts_with("Track"), "{chosen}");
+    for text in ["volume change, bar 3", "80", "40, gradual"] {
+        harness.get_by_label(text);
+    }
+    std::fs::remove_dir_all(dir).ok();
+}

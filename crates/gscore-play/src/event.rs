@@ -125,6 +125,38 @@ impl MidiEvent {
         }
     }
 
+    /// The message of these MIDI bytes ([`Self::bytes`], the missing one 0); `None` for a
+    /// kind that is not one of ours.
+    pub fn from_bytes([status, first, second]: [u8; 3]) -> Option<MidiEvent> {
+        let channel = Channel::new(status & 0x0F)?;
+        let (first, second) = (first & 0x7F, second & 0x7F);
+        Some(match status >> 4 {
+            0x8 => MidiEvent::NoteOff {
+                channel,
+                key: first,
+            },
+            0x9 => MidiEvent::NoteOn {
+                channel,
+                key: first,
+                velocity: second,
+            },
+            0xB => MidiEvent::Control {
+                channel,
+                controller: first,
+                value: second,
+            },
+            0xC => MidiEvent::ProgramChange {
+                channel,
+                program: first,
+            },
+            0xE => MidiEvent::PitchBend {
+                channel,
+                value: u16::from(first) | (u16::from(second) << 7),
+            },
+            _ => return None,
+        })
+    }
+
     /// Whether this starts or ends a note (as opposed to setup such as program changes).
     pub fn is_note(&self) -> bool {
         matches!(self, MidiEvent::NoteOn { .. } | MidiEvent::NoteOff { .. })
@@ -215,6 +247,28 @@ mod tests {
             program: 25,
         };
         assert_eq!(program.bytes(), [0xC9, 25]);
+        let bend = MidiEvent::PitchBend {
+            channel,
+            value: 0x1234,
+        };
+        let volume = MidiEvent::Control {
+            channel,
+            controller: controller::VOLUME,
+            value: 99,
+        };
+        let on = MidiEvent::NoteOn {
+            channel,
+            key: 60,
+            velocity: 90,
+        };
+        let off = MidiEvent::NoteOff { channel, key: 60 };
+        for event in [on, off, program, bend, volume] {
+            let mut bytes = event.bytes();
+            bytes.resize(3, 0);
+            let bytes = <[u8; 3]>::try_from(bytes).unwrap();
+            assert_eq!(MidiEvent::from_bytes(bytes), Some(event));
+        }
+        assert_eq!(MidiEvent::from_bytes([0xF2, 0, 0]), None);
         assert_eq!(Channel::new(16), None);
         let silence = MidiEvent::silence([channel]);
         assert_eq!(silence.len(), 3);

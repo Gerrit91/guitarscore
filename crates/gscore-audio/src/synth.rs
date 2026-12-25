@@ -154,6 +154,8 @@ pub struct SynthEngine {
     sample_rate: u32,
     /// Frames rendered so far: the engine's clock.
     frames: u64,
+    /// The frames asked for at once, the last two times.
+    asked: [usize; 2],
     /// The metronome's own click (keys 33 and 34 on the percussion channel).
     click: ClickVoice,
     /// The click held back as the mix is, for the plugins' latency.
@@ -173,8 +175,6 @@ pub struct SynthEngine {
     limiter: Limiter,
     /// The end of a hardware loop this engine's output stream feeds (M32).
     loop_outputs: Vec<LoopOutput>,
-    /// The sequence the synthesizer's drum channels were set for (by address).
-    drums_for: usize,
     /// One block of samples per side, rendered before interleaving.
     left: [f32; BLOCK],
     right: [f32; BLOCK],
@@ -209,6 +209,7 @@ impl SynthEngine {
             transport: Transport::default(),
             sample_rate,
             frames: 0,
+            asked: [0; 2],
             click: ClickVoice::new(sample_rate),
             click_delay: crate::compensation::Delay::default(),
             guitars: Guitars::new(sample_rate),
@@ -219,7 +220,6 @@ impl SynthEngine {
             mixer: Mixer::new(sample_rate),
             limiter: Limiter::new(sample_rate),
             loop_outputs: Vec::new(),
-            drums_for: 0,
             left: [0.0; BLOCK],
             right: [0.0; BLOCK],
         })
@@ -271,6 +271,17 @@ impl SynthEngine {
         let _ = self.apply(Command::TempoScale(scale));
     }
 
+    /// Plays from `looped`'s first tick again whenever its last is reached (`None`: plays
+    /// on). A loaded sequence is not looped until told again.
+    pub fn set_loop(&mut self, looped: Option<(u64, u64)>) {
+        let _ = self.apply(Command::Loop(looped));
+    }
+
+    /// How often a loop has started over.
+    pub fn loop_passes(&self) -> u64 {
+        self.transport.passes()
+    }
+
     /// Swaps in a rebuilt sequence where playback is (a live mixer change).
     pub fn replace(&mut self, sequence: Arc<Sequence>) {
         let _ = self.apply(Command::Replace(sequence));
@@ -306,13 +317,18 @@ impl SynthEngine {
     /// slices must be equally long; extra samples of the longer one are set to silence.
     pub fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
         let frames = left.len().min(right.len());
+        self.asked = [self.asked[1], frames];
         let (left, rest_left) = left.split_at_mut(frames);
         let (right, rest_right) = right.split_at_mut(frames);
         rest_left.fill(0.0);
         rest_right.fill(0.0);
-        for (l, r) in left.chunks_mut(BLOCK).zip(right.chunks_mut(BLOCK)) {
-            self.render_block(l.len());
-            let len = l.len();
+        let (mut left, mut right) = (left, right);
+        while !left.is_empty() {
+            let len = self.next_block(left.len());
+            let (l, rest_left) = left.split_at_mut(len);
+            let (r, rest_right) = right.split_at_mut(len);
+            (left, right) = (rest_left, rest_right);
+            self.render_block(len);
             l.copy_from_slice(self.left.get(..len).unwrap_or_default());
             r.copy_from_slice(self.right.get(..len).unwrap_or_default());
         }
@@ -328,8 +344,13 @@ impl SynthEngine {
         convert: impl Fn(f32) -> T,
     ) {
         let channels = channels.max(1);
-        for frames in output.chunks_mut(BLOCK.saturating_mul(channels)) {
-            let count = frames.len() / channels;
+        self.asked = [self.asked[1], output.len() / channels];
+        let mut output = output;
+        while !output.is_empty() {
+            let count = self.next_block(output.len().div_ceil(channels));
+            let samples = count.saturating_mul(channels).min(output.len());
+            let (frames, rest) = output.split_at_mut(samples);
+            output = rest;
             self.render_block(count);
             for output in &mut self.loop_outputs {
                 output.take(count);
@@ -763,30 +784,70 @@ impl SynthEngine {
             bar,
             numerator,
             denominator,
+            // Not what a device asks for once (as it starts).
+            asked: self.asked[0].min(self.asked[1]),
         })
     }
 
     /// The clock: microseconds of rendered audio.
     fn now(&self) -> u64 {
-        let micros = u128::from(self.frames) * 1_000_000 / u128::from(self.sample_rate.max(1));
+        self.micros_of(self.frames)
+    }
+
+    /// When the clock has rendered `frames` frames.
+    fn micros_of(&self, frames: u64) -> u64 {
+        let micros = u128::from(frames) * 1_000_000 / u128::from(self.sample_rate.max(1));
         u64::try_from(micros).unwrap_or(u64::MAX)
     }
 
-    /// Sends what is due at `now`: the first part of each block.
-    fn advance(&mut self, now: u64) {
+    /// How many of the next `frames` to render as one block: at most [`BLOCK`], and none
+    /// after the start of a note, so that it starts with a block, on its very sample.
+    pub(crate) fn next_block(&self, frames: usize) -> usize {
+        let most = frames.clamp(1, BLOCK);
+        let last = self.micros_of(self.frames.saturating_add(most as u64));
+        let start = self
+            .transport
+            .next_start(self.now(), last, crate::guitars::PRE_MICROS);
+        let Some(start) = start else {
+            return most;
+        };
+        // The first frame at or after it.
+        let frame = (u128::from(start) * u128::from(self.sample_rate)).div_ceil(1_000_000);
+        let until = frame.saturating_sub(u128::from(self.frames));
+        usize::try_from(until).unwrap_or(most).clamp(1, most)
+    }
+
+    /// Plays from the start, `frames` frames from now: until then only what must start
+    /// before its note does (the recorded plucks' run-up). For a file, which leaves those
+    /// frames out.
+    pub(crate) fn play_after(&mut self, frames: u64) {
+        let begins = self.micros_of(self.frames.saturating_add(frames));
+        self.follow_sequence();
+        self.transport.play_at(
+            begins,
+            &mut SynthSink(
+                &mut self.synth,
+                &mut self.click,
+                &mut self.guitars,
+                &mut self.instruments,
+                &mut self.mixer,
+                &[],
+            ),
+        );
+    }
+
+    /// Tells everything that plays notes which sequence is played.
+    fn follow_sequence(&mut self) {
         if let Some(sequence) = self.transport.sequence() {
             self.guitars.follow(sequence);
             self.instruments.follow(sequence);
             self.mixer.follow(sequence);
-            // Each drum track plays on a channel of its own: those channels play drums.
-            let address = Arc::as_ptr(sequence) as usize;
-            if address != self.drums_for {
-                self.drums_for = address;
-                for (channel, drums) in sequence.drum_channels().into_iter().enumerate() {
-                    self.synth.set_percussion_channel(channel, drums);
-                }
-            }
         }
+    }
+
+    /// Sends what is due at `now`: the first part of each block.
+    fn advance(&mut self, now: u64) {
+        self.follow_sequence();
         let sequence = self.transport.sequence().cloned();
         let engine_notes = sequence.as_ref().map_or(&[][..], |sequence| {
             sequence.performance.engine_notes.as_slice()
@@ -831,8 +892,7 @@ impl SynthEngine {
     fn render_strings(&mut self, frames: usize) {
         self.guitars.render(
             self.transport.sequence(),
-            self.transport.position(),
-            self.transport.state() == PlayState::Playing,
+            self.transport.place(self.now()),
             frames,
         );
     }
@@ -844,13 +904,10 @@ impl SynthEngine {
         self.advance(now);
         self.render_soundfont(frames);
         self.render_strings(frames);
+        let place = self.transport.place(now);
         if let (Some(l), Some(r)) = (self.left.get_mut(..frames), self.right.get_mut(..frames)) {
-            self.instruments.render(
-                self.transport.sequence(),
-                self.transport.position(),
-                self.transport.state() == PlayState::Playing,
-                frames,
-            );
+            self.instruments
+                .render(self.transport.sequence(), place, frames);
             let sources = Sources {
                 guitars: &self.guitars,
                 instruments: &self.instruments,
@@ -983,6 +1040,10 @@ impl Sink for SynthSink<'_> {
         self.2.follow(sequence);
         self.3.follow(sequence);
         self.4.follow(sequence);
+        // Each drum track plays on a channel of its own: those channels play drums.
+        for (channel, drums) in sequence.drum_channels().into_iter().enumerate() {
+            self.0.set_percussion_channel(channel, drums);
+        }
     }
 
     fn restrike(&mut self) {
@@ -1020,13 +1081,26 @@ impl Sink for SynthSink<'_> {
     fn silence(&mut self, _: &Sequence) {
         self.2.silence();
         self.3.silence();
-        // Notes fade out with their release instead of clicking off. Every channel: this
-        // allocates nothing, unlike collecting the sequence's channels.
-        self.0.note_off_all(false);
-        for channel in 0..CHANNELS {
-            self.0
-                .process_midi_message(i32::from(channel), 0xE0, BEND_CENTER.0, BEND_CENTER.1);
-        }
+        end_notes(self.0);
+    }
+
+    fn wrap(&mut self, _: &Sequence, looped: (u64, u64)) {
+        self.2.wrap(looped);
+        self.3.wrap(looped.0);
+        end_notes(self.0);
+    }
+
+    fn unloop(&mut self, looped: (u64, u64)) {
+        self.2.unloop(looped);
+    }
+}
+
+/// Ends every note of `synth`: they fade out with their release instead of clicking off.
+/// Every channel: this allocates nothing, unlike collecting the sequence's channels.
+fn end_notes(synth: &mut Synthesizer) {
+    synth.note_off_all(false);
+    for channel in 0..CHANNELS {
+        synth.process_midi_message(i32::from(channel), 0xE0, BEND_CENTER.0, BEND_CENTER.1);
     }
 }
 

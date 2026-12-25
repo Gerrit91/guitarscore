@@ -296,3 +296,40 @@ fn a_pinned_track_plays_only_its_pinned_sound() {
         1
     );
 }
+
+#[test]
+fn two_sounds_of_a_track_never_have_the_same_name() {
+    let mut song = song();
+    let at = TrackIndex::new(0);
+    let names = |song: &crate::Song| -> Vec<String> {
+        let entries = song.sound_entries(at).into_iter();
+        entries.map(|entry| entry.name).collect()
+    };
+    let own = names(&song)[0].clone();
+    for _ in 0..3 {
+        let _ = song.add_track_sound(at, clean()).expect("added");
+    }
+    let name = clean().name;
+    let numbered = |number: usize| format!("{name} {number}");
+    assert_eq!(
+        names(&song),
+        [own.clone(), name.clone(), numbered(2), numbered(3)]
+    );
+
+    let _ = song.rename_track_sound(at, 3, &own).expect("renamed");
+    assert_eq!(names(&song)[3], format!("{own} 2"));
+    // Its own name is free, and so is the one it left.
+    let _ = song.rename_track_sound(at, 1, &name).expect("kept");
+    assert_eq!(names(&song)[1], name);
+    let _ = song
+        .rename_track_sound(at, 3, &numbered(3))
+        .expect("renamed");
+    assert_eq!(names(&song)[3], numbered(3));
+
+    let longest = "x".repeat(crate::MAX_TRACK_NAME_CHARS);
+    let _ = song.rename_track_sound(at, 1, &longest).expect("long");
+    let _ = song.rename_track_sound(at, 2, &longest).expect("long");
+    let second = names(&song)[2].clone();
+    assert!(second.ends_with("x 2"));
+    assert_eq!(second.chars().count(), crate::MAX_TRACK_NAME_CHARS);
+}

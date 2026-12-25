@@ -291,3 +291,38 @@ fn the_vst3_synth_plays_in_a_host_process() {
     assert!(out[..start].iter().all(|&s| s == 0.0));
     assert!((pitch(&out[start..]) - 440.0).abs() < 3.0);
 }
+
+/// A note that ends while blocks are lost (sound asked for faster than the host takes it, as
+/// after a stall) does not hang.
+#[test]
+fn a_note_that_ends_while_blocks_are_lost_does_not_hang() {
+    let mut synth = RemoteEffect::start_instrument(&synth_path(), ID, &[], CONFIG).unwrap();
+    let pace = |synth: &mut RemoteEffect, blocks: usize| {
+        let mut out = Vec::new();
+        for _ in 0..blocks {
+            let (mut left, mut right) = ([0.0; 64], [0.0; 64]);
+            synth.process(&mut left, &mut right);
+            out.extend(left);
+            std::thread::sleep(Duration::from_micros(1300));
+        }
+        out
+    };
+    for round in 0..20 {
+        synth.note(0, on(0, round, 69));
+        assert!(
+            peak(&pace(&mut synth, 40)) > 0.1,
+            "round {round}: it sounds"
+        );
+        for block in 0..300 {
+            if block == 200 {
+                synth.note(0, off(0, round, 69));
+            }
+            synth.process(&mut [0.0; 64], &mut [0.0; 64]);
+        }
+        let out = pace(&mut synth, 80);
+        assert!(
+            peak(&out[64 * 60..]) < 1e-3,
+            "round {round}: the note hangs"
+        );
+    }
+}

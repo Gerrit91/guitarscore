@@ -77,7 +77,7 @@ impl VoiceCollection {
         Some(&mut self.voices[candidate])
     }
 
-    pub(crate) fn process(&mut self, data: &[i16], channels: &[Channel]) {
+    pub(crate) fn process(&mut self, data: &[i16], channels: &[Channel], length: usize) {
         let mut i: usize = 0;
 
         loop {
@@ -85,7 +85,7 @@ impl VoiceCollection {
                 return;
             }
 
-            if self.voices[i].process(data, channels) {
+            if self.voices[i].process(data, channels, length) {
                 i += 1;
             } else {
                 self.active_voice_count -= 1;

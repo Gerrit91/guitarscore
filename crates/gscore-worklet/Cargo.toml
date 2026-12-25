@@ -15,5 +15,10 @@ gscore-audio = { path = "../gscore-audio" }
 gscore-play = { path = "../gscore-play" }
 wasm-bindgen = "0.2.130"
 
+[dev-dependencies]
+gscore-audio = { path = "../gscore-audio", features = ["test-support"] }
+gscore-guitar = { path = "../gscore-guitar" }
+gscore-model = { path = "../gscore-model", features = ["test-support"] }
+
 [lints]
 workspace = true

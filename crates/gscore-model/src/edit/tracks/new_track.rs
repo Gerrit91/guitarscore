@@ -2,7 +2,7 @@
 
 use gscore_gp::{
     Measure as GpMeasure, MeasureHeader as GpMeasureHeader, MidiChannel, Song as GpSong,
-    Track as GpTrack, Voice as GpVoice,
+    Track as GpTrack, Voice as GpVoice, is_drum_entry,
 };
 
 use crate::error::ModelError;
@@ -17,26 +17,18 @@ pub(super) fn append_channel(
     template: Option<usize>,
     percussion: bool,
 ) -> usize {
-    while !percussion && song.channels.len() % 16 == 9 {
+    while !percussion && is_drum_entry(song.channels.len()) {
         song.channels.push(MidiChannel::default());
     }
     let mut channel = template
         .and_then(|index| song.channels.get(index))
         .copied()
         .unwrap_or_default();
-    channel.channel = u8::try_from(song.channels.len() % 16).unwrap_or(0);
+    let effect_channel = channel.effect_channel;
+    channel = channel.at_entry(song.channels.len());
+    channel.effect_channel = effect_channel;
     song.channels.push(channel);
     song.channels.len().saturating_sub(1)
-}
-
-/// Points `track` at channel table entry `channel`. The table is laid out per MIDI port
-/// (`port * 16 + channel`), so the track's port follows its entry. Without this, a new
-/// track in a song whose tracks use several ports kept its neighbour's port: GP7 writes
-/// the channel within that port, so the entry was read back as another track's and its
-/// volume, pan, reverb and chorus collided with that one.
-pub(super) fn place_on_channel(track: &mut GpTrack, channel: usize) {
-    track.channel_index = channel;
-    track.port = u8::try_from(channel / 16).unwrap_or(u8::MAX);
 }
 
 /// A track with `name`, `channel` and rest-filled measures matching the song.
@@ -99,12 +91,24 @@ fn empty_measure(header: &GpMeasureHeader, index: usize) -> Result<GpMeasure, Mo
 
 /// `base`, or `base 2`, `base 3`, ...: the first name no track has yet.
 pub(super) fn unique_name(song: &GpSong, base: &str) -> String {
-    if !song.tracks.iter().any(|track| track.name == base) {
+    free_name(base, |name| {
+        song.tracks.iter().any(|track| track.name == name)
+    })
+}
+
+/// `base`, or with the first number from 2 on that makes it a name not `taken`.
+pub(in crate::edit) fn free_name(base: &str, taken: impl Fn(&str) -> bool) -> String {
+    if !taken(base) {
         return base.to_owned();
     }
     (2_usize..)
-        .map(|number| format!("{base} {number}"))
-        .find(|candidate| !song.tracks.iter().any(|track| &track.name == candidate))
-        // The loop stops at the first free number; `MAX_TRACKS` bounds how long it runs.
-        .unwrap_or_else(|| format!("{base} {}", song.tracks.len().saturating_add(1)))
+        .map(|number| {
+            let number = format!(" {number}");
+            let room = super::MAX_TRACK_NAME_CHARS.saturating_sub(number.len());
+            let base: String = base.chars().take(room).collect();
+            base + &number
+        })
+        // Ends at the first free number: a song has few tracks and sounds.
+        .find(|candidate| !taken(candidate))
+        .unwrap_or_else(|| base.to_owned())
 }

@@ -233,10 +233,25 @@ pub(crate) struct Context<'a> {
 }
 
 impl Context<'_> {
+    /// [`fitted`] with this layout's options and fonts.
+    pub(crate) fn fitted(&self, text: &str, size: f32) -> (f32, f32) {
+        fitted(text, size, self.options, self.fonts)
+    }
+
     /// Whether the tab carries the rhythm (stems, beams, flags) under it: when no
     /// notation or slash staff shows it, as Guitar Pro does.
     pub(crate) fn tab_rhythm(&self) -> bool {
         self.notation.is_none() && !self.slash
+    }
+}
+
+/// The font size, at most `size`, and the width of `text` between the page's margins.
+pub(crate) fn fitted(text: &str, size: f32, options: &LayoutOptions, fonts: &Fonts) -> (f32, f32) {
+    let (width, line) = (fonts.text.width(text, size), options.line_width());
+    if width > line && line > 0.0 {
+        (size * line / width, line)
+    } else {
+        (size, width)
     }
 }
 
@@ -268,21 +283,9 @@ pub fn layout_tracks(
         primary,
         options,
         fonts,
-        &mut |track, staff, measure, show, free_time, key, prev, clef, previous_clef, held, ctx| {
+        &mut |track, staff, measure, bar, ctx| {
             let scale = song.measure_scale(track, staff, measure.index());
-            MeasureLayout::new(
-                measure,
-                show,
-                free_time,
-                key,
-                prev,
-                clef,
-                previous_clef,
-                held,
-                scale,
-                ctx,
-            )
-            .map(Arc::new)
+            MeasureLayout::new(measure, &bar, scale, ctx).map(Arc::new)
         },
         &mut |_, column| measure::align(column, &options.spacing),
     )
@@ -292,20 +295,13 @@ pub fn layout_tracks(
 /// tracks: [`measure::align`], or a cache of it.
 type AlignSource<'s> = dyn FnMut(usize, &[Arc<MeasureLayout>]) -> Vec<Arc<MeasureLayout>> + 's;
 
-/// Lays out one measure: its track, its staff, the measure, whether it shows its time
-/// signature, its key, the key before it, the clef and the clef before it, the bends held
-/// into it, and the context.
+/// Lays out one measure: its track, its staff, the measure, what it depends on besides, and
+/// the context.
 type MeasureSource<'s> = dyn FnMut(
         TrackIndex,
         StaffIndex,
         MeasureView<'_>,
-        bool,
-        bool,
-        i8,
-        Option<i8>,
-        notation::Clef,
-        Option<notation::Clef>,
-        measure::HeldIn,
+        measure::BarContext,
         &Context<'_>,
     ) -> Result<Arc<MeasureLayout>, LayoutError>
     + 's;

@@ -53,7 +53,14 @@ mod logs;
 mod lyrics_editor;
 mod master_chain_window;
 mod media;
+#[cfg(test)]
+mod media_workflow;
+#[cfg(test)]
+mod random_use;
 mod save_close;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod sound_workflow;
+pub(crate) use files::with_song_state;
 pub(crate) use media::Heard;
 pub(crate) use media::MediaState;
 #[cfg(not(target_arch = "wasm32"))]
@@ -1214,7 +1221,7 @@ impl GuitarScoreApp {
         self.exited = true;
         // A download still running must not keep going after the window is gone.
         #[cfg(not(target_arch = "wasm32"))]
-        self.cancel_install();
+        self.stop_install_at_exit();
         // A new build that started and is quit normally is healthy, however soon.
         #[cfg(not(target_arch = "wasm32"))]
         self.confirm_update_at_exit();
@@ -1742,10 +1749,7 @@ impl GuitarScoreApp {
         self.sync_song_sound_if_changed();
         // The open song's recording, decoded in the background, plays along.
         self.sync_recording(&ctx);
-        // Sync points that no longer fit the score (a bar deleted) are said once.
-        if let Some(problem) = self.playback.take_media_problem() {
-            self.notice = Some(problem);
-        }
+        self.tell_media_problem();
         // Every song about as loud: measured in the background, the gain to playback.
         #[cfg(not(target_arch = "wasm32"))]
         self.update_song_loudness(&ctx);

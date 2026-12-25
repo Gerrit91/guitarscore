@@ -25,38 +25,22 @@ fn switches(track: &gscore_gp::Track) -> Switches {
         .collect()
 }
 
-/// The model's sounds of `track`, materialising sound 0 when the song has no stored list.
-fn entries(track: &gscore_gp::Track) -> Vec<SoundEntry> {
-    if track.sound_entries.is_empty() {
-        return vec![SoundEntry {
-            name: track.name.clone(),
-            path: String::new(),
-            role: None,
-            program: SoundEntry::midi_program(track.midi_program_gpif),
-        }];
-    }
-    track
-        .sound_entries
-        .iter()
-        .map(|entry| SoundEntry {
-            name: entry.name.clone(),
-            path: entry.path.clone(),
-            role: entry.role.clone(),
-            program: SoundEntry::midi_program(entry.program),
-        })
-        .collect()
-}
-
 /// Makes sure `track` stores its sound 0, so an index names the same sound before and
 /// after an edit.
 fn materialise(track: &mut gscore_gp::Track) {
     if track.sound_entries.is_empty() {
-        track.sound_entries = entries(track).iter().map(to_gp_entry).collect();
+        track.sound_entries.push(gscore_gp::SoundEntry {
+            name: track.name.clone(),
+            program: track
+                .midi_program_gpif
+                .filter(|program| (0..=127).contains(program)),
+            ..Default::default()
+        });
     }
 }
 
 /// The `gscore-gp` form of a model sound entry.
-pub(crate) fn to_gp_entry(entry: &SoundEntry) -> gscore_gp::SoundEntry {
+fn to_gp_entry(entry: &SoundEntry) -> gscore_gp::SoundEntry {
     gscore_gp::SoundEntry {
         name: entry.name.clone(),
         path: entry.path.clone(),
@@ -78,6 +62,25 @@ fn sound_name(name: &str) -> Result<String, ModelError> {
         )));
     }
     Ok(name.to_owned())
+}
+
+/// `name`, with a number if another sound of `track` than `but` has it. A file names a
+/// change's sound by its name, so two of one name could not be told apart.
+fn free_sound_name(track: &gscore_gp::Track, but: Option<usize>, name: &str) -> String {
+    super::tracks::free_name(name, |name| {
+        track
+            .sound_entries
+            .iter()
+            .enumerate()
+            .any(|(index, entry)| {
+                // The track's own sound without a name goes by the track's.
+                let shown = match entry.name.trim() {
+                    "" if index == 0 => track.name.trim(),
+                    shown => shown,
+                };
+                Some(index) != but && shown == name
+            })
+    })
 }
 
 /// `sound` of `track`'s stored sounds, or the error naming it.
@@ -119,7 +122,7 @@ impl Song {
     ) -> Result<Change, ModelError> {
         self.edit_tracks(|inner| {
             let track = track_mut(inner, at)?;
-            let previous_entries = entries(track);
+            let previous_entries = track.sound_entries.clone();
             let previous_switches = switches(track);
             let previous_program = track.midi_program_gpif;
             materialise(track);
@@ -135,7 +138,8 @@ impl Song {
         })
     }
 
-    /// Adds `entry` as a further sound of `track`, after its other sounds.
+    /// Adds `entry` as a further sound of `track`, after its other sounds. A name one of
+    /// them has gets a number ("Lead 2").
     pub fn add_track_sound(
         &mut self,
         at: TrackIndex,
@@ -143,12 +147,13 @@ impl Song {
     ) -> Result<Change, ModelError> {
         entry.name = sound_name(&entry.name)?;
         self.edit_sounds(at, |track| {
+            entry.name = free_sound_name(track, None, &entry.name);
             track.sound_entries.push(to_gp_entry(&entry));
             Ok(())
         })
     }
 
-    /// Renames `sound` of `track`.
+    /// Renames `sound` of `track`; a name another of its sounds has gets a number.
     pub fn rename_track_sound(
         &mut self,
         at: TrackIndex,
@@ -157,6 +162,7 @@ impl Song {
     ) -> Result<Change, ModelError> {
         let name = sound_name(name)?;
         self.edit_sounds(at, |track| {
+            let name = free_sound_name(track, Some(sound), &name);
             entry_mut(track, at, sound)?.name = name;
             Ok(())
         })
@@ -342,7 +348,7 @@ impl Song {
             Ok(previous)
         })
         .map(|previous| Change {
-            kind: ChangeKind::SoundSwitchChanged {
+            kind: ChangeKind::SoundPointChanged {
                 at,
                 measure,
                 previous,
@@ -365,7 +371,7 @@ impl Song {
             Ok(previous)
         })
         .map(|previous| Change {
-            kind: ChangeKind::SoundSwitchChanged {
+            kind: ChangeKind::SoundPointChanged {
                 at,
                 measure,
                 previous,

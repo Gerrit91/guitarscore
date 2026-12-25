@@ -90,8 +90,10 @@ pub(super) fn measure_header(
     }
     if version.0 >= 5 {
         if (flags & 0x03) != 0 {
-            for &beam in &signature.beams {
-                write_byte(data, beam);
+            // Always four: with one a beat (as GuitarScore set them until 2026-12-24),
+            // everything after a 3/4 or 6/8 was read a few bytes off.
+            for group in 0..BEAM_GROUPS {
+                write_byte(data, signature.beams.get(group).copied().unwrap_or(2));
             }
         }
         // GP5 writes the alternate-ending mask on every bar (0 when there is none).

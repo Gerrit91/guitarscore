@@ -67,6 +67,12 @@ pub(super) struct Tab {
     /// The document's file as it was when opened or last saved here, for the "changed on
     /// disk" question before a save (`None`: not known, nothing is asked).
     pub(super) disk: Option<crate::tasks::DiskStamp>,
+    /// Restored after a crash, and another program wrote the file since then: `disk` is
+    /// already the other program's.
+    pub(super) overtaken: bool,
+    /// The person was told that the sync points no longer fit the score; not again before
+    /// the next sync.
+    pub(super) sync_problem_told: bool,
     /// The shown track (0-based).
     pub(super) track: usize,
     /// The selected measure range in the song grid, if any.
@@ -104,6 +110,8 @@ pub(super) struct Tab {
     pub(super) tone_choice: std::collections::BTreeMap<usize, super::tone_picker::PickerChoice>,
     /// The cursor and revision the view last scrolled to, to scroll only on a change.
     pub(super) shown_cursor: Option<(Cursor, u64)>,
+    /// Whether the cursor's beat was in view when the page was last drawn.
+    pub(super) cursor_in_view: bool,
     /// The song's bar count when the page was last drawn (`None` before the first frame):
     /// when it grows, the empty bar the cursor lands on was just added.
     pub(super) seen_bars: Option<usize>,
@@ -272,6 +280,17 @@ impl Tab {
             .resolve(self.document.song(), self.track, cursor_shown)
     }
 
+    /// Whether another program changed the document's file since it was opened or saved
+    /// here: a save asks first.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn changed_on_disk(&self) -> bool {
+        let path = self.document.path();
+        (self.overtaken && path.exists())
+            || self
+                .disk
+                .is_some_and(|stamp| crate::tasks::changed_on_disk(path, stamp))
+    }
+
     /// A tab with `document` under an existing identity: a crash recovery restored into
     /// the tab the file is already open in, so one path never has two tabs.
     pub(super) fn replacing(id: TabId, document: Document) -> Self {
@@ -285,6 +304,7 @@ impl Tab {
             id: TabId(id),
             document,
             disk: None,
+            overtaken: false,
             track: 0,
             selection: None,
             grid_reveal: None,
@@ -295,10 +315,12 @@ impl Tab {
             menu_beat: None,
             design: super::design::DesignState::default(),
             palette_anchor: None,
+            sync_problem_told: false,
             play_origin: None,
             tone_basis: std::collections::BTreeMap::new(),
             tone_choice: std::collections::BTreeMap::new(),
             shown_cursor: None,
+            cursor_in_view: false,
             seen_bars: None,
             fresh_bar: None,
             turn_to_cursor: false,

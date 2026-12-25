@@ -33,6 +33,8 @@ pub enum Glyph {
     Rest128th,
     /// Augmentation dot (`augmentationDot`).
     AugmentationDot,
+    /// Half note with stem up, for tempo marks (`metNoteHalfUp`).
+    MetronomeHalf,
     /// Quarter note with stem up, for tempo marks (`metNoteQuarterUp`).
     MetronomeQuarter,
     /// Eighth, 16th and 32nd notes with flags, stem up, for feel marks (`metNote8thUp`,
@@ -211,6 +213,7 @@ impl Glyph {
             Glyph::Rest64th,
             Glyph::Rest128th,
             Glyph::AugmentationDot,
+            Glyph::MetronomeHalf,
             Glyph::MetronomeQuarter,
             Glyph::Metronome8th,
             Glyph::Metronome16th,
@@ -294,6 +297,7 @@ impl Glyph {
             Glyph::Rest64th => "rest64th",
             Glyph::Rest128th => "rest128th",
             Glyph::AugmentationDot => "augmentationDot",
+            Glyph::MetronomeHalf => "metNoteHalfUp",
             Glyph::MetronomeQuarter => "metNoteQuarterUp",
             Glyph::Metronome8th => "metNote8thUp",
             Glyph::Metronome16th => "metNote16thUp",
@@ -382,6 +386,7 @@ impl Glyph {
             Glyph::Rest64th => 0xE4E9,
             Glyph::Rest128th => 0xE4EA,
             Glyph::AugmentationDot => 0xE1E7,
+            Glyph::MetronomeHalf => 0xECA3,
             Glyph::MetronomeQuarter => 0xECA5,
             Glyph::Metronome8th => 0xECA7,
             Glyph::Metronome16th => 0xECA9,

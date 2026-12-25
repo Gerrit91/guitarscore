@@ -43,6 +43,8 @@ const LOAD_SMOOTHING: f32 = 0.05;
 #[derive(Debug, Default)]
 struct Shared {
     position: AtomicU64,
+    /// How often a loop has started over.
+    passes: AtomicU64,
     state: AtomicU8,
     /// The position carried on between callbacks, for the screen.
     clock: crate::clock::Clock,
@@ -686,6 +688,14 @@ impl Player for SynthPlayer {
         self.send(Command::TempoScale(scale))
     }
 
+    fn set_loop(&mut self, looped: Option<(u64, u64)>) -> Result<(), PlayError> {
+        self.send(Command::Loop(looped))
+    }
+
+    fn loop_passes(&self) -> u64 {
+        self.shared.passes.load(Ordering::Acquire)
+    }
+
     fn send_event(&mut self, event: MidiEvent) -> Result<(), PlayError> {
         self.send(Command::Send(event))
     }
@@ -1115,6 +1125,9 @@ where
     shared
         .position
         .store(parts.engine.position(), Ordering::Release);
+    shared
+        .passes
+        .store(parts.engine.loop_passes(), Ordering::Release);
     let playing = parts.engine.state() == PlayState::Playing;
     // The buffer is heard the output's latency after the callback began.
     shared.clock.publish(

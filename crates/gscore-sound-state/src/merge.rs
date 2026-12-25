@@ -14,7 +14,8 @@ use crate::describe::{Unit, block_label, block_summary, string_sound_changes, wi
 use crate::diff::{compare_block, compare_track_fields};
 use crate::settings::PresetTone;
 use crate::state::{
-    Buses, SongState, TrackIdentity, TrackSound, TrackState, encode, is_state_line,
+    Buses, SongState, TrackIdentity, TrackSound, TrackState, ViewState, ViewTrackState, encode,
+    is_state_line, with_state_applied,
 };
 
 /// Where a conflict about one place of a track's effect chain says its place: the
@@ -291,6 +292,33 @@ fn decode(song: &Song) -> Result<SongState, ()> {
     }
 }
 
+/// One side's `views` with their tracks where the merged song has them (`side` says which
+/// track of the side each came from); a track the merge left out goes.
+fn merged_views(
+    mut views: Vec<ViewState>,
+    merged: &Song,
+    origins: &[TrackOrigin],
+    side: fn(&TrackOrigin) -> Option<usize>,
+) -> Vec<ViewState> {
+    for view in &mut views {
+        view.tracks = std::mem::take(&mut view.tracks)
+            .into_iter()
+            .filter_map(|entry| {
+                let track = origins
+                    .iter()
+                    .position(|origin| side(origin) == Some(entry.track))?;
+                Some(ViewTrackState {
+                    track,
+                    identity: TrackIdentity::of(merged, track),
+                    ..entry
+                })
+            })
+            .collect();
+    }
+    views.retain(|view| !view.tracks.is_empty());
+    views
+}
+
 fn track_sound(state: &SongState, track: Option<usize>) -> TrackSound {
     let Some(track) = track else {
         return TrackSound::default();
@@ -400,10 +428,15 @@ fn sound_merge_with(
         },
     );
     let merged_buses = Buses { master, ..buses };
+    // By the merged song's tracks: a track one side added above moves its numbers, which is
+    // no change to the view.
+    let views_of = |state: &SongState, song: &Song, side: fn(&TrackOrigin) -> Option<usize>| {
+        merged_views(state.views_in(song), merged_song, origins, side)
+    };
     let views = resolver.pick(
-        &base_state.views,
-        &mine_state.views,
-        &theirs_state.views,
+        &views_of(&base_state, base, |origin| origin.base),
+        &views_of(&mine_state, mine, |origin| origin.mine),
+        &views_of(&theirs_state, theirs, |origin| origin.theirs),
         || ConflictInfo {
             kind: ConflictKind::SoundBlock,
             location: "Score views".to_owned(),
@@ -481,7 +514,8 @@ pub fn merge_all_two(mine: &Song, theirs: &Song, choices: MergeChoices<'_>) -> M
     MergedSong { score, sound, song }
 }
 
-/// Returns `merged` with the merged sound block in its notes (or mine's unreadable block).
+/// Returns `merged` with the merged sound block in its notes (or mine's unreadable block),
+/// and applied, so it plays as merged.
 pub fn finish_song(merged: &Song, mine: &Song, result: &SoundMerge) -> Song {
     let plain: Vec<String> = merged
         .notes()
@@ -495,11 +529,11 @@ pub fn finish_song(merged: &Song, mine: &Song, result: &SoundMerge) -> Song {
                 .filter(|note| is_state_line(note))
                 .map(str::to_owned),
         );
-        return merged.with_notes(notes);
+        return with_state_applied(merged.with_notes(notes));
     }
     let state = result.state.as_ref().filter(|state| !state.is_empty());
     let notes = encode(plain, state);
-    merged.with_notes(notes)
+    with_state_applied(merged.with_notes(notes))
 }
 
 #[cfg(test)]

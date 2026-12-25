@@ -88,6 +88,10 @@ pub(super) struct Return {
 }
 
 impl Return {
+    pub(super) fn chain(&mut self) -> Option<&mut Chain> {
+        self.chain.as_deref_mut()
+    }
+
     pub(super) fn new(bus: Bus) -> Self {
         Self {
             bus,

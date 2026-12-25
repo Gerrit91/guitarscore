@@ -455,6 +455,8 @@ struct Engine {
     /// A replaced chain the worker had no room for yet.
     held: Option<Box<Chain>>,
     rate: u32,
+    /// The frames the device asked for at once, the last two times.
+    asked: [usize; 2],
     /// No chain arrived yet: silence, not a dry surprise.
     ready: bool,
     chain: Option<Box<Chain>>,
@@ -500,6 +502,7 @@ impl Engine {
             left: [0.0; BLOCK],
             right: [0.0; BLOCK],
             index: BLOCK,
+            asked: [0; 2],
             loud: 0,
             limiter: Limiter::new(rate),
             least: usize::MAX,
@@ -517,17 +520,19 @@ impl Engine {
         let channels = usize::from(config.channels).max(1);
         let rate = f64::from(config.sample_rate.max(1));
         self.source = self.source.live();
+        // A test run is not heard.
+        let silent = crate::silent_output();
         device.build_output_stream(
             config,
             move |data: &mut [T], info: &cpal::OutputCallbackInfo| {
                 let stamp = info.timestamp();
                 let output = stamp.playback.duration_since(stamp.callback);
-                self.controls.output_frames.store(
-                    u32::try_from(data.len() / channels).unwrap_or(u32::MAX),
-                    Relaxed,
-                );
+                self.begin(data.len() / channels);
                 for frame in data.chunks_mut(channels) {
-                    let (left, right) = self.frame();
+                    let (left, right) = match self.frame() {
+                        _ if silent => (0.0, 0.0),
+                        heard => heard,
+                    };
                     match frame {
                         [mono] => *mono = T::from_sample(0.5 * (left + right)),
                         [l, r, rest @ ..] => {
@@ -558,6 +563,14 @@ impl Engine {
             },
             None,
         )
+    }
+
+    /// The device asks for `frames` at once: as many calls of [`Self::frame`] follow.
+    fn begin(&mut self, frames: usize) {
+        self.controls
+            .output_frames
+            .store(u32::try_from(frames).unwrap_or(u32::MAX), Relaxed);
+        self.asked = [self.asked[1], frames];
     }
 
     /// The next output frame.
@@ -635,6 +648,12 @@ impl Engine {
     fn render(&mut self) {
         self.take_applies();
         self.shed_backlog();
+        // Not what a device asks for once (as it starts).
+        let asked = self.asked[0].min(self.asked[1]);
+        let returns = self.buses.iter_mut().filter_map(Return::chain);
+        for chain in self.chain.as_deref_mut().into_iter().chain(returns) {
+            chain.set_asked(asked);
+        }
         let block = self.source.read();
         let trim = f32::from_bits(self.controls.trim.load(Relaxed));
         let through = self.controls.passthrough.load(Relaxed);
@@ -762,6 +781,7 @@ impl TestRig {
 
     /// Renders `frames` as the output callback would; returns their summed magnitude.
     pub fn render(&mut self, frames: usize) -> f32 {
+        self.engine.begin(frames);
         (0..frames)
             .map(|_| {
                 let (left, right) = self.engine.frame();

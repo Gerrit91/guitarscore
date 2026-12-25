@@ -6,7 +6,7 @@ use crate::effects::HarmonicKind;
 use crate::error::ModelError;
 use crate::position::{Fret, MeasureIndex, Pitch, StringNumber, TrackIndex};
 use crate::song::Song;
-use crate::sound::{SoundEntry, SoundSwitch};
+use crate::sound::{MixPoint, MixTarget, SoundEntry, SoundSwitch};
 use crate::views::{BeatView, NoteView, TrackView};
 
 /// Largest MIDI data value.
@@ -73,6 +73,15 @@ impl MasterMix {
             pan: u8::try_from(pan).unwrap_or(64),
             ..sound
         }
+    }
+}
+
+fn mix_point(point: &gscore_gp::MixPoint) -> MixPoint {
+    MixPoint {
+        position: crate::sound::clamp_position(point.position),
+        target: point.target,
+        value: (point.value.clamp(0.0, 1.0) * 127.0).round() as u8,
+        gradual: point.gradual,
     }
 }
 
@@ -294,6 +303,33 @@ impl Song {
             .unwrap_or_default()
     }
 
+    /// Where the volume and pan of `track` change in `measure`, in bar order. The mixer's
+    /// values ([`Self::track_sound`]) are what the song starts with.
+    pub fn mix_points(&self, track: TrackIndex, measure: MeasureIndex) -> Vec<MixPoint> {
+        let track = self.inner().tracks.get(track.get());
+        let Some(measure) = track.and_then(|track| track.measures.get(measure.get())) else {
+            return Vec::new();
+        };
+        measure.mix_points.iter().map(mix_point).collect()
+    }
+
+    /// Where the master volume or pan changes within the song, each with its bar, in order;
+    /// none when Guitar Pro has these changes switched off. [`Self::master_mix`] is what the
+    /// song starts with.
+    pub fn master_points(&self, target: MixTarget) -> Vec<(MeasureIndex, MixPoint)> {
+        let points = self.inner().master_points(target).into_iter();
+        points
+            .map(|(bar, point)| (MeasureIndex::new(bar), mix_point(&point)))
+            .collect()
+    }
+
+    /// Whether the points of `target` on `track` are heard: Guitar Pro can switch them off,
+    /// and then the mixer's value holds for the whole song.
+    pub fn mix_points_play(&self, track: TrackIndex, target: MixTarget) -> bool {
+        let track = self.inner().tracks.get(track.get());
+        track.is_some_and(|track| track.plays_mix_points(target))
+    }
+
     /// The repeat signs at `measure` (the same for every track), or `None` if there is no
     /// such measure.
     pub fn repeat(&self, measure: MeasureIndex) -> Option<Repeat> {
@@ -357,6 +393,16 @@ impl Song {
             .measure_headers
             .get(measure.get())
             .map(|header| header.free_time)
+    }
+
+    /// How many eighths each beam of `measure` joins, where the file says so for the bar;
+    /// empty when it does not (beat by beat).
+    pub fn beam_groups(&self, measure: MeasureIndex) -> Vec<u8> {
+        self.inner()
+            .measure_headers
+            .get(measure.get())
+            .map(|header| gscore_gp::beam_groups(&header.x_properties))
+            .unwrap_or_default()
     }
 
     /// Whether `measure` ends with a double barline (the same for every track), or `None`
@@ -459,19 +505,47 @@ impl Song {
         u32::try_from(header.tempo).ok().filter(|&tempo| tempo > 0)
     }
 
-    /// The tempo in effect at `measure`: its own change, or the last one before it, else
-    /// the song's initial tempo.
-    pub fn tempo_at(&self, measure: MeasureIndex) -> u32 {
-        let mut index = measure.get().min(self.measure_count().saturating_sub(1));
-        loop {
-            if let Some(tempo) = self.tempo_change(MeasureIndex::new(index)) {
-                return tempo;
-            }
-            if index == 0 {
-                return self.tempo();
-            }
-            index = index.saturating_sub(1);
+    /// How the tempo that starts at `measure` is written, if not in whole quarters a minute.
+    /// The first measure's is the song's.
+    pub fn tempo_mark(&self, measure: MeasureIndex) -> Option<gscore_gp::TempoMark> {
+        let header = self.inner().measure_headers.get(measure.get())?;
+        let tempo = if measure.get() == 0 {
+            i32::from(self.inner().start_tempo())
+        } else {
+            header.tempo
+        };
+        header.tempo_mark.saying(tempo)
+    }
+
+    /// Whether the tempo that starts at `measure` is played and not shown. The first
+    /// measure's is the song's.
+    pub fn tempo_is_hidden(&self, measure: MeasureIndex) -> bool {
+        let inner = self.inner();
+        if measure.get() == 0 {
+            return inner.hide_tempo;
         }
+        let header = inner.measure_headers.get(measure.get());
+        header.is_some_and(|header| header.hide_tempo)
+    }
+
+    /// Every tempo change after the song's start, and the gradual one there if there is one,
+    /// in the order of the written song.
+    pub fn tempo_points(&self) -> Vec<gscore_gp::TempoPoint> {
+        self.inner().tempo_points()
+    }
+
+    /// The tempo in effect at the start of every measure.
+    pub fn measure_tempos(&self) -> Vec<u32> {
+        let tempos = self.inner().bar_tempos().into_iter();
+        tempos.map(|tempo| tempo.max(1).unsigned_abs()).collect()
+    }
+
+    /// The tempo in effect at `measure`: its own, or what the changes before it lead to,
+    /// else the song's initial tempo.
+    pub fn tempo_at(&self, measure: MeasureIndex) -> u32 {
+        let tempos = self.measure_tempos();
+        let own = tempos.get(measure.get()).or(tempos.last());
+        own.copied().unwrap_or_else(|| self.tempo())
     }
 }
 
@@ -623,6 +697,20 @@ impl BeatView<'_> {
             .and_then(|mix| mix.tempo.as_ref())
             .map(|tempo| u32::from(tempo.value))
             .filter(|&tempo| tempo > 0)
+    }
+
+    /// How the tempo this beat sets is written, if not in whole quarters a minute.
+    pub fn tempo_mark(&self) -> Option<gscore_gp::TempoMark> {
+        let table = self.inner.effect.mix_table_change.as_ref()?;
+        table
+            .tempo_mark
+            .saying(i32::from(table.tempo.as_ref()?.value))
+    }
+
+    /// Whether the tempo this beat sets is played and not shown.
+    pub fn tempo_is_hidden(&self) -> bool {
+        let table = self.inner.effect.mix_table_change.as_ref();
+        table.is_some_and(|table| table.hide_tempo)
     }
 }
 

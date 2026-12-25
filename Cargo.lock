@@ -3218,6 +3218,7 @@ version = "0.4.0"
 dependencies = [
  "gscore-gp",
  "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -3255,6 +3256,7 @@ dependencies = [
  "gscore-edit",
  "gscore-io",
  "gscore-model",
+ "gscore-sound-state",
  "gscore-version",
  "log",
  "serde",
@@ -3311,6 +3313,8 @@ name = "gscore-worklet"
 version = "0.4.0"
 dependencies = [
  "gscore-audio",
+ "gscore-guitar",
+ "gscore-model",
  "gscore-play",
  "wasm-bindgen",
 ]

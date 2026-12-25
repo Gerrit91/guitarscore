@@ -11,8 +11,8 @@
 //!    again by itself is left out ([`gscore_gp::Song::for_sharing`]).
 //!
 //! Either way a link carries the score and GuitarScore's own state in the notes, never a
-//! recording or other audio, and a format 2 song is read as format 1 is: it is written
-//! as GPIF and read back by the GPIF reader, so a link can only hold a song a file can.
+//! recording or other audio, and a format 2 song is saved as a `.gp` file and opened from
+//! it, so a link holds a song a file can hold, and opens with all a file opens with.
 //! Reading caps the fragment, what it unpacks to and the values it holds: a link is input
 //! from a stranger.
 
@@ -140,23 +140,29 @@ pub fn import_shared_bytes(bytes: &[u8]) -> Result<Imported, IoError> {
             "the link unpacks to more than {MAX_SHARE_UNPACKED_BYTES} bytes"
         )));
     }
-    let xml = if version == SHARE_VERSION_GPIF {
-        String::from_utf8(body)
-            .map_err(|error| IoError::Share(format!("the link is not UTF-8: {error}")))?
+    let gp_song = if version == SHARE_VERSION_GPIF {
+        let xml = String::from_utf8(body)
+            .map_err(|error| IoError::Share(format!("the link is not UTF-8: {error}")))?;
+        contain(FileFormat::Gp, "shared-song parser", || {
+            let mut song = gscore_gp::Song::default();
+            song.read_gpif_xml(&xml).map(|()| song)
+        })?
     } else {
-        // The decoded model is not trusted as it is: it is written as GPIF and read back
-        // below, so the song holds only what the GPIF reader makes.
+        // The decoded model is not trusted as it is: it is saved as a `.gp` file and that
+        // is opened, so the song holds only what the reader makes, and all that it makes.
         let gp_song = contain(FileFormat::Gp, "shared-song decoder", || {
             crate::share_columns::decode::<gscore_gp::Song>(&body)
         })?;
-        contain(FileFormat::Gp, "shared-song writer", move || {
-            gp_song.write_gpif()
+        let file = contain(FileFormat::Gp, "shared-song writer", move || {
+            let mut gp_song = gp_song;
+            gp_song.import_mix_tables();
+            gp_song.write_gp()
+        })?;
+        contain(FileFormat::Gp, "shared-song parser", || {
+            let mut song = gscore_gp::Song::default();
+            song.read_gp(&file).map(|()| song)
         })?
     };
-    let gp_song = contain(FileFormat::Gp, "shared-song parser", || {
-        let mut song = gscore_gp::Song::default();
-        song.read_gpif_xml(&xml).map(|()| song)
-    })?;
     let song = interop::from_gp(gp_song).map_err(IoError::InvalidSong)?;
     log::info!(
         target: "gscore_io::share",
@@ -242,6 +248,46 @@ mod tests {
                 )),
             ),
         ]
+    }
+
+    /// A link is read as a file is: the parts of Guitar Pro's file kept as written (each
+    /// track's sounds, mixer strip and playback settings) arrive, and with the strip the
+    /// volume and pan changes within the song.
+    #[test]
+    fn a_link_opens_with_all_a_saved_file_opens_with() {
+        for (name, bytes) in test_songs() {
+            let song = import_guitar_pro_from_bytes(bytes).unwrap().song;
+            let file = interop::as_gp(&song).write_gp().unwrap();
+            let saved = import_guitar_pro_from_bytes(&file).unwrap().song;
+            let linked = import_shared_bytes(&share_bytes(&song).unwrap())
+                .unwrap()
+                .song;
+            assert_eq!(
+                gscore_model::settings_differences(&saved, &linked),
+                [],
+                "{name}"
+            );
+            let kept = |song: &Song| -> Vec<_> {
+                let tracks = interop::as_gp(song).tracks.iter();
+                tracks
+                    .map(|track| {
+                        (
+                            track.gpif_sounds.clone(),
+                            track.gpif_audio_engine.clone(),
+                            track.gpif_playback.clone(),
+                            track.gpif_channel_strip.clone(),
+                            (track.visible, track.layout_second),
+                            track
+                                .measures
+                                .iter()
+                                .map(|bar| bar.mix_points.clone())
+                                .collect::<Vec<_>>(),
+                        )
+                    })
+                    .collect()
+            };
+            assert_eq!(kept(&linked), kept(&saved), "{name}");
+        }
     }
 
     #[test]
@@ -447,6 +493,8 @@ mod tests {
                 "{name}: {:?}",
                 differences(&song, &read)
             );
+            // A link made before the flag existed shows its tracks.
+            assert!(read.tracks().all(|track| track.is_visible()), "{name}");
         }
     }
 

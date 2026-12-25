@@ -313,8 +313,9 @@ master); an instrument plays a track: choose "Plugin" under "Played by" in the S
 window, then the instrument. Both show their parameters in the window, open their own
 editor ("Open editor"), are kept with the song, and are rendered in a WAV export. Each
 plugin runs in a process of its own: one that crashes or hangs is stopped and bypassed,
-and "Restart" starts it again. Plugins add a little latency (about 11 ms), which the mixer
-makes up. `gscore-cli plugins --check` lists and tries every installed plugin.
+and "Restart" starts it again. Plugins add a little latency (about 11 ms, more with a
+large device buffer), which the mixer makes up. If a plugin does not play in an audio export,
+the file is still written and a message names the plugin. `gscore-cli plugins --check` lists and tries every installed plugin.
 
 ```bash
 gscore-cli play testdata/basic/note_lengths.gp                        # built-in synthesizer
@@ -398,7 +399,9 @@ bar you placed by hand changes only the bars up to the nearest such moment or ot
 bar on each side, the rest stay where they were. To correct
 a bar, zoom in (Ctrl + mouse wheel over the waveform, or +) and drag its marker; it stays
 between its neighbours. Right-click the waveform to pin the cursor's bar there, or a marker
-to remove it. Bars you place by hand guide the next **Sync Automatically**: they stay
+to remove it. You can still correct the tab: inserting or deleting a bar moves no marker in
+the recording, and the bars between two markers share the time there. Sync again after
+larger corrections. Bars you place by hand guide the next **Sync Automatically**: they stay
 (snapped onto the nearest notes), and the other bars are looked for near them, where the
 music puts them (not evenly between them: a band without a click speeds up and slows down).
 If the band played to a click, tick **Steady tempo**: the bars between the ones you placed
@@ -488,7 +491,7 @@ release of any kind is (on the desktop).
 "Download and replace" works for a Linux AppImage, an extracted Linux folder, a Windows
 zip folder in a place you can write, and a macOS app in a folder you own. It downloads the
 release's archive, checks it against the release's `SHA256SUMS`, unpacks it into a folder
-beside the install, runs the new `gscore-cli --version` once, and offers **Restart now**.
+beside the install, runs the new app and `gscore-cli` with `--version` once, and offers **Restart now**.
 All of this runs in the background: the notifications (the bell) open with the download's
 progress and a **Cancel**, the bell shows a ring while it runs, and you can keep working.
 When it is ready, a notification with **Restart now** opens; quitting without it removes
@@ -496,7 +499,8 @@ the downloaded copy. A failure is a notification too, whose **Show** brings the 
 back. Nothing in the install folder changes until you choose Restart now. On restart the files are
 swapped (the old ones kept as `.old`); if the new version crashes before its window has
 stayed up for five seconds (quitting it normally is fine), the next start restores the
-previous version. Your songs,
+previous version. A second GuitarScore window leaves an update
+that another one is preparing or installing alone. Your songs,
 settings, keymap, tones and presets live outside the install folder and are not touched.
 
 A copy installed by a distribution package (`.deb`, Flatpak, Snap), a read-only folder, or
@@ -580,9 +584,11 @@ D |--0-------------------------||
 
 - **`info`:** song information, tracks, instruments and tunings, and problems such as
   unfilled measures. Reads Guitar Pro 3 to 7+, TuxGuitar 2.x (`.tg`) and Standard MIDI
-  files (`.mid`, `.midi`; M26: one track per channel with its volume, pan and sends, notes on
-a 24-fret guitar or a five-string bass by the program, the drum kit for channel 10; a guitar or bass note out of range is moved by an octave and
-the notices say so; a keyboard or synth part keeps its own pitches on a notation-only pitched
+  files (`.mid`, `.midi`; M26: one track per instrument with its volume, pan and sends, notes
+on a 24-fret guitar or a five-string bass by the program, tuned down for lower notes, the drum
+kit for channel 10; a note still out of range is moved by an octave and the notices say so;
+triplets and notes down to a 64th keep their places; bends, slides, vibratos, the whammy bar
+and sound changes are read; a keyboard or synth part keeps its own pitches on a notation-only pitched
 track).
 - **`dump`:** the tablature as ASCII tab.
 - **`convert`:** saves a file (Guitar Pro 3 to 7+ or TuxGuitar 2.x) as Guitar Pro 7+

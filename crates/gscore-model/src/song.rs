@@ -371,7 +371,7 @@ impl Song {
     /// The initial tempo in quarter notes per minute (always positive).
     pub fn tempo(&self) -> u32 {
         // Validated positive on creation, so the absolute value is the value.
-        u32::from(self.inner.tempo.unsigned_abs())
+        u32::from(self.inner.start_tempo().unsigned_abs())
     }
 
     /// Number of measures; every track has exactly this many.

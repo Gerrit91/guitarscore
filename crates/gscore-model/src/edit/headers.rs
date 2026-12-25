@@ -52,17 +52,21 @@ impl Song {
             let header = header_mut(inner, measure)?;
             let previous = header.tempo;
             header.tempo = i32::from(tempo);
+            // A tempo the user sets is one they want to see.
+            let mut previous_hidden = std::mem::take(&mut header.hide_tempo);
             // The first measure's tempo is the song's initial tempo too; keep them equal so
             // the settings window and playback agree.
             let previous_initial = (measure.get() == 0).then(|| {
                 let previous = inner.tempo;
                 inner.tempo = tempo;
+                previous_hidden = std::mem::take(&mut inner.hide_tempo);
                 previous
             });
             Ok(Change {
                 kind: ChangeKind::MeasureTempo {
                     measure,
                     previous,
+                    previous_hidden,
                     previous_initial,
                     previous_end_tempos,
                 },
@@ -267,6 +271,10 @@ impl Song {
             let previous_measures = measures_time_signatures(inner, measure)?;
             let header = header_mut(inner, measure)?;
             let previous_header = header.time_signature.clone();
+            let previous_properties = header.x_properties.clone();
+            if header.time_signature != *gp {
+                gscore_gp::clear_beam_groups(&mut header.x_properties);
+            }
             header.time_signature = gp.clone();
             // Every staff's copy of the signature.
             for list in inner
@@ -282,6 +290,7 @@ impl Song {
                 kind: ChangeKind::TimeSignature {
                     measure,
                     previous_header,
+                    previous_properties,
                     previous_measures,
                 },
             })
@@ -484,11 +493,10 @@ pub(super) fn gp_time_signature(signature: &TimeSignature) -> Result<GpTimeSigna
         value: signature.denominator(),
         ..GpDuration::default()
     };
-    // Guitar Pro stores how beats are beamed; two eighths per group is a safe default.
-    let beams = vec![2; usize::from(signature.numerator())];
     Ok(GpTimeSignature {
         numerator,
         denominator,
-        beams,
+        // Two eighths a group, as every file but GP5 is read.
+        ..GpTimeSignature::default()
     })
 }

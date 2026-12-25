@@ -44,6 +44,8 @@ const TRACK_GAP: f32 = 5.0;
 /// Space between two staves of one track (a keyboard's treble and bass): less than between
 /// two tracks, more than the lines of one staff.
 const STAFF_GAP: f32 = 4.0;
+/// Between what hangs below a staff and what the next one needs above it.
+const INK_GAP: f32 = 0.5;
 /// Gap between a track's name and the start of its staves.
 const NAME_GAP: f32 = 1.2;
 /// Room kept between a note reaching high above its staff and what comes above it (a row of
@@ -246,7 +248,13 @@ pub(crate) fn layout_with(
                 // a planned line never runs past the margin.
                 fixed: m.fixed_width() + m.spacing_width().max(m.spacing_floor()) + before + after,
                 stretchable: m.stretchable_width(),
-                floor: m.floor_width(),
+                // Several tracks' lines are not squeezed to take one more measure.
+                floor: if multi {
+                    m.stretchable_width()
+                } else {
+                    m.floor_width()
+                },
+                tightest: m.floor_width(),
             }
         })
         .collect();
@@ -279,6 +287,7 @@ pub(crate) fn layout_with(
                 .filter(|_| !options.ignore_bars_per_system)
                 .map(usize::from),
             single_line: options.single_line,
+            whole: options.page_height.is_some(),
         },
     );
     // Per system, which tracks are drawn: all, unless empty staves are hidden; then a
@@ -345,6 +354,16 @@ pub(crate) fn layout_with(
             .and_then(|shown| shown.iter().rposition(|&on| on))
             .unwrap_or(0)
     };
+    // The measure numbers over a system's top staff, where high notes lift them.
+    let number_reach = |system: usize, index: usize| -> f32 {
+        if index != first_shown(system) {
+            return 0.0;
+        }
+        let part = parts.get(index);
+        let plan = plans.get(system);
+        part.zip(plan)
+            .map_or(0.0, |(part, plan)| part.number_reach(plan.measures.clone()))
+    };
     // Per system, the rows above each staff; only a system's top staff carries the marks
     // that belong to the whole system (sections, tempo, endings).
     let rows: Vec<Vec<Rows>> = plans
@@ -371,7 +390,11 @@ pub(crate) fn layout_with(
                     )
                     // Above the notes that reach over the staff (high notes, their ledger
                     // lines and stems), not through them.
-                    .lifted(part.reach(plan.measures.clone()).0)
+                    .lifted(
+                        part.reach(plan.measures.clone())
+                            .0
+                            .max(number_reach(system, index)),
+                    )
                 })
                 .collect()
         })
@@ -402,6 +425,7 @@ pub(crate) fn layout_with(
                     // Every staff's room above includes what its notes reach over it, the
                     // system's top staff too: its rows may be empty (no marks), and a very
                     // high note then stands above it into the header or the system before.
+                    let reach_above = reach_above.max(number_reach(system, index));
                     let above = rows.height().max(reach_above + HIGH_NOTE_CLEARANCE);
                     // The next staff of the same track stays close.
                     let same_track = parts.get(index.saturating_add(1)).is_some_and(|next| {
@@ -410,10 +434,14 @@ pub(crate) fn layout_with(
                     let gap = if same_track { STAFF_GAP } else { TRACK_GAP };
                     let below = if index == last_shown(system) {
                         0.0
-                    } else if part.show_tab {
-                        gap
                     } else {
-                        gap + reach_below
+                        let usual = if part.show_tab {
+                            gap
+                        } else {
+                            gap + reach_below
+                        };
+                        // What hangs lowest (dynamics, P.M.) is clear of the next staff.
+                        usual.max(part.ink_below_lowest(plan.measures.clone()) + INK_GAP)
                     };
                     Some((above, below))
                 })
@@ -629,7 +657,7 @@ pub(crate) fn layout_with(
             height,
         )
     } else {
-        decor.draw(&placement.pages, options, &mut ops);
+        decor.draw(&placement.pages, options, fonts, &mut ops);
         let height = placement
             .pages
             .last()

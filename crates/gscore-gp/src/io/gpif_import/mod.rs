@@ -12,6 +12,7 @@ use crate::io::primitive::{
     clamp_i16, low_i8, low_i16, low_u8, low_u16, round_f64_to_i8, round_f64_to_i16,
     round_f64_to_i32, truncate_f64_to_i32,
 };
+use crate::io::strip_points;
 use crate::model::{
     beat::{Beat as SongBeat, LegatoEffect},
     chord::ChordDiagram,
@@ -183,21 +184,24 @@ impl SongGpifOps for Song {
 
         // 2. Tempo from MasterTrack automations
         self.gpif_tempo_text = None;
+        self.hide_tempo = false;
         if let Some(automations) = &gpif.master_track.automations {
             for auto in &automations.automations {
                 if auto.automation_type == "Tempo" && auto.bar == 0 {
-                    // GuitarScore addition: the tempo's name (`<Text>`), kept as written.
-                    if let Some(text) = auto.text.as_deref().map(str::trim)
-                        && !text.is_empty()
-                    {
-                        self.gpif_tempo_text = Some(text.to_owned());
+                    // GuitarScore fix: a later change in the first bar is not the song's.
+                    if auto.position > 0.0 {
+                        continue;
                     }
-                    if let Some(tempo_str) = automation_tempo(auto) {
-                        // An unreadable tempo counts as 120 BPM.
-                        self.tempo = tempo_str
-                            .parse::<f64>()
-                            .map_or(120, |v| clamp_i16(truncate_f64_to_i32(v)));
+                    // GuitarScore addition: the tempo's name (`<Text>`), kept as written,
+                    // and whether it is shown.
+                    let name = automation_name(auto);
+                    if !name.is_empty() {
+                        self.gpif_tempo_text = Some(name);
                     }
+                    self.hide_tempo = is_hidden(auto);
+                    // An unreadable tempo counts as 120 BPM.
+                    self.tempo = automation_tempo(auto)
+                        .map_or(120, |tempo| clamp_i16(truncate_f64_to_i32(tempo)));
                 }
             }
         }
@@ -369,21 +373,25 @@ impl SongGpifOps for Song {
                     {
                         continue;
                     }
-                    let Some(tempo_str) = automation_tempo(auto) else {
+                    let Some(tempo) = automation_tempo(auto).map(truncate_f64_to_i32) else {
                         continue;
                     };
                     if auto.position >= 1.0 {
-                        if let Ok(tempo) = tempo_str.parse::<f64>() {
-                            mh.end_tempos
-                                .push((auto.position, clamp_i16(truncate_f64_to_i32(tempo))));
-                        }
+                        mh.end_tempos.push((auto.position, clamp_i16(tempo)));
                     } else if auto.position <= 0.0 {
-                        mh.tempo = truncate_f64_to_i32(tempo_str.parse::<f64>().unwrap_or(0.0));
-                    } else if let Ok(tempo) = tempo_str.parse::<f64>() {
+                        mh.tempo = tempo;
+                        mh.tempo_mark = automation_mark(auto);
+                        mh.gradual_tempo = is_gradual(auto);
+                        // The first bar's name and mark are the song's.
+                        if mh_idx > 0 {
+                            mh.tempo_name = automation_name(auto);
+                            mh.hide_tempo = is_hidden(auto);
+                        }
+                    } else {
                         // Kept with its exact position so the save writes it back even
                         // where no beat starts (a ritardando that does not line up).
                         mh.mid_tempos
-                            .push((auto.position, clamp_i16(truncate_f64_to_i32(tempo))));
+                            .push((auto.position, clamp_i16(tempo), is_gradual(auto)));
                     }
                 }
             }
@@ -502,8 +510,7 @@ impl SongGpifOps for Song {
                 if bar.is_some_and(|bar| bar < self.measure_headers.len()) {
                     continue;
                 }
-                let Some(tempo) = automation_tempo(auto).and_then(|text| text.parse::<f64>().ok())
-                else {
+                let Some(tempo) = automation_tempo(auto) else {
                     continue;
                 };
                 self.orphan_tempos.push((
@@ -813,6 +820,13 @@ impl SongGpifOps for Song {
                     measure.sound_switches = switches.into_iter().filter_map(Result::ok).collect();
                 }
             }
+            // GuitarScore addition: its volume and pan changes, on their bars.
+            let strip = track.gpif_channel_strip.as_deref().unwrap_or_default();
+            for (bar, point) in strip_points::points_of(strip) {
+                if let Some(measure) = track.measures.get_mut(bar) {
+                    measure.mix_points.push(point);
+                }
+            }
             self.tracks.push(track);
         }
         // GuitarScore fix: GPIF numbers strings from the lowest; the legacy model's string 1
@@ -822,22 +836,27 @@ impl SongGpifOps for Song {
         spread_shared_strings(&mut self.tracks);
         convert_trills(&mut self.tracks, false);
         // GuitarScore addition: tempo changes inside a bar go on their beats.
-        let mid_bar: Vec<(usize, f64, u16)> = gpif
+        let mid_bar: Vec<tempo::MidTempo> = gpif
             .master_track
             .automations
             .iter()
             .flat_map(|automations| &automations.automations)
             .filter(|auto| auto.automation_type == "Tempo" && auto.position > 0.0)
             .filter_map(|auto| {
-                let tempo = automation_tempo(auto)?.parse::<f64>().ok()?;
-                Some((
-                    usize::try_from(auto.bar).ok()?,
-                    f64::from(auto.position),
-                    u16::try_from(truncate_f64_to_i32(tempo)).ok()?,
-                ))
+                let tempo = automation_tempo(auto)?;
+                Some(tempo::MidTempo {
+                    bar: usize::try_from(auto.bar).ok()?,
+                    position: f64::from(auto.position),
+                    tempo: u16::try_from(truncate_f64_to_i32(tempo)).ok()?,
+                    mark: automation_mark(auto),
+                    gradual: is_gradual(auto),
+                    hidden: is_hidden(auto),
+                    name: automation_name(auto),
+                })
             })
             .collect();
         tempo::place_mid_bar_tempos(self, &mid_bar);
+        self.tempo_name = self.gpif_tempo_text.clone().unwrap_or_default();
         // GuitarScore: a grace beat becomes a grace note attached to its main note where
         // nothing is lost, as the editor works with attached grace notes. Writing turns
         // them back into grace beats (`Song::with_grace_beats`).
@@ -981,8 +1000,9 @@ fn apply_track_sends(
 }
 
 /// Most MIDI channels a GPIF track may name; a corrupt index is ignored instead of
-/// allocating a huge channel table.
-const MAX_MIX_CHANNELS: usize = 64;
+/// allocating a huge channel table. Guitar Pro has 4 ports of 16; a song may hold more
+/// tracks than that.
+const MAX_MIX_CHANNELS: usize = 256;
 
 /// Puts the track's GP7 mixer values into the channel it plays on, creating the channel
 /// entry when the file has none (GP7 files do not store a channel table).
@@ -1091,8 +1111,8 @@ fn spread_shared_strings(tracks: &mut [SongTrack]) {
                 .max()
                 .unwrap_or(0)
             {
-                // Each pitch of the voice's last beat and its string, for ties.
-                let mut before: Vec<(i32, i8)> = Vec::new();
+                // The notes of the voice's last beat, for ties.
+                let mut before: Vec<Placed> = Vec::new();
                 for measure in staff.measures.iter_mut() {
                     let Some(voice) = measure.voices.get_mut(voice) else {
                         continue;
@@ -1137,13 +1157,24 @@ fn spread_hits(notes: &mut [crate::model::note::Note], strings: &[(i8, i8)]) {
     }
 }
 
-/// [`spread_shared_strings`] for a pitched beat; `before` holds the pitches and strings of
-/// the voice's beat before. Returns this beat's.
+/// Where [`spread_pitched`] put a note.
+#[derive(Clone, Copy)]
+struct Placed {
+    pitch: i32,
+    /// Its string in the file.
+    written: i8,
+    /// Its string now.
+    string: i8,
+}
+
+/// [`spread_shared_strings`] for a pitched beat; `before` holds the notes of the voice's
+/// beat before. Returns this beat's.
 fn spread_pitched(
     notes: &mut [crate::model::note::Note],
     strings: &[(i8, i8)],
-    before: &[(i32, i8)],
-) -> Vec<(i32, i8)> {
+    before: &[Placed],
+) -> Vec<Placed> {
+    let written: Vec<i8> = notes.iter().map(|note| note.string).collect();
     // Each note's pitch and the string it gets.
     let mut plan: Vec<(Option<i32>, Option<i8>)> = notes
         .iter()
@@ -1156,7 +1187,7 @@ fn spread_pitched(
     let taken = |plan: &[(Option<i32>, Option<i8>)], string: i8| {
         plan.iter().any(|(_, placed)| *placed == Some(string))
     };
-    // Tied notes first, on the string their pitch had: their own when it had it there.
+    // Tied notes first, where the note they hold went.
     for (index, note) in notes.iter().enumerate() {
         let Some(pitch) = plan
             .get(index)
@@ -1165,15 +1196,10 @@ fn spread_pitched(
         else {
             continue;
         };
-        let want = if before.contains(&(pitch, note.string)) {
-            Some(note.string)
-        } else {
-            before
-                .iter()
-                .find(|(was, _)| *was == pitch)
-                .map(|(_, string)| *string)
-        };
-        if let Some(want) = want
+        let held = before
+            .iter()
+            .find(|held| held.pitch == pitch && held.written == note.string);
+        if let Some(want) = held.map(|held| held.string)
             && !taken(&plan, want)
             && let Some(slot) = plan.get_mut(index)
         {
@@ -1230,7 +1256,14 @@ fn spread_pitched(
     notes
         .iter()
         .zip(&plan)
-        .filter_map(|(note, (pitch, _))| Some(((*pitch)?, note.string)))
+        .zip(written)
+        .filter_map(|((note, (pitch, _)), written)| {
+            Some(Placed {
+                pitch: (*pitch)?,
+                written,
+                string: note.string,
+            })
+        })
         .collect()
 }
 

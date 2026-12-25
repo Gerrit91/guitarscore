@@ -6,6 +6,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::error::{Error, Result};
+use crate::hold::Hold;
 use crate::journal::{self, Journal, LayoutKind, Phase};
 
 /// What a start found and did with an interrupted update.
@@ -13,6 +14,8 @@ use crate::journal::{self, Journal, LayoutKind, Phase};
 pub enum Recovery {
     /// No journal: nothing was being updated.
     None,
+    /// Another window is busy with the update: it is that window's to finish.
+    InUse,
     /// Staging or old files were removed; the install is as it was.
     Cleaned,
     /// The new build is running for the first time; confirm it healthy after the window has
@@ -20,6 +23,9 @@ pub enum Recovery {
     Probation {
         /// The journal to confirm.
         journal: PathBuf,
+        /// Kept until then, so that another window's start is not taken for this one's
+        /// second try.
+        hold: Hold,
     },
     /// The previous version was restored.
     RolledBack,
@@ -30,8 +36,10 @@ pub enum Recovery {
     },
 }
 
-/// Moves the staged files into place and marks the journal installed.
+/// Moves the staged files into place and marks the journal installed. The window that
+/// prepared the update must have let go of it ([`Hold`]).
 pub fn apply(journal_path: &Path) -> Result<PathBuf> {
+    let _hold = Hold::take_over(journal_path)?;
     let mut journal = journal::read(journal_path)?;
     if journal.phase == Phase::Swapping {
         // A previous apply died midway: put the old files back and forget the attempt.
@@ -87,22 +95,39 @@ pub fn discard(journal_path: &Path) -> Result<()> {
         }
         Phase::Healthy => {}
     }
-    let _ = remove_staging(&journal);
-    journal::remove(journal_path)
+    finish(journal_path, journal)
+}
+
+/// The update is over: its staging folder and its journal go. While something still runs
+/// from the folder (the Windows helper) the journal stays, so a later start removes both.
+fn finish(journal_path: &Path, mut journal: Journal) -> Result<()> {
+    if remove_staging(&journal).is_ok() {
+        return journal::remove(journal_path);
+    }
+    journal.phase = Phase::Healthy;
+    journal::write(journal_path, &journal)
 }
 
 /// Rolls back after the process that owns the files has exited (the Windows helper).
 pub fn rollback_after_exit(journal_path: &Path) -> Result<PathBuf> {
+    let _hold = Hold::take_over(journal_path)?;
     let journal = journal::read(journal_path)?;
     rollback_in_place(&journal)?;
-    let _ = remove_staging(&journal);
-    journal::remove(journal_path)?;
-    Ok(journal.entry)
+    let entry = journal.entry.clone();
+    finish(journal_path, journal)?;
+    Ok(entry)
 }
 
 /// What a start with an update journal does before the window opens.
 pub fn recover_at_startup(journal_path: &Path, current_version: &str) -> Result<Recovery> {
     if !journal_path.exists() {
+        return Ok(Recovery::None);
+    }
+    let Some(hold) = Hold::take(journal_path) else {
+        return Ok(Recovery::InUse);
+    };
+    if !journal_path.exists() {
+        // The window that had it finished in between.
         return Ok(Recovery::None);
     }
     let mut journal = match journal::read(journal_path) {
@@ -123,13 +148,11 @@ pub fn recover_at_startup(journal_path: &Path, current_version: &str) -> Result<
             // A manual install or a downgrade over an installed update: the journal no
             // longer describes this copy, and the backups belong to a version long gone.
             cleanup(&journal)?;
-            let _ = remove_staging(&journal);
-            journal::remove(journal_path)?;
+            finish(journal_path, journal)?;
             Ok(Recovery::Cleaned)
         }
         Phase::Staged => {
-            let _ = remove_staging(&journal);
-            journal::remove(journal_path)?;
+            finish(journal_path, journal)?;
             Ok(Recovery::Cleaned)
         }
         Phase::Swapping => {
@@ -139,8 +162,7 @@ pub fn recover_at_startup(journal_path: &Path, current_version: &str) -> Result<
                 })
             } else {
                 rollback_in_place(&journal)?;
-                let _ = remove_staging(&journal);
-                journal::remove(journal_path)?;
+                finish(journal_path, journal)?;
                 Ok(Recovery::RolledBack)
             }
         }
@@ -149,6 +171,7 @@ pub fn recover_at_startup(journal_path: &Path, current_version: &str) -> Result<
             journal::write(journal_path, &journal)?;
             Ok(Recovery::Probation {
                 journal: journal_path.to_path_buf(),
+                hold,
             })
         }
         Phase::Installed => {
@@ -158,15 +181,15 @@ pub fn recover_at_startup(journal_path: &Path, current_version: &str) -> Result<
                 })
             } else {
                 rollback_in_place(&journal)?;
-                let _ = remove_staging(&journal);
-                journal::remove(journal_path)?;
+                finish(journal_path, journal)?;
                 Ok(Recovery::RolledBack)
             }
         }
         Phase::Healthy => {
-            cleanup(&journal)?;
-            let _ = remove_staging(&journal);
-            journal::remove(journal_path)?;
+            // What cannot go yet (an old window still runs from it) goes at a later start.
+            if cleanup(&journal).is_ok() {
+                finish(journal_path, journal)?;
+            }
             Ok(Recovery::Cleaned)
         }
     }
@@ -185,7 +208,7 @@ pub fn confirm_healthy(journal_path: &Path) -> Result<()> {
     journal.boots = journal.boots.saturating_add(1);
     journal::write(journal_path, &journal)?;
     cleanup(&journal)?;
-    journal::remove(journal_path)
+    finish(journal_path, journal)
 }
 
 /// Fails when a `.old` backup of a file the update replaces is already there (an earlier
@@ -354,22 +377,27 @@ fn rollback_in_place(journal: &Journal) -> Result<()> {
             for file in &journal.files {
                 let install = journal.install.join(Path::new(&file.name));
                 let backup = with_old(&install)?;
-                if backup.exists() {
-                    remove_path(&install)?;
-                    rename(&backup, &install)?;
-                }
+                put_back(&backup, &install)?;
             }
             Ok(())
         }
         LayoutKind::AppImage | LayoutKind::MacBundle => {
             let backup = with_old(&journal.install)?;
-            if backup.exists() {
-                remove_path(&journal.install)?;
-                rename(&backup, &journal.install)?;
-            }
-            Ok(())
+            put_back(&backup, &journal.install)
         }
     }
+}
+
+/// Moves `backup`, if there is one, back over `install`. A file is replaced in one step, so
+/// there is an app to start whenever the rollback is cut off.
+fn put_back(backup: &Path, install: &Path) -> Result<()> {
+    if !backup.exists() {
+        return Ok(());
+    }
+    if backup.is_dir() || install.is_dir() {
+        remove_path(install)?;
+    }
+    rename(backup, install)
 }
 
 fn cleanup(journal: &Journal) -> Result<()> {
@@ -658,12 +686,10 @@ mod tests {
         assert_eq!(after.phase, Phase::Installed);
         assert!(!staging.exists(), "staging is removed");
         // The first start confirms, the old files go.
-        assert_eq!(
+        assert!(matches!(
             recover_at_startup(&journal_path, "v2").unwrap(),
-            Recovery::Probation {
-                journal: journal_path.clone()
-            }
-        );
+            Recovery::Probation { .. }
+        ));
         confirm_healthy(&journal_path).unwrap();
         assert!(!root.join("guitarscore.old").exists());
         assert!(!journal_path.exists());
@@ -733,18 +759,74 @@ mod tests {
         journal::write(&journal_path, &journal(&root, &staging, Phase::Staged, 0)).unwrap();
         apply(&journal_path).unwrap();
         // The new build started once and never confirmed; the next start restores.
-        assert_eq!(
+        assert!(matches!(
             recover_at_startup(&journal_path, "v2").unwrap(),
-            Recovery::Probation {
-                journal: journal_path.clone()
-            }
-        );
+            Recovery::Probation { .. }
+        ));
         assert_eq!(
             recover_at_startup(&journal_path, "v2").unwrap(),
             Recovery::RolledBack
         );
         assert_eq!(fs::read(root.join("guitarscore")).unwrap(), b"old app");
         assert_eq!(fs::read(root.join("gscore-cli")).unwrap(), b"old cli");
+        assert!(!journal_path.exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// An installed update whose staging folder could not go: on Windows its helper runs
+    /// from there. Returns the folder, the journal and the staging folder.
+    #[cfg(unix)]
+    fn installed_with_a_helper(name: &str) -> (PathBuf, PathBuf, PathBuf) {
+        let dir = dir(name);
+        let root = dir.join("install");
+        let staging = dir.join("staging/new");
+        fs::create_dir_all(&root).unwrap();
+        fs::create_dir_all(&staging).unwrap();
+        for name in ["guitarscore", "gscore-cli"] {
+            fs::write(root.join(name), b"old").unwrap();
+            fs::write(staging.join(name), b"new").unwrap();
+        }
+        let journal_path = root.join(".guitarscore-update.json");
+        journal::write(&journal_path, &journal(&root, &staging, Phase::Staged, 0)).unwrap();
+        apply(&journal_path).unwrap();
+        let staging = dir.join("staging");
+        fs::create_dir_all(&staging).unwrap();
+        fs::write(staging.join("update-helper.exe"), b"helper").unwrap();
+        (dir, journal_path, staging)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_helpers_copy_goes_once_the_update_is_confirmed() {
+        let (dir, journal_path, staging) = installed_with_a_helper("helper-confirm");
+        let _probation = recover_at_startup(&journal_path, "v2").unwrap();
+        confirm_healthy(&journal_path).unwrap();
+        assert!(!staging.exists());
+        assert!(!journal_path.exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_helpers_copy_goes_at_a_start_after_a_rollback() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let (dir, journal_path, staging) = installed_with_a_helper("helper-rollback");
+        let removable = |yes: bool| {
+            let mode = if yes { 0o755 } else { 0o555 };
+            fs::set_permissions(&staging, fs::Permissions::from_mode(mode)).unwrap();
+        };
+        // The helper still runs, also when the restored copy starts.
+        removable(false);
+        let entry = rollback_after_exit(&journal_path).unwrap();
+        assert_eq!(fs::read(&entry).unwrap(), b"old");
+        assert_eq!(
+            recover_at_startup(&journal_path, "v1").unwrap(),
+            Recovery::Cleaned
+        );
+        assert_eq!(fs::read(&entry).unwrap(), b"old");
+        removable(true);
+        let _ = recover_at_startup(&journal_path, "v1").unwrap();
+        assert!(!staging.exists());
         assert!(!journal_path.exists());
         let _ = fs::remove_dir_all(&dir);
     }

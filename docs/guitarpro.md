@@ -545,3 +545,79 @@ Code comments mark changed spots with "GuitarScore". Each fix could be offered u
     label (and there is one sound), so a file's own sound is written back verbatim. Tests:
     `a_sounds_element_with_a_label_of_its_own_is_kept_whole`,
     `a_bare_generated_sound_is_completed`.
+59. GP3-5 mixer values and tracks past channel 64 (`src/io/midi.rs`,
+    `src/io/channel_table.rs`, `src/io/gpif_export/mod.rs`, `src/io/gpif_import/mod.rs`, 2026-12-24). The channel
+    table keeps volume, pan and sends in steps of 8 (0 to 16); they were read and written
+    as MIDI values. Values above 16 (our older exports) are kept. A track added to a song
+    with a full table is written on a free entry; before, a `.gp` lost its volume and pan
+    and a GP5 file got 65 entries and did not open. The same goes for two tracks on one port
+    and channel with an entry each (a merge of one added on each side). The table generated for a `.gp` song
+    takes over its tracks' volume, pan and sends (drum tracks share a channel: the
+    first's). Tests: `midi::tests`,
+    `channel_table::tests` and `gscore-cli`'s `test_workflows.rs`.
+60. Changes to a sound without a path (`src/io/gpif_export/mod.rs`, `src/model/track.rs`,
+    2026-12-24): a sound added in GuitarScore is written with its program's path, but the
+    `Sound` automation switching to it said `Midi/<program>`, which names nothing in the
+    file. Both use `sound_as_written` now; an old `Midi/<program>` names the one added
+    sound with that program. Test:
+    `a_change_to_an_added_sound_round_trips_and_is_found_in_older_saves`.
+61. GP5 beam groups and GP3/4 bars without a voice (`src/io/headers/write.rs`,
+    `src/io/measure.rs`, 2026-12-24): a GP5 time signature is followed by four beam groups;
+    as many as the model had were written, so a signature set in the app (one a beat) made
+    the file unreadable. A bar without a voice made a GP3 or GP4 export fail; it gets the
+    empty beat a GP5 one already got. Test: `gscore-cli`'s
+    `every_test_song_exports_to_every_format_in_any_time_signature`.
+62. Mix changes (`src/io/mix_table/`, `src/io/beat/write.rs`, `src/io/mix_points.rs`,
+    `src/io/strip_points.rs`, `src/io/beat_places.rs`, 2026-12-24): each of the six values
+    of a GP4/GP5 mix change has its own bit for "all tracks" (the volume's was read for
+    all); GP3 and GP4 wrote a change only when it was empty; a beat's place is counted from
+    the lengths before it, not taken from its stored start. A track's volume and pan
+    changes are `MixPoint`s on its bars, read from the mix tables (a duration, in quarter
+    notes, makes a gradual change) or from the channel strip's `DSPParam_12`/`DSPParam_11`
+    automations, and written as either; tables or a strip that already say the same stay
+    as read. Automations in `<ByPassedAutomations>` are kept and not played. Tests:
+    `mix_points_tests.rs`, `mix_sound_tests.rs`, `mix_table/tests.rs`.
+63. Tempo changes (`src/io/tempo_points.rs`, `src/io/gpif_import/tempo.rs`,
+    `src/io/gpif_export/tempo.rs`, 2026-12-25): `Song::tempo_points` lists them all. One at a
+    bar's start is on the bar's header, one where a beat starts in that beat's mix table, any
+    other in the header's `mid_tempos`; GP3-5 files are read into that form
+    (`import_tempo_points`) and written from it, on the first track. A GP3-5 change that
+    takes some quarter notes is two points, the first gradual (GP7's `Linear`). Name
+    (`Text`) and hidden mark (`Visible`) are kept. A tempo's second number in GP7 is its
+    note (1 eighth, 2 quarter, 3 dotted quarter, 4 half, 5 dotted half): read as quarters
+    and written back as quarters. `import_mix_tables` moves the changes of a song from
+    before (an old link). Tests: `tempo_points_tests.rs`.
+64. Beams and stems the user set (`src/io/beams.rs`, `src/model/xproperty.rs`,
+    2026-12-24): GP5 flags a beat's join to the beat before; GP7 has the join to the next as
+    beat properties (1124204546: 1 joined, 2 split; 1124204552: only the first beam goes on),
+    `TransposedPitchStemOrientationUserDefined` for a chosen stem direction, and a master
+    bar's beam groups in eighths (1124139010 = 8, then 1124139264 and up). The meaning of the
+    beat numbers is taken from alphaTab's reader. The model keeps GP7's form; `import_beams`
+    and `export_beams` translate. Tests: `beams_tests.rs`.
+65. Page texts and what is left out (`src/io/page_texts.rs`, `src/io/gp7_lacks.rs`,
+    2026-12-24, changed 2026-12-25): the texts and switches of the lines around the music are
+    read from Guitar Pro 7's style sheet into GP5's page setup, and written back where they
+    changed. Each program's own text stands for the other's. A print by Guitar Pro 7 ("1/1",
+    two copyright lines) shows that it uses the style sheet, not the HTML blocks in
+    `score.gpif`, which are kept as they are. `Song::page_line` has the lines GP5 lacks too
+    (tab author, running header, later page numbers, alignments).
+    `Song::lost_in_gp7` names what a `.gp` file has no place for. A GP5
+    equalizer's level is the last of its values (`RseEqualizer::gain` is never read).
+66. Faults found by random editing sessions (2026-12-24): a bar without a clef of its own is
+    written with the one its tuning shows (`MeasureClef::for_strings`); a grace beat the user
+    made has the beat property `GuitarScoreGraceBeat`, so reading does not fold it; an unused
+    voice before a used one keeps its place; a non-drum track leaves the drum channel;
+    `Song::start_tempo` is the first bar's tempo; a tied note on a shared string goes where
+    the note it holds went (`spread_pitched`).
+67. One reader for GPIF text (`src/io/gpif/mod.rs`, 2026-12-24): `Gpif::parse` keeps the parts
+    the serde model does not hold (sounds, channel strips, libraries), for `.gp`, `.gpx` and
+    `read_gpif_xml` alike; the last one left them out. `Song::take_track` removes a track
+    and keeps the tempo changes on its beats. `Song::tempo_points` lists a change written
+    twice once.
+68. MIDI import (`src/io/smf.rs`, 2026-12-24): a held note keeps its string and new ones take
+    others where they can, a string struck again ends its note, and drum hits at one time
+    each get a string. Since 2026-12-25 also: title, keys, markers, tempo changes inside a
+    bar, tuplets and short notes, one track for channels that play one instrument, and a
+    guitar tuned down (or with a seventh string) for low notes. The pitch wheel
+    (`src/io/smf_pitch.rs`) becomes bends, slides, vibratos or the whammy bar, and program
+    changes become the track's sounds.

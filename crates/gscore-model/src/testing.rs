@@ -652,3 +652,139 @@ pub fn with_backing_track(
     inner.backing_track_frame_padding = padding;
     song.with_embedded_sync_points(points)
 }
+
+/// `song` with volume and pan changes: each point with its track and bar, in bar order.
+pub fn with_mix_points(song: &Song, points: &[(usize, usize, crate::MixPoint)]) -> Song {
+    let mut song = song.clone();
+    for &(track, bar, point) in points {
+        let track = song.inner_mut().tracks.get_mut(track);
+        if let Some(measure) = track.and_then(|track| track.measures.get_mut(bar)) {
+            measure.mix_points.push(gscore_gp::MixPoint {
+                position: point.position,
+                target: point.target,
+                value: f32::from(point.value) / 127.0,
+                gradual: point.gradual,
+            });
+        }
+    }
+    song
+}
+
+/// `song` with changes of the master volume and pan, `(bar, point)`; `bypassed` names the
+/// ones Guitar Pro has switched off (`DSPParam_00` the volume, `DSPParam_01` the pan).
+pub fn with_master_points(
+    song: &Song,
+    points: &[(i32, crate::MixPoint)],
+    bypassed: Option<&str>,
+) -> Song {
+    let mut song = song.clone();
+    let mix = song.master_mix();
+    let start = [mix.volume, mix.pan].map(crate::playback::midi_to_unit);
+    let inner = song.inner_mut();
+    inner.master_volume_pan = Some((start[0], start[1]));
+    let automation = |&(bar, point): &(i32, crate::MixPoint)| gscore_gp::MasterAutomation {
+        automation_type: match point.target {
+            crate::MixTarget::Volume => "DSPParam_00".to_owned(),
+            crate::MixTarget::Pan => "DSPParam_01".to_owned(),
+        },
+        linear: point.gradual,
+        bar,
+        position: point.position,
+        visible: true,
+        text: None,
+        value: (f32::from(point.value) / 127.0).to_string(),
+    };
+    inner.gpif_master_effects = vec![gscore_gp::MasterEffectInfo {
+        id: "I01_VolumeAndPan".to_owned(),
+        by_pass: false,
+        parameters: None,
+        bypassed_automations: bypassed.map(str::to_owned),
+        automations: points.iter().map(automation).collect(),
+    }];
+    song
+}
+
+/// `song` with tempo changes as a GP3-5 file has them on its beats: `(track, bar, beat,
+/// tempo, quarter notes it takes)`, read as such a file is.
+pub fn with_tempo_changes(song: &Song, changes: &[(usize, usize, usize, u16, u8)]) -> Song {
+    let mut song = song.clone();
+    let inner = song.inner_mut();
+    for &(track, bar, beat, value, duration) in changes {
+        let measure = inner.tracks.get_mut(track);
+        let measure = measure.and_then(|track| track.measures.get_mut(bar));
+        let voice = measure.and_then(|measure| measure.voices.first_mut());
+        if let Some(beat) = voice.and_then(|voice| voice.beats.get_mut(beat)) {
+            let change = beat.effect.mix_table_change.get_or_insert_default();
+            change.tempo = Some(gscore_gp::MixTableItem {
+                value,
+                duration,
+                all_tracks: false,
+            });
+        }
+    }
+    inner.import_mix_tables();
+    song
+}
+
+/// `song` with beams and stems set as a GP5 file has them on the first track's first voice:
+/// `(bar, beat, split from the beat before, joined to it, stem up)`, read as such a file is.
+pub fn with_beams(song: &Song, set: &[(usize, usize, bool, bool, Option<bool>)]) -> Song {
+    let mut song = song.clone();
+    let inner = song.inner_mut();
+    for &(bar, beat, split, join, up) in set {
+        let track = inner.tracks.first_mut();
+        let measure = track.and_then(|track| track.measures.get_mut(bar));
+        let voice = measure.and_then(|measure| measure.voices.first_mut());
+        if let Some(beat) = voice.and_then(|voice| voice.beats.get_mut(beat)) {
+            beat.display.break_beam = split;
+            beat.display.force_beam = join;
+            beat.display.beam_direction = match up {
+                Some(true) => gscore_gp::VoiceDirection::Up,
+                Some(false) => gscore_gp::VoiceDirection::Down,
+                None => gscore_gp::VoiceDirection::None,
+            };
+        }
+    }
+    inner.import_mix_tables();
+    song
+}
+
+/// `song` with values set in Guitar Pro 7's style sheet (`Header/Title`, ...).
+pub fn with_style(song: &Song, texts: &[(&str, &str)], switches: &[(&str, bool)]) -> Song {
+    use gscore_gp::page::StyleValue;
+    let mut gp = song.inner().clone();
+    let sheet = gp.stylesheet.get_or_insert_default();
+    for (name, text) in texts {
+        sheet.set(name, StyleValue::Text((*text).to_owned()));
+    }
+    for (name, on) in switches {
+        sheet.set(name, StyleValue::Bool(*on));
+    }
+    gp.load_page_setup();
+    let mut song = song.clone();
+    *song.inner_mut() = gp;
+    song
+}
+
+/// `song` with bar `bar` starting at a tempo that counts Guitar Pro's `unit` (3: a dotted
+/// quarter): `count` of them a minute, `quarters` quarter notes.
+pub fn with_tempo_mark(song: &Song, bar: usize, unit: u8, count: f64, quarters: i32) -> Song {
+    let mut song = song.clone();
+    if let Some(header) = song.inner_mut().measure_headers.get_mut(bar) {
+        header.tempo = quarters;
+        header.tempo_mark = gscore_gp::TempoMark::new(unit, count);
+    }
+    song
+}
+
+/// `song` with settings of Guitar Pro 5 that a `.gp` file has no place for: an equalizer and
+/// a humanize level on the first track.
+pub fn with_old_sound(song: &Song) -> Song {
+    let mut song = song.clone();
+    if let Some(track) = song.inner_mut().tracks.first_mut() {
+        // Three bands and, last, the level.
+        track.rse.equalizer.knobs = vec![0.0, 0.0, 0.0, 2.0];
+        track.rse.humanize = 3;
+    }
+    song
+}

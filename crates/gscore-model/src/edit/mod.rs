@@ -10,6 +10,8 @@
 //! the edit. The change is opaque: its data stays behind the model boundary, and
 //! `gscore-edit` only has to keep it in its undo history.
 
+mod anchors;
+mod beat_anchors;
 mod beat_flags;
 mod beats;
 mod chord;
@@ -46,6 +48,7 @@ use crate::duration::NoteValue;
 use crate::error::ModelError;
 use crate::position::{BeatPosition, Fret, MeasureIndex, StringNumber, TrackIndex};
 use crate::song::Song;
+use anchors::{Anchors, BarEdit};
 use tracks::MixFlag;
 
 /// An applied edit, kept so it can be undone with [`Song::revert`].
@@ -133,7 +136,8 @@ enum ChangeKind {
     /// A note was removed. Clearing the last note turns the beat into a rest.
     NoteCleared {
         at: BeatPosition,
-        string: StringNumber,
+        /// Its place among the beat's notes (a drum chord has several on one string).
+        index: usize,
         note: Box<GpNote>,
         previous_status: BeatStatus,
     },
@@ -161,6 +165,11 @@ enum ChangeKind {
         at: MeasureIndex,
         score_layout: Option<String>,
     },
+    /// `change` moved what names bars by their number too; `before` has it as it was.
+    WithAnchors {
+        change: Box<Change>,
+        before: Box<Anchors>,
+    },
     /// Measures were removed at `at`, one from every staff of every track (in that order),
     /// plus the measure header.
     MeasureRemoved {
@@ -178,6 +187,8 @@ enum ChangeKind {
     TrackRemoved {
         at: TrackIndex,
         track: Box<GpTrack>,
+        /// Where the tempo changes on its beats went.
+        tempos: gscore_gp::MovedTempos,
         /// The song's lyrics before, when the removal changed them (they were on the
         /// track and went with it, or on a later one and moved down).
         lyrics: Option<Box<gscore_gp::Lyrics>>,
@@ -211,13 +222,14 @@ enum ChangeKind {
     /// changed; both are kept as they were before the edit.
     SoundAutomation {
         at: TrackIndex,
-        previous_entries: Vec<crate::sound::SoundEntry>,
+        /// As the track stored them: none for a song that names no sounds.
+        previous_entries: Vec<gscore_gp::SoundEntry>,
         previous_switches: Vec<(MeasureIndex, Vec<gscore_gp::SoundSwitch>)>,
         /// The track's GP7 program before (sound 0's).
         previous_program: Option<i32>,
     },
     /// One bar's sound switches changed; `previous` is the bar's switches before.
-    SoundSwitchChanged {
+    SoundPointChanged {
         at: TrackIndex,
         measure: MeasureIndex,
         previous: Vec<gscore_gp::SoundSwitch>,
@@ -304,12 +316,19 @@ enum ChangeKind {
     /// (GP6 and later store the initial tempo there too) and was changed with it.
     SongTempo {
         previous: i16,
+        /// Whether it was not shown.
+        previous_hidden: bool,
         previous_first: Option<i32>,
     },
     /// A beat's text changed; `previous` is the text before.
     BeatText { at: BeatPosition, previous: String },
     /// A beat became a grace beat or an ordinary one; `previous` is what it was.
-    GraceBeat { at: BeatPosition, previous: bool },
+    GraceBeat {
+        at: BeatPosition,
+        previous: bool,
+        /// Each note's own grace note, which neither kind of beat keeps.
+        graces: Vec<Option<gscore_gp::GraceEffect>>,
+    },
     /// A bar's width scale changed (Guitar Pro's design mode); `previous` is the scale the
     /// file had, `None` for the natural width.
     MeasureScale {
@@ -336,8 +355,8 @@ enum ChangeKind {
         at: BeatPosition,
         previous: Option<Box<crate::techniques::ChordDiagram>>,
     },
-    /// A beat was made a rest; its notes are kept to put them back.
-    BeatRest {
+    /// All notes of a beat changed (it was made a rest, or tremolo picked); as they were.
+    BeatNotes {
         at: BeatPosition,
         previous_status: BeatStatus,
         notes: Vec<GpNote>,
@@ -376,15 +395,19 @@ enum ChangeKind {
     MeasureTempo {
         measure: MeasureIndex,
         previous: i32,
+        /// Whether it was not shown.
+        previous_hidden: bool,
         previous_initial: Option<i16>,
         /// The tempo changes the bar before kept at its very end (the same instant), which
         /// the new tempo replaces.
         previous_end_tempos: Vec<(f32, i16)>,
     },
-    /// A measure's time signature changed, in the header and every track.
+    /// A measure's time signature changed, in the header and every track, and the bar's own
+    /// beam groups (in its layout properties) went.
     TimeSignature {
         measure: MeasureIndex,
         previous_header: gscore_gp::TimeSignature,
+        previous_properties: Vec<gscore_gp::XProperty>,
         previous_measures: Vec<gscore_gp::TimeSignature>,
     },
     /// A measure's key signature changed, in the header and every track.
@@ -496,6 +519,9 @@ impl Change {
             | ChangeKind::TrackVisible { .. } => 0,
             ChangeKind::BeatInserted { retained, .. } => *retained,
             ChangeKind::BeatRemoved { beat, .. } => beat_size(beat),
+            ChangeKind::WithAnchors { change, before } => {
+                change.size_estimate().saturating_add(before.size())
+            }
             ChangeKind::MeasureInserted { score_layout, .. }
             | ChangeKind::MeasuresMoved { score_layout, .. } => {
                 score_layout.as_ref().map_or(0, String::len)
@@ -542,14 +568,19 @@ impl Change {
                         })
                         .sum(),
                 ),
-            ChangeKind::SoundSwitchChanged { previous, .. } => previous.len().saturating_mul(
+            ChangeKind::SoundPointChanged { previous, .. } => previous.len().saturating_mul(
                 size_of::<gscore_gp::SoundSwitch>().saturating_add(size_of::<String>()),
             ),
-            ChangeKind::TrackRemoved { track, lyrics, .. } => {
-                track_size(track).saturating_add(lyrics.as_ref().map_or(0, |lyrics| {
+            ChangeKind::TrackRemoved {
+                track,
+                tempos,
+                lyrics,
+                ..
+            } => track_size(track)
+                .saturating_add(tempos.size())
+                .saturating_add(lyrics.as_ref().map_or(0, |lyrics| {
                     lyrics.lines.iter().map(|line| line.2.len()).sum()
-                }))
-            }
+                })),
             ChangeKind::TrackProgram {
                 previous,
                 previous_rse,
@@ -610,7 +641,7 @@ impl Change {
                     .saturating_add(diagram.frets.len().saturating_mul(size_of::<(u8, i8)>()))
             }),
             ChangeKind::SongTempo { .. } => 0,
-            ChangeKind::BeatRest { notes, .. } => notes.len().saturating_mul(size_of::<GpNote>()),
+            ChangeKind::BeatNotes { notes, .. } => notes.len().saturating_mul(size_of::<GpNote>()),
             ChangeKind::NoteTie { .. } | ChangeKind::NoteDead { .. } => 0,
             ChangeKind::BeatDynamic { previous, .. } => {
                 previous.len().saturating_mul(size_of::<i16>())
@@ -758,26 +789,36 @@ impl Song {
         at: BeatPosition,
         length: NoteValue,
     ) -> Result<Change, ModelError> {
-        beats::insert(self, at, length)
+        self.keep_sync_points(|song| {
+            let change = beats::insert(song, at, length)?;
+            beat_anchors::inserted(song, at, 1);
+            Ok(change)
+        })
     }
 
     /// Removes the beat at `at.beat`.
     pub fn delete_beat(&mut self, at: BeatPosition) -> Result<Change, ModelError> {
-        beats::delete(self, at)
+        self.keep_sync_points(|song| {
+            let change = beats::delete(song, at)?;
+            beat_anchors::deleted(song, at);
+            Ok(change)
+        })
     }
 
     /// Inserts an empty measure (filled with rests) before `at` in every track, plus its
     /// measure header. `at` may be one past the last measure to append. The new measure
     /// inherits the time and key signature in effect there.
     pub fn insert_measure(&mut self, at: MeasureIndex) -> Result<Change, ModelError> {
-        measures::insert(self, at)
+        let change = measures::insert(self, at)?;
+        Ok(Anchors::follow(self, BarEdit::Inserted(at), change))
     }
 
     /// Removes the measure at `at` from every track, plus its measure header. The last
     /// remaining measure cannot be removed: a song without measures is not useful, and
     /// Guitar Pro stores no such score.
     pub fn delete_measure(&mut self, at: MeasureIndex) -> Result<Change, ModelError> {
-        measures::delete(self, at)
+        let change = measures::delete(self, at)?;
+        Ok(Anchors::follow(self, BarEdit::Deleted(at), change))
     }
 
     /// Moves the `count` measures starting at `from` so they start at `to` in the resulting
@@ -810,12 +851,14 @@ impl Song {
             }),
             ChangeKind::NoteCleared {
                 at,
-                string,
+                index,
                 note,
                 previous_status,
             } => self.edit_measure_at(*at, |measure| {
-                notes::restore(measure, *at, *string, Some(note.as_ref()))?;
-                beat_in(measure, *at)?.status = previous_status.clone();
+                let beat = beat_in(measure, *at)?;
+                let index = (*index).min(beat.notes.len());
+                beat.notes.insert(index, note.as_ref().clone());
+                beat.status = previous_status.clone();
                 Ok(())
             }),
             ChangeKind::DurationSet { at, previous } => self.edit_measure_at(*at, |measure| {
@@ -851,6 +894,11 @@ impl Song {
                 voice.beats.insert(index, beat.as_ref().clone());
                 Ok(())
             }),
+            ChangeKind::WithAnchors { change, before } => {
+                self.revert(change)?;
+                before.restore(self);
+                Ok(())
+            }
             ChangeKind::MeasureInserted { at, score_layout } => self.edit_structure(|inner| {
                 let done = measures::remove(inner, *at)?;
                 inner.score_systems_layout.clone_from(score_layout);
@@ -895,13 +943,19 @@ impl Song {
                 }
                 tracks::renumber(inner)
             }),
-            ChangeKind::TrackRemoved { at, track, lyrics } => self.edit_tracks(|inner| {
+            ChangeKind::TrackRemoved {
+                at,
+                track,
+                tempos,
+                lyrics,
+            } => self.edit_tracks(|inner| {
                 if at.get() > inner.tracks.len() {
                     return Err(ModelError::Invalid(format!(
                         "{at}: the song has {} track(s)",
                         inner.tracks.len()
                     )));
                 }
+                tempos.restore(inner);
                 inner.tracks.insert(at.get(), track.as_ref().clone());
                 if let Some(lyrics) = lyrics {
                     inner.lyrics = lyrics.as_ref().clone();
@@ -947,10 +1001,7 @@ impl Song {
                 previous_program,
             } => self.edit_tracks(|inner| {
                 let track = track_mut(inner, *at)?;
-                track.sound_entries = previous_entries
-                    .iter()
-                    .map(sound_automation::to_gp_entry)
-                    .collect();
+                track.sound_entries.clone_from(previous_entries);
                 track.midi_program_gpif = *previous_program;
                 // Every bar as it was, also one the edit gave its first switch.
                 for measure in &mut track.measures {
@@ -963,7 +1014,7 @@ impl Song {
                 }
                 Ok(())
             }),
-            ChangeKind::SoundSwitchChanged {
+            ChangeKind::SoundPointChanged {
                 at,
                 measure,
                 previous,
@@ -1159,9 +1210,11 @@ impl Song {
             }),
             ChangeKind::SongTempo {
                 previous,
+                previous_hidden,
                 previous_first,
             } => self.edit_metadata(|inner| {
                 inner.tempo = *previous;
+                inner.hide_tempo = *previous_hidden;
                 if let Some(first) = previous_first
                     && let Some(header) = inner.measure_headers.first_mut()
                 {
@@ -1173,8 +1226,16 @@ impl Song {
                 beat_in(measure, *at)?.text = previous.clone();
                 Ok(())
             }),
-            ChangeKind::GraceBeat { at, previous } => self.edit_measure_at(*at, |measure| {
-                beat_in(measure, *at)?.grace = *previous;
+            ChangeKind::GraceBeat {
+                at,
+                previous,
+                graces,
+            } => self.edit_measure_at(*at, |measure| {
+                let beat = beat_in(measure, *at)?;
+                beat.grace = *previous;
+                for (note, grace) in beat.notes.iter_mut().zip(graces) {
+                    note.effect.grace.clone_from(grace);
+                }
                 Ok(())
             }),
             ChangeKind::MeasureScale {
@@ -1223,7 +1284,7 @@ impl Song {
                     previous.as_ref().map(|diagram| diagram.to_gp());
                 Ok(())
             }),
-            ChangeKind::BeatRest {
+            ChangeKind::BeatNotes {
                 at,
                 previous_status,
                 notes,
@@ -1295,6 +1356,7 @@ impl Song {
             ChangeKind::MeasureTempo {
                 measure,
                 previous,
+                previous_hidden,
                 previous_initial,
                 previous_end_tempos,
             } => self.edit_headers(|inner| {
@@ -1312,12 +1374,16 @@ impl Song {
                 header.tempo = *previous;
                 if let Some(initial) = previous_initial {
                     inner.tempo = *initial;
+                    inner.hide_tempo = *previous_hidden;
+                } else {
+                    header.hide_tempo = *previous_hidden;
                 }
                 Ok(())
             }),
             ChangeKind::TimeSignature {
                 measure,
                 previous_header,
+                previous_properties,
                 previous_measures,
             } => self
                 .edit_headers(|inner| {
@@ -1328,6 +1394,7 @@ impl Song {
                             ModelError::Invalid(format!("{measure}: no such measure"))
                         })?;
                     header.time_signature = previous_header.clone();
+                    header.x_properties.clone_from(previous_properties);
                     let lists = inner
                         .tracks
                         .iter_mut()

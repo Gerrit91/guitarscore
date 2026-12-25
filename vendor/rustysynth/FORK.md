@@ -24,9 +24,11 @@ apply to it.
   have one strip per drum track. `render_channels` fills them; `part_block(channel, part,
   side)` reads one back. The parts of a channel add up to exactly its block.
   `part_block` gives the parts of exactly the samples the last `render_channels` call
-  gave (copied from the same read position), so a call that does not line up with the
-  synthesizer's blocks still gets matching parts (2026-11-11; before, it gave the last
-  whole block, and the parts dropped and repeated stretches against the channels).
+  gave (its first block, if it asked for more).
+- **Notes on their sample** (2026-12-24): `render_channels` renders a block of its own for
+  every call, as long as the call asks for (at most the block size), instead of handing out
+  the rest of an earlier block first. What was sent before the call sounds from its first
+  sample; the voices, envelopes and LFOs take the block's length.
 - **Exclusive classes and stereo samples** (2026-11-11): every note-on has an id
   (`Voice::note`), and a region never takes the voice of another region of the same
   note-on in its exclusive class. A stereo hi-hat is two regions (left, right) of one

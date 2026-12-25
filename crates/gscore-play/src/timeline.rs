@@ -10,6 +10,22 @@ use crate::sequence::{MeasureSpan, beat_tick, ticks};
 use crate::swing;
 use crate::tempo::{PPQ, TempoMap};
 
+/// Each bar of the written song, played or not: its first tick there and its length.
+pub(crate) fn written_bars(song: &Song) -> Vec<(u64, u64)> {
+    let track = song.track(TrackIndex::new(0));
+    let measures = track.iter().flat_map(|track| track.measures());
+    let mut start = 0_u64;
+    measures
+        .map(|measure| {
+            let signature = measure.time_signature();
+            let length = signature.map_or(4 * u64::from(PPQ), |s| ticks(s.measure_length()));
+            let bar = (start, length);
+            start = start.saturating_add(length);
+            bar
+        })
+        .collect()
+}
+
 /// The played measures of `song` and the tick where the piece ends. The same measure can
 /// appear several times (repeats).
 pub(crate) fn measure_spans(song: &Song) -> Result<(Vec<MeasureSpan>, u64), ModelError> {
@@ -110,48 +126,7 @@ impl Timeline {
     /// The timeline of `song`.
     pub fn new(song: &Song) -> Result<Self, ModelError> {
         let (measures, end) = measure_spans(song)?;
-        let mut changes: Vec<(u64, u32)> = vec![(0, song.tempo())];
-        for span in &measures {
-            if let Some(bpm) = song.tempo_change(span.measure) {
-                changes.push((span.start, bpm));
-            }
-            // A tempo change on a beat (as the sequence also honours).
-            let feel = song.feel(span.measure).unwrap_or_default();
-            let measure_ticks = span.end.saturating_sub(span.start);
-            for track in song.tracks() {
-                let Some(measure) = track.measure(span.measure) else {
-                    continue;
-                };
-                for voice in measure.voices() {
-                    let mut onset = Duration::new(0, 1)?;
-                    for beat in voice.beats() {
-                        if beat.kind() == BeatKind::Empty || beat.is_grace() {
-                            continue;
-                        }
-                        let length = beat.duration()?;
-                        let start = span.start.saturating_add(swing::swing_offset(
-                            ticks(onset),
-                            measure_ticks,
-                            feel,
-                        ));
-                        onset = onset.checked_add(length)?;
-                        if let Some(bpm) = beat.tempo_change() {
-                            changes.push((start, bpm));
-                        }
-                    }
-                }
-            }
-        }
-        changes.sort_by_key(|&(tick, _)| tick);
-        let mut tempo = TempoMap::new(song.tempo());
-        for (tick, bpm) in changes {
-            tempo.set(tick, bpm);
-        }
-        for span in &measures {
-            for &(tick, hold) in &span.holds {
-                tempo.hold_ticks(tick, hold);
-            }
-        }
+        let tempo = TempoMap::of_song(song, &measures).with_holds(&measures);
         Ok(Timeline {
             measures,
             tempo,
@@ -211,15 +186,6 @@ impl Timeline {
                 .saturating_sub(self.tempo.micros_at(start)),
         )
     }
-}
-
-/// The tempo in effect at `measure`: its own change, the last one before it, or the
-/// song's initial tempo.
-pub fn tempo_at(song: &Song, measure: MeasureIndex) -> u32 {
-    (0..=measure.get())
-        .rev()
-        .find_map(|index| song.tempo_change(MeasureIndex::new(index)))
-        .unwrap_or_else(|| song.tempo())
 }
 
 #[cfg(test)]

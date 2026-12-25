@@ -2,7 +2,7 @@
 //! directory are offered one by one (Restore, Discard, Later); a restored document opens
 //! with its edits and undo history, unsaved.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use gscore_session::FoundSession;
 
@@ -75,7 +75,12 @@ impl GuitarScoreApp {
     ) {
         match result {
             Ok(document) => {
-                let RecoveredDocument { recovered, journal } = *document;
+                let RecoveredDocument {
+                    recovered,
+                    journal,
+                    disk,
+                    file_changed,
+                } = *document;
                 let (journal, problem) = match journal {
                     Ok(journal) => (Some(journal), None),
                     Err(error) => (
@@ -86,15 +91,28 @@ impl GuitarScoreApp {
                         )),
                     ),
                 };
-                // Without a file name, a format other than `.gp` makes Save ask for one. A
-                // recovered document with a source file can be reopened next time.
-                let reopenable = recovered.source.is_some();
+                // The file may already be open: the last session reopens it while the
+                // crash recovery asks about the same path. Restore into that tab, never
+                // into a second one for the same file. But a tab with unsaved work (of an
+                // earlier crash of this file, or edited meanwhile) keeps it: this one then
+                // opens beside it as a song of its own.
+                let open = recovered
+                    .source
+                    .as_deref()
+                    .and_then(|path| self.find_open_tab(path));
+                let taken = open
+                    .and_then(|index| self.tabs.get(index))
+                    .is_some_and(|tab| tab.document.is_dirty());
                 // Where the user was when it crashed, checked against the song below.
                 let place = recovered
                     .place
                     .as_deref()
                     .and_then(super::file_position::recorded_place);
+                // Without a file name, a format other than `.gp` makes Save ask for one. A
+                // recovered document with a source file can be reopened next time.
+                let reopenable = recovered.source.is_some() && !taken;
                 let (path, format) = match &recovered.source {
+                    Some(path) if taken => (beside(path), gscore_session::FileFormat::Gpx),
                     Some(path) => (path.clone(), recovered.format),
                     None => (
                         PathBuf::from("Recovered.gp"),
@@ -108,23 +126,16 @@ impl GuitarScoreApp {
                 if recovered.from_snapshot {
                     status.push_str("; undo starts at the last snapshot");
                 }
-                let document = Document::recovered(
-                    path.clone(),
-                    recovered.editor,
-                    format,
-                    journal,
-                    reopenable,
-                );
-                // The file may already be open: the last session reopens it while the
-                // crash recovery asks about the same path. Restore into that tab, never
-                // into a second one for the same file.
-                match self.find_open_tab(&path) {
+                if taken {
+                    status.push_str("; opened as a copy, as the file is open with other edits");
+                }
+                let document =
+                    Document::recovered(path, recovered.editor, format, journal, reopenable);
+                match open.filter(|_| !taken) {
                     Some(index) => {
                         let id = self.tabs.get(index).map(|tab| tab.id);
-                        let disk = self.tabs.get(index).and_then(|tab| tab.disk);
                         if let (Some(id), Some(tab)) = (id, self.tabs.get_mut(index)) {
-                            let mut replacement = super::tab::Tab::replacing(id, document);
-                            replacement.disk = disk;
+                            let replacement = super::tab::Tab::replacing(id, document);
                             let previous = std::mem::replace(tab, replacement);
                             // The file-open tab's own journal has no edits to recover;
                             // close it, or its folder is offered at the next start.
@@ -135,6 +146,11 @@ impl GuitarScoreApp {
                         }
                     }
                     None => self.push_tab(document),
+                }
+                // A copy is no file yet: its Save asks where.
+                if !taken && let Some(tab) = self.tabs.get_mut(self.active) {
+                    tab.disk = disk;
+                    tab.overtaken = file_changed;
                 }
                 if let Some(place) = place {
                     self.apply_position(&place);
@@ -211,6 +227,12 @@ impl GuitarScoreApp {
             Reply::Open => {}
         }
     }
+}
+
+/// The name of a recovered copy of `path`, whose own tab has other edits.
+fn beside(path: &Path) -> PathBuf {
+    let name = path.file_stem().unwrap_or_default().to_string_lossy();
+    path.with_file_name(format!("{name} (recovered).gp"))
 }
 
 /// The document's file name, for the question.

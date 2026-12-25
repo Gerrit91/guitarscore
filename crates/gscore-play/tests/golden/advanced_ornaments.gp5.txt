@@ -1,4 +1,4 @@
-track 0 ch0 program 26 volume 15 pan 8 reverb 0 chorus 0 percussion false
+track 0 ch0 program 26 volume 120 pan 64 reverb 0 chorus 0 percussion false
 end 69120 skipped 0 degraded 0
 tempo 0 500000
 measure 0 0..3840 pause 0
@@ -20,8 +20,8 @@ measure 15 57600..61440 pause 0
 measure 16 61440..65280 pause 0
 measure 17 65280..69120 pause 0
 0 t0 program ch0 26
-0 t0 cc ch0 7 15
-0 t0 cc ch0 10 8
+0 t0 cc ch0 7 120
+0 t0 cc ch0 10 64
 0 t0 cc ch0 91 0
 0 t0 cc ch0 93 0
 0 t0 cc ch0 11 127
@@ -250,8 +250,8 @@ measure 17 65280..69120 pause 0
 61320 t0 on ch0 60 79
 61440 t0 off ch0 60
 61440 t0 program ch1 26
-61440 t0 cc ch1 7 15
-61440 t0 cc ch1 10 8
+61440 t0 cc ch1 7 120
+61440 t0 cc ch1 10 64
 61440 t0 cc ch1 91 0
 61440 t0 cc ch1 93 0
 61440 t0 cc ch1 11 127
@@ -263,8 +263,8 @@ measure 17 65280..69120 pause 0
 61440 t0 cc ch1 100 127
 61440 t0 cc ch1 11 0
 61440 t0 program ch2 26
-61440 t0 cc ch2 7 15
-61440 t0 cc ch2 10 8
+61440 t0 cc ch2 7 120
+61440 t0 cc ch2 10 64
 61440 t0 cc ch2 91 0
 61440 t0 cc ch2 93 0
 61440 t0 cc ch2 11 127
@@ -276,8 +276,8 @@ measure 17 65280..69120 pause 0
 61440 t0 cc ch2 100 127
 61440 t0 cc ch2 11 0
 61440 t0 program ch3 26
-61440 t0 cc ch3 7 15
-61440 t0 cc ch3 10 8
+61440 t0 cc ch3 7 120
+61440 t0 cc ch3 10 64
 61440 t0 cc ch3 91 0
 61440 t0 cc ch3 93 0
 61440 t0 cc ch3 11 127
@@ -289,8 +289,8 @@ measure 17 65280..69120 pause 0
 61440 t0 cc ch3 100 127
 61440 t0 cc ch3 11 0
 61440 t0 program ch4 26
-61440 t0 cc ch4 7 15
-61440 t0 cc ch4 10 8
+61440 t0 cc ch4 7 120
+61440 t0 cc ch4 10 64
 61440 t0 cc ch4 91 0
 61440 t0 cc ch4 93 0
 61440 t0 cc ch4 11 127
@@ -378,8 +378,8 @@ measure 17 65280..69120 pause 0
 65280 t0 cc ch3 11 127
 65280 t0 cc ch4 11 127
 65280 t0 program ch5 26
-65280 t0 cc ch5 7 15
-65280 t0 cc ch5 10 8
+65280 t0 cc ch5 7 120
+65280 t0 cc ch5 10 64
 65280 t0 cc ch5 91 0
 65280 t0 cc ch5 93 0
 65280 t0 cc ch5 11 127
@@ -391,8 +391,8 @@ measure 17 65280..69120 pause 0
 65280 t0 cc ch5 100 127
 65280 t0 cc ch5 11 0
 65280 t0 program ch6 26
-65280 t0 cc ch6 7 15
-65280 t0 cc ch6 10 8
+65280 t0 cc ch6 7 120
+65280 t0 cc ch6 10 64
 65280 t0 cc ch6 91 0
 65280 t0 cc ch6 93 0
 65280 t0 cc ch6 11 127
@@ -404,8 +404,8 @@ measure 17 65280..69120 pause 0
 65280 t0 cc ch6 100 127
 65280 t0 cc ch6 11 0
 65280 t0 program ch7 26
-65280 t0 cc ch7 7 15
-65280 t0 cc ch7 10 8
+65280 t0 cc ch7 7 120
+65280 t0 cc ch7 10 64
 65280 t0 cc ch7 91 0
 65280 t0 cc ch7 93 0
 65280 t0 cc ch7 11 127
@@ -417,8 +417,8 @@ measure 17 65280..69120 pause 0
 65280 t0 cc ch7 100 127
 65280 t0 cc ch7 11 0
 65280 t0 program ch8 26
-65280 t0 cc ch8 7 15
-65280 t0 cc ch8 10 8
+65280 t0 cc ch8 7 120
+65280 t0 cc ch8 10 64
 65280 t0 cc ch8 91 0
 65280 t0 cc ch8 93 0
 65280 t0 cc ch8 11 127

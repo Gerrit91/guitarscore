@@ -191,7 +191,7 @@ fn sound_track(track: &TrackSoundDiff) -> LineCount {
     count
 }
 
-/// The lines of one track's own changes: added, removed, renamed, fields, sound switches.
+/// The lines of one track's own changes: added, removed, renamed, fields, sound, volume and pan changes.
 fn track(track: &TrackDiff) -> LineCount {
     let mut count = LineCount::default();
     match track {
@@ -207,8 +207,8 @@ fn track(track: &TrackDiff) -> LineCount {
                 count.add(LineKind::Changed);
             }
             count.add_n(LineKind::Changed, fields.len());
-            for switch in sound_changes {
-                count.add(match (&switch.before, &switch.after) {
+            for change in sound_changes {
+                count.add(match (&change.before, &change.after) {
                     (None, Some(_)) => LineKind::Added,
                     (Some(_), None) => LineKind::Removed,
                     _ => LineKind::Changed,

@@ -741,36 +741,57 @@ impl SongState {
         self.apply_views(song);
     }
 
-    /// Gives `song` the block's score views, each track on the track it belongs to (as
-    /// [`Self::resolve`] finds them). A track that is not found is left out, a view left
-    /// with none is dropped, and a view the song refuses (a name given twice in a
-    /// hand-edited block) is skipped.
-    fn apply_views(&self, song: &mut Song) {
+    /// The block's score views with each track on the one of `song` it belongs to (as
+    /// [`Self::resolve`] finds them). A track that is not found is left out, and a view left
+    /// with none.
+    pub(crate) fn views_in(&self, song: &Song) -> Vec<ViewState> {
         let tracks: Vec<TrackIdentity> = (0..song.track_count())
             .map(|track| TrackIdentity::of(song, track).unwrap_or_default())
             .collect();
-        let mut views: Vec<gscore_model::ScoreView> = Vec::new();
-        for state in &self.views {
+        let found = |state: &ViewState| {
             let entries: Vec<(usize, Option<&TrackIdentity>)> = state
                 .tracks
                 .iter()
                 .map(|entry| (entry.track, entry.identity.as_ref()))
                 .collect();
-            let matched = match_tracks(&entries, &tracks);
-            let view_tracks: Vec<gscore_model::ViewTrack> = matched
+            let tracks = match_tracks(&entries, &tracks)
                 .into_iter()
                 .zip(&state.tracks)
                 .filter_map(|(track, entry)| {
-                    Some(gscore_model::ViewTrack {
-                        track: TrackIndex::new(track?),
-                        staves: gscore_model::TrackStaves::from_id(&entry.staves)
-                            .unwrap_or_default(),
+                    Some(ViewTrackState {
+                        track: track?,
+                        ..entry.clone()
                     })
                 })
                 .collect();
+            ViewState {
+                tracks,
+                ..state.clone()
+            }
+        };
+        self.views
+            .iter()
+            .map(found)
+            .filter(|view| !view.tracks.is_empty())
+            .collect()
+    }
+
+    /// Gives `song` the block's score views. One the song refuses (a name given twice in a
+    /// hand-edited block) is skipped.
+    fn apply_views(&self, song: &mut Song) {
+        let mut views: Vec<gscore_model::ScoreView> = Vec::new();
+        for state in self.views_in(song) {
+            let tracks = state
+                .tracks
+                .iter()
+                .map(|entry| gscore_model::ViewTrack {
+                    track: TrackIndex::new(entry.track),
+                    staves: gscore_model::TrackStaves::from_id(&entry.staves).unwrap_or_default(),
+                })
+                .collect();
             let candidate = gscore_model::ScoreView {
-                name: state.name.clone(),
-                tracks: view_tracks,
+                name: state.name,
+                tracks,
                 hide_empty_staves: state.hide_empty,
             };
             let mut with = views.clone();
@@ -973,6 +994,49 @@ fn encode_within(
         }
         None => (notes, true),
     }
+}
+
+/// `song`, read from a file or merged, with the state in its notes also on its tracks and
+/// the song, where playback reads it. The notes keep it: a comparison or merge reads it
+/// there and is saved with it.
+pub fn with_state_applied(mut song: Song) -> Song {
+    if !song.notes().any(is_state_line) {
+        return song;
+    }
+    // What the notes do not say is not the song's (a merge took the other side).
+    for track in 0..song.track_count() {
+        let _ = song.set_track_sound_state(TrackIndex::new(track), None);
+    }
+    let _ = song.set_sound_state(None);
+    let _ = song.set_media_state(None);
+    let _ = song.set_score_views(&[]);
+    if let Ok(Some(state)) = SongState::of_song(&song) {
+        state.apply_to_song(&mut song);
+    }
+    song
+}
+
+/// `song`, just read from a file, to be edited: its state is on its tracks, where edits
+/// carry it along, and no longer in its notes. A state that does not read stays there. What
+/// is edited is saved with [`for_saving`].
+pub fn for_editing(song: Song) -> Song {
+    if SongState::of_song(&song).is_err() {
+        return song;
+    }
+    let song = with_state_applied(song);
+    let (notes, _) = split(song.notes().map(str::to_owned));
+    song.with_notes(notes)
+}
+
+/// `song` as it is saved, its state in its notes again (Guitar Pro has no place for it),
+/// and whether the state had to be left out as too large.
+pub fn for_saving(song: Song) -> (Song, bool) {
+    if song.notes().any(is_state_line) {
+        return (song, false);
+    }
+    let state = SongState::of_song(&song).ok().flatten();
+    let (notes, dropped) = encode_checked(song.notes().map(str::to_owned), state.as_ref());
+    (song.with_notes(notes), dropped)
 }
 
 /// The user's notes and the state, from a song's notes. A block that cannot be read is

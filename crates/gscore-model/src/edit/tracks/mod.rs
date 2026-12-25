@@ -11,6 +11,7 @@
 
 use gscore_gp::{MidiChannel, Song as GpSong};
 
+use super::beat_anchors::first_track_changed;
 use super::{Change, ChangeKind, track_mut};
 use crate::error::ModelError;
 use crate::instrument::InstrumentSymbol;
@@ -22,7 +23,8 @@ mod new_track;
 mod sound;
 mod tuning;
 
-use new_track::{append_channel, fresh_track, place_on_channel, unique_name};
+pub(super) use new_track::free_name;
+use new_track::{append_channel, fresh_track, unique_name};
 
 /// Most tracks a song may have. Files with more are left unedited instead of allocating
 /// without bound.
@@ -51,12 +53,25 @@ impl Song {
     /// append. The new track copies the tuning and instrument of its neighbour and gets its
     /// own MIDI channel. Its measures are filled with rests.
     pub fn insert_track(&mut self, at: TrackIndex) -> Result<Change, ModelError> {
-        insert(self, at)
+        self.keep_sync_points(|song| {
+            let change = insert(song, at)?;
+            if at.get() == 0 {
+                first_track_changed(song);
+            }
+            Ok(change)
+        })
     }
 
-    /// Removes the track at `at`. The last remaining track cannot be removed.
+    /// Removes the track at `at`; the song's tempo changes stay, also those on its beats.
+    /// The last remaining track cannot be removed.
     pub fn delete_track(&mut self, at: TrackIndex) -> Result<Change, ModelError> {
-        delete(self, at)
+        self.keep_sync_points(|song| {
+            let change = delete(song, at)?;
+            if at.get() == 0 {
+                first_track_changed(song);
+            }
+            Ok(change)
+        })
     }
 
     /// Copies the track at `at` (notes, tuning, color and sound) and inserts the copy
@@ -67,7 +82,13 @@ impl Song {
 
     /// Moves the track at `from` to index `to` in the resulting order.
     pub fn move_track(&mut self, from: TrackIndex, to: TrackIndex) -> Result<Change, ModelError> {
-        move_to(self, from, to)
+        self.keep_sync_points(|song| {
+            let change = move_to(song, from, to)?;
+            if from.get() == 0 || to.get() == 0 {
+                first_track_changed(song);
+            }
+            Ok(change)
+        })
     }
 
     /// Renames the track at `at`.
@@ -182,7 +203,7 @@ pub(super) fn insert(song: &mut Song, at: TrackIndex) -> Result<Change, ModelErr
         );
         let name = unique_name(inner, "Track");
         let mut track = fresh_track(inner, template.as_ref(), name, channel)?;
-        place_on_channel(&mut track, channel);
+        track.place_on_channel(channel);
         inner.tracks.insert(at.get(), track);
         lyrics_follow(inner, |track| {
             Some(if track >= at.get() {
@@ -214,7 +235,9 @@ pub(super) fn delete(song: &mut Song, at: TrackIndex) -> Result<Change, ModelErr
                 "{at}: the song has {count} track(s)"
             )));
         }
-        let track = inner.tracks.remove(at.get());
+        let Some((track, tempos)) = inner.take_track(at.get()) else {
+            return Err(ModelError::Invalid(format!("{at}: no such track")));
+        };
         // Lyrics on the track go with it (as in Guitar Pro); on a later track they move
         // down with it.
         let before = inner.lyrics.clone();
@@ -228,6 +251,7 @@ pub(super) fn delete(song: &mut Song, at: TrackIndex) -> Result<Change, ModelErr
             kind: ChangeKind::TrackRemoved {
                 at,
                 track: Box::new(track),
+                tempos,
                 lyrics: changed.then(|| Box::new(before)),
             },
         })
@@ -251,7 +275,7 @@ pub(super) fn duplicate(song: &mut Song, at: TrackIndex) -> Result<Change, Model
         let mut copy = source.clone();
         copy.name = unique_name(inner, &source.name);
         copy.short_name = String::new();
-        place_on_channel(&mut copy, channel);
+        copy.place_on_channel(channel);
         // A copy is a track of its own: no view shows it until it is added.
         copy.session_key = crate::score_views::new_track_key();
         let to = TrackIndex::new(at.get().saturating_add(1));
@@ -442,7 +466,7 @@ fn own_channel(song: &mut GpSong, at: TrackIndex) -> Result<(usize, Option<usize
             .is_some_and(|track| track.percussion_track);
         let added = append_channel(song, None, percussion);
         if let Some(track) = song.tracks.get_mut(at.get()) {
-            place_on_channel(track, added);
+            track.place_on_channel(added);
         }
         return Ok((index, Some(added)));
     }
@@ -456,7 +480,7 @@ fn own_channel(song: &mut GpSong, at: TrackIndex) -> Result<(usize, Option<usize
         .is_some_and(|track| track.percussion_track);
     let added = append_channel(song, Some(index), percussion);
     if let Some(track) = song.tracks.get_mut(at.get()) {
-        place_on_channel(track, added);
+        track.place_on_channel(added);
     }
     Ok((index, Some(added)))
 }

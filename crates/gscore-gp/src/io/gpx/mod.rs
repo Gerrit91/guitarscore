@@ -11,8 +11,6 @@ pub(crate) mod stylesheet;
 mod write;
 pub(crate) mod writer_mark;
 
-use quick_xml::de::from_str;
-
 use crate::io::error::GpResult;
 use crate::io::gpif::Gpif;
 
@@ -112,16 +110,7 @@ pub(crate) fn read_gp_with_audio(data: &[u8]) -> GpResult<(Gpif, Option<Embedded
         }
         None => return Err("Could not find score.gpif".to_owned().into()),
     };
-    let gpif: Gpif = from_str(&contents).map_err(|e| format!("XML Parse error: {e}"))?;
-    let mut gpif = gpif;
-    // GuitarScore addition: keep each track's `<Sounds>` and `<AudioEngineState>`
-    // verbatim, which the serde model does not hold.
-    gpif.track_raw = crate::io::gpif::capture_track_raw(&contents);
-    let sections = crate::io::gpif::capture_gpif_sections(&contents);
-    (gpif.audio_tracks_raw, gpif.score_views_raw) = (sections.audio_tracks, sections.score_views);
-    gpif.assets_raw = sections.assets;
-    gpif.backing_track_raw = sections.backing_track;
-    gpif.staff_libraries = crate::io::gpif::capture_staff_libraries(&contents);
+    let gpif = Gpif::parse(&contents)?;
 
     // Embedded backing track: the first audio asset under Content/Assets/.
     let audio_name = archive
@@ -361,18 +350,7 @@ pub(crate) fn read_gpx(data: &[u8]) -> GpResult<Gpif> {
         })?;
     let xml_str = std::str::from_utf8(&score_file.data)
         .map_err(|e| format!("UTF-8 error in score.gpif: {e}"))?;
-    let gpif: Gpif =
-        from_str(xml_str).map_err(|e| format!("XML parse error in score.gpif: {e}"))?;
-    let mut gpif = gpif;
-    // GuitarScore addition: keep each track's `<Sounds>` and `<AudioEngineState>`
-    // verbatim (see `capture_track_raw`).
-    gpif.track_raw = crate::io::gpif::capture_track_raw(xml_str);
-    let sections = crate::io::gpif::capture_gpif_sections(xml_str);
-    (gpif.audio_tracks_raw, gpif.score_views_raw) = (sections.audio_tracks, sections.score_views);
-    gpif.assets_raw = sections.assets;
-    gpif.backing_track_raw = sections.backing_track;
-    gpif.staff_libraries = crate::io::gpif::capture_staff_libraries(xml_str);
-    Ok(gpif)
+    Gpif::parse(xml_str)
 }
 
 // GuitarScore regression tests for the allocation limits (see docs/guitarpro.md).

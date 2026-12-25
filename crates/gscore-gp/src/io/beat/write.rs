@@ -21,7 +21,7 @@ pub(super) fn write_beat_v3(song: &Song, data: &mut Vec<u8>, beat: &Beat) -> GpR
         flags |= 0x08;
     }
     if let Some(mtc) = &beat.effect.mix_table_change
-        && mtc.is_just_wah()
+        && mtc.changes_before_gp5()
     {
         flags |= 0x10;
     }
@@ -77,7 +77,7 @@ pub(super) fn write_beat(
         flags |= 0x08;
     }
     if let Some(mtc) = &beat.effect.mix_table_change
-        && (mtc.is_just_wah() || version.0 > 4)
+        && (mtc.changes_before_gp5() || version.0 > 4)
     {
         flags |= 0x10;
     }

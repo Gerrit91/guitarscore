@@ -290,6 +290,56 @@ fn added_track_is_kept_and_removed_vs_changed_track_conflicts() {
     );
 }
 
+/// The track names of `song`, first to last.
+fn track_names(song: &Song) -> Vec<String> {
+    song.tracks().map(|track| track.name().to_owned()).collect()
+}
+
+/// A merge put the tracks back in the original's order.
+#[test]
+fn the_order_one_side_gave_the_tracks_is_kept() {
+    let mut base = base_song(1);
+    for (index, name) in ["A", "B", "C"].into_iter().enumerate() {
+        let track = TrackIndex::new(index);
+        if index > 0 {
+            let _ = base.insert_track(track).unwrap();
+        }
+        let _ = base.rename_track(track, name).unwrap();
+    }
+    let moved = |from: usize, to: usize| {
+        let mut song = base.clone();
+        let _ = song
+            .move_track(TrackIndex::new(from), TrackIndex::new(to))
+            .unwrap();
+        song
+    };
+    let last_first = moved(2, 0);
+    let mut with_new = base.clone();
+    let _ = with_new.insert_track(TrackIndex::new(1)).unwrap();
+    let _ = with_new.rename_track(TrackIndex::new(1), "New").unwrap();
+
+    // One side moved a track, the other added one behind A.
+    for (mine, theirs) in [(&last_first, &with_new), (&with_new, &last_first)] {
+        let merged = merge(&base, mine, theirs, &[]);
+        assert!(merged.conflicts.is_empty(), "{:?}", merged.conflicts);
+        assert_eq!(track_names(&merged.song), ["C", "A", "New", "B"]);
+    }
+    // Both moved one: a question, unless they agree.
+    let first_last = moved(0, 1);
+    let merged = merge(&base, &last_first, &first_last, &[]);
+    assert_eq!(merged.conflicts.len(), 1, "{:?}", merged.conflicts);
+    assert_eq!(merged.conflicts[0].location, "Order of the tracks");
+    assert_eq!(track_names(&merged.song), ["C", "A", "B"]);
+    let merged = merge(&base, &last_first, &first_last, &[Choice::Theirs]);
+    assert_eq!(track_names(&merged.song), ["B", "A", "C"]);
+    let merged = merge(&base, &last_first, &last_first, &[]);
+    assert!(merged.conflicts.is_empty(), "{:?}", merged.conflicts);
+    // Without the original, another order is a question too.
+    let merged = merge_two(&base, &last_first, &[Choice::Theirs]);
+    assert_eq!(merged.conflicts.len(), 1, "{:?}", merged.conflicts);
+    assert_eq!(track_names(&merged.song), ["C", "A", "B"]);
+}
+
 #[test]
 fn each_merged_bar_knows_its_bar_on_every_side() {
     // Mine inserts a bar after bar 1; theirs changes bar 3. The merged song's bar 4 (base
@@ -596,4 +646,122 @@ fn lyrics_one_side_added_merge_with_notes_the_other_changed() {
         merged.song.lyric_lines(merged.song.lyric_track()),
         sung.lyric_lines(sung.lyric_track())
     );
+}
+
+/// `song` with a volume change in the first track's `bar`.
+fn with_volume(song: &Song, bar: usize, value: f32) -> Song {
+    let mut song = song.clone();
+    let measure = &mut song.inner_mut().tracks[0].measures[bar];
+    measure.mix_points.push(gscore_gp::MixPoint {
+        position: 0.5,
+        target: gscore_gp::MixTarget::Volume,
+        value,
+        gradual: false,
+    });
+    song
+}
+
+/// `song` with a second sound switched to in the first track's `bar`.
+fn with_switch(song: &Song, bar: usize) -> Song {
+    let mut song = song.clone();
+    let switch = crate::SoundSwitch::new(0.5, 1, None);
+    let _ = song
+        .set_sound_switch(TrackIndex::new(0), MeasureIndex::new(bar), switch)
+        .unwrap();
+    song
+}
+
+/// Songs with the first track's bar 2 changed only in how it sounds.
+fn sounding_differently() -> (Song, Vec<Song>) {
+    let mut base = base_song(3);
+    let sound = crate::SoundEntry {
+        name: "Second".to_owned(),
+        path: String::new(),
+        role: None,
+        program: Some(30),
+    };
+    let _ = base.add_track_sound(TrackIndex::new(0), sound).unwrap();
+    let _ = base.insert_track(TrackIndex::new(1)).unwrap();
+    let _ = base.rename_track(TrackIndex::new(1), "Bass").unwrap();
+    for bar in 0..3 {
+        set_fret(&mut base, bar, 0, [3, 4, 5][bar]);
+    }
+    let changed = vec![with_volume(&base, 1, 0.25), with_switch(&base, 1)];
+    (base, changed)
+}
+
+#[test]
+fn a_bar_or_track_deleted_on_one_side_asks_when_the_other_changed_how_it_sounds() {
+    let (base, changed) = sounding_differently();
+    for (index, louder) in changed.iter().enumerate() {
+        let mut without_bar = base.clone();
+        let _ = without_bar.delete_measure(MeasureIndex::new(1)).unwrap();
+        let mut without_track = base.clone();
+        let _ = without_track.delete_track(TrackIndex::new(0)).unwrap();
+        for (kind, without) in [
+            (ConflictKind::BarStructure, &without_bar),
+            (ConflictKind::TrackStructure, &without_track),
+        ] {
+            for (mine, theirs) in [(louder, without), (without, louder)] {
+                let merged = merge(&base, mine, theirs, &[]);
+                let kinds: Vec<_> = merged.conflicts.iter().map(|c| c.kind).collect();
+                assert_eq!(kinds, [kind], "change {index}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_new_rhythm_and_a_change_of_volume_or_sound_in_one_bar_merge() {
+    let (base, changed) = sounding_differently();
+    let mut rhythm = base.clone();
+    let _ = rhythm
+        .insert_beat(at(1, 0), NoteValue::new(4, 0, None).unwrap())
+        .unwrap();
+    let (track, bar) = (TrackIndex::new(0), MeasureIndex::new(1));
+    for (index, louder) in changed.iter().enumerate() {
+        for (mine, theirs) in [(louder, &rhythm), (&rhythm, louder)] {
+            let merged = merge(&base, mine, theirs, &[]);
+            let song = &merged.song;
+            assert!(
+                merged.conflicts.is_empty(),
+                "change {index}: {:?}",
+                merged.conflicts
+            );
+            assert_eq!(fret_at(song, 1, 1), Some(4), "change {index}: the rhythm");
+            assert_eq!(song.mix_points(track, bar), louder.mix_points(track, bar));
+            assert_eq!(
+                song.sound_switches(track, bar),
+                louder.sound_switches(track, bar)
+            );
+        }
+    }
+}
+
+#[test]
+fn two_new_tracks_with_one_name_and_other_notes_are_a_question() {
+    let base = base_song(2);
+    let added = |fret: Option<u8>| {
+        let mut song = base.clone();
+        let _ = song.insert_track(TrackIndex::new(1)).unwrap();
+        let _ = song.rename_track(TrackIndex::new(1), "Bass").unwrap();
+        if let Some(fret) = fret {
+            let mut first = at(0, 0);
+            first.track = TrackIndex::new(1);
+            let string = StringNumber::new(1).unwrap();
+            let _ = song
+                .set_note(first, string, Fret::new(fret).unwrap())
+                .unwrap();
+        }
+        song
+    };
+    // The same track on both sides is one track.
+    let merged = merge(&base, &added(Some(3)), &added(Some(3)), &[]);
+    assert!(merged.conflicts.is_empty(), "{:?}", merged.conflicts);
+    assert_eq!(merged.song.track_count(), 2);
+    for mine in [Some(5), None] {
+        let merged = merge(&base, &added(mine), &added(Some(3)), &[]);
+        assert_eq!(merged.conflicts.len(), 1, "{mine:?}: the notes got lost");
+        assert_eq!(merged.conflicts[0].kind, ConflictKind::TrackStructure);
+    }
 }

@@ -1,6 +1,7 @@
-# M30: Sound automation (several sounds per track, switched in the song)
+# M30: Automation (a track's sounds, volume, pan and the tempo changing in the song)
 
-**Status:** about 90 % (2026-12-16, the maintainer's answers). Built and merged into `main` on 2026-12-13 (`2cce75cd`), before it
+**Status:** the sounds about 90 % (2026-12-16, the maintainer's answers); volume, pan and
+tempo came in on 2026-12-25 and are not started ("Volume, pan and tempo" below). The sounds were built and merged into `main` on 2026-12-13 (`2cce75cd`), before they
 had a milestone number; numbered M30 on 2026-12-15. What was built:
 `docs/devlog.md`, "2026-12-13 — Sound automation (several sounds per track)".
 
@@ -11,6 +12,31 @@ had a milestone number; numbered M30 on 2026-12-15. What was built:
       2026-12-16).
 - [ ] The maintainer's check in Guitar Pro 7 that a saved song shows its sounds and switches
       (step 2; one file per fresh Guitar Pro start).
+- [ ] Volume, pan and tempo changes: editing them, and what they do after a repeat (next
+      section).
+
+## Volume, pan and tempo (added 2026-12-25, maintainer)
+
+**Today:** a track's and the master's volume and pan changes and the tempo changes, sudden
+or gradual, are read from every format, played, exported, compared, merged, shared and
+saved. Of these only a tempo at the start of a bar can be set (`set_measure_tempo`, the
+Tempo dialog).
+
+- [ ] Add, change and remove volume and pan changes of a track and of the master, at a place
+      in a bar, sudden or gradual, each one undo step, with a `gscore-cli edit` command.
+- [ ] The same for tempo changes inside a bar and for gradual ones.
+- [ ] Volume and pan changes in the score: not drawn today; whether and how, to be decided.
+- [ ] Where they are edited: to be decided with the maintainer before building (the Sound
+      automation window lists a track's sound changes today).
+- [ ] After a repeat or a jump. A track's **sound** follows this rule since 2026-12-25
+      (`track_sound_plan` in `gscore-play/src/build.rs`): a bar that is jumped back to begins
+      with the sound it had the first time, and a jump forward goes on in the one playing.
+  - Volume and pan (`gscore-play/src/mix.rs`) have the values written at the bar, so a
+    second ending takes those of a solo in the first ending. Proposed: the sound's rule.
+  - The tempo (`gscore-play/src/tempo.rs`) goes on after a jump back, except in the song's
+    first bar: after a faster first ending the riff stays faster unless its bar has a tempo
+    of its own. Proposed: the sound's rule too; not decided.
+  - What Guitar Pro 7 does in these cases, for the sound too, is not checked yet.
 
 ## Settled 2026-12-16 (maintainer)
 
