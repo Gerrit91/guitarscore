@@ -1732,11 +1732,15 @@ fn export_midi(song: &Song, path: &std::path::Path) -> Result<String, String> {
             .map_err(|e| e.to_string())?;
     }
     let sequence = Sequence::new(&song, None).map_err(|e| e.to_string())?;
-    let bytes = to_smf(&sequence, &song).map_err(|e| e.to_string())?;
+    let file = to_smf(&sequence, &song).map_err(|e| e.to_string())?;
     let name = file_name(path, "export.mid");
-    write_export(path, &bytes)?;
+    write_export(path, &file.bytes)?;
+    let lost = match file.lost_bends {
+        0 => String::new(),
+        bends => format!("; bends or slides left out: {bends}, no MIDI channel was free"),
+    };
     Ok(format!(
-        "Exported {name} ({} track{}, {} measure{})",
+        "Exported {name} ({} track{}, {} measure{}){lost}",
         sequence.tracks.len(),
         if sequence.tracks.len() == 1 { "" } else { "s" },
         sequence.measures.len(),

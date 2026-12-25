@@ -9,15 +9,16 @@ use gscore_model::TrackIndex;
 
 use crate::channels::ChannelAllocator;
 use crate::event::{Channel, MidiEvent, controller};
+use crate::file_channels;
 use crate::performance::{Performance, PerformanceMixChange, PlayedNote, TrackEngine};
 use crate::pitch;
-use crate::sequence::{SequenceTrack, TimedEvent, sound_events};
+use crate::sequence::{SequenceTrack, TimedEvent, rank, sound_events};
 use crate::strokes;
 use crate::tempo::PPQ;
 
 /// How long a borrowed channel stays reserved after its note ends, for the release that
 /// still sounds (and would follow the next note's bend): a quarter note.
-const RELEASE_TICKS: u64 = PPQ as u64;
+pub(crate) const RELEASE_TICKS: u64 = PPQ as u64;
 /// A General MIDI guitar has no palm-muted samples: a palm-muted note stands in as a
 /// softer note (this share of its velocity, percent) cut dead after an eighth note at most.
 const PALM_MUTE_PERCENT: u32 = 85;
@@ -35,12 +36,57 @@ pub(crate) struct Midi {
     pub(crate) degraded_pitch_bends: usize,
 }
 
-/// The MIDI messages of `performance`: the tracks' channels and sounds, then the notes.
+/// Which channel everything plays on.
+pub(crate) struct Assigned {
+    /// Each track's.
+    pub(crate) own: Vec<Channel>,
+    /// Each note's.
+    pub(crate) notes: Vec<Channel>,
+    /// Whether the channel is set up for that note: it is borrowed, or bends.
+    pub(crate) set_up: Vec<bool>,
+    /// Notes that go without their pitch movement.
+    pub(crate) lost: usize,
+}
+
+/// The MIDI messages of `performance` for playing: the tracks' channels and sounds, then the
+/// notes.
 pub(crate) fn derive(performance: &Performance) -> Midi {
-    let (own_channels, free_channels) = track_channels(performance);
+    let (own, free) = track_channels(performance);
+    let notes = midi_notes(performance);
+    let base = notes.iter().map(|note| own.get(note.track).copied());
+    let base: Vec<Channel> = base.map(|own| own.unwrap_or(Channel::PERCUSSION)).collect();
+    let mut channels = base.clone();
+    let lost = assign_pitch_channels(&notes, &mut channels, free);
+    let set_up = channels
+        .iter()
+        .zip(&base)
+        .map(|(channel, own)| channel != own);
+    let assigned = Assigned {
+        own,
+        set_up: set_up.collect(),
+        notes: channels,
+        lost,
+    };
+    messages(performance, &notes, assigned)
+}
+
+/// The MIDI messages of `performance` for a MIDI file: all drums on channel 10, and bends on
+/// any channel that is quiet ([`file_channels`]).
+pub(crate) fn derive_for_file(performance: &Performance) -> Midi {
+    let notes = midi_notes(performance);
+    let assigned = file_channels::assign(performance, &notes);
+    let given_back = file_channels::given_back(performance, &notes, &assigned);
+    let mut midi = messages(performance, &notes, assigned);
+    midi.events.extend(given_back);
+    midi.events.sort_by_key(|e| (e.tick, rank(&e.event)));
+    midi
+}
+
+/// The messages of the tracks and `notes` on their channels.
+fn messages(performance: &Performance, notes: &[PlayedNote], assigned: Assigned) -> Midi {
     let mut tracks = Vec::with_capacity(performance.tracks.len());
     let mut events = Vec::new();
-    for (number, (track, channel)) in performance.tracks.iter().zip(own_channels).enumerate() {
+    for (number, (track, &channel)) in performance.tracks.iter().zip(&assigned.own).enumerate() {
         for event in sound_events(channel, track.sound) {
             events.push(TimedEvent {
                 tick: 0,
@@ -79,43 +125,47 @@ pub(crate) fn derive(performance: &Performance) -> Midi {
                 .all(|lane| lane.engine != TrackEngine::SoundFont),
         });
     }
-    let drums: Vec<bool> = performance
-        .tracks
-        .iter()
-        .map(|track| track.sound.percussion)
-        .collect();
-    // The notes the SoundFont plays: every note. The notes of a modelled or plugin lane are
-    // played by that engine too; the synthesizer drops them from its own SoundFont by the
-    // lane keys in [`SyncEngine`](crate) (MIDI output and export keep them).
-    let notes: Vec<PlayedNote> = performance
-        .notes
-        .iter()
-        .map(|note| {
-            let note = soundfont_note(note);
-            if drums.get(note.track).copied().unwrap_or(false) {
-                drum_note(note)
-            } else {
-                note
-            }
-        })
-        .collect();
-    let base: Vec<Channel> = notes
-        .iter()
-        .map(|note| {
-            tracks
-                .get(note.track)
-                .map_or(Channel::PERCUSSION, |track| track.channel)
-        })
-        .collect();
-    let mut channels = base.clone();
-    let degraded_pitch_bends = assign_pitch_channels(&notes, &mut channels, free_channels);
-    emit(&notes, &base, &channels, performance, &mut events);
+    emit(notes, &assigned, performance, &mut events);
     Midi {
         tracks,
         events,
-        channels,
-        degraded_pitch_bends,
+        channels: assigned.notes,
+        degraded_pitch_bends: assigned.lost,
     }
+}
+
+/// The notes as the SoundFont plays them: every note. Those of a modelled or plugin lane are
+/// played by that engine too; the synthesizer drops them from its own SoundFont by the lane
+/// keys in [`SyncEngine`](crate) (MIDI output and export keep them).
+fn midi_notes(performance: &Performance) -> Vec<PlayedNote> {
+    let notes = performance.notes.iter().map(|note| {
+        let note = soundfont_note(note);
+        let track = performance.tracks.get(note.track);
+        if track.is_some_and(|track| track.sound.percussion) {
+            drum_note(note)
+        } else {
+            note
+        }
+    });
+    notes.collect()
+}
+
+/// Whether two notes of a track move, stop and fade as one, so that they can share a channel:
+/// the notes of a chord that slides.
+pub(crate) fn moves_alike(one: &PlayedNote, other: &PlayedNote) -> bool {
+    let movement = |note: &PlayedNote| {
+        let PlayedNote {
+            track,
+            start,
+            end,
+            pitch,
+            damped,
+            fade,
+            ..
+        } = *note;
+        (track, start, end, pitch, damped, fade)
+    };
+    movement(one) == movement(other)
 }
 
 /// The channel of each track of `performance`, and those its bent notes may borrow. A silent
@@ -213,10 +263,20 @@ fn assign_pitch_channels(
     });
 
     let mut degraded = 0_usize;
+    let mut last: Option<(PlayedNote, Channel)> = None;
     for index in order {
         let Some(note) = notes.get(index) else {
             continue;
         };
+        if let Some((before, channel)) = last
+            && note.pitch.is_some()
+            && moves_alike(&before, note)
+        {
+            if let Some(slot) = channels.get_mut(index) {
+                *slot = channel;
+            }
+            continue;
+        }
         let start = note.start;
         while let Some(&Reverse((end, channel))) = in_use.peek() {
             if end <= start {
@@ -238,6 +298,7 @@ fn assign_pitch_channels(
         };
         if let Some(slot) = channels.get_mut(index) {
             *slot = channel;
+            last = Some((*note, channel));
             // A bent note's release rings on after its end: the channel stays its own
             // until that has faded (a damped note is cut at once).
             let release = if note.damped { 0 } else { RELEASE_TICKS };
@@ -252,18 +313,19 @@ fn assign_pitch_channels(
     degraded
 }
 
-/// The MIDI events of `notes`, each on its channel in `channels` (`base` being its track's
-/// own): a borrowed channel's setup and pitch movement, the note-on and note-off (and the
+/// The MIDI events of `notes`, each on its channel: a borrowed channel's setup and pitch movement, the note-on and note-off (and the
 /// cut of a damped note).
 fn emit(
     notes: &[PlayedNote],
-    base: &[Channel],
-    channels: &[Channel],
+    assigned: &Assigned,
     performance: &Performance,
     events: &mut Vec<TimedEvent>,
 ) {
-    for ((note, &own), &channel) in notes.iter().zip(base).zip(channels) {
-        let borrowed = channel != own;
+    // Notes that move alike share a channel: it is set up and moved once.
+    let mut done = std::collections::BTreeSet::new();
+    let channels = assigned.notes.iter().zip(&assigned.set_up);
+    for (note, (&channel, &borrowed)) in notes.iter().zip(channels) {
+        let borrowed = borrowed && done.insert((channel, note.start));
         let mut push = |tick: u64, event: MidiEvent| {
             events.push(TimedEvent {
                 tick,

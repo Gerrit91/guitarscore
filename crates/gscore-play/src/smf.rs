@@ -26,12 +26,18 @@ impl std::fmt::Display for SmfError {
 
 impl std::error::Error for SmfError {}
 
-/// `sequence`, made from `song`, as the bytes of a `.mid` file.
-pub fn to_smf(sequence: &Sequence, song: &Song) -> Result<Vec<u8>, SmfError> {
-    // Every drum track on channel 10, as General MIDI players expect (the built-in
-    // synthesizer gives each its own channel).
-    let general = sequence.general_midi();
-    let sequence = general.as_ref().unwrap_or(sequence);
+/// A `.mid` file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MidiFile {
+    /// What to write.
+    pub bytes: Vec<u8>,
+    /// Notes whose bend or slide is left out: every channel was in use.
+    pub lost_bends: usize,
+}
+
+/// `sequence`, made from `song`, as a `.mid` file.
+pub fn to_smf(sequence: &Sequence, song: &Song) -> Result<MidiFile, SmfError> {
+    let midi = crate::midi::derive_for_file(&sequence.performance);
     let track_count = u16::try_from(sequence.tracks.len().saturating_add(1))
         .map_err(|_| SmfError("too many tracks".to_owned()))?;
     let ppq = u16::try_from(PPQ).map_err(|_| SmfError("tick resolution".to_owned()))?;
@@ -72,15 +78,17 @@ pub fn to_smf(sequence: &Sequence, song: &Song) -> Result<Vec<u8>, SmfError> {
     for (number, track) in sequence.tracks.iter().enumerate() {
         let mut events: Vec<(u64, Vec<u8>)> = vec![(0, text_meta(0x03, &track.name))];
         events.extend(
-            sequence
-                .events
+            midi.events
                 .iter()
                 .filter(|e| e.track == number)
                 .map(|e| (e.tick, MidiEvent::bytes(&e.event))),
         );
         write_track(&mut out, &events, sequence.end)?;
     }
-    Ok(out)
+    Ok(MidiFile {
+        bytes: out,
+        lost_bends: midi.degraded_pitch_bends,
+    })
 }
 
 /// Slowest tempo the format can hold, in microseconds per quarter note.

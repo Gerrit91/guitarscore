@@ -679,7 +679,7 @@ fn tracks_get_their_own_channels_and_drums_channel_ten() {
 fn the_midi_file_reads_back_with_the_same_notes() {
     let song = open("basic/note_lengths.gp");
     let sequence = Sequence::new(&song, None).unwrap();
-    let bytes = to_smf(&sequence, &song).unwrap();
+    let bytes = to_smf(&sequence, &song).unwrap().bytes;
     let smf = parse_smf(&bytes);
     assert_eq!(u32::from(smf.ppq), PPQ);
     assert_eq!(smf.tracks.len(), 2, "conductor plus one track");
@@ -856,24 +856,31 @@ fn a_release_bend_starts_bent_and_returns_to_center() {
 }
 
 #[test]
-fn a_chord_bends_each_note_on_its_own_channel() {
-    let song = testing::song_with_notes(&[(
-        1,
-        &[
-            TestNote::new(6, 3).with_bend(4),
-            TestNote::new(5, 3).with_bend(4),
-        ],
-    )])
-    .unwrap();
-    let sequence = Sequence::new(&song, None).unwrap();
-    assert_eq!(sequence.degraded_pitch_bends, 0);
-    let base = sequence.tracks[0].channel;
-    let channels: Vec<Channel> = note_ons(&sequence).iter().map(|&(_, c, _)| c).collect();
-    assert_eq!(channels.len(), 2);
-    assert_ne!(channels[0], channels[1]);
-    assert!(channels.iter().all(|&channel| channel != base));
-    assert!(sequence.channels().contains(&channels[0]));
-    assert!(sequence.channels().contains(&channels[1]));
+fn a_chord_bends_on_a_channel_for_each_bend() {
+    for (second, wanted) in [(2, 2), (4, 1)] {
+        let song = testing::song_with_notes(&[(
+            1,
+            &[
+                TestNote::new(6, 3).with_bend(4),
+                TestNote::new(5, 3).with_bend(second),
+            ],
+        )])
+        .unwrap();
+        let sequence = Sequence::new(&song, None).unwrap();
+        assert_eq!(sequence.degraded_pitch_bends, 0);
+        let base = sequence.tracks[0].channel;
+        let mut channels: Vec<Channel> = note_ons(&sequence).iter().map(|&(_, c, _)| c).collect();
+        assert_eq!(channels.len(), 2);
+        channels.dedup();
+        // Notes that bend alike share one.
+        assert_eq!(channels.len(), wanted, "bent by 4 and {second}");
+        assert!(channels.iter().all(|&channel| channel != base));
+        assert!(
+            channels
+                .iter()
+                .all(|channel| sequence.channels().contains(channel))
+        );
+    }
 }
 
 #[test]
@@ -988,13 +995,25 @@ fn bends_degrade_when_every_channel_is_in_use() {
         );
     }
     assert!(pitch_bends(&sequence).is_empty());
+    // In a file each may bend on its track's own channel, where nothing else plays.
+    let file = to_smf(&sequence, &song).unwrap();
+    assert_eq!(file.lost_bends, 0);
+    let bends = |track: &Vec<(u64, u8, Vec<u8>)>| track.iter().any(|e| e.1 & 0xF0 == 0xE0);
+    assert_eq!(
+        parse_smf(&file.bytes)
+            .tracks
+            .iter()
+            .filter(|t| bends(t))
+            .count(),
+        15
+    );
 }
 
 #[test]
 fn the_midi_file_contains_pitch_bends_and_the_range_setup() {
     let song = testing::song_with_notes(&[(1, &[TestNote::new(6, 3).with_bend(4)])]).unwrap();
     let sequence = Sequence::new(&song, None).unwrap();
-    let bytes = to_smf(&sequence, &song).unwrap();
+    let bytes = to_smf(&sequence, &song).unwrap().bytes;
     let smf = parse_smf(&bytes);
     let mut bends = 0;
     let mut range_setup = 0;
@@ -1274,7 +1293,7 @@ fn the_exported_midi_file_matches_guitar_pros_for_every_reference() {
             let song = open(&format!("basic/{name}.{extension}"));
             let name = format!("{name}.{extension}");
             let sequence = Sequence::new(&song, None).unwrap();
-            let ours = parse_smf(&to_smf(&sequence, &song).unwrap());
+            let ours = parse_smf(&to_smf(&sequence, &song).unwrap().bytes);
             let theirs = parse_smf(
                 &std::fs::read(testdata(&format!(
                     "basic/{}.mid",
@@ -1353,7 +1372,7 @@ fn a_fermata_takes_its_time_in_the_midi_file() {
     let _ = song.set_measure_tempo(bar(4), 77).unwrap();
     let sequence = Sequence::new(&song, None).unwrap();
     assert_eq!(sequence.tempo.pauses().len(), 1);
-    let smf = parse_smf(&to_smf(&sequence, &song).unwrap());
+    let smf = parse_smf(&to_smf(&sequence, &song).unwrap().bytes);
     let micros = |end: u64| {
         let ends = smf
             .tempos

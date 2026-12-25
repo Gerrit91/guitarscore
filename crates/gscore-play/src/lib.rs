@@ -32,6 +32,7 @@ mod drums;
 mod effects;
 mod event;
 mod excerpt;
+mod file_channels;
 mod graces;
 mod line;
 mod midi;
@@ -72,7 +73,7 @@ pub use performance::{
 pub use pitch::PitchShape;
 pub use player::{LiveNote, PlayError, PlayState, Player, Replaced, Scheduler, TEMPO_SCALE_RANGE};
 pub use sequence::{BeatSpan, MeasureSpan, Sequence, SequenceTrack, TimedEvent, sound_events};
-pub use smf::{SmfError, to_smf};
+pub use smf::{MidiFile, SmfError, to_smf};
 pub use sync::{
     MAX_MEDIA_MICROS, MAX_SYNC_POINTS, MediaSync, SyncError, SyncPoint, TickAnchor, resolve_point,
     sync_sequence,

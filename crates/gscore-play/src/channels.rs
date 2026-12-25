@@ -29,7 +29,7 @@ pub struct ChannelAllocator {
 }
 
 /// The melodic channels in allocation order (all but the percussion channel).
-const MELODIC: [u8; 15] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15];
+pub(crate) const MELODIC: [u8; 15] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15];
 
 impl ChannelAllocator {
     /// The channel for the next track.

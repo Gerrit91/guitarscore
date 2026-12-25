@@ -263,13 +263,15 @@ pub(super) fn apply_slide_targets(notes: &mut [Sounding]) {
 }
 
 impl Sounding {
-    /// Holds the note on through a tied note that ends at `end`, bent by `piece` (the
-    /// tied note's own curve) from where its curve ended, or holding that pitch.
-    pub(super) fn hold_into(&mut self, end: u64, piece: Option<Curve>) {
+    /// Holds the note on through a tied note that ends at `end`, moved by its own `bend` and
+    /// its beat's `whammy` from where the note's curves ended, or holding that pitch.
+    pub(super) fn hold_into(&mut self, end: u64, bend: Option<Curve>, whammy: Option<Curve>) {
         let so_far = self.end.saturating_sub(self.start);
         let tied = end.saturating_sub(self.end);
-        if self.bend_curve.is_some() || piece.is_some() {
-            self.bend_curve = Curve::held(self.bend_curve, so_far, piece, tied);
+        for (curve, piece) in [(&mut self.bend_curve, bend), (&mut self.whammy, whammy)] {
+            if curve.is_some() || piece.is_some() {
+                *curve = Curve::held(*curve, so_far, piece, tied);
+            }
         }
         self.end = end;
     }

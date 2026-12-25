@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use gscore_model::{
-    BeatKind, BeatView, BendKind, Duration, Fret, ModelError, NoteKind, SlideKind, Song,
+    BeatKind, BeatView, BendKind, BendPoint, Duration, Fret, ModelError, NoteKind, SlideKind, Song,
     StringNumber, StrokeDirection, TrackIndex, TrackSound,
 };
 
@@ -372,15 +372,15 @@ pub(crate) fn collect(
                                 if let Some(previous) = tied {
                                     // The tied note's own bend goes on from where the
                                     // note's curve ended; without one it holds that pitch.
-                                    let piece = note
-                                        .bend_shape()
-                                        .filter(|_| !sound.percussion)
-                                        .and_then(|shape| {
-                                            Curve::new(
-                                                shape.points.iter().map(|p| (p.position, p.value)),
-                                            )
-                                        });
-                                    previous.hold_into(end, piece);
+                                    let bend =
+                                        note.bend_shape().and_then(|bend| drawn(&bend.points));
+                                    let whammy =
+                                        beat.whammy_shape().and_then(|bar| drawn(&bar.points));
+                                    if sound.percussion {
+                                        previous.hold_into(end, None, None);
+                                    } else {
+                                        previous.hold_into(end, bend, whammy);
+                                    }
                                     // A vibrato on the tied note shakes the held note over
                                     // that note's time (on the bent pitch a bend holds).
                                     if let Some(vibrato) = note
@@ -479,14 +479,14 @@ pub(crate) fn collect(
                             sounding.tremolo = note.tremolo_speed();
                             sounding.trill = trill.filter(|_| pitched);
                             sounding.pick_slide = pick_slide.filter(|_| pitched);
-                            sounding.bend_curve =
-                                note.bend_shape().filter(|_| pitched).and_then(|shape| {
-                                    Curve::new(shape.points.iter().map(|p| (p.position, p.value)))
-                                });
-                            sounding.whammy =
-                                beat.whammy_shape().filter(|_| pitched).and_then(|shape| {
-                                    Curve::new(shape.points.iter().map(|p| (p.position, p.value)))
-                                });
+                            sounding.bend_curve = note
+                                .bend_shape()
+                                .filter(|_| pitched)
+                                .and_then(|bend| drawn(&bend.points));
+                            sounding.whammy = beat
+                                .whammy_shape()
+                                .filter(|_| pitched)
+                                .and_then(|bar| drawn(&bar.points));
                             sounding.dead = kind == NoteKind::Dead;
                             sounding.palm_mute = note.is_palm_muted();
                             sounding.harmonic = note
@@ -596,4 +596,9 @@ pub(crate) fn collect(
         notes: played,
         skipped_notes,
     })
+}
+
+/// The curve through the points drawn for a bend or the whammy bar.
+fn drawn(points: &[BendPoint]) -> Option<Curve> {
+    Curve::new(points.iter().map(|point| (point.position, point.value)))
 }
