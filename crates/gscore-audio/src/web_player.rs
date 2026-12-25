@@ -548,30 +548,10 @@ impl Player for WebPlayer {
     }
 
     fn send_event(&mut self, event: MidiEvent) -> Result<(), PlayError> {
-        let (status, data1, data2) = match event {
-            MidiEvent::NoteOn {
-                channel,
-                key,
-                velocity,
-            } => (0x90 | channel.get(), key, velocity),
-            MidiEvent::NoteOff { channel, key } => (0x80 | channel.get(), key, 0),
-            MidiEvent::ProgramChange { channel, program } => (0xC0 | channel.get(), program, 0),
-            MidiEvent::Control {
-                channel,
-                controller,
-                value,
-            } => (0xB0 | channel.get(), controller, value),
-            MidiEvent::PitchBend { channel, value } => {
-                let value = value.min(0x3FFF);
-                let lsb = u8::try_from(value & 0x7F).unwrap_or(0);
-                let msb = u8::try_from(value >> 7).unwrap_or(0x40);
-                (0xE0 | channel.get(), lsb, msb)
-            }
-        };
         let message = object("midi");
-        set(&message, "status", &JsValue::from_f64(f64::from(status)));
-        set(&message, "data1", &JsValue::from_f64(f64::from(data1)));
-        set(&message, "data2", &JsValue::from_f64(f64::from(data2)));
+        for (name, byte) in ["status", "data1", "data2"].into_iter().zip(event.bytes()) {
+            set(&message, name, &JsValue::from_f64(f64::from(byte)));
+        }
         self.send(message.into());
         Ok(())
     }
