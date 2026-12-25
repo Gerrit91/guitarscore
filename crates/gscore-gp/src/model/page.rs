@@ -84,6 +84,63 @@ impl Stylesheet {
     }
 }
 
+/// GuitarScore addition: a line around the music on a page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PageLineKind {
+    Title,
+    Subtitle,
+    Artist,
+    Album,
+    Words,
+    Music,
+    /// In place of the two before, when one person wrote both.
+    WordsAndMusic,
+    TabAuthor,
+    /// Two lines at the bottom of the first page.
+    Copyright,
+    /// The first page's number.
+    PageNumber,
+    /// The number of the pages after the first.
+    LaterPageNumber,
+    /// At the top of the pages after the first.
+    RunningHeader,
+}
+
+impl PageLineKind {
+    pub const ALL: [PageLineKind; 12] = [
+        PageLineKind::Title,
+        PageLineKind::Subtitle,
+        PageLineKind::Artist,
+        PageLineKind::Album,
+        PageLineKind::Words,
+        PageLineKind::Music,
+        PageLineKind::WordsAndMusic,
+        PageLineKind::TabAuthor,
+        PageLineKind::Copyright,
+        PageLineKind::PageNumber,
+        PageLineKind::LaterPageNumber,
+        PageLineKind::RunningHeader,
+    ];
+}
+
+/// GuitarScore addition: where a line of the page is written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PageAlign {
+    Left,
+    Center,
+    Right,
+}
+
+/// GuitarScore addition: how a line of the page is written.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PageLine {
+    /// Its text with names to fill in (`Song::fill_page_text`); `None` for Guitar Pro's own.
+    pub text: Option<String>,
+    /// `None` where Guitar Pro has it.
+    pub align: Option<PageAlign>,
+    pub shown: bool,
+}
+
 /// The page setup describes how the document is rendered.
 ///
 /// Page setup contains page size, margins, paddings, and how the title elements are rendered.

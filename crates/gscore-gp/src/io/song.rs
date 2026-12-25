@@ -148,7 +148,6 @@ impl Song {
         self.import_mix_points();
         self.import_tempo_points();
         self.import_beams();
-        self.import_page_texts();
         Ok(())
     }
     /// Read Guitar Pro 7+ file (.gp)
@@ -194,10 +193,16 @@ impl Song {
         // GuitarScore addition: the page setup from the style sheet, which is kept for
         // saving.
         if let Some(sheet) = gpx::read_gp_stylesheet(data) {
-            gpx::stylesheet::apply_page_setup(&sheet, &mut self.page_setup);
             self.stylesheet = Some(sheet);
+            self.load_page_setup();
         }
         Ok(())
+    }
+    /// GuitarScore addition: takes the page setup from the song's style sheet, if it has one.
+    pub fn load_page_setup(&mut self) {
+        if let Some(sheet) = &self.stylesheet {
+            gpx::stylesheet::apply_page_setup(sheet, &mut self.page_setup);
+        }
     }
     /// Read Guitar Pro 6 file (.gpx)
     pub fn read_gpx(&mut self, data: &[u8]) -> GpResult<()> {

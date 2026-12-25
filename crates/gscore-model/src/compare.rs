@@ -569,6 +569,12 @@ pub fn settings_differences(before: &Song, after: &Song) -> Vec<Difference> {
     );
     diff.check(
         "song",
+        "header and footer texts",
+        before.page_texts(),
+        after.page_texts(),
+    );
+    diff.check(
+        "song",
         "line breaks of the multitrack view",
         before.score_line_breaks(),
         after.score_line_breaks(),

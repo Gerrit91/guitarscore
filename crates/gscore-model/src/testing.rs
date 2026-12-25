@@ -749,6 +749,23 @@ pub fn with_beams(song: &Song, set: &[(usize, usize, bool, bool, Option<bool>)])
     song
 }
 
+/// `song` with values set in Guitar Pro 7's style sheet (`Header/Title`, ...).
+pub fn with_style(song: &Song, texts: &[(&str, &str)], switches: &[(&str, bool)]) -> Song {
+    use gscore_gp::page::StyleValue;
+    let mut gp = song.inner().clone();
+    let sheet = gp.stylesheet.get_or_insert_default();
+    for (name, text) in texts {
+        sheet.set(name, StyleValue::Text((*text).to_owned()));
+    }
+    for (name, on) in switches {
+        sheet.set(name, StyleValue::Bool(*on));
+    }
+    gp.load_page_setup();
+    let mut song = song.clone();
+    *song.inner_mut() = gp;
+    song
+}
+
 /// `song` with bar `bar` starting at a tempo that counts Guitar Pro's `unit` (3: a dotted
 /// quarter): `count` of them a minute, `quarters` quarter notes.
 pub fn with_tempo_mark(song: &Song, bar: usize, unit: u8, count: f64, quarters: i32) -> Song {

@@ -1,6 +1,6 @@
 //! The top of the first page: title block, credits, tuning and tempo.
 
-use gscore_model::{MeasureIndex, Song, SongTextField, TrackView};
+use gscore_model::{MeasureIndex, PageAlign, PageLineKind, Song, SongTextField, TrackView};
 
 use crate::Context;
 use crate::draw::{ColorToken, DrawOp, Point, Rect, TextAnchor, TextFont};
@@ -106,6 +106,52 @@ impl Lines<'_> {
             },
         });
     }
+
+    /// A line of the title block as the song's page has it, if it is shown and says something.
+    fn push_line(
+        &mut self,
+        song: &Song,
+        field: SongTextField,
+        kind: PageLineKind,
+        style: &Style,
+        ctx: &Context<'_>,
+    ) {
+        let line = song.page_line(kind);
+        let text = line.text.as_deref().unwrap_or_else(|| own_text(kind));
+        let Some(text) = song.fill_page_text(text).filter(|_| line.shown) else {
+            return;
+        };
+        let style = &Style {
+            anchor: line.align.map_or(style.anchor, anchor),
+            ..*style
+        };
+        let left = ctx.options.margin_left;
+        let right = ctx.options.page_width - ctx.options.margin_right;
+        let x = line_x(style.anchor, left, right);
+        let width = ctx.fonts.text.width(&text, style.size);
+        self.push_field(field, &text, width, x, style);
+        if kind == PageLineKind::Title {
+            self.y += TITLE_GAP;
+        }
+    }
+}
+
+/// How a line written at `align` is anchored.
+pub(crate) fn anchor(align: PageAlign) -> TextAnchor {
+    match align {
+        PageAlign::Left => TextAnchor::Start,
+        PageAlign::Center => TextAnchor::Middle,
+        PageAlign::Right => TextAnchor::End,
+    }
+}
+
+/// Where a line anchored so stands between the margins.
+pub(crate) fn line_x(anchor: TextAnchor, left: f32, right: f32) -> f32 {
+    match anchor {
+        TextAnchor::Start => left,
+        TextAnchor::Middle => (left + right) / 2.0,
+        TextAnchor::End => right,
+    }
 }
 
 /// Gap between two tracks' blocks of name and tuning.
@@ -123,7 +169,6 @@ pub(crate) fn draw(
     let options = ctx.options;
     let left = options.margin_left;
     let right = options.page_width - options.margin_right;
-    let center = (left + right) / 2.0;
     let mut texts = Vec::new();
     let mut marks = Vec::new();
     let mut lines = Lines {
@@ -133,24 +178,16 @@ pub(crate) fn draw(
         marks: &mut marks,
     };
 
-    if !song.title().is_empty() {
-        let width = ctx.fonts.text.width(song.title(), TITLE.size);
-        lines.push_field(SongTextField::Title, song.title(), width, center, &TITLE);
-        lines.y += TITLE_GAP;
-    }
-    for (field, text, style) in [
-        (SongTextField::Subtitle, song.subtitle(), &SUBTITLE),
-        (SongTextField::Artist, song.artist(), &ARTIST),
-        (SongTextField::Album, song.album(), &SUBTITLE),
+    for (field, kind, style) in [
+        (SongTextField::Title, PageLineKind::Title, &TITLE),
+        (SongTextField::Subtitle, PageLineKind::Subtitle, &SUBTITLE),
+        (SongTextField::Artist, PageLineKind::Artist, &ARTIST),
+        (SongTextField::Album, PageLineKind::Album, &SUBTITLE),
     ] {
-        if !text.is_empty() {
-            let width = ctx.fonts.text.width(text, style.size);
-            lines.push_field(field, text, width, center, style);
-        }
+        lines.push_line(song, field, kind, style, ctx);
     }
-    for (field, credit) in credits(song.lyricist(), song.composer()) {
-        let width = ctx.fonts.text.width(&credit, CREDIT.size);
-        lines.push_field(field, &credit, width, right, &CREDIT);
+    for (field, kind) in credits(song) {
+        lines.push_line(song, field, kind, &CREDIT, ctx);
     }
     lines.y += INFO.size;
     match tracks {
@@ -282,25 +319,40 @@ fn block_tuning(track: TrackView<'_>) -> Result<Option<String>, LayoutError> {
     }))
 }
 
-/// "Words & Music by X" when one person wrote both, otherwise one line per role; with the
-/// song field each line shows (the combined line shows the composer's name).
-fn credits(lyricist: &str, composer: &str) -> Vec<(SongTextField, String)> {
-    match (lyricist.is_empty(), composer.is_empty()) {
-        (false, false) if lyricist == composer => vec![(
-            SongTextField::Composer,
-            format!("Words & Music by {composer}"),
-        )],
-        (lyrics_missing, music_missing) => {
-            let mut lines = Vec::new();
-            if !lyrics_missing {
-                lines.push((SongTextField::Lyricist, format!("Words by {lyricist}")));
-            }
-            if !music_missing {
-                lines.push((SongTextField::Composer, format!("Music by {composer}")));
-            }
-            lines
-        }
+/// Guitar Pro's own text of a line of the title block.
+fn own_text(kind: PageLineKind) -> &'static str {
+    match kind {
+        PageLineKind::Title => "%TITLE%",
+        PageLineKind::Subtitle => "%SUBTITLE%",
+        PageLineKind::Artist => "%ARTIST%",
+        PageLineKind::Album => "%ALBUM%",
+        PageLineKind::Words => "Words by %WORDS%",
+        PageLineKind::Music => "Music by %MUSIC%",
+        PageLineKind::WordsAndMusic => "Words & Music by %MUSIC%",
+        PageLineKind::TabAuthor => "Tabbed by %TABBER%",
+        PageLineKind::Copyright
+        | PageLineKind::PageNumber
+        | PageLineKind::LaterPageNumber
+        | PageLineKind::RunningHeader => "",
     }
+}
+
+/// The lines naming the authors, with the song field each shows: one for words and music
+/// together when one person wrote both (it shows the composer's name), else one each.
+fn credits(song: &Song) -> Vec<(SongTextField, PageLineKind)> {
+    let one = !song.composer().is_empty()
+        && song.lyricist() == song.composer()
+        && song.page_line(PageLineKind::WordsAndMusic).shown;
+    let mut lines = if one {
+        vec![(SongTextField::Composer, PageLineKind::WordsAndMusic)]
+    } else {
+        vec![
+            (SongTextField::Lyricist, PageLineKind::Words),
+            (SongTextField::Composer, PageLineKind::Music),
+        ]
+    };
+    lines.push((SongTextField::TabAuthor, PageLineKind::TabAuthor));
+    lines
 }
 
 /// "Tuning: DADGAD (D A D G A D)", lowest string first; `None` without a tuning.
@@ -314,31 +366,4 @@ fn tuning_text(track: TrackView<'_>) -> Result<Option<String>, LayoutError> {
         Some(name) => format!("Tuning: {name} ({notes})"),
         None => format!("Tuning: {notes}"),
     }))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn credits_combine_one_author_and_list_two() {
-        let texts =
-            |lyricist, composer| credits(lyricist, composer).into_iter().collect::<Vec<_>>();
-        assert_eq!(
-            texts("A", "A"),
-            [(SongTextField::Composer, "Words & Music by A".to_owned())]
-        );
-        assert_eq!(
-            texts("A", "B"),
-            [
-                (SongTextField::Lyricist, "Words by A".to_owned()),
-                (SongTextField::Composer, "Music by B".to_owned()),
-            ]
-        );
-        assert_eq!(
-            texts("", "B"),
-            [(SongTextField::Composer, "Music by B".to_owned())]
-        );
-        assert!(credits("", "").is_empty());
-    }
 }

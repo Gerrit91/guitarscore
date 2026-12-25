@@ -1,9 +1,10 @@
 //! Pages: putting systems one below the other, onto pages when the layout has them, and
 //! what the pages carry besides the music (page numbers, copyright, running header).
 
-use gscore_model::Song;
+use gscore_model::{PageLine, PageLineKind, Song};
 
 use crate::draw::{ColorToken, DrawOp, Point, Rect, TextAnchor, TextFont};
+use crate::header::{anchor, line_x};
 use crate::{HEADER_GAP, LayoutOptions, PAGE_GAP};
 
 /// Room kept free at the bottom of a page (above the bottom margin), so the last system
@@ -149,38 +150,53 @@ impl PageRoom {
     }
 }
 
+/// A line at the top or bottom of a page; its text may name the page's number.
+struct EdgeLine {
+    text: String,
+    anchor: TextAnchor,
+}
+
 /// What the pages carry besides the music: page numbers, the copyright on the first page,
 /// and a running header on the others.
 pub(crate) struct PageDecor {
-    page_numbers: bool,
-    copyright: Vec<String>,
-    header: Option<String>,
+    /// The first page's number and the later pages'.
+    numbers: [Option<EdgeLine>; 2],
+    copyright: Vec<EdgeLine>,
+    header: Option<EdgeLine>,
 }
 
 impl PageDecor {
     pub(crate) fn new(song: &Song, options: &LayoutOptions) -> Self {
-        let copyright = if options.copyright {
-            song.copyright()
-                .lines()
-                .map(str::trim)
-                .filter(|line| !line.is_empty())
-                .map(str::to_owned)
-                .collect()
-        } else {
-            Vec::new()
-        };
-        let header = options
-            .running_header
-            .then(|| match (song.title().trim(), song.artist().trim()) {
-                ("", _) => None,
-                (title, "") => Some(title.to_owned()),
-                (title, artist) => Some(format!("{title} by {artist}")),
+        let edge = |kind: PageLineKind, own: Option<String>, own_anchor: TextAnchor| {
+            let line = song.page_line(kind);
+            let text = match &line.text {
+                Some(text) => song.fill_page_text(text),
+                None => own,
+            };
+            Some(EdgeLine {
+                text: text.filter(|_| line.shown)?,
+                anchor: line.align.map_or(own_anchor, anchor),
             })
-            .flatten();
+        };
+        let numbers = [PageLineKind::PageNumber, PageLineKind::LaterPageNumber].map(|kind| {
+            let own = Some("Page %PAGE%/%PAGES%".to_owned());
+            edge(kind, own, TextAnchor::End).filter(|_| options.page_numbers)
+        });
         PageDecor {
-            page_numbers: options.page_numbers,
-            copyright,
-            header,
+            numbers,
+            copyright: if options.copyright {
+                copyright(song)
+            } else {
+                Vec::new()
+            },
+            header: options
+                .running_header
+                .then(|| match (song.title().trim(), song.artist().trim()) {
+                    ("", _) => None,
+                    (title, "") => Some(title.to_owned()),
+                    (title, artist) => Some(format!("{title} by {artist}")),
+                })
+                .and_then(|own| edge(PageLineKind::RunningHeader, own, TextAnchor::Middle)),
         }
     }
 
@@ -203,48 +219,65 @@ impl PageDecor {
         }
     }
 
-    /// Page numbers at the bottom right ("Page 2/5", as Guitar Pro), the copyright at the
-    /// bottom of the first page, the running header atop the others.
+    /// Page numbers at the bottom ("Page 2/5"), the copyright at the bottom of the first
+    /// page, the running header atop the others.
     pub(crate) fn draw(&self, pages: &[Rect], options: &LayoutOptions, ops: &mut Vec<DrawOp>) {
         let count = pages.len();
-        let text = |text: String, at: Point, anchor: TextAnchor| DrawOp::Text {
-            text,
-            at,
-            size: options.measure_number_size,
-            font: TextFont::Regular,
-            anchor,
-            color: ColorToken::Annotation,
+        let right = options.page_width - options.margin_right;
+        let mut write = |line: &EdgeLine, index: usize, y: f32| {
+            let number = index.saturating_add(1);
+            ops.push(DrawOp::Text {
+                text: PageLine::fill_page_number(&line.text, number, count),
+                at: Point::new(line_x(line.anchor, options.margin_left, right), y),
+                size: options.measure_number_size,
+                font: TextFont::Regular,
+                anchor: line.anchor,
+                color: ColorToken::Annotation,
+            });
         };
-        let center = (options.margin_left + options.page_width - options.margin_right) / 2.0;
+        let [first, later] = &self.numbers;
         for (index, page) in pages.iter().enumerate() {
             let bottom = page.origin.y + page.height;
-            if self.page_numbers {
-                ops.push(text(
-                    format!("Page {}/{count}", index.saturating_add(1)),
-                    Point::new(
-                        page.origin.x + page.width - options.margin_right,
-                        bottom - options.margin_bottom / 2.0,
-                    ),
-                    TextAnchor::End,
-                ));
+            let number = if index == 0 { first } else { later };
+            if let Some(number) = number {
+                write(number, index, bottom - options.margin_bottom / 2.0);
             }
             if index == 0 {
                 let lines = self.copyright.len();
                 for (line, copyright) in self.copyright.iter().enumerate() {
                     let up = lines.saturating_sub(line).saturating_sub(1) as f32;
-                    ops.push(text(
-                        copyright.clone(),
-                        Point::new(center, bottom - options.margin_bottom - up * FOOTER_LINE),
-                        TextAnchor::Middle,
-                    ));
+                    let y = bottom - options.margin_bottom - up * FOOTER_LINE;
+                    write(copyright, index, y);
                 }
             } else if let Some(header) = &self.header {
-                ops.push(text(
-                    header.clone(),
-                    Point::new(center, page.origin.y + options.margin_top + 1.0),
-                    TextAnchor::Middle,
-                ));
+                write(header, index, page.origin.y + options.margin_top + 1.0);
             }
         }
     }
+}
+
+/// The copyright's lines: the notice itself, or the file's own text around it. As Guitar Pro
+/// prints it, the second line of that text needs the first.
+fn copyright(song: &Song) -> Vec<EdgeLine> {
+    let line = song.page_line(PageLineKind::Copyright);
+    let text = match &line.text {
+        None => song.copyright().to_owned(),
+        Some(text) => {
+            let mut parts = text.lines();
+            let first = parts.next().and_then(|first| song.fill_page_text(first));
+            first.map_or_else(String::new, |first| {
+                let rest = parts.filter_map(|part| song.fill_page_text(part));
+                let lines: Vec<String> = std::iter::once(first).chain(rest).collect();
+                lines.join("\n")
+            })
+        }
+    };
+    let anchor = line.align.map_or(TextAnchor::Middle, anchor);
+    let lines = text.lines().map(str::trim).filter(|line| !line.is_empty());
+    lines
+        .map(|text| EdgeLine {
+            text: text.to_owned(),
+            anchor,
+        })
+        .collect()
 }

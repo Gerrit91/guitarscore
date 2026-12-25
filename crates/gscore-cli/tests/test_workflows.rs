@@ -722,3 +722,56 @@ fn a_tempo_in_dotted_quarters_looks_the_same_after_a_save() {
     assert_eq!(again.tempo_mark(bar), None);
     assert!(signs(&again).contains(&"= 90".to_owned()));
 }
+
+/// The lines around the music go to Guitar Pro 5 and back, follow a later edit of the song's
+/// information, and what Guitar Pro 5 has no place for is named.
+#[test]
+fn a_songs_own_page_lines_survive_every_format_that_has_them() {
+    let song = test_songs()
+        .into_iter()
+        .find(|(name, ..)| name == "staff.gp");
+    let song = song.unwrap().2;
+    let song = gscore_model::testing::with_style(
+        &song,
+        &[
+            ("Header/Music", "Tune: %MUSIC%"),
+            ("Footer/PageNumber", "%PAGE% of %PAGES%"),
+            ("Odd/OddFooter", "%PAGE% of %PAGES%"),
+        ],
+        &[("Header/drawAlbum", false)],
+    );
+    let through = |song: &Song, format, name: &str| {
+        let (bytes, _) = gscore_session::export_bytes(song, format).unwrap();
+        gscore_session::open_bytes(Path::new(name), bytes)
+            .unwrap()
+            .0
+            .song
+    };
+    let old = through(&song, FileFormat::Gp5, "a.gp5");
+    assert_eq!(old.page_texts(), song.page_texts());
+    let mut new = through(&old, FileFormat::Gp, "a.gp");
+    assert_eq!(new.page_texts(), song.page_texts());
+    let field = gscore_model::SongTextField::Composer;
+    let _ = new.set_text(field, "Somebody else").unwrap();
+    let new = through(&new, FileFormat::Gp, "a.gp");
+    let fonts = Fonts::bundled().unwrap();
+    let first = [TrackIndex::new(0)];
+    let options = LayoutOptions::default().on_pages();
+    let layout = layout_tracks(&new, &first, first[0], &options, &fonts).unwrap();
+    let written = |wanted: &str| {
+        layout.ops.iter().any(|op| match op {
+            gscore_layout::DrawOp::Text { text, .. } => text == wanted,
+            _ => false,
+        })
+    };
+    assert!(written("Tune: Somebody else"));
+    assert!(written(&format!("1 of {}", layout.pages.len())));
+
+    let tabber = gscore_model::testing::with_style(&song, &[], &[("Header/drawTabber", true)]);
+    let (_, lost) = gscore_session::export_bytes(&tabber, FileFormat::Gp5).unwrap();
+    assert!(
+        lost.iter()
+            .any(|loss| loss.what == "header and footer texts"),
+        "{lost:?}"
+    );
+}

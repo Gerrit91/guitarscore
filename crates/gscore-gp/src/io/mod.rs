@@ -39,7 +39,7 @@ mod note;
 mod page;
 #[cfg(test)]
 mod page_tests;
-mod page_texts;
+pub(crate) mod page_texts;
 mod rse;
 mod smf;
 mod song;

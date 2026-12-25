@@ -2,7 +2,8 @@
 
 use gscore_gp::LineBreak;
 use gscore_gp::page::{
-    HEADER_FOOTER_COPYRIGHT, HEADER_FOOTER_PAGE_NUMBER, HEADER_FOOTER_RUNNING_HEADER,
+    HEADER_FOOTER_COPYRIGHT, HEADER_FOOTER_PAGE_NUMBER, HEADER_FOOTER_RUNNING_HEADER, PageAlign,
+    PageLine, PageLineKind,
 };
 
 use super::{Change, ChangeKind, track_mut};
@@ -185,6 +186,56 @@ impl Song {
     /// How the song is printed, with odd values from a file moved into range.
     pub fn page_setup(&self) -> PageSetup {
         load(&self.inner().page_setup).sanitized()
+    }
+
+    /// How a line around the music (the title, the page number, ...) is written.
+    pub fn page_line(&self, kind: PageLineKind) -> PageLine {
+        self.inner().page_line(kind)
+    }
+
+    /// The text of a page's line with the song's information filled in, page numbers aside
+    /// ([`PageLine::fill_page_number`]); `None` if there is nothing to write.
+    pub fn fill_page_text(&self, text: &str) -> Option<String> {
+        self.inner().fill_page_text(text)
+    }
+
+    /// The lines around the music that are not as Guitar Pro has them, in words; empty for
+    /// most songs. Leaves out the switches the page setup has.
+    pub fn page_texts(&self) -> String {
+        let lines = PageLineKind::ALL.into_iter().filter_map(|kind| {
+            let line = self.page_line(kind);
+            let (name, switched) = match kind {
+                PageLineKind::Title => ("title", true),
+                PageLineKind::Subtitle => ("subtitle", true),
+                PageLineKind::Artist => ("artist", true),
+                PageLineKind::Album => ("album", true),
+                PageLineKind::Words => ("words", true),
+                PageLineKind::Music => ("music", true),
+                PageLineKind::WordsAndMusic => ("words and music", true),
+                PageLineKind::TabAuthor => ("tab author", !line.shown),
+                PageLineKind::Copyright => ("copyright", false),
+                PageLineKind::PageNumber => ("page number", false),
+                PageLineKind::LaterPageNumber => ("later page numbers", false),
+                PageLineKind::RunningHeader => ("running header", false),
+            };
+            let mut said = Vec::new();
+            if let Some(text) = line.text {
+                said.push(format!("\"{}\"", text.trim().replace('\n', " / ")));
+            }
+            match line.align {
+                Some(PageAlign::Left) => said.push("left".to_owned()),
+                Some(PageAlign::Center) => said.push("centered".to_owned()),
+                Some(PageAlign::Right) => said.push("right".to_owned()),
+                None => {}
+            }
+            if kind == PageLineKind::TabAuthor && line.shown {
+                said.push("shown".to_owned());
+            } else if switched && !line.shown && kind != PageLineKind::TabAuthor {
+                said.push("hidden".to_owned());
+            }
+            (!said.is_empty()).then(|| format!("{name} {}", said.join(" ")))
+        });
+        lines.collect::<Vec<_>>().join(", ")
     }
 
     /// Sets how the song is printed (checked with [`PageSetup::check`]).

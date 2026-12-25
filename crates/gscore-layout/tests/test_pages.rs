@@ -12,7 +12,9 @@
 
 mod common;
 
-use gscore_layout::{DrawOp, Fonts, LayoutCache, LayoutOptions, PAGE_GAP, Rect, layout_track};
+use gscore_layout::{
+    DrawOp, Fonts, LayoutCache, LayoutOptions, PAGE_GAP, Rect, TextAnchor, layout_track,
+};
 use gscore_model::TrackIndex;
 use gscore_model::testing::{self, GUITAR_6, TestNote};
 
@@ -349,4 +351,104 @@ fn a_system_that_fits_is_not_split() {
         let first = layout.tracks[0].places.systems[system].top;
         assert_eq!(page_of(&layout.pages, top), page_of(&layout.pages, first));
     }
+}
+
+fn page_texts(song: &gscore_model::Song) -> Vec<(String, TextAnchor)> {
+    let setup = song.page_setup();
+    let options = LayoutOptions::default().with_page_setup(&setup).on_pages();
+    let fonts = Fonts::bundled().unwrap();
+    let layout = layout_track(song, TrackIndex::new(0), &options, &fonts).unwrap();
+    let texts = layout.ops.into_iter().filter_map(|op| match op {
+        DrawOp::Text { text, anchor, .. } => Some((text, anchor)),
+        _ => None,
+    });
+    texts.collect()
+}
+
+fn set(song: &mut gscore_model::Song, field: gscore_model::SongTextField, text: &str) {
+    let _ = song.set_text(field, text).unwrap();
+}
+
+/// The lines around the music are the file's own where it changed them.
+#[test]
+fn a_page_has_the_lines_its_file_gives_it() {
+    use gscore_model::SongTextField::{Album, Artist, Copyright, TabAuthor, Title};
+    let mut song = testing::song(&[GUITAR_6], 200).unwrap();
+    for (field, text) in [
+        (Title, "Rain"),
+        (Artist, "Nobody"),
+        (Album, "Demo"),
+        (Copyright, "2001"),
+        (TabAuthor, "Ann"),
+    ] {
+        set(&mut song, field, text);
+    }
+    let plain = page_texts(&song);
+    let has = |texts: &[(String, TextAnchor)], text: &str, anchor| {
+        texts.contains(&(text.to_owned(), anchor))
+    };
+    assert!(has(&plain, "Rain", TextAnchor::Middle));
+    assert!(has(&plain, "2001", TextAnchor::Middle));
+    assert!(!plain.iter().any(|(text, _)| text.contains("Ann")));
+    let pages = plain
+        .iter()
+        .filter(|(text, _)| text.starts_with("Page "))
+        .count();
+    assert!(pages > 1);
+    assert!(has(&plain, &format!("Page 2/{pages}"), TextAnchor::End));
+
+    let own = testing::with_style(
+        &song,
+        &[
+            ("Header/Title", "%TITLE% (rehearsal)"),
+            ("Header/Subtitle", "Do not share"),
+            ("Footer/Copyright", "(c) %COPYRIGHT%"),
+            ("Footer/Copyright2", "Ask first"),
+            ("Footer/PageNumber", "%PAGE% of %PAGES%"),
+            ("Odd/OddFooter", "- %PAGE% -"),
+            ("Odd/OddHeader", "%ARTIST%: %TITLE%"),
+        ],
+        &[
+            ("Header/drawAlbum", false),
+            ("Header/drawTabber", true),
+            ("Odd/drawOddHeader", true),
+        ],
+    );
+    let own = page_texts(&own);
+    let later = own.iter().filter(|(text, _)| text.starts_with("- "));
+    let pages = later.count() + 1;
+    for (text, anchor) in [
+        ("Rain (rehearsal)", TextAnchor::Middle),
+        ("Do not share", TextAnchor::Middle),
+        ("Nobody", TextAnchor::Middle),
+        ("Tabbed by Ann", TextAnchor::End),
+        ("(c) 2001", TextAnchor::Middle),
+        ("Ask first", TextAnchor::Middle),
+        (&format!("1 of {pages}"), TextAnchor::End),
+        ("- 2 -", TextAnchor::End),
+        ("Nobody: Rain", TextAnchor::Middle),
+    ] {
+        assert!(has(&own, text, anchor), "{text}: {own:?}");
+    }
+    assert!(
+        !own.iter()
+            .any(|(text, _)| text == "Demo" || text.starts_with("Page "))
+    );
+}
+
+/// One person who wrote both is named once, and an empty line is left out.
+#[test]
+fn authors_are_named_once_or_each() {
+    use gscore_model::SongTextField::{Composer, Lyricist};
+    let named = |words: &str, music: &str| -> Vec<String> {
+        let mut song = testing::song(&[GUITAR_6], 1).unwrap();
+        set(&mut song, Lyricist, words);
+        set(&mut song, Composer, music);
+        let texts = page_texts(&song).into_iter().map(|(text, _)| text);
+        texts.filter(|text| text.contains(" by ")).collect()
+    };
+    assert_eq!(named("A", "A"), ["Words & Music by A"]);
+    assert_eq!(named("A", "B"), ["Words by A", "Music by B"]);
+    assert_eq!(named("", "B"), ["Music by B"]);
+    assert!(named("", "").is_empty());
 }
