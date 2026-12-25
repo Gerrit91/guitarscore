@@ -12510,3 +12510,12 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
   undo has to know about it. Drawn by one `TempoSign` in the page header and over bars;
   compared, merged with its tempo, and carried by share links.
 - What a bar's drawing depends on is one `BarContext` in place of ten arguments.
+
+## 2026-12-25 — The lines around the music come from the file (M31)
+
+- Decided: draw the header and footer texts a file has. One form in the model, GP5's page
+  setup (a text and a switch for each line); `gscore-gp/src/io/page_texts.rs` reads it from
+  Guitar Pro 7's style sheet and writes it there. The conversion to HTML blocks is gone.
+- Lines a file did not change look as before (ours: "Page 1/2", the bare copyright notice).
+  Changed ones have the file's text, switch and alignment; font and size stay ours.
+- 65 `.gp` files at hand have only standard texts, so nothing changes in them.

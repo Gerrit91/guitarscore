@@ -590,6 +590,11 @@ Found by playing the way a person practises (`gscore-cli/tests/test_playback_ses
     now, and undo brings them back.
 81. **A tempo in dotted quarters (or eighths, halves) was drawn and saved in quarters**, and a
     tempo with decimals lost them.
+82. **Header and footer texts of a file were not drawn**, and those of a GP5 song went to a
+    place Guitar Pro 7 does not print from (HTML blocks), with the authors' names fixed in
+    them. They are read from and written to the style sheet, drawn, and go back to GP5.
+83. **Page numbers switched off were still on the later pages in Guitar Pro 7.** The switch
+    now reaches every page.
 
 Checked too, without a finding: every value of the browser's sound messages comes back in
 its own place (`every_value_comes_back_in_its_own_place`), and a share link carries the
@@ -615,9 +620,7 @@ defaults (`Song::lost_in_gp7`). An old RSE sound is named only where the file sh
 chosen: every GP5 track names an effect, its instrument's own by default. A switched
 accidental was kept all along, as the note's spelling.
 
-Left in the formats, to be done when they matter: header and footer texts on GuitarScore's
-own pages and from `.gp` back to GP5 (all 65 `.gp` files at hand with such texts have Guitar
-Pro's standard ones, 2026-12-25); editing volume and pan changes.
+Left in the formats, to be done when they matter: editing volume and pan changes.
 
 Editing and layout went through 30 sessions on each `.gp` song and 10 on each GP5 song
 without a finding left. Playback and audio, session and app, and sync have had their first

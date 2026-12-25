@@ -595,10 +595,13 @@ Code comments mark changed spots with "GuitarScore". Each fix could be offered u
     beat numbers is taken from alphaTab's reader. The model keeps GP7's form; `import_beams`
     and `export_beams` translate. Tests: `beams_tests.rs`.
 65. Page texts and what is left out (`src/io/page_texts.rs`, `src/io/gp7_lacks.rs`,
-    2026-12-24): GP5 header and footer texts that are not Guitar Pro's own become GP7's page
-    templates. `%TITLE%`, `%SUBTITLE%`, `%ARTIST%`, `%ALBUM%`, `%page%` and `%pages%` stay
-    placeholders; words, music and copyright are filled in, as GP7's names for them were not
-    seen in a file. `Song::lost_in_gp7` names what a `.gp` file has no place for. A GP5
+    2026-12-24, changed 2026-12-25): the texts and switches of the lines around the music are
+    read from Guitar Pro 7's style sheet into GP5's page setup, and written back where they
+    changed. Each program's own text stands for the other's. A print by Guitar Pro 7 ("1/1",
+    two copyright lines) shows that it uses the style sheet, not the HTML blocks in
+    `score.gpif`, which are kept as they are. `Song::page_line` has the lines GP5 lacks too
+    (tab author, running header, later page numbers, alignments).
+    `Song::lost_in_gp7` names what a `.gp` file has no place for. A GP5
     equalizer's level is the last of its values (`RseEqualizer::gain` is never read).
 66. Faults found by random editing sessions (2026-12-24): a bar without a clef of its own is
     written with the one its tuning shows (`MeasureClef::for_strings`); a grace beat the user

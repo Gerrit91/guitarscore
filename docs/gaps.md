@@ -172,7 +172,11 @@ of chorus, reverb, phaser, tremolo and wah within a song are not played. A tempo
 another note is played, drawn and saved so since 2026-12-25, until it is edited (the app
 edits quarter notes a minute, and its toolbar and metronome show them). Guitar Pro 5 has only
 quarters (an export says so), and so has a change where no beat starts. The end of a gradual
-tempo change is not drawn when no beat starts there.
+tempo change is not drawn when no beat starts there. Header and footer lines are
+drawn with the file's texts and alignment since 2026-12-25, in GuitarScore's own fonts and
+sizes; they are not edited. Separate lines for even pages and a copyright on later pages are
+kept and not drawn; Guitar Pro 5 has no tab author line, running header or alignments (an
+export says so).
 
 5. **Second staves are drawn and edited** since 2026-11-13 (read and played since
    2026-11-13). A GP6/GP7 track with two staves (a piano's or synth's treble and bass)
