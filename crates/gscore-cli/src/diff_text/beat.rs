@@ -128,8 +128,11 @@ pub(crate) fn describe_beat(beat: &BeatView<'_>) -> String {
     if beat.is_dead_slapped() {
         text.push_str(", dead slapped");
     }
-    if beat.has_rasgueado() {
+    if let Some(pattern) = beat.rasgueado() {
         text.push_str(", rasgueado");
+        if pattern != gscore_model::Rasgueado::Plain {
+            text.push_str(&format!(" {}", pattern.label()));
+        }
     }
     if let Some(stroke) = beat.brush_stroke() {
         text.push_str(&format!(

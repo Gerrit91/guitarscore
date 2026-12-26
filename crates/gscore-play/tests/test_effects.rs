@@ -14,8 +14,9 @@
 use gscore_model::testing::{self, TestNote};
 use gscore_model::{
     AccentKind, BeatEffect, BeatIndex, BeatPosition, BendKind, BendPoint, BendShape, Fret, Grace,
-    GraceSpeed, MeasureIndex, NoteEffect, Ornament, SlideKind, Song, StringNumber, Stroke,
-    StrokeDirection, TrackIndex, TremoloSpeed, Trill, TrillSpeed, Vibrato, VoiceIndex, WhammyShape,
+    GraceSpeed, MeasureIndex, NoteEffect, Ornament, Rasgueado, SlideKind, Song, StringNumber,
+    Stroke, StrokeDirection, TrackIndex, TremoloSpeed, Trill, TrillSpeed, Vibrato, VoiceIndex,
+    WhammyShape,
 };
 use gscore_play::{MidiEvent, PPQ, Sequence, controller};
 
@@ -621,7 +622,7 @@ fn a_stroke_ending_on_the_first_beat_of_the_song_has_no_room_and_lands_together(
 fn a_rasgueado_strikes_the_chord_three_times_softer_each_time() {
     let mut song = chord_song();
     let _ = song
-        .set_beat_effect(at(0), BeatEffect::Rasgueado(true))
+        .set_beat_effect(at(0), BeatEffect::Rasgueado(Some(Rasgueado::Plain)))
         .unwrap();
     let ons = note_ons(&Sequence::new(&song, None).unwrap());
     assert_eq!(ons.len(), 9, "three strings struck three times");
@@ -654,6 +655,52 @@ fn a_rasgueado_strikes_the_chord_three_times_softer_each_time() {
             );
         }
         assert!(off <= 4 * u64::from(PPQ), "{key} rings past its whole note");
+    }
+}
+
+#[test]
+fn a_rasgueado_pattern_shares_the_beat_in_its_rhythm_and_directions() {
+    // Every stroke's first string: where in the beat, and whether it is the lowest one.
+    let strokes = |pattern: Rasgueado| -> Vec<(u64, bool)> {
+        let mut song = chord_song();
+        let effect = BeatEffect::Rasgueado(Some(pattern));
+        let _ = song.set_beat_effect(at(0), effect).unwrap();
+        let ons = note_ons(&Sequence::new(&song, None).unwrap());
+        let lowest = ons.iter().map(|on| on.1).min().unwrap();
+        let whole = 4 * u64::from(PPQ);
+        let shares: u64 = pattern.strokes().iter().map(|s| u64::from(s.share)).sum();
+        let mut before = 0;
+        pattern
+            .strokes()
+            .iter()
+            .map(|stroke| {
+                let from = whole * before / shares;
+                before += u64::from(stroke.share);
+                let until = whole * before / shares;
+                let struck: Vec<_> = ons
+                    .iter()
+                    .filter(|on| (from..until).contains(&on.0))
+                    .collect();
+                let strings = if stroke.direction.is_some() { 3 } else { 1 };
+                assert_eq!(struck.len(), strings, "{pattern:?}: {ons:?}");
+                let first = struck.iter().min_by_key(|on| on.0).unwrap();
+                assert_eq!(first.0, from, "{pattern:?}");
+                (from, first.1 == lowest)
+            })
+            .collect()
+    };
+    let beat = u64::from(PPQ);
+    assert_eq!(
+        strokes(Rasgueado::MiiAnapaest),
+        [(0, true), (beat, true), (2 * beat, false)]
+    );
+    assert_eq!(strokes(Rasgueado::Ii), [(0, true), (2 * beat, false)]);
+    assert_eq!(
+        strokes(Rasgueado::Ppp),
+        [(0, true), (beat, true), (2 * beat, false)]
+    );
+    for pattern in Rasgueado::PATTERNS {
+        assert_eq!(strokes(pattern).len(), pattern.strokes().len());
     }
 }
 
@@ -893,7 +940,7 @@ fn a_beat_excerpt_keeps_brush_arpeggio_and_rasgueado_spreads() {
     for effect in [
         BeatEffect::BrushStroke(Some(Stroke::brush(StrokeDirection::Down))),
         BeatEffect::Arpeggio(Some(Stroke::arpeggio(StrokeDirection::Down))),
-        BeatEffect::Rasgueado(true),
+        BeatEffect::Rasgueado(Some(Rasgueado::Plain)),
     ] {
         let mut song = chord_song();
         let _ = song.set_beat_effect(at(0), effect.clone()).unwrap();

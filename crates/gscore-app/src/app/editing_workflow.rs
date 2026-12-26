@@ -521,6 +521,7 @@ fn command_windows_all_close_with_escape() {
         ActionId::TrillOther,
         ActionId::TremoloOther,
         ActionId::EditBarre,
+        ActionId::ToggleRasgueado,
         ActionId::EditLeftFinger,
         ActionId::EditRightFinger,
         ActionId::ToggleBrushDown,

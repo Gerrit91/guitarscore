@@ -18,7 +18,7 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use gscore_app::{GuitarScoreApp, MeasureSelection};
 use gscore_model::{
-    BeatIndex, BeatPosition, Fade, Finger, Hand, MeasureIndex, NoteView, StringNumber,
+    BeatIndex, BeatPosition, Fade, Finger, Hand, MeasureIndex, NoteView, Rasgueado, StringNumber,
     StrokeDirection, TrackIndex, VoiceIndex,
 };
 
@@ -686,8 +686,22 @@ fn the_advanced_effect_tiles_edit_the_note_and_beat() {
     assert_eq!(arpeggio(&harness), None, "Remove clears it");
     click(&mut harness, "Dead slapped");
     assert!(beat_flag(&harness, |beat| beat.is_dead_slapped()));
-    click(&mut harness, "Rasgueado");
-    assert!(beat_flag(&harness, |beat| beat.has_rasgueado()));
+    let rasgueado = |harness: &Harness<'static, GuitarScoreApp>| {
+        let document = harness.state().document().unwrap();
+        let at = document.editor().cursor().position();
+        document.song().beat(at).unwrap().rasgueado()
+    };
+    click(&mut harness, "Rasgueado…");
+    harness.get_by_label("amii").click();
+    harness.run();
+    assert_eq!(rasgueado(&harness), None, "nothing changes until OK");
+    harness.get_by_label("OK").click();
+    harness.run();
+    assert_eq!(rasgueado(&harness), Some(Rasgueado::Amii));
+    click(&mut harness, "Rasgueado…");
+    harness.get_by_label("Remove").click();
+    harness.run();
+    assert_eq!(rasgueado(&harness), None, "Remove clears it");
     use gscore_model::Wah;
     click(&mut harness, "Wah open");
     assert!(beat_flag(&harness, |beat| beat.wah() == Some(Wah::Open)));

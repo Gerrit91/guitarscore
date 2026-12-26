@@ -105,6 +105,7 @@ fn starts_clean(staves: Option<&Vec<StaffBar<'_>>>) -> bool {
                 && !marks.lane_ornaments
                 && !marks.beat_text
                 && marks.barres.is_empty()
+                && marks.rasgueados.is_empty()
                 && !marks.chord_diagram
         })
     })

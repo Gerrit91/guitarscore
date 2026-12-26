@@ -862,7 +862,7 @@ pub const ACTIONS: &[ActionInfo] = &[
         "toggle_dead_slapped",
         "Dead slapped",
     ),
-    info(ActionId::ToggleRasgueado, "toggle_rasgueado", "Rasgueado"),
+    info(ActionId::ToggleRasgueado, "toggle_rasgueado", "Rasgueado…"),
     info(ActionId::ToggleWahOpen, "toggle_wah_open", "Wah open"),
     info(ActionId::ToggleWahClosed, "toggle_wah_closed", "Wah closed"),
     info(

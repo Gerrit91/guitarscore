@@ -913,6 +913,8 @@ fn run_key(
         state.effects.open_tremolo(snapshot);
     } else if action == ActionId::EditBarre {
         state.effects.open_barre(snapshot);
+    } else if action == ActionId::ToggleRasgueado {
+        state.effects.open_rasgueado(snapshot);
     } else if let Some((kind, direction)) =
         super::edit_effects::fx_item(action).and_then(|item| item.fx.stroke_target())
     {

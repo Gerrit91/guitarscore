@@ -166,6 +166,9 @@ beats are written:
 
 - **Barre…** asks for the fret and whether it is a half barre; beats next to each other with
   the same barre share one line, which ends at the last of them.
+- **Rasgueado…** offers Guitar Pro's 18 patterns, drawn with their rhythm, fingers and directions;
+  **Listen** plays the beat with the chosen one. The strokes share the beat's length. In the
+  command palette: `rasgueado amii`.
 - **Stem up**, **Stem down**, **Join beam** and **Break beam** replace the automatic ones; click
   the lit tile to go back to automatic. Stems turn in standard notation only: a tab's always hang
   below it.

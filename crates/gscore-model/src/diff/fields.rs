@@ -123,8 +123,8 @@ pub(crate) fn beat_fields(
     push(
         &mut out,
         "rasgueado",
-        yes_no(a.rasgueado),
-        yes_no(b.rasgueado),
+        rasgueado_text(a.rasgueado),
+        rasgueado_text(b.rasgueado),
     );
     push(
         &mut out,

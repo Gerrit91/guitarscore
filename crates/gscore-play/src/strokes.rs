@@ -25,8 +25,9 @@ const LEGATO_PERCENT: u32 = 80;
 /// A fade-in rises in this many expression steps.
 const FADE_STEPS: u64 = 16;
 
-/// Applies the beat's effects to its notes (`chord`, all struck at the beat's start).
-pub(crate) fn shape_beat(chord: &mut [Sounding], beat: &BeatView<'_>) {
+/// Applies the beat's effects to its notes (`chord`, all struck at the beat's start). The
+/// beat takes `length` ticks.
+pub(crate) fn shape_beat(chord: &mut [Sounding], beat: &BeatView<'_>, length: u64) {
     let percent = match beat.slap() {
         Some(SlapKind::Tapping) => Some(TAPPING_PERCENT),
         Some(SlapKind::Slapping) => Some(SLAPPING_PERCENT),
@@ -46,6 +47,7 @@ pub(crate) fn shape_beat(chord: &mut [Sounding], beat: &BeatView<'_>) {
         .or_else(|| beat.stroke(StrokeKind::Brush))
         .map(|stroke| stroke.direction)
         .or_else(|| beat.pick_stroke());
+    let rasgueado = beat.rasgueado();
     for note in chord.iter_mut() {
         if let Some(percent) = percent {
             note.velocity = scale(note.velocity, percent);
@@ -63,7 +65,9 @@ pub(crate) fn shape_beat(chord: &mut [Sounding], beat: &BeatView<'_>) {
             note.velocity = scale(note.velocity, UPSTROKE_PERCENT);
         }
         note.fade = note.fade.or(fade);
-        note.rasgueado |= beat.has_rasgueado();
+        note.rasgueado = note
+            .rasgueado
+            .or(rasgueado.map(|pattern| (pattern, length)));
     }
     // An arpeggio rolls the chord; then a brush stroke; then a pick stroke.
     if let Some(arpeggio) = beat.stroke(StrokeKind::Arpeggio) {

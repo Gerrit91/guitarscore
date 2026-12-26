@@ -3,6 +3,7 @@
 //! click to every note or beat in the selection as commands.
 
 mod dialogs;
+mod rasgueado_editor;
 pub(in crate::app) use dialogs::finger_key;
 mod editors;
 
@@ -11,8 +12,9 @@ use gscore_edit::{ActionId, Command};
 use gscore_model::{
     AccentKind, Accidental, Barre, BeamJoin, BeatEffect, BeatPosition, BeatView, BendKind,
     BendPoint, BendShape, Fade, Finger, Golpe, Grace, Hairpin, Hand, Harmonic, HarmonicKind,
-    Legato, NoteEffect, NoteView, OctaveSign, Ornament, SlapKind, SlideKind, StringNumber, Stroke,
-    StrokeDirection, StrokeKind, TremoloSpeed, Trill, TrillSpeed, Vibrato, Wah, WhammyShape,
+    Legato, NoteEffect, NoteView, OctaveSign, Ornament, Rasgueado, SlapKind, SlideKind,
+    StringNumber, Stroke, StrokeDirection, StrokeKind, TremoloSpeed, Trill, TrillSpeed, Vibrato,
+    Wah, WhammyShape,
 };
 
 use super::beat_text_editor::BeatTextEditor;
@@ -99,7 +101,7 @@ pub(super) struct BeatState {
     fade: Option<Fade>,
     hairpin: Option<Hairpin>,
     dead_slapped: bool,
-    rasgueado: bool,
+    rasgueado: Option<Rasgueado>,
     wah: Option<Wah>,
     barre: Option<Barre>,
     golpe: Option<Golpe>,
@@ -123,7 +125,7 @@ impl BeatState {
             fade: beat.fade(),
             hairpin: beat.hairpin(),
             dead_slapped: beat.is_dead_slapped(),
-            rasgueado: beat.has_rasgueado(),
+            rasgueado: beat.rasgueado(),
             wah: beat.wah(),
             barre: beat.barre(),
             golpe: beat.golpe(),
@@ -149,6 +151,7 @@ pub(super) struct EffectsState {
     trill: Option<TrillEditor>,
     tremolo: Option<TremoloEditor>,
     barre: Option<dialogs::BarreEditor>,
+    rasgueado: Option<rasgueado_editor::RasgueadoEditor>,
     beat_text: Option<BeatTextEditor>,
     chord: Option<ChordEditor>,
     lyrics: Option<LyricsEditor>,
@@ -848,7 +851,7 @@ fn no_beat() -> BeatState {
         fade: None,
         hairpin: None,
         dead_slapped: false,
-        rasgueado: false,
+        rasgueado: None,
         wah: None,
         barre: None,
         golpe: None,
@@ -900,7 +903,7 @@ fn is_on(fx: Fx, note: Option<&NoteState>, beat: &BeatState) -> bool {
         Fx::Hairpin(hairpin) => beat.hairpin == Some(hairpin),
         Fx::Octave(sign) => beat.octave == Some(sign),
         Fx::DeadSlapped => beat.dead_slapped,
-        Fx::Rasgueado => beat.rasgueado,
+        Fx::Rasgueado => beat.rasgueado.is_some(),
         Fx::Wah(wah) => beat.wah == Some(wah),
         Fx::Barre => beat.barre.is_some(),
         Fx::Golpe(golpe) => beat.golpe == Some(golpe),
@@ -1144,7 +1147,6 @@ pub(super) fn fx_commands(fx: Fx, snapshot: &PaletteSnapshot) -> Vec<Command> {
             BeatEffect::Arpeggio((!on).then_some(Stroke::arpeggio(direction))),
         ),
         Fx::DeadSlapped => apply_beat(&mut commands, beats, BeatEffect::DeadSlapped(!on)),
-        Fx::Rasgueado => apply_beat(&mut commands, beats, BeatEffect::Rasgueado(!on)),
         Fx::Wah(wah) => apply_beat(&mut commands, beats, BeatEffect::Wah((!on).then_some(wah))),
         Fx::Golpe(golpe) => apply_beat(
             &mut commands,
@@ -1259,6 +1261,7 @@ impl EffectsState {
                                 | Fx::FingerRight
                                 | Fx::ChordDiagram
                                 | Fx::Barre
+                                | Fx::Rasgueado
                         );
                     let response = if opens {
                         tiles::dialog_tile(ui, item.face, on, enabled, label, &tip)
@@ -1316,6 +1319,7 @@ impl EffectsState {
             Some(Fx::FingerRight) => self.open_finger(snapshot, Hand::Right),
             Some(Fx::ChordDiagram) => self.open_chord(snapshot),
             Some(Fx::Barre) => self.open_barre(snapshot),
+            Some(Fx::Rasgueado) => self.open_rasgueado(snapshot),
             Some(fx) if fx.stroke_target().is_some() => {
                 if let Some((kind, direction)) = fx.stroke_target() {
                     self.open_stroke(snapshot, kind, direction);

@@ -87,7 +87,7 @@ useful first.
 | Command palette | 2026-12-26. Tools menu, forgiving search over actions, windows, open and recent songs, groups (`note effect:`), places in the score (`@chorus`, `:45`), Tab completion, a silent preview of values in the score; commands with values (`bar 12`, `bend 1/4`, `repeat 10`) and every `gscore-cli edit` command, at the cursor or selection. See [usage](usage.md#command-palette). |
 | Wah-wah marks (open, closed) | 2026-12-26. Drawn above the staff or tab, set with tiles or the command palette (`wah oc-c`), saved. Guitar Pro never plays them; here a Wah block set to Signs does. |
 | Sustain pedal marks | 2026-12-26. Read, saved, drawn under the lowest staff, set over the selected beats, played (notes ring until the pedal comes up; on guitars and basses until the string's next note), in diffs, merges and copied bars. |
-| Barre, golpe, mordents and turns, timers, slashed beats, stems, beams, accidentals | 2026-12-26. Drawn, set with tiles or the command palette, saved as Guitar Pro 7 does. Mordents and turns are played. |
+| Barre, golpe, rasgueado patterns, mordents and turns, timers, slashed beats, stems, beams, accidentals | 2026-12-26. Drawn, set with tiles or the command palette, saved as Guitar Pro 7 does. Mordents, turns and rasgueados are played. |
 | Batch converter (a folder of old files to `.gp`) | Consider; small: `gscore-cli convert` does one file |
 | Transposing the synced audio track by semitones and cents | 2026-12-26: the tuning fork in the audio strip, 12 semitones and 50 cents either way, apart from the score's transposition. Not for YouTube videos: the player offers no pitch and its sound is out of reach. |
 | MusicXML export and import | Consider; large, export first (also in `docs/milestones/backlog.md`) |

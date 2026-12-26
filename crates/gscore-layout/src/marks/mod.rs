@@ -10,11 +10,11 @@ use std::sync::Arc;
 
 use gscore_model::{Direction, Dynamic, Feel, Fermata, MeasureIndex, Repeat, Song};
 
-mod barre;
 mod chord;
 mod directions;
 mod feel;
 pub(crate) mod hairpins;
+mod held;
 pub(crate) mod pedal;
 mod sound;
 mod text;
@@ -102,7 +102,9 @@ pub(crate) struct MeasureMarks {
     /// Whether a column has ornaments in the tab's lanes (trill, vibrato, whammy line).
     pub(crate) lane_ornaments: bool,
     /// The barres held over columns.
-    pub(crate) barres: Vec<barre::Part>,
+    pub(crate) barres: Vec<held::Part>,
+    /// The rasgueados over columns.
+    pub(crate) rasgueados: Vec<held::Part>,
     /// The sustain pedals held in the measure (on the track's lowest staff).
     pub(crate) pedals: Vec<pedal::Part>,
     /// Whether a column carries Guitar Pro's beat text.
@@ -248,7 +250,7 @@ pub(crate) fn plan(
         })
         .collect();
     hairpins::plan(measures, &mut planned);
-    barre::plan(measures, &mut planned);
+    held::plan(measures, &mut planned);
     // The pedal is the track's: under its lowest staff.
     let staves = song.track(track).map_or(1, |track| track.staff_count());
     if staff.get().saturating_add(1) >= staves {
@@ -331,7 +333,8 @@ pub(crate) struct Rows {
     beat_text: bool,
     /// A second beat-text row, for texts that would run into the one before them.
     beat_text_second: bool,
-    /// Barre signs, over the beat text.
+    /// `rasg.` signs, over the beat text, and barre signs, over those.
+    rasgueado: bool,
     barre: bool,
     sound_switches: bool,
     fermata: bool,
@@ -372,6 +375,7 @@ impl Rows {
             beat_text: marks.iter().any(|m| m.beat_text),
             sound_switches: marks.iter().any(|m| !m.sound_switches.is_empty()),
             beat_text_second: false,
+            rasgueado: marks.iter().any(|m| !m.rasgueados.is_empty()),
             barre: marks.iter().any(|m| !m.barres.is_empty()),
             fermata: marks.iter().any(|m| !m.fermatas.is_empty()),
             endings: system && marks.iter().any(|m| m.ending.is_some()),
@@ -458,6 +462,7 @@ impl Rows {
         [
             self.beat_text,
             self.beat_text_second,
+            self.rasgueado,
             self.barre,
             self.sound_switches,
             self.fermata,
@@ -521,8 +526,13 @@ impl Rows {
             .saturating_add(usize::from(self.sound_switches))
     }
 
-    fn barre_row(self) -> usize {
+    fn rasgueado_row(self) -> usize {
         usize::from(self.beat_text).saturating_add(usize::from(self.beat_text_second))
+    }
+
+    fn barre_row(self) -> usize {
+        self.rasgueado_row()
+            .saturating_add(usize::from(self.rasgueado))
     }
 
     fn sound_row(self) -> usize {
@@ -651,7 +661,12 @@ pub(crate) fn draw(
             color: ColorToken::Annotation,
         });
     }
-    barre::draw(&placed, &xs, rows.baseline(rows.barre_row(), top), ops);
+    for (parts, row) in [
+        (&placed.marks.rasgueados, rows.rasgueado_row()),
+        (&placed.marks.barres, rows.barre_row()),
+    ] {
+        held::draw(parts, &placed, &xs, rows.baseline(row, top), ctx, ops);
+    }
     sound::draw(
         &placed,
         &xs,

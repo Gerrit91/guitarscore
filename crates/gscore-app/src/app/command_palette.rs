@@ -438,6 +438,7 @@ fn other_names(id: ActionId) -> &'static str {
         ActionId::ToggleWahClosed => "wah-wah, wahwah, pedal",
         ActionId::TogglePalmMute => "pm, p.m.",
         ActionId::EditBarre => "bar chord, capo, finger",
+        ActionId::ToggleRasgueado => "rasguado, flamenco, strum, roll",
         ActionId::ToggleGolpeFinger | ActionId::ToggleGolpeThumb => "tap body, flamenco",
         ActionId::ToggleUpperMordent | ActionId::ToggleLowerMordent => "ornament, pralltriller",
         ActionId::ToggleTurn | ActionId::ToggleInvertedTurn => "ornament, gruppetto",

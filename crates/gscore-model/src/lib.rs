@@ -40,6 +40,7 @@ mod page;
 mod pedal;
 mod playback;
 mod position;
+mod rasgueado;
 mod score_views;
 mod share;
 mod signs;
@@ -104,6 +105,7 @@ pub use position::{
     BeatIndex, BeatPosition, Fret, MeasureIndex, Pitch, StaffIndex, StringNumber, TrackIndex,
     VoiceIndex,
 };
+pub use rasgueado::{Rasgueado, RasgueadoStroke};
 pub use score_views::{MAX_SCORE_VIEWS, MAX_VIEW_NAME_CHARS, ScoreView, ViewTrack};
 pub use signs::{Barre, Golpe, Ornament};
 pub use song::Song;

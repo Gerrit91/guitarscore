@@ -340,7 +340,7 @@ pub(crate) struct BeatContent {
     pub(crate) vibrato: Option<Vibrato>,
     pub(crate) arpeggio: Option<Stroke>,
     pub(crate) dead_slapped: bool,
-    pub(crate) rasgueado: bool,
+    pub(crate) rasgueado: Option<crate::Rasgueado>,
     pub(crate) text: String,
     /// Guitar Pro's design mode: how far the beat's column is moved, in staff spaces.
     pub(crate) spacing: Option<f32>,
@@ -441,7 +441,7 @@ pub(crate) fn beat_content(beat: &BeatView<'_>) -> BeatContent {
         vibrato: beat.vibrato(),
         arpeggio: beat.stroke(StrokeKind::Arpeggio),
         dead_slapped: beat.is_dead_slapped(),
-        rasgueado: beat.has_rasgueado(),
+        rasgueado: beat.rasgueado(),
         text: beat.text().to_owned(),
         spacing: beat.spacing(),
         beam: beat.beam_join(),

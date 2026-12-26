@@ -20,12 +20,10 @@ All of these since 2026-12-26 (branch `gp7-parity`), in the palette and the comm
       harmonic only a sharp and a flat can be swapped in a GP7 file.
 - [x] **Slashed beats** inside a normal staff.
 - [x] **Sustain pedal** marks (Guitar Pro 8 only, but wanted for keyboards), also played.
-- [ ] **Rasgueado patterns**: Guitar Pro has a window with 18 (ii, mi, mii, pmp, pei, pai, ami,
-      ppp, amii, amip, eami, eamii, peami; some as a triplet or an anapaest), all played, and writes
-      `rasg.` with a dashed line over beats in a row. Ours is one switch with three quick strikes;
-      a file's pattern is kept, neither shown nor played.
+- [x] **Rasgueado patterns**: Guitar Pro's 18, chosen in a window, played in their own rhythm and
+      directions, `rasg.` with a dashed line over beats in a row.
 - [ ] Check in Guitar Pro 7: a file saved with all of these; and a file of its own with
-      double accidentals, a barre and a pedal opened here.
+      double accidentals, a barre, a pedal and a rasgueado opened here.
 - [ ] Gradual tempo changes in the score: check what is drawn (they play).
 
 ## 2. Tools

@@ -48,6 +48,7 @@ mod pedal;
 mod performance;
 mod pitch;
 mod player;
+mod rasgueado;
 mod sequence;
 mod smf;
 mod sounding;

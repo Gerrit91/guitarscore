@@ -699,6 +699,10 @@ pub(super) fn editors(name: &str) -> &'static [(&'static str, Editor)] {
         )],
         "trill" => &[("Open the trill window…", Action(ActionId::TrillOther))],
         "barre" => &[("Open the barre window…", Action(ActionId::EditBarre))],
+        "rasgueado" => &[(
+            "Open the rasgueado window…",
+            Action(ActionId::ToggleRasgueado),
+        )],
         "tremolo_picking" => &[("Open the tremolo window…", Action(ActionId::TremoloOther))],
         "grace" => &[("Open the grace note window…", Action(ActionId::GraceNote))],
         "harmonic" => &[("Open the harmonic window…", Open(Window::Harmonic))],

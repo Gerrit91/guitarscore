@@ -1215,6 +1215,11 @@ impl MeasureLayout {
         self.columns.iter().map(|column| column.barre)
     }
 
+    /// Whether each column is played as a rasgueado, in order.
+    pub(crate) fn column_rasgueados(&self) -> impl Iterator<Item = bool> {
+        self.columns.iter().map(|column| column.marks.rasgueado)
+    }
+
     /// How far the tuplet brackets of the notation staff reach above its top line and below
     /// its bottom line, in staff spaces (0 within the staff): each is on its stems' side,
     /// beyond their ends (see `notation::tuplets`).

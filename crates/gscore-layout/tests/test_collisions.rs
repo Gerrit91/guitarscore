@@ -185,7 +185,7 @@ fn beat_effects() -> Vec<BeatEffect> {
         BeatEffect::Vibrato(Some(Vibrato::Slight)),
         BeatEffect::Arpeggio(Some(Stroke::arpeggio(StrokeDirection::Up))),
         BeatEffect::DeadSlapped(true),
-        BeatEffect::Rasgueado(true),
+        BeatEffect::Rasgueado(Some(gscore_model::Rasgueado::AmiTriplet)),
         BeatEffect::FadeOut(true),
         BeatEffect::VolumeSwell(true),
         BeatEffect::Wah(Some(Wah::Open)),

@@ -12846,3 +12846,9 @@ batch so one undo restores the selection's marks.
 - A tab's rhythm beside standard notation is a page setting (`PageSetup::tab_rhythm`), kept in
   GP7's stylesheet as `TablatureNotation/forceRhythmicBand`. The key was found by elimination.
 - The barre sign follows Guitar Pro's: bold, with a solid line that ends at the last held note.
+- Rasgueados have Guitar Pro's 18 patterns (`gscore-model/src/rasgueado.rs`): fingers, directions
+  and shares of the beat. The strokes fill the written beat, however long it is. Without a pattern
+  (Guitar Pro 5, older files) it stays three quick strikes. `rasg.` and barres share their drawing
+  (`marks/held.rs`).
+- The settings window changes the song at once: no Apply, Revert or Done. Each change is an undo
+  step, and undo works with the window open.

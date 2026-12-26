@@ -95,6 +95,11 @@ pub(crate) fn wah_text(wah: Option<crate::Wah>) -> String {
     wah.map_or_else(|| "nothing".to_owned(), |wah| wah.name().to_lowercase())
 }
 
+/// A rasgueado's pattern.
+pub(crate) fn rasgueado_text(pattern: Option<crate::Rasgueado>) -> String {
+    pattern.map_or_else(|| "no".to_owned(), crate::Rasgueado::label)
+}
+
 /// A barre as written over the staff.
 pub(crate) fn barre_text(barre: Option<crate::Barre>) -> String {
     barre.map_or_else(|| "nothing".to_owned(), crate::Barre::label)

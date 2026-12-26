@@ -830,6 +830,8 @@ fn note_and_beat_effects_edit_and_undo() {
         BeatEffect::Hairpin(Some(gscore_model::Hairpin::Decrescendo)),
         BeatEffect::Wah(Some(gscore_model::Wah::Open)),
         BeatEffect::Wah(Some(gscore_model::Wah::Closed)),
+        BeatEffect::Rasgueado(Some(gscore_model::Rasgueado::Plain)),
+        BeatEffect::Rasgueado(Some(gscore_model::Rasgueado::PmpAnapaest)),
         BeatEffect::Barre(Some(gscore_model::Barre {
             fret: 5,
             half: false,

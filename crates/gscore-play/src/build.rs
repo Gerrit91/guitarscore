@@ -21,6 +21,7 @@ use crate::performance::{
     Attack, MAX_LANES, PerformanceLane, PerformanceSoundChange, PerformanceTrack,
     PerformanceWahChange, PlayedNote, TrackEngine,
 };
+use crate::rasgueado;
 use crate::sequence::{MeasureSpan, ticks};
 use crate::sounding::{self, Sounding};
 use crate::strokes;
@@ -578,7 +579,7 @@ pub(crate) fn collect(
                             }
                         }
                         if let Some(chord) = notes.get_mut(first_note..) {
-                            strokes::shape_beat(chord, &beat);
+                            strokes::shape_beat(chord, &beat, end.saturating_sub(start));
                         }
                     }
                 }
@@ -605,7 +606,7 @@ pub(crate) fn collect(
     notes = effects::trills(notes);
     notes = ornaments::play(notes);
     notes = effects::pick_slides(notes);
-    notes = effects::rasgueados(notes);
+    notes = rasgueado::play(notes);
     sounding::apply_bends(&mut notes);
     // The vibrato's speed is in time: it needs the tempo where each note starts.
     let tempo = crate::tempo::TempoMap::of_song(song, measures);

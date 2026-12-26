@@ -48,8 +48,6 @@ pub(crate) const UPPER_SIGN_ROW: f32 = 1.7;
 const WAH_SCALE: f32 = 0.85;
 /// Size of the golpe sign.
 pub(super) const GOLPE_SCALE: f32 = 0.85;
-/// Size of the `rasg.` label.
-const RASG_SIZE: f32 = 0.95;
 
 /// Draws a column's pick stroke, tap/slap/pop letter and fade-in with their bottom at
 /// `bottom`, side by side from `x`; the fade-in stops before `span_end`.
@@ -94,17 +92,6 @@ pub(crate) fn draw_beat_marks(
         };
         let end = (span_end - 0.6).min(start + FADE_LENGTH).max(start + 1.0);
         draw_fade(start, end, bottom, fade, ops);
-        at += MARK_STEP;
-    }
-    if marks.rasgueado {
-        ops.push(DrawOp::Text {
-            text: "rasg.".to_owned(),
-            at: Point::new(at, bottom),
-            size: RASG_SIZE,
-            font: TextFont::Regular,
-            anchor: TextAnchor::Start,
-            color: ColorToken::Notation,
-        });
     }
 }
 

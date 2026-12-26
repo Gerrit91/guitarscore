@@ -18,6 +18,7 @@ use super::dialogs::{
     BarreEditor, FingerEditor, FingerOutcome, StrokeEditor, StrokeEditorKind, TremoloEditor,
     TrillEditor,
 };
+use super::rasgueado_editor::RasgueadoEditor;
 use super::{EffectsState, LyricsPreview, apply_beat, apply_note, default_bend, default_whammy};
 use crate::settings::{Settings, ShapePreset};
 
@@ -73,6 +74,7 @@ impl EffectsState {
             || self.trill.is_some()
             || self.tremolo.is_some()
             || self.barre.is_some()
+            || self.rasgueado.is_some()
             || self.beat_text.is_some()
             || self.chord.is_some()
             || self.lyrics.is_some()
@@ -88,6 +90,7 @@ impl EffectsState {
             || self.trill.is_some()
             || self.tremolo.is_some()
             || self.barre.is_some()
+            || self.rasgueado.is_some()
             || self.beat_text.is_some()
             || self.chord.is_some()
             || self.lyrics.is_some()
@@ -114,6 +117,7 @@ impl EffectsState {
         self.show_trill(ctx, snapshot, commands);
         self.show_tremolo(ctx, snapshot, commands);
         self.show_barre(ctx, snapshot, commands);
+        self.show_rasgueado(ctx, snapshot, commands, trial);
         self.show_beat_text(ctx, snapshot, commands);
         self.show_chord(ctx, snapshot, commands);
         self.show_lyrics(ctx, snapshot, commands);
@@ -491,6 +495,49 @@ impl EffectsState {
             apply_beat(commands, &snapshot.beats, effect);
         }
         self.barre = None;
+    }
+
+    /// Opens the rasgueado window on the cursor beat's pattern (or the first selected
+    /// beat's).
+    pub(in crate::app) fn open_rasgueado(&mut self, snapshot: &PaletteSnapshot) {
+        if snapshot.beats.is_empty() {
+            return;
+        }
+        let state = snapshot.beat_state.as_ref();
+        let current = state
+            .or(snapshot.beat_states.first())
+            .and_then(|beat| beat.rasgueado);
+        self.rasgueado = Some(RasgueadoEditor::new(current));
+    }
+
+    fn show_rasgueado(
+        &mut self,
+        ctx: &egui::Context,
+        snapshot: &PaletteSnapshot,
+        commands: &mut Vec<Command>,
+        trial: &mut Vec<Command>,
+    ) {
+        let Some(editor) = &mut self.rasgueado else {
+            return;
+        };
+        let chosen = BeatEffect::Rasgueado(Some(editor.pattern()));
+        match editor.show(ctx) {
+            Outcome::Open => return,
+            Outcome::Listen => {
+                apply_beat(trial, &snapshot.beats, chosen);
+                return;
+            }
+            // What was clicked in this very frame counts.
+            Outcome::Apply => {
+                let chosen = BeatEffect::Rasgueado(Some(editor.pattern()));
+                apply_beat(commands, &snapshot.beats, chosen);
+            }
+            Outcome::Remove => {
+                apply_beat(commands, &snapshot.beats, BeatEffect::Rasgueado(None));
+            }
+            Outcome::Cancel => {}
+        }
+        self.rasgueado = None;
     }
 
     /// Opens the grace note dialog on the cursor note's grace note (or the first selected

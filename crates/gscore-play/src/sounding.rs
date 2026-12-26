@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 
 use gscore_model::{
-    Fade, HarmonicKind, SlideKind, StrokeDirection, TremoloSpeed, TrillSpeed, Vibrato,
+    Fade, HarmonicKind, Rasgueado, SlideKind, StrokeDirection, TremoloSpeed, TrillSpeed, Vibrato,
 };
 
 use crate::curve::Curve;
@@ -59,8 +59,9 @@ pub(super) struct Sounding {
     pub(super) ornament: Option<Figure>,
     /// A pick slide along the string and its direction.
     pub(super) pick_slide: Option<StrokeDirection>,
-    /// The beat is played as a rasgueado, repeated by [`crate::effects::rasgueados`].
-    pub(super) rasgueado: bool,
+    /// The beat is played as this rasgueado, over so many ticks, by
+    /// [`crate::rasgueado::play`].
+    pub(super) rasgueado: Option<(Rasgueado, u64)>,
     /// Where its beat starts (a brush stroke may delay the note itself).
     pub(super) onset: u64,
     /// Whether the note stops dead at its end (staccato, palm mute) instead of fading
@@ -113,7 +114,7 @@ impl Sounding {
             trill: None,
             ornament: None,
             pick_slide: None,
-            rasgueado: false,
+            rasgueado: None,
             onset: start,
             damp: false,
             bend_curve: None,

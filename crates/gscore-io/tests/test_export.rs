@@ -230,3 +230,36 @@ fn a_sustain_pedal_reads_back() {
     assert_eq!(read.pedal_spans(track), song.pedal_spans(track));
     assert_eq!(read.pedal_spans(track).len(), 2);
 }
+
+#[test]
+fn every_rasgueado_pattern_reads_back() {
+    use gscore_model::{
+        BeatEffect, BeatIndex, BeatPosition, MeasureIndex, Rasgueado, StaffIndex, TrackIndex,
+        VoiceIndex,
+    };
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../testdata/basic/note_lengths.gp");
+    let mut song = import_guitar_pro_from_bytes(&std::fs::read(path).unwrap())
+        .unwrap()
+        .song;
+    let at = BeatPosition {
+        track: TrackIndex::new(0),
+        staff: StaffIndex::new(0),
+        measure: MeasureIndex::new(0),
+        voice: VoiceIndex::new(0),
+        beat: BeatIndex::new(0),
+    };
+    let read = |song: &gscore_model::Song, format| {
+        let bytes = export_to_bytes(song, format).unwrap();
+        let back = import_guitar_pro_from_bytes(&bytes).unwrap().song;
+        back.beat(at).unwrap().rasgueado()
+    };
+    let every = Rasgueado::PATTERNS.into_iter().chain([Rasgueado::Plain]);
+    for pattern in every {
+        let effect = BeatEffect::Rasgueado(Some(pattern));
+        let _ = song.set_beat_effect(at, effect).unwrap();
+        assert_eq!(read(&song, FileFormat::Gp), Some(pattern));
+        // Guitar Pro 5 has the sign only.
+        assert_eq!(read(&song, FileFormat::Gp5), Some(Rasgueado::Plain));
+    }
+}

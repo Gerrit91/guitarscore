@@ -5,7 +5,7 @@ use crate::technique_text;
 use gscore_model::{
     AccentKind, Accidental, Barre, BeamJoin, BeatEffect, BendKind, BendPoint, BendShape, Fret,
     Golpe, Grace, GraceSpeed, Hairpin, Harmonic, HarmonicKind, Legato, NoteEffect, OctaveSign,
-    Ornament, SlapKind, SlideKind, Stroke, StrokeDirection, Vibrato, Wah, WhammyShape,
+    Ornament, Rasgueado, SlapKind, SlideKind, Stroke, StrokeDirection, Vibrato, Wah, WhammyShape,
 };
 
 /// How a note effect is written: its id and its value.
@@ -140,7 +140,10 @@ pub(crate) fn beat_effect_text(effect: &BeatEffect) -> (&'static str, String) {
         BeatEffect::Vibrato(Some(vibrato)) => ("vibrato", vibrato_id(*vibrato).to_owned()),
         BeatEffect::Arpeggio(stroke) => ("arpeggio", stroke_value_text(*stroke)),
         BeatEffect::DeadSlapped(on) => ("dead_slapped", on.to_string()),
-        BeatEffect::Rasgueado(on) => ("rasgueado", on.to_string()),
+        BeatEffect::Rasgueado(pattern) => (
+            "rasgueado",
+            pattern.map_or("none", Rasgueado::name).to_owned(),
+        ),
         BeatEffect::FadeOut(on) => ("fade_out", on.to_string()),
         BeatEffect::VolumeSwell(on) => ("volume_swell", on.to_string()),
         BeatEffect::Octave(sign) => ("octave", sign.map_or("none", OctaveSign::label).to_owned()),
@@ -298,7 +301,14 @@ pub(crate) fn parse_beat_effect(id: &str, value: &str) -> Result<BeatEffect, Str
         }),
         "arpeggio" => BeatEffect::Arpeggio(parse_stroke_value(value, Stroke::ARPEGGIO_SPEED)?),
         "dead_slapped" => BeatEffect::DeadSlapped(boolean(value)?),
-        "rasgueado" => BeatEffect::Rasgueado(boolean(value)?),
+        "rasgueado" => BeatEffect::Rasgueado(match value {
+            "none" | "false" => None,
+            // What scripts wrote before there were patterns.
+            "true" => Some(Rasgueado::Plain),
+            name => Some(Rasgueado::from_name(name).ok_or_else(|| {
+                "rasgueado: a pattern (ami_triplet, amii, peami, ...), plain or none".to_owned()
+            })?),
+        }),
         "whammy" => BeatEffect::Whammy(match value {
             "none" => None,
             _ => Some(WhammyShape::new(parse_points(value)?).map_err(|e| e.to_string())?),

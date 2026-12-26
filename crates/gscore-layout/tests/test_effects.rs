@@ -1828,3 +1828,27 @@ fn a_timer_is_written_before_the_text_of_its_beat() {
         assert!(layout.ops.iter().any(written), "{wanted}");
     }
 }
+
+#[test]
+fn rasgueados_in_a_row_share_one_sign() {
+    let quarter = [TestNote::new(3, 5)];
+    let beats: Vec<(u16, &[TestNote<'_>])> = vec![(4, &quarter); 4];
+    let mut song = song_with_notes(&beats).unwrap();
+    // The pattern may change on the way: the sign is the same.
+    for (index, pattern) in [
+        (0, gscore_model::Rasgueado::Ii),
+        (1, gscore_model::Rasgueado::Amii),
+        (3, gscore_model::Rasgueado::Plain),
+    ] {
+        let effect = BeatEffect::Rasgueado(Some(pattern));
+        let _ = song.set_beat_effect(at(index), effect).unwrap();
+    }
+    for staves in [TrackStaves::TAB_ONLY, TrackStaves::NOTATION_ONLY] {
+        let layout = layout_with(&song, staves);
+        let signs = layout
+            .ops
+            .iter()
+            .filter(|op| matches!(op, DrawOp::Text { text, .. } if text == "rasg."));
+        assert_eq!(signs.count(), 2);
+    }
+}

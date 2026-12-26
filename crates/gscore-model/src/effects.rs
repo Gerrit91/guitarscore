@@ -10,6 +10,7 @@ use gscore_gp::{
 
 use crate::error::ModelError;
 use crate::grace::Grace;
+use crate::rasgueado::Rasgueado;
 use crate::signs::{self, Barre, Golpe, Ornament};
 use crate::techniques::{self, Fade, Finger, Hairpin, Hand, TremoloSpeed, Trill, Wah};
 use crate::views::{BeatView, NoteView};
@@ -457,8 +458,8 @@ pub enum BeatEffect {
     Arpeggio(Option<Stroke>),
     /// A dead slapped beat (a slap on muted strings instead of the notes).
     DeadSlapped(bool),
-    /// A rasgueado.
-    Rasgueado(bool),
+    /// A rasgueado and its pattern; `None` removes it.
+    Rasgueado(Option<Rasgueado>),
     /// A fade out (switching it on removes a fade-in or volume swell).
     FadeOut(bool),
     /// A volume swell, in and out again (switching it on removes the other fades).
@@ -618,7 +619,7 @@ impl BeatEffect {
                 }
             },
             BeatEffect::DeadSlapped(on) => effects.dead_slapped = *on,
-            BeatEffect::Rasgueado(on) => effects.has_rasgueado = *on,
+            BeatEffect::Rasgueado(pattern) => Rasgueado::to_gp(*pattern, beat),
             BeatEffect::Whammy(shape) => {
                 effects.tremolo_bar = match shape {
                     Some(shape) => Some(whammy_to_gp(shape)?),
