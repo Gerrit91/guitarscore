@@ -35,18 +35,18 @@ before editing it. In a shared checkout, have one person update this table and
 the milestone index from the handoffs. Paths starting with `gscore-` are under
 `crates/`.
 
-| ID | Work | Owner | State | Evidence or next step |
+| ID | Work  | State | Evidence or next step |
 |---|---|---|---|---|
-| M31.0 | Audit and prioritise | Codex | Done | Start with the save and close lifecycle |
-| M31.1 | Rejected commands and history | Codex | Tested | `rejection_preserves_the_pending_edit_in_both_voices` and the seeded sequences |
-| M31.2 | Interrupted recovery | Codex | Tested | Both recovery suites passed, including pending redo and the loss notice |
-| M31.3 | Save failure and retry | Codex | Done | Blocked and linked backups, retry, GP5 loss. Backup policy in `save/backup.rs` |
-| M31.4 | Desktop editing | Codex | Tested | `the_selected_edit_reaches_playback_after_undo_and_redo` |
-| M31.5 | Playback | Codex | Tested | `a_second_pass_resumes_once_unless_a_seek_moved_past_the_note` |
-| M31.6 | Browser mixer and reopen | Claude | Done | `the_saved_file_plays_the_edit_elsewhere` and `a_muted_track_goes_quiet_alone` in the smoke test |
-| M31.7 | Refactoring | Codex, Claude | In progress | Save, close and backup extracted. WAV export, merge choices and mixer strips have named inputs |
-| M31.8 | Performance | Claude | Baseline taken | Devlog 2026-12-24. Modelled strings about 287 ms, budget raised from 250 to 325 ms |
-| M31.9 | Workflows across crates | Claude | Done | `gscore-cli/tests/test_workflows.rs`, `app/media_workflow.rs`, `app/sound_workflow.rs`, `gscore-app/tests/test_automation.rs` (two clients), `gscore-plugin/tests/test_remote.rs` (large buffers, stalls), the random sessions (`gscore-cli/tests/sessions`, `app/random_use.rs`), `gscore-worklet/src/late_engine/tests.rs` |
+| M31.0 | Audit and prioritise | Done | Start with the save and close lifecycle |
+| M31.1 | Rejected commands and history | Tested | `rejection_preserves_the_pending_edit_in_both_voices` and the seeded sequences |
+| M31.2 | Interrupted recovery | Tested | Both recovery suites passed, including pending redo and the loss notice |
+| M31.3 | Save failure and retry | Done | Blocked and linked backups, retry, GP5 loss. Backup policy in `save/backup.rs` |
+| M31.4 | Desktop editing | Tested | `the_selected_edit_reaches_playback_after_undo_and_redo` |
+| M31.5 | Playback | Tested | `a_second_pass_resumes_once_unless_a_seek_moved_past_the_note` |
+| M31.6 | Browser mixer and reopen | Done | `the_saved_file_plays_the_edit_elsewhere` and `a_muted_track_goes_quiet_alone` in the smoke test |
+| M31.7 | Refactoring | In progress | Save, close and backup extracted. WAV export, merge choices and mixer strips have named inputs |
+| M31.8 | Performance | Baseline taken | Devlog 2026-12-24. Modelled strings about 287 ms, budget raised from 250 to 325 ms |
+| M31.9 | Workflows across crates | Done | `gscore-cli/tests/test_workflows.rs`, `app/media_workflow.rs`, `app/sound_workflow.rs`, `gscore-app/tests/test_automation.rs` (two clients), `gscore-plugin/tests/test_remote.rs` (large buffers, stalls), the random sessions (`gscore-cli/tests/sessions`, `app/random_use.rs`), `gscore-worklet/src/late_engine/tests.rs` |
 
 For each handoff, give the ID, base revision, files changed, test names, commands
 and results, remaining risk and next action. Include a seed or fixture for any
