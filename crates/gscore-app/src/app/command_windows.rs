@@ -75,6 +75,8 @@ pub(super) enum Window {
     Mute,
     Solo,
     RenameTrack,
+    MoveTrackUp,
+    MoveTrackDown,
     Monitor,
     VolumeLane,
     PanLane,
@@ -148,6 +150,8 @@ const WINDOWS: &[Window] = &[
     Window::Mute,
     Window::Solo,
     Window::RenameTrack,
+    Window::MoveTrackUp,
+    Window::MoveTrackDown,
     Window::Monitor,
     Window::VolumeLane,
     Window::PanLane,
@@ -246,6 +250,8 @@ impl Window {
             Window::Mute => ("Mute track", "silence unmute toggle"),
             Window::Solo => ("Solo track", "unsolo toggle alone"),
             Window::RenameTrack => ("Rename track…", "name short name played by"),
+            Window::MoveTrackUp => ("Move track up", "order reorder sort"),
+            Window::MoveTrackDown => ("Move track down", "order reorder sort"),
             Window::Monitor => ("Hear input through track", "monitor guitar live toggle"),
             Window::VolumeLane => ("Volume automation", "show hide lane fader"),
             Window::PanLane => ("Pan automation", "show hide lane balance"),
@@ -315,6 +321,8 @@ impl Window {
             Window::Mute => return Sign::Face(Face::Text("M")),
             Window::Solo => return Sign::Face(Face::Text("S")),
             Window::RenameTrack => Icon::Rename,
+            Window::MoveTrackUp => Icon::MoveUp,
+            Window::MoveTrackDown => Icon::MoveDown,
             Window::Monitor => Icon::Speaker,
             Window::VolumeLane | Window::PanLane => Icon::Mixer,
             Window::TempoLane => return Sign::Face(Face::Tempo),
@@ -335,6 +343,8 @@ impl Window {
             | Window::Mute
             | Window::Solo
             | Window::RenameTrack
+            | Window::MoveTrackUp
+            | Window::MoveTrackDown
             | Window::Monitor
             | Window::VolumeLane
             | Window::PanLane
@@ -438,6 +448,16 @@ impl GuitarScoreApp {
                 match window {
                     Window::Harmonic if snapshot.note_targets.is_empty() => Some(NEEDS_NOTE),
                     Window::Tuning | Window::Monitor if self.on_drums() => Some("Not for drums"),
+                    Window::MoveTrackUp if tab.is_none_or(|tab| tab.track == 0) => {
+                        Some("It is the first track")
+                    }
+                    Window::MoveTrackDown
+                        if tab.is_none_or(|tab| {
+                            tab.track.saturating_add(1) >= tab.document.song().track_count()
+                        }) =>
+                    {
+                        Some("It is the last track")
+                    }
                     Window::HideLanes if tab.is_none_or(|tab| tab.lanes.is_empty()) => {
                         Some("None are shown")
                     }
@@ -626,6 +646,20 @@ impl GuitarScoreApp {
                 false,
             ),
             Window::RenameTrack => self.apply_grid_action(GridAction::Rename { track }),
+            Window::MoveTrackUp | Window::MoveTrackDown => {
+                let to = if window == Window::MoveTrackUp {
+                    track.saturating_sub(1)
+                } else {
+                    track.saturating_add(1)
+                };
+                self.apply_grid_action(GridAction::CommandShowing {
+                    command: Command::MoveTrack {
+                        from: gscore_model::TrackIndex::new(track),
+                        to: gscore_model::TrackIndex::new(to),
+                    },
+                    track: to,
+                });
+            }
             Window::Monitor => self.apply_grid_action(GridAction::ToggleMonitor { track }),
             Window::VolumeLane | Window::PanLane | Window::TempoLane => {
                 if let Some(lane) = self.lane_of(window) {

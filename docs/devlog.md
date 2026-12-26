@@ -12736,3 +12736,5 @@ batch so one undo restores the selection's marks.
   video, the score's theme and page view, the interface size, clearing the recent files.
 - Also the toolbar's and grid's switches (loop, Return on Stop, metronome, count-in, speed
   trainer, mute, solo, monitoring, automation lanes) and the tone presets of the shown track.
+- Escape closes the Sound automation and the Plugins window too; a test opens every window and
+  presses it. The palette moves the shown track up and down.

@@ -276,6 +276,19 @@ fn command_palette_goes_to_places_songs_and_windows() {
         let now = harness.state().window_is_on(switch);
         assert_eq!(now, Some(!before), "{typed}");
     }
+    // The shown track moves, and stays the shown one.
+    let names = |harness: &App| -> Vec<String> {
+        let song = harness.state().document().unwrap().song();
+        song.tracks().map(|track| track.name().to_owned()).collect()
+    };
+    let before = names(&harness);
+    search(&mut harness, "move track down");
+    press(&mut harness, Key::Enter);
+    assert_eq!(names(&harness), [before[1].clone(), before[0].clone()]);
+    assert_eq!(harness.state().tabs[1].track, 1);
+    search(&mut harness, "move track up");
+    press(&mut harness, Key::Enter);
+    assert_eq!(names(&harness), before);
     // A tone preset: by its name, or from the list of the command.
     let tone = |harness: &App| harness.state().sound_panel(0).unwrap().tone_name;
     let before = tone(&harness);
@@ -291,6 +304,127 @@ fn command_palette_goes_to_places_songs_and_windows() {
     search(&mut harness, "other.gp");
     press(&mut harness, Key::Enter);
     assert_eq!(harness.state().active, 0);
+}
+
+/// Escape closes every window the menus, tiles and the palette open.
+#[test]
+fn command_windows_all_close_with_escape() {
+    use super::command_windows::Window;
+    use egui_kittest::kittest::{NodeT as _, Queryable as _};
+    use gscore_edit::{Action, ActionId};
+    let mut song = testing::song(&[testing::GUITAR_6], 2).unwrap();
+    set_fret(&mut song, at(0, 0), 4);
+    let mut harness = egui_kittest::Harness::builder()
+        .with_size(egui::vec2(1200.0, 900.0))
+        .build_eframe(|cc| {
+            let mut app = GuitarScoreApp::new(&cc.egui_ctx, None);
+            app.playback.use_test_player();
+            app.push_tab(Document::new(
+                "edit.gp".into(),
+                song.clone(),
+                gscore_session::FileFormat::Gp,
+            ));
+            app
+        });
+    harness.run_steps(3);
+    type App = egui_kittest::Harness<'static, GuitarScoreApp>;
+    // The close buttons of windows ("Close Tuner"); the app's own and the tab's are there
+    // from the start.
+    let buttons = |harness: &App| -> Vec<String> {
+        let found = harness.query_all_by_label_contains("Close ");
+        found
+            .filter_map(|node| node.accesskit_node().label())
+            .collect()
+    };
+    let own = buttons(&harness);
+    let open = |harness: &App| -> Vec<String> {
+        let mut found = buttons(harness);
+        found.retain(|label| !own.contains(label));
+        found
+    };
+    let mut opened = 0;
+    let mut stuck = Vec::new();
+    let mut check = |harness: &mut App, name: String| {
+        harness.run_steps(3);
+        if open(harness).is_empty() {
+            return;
+        }
+        opened += 1;
+        // A field may take the first one for itself.
+        for _ in 0..2 {
+            if !open(harness).is_empty() {
+                harness.key_press(Key::Escape);
+                harness.run_steps(3);
+            }
+        }
+        if !open(harness).is_empty() {
+            stuck.push(name);
+            for label in open(harness) {
+                harness.get_by_label(&label).click();
+            }
+            harness.run_steps(3);
+        }
+    };
+    for window in Window::all() {
+        // These ask the system for a file, or the network.
+        if matches!(
+            window,
+            Window::ImportMidi
+                | Window::ImportTuxGuitar
+                | Window::Export(_)
+                | Window::Stems
+                | Window::Compare
+                | Window::LinkAudio
+                | Window::Updates
+                | Window::Monitor
+                | Window::ShareLink
+        ) {
+            continue;
+        }
+        let ctx = harness.ctx.clone();
+        let app = harness.state_mut();
+        let snapshot = {
+            let document = app.document().unwrap();
+            let cursor = document.editor().cursor();
+            super::edit_palette::PaletteSnapshot::of(document.song(), cursor, None)
+        };
+        if !app.has_window(window) || app.window_off(window, Some(&snapshot)).is_some() {
+            continue;
+        }
+        app.open_window(window, Some(&snapshot), &ctx);
+        check(&mut harness, format!("{window:?}"));
+    }
+    for id in [
+        ActionId::ToggleBend,
+        ActionId::ToggleWhammy,
+        ActionId::GraceNote,
+        ActionId::TrillOther,
+        ActionId::TremoloOther,
+        ActionId::EditLeftFinger,
+        ActionId::EditRightFinger,
+        ActionId::ToggleBrushDown,
+        ActionId::ToggleArpeggioDown,
+        ActionId::EditChordDiagram,
+        ActionId::EditLyrics,
+        ActionId::EditBeatText,
+        ActionId::EditSection,
+        ActionId::KeySignature,
+        ActionId::TimeSignature,
+        ActionId::Fermata,
+        ActionId::TupletOther,
+        ActionId::SoundAutomation,
+        ActionId::AddTrack,
+        ActionId::ShowHistory,
+        ActionId::NewSong,
+        ActionId::Print,
+        ActionId::OpenSettings,
+    ] {
+        let ctx = harness.ctx.clone();
+        harness.state_mut().perform_action(Action::Plain(id), &ctx);
+        check(&mut harness, format!("{id:?}"));
+    }
+    assert!(opened > 30, "only {opened} windows opened");
+    assert_eq!(stuck, Vec::<String>::new(), "Escape does not close these");
 }
 
 #[test]
