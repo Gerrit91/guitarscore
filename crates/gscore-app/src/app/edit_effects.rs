@@ -351,6 +351,12 @@ const NOTE_ITEMS: &[FxItem] = &[
         Face::Word("let\nring"),
         Fx::LetRing,
     ),
+    // Held over beats, but it rings like let ring.
+    item(
+        ActionId::ToggleSustainPedal,
+        glyph("\u{E650}", 22.0, 5.0),
+        Fx::Pedal,
+    ),
     item(
         ActionId::ToggleVibrato,
         glyph("\u{EAB2}\u{EAB2}\u{EAB2}", 30.0, 3.0),
@@ -633,11 +639,6 @@ const WRITING_ITEMS: &[FxItem] = &[
         ActionId::ToggleBeamSplitSecondary,
         Face::Beam(BeamFace::Outer),
         Fx::Beam(BeamJoin::SplitSecondary),
-    ),
-    item(
-        ActionId::ToggleSustainPedal,
-        glyph("\u{E650}", 22.0, 5.0),
-        Fx::Pedal,
     ),
     item(ActionId::ToggleSlashed, Face::Slash, Fx::Slashed),
     item(ActionId::ToggleTimer, Face::Text("0:00"), Fx::Timer),

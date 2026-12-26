@@ -166,8 +166,6 @@ beats are written:
 
 - **Barre…** asks for the fret and whether it is a half barre; beats next to each other with
   the same barre share one line.
-- **Sustain pedal** holds the pedal from the first selected beat to the end of the last one.
-  Notes ring until it comes up. With the pedal down over the whole selection, it is lifted there.
 - **Stem up**, **Stem down**, **Join beam** and **Break beam** replace the automatic ones; click
   the lit tile to go back to automatic.
 - **Change accidental** goes through the ways to write the note (F sharp, G flat); the five
@@ -175,6 +173,8 @@ beats are written:
 - **Slash** writes the beat as a slash; its notes still sound.
 - **Timer** writes the time at which the beat is first played. It follows the tempo.
 - The mordents and turns are played too; golpe signs are not.
+- **Sustain pedal** (beside let ring, under **Techniques**) holds the pedal from the first selected beat to the end of the last one.
+  Notes ring until it comes up. With the pedal down over the whole selection, it is lifted there.
 
 ### Command palette
 
