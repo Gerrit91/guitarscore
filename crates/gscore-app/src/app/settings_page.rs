@@ -1,6 +1,6 @@
 //! The settings window's Page layout tab: paper size and orientation, margins, the score's
-//! size, and what the header and footer show, with a preview of the first page as the
-//! draft would print it. Applied as one command (one undo step).
+//! size, and what the header and footer show, with a preview of the first page. The song
+//! takes each change once it is made (one undo step).
 
 use std::sync::Arc;
 
@@ -31,14 +31,10 @@ impl PageDraft {
         }
     }
 
-    /// Takes the song's page setup: an edit from elsewhere (undo) replaces an untouched
-    /// draft.
+    /// Takes the song's page setup where it changed: by the draft itself, or by undo.
     pub(super) fn sync(&mut self, current: PageSetup) {
         if current != self.base {
-            if self.draft == self.base {
-                self.draft = current;
-            }
-            self.base = current;
+            *self = PageDraft::new(current);
         }
     }
 
@@ -143,9 +139,6 @@ fn fields(ui: &mut Ui, setup: &mut PageSetup) {
          rhythm too. Without standard or slash notation they are always there.",
     );
 }
-
-/// The least height the page tab's scrolling part keeps, even in a very small window.
-const MIN_CONTENT_HEIGHT: f32 = 120.0;
 
 /// Width of the preview of the first page, in points.
 const PREVIEW_WIDTH: f32 = 230.0;
@@ -337,47 +330,37 @@ impl PagePreview {
     }
 }
 
-/// What the tab asked for.
-#[derive(Debug, Default)]
-pub(super) struct PageTabActions {
-    /// Apply was clicked.
-    pub(super) apply: bool,
-    /// Done was clicked.
-    pub(super) close: bool,
-    /// Another music font was chosen (it applies at once, to every song).
-    pub(super) music: Option<MusicFontChoice>,
-}
-
-/// The tab: the page fields beside the preview, the music font under them, then the
-/// buttons.
+/// The tab: the page fields beside the preview, the music font under them, all in one
+/// scrolling part. Not `editable`: the fields only show. Returns the music font when
+/// another one was chosen.
 pub(super) fn page_tab(
     ui: &mut Ui,
     page: &mut PageDraft,
     preview: Option<&Layout>,
     has_song: bool,
+    editable: bool,
     music: MusicFontChoice,
-    actions: &mut PageTabActions,
-) {
-    // The fields, the preview and the music fonts scroll in the room above the buttons,
-    // which stay in reach at the bottom. Sized from the window's room, inside a scroll
-    // area: otherwise the window grows to fit them (it is resizable, and the other tabs
-    // scroll at its size).
-    let spacing = ui.spacing().item_spacing.y;
-    let buttons =
-        ui.spacing().interact_size.y + 3.0 * spacing + super::settings_window::SEPARATOR_ROOM;
-    let room = (ui.available_height() - buttons).max(MIN_CONTENT_HEIGHT);
+) -> Option<MusicFontChoice> {
+    let mut other_font = None;
     let setup = &mut page.draft;
     let problem = setup.check().err();
     egui::ScrollArea::vertical()
         .id_salt("page_tab")
-        .max_height(room)
         .auto_shrink([false, false])
         .show(ui, |ui| {
             if !has_song {
                 ui.label(RichText::new("Open a song to set up its pages.").weak());
             }
             ui.horizontal_top(|ui| {
-                ui.vertical(|ui| fields(ui, setup));
+                ui.vertical(|ui| {
+                    ui.add_enabled_ui(editable, |ui| {
+                        fields(ui, setup);
+                        ui.add_space(6.0);
+                        if ui.button("Guitar Pro defaults").clicked() {
+                            *setup = PageSetup::default();
+                        }
+                    });
+                });
                 ui.add_space(16.0);
                 ui.vertical(|ui| preview_panel(ui, preview, setup.check().is_ok(), music));
             });
@@ -385,44 +368,23 @@ pub(super) fn page_tab(
                 ui.colored_label(ui.visuals().error_fg_color, problem.to_string());
             }
             // The music font, where its effect shows in the preview above. It is the
-            // app's, not the song's: it applies at once, to every song (Apply and Revert
-            // leave it alone).
+            // app's, not the song's: it applies to every song.
             if MusicFontChoice::available().len() > 1 {
                 ui.add_space(6.0);
                 ui.label(RichText::new("Music font").strong());
                 ui.label(
                     RichText::new(
-                        "How notation and tablature look, on screen and in PDFs. Changes at \
-                         once and for every song.",
+                        "How notation and tablature look, on screen and in PDFs, for every song.",
                     )
                     .weak(),
                 );
                 let mut chosen = music;
                 if super::music_font_picker::picker(ui, &mut chosen) {
-                    actions.music = Some(chosen);
+                    other_font = Some(chosen);
                 }
             }
         });
-    // The field values may have changed while drawn: check again for the buttons.
-    let problem = page.draft.check().err();
-    ui.separator();
-    ui.horizontal(|ui| {
-        if ui
-            .add_enabled(has_song && problem.is_none(), egui::Button::new("Apply"))
-            .clicked()
-        {
-            actions.apply = true;
-        }
-        if ui.button("Revert").clicked() {
-            page.draft = page.base;
-        }
-        if ui.button("Guitar Pro defaults").clicked() {
-            page.draft = PageSetup::default();
-        }
-        if ui.button("Done").clicked() {
-            actions.close = true;
-        }
-    });
+    other_font
 }
 
 #[cfg(test)]
@@ -491,7 +453,7 @@ mod tests {
     }
 
     #[test]
-    fn a_draft_follows_outside_edits_until_it_is_touched() {
+    fn a_draft_follows_the_song_and_applies_only_when_valid() {
         let mut page = PageDraft::new(PageSetup::default());
         let letter = PageSetup {
             width_mm: 216,
@@ -499,14 +461,15 @@ mod tests {
             ..PageSetup::default()
         };
         page.sync(letter);
-        assert_eq!(page.draft, letter, "an untouched draft follows");
+        assert_eq!(page.draft, letter);
+        assert!(page.command(letter).is_none(), "nothing changed");
         page.draft.margins.left = 20;
-        page.sync(PageSetup::default());
-        assert_eq!(page.draft.margins.left, 20, "a touched draft stays");
-        assert!(page.command(PageSetup::default()).is_some());
+        page.sync(letter);
+        assert_eq!(page.draft.margins.left, 20, "still being changed");
+        assert!(page.command(letter).is_some());
         page.draft.width_mm = 10;
         assert!(
-            page.command(PageSetup::default()).is_none(),
+            page.command(letter).is_none(),
             "invalid drafts do not apply"
         );
     }

@@ -2533,8 +2533,6 @@ fn breaks_bars_per_line_and_the_page_setup_are_edited_from_the_menus() {
     harness.get_by_label("Page preview");
     harness.get_by_label("Landscape").click();
     harness.run();
-    harness.get_by_label("Apply").click();
-    harness.run();
     assert!(song(&harness).page_setup().is_landscape());
     harness.get_by_label("Close Settings").click();
     harness.run();

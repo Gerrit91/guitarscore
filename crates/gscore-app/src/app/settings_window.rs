@@ -1,6 +1,6 @@
 //! The settings window: the song's information and page layout, editor settings and audio
-//! I/O. Song changes go through commands, so they are undoable; the other settings apply at
-//! once and are remembered between runs.
+//! I/O. Everything applies at once: song changes go through commands, so they are undoable
+//! (also from inside the window); the other settings are remembered between runs.
 
 use std::panic::catch_unwind;
 use std::path::PathBuf;
@@ -26,9 +26,6 @@ const SETTINGS_SIZE: egui::Vec2 = egui::vec2(780.0, 580.0);
 const SETTINGS_MIN_SIZE: egui::Vec2 = egui::vec2(560.0, 400.0);
 /// The song notes' field at its smallest; it takes the room the fields leave.
 const NOTES_MIN_HEIGHT: f32 = 80.0;
-/// What a separator takes between a tab's scrolling part and its buttons (egui's
-/// default): the Song and Page layout tabs keep their buttons below it.
-pub(super) const SEPARATOR_ROOM: f32 = 6.0;
 /// The Song tab's field labels' column, and its fields' narrowest and widest.
 const FIELD_LABEL: f32 = 84.0;
 const FIELD_MIN: f32 = 200.0;
@@ -55,9 +52,10 @@ pub(super) enum SettingsTab {
 pub(super) struct SettingsWindow {
     pub(super) tab: SettingsTab,
     /// The song tab whose information and page setup the drafts hold; another tab coming
-    /// to the front takes them over, so Apply never writes one song's draft to another.
+    /// to the front takes them over, so no song's draft is ever written to another.
     song_tab: Option<super::tab::TabId>,
-    /// The fields as typed, not yet applied.
+    /// The fields as shown. Texts go to the song as they are typed, the tempo when its
+    /// field is left or let go.
     draft: SongInfo,
     /// The document's fields when the draft was last synced, to notice outside edits.
     base: SongInfo,
@@ -287,8 +285,7 @@ impl GuitarScoreApp {
         let Some(mut window) = self.settings_window.take() else {
             return;
         };
-        // Another song came to the front: the drafts are its now (what was typed for the
-        // other song and not applied is dropped, never written here).
+        // Another song came to the front: the drafts are its now.
         let front = self.tabs.get(self.active).map(|tab| tab.id);
         if front != window.song_tab {
             window.song_tab = front;
@@ -303,9 +300,7 @@ impl GuitarScoreApp {
         if let Some(document) = self.document() {
             let current = document.song().info();
             if current != window.base {
-                if window.draft == window.base {
-                    window.draft = current.clone();
-                }
+                window.draft = current.clone();
                 window.base = current;
             }
             window.page.sync(document.song().page_setup());
@@ -335,9 +330,11 @@ impl GuitarScoreApp {
             }
             _ => None,
         };
+        let editable = self
+            .tabs
+            .get(self.active)
+            .is_some_and(|tab| !tab.is_diff() && !tab.is_merge() && !tab.document.is_read_only());
         let mut close = false;
-        let mut apply = false;
-        let mut apply_page = false;
         let mut chosen_music = None;
         // Where its usual size does not fit (a phone), it covers the screen (in the
         // practice view always, the drawer floating over it) and is neither moved nor
@@ -388,26 +385,21 @@ impl GuitarScoreApp {
                 });
                 ui.separator();
                 // Every tab scrolls inside the window, so the window keeps one size
-                // whichever tab is shown. The Song and Page layout tabs keep their
-                // buttons below the scrolling part.
+                // whichever tab is shown.
                 let tab = window.tab;
                 if tab == SettingsTab::Page {
                     let has_song = self.document().is_some();
-                    let mut actions = super::settings_page::PageTabActions::default();
-                    page_tab(
+                    chosen_music = page_tab(
                         ui,
                         &mut window.page,
                         preview.as_deref(),
                         has_song,
+                        editable,
                         self.view.music_font,
-                        &mut actions,
                     );
-                    apply_page |= actions.apply;
-                    close |= actions.close;
-                    chosen_music = actions.music;
                 } else if tab == SettingsTab::Song {
-                    // Its notes take the room left, its buttons stay at the bottom.
-                    song_tab(ui, &mut window, &mut apply, &mut close);
+                    // Its notes take the room left.
+                    song_tab(ui, &mut window, editable);
                 } else {
                     let scroll_id = ("settings_tab", format!("{tab:?}"));
                     let scroll_id = if tab == SettingsTab::Audio {
@@ -450,65 +442,55 @@ impl GuitarScoreApp {
         if let Some(music) = chosen_music {
             self.set_music_font(music);
         }
+        // A number changes with every pixel of a drag and every digit typed: the song takes
+        // it when it is let go or its field is left, as one undo step.
+        let settled = close || !(ctx.egui_is_using_pointer() || ctx.text_edit_focused());
+        if editable {
+            self.apply_song_settings(&mut window, settled);
+        }
         if close {
-            self.settings_window = None;
             self.save_settings();
-            return;
-        }
-        let page_command = self
-            .document()
-            .and_then(|document| window.page.command(document.song().page_setup()));
-        self.settings_window = Some(window);
-        if apply {
-            self.apply_song_tab();
-        }
-        if apply_page && let Some(command) = page_command {
-            self.apply_command(command, false);
+        } else {
+            self.settings_window = Some(window);
         }
     }
 
-    /// Submits the changed song fields as commands: one undo step for the form.
-    fn apply_song_tab(&mut self) {
-        let Some(window) = &self.settings_window else {
-            return;
-        };
+    /// Hands what changed in the window's drafts to the song: texts at once (typing in one
+    /// field is one undo step), the tempo and the page setup once they are `settled`.
+    fn apply_song_settings(&mut self, window: &mut SettingsWindow, settled: bool) {
         let Some(document) = self.document() else {
             return;
         };
-        let current = document.song().info();
-        let mut commands: Vec<Command> = Vec::new();
-        for field in SONG_TEXT_FIELDS {
-            let text = field.get(&window.draft);
-            if text != field.get(&current) {
-                commands.push(Command::SetSongText {
-                    field: *field,
-                    text,
+        let (current, page) = (document.song().info(), document.song().page_setup());
+        let mut commands: Vec<Command> = SONG_TEXT_FIELDS
+            .iter()
+            .map(|field| (*field, field.get(&window.draft)))
+            .filter(|(field, text)| *text != field.get(&current))
+            .map(|(field, text)| Command::SetSongText { field, text })
+            .collect();
+        if settled {
+            if window.draft.tempo != current.tempo {
+                commands.push(Command::SetTempo {
+                    tempo: window.draft.tempo,
                 });
             }
-        }
-        if window.draft.tempo != current.tempo {
-            commands.push(Command::SetTempo {
-                tempo: window.draft.tempo,
-            });
+            commands.extend(window.page.command(page));
         }
         if commands.is_empty() {
             return;
         }
-        // One Apply is one undo step, even when several fields changed: one batch, which
-        // undoes and redoes every field it changed.
-        if let Some(document) = self.document_mut() {
-            document.editor_mut().break_merge();
+        for command in commands {
+            let typing = matches!(command, Command::SetSongText { .. });
+            self.apply_command(command, typing);
         }
-        let command = if commands.len() == 1 {
-            commands.remove(0)
-        } else {
-            Command::Batch { commands }
-        };
-        self.apply_command(command, false);
-        // The draft is now what the song says (unless a command failed).
-        let info = self.document().map(|document| document.song().info());
-        if let (Some(window), Some(info)) = (&mut self.settings_window, info) {
-            window.base = info;
+        // The fields show what the song says now, also where a command failed.
+        if let Some(document) = self.document() {
+            let tempo = window.draft.tempo;
+            window.draft = document.song().info();
+            window.base = window.draft.clone();
+            if !settled {
+                window.draft.tempo = tempo;
+            }
         }
     }
 
@@ -1417,39 +1399,27 @@ impl GuitarScoreApp {
     }
 }
 
-/// The Song tab: the fields (in two columns where the window is wide enough), the notes
-/// in the room they leave, and Apply, Revert and Done at the bottom, always in reach. Long
-/// notes scroll in their field; where even the fields do not fit (a phone on its side),
-/// they scroll above the buttons.
-fn song_tab(ui: &mut Ui, window: &mut SettingsWindow, apply: &mut bool, close: &mut bool) {
+/// The Song tab: the fields (in two columns where the window is wide enough) and the notes
+/// in the room they leave. Long notes scroll in their field; where even the fields do not
+/// fit (a phone on its side), the tab scrolls. Not `editable`: the fields only show.
+fn song_tab(ui: &mut Ui, window: &mut SettingsWindow, editable: bool) {
     // Everything is inside one scroll area that fills the window, like the other tabs': a
     // window that can be resized grows to whatever its contents need, so contents sized
     // from its room must not stand outside a scroll area, or the window grows a little
-    // every frame. The notes are as tall as leaves the buttons in view below them.
+    // every frame.
     let room = ui.available_height();
     let spacing = ui.spacing().item_spacing.y;
-    let buttons = ui.spacing().interact_size.y + 3.0 * spacing + SEPARATOR_ROOM;
     egui::ScrollArea::vertical()
         .id_salt("song_tab")
         .auto_shrink([false, false])
         .show(ui, |ui| {
-            let top = ui.cursor().top();
-            song_fields(ui, window);
-            ui.label(SongTextField::Notes.label());
-            let used = ui.cursor().top() - top;
-            let height = (room - used - buttons).max(NOTES_MIN_HEIGHT);
-            song_notes(ui, window, height);
-            ui.separator();
-            ui.horizontal(|ui| {
-                if ui.button("Apply").clicked() {
-                    *apply = true;
-                }
-                if ui.button("Revert").clicked() {
-                    window.draft = window.base.clone();
-                }
-                if ui.button("Done").clicked() {
-                    *close = true;
-                }
+            ui.add_enabled_ui(editable, |ui| {
+                let top = ui.cursor().top();
+                song_fields(ui, window);
+                ui.label(SongTextField::Notes.label());
+                let used = ui.cursor().top() - top;
+                let height = (room - used - 2.0 * spacing).max(NOTES_MIN_HEIGHT);
+                song_notes(ui, window, height);
             });
         });
 }

@@ -220,7 +220,7 @@ fn command_palette_filters_and_runs_a_window_action_without_a_song() {
     harness.run();
     harness.key_press(egui::Key::Enter);
     harness.run();
-    harness.get_by_label("Done");
+    harness.get_by_label("Close Settings");
 }
 
 #[test]
@@ -2447,50 +2447,50 @@ fn the_settings_window_edits_song_information_and_undoes_it() {
     harness.run();
     harness.get_by_label("Settings… Ctrl+,").click();
     harness.run();
-    harness.get_by_label("Done");
 
-    let artist = |harness: &Harness<'static, GuitarScoreApp>| {
-        harness.state().document().unwrap().song().info().artist
+    let texts = |harness: &Harness<'static, GuitarScoreApp>| {
+        let info = harness.state().document().unwrap().song().info();
+        (info.title, info.artist)
     };
-    let artist_before = artist(&harness);
-    // Two fields in one Apply.
-    harness.get_by_label("Title field").click();
-    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
-    harness.get_by_label("Title field").type_text("New Title");
-    harness.run();
-    harness.get_by_label("Artist field").click();
-    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
-    harness.get_by_label("Artist field").type_text("New Artist");
-    harness.run();
-    harness.get_by_label("Apply").click();
-    harness.run();
-    assert_eq!(
-        harness.state().document().unwrap().song().title(),
-        "New Title"
-    );
-    assert_eq!(artist(&harness), "New Artist");
+    let before = texts(&harness);
+    let write = |harness: &mut Harness<'static, GuitarScoreApp>, field: &str, text: &str| {
+        harness.get_by_label(field).click();
+        harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+        for letter in text.chars() {
+            harness.get_by_label(field).type_text(&letter.to_string());
+            harness.run();
+        }
+    };
+    // The song has each letter as soon as it is typed.
+    write(&mut harness, "Title field", "New Title");
+    assert_eq!(texts(&harness), ("New Title".to_owned(), before.1.clone()));
+    write(&mut harness, "Artist field", "New Artist");
+    let after = ("New Title".to_owned(), "New Artist".to_owned());
+    assert_eq!(texts(&harness), after);
 
-    // One undo takes both back, one redo brings both again.
-    harness.get_by_label("Done").click();
+    // Each field is one undo step, taken back with the window closed ...
+    harness.get_by_label("Close Settings").click();
     harness.run();
-    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+    let undo = |harness: &mut Harness<'static, GuitarScoreApp>| {
+        harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+        harness.run();
+    };
+    undo(&mut harness);
+    assert_eq!(texts(&harness), ("New Title".to_owned(), before.1.clone()));
+    // ... or open.
+    harness.state_mut().open_settings();
     harness.run();
-    assert_eq!(
-        harness.state().document().unwrap().song().title(),
-        "Note Lengths"
-    );
-    assert_eq!(artist(&harness), artist_before);
-    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Y);
-    harness.run();
-    assert_eq!(
-        harness.state().document().unwrap().song().title(),
-        "New Title"
-    );
-    assert_eq!(artist(&harness), "New Artist");
+    undo(&mut harness);
+    assert_eq!(texts(&harness), before);
+    for _ in 0..2 {
+        harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Y);
+        harness.run();
+    }
+    assert_eq!(texts(&harness), after);
 }
 
 #[test]
-fn the_settings_window_never_applies_one_songs_draft_to_another() {
+fn the_settings_window_follows_the_song_in_front() {
     let mut harness = wide_app_with(Some(testdata("basic/note_lengths.gp")));
     let ctx = harness.ctx.clone();
     harness
@@ -2511,23 +2511,19 @@ fn the_settings_window_never_applies_one_songs_draft_to_another() {
     harness.run();
     harness.get_by_label("Settings… Ctrl+,").click();
     harness.run();
-    // A title typed for the second song, not applied ...
+    // A title typed for the second song stays with it when the first comes to the front.
     harness.get_by_label("Title field").click();
     harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
     harness
         .get_by_label("Title field")
         .type_text("Typed for the second");
     harness.run();
-    // ... then the first song comes to the front, and Apply is clicked.
     harness.get_by_label_contains("Tab 1:").click();
     harness.run();
     assert_eq!(title(&harness), "Note Lengths");
-    harness.get_by_label("Apply").click();
-    harness.run();
-    assert_eq!(title(&harness), "Note Lengths", "the draft of another song");
     harness.get_by_label_contains("Tab 2:").click();
     harness.run();
-    assert_eq!(title(&harness), "Steel Guitar DADGAD");
+    assert_eq!(title(&harness), "Typed for the second");
 }
 
 #[test]
@@ -4081,16 +4077,13 @@ fn the_tabs_stems_can_be_shown_beside_standard_notation() {
     harness.run();
     harness.get_by_label(stems).click();
     harness.run();
-    harness.get_by_label("Apply").click();
-    harness.run();
     assert!(shown(&harness));
 }
 
 #[test]
 fn the_page_layout_tab_scrolls_instead_of_growing_the_settings_window() {
     // The page tab's fields, preview and music fonts are taller than the window's usual
-    // size: they scroll above the buttons, and the window keeps the size every other tab
-    // has (its Done button where the Song tab's is).
+    // size: they scroll, and the window keeps the size every other tab has.
     let mut harness = app_with(Some(testdata("basic/multi_staff.gp")));
     harness.get_by_label("File").click();
     harness.run();
@@ -4098,18 +4091,23 @@ fn the_page_layout_tab_scrolls_instead_of_growing_the_settings_window() {
     harness.run();
     harness.get_by_label("Song").click();
     harness.run();
-    let song_done = harness.get_by_label("Done").rect();
+    let window = |harness: &Harness<'static, GuitarScoreApp>| {
+        harness
+            .get_by_role_and_label(egui::accesskit::Role::Window, "Settings")
+            .rect()
+    };
+    let song_done = window(&harness);
     harness.get_by_label("Page layout").click();
     harness.run();
-    let page_done = harness.get_by_label("Done").rect();
+    let page_done = window(&harness);
     assert!(
         (page_done.bottom() - song_done.bottom()).abs() < 1.0,
-        "the window grew on the page tab: Done at {page_done:?}, on the Song tab {song_done:?}"
+        "the window grew on the page tab: {page_done:?}, on the Song tab {song_done:?}"
     );
     // Switching back and forth does not grow it either.
     harness.get_by_label("Song").click();
     harness.run();
-    let again = harness.get_by_label("Done").rect();
+    let again = window(&harness);
     assert!(
         (again.bottom() - song_done.bottom()).abs() < 1.0,
         "{again:?} {song_done:?}"
@@ -6135,7 +6133,7 @@ fn bars_copied_in_one_tab_paste_in_another() {
 }
 
 #[test]
-fn the_song_tab_keeps_its_window_size_and_its_buttons_in_view_with_long_notes() {
+fn the_song_tab_keeps_its_window_size_with_long_notes() {
     let mut harness = app_with(Some(testdata("basic/steel_guitar_dadgad.gp")));
     harness.state_mut().open_settings();
     harness.run();
@@ -6147,17 +6145,14 @@ fn the_song_tab_keeps_its_window_size_and_its_buttons_in_view_with_long_notes() 
     harness.get_by_label("Notes field").type_text(&long);
     harness.run();
     // Frame after frame (a pointer resting on the notes repaints), nothing moves: the
-    // window does not grow, and the buttons stay below the notes, in the window.
+    // window does not grow, and the notes stay inside it.
     let notes = harness.get_by_label("Notes field").rect();
-    let done = harness.get_by_label("Done").rect();
     harness.hover_at(notes.center());
     for _ in 0..20 {
         harness.step();
     }
     assert_eq!(harness.get_by_label("Notes field").rect(), notes);
-    assert_eq!(harness.get_by_label("Done").rect(), done);
-    assert!(done.top() > notes.bottom(), "{done:?} under {notes:?}");
-    assert!(done.bottom() < 700.0, "in the window: {done:?}");
+    assert!(notes.bottom() < 700.0, "in the window: {notes:?}");
 }
 
 #[test]
