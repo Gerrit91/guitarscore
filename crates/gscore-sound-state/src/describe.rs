@@ -362,6 +362,16 @@ pub(crate) fn block_entries(block: &BlockSetting) -> Vec<(&'static str, String)>
             entries.push((labels::FEEDBACK, number(block.phaser_feedback)));
             entries.push((labels::MIX, percent(block.mix)));
         }
+        BlockChoice::Wah => {
+            let wah = block.wah.unwrap_or_default();
+            entries.push((labels::MODE, wah.mode.label().to_owned()));
+            entries.push((labels::POSITION, percent(wah.position)));
+            entries.push((labels::RANGE, percent(wah.range)));
+            entries.push((labels::SENSITIVITY, percent(wah.sensitivity)));
+            entries.push((labels::TIME, wah.note.note().label().to_owned()));
+            entries.push((labels::RESONANCE, percent(wah.resonance)));
+            entries.push((labels::MIX, percent(block.mix)));
+        }
         BlockChoice::Flanger => {
             entries.push((labels::RATE, with_unit(block.flanger_rate, Unit::Hz)));
             entries.push((labels::DEPTH, with_unit(block.flanger_depth, Unit::Ms)));

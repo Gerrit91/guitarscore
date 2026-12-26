@@ -3156,6 +3156,55 @@ fn an_external_synth_offers_a_port_a_channel_and_the_programs() {
 }
 
 #[test]
+fn a_wah_block_follows_the_signs_and_shows_the_knobs_of_its_mode() {
+    let _gpu = common::lock_gpu();
+    use gscore_app::chain_settings::{BlockChoice, WahModeSetting};
+    let mut harness = app_with("basic/note_lengths.gp");
+    open_sound_chain(&mut harness);
+    // The jazz tone's board: strings, EQ, comp, then three empty places.
+    click_in_chain(&harness, "Block 3: +");
+    harness.run();
+    click_in_chain(&harness, "Wah");
+    harness.run();
+    let wah = |harness: &Harness<'static, GuitarScoreApp>| {
+        let tone = harness
+            .state()
+            .playback()
+            .tone(0, 26, gscore_play::StringKind::Electric);
+        let block = tone.chain.blocks[2].clone();
+        assert_eq!(block.choice, BlockChoice::Wah);
+        block.wah.unwrap_or_default()
+    };
+    let shows = |harness: &Harness<'static, GuitarScoreApp>, knob: &str| {
+        let value = format!("{knob} value");
+        harness.query_all_by_label(&value).next().is_some()
+    };
+    assert_eq!(wah(&harness).mode, WahModeSetting::Fixed);
+    assert!(shows(&harness, "Pedal") && !shows(&harness, "Range"));
+    harness.hover_at(egui::pos2(600.0, 1090.0));
+    harness.run();
+    harness.snapshot("sound_chain_wah");
+    click_in_chain(&harness, "Touch");
+    harness.run();
+    assert!(shows(&harness, "Range") && shows(&harness, "Sensitivity"));
+    click_in_chain(&harness, "Signs");
+    harness.run();
+    assert_eq!(wah(&harness).mode, WahModeSetting::Signs);
+    assert!(shows(&harness, "Range") && !shows(&harness, "Sensitivity"));
+    // (The edit palette has a tempo tile too, left of the window.)
+    let tempo = harness
+        .query_all_by_label("Tempo")
+        .find(|node| (240.0..700.0).contains(&node.rect().center().x))
+        .expect("the wah's tempo mode");
+    tempo.click();
+    harness.run();
+    assert!(shows(&harness, "Time"));
+    harness.hover_at(egui::pos2(600.0, 1090.0));
+    harness.run();
+    harness.snapshot("sound_chain_wah_tempo");
+}
+
+#[test]
 fn a_delay_block_syncs_to_a_note_value_or_runs_free() {
     let _gpu = common::lock_gpu();
     use gscore_app::chain_settings::{BlockChoice, DelayNoteSetting};

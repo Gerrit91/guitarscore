@@ -143,6 +143,17 @@ pub(super) fn paint(painter: &Painter, rect: Rect, choice: BlockChoice, color: C
             points.push(at(0.44, -0.16));
             painter.add(Shape::line(points, stroke));
         }
+        BlockChoice::Wah => {
+            // A rocker pedal from the side: its body, and the treadle tilted on its axle.
+            painter.rect_stroke(
+                Rect::from_min_max(at(-0.42, 0.12), at(0.42, 0.36)),
+                1.0,
+                stroke,
+                egui::StrokeKind::Middle,
+            );
+            painter.line_segment([at(-0.46, 0.0), at(0.46, -0.34)], stroke);
+            painter.line_segment([at(0.0, -0.17), at(0.0, 0.12)], stroke);
+        }
         BlockChoice::Compressor => {
             // The transfer curve: level out against level in, rising, then flattening
             // above the threshold.
@@ -208,6 +219,7 @@ mod tests {
             BlockChoice::Tremolo,
             BlockChoice::Phaser,
             BlockChoice::Flanger,
+            BlockChoice::Wah,
             BlockChoice::Delay,
             BlockChoice::Reverb,
             BlockChoice::Room,

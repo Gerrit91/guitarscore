@@ -36,19 +36,29 @@ fn time_knob(
         )
         .changed;
     }
+    note_knob(
+        ui,
+        note,
+        label,
+        DelayNote::default(),
+        "The time between echoes, as a note value at the song's tempo. A dot is a dotted note \
+         (1/8.: the classic rhythmic echo between the beats), T a triplet.",
+    )
+}
+
+/// A knob through the note values; whether it was turned.
+pub(super) fn note_knob(
+    ui: &mut egui::Ui,
+    note: &mut DelayNoteSetting,
+    label: &str,
+    default: DelayNote,
+    tip: &str,
+) -> bool {
     let notes = notes();
     let names = notes.map(DelayNote::label);
     let place = |wanted: DelayNote| notes.iter().position(|note| *note == wanted).unwrap_or(0);
     let mut index = place(note.note());
-    let edit = stepped_knob(
-        ui,
-        &mut index,
-        &names,
-        label,
-        place(DelayNote::default()),
-        "The time between echoes, as a note value at the song's tempo. A dot is a dotted note \
-         (1/8.: the classic rhythmic echo between the beats), T a triplet.",
-    );
+    let edit = stepped_knob(ui, &mut index, &names, label, place(default), tip);
     if edit.changed
         && let Some(chosen) = notes.get(index)
     {
