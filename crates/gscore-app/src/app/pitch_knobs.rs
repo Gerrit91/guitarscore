@@ -43,8 +43,9 @@ pub(super) fn pitch_knobs(ui: &mut egui::Ui, block: &mut BlockSetting, all_wet: 
     let tips = [
         "The cleanest sound, for playback: the other tracks wait for it. Played live, it comes \
          about 40 ms after your hands",
-        "For playing through: about 10 ms after your hands. Full chords sound rougher the \
-         further they are shifted",
+        "For playing through: pick strokes come within about 5 ms. How late the rest is follows \
+         from the track's lowest string, about 8 ms on a guitar in E. Full chords sound rougher \
+         the further they are shifted",
     ];
     let [smooth, live] = PitchSetting::MODES;
     let items = [(smooth, smooth, tips[0], true), (live, live, tips[1], true)];

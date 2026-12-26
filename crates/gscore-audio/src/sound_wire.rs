@@ -754,8 +754,9 @@ impl Writer {
             cents,
             mix,
             live,
+            lowest,
         } = pitch;
-        for value in [semitones, cents, mix] {
+        for value in [semitones, cents, mix, lowest] {
             self.f32(value);
         }
         self.bool(live);
@@ -1117,12 +1118,13 @@ impl<'a> Reader<'a> {
             resonance,
             mix,
         };
-        let [semitones, cents, mix] = self.floats()?;
+        let [semitones, cents, mix, lowest] = self.floats()?;
         let pitch = PitchKnobs {
             semitones,
             cents,
             mix,
             live: self.bool()?,
+            lowest,
         };
         Ok(BlockSettings {
             bypass,
@@ -1406,6 +1408,7 @@ mod modulation_wire_tests {
             cents: 12.0,
             mix: 0.4,
             live: true,
+            lowest: 82.4,
         };
         let message = SoundMessage::Chain(1, spec, knobs);
         let back = decode_sound(&encode_sound(&message)).unwrap();

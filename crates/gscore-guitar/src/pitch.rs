@@ -5,12 +5,13 @@
 //! so the two line up. Set to no shift it passes the dry sound, just as late: turning the
 //! knob through zero does not move the track in time.
 //!
-//! The other ([`PitchKnobs::live`]) is for playing through: some 10 ms late ([`LiveShift`]).
+//! The other ([`PitchKnobs::live`]) is for playing through: some 8 ms late on a guitar
+//! ([`LiveShift`]).
 
 use craft_audio_dsp::AudioEffect;
 use craft_audio_dsp::effects::PitchShifter;
 
-use crate::live_shift::LiveShift;
+use crate::live_shift::{LOWEST, LiveShift};
 
 /// How long a change of the blend takes, in seconds.
 const BLEND_TIME: f32 = 0.01;
@@ -26,6 +27,9 @@ pub struct PitchKnobs {
     pub mix: f32,
     /// The quick way of shifting, to play through; else the smooth one.
     pub live: bool,
+    /// The lowest note that reaches the block, in Hz (0: not known): the quick way is as late
+    /// as it takes. No knob: the track's tuning says it ([`crate::ChainKnobs::tuned`]).
+    pub lowest: f32,
 }
 
 impl PitchKnobs {
@@ -50,11 +54,16 @@ impl PitchKnobs {
             cents: keep(self.cents, Self::MAX_CENTS, defaults.cents),
             mix: keep(self.mix, 1.0, defaults.mix).max(0.0),
             live: self.live,
+            lowest: if self.lowest.is_finite() && self.lowest > 0.0 {
+                self.lowest
+            } else {
+                0.0
+            },
         }
     }
 
     /// Both together, in semitones, within the most the shifter does.
-    fn shift(self) -> f32 {
+    pub(crate) fn shift(self) -> f32 {
         (self.semitones + self.cents / 100.0).clamp(-Self::MAX_SEMITONES, Self::MAX_SEMITONES)
     }
 }
@@ -67,6 +76,7 @@ impl Default for PitchKnobs {
             cents: 0.0,
             mix: 1.0,
             live: false,
+            lowest: 0.0,
         }
     }
 }
@@ -159,6 +169,11 @@ impl Pitch {
             let _ = side.set_param("semitones", shift);
         }
         self.quick.set_semitones(shift);
+        self.quick.set_lowest(if knobs.lowest > 0.0 {
+            knobs.lowest
+        } else {
+            LOWEST
+        });
         self.wanted = knobs.live;
         // Without a shift the dry sound is the exact one.
         self.target = if shift.abs() < 1e-3 { 0.0 } else { knobs.mix };
@@ -289,7 +304,7 @@ mod tests {
             semitones,
             cents,
             mix,
-            live: false,
+            ..PitchKnobs::default()
         }
     }
 
@@ -372,7 +387,7 @@ mod tests {
     fn the_live_way_is_quick_and_a_stroke_comes_at_once() {
         for semitones in [-2.0, 2.0] {
             let mut pitch = Pitch::new(RATE, live(semitones, 1.0));
-            assert_eq!(pitch.latency(), 480);
+            assert_eq!(pitch.latency(), 497);
             // Strokes at many places of the drift: none waits longer than the span.
             for round in 0..20_usize {
                 let _ = run(&mut pitch, &vec![0.0; 7_000 + 137 * round]);
@@ -398,7 +413,7 @@ mod tests {
         let input = sine(220.0, 60_000);
         let mut out = run(&mut pitch, &input[..20_000]);
         pitch.set_knobs(live(-2.0, 1.0));
-        assert_eq!(pitch.latency(), 480);
+        assert_eq!(pitch.latency(), 497);
         out.extend(run(&mut pitch, &input[20_000..40_000]));
         pitch.set_knobs(knobs(-2.0, 0.0, 1.0));
         out.extend(run(&mut pitch, &input[40_000..]));
@@ -408,5 +423,142 @@ mod tests {
             .fold(0.0, f32::max);
         assert!(step < 0.03, "{step}");
         assert!(tone(&out[30_000..40_000], 196.0) > 0.4, "it plays again");
+    }
+}
+
+#[cfg(test)]
+mod strokes {
+    #![allow(
+        clippy::unwrap_used,
+        clippy::indexing_slicing,
+        clippy::arithmetic_side_effects
+    )]
+    use super::*;
+    use crate::{Attack, GuitarModel, Pluck, StringVoice, frequency};
+
+    /// Plucks every `gap` frames over a low E that rings on; the sound and the strokes.
+    fn played(gap: usize, palm_mute: bool) -> (Vec<f32>, Vec<usize>) {
+        let model = GuitarModel::Electric.strings();
+        let mut low = StringVoice::new(48_000.0, 20.0, model);
+        let mut high = StringVoice::new(48_000.0, 20.0, model);
+        let pluck = |key: u8, palm_mute: bool| Pluck {
+            frequency: frequency(key, 0.0),
+            velocity: 0.7,
+            attack: Attack::Pick,
+            palm_mute,
+            dead: false,
+            harmonic: false,
+        };
+        low.pluck(pluck(40, false));
+        let (mut out, mut strokes) = (Vec::new(), Vec::new());
+        for step in 0..60_u8 {
+            if step > 3 {
+                strokes.push(out.len());
+            }
+            high.pluck(pluck(45 + step % 4 * 3, palm_mute));
+            let start = out.len();
+            out.resize(start + gap, 0.0);
+            low.render(&mut out[start..]);
+            high.render(&mut out[start..]);
+        }
+        (out, strokes)
+    }
+
+    /// How sharp the sound is: a smoothed second difference.
+    fn edge(sound: &[f32]) -> Vec<f32> {
+        let mut level = 0.0;
+        let mut out = vec![0.0; 2];
+        out.extend(sound.windows(3).map(|x| {
+            level += ((x[2] - 2.0 * x[1] + x[0]).abs() - level) * 0.05;
+            level
+        }));
+        out
+    }
+
+    /// How many frames after `stroke` the attack has come up: over what rang before it, half
+    /// of the way to its sharpest.
+    fn arrives(edges: &[f32], stroke: usize) -> usize {
+        let most = |part: &[f32]| part.iter().copied().fold(0.0, f32::max);
+        let before = most(&edges[stroke - 700..stroke]);
+        let after = &edges[stroke..stroke + 1_400];
+        let half = before + 0.5 * (most(after) - before);
+        after.iter().position(|edge| *edge >= half).unwrap()
+    }
+
+    #[test]
+    fn a_stroke_comes_quickly_over_ringing_notes() {
+        for (gap, palm_mute) in [(12_000, false), (6_000, false), (4_000, true)] {
+            let (input, strokes) = played(gap, palm_mute);
+            for semitones in [-2.0, -1.0, 2.0] {
+                let knobs = PitchKnobs {
+                    semitones,
+                    live: true,
+                    lowest: 82.4,
+                    ..PitchKnobs::default()
+                };
+                let mut pitch = Pitch::new(48_000.0, knobs);
+                let output: Vec<f32> = input
+                    .iter()
+                    .map(|sample| pitch.process(*sample, *sample, false).0)
+                    .collect();
+                let (input, output) = (edge(&input), edge(&output));
+                let mut late: Vec<usize> = strokes[..strokes.len() - 1]
+                    .iter()
+                    .map(|at| arrives(&output, *at).saturating_sub(arrives(&input, *at)))
+                    .collect();
+                late.sort_unstable();
+                // Nine of ten within 5 ms, all within 12.
+                let most = late[late.len() * 9 / 10];
+                assert!(most <= 240, "{gap} by {semitones}: {most}");
+                assert!(
+                    late[late.len() - 1] <= 576,
+                    "{gap} by {semitones}: {late:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_tuning_says_how_late_it_is() {
+        let late = |lowest: f32| {
+            let knobs = PitchKnobs {
+                live: true,
+                lowest,
+                ..PitchKnobs::default()
+            };
+            Pitch::new(48_000.0, knobs).latency()
+        };
+        // E standard, a low B or nothing known, a bass.
+        assert_eq!((late(82.4), late(61.7), late(0.0)), (384, 497, 497));
+        assert_eq!(late(41.2), 720);
+    }
+
+    #[test]
+    fn a_bass_stays_clean() {
+        let knobs = PitchKnobs {
+            semitones: -2.0,
+            live: true,
+            lowest: 41.2,
+            ..PitchKnobs::default()
+        };
+        let mut pitch = Pitch::new(48_000.0, knobs);
+        let turn = |hz: f32, at: usize| {
+            (std::f32::consts::TAU * (hz * at as f32 / 48_000.0).fract()).sin_cos()
+        };
+        let out: Vec<f32> = (0..48_000)
+            .map(|at| {
+                let sample = 0.5 * turn(41.2, at).0;
+                pitch.process(sample, sample, false).0
+            })
+            .collect();
+        let hz = 41.2 * (-2.0_f32 / 12.0).exp2();
+        let (mut re, mut im) = (0.0_f32, 0.0_f32);
+        for (at, sample) in out.iter().enumerate().skip(24_000) {
+            let (sin, cos) = turn(hz, at);
+            re += sample * cos;
+            im += sample * sin;
+        }
+        let level = re.hypot(im) / 12_000.0;
+        assert!((level - 0.5).abs() < 0.04, "{level}");
     }
 }

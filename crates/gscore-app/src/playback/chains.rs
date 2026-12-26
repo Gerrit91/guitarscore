@@ -52,6 +52,8 @@ pub(super) struct ToneTarget {
     program: u8,
     /// Whether it is a drum track (its sound is split into the kit's parts).
     drums: bool,
+    /// Its lowest open string as it sounds (MIDI note, capo included).
+    lowest: Option<u8>,
 }
 
 /// The chain of one of a track's sounds, for the live input.
@@ -115,6 +117,9 @@ fn targets_of<'a>(
                     kind,
                     program: lane.sound.program,
                     drums: track.sound.percussion,
+                    lowest: (track.kind == gscore_play::InstrumentKind::Strings)
+                        .then(|| track.strings.iter().copied().min())
+                        .flatten(),
                 })
             })
         })
@@ -250,7 +255,10 @@ impl ExportTones {
             if let Some((spec, knobs)) = chain
                 && !gscore_audio::chain_is_empty(&spec)
             {
-                chains.push((target.track, spec, knobs));
+                let lowest = target
+                    .lowest
+                    .map_or(0.0, |key| gscore_guitar::frequency(key, 0.0));
+                chains.push((target.track, spec, knobs.tuned(lowest)));
             }
         }
         (models, chains)
@@ -900,7 +908,7 @@ impl Playback {
         }
         .filter(|tone| Some(tone.kind) == target.kind)
         .cloned();
-        match target.kind {
+        let mut wanted = match target.kind {
             // The SoundFont plays it: only the chain the song gave it (the defaults
             // are the modelled strings'); no string sound.
             None => SentTone {
@@ -944,7 +952,9 @@ impl Playback {
                     chain: tone.chain,
                 }
             }
-        }
+        };
+        wanted.chain.lowest = target.lowest;
+        wanted
     }
 
     /// Sends each modelled track of the loaded sequence what differs between its tone and
@@ -1801,7 +1811,47 @@ mod tests {
         assert_eq!(spec.blocks[0], Some(BlockKind::Compressor));
         let expected = crate::chain_settings::default_soundfont_chain(53);
         assert_eq!(knobs.output_db, expected.output_db);
-        assert_eq!(knobs.settings[0], expected.blocks[0].knobs());
+        // With the track's lowest string, for a pitch block.
+        let expected = expected
+            .chain_knobs()
+            .tuned(gscore_guitar::frequency(40, 0.0));
+        assert_eq!(*knobs, expected);
+    }
+
+    /// A pitch block is as late as the track's lowest string takes: playback, the live input
+    /// and an export all tell it which that is.
+    #[test]
+    fn the_chains_know_the_tracks_lowest_string() {
+        let six: &[i8] = &[64, 59, 55, 50, 45, 40];
+        let seven: &[i8] = &[64, 59, 55, 50, 45, 40, 35];
+        let song = gscore_model::testing::song(&[six, seven], 1).unwrap();
+        let sequence = Sequence::new(&song, None).unwrap().with_modelled_guitars();
+        let mut playback = Playback {
+            monitor_targets: monitor_targets(&sequence),
+            ..Playback::default()
+        };
+        let (_, exported) = playback.export_tones().resolve(&sequence);
+        for (track, key) in [(0, 40), (1, 35)] {
+            let hz = gscore_guitar::frequency(key, 0.0);
+            let heard = playback.monitor_chains(track)[0].setting.chain_knobs();
+            assert_eq!(heard.settings[0].pitch.lowest, hz);
+            let (_, _, knobs) = exported.iter().find(|(own, ..)| *own == track).unwrap();
+            assert_eq!(knobs.settings[0].pitch.lowest, hz);
+        }
+        let mut chain = playback.monitor_chains(0)[0].setting.clone();
+        chain.blocks[0] = crate::chain_settings::BlockSetting::of(BlockChoice::Pitch);
+        chain.blocks[0].pitch = Some(crate::chain_settings::PitchSetting {
+            semitones: -12.0,
+            ..Default::default()
+        });
+        let after = chain.chain_knobs().settings[1].pitch.lowest;
+        assert!((after - 41.2).abs() < 0.1, "behind an octave down: {after}");
+        // The capo raises it.
+        let mut editor = gscore_edit::TabEditor::new(song, gscore_model::TrackIndex::new(0));
+        let line = gscore_edit::parse_line("set_track_capo track=1 capo=2");
+        let _ = editor.execute_command(line.unwrap().unwrap()).unwrap();
+        let sequence = Sequence::new(editor.song(), None).unwrap();
+        assert_eq!(monitor_targets(&sequence)[0].lowest, Some(42));
     }
 
     /// A short mono 16-bit WAV file.

@@ -286,3 +286,26 @@ pub struct ChainKnobs {
     /// After every block, before the mixer's fader.
     pub output_db: f32,
 }
+
+impl ChainKnobs {
+    /// These knobs for an instrument whose lowest open string sounds at `lowest` Hz (0: not
+    /// known): a pitch block is as late as that note takes. One behind another gets what
+    /// the first makes of it.
+    #[must_use]
+    pub fn tuned(mut self, lowest: f32) -> Self {
+        let mut lowest = lowest;
+        for block in &mut self.settings {
+            block.pitch.lowest = lowest;
+            // The dry share stays as low as it was.
+            if !block.bypass && block.pitch.mix > 0.0 {
+                let shifted = lowest * (block.pitch.sanitized().shift() / 12.0).exp2();
+                lowest = if block.pitch.mix < 1.0 {
+                    lowest.min(shifted)
+                } else {
+                    shifted
+                };
+            }
+        }
+        self
+    }
+}

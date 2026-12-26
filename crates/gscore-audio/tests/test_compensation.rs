@@ -130,7 +130,7 @@ fn a_live_pitch_block_holds_the_others_back_only_a_little() {
             settings.pitch.live = true;
             settings.pitch.semitones = semitones;
         });
-        assert_eq!(held, 480);
+        assert_eq!(held, 497);
         assert!(left.abs_diff(right) < 500, "{left} against {right}");
     }
 }

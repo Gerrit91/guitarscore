@@ -1035,6 +1035,8 @@ impl BlockSetting {
             cents: pitch.cents,
             mix: self.mix,
             live: pitch.live,
+            // The track's, which the chain knows.
+            lowest: 0.0,
         }
     }
 
@@ -1224,6 +1226,10 @@ pub struct ChainSetting {
     /// The output level after every block and before the mixer's fader, in dB. It is the
     /// tone's own loudness: turning it does not change how hard an amp or a drive is fed.
     pub output_db: f32,
+    /// The lowest open string of the track it plays on (MIDI note), as far as it is known:
+    /// set for the engine only, never kept ([`gscore_guitar::ChainKnobs::tuned`]).
+    #[serde(skip)]
+    pub lowest: Option<u8>,
 }
 
 impl ChainSetting {
@@ -1243,6 +1249,10 @@ impl ChainSetting {
             settings: self.knobs(),
             output_db: self.output_db,
         }
+        .tuned(
+            self.lowest
+                .map_or(0.0, |key| gscore_guitar::frequency(key, 0.0)),
+        )
     }
 
     /// The output level in range, and not a value that is not a number.
