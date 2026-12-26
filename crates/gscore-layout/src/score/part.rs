@@ -215,6 +215,7 @@ impl<'a> Part<'a> {
                 let tab_marks = layout
                     .lane_stack_reach(&self.ctx)
                     .max(layout.whammy_reach())
+                    .max(layout.settled_reach(true, &self.ctx).1)
                     .max(if layout.has_vibrato_over_bend() {
                         crate::ornaments::BENT_VIBRATO_REACH
                     } else {
@@ -482,7 +483,10 @@ impl<'a> Part<'a> {
                 .get(measures)
                 .unwrap_or_default()
                 .iter()
-                .map(|measure| measure.tab_lane_reach(&self.ctx))
+                .map(|measure| {
+                    let lifted = measure.settled_reach(true, &self.ctx).1;
+                    measure.tab_lane_reach(&self.ctx).max(lifted)
+                })
                 .fold(0.0_f32, f32::max);
             (above.max(lanes), below)
         } else {
@@ -517,7 +521,8 @@ impl<'a> Part<'a> {
             .map(|measure| {
                 let (above, below) = measure.notation_reach();
                 let (tuplet_above, tuplet_below) = measure.tuplet_reach();
-                (above.max(tuplet_above), below.max(tuplet_below))
+                let lifted = measure.settled_reach(self.show_tab, &self.ctx).0;
+                (above.max(tuplet_above).max(lifted), below.max(tuplet_below))
             })
             .fold((0.0_f32, 0.0_f32), |(a, b), (above, below)| {
                 (a.max(above), b.max(below))

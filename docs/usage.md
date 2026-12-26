@@ -28,6 +28,7 @@ has the overview.
 | Ctrl+Tab / Ctrl+Shift+Tab | Next / previous tab |
 | Ctrl+W / Ctrl+Shift+W | Close the tab / close every tab (asking about unsaved changes) |
 | Ctrl+, | Settings |
+| Ctrl+Shift+P, Ctrl+Space | Command palette |
 | Ctrl+Q | Quit (asks about unsaved changes) |
 | Shift+H | History |
 | Shift+L | Lyrics |
@@ -151,11 +152,115 @@ out the channel and the sample rate, which the tuner window shows.
 The tuning dialog (Track panel → Tuning) also has a play button beside each string.
 
 Change any key in Settings → Editor; the changes are kept in the settings (`config.toml`).
+**Change** replaces a command's keys with one new key, **Add key** gives it another besides them.
 Letters and punctuation follow your keyboard layout (`+` is `+` wherever the layout puts
 it); the digits enter frets by the key's position too, so on AZERTY the digit row works
 with and without Shift. On macOS the shortcuts use ⌘. `gscore-cli keymap` prints every
 action id with its keys and the built-in keymap. A `keymap.txt` from an older version is
 imported once.
+
+### Command palette
+
+Open **Tools → Command palette** (Ctrl+Shift+P or Ctrl+Space; on macOS ⇧⌘P or ⌃Space). Type part of a name,
+an id or a shortcut. Letters may be missing (`plm mt` finds palm mute), first letters
+work (`pm`), and so do other names (`hairpin` finds the crescendo). Use the up and down
+arrows to choose a row, Tab to complete its name, Enter or a click to run it, and
+Escape to cancel.
+
+The empty field shows the six commands you used last, also after a restart, then the
+groups. Type a group and a colon
+to see only its rows, and go on typing to search in it:
+
+| Type | What it lists |
+|---|---|
+| `go:` | Sections, tracks, songs, cursor moves |
+| `note effect:`, `beat effect:` | Every effect; `note effect: sl` narrows it to slides |
+| `note:`, `bar:`, `track:`, `edit:` | What changes the score |
+| `play:`, `file:`, `view:`, `tool:` | Playback, songs and exports, panels, windows and settings |
+| `command:` | Every command of `gscore-cli edit` |
+
+The first letters of a group are enough (`beat:`).
+
+These signs start a search of their own:
+
+| Type | What it does |
+|---|---|
+| `@chorus`, `@bass` | Go to a section, track, tempo or time change, or text. The score shows each place while you move through the list; Escape takes you back |
+| `:45`, `:+8`, `:-4` | Go to a bar, or that many bars on or back |
+| `?` | List everything |
+
+Type part of a song's title or file name to switch to its tab, or to open it if it is a
+recent song.
+
+The score shows a value, an effect, a note length or a tie while you choose it, without sound:
+type it or go through the list with the arrow keys. Enter makes the edit, Escape leaves the song
+as it was. Other commands, and what only changes the sound, are not shown before; nor is
+anything while the song plays.
+
+The palette also opens the windows of the menus and tiles: tuner, transpose, updates,
+exports, mixer buses, settings. It has the switches of the toolbar and the grid as well: loop,
+Return on Stop, metronome, count-in, the video window, mute, solo, the automation lanes.
+**Tone preset…** lists the sounds for the track; a preset is also found by its name
+alone. A command that has a window of its own offers it under
+its values, so `bend` lists full, 1/2 and 1/4 and then the editor to draw the bend in.
+
+A grey row cannot run now and says why, such as "Needs a note". An effect marked
+**(on)** is already active. Undo works as usual.
+
+Commands take a value right after their name and act on the cursor or the
+selection. The row says what will happen before you press Enter.
+
+A row that ends in "…" asks for its value next: choose one from the list or type
+your own. Backspace in the empty field goes back. You can also type it all at once:
+
+| Type | What it does |
+|---|---|
+| `bar 12`, `bar chorus` | Go to a bar, or to the next section of that name |
+| `track 2`, `track bass` | Go to a track |
+| `select 5-12` | Select bars |
+| `repeat 10`, `repeat off` | Repeat signs around the bar or the selected bars, played 10 times |
+| `bend full`, `bend 1/4`, `bend 0.25` | Bend the notes; 0.25 is a quarter of a whole step |
+| `fret 12` | Put a note on the cursor's string |
+| `tempo 140`, `time 7/8`, `key Em` | From this bar on |
+| `section Chorus`, `text let it ring` | Name a section, write over the beat |
+| `insert 4` | Empty bars before this one |
+| `speed 80` | Playback speed in percent |
+| `vibrato wide`, `slide out_downwards`, `palm mute on` | Any note or beat effect; its name alone lists the values |
+
+Bends and the whammy bar also take the shapes of their editors by name, with how far they
+go behind it: `prebend 1/2`, `bend-release`, `prebend-release 2`, `dive 1`, `dip`. A bend
+is a full one unless you say more, the whammy bar goes two steps.
+
+Some values say enough without a command:
+
+| Type | What it does |
+|---|---|
+| `7/8` | Time signature from this bar on |
+| `1/8` | The note's length |
+| `3:2`, `5:4` | Tuplet: so many notes in the time of so many; `tuplet off` takes it away |
+| `Em`, `G maj` | Key signature from this bar on |
+| `ff` | Dynamic |
+
+A pattern sets one stroke or finger after the other. It goes over the selected beats, or
+over the cursor's bar when nothing is selected, and starts again when it runs out:
+
+| Type | What it does |
+|---|---|
+| `brush d-du -udu` | Strum: `d` down, `u` up, `-` no stroke on that beat |
+| `pick du`, `arpeggio ddu` | The same for pick strokes and arpeggios |
+| `slap ssp-` | `s` slap, `p` pop, `t` tap |
+| `fingers pima`, `fingers 1234` | A finger for each note, chords from the lowest string up: `p i m a c` for the right hand, `0`–`4` and `T` for the left; `-` leaves a note as it is |
+
+Spaces only make a pattern easier to read. A rest takes a letter too but gets no stroke,
+so the hand keeps its movement.
+
+Every command of `gscore-cli edit` works too, by its id. Leave out the places
+and they come from the cursor: `set_fret 12`, `set_track_volume 90`,
+`set_note_effect ghost on`, or with a place `set_fret 12 string=2 measure=9`.
+You can type spaces for the underscores and drop `set` and `track` at the
+start (`duration 1/8`, `capo 2`). Values go in order or by name, and
+`track=all` transposes or palm mutes every track. The id alone shows what
+the command takes; `command:` lists them all.
 
 ## Who plays a track
 

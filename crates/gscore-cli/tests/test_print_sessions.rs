@@ -88,6 +88,7 @@ fn what(ink: &collide::Ink) -> String {
         collide::Ink::Text { color, .. } => format!("{color:?} text"),
         collide::Ink::VerticalText(_) => "track name".to_owned(),
         collide::Ink::Rect(color) => format!("{color:?} bar"),
+        collide::Ink::Stroke(what) => format!("{what:?}"),
     }
 }
 

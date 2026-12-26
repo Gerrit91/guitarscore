@@ -10,6 +10,10 @@ and CLI reject directories and symlinks at the generated backup path. The
 check happens before writing. A concurrent replacement of that path between
 the check and the write remains possible.
 
+**Command palette (2026-12-26).** Search covers keymap actions and dynamics.
+Actions with options use their existing dialogs. Inline bar counts, stroke
+patterns and translated aliases from GP8 are still missing.
+
 ## Sound and playback
 
 **External sends (M32, 2026-12-24).** The Send block's External tab plays through a

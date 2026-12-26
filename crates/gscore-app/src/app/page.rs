@@ -246,12 +246,13 @@ impl GuitarScoreApp {
         if tab.fresh_bar != Some(cursor.measure) {
             tab.fresh_bar = None;
         }
-        let editing_measure = editing_measure(document.song(), cursor, tab.fresh_bar, not_editing);
+        let editing_measure =
+            editing_measure(document.shown_song(), cursor, tab.fresh_bar, not_editing);
         // The song's page setup shapes both views, so lines break the same in each.
         let options = self
             .options
             .clone()
-            .with_page_setup(&document.song().page_setup());
+            .with_page_setup(&document.shown_song().page_setup());
         let zoom = self.view.zoom();
         let options = if score_view.on_pages() {
             options.on_pages()
@@ -259,7 +260,7 @@ impl GuitarScoreApp {
             options
         };
         // The tracks, their staves and empty staves as the chosen view has them.
-        let score = tab.score.resolve(document.song(), tab.track, true);
+        let score = tab.score.resolve(document.shown_song(), tab.track, true);
         // The vertical screen view fills the window instead of keeping the paper width;
         // the horizontal one gets its width from the whole score on one line.
         let options = if score_view == ScoreView::ScreenVertical {
@@ -277,7 +278,7 @@ impl GuitarScoreApp {
             // With several tracks, their names stand left of the staves: clear of the edge.
             let tracks: Vec<TrackIndex> =
                 score.tracks.iter().copied().map(TrackIndex::new).collect();
-            let names = gscore_layout::name_room(document.song(), &tracks);
+            let names = gscore_layout::name_room(document.shown_song(), &tracks);
             let left = if names > 0.0 {
                 names + side.min(NAME_EDGE_GAP)
             } else {
@@ -437,7 +438,12 @@ impl GuitarScoreApp {
             .editor()
             .last_command()
             .is_some_and(Command::is_away_from_cursor);
+        // An edit being chosen in the command palette is brought into view once.
+        let previewing = document.is_previewing();
+        let preview_starts = previewing && !std::mem::replace(&mut tab.previewed, previewing);
+        tab.previewed = previewing;
         let scroll_to_cursor = grid_jump
+            || preview_starts
             || match tab.shown_cursor {
                 Some((shown, _)) if shown != cursor => true,
                 Some((_, seen)) if seen != revision => tab.cursor_in_view || !edited_elsewhere,
@@ -531,7 +537,7 @@ impl GuitarScoreApp {
                 let to_layout = |pos: egui::Pos2| arrangement.layout_point((pos - origin) / scale);
                 // The selection: one solid band per system line it touches.
                 if let Some(selection) = shown_selection {
-                    let bands = layout_selection_bands(&layout, document.song(), selection);
+                    let bands = layout_selection_bands(&layout, document.shown_song(), selection);
                     let count = bands.len();
                     for (index, band) in bands.into_iter().enumerate() {
                         let band = arrangement.rect(band);
@@ -732,6 +738,7 @@ impl GuitarScoreApp {
                     let column_band = (!in_selection || practice_loop).then_some(shown);
                     canvas::paint_cursor(&painter, column_band, string, theme);
                     tab.cursor_in_view = ui.clip_rect().intersects(column);
+                    tab.cursor_on_screen = Some(column);
                     if scroll_to_cursor {
                         if score_view.pages_side_by_side() {
                             // Side-by-side pages follow page by page: bring the whole page

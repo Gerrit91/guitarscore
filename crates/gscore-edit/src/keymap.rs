@@ -126,6 +126,9 @@ Cmd+P = print
 Cmd+N = new_song
 Cmd+O = open_file
 Cmd+, = open_settings
+Cmd+Shift+P = command_palette
+# On macOS Ctrl+Space: Spotlight has the other one.
+Cmd+Space = command_palette
 Cmd+W = close_tab
 Cmd+Shift+W = close_all
 Cmd+Q = quit
@@ -512,7 +515,15 @@ impl Keymap {
     /// The built-in keymap on `platform` (labels, the system's reserved chords).
     pub fn new(platform: Platform) -> Keymap {
         // The built-in text is tested to read without problems.
-        let (defaults, _) = parse_text(DEFAULT_KEYMAP);
+        let (mut defaults, _) = parse_text(DEFAULT_KEYMAP);
+        if platform == Platform::Mac {
+            // ⌘Space opens Spotlight there.
+            for (_, chord) in &mut defaults {
+                if *chord == Chord::new(Mods::CMD, ChordKey::Space) {
+                    *chord = Chord::new(Mods::CTRL, ChordKey::Space);
+                }
+            }
+        }
         let scopes = Scopes::new().with_context(STEP_ENTRY);
         let inner = craft_keymap::Keymap::new(catalog(&defaults), scopes, platform)
             .with_reserved(craft_keymap::reserved::system(platform));
@@ -655,6 +666,22 @@ impl Keymap {
             .set_bindings(
                 &CommandRef::new(action.id()),
                 vec![Binding::new(chord)],
+                Policy::Steal,
+            )
+            .map(|_| ())
+            .map_err(|error| format!("`{}`: {error}", self.label(&chord)))
+    }
+
+    /// Binds `chord` to `action` besides the keys it has; a chord another action had is
+    /// taken over. Fails as [`Keymap::bind`] does.
+    pub fn add_key(&mut self, action: ActionId, chord: Chord) -> Result<(), String> {
+        if action.has_fixed_keys() {
+            return self.bind(action, chord);
+        }
+        self.inner
+            .assign(
+                &CommandRef::new(action.id()),
+                Binding::new(chord),
                 Policy::Steal,
             )
             .map(|_| ())
@@ -874,6 +901,32 @@ mod tests {
     }
 
     #[test]
+    fn a_key_can_be_added_to_the_ones_an_action_has() {
+        let mut keymap = Keymap::new(Platform::Linux);
+        let built_in = chord("Cmd+C");
+        assert_eq!(keymap.keys_for(ActionId::Copy), [built_in]);
+        keymap.add_key(ActionId::Copy, chord("F6")).unwrap();
+        keymap.add_key(ActionId::Copy, chord("F6")).unwrap();
+        // Another action's key moves over.
+        keymap.add_key(ActionId::Copy, chord("Cmd+X")).unwrap();
+        let keys = [built_in, chord("F6"), chord("Cmd+X")];
+        assert_eq!(keymap.keys_for(ActionId::Copy), keys);
+        assert!(keymap.keys_for(ActionId::Cut).is_empty());
+        for key in keys {
+            assert_eq!(keymap.action(&key), Some(Action::Plain(ActionId::Copy)));
+        }
+        // They are kept with the settings.
+        let again = Keymap::new(Platform::Linux).with_overrides(keymap.overrides().clone());
+        assert_eq!(again.keys_for(ActionId::Copy), keys);
+        // The same keys are refused as for a changed shortcut.
+        assert!(keymap.add_key(ActionId::Copy, chord("Alt+F4")).is_err());
+        assert!(keymap.add_key(ActionId::EnterFret, chord("F7")).is_err());
+        assert_eq!(keymap.keys_for(ActionId::Copy), keys);
+        keymap.revert_action(ActionId::Copy);
+        assert_eq!(keymap.keys_for(ActionId::Copy), [built_in]);
+    }
+
+    #[test]
     fn fixed_keys_and_system_chords_cannot_be_bound() {
         let mut keymap = Keymap::new(Platform::Windows);
         assert!(keymap.bind(ActionId::EnterFret, chord("K")).is_err());
@@ -971,6 +1024,26 @@ just text
             Keymap::new(Platform::Windows).keys_text(ActionId::Redo),
             "Ctrl+Y"
         );
+    }
+
+    #[test]
+    fn the_command_palette_has_a_second_key_that_spotlight_does_not_take() {
+        let palette = ActionId::CommandPalette;
+        for platform in [Platform::Linux, Platform::Windows] {
+            let keymap = Keymap::new(platform);
+            assert_eq!(keymap.keys_text(palette), "Ctrl+Shift+P, Ctrl+Space");
+        }
+        let mac = Keymap::new(Platform::Mac);
+        assert_eq!(
+            mac.keys_for(palette),
+            [chord("Cmd+Shift+P"), chord("Ctrl+Space")]
+        );
+        assert!(mac.problems().is_empty());
+        assert_eq!(
+            mac.action(&chord("Ctrl+Space")),
+            Some(Action::Plain(palette))
+        );
+        assert_eq!(mac.action(&chord("Cmd+Space")), None);
     }
 
     #[test]

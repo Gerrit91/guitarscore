@@ -76,6 +76,20 @@ pub(in crate::app) struct OpenLane {
 }
 
 impl OpenLane {
+    /// The lane of the volume, or the pan, of `track`.
+    pub(in crate::app) fn of_track(track: usize, kind: LaneKind) -> Self {
+        OpenLane {
+            owner: LaneOwner::Track(track),
+            kind,
+        }
+    }
+
+    /// The song's tempo.
+    pub(in crate::app) const TEMPO: OpenLane = OpenLane {
+        owner: LaneOwner::Master,
+        kind: LaneKind::Tempo,
+    };
+
     /// The track it belongs to; none for the master's.
     pub(in crate::app) fn track(self) -> Option<usize> {
         match self.owner {

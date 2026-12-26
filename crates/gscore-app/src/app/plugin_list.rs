@@ -76,7 +76,7 @@ impl GuitarScoreApp {
                 if style::window_title_bar(ui, "Plugins", &mut pos) {
                     close = true;
                 }
-                style::dialog_body(ui, Margin::symmetric(16, 12), |ui| {
+                close |= style::dialog_body(ui, Margin::symmetric(16, 12), |ui| {
                     ui.horizontal(|ui| {
                         let count = match &found {
                             Found::Ready(installed) => installed.plugins.len(),

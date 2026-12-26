@@ -19,6 +19,10 @@ pub(super) struct DynamicsSnapshot {
 }
 
 impl DynamicsSnapshot {
+    pub(super) fn available(&self) -> bool {
+        !self.targets.is_empty()
+    }
+
     /// The dynamics of `beats` (the selection, or the cursor's beat).
     pub(super) fn of(song: &Song, beats: &[BeatPosition]) -> Self {
         let targets: Vec<(BeatPosition, Dynamic)> = beats
@@ -33,7 +37,7 @@ impl DynamicsSnapshot {
     }
 
     /// The commands that give every target `dynamic` (none for beats that have it).
-    fn commands(&self, dynamic: Dynamic) -> Vec<Command> {
+    pub(super) fn commands(&self, dynamic: Dynamic) -> Vec<Command> {
         self.targets
             .iter()
             .filter(|(_, current)| *current != dynamic)
@@ -83,7 +87,7 @@ pub(super) fn section(
 ) {
     let dynamics = &snapshot.dynamics;
     style::section(ui, "dynamics", "Dynamics", |ui| {
-        let enabled = !dynamics.targets.is_empty();
+        let enabled = dynamics.available();
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = egui::vec2(2.0, 3.0);
             for dynamic in Dynamic::ALL {

@@ -46,7 +46,7 @@ pub use keymap::{
     Overrides, Platform, STEP_ENTRY, import_legacy, legacy_chords, overrides_list,
 };
 pub use palm_mutes::{HIGHEST_FRET, MatchedNote, NoteFilter, matching_notes};
-pub use parse::{ParseError, parse_line};
+pub use parse::{ParseError, parse_line, parse_line_at};
 pub use selection::{BeatSpot, Clipboard, MAX_PASTE_COPIES, PasteOptions, Selection};
 pub use step_entry::StepInput;
 pub use tab_editor::{FRET_DIGIT_WINDOW_MS, Outcome, Request, TabEditor};

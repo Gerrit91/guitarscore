@@ -1,0 +1,793 @@
+//! What the menus and tiles open, for the command palette: windows, dialogs, exports and
+//! the switches of the View menu. Those with an action in the keymap are found as actions.
+
+use gscore_edit::{ActionId, Command};
+
+use super::GuitarScoreApp;
+use super::command_search::Sign;
+use super::edit_palette::PaletteSnapshot;
+use super::edit_staff::Dialog;
+use super::grid::GridAction;
+use super::grid::lane::{LaneKind, OpenLane};
+use super::icons::Icon;
+use super::note_tools::NoteTool;
+use super::tiles::Face;
+use crate::export::ExportFormat;
+use crate::state::{ScoreView, ThemeChoice};
+
+/// Something the palette opens or switches.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Window {
+    Tuner,
+    Transpose,
+    PalmMutes,
+    Tool(NoteTool),
+    Updates,
+    Logs,
+    About,
+    Shortcuts,
+    Plugins,
+    SongInfo,
+    PageLayout,
+    EditorSettings,
+    MetronomeSettings,
+    AudioSettings,
+    InputSettings,
+    SoundChain,
+    MasterChain,
+    ReverbBus,
+    CompressorBus,
+    ChorusBus,
+    Tuning,
+    KitRoom,
+    ScoreViews,
+    Harmonic,
+    Staff(Dialog),
+    ImportMidi,
+    ImportTuxGuitar,
+    OpenLink,
+    ShareLink,
+    Export(ExportFormat),
+    Stems,
+    Compare,
+    LinkAudio,
+    LinkVideo,
+    Video,
+    UnlinkAudio,
+    UnlinkVideo,
+    ClearRecent,
+    Theme(ThemeChoice),
+    Pages(ScoreView),
+    LargerInterface,
+    SmallerInterface,
+    NormalInterface,
+    TrackGrid,
+    TrackPanel,
+    EditPanel,
+    SyncStrip,
+    PanelSizes,
+    Metronome,
+    CountIn,
+    Loop,
+    ReturnOnStop,
+    SpeedTrainer,
+    Notifications,
+    Mute,
+    Solo,
+    RenameTrack,
+    MoveTrackUp,
+    MoveTrackDown,
+    Monitor,
+    VolumeLane,
+    PanLane,
+    TempoLane,
+    HideLanes,
+}
+
+/// The windows that are always the same few.
+const WINDOWS: &[Window] = &[
+    Window::Tuner,
+    Window::Transpose,
+    Window::PalmMutes,
+    Window::Updates,
+    Window::Logs,
+    Window::About,
+    Window::Shortcuts,
+    Window::Plugins,
+    Window::SongInfo,
+    Window::PageLayout,
+    Window::EditorSettings,
+    Window::MetronomeSettings,
+    Window::AudioSettings,
+    Window::InputSettings,
+    Window::SoundChain,
+    Window::MasterChain,
+    Window::ReverbBus,
+    Window::CompressorBus,
+    Window::ChorusBus,
+    Window::Tuning,
+    Window::KitRoom,
+    Window::ScoreViews,
+    Window::Harmonic,
+    Window::Staff(Dialog::Tempo),
+    Window::Staff(Dialog::Clef),
+    Window::Staff(Dialog::RepeatStart),
+    Window::Staff(Dialog::RepeatEnd),
+    Window::Staff(Dialog::Endings),
+    Window::Staff(Dialog::Feel),
+    Window::Staff(Dialog::Directions),
+    Window::Staff(Dialog::Break),
+    Window::Staff(Dialog::Bars),
+    Window::ImportMidi,
+    Window::ImportTuxGuitar,
+    Window::OpenLink,
+    Window::ShareLink,
+    Window::Stems,
+    Window::Compare,
+    Window::LinkAudio,
+    Window::LinkVideo,
+    Window::Video,
+    Window::UnlinkAudio,
+    Window::UnlinkVideo,
+    Window::ClearRecent,
+    Window::Theme(ThemeChoice::Light),
+    Window::Theme(ThemeChoice::Dark),
+    Window::Theme(ThemeChoice::System),
+    Window::LargerInterface,
+    Window::SmallerInterface,
+    Window::NormalInterface,
+    Window::TrackGrid,
+    Window::TrackPanel,
+    Window::EditPanel,
+    Window::SyncStrip,
+    Window::PanelSizes,
+    Window::Metronome,
+    Window::CountIn,
+    Window::Loop,
+    Window::ReturnOnStop,
+    Window::SpeedTrainer,
+    Window::Notifications,
+    Window::Mute,
+    Window::Solo,
+    Window::RenameTrack,
+    Window::MoveTrackUp,
+    Window::MoveTrackDown,
+    Window::Monitor,
+    Window::VolumeLane,
+    Window::PanLane,
+    Window::TempoLane,
+    Window::HideLanes,
+];
+
+impl Window {
+    /// Every window, tool and export.
+    pub(super) fn all() -> impl Iterator<Item = Window> {
+        WINDOWS
+            .iter()
+            .copied()
+            .chain(NoteTool::ALL.into_iter().map(Window::Tool))
+            .chain(ExportFormat::ALL.into_iter().map(Window::Export))
+            .chain(ScoreView::ALL.into_iter().map(Window::Pages))
+    }
+
+    /// The row's words, and other words that find it.
+    pub(super) fn names(self) -> (String, &'static str) {
+        let (label, words) = match self {
+            Window::Tuner => ("Tuner…", "tune pitch reference tone"),
+            Window::Transpose => ("Transpose…", "transposition key semitones"),
+            Window::PalmMutes => ("Palm mutes…", "pm many notes"),
+            Window::Tool(tool) => return (tool.title().to_owned(), "note tool piano drums"),
+            Window::Updates => ("Check for updates…", "upgrade new version release"),
+            Window::Logs => ("Show app logs…", "errors debug"),
+            Window::About => ("About GuitarScore", "version license"),
+            Window::Shortcuts => ("Keyboard shortcuts…", "keymap keys bindings"),
+            Window::Plugins => ("Plugins…", "vst clap lv2"),
+            Window::SongInfo => ("Song information…", "title artist album notes settings"),
+            Window::PageLayout => ("Page layout…", "paper margins header footer settings"),
+            Window::EditorSettings => ("Editor settings…", "theme startup auto save preferences"),
+            Window::MetronomeSettings => ("Metronome settings…", "click count-in"),
+            Window::AudioSettings => ("Audio settings…", "output soundfont midi device"),
+            Window::InputSettings => ("Input settings…", "microphone guitar interface"),
+            Window::SoundChain => ("Sound chain…", "tone amp effects pedals preset"),
+            Window::MasterChain => ("Master sound chain…", "effects mastering"),
+            Window::ReverbBus => ("Reverb bus…", "mixer room"),
+            Window::CompressorBus => ("Compressor bus…", "mixer"),
+            Window::ChorusBus => ("Chorus bus…", "mixer"),
+            Window::Tuning => ("Tuning and capo…", "strings drop d"),
+            Window::KitRoom => ("Drum kit room…", "microphones"),
+            Window::ScoreViews => ("Score views…", "parts tracks shown"),
+            Window::Harmonic => ("Harmonic…", "natural artificial pinch tapped"),
+            Window::Staff(dialog) => match dialog {
+                Dialog::Tempo => ("Tempo…", "bpm speed tap"),
+                Dialog::Time => ("Time signature…", ""),
+                Dialog::Key => ("Key signature…", ""),
+                Dialog::Clef => ("Clef…", "treble bass alto tenor"),
+                Dialog::Section => ("Section…", ""),
+                Dialog::RepeatStart => ("Repeat start…", "repeat open sign"),
+                Dialog::RepeatEnd => ("Repeat end…", "repeat close sign times"),
+                Dialog::Endings => ("Alternative endings…", "volta first second"),
+                Dialog::Feel => ("Swing feel…", "triplet shuffle"),
+                Dialog::Fermata => ("Fermata…", ""),
+                Dialog::Directions => ("Jumps and codas…", "segno da capo dal segno fine"),
+                Dialog::Break => ("Line or page break…", "system"),
+                Dialog::Bars => ("Bars per line…", "system layout"),
+            },
+            Window::ImportMidi => ("Import MIDI…", "mid open"),
+            Window::ImportTuxGuitar => ("Import TuxGuitar…", "tg open"),
+            Window::OpenLink => ("Open a share link…", "import url"),
+            Window::ShareLink => ("Share link…", "export url send"),
+            Window::Export(format) => {
+                return (format!("Export {}…", format.label()), "save as render file");
+            }
+            Window::Stems => ("Export stems (WAV)…", "tracks audio"),
+            Window::Compare => ("Compare with…", "diff merge differences"),
+            Window::LinkAudio => ("Link audio…", "recording sync backing track"),
+            Window::LinkVideo => ("Link YouTube video…", "sync"),
+            Window::Video => ("Video window", "show hide toggle youtube view"),
+            Window::UnlinkAudio => ("Unlink audio…", "remove recording sync backing track"),
+            Window::UnlinkVideo => ("Unlink YouTube video", "remove"),
+            Window::ClearRecent => ("Clear recent files", "songs list"),
+            Window::Theme(theme) => match theme {
+                ThemeChoice::Light => ("Light score", "theme bright white paper"),
+                ThemeChoice::Dark => ("Dark score", "theme night mode"),
+                ThemeChoice::System => ("Score like the system", "theme dark light mode"),
+            },
+            Window::Pages(view) => return (view.label().to_owned(), "score view layout pages"),
+            Window::LargerInterface => ("Larger interface", "zoom ui size bigger scale"),
+            Window::SmallerInterface => ("Smaller interface", "zoom ui size scale"),
+            Window::NormalInterface => ("Normal interface size", "zoom ui reset scale"),
+            Window::TrackGrid => ("Track grid", "show hide view panel"),
+            Window::TrackPanel => ("Track panel", "show hide view"),
+            Window::EditPanel => ("Edit palette", "show hide view panel"),
+            Window::SyncStrip => ("Sync strip", "show hide view recording"),
+            Window::PanelSizes => ("Reset panel sizes", "view layout"),
+            Window::Metronome => ("Metronome on or off", "click toggle"),
+            Window::CountIn => ("Count-in", "toggle on off lead in"),
+            Window::Loop => ("Loop selection", "repeat practice toggle on off"),
+            Window::ReturnOnStop => ("Return on Stop", "toggle cursor back start"),
+            Window::SpeedTrainer => ("Speed trainer", "toggle practice faster tempo on off"),
+            Window::Notifications => ("Notifications", "messages bell"),
+            Window::Mute => ("Mute track", "silence unmute toggle"),
+            Window::Solo => ("Solo track", "unsolo toggle alone"),
+            Window::RenameTrack => ("Rename track…", "name short name played by"),
+            Window::MoveTrackUp => ("Move track up", "order reorder sort"),
+            Window::MoveTrackDown => ("Move track down", "order reorder sort"),
+            Window::Monitor => ("Hear input through track", "monitor guitar live toggle"),
+            Window::VolumeLane => ("Volume automation", "show hide lane fader"),
+            Window::PanLane => ("Pan automation", "show hide lane balance"),
+            Window::TempoLane => ("Tempo automation", "show hide lane"),
+            Window::HideLanes => ("Hide all automations", "lanes close"),
+        };
+        (label.to_owned(), words)
+    }
+
+    pub(super) fn sign(self) -> Sign {
+        let icon = match self {
+            Window::Tuner => Icon::Tuner,
+            Window::Transpose | Window::Tuning => Icon::TuningFork,
+            Window::PalmMutes => return Sign::Face(Face::Text("P.M.")),
+            Window::Tool(NoteTool::Fretboard) => Icon::Fretboard,
+            Window::Tool(NoteTool::Keyboard) => Icon::PianoKeys,
+            Window::Tool(NoteTool::Drums) | Window::KitRoom => Icon::DrumMap,
+            Window::Updates => Icon::Revert,
+            Window::Logs => Icon::Sections,
+            Window::About => Icon::FullInterface,
+            Window::Shortcuts
+            | Window::EditorSettings
+            | Window::AudioSettings
+            | Window::InputSettings => Icon::Settings,
+            Window::MetronomeSettings => Icon::Metronome,
+            Window::SongInfo => Icon::Rename,
+            Window::PageLayout => Icon::Print,
+            Window::Plugins | Window::SoundChain | Window::MasterChain => Icon::StompBox,
+            Window::ReverbBus | Window::CompressorBus | Window::ChorusBus => Icon::Mixer,
+            Window::ScoreViews => Icon::Eye,
+            Window::Harmonic => return Sign::Face(Face::Text("Harm.")),
+            Window::Staff(dialog) => {
+                return Sign::Face(match dialog {
+                    Dialog::Tempo => Face::Tempo,
+                    Dialog::Time => Face::TimeSig,
+                    Dialog::Key => Face::KeySig,
+                    Dialog::Clef => super::edit_staff::CLEF_FACE,
+                    Dialog::Section => Face::Section,
+                    Dialog::RepeatStart => Face::RepeatStart,
+                    Dialog::RepeatEnd => Face::RepeatEnd,
+                    Dialog::Endings => Face::Endings,
+                    Dialog::Feel => Face::Swing,
+                    Dialog::Fermata => Face::Fermata,
+                    Dialog::Directions => super::edit_staff::DIRECTIONS_FACE,
+                    Dialog::Break => Face::Break,
+                    Dialog::Bars => Face::Bars,
+                });
+            }
+            Window::ImportMidi | Window::ImportTuxGuitar | Window::OpenLink => Icon::Import,
+            Window::ShareLink | Window::Stems | Window::Export(_) => Icon::Export,
+            Window::Compare => Icon::Swap,
+            Window::LinkAudio | Window::SyncStrip => Icon::Waveform,
+            Window::LinkVideo | Window::Video | Window::UnlinkVideo => Icon::Video,
+            Window::UnlinkAudio => Icon::Waveform,
+            Window::ClearRecent => Icon::Delete,
+            Window::Theme(_) | Window::Pages(_) => Icon::Eye,
+            Window::LargerInterface => Icon::ZoomIn,
+            Window::SmallerInterface | Window::NormalInterface => Icon::ZoomOut,
+            Window::TrackGrid => Icon::PanelBottom,
+            Window::TrackPanel => Icon::PanelRight,
+            Window::Metronome => Icon::Metronome,
+            Window::CountIn => Icon::CountIn,
+            Window::Loop => Icon::Loop,
+            Window::ReturnOnStop => Icon::ReturnOnStop,
+            Window::SpeedTrainer => Icon::SpeedTrainer,
+            Window::Notifications => Icon::Bell,
+            Window::Mute => return Sign::Face(Face::Text("M")),
+            Window::Solo => return Sign::Face(Face::Text("S")),
+            Window::RenameTrack => Icon::Rename,
+            Window::MoveTrackUp => Icon::MoveUp,
+            Window::MoveTrackDown => Icon::MoveDown,
+            Window::Monitor => Icon::Speaker,
+            Window::VolumeLane | Window::PanLane => Icon::Mixer,
+            Window::TempoLane => return Sign::Face(Face::Tempo),
+            Window::HideLanes => Icon::Grid,
+            Window::EditPanel | Window::PanelSizes => Icon::PanelLeft,
+        };
+        Sign::Icon(icon)
+    }
+
+    /// The group it is in.
+    pub(super) fn group(self) -> &'static str {
+        match self {
+            Window::Harmonic | Window::PalmMutes => "Note",
+            Window::Staff(_) => "Bar",
+            Window::SoundChain
+            | Window::Tuning
+            | Window::KitRoom
+            | Window::Mute
+            | Window::Solo
+            | Window::RenameTrack
+            | Window::MoveTrackUp
+            | Window::MoveTrackDown
+            | Window::Monitor
+            | Window::VolumeLane
+            | Window::PanLane
+            | Window::TempoLane
+            | Window::HideLanes => "Track",
+            Window::Metronome
+            | Window::CountIn
+            | Window::Loop
+            | Window::ReturnOnStop
+            | Window::SpeedTrainer => "Play",
+            Window::Video
+            | Window::Theme(_)
+            | Window::Pages(_)
+            | Window::LargerInterface
+            | Window::SmallerInterface
+            | Window::NormalInterface
+            | Window::TrackGrid
+            | Window::TrackPanel
+            | Window::EditPanel
+            | Window::SyncStrip
+            | Window::PanelSizes
+            | Window::ScoreViews => "View",
+            Window::ImportMidi
+            | Window::ImportTuxGuitar
+            | Window::OpenLink
+            | Window::ShareLink
+            | Window::Export(_)
+            | Window::Stems
+            | Window::Compare
+            | Window::LinkAudio
+            | Window::LinkVideo
+            | Window::UnlinkAudio
+            | Window::UnlinkVideo
+            | Window::ClearRecent
+            | Window::SongInfo
+            | Window::PageLayout => "File",
+            _ => "Tool",
+        }
+    }
+}
+
+/// Why a note effect cannot be set.
+pub(super) const NEEDS_NOTE: &str = "Needs a note";
+
+impl GuitarScoreApp {
+    /// Whether this version of the app has `window` at all.
+    pub(super) fn has_window(&self, window: Window) -> bool {
+        let desktop = cfg!(not(target_arch = "wasm32"));
+        match window {
+            Window::Plugins | Window::Compare | Window::Monitor => desktop,
+            Window::Export(format) => format.available(),
+            Window::Stems => ExportFormat::Audio(gscore_audio::AudioFileFormat::Wav).available(),
+            Window::LinkVideo | Window::Video => self.video.available(),
+            _ => true,
+        }
+    }
+
+    /// Why `window` cannot be opened now, if it cannot; `snapshot` is `None` without a song
+    /// to edit.
+    pub(super) fn window_off(
+        &self,
+        window: Window,
+        snapshot: Option<&PaletteSnapshot>,
+    ) -> Option<&'static str> {
+        match window {
+            Window::Updates => self.checking_for_updates().then_some("Checking already"),
+            Window::ClearRecent => {
+                let none = self.settings.recent_files.is_empty();
+                none.then_some("No recent files")
+            }
+            Window::Tuner
+            | Window::ReturnOnStop
+            | Window::SpeedTrainer
+            | Window::Notifications
+            | Window::Theme(_)
+            | Window::Pages(_)
+            | Window::LargerInterface
+            | Window::SmallerInterface
+            | Window::NormalInterface
+            | Window::Logs
+            | Window::About
+            | Window::Shortcuts
+            | Window::Plugins
+            | Window::EditorSettings
+            | Window::MetronomeSettings
+            | Window::AudioSettings
+            | Window::InputSettings
+            | Window::Tool(_)
+            | Window::ImportMidi
+            | Window::ImportTuxGuitar
+            | Window::OpenLink
+            | Window::TrackGrid
+            | Window::TrackPanel
+            | Window::EditPanel
+            | Window::PanelSizes => None,
+            _ => {
+                let Some(snapshot) = snapshot else {
+                    return Some(self.no_song());
+                };
+                let tab = self.tabs.get(self.active);
+                match window {
+                    Window::Harmonic if snapshot.note_targets.is_empty() => Some(NEEDS_NOTE),
+                    Window::Tuning | Window::Monitor if self.on_drums() => Some("Not for drums"),
+                    Window::MoveTrackUp if tab.is_none_or(|tab| tab.track == 0) => {
+                        Some("It is the first track")
+                    }
+                    Window::MoveTrackDown
+                        if tab.is_none_or(|tab| {
+                            tab.track.saturating_add(1) >= tab.document.song().track_count()
+                        }) =>
+                    {
+                        Some("It is the last track")
+                    }
+                    Window::HideLanes if tab.is_none_or(|tab| tab.lanes.is_empty()) => {
+                        Some("None are shown")
+                    }
+                    Window::KitRoom if !self.on_drums() => Some("Only for drums"),
+                    Window::Video | Window::UnlinkVideo if !self.links_video() => {
+                        Some("Link a video first")
+                    }
+                    Window::UnlinkAudio if !self.links_recording() => Some("No audio is linked"),
+                    Window::LinkVideo if !self.links_recording() => Some("Link audio first"),
+                    _ => None,
+                }
+            }
+        }
+    }
+
+    /// Why nothing can be edited: there is no song, or two are compared.
+    pub(super) fn no_song(&self) -> &'static str {
+        if self.tabs.get(self.active).is_some() {
+            "Not in a comparison"
+        } else {
+            "Open a song first"
+        }
+    }
+
+    /// The lane that `window` shows or hides.
+    fn lane_of(&self, window: Window) -> Option<OpenLane> {
+        let track = self.tabs.get(self.active)?.track;
+        match window {
+            Window::VolumeLane => Some(OpenLane::of_track(track, LaneKind::Volume)),
+            Window::PanLane => Some(OpenLane::of_track(track, LaneKind::Pan)),
+            Window::TempoLane => Some(OpenLane::TEMPO),
+            _ => None,
+        }
+    }
+
+    /// Whether the shown track is a drum kit.
+    fn on_drums(&self) -> bool {
+        self.tabs.get(self.active).is_some_and(|tab| {
+            tab.document
+                .song()
+                .track(gscore_model::TrackIndex::new(tab.track))
+                .is_some_and(|track| track.is_percussion())
+        })
+    }
+
+    /// Whether a switch is on; `None` for a window.
+    pub(super) fn window_is_on(&self, window: Window) -> Option<bool> {
+        let tab = self.tabs.get(self.active);
+        let track = |on: fn(&gscore_model::TrackView<'_>) -> bool| {
+            let tab = tab?;
+            let index = gscore_model::TrackIndex::new(tab.track);
+            tab.document.song().track(index).map(|track| on(&track))
+        };
+        match window {
+            Window::Theme(theme) => Some(self.view.theme == theme),
+            Window::Pages(view) => Some(self.view.score_view == view),
+            Window::Video => Some(self.links_video() && !self.video.hidden),
+            Window::TrackGrid => Some(self.view.show_track_grid),
+            Window::TrackPanel => Some(self.view.show_track_panel),
+            Window::EditPanel => Some(self.view.show_edit_panel),
+            Window::SyncStrip => Some(self.view.show_sync_strip),
+            Window::Tool(tool) => Some(self.note_tools.is_open(tool)),
+            Window::Metronome => Some(self.playback.metronome()),
+            Window::CountIn => Some(self.playback.count_in()),
+            Window::Loop => Some(self.playback.loop_selection()),
+            Window::ReturnOnStop => Some(self.settings.return_on_stop),
+            Window::SpeedTrainer => Some(self.playback.trainer().enabled),
+            Window::Mute => track(|track| track.is_muted()),
+            Window::Solo => track(|track| track.is_soloed()),
+            #[cfg(not(target_arch = "wasm32"))]
+            Window::Monitor => tab.map(|tab| self.live_input.monitored(tab.id) == Some(tab.track)),
+            Window::VolumeLane | Window::PanLane | Window::TempoLane => {
+                let lane = self.lane_of(window)?;
+                tab.map(|tab| tab.lanes.contains(&lane))
+            }
+            _ => None,
+        }
+    }
+
+    /// Opens `window` (or switches it), as its menu entry or tile does.
+    pub(super) fn open_window(
+        &mut self,
+        window: Window,
+        snapshot: Option<&PaletteSnapshot>,
+        ctx: &egui::Context,
+    ) {
+        use super::settings_window::SettingsTab;
+        let track = self.tabs.get(self.active).map_or(0, |tab| tab.track);
+        let on = self.window_is_on(window) == Some(true);
+        let settings = |app: &mut Self, page: SettingsTab| {
+            app.open_settings_window();
+            if let Some(window) = &mut app.settings_window {
+                window.tab = page;
+            }
+        };
+        match window {
+            Window::Tuner => self.open_tuner(),
+            Window::Transpose => self.open_transpose(),
+            Window::PalmMutes => self.open_palm_mutes(),
+            Window::Tool(tool) => self.toggle_note_tool(tool),
+            Window::Updates => self.check_for_updates(ctx),
+            Window::Logs => self.open_logs(),
+            Window::About => self.open_about(),
+            Window::Shortcuts => self.open_shortcut_editor(),
+            Window::Plugins => self.open_plugin_list(),
+            Window::SongInfo => settings(self, SettingsTab::Song),
+            Window::PageLayout => self.open_page_settings(),
+            Window::EditorSettings => settings(self, SettingsTab::Editor),
+            Window::MetronomeSettings => settings(self, SettingsTab::Metronome),
+            Window::AudioSettings => settings(self, SettingsTab::Audio),
+            Window::InputSettings => self.open_input_settings(),
+            Window::SoundChain => self.open_sound_chain(track),
+            Window::MasterChain => self.open_master_chain_window(),
+            Window::ReverbBus => self.open_reverb_bus_window(),
+            Window::CompressorBus => self.open_compressor_bus_window(),
+            Window::ChorusBus => self.open_chorus_bus_window(),
+            Window::Tuning => self.open_tuning_dialog(track),
+            Window::KitRoom => self.open_kit_room(track),
+            Window::ScoreViews => self.open_score_views(),
+            Window::Harmonic => {
+                if let (Some(tab), Some(snapshot)) = (self.tabs.get_mut(self.active), snapshot) {
+                    tab.edit_palette.effects.open_harmonic(snapshot);
+                }
+            }
+            Window::Staff(dialog) => {
+                if let (Some(tab), Some(snapshot)) = (self.tabs.get_mut(self.active), snapshot) {
+                    tab.edit_palette.staff.open_dialog(dialog, snapshot);
+                }
+            }
+            Window::ImportMidi => self.ask_import_midi(ctx),
+            Window::ImportTuxGuitar => self.ask_import_tuxguitar(ctx),
+            Window::OpenLink => self.ask_open_share_link(),
+            Window::ShareLink => self.share_link_active(ctx),
+            Window::Export(format) => self.ask_export(format, ctx),
+            Window::Stems => self.ask_export_stems(ctx),
+            #[cfg(not(target_arch = "wasm32"))]
+            Window::Compare => self.pick_song_to_compare(ctx),
+            #[cfg(target_arch = "wasm32")]
+            Window::Compare => {}
+            Window::LinkAudio => self.link_recording(ctx),
+            Window::LinkVideo => self.ask_for_video(),
+            Window::Video => self.video.hidden = !self.video.hidden,
+            Window::UnlinkAudio => self.ask_unlink_recording(),
+            Window::UnlinkVideo => self.unlink_video(),
+            Window::ClearRecent => {
+                self.settings.recent_files.clear();
+                self.save_settings();
+            }
+            Window::Theme(theme) => self.view.theme = theme,
+            Window::Pages(view) => self.view.score_view = view,
+            Window::LargerInterface => self.view.interface_larger(),
+            Window::SmallerInterface => self.view.interface_smaller(),
+            Window::NormalInterface => self.view.set_interface_zoom(1.0),
+            Window::TrackGrid => self.view.show_track_grid = !self.view.show_track_grid,
+            Window::TrackPanel => self.view.show_track_panel = !self.view.show_track_panel,
+            Window::EditPanel => self.view.show_edit_panel = !self.view.show_edit_panel,
+            Window::SyncStrip => {
+                self.view.show_sync_strip = !self.view.show_sync_strip;
+                self.save_settings();
+            }
+            Window::PanelSizes => self.reset_panel_sizes(),
+            Window::Metronome => self.set_metronome(!on),
+            Window::CountIn => self.set_count_in(!on),
+            Window::Loop => self.set_loop_selection(!on),
+            Window::ReturnOnStop => self.set_return_on_stop(!on),
+            Window::SpeedTrainer => {
+                let trainer = self.playback.trainer();
+                self.set_speed_trainer(crate::playback::SpeedTrainer {
+                    enabled: !on,
+                    ..trainer
+                });
+            }
+            Window::Notifications => self.inbox.open = true,
+            Window::Mute => self.apply_command(
+                Command::SetTrackMute {
+                    track: gscore_model::TrackIndex::new(track),
+                    mute: !on,
+                },
+                false,
+            ),
+            Window::Solo => self.apply_command(
+                Command::SetTrackSolo {
+                    track: gscore_model::TrackIndex::new(track),
+                    solo: !on,
+                },
+                false,
+            ),
+            Window::RenameTrack => self.apply_grid_action(GridAction::Rename { track }),
+            Window::MoveTrackUp | Window::MoveTrackDown => {
+                let to = if window == Window::MoveTrackUp {
+                    track.saturating_sub(1)
+                } else {
+                    track.saturating_add(1)
+                };
+                self.apply_grid_action(GridAction::CommandShowing {
+                    command: Command::MoveTrack {
+                        from: gscore_model::TrackIndex::new(track),
+                        to: gscore_model::TrackIndex::new(to),
+                    },
+                    track: to,
+                });
+            }
+            Window::Monitor => self.apply_grid_action(GridAction::ToggleMonitor { track }),
+            Window::VolumeLane | Window::PanLane | Window::TempoLane => {
+                if let Some(lane) = self.lane_of(window) {
+                    self.apply_grid_action(GridAction::ToggleLane(lane));
+                    // A lane is drawn in the grid, not in the mixer.
+                    self.view.show_track_grid = true;
+                    self.view.grid_mixer = false;
+                }
+            }
+            Window::HideLanes => self.apply_grid_action(GridAction::HideLanes),
+        }
+        ctx.request_repaint();
+    }
+}
+
+/// The window that does more than a command with a value can.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Editor {
+    Action(ActionId),
+    Window(Window),
+}
+
+/// The windows beside the command `name` (a short name, an effect or a command id), with
+/// what their rows say.
+pub(super) fn editors(name: &str) -> &'static [(&'static str, Editor)] {
+    use Editor::{Action, Window as Open};
+    match name {
+        "bend" | "set_held_bend" => {
+            &[("Draw the bend in its editor…", Action(ActionId::ToggleBend))]
+        }
+        "whammy" => &[(
+            "Draw the whammy bar in its editor…",
+            Action(ActionId::ToggleWhammy),
+        )],
+        "trill" => &[("Open the trill window…", Action(ActionId::TrillOther))],
+        "tremolo_picking" => &[("Open the tremolo window…", Action(ActionId::TremoloOther))],
+        "grace" => &[("Open the grace note window…", Action(ActionId::GraceNote))],
+        "harmonic" => &[("Open the harmonic window…", Open(Window::Harmonic))],
+        "finger" => &[
+            (
+                "Open the left-hand window…",
+                Action(ActionId::EditLeftFinger),
+            ),
+            (
+                "Open the right-hand window…",
+                Action(ActionId::EditRightFinger),
+            ),
+        ],
+        "brush_stroke" => &[("Open the brush window…", Action(ActionId::ToggleBrushDown))],
+        "arpeggio" => &[(
+            "Open the arpeggio window…",
+            Action(ActionId::ToggleArpeggioDown),
+        )],
+        "palm_mute" | "set_palm_mutes" => &[("Palm mute many notes…", Open(Window::PalmMutes))],
+        "repeat" | "set_repeat" => &[
+            (
+                "Open the repeat window…",
+                Open(Window::Staff(Dialog::RepeatEnd)),
+            ),
+            ("Alternative endings…", Open(Window::Staff(Dialog::Endings))),
+        ],
+        "tempo" | "set_measure_tempo" => &[(
+            "Open the tempo window (tap a tempo)…",
+            Open(Window::Staff(Dialog::Tempo)),
+        )],
+        "set_tempo" | "set_song_text" => &[("Open the song information…", Open(Window::SongInfo))],
+        "time" | "set_time_signature" | "set_time_signature_here" => &[(
+            "Open the time signature window…",
+            Action(ActionId::TimeSignature),
+        )],
+        "key" | "set_key_signature" => &[(
+            "Open the key signature window…",
+            Action(ActionId::KeySignature),
+        )],
+        "section" | "set_section" | "clear_section" => {
+            &[("Open the section window…", Action(ActionId::EditSection))]
+        }
+        "text" | "set_beat_text" => &[("Open the text window…", Action(ActionId::EditBeatText))],
+        "set_clef" => &[("Open the clef window…", Open(Window::Staff(Dialog::Clef)))],
+        "set_feel" => &[("Open the feel window…", Open(Window::Staff(Dialog::Feel)))],
+        "set_fermata" => &[("Open the fermata window…", Action(ActionId::Fermata))],
+        "set_directions" => &[(
+            "Open the jumps window…",
+            Open(Window::Staff(Dialog::Directions)),
+        )],
+        "set_system_break" | "set_score_line_break" => {
+            &[("Open the break window…", Open(Window::Staff(Dialog::Break)))]
+        }
+        "set_bars_per_system" => &[(
+            "Open the bars per line window…",
+            Open(Window::Staff(Dialog::Bars)),
+        )],
+        "set_page_setup" => &[("Open the page layout…", Open(Window::PageLayout))],
+        "set_lyric_line" => &[("Open the lyrics window…", Action(ActionId::EditLyrics))],
+        "set_chord_diagram" => &[(
+            "Open the chord diagram window…",
+            Action(ActionId::EditChordDiagram),
+        )],
+        "tuplet" | "set_duration" => &[("Open the tuplet window…", Action(ActionId::TupletOther))],
+        "transpose_song"
+        | "transpose_track"
+        | "transpose_notes"
+        | "transpose_tunings"
+        | "set_transposition"
+        | "set_transpose_active" => &[("Open the transpose window…", Open(Window::Transpose))],
+        "set_track_capo" | "set_track_strings" | "set_track_string_pitch" => {
+            &[("Open the tuning window…", Open(Window::Tuning))]
+        }
+        "insert_track" => &[("Open the new track window…", Action(ActionId::AddTrack))],
+        "set_score_view" | "delete_score_view" => {
+            &[("Open the score views…", Open(Window::ScoreViews))]
+        }
+        "set_sound_switch"
+        | "remove_sound_switch"
+        | "add_track_sound"
+        | "rename_track_sound"
+        | "delete_track_sound"
+        | "move_track_sound" => &[(
+            "Open the sound automation…",
+            Action(ActionId::SoundAutomation),
+        )],
+        "set_track_sound" | "set_track_program" | "set_track_sound_program" => {
+            &[("Open the sound chain…", Open(Window::SoundChain))]
+        }
+        "set_track_volume" | "set_track_pan" | "set_track_reverb" | "set_track_chorus"
+        | "set_master_volume" | "set_master_pan" => {
+            &[("Show or hide the mixer", Action(ActionId::ToggleMixer))]
+        }
+        _ => &[],
+    }
+}

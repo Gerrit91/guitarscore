@@ -12,7 +12,7 @@ use super::tile_faces::tuplet_bracket;
 /// Width of the dialog's content.
 const WIDTH: f32 = 520.0;
 /// The most notes (and the longest "in the time of") a tuplet can have here.
-const MAX: u8 = 32;
+pub(super) const MAX: u8 = 32;
 
 /// Common tuplets: notes, in the time of, name, what it is for.
 const COMMON: [(u8, u8, &str, &str); 8] = [
@@ -25,6 +25,12 @@ const COMMON: [(u8, u8, &str, &str); 8] = [
     (2, 3, "Duplet", "Two in the time of three (6/8)."),
     (4, 3, "Quadruplet", "Four in the time of three (6/8)."),
 ];
+
+/// What `enters` notes usually stand in the time of: three in the time of two.
+pub(super) fn usual_times(enters: u8) -> Option<u8> {
+    let common = COMMON.iter().find(|(notes, ..)| *notes == enters);
+    common.map(|(_, times, ..)| *times)
+}
 
 /// The open tuplet dialog.
 #[derive(Debug, Clone)]

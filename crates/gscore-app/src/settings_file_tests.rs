@@ -22,6 +22,7 @@ fn every_setting_can_be_written_as_toml_and_read_back() {
     // A field TOML cannot hold (a map with number keys, a null) would fail every save.
     let settings = Settings {
         recent_files: vec![PathBuf::from("/songs/ä song.gp")],
+        recent_commands: vec!["line bend 1/4".into()],
         output_device: Some("Device".to_owned()),
         tuner_references: [("64-59-55-50-45-40/69".into(), 3.5)].into(),
         tuner_offsets: [(

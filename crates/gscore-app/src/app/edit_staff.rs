@@ -420,14 +420,14 @@ fn repeat_commands(
 }
 
 /// The clef tile: a treble clef.
-const CLEF_FACE: Face<'static> = Face::GlyphMore {
+pub(super) const CLEF_FACE: Face<'static> = Face::GlyphMore {
     text: "\u{E050}",
     size: 17.0,
     baseline: 4.0,
 };
 
 /// The jumps-and-codas tile: the coda sign.
-const DIRECTIONS_FACE: Face<'static> = Face::Glyph {
+pub(super) const DIRECTIONS_FACE: Face<'static> = Face::Glyph {
     text: "\u{E048}",
     size: 21.0,
     baseline: 7.5,

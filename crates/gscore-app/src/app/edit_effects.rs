@@ -208,7 +208,7 @@ impl Fx {
     }
 
     /// Whether the effect belongs to a note (else to a beat).
-    fn on_note(self) -> bool {
+    pub(super) fn on_note(self) -> bool {
         matches!(
             self,
             Fx::Dead

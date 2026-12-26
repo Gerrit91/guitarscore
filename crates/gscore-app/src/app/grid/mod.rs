@@ -996,7 +996,7 @@ impl GuitarScoreApp {
 
     /// A plain click on a bar: no selection, no loop from it, the cursor on the bar's first
     /// beat, and playback (while playing) going on from there.
-    fn place_cursor_at(&mut self, track: usize, measure: usize) {
+    pub(super) fn place_cursor_at(&mut self, track: usize, measure: usize) {
         let Some(tab) = self.tabs.get_mut(self.active) else {
             return;
         };

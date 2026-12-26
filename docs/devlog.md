@@ -12680,3 +12680,69 @@ The maintainer tried it and is happy with it. Open: joining and splitting tracks
 - The list of open tabs was saved when a tab opened and at a normal exit, but not when one
   closed: a program that was stopped brought the closed tab back at every start (seen with an
   imported MIDI file). Closing a tab saves it now.
+
+## 2026-12-26 — Command palette
+
+`gscore-edit` registers `command_palette` as a rebindable window action.
+`gscore-app` searches the same action catalogue and dispatches through
+`perform_action`. Dynamics use the edit palette's selected beats and command
+batch so one undo restores the selection's marks.
+
+2026-12-26 — Changed the default palette shortcut to Ctrl+Shift+P (⇧⌘P on macOS).
+
+## 2026-12-26 — Effect signs keep clear of each other
+
+- Without notation an accent was a small typed ">" over the tab; it is the music font's sign
+  now, as large as by the noteheads (the heavy accent too). By the noteheads an accent stood
+  right on the head's edge; it keeps a gap.
+- The collision check had let this through: it only counted overlaps, ignored lines, and only
+  listed what it found in the songs with every effect. It now wants a gap between a sign and a
+  note, sees lines, curves and arrowheads through a sign, and fails (189 finds at first).
+- `measure/settle.rs`: once a bar is drawn, a sign that runs into something (H and P, trill,
+  tap, accent, "PH", a bend's amount, 8va) moves up until it is clear, and the system keeps that
+  room. A sign that is clear stays where it was. A chord hammered on together writes one H.
+- Wide fret numbers keep apart over a low note between them; slides stop before fingering signs.
+
+## 2026-12-26 — Commands with values in the palette
+
+- `app/command_values.rs`: short commands (bar, repeat, bend, tempo, ...), every effect by name,
+  and every edit command by its id. Each says what it does before it runs; one undo step.
+- `gscore-edit::parse_line_at` reads the CLI's command language at a cursor: places left out are
+  the cursor's or the selection's, values may come without names, texts may have spaces.
+  `parse_line` itself is unchanged except that switches also take `on` and `off`.
+- `repeat 10` stores nine jumps back, which the score shows as "x10".
+- A chosen command that needs a value asks for it in a second step: the field empties, a line
+  says what to enter, and the values that fit are listed. Commands with several values ask for
+  one after the other.
+
+## 2026-12-26 — Places, groups and windows in the palette
+
+- `app/command_search.rs`: a search that forgives (letters left out, first letters, other
+  names) and marks what it found; the song's places for `@`. `:45` and `:+8` go to a bar. The
+  score shows a place while it is chosen and goes back on Escape; not while playing.
+- Rows belong to groups with a picture each; `go:` or `note effect:` lists only that group.
+- `app/command_windows.rs`: what the menus and tiles open, and which window goes with which
+  command. A value step ends with a row for that window.
+- Open tabs and recent songs are found by name. The palette stands at the top of the window.
+- What cannot run now is greyed at the end of the list, with the reason. The last six commands
+  are kept in the settings (`recent_commands`). The tab in front is listed too, and tabs are
+  found by title and file name.
+- Patterns: `brush d-du -udu`, `pick`, `arpeggio`, `slap ssp-` and `fingers pima` go over the
+  selected beats or the cursor's bar and start again. Spaces only group, `-` is no stroke
+  (Guitar Pro 8 uses the space for that). Not yet: golpe, wah.
+- Shapes by name (`prebend 1/2`, `bend-release`, `dive 1`) from the editors' own presets;
+  `tuplet 5:4`; and values alone: `7/8`, `1/8`, `5:4`, `G maj`, `ff`.
+- Added what the menus had and the palette lacked: the video window, unlinking audio and
+  video, the score's theme and page view, the interface size, clearing the recent files.
+- Also the toolbar's and grid's switches (loop, Return on Stop, metronome, count-in, speed
+  trainer, mute, solo, monitoring, automation lanes) and the tone presets of the shown track.
+- Escape closes the Sound automation and the Plugins window too; a test opens every window and
+  presses it. The palette moves the shown track up and down.
+- The score shows a value while it is chosen in the command palette (bends, patterns, tempo,
+  signatures, dynamics), silently: it is laid out from a copy of the song with the edit, so the
+  song, its history and its recovery journal are untouched until Enter. Not while playing. The
+  palette's list gets shorter, or the palette moves down, where it would cover the bar.
+- The same for effects that are only on or off, note lengths, rests and ties.
+- Ctrl+Space opens the palette too (Control+Space on macOS). It no longer dims the app behind it.
+- The shortcut editor adds further keys to a command (Add key), besides replacing them (Change),
+  and shows each key in a box, as the palette does.

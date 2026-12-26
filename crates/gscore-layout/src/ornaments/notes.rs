@@ -402,21 +402,21 @@ impl LaneMark {
     /// How far its ink reaches below and above its lane line.
     fn extent(self, ctx: &Context<'_>) -> (f32, f32) {
         let cap = ctx.fonts.text.cap_height;
+        let height = |glyph: Glyph| {
+            let bbox = ctx.fonts.music.bbox(glyph);
+            bbox.y_max - bbox.y_min
+        };
         match self {
             LaneMark::Staccato => {
-                let bbox = ctx.fonts.music.bbox(Glyph::AugmentationDot);
-                let half = (bbox.y_max - bbox.y_min) / 2.0;
+                let half = height(Glyph::AugmentationDot) / 2.0;
                 (half, half)
             }
-            LaneMark::Accent => (0.0, cap * ACCENT_SIZE),
-            LaneMark::HeavyAccent => (0.0, cap * HEAVY_ACCENT_SIZE),
+            LaneMark::Accent => (0.0, height(Glyph::AccentAbove)),
+            LaneMark::HeavyAccent => (0.0, height(Glyph::MarcatoBelow)),
             LaneMark::Pinch => (0.0, cap * PINCH_SIZE),
             LaneMark::PickSlide => (0.0, cap * PICK_SLIDE_SIZE),
             LaneMark::Tap => (CIRCLE_RADIUS, CIRCLE_RADIUS),
-            LaneMark::Trill => {
-                let bbox = ctx.fonts.music.bbox(Glyph::Trill);
-                (0.0, bbox.y_max - bbox.y_min)
-            }
+            LaneMark::Trill => (0.0, height(Glyph::Trill)),
         }
     }
 
@@ -445,19 +445,14 @@ impl LaneMark {
                     color: ColorToken::Notation,
                 });
             }
-            LaneMark::Accent => ops.push(text(
-                ">",
-                ACCENT_SIZE,
-                TextFont::Regular,
-                ColorToken::Notation,
-            )),
+            // The music font's signs, as large as by the noteheads.
+            LaneMark::Accent => {
+                draw_glyph_centered(Glyph::AccentAbove, x, lane, 1.0, ctx, ops);
+            }
             // Guitar Pro writes a heavy accent as a downward wedge.
-            LaneMark::HeavyAccent => ops.push(text(
-                "v",
-                HEAVY_ACCENT_SIZE,
-                TextFont::Bold,
-                ColorToken::Notation,
-            )),
+            LaneMark::HeavyAccent => {
+                draw_glyph_centered(Glyph::MarcatoBelow, x, lane, 1.0, ctx, ops);
+            }
             // Guitar Pro labels a pinch harmonic "PH" above the staff.
             LaneMark::Pinch => ops.push(text(
                 "PH",
@@ -477,8 +472,6 @@ impl LaneMark {
     }
 }
 
-const ACCENT_SIZE: f32 = 1.2;
-const HEAVY_ACCENT_SIZE: f32 = 1.4;
 const PINCH_SIZE: f32 = 1.0;
 const PICK_SLIDE_SIZE: f32 = 0.9;
 

@@ -12,8 +12,8 @@ use crate::draw::{ColorToken, DrawOp, Point, TextAnchor, TextFont};
 use crate::glyph::Glyph;
 use crate::ornaments::{CIRCLE_RADIUS, draw_arrowhead, draw_circled_symbol, draw_vertical_wiggle};
 
-/// Distance from a notehead's middle to the first mark beside it.
-const HEAD_CLEARANCE: f32 = 0.8;
+/// Distance from a notehead's middle to an accent beside it: half the head and a gap.
+const HEAD_CLEARANCE: f32 = 0.9;
 /// Gap between two stacked marks.
 const MARK_GAP: f32 = 0.25;
 /// How far accents keep off the staff.
@@ -83,7 +83,7 @@ pub(super) fn draw_articulations(
         highest = highest.min(y - bbox.y_max);
     };
     if below {
-        let mut cursor = y_of(top, lowest.position) + HEAD_CLEARANCE - 0.3;
+        let mut cursor = y_of(top, lowest.position) + HEAD_CLEARANCE;
         if chord.marks.staccato {
             let glyph = Glyph::StaccatoBelow;
             let height = font.bbox(glyph).y_max - font.bbox(glyph).y_min;
@@ -100,7 +100,7 @@ pub(super) fn draw_articulations(
             put(glyph, cursor.max(staff_bottom + STAFF_CLEARANCE), ops);
         }
     } else {
-        let mut cursor = y_of(top, high.position) - HEAD_CLEARANCE + 0.3;
+        let mut cursor = y_of(top, high.position) - HEAD_CLEARANCE;
         if chord.marks.staccato {
             let glyph = Glyph::StaccatoAbove;
             let height = font.bbox(glyph).y_max - font.bbox(glyph).y_min;
@@ -237,6 +237,28 @@ fn accidental_room(chord: &Chord, ctx: &Context<'_>) -> f32 {
         .filter_map(|head| head.accidental)
         .map(|glyph| ctx.fonts.music.advance(glyph) + 0.25)
         .fold(0.0, f32::max)
+}
+
+/// How far a chord's fingering signs reach left of its heads and accidentals. The signs of
+/// two heads a second apart stand beside each other (see `draw::draw_heads`).
+pub(super) fn finger_room(chord: &Chord, ctx: &Context<'_>) -> f32 {
+    let sign = |sign: Option<&'static str>| {
+        sign.map_or(0.0, |sign| {
+            ctx.fonts.text.width(sign, super::FINGER_SIZE) + super::FINGER_GAP
+        })
+    };
+    let mut before: Option<(i32, f32)> = None;
+    let mut most = 0.0_f32;
+    for head in &chord.heads {
+        let own = sign(head.finger_left) + sign(head.finger_right);
+        let beside = before
+            .filter(|(position, _)| head.position.abs_diff(*position) <= 1)
+            .map_or(0.0, |(_, room)| room);
+        let room = if own > 0.0 { own + beside } else { 0.0 };
+        most = most.max(room);
+        before = Some((head.position, room));
+    }
+    most
 }
 
 fn head_width(chord: &Chord, head: &Head, ctx: &Context<'_>) -> f32 {
@@ -421,6 +443,7 @@ pub(super) fn draw_links(
             let to_x = target_x
                 - head_width(target_chord, target_head, ctx) / 2.0
                 - accidental_room(target_chord, ctx)
+                - finger_room(target_chord, ctx)
                 - SLIDE_GAP;
             if to_x > from_x {
                 let rise = (to_y - from_y).clamp(-0.4, 0.4);
@@ -937,7 +960,7 @@ fn draw_slides_in_out(
         0.0
     };
     let half = head_width(chord, head, ctx) / 2.0 + paren;
-    let left = x - half - accidental_room(chord, ctx) - SLIDE_GAP;
+    let left = x - half - accidental_room(chord, ctx) - finger_room(chord, ctx) - SLIDE_GAP;
     let dots = f32::from(chord.dots) * 0.6;
     let right = x + half + dots + SLIDE_GAP;
     // A bend's slide out goes from the bent pitch (see `draw_bends`).

@@ -199,6 +199,31 @@ fn the_empty_workspace_offers_new_song_open_song_and_a_searchable_recent_list() 
 }
 
 #[test]
+fn command_palette_filters_and_runs_a_window_action_without_a_song() {
+    let mut harness = app_with(None);
+    harness.get_by_label("Tools").click();
+    harness.run();
+    harness
+        .get_by_label("Command palette… Ctrl+Shift+P")
+        .click();
+    harness.run();
+    harness.event(egui::Event::Text("palm-mute".into()));
+    harness.run();
+    // It needs a song: greyed, and Enter does nothing.
+    harness.get_by_label("Note effect: Palm mute");
+    harness.key_press(egui::Key::Enter);
+    harness.run();
+    harness.get_by_label("Note effect: Palm mute");
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    harness.run();
+    harness.event(egui::Event::Text("open_settings".into()));
+    harness.run();
+    harness.key_press(egui::Key::Enter);
+    harness.run();
+    harness.get_by_label("Done");
+}
+
+#[test]
 fn the_empty_workspace_matches_its_snapshot() {
     let _gpu = common::lock_gpu();
     let settings = Settings {
@@ -831,6 +856,48 @@ fn the_page_matches_its_snapshot_in_both_themes() {
     harness.state_mut().view_mut().theme = ThemeChoice::Dark;
     harness.run();
     harness.snapshot("steel_guitar_dadgad_dark");
+    harness.key_press_modifiers(
+        egui::Modifiers::COMMAND | egui::Modifiers::SHIFT,
+        egui::Key::P,
+    );
+    harness.run();
+    harness.event(egui::Event::Text("note".into()));
+    harness.run();
+    harness.key_press(egui::Key::ArrowDown);
+    harness.run();
+    harness.snapshot("command_palette");
+    // Commands that take a value: what to type, and what one does before it runs.
+    for (typed, enter, name) in [
+        ("bend by", true, "command_palette_bend"),
+        ("set_clef", true, "command_palette_edit"),
+        // Nothing typed: the groups; then one of them, and a search with letters left out.
+        ("", false, "command_palette_start"),
+        ("go:", false, "command_palette_go"),
+        ("note effect:", false, "command_palette_note_effect"),
+        ("plm mt", false, "command_palette_forgiving"),
+        // What cannot run now is greyed and says why.
+        ("undo", false, "command_palette_greyed"),
+        ("brush d-du -udu", false, "command_palette_pattern"),
+        ("tone preset", true, "command_palette_tones"),
+        // The score shows what the row would do; a long list ends above it.
+        ("bend 1/2", false, "command_palette_preview"),
+        ("ff", false, "command_palette_preview_list"),
+    ] {
+        harness.key_press(egui::Key::Escape);
+        harness.run();
+        harness.key_press_modifiers(
+            egui::Modifiers::COMMAND | egui::Modifiers::SHIFT,
+            egui::Key::P,
+        );
+        harness.run();
+        harness.event(egui::Event::Text(typed.into()));
+        harness.run();
+        if enter {
+            harness.key_press(egui::Key::Enter);
+            harness.run();
+        }
+        harness.snapshot(name);
+    }
 }
 
 #[test]
@@ -4209,6 +4276,24 @@ fn shortcuts_can_be_changed_and_reverted_from_the_editor() {
         Keymap::default().keys_for(gscore_edit::ActionId::Copy)
     );
 
+    // A second key joins the one it has; Escape while it waits for one changes nothing.
+    let copy_keys = |harness: &Harness<'static, GuitarScoreApp>| {
+        let keymap = harness.state().keymap();
+        keymap.keys_text(gscore_edit::ActionId::Copy)
+    };
+    for (key, keys) in [(egui::Key::Escape, "Ctrl+C"), (egui::Key::F6, "Ctrl+C, F6")] {
+        let first = harness.get_all_by_label("Add key").next().unwrap();
+        first.click();
+        harness.run();
+        harness.get_by_label_contains("Press another shortcut for");
+        harness.key_press(key);
+        harness.run();
+        assert_eq!(copy_keys(&harness), keys);
+    }
+    harness.get_by_label("Revert shortcut").click();
+    harness.run();
+    assert_eq!(copy_keys(&harness), "Ctrl+C");
+
     // A key another action uses is reported and can replace it.
     click_change_for_copy(&mut harness);
     harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::X);
@@ -4234,6 +4319,7 @@ fn shortcuts_can_be_changed_and_reverted_from_the_editor() {
 
 #[test]
 fn the_shortcut_table_spans_the_window() {
+    let _gpu = common::lock_gpu();
     let mut harness = app_with(Some(testdata("basic/note_lengths.gp")));
     harness.get_by_label("File").click();
     harness.run();
@@ -4248,17 +4334,63 @@ fn the_shortcut_table_spans_the_window() {
     harness.run();
     // The buttons column ends at the window's right edge, not after the longest text.
     let window = harness.get_by_label("Close Shortcuts").rect();
-    let change = harness
-        .query_all_by_label("Change")
+    let last = harness
+        .query_all_by_label("Add key")
         .next()
-        .expect("a Change button")
+        .expect("an Add key button")
         .rect();
     assert!(
-        window.right() - change.left() < 160.0,
+        window.right() - last.left() < 160.0,
         "the buttons start at {}, the window ends at {}",
-        change.left(),
+        last.left(),
         window.right()
     );
+    // Keys that need a second line stay in their own row.
+    let labels: std::collections::BTreeSet<String> = {
+        let keymap = harness.state().keymap();
+        let bindings = keymap.bindings().into_iter();
+        bindings.map(|(chord, _)| keymap.label(&chord)).collect()
+    };
+    let window = harness.get_by_label("Close Shortcuts").rect();
+    let mut caps: Vec<(String, egui::Rect)> = Vec::new();
+    for label in labels {
+        for cap in harness.query_all_by_label(&label) {
+            caps.push((label.clone(), cap.rect()));
+        }
+    }
+    caps.retain(|(_, cap)| cap.right() < window.right() && cap.top() > window.bottom());
+    assert!(caps.len() > 50, "{}", caps.len());
+    for (index, (label, cap)) in caps.iter().enumerate() {
+        for (other, under) in &caps[index + 1..] {
+            assert!(
+                !cap.intersects(*under),
+                "{label} at {cap:?} covers {other} at {under:?}"
+            );
+        }
+    }
+    // Every key stands in a box; the row that waits for one more keeps its own.
+    harness
+        .get_all_by_label("Add key")
+        .nth(1)
+        .expect("a second row")
+        .click();
+    harness.run();
+    harness.snapshot("shortcut_editor");
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+    harness.get_by_label("Filter shortcuts").click();
+    harness.get_by_label("Filter shortcuts").type_text("chord");
+    harness.run();
+    harness.get_by_label("Alt+0–9");
+    harness.snapshot("shortcut_editor_fixed_keys");
+    // The rows whose keys take two lines, and one after them.
+    harness.get_by_label("Filter shortcuts").click();
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    harness
+        .get_by_label("Filter shortcuts")
+        .type_text("ctrl+shift");
+    harness.run();
+    harness.snapshot("shortcut_editor_two_lines");
 }
 
 #[test]

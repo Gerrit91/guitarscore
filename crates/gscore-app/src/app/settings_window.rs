@@ -53,7 +53,7 @@ pub(super) enum SettingsTab {
 /// The open settings window: which tab, and the song fields being edited.
 #[derive(Debug)]
 pub(super) struct SettingsWindow {
-    tab: SettingsTab,
+    pub(super) tab: SettingsTab,
     /// The song tab whose information and page setup the drafts hold; another tab coming
     /// to the front takes them over, so Apply never writes one song's draft to another.
     song_tab: Option<super::tab::TabId>,

@@ -196,8 +196,16 @@ fn beat_effects_are_drawn_on_the_tab() {
         assert!(texts.iter().any(|t| t == letter), "{letter} in {texts:?}");
     }
     assert_eq!(arrowheads(&layout), 2, "two brush arrows");
-    // Without notation the tab keeps its own accent signs.
-    assert!(texts.iter().any(|t| t == ">"));
+    // Without notation the accents stand above the tab, as large as by the noteheads.
+    for glyph in [Glyph::AccentAbove, Glyph::MarcatoBelow] {
+        assert!(
+            layout.ops.iter().any(|op| matches!(
+                op,
+                DrawOp::Glyph { glyph: g, scale, .. } if *g == glyph && *scale == 1.0
+            )),
+            "{glyph:?}"
+        );
+    }
 }
 
 #[test]
@@ -225,8 +233,6 @@ fn the_notation_staff_shows_the_articulations() {
     // An eighth-speed tremolo writes one stroke through the stem.
     assert_eq!(glyph_count(&layout, Glyph::Tremolo1), 1, "on the stem only");
     assert_eq!(glyph_count(&layout, Glyph::Tremolo3), 0);
-    // The accents moved from the tab to the notation staff.
-    assert!(!texts(&layout).iter().any(|t| t == ">" || t == "v"));
     // The pick strokes stay in the beat lane above the tab; Guitar Pro draws the brush
     // arrows on the tab only, not on the notation staff above it.
     assert_eq!(glyph_count(&layout, Glyph::DownStroke), 1);
@@ -294,6 +300,26 @@ fn articulations_sit_opposite_the_stem() {
     let layout = layout_with(&song, TrackStaves::NOTATION_AND_TAB);
     assert_eq!(glyph_count(&layout, Glyph::AccentBelow), 1);
     assert_eq!(glyph_count(&layout, Glyph::AccentAbove), 1);
+    // Neither touches its notehead, though both notes stand outside the staff.
+    let font = Fonts::bundled().unwrap().music;
+    let ink = |wanted: Glyph| -> Vec<(f32, f32)> {
+        let bbox = font.bbox(wanted);
+        layout
+            .ops
+            .iter()
+            .filter_map(|op| match op {
+                DrawOp::Glyph { glyph, at, .. } if *glyph == wanted => {
+                    Some((at.y - bbox.y_max, at.y - bbox.y_min))
+                }
+                _ => None,
+            })
+            .collect()
+    };
+    let heads = ink(Glyph::NoteheadBlack);
+    let (_, low_bottom) = heads[0];
+    let (high_top, _) = heads[1];
+    assert!(ink(Glyph::AccentBelow)[0].0 - low_bottom > 0.3);
+    assert!(high_top - ink(Glyph::AccentAbove)[0].1 > 0.3);
 }
 
 #[test]

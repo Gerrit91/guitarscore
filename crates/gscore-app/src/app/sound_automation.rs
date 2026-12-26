@@ -205,7 +205,8 @@ impl GuitarScoreApp {
         let pos = window
             .pos
             .unwrap_or_else(|| style::centered_window_pos(ctx, DIALOG_SIZE));
-        let mut close = false;
+        // Asked before the fields are drawn: Escape in one of them only leaves that field.
+        let mut close = style::escape_closes(ctx, egui::Id::unique(WINDOW_ID));
         let mut commands: Vec<Command> = Vec::new();
         let mut go_to: Option<usize> = None;
         egui::Window::new(title)

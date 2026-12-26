@@ -1277,3 +1277,97 @@ fn every_command_writes_a_line_that_parses_back_to_it() {
     );
     assert!(parse_line("rename_track name=%%%FF").is_err(), "not UTF-8");
 }
+
+fn typed(line: &str, selection: Option<Selection>) -> Result<String, ParseError> {
+    let cursor = Cursor {
+        track: TrackIndex::new(1),
+        staff: gscore_model::StaffIndex::new(0),
+        measure: MeasureIndex::new(4),
+        voice: VoiceIndex::new(0),
+        beat: BeatIndex::new(2),
+        string: 3,
+    };
+    parse_line_at(line, cursor, selection).map(|command| command.unwrap().to_line())
+}
+
+#[test]
+fn a_line_typed_at_the_cursor_needs_no_places_and_no_names() {
+    for (short, full) in [
+        (
+            "set_fret 12",
+            "set_fret track=2 measure=5 voice=1 beat=3 string=3 fret=12",
+        ),
+        (
+            "set_fret 12 string=1 measure=9",
+            "set_fret track=2 measure=9 voice=1 beat=3 string=1 fret=12",
+        ),
+        (
+            "set_note_effect vibrato wide",
+            "set_note_effect track=2 measure=5 voice=1 beat=3 string=3 effect=vibrato value=wide",
+        ),
+        (
+            "set_time_signature 7/8",
+            "set_time_signature measure=5 numerator=7 denominator=8",
+        ),
+        ("delete_measure", "delete_measure measure=5"),
+        ("delete_measure 7", "delete_measure measure=7"),
+        ("set_track_capo 2", "set_track_capo track=2 capo=2"),
+        ("transpose_notes 2 track=all", "transpose_notes semitones=2"),
+        (
+            "set_double_bar off",
+            "set_double_bar measure=5 double_bar=false",
+        ),
+    ] {
+        let full = parse_line(full).unwrap().unwrap().to_line();
+        assert_eq!(typed(short, None).unwrap(), full, "{short}");
+    }
+    let Ok(Some(Command::SetSection { title, .. })) = parse_line_at(
+        "set_section title=Verse 2 a=b",
+        Cursor::start(TrackIndex::new(0)),
+        None,
+    ) else {
+        panic!("a title may have spaces");
+    };
+    assert_eq!(title, "Verse 2 a=b");
+}
+
+#[test]
+fn a_range_typed_at_the_cursor_is_the_selection() {
+    let selection = Selection::Measures {
+        anchor: MeasureIndex::new(7),
+        focus: MeasureIndex::new(5),
+        track: Some(TrackIndex::new(1)),
+    };
+    let palm = |line: &str| parse_line(line).unwrap().unwrap().to_line();
+    assert_eq!(
+        typed("set_palm_mutes on=true", Some(selection)).unwrap(),
+        palm("set_palm_mutes track=2 from=6 to=8 on=true")
+    );
+    assert_eq!(
+        typed("set_palm_mutes on=true from=3 track=all", None).unwrap(),
+        palm("set_palm_mutes from=3 to=3 on=true")
+    );
+}
+
+#[test]
+fn a_line_typed_at_the_cursor_says_what_is_wrong() {
+    assert!(matches!(
+        typed("set_fret", None),
+        Err(ParseError::MissingParameter {
+            parameter: "fret",
+            ..
+        })
+    ));
+    assert!(matches!(
+        typed("set_fret 3 loud=1", None),
+        Err(ParseError::BadValue { .. })
+    ));
+    assert!(matches!(
+        typed("set_fret loud=1", None),
+        Err(ParseError::UnknownParameter { .. })
+    ));
+    assert!(matches!(
+        typed("set_beat_rest now", None),
+        Err(ParseError::Syntax { .. })
+    ));
+}

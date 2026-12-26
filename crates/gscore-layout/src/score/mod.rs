@@ -637,8 +637,12 @@ pub(crate) fn layout_with(
             .sum();
         rightmost = rightmost.max(x + line_width);
     }
+    let links = ops.len();
     for (part, drawn) in parts.iter().zip(&drawn) {
         draw_barline_links(part, drawn, &mut ops);
+    }
+    if let Some(part) = parts.first() {
+        crate::measure::settle_links(&mut ops, links, &part.ctx);
     }
 
     let width = if options.single_line {

@@ -121,6 +121,10 @@ pub(super) struct Tab {
     pub(super) shown_cursor: Option<(Cursor, u64)>,
     /// Whether the cursor's beat was in view when the page was last drawn.
     pub(super) cursor_in_view: bool,
+    /// Where the cursor's beat was drawn last, on the screen.
+    pub(super) cursor_on_screen: Option<egui::Rect>,
+    /// Whether the score showed an edit being chosen in the command palette.
+    pub(super) previewed: bool,
     /// The song's bar count when the page was last drawn (`None` before the first frame):
     /// when it grows, the empty bar the cursor lands on was just added.
     pub(super) seen_bars: Option<usize>,
@@ -335,6 +339,8 @@ impl Tab {
             tone_choice: std::collections::BTreeMap::new(),
             shown_cursor: None,
             cursor_in_view: false,
+            cursor_on_screen: None,
+            previewed: false,
             seen_bars: None,
             fresh_bar: None,
             turn_to_cursor: false,

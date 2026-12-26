@@ -321,6 +321,8 @@ pub enum ActionId {
     Print,
     /// Open the settings window.
     OpenSettings,
+    /// Find and run an action by name.
+    CommandPalette,
     /// Close the active tab (asking about unsaved changes first).
     CloseTab,
     /// Quit the app (asking about unsaved changes first).
@@ -891,6 +893,11 @@ pub const ACTIONS: &[ActionInfo] = &[
     info(ActionId::SaveAs, "save_as", "Save As…"),
     info(ActionId::Print, "print", "Print…"),
     info(ActionId::OpenSettings, "open_settings", "Settings…"),
+    info(
+        ActionId::CommandPalette,
+        "command_palette",
+        "Command palette…",
+    ),
     info(ActionId::CloseTab, "close_tab", "Close tab"),
     info(ActionId::Quit, "quit", "Quit"),
     info(ActionId::ToggleStepEntry, "toggle_step_entry", "Step entry"),
@@ -1089,6 +1096,6 @@ mod tests {
             );
         }
         assert_eq!(ActionId::from_id("no_such_action"), None);
-        assert_eq!(ACTIONS.len(), 165, "one entry per ActionId variant");
+        assert_eq!(ACTIONS.len(), 166, "one entry per ActionId variant");
     }
 }

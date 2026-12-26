@@ -105,6 +105,10 @@ mod video_player;
 #[cfg(any(target_os = "windows", target_os = "macos"))]
 mod webview_video;
 pub use practice::PracticeChoice;
+mod command_palette;
+mod command_search;
+mod command_values;
+mod command_windows;
 mod print_dialog;
 mod recent;
 mod recovery;
@@ -282,6 +286,7 @@ pub struct GuitarScoreApp {
     recoverable: Vec<FoundSession>,
     /// The shortcut editor, while it is open.
     shortcuts: Option<shortcuts::ShortcutPanel>,
+    command_palette: Option<command_palette::Palette>,
     /// The edit history, while it is open.
     history: Option<history::HistoryPanel>,
     /// The score views dialog, when it is open.
@@ -638,6 +643,7 @@ impl GuitarScoreApp {
             recovery_searched: false,
             recoverable: Vec::new(),
             shortcuts: None,
+            command_palette: None,
             history: None,
             score_views: None,
             new_song_dialog: None,
@@ -1751,7 +1757,7 @@ impl GuitarScoreApp {
         // Keys first, before any widget sees them (a focused button would take Space).
         // While a file dialog is open the app takes none: the dialog has the user's
         // attention, and a click or a key behind it must not change the song.
-        if !self.tasks.dialog_open() {
+        if !self.tasks.dialog_open() && self.command_palette.is_none() {
             self.interface_zoom_keys(&ctx);
             // The Sound chain board's keys first, while it has the keyboard.
             self.take_sound_chain_keys(&ctx);
@@ -1861,6 +1867,7 @@ impl GuitarScoreApp {
         self.show_master_chain_window(&ctx);
         self.show_settings_window(&ctx);
         self.show_shortcuts(&ctx);
+        self.show_command_palette(&ctx);
         self.show_history(&ctx);
         self.show_score_views(&ctx);
         self.show_new_track_dialog(&ctx);

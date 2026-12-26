@@ -483,8 +483,8 @@ fn vibrato_id(kind: Vibrato) -> &'static str {
 
 fn boolean(value: &str) -> Result<bool, String> {
     match value {
-        "true" | "yes" | "1" => Ok(true),
-        "false" | "no" | "0" => Ok(false),
+        "true" | "yes" | "on" | "1" => Ok(true),
+        "false" | "no" | "off" | "0" => Ok(false),
         _ => Err("true or false".to_owned()),
     }
 }
