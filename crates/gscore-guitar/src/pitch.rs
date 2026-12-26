@@ -54,10 +54,10 @@ impl PitchKnobs {
 }
 
 impl Default for PitchKnobs {
-    /// A semitone down, all of it: a guitar in standard tuning sounds in E flat.
+    /// No shift yet; once turned, all of the sound is shifted.
     fn default() -> Self {
         PitchKnobs {
-            semitones: -1.0,
+            semitones: 0.0,
             cents: 0.0,
             mix: 1.0,
         }

@@ -3226,10 +3226,10 @@ fn a_pitch_block_shifts_by_semitones_and_cents() {
         assert_eq!(block.choice, BlockChoice::Pitch);
         block.pitch.unwrap_or_default()
     };
-    // A new one is heard at once: a semitone down.
+    // A new one shifts nothing until a knob is turned.
     assert_eq!(
         (shift(&harness).semitones, shift(&harness).cents),
-        (-1.0, 0.0)
+        (0.0, 0.0)
     );
     for knob in ["Semitones value", "Cents value", "Mix value"] {
         assert!(harness.query_all_by_label(knob).next().is_some(), "{knob}");
