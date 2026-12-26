@@ -328,26 +328,84 @@ fn show_keys(
     capturing: Option<Capture>,
     width: f32,
 ) {
-    ui.horizontal_wrapped(|ui| {
-        ui.set_max_width(width);
-        ui.spacing_mut().item_spacing = egui::vec2(5.0, 3.0);
-        if let Some((keys, note)) = fixed_keys(action) {
-            style::key_cap(ui, keys);
-            ui.weak(note);
-            return;
-        }
+    let mut caps: Vec<&str> = Vec::new();
+    let mut note = "";
+    if let Some((keys, when)) = fixed_keys(action) {
+        caps.push(keys);
+        note = when;
+    } else {
         // A new key takes the place of the others, or joins them.
         if capturing.is_none_or(|capture| capture.add) {
-            for key in keys {
-                style::key_cap(ui, key);
-            }
+            caps.extend(keys.iter().map(String::as_str));
         }
         if capturing.is_some() {
-            ui.weak("Press a key…");
+            note = "Press a key…";
         } else if keys.is_empty() {
-            ui.weak("—");
+            note = "—";
         }
-    });
+    }
+    let gap = egui::vec2(5.0, 4.0);
+    let mut sizes: Vec<egui::Vec2> = caps
+        .iter()
+        .map(|cap| style::key_cap_size(ui, cap))
+        .collect();
+    let note = (!note.is_empty()).then(|| egui::RichText::new(note).weak());
+    if let Some(note) = &note {
+        let text = egui::WidgetText::from(note.clone());
+        let text = text.into_galley(
+            ui,
+            Some(egui::TextWrapMode::Extend),
+            f32::INFINITY,
+            egui::TextStyle::Body,
+        );
+        sizes.push(text.size());
+    }
+    // One block for the table, which centers it in a row of its height: a wrapping layout
+    // would run into the next row.
+    let (places, size) = flow(&sizes, width, gap);
+    let (block, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+    for (index, place) in places.into_iter().enumerate() {
+        let rect = place.translate(block.min.to_vec2());
+        let mut cell = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+        match (caps.get(index), &note) {
+            (Some(cap), _) => style::key_cap(&mut cell, cap),
+            (None, Some(note)) => {
+                cell.add(egui::Label::new(note.clone()).extend());
+            }
+            (None, None) => {}
+        }
+    }
+}
+
+/// Where things of `sizes` go one after the other in lines of `width`, each centered in its
+/// line, and the size of it all.
+fn flow(sizes: &[egui::Vec2], width: f32, gap: egui::Vec2) -> (Vec<egui::Rect>, egui::Vec2) {
+    let mut lines: Vec<(egui::Vec2, Vec<egui::Vec2>)> = Vec::new();
+    for size in sizes {
+        match lines.last_mut() {
+            Some((line, things)) if line.x + gap.x + size.x <= width => {
+                line.x += gap.x + size.x;
+                line.y = line.y.max(size.y);
+                things.push(*size);
+            }
+            _ => lines.push((*size, vec![*size])),
+        }
+    }
+    let mut places = Vec::with_capacity(sizes.len());
+    let mut all = egui::Vec2::ZERO;
+    for (index, (line, things)) in lines.into_iter().enumerate() {
+        if index > 0 {
+            all.y += gap.y;
+        }
+        let mut left = 0.0;
+        for size in things {
+            let at = egui::pos2(left, all.y + (line.y - size.y) / 2.0);
+            places.push(egui::Rect::from_min_size(at, size));
+            left += size.x + gap.x;
+        }
+        all = egui::vec2(all.x.max(line.x), all.y + line.y);
+    }
+    (places, all)
 }
 
 /// How the shortcut table shows the keys of an action whose keys are its parameter, and
@@ -365,6 +423,17 @@ fn fixed_keys(action: ActionId) -> Option<(&'static str, &'static str)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keys_wrap_into_lines_below_each_other() {
+        let size = egui::vec2(40.0, 20.0);
+        let (places, all) = flow(&[size; 3], 100.0, egui::vec2(5.0, 4.0));
+        let corners: Vec<(f32, f32)> = places.iter().map(|at| (at.left(), at.top())).collect();
+        assert_eq!(corners, [(0.0, 0.0), (45.0, 0.0), (0.0, 24.0)]);
+        assert_eq!(all, egui::vec2(85.0, 44.0));
+        // Wider than the column: a line of its own, not an empty one before it.
+        assert_eq!(flow(&[size], 10.0, egui::Vec2::ZERO).1, size);
+    }
 
     #[test]
     fn the_columns_fill_the_table() {

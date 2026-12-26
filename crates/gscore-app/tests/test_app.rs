@@ -4345,6 +4345,29 @@ fn the_shortcut_table_spans_the_window() {
         last.left(),
         window.right()
     );
+    // Keys that need a second line stay in their own row.
+    let labels: std::collections::BTreeSet<String> = {
+        let keymap = harness.state().keymap();
+        let bindings = keymap.bindings().into_iter();
+        bindings.map(|(chord, _)| keymap.label(&chord)).collect()
+    };
+    let window = harness.get_by_label("Close Shortcuts").rect();
+    let mut caps: Vec<(String, egui::Rect)> = Vec::new();
+    for label in labels {
+        for cap in harness.query_all_by_label(&label) {
+            caps.push((label.clone(), cap.rect()));
+        }
+    }
+    caps.retain(|(_, cap)| cap.right() < window.right() && cap.top() > window.bottom());
+    assert!(caps.len() > 50, "{}", caps.len());
+    for (index, (label, cap)) in caps.iter().enumerate() {
+        for (other, under) in &caps[index + 1..] {
+            assert!(
+                !cap.intersects(*under),
+                "{label} at {cap:?} covers {other} at {under:?}"
+            );
+        }
+    }
     // Every key stands in a box; the row that waits for one more keeps its own.
     harness
         .get_all_by_label("Add key")
@@ -4360,6 +4383,14 @@ fn the_shortcut_table_spans_the_window() {
     harness.run();
     harness.get_by_label("Alt+0–9");
     harness.snapshot("shortcut_editor_fixed_keys");
+    // The rows whose keys take two lines, and one after them.
+    harness.get_by_label("Filter shortcuts").click();
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    harness
+        .get_by_label("Filter shortcuts")
+        .type_text("ctrl+shift");
+    harness.run();
+    harness.snapshot("shortcut_editor_two_lines");
 }
 
 #[test]

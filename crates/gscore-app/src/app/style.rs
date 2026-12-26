@@ -480,6 +480,9 @@ pub(crate) fn escape_closes(ctx: &egui::Context, window_id: egui::Id) -> bool {
     ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
 }
 
+/// The room around a shortcut in its box.
+const KEY_CAP_ROOM: egui::Vec2 = vec2(12.0, 5.0);
+
 /// Draws a shortcut ("Ctrl+Z") in a box like a key's cap, where `place` puts one of its
 /// size; returns the box.
 pub(super) fn paint_key_cap(
@@ -489,7 +492,7 @@ pub(super) fn paint_key_cap(
     place: impl FnOnce(egui::Vec2) -> egui::Pos2,
 ) -> egui::Rect {
     let text = painter.layout_no_wrap(keys.to_owned(), FontId::proportional(12.0), ink);
-    let size = text.size() + vec2(12.0, 5.0);
+    let size = text.size() + KEY_CAP_ROOM;
     let cap = egui::Rect::from_min_size(place(size), size);
     painter.rect_stroke(
         cap,
@@ -497,17 +500,23 @@ pub(super) fn paint_key_cap(
         Stroke::new(1.0, ink.gamma_multiply(0.6)),
         egui::StrokeKind::Inside,
     );
-    painter.galley(cap.min + vec2(6.0, 2.5), text, ink);
+    painter.galley(cap.min + KEY_CAP_ROOM / 2.0, text, ink);
     cap
+}
+
+/// How large the box of a shortcut is.
+pub(super) fn key_cap_size(ui: &egui::Ui, keys: &str) -> egui::Vec2 {
+    let font = FontId::proportional(12.0);
+    let text = ui
+        .painter()
+        .layout_no_wrap(keys.to_owned(), font, Color32::PLACEHOLDER);
+    text.size() + KEY_CAP_ROOM
 }
 
 /// A shortcut in its box, as a label.
 pub(super) fn key_cap(ui: &mut egui::Ui, keys: &str) {
     let ink = tokens(ui).text;
-    let font = FontId::proportional(12.0);
-    let text = ui.painter().layout_no_wrap(keys.to_owned(), font, ink);
-    let (rect, response) =
-        ui.allocate_exact_size(text.size() + vec2(12.0, 5.0), egui::Sense::hover());
+    let (rect, response) = ui.allocate_exact_size(key_cap_size(ui, keys), egui::Sense::hover());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, keys));
     if ui.is_rect_visible(rect) {
         paint_key_cap(ui.painter(), keys, ink, |_| rect.min);
