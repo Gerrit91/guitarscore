@@ -138,6 +138,28 @@ fn a_preset_color_and_the_staves_are_one_click_each() {
     );
 }
 
+/// A tab's stems always hang below it, as in Guitar Pro.
+#[test]
+fn stems_are_turned_only_where_standard_notation_shows_them() {
+    let mut harness = app_with("basic/steel_guitar_dadgad.gp");
+    let off = |harness: &Harness<'static, GuitarScoreApp>, label| {
+        harness.get_by_label(label).accesskit_node().is_disabled()
+    };
+    assert!(!off(&harness, "Stem up"));
+    // Tablature alone is left.
+    harness.get_by_label("Standard notation").click();
+    harness.run();
+    assert_eq!(
+        song(&harness).track(TrackIndex::new(0)).unwrap().staves(),
+        TrackStaves::TAB_ONLY
+    );
+    assert!(off(&harness, "Stem up") && off(&harness, "Stem down"));
+    assert!(!off(&harness, "Break beam"));
+    harness.get_by_label("Standard notation").click();
+    harness.run();
+    assert!(!off(&harness, "Stem down"));
+}
+
 #[test]
 fn strings_are_tuned_by_note_name() {
     let mut harness = app_with("basic/steel_guitar_dadgad.gp");

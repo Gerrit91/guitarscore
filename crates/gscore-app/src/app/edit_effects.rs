@@ -257,6 +257,11 @@ impl Fx {
     }
 
     /// Whether the effect belongs to a note (else to a beat).
+    /// Whether it turns a beat's stem.
+    pub(super) fn turns_stem(self) -> bool {
+        matches!(self, Fx::Stem(_))
+    }
+
     pub(super) fn on_note(self) -> bool {
         matches!(
             self,
@@ -1154,6 +1159,8 @@ pub(super) fn fx_commands(fx: Fx, snapshot: &PaletteSnapshot) -> Vec<Command> {
                 pedals.map(|(track, span, _)| gscore_edit::pedal_command(*track, *span, !on)),
             );
         }
+        // A key does no more than the tile.
+        Fx::Stem(_) if !snapshot.stems_turn => {}
         Fx::Stem(up) => apply_beat(&mut commands, beats, BeatEffect::Stem((!on).then_some(up))),
         Fx::Beam(join) => {
             let join = if on { BeamJoin::Auto } else { join };
@@ -1205,7 +1212,7 @@ impl EffectsState {
                     } else if item.fx.on_note() {
                         has_notes
                     } else {
-                        has_beats
+                        has_beats && (snapshot.stems_turn || !item.fx.turns_stem())
                     };
                     let label = if item.fx == Fx::AnyHarmonic {
                         "Harmonic"
@@ -1222,6 +1229,12 @@ impl EffectsState {
                     } else if item.fx.on_note() {
                         format!(
                             "{label}{}\nPut the cursor on a note first.",
+                            hint(item.action)
+                        )
+                    } else if has_beats {
+                        format!(
+                            "{label}{}\nTablature stems keep their side. Show standard \
+                             notation to turn a stem.",
                             hint(item.action)
                         )
                     } else {

@@ -541,6 +541,11 @@ fn plan_effect(effect: &Effect, value: &str, place: &Place<'_>) -> Option<Planne
     if value.is_empty() {
         return None;
     }
+    if effect.name == "stem" && !place.snapshot.stems_turn {
+        return Some(Err(
+            "Stems are turned in standard notation, which this track does not show".to_owned(),
+        ));
+    }
     if let Some(pattern) = Pattern::read(effect.name, value) {
         return Some(plan_pattern(effect.name, &pattern, place));
     }
