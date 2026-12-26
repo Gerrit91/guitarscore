@@ -75,6 +75,12 @@ fn onset(samples: &[f32]) -> usize {
 /// Two tracks playing a note together, the first panned left, the second right; the
 /// second's chain hands its sound back `late` frames late (bypassed when `bypass`).
 fn onsets(late: usize, bypass: bool) -> (usize, usize, u32) {
+    let block = BlockKind::External(External(Arc::new(LateSource(late))));
+    onsets_of(block, bypass)
+}
+
+/// [`onsets`] with `block` in the second track's chain.
+fn onsets_of(block: BlockKind, bypass: bool) -> (usize, usize, u32) {
     let mut song = testing::song_with_notes_on_tracks(2, &[(1, &[TestNote::new(3, 2)])]).unwrap();
     let _ = song.set_track_pan(TrackIndex::new(0), 0).unwrap();
     let _ = song.set_track_pan(TrackIndex::new(1), 127).unwrap();
@@ -83,7 +89,7 @@ fn onsets(late: usize, bypass: bool) -> (usize, usize, u32) {
     let mut engine = SynthEngine::new(&bank, RATE).unwrap();
     engine.load(Arc::new(sequence));
     let mut spec = ChainSpec::default();
-    spec.blocks[0] = Some(BlockKind::External(External(Arc::new(LateSource(late)))));
+    spec.blocks[0] = Some(block);
     let mut settings = [BlockSettings::default(); BLOCKS];
     settings[0].bypass = bypass;
     let knobs = ChainKnobs {
@@ -97,6 +103,19 @@ fn onsets(late: usize, bypass: bool) -> (usize, usize, u32) {
     let (mut left, mut right) = (vec![0.0_f32; frames], vec![0.0_f32; frames]);
     engine.render(&mut left, &mut right);
     (onset(&left), onset(&right), engine.meters().compensation())
+}
+
+#[test]
+fn a_pitch_block_does_not_make_its_track_late() {
+    let (left, right, held) = onsets_of(BlockKind::Pitch, false);
+    assert_eq!(held, 2048);
+    // The shifter smears a note's start a little ahead (no more than some milliseconds).
+    let ahead = left as f32 - right as f32;
+    assert!(
+        (-100.0..=1_000.0).contains(&ahead),
+        "{left} against {right}"
+    );
+    assert_eq!(onsets_of(BlockKind::Pitch, true).2, 0, "bypassed: not late");
 }
 
 #[test]

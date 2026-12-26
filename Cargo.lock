@@ -3190,6 +3190,7 @@ dependencies = [
 name = "gscore-guitar"
 version = "0.4.0"
 dependencies = [
+ "craft-audio-dsp",
  "stats_alloc",
 ]
 

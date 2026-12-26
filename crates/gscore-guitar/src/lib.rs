@@ -40,6 +40,7 @@ mod oversample;
 mod phaser;
 mod pick;
 mod pickup;
+mod pitch;
 mod plucks;
 mod reverb;
 mod sample_code;
@@ -69,6 +70,7 @@ pub use measured_body::{measured_body_response, measured_nylon_body_response};
 pub use model::{BASS_LOW_E, GUITAR_LOW_E, GuitarModel, PluckStyle, StringModel, ranges};
 pub use phaser::PhaserKnobs;
 pub use pickup::{Pickup, positions as pickup_positions};
+pub use pitch::PitchKnobs;
 pub use plucks::{
     LOOP_TOP, NEUTRAL_LOW_CUT, NEUTRAL_RESONANCE, NEUTRAL_TONE, PLAYED_PARTIALS, PRE_SECONDS,
     PluckBank, PluckEntry, PluckFile, PluckSet, PluckString, RecordedPluck, partial_levels,

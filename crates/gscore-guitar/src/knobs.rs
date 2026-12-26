@@ -113,6 +113,7 @@ pub struct BlockSettings {
     pub phaser: crate::PhaserKnobs,
     pub flanger: crate::FlangerKnobs,
     pub wah: crate::WahKnobs,
+    pub pitch: crate::PitchKnobs,
 }
 
 /// The knob ranges, for user interfaces and for sanitizing: `(lowest, highest)`.
@@ -272,6 +273,7 @@ impl BlockSettings {
             tremolo: self.tremolo.sanitized(),
             phaser: self.phaser.sanitized(),
             wah: self.wah.sanitized(),
+            pitch: self.pitch.sanitized(),
             flanger: self.flanger.sanitized(),
         }
     }

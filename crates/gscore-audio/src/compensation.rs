@@ -1,4 +1,4 @@
-//! Latency compensation (M24): a plugin hands its sound back late, so every other track
+//! Latency compensation (M24): a plugin (or a pitch block) hands its sound back late, so every other track
 //! (and the metronome's click) is held back by as much, and they all stay together. Each
 //! strip has a [`Delay`] after its chain; the mixer sets it to the largest latency of the
 //! tracks playing minus the strip's own.
@@ -9,15 +9,14 @@
 use crate::BLOCK;
 
 /// The longest delay made up, in frames: 16384 (340 ms at 48 kHz, 170 ms at 96 kHz), as
-/// a hardware effect's way out and back can take over 100 ms. The browser has no plugins, so its lines hold no more than a block.
+/// a hardware effect's way out and back can take over 100 ms.
+/// The browser has only its pitch blocks to make up for: two in a row at 48 kHz.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) const MAX_COMPENSATION: usize = 16_384;
 #[cfg(target_arch = "wasm32")]
-pub(crate) const MAX_COMPENSATION: usize = 0;
+pub(crate) const MAX_COMPENSATION: usize = 4_096;
 
-/// `frames`, at most [`MAX_COMPENSATION`] (in the browser always 0, which clippy sees
-/// as a `min` without effect there).
-#[cfg_attr(target_arch = "wasm32", allow(clippy::unnecessary_min_or_max))]
+/// `frames`, at most [`MAX_COMPENSATION`].
 pub(crate) fn limited(frames: usize) -> usize {
     frames.min(MAX_COMPENSATION)
 }
