@@ -3838,7 +3838,7 @@ impl GuitarScoreApp {
                                 if let Some((place, choice)) = board.fill {
                                     let mut changed = chain.clone();
                                     if let Some(slot) = changed.blocks.get_mut(place) {
-                                        *slot = BlockSetting::of(choice);
+                                        *slot = self.new_block(window.track, choice);
                                     }
                                     actions.chain = Some(changed);
                                     window.selected = place.saturating_add(1);

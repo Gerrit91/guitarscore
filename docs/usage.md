@@ -359,7 +359,8 @@ synthesis)", on by default). Every other instrument, and the drums, stay on the 
   the echoes down while you play, its Dirt saturates them more with every repeat. A Wah
   goes before the Drive or the Amp: its pedal stands still (Fixed), opens with your picking
   (Touch), rocks in time with the song (Tempo) or follows the wah signs in the score
-  (Signs: `o` opens it, `+` closes it, and it stays there until the next sign). "Save
+  (Signs: `o` opens it, `+` closes it, and it stays there until the next sign). A new Wah starts on Signs if the
+  track has any, else on Tempo. "Save
   tone" and "Save as…" keep the sound under a name for other tracks and songs.
   Click an effect to show its controls. Clicking the highlighted effect opens
   the replacement list, including just after adding it.

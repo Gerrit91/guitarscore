@@ -2,10 +2,12 @@
 //! say something in that mode.
 
 use gscore_guitar::{WahKnobs, knob_ranges};
+use gscore_model::{Song, TrackIndex};
 use gscore_sound_state::labels as knobs;
 
 use super::string_sound::round_knob;
-use crate::chain_settings::{BlockSetting, WahModeSetting};
+use crate::GuitarScoreApp;
+use crate::chain_settings::{BlockChoice, BlockSetting, WahModeSetting, WahSetting};
 
 /// What moves the pedal, as a tip.
 fn tip(mode: WahModeSetting) -> &'static str {
@@ -120,4 +122,60 @@ pub(super) fn wah_knobs(ui: &mut egui::Ui, block: &mut BlockSetting, all_wet: bo
         block.wah = Some(wah);
     }
     changed
+}
+
+impl GuitarScoreApp {
+    /// A new block for the chain of `track`: a wah follows the track's wah signs if it has
+    /// any, else it rocks with the tempo.
+    pub(super) fn new_block(&self, track: usize, choice: BlockChoice) -> BlockSetting {
+        let mut block = BlockSetting::of(choice);
+        let song = self.tabs.get(self.active).map(|tab| tab.document.song());
+        if choice == BlockChoice::Wah && song.is_some_and(|song| has_wah_signs(song, track)) {
+            block.wah = Some(WahSetting {
+                mode: WahModeSetting::Signs,
+                ..WahSetting::default()
+            });
+        }
+        block
+    }
+}
+
+/// Whether the score has a wah sign on `track`.
+fn has_wah_signs(song: &Song, track: usize) -> bool {
+    let Some(track) = song.track(TrackIndex::new(track)) else {
+        return false;
+    };
+    track
+        .all_staves()
+        .flat_map(|staff| staff.measures())
+        .flat_map(|measure| measure.voices())
+        .flat_map(|voice| voice.beats())
+        .any(|beat| beat.wah().is_some())
+}
+
+#[cfg(test)]
+mod tests {
+    use gscore_model::testing::{TestNote, song_with_notes_on_tracks};
+    use gscore_model::{BeatEffect, BeatIndex, BeatPosition, MeasureIndex, StaffIndex};
+    use gscore_model::{VoiceIndex, Wah};
+
+    use super::*;
+
+    #[test]
+    fn a_new_wah_looks_for_signs_on_its_own_track() {
+        let mut song = song_with_notes_on_tracks(2, &[(1, &[TestNote::new(3, 2)])]).unwrap();
+        assert!(!has_wah_signs(&song, 1));
+        let at = BeatPosition {
+            track: TrackIndex::new(1),
+            staff: StaffIndex::new(0),
+            measure: MeasureIndex::new(0),
+            voice: VoiceIndex::new(0),
+            beat: BeatIndex::new(0),
+        };
+        let _ = song
+            .set_beat_effect(at, BeatEffect::Wah(Some(Wah::Open)))
+            .unwrap();
+        assert!(has_wah_signs(&song, 1));
+        assert!(!has_wah_signs(&song, 0) && !has_wah_signs(&song, 9));
+    }
 }

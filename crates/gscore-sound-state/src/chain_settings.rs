@@ -580,11 +580,11 @@ impl Default for DelayRight {
 #[serde(rename_all = "snake_case")]
 pub enum WahModeSetting {
     /// Nothing: it stands still.
-    #[default]
     Fixed,
     /// How hard the strings are played.
     Touch,
-    /// The song's tempo.
+    /// The song's tempo. A new wah starts so: it is heard to move at once.
+    #[default]
     Tempo,
     /// The wah signs in the score.
     Signs,

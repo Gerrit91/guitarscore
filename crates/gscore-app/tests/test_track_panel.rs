@@ -3179,7 +3179,10 @@ fn a_wah_block_follows_the_signs_and_shows_the_knobs_of_its_mode() {
         let value = format!("{knob} value");
         harness.query_all_by_label(&value).next().is_some()
     };
-    assert_eq!(wah(&harness).mode, WahModeSetting::Fixed);
+    // No signs in this song: it rocks with the tempo.
+    assert_eq!(wah(&harness).mode, WahModeSetting::Tempo);
+    click_in_chain(&harness, "Fixed");
+    harness.run();
     assert!(shows(&harness, "Pedal") && !shows(&harness, "Range"));
     harness.hover_at(egui::pos2(600.0, 1090.0));
     harness.run();

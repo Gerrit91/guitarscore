@@ -455,7 +455,7 @@ impl GuitarScoreApp {
         if let Some((place, choice)) = sound_actions.add {
             let mut tone = chain_tone(self);
             if let Some(slot) = tone.chain.blocks.get_mut(place) {
-                *slot = BlockSetting::of(choice);
+                *slot = self.new_block(index, choice);
             }
             self.set_track_tone(index, tone);
             self.open_sound_chain_at(index, place);
