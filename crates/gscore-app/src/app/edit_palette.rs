@@ -383,7 +383,7 @@ impl PaletteSnapshot {
 
 /// The cursor and selection the palette shows: the playing cursor is ignored, so the
 /// palette stays on the note chosen before playback started.
-fn palette_position(
+pub(super) fn palette_position(
     playback: &crate::playback::Playback,
     tab: &super::tab::Tab,
 ) -> (Cursor, Option<Selection>) {

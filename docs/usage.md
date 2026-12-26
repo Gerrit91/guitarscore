@@ -28,6 +28,7 @@ has the overview.
 | Ctrl+Tab / Ctrl+Shift+Tab | Next / previous tab |
 | Ctrl+W / Ctrl+Shift+W | Close the tab / close every tab (asking about unsaved changes) |
 | Ctrl+, | Settings |
+| Ctrl+E | Command palette |
 | Ctrl+Q | Quit (asks about unsaved changes) |
 | Shift+H | History |
 | Shift+L | Lyrics |
@@ -156,6 +157,19 @@ it); the digits enter frets by the key's position too, so on AZERTY the digit ro
 with and without Shift. On macOS the shortcuts use ⌘. `gscore-cli keymap` prints every
 action id with its keys and the built-in keymap. A `keymap.txt` from an older version is
 imported once.
+
+### Command palette
+
+Open **Tools → Command palette** (Ctrl+E, ⌘E on macOS). Type part of a name,
+action id or shortcut. Leave the field empty or type `?` to browse available
+actions. The empty field puts recent choices first, while `?` sorts by name.
+The list follows the active tab and selection. Use the up and down
+arrows to choose a row, Tab to complete its name, Enter or a click to run it,
+and Escape to cancel.
+
+Try `palm-mute` on a note. An effect marked **(on)** is already active.
+Search for `bend` to open its editor, or type `ff` to set fortissimo on
+the selected notes. Undo works as usual.
 
 ## Who plays a track
 

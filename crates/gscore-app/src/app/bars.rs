@@ -518,6 +518,14 @@ impl GuitarScoreApp {
                     });
                 }
                 top_menu(ui, "Tools", |ui| {
+                    if self.action_button(ui, ActionId::CommandPalette, true) {
+                        self.perform_action(
+                            gscore_edit::Action::Plain(ActionId::CommandPalette),
+                            ui.ctx(),
+                        );
+                        ui.close();
+                    }
+                    ui.separator();
                     let has_document = self.document().is_some();
                     if ui
                         .add_enabled(has_document, egui::Button::new("Transpose…"))

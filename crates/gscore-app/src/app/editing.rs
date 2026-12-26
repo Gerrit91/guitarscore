@@ -197,11 +197,17 @@ impl GuitarScoreApp {
         let mut finger = None;
         // The text event of a key press that ran an action goes with it.
         let mut skip_text = false;
+        let mut opening_palette = false;
         for index in 0..events.len() {
             let Some(event) = events.get(index) else {
                 break;
             };
             if std::mem::take(&mut skip_text) && matches!(event, egui::Event::Text(_)) {
+                continue;
+            }
+            // Text typed in the same frame as the shortcut belongs to the search.
+            if opening_palette {
+                kept.push(event.clone());
                 continue;
             }
             if text_selected && copies_text(event) {
@@ -241,6 +247,7 @@ impl GuitarScoreApp {
                 });
             match action {
                 Some((action, typed_text)) if !without_song || needs_no_song(action) => {
+                    opening_palette = matches!(action, Action::Plain(ActionId::CommandPalette));
                     actions.push(action);
                     skip_text = typed_text;
                 }
@@ -399,22 +406,7 @@ impl GuitarScoreApp {
                 .is_some_and(|tab| tab.is_diff() || tab.is_merge())
             {
                 let merge = self.tabs.get(self.active).is_some_and(|tab| tab.is_merge());
-                let allowed = matches!(
-                    id,
-                    ActionId::NextTab
-                        | ActionId::PreviousTab
-                        | ActionId::CloseTab
-                        | ActionId::Quit
-                        | ActionId::OpenFile
-                        | ActionId::NewSong
-                        | ActionId::OpenSettings
-                        | ActionId::ZoomIn
-                        | ActionId::ZoomOut
-                        | ActionId::ZoomReset
-                        | ActionId::ToggleFullscreen
-                        | ActionId::ShowHistory
-                ) || (merge && matches!(id, ActionId::Save));
-                if !allowed {
+                if !comparison_action(id, merge) {
                     return;
                 }
             }
@@ -589,6 +581,11 @@ impl GuitarScoreApp {
                 }
                 ActionId::Print => {
                     self.print_active(ctx);
+                    ctx.request_repaint();
+                    return;
+                }
+                ActionId::CommandPalette => {
+                    self.command_palette = Some(Default::default());
                     ctx.request_repaint();
                     return;
                 }
@@ -1792,13 +1789,14 @@ fn transpose_status(semitones: i32) -> String {
 }
 
 /// Whether `action` works with no song open: files, windows and the view.
-fn needs_no_song(action: Action) -> bool {
+pub(super) fn needs_no_song(action: Action) -> bool {
     matches!(
         action,
         Action::Plain(
             ActionId::NewSong
                 | ActionId::OpenFile
                 | ActionId::OpenSettings
+                | ActionId::CommandPalette
                 | ActionId::CloseTab
                 | ActionId::ShowHistory
                 | ActionId::Quit
@@ -1810,6 +1808,28 @@ fn needs_no_song(action: Action) -> bool {
                 | ActionId::TogglePracticeView
         )
     )
+}
+
+/// Window and navigation actions available in a diff or merge tab.
+pub(super) fn comparison_action(id: ActionId, merge: bool) -> bool {
+    matches!(
+        id,
+        ActionId::NextTab
+            | ActionId::PreviousTab
+            | ActionId::CloseTab
+            | ActionId::Quit
+            | ActionId::OpenFile
+            | ActionId::NewSong
+            | ActionId::OpenSettings
+            | ActionId::CommandPalette
+            | ActionId::ZoomIn
+            | ActionId::ZoomOut
+            | ActionId::ZoomReset
+            | ActionId::ToggleFullscreen
+            | ActionId::ShowHistory
+            | ActionId::PreviousChange
+            | ActionId::NextChange
+    ) || (merge && matches!(id, ActionId::Save | ActionId::Undo | ActionId::Redo))
 }
 
 /// A change of the interface size.

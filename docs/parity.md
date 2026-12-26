@@ -82,7 +82,7 @@ useful first.
 
 | Feature | Verdict |
 |--------|--------|
-| Command palette (as in VS Code) | Consider; small: the app's actions with their shortcuts from the keymap |
+| Command palette | 2026-12-26. Tools menu, searchable actions and shortcuts, Tab completion, current effects and dynamic marks. See [usage](usage.md#command-palette). |
 | Wah-wah marks (open, closed) | Consider: kept on save, not drawn or played; the sound needs a wah block |
 | Sustain pedal marks | Consider, later: not read |
 | Batch converter (a folder of old files to `.gp`) | Consider; small: `gscore-cli convert` does one file |

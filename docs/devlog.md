@@ -12680,3 +12680,10 @@ The maintainer tried it and is happy with it. Open: joining and splitting tracks
 - The list of open tabs was saved when a tab opened and at a normal exit, but not when one
   closed: a program that was stopped brought the closed tab back at every start (seen with an
   imported MIDI file). Closing a tab saves it now.
+
+## 2026-12-26 — Command palette
+
+`gscore-edit` registers `command_palette` as a rebindable window action.
+`gscore-app` searches the same action catalogue and dispatches through
+`perform_action`. Dynamics use the edit palette's selected beats and command
+batch so one undo restores the selection's marks.

@@ -126,6 +126,7 @@ Cmd+P = print
 Cmd+N = new_song
 Cmd+O = open_file
 Cmd+, = open_settings
+Cmd+E = command_palette
 Cmd+W = close_tab
 Cmd+Shift+W = close_all
 Cmd+Q = quit

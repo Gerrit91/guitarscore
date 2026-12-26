@@ -61,6 +61,73 @@ fn digit(harness: &mut egui_kittest::Harness<'static, GuitarScoreApp>, text: &st
 }
 
 #[test]
+fn command_palette_keeps_typing_out_of_the_score_and_dynamics_undo() {
+    let mut song = testing::song(&[testing::GUITAR_6], 1).unwrap();
+    set_fret(&mut song, at(0, 0), 4);
+    let mut harness = egui_kittest::Harness::builder()
+        .with_size(egui::vec2(1000.0, 700.0))
+        .build_eframe(|cc| {
+            let mut app = GuitarScoreApp::new(&cc.egui_ctx, None);
+            app.playback.use_test_player();
+            app.push_tab(Document::new(
+                "edit.gp".into(),
+                song.clone(),
+                gscore_session::FileFormat::Gp,
+            ));
+            app
+        });
+    harness.run();
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::E);
+    digit(&mut harness, "7");
+    harness.key_press(Key::Escape);
+    harness.run();
+    assert!(harness.state().command_palette.is_none());
+    assert_eq!(
+        differences(&song, harness.state().document().unwrap().song()),
+        []
+    );
+
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::E);
+    harness.run();
+    harness.event(Event::Text("ff".into()));
+    harness.run();
+    harness.key_press(Key::Tab);
+    harness.run();
+    assert!(harness.state().command_palette.is_some());
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(
+        harness
+            .state()
+            .document()
+            .unwrap()
+            .song()
+            .dynamic_at(at(0, 0)),
+        gscore_model::Dynamic::Ff
+    );
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    harness.run();
+    assert_eq!(
+        differences(&song, harness.state().document().unwrap().song()),
+        []
+    );
+    // The last choice comes first when the search is empty.
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::E);
+    harness.run();
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(
+        harness
+            .state()
+            .document()
+            .unwrap()
+            .song()
+            .dynamic_at(at(0, 0)),
+        gscore_model::Dynamic::Ff
+    );
+}
+
+#[test]
 fn the_selected_edit_reaches_playback_after_undo_and_redo() {
     let mut expected = testing::song(&[testing::GUITAR_6, testing::BASS_4], 1).unwrap();
     set_fret(&mut expected, at(1, 0), 4);

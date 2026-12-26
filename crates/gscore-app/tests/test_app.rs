@@ -199,6 +199,28 @@ fn the_empty_workspace_offers_new_song_open_song_and_a_searchable_recent_list() 
 }
 
 #[test]
+fn command_palette_filters_and_runs_a_window_action_without_a_song() {
+    let mut harness = app_with(None);
+    harness.get_by_label("Tools").click();
+    harness.run();
+    harness.get_by_label("Command palette… Ctrl+E").click();
+    harness.run();
+    harness.event(egui::Event::Text("palm-mute".into()));
+    harness.run();
+    harness.get_by_label("No matching commands here");
+    harness.key_press(egui::Key::Enter);
+    harness.run();
+    harness.get_by_label("No matching commands here");
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    harness.run();
+    harness.event(egui::Event::Text("open_settings".into()));
+    harness.run();
+    harness.key_press(egui::Key::Enter);
+    harness.run();
+    harness.get_by_label("Done");
+}
+
+#[test]
 fn the_empty_workspace_matches_its_snapshot() {
     let _gpu = common::lock_gpu();
     let settings = Settings {
@@ -831,6 +853,13 @@ fn the_page_matches_its_snapshot_in_both_themes() {
     harness.state_mut().view_mut().theme = ThemeChoice::Dark;
     harness.run();
     harness.snapshot("steel_guitar_dadgad_dark");
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::E);
+    harness.run();
+    harness.event(egui::Event::Text("note".into()));
+    harness.run();
+    harness.key_press(egui::Key::ArrowDown);
+    harness.run();
+    harness.snapshot("command_palette");
 }
 
 #[test]

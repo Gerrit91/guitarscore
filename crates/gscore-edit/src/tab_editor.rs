@@ -460,6 +460,7 @@ impl TabEditor {
             | ActionId::Print
             | ActionId::SaveAll
             | ActionId::OpenSettings
+            | ActionId::CommandPalette
             | ActionId::CloseTab
             | ActionId::CloseAll
             | ActionId::NextTab
