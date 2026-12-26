@@ -146,9 +146,15 @@ impl LateEngine {
         }
     }
 
-    /// The recording's level (0 to 1), how far into the piece it starts (microseconds) and
-    /// whether the song's tracks are silent meanwhile.
-    pub(crate) fn set_recording_mix(&mut self, gain: f32, lead: u64, tracks_silent: bool) {
+    /// The recording's level (0 to 1), how far into the piece it starts (microseconds),
+    /// whether the song's tracks are silent meanwhile and its transposition (semitones).
+    pub(crate) fn set_recording_mix(
+        &mut self,
+        gain: f32,
+        lead: u64,
+        tracks_silent: bool,
+        pitch: f32,
+    ) {
         self.recording.gain = if gain.is_finite() {
             gain.clamp(0.0, 1.0)
         } else {
@@ -156,6 +162,7 @@ impl LateEngine {
         };
         self.recording.lead = lead;
         self.recording.tracks_silent = tracks_silent;
+        self.recording.pitch = pitch;
         if let Some(engine) = &mut self.engine {
             self.recording.apply_mix(engine);
         }
@@ -217,6 +224,7 @@ struct RecordingSetting {
     gain: f32,
     lead: u64,
     tracks_silent: bool,
+    pitch: f32,
 }
 
 impl Default for RecordingSetting {
@@ -226,6 +234,7 @@ impl Default for RecordingSetting {
             gain: 1.0,
             lead: 0,
             tracks_silent: false,
+            pitch: 0.0,
         }
     }
 }
@@ -241,6 +250,7 @@ impl RecordingSetting {
         engine.set_recording_gain(self.gain);
         engine.set_recording_lead(self.lead);
         engine.set_tracks_silent(self.tracks_silent);
+        engine.set_recording_pitch(self.pitch);
     }
 }
 

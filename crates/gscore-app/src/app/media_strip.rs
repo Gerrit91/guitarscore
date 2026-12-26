@@ -31,7 +31,9 @@ use std::sync::Arc;
 use super::GuitarScoreApp;
 use super::grid::mixer;
 use super::icons::{self, Icon};
-use super::media::{Heard, MAX_LEAD_MICROS, MediaPoint, MediaSource, MediaState, SourceToggle};
+use super::media::{
+    Heard, MAX_LEAD_MICROS, MediaPoint, MediaSource, MediaState, Pitch, SourceToggle,
+};
 use super::media_marks::{self, Mark, MarkKey};
 use super::media_recording::SyncOrigin;
 use super::style;
@@ -1161,6 +1163,17 @@ impl GuitarScoreApp {
                                 "No recording is linked",
                             )
                             .on_hover_text("No recording is linked");
+                        }
+                        if let Some((pitch, merge)) = pitch_controls(ui, &state) {
+                            let next = MediaState {
+                                pitch,
+                                ..state.clone()
+                            };
+                            actions.push(if merge {
+                                Action::WriteOn(next)
+                            } else {
+                                Action::Write(next)
+                            });
                         }
                     },
                 );
@@ -3081,6 +3094,139 @@ fn draw_bars(
             labelled = x;
         }
     }
+}
+
+/// The recording's transposition, as the toolbar's is for the score: the tuning fork that
+/// switches it on and off (an A/B listen), the semitones with their step pair, and the
+/// cents. Laid out right to left. The new value when it changed, and whether it goes on with
+/// a drag (one undo step).
+fn pitch_controls(ui: &mut egui::Ui, state: &MediaState) -> Option<(Pitch, bool)> {
+    const FIELD: egui::Vec2 = vec2(30.0, 22.0);
+    const CENTS: egui::Vec2 = vec2(46.0, 22.0);
+    let pitch = state.pitch;
+    let linked = state.source.is_some();
+    let mut next = pitch;
+    let mut merge = false;
+    let why = if state.has_video() {
+        "A YouTube video cannot be transposed: its player has no such control. Link an audio \
+         file, or transpose the score to the video with the toolbar's tuning fork"
+    } else {
+        "No recording is linked"
+    };
+    // One plate, as the toolbar's groups: a shade lighter than the strip, which has the
+    // colour of theirs, and the fields a shade lighter again.
+    let tokens = style::tokens(ui);
+    let plate = egui::Frame::new()
+        .fill(tokens.control)
+        .corner_radius(6.0)
+        .inner_margin(egui::Margin::symmetric(4, 1));
+    let group = |ui: &mut egui::Ui| {
+        ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
+        // No higher than the row, or everything in it would sit lower.
+        ui.spacing_mut().interact_size.y = FIELD.y;
+        ui.spacing_mut().button_padding.y = 0.0;
+        let widgets = &mut ui.visuals_mut().widgets;
+        widgets.inactive.bg_fill = tokens.control_hover;
+        widgets.inactive.weak_bg_fill = tokens.control_hover;
+        widgets.hovered.bg_fill = tokens.control_active;
+        widgets.hovered.weak_bg_fill = tokens.control_active;
+        let mut field = |ui: &mut egui::Ui, value: &mut i32, most: i32, size, unit: &str, name| {
+            let suffix = unit.to_owned();
+            let field = egui::DragValue::new(value)
+                .range(-most..=most)
+                .speed(0.2)
+                .custom_formatter(move |value, _| match value.round() as i32 {
+                    0 => format!("0{suffix}"),
+                    value => format!("{value:+}{suffix}"),
+                })
+                .custom_parser(|text| {
+                    text.trim_end_matches(|c: char| !c.is_ascii_digit())
+                        .trim()
+                        .parse()
+                        .ok()
+                });
+            let response = ui
+                .add_enabled_ui(linked, |ui| ui.add_sized(size, field))
+                .inner;
+            merge |= response.dragged() && !response.drag_started();
+            ui.ctx()
+                .accesskit_node_builder(response.id, |node| node.set_label(name));
+            response
+        };
+        field(
+            ui,
+            &mut next.cents,
+            Pitch::MAX_CENTS,
+            CENTS,
+            " ct",
+            "Audio cents",
+        )
+        .on_hover_text("Cents on top, for a recording between two tunings")
+        .on_disabled_hover_text(why);
+        let (down, up) = icons::step_pair_high(
+            ui,
+            FIELD.y,
+            (
+                "Transpose the audio down a semitone",
+                "The audio a semitone lower",
+                linked && pitch.semitones > -Pitch::MAX_SEMITONES,
+            ),
+            (
+                "Transpose the audio up a semitone",
+                "The audio a semitone higher",
+                linked && pitch.semitones < Pitch::MAX_SEMITONES,
+            ),
+        );
+        next.semitones = next
+            .semitones
+            .saturating_sub(i32::from(down))
+            .saturating_add(i32::from(up));
+        field(
+            ui,
+            &mut next.semitones,
+            Pitch::MAX_SEMITONES,
+            FIELD,
+            "",
+            "Audio semitones",
+        )
+        .on_hover_text("Semitones the audio is moved; the score keeps its pitch")
+        .on_disabled_hover_text(why);
+        // Another value is meant to be heard.
+        if next != pitch {
+            next.off = false;
+        }
+        let shift = pitch.text();
+        let tip = if shift.is_empty() {
+            "Transpose the audio".to_owned()
+        } else {
+            format!("Transpose the audio: {shift}")
+        };
+        let fork = ui
+            .add_enabled_ui(linked && !shift.is_empty(), |ui| {
+                icons::toggle_button_sized(
+                    ui,
+                    Icon::TuningFork,
+                    "Transpose the audio",
+                    &tip,
+                    !pitch.off && !shift.is_empty(),
+                    FIELD,
+                )
+            })
+            .inner
+            .on_disabled_hover_text(format!(
+                "Transpose the audio\n{}",
+                if linked {
+                    "Set a transposition first"
+                } else {
+                    why
+                }
+            ));
+        if fork.clicked() {
+            next.off = !pitch.off;
+        }
+    };
+    plate.show(ui, |ui| ui.horizontal(group));
+    (next != pitch).then_some((next, merge))
 }
 
 #[cfg(test)]

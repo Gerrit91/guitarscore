@@ -12,10 +12,16 @@
 //! cancel in the crossfade. At speed 1 both read the same samples, so the recording comes
 //! out as it is.
 //!
+//! A transposed recording ([`RecordingPitch`]) is stretched first and shifted then. The
+//! shifter is late, so the voice reads that much ahead of the piece, and at a jump runs the
+//! shifter up on the sound before it is heard: the first beat is there.
+//!
 //! Rendering never allocates, locks or frees: a clip handed over is an `Arc` whose last
 //! reference the engine hands back to be dropped elsewhere.
 
 use std::sync::Arc;
+
+use crate::recording_pitch::RecordingPitch;
 
 /// How far the voice may drift from the piece before it jumps (a seek, not rounding).
 const RESYNC_MICROS: u64 = 40_000;
@@ -27,6 +33,9 @@ const FADE_SECONDS: f64 = 0.005;
 const SEARCH_SECONDS: f64 = 0.010;
 /// Every how many frames the line-up is compared (enough for the waveform's shape).
 const SEARCH_STEP: usize = 4;
+
+/// The most frames rendered at once.
+const CHUNK: usize = 64;
 
 /// Decoded audio the engine can play: one or two channels of 16-bit samples.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -128,6 +137,9 @@ pub(crate) struct RecordingVoice {
     /// The fade's gain now, and its step per frame (positive in, negative out).
     fade: f32,
     fade_step: f32,
+    /// The transposition, and the speed its sound now underway was read at.
+    pitch: RecordingPitch,
+    speed: f64,
 }
 
 impl RecordingVoice {
@@ -149,6 +161,8 @@ impl RecordingVoice {
             playing: false,
             fade: 0.0,
             fade_step: (1.0 / (FADE_SECONDS * out_rate)) as f32,
+            pitch: RecordingPitch::new(sample_rate),
+            speed: 1.0,
         }
     }
 
@@ -179,6 +193,14 @@ impl RecordingVoice {
         };
     }
 
+    /// How far the recording is transposed, in semitones (0: played as it is).
+    pub(crate) fn set_pitch(&mut self, semitones: f32) {
+        if self.pitch.set(semitones) {
+            // It reads from another place now: start again there.
+            self.playing = false;
+        }
+    }
+
     /// Whether a clip is set.
     pub(crate) fn has_clip(&self) -> bool {
         self.clip.is_some()
@@ -193,25 +215,31 @@ impl RecordingVoice {
         left: &mut [f32],
         right: &mut [f32],
     ) {
-        let Some(clip) = self.clip.as_deref() else {
+        let Some(clip) = self.clip.clone() else {
             return;
         };
         let clip_rate = f64::from(clip.sample_rate);
+        let speed = if speed.is_finite() {
+            f64::from(speed.clamp(0.1, 4.0))
+        } else {
+            1.0
+        };
+        let advance = self.ratio * speed;
+        // What the shifter holds back, in frames of the clip at this speed.
+        let ahead = self.pitch.latency() as f64 * self.ratio;
         match piece_micros {
             Some(micros) => {
                 // Before the clip's start this is negative: silence until it comes.
                 let wanted = (micros as f64 - self.lead_micros as f64) * clip_rate / 1_000_000.0;
                 let allowed = RESYNC_MICROS as f64 * clip_rate / 1_000_000.0;
-                if !self.playing || (self.nominal - wanted).abs() > allowed {
-                    // The older grain as if it had started a hop earlier at speed 1: both
-                    // read the same samples until the next hop.
-                    self.nominal = wanted;
-                    self.newer = wanted;
-                    self.older = wanted - self.hop as f64 * self.ratio;
-                    self.phase = 0;
-                    self.fade = 0.0;
-                    self.fade_step = self.fade_step.abs();
-                    self.playing = true;
+                // Another speed: what is read now is heard after another stretch of the
+                // piece than before.
+                self.nominal += ahead * (speed - self.speed);
+                self.speed = speed;
+                let reads = wanted + ahead * speed;
+                if !self.playing || (self.nominal - reads).abs() > allowed {
+                    self.jump(wanted);
+                    self.run_up(&clip, advance);
                 }
             }
             None => {
@@ -222,30 +250,77 @@ impl RecordingVoice {
                 self.fade_step = -self.fade_step.abs();
             }
         }
-        let speed = if speed.is_finite() {
-            f64::from(speed.clamp(0.1, 4.0))
-        } else {
-            1.0
-        };
-        let advance = self.ratio * speed;
+        let level_step = 1.0 / (0.02 * self.out_rate as f32);
+        for (left, right) in left.chunks_mut(CHUNK).zip(right.chunks_mut(CHUNK)) {
+            let mut sound = [[0.0_f32; CHUNK]; 2];
+            let [one, other] = &mut sound;
+            let (Some(one), Some(other)) = (one.get_mut(..left.len()), other.get_mut(..left.len()))
+            else {
+                return;
+            };
+            self.read(&clip, advance, one, other);
+            for ((l, r), (one, other)) in left
+                .iter_mut()
+                .zip(right.iter_mut())
+                .zip(one.iter().zip(other.iter()))
+            {
+                self.fade = (self.fade + self.fade_step).clamp(0.0, 1.0);
+                if self.fade_step < 0.0 && self.fade <= 0.0 {
+                    self.playing = false;
+                    return;
+                }
+                self.level += (self.gain - self.level).clamp(-level_step, level_step);
+                let gain = self.level * self.fade;
+                *l += one * gain;
+                *r += other * gain;
+            }
+        }
+    }
+
+    /// Puts the voice at `at` (clip frames) and fades it in there.
+    fn jump(&mut self, at: f64) {
+        // The older grain as if it had started a hop earlier at speed 1: both read the same
+        // samples until the next hop.
+        self.nominal = at;
+        self.newer = at;
+        self.older = at - self.hop as f64 * self.ratio;
+        self.phase = 0;
+        self.fade = 0.0;
+        self.fade_step = self.fade_step.abs();
+        self.playing = true;
+    }
+
+    /// Fills the shifter after a jump, so that what comes out next is where the voice
+    /// jumped to.
+    fn run_up(&mut self, clip: &Clip, advance: f64) {
+        let mut left_over = self.pitch.latency();
+        if left_over == 0 {
+            return;
+        }
+        self.pitch.reset();
+        while left_over > 0 {
+            let frames = left_over.min(CHUNK);
+            let mut sound = [[0.0_f32; CHUNK]; 2];
+            let [one, other] = &mut sound;
+            if let (Some(one), Some(other)) = (one.get_mut(..frames), other.get_mut(..frames)) {
+                self.read(clip, advance, one, other);
+            }
+            left_over = left_over.saturating_sub(frames);
+        }
+    }
+
+    /// The next frames of the recording (overwritten): stretched, then transposed.
+    fn read(&mut self, clip: &Clip, advance: f64, left: &mut [f32], right: &mut [f32]) {
         let hop = self.hop;
         let hop_f = hop as f32;
-        let level_step = 1.0 / (0.02 * self.out_rate as f32);
         for (l, r) in left.iter_mut().zip(right.iter_mut()) {
-            self.fade = (self.fade + self.fade_step).clamp(0.0, 1.0);
-            if self.fade_step < 0.0 && self.fade <= 0.0 {
-                self.playing = false;
-                return;
-            }
-            self.level += (self.gain - self.level).clamp(-level_step, level_step);
             let into = self.phase as f32 / hop_f;
             let newer_at = self.newer + self.phase as f64 * self.ratio;
             let older_at = self.older + (self.phase + hop) as f64 * self.ratio;
             let (nl, nr) = clip.frame_at(newer_at);
             let (ol, or) = clip.frame_at(older_at);
-            let gain = self.level * self.fade;
-            *l += (nl * into + ol * (1.0 - into)) * gain;
-            *r += (nr * into + or * (1.0 - into)) * gain;
+            *l = nl * into + ol * (1.0 - into);
+            *r = nr * into + or * (1.0 - into);
             self.nominal += advance;
             self.phase += 1;
             if self.phase >= hop {
@@ -260,6 +335,9 @@ impl RecordingVoice {
                     best_start(clip, self.nominal, going_on, self.ratio, hop, self.search)
                 };
             }
+        }
+        if self.pitch.active() {
+            self.pitch.process(left, right);
         }
     }
 }

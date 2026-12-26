@@ -158,6 +158,68 @@ impl Level {
     }
 }
 
+/// How far the recording is transposed. Its own, whatever the song's transposition: a
+/// recording is often tuned a semitone or some cents from the tab.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct Pitch {
+    #[serde(skip_serializing_if = "is_zero_step")]
+    pub semitones: i32,
+    /// Hundredths of a semitone on top.
+    #[serde(skip_serializing_if = "is_zero_step")]
+    pub cents: i32,
+    /// Switched off for now, its value kept (the tuning fork).
+    #[serde(skip_serializing_if = "is_false")]
+    pub off: bool,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)] // serde passes a reference
+fn is_zero_step(value: &i32) -> bool {
+    *value == 0
+}
+
+impl Pitch {
+    /// The most semitones either way.
+    pub(crate) const MAX_SEMITONES: i32 = 12;
+    /// The most cents either way.
+    pub(crate) const MAX_CENTS: i32 = 50;
+
+    /// What is heard: both together in semitones, 0 while it is switched off.
+    pub(crate) fn total(self) -> f32 {
+        if self.off {
+            return 0.0;
+        }
+        self.semitones as f32 + self.cents as f32 / 100.0
+    }
+
+    /// Whether the recording plays as it is.
+    pub(crate) fn is_default(&self) -> bool {
+        *self == Pitch::default()
+    }
+
+    /// `-1 semitone`, `+2 semitones, -15 cents`; empty for none.
+    pub(crate) fn text(self) -> String {
+        let mut parts = Vec::new();
+        if self.semitones != 0 {
+            let plural = if self.semitones.abs() == 1 { "" } else { "s" };
+            parts.push(format!("{:+} semitone{plural}", self.semitones));
+        }
+        if self.cents != 0 {
+            let plural = if self.cents.abs() == 1 { "" } else { "s" };
+            parts.push(format!("{:+} cent{plural}", self.cents));
+        }
+        parts.join(", ")
+    }
+
+    fn sanitized(self) -> Self {
+        Pitch {
+            semitones: (self.semitones).clamp(-Self::MAX_SEMITONES, Self::MAX_SEMITONES),
+            cents: self.cents.clamp(-Self::MAX_CENTS, Self::MAX_CENTS),
+            off: self.off && (self.semitones, self.cents) != (0, 0),
+        }
+    }
+}
+
 /// A YouTube video played beside the recording, with the one offset that puts it in time:
 /// the video's time is the recording's time plus this.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -395,6 +457,9 @@ pub(crate) struct MediaState {
     pub enabled: bool,
     /// The recording's level (the Audio row), and its old top-level `volume`/`mute`.
     pub recording: Level,
+    /// How far the recording is transposed.
+    #[serde(default, skip_serializing_if = "Pitch::is_default")]
+    pub pitch: Pitch,
     /// The video's level (the Video row).
     #[serde(default, skip_serializing_if = "Level::is_default")]
     pub video_level: Level,
@@ -435,6 +500,7 @@ struct RawMediaState {
     mute: bool,
     /// The recording's level in the new shape (it overrides the top-level fields).
     recording: Option<Level>,
+    pitch: Pitch,
     /// The video's level.
     video_level: Option<Level>,
     enabled: bool,
@@ -462,6 +528,7 @@ impl Default for RawMediaState {
             mute: false,
             rows: false,
             recording: None,
+            pitch: Pitch::default(),
             video_level: None,
             enabled: true,
             volume: 1.0,
@@ -528,6 +595,7 @@ impl From<RawMediaState> for MediaState {
             // The old top-level volume/mute were the recording's and the video's shared
             // level; they now belong to the recording's row.
             recording,
+            pitch: raw.pitch,
             video_level,
             steady: raw.steady,
             points: if raw.points.is_empty() {
@@ -650,6 +718,7 @@ impl Default for MediaState {
             hear: AudioSource::Auto,
             enabled: true,
             recording: Level::default(),
+            pitch: Pitch::default(),
             video_level: Level::default(),
             steady: false,
             points: Vec::new(),
@@ -689,6 +758,8 @@ struct WrittenMediaState<'a> {
     mute: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     recording: Option<&'a Level>,
+    #[serde(skip_serializing_if = "Pitch::is_default")]
+    pitch: Pitch,
     #[serde(skip_serializing_if = "Option::is_none")]
     video_level: Option<&'a Level>,
     #[serde(skip_serializing_if = "is_false")]
@@ -714,6 +785,7 @@ impl Serialize for MediaState {
             mute: self.recording.muted,
             // The old fields express the recording while it is not soloed.
             recording: self.recording.soloed.then_some(&self.recording),
+            pitch: self.pitch,
             video_level: (!self.video_level.is_default()).then_some(&self.video_level),
             steady: self.steady,
             points: &self.points,
@@ -745,6 +817,7 @@ pub(crate) fn shareable(json: Option<String>, song: &Song) -> Option<String> {
     // The recording does not travel: its row is silent and the video's is heard.
     state.recording.muted = true;
     state.recording.soloed = false;
+    state.pitch = Pitch::default();
     state.video_level.muted = false;
     // A score solo would silence the video the link carries.
     state.song_soloed = false;
@@ -900,6 +973,7 @@ impl MediaState {
             .collect();
         self.active_video = self.active_video.min(self.videos.len().saturating_sub(1));
         self.recording = self.recording.sanitized();
+        self.pitch = self.pitch.sanitized();
         self.video_level = self.video_level.sanitized();
         self.points.retain(|point| {
             (-MAX_LEAD_MICROS..=MAX_MEDIA_MICROS as i64).contains(&point.media_micros)
@@ -1438,6 +1512,35 @@ mod tests {
     }
 
     #[test]
+    fn the_recordings_transposition_is_kept_with_the_song_and_not_shared() {
+        let mut state = MediaState::default();
+        assert!(
+            !state.to_json().contains("pitch"),
+            "nothing written for none"
+        );
+        state.pitch = Pitch {
+            semitones: -1,
+            cents: 20,
+            off: false,
+        };
+        state.videos.push(video(0));
+        let json = state.to_json();
+        assert_eq!(MediaState::from_json(&json).unwrap().pitch, state.pitch);
+        assert_eq!(state.pitch.text(), "-1 semitone, +20 cents");
+        assert!((state.pitch.total() + 0.8).abs() < 1e-6);
+        let off = Pitch {
+            off: true,
+            ..state.pitch
+        };
+        assert_eq!(off.total(), 0.0);
+        // A share link carries no recording, so nothing of how it is played either.
+        let song = Song::new_score().unwrap();
+        assert!(!shareable(Some(json), &song).unwrap().contains("pitch"));
+        let wild = MediaState::from_json(r#"{"pitch":{"semitones":99,"cents":-700}}"#).unwrap();
+        assert_eq!((wild.pitch.semitones, wild.pitch.cents), (12, -50));
+    }
+
+    #[test]
     fn the_old_volume_and_mute_are_read_into_the_recording() {
         let state = MediaState::from_json(
             r#"{"source":{"kind":"local","path":"/x"},"volume":0.5,"mute":true}"#,
@@ -1468,6 +1571,7 @@ mod tests {
                 muted: true,
                 soloed: true,
             },
+            pitch: Pitch::default(),
             video_level: Level {
                 volume: 0.75,
                 muted: false,
@@ -1819,6 +1923,11 @@ mod tests {
             tempo_off: true,
             hear: AudioSource::Video,
             enabled: true,
+            pitch: Pitch {
+                semitones: 2,
+                cents: 0,
+                off: true,
+            },
             recording: Level {
                 volume: 0.5,
                 muted: true,

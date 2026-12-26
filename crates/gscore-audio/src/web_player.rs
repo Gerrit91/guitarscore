@@ -719,13 +719,15 @@ impl WebPlayer {
     }
 
     /// How the recording is heard: its level (0 to 1), how far into the piece it starts
-    /// (microseconds) and whether the song's tracks are silent meanwhile.
-    pub fn set_recording_mix(&self, gain: f32, lead_micros: u64, tracks_silent: bool) {
+    /// (microseconds), whether the song's tracks are silent meanwhile and how far it is
+    /// transposed (semitones).
+    pub fn set_recording_mix(&self, gain: f32, lead_micros: u64, tracks_silent: bool, pitch: f32) {
         let posted = object("recording-mix");
         set(&posted, "gain", &JsValue::from(gain));
         // Exact up to 2^53 µs (285 years).
         set(&posted, "lead", &JsValue::from(lead_micros as f64));
         set(&posted, "silent", &JsValue::from(tracks_silent));
+        set(&posted, "pitch", &JsValue::from(pitch));
         self.send(posted.into());
     }
 

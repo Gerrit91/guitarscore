@@ -158,3 +158,92 @@ fn level_mute_and_a_clip_change() {
     assert!(Clip::new(RATE, 2, vec![0; 3].into()).is_none());
     assert!(Clip::new(0, 1, vec![0; 3].into()).is_none());
 }
+
+/// Where a click written at the clip's `at` frames comes out, played from the start.
+fn click_at(voice: &mut RecordingVoice, speed: f32, seconds: f64) -> usize {
+    let out = play(voice, 0, speed, seconds);
+    let loudest = out.iter().enumerate();
+    loudest
+        .max_by(|a, b| a.1.abs().total_cmp(&b.1.abs()))
+        .unwrap()
+        .0
+}
+
+#[test]
+fn a_transposed_recording_is_in_the_new_key_and_as_loud() {
+    for (semitones, clip_rate) in [(-2.0, RATE), (1.0, 44_100), (0.5, RATE), (12.0, RATE)] {
+        let mut voice = RecordingVoice::new(RATE);
+        assert!(voice.set_clip(Some(sine(330.0, 3.0, clip_rate))).is_none());
+        let dry = play(&mut voice, 0, 1.0, 1.0);
+        voice.set_pitch(semitones);
+        let out = play(&mut voice, 0, 1.0, 1.0);
+        let want = 330.0 * 2.0_f64.powf(f64::from(semitones) / 12.0);
+        let heard = frequency(&out[12_000..]);
+        assert!(
+            (heard - want).abs() <= 1.5,
+            "{semitones}: {heard}, not {want}"
+        );
+        let rms = |x: &[f32]| (x.iter().map(|v| v * v).sum::<f32>() / x.len() as f32).sqrt();
+        let louder = rms(&out[12_000..]) / rms(&dry[12_000..]);
+        assert!((0.9..1.1).contains(&louder), "{semitones}: {louder}");
+        // It is there from the start: no hole while the shifter fills.
+        assert!(rms(&out[480..1_440]) > 0.6 * rms(&dry[480..1_440]));
+    }
+}
+
+#[test]
+fn a_transposed_recording_stays_in_time() {
+    // A short click half a second in, at three speeds.
+    let mut samples = vec![0_i16; RATE as usize * 3];
+    for (i, sample) in samples[24_000..24_096].iter_mut().enumerate() {
+        *sample = ((i as f64 * 0.4).sin() * 20_000.0) as i16;
+    }
+    let clip = Arc::new(Clip::new(RATE, 1, samples.into()).unwrap());
+    for speed in [1.0_f32, 0.5, 1.25] {
+        let mut voice = RecordingVoice::new(RATE);
+        assert!(voice.set_clip(Some(Arc::clone(&clip))).is_none());
+        let seconds = 1.0 / f64::from(speed);
+        let dry = click_at(&mut voice, speed, seconds);
+        voice.set_pitch(-1.0);
+        let shifted = click_at(&mut voice, speed, seconds);
+        // Within ten milliseconds, less than two instruments of a band are apart.
+        assert!(
+            dry.abs_diff(shifted) < 480,
+            "speed {speed}: {dry}, {shifted}"
+        );
+    }
+}
+
+#[test]
+fn another_speed_while_transposed_keeps_the_time() {
+    let mut samples = vec![0_i16; RATE as usize * 4];
+    for (i, sample) in samples[72_000..72_096].iter_mut().enumerate() {
+        *sample = ((i as f64 * 0.4).sin() * 20_000.0) as i16;
+    }
+    let mut voice = RecordingVoice::new(RATE);
+    let clip = Clip::new(RATE, 1, samples.into()).unwrap();
+    assert!(voice.set_clip(Some(Arc::new(clip))).is_none());
+    voice.set_pitch(2.0);
+    // A second at half speed, then on at full speed: the click a second after that.
+    let _ = play(&mut voice, 0, 0.5, 1.0);
+    let out = play(&mut voice, 500_000, 1.0, 1.5);
+    let loudest = out.iter().enumerate();
+    let at = loudest
+        .max_by(|a, b| a.1.abs().total_cmp(&b.1.abs()))
+        .unwrap();
+    assert!(at.0.abs_diff(48_000) < 480, "{at:?}");
+}
+
+#[test]
+fn back_at_zero_the_recording_comes_out_as_it_is() {
+    let clip = sine(440.0, 3.0, RATE);
+    let mut never = RecordingVoice::new(RATE);
+    assert!(never.set_clip(Some(Arc::clone(&clip))).is_none());
+    let mut back = RecordingVoice::new(RATE);
+    assert!(back.set_clip(Some(clip)).is_none());
+    back.set_pitch(3.0);
+    let _ = play(&mut back, 0, 1.0, 0.5);
+    back.set_pitch(0.0);
+    let plain = play(&mut never, 500_000, 1.0, 0.5);
+    assert_eq!(play(&mut back, 500_000, 1.0, 0.5), plain);
+}

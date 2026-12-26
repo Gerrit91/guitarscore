@@ -496,6 +496,11 @@ impl SynthEngine {
         self.tracks_silent = silent;
     }
 
+    /// How far the recording is transposed, in semitones (0: played as it is).
+    pub fn set_recording_pitch(&mut self, semitones: f32) {
+        self.recording.set_pitch(semitones);
+    }
+
     /// The recording's level, 0 to 1 (0: muted).
     pub fn set_recording_gain(&mut self, gain: f32) {
         self.recording.set_gain(gain);
@@ -715,6 +720,10 @@ impl SynthEngine {
             }
             Command::RecordingGain(gain) => {
                 self.recording.set_gain(gain);
+                return None;
+            }
+            Command::RecordingPitch(semitones) => {
+                self.recording.set_pitch(semitones);
                 return None;
             }
             Command::TracksSilent(silent) => {

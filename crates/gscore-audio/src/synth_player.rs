@@ -464,6 +464,11 @@ impl SynthPlayer {
         self.send(Command::RecordingGain(gain))
     }
 
+    /// How far the recording is transposed, in semitones (0: played as it is).
+    pub fn set_recording_pitch(&self, semitones: f32) -> Result<(), PlayError> {
+        self.send(Command::RecordingPitch(semitones))
+    }
+
     /// How far into the piece the recording starts, in microseconds (bars before it).
     pub fn set_recording_lead(&self, micros: u64) -> Result<(), PlayError> {
         self.send(Command::RecordingLead(micros))

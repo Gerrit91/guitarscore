@@ -11,6 +11,9 @@ repository.workspace = true
 test-support = []
 
 [dependencies]
+# The pitch shifter of a recording played along with: the same commit of craft-libs, a crate
+# without dependencies (WebAssembly too).
+craft-audio-dsp = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a" }
 gscore-play = { path = "../gscore-play" }
 # Where a SoundFont or output device was found, and why one was not (the app installs the
 # writer). The facade only: it builds for wasm.

@@ -95,6 +95,8 @@ pub(crate) enum Command {
     Recording(Option<Arc<crate::Clip>>),
     /// The recording's level, 0 to 1 (0: muted).
     RecordingGain(f32),
+    /// How far the recording is transposed, in semitones (0: played as it is).
+    RecordingPitch(f32),
     /// Whether the song's tracks are silent while a recording plays (only the recording
     /// and the click are heard: the two together seldom sound right).
     TracksSilent(bool),
@@ -436,6 +438,7 @@ impl Transport {
             | Command::LoudnessGain(..)
             | Command::Recording(..)
             | Command::RecordingGain(..)
+            | Command::RecordingPitch(..)
             | Command::TracksSilent(..)
             | Command::RecordingLead(..) => {}
         }
