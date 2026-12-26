@@ -229,6 +229,16 @@ struct Output {
 
 impl Sink for Output {
     fn send(&mut self, event: MidiEvent) {
+        // The dynamics behind a modelled track's tone are our mixer's own, no device's.
+        if matches!(
+            event,
+            MidiEvent::Control {
+                controller: gscore_play::controller::DYNAMICS,
+                ..
+            }
+        ) {
+            return;
+        }
         if let Err(e) = self.connection.send(&event.bytes()) {
             self.error = Some(format!("MIDI output failed: {e}"));
         }
