@@ -12702,3 +12702,12 @@ batch so one undo restores the selection's marks.
   tap, accent, "PH", a bend's amount, 8va) moves up until it is clear, and the system keeps that
   room. A sign that is clear stays where it was. A chord hammered on together writes one H.
 - Wide fret numbers keep apart over a low note between them; slides stop before fingering signs.
+
+## 2026-12-26 — Commands with values in the palette
+
+- `app/command_values.rs`: short commands (bar, repeat, bend, tempo, ...), every effect by name,
+  and every edit command by its id. Each says what it does before it runs; one undo step.
+- `gscore-edit::parse_line_at` reads the CLI's command language at a cursor: places left out are
+  the cursor's or the selection's, values may come without names, texts may have spaces.
+  `parse_line` itself is unchanged except that switches also take `on` and `off`.
+- `repeat 10` stores nine jumps back, which the score shows as "x10".

@@ -171,6 +171,31 @@ Try `palm-mute` on a note. An effect marked **(on)** is already active.
 Search for `bend` to open its editor, or type `ff` to set fortissimo on
 the selected notes. Undo works as usual.
 
+Commands take a value right after their name and act on the cursor or the
+selection. The row says what will happen before you press Enter.
+
+| Type | What it does |
+|---|---|
+| `bar 12`, `bar chorus` | Go to a bar, or to the next section of that name |
+| `track 2`, `track bass` | Go to a track |
+| `select 5-12` | Select bars |
+| `repeat 10`, `repeat off` | Repeat signs around the bar or the selected bars, played 10 times |
+| `bend full`, `bend 1/4`, `bend 0.25` | Bend the notes; 0.25 is a quarter of a whole step |
+| `fret 12` | Put a note on the cursor's string |
+| `tempo 140`, `time 7/8`, `key Em` | From this bar on |
+| `section Chorus`, `text let it ring` | Name a section, write over the beat |
+| `insert 4` | Empty bars before this one |
+| `speed 80` | Playback speed in percent |
+| `vibrato wide`, `slide out_downwards`, `palm mute on` | Any note or beat effect; its name alone lists the values |
+
+Every command of `gscore-cli edit` works too, by its id. Leave out the places
+and they come from the cursor: `set_fret 12`, `set_track_volume 90`,
+`set_note_effect ghost on`, or with a place `set_fret 12 string=2 measure=9`.
+You can type spaces for the underscores and drop `set` and `track` at the
+start (`duration 1/8`, `capo 2`). Values go in order or by name, and
+`track=all` transposes or palm mutes every track. The id alone shows what
+the command takes; `?` lists them all.
+
 ## Who plays a track
 
 Click the pencil beside the track name and fill in **Played by**. For a cover

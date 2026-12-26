@@ -403,7 +403,7 @@ pub(super) fn palette_position(
 /// The double barline that goes before a new section: on the bar before the one `command`
 /// names, as part of the same undo step. `None` when the bar already had a section (it is
 /// only renamed), at the song's start, and where the barline is double or a repeat sign.
-fn section_barline(song: &Song, command: &Command) -> Option<Command> {
+pub(super) fn section_barline(song: &Song, command: &Command) -> Option<Command> {
     let Command::SetSection { measure, .. } = command else {
         return None;
     };

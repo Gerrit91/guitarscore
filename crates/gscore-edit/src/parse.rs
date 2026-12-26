@@ -16,6 +16,7 @@ use gscore_model::{
 };
 
 use crate::command::Command;
+use crate::cursor::Cursor;
 use crate::info::{self, CommandInfo};
 use crate::palm_mutes::{HIGHEST_FRET, NoteFilter};
 use crate::selection::{BeatSpot, Selection};
@@ -105,6 +106,207 @@ impl std::error::Error for ParseError {}
 /// Parses one command line. `Ok(None)` means a blank or comment line.
 pub fn parse_line(line: &str) -> Result<Option<Command>, ParseError> {
     parse_line_depth(line, 0)
+}
+
+/// Parses one command line typed at `cursor`: the same commands as [`parse_line`], with
+/// less to type. A place left out is the cursor's (track, staff, bar, voice, beat and
+/// string), or for a range the `selection`'s; `track=all` means every track where a command
+/// can take them all. Values may come without their names, in the parameters' order
+/// (`set_fret 12`), and a text may contain spaces. `Ok(None)` means a blank line.
+pub fn parse_line_at(
+    line: &str,
+    cursor: Cursor,
+    selection: Option<Selection>,
+) -> Result<Option<Command>, ParseError> {
+    let Some(id) = line.split_whitespace().next() else {
+        return Ok(None);
+    };
+    let info = info::find_command(id).ok_or_else(|| ParseError::UnknownCommand(id.to_owned()))?;
+    if info.id == "batch" {
+        return parse_line(line);
+    }
+    let mut args = Args::new(info.id);
+    for (key, value) in typed_values(info, line)? {
+        // A value of several words reads back as one text.
+        let value = if value.contains(' ') {
+            encode_text(&value)
+        } else {
+            value
+        };
+        if args.values.insert(key.clone(), value).is_some() {
+            return Err(ParseError::DuplicateParameter {
+                command: info.id.to_owned(),
+                parameter: key,
+            });
+        }
+    }
+    fill_places(info, &mut args, cursor, selection);
+    let command = build(info, &mut args)?;
+    args.finish()?;
+    Ok(Some(command))
+}
+
+/// Parameters that say where a command works, which the cursor fills in.
+const PLACES: [&str; 6] = ["track", "staff", "measure", "voice", "beat", "string"];
+
+/// The values typed in `line`: words before the first `name=` go to the parameters in
+/// order, and a word without a name belongs to the value before it.
+fn typed_values(info: &CommandInfo, line: &str) -> Result<Vec<(String, String)>, ParseError> {
+    let known = |key: &str| key == "staff" || info.params.iter().any(|param| param.name == key);
+    let mut bare: Vec<&str> = Vec::new();
+    let mut given: Vec<(String, String)> = Vec::new();
+    for word in line.split_whitespace().skip(1) {
+        match word.split_once('=') {
+            // A "=" inside a text ("a=b") belongs to it unless it names a parameter.
+            Some((key, value)) if known(key) || (given.is_empty() && bare.is_empty()) => {
+                if key.is_empty() || value.is_empty() {
+                    return Err(ParseError::Syntax {
+                        command: info.id.to_owned(),
+                        token: word.to_owned(),
+                    });
+                }
+                if !known(key) {
+                    return Err(ParseError::UnknownParameter {
+                        command: info.id.to_owned(),
+                        parameter: key.to_owned(),
+                    });
+                }
+                given.push((key.to_owned(), value.to_owned()));
+            }
+            _ => match given.last_mut() {
+                Some((_, value)) => {
+                    value.push(' ');
+                    value.push_str(word);
+                }
+                None => bare.push(word),
+            },
+        }
+    }
+    let free = |place: bool| {
+        info.params
+            .iter()
+            .map(|param| param.name)
+            .filter(|name| PLACES.contains(name) == place)
+            .filter(|name| !given.iter().any(|(key, _)| key == name))
+            .collect::<Vec<_>>()
+    };
+    let mut slots = free(false);
+    if slots.is_empty() {
+        // "delete_measure 5": the place is all there is to say.
+        slots = free(true);
+        slots.truncate(usize::from(slots.len() == 1));
+    }
+    // "7/8" is a time signature's two numbers.
+    let signature: Vec<&str>;
+    if let [one] = bare.as_slice()
+        && slots.starts_with(&["numerator", "denominator"])
+    {
+        signature = one.split('/').collect();
+        bare = signature;
+    }
+    let last = slots.len().saturating_sub(1);
+    let mut named: Vec<(String, String)> = Vec::new();
+    for (index, word) in bare.into_iter().enumerate() {
+        if let Some(slot) = slots.get(index) {
+            named.push(((*slot).to_owned(), word.to_owned()));
+        } else if let Some((_, value)) = named.get_mut(last) {
+            value.push(' ');
+            value.push_str(word);
+        } else {
+            return Err(ParseError::Syntax {
+                command: info.id.to_owned(),
+                token: word.to_owned(),
+            });
+        }
+    }
+    named.append(&mut given);
+    Ok(named)
+}
+
+/// Fills in the places that were not typed.
+fn fill_places(info: &CommandInfo, args: &mut Args, cursor: Cursor, selection: Option<Selection>) {
+    let known = |key: &str| info.params.iter().any(|param| param.name == key);
+    let one = |index: usize| index.saturating_add(1).to_string();
+    let mut places = Vec::new();
+    if known("from_beat") {
+        let typed = ["from", "to", "from_beat", "to_beat", "track"]
+            .iter()
+            .any(|key| args.values.contains_key(*key));
+        match selection {
+            Some(Selection::Beats {
+                track,
+                staff,
+                voice,
+                anchor,
+                focus,
+            }) if !typed => {
+                let (first, last) = (anchor.min(focus), anchor.max(focus));
+                places.extend([
+                    ("track", one(track.get())),
+                    ("staff", one(staff.get())),
+                    ("voice", one(voice.get())),
+                    ("from", one(first.measure.get())),
+                    ("from_beat", one(first.beat.get())),
+                    ("to", one(last.measure.get())),
+                    ("to_beat", one(last.beat.get())),
+                ]);
+            }
+            _ => {
+                let bars = selection.map_or((cursor.measure, cursor.measure), |selection| {
+                    (selection.first_measure(), selection.last_measure())
+                });
+                // One end alone is a range of that bar.
+                let end = |key: &str, other: &str, bar: MeasureIndex| {
+                    let other = args.values.get(other).cloned();
+                    (!args.values.contains_key(key))
+                        .then(|| other.unwrap_or_else(|| one(bar.get())))
+                };
+                let from = end("from", "to", bars.0);
+                let to = end("to", "from", bars.1);
+                places.extend(from.map(|from| ("from", from)));
+                places.extend(to.map(|to| ("to", to)));
+                let whole_song = matches!(selection, Some(Selection::Measures { track: None, .. }));
+                if !whole_song {
+                    places.push(("track", one(cursor.track.get())));
+                }
+                if args.values.contains_key("from_beat") {
+                    places.push(("staff", one(cursor.staff.get())));
+                    places.push(("voice", one(cursor.voice.get())));
+                }
+            }
+        }
+    } else {
+        for (name, value) in [
+            ("track", one(cursor.track.get())),
+            ("measure", one(cursor.measure.get())),
+            ("voice", one(cursor.voice.get())),
+            ("beat", one(cursor.beat.get())),
+            ("string", cursor.string.to_string()),
+        ] {
+            if known(name) {
+                places.push((name, value));
+            }
+        }
+        if known("voice") && known("beat") {
+            // Another track's staves are not the cursor's.
+            let staff = if args.values.contains_key("track") {
+                0
+            } else {
+                cursor.staff.get()
+            };
+            places.push(("staff", one(staff)));
+        }
+    }
+    for (name, value) in places {
+        args.values.entry(name.to_owned()).or_insert(value);
+    }
+    let every_track = matches!(
+        info.id,
+        "transpose_notes" | "transpose_tunings" | "set_palm_mutes"
+    );
+    if every_track && args.values.get("track").is_some_and(|track| track == "all") {
+        args.values.remove("track");
+    }
 }
 
 /// Most nested `batch` commands accepted (a hostile script must not overflow the stack).
@@ -1241,8 +1443,8 @@ fn page_setup_arg(args: &mut Args) -> Result<PageSetup, ParseError> {
 fn bool_arg(args: &mut Args, name: &'static str) -> Result<bool, ParseError> {
     let text = args.required(name)?;
     match text.as_str() {
-        "true" | "yes" | "1" => Ok(true),
-        "false" | "no" | "0" => Ok(false),
+        "true" | "yes" | "on" | "1" => Ok(true),
+        "false" | "no" | "off" | "0" => Ok(false),
         _ => Err(bad(args.command, name, &text, "true or false")),
     }
 }

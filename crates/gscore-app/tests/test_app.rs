@@ -865,6 +865,22 @@ fn the_page_matches_its_snapshot_in_both_themes() {
     harness.key_press(egui::Key::ArrowDown);
     harness.run();
     harness.snapshot("command_palette");
+    // Commands that take a value: what to type, and what one does before it runs.
+    for (typed, name) in [
+        ("bend", "command_palette_bend"),
+        ("set_note_effect", "command_palette_edit"),
+    ] {
+        harness.key_press(egui::Key::Escape);
+        harness.run();
+        harness.key_press_modifiers(
+            egui::Modifiers::COMMAND | egui::Modifiers::SHIFT,
+            egui::Key::P,
+        );
+        harness.run();
+        harness.event(egui::Event::Text(typed.into()));
+        harness.run();
+        harness.snapshot(name);
+    }
 }
 
 #[test]

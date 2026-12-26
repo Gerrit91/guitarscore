@@ -106,6 +106,7 @@ mod video_player;
 mod webview_video;
 pub use practice::PracticeChoice;
 mod command_palette;
+mod command_values;
 mod print_dialog;
 mod recent;
 mod recovery;

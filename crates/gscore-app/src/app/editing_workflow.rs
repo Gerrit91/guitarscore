@@ -61,6 +61,63 @@ fn digit(harness: &mut egui_kittest::Harness<'static, GuitarScoreApp>, text: &st
 }
 
 #[test]
+fn command_palette_runs_commands_with_values() {
+    let mut song = testing::song(&[testing::GUITAR_6], 4).unwrap();
+    let third_bar = BeatPosition {
+        measure: MeasureIndex::new(2),
+        ..at(0, 0)
+    };
+    set_fret(&mut song, third_bar, 4);
+    let mut harness = egui_kittest::Harness::builder()
+        .with_size(egui::vec2(1000.0, 700.0))
+        .build_eframe(|cc| {
+            let mut app = GuitarScoreApp::new(&cc.egui_ctx, None);
+            app.playback.use_test_player();
+            app.push_tab(Document::new(
+                "edit.gp".into(),
+                song.clone(),
+                gscore_session::FileFormat::Gp,
+            ));
+            app
+        });
+    harness.run();
+    let mut run = |line: &str| {
+        harness.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::P);
+        harness.run();
+        harness.event(Event::Text(line.into()));
+        harness.run();
+        harness.key_press(Key::Enter);
+        harness.run();
+        let state = harness.state();
+        assert!(state.command_palette.is_none(), "{line} did not run");
+        assert_eq!(state.notice, None, "{line}");
+        let document = state.document().unwrap();
+        (document.song().clone(), document.editor().cursor())
+    };
+    let (_, cursor) = run("bar 3");
+    assert_eq!(cursor.measure.get(), 2);
+    let (bent, _) = run("bend full");
+    assert_ne!(differences(&song, &bent), []);
+    let (repeated, _) = run("repeat 10");
+    let repeat = repeated.repeat(cursor.measure).unwrap();
+    assert_eq!((repeat.start, repeat.end_repeats), (true, Some(9)));
+    // Enter on a command without its value goes on in the field.
+    harness.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::P);
+    harness.run();
+    harness.event(Event::Text("bar".into()));
+    harness.run();
+    harness.key_press(Key::Enter);
+    harness.run();
+    harness.event(Event::Text("2".into()));
+    harness.run();
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert!(harness.state().command_palette.is_none());
+    let cursor = harness.state().document().unwrap().editor().cursor();
+    assert_eq!(cursor.measure.get(), 1);
+}
+
+#[test]
 fn command_palette_keeps_typing_out_of_the_score_and_dynamics_undo() {
     let mut song = testing::song(&[testing::GUITAR_6], 1).unwrap();
     set_fret(&mut song, at(0, 0), 4);

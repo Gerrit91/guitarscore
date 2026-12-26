@@ -4,6 +4,7 @@ use egui::{Key, Modifiers};
 use gscore_edit::{ACTIONS, Action, ActionId};
 use gscore_model::Dynamic;
 
+use super::command_values::{self, Offer};
 use super::edit_palette::{PaletteSnapshot, palette_position};
 use super::{GuitarScoreApp, edit_effects, editing, style};
 
@@ -14,10 +15,16 @@ pub(super) struct Palette {
     shown: bool,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub(super) enum Choice {
     Action(ActionId),
     Dynamic(Dynamic),
+    /// A command with its value, as typed ("bend 1/4"): it runs at the cursor.
+    Line(String),
+    /// A command that still needs its value: choosing it puts its name in the field.
+    Start(String),
+    /// A line to read: what is wrong with the value typed so far, or what a command takes.
+    Problem,
 }
 
 struct Row {
@@ -58,9 +65,20 @@ fn rank(query: &str, label: &str, id: &str, keys: &str) -> Option<u8> {
         .then_some(2)
 }
 
+/// Puts the text cursor of the search field behind its `text`.
+fn cursor_to_end(ctx: &egui::Context, field: egui::Id, text: &str) {
+    let mut state = egui::TextEdit::load_state(ctx, field).unwrap_or_default();
+    let end = egui::text::CCursor::new(text.chars().count());
+    state
+        .cursor
+        .set_char_range(Some(egui::text::CCursorRange::one(end)));
+    state.store(ctx, field);
+}
+
 impl GuitarScoreApp {
     fn choices(&self, query: &str, snapshot: Option<&PaletteSnapshot>) -> Vec<Row> {
         let tab = self.tabs.get(self.active);
+        let typed = query;
         let query = normalize(query);
         let mut rows = Vec::new();
         for info in ACTIONS {
@@ -124,7 +142,56 @@ impl GuitarScoreApp {
                 }
             }
         }
-        rows.sort_by(|a, b| a.rank.cmp(&b.rank).then_with(|| a.label.cmp(&b.label)));
+        if let (Some(tab), Some(snapshot)) = (tab, snapshot) {
+            let place = command_values::Place {
+                song: tab.document.song(),
+                snapshot,
+                selection: palette_position(&self.playback, tab).1,
+            };
+            let recent = self
+                .recent_commands
+                .iter()
+                .filter_map(|choice| match choice {
+                    Choice::Line(line) if query.is_empty() => Some(line.as_str()),
+                    _ => None,
+                });
+            for (offer, rank) in recent
+                .filter_map(|line| Some((command_values::ready(line, &place)?, 1)))
+                .chain(command_values::offers(typed, &place))
+            {
+                let (choice, label, keys) = match offer {
+                    Offer::Ready { line, label } => {
+                        // What to type for it, unless that is what stands in the field.
+                        let keys = if line == typed.trim() {
+                            String::new()
+                        } else {
+                            line.clone()
+                        };
+                        (Choice::Line(line), label, keys)
+                    }
+                    Offer::Start {
+                        text,
+                        label,
+                        example,
+                    } => (Choice::Start(text), label, example),
+                    Offer::Problem(problem) => (Choice::Problem, problem, String::new()),
+                };
+                rows.push(Row {
+                    choice,
+                    label,
+                    keys,
+                    rank,
+                });
+            }
+        }
+        // By name, but values and what a command takes keep their own order, below.
+        rows.sort_by(|a, b| {
+            let key = |row: &Row| match row.choice {
+                Choice::Line(_) | Choice::Problem => (row.rank, true, String::new()),
+                _ => (row.rank, false, row.label.clone()),
+            };
+            key(a).cmp(&key(b))
+        });
         // Only promote actions that are still available. '?' always browses A–Z.
         if query.is_empty() && !self.recent_commands.is_empty() {
             rows.sort_by_key(|row| {
@@ -176,15 +243,19 @@ impl GuitarScoreApp {
                     let search = ui.add(
                         egui::TextEdit::singleline(&mut palette.query)
                             .id(field)
-                            .char_limit(100)
+                            .char_limit(1000)
                             .desired_width(f32::INFINITY)
-                            .hint_text("Search actions or shortcuts, or type ? for all"),
+                            .hint_text("Search, or type a command: bar 12, bend 1/4, repeat 10"),
                     );
                     if search.changed() {
                         palette.selected = 0;
                     }
                     let rows = self.choices(&palette.query, snapshot.as_ref());
-                    let last = rows.len().saturating_sub(1);
+                    let last = rows
+                        .iter()
+                        .filter(|row| row.choice != Choice::Problem)
+                        .count()
+                        .saturating_sub(1);
                     palette.selected = palette.selected.min(last);
                     if down {
                         palette.selected = if palette.selected == last {
@@ -196,13 +267,21 @@ impl GuitarScoreApp {
                         palette.selected = palette.selected.checked_sub(1).unwrap_or(last);
                     }
                     if let Some(row) = rows.get(palette.selected) {
-                        if enter {
-                            chosen = Some(row.choice);
+                        if enter && row.choice != Choice::Problem {
+                            chosen = Some(row.choice.clone());
                         } else if complete {
-                            palette.query = match row.choice {
-                                Choice::Action(id) => id.label().trim_end_matches('…').to_owned(),
-                                Choice::Dynamic(value) => format!("dynamic {}", value.id()),
-                            };
+                            match &row.choice {
+                                Choice::Action(id) => {
+                                    palette.query = id.label().trim_end_matches('…').to_owned();
+                                }
+                                Choice::Dynamic(value) => {
+                                    palette.query = format!("dynamic {}", value.id());
+                                }
+                                Choice::Line(line) => palette.query.clone_from(line),
+                                Choice::Start(text) => palette.query.clone_from(text),
+                                Choice::Problem => {}
+                            }
+                            cursor_to_end(ctx, field, &palette.query);
                             palette.selected = 0;
                             ctx.request_repaint();
                         }
@@ -217,6 +296,10 @@ impl GuitarScoreApp {
                             }
                             for (index, row) in rows.iter().enumerate() {
                                 let selected = index == palette.selected;
+                                if row.choice == Choice::Problem {
+                                    ui.weak(&row.label);
+                                    continue;
+                                }
                                 let response = ui.add(
                                     egui::Button::new(&row.label)
                                         .shortcut_text(&row.keys)
@@ -235,13 +318,21 @@ impl GuitarScoreApp {
                                     response.scroll_to_me(None);
                                 }
                                 if response.clicked() {
-                                    chosen = Some(row.choice);
+                                    chosen = Some(row.choice.clone());
                                 }
                             }
                         });
                     palette.shown = true;
                 });
             });
+        // A command that needs a value goes on in the field.
+        if let Some(Choice::Start(text)) = &chosen {
+            palette.query.clone_from(text);
+            palette.selected = 0;
+            cursor_to_end(ctx, field, &palette.query);
+            ctx.request_repaint();
+            chosen = None;
+        }
         close |= modal.should_close();
         if close || chosen.is_some() {
             ctx.memory_mut(|m| m.surrender_focus(field));
@@ -252,7 +343,7 @@ impl GuitarScoreApp {
         }
         if !close && let Some(chosen) = chosen {
             self.recent_commands.retain(|entry| *entry != chosen);
-            self.recent_commands.insert(0, chosen);
+            self.recent_commands.insert(0, chosen.clone());
             self.recent_commands.truncate(8);
             match chosen {
                 Choice::Action(id) => self.perform_action(Action::Plain(id), ctx),
@@ -261,6 +352,12 @@ impl GuitarScoreApp {
                         self.apply_commands(snapshot.dynamics.commands(value));
                     }
                 }
+                Choice::Line(line) => {
+                    if let Some(snapshot) = snapshot {
+                        self.run_command_line(&line, &snapshot);
+                    }
+                }
+                Choice::Start(_) | Choice::Problem => {}
             }
         }
     }
