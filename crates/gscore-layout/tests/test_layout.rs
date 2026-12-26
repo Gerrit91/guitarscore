@@ -505,22 +505,14 @@ fn ornaments_are_drawn_on_the_tab_staff() {
         1,
         "staccato"
     );
-    assert!(
-        !texts.contains(&">") && !texts.contains(&"v"),
-        "not on the tab too"
-    );
     // The tab-only layout keeps them on the tab.
-    let tab_texts: Vec<String> = common::layout_tab_only(&song, 0)
-        .ops
-        .iter()
-        .filter_map(|op| match op {
-            DrawOp::Text { text, .. } => Some(text.clone()),
-            _ => None,
-        })
-        .collect();
-    for expected in [">", "v"] {
+    let tab_only = common::layout_tab_only(&song, 0);
+    for expected in [Glyph::AccentAbove, Glyph::MarcatoBelow] {
         assert!(
-            tab_texts.iter().any(|t| t == expected),
+            tab_only
+                .ops
+                .iter()
+                .any(|op| matches!(op, DrawOp::Glyph { glyph, .. } if *glyph == expected)),
             "tab-only {expected:?}"
         );
     }

@@ -7,12 +7,16 @@
 //! metrics (cap height above the baseline, a descent below it only where a letter
 //! reaches down).
 
-use gscore_layout::{ColorToken, DrawOp, Fonts, Glyph, Layout, TextAnchor};
+use gscore_layout::{ColorToken, DrawOp, Fonts, Glyph, Layout, Point, TextAnchor};
 
 /// How far two boxes must reach into each other, both ways, to count as a collision (in
 /// staff spaces): font boxes are a little generous, and stacked glyphs (time signature
 /// digits) touch.
 const EPSILON: f32 = 0.08;
+
+/// The gap an effect's mark must keep above or below a notehead or fret number: a mark
+/// standing right on the head's edge overlaps nothing, yet reads as touching it.
+const MARK_GAP: f32 = 0.15;
 
 /// What an ink box is, for reports and for telling expected overlaps apart.
 #[derive(Debug, Clone, PartialEq)]
@@ -25,6 +29,9 @@ pub(crate) enum Ink {
     VerticalText(String),
     /// A filled rectangle: a beam, a multi-bar rest's bar.
     Rect(ColorToken),
+    /// A piece of a line or curve (a vibrato, a bend, a slur, a slide, a stem) or an
+    /// arrowhead.
+    Stroke(&'static str),
 }
 
 /// One drawn thing's box, in page coordinates (y down).
@@ -43,8 +50,141 @@ impl InkBox {
     fn overlap(&self, other: &InkBox) -> Option<(f32, f32)> {
         let x = self.right.min(other.right) - self.left.max(other.left);
         let y = self.bottom.min(other.bottom) - self.top.max(other.top);
-        (x > EPSILON && y > EPSILON).then_some((x, y))
+        let least = if (self.is_mark() && other.is_note()) || (other.is_mark() && self.is_note()) {
+            -MARK_GAP
+        } else {
+            EPSILON
+        };
+        (x > EPSILON && y > least).then_some((x, y))
     }
+
+    /// Whether this is the sign or text of an effect: anything written beside the notes.
+    fn is_mark(&self) -> bool {
+        use Glyph::*;
+        match &self.ink {
+            Ink::Glyph(glyph) => matches!(
+                glyph,
+                AccentAbove
+                    | AccentBelow
+                    | MarcatoAbove
+                    | MarcatoBelow
+                    | StaccatoAbove
+                    | StaccatoBelow
+                    | Trill
+                    | UpStroke
+                    | DownStroke
+                    | Fermata(_)
+                    | Dynamic(_)
+            ),
+            Ink::Text { color, .. } => {
+                matches!(color, ColorToken::Notation | ColorToken::Annotation)
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether this is a notehead or a fret number.
+    fn is_note(&self) -> bool {
+        match &self.ink {
+            Ink::Glyph(glyph) => is_notehead(*glyph),
+            Ink::Text { color, .. } => *color == ColorToken::FretNumber,
+            _ => false,
+        }
+    }
+
+    /// Whether the straight line from `from` to `to` runs through this box, its outermost
+    /// [`EPSILON`] left out.
+    fn crossed_by(&self, from: Point, to: Point) -> bool {
+        let steps = ((to.x - from.x).hypot(to.y - from.y) / 0.05)
+            .ceil()
+            .max(1.0) as usize;
+        (0..=steps).any(|step| {
+            let t = step as f32 / steps as f32;
+            let (x, y) = (from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t);
+            x > self.left + EPSILON
+                && x < self.right - EPSILON
+                && y > self.top + EPSILON
+                && y < self.bottom - EPSILON
+        })
+    }
+}
+
+/// The straight pieces of `op`, if it is a line, a curve or an arrowhead of an effect.
+fn pieces(op: &DrawOp) -> Option<(&'static str, Vec<(Point, Point)>)> {
+    let ink = |color: &ColorToken| matches!(color, ColorToken::Notation | ColorToken::Annotation);
+    let bezier = |from: Point, control1: Point, control2: Point, to: Point| {
+        let at = |t: f32| {
+            let u = 1.0 - t;
+            let mix = |a: f32, b: f32, c: f32, d: f32| {
+                u * u * u * a + 3.0 * u * u * t * b + 3.0 * u * t * t * c + t * t * t * d
+            };
+            Point::new(
+                mix(from.x, control1.x, control2.x, to.x),
+                mix(from.y, control1.y, control2.y, to.y),
+            )
+        };
+        (0..16)
+            .map(|i| (at(i as f32 / 16.0), at((i + 1) as f32 / 16.0)))
+            .collect()
+    };
+    match op {
+        DrawOp::Line {
+            from, to, color, ..
+        } if ink(color) => Some(("line", vec![(*from, *to)])),
+        DrawOp::Curve {
+            from,
+            to,
+            control1,
+            control2,
+            color,
+            ..
+        } if ink(color) => Some(("curve", bezier(*from, *control1, *control2, *to))),
+        DrawOp::Slur {
+            from,
+            to,
+            control1,
+            control2,
+            color,
+            ..
+        } if ink(color) => Some(("slur", bezier(*from, *control1, *control2, *to))),
+        DrawOp::Polygon { points, color } if ink(color) => Some((
+            "arrowhead",
+            points
+                .iter()
+                .zip(points.iter().cycle().skip(1))
+                .map(|(a, b)| (*a, *b))
+                .collect(),
+        )),
+        _ => None,
+    }
+}
+
+/// Every line, curve and arrowhead that runs through an effect's sign or text.
+fn struck_through(layout: &Layout, boxes: &[InkBox]) -> Vec<Collision> {
+    let mut found = Vec::new();
+    for (op, draw) in layout.ops.iter().enumerate() {
+        let Some((what, pieces)) = pieces(draw) else {
+            continue;
+        };
+        for mark in boxes.iter().filter(|mark| mark.is_mark()) {
+            let Some((from, to)) = pieces.iter().find(|(a, b)| mark.crossed_by(*a, *b)) else {
+                continue;
+            };
+            found.push(Collision {
+                a: InkBox {
+                    ink: Ink::Stroke(what),
+                    op,
+                    left: from.x.min(to.x),
+                    top: from.y.min(to.y),
+                    right: from.x.max(to.x),
+                    bottom: from.y.max(to.y),
+                },
+                b: mark.clone(),
+                overlap: (0.0, 0.0),
+            });
+        }
+    }
+    found
 }
 
 /// Characters of the text font that reach below the baseline.
@@ -246,7 +386,7 @@ impl std::fmt::Display for Collision {
 pub(crate) fn collisions(layout: &Layout, fonts: &Fonts) -> Vec<Collision> {
     let mut boxes = ink_boxes(layout, fonts);
     boxes.sort_by(|a, b| a.left.total_cmp(&b.left));
-    let mut found = Vec::new();
+    let mut found = struck_through(layout, &boxes);
     for (i, a) in boxes.iter().enumerate() {
         for b in boxes.iter().skip(i + 1) {
             if b.left >= a.right {

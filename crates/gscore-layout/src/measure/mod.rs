@@ -15,10 +15,12 @@ mod graces;
 mod held_bends;
 pub(crate) use held_bends::{HeldIn, HeldStarts, ReleaseSpan, held_into_next, string_bit};
 mod rest_run;
+mod settle;
 
 pub(crate) use align::align;
 pub(crate) use draw::{TIE_IN_ROOM, draw_barline_links};
 pub(crate) use effects::UnderJoins;
+pub(crate) use settle::settle_links;
 
 use gscore_model::{
     BeatIndex, BeatView, Duration, Dynamic, MeasureIndex, MeasureView, TimeSignature, VoiceIndex,
@@ -722,14 +724,15 @@ impl MeasureLayout {
             }
             _ => None,
         };
+        let rooms = gaps::rooms(&gaps, min_gap);
         let columns: Vec<Column> = columns
             .into_iter()
             .enumerate()
             .map(|(i, (data, space, dynamic, tempo))| {
                 // The last column ends at the barline and needs the wider edge padding.
-                let room = match (gaps.get(i), gaps.get(i.saturating_add(1))) {
-                    (Some(own), Some(next)) => gaps::distance(own, next, min_gap),
-                    _ => extents.get(i).map_or(0.0, |(_, _, right)| *right) + edge_padding,
+                let room = match rooms.get(i) {
+                    Some(&room) => room,
+                    None => extents.get(i).map_or(0.0, |(_, _, right)| *right) + edge_padding,
                 };
                 // Guitar Pro's design mode: a bar's width scale stretches or squeezes its
                 // columns (never below the room its notes need), keeping its lead and

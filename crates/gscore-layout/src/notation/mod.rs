@@ -1025,6 +1025,15 @@ pub(crate) fn extent(item: &NotationItem, beamed: bool, ctx: &Context<'_>) -> (f
                 chord.second_shift(head_width, font),
                 up,
             );
+            // A beam may turn its stem up, and the second's head with it to the right.
+            let turned = if beamed && !up {
+                chord
+                    .second_reach(chord.second_shift(head_width, font), true)
+                    .1
+            } else {
+                0.0
+            };
+            let second = second.max(turned);
             let dots = f32::from(chord.dots) * (font.advance(Glyph::AugmentationDot) + DOT_GAP);
             // A flag sticks out to the right of an up-stem, its dots right of it.
             let flag = if chord.beams() > 0 && !beamed {
@@ -1060,16 +1069,7 @@ pub(crate) fn extent(item: &NotationItem, beamed: bool, ctx: &Context<'_>) -> (f
             } else {
                 0.0
             };
-            let finger = |sign: Option<&'static str>| -> f32 {
-                sign.map_or(0.0, |sign| {
-                    ctx.fonts.text.width(sign, FINGER_SIZE) + FINGER_GAP
-                })
-            };
-            let fingers = chord
-                .heads
-                .iter()
-                .map(|head| finger(head.finger_left) + finger(head.finger_right))
-                .fold(0.0, f32::max);
+            let fingers = marks::finger_room(chord, ctx);
             // A bend writes its bent pitch beside the head (see `marks::draw_bends`).
             let bends = chord.heads.iter().filter_map(|head| head.bend);
             let (bend_left, bend_right) = bends.fold((0.0_f32, 0.0_f32), |(left, right), bend| {

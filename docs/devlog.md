@@ -12689,3 +12689,16 @@ The maintainer tried it and is happy with it. Open: joining and splitting tracks
 batch so one undo restores the selection's marks.
 
 2026-12-26 — Changed the default palette shortcut to Ctrl+Shift+P (⇧⌘P on macOS).
+
+## 2026-12-26 — Effect signs keep clear of each other
+
+- Without notation an accent was a small typed ">" over the tab; it is the music font's sign
+  now, as large as by the noteheads (the heavy accent too). By the noteheads an accent stood
+  right on the head's edge; it keeps a gap.
+- The collision check had let this through: it only counted overlaps, ignored lines, and only
+  listed what it found in the songs with every effect. It now wants a gap between a sign and a
+  note, sees lines, curves and arrowheads through a sign, and fails (189 finds at first).
+- `measure/settle.rs`: once a bar is drawn, a sign that runs into something (H and P, trill,
+  tap, accent, "PH", a bend's amount, 8va) moves up until it is clear, and the system keeps that
+  room. A sign that is clear stays where it was. A chord hammered on together writes one H.
+- Wide fret numbers keep apart over a low note between them; slides stop before fingering signs.

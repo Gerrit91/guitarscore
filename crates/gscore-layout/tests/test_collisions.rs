@@ -12,7 +12,7 @@
 
 mod common;
 
-use common::collide::{collisions, measure_at};
+use common::collide::{Ink, collisions, measure_at};
 use gscore_layout::{Fonts, LayoutOptions, layout_track, layout_tracks};
 use gscore_model::TrackIndex;
 
@@ -458,8 +458,15 @@ fn unusual_songs() -> Vec<(String, Song)> {
     songs
 }
 
+/// A lyric or beat text longer than any effect's sign.
+fn is_long_text(ink: &common::collide::InkBox) -> bool {
+    matches!(&ink.ink, Ink::Text { text, .. } if text.len() > 8)
+}
+
+/// Every effect, alone and in pairs, and the other unusual songs: nothing drawn on top of
+/// anything else, no mark touching a note, no line through a sign.
 #[test]
-fn explore_unusual() {
+fn unusual_songs_draw_nothing_on_top_of_each_other() {
     let fonts = Fonts::bundled().unwrap();
     let spots = std::env::var("COLLIDE_SPOTS").ok();
     let mut seen = std::collections::HashSet::new();
@@ -478,6 +485,13 @@ fn explore_unusual() {
         ] {
             let layout = layout_tracks(&song, &tracks, tracks[0], &options, &fonts).unwrap();
             for c in collisions(&layout, &fonts) {
+                // Long words on every sixteenth cannot all fit; these two songs are only
+                // looked at for what else they hit.
+                if is_long_text(&c.a) && is_long_text(&c.b)
+                    || matches!(c.a.ink, Ink::Stroke(_)) && is_long_text(&c.b)
+                {
+                    continue;
+                }
                 total += 1;
                 let bar = measure_at(&layout, c.a.left.max(c.b.left), c.a.top.max(c.b.top));
                 println!("{song_name} | {name} | bar {bar:?}: {c}");
@@ -497,6 +511,7 @@ fn explore_unusual() {
         }
     }
     println!("TOTAL {total}");
+    assert_eq!(total, 0, "{total} collisions (listed above)");
 }
 
 /// Lays out `song` (all its tracks) with `options` and fails on any collision.
@@ -1008,6 +1023,33 @@ fn a_chord_let_down_alike_takes_one_release() {
     assert_eq!(texts_and_curves(&b.song, "1 1/2"), (2, 2));
     check(&b.song, &tab_only(), "chords let down alike");
     check(&b.song, &LayoutOptions::default(), "chords let down alike");
+}
+
+/// Accents and staccato dots keep a gap to the noteheads and fret numbers, on high and low
+/// notes and on chords.
+#[test]
+fn accents_and_staccato_keep_clear_of_the_notes() {
+    for effects in [
+        vec![NoteEffect::Accent(Some(AccentKind::Normal))],
+        vec![NoteEffect::Accent(Some(AccentKind::Heavy))],
+        vec![NoteEffect::Staccato(true)],
+        vec![
+            NoteEffect::Accent(Some(AccentKind::Normal)),
+            NoteEffect::Staccato(true),
+        ],
+    ] {
+        let mut b = Build::new(&[gscore_model::testing::GUITAR_6], 1);
+        b.even(0, 8, 8);
+        for (beat, notes) in NOTE_SPOTS.iter().enumerate() {
+            b.chord(0, beat, notes);
+            for effect in &effects {
+                b.note_effect(0, beat, notes[0].0, effect.clone());
+            }
+        }
+        for options in [tab_only(), LayoutOptions::default()] {
+            check(&b.song, &options, &format!("{effects:?}"));
+        }
+    }
 }
 
 #[test]

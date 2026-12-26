@@ -319,7 +319,7 @@ fn draw_tab_barline_links(
             if pick {
                 ornaments::draw_pick_slide(ox, tx, origin_tops.tab, source, dest, ctx, ops);
             } else {
-                let below = slur_below(origin, origin_index, line);
+                let below = slur_below(origin, origin_index, line, ctx);
                 ornaments::draw_link(ox, tx, origin_tops.tab, source, dest, below, ctx, ops);
             }
             continue;
@@ -467,7 +467,16 @@ fn last_head(
 /// Whether a slur from the note on tab line `line` of column `index` bows below the notes:
 /// on the notation staff it bows away from the stems, and the tab's follows it, as in
 /// Guitar Pro. `None` without a notation staff.
-fn slur_below(measure: &MeasureLayout, index: usize, line: usize) -> Option<bool> {
+fn slur_below(
+    measure: &MeasureLayout,
+    index: usize,
+    line: usize,
+    ctx: &Context<'_>,
+) -> Option<bool> {
+    // Under the staff's lowest string it would run through the P.M. and let ring rows.
+    if line.saturating_add(1) == ctx.staff.lines() && measure.under_staff_lanes(false) > 0 {
+        return Some(false);
+    }
     let string = u8::try_from(line.saturating_add(1)).ok()?;
     measure
         .columns
@@ -667,6 +676,97 @@ impl MeasureLayout {
         ctx: &Context<'_>,
         ops: &mut Vec<DrawOp>,
     ) {
+        let _ = self.draw_settled(x, tops, stretch, first_in_system, joins, ctx, ops);
+    }
+
+    /// [`Self::draw`], giving the tops of the marks lifted clear of others.
+    #[allow(clippy::too_many_arguments)]
+    fn draw_settled(
+        &self,
+        x: f32,
+        tops: Tops,
+        stretch: f32,
+        first_in_system: bool,
+        joins: super::UnderJoins,
+        ctx: &Context<'_>,
+        ops: &mut Vec<DrawOp>,
+    ) -> Vec<f32> {
+        let start = ops.len();
+        let mut stacks = Vec::new();
+        self.draw_in_place(
+            x,
+            tops,
+            stretch,
+            first_in_system,
+            joins,
+            &mut stacks,
+            ctx,
+            ops,
+        );
+        let notation = tops.notation.map(|top| top + notation::staff().height());
+        super::settle::settle(ops, start, &stacks, notation, ctx)
+    }
+
+    /// How far the marks lifted clear of others reach above the notation staff's top line
+    /// and above the tab's, drawn at the natural spacing (0 where none is lifted).
+    pub(crate) fn settled_reach(&self, show_tab: bool, ctx: &Context<'_>) -> (f32, f32) {
+        /// Where the tab is drawn under the notation staff: far from it.
+        const APART: f32 = 1000.0;
+        let marked = self.columns.iter().any(|column| {
+            !column.graces.is_empty()
+                || column.frets().any(|fret| {
+                    let marks = &fret.marks;
+                    is_hammer(fret)
+                        || marks.bend.is_some()
+                        || marks.trill.is_some()
+                        || marks.left_hand_tap
+                })
+        });
+        if !marked {
+            return (0.0, 0.0);
+        }
+        let notation = ctx.notation.is_some();
+        let tab = if notation { APART } else { 0.0 };
+        let tops = Tops {
+            tab,
+            notation: notation.then_some(0.0),
+            slash: None,
+            show_tab,
+            numbers: false,
+            beat_bottom: if notation {
+                -APART
+            } else {
+                -ornaments::TAB_BEAT_LANE
+            },
+            lanes: tab,
+            under_drop: 0.0,
+        };
+        let mut scratch = Vec::new();
+        let joins = super::UnderJoins::default();
+        let lifted = self.draw_settled(0.0, tops, 1.0, false, joins, ctx, &mut scratch);
+        lifted.into_iter().fold((0.0, 0.0), |(over, tabs), top| {
+            if notation && (top < APART / 2.0) {
+                (f32::max(over, -top), tabs)
+            } else {
+                (over, f32::max(tabs, tab - top))
+            }
+        })
+    }
+
+    /// Draws everything at its usual place; `stacks` takes the operations of each
+    /// column's stacked marks.
+    #[allow(clippy::too_many_arguments)]
+    fn draw_in_place(
+        &self,
+        x: f32,
+        tops: Tops,
+        stretch: f32,
+        first_in_system: bool,
+        joins: super::UnderJoins,
+        stacks_drawn: &mut Vec<std::ops::Range<usize>>,
+        ctx: &Context<'_>,
+        ops: &mut Vec<DrawOp>,
+    ) {
         // A bar folded into a multi-bar rest shows nothing of its own.
         if self.rest_run() == super::RestRun::Folded {
             return;
@@ -765,7 +865,9 @@ impl MeasureLayout {
                     }
                 }
                 let marks = self.tab_lane_marks(index, ctx);
+                let from = ops.len();
                 ornaments::draw_lane_stack(at, top, &marks, ctx, ops);
+                stacks_drawn.push(from..ops.len());
             }
             self.draw_bend_arrows(&xs, right, top, joins, ctx, ops);
             // Without a notation or slash staff, the tab shows the first voice's rhythm.
@@ -874,7 +976,9 @@ impl MeasureLayout {
                     let (Some(&at), Some(&lane)) = (xs.get(index), lanes.get(index)) else {
                         continue;
                     };
+                    let from = ops.len();
                     ornaments::draw_lane_stack(at, lane, &marks, ctx, ops);
+                    stacks_drawn.push(from..ops.len());
                 }
                 self.draw_column_ornaments(&xs, x, right, &lanes, &stacks, ctx, ops);
                 // The rows below go under the notation staff's bottom line, lower where
@@ -1061,11 +1165,11 @@ impl MeasureLayout {
                             run.push((next_x, next));
                             (from, current) = (next_index, next);
                         }
-                        let below = slur_below(self, index, origin.line);
+                        let below = slur_below(self, index, origin.line, ctx);
                         ornaments::draw_hammer_run(&run, top, below, ctx, ops);
                     }
                 } else if origin.marks.direct_slide().is_some() {
-                    let below = slur_below(self, index, origin.line);
+                    let below = slur_below(self, index, origin.line, ctx);
                     ornaments::draw_link(at, target_x, top, origin, target, below, ctx, ops);
                 }
             }
@@ -1525,7 +1629,7 @@ impl MeasureLayout {
             let ink = (high.position.saturating_sub(TOP_LINE) as f32 / 2.0
                 + HEAD
                 + if stem_up { STEM } else { 0.0 }
-                + if marks_above { 1.0 } else { 0.0 })
+                + if marks_above { 1.4 } else { 0.0 })
             .max(accidentals)
             .max(numbers);
             top = top.max(notation::ornaments_reach(chord, ink));
@@ -1674,7 +1778,7 @@ impl MeasureLayout {
                     // Marks go below a chord whose stem points up.
                     let below = chord.stem_up();
                     let accent = if below && chord.marks.accent.is_some() {
-                        3
+                        4
                     } else {
                         0
                     };
@@ -1711,7 +1815,7 @@ fn draw_octave(
 ) {
     let below = octave.below();
     let y = if below {
-        top + staff_height + reach.unwrap_or(1.3)
+        top + staff_height + reach.unwrap_or(1.4)
     } else {
         top - reach.map_or(1.5, |reach| reach - 0.65)
     };

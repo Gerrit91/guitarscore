@@ -25,6 +25,48 @@ impl Extent {
     }
 }
 
+/// The room each column but the last needs up to the next one: their own distance, and
+/// where a number meets one on its string beyond the columns between (a low note between
+/// two wide numbers on a high string), what that takes.
+pub(super) fn rooms(extents: &[Extent], gap: f32) -> Vec<f32> {
+    /// What two such numbers keep between them: enough to read them apart.
+    const APART: f32 = 0.3;
+    /// How many columns ahead a number can reach.
+    const AHEAD: usize = 4;
+    let mut rooms: Vec<f32> = extents
+        .windows(2)
+        .map(|pair| match pair {
+            [a, b] => distance(a, b, gap),
+            _ => 0.0,
+        })
+        .collect();
+    for (last, target) in extents.iter().enumerate().skip(2) {
+        for first in last.saturating_sub(AHEAD)..last.saturating_sub(1) {
+            let Some(from) = extents.get(first) else {
+                continue;
+            };
+            let needed = from
+                .frets
+                .iter()
+                .flat_map(|&(line, right)| {
+                    target
+                        .frets
+                        .iter()
+                        .filter(move |(other, _)| *other == line)
+                        .map(move |(_, left)| right + left + APART)
+                })
+                .fold(0.0, f32::max);
+            let have: f32 = rooms.get(first..last).unwrap_or_default().iter().sum();
+            if needed > have
+                && let Some(room) = rooms.get_mut(last.saturating_sub(1))
+            {
+                *room += needed - have;
+            }
+        }
+    }
+    rooms
+}
+
 /// The least distance between the centers of column `a` and the column `b` after it,
 /// keeping `gap` between what would otherwise touch.
 pub(super) fn distance(a: &Extent, b: &Extent, gap: f32) -> f32 {
@@ -79,6 +121,14 @@ mod tests {
         // A chord: its string nearest the other column's decides.
         let chord = frets(&[(0, 0.5), (2, 0.9)]);
         assert!((distance(&chord, &frets(&[(0, 0.9)]), 0.5) - 1.9).abs() < 1e-5);
+    }
+
+    #[test]
+    fn wide_numbers_keep_apart_over_a_low_note() {
+        let wide = frets(&[(0, 2.6)]);
+        let low = frets(&[(5, 0.5)]);
+        let rooms = rooms(&[wide.clone(), low, wide], 0.5);
+        assert!(rooms.iter().sum::<f32>() >= 5.2 + 0.29);
     }
 
     #[test]
