@@ -879,6 +879,9 @@ fn the_page_matches_its_snapshot_in_both_themes() {
         ("undo", false, "command_palette_greyed"),
         ("brush d-du -udu", false, "command_palette_pattern"),
         ("tone preset", true, "command_palette_tones"),
+        // The score shows what the row would do; a long list ends above it.
+        ("bend 1/2", false, "command_palette_preview"),
+        ("ff", false, "command_palette_preview_list"),
     ] {
         harness.key_press(egui::Key::Escape);
         harness.run();

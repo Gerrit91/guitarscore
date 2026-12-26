@@ -1882,6 +1882,22 @@ fn speed(value: &str, _: &Place<'_>) -> Planned {
 }
 
 impl GuitarScoreApp {
+    /// The edits `line` makes where `snapshot` was taken; none if it only moves or fails.
+    pub(super) fn line_edits(&self, line: &str, snapshot: &PaletteSnapshot) -> Vec<Command> {
+        let Some(tab) = self.tabs.get(self.active) else {
+            return Vec::new();
+        };
+        let place = Place {
+            song: tab.document.song(),
+            snapshot,
+            selection: super::edit_palette::palette_position(&self.playback, tab).1,
+        };
+        match plan(line, &place) {
+            Some(Ok((_, Run::Edit(commands)))) => commands,
+            _ => Vec::new(),
+        }
+    }
+
     /// Runs a command line of the palette where `snapshot` was taken; an edit is one undo
     /// step.
     pub(super) fn run_command_line(&mut self, line: &str, snapshot: &PaletteSnapshot) {

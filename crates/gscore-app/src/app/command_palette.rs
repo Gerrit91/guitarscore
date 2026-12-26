@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use egui::text::{LayoutJob, TextFormat};
 use egui::{Align2, Color32, FontFamily, FontId, Key, Modifiers, vec2};
-use gscore_edit::{ACTIONS, Action, ActionId, Cursor, Selection};
+use gscore_edit::{ACTIONS, Action, ActionId, Command, Cursor, Selection};
 use gscore_model::{Dynamic, MeasureIndex, TrackIndex};
 
 use super::command_search::{Goal, Landmark, Sign, find, landmarks, normalize};
@@ -68,6 +68,12 @@ const GROUPS: &[(&str, &str, Sign)] = &[
     ),
 ];
 
+/// Where the palette's top is, and how high it is with a full list.
+const TOP: f32 = 72.0;
+const FULL_HEIGHT: f32 = 440.0;
+/// What stands above and below its list: title, field and margins.
+const AROUND_LIST: f32 = 134.0;
+
 #[derive(Debug, Default)]
 pub(super) struct Palette {
     query: String,
@@ -80,6 +86,13 @@ pub(super) struct Palette {
     landmarks: Option<Vec<Landmark>>,
     /// Where the score stood before the places in the list were shown.
     origin: Option<Origin>,
+    /// Whether it stands low, clear of the edit the score shows. It stays there until it
+    /// closes.
+    low: bool,
+    /// How high its list may be to end above that edit, once it would have covered it.
+    room: Option<f32>,
+    /// Where it ended on the screen when it was drawn last.
+    bottom: f32,
 }
 
 /// What a second step asks for.
@@ -1070,6 +1083,42 @@ impl GuitarScoreApp {
         }
     }
 
+    /// Shows in the score what `choice` would change, silently; nothing is edited. Without a
+    /// choice, or for one the score does not show, the song is shown as it is. Returns
+    /// whether the score changed.
+    fn preview_choice(
+        &mut self,
+        choice: Option<&Choice>,
+        snapshot: Option<&PaletteSnapshot>,
+    ) -> bool {
+        let still = self.playback.state() != gscore_play::PlayState::Playing;
+        let mut commands = match (choice, snapshot) {
+            (Some(Choice::Line(line)), Some(snapshot)) if still => self.line_edits(line, snapshot),
+            (Some(Choice::Dynamic(value)), Some(snapshot)) if still => {
+                snapshot.dynamics.commands(*value)
+            }
+            _ => Vec::new(),
+        };
+        if commands.iter().all(is_only_heard) {
+            commands.clear();
+        }
+        let mut changed = false;
+        for (index, tab) in self.tabs.iter_mut().enumerate() {
+            let commands = if index == self.active && !tab.document.is_read_only() {
+                let several = tab.shown_tracks().len() > 1;
+                let song = tab.document.song();
+                std::mem::take(&mut commands)
+                    .into_iter()
+                    .map(|command| super::score_view::for_score(command, song, several))
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            changed |= tab.document.set_preview(commands);
+        }
+        changed
+    }
+
     fn go_to(&mut self, goal: Goal) {
         let Some(cursor) = self.document().map(|document| document.editor().cursor()) else {
             return;
@@ -1090,11 +1139,15 @@ impl GuitarScoreApp {
 
     pub(super) fn show_command_palette(&mut self, ctx: &egui::Context) {
         let Some(mut palette) = self.command_palette.take() else {
+            if self.preview_choice(None, None) {
+                ctx.request_repaint();
+            }
             return;
         };
         // A close request or a file dialog can arrive while searching.
         if self.dialog.is_some() || self.tasks.dialog_open() {
             self.back_to_origin(&mut palette);
+            self.preview_choice(None, None);
             return;
         }
         let snapshot = self
@@ -1126,17 +1179,46 @@ impl GuitarScoreApp {
         }
         let mut chosen = None;
         let mut goal = None;
+        let mut shown = None;
         let mut close = cancel;
         let id = egui::Id::unique("command-palette");
         let screen = ctx.content_rect();
+        let previewing = self
+            .document()
+            .is_some_and(crate::document::Document::is_previewing);
         // At the top, so the score stays in sight below; on a small screen in the middle.
+        // It makes way for an edit it would cover.
         let area = if screen.height() > 560.0 {
-            egui::Modal::default_area(id).anchor(Align2::CENTER_TOP, vec2(0.0, 72.0))
+            let lowest = (screen.height() - FULL_HEIGHT - 12.0).max(TOP);
+            let beat = self
+                .tabs
+                .get(self.active)
+                .and_then(|tab| tab.cursor_on_screen);
+            if previewing
+                && !palette.low
+                && let Some(beat) = beat.filter(|beat| screen.intersects(*beat))
+                && palette.bottom > beat.top() - 20.0
+            {
+                // A shorter list is enough where the beat is far down; else it moves.
+                let room = beat.top() - 30.0 - screen.top() - TOP - AROUND_LIST;
+                if room >= ROW * 3.0 {
+                    palette.room = Some(palette.room.map_or(room, |old| old.min(room)));
+                } else {
+                    palette.low = beat.center().y < screen.top() + lowest;
+                }
+            }
+            let low = ctx.animate_bool_with_time(id.with("low"), palette.low, 0.15);
+            let top = egui::lerp(TOP..=lowest, low);
+            egui::Modal::default_area(id).anchor(Align2::CENTER_TOP, vec2(0.0, top))
         } else {
             egui::Modal::default_area(id)
         };
-        // Places are shown in the score, so it is not dimmed then.
-        let dim = if palette.origin.is_some() { 0 } else { 70 };
+        // Places and edits are shown in the score, so it is not dimmed then.
+        let dim = if palette.origin.is_some() || previewing {
+            0
+        } else {
+            70
+        };
         let modal = egui::Modal::new(id)
             .area(area)
             .backdrop_color(Color32::from_black_alpha(dim))
@@ -1181,6 +1263,13 @@ impl GuitarScoreApp {
                     if let Some(row) = rows.get(palette.selected) {
                         if let Choice::Goal(place) = row.choice {
                             goal = Some(place);
+                        }
+                        // Not before something was looked for: opening it changes nothing.
+                        let looking = !palette.query.is_empty()
+                            || !palette.steps.is_empty()
+                            || palette.selected > 0;
+                        if looking && row.off.is_none() {
+                            shown = Some(row.choice.clone());
                         }
                         if row.off.is_some() {
                             // It says why it does nothing.
@@ -1228,6 +1317,7 @@ impl GuitarScoreApp {
                     }
                     let moved = !palette.shown || up || down || search.changed() || complete;
                     let height = (screen.height() - 200.0).clamp(60.0, 330.0);
+                    let height = palette.room.map_or(height, |room| height.min(room));
                     egui::ScrollArea::vertical()
                         .max_height(height)
                         // The window would else keep the height of a shorter list.
@@ -1262,6 +1352,7 @@ impl GuitarScoreApp {
                     palette.shown = true;
                 });
             });
+        palette.bottom = modal.response.rect.bottom();
         // What needs a value asks for it next; a group fills the field.
         let next = match &chosen {
             Some(Choice::Start(line)) => Some(Ask::Value(line.clone())),
@@ -1287,7 +1378,8 @@ impl GuitarScoreApp {
         if !close && chosen.is_none() {
             let before = palette.origin.is_some();
             self.preview_goal(&mut palette, goal);
-            if before != palette.origin.is_some() {
+            let changed = self.preview_choice(shown.as_ref(), snapshot.as_ref());
+            if changed || before != palette.origin.is_some() {
                 ctx.request_repaint();
             }
             self.command_palette = Some(palette);
@@ -1296,6 +1388,7 @@ impl GuitarScoreApp {
         ctx.memory_mut(|m| m.surrender_focus(field));
         ctx.request_repaint();
         self.back_to_origin(&mut palette);
+        self.preview_choice(None, None);
         if !close && let Some(chosen) = chosen {
             self.run_choice(chosen, snapshot.as_ref(), ctx);
         }
@@ -1342,6 +1435,40 @@ impl GuitarScoreApp {
             | Choice::Fill(_)
             | Choice::Problem => {}
         }
+    }
+}
+
+/// Whether the score looks the same after `command`: it is about the mix or the sound.
+fn is_only_heard(command: &Command) -> bool {
+    match command {
+        Command::SetTrackSound { .. }
+        | Command::AddTrackSound { .. }
+        | Command::RenameTrackSound { .. }
+        | Command::SetTrackSoundProgram { .. }
+        | Command::DeleteTrackSound { .. }
+        | Command::MoveTrackSound { .. }
+        | Command::SetMixPoint { .. }
+        | Command::SwitchMixPoints { .. }
+        | Command::RemoveMixPoint { .. }
+        | Command::SetMasterPoint { .. }
+        | Command::SwitchMasterPoints { .. }
+        | Command::RemoveMasterPoint { .. }
+        | Command::SetSongSound { .. }
+        | Command::SetSongMedia { .. }
+        | Command::SetTrackVolume { .. }
+        | Command::SetTrackPan { .. }
+        | Command::SetTrackReverb { .. }
+        | Command::SetTrackChorus { .. }
+        | Command::SetTrackMute { .. }
+        | Command::SetTrackSolo { .. }
+        | Command::SetTrackProgram { .. }
+        | Command::SetMasterVolume { .. }
+        | Command::SetMasterPan { .. }
+        | Command::SetTrackColor { .. }
+        | Command::SetTrackSymbol { .. }
+        | Command::SetTransposeActive { .. } => true,
+        Command::Batch { commands } => commands.iter().all(is_only_heard),
+        _ => false,
     }
 }
 

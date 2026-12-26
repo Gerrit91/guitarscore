@@ -82,7 +82,7 @@ useful first.
 
 | Feature | Verdict |
 |--------|--------|
-| Command palette | 2026-12-26. Tools menu, forgiving search over actions, windows, open and recent songs, groups (`note effect:`), places in the score (`@chorus`, `:45`), Tab completion; commands with values (`bar 12`, `bend 1/4`, `repeat 10`) and every `gscore-cli edit` command, at the cursor or selection. See [usage](usage.md#command-palette). |
+| Command palette | 2026-12-26. Tools menu, forgiving search over actions, windows, open and recent songs, groups (`note effect:`), places in the score (`@chorus`, `:45`), Tab completion, a silent preview of values in the score; commands with values (`bar 12`, `bend 1/4`, `repeat 10`) and every `gscore-cli edit` command, at the cursor or selection. See [usage](usage.md#command-palette). |
 | Wah-wah marks (open, closed) | Consider: kept on save, not drawn or played; the sound needs a wah block |
 | Sustain pedal marks | Consider, later: not read |
 | Batch converter (a folder of old files to `.gp`) | Consider; small: `gscore-cli convert` does one file |

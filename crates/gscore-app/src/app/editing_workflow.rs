@@ -314,6 +314,90 @@ fn command_palette_goes_to_places_songs_and_windows() {
     assert_eq!(harness.state().active, 0);
 }
 
+/// A value is shown in the score while it is chosen; only Enter makes the edit.
+#[test]
+fn command_values_show_in_the_score_before_they_are_chosen() {
+    let mut song = testing::song(&[testing::GUITAR_6], 4).unwrap();
+    set_fret(&mut song, at(0, 0), 4);
+    let mut harness = egui_kittest::Harness::builder()
+        .with_size(egui::vec2(1000.0, 900.0))
+        .build_eframe(|cc| {
+            let mut app = GuitarScoreApp::new(&cc.egui_ctx, None);
+            app.playback.use_test_player();
+            app.push_tab(Document::new(
+                "edit.gp".into(),
+                song.clone(),
+                gscore_session::FileFormat::Gp,
+            ));
+            app
+        });
+    harness.run();
+    type App = egui_kittest::Harness<'static, GuitarScoreApp>;
+    let search = |harness: &mut App, text: &str| {
+        harness.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::P);
+        harness.run();
+        harness.event(Event::Text(text.into()));
+        harness.run();
+    };
+    let tempo = |harness: &App| {
+        let document = harness.state().document().unwrap();
+        (document.shown_song().tempo(), document.song().tempo())
+    };
+    let before = song.tempo();
+    // Opening the palette and commands without a value change nothing.
+    search(&mut harness, "");
+    assert!(!harness.state().document().unwrap().is_previewing());
+    harness.event(Event::Text("volume 40".into()));
+    harness.run();
+    assert!(!harness.state().document().unwrap().is_previewing());
+    harness.key_press(Key::Escape);
+    harness.run();
+    search(&mut harness, "tempo 90");
+    assert_eq!(tempo(&harness), (90, before));
+    harness.event(Event::Text("0".into()));
+    harness.run();
+    assert_eq!(tempo(&harness), (900, before), "it follows the typing");
+    harness.key_press(Key::Escape);
+    harness.run();
+    let document = harness.state().document().unwrap();
+    assert!(!document.is_previewing());
+    assert_eq!(differences(&song, document.song()), []);
+    assert_eq!(document.editor().undo_depth(), 0);
+    assert_eq!(document.editor().revision(), 0);
+    // The arrow keys go through the values; the palette makes way for the bar at the top.
+    harness.state_mut().view_mut().score_view = crate::state::ScoreView::ScreenVertical;
+    harness.run();
+    search(&mut harness, "bend by");
+    harness.key_press(Key::Enter);
+    harness.run();
+    let first = harness.state().document().unwrap().shown_song().clone();
+    harness.key_press(Key::ArrowDown);
+    harness.run();
+    let second = harness.state().document().unwrap().shown_song().clone();
+    assert_ne!(differences(&song, &first), []);
+    assert_ne!(differences(&first, &second), []);
+    let palette = harness
+        .ctx
+        .memory(|memory| memory.area_rect(egui::Id::unique("command-palette")))
+        .unwrap();
+    let beat = harness.state().tabs[0].cursor_on_screen.unwrap();
+    assert!(!palette.intersects(beat), "{palette:?} covers {beat:?}");
+    harness.key_press(Key::Escape);
+    harness.run();
+    // Enter makes the edit shown, as one step.
+    search(&mut harness, "bend 1/2");
+    let document = harness.state().document().unwrap();
+    let shown = document.shown_song().clone();
+    assert_ne!(differences(&song, &shown), []);
+    assert_eq!(differences(&song, document.song()), []);
+    harness.key_press(Key::Enter);
+    harness.run();
+    let document = harness.state().document().unwrap();
+    assert!(!document.is_previewing());
+    assert_eq!(differences(&shown, document.song()), []);
+    assert_eq!(document.editor().undo_depth(), 1);
+}
+
 /// Escape closes every window the menus, tiles and the palette open.
 #[test]
 fn command_windows_all_close_with_escape() {

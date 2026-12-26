@@ -5,7 +5,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use gscore_edit::TabEditor;
+use gscore_edit::{Command, TabEditor};
 use gscore_layout::{Fonts, Layout, LayoutCache, LayoutOptions};
 use gscore_model::{MeasureIndex, Repeat, Section, Song, TrackIndex};
 use gscore_play::Timeline;
@@ -25,8 +25,22 @@ struct Shown {
     tracks: Vec<usize>,
     primary: usize,
     revision: u64,
+    /// The preview it shows (its number), if any.
+    preview: Option<u64>,
     options: LayoutOptions,
     layout: Result<Arc<Layout>, String>,
+}
+
+/// Edits shown in the score before they are made, on a copy of the song.
+#[derive(Debug)]
+struct Preview {
+    commands: Vec<Command>,
+    /// The revision they were tried on.
+    revision: u64,
+    /// Told apart from the previews before it.
+    number: u64,
+    /// The song with them; `None` if they do not work.
+    song: Option<Song>,
 }
 
 /// What the song grid shows: which measures have notes (one row per track), and the
@@ -63,6 +77,11 @@ pub struct Document {
     /// The shown layout and the measure cache. An edit makes the layout stale; it is laid
     /// out again on the next frame, reusing every measure that did not change.
     layouts: Layouts,
+    /// What the score shows instead of the song while a command is being chosen. Never
+    /// saved, journaled, played or undone.
+    preview: Option<Preview>,
+    /// How many previews there were.
+    previews: u64,
     /// The song grid's squares and markers, with the revision they show.
     grid: Option<(u64, Arc<GridData>)>,
     /// The song's played measures and tempo, with the revision they show, for the time
@@ -186,6 +205,8 @@ impl Document {
             saving: None,
             editor,
             layouts: Layouts::default(),
+            preview: None,
+            previews: 0,
             grid: None,
             timeline: None,
             journal,
@@ -327,6 +348,53 @@ impl Document {
     /// The song as edited so far.
     pub fn song(&self) -> &Song {
         self.editor.song()
+    }
+
+    /// Shows the score as `commands` would leave it, without making the edit; none ends the
+    /// preview. Returns whether what is shown changed.
+    pub fn set_preview(&mut self, commands: Vec<Command>) -> bool {
+        let revision = self.editor.revision();
+        if commands.is_empty() {
+            return self.preview.take().is_some_and(|old| old.song.is_some());
+        }
+        if self
+            .preview
+            .as_ref()
+            .is_some_and(|old| old.revision == revision && old.commands == commands)
+        {
+            return false;
+        }
+        let mut song = self.song().clone();
+        let tracks = song.track_count();
+        let works = commands
+            .iter()
+            .all(|command| command.apply(&mut song).is_ok());
+        self.previews = self.previews.wrapping_add(1);
+        self.preview = Some(Preview {
+            commands,
+            revision,
+            number: self.previews,
+            // The view is of the tracks there are.
+            song: (works && song.track_count() == tracks).then_some(song),
+        });
+        true
+    }
+
+    fn preview(&self) -> Option<(u64, &Song)> {
+        let revision = self.editor.revision();
+        let preview = self.preview.as_ref()?;
+        let song = preview.song.as_ref()?;
+        (preview.revision == revision).then_some((preview.number, song))
+    }
+
+    /// Whether the score shows an edit that is not made.
+    pub fn is_previewing(&self) -> bool {
+        self.preview().is_some()
+    }
+
+    /// The song the score shows: with the edit being chosen, else as it is.
+    pub fn shown_song(&self) -> &Song {
+        self.preview().map_or_else(|| self.song(), |(_, song)| song)
     }
 
     /// The editor: cursor, history, revision.
@@ -491,16 +559,23 @@ impl Document {
         fonts: &Fonts,
     ) -> Result<Arc<Layout>, String> {
         let revision = self.editor.revision();
+        let preview = self.preview().map(|(number, _)| number);
         let layouts = &mut self.layouts;
         if let Some(shown) = &layouts.shown
             && shown.revision == revision
+            && shown.preview == preview
             && shown.primary == primary
             && shown.tracks == tracks
             && &shown.options == options
         {
             return shown.layout.clone();
         }
-        let song = self.editor.song();
+        let song = match &self.preview {
+            Some(Preview {
+                song: Some(song), ..
+            }) if preview.is_some() => song,
+            _ => self.editor.song(),
+        };
         let cache = &mut layouts.cache;
         let indices: Vec<TrackIndex> = tracks.iter().copied().map(TrackIndex::new).collect();
         let laid_out = catch_unwind(AssertUnwindSafe(|| {
@@ -519,6 +594,7 @@ impl Document {
             tracks: tracks.to_vec(),
             primary,
             revision,
+            preview,
             options: options.clone(),
             layout: layout.clone(),
         });

@@ -191,6 +191,11 @@ These signs start a search of their own:
 Type part of a song's title or file name to switch to its tab, or to open it if it is a
 recent song.
 
+The score shows a value while you choose it, without sound: type it or go through the list
+with the arrow keys. Enter makes the edit, Escape leaves the song as it was. Commands without a
+value, and what only changes the sound, are not shown before; nor is anything while the song
+plays.
+
 The palette also opens the windows of the menus and tiles: tuner, transpose, updates,
 exports, mixer buses, settings. It has the switches of the toolbar and the grid as well: loop,
 Return on Stop, metronome, count-in, the video window, mute, solo, the automation lanes.

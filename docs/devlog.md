@@ -12738,3 +12738,7 @@ batch so one undo restores the selection's marks.
   trainer, mute, solo, monitoring, automation lanes) and the tone presets of the shown track.
 - Escape closes the Sound automation and the Plugins window too; a test opens every window and
   presses it. The palette moves the shown track up and down.
+- The score shows a value while it is chosen in the command palette (bends, patterns, tempo,
+  signatures, dynamics), silently: it is laid out from a copy of the song with the edit, so the
+  song, its history and its recovery journal are untouched until Enter. Not while playing. The
+  palette's list gets shorter, or the palette moves down, where it would cover the bar.
