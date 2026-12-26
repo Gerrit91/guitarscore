@@ -10,7 +10,7 @@ use gscore_model::{Dynamic, MeasureIndex, TrackIndex};
 
 use super::command_search::{Goal, Landmark, Sign, find, landmarks, normalize};
 use super::command_values::{self, Offer};
-use super::command_windows::{Editor, Window};
+use super::command_windows::{Editor, NEEDS_NOTE, Window};
 use super::edit_palette::{PaletteSnapshot, dot_face, note_face, palette_position};
 use super::icons::{self, Icon};
 use super::tab::TabId;
@@ -139,6 +139,33 @@ pub(super) enum Choice {
     Problem,
 }
 
+impl Choice {
+    /// How the settings keep it, for what is offered again: songs and places are found by
+    /// name. A window is kept by its name and forgotten when that changes.
+    pub(super) fn saved(&self) -> Option<String> {
+        Some(match self {
+            Choice::Action(id) => format!("action {}", id.id()),
+            Choice::Dynamic(value) => format!("dynamic {}", value.id()),
+            Choice::Window(window) => format!("window {}", window.names().0),
+            Choice::Line(line) => format!("line {line}"),
+            _ => return None,
+        })
+    }
+
+    pub(super) fn from_saved(text: &str) -> Option<Self> {
+        let (kind, name) = text.split_once(' ')?;
+        match kind {
+            "action" => ActionId::from_id(name).map(Choice::Action),
+            "dynamic" => Dynamic::from_id(name).map(Choice::Dynamic),
+            "window" => Window::all()
+                .find(|window| window.names().0 == name)
+                .map(Choice::Window),
+            "line" => Some(Choice::Line(name.to_owned())),
+            _ => None,
+        }
+    }
+}
+
 struct Row {
     choice: Choice,
     /// The group before the label, empty for none.
@@ -157,6 +184,8 @@ struct Row {
     score: u32,
     /// The heading above it, where the list has some.
     heading: Option<&'static str>,
+    /// Why it cannot be chosen now: it is greyed and says so.
+    off: Option<&'static str>,
 }
 
 impl Row {
@@ -173,6 +202,7 @@ impl Row {
             tier: 0,
             score: 0,
             heading: None,
+            off: None,
         }
     }
 
@@ -521,26 +551,38 @@ impl GuitarScoreApp {
     /// The empty field's rows: what was used last, then the groups to look through.
     fn start_rows(&self, snapshot: Option<&PaletteSnapshot>) -> Vec<Row> {
         let mut rows = Vec::new();
-        if !self.recent_commands.is_empty() {
+        let recent = self.recent_choices();
+        if !recent.is_empty() {
             let every = self.every_row(snapshot);
-            for choice in &self.recent_commands {
-                let row = match choice {
-                    Choice::Line(line) => self.with_place(snapshot, |place| {
-                        let ready = command_values::ready(line, place)?;
-                        Some(Row {
+            for choice in recent {
+                let row = if let Choice::Line(line) = &choice {
+                    let ready =
+                        self.with_place(snapshot, |place| command_values::ready(line, place));
+                    Some(match ready {
+                        Some(ready) => Row {
                             detail: line.clone(),
                             ..Row::offered(ready)
-                        })
-                    }),
-                    _ => every
+                        },
+                        None => Row {
+                            off: Some(if snapshot.is_none() {
+                                self.no_song()
+                            } else {
+                                "Not possible here"
+                            }),
+                            ..Row::new(choice.clone(), "", line.clone())
+                        },
+                    })
+                } else {
+                    every
                         .iter()
-                        .find(|row| row.choice == *choice)
+                        .find(|row| row.choice == choice)
                         .map(|row| Row {
                             detail: row.detail.clone(),
                             keys: row.keys,
                             sign: row.sign,
+                            off: row.off,
                             ..Row::new(choice.clone(), row.group, row.label.clone())
-                        }),
+                        })
                 };
                 rows.extend(row.map(|row| Row {
                     heading: Some("Recent"),
@@ -558,6 +600,12 @@ impl GuitarScoreApp {
             });
         }
         rows
+    }
+
+    /// What was run last, newest first.
+    fn recent_choices(&self) -> Vec<Choice> {
+        let saved = self.settings.recent_commands.iter();
+        saved.filter_map(|text| Choice::from_saved(text)).collect()
     }
 
     /// Runs `run` with the open song's cursor and selection.
@@ -610,10 +658,10 @@ impl GuitarScoreApp {
         let mut found = if all && wanted.is_empty() {
             // To look through: by kind, each in its own order.
             let mut found: Vec<Row> = found.collect();
-            found.sort_by_key(|row| row.tier);
+            found.sort_by_key(|row| (row.off.is_some(), row.tier));
             found
         } else {
-            sorted(found, &self.recent_commands)
+            sorted(found, &self.recent_choices())
         };
         if all {
             return found;
@@ -627,8 +675,8 @@ impl GuitarScoreApp {
         let mut rows = Vec::new();
         match typed.offer {
             Some(Offer::Problem(problem)) => {
-                if found.is_empty() {
-                    rows.extend(editor_rows(typed.editors));
+                if found.iter().all(|row| row.off.is_some()) {
+                    rows.extend(self.editor_rows(typed.editors, snapshot));
                     rows.push(Row::offered(Offer::Problem(problem)));
                     for line in typed.help {
                         rows.push(Row::offered(Offer::Problem(line)));
@@ -637,7 +685,7 @@ impl GuitarScoreApp {
             }
             Some(offer) => {
                 rows.push(Row::offered(offer));
-                rows.extend(editor_rows(typed.editors));
+                rows.extend(self.editor_rows(typed.editors, snapshot));
             }
             None => {}
         }
@@ -652,42 +700,38 @@ impl GuitarScoreApp {
         rows
     }
 
-    /// Everything the palette offers now but songs and places.
+    /// Why the action `id` cannot run now, if it cannot.
+    fn action_off(&self, id: ActionId, snapshot: Option<&PaletteSnapshot>) -> Option<&'static str> {
+        let Some(tab) = self.tabs.get(self.active) else {
+            let runs = id != ActionId::CloseTab && editing::needs_no_song(Action::Plain(id));
+            return (!runs).then(|| self.no_song());
+        };
+        if tab.is_diff() || tab.is_merge() {
+            let runs = editing::comparison_action(id, tab.is_merge());
+            return (!runs).then(|| self.no_song());
+        }
+        let editor = tab.document.editor();
+        match id {
+            ActionId::PreviousChange | ActionId::NextChange => {
+                return Some("Only in a comparison");
+            }
+            ActionId::Undo if !editor.can_undo() => return Some("Nothing to undo"),
+            ActionId::Redo if !editor.can_redo() => return Some("Nothing to redo"),
+            _ if id.step_entry_only() && !editor.step_entry() => {
+                return Some("Only in step entry");
+            }
+            _ => {}
+        }
+        let (snapshot, item) = (snapshot?, edit_effects::fx_item(id)?);
+        effect_off(item.fx.on_note(), snapshot)
+    }
+
+    /// Everything the palette offers but songs and places; what cannot run now is off.
     fn every_row(&self, snapshot: Option<&PaletteSnapshot>) -> Vec<Row> {
-        let tab = self.tabs.get(self.active);
         let mut rows = Vec::new();
         for info in ACTIONS {
             let id = info.action;
             if id == ActionId::CommandPalette || id.has_fixed_keys() {
-                continue;
-            }
-            let available = match tab {
-                None => id != ActionId::CloseTab && editing::needs_no_song(Action::Plain(id)),
-                Some(tab) if tab.is_diff() || tab.is_merge() => {
-                    editing::comparison_action(id, tab.is_merge())
-                }
-                Some(tab) => {
-                    let editor = tab.document.editor();
-                    match id {
-                        ActionId::PreviousChange | ActionId::NextChange => false,
-                        ActionId::Undo => editor.can_undo(),
-                        ActionId::Redo => editor.can_redo(),
-                        _ if id.step_entry_only() => editor.step_entry(),
-                        _ => true,
-                    }
-                }
-            };
-            if !available {
-                continue;
-            }
-            if let Some(snapshot) = snapshot
-                && let Some(item) = edit_effects::fx_item(id)
-                && if item.fx.on_note() {
-                    snapshot.note_targets.is_empty()
-                } else {
-                    snapshot.beats.is_empty()
-                }
-            {
                 continue;
             }
             let keys = self.keymap.keys_text(id);
@@ -706,25 +750,29 @@ impl GuitarScoreApp {
                 keys: true,
                 sign: sign(id),
                 tier: 3,
+                off: self.action_off(id, snapshot),
                 ..Row::new(Choice::Action(id), group(id), label)
             });
         }
-        if snapshot.is_some_and(|s| s.dynamics.available()) {
-            for value in Dynamic::ALL {
-                rows.push(Row {
-                    words: format!("{}, {}, dynamics", value.id(), value.name()),
-                    detail: value.id().to_owned(),
-                    tier: 3,
-                    ..Row::new(
-                        Choice::Dynamic(value),
-                        "Note",
-                        format!("Dynamic {} ({})", value.id(), value.name()),
-                    )
-                });
-            }
+        let off = match snapshot {
+            None => Some(self.no_song()),
+            Some(snapshot) => (!snapshot.dynamics.available()).then_some(NEEDS_NOTE),
+        };
+        for value in Dynamic::ALL {
+            rows.push(Row {
+                words: format!("{}, {}, dynamics", value.id(), value.name()),
+                detail: value.id().to_owned(),
+                tier: 3,
+                off,
+                ..Row::new(
+                    Choice::Dynamic(value),
+                    "Note",
+                    format!("Dynamic {} ({})", value.id(), value.name()),
+                )
+            });
         }
         for window in Window::all() {
-            if !self.offers_window(window, snapshot) {
+            if !self.has_window(window) {
                 continue;
             }
             let (mut label, words) = window.names();
@@ -735,19 +783,25 @@ impl GuitarScoreApp {
                 words: words.to_owned(),
                 sign: Some(window.sign()),
                 tier: 2,
+                off: self.window_off(window, snapshot),
                 ..Row::new(Choice::Window(window), window.group(), label)
             });
         }
-        if snapshot.is_some() {
-            for entry in command_values::catalogue() {
-                rows.push(Row {
-                    group: entry.group,
-                    words: entry.words,
-                    sign: entry.sign,
-                    tier: if entry.by_id { 6 } else { 0 },
-                    ..Row::offered(entry.offer)
-                });
-            }
+        for entry in command_values::catalogue() {
+            let off = match (snapshot, entry.group) {
+                (None, _) => Some(self.no_song()),
+                (Some(snapshot), "Note effect") => effect_off(true, snapshot),
+                (Some(snapshot), "Beat effect") => effect_off(false, snapshot),
+                _ => None,
+            };
+            rows.push(Row {
+                group: entry.group,
+                words: entry.words,
+                sign: entry.sign,
+                tier: if entry.by_id { 6 } else { 0 },
+                off,
+                ..Row::offered(entry.offer)
+            });
         }
         rows.push(Row {
             words: "song, tab, switch, open recent, go to".to_owned(),
@@ -757,18 +811,31 @@ impl GuitarScoreApp {
         rows
     }
 
-    /// The other open tabs, and the recent songs that are not open.
+    /// The open tabs, and the recent songs that are not open. A tab is found by its title
+    /// and its file's name.
     fn song_rows(&self) -> Vec<Row> {
         let mut rows = Vec::new();
         for (index, tab) in self.tabs.iter().enumerate() {
-            if index == self.active {
-                continue;
-            }
+            let what = if index == self.active {
+                "this tab"
+            } else {
+                "open tab"
+            };
+            let title = tab.display_title();
+            let file = tab
+                .document
+                .path()
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .filter(|name| *name != title);
             rows.push(Row {
-                detail: "open tab".to_owned(),
+                detail: file
+                    .as_ref()
+                    .map_or_else(|| what.to_owned(), |file| format!("{file}, {what}")),
+                words: file.unwrap_or_default(),
                 sign: Some(Sign::Icon(Icon::Notes)),
                 tier: 4,
-                ..Row::new(Choice::Tab(tab.id), "Go", tab.display_title())
+                ..Row::new(Choice::Tab(tab.id), "Go", title)
             });
         }
         for path in &self.settings.recent_files {
@@ -849,6 +916,34 @@ impl GuitarScoreApp {
         }
     }
 
+    /// The rows of the windows beside a command.
+    fn editor_rows(
+        &self,
+        editors: &'static [(&'static str, Editor)],
+        snapshot: Option<&PaletteSnapshot>,
+    ) -> Vec<Row> {
+        let row = |(label, editor): &(&'static str, Editor)| {
+            let (choice, sign, off) = match editor {
+                Editor::Action(id) => (
+                    Choice::Action(*id),
+                    sign(*id),
+                    self.action_off(*id, snapshot),
+                ),
+                Editor::Window(window) => (
+                    Choice::Window(*window),
+                    Some(window.sign()),
+                    self.window_off(*window, snapshot),
+                ),
+            };
+            Row {
+                sign,
+                off,
+                ..Row::new(choice, "", *label)
+            }
+        };
+        editors.iter().map(row).collect()
+    }
+
     /// What the chosen command `line` asks for, with the rows for what is `typed`.
     fn ask_for_value(
         &self,
@@ -864,7 +959,7 @@ impl GuitarScoreApp {
             .into_iter()
             .partition(|offer| matches!(offer, Offer::Problem(_)));
         let mut rows: Vec<Row> = offers.into_iter().map(Row::offered).collect();
-        rows.extend(editor_rows(step.editors));
+        rows.extend(self.editor_rows(step.editors, snapshot));
         rows.extend(problems.into_iter().map(Row::offered));
         Some(Listing {
             title: step.title,
@@ -1029,7 +1124,9 @@ impl GuitarScoreApp {
                         if let Choice::Goal(place) = row.choice {
                             goal = Some(place);
                         }
-                        if enter && row.choice != Choice::Problem {
+                        if row.off.is_some() {
+                            // It says why it does nothing.
+                        } else if enter && row.choice != Choice::Problem {
                             chosen = Some(row.choice.clone());
                         } else if complete {
                             match &row.choice {
@@ -1096,7 +1193,7 @@ impl GuitarScoreApp {
                                 if selected && moved {
                                     response.scroll_to_me(None);
                                 }
-                                if response.clicked() {
+                                if response.clicked() && row.off.is_none() {
                                     chosen = Some(row.choice.clone());
                                 }
                             }
@@ -1148,14 +1245,9 @@ impl GuitarScoreApp {
         snapshot: Option<&PaletteSnapshot>,
         ctx: &egui::Context,
     ) {
-        // Songs and places are found by name; what was done is worth offering again.
-        if matches!(
-            chosen,
-            Choice::Action(_) | Choice::Dynamic(_) | Choice::Window(_) | Choice::Line(_)
-        ) {
-            self.recent_commands.retain(|entry| *entry != chosen);
-            self.recent_commands.insert(0, chosen.clone());
-            self.recent_commands.truncate(6);
+        if let Some(saved) = chosen.saved() {
+            self.settings.add_recent_command(saved);
+            self.save_settings();
         }
         match chosen {
             Choice::Action(id) => self.perform_action(Action::Plain(id), ctx),
@@ -1209,21 +1301,16 @@ fn goal_cursor(goal: Goal, from: Cursor) -> Cursor {
     }
 }
 
-/// The rows of the windows beside a command.
-fn editor_rows(editors: &'static [(&'static str, Editor)]) -> impl Iterator<Item = Row> {
-    editors.iter().map(|(label, editor)| {
-        let (choice, sign) = match editor {
-            Editor::Action(id) => (Choice::Action(*id), sign(*id)),
-            Editor::Window(window) => (Choice::Window(*window), Some(window.sign())),
-        };
-        Row {
-            sign,
-            ..Row::new(choice, "", *label)
-        }
-    })
+/// Why an effect on notes, or on beats, cannot be set.
+fn effect_off(on_note: bool, snapshot: &PaletteSnapshot) -> Option<&'static str> {
+    if on_note {
+        snapshot.note_targets.is_empty().then_some(NEEDS_NOTE)
+    } else {
+        snapshot.beats.is_empty().then_some("Needs a beat")
+    }
 }
 
-/// The best matches first; among equals what was used lately, then the shorter name.
+/// What can run first, the best matches before others; among equals what was used lately, then the shorter name.
 fn sorted(rows: impl Iterator<Item = Row>, recent: &[Choice]) -> Vec<Row> {
     let mut rows: Vec<Row> = rows.collect();
     rows.sort_by_cached_key(|row| {
@@ -1234,6 +1321,7 @@ fn sorted(rows: impl Iterator<Item = Row>, recent: &[Choice]) -> Vec<Row> {
             .position(|choice| *choice == row.choice)
             .unwrap_or(usize::MAX);
         (
+            row.off.is_some(),
             row.score.saturating_add(back),
             used,
             row.label.chars().count(),
@@ -1255,11 +1343,21 @@ fn show_row(ui: &mut egui::Ui, row: &Row, selected: bool) -> egui::Response {
     } else {
         format!("{}: {}", row.group, row.label)
     };
-    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, &name));
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::Button, row.off.is_none(), selected, &name)
+    });
     if !ui.is_rect_visible(rect) {
         return response;
     }
-    let (fill, ink, weak, mark) = if selected {
+    let (fill, ink, weak, mark) = if row.off.is_some() {
+        let grey = tokens.text_weak.gamma_multiply(0.6);
+        let fill = if selected {
+            tokens.control
+        } else {
+            Color32::TRANSPARENT
+        };
+        (fill, grey, grey, tokens.text_weak)
+    } else if selected {
         let soft = tokens.on_accent.gamma_multiply(0.8);
         (tokens.accent, tokens.on_accent, soft, tokens.on_accent)
     } else if response.hovered() {
@@ -1293,7 +1391,8 @@ fn show_row(ui: &mut egui::Ui, row: &Row, selected: bool) -> egui::Response {
     let left = picture.right() + 9.0;
     let mut right = rect.right() - 10.0;
     let small = FontId::proportional(12.0);
-    if row.keys {
+    let detail = row.off.unwrap_or(&row.detail);
+    if row.keys && row.off.is_none() {
         // The first two shortcuts, each a key cap.
         let mut caps: Vec<&str> = row.detail.split(", ").filter(|k| !k.is_empty()).collect();
         caps.truncate(2);
@@ -1313,8 +1412,8 @@ fn show_row(ui: &mut egui::Ui, row: &Row, selected: bool) -> egui::Response {
             painter.galley(cap.min + vec2(6.0, 2.5), text, weak);
             right = cap.left() - 5.0;
         }
-    } else if !row.detail.is_empty() {
-        let mut job = LayoutJob::simple_singleline(row.detail.clone(), small, weak);
+    } else if !detail.is_empty() {
+        let mut job = LayoutJob::simple_singleline(detail.to_owned(), small, weak);
         job.wrap = egui::text::TextWrapping::truncate_at_width((right - left) * 0.55);
         let text = painter.layout_job(job);
         let at = egui::pos2(right - text.size().x, rect.center().y - text.size().y / 2.0);

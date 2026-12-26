@@ -12724,3 +12724,6 @@ batch so one undo restores the selection's marks.
 - `app/command_windows.rs`: what the menus and tiles open, and which window goes with which
   command. A value step ends with a row for that window.
 - Open tabs and recent songs are found by name. The palette stands at the top of the window.
+- What cannot run now is greyed at the end of the list, with the reason. The last six commands
+  are kept in the settings (`recent_commands`). The tab in front is listed too, and tabs are
+  found by title and file name.

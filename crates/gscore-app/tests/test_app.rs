@@ -209,10 +209,11 @@ fn command_palette_filters_and_runs_a_window_action_without_a_song() {
     harness.run();
     harness.event(egui::Event::Text("palm-mute".into()));
     harness.run();
-    harness.get_by_label("No matching commands here");
+    // It needs a song: greyed, and Enter does nothing.
+    harness.get_by_label("Note effect: Palm mute");
     harness.key_press(egui::Key::Enter);
     harness.run();
-    harness.get_by_label("No matching commands here");
+    harness.get_by_label("Note effect: Palm mute");
     harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
     harness.run();
     harness.event(egui::Event::Text("open_settings".into()));
@@ -874,6 +875,8 @@ fn the_page_matches_its_snapshot_in_both_themes() {
         ("go:", false, "command_palette_go"),
         ("note effect:", false, "command_palette_note_effect"),
         ("plm mt", false, "command_palette_forgiving"),
+        // What cannot run now is greyed and says why.
+        ("undo", false, "command_palette_greyed"),
     ] {
         harness.key_press(egui::Key::Escape);
         harness.run();

@@ -166,7 +166,8 @@ work (`pm`), and so do other names (`hairpin` finds the crescendo). Use the up a
 arrows to choose a row, Tab to complete its name, Enter or a click to run it, and
 Escape to cancel.
 
-The empty field shows what you used last, then the groups. Type a group and a colon
+The empty field shows the six commands you used last, also after a restart, then the
+groups. Type a group and a colon
 to see only its rows, and go on typing to search in it:
 
 | Type | What it lists |
@@ -187,13 +188,15 @@ These signs start a search of their own:
 | `:45`, `:+8`, `:-4` | Go to a bar, or that many bars on or back |
 | `?` | List everything |
 
-Type part of a song's name to switch to its tab, or to open it if it is a recent song.
+Type part of a song's title or file name to switch to its tab, or to open it if it is a
+recent song.
 
 The palette also opens the windows of the menus and tiles: tuner, transpose, updates,
 exports, mixer buses, settings. A command that has a window of its own offers it under
 its values, so `bend` lists full, 1/2 and 1/4 and then the editor to draw the bend in.
 
-An effect marked **(on)** is already active. Undo works as usual.
+A grey row cannot run now and says why, such as "Needs a note". An effect marked
+**(on)** is already active. Undo works as usual.
 
 Commands take a value right after their name and act on the cursor or the
 selection. The row says what will happen before you press Enter.

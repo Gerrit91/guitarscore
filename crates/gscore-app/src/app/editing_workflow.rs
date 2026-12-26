@@ -220,6 +220,30 @@ fn command_palette_goes_to_places_songs_and_windows() {
     assert!(harness.state().transpose.is_some());
     harness.state_mut().transpose = None;
     harness.run();
+    // This tab is found too, by its file's name; choosing it changes nothing.
+    let tabs = |harness: &App| {
+        use egui_kittest::kittest::Queryable as _;
+        let rows = harness.query_all_by_label_contains("Go: ");
+        rows.count()
+    };
+    search(&mut harness, "edit.gp");
+    assert_eq!(tabs(&harness), 1, "the tab in front is found");
+    press(&mut harness, Key::Enter);
+    assert_eq!(harness.state().active, 1);
+    // What ran is kept with the settings; places and songs are not.
+    let recent = &harness.state().settings().recent_commands;
+    assert_eq!(
+        recent.first().map(String::as_str),
+        Some("window Transpose…")
+    );
+    assert!(
+        recent.iter().any(|saved| saved == "action toggle_bend"),
+        "{recent:?}"
+    );
+    for saved in recent {
+        let choice = super::command_palette::Choice::from_saved(saved).unwrap();
+        assert_eq!(choice.saved().as_ref(), Some(saved));
+    }
     // The other tab, by its name.
     assert_eq!(harness.state().active, 1);
     search(&mut harness, "other.gp");

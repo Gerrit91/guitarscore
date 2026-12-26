@@ -287,8 +287,6 @@ pub struct GuitarScoreApp {
     /// The shortcut editor, while it is open.
     shortcuts: Option<shortcuts::ShortcutPanel>,
     command_palette: Option<command_palette::Palette>,
-    /// Most recent palette choices in this session, newest first.
-    recent_commands: Vec<command_palette::Choice>,
     /// The edit history, while it is open.
     history: Option<history::HistoryPanel>,
     /// The score views dialog, when it is open.
@@ -646,7 +644,6 @@ impl GuitarScoreApp {
             recoverable: Vec::new(),
             shortcuts: None,
             command_palette: None,
-            recent_commands: Vec::new(),
             history: None,
             score_views: None,
             new_song_dialog: None,

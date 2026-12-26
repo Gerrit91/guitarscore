@@ -18,6 +18,8 @@ pub(crate) use gscore_sound_state::settings::{engine_from_id, engine_id, kind_fr
 
 /// How many recent files the app remembers (File › Open Recent and the empty workspace).
 pub const MAX_RECENT_FILES: usize = 20;
+/// How many commands the command palette offers again.
+pub(crate) const MAX_RECENT_COMMANDS: usize = 6;
 /// Most tabs remembered to reopen at the next start.
 pub const MAX_OPEN_FILES: usize = 64;
 /// How many files' cursor and selection positions are remembered.
@@ -384,6 +386,8 @@ pub struct Settings {
     pub window: Option<WindowState>,
     /// Recently opened files, newest first.
     pub recent_files: Vec<PathBuf>,
+    /// What was last run from the command palette, newest first: "line bend 1/4".
+    pub recent_commands: Vec<String>,
     /// Reopen the tabs that were open last time at startup (on by default).
     pub reopen_last_file: bool,
     /// Save each song that has a `.gp` file to it once it has had unsaved changes for
@@ -581,6 +585,7 @@ impl Default for Settings {
             edit_panel_width: None,
             window: None,
             recent_files: Vec::new(),
+            recent_commands: Vec::new(),
             reopen_last_file: true,
             save_automatically: false,
             save_automatically_minutes: 10,
@@ -733,6 +738,13 @@ impl Settings {
         self.file_positions.truncate(MAX_FILE_POSITIONS);
     }
 
+    /// Puts `command` first in the command palette's recent ones, without duplicates.
+    pub fn add_recent_command(&mut self, command: String) {
+        self.recent_commands.retain(|recent| *recent != command);
+        self.recent_commands.insert(0, command);
+        self.recent_commands.truncate(MAX_RECENT_COMMANDS);
+    }
+
     /// Puts `path` first in the recent files, without duplicates.
     pub fn add_recent(&mut self, path: PathBuf) {
         self.recent_files.retain(|recent| recent != &path);
@@ -883,6 +895,7 @@ impl Settings {
         self.speed_trainer_step = trainer.step;
         self.speed_trainer_target = trainer.target;
         self.recent_files.truncate(MAX_RECENT_FILES);
+        self.recent_commands.truncate(MAX_RECENT_COMMANDS);
         self.open_files.truncate(MAX_OPEN_FILES);
         // A broken path cannot be reopened anyway; a huge list would slow every start.
         self.midi_imports.truncate(MAX_FILE_POSITIONS);

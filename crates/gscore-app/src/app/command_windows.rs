@@ -256,16 +256,36 @@ impl Window {
     }
 }
 
+/// Why a note effect cannot be set.
+pub(super) const NEEDS_NOTE: &str = "Needs a note";
+
 impl GuitarScoreApp {
-    /// Whether `window` can be opened now; `snapshot` is `None` without a song to edit.
-    pub(super) fn offers_window(&self, window: Window, snapshot: Option<&PaletteSnapshot>) -> bool {
+    /// Whether this version of the app has `window` at all.
+    pub(super) fn has_window(&self, window: Window) -> bool {
         let desktop = cfg!(not(target_arch = "wasm32"));
         match window {
-            Window::Updates => !self.checking_for_updates(),
+            Window::Plugins | Window::Compare => desktop,
+            Window::Export(format) => format.available(),
+            Window::Stems => ExportFormat::Audio(gscore_audio::AudioFileFormat::Wav).available(),
+            Window::LinkVideo => self.video.available(),
+            _ => true,
+        }
+    }
+
+    /// Why `window` cannot be opened now, if it cannot; `snapshot` is `None` without a song
+    /// to edit.
+    pub(super) fn window_off(
+        &self,
+        window: Window,
+        snapshot: Option<&PaletteSnapshot>,
+    ) -> Option<&'static str> {
+        match window {
+            Window::Updates => self.checking_for_updates().then_some("Checking already"),
             Window::Tuner
             | Window::Logs
             | Window::About
             | Window::Shortcuts
+            | Window::Plugins
             | Window::EditorSettings
             | Window::MetronomeSettings
             | Window::AudioSettings
@@ -277,21 +297,28 @@ impl GuitarScoreApp {
             | Window::TrackGrid
             | Window::TrackPanel
             | Window::EditPanel
-            | Window::PanelSizes => true,
-            Window::Plugins => desktop,
-            Window::Export(format) => snapshot.is_some() && format.available(),
-            Window::Stems => {
-                snapshot.is_some()
-                    && ExportFormat::Audio(gscore_audio::AudioFileFormat::Wav).available()
+            | Window::PanelSizes => None,
+            _ => {
+                let Some(snapshot) = snapshot else {
+                    return Some(self.no_song());
+                };
+                match window {
+                    Window::Harmonic if snapshot.note_targets.is_empty() => Some(NEEDS_NOTE),
+                    Window::Tuning if self.on_drums() => Some("Not for drums"),
+                    Window::KitRoom if !self.on_drums() => Some("Only for drums"),
+                    Window::LinkVideo if !self.links_recording() => Some("Not for this song"),
+                    _ => None,
+                }
             }
-            Window::Compare => desktop && snapshot.is_some(),
-            Window::LinkVideo => {
-                snapshot.is_some() && self.links_recording() && self.video.available()
-            }
-            Window::Harmonic => snapshot.is_some_and(|s| !s.note_targets.is_empty()),
-            Window::Tuning => snapshot.is_some() && !self.on_drums(),
-            Window::KitRoom => snapshot.is_some() && self.on_drums(),
-            _ => snapshot.is_some(),
+        }
+    }
+
+    /// Why nothing can be edited: there is no song, or two are compared.
+    pub(super) fn no_song(&self) -> &'static str {
+        if self.tabs.get(self.active).is_some() {
+            "Not in a comparison"
+        } else {
+            "Open a song first"
         }
     }
 
