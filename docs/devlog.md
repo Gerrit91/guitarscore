@@ -12746,3 +12746,11 @@ batch so one undo restores the selection's marks.
 - Ctrl+Space opens the palette too (Control+Space on macOS). It no longer dims the app behind it.
 - The shortcut editor adds further keys to a command (Add key), besides replacing them (Change),
   and shows each key in a box, as the palette does.
+
+## 2026-12-26 — Wah signs
+
+- A beat's `<Wah>` (Open, Closed) is drawn (`o`, `+`), edited and compared; before it was only
+  kept. It is a sign only: Guitar Pro does not play it either.
+- Where a bar has other beat signs (pick strokes, `T`/`S`/`P`, fades), the wah signs get a row
+  over them: side by side they would meet the next beat's in fast playing.
+- Leland has no wah glyphs and takes Bravura's. GP3-GP5 files cannot hold the signs.

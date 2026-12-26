@@ -249,6 +249,7 @@ over the cursor's bar when nothing is selected, and starts again when it runs ou
 | `brush d-du -udu` | Strum: `d` down, `u` up, `-` no stroke on that beat |
 | `pick du`, `arpeggio ddu` | The same for pick strokes and arpeggios |
 | `slap ssp-` | `s` slap, `p` pop, `t` tap |
+| `wah oc-c` | `o` open, `c` closed (signs only, not heard) |
 | `fingers pima`, `fingers 1234` | A finger for each note, chords from the lowest string up: `p i m a c` for the right hand, `0`–`4` and `T` for the left; `-` leaves a note as it is |
 
 Spaces only make a pattern easier to read. A rest takes a letter too but gets no stroke,

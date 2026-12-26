@@ -12,7 +12,7 @@ use gscore_model::{
     AccentKind, BeatEffect, BeatPosition, BeatView, BendKind, BendPoint, BendShape, Fade, Finger,
     Grace, Hairpin, Hand, Harmonic, HarmonicKind, Legato, NoteEffect, NoteView, OctaveSign,
     SlapKind, SlideKind, StringNumber, Stroke, StrokeDirection, StrokeKind, TremoloSpeed, Trill,
-    TrillSpeed, Vibrato, WhammyShape,
+    TrillSpeed, Vibrato, Wah, WhammyShape,
 };
 
 use super::beat_text_editor::BeatTextEditor;
@@ -88,6 +88,7 @@ pub(super) struct BeatState {
     hairpin: Option<Hairpin>,
     dead_slapped: bool,
     rasgueado: bool,
+    wah: Option<Wah>,
     whammy: Option<WhammyShape>,
     legato: Option<Legato>,
     vibrato: Option<Vibrato>,
@@ -105,6 +106,7 @@ impl BeatState {
             hairpin: beat.hairpin(),
             dead_slapped: beat.is_dead_slapped(),
             rasgueado: beat.has_rasgueado(),
+            wah: beat.wah(),
             whammy: beat.whammy_shape(),
             legato: beat.legato(),
             vibrato: beat.vibrato(),
@@ -179,6 +181,8 @@ pub(super) enum Fx {
     Octave(OctaveSign),
     DeadSlapped,
     Rasgueado,
+    /// The wah pedal's position, a sign only.
+    Wah(Wah),
     LeftHandTap,
     StringNumber,
     FingerLeft,
@@ -512,6 +516,16 @@ const BEAT_ITEMS: &[FxItem] = &[
         glyph("\u{EAB2}\u{EAB2}\u{EAB2}", 30.0, 3.0),
         Fx::BeatVibrato(Vibrato::Slight),
     ),
+    item(
+        ActionId::ToggleWahOpen,
+        glyph("\u{E83D}", 52.0, 7.0),
+        Fx::Wah(Wah::Open),
+    ),
+    item(
+        ActionId::ToggleWahClosed,
+        glyph("\u{E83F}", 52.0, 7.0),
+        Fx::Wah(Wah::Closed),
+    ),
 ];
 
 /// The octave signs: they change where notes are written, so they sit in Note input.
@@ -676,6 +690,7 @@ fn no_beat() -> BeatState {
         hairpin: None,
         dead_slapped: false,
         rasgueado: false,
+        wah: None,
         whammy: None,
         legato: None,
         vibrato: None,
@@ -721,6 +736,7 @@ fn is_on(fx: Fx, note: Option<&NoteState>, beat: &BeatState) -> bool {
         Fx::Octave(sign) => beat.octave == Some(sign),
         Fx::DeadSlapped => beat.dead_slapped,
         Fx::Rasgueado => beat.rasgueado,
+        Fx::Wah(wah) => beat.wah == Some(wah),
         Fx::Whammy => beat.whammy.is_some(),
         Fx::Legato => beat.legato.is_some(),
         Fx::BeatVibrato(kind) => beat.vibrato == Some(kind),
@@ -908,6 +924,7 @@ pub(super) fn fx_commands(fx: Fx, snapshot: &PaletteSnapshot) -> Vec<Command> {
         ),
         Fx::DeadSlapped => apply_beat(&mut commands, beats, BeatEffect::DeadSlapped(!on)),
         Fx::Rasgueado => apply_beat(&mut commands, beats, BeatEffect::Rasgueado(!on)),
+        Fx::Wah(wah) => apply_beat(&mut commands, beats, BeatEffect::Wah((!on).then_some(wah))),
         Fx::Whammy => {
             let shape = if on {
                 None
