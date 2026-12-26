@@ -8,7 +8,7 @@ the source of the keys; `docs/usage.md` lists them for users.
 
 | Command id | What it does | Default key | Notes |
 |---|---|---|---|
-| `command_palette` | find and run actions | Ctrl+Shift+P | Tools menu, [GP8 reference](https://www.guitar-pro.com/docs/gp8/tools/command-palette) |
+| `command_palette` | find and run actions | Ctrl+Shift+P, Ctrl+Space | Tools menu, [GP8 reference](https://www.guitar-pro.com/docs/gp8/tools/command-palette) |
 | `cursor_left` / `cursor_right` | move cursor to previous/next beat | Arrow Left / Arrow Right | |
 | `cursor_measure_start` / `cursor_measure_end` | first/last beat of the bar (its start when empty) | Home / End | |
 | `cursor_home` / `cursor_end` | start/end of the tab (track) | Ctrl+Home / Ctrl+End | |

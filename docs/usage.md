@@ -28,7 +28,7 @@ has the overview.
 | Ctrl+Tab / Ctrl+Shift+Tab | Next / previous tab |
 | Ctrl+W / Ctrl+Shift+W | Close the tab / close every tab (asking about unsaved changes) |
 | Ctrl+, | Settings |
-| Ctrl+Shift+P | Command palette |
+| Ctrl+Shift+P, Ctrl+Space | Command palette |
 | Ctrl+Q | Quit (asks about unsaved changes) |
 | Shift+H | History |
 | Shift+L | Lyrics |
@@ -160,7 +160,7 @@ imported once.
 
 ### Command palette
 
-Open **Tools → Command palette** (Ctrl+Shift+P, ⇧⌘P on macOS). Type part of a name,
+Open **Tools → Command palette** (Ctrl+Shift+P or Ctrl+Space; on macOS ⇧⌘P or ⌃Space). Type part of a name,
 an id or a shortcut. Letters may be missing (`plm mt` finds palm mute), first letters
 work (`pm`), and so do other names (`hairpin` finds the crescendo). Use the up and down
 arrows to choose a row, Tab to complete its name, Enter or a click to run it, and

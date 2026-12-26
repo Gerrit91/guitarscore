@@ -344,8 +344,15 @@ fn command_values_show_in_the_score_before_they_are_chosen() {
         (document.shown_song().tempo(), document.song().tempo())
     };
     let before = song.tempo();
-    // Opening the palette and commands without a value change nothing.
-    search(&mut harness, "");
+    // Opening the palette and commands without a value change nothing. Ctrl+Space opens it
+    // too, without playing or typing a space.
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::Space);
+    harness.run();
+    assert!(harness.state().command_palette.is_some());
+    assert_ne!(
+        harness.state().playback.state(),
+        gscore_play::PlayState::Playing
+    );
     assert!(!harness.state().document().unwrap().is_previewing());
     harness.event(Event::Text("volume 40".into()));
     harness.run();

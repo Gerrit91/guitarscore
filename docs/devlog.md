@@ -12743,3 +12743,4 @@ batch so one undo restores the selection's marks.
   song, its history and its recovery journal are untouched until Enter. Not while playing. The
   palette's list gets shorter, or the palette moves down, where it would cover the bar.
 - The same for effects that are only on or off, note lengths, rests and ties.
+- Ctrl+Space opens the palette too (Control+Space on macOS). It no longer dims the app behind it.

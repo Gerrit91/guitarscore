@@ -127,6 +127,8 @@ Cmd+N = new_song
 Cmd+O = open_file
 Cmd+, = open_settings
 Cmd+Shift+P = command_palette
+# On macOS Ctrl+Space: Spotlight has the other one.
+Cmd+Space = command_palette
 Cmd+W = close_tab
 Cmd+Shift+W = close_all
 Cmd+Q = quit
@@ -513,7 +515,15 @@ impl Keymap {
     /// The built-in keymap on `platform` (labels, the system's reserved chords).
     pub fn new(platform: Platform) -> Keymap {
         // The built-in text is tested to read without problems.
-        let (defaults, _) = parse_text(DEFAULT_KEYMAP);
+        let (mut defaults, _) = parse_text(DEFAULT_KEYMAP);
+        if platform == Platform::Mac {
+            // ⌘Space opens Spotlight there.
+            for (_, chord) in &mut defaults {
+                if *chord == Chord::new(Mods::CMD, ChordKey::Space) {
+                    *chord = Chord::new(Mods::CTRL, ChordKey::Space);
+                }
+            }
+        }
         let scopes = Scopes::new().with_context(STEP_ENTRY);
         let inner = craft_keymap::Keymap::new(catalog(&defaults), scopes, platform)
             .with_reserved(craft_keymap::reserved::system(platform));
@@ -972,6 +982,26 @@ just text
             Keymap::new(Platform::Windows).keys_text(ActionId::Redo),
             "Ctrl+Y"
         );
+    }
+
+    #[test]
+    fn the_command_palette_has_a_second_key_that_spotlight_does_not_take() {
+        let palette = ActionId::CommandPalette;
+        for platform in [Platform::Linux, Platform::Windows] {
+            let keymap = Keymap::new(platform);
+            assert_eq!(keymap.keys_text(palette), "Ctrl+Shift+P, Ctrl+Space");
+        }
+        let mac = Keymap::new(Platform::Mac);
+        assert_eq!(
+            mac.keys_for(palette),
+            [chord("Cmd+Shift+P"), chord("Ctrl+Space")]
+        );
+        assert!(mac.problems().is_empty());
+        assert_eq!(
+            mac.action(&chord("Ctrl+Space")),
+            Some(Action::Plain(palette))
+        );
+        assert_eq!(mac.action(&chord("Cmd+Space")), None);
     }
 
     #[test]
