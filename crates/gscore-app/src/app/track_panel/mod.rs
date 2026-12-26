@@ -7,6 +7,7 @@ pub(super) mod look;
 mod song;
 mod sound_cards;
 mod tuning;
+pub(super) use tuning::note_name as tuning_note_name;
 
 use egui::RichText;
 use gscore_edit::Command;

@@ -30,6 +30,7 @@ impl GuitarScoreApp {
                         self.notice = Some(problem);
                     }
                 }
+                Event::MidiRead { path, read } => self.ask_midi_import(path, read),
                 Event::Opened { path, result } => match result {
                     Ok(opened) => {
                         let recent = path.clone();

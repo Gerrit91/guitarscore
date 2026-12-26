@@ -29,5 +29,9 @@ pub use io::gpif::fingerprint::{gpif_fingerprint, xml_fingerprint};
 pub use io::gpif_check::guitar_pro_problems;
 pub use io::gpif_share::{Sharing, share_identical};
 pub use io::gpx::writer_mark::written_by_guitarscore;
+pub use io::{
+    MAX_MIDI_STRINGS, MidiChoices, MidiFile, MidiFit, MidiGrid, MidiInstrument, MidiTrack,
+    MidiTrackChoice,
+};
 pub use io::{MovedTempos, TempoEdit, TempoPlace, TempoPoint, track_name_as_stored};
 pub use model::*;

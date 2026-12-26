@@ -155,6 +155,13 @@ pub(crate) enum Event {
         /// Box the song and journal together so neither inflates every queued event.
         result: Result<Box<Opened>, String>,
     },
+    /// A MIDI file was read: the import window asks how to make a song of it.
+    MidiRead {
+        /// The file.
+        path: PathBuf,
+        /// What was found in it.
+        read: Box<MidiRead>,
+    },
     /// Two songs were read and compared, or why they could not be.
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))] // desktop only (file paths)
     Diffed {
@@ -222,6 +229,7 @@ impl Event {
         matches!(
             self,
             Event::Opened { .. }
+                | Event::MidiRead { .. }
                 | Event::Diffed { .. }
                 | Event::Merged { .. }
                 | Event::Recovered { .. }
@@ -259,6 +267,132 @@ pub(crate) struct Opened {
     pub(crate) journal: Result<Option<Journal>, String>,
     /// The file as it was before it was read (`None` in a browser).
     pub(crate) disk: Option<DiskStamp>,
+}
+
+/// What happens with a MIDI file that is opened.
+#[derive(Debug, Clone)]
+pub(crate) enum MidiOpen {
+    /// The user is asked how to import it ([`Event::MidiRead`]).
+    Ask,
+    /// It is imported as chosen when it was last open, else as proposed: a tab from last
+    /// time comes back without a question.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    Quiet(Option<gscore_io::MidiChoices>),
+}
+
+/// A MIDI file that was read, for the import window.
+#[derive(Debug)]
+pub(crate) struct MidiRead {
+    pub(crate) import: gscore_io::MidiImport,
+    /// The file, for its recovery journal.
+    bytes: Vec<u8>,
+    disk: Option<DiskStamp>,
+}
+
+/// Where a journal goes, and how it is kept.
+type Recovery = (PathBuf, RecoveryOptions);
+
+impl MidiRead {
+    /// Reads `bytes`, the MIDI file at `path`.
+    pub(crate) fn new(
+        path: &std::path::Path,
+        bytes: Vec<u8>,
+        disk: Option<DiskStamp>,
+    ) -> Result<Self, String> {
+        let import = gscore_io::MidiImport::read(&bytes).map_err(|e| import_error(path, e))?;
+        Ok(MidiRead {
+            import,
+            bytes,
+            disk,
+        })
+    }
+
+    /// The song made as `choices` say.
+    fn opened(
+        self,
+        path: &std::path::Path,
+        choices: &gscore_io::MidiChoices,
+        recovery: Option<Recovery>,
+    ) -> Result<Opened, String> {
+        let imported = self.import.song(choices);
+        let imported = imported.map_err(|e| import_error(path, e))?;
+        let song = imported.song;
+        let journal = recovery
+            .map(|(root, options)| Journal::start_chosen(&root, path, &self.bytes, &song, options));
+        Ok(Opened {
+            journal: journal.transpose(),
+            song,
+            format: imported.format,
+            disk: self.disk,
+        })
+    }
+}
+
+/// What reading a file gives.
+enum Read {
+    Song(Box<Opened>),
+    /// A MIDI file the user is asked about.
+    Midi(Box<MidiRead>),
+}
+
+/// The message for a file that cannot be imported.
+fn import_error(path: &std::path::Path, error: gscore_io::IoError) -> String {
+    let path = path.to_path_buf();
+    gscore_session::OpenError::Import { path, error }.to_string()
+}
+
+/// The song in `bytes`, the file at `path`, or the MIDI file to ask about.
+fn import(
+    path: &std::path::Path,
+    bytes: Vec<u8>,
+    disk: Option<DiskStamp>,
+    midi: &MidiOpen,
+    recovery: Option<Recovery>,
+) -> Result<Read, String> {
+    if gscore_io::detect_format(&bytes).is_ok_and(|format| format == FileFormat::Midi) {
+        let read = MidiRead::new(path, bytes, disk)?;
+        let choices = match midi {
+            // A file without notes has nothing to ask about: its import says so.
+            MidiOpen::Ask if !read.import.tracks().is_empty() => {
+                return Ok(Read::Midi(Box::new(read)));
+            }
+            MidiOpen::Quiet(Some(choices)) if read.import.takes(choices) => choices.clone(),
+            _ => read.import.proposed().clone(),
+        };
+        let opened = read.opened(path, &choices, recovery)?;
+        return Ok(Read::Song(Box::new(opened)));
+    }
+    let opened = gscore_session::open_bytes(path, bytes);
+    let (imported, bytes) = opened.map_err(|e| e.to_string())?;
+    let journal = recovery
+        .map(|(root, options)| Journal::start_with_options(&root, Some(path), &bytes, options));
+    Ok(Read::Song(Box::new(Opened {
+        song: imported.song,
+        format: imported.format,
+        journal: journal.transpose(),
+        disk,
+    })))
+}
+
+/// The event of opening `path` with `open`; a panic in it is a failed open.
+fn contained_open(
+    path: PathBuf,
+    open: impl FnOnce(&std::path::Path) -> Result<Read, String>,
+) -> Event {
+    let result = catch_unwind(AssertUnwindSafe(|| open(&path))).unwrap_or_else(|_| {
+        Err("the open failed unexpectedly; a crash report was written".to_owned())
+    });
+    match result {
+        Ok(Read::Midi(read)) => Event::MidiRead { path, read },
+        Ok(Read::Song(opened)) => Event::Opened {
+            path,
+            result: Ok(opened),
+        },
+        Err(error) => Event::Opened {
+            path,
+            result: Err(error),
+        },
+    }
 }
 
 /// Two songs compared in a diff tab.
@@ -783,13 +917,15 @@ impl Tasks {
     }
 
     /// Reads and imports `path` in the background.
-    /// With `recovery`, the document's edits are journaled in that directory.
+    /// With `recovery`, the document's edits are journaled in that directory. `midi` says
+    /// what happens with a MIDI file.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn open(
         &mut self,
         path: PathBuf,
         recovery: Option<PathBuf>,
         options: RecoveryOptions,
+        midi: MidiOpen,
         ctx: &egui::Context,
     ) -> Result<(), String> {
         let progress = OpenProgress::default();
@@ -802,30 +938,16 @@ impl Tasks {
             // (and the next waiting one can start).
             // Before the read: a change while reading counts as a change too.
             let disk = DiskStamp::at(&path);
-            let result = catch_unwind(AssertUnwindSafe(|| {
-                gscore_session::open_with_progress(
-                    &path,
+            let recovery = recovery.map(|root| (root, options));
+            contained_open(path, |path| {
+                let bytes = gscore_session::read_with_progress(
+                    path,
                     |done, total| shared.set(done, total),
                     || shared.cancelled(),
                 )
-                .map(|(imported, bytes)| {
-                    Box::new(Opened {
-                        song: imported.song,
-                        format: imported.format,
-                        journal: recovery
-                            .map(|root| {
-                                Journal::start_with_options(&root, Some(&path), &bytes, options)
-                            })
-                            .transpose(),
-                        disk,
-                    })
-                })
-                .map_err(|e| e.to_string())
-            }))
-            .unwrap_or_else(|_| {
-                Err("the open failed unexpectedly; a crash report was written".to_owned())
-            });
-            Event::Opened { path, result }
+                .map_err(|e| e.to_string())?;
+                import(path, bytes, disk, &midi, recovery)
+            })
         });
         if spawned.is_err() {
             self.open = None;
@@ -951,6 +1073,34 @@ impl Tasks {
         })
     }
 
+    /// Makes the song of a MIDI file as the user chose in the import window.
+    pub(crate) fn open_midi(
+        &mut self,
+        path: PathBuf,
+        read: MidiRead,
+        choices: gscore_io::MidiChoices,
+        recovery: Option<PathBuf>,
+        options: RecoveryOptions,
+        ctx: &egui::Context,
+    ) -> Result<(), String> {
+        let make = move || {
+            let recovery = recovery.map(|root| (root, options));
+            contained_open(path, |path| {
+                read.opened(path, &choices, recovery)
+                    .map(|opened| Read::Song(Box::new(opened)))
+            })
+        };
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.spawn("open", ctx, make)
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            self.deliver(make(), ctx);
+            Ok(())
+        }
+    }
+
     /// Imports a file the browser already read. A wasm instance cannot block on a thread,
     /// so the import runs here; it is the one step that briefly holds the UI.
     #[cfg(target_arch = "wasm32")]
@@ -959,6 +1109,7 @@ impl Tasks {
         path: PathBuf,
         _recovery: Option<PathBuf>,
         _options: RecoveryOptions,
+        midi: MidiOpen,
         ctx: &egui::Context,
     ) -> Result<(), String> {
         // A picked file's bytes, or the copy the browser kept of a recent song.
@@ -972,7 +1123,7 @@ impl Tasks {
                 path.display()
             ));
         };
-        self.open_bytes(path, bytes, ctx)
+        self.open_bytes(path, bytes, &midi, ctx)
     }
 
     /// Opens a song that was already imported (a share link), as a new unsaved tab. A
@@ -1009,25 +1160,12 @@ impl Tasks {
         &mut self,
         path: PathBuf,
         bytes: Vec<u8>,
+        midi: &MidiOpen,
         ctx: &egui::Context,
     ) -> Result<(), String> {
-        let source = path.clone();
         keep_song(&path, &bytes);
-        let result = catch_unwind(AssertUnwindSafe(|| {
-            gscore_session::open_bytes(&source, bytes).map(|(imported, _)| {
-                Box::new(Opened {
-                    song: imported.song,
-                    format: imported.format,
-                    journal: Ok(None),
-                    disk: None,
-                })
-            })
-        }))
-        .map(|result| result.map_err(|error| error.to_string()))
-        .unwrap_or_else(|_| {
-            Err("the open failed unexpectedly; a crash report was written".to_owned())
-        });
-        self.deliver(Event::Opened { path, result }, ctx);
+        let event = contained_open(path, |path| import(path, bytes, None, midi, None));
+        self.deliver(event, ctx);
         Ok(())
     }
 
@@ -1105,29 +1243,10 @@ impl Tasks {
         let ctx = ctx.clone();
         wasm_bindgen_futures::spawn_local(async move {
             let event = match file.bytes_async().await {
-                Ok(bytes) => match catch_unwind(AssertUnwindSafe(|| {
+                Ok(bytes) => {
                     keep_song(&path, &bytes);
-                    gscore_session::open_bytes(&path, bytes).map(|(imported, _)| {
-                        Box::new(Opened {
-                            song: imported.song,
-                            format: imported.format,
-                            journal: Ok(None),
-                            disk: None,
-                        })
-                    })
-                })) {
-                    Ok(Ok(opened)) => Event::Opened {
-                        path,
-                        result: Ok(opened),
-                    },
-                    Ok(Err(error)) => Event::Opened {
-                        path,
-                        result: Err(error.to_string()),
-                    },
-                    Err(_) => Event::Failed(
-                        "the open failed unexpectedly; a crash report was written".to_owned(),
-                    ),
-                },
+                    contained_open(path, |path| import(path, bytes, None, &MidiOpen::Ask, None))
+                }
                 Err(error) => Event::Opened {
                     path,
                     result: Err(error),
@@ -1429,15 +1548,15 @@ impl Tasks {
         }
         self.audio_exports
             .retain(|job| Arc::strong_count(&job.progress) > 1);
-        let opened = events
-            .iter()
-            .any(|event| matches!(event, Event::Opened { .. }));
+        let is_open =
+            |event: &Event| matches!(event, Event::Opened { .. } | Event::MidiRead { .. });
+        let opened = events.iter().any(is_open);
         if opened {
             self.open = None;
             self.open_path = None;
             if self.open_cancelled {
                 self.open_cancelled = false;
-                events.retain(|event| !matches!(event, Event::Opened { .. }));
+                events.retain(|event| !is_open(event));
             }
         }
         events

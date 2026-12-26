@@ -15,6 +15,7 @@ pub mod error;
 pub mod export;
 pub mod format;
 pub mod import;
+pub mod midi;
 pub mod share;
 mod share_columns;
 mod share_keys;
@@ -22,5 +23,9 @@ mod share_keys;
 pub use error::IoError;
 pub use export::export_to_bytes;
 pub use format::{FileFormat, detect_format, written_by_guitarscore};
+pub use gscore_gp::{
+    MAX_MIDI_STRINGS, MidiChoices, MidiFit, MidiGrid, MidiInstrument, MidiTrack, MidiTrackChoice,
+};
 pub use import::{Imported, MAX_INPUT_BYTES, import_guitar_pro_from_bytes};
+pub use midi::MidiImport;
 pub use share::{MAX_SHARE_BYTES, import_shared_bytes, share_bytes};

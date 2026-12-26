@@ -21,6 +21,7 @@ mod input;
 mod keymap;
 mod legend;
 mod merge;
+mod midi_import;
 mod play;
 mod plugins;
 mod render;
@@ -247,6 +248,9 @@ enum Command {
     /// if the format would lose something, the differences are listed and nothing is
     /// written (unless --allow-losses). A save keeps an existing output file as
     /// `<OUTPUT>.bak` the first time it is overwritten; the new file replaces it atomically.
+    ///
+    /// A MIDI file's instruments and tunings are guessed; --midi-track and --midi-grid choose
+    /// others (`gscore-cli midi-tracks` lists the guess, and how well the notes fit).
     Convert {
         /// The Guitar Pro file to read
         file: PathBuf,
@@ -259,6 +263,22 @@ enum Command {
         /// Save even if the format cannot keep everything (the losses are listed)
         #[arg(long)]
         allow_losses: bool,
+        #[command(flatten)]
+        midi: midi_import::MidiArgs,
+    },
+    /// List the tracks of a MIDI file and how they are imported
+    ///
+    /// Each track with its notes, range, instrument, sound and tuning as the import guesses
+    /// them, and whether its notes fit. With --midi-track and --midi-grid it shows how they
+    /// fit other choices; `gscore-cli convert` takes the same options.
+    ///
+    /// Example:
+    ///   gscore-cli midi-tracks song.mid --midi-track "track=2 instrument=bass tuning=B0,E1,A1,D2,G2"
+    MidiTracks {
+        /// The MIDI file to read
+        file: PathBuf,
+        #[command(flatten)]
+        midi: midi_import::MidiArgs,
     },
     /// Apply editing commands to a Guitar Pro file
     ///
@@ -650,7 +670,9 @@ where
             output,
             to,
             allow_losses,
-        } => convert::run(&file, &output, to, allow_losses),
+            midi,
+        } => convert::run(&file, &output, to, allow_losses, &midi),
+        Command::MidiTracks { file, midi } => midi_import::list(&file, &midi),
         Command::Edit {
             file,
             output,

@@ -79,6 +79,7 @@ mod media_video_sync;
 mod merge;
 mod messages;
 mod metronome;
+mod midi_import;
 #[cfg(not(target_arch = "wasm32"))]
 mod midi_input;
 mod music_font_picker;
@@ -287,6 +288,11 @@ pub struct GuitarScoreApp {
     score_views: Option<score_views_dialog::ScoreViewsDialog>,
     /// The new-song dialog, while it is open.
     new_song_dialog: Option<new_song::NewSongDialog>,
+    /// The MIDI files to ask about, the first one's import window shown.
+    midi_imports: VecDeque<midi_import::MidiImportWindow>,
+    /// The tabs from last time that are still to open: a MIDI file among them comes back
+    /// without its import window.
+    restoring: Vec<PathBuf>,
     /// The Share Link window (a link made, or one to open).
     share_dialog: Option<share_dialog::ShareDialog>,
     /// The add-sync-marker dialogue, while it is open.
@@ -559,6 +565,7 @@ impl GuitarScoreApp {
         settings.sanitize();
         // What to open at startup: a file from the command line, or the tabs that were open
         // last time (each skipped if it is no longer there).
+        let asked_for = file.is_some();
         let (startup_files, startup_active): (Vec<PathBuf>, Option<PathBuf>) =
             if let Some(file) = file {
                 (vec![file], None)
@@ -634,6 +641,8 @@ impl GuitarScoreApp {
             history: None,
             score_views: None,
             new_song_dialog: None,
+            midi_imports: VecDeque::new(),
+            restoring: Vec::new(),
             share_dialog: None,
             sync_marker_dialog: None,
             paste_around: None,
@@ -729,7 +738,11 @@ impl GuitarScoreApp {
             step: app.settings.speed_trainer_step,
             target: app.settings.speed_trainer_target,
         });
-        app.restore_tabs(startup_files, startup_active, ctx);
+        if asked_for {
+            app.open_first(startup_files, startup_active, ctx);
+        } else {
+            app.restore_tabs(startup_files, startup_active, ctx);
+        }
         // The command line's diff and merge (a browser has none: its files are not paths).
         #[cfg(not(target_arch = "wasm32"))]
         {
@@ -1834,6 +1847,7 @@ impl GuitarScoreApp {
         title_bar::resize_edges(&ctx);
         self.show_dialog(&ctx);
         self.show_new_song_dialog(&ctx);
+        self.show_midi_import(&ctx);
         self.show_rename_window(&ctx);
         self.show_lane_point_window(&ctx);
         self.show_paste_around(&ctx);

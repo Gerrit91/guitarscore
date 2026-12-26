@@ -97,6 +97,11 @@ pub fn open_bytes(name: &Path, bytes: Vec<u8>) -> Result<(Imported, Vec<u8>), Op
             size,
         });
     }
+    import_named(name, bytes)
+}
+
+/// Imports the bytes of the file `name`.
+fn import_named(name: &Path, bytes: Vec<u8>) -> Result<(Imported, Vec<u8>), OpenError> {
     let imported = import_guitar_pro_from_bytes(&bytes).map_err(|error| {
         log::warn!(
             target: "gscore_session::open",
@@ -126,9 +131,33 @@ const READ_CHUNK: usize = 64 * 1024;
 /// the import. A cancelled open leaves the file untouched.
 pub fn open_with_progress<P, C>(
     path: &Path,
-    mut progress: P,
+    progress: P,
     cancelled: C,
 ) -> Result<(Imported, Vec<u8>), OpenError>
+where
+    P: FnMut(u64, u64),
+    C: Fn() -> bool,
+{
+    let bytes = read_with_progress(path, progress, &cancelled)?;
+    let opened = import_named(path, bytes)?;
+    if cancelled() {
+        log::debug!(
+            target: "gscore_session::open",
+            "opening {} was cancelled after the import",
+            path.display()
+        );
+        return Err(OpenError::Cancelled);
+    }
+    Ok(opened)
+}
+
+/// The bytes of the file at `path`, not imported yet: the size limit, the progress and the
+/// cancelling of [`open_with_progress`].
+pub fn read_with_progress<P, C>(
+    path: &Path,
+    mut progress: P,
+    cancelled: C,
+) -> Result<Vec<u8>, OpenError>
 where
     P: FnMut(u64, u64),
     C: Fn() -> bool,
@@ -194,31 +223,5 @@ where
     if cancelled() {
         return Err(OpenError::Cancelled);
     }
-    let imported = import_guitar_pro_from_bytes(&bytes).map_err(|error| {
-        log::warn!(
-            target: "gscore_session::open",
-            "cannot import {}: {error}",
-            path.display()
-        );
-        OpenError::Import {
-            path: path.to_path_buf(),
-            error,
-        }
-    })?;
-    if cancelled() {
-        log::debug!(
-            target: "gscore_session::open",
-            "opening {} was cancelled after the import",
-            path.display()
-        );
-        return Err(OpenError::Cancelled);
-    }
-    log::info!(
-        target: "gscore_session::open",
-        "opened {}: {} track(s), {} measure(s)",
-        path.display(),
-        imported.song.track_count(),
-        imported.song.measure_count()
-    );
-    Ok((imported, bytes))
+    Ok(bytes)
 }

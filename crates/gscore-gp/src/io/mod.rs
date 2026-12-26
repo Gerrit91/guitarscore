@@ -42,6 +42,7 @@ mod page_tests;
 pub(crate) mod page_texts;
 mod rse;
 mod smf;
+mod smf_choices;
 mod smf_pitch;
 mod song;
 pub(crate) mod strip_points;
@@ -52,6 +53,10 @@ mod tempo_points_tests;
 mod tg;
 mod track;
 
+pub use smf_choices::{
+    MAX_MIDI_STRINGS, MidiChoices, MidiFile, MidiFit, MidiGrid, MidiInstrument, MidiTrack,
+    MidiTrackChoice,
+};
 pub use tempo_edit::{TempoEdit, TempoPlace};
 pub use tempo_points::{MovedTempos, TempoPoint};
 pub use track::track_name_as_stored;

@@ -703,6 +703,7 @@ impl GuitarScoreApp {
             || self.history.is_some()
             || self.score_views.is_some()
             || self.new_song_dialog.is_some()
+            || !self.midi_imports.is_empty()
             || self.share_dialog.is_some()
             || self.paste_around.is_some()
             || self.about.is_some()

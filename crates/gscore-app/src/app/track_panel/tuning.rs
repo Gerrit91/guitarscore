@@ -6,7 +6,7 @@
 
 use egui::{Align, Layout, Margin, Pos2, RichText, vec2};
 use gscore_edit::Command;
-use gscore_model::{MAX_STRINGS, Pitch, StringNumber, TrackIndex};
+use gscore_model::{COMMON_TUNINGS, CommonTuning, MAX_STRINGS, Pitch, StringNumber, TrackIndex};
 
 use super::TrackPanel;
 use crate::app::harmonic_editor::keys;
@@ -20,80 +20,6 @@ const HIGHEST: u8 = 107;
 
 /// Width of the dialog's content.
 const WIDTH: f32 = 430.0;
-
-/// A common tuning: its name and the open strings from the lowest up.
-struct Preset {
-    name: &'static str,
-    pitches: &'static [u8],
-}
-
-/// The common tunings the dialog offers.
-const PRESETS: &[Preset] = &[
-    Preset {
-        name: "E standard (guitar)",
-        pitches: &[40, 45, 50, 55, 59, 64],
-    },
-    Preset {
-        name: "Eb standard (guitar)",
-        pitches: &[39, 44, 49, 54, 58, 63],
-    },
-    Preset {
-        name: "D standard (guitar)",
-        pitches: &[38, 43, 48, 53, 57, 62],
-    },
-    Preset {
-        name: "Drop D",
-        pitches: &[38, 45, 50, 55, 59, 64],
-    },
-    Preset {
-        name: "Double drop D",
-        pitches: &[38, 45, 50, 55, 59, 62],
-    },
-    Preset {
-        name: "DADGAD",
-        pitches: &[38, 45, 50, 55, 57, 62],
-    },
-    Preset {
-        name: "Open G",
-        pitches: &[38, 43, 50, 55, 59, 62],
-    },
-    Preset {
-        name: "Open D",
-        pitches: &[38, 45, 50, 54, 57, 62],
-    },
-    Preset {
-        name: "Open C",
-        pitches: &[36, 43, 48, 55, 60, 64],
-    },
-    Preset {
-        name: "B standard (7-string)",
-        pitches: &[35, 40, 45, 50, 55, 59, 64],
-    },
-    Preset {
-        name: "Drop A (7-string)",
-        pitches: &[33, 40, 45, 50, 55, 59, 64],
-    },
-    Preset {
-        name: "F# standard (8-string)",
-        pitches: &[30, 35, 40, 45, 50, 55, 59, 64],
-    },
-    Preset {
-        name: "E standard (bass)",
-        pitches: &[28, 33, 38, 43],
-    },
-    Preset {
-        name: "Drop D (bass)",
-        pitches: &[26, 33, 38, 43],
-    },
-    Preset {
-        name: "B standard (5-string bass)",
-        pitches: &[23, 28, 33, 38, 43],
-    },
-    Preset {
-        name: "Drop A (5-string bass)",
-        pitches: &[21, 28, 33, 38, 43],
-    },
-];
 
 /// The open dialog.
 #[derive(Debug)]
@@ -230,7 +156,7 @@ impl TuningDialog {
         ui.add_space(6.0);
 
         // A common tuning.
-        let matching = PRESETS.iter().find(|preset| {
+        let matching = COMMON_TUNINGS.iter().find(|preset| {
             preset.pitches.len() == self.pitches.len()
                 && preset
                     .pitches
@@ -249,7 +175,7 @@ impl TuningDialog {
                 .selected_text(chosen.unwrap_or("Custom"))
                 .width(WIDTH - 130.0)
                 .show_ui(ui, |ui| {
-                    let fitting: Vec<&Preset> = PRESETS
+                    let fitting: Vec<&CommonTuning> = COMMON_TUNINGS
                         .iter()
                         .filter(|preset| preset.pitches.len() == strings)
                         .collect();
@@ -275,7 +201,7 @@ impl TuningDialog {
         });
         if let Some(name) = chosen
             && matching.map(|preset| preset.name) != Some(name)
-            && let Some(preset) = PRESETS.iter().find(|preset| preset.name == name)
+            && let Some(preset) = COMMON_TUNINGS.iter().find(|preset| preset.name == name)
         {
             self.strings = preset.pitches.len();
             self.pitches = preset.pitches.iter().rev().copied().collect();
@@ -650,7 +576,7 @@ fn all_strings(ui: &mut egui::Ui, centers: &[f32]) -> (bool, bool) {
 }
 
 /// The note name of a MIDI pitch ("E2", "F#3").
-pub(super) fn note_name(pitch: u8) -> String {
+pub(in crate::app) fn note_name(pitch: u8) -> String {
     Pitch::new(pitch).map_or_else(|_| "?".to_owned(), |pitch| pitch.to_string())
 }
 
@@ -684,7 +610,7 @@ mod tests {
 
     #[test]
     fn common_tunings_have_the_right_number_of_strings() {
-        for preset in PRESETS {
+        for preset in COMMON_TUNINGS {
             assert!(
                 (4..=8).contains(&preset.pitches.len()),
                 "{}: {} strings",

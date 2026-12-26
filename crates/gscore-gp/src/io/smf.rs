@@ -2,7 +2,8 @@
 //! and key signatures and markers, and every note placed on a guitar or a bass (or on the
 //! drum kit) and put on the note grid.
 //!
-//! What a MIDI file cannot say is chosen here. A melodic track plays a guitar in standard
+//! What a MIDI file cannot say is proposed here and can be chosen otherwise
+//! ([`MidiFile`](super::smf_choices::MidiFile)). A melodic track plays a guitar in standard
 //! tuning, tuned down as far as its lowest note needs, each note on the string with the
 //! lowest fret; one still out of reach is moved by an octave. Each quarter note of a track
 //! has the grid its notes fit: sixteenths, triplets, or finer where they lie exactly on it.
@@ -10,12 +11,16 @@
 //! percussion track. Time signature changes apply at the next bar line when a file puts
 //! them mid-bar.
 
-use craft_midi::{CtrlKind, Note as MidiNote, Smf, read_smf};
+use craft_midi::{CtrlKind, Note as MidiNote, Smf};
 use fraction::ToPrimitive;
 
 use crate::io::error::GpResult;
 use crate::io::gpif_import::tempo::{MidTempo, place_mid_bar_tempos};
 use crate::io::primitive::{low_i8, low_u8};
+use crate::io::smf_choices::{
+    MAX_MIDI_STRINGS, MidiChoices, MidiFile, MidiFit, MidiGrid, MidiInstrument, MidiTrack,
+    MidiTrackChoice,
+};
 use crate::io::smf_pitch::{Kind, Movement, Wheel, follows};
 use crate::io::song::change_programs;
 use crate::model::*;
@@ -31,9 +36,11 @@ const BASS: &[(i8, i8)] = &[(1, 43), (2, 38), (3, 33), (4, 28), (5, 23)];
 const MAX_FRET: i16 = 24;
 /// General MIDI's drum channel, 0-based.
 const DRUM_CHANNEL: u8 = 9;
+/// Something for every string, by its number (1 = the highest).
+type ByString<T> = [T; MAX_MIDI_STRINGS + 1];
 /// How a track's notes meet the strings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Placement {
+pub(super) enum Placement {
     /// A guitar or bass: frets up to [`MAX_FRET`], a pitch beyond them is octave-shifted.
     Strings,
     /// A voice, piano or other pitched instrument: Guitar Pro's stand-in tuning with its
@@ -90,15 +97,6 @@ struct Places {
     movements: Vec<Movement>,
 }
 
-/// What did not fit the instruments.
-#[derive(Debug, Default)]
-struct Misfits {
-    /// Notes moved by an octave.
-    moved: usize,
-    /// Notes no string was left for.
-    dropped: usize,
-}
-
 /// The bar layout: one header per measure and each measure's length in ticks.
 #[derive(Debug)]
 struct Layout {
@@ -110,68 +108,190 @@ impl Song {
     /// Reads `bytes` as a Standard MIDI File, replacing this song (see the module docs for
     /// how the notes are placed).
     pub fn read_midi(&mut self, bytes: &[u8]) -> GpResult<()> {
-        let smf = read_smf(bytes).map_err(|error| format!("MIDI: {error}"))?;
-        *self = from_smf(&smf)?;
-        self.name = title(bytes).unwrap_or_default();
+        let file = MidiFile::read(bytes)?;
+        *self = file.song(file.proposed())?;
         Ok(())
     }
 }
 
-/// The song `smf` describes.
-fn from_smf(smf: &Smf) -> GpResult<Song> {
-    let end = smf
-        .tracks
-        .iter()
-        .map(|track| track.sequence.end_tick())
-        .max()
-        .unwrap_or(0);
-    let layout = layout(smf, end);
+/// Every part of `smf` that becomes a track, with the MIDI track it is from and how many
+/// melodic parts that one has.
+fn all_parts(smf: &Smf) -> Vec<(&craft_midi::SmfTrack, Part<'_>, usize)> {
+    let mut all = Vec::new();
+    for source in &smf.tracks {
+        let parts = parts(source, smf.format == 0);
+        let melodic = parts.iter().filter(|part| !part.percussion).count();
+        all.extend(parts.into_iter().map(|part| (source, part, melodic)));
+    }
+    all
+}
+
+/// The tracks of `smf`, each with what is proposed for it.
+pub(super) fn found(smf: &Smf) -> Vec<(MidiTrack, MidiTrackChoice)> {
+    let parts = all_parts(smf).into_iter();
+    let found = parts.map(|(source, part, melodic)| {
+        let program = if part.percussion { 0 } else { part.program };
+        let instrument = if part.percussion {
+            MidiInstrument::Drums
+        } else if !is_stringed(program) {
+            MidiInstrument::Notation
+        } else if is_bass(program, &part.notes) {
+            MidiInstrument::Bass
+        } else {
+            MidiInstrument::Guitar
+        };
+        let pitches = part.notes.iter().map(|note| note.pitch);
+        let track = MidiTrack {
+            name: track_name(source.name.trim(), program, part.percussion, melodic),
+            notes: part.notes.len(),
+            lowest: pitches.clone().min().unwrap_or(0),
+            highest: pitches.max().unwrap_or(0),
+        };
+        let choice = MidiTrackChoice {
+            import: true,
+            instrument,
+            program: u8::try_from(program).unwrap_or(0),
+            tuning: part_tuning(&part, instrument),
+        };
+        (track, choice)
+    });
+    found.collect()
+}
+
+/// The tuning proposed for part `track` on `instrument`.
+pub(super) fn proposed_tuning(smf: &Smf, track: usize, instrument: MidiInstrument) -> Vec<u8> {
+    let part = all_parts(smf).into_iter().nth(track);
+    part.map_or_else(Vec::new, |(_, part, _)| part_tuning(&part, instrument))
+}
+
+/// The tuning proposed for `part` on `instrument`, from the lowest string up.
+fn part_tuning(part: &Part, instrument: MidiInstrument) -> Vec<u8> {
+    if instrument.placement() != Placement::Strings {
+        return Vec::new();
+    }
+    let bass = instrument == MidiInstrument::Bass;
+    let strings = tuning_for(bass, Placement::Strings, &part.notes);
+    let pitches = strings.iter().rev();
+    pitches
+        .map(|(_, pitch)| u8::try_from(*pitch).unwrap_or(0))
+        .collect()
+}
+
+/// How well part `track` of `smf` fits each of `choices`.
+pub(super) fn fits(
+    smf: &Smf,
+    track: usize,
+    choices: &[MidiTrackChoice],
+    grid: MidiGrid,
+) -> Vec<MidiFit> {
+    let Some((source, part, _)) = all_parts(smf).into_iter().nth(track) else {
+        return vec![MidiFit::default(); choices.len()];
+    };
+    let layout = layout(smf, end_of(smf));
+    let grid = Grid::of(&part.notes, &layout, grid.rhythm());
+    let wheel = Wheel::of(&source.sequence.ctrls);
+    let fit = |choice: &MidiTrackChoice| {
+        let mut misfits = MidiFit::default();
+        let tuning = strings_of(&part, choice);
+        place(&part, choice, &tuning, &grid, &wheel, &mut misfits);
+        misfits
+    };
+    choices.iter().map(fit).collect()
+}
+
+/// The strings `part` is put on as `choice` says.
+fn strings_of(part: &Part, choice: &MidiTrackChoice) -> Vec<(i8, i8)> {
+    match choice.instrument.placement() {
+        Placement::Strings => choice.strings(),
+        placement => {
+            let bass = is_bass(i32::from(choice.program), &part.notes);
+            tuning_for(bass, placement, &part.notes)
+        }
+    }
+}
+
+/// The notes of `part` on the strings `tuning`.
+fn place(
+    part: &Part,
+    choice: &MidiTrackChoice,
+    tuning: &[(i8, i8)],
+    grid: &Grid,
+    wheel: &Wheel,
+    misfits: &mut MidiFit,
+) -> Places {
+    let placement = choice.instrument.placement();
+    let instrument = Instrument {
+        placement,
+        tuning,
+        grid,
+    };
+    let wheel = (placement != Placement::Drums).then_some(wheel);
+    place_notes(&part.notes, &instrument, wheel, misfits)
+}
+
+/// When the last note of `smf` ends.
+fn end_of(smf: &Smf) -> i64 {
+    let ends = smf.tracks.iter().map(|track| track.sequence.end_tick());
+    ends.max().unwrap_or(0)
+}
+
+/// The channel of a part made a track as `choice` says: its own, but the drums' is for drums
+/// alone. A melodic track that was on it gets one no part of the file uses.
+fn channel_of(part: &Part, choice: &MidiTrackChoice, taken: &[u8]) -> u8 {
+    let drums = choice.instrument == MidiInstrument::Drums;
+    if drums {
+        DRUM_CHANNEL
+    } else if part.channel == DRUM_CHANNEL {
+        // Its effect channel, the next one, is not the drums' either.
+        let mut free = (0..15).filter(|channel| !(8..=9).contains(channel));
+        free.find(|channel| !taken.contains(channel)).unwrap_or(0)
+    } else {
+        part.channel
+    }
+}
+
+/// The song `smf` describes, its parts made as `choices` say (one for every part).
+pub(super) fn from_smf(smf: &Smf, choices: &MidiChoices) -> GpResult<Song> {
+    let layout = layout(smf, end_of(smf));
     let mut song = Song {
         measure_headers: layout.headers.clone(),
         ..Default::default()
     };
-    let mut misfits = Misfits::default();
-    for source in &smf.tracks {
-        let parts = parts(source, smf.format == 0);
-        let wheel = Wheel::of(&source.sequence.ctrls);
-        let melodic = parts.iter().filter(|part| !part.percussion).count();
-        for part in &parts {
-            let program = if part.percussion { 0 } else { part.program };
-            let placement = if part.percussion {
-                Placement::Drums
-            } else if is_stringed(program) {
-                Placement::Strings
-            } else {
-                Placement::Pitched
-            };
-            let tuning = tuning_for(program, placement, &part.notes);
-            let grid = Grid::of(&part.notes, &layout);
-            let instrument = Instrument {
-                placement,
-                tuning: &tuning,
-                grid: &grid,
-            };
-            let wheel = (placement != Placement::Drums).then_some(&wheel);
-            let places = place_notes(&part.notes, &instrument, wheel, &mut misfits);
-            if places.notes.is_empty() {
-                continue;
-            }
-            let name = track_name(source.name.trim(), program, part.percussion, melodic);
-            let number = song.tracks.len();
-            let measures = measures(&layout, &grid, &places, number);
-            let mut track = track(number, name, placement, program, &tuning, measures);
-            if !part.percussion {
-                let changes = program_changes(part, &grid);
-                change_programs(&mut track, u16::try_from(program).ok(), changes);
-            }
-            song.tracks.push(track);
-            song.channels.push(MidiChannel {
-                channel: low_u8(i32::from(part.channel)),
-                effect_channel: low_u8(i32::from(part.channel).saturating_add(1)),
-                instrument: program,
-                ..channel_mix(source, part.channel)
-            });
+    let mut misfits = MidiFit::default();
+    let parts = all_parts(smf);
+    let mut taken: Vec<u8> = parts.iter().map(|(_, part, _)| part.channel).collect();
+    for ((source, part, melodic), choice) in parts.iter().zip(&choices.tracks) {
+        if !choice.import {
+            continue;
         }
+        let placement = choice.instrument.placement();
+        let percussion = placement == Placement::Drums;
+        let program = i32::from(choice.program);
+        let tuning = strings_of(part, choice);
+        let grid = Grid::of(&part.notes, &layout, choices.grid.rhythm());
+        let wheel = Wheel::of(&source.sequence.ctrls);
+        let places = place(part, choice, &tuning, &grid, &wheel, &mut misfits);
+        if places.notes.is_empty() {
+            continue;
+        }
+        let name = track_name(source.name.trim(), program, percussion, *melodic);
+        let number = song.tracks.len();
+        let measures = measures(&layout, &grid, &places, number);
+        let mut track = track(number, name, placement, program, &tuning, measures);
+        // Another sound than the file's stays for the whole track.
+        if !percussion && !part.percussion && program == part.program {
+            let changes = program_changes(part, &grid);
+            change_programs(&mut track, u16::try_from(program).ok(), changes);
+        }
+        song.tracks.push(track);
+        let channel = channel_of(part, choice, &taken);
+        taken.push(channel);
+        song.channels.push(MidiChannel {
+            channel: low_u8(i32::from(channel)),
+            effect_channel: low_u8(i32::from(channel).saturating_add(1)),
+            instrument: program,
+            ..channel_mix(source, part.channel)
+        });
     }
     if song.tracks.is_empty() {
         return Err("the MIDI file has no notes to place".to_owned().into());
@@ -179,7 +299,7 @@ fn from_smf(smf: &Smf) -> GpResult<Song> {
     place_tempos(&mut song, smf, &layout);
     // What the model could not hold, said in the song's notices (Guitar Pro writes
     // "imported from ..." lines there too): nothing is changed silently.
-    let Misfits { moved, dropped } = misfits;
+    let MidiFit { moved, dropped } = misfits;
     if moved > 0 {
         song.notice.push(format!(
             "Imported from MIDI: {moved} note(s) outside the range of a 24-fret guitar or bass were moved by an octave."
@@ -196,7 +316,7 @@ fn from_smf(smf: &Smf) -> GpResult<Song> {
 /// The song's title: the name of the first track when that one only conducts (a file with
 /// several tracks keeps its tempos there and names the song). `craft-midi` leaves such a
 /// track out, so it is read here.
-fn title(bytes: &[u8]) -> Option<String> {
+pub(super) fn title(bytes: &[u8]) -> Option<String> {
     let at = bytes.windows(4).position(|chunk| chunk == b"MTrk")?;
     let mut rest = bytes.get(at.checked_add(8)?..)?;
     let mut name = None;
@@ -456,17 +576,20 @@ fn track_name(base: &str, program: i32, percussion: bool, channels: usize) -> St
     }
 }
 
-/// The instrument a MIDI program is a bass of (General MIDI programs 32 to 39), else the
-/// guitar every other melodic track is placed on, or a part above a bass's frets with a
-/// bass's sound. A guitar or bass that plays lower than its
+/// Whether a part with a MIDI program is a bass's (General MIDI programs 32 to 39), not one
+/// above a bass's frets that only has its sound.
+fn is_bass(program: i32, notes: &[&MidiNote]) -> bool {
+    let above = |note: &&MidiNote| i16::from(note.pitch) > highest_pitch(BASS);
+    let below = |note: &&MidiNote| note.pitch < 28;
+    (32..=39).contains(&program) && (!notes.iter().any(above) || notes.iter().any(below))
+}
+
+/// The strings of a bass, or of the guitar every other melodic track is placed on. A guitar
+/// or bass that plays lower than its
 /// open strings is tuned down, all strings alike and at most an octave, so that chords keep
 /// their shapes and every note its pitch. A guitar whose highest notes would then be beyond
 /// its frets has seven strings: the highest as it was, and the tuned-down ones below it.
-fn tuning_for(program: i32, placement: Placement, notes: &[&MidiNote]) -> Vec<(i8, i8)> {
-    let above = |note: &&MidiNote| i16::from(note.pitch) > highest_pitch(BASS);
-    let below = |note: &&MidiNote| note.pitch < 28;
-    let bass =
-        (32..=39).contains(&program) && (!notes.iter().any(above) || notes.iter().any(below));
+fn tuning_for(bass: bool, placement: Placement, notes: &[&MidiNote]) -> Vec<(i8, i8)> {
     let strings = if bass { BASS } else { GUITAR };
     let open = strings.last().map_or(0, |(_, pitch)| *pitch);
     let down = notes
@@ -555,6 +678,16 @@ fn choose(room: i64) -> Option<Duration> {
     best.map(|(_, duration)| duration)
 }
 
+/// The steps a quarter note may have.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Rhythm {
+    /// Sixteenths, triplets and [`FINE_GRIDS`].
+    Finest,
+    Sixteenths,
+    /// Sixteenths and triplets.
+    Triplets,
+}
+
 /// The note grid of a part: a step for every quarter note of every bar, counted from the
 /// bar's start (the last one of a bar may be shorter).
 struct Grid<'a> {
@@ -571,7 +704,7 @@ struct Quarter {
 }
 
 impl<'a> Grid<'a> {
-    fn of(notes: &[&MidiNote], layout: &'a Layout) -> Self {
+    fn of(notes: &[&MidiNote], layout: &'a Layout, rhythm: Rhythm) -> Self {
         let quarters = |length: &i64| {
             let last = in_quarters(length.saturating_sub(1)).0;
             vec![QuarterNotes::default(); last.saturating_add(1)]
@@ -596,7 +729,8 @@ impl<'a> Grid<'a> {
         let steps = found.into_iter().zip(&layout.lengths);
         let steps = steps.map(|(quarters, &length)| {
             let steps = quarters.into_iter().enumerate();
-            let steps = steps.map(|(index, notes)| notes.step(quarter_length(length, index)));
+            let steps =
+                steps.map(|(index, notes)| notes.step(quarter_length(length, index), rhythm));
             steps.collect()
         });
         Grid {
@@ -705,7 +839,10 @@ impl QuarterNotes {
     /// sixteenths, unless triplets come more than twice as near, a finer grid has them
     /// exactly, or sixteenths would put a note struck twice at one place. When none starts,
     /// an end exactly on a grid does.
-    fn step(&self, length: i64) -> i64 {
+    fn step(&self, length: i64, rhythm: Rhythm) -> i64 {
+        if rhythm == Rhythm::Sixteenths {
+            return GRID;
+        }
         let starts: Vec<i64> = self.starts.iter().map(|(_, tick)| *tick).collect();
         let ticks = if starts.is_empty() {
             &self.ends
@@ -722,7 +859,8 @@ impl QuarterNotes {
         if exact(GRID) {
             return GRID;
         }
-        let grids = [TRIPLETS].into_iter().chain(FINE_GRIDS);
+        let fine = FINE_GRIDS.into_iter().filter(|_| rhythm == Rhythm::Finest);
+        let grids = [TRIPLETS].into_iter().chain(fine);
         let mut grids = grids.filter(|step| length.checked_rem(*step) == Some(0));
         if let Some(step) = grids.clone().find(|step| exact(*step)) {
             return step;
@@ -866,7 +1004,7 @@ fn place_notes(
     notes: &[&MidiNote],
     instrument: &Instrument,
     wheel: Option<&Wheel>,
-    misfits: &mut Misfits,
+    misfits: &mut MidiFit,
 ) -> Places {
     let &Instrument {
         placement,
@@ -881,7 +1019,7 @@ fn place_notes(
     let mut slides: Vec<(i64, i8, usize)> = Vec::new();
     let mut arrived: Vec<usize> = Vec::new();
     // Until when each string sounds.
-    let mut sounding = [0_i64; 8];
+    let mut sounding = [0_i64; MAX_MIDI_STRINGS + 1];
     let mut index = 0usize;
     while index < sorted.len() {
         let Some(first) = sorted.get(index) else {
@@ -904,7 +1042,7 @@ fn place_notes(
             (start, end)
         };
         if placement == Placement::Drums {
-            let mut used = [false; 8];
+            let mut used = [false; MAX_MIDI_STRINGS + 1];
             let mut last = None;
             for note in group {
                 let (start, end) = quantized(note);
@@ -978,7 +1116,7 @@ fn place_notes(
             let wanted: Vec<Vec<i8>> = from.iter().zip(&moves).map(slides_on).collect();
             let mut spots = chord_places(&group, &wanted, instrument, held);
             if spots.contains(&None) {
-                spots = chord_places(&group, &wanted, instrument, [false; 8]);
+                spots = chord_places(&group, &wanted, instrument, [false; MAX_MIDI_STRINGS + 1]);
             }
             for (((note, spot), from), movement) in group.iter().zip(spots).zip(from).zip(moves) {
                 let (start, end) = quantized(note);
@@ -1043,16 +1181,16 @@ fn chord_places(
     group: &[&MidiNote],
     wanted: &[Vec<i8>],
     instrument: &Instrument,
-    held: [bool; 8],
+    held: ByString<bool>,
 ) -> Vec<Option<((i8, i16), bool)>> {
-    let mut used = [false; 8];
-    let place = |note: &MidiNote, used: &[bool; 8]| match instrument.placement {
+    let mut used = [false; MAX_MIDI_STRINGS + 1];
+    let place = |note: &MidiNote, used: &ByString<bool>| match instrument.placement {
         Placement::Strings => place_free(note.pitch, used, instrument.tuning),
         _ => place_pitched(note.pitch, used, instrument.tuning),
     };
     let mut first = Vec::with_capacity(group.len());
     for (note, wanted) in group.iter().zip(wanted) {
-        let mut others = [true; 8];
+        let mut others = [true; MAX_MIDI_STRINGS + 1];
         for string in wanted {
             if let Some(other) = others.get_mut(usize::try_from(*string).unwrap_or(0)) {
                 *other = is_used(&used, *string);
@@ -1081,21 +1219,21 @@ fn chord_places(
     places.collect()
 }
 
-/// Whether `string` is among the taken ones, `used[1..=7]`.
-fn is_used(used: &[bool; 8], string: i8) -> bool {
+/// Whether `string` is among the taken ones, `used[1..]`.
+fn is_used(used: &ByString<bool>, string: i8) -> bool {
     used.get(usize::try_from(string).unwrap_or(0)).copied() == Some(true)
 }
 
 /// Marks `string` as taken.
-fn take(used: &mut [bool; 8], string: i8) {
+fn take(used: &mut ByString<bool>, string: i8) {
     if let Some(taken) = used.get_mut(usize::try_from(string).unwrap_or(0)) {
         *taken = true;
     }
 }
 
-/// The free string with the lowest fret for `pitch` (`used[1..=7]` are the taken strings),
+/// The free string with the lowest fret for `pitch` (`used[1..]` are the taken strings),
 /// and whether the pitch had to be moved by an octave; `None` when every string is taken.
-fn place_free(pitch: u8, used: &[bool; 8], tuning: &[(i8, i8)]) -> Option<((i8, i16), bool)> {
+fn place_free(pitch: u8, used: &ByString<bool>, tuning: &[(i8, i8)]) -> Option<((i8, i16), bool)> {
     let highest = highest_pitch(tuning);
     let lowest = i16::from(tuning.last().map_or(40, |(_, pitch)| *pitch));
     let mut shifted = i16::from(pitch);
@@ -1126,7 +1264,11 @@ fn place_free(pitch: u8, used: &[bool; 8], tuning: &[(i8, i8)]) -> Option<((i8, 
 /// the highest at or below the note (the smallest fret of 0 or more), so the pitch is exact;
 /// a note below every string takes the lowest string with a negative fret, as Guitar Pro
 /// writes a voice's low notes. `None` when every string is taken.
-fn place_pitched(pitch: u8, used: &[bool; 8], tuning: &[(i8, i8)]) -> Option<((i8, i16), bool)> {
+fn place_pitched(
+    pitch: u8,
+    used: &ByString<bool>,
+    tuning: &[(i8, i8)],
+) -> Option<((i8, i16), bool)> {
     let pitch = i16::from(pitch);
     let mut best: Option<(i16, i8)> = None;
     for &(string, open) in tuning {
@@ -1386,7 +1528,12 @@ fn track(
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+    #![allow(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        clippy::indexing_slicing
+    )]
 
     use super::*;
 
@@ -1402,15 +1549,35 @@ mod tests {
     #[test]
     fn pitches_are_placed_on_the_lowest_fret() {
         // C4 (60): the B string's first fret.
-        assert_eq!(place_free(60, &[false; 8], GUITAR).unwrap().0, (2, 1));
+        assert_eq!(
+            place_free(60, &[false; MAX_MIDI_STRINGS + 1], GUITAR)
+                .unwrap()
+                .0,
+            (2, 1)
+        );
         // Low E (40): the lowest string, open.
-        assert_eq!(place_free(40, &[false; 8], GUITAR).unwrap().0, (6, 0));
+        assert_eq!(
+            place_free(40, &[false; MAX_MIDI_STRINGS + 1], GUITAR)
+                .unwrap()
+                .0,
+            (6, 0)
+        );
         // E4 (64): the highest string, open.
-        assert_eq!(place_free(64, &[false; 8], GUITAR).unwrap().0, (1, 0));
+        assert_eq!(
+            place_free(64, &[false; MAX_MIDI_STRINGS + 1], GUITAR)
+                .unwrap()
+                .0,
+            (1, 0)
+        );
         // A bass's low E stays where it is on a bass.
-        assert_eq!(place_free(28, &[false; 8], BASS).unwrap().0, (4, 0));
+        assert_eq!(
+            place_free(28, &[false; MAX_MIDI_STRINGS + 1], BASS)
+                .unwrap()
+                .0,
+            (4, 0)
+        );
         // A pitch no string reaches falls an octave.
-        let (placement, moved) = place_free(100, &[false; 8], GUITAR).unwrap();
+        let (placement, moved) = place_free(100, &[false; MAX_MIDI_STRINGS + 1], GUITAR).unwrap();
         assert!(moved);
         assert!((1..=6).contains(&placement.0));
     }
@@ -1464,6 +1631,115 @@ mod tests {
         let mut song = Song::default();
         song.read_midi(bytes).expect("reads");
         song
+    }
+
+    fn choice(instrument: MidiInstrument, program: u8, tuning: &[u8]) -> MidiTrackChoice {
+        MidiTrackChoice {
+            import: true,
+            instrument,
+            program,
+            tuning: tuning.to_vec(),
+        }
+    }
+
+    #[test]
+    fn a_track_is_made_as_chosen_and_the_fit_says_what_does_not() {
+        let notes = vec![note(36, 0, 960), note(52, 960, 960)];
+        let file = MidiFile::read(&smf_bytes(notes, vec![drum(36, 0)])).unwrap();
+        assert_eq!(file.tracks().len(), 2);
+        assert_eq!(
+            (file.tracks()[0].lowest, file.tracks()[0].highest),
+            (36, 52)
+        );
+        assert_eq!(file.proposed().tracks[1].instrument, MidiInstrument::Drums);
+        // Proposed: a guitar tuned down to the C2.
+        assert_eq!(file.proposed().tracks[0].tuning[0], 36);
+        let guitar = choice(MidiInstrument::Guitar, 30, &[40, 45, 50, 55, 59, 64]);
+        let bass = choice(MidiInstrument::Bass, 33, &[28, 33, 38, 43]);
+        let fits = file.fits(0, &[guitar, bass.clone()], MidiGrid::Automatic);
+        assert_eq!((fits[0].moved, fits[0].dropped), (1, 0));
+        assert!(fits[1].is_whole());
+
+        let drums = MidiTrackChoice {
+            import: false,
+            ..file.proposed().tracks[1].clone()
+        };
+        let choices = MidiChoices {
+            grid: MidiGrid::Automatic,
+            tracks: vec![bass, drums],
+        };
+        let song = file.song(&choices).unwrap();
+        assert_eq!(song.tracks.len(), 1);
+        assert_eq!(song.tracks[0].strings, [(1, 43), (2, 38), (3, 33), (4, 28)]);
+        assert_eq!(song.channels[0].instrument, 33);
+        assert!(song.notice.is_empty());
+    }
+
+    #[test]
+    fn the_drums_channel_is_the_drums_alone() {
+        let file = MidiFile::read(&smf_bytes(vec![note(60, 0, 960)], vec![drum(40, 0)])).unwrap();
+        let choices = MidiChoices {
+            grid: MidiGrid::Automatic,
+            tracks: vec![
+                choice(MidiInstrument::Drums, 0, &[]),
+                choice(MidiInstrument::Guitar, 25, &[40, 45, 50, 55, 59, 64]),
+            ],
+        };
+        let song = file.song(&choices).unwrap();
+        assert!(song.tracks[0].percussion_track && !song.tracks[1].percussion_track);
+        assert_eq!(song.channels[0].channel, DRUM_CHANNEL);
+        assert_ne!(song.channels[1].channel, DRUM_CHANNEL);
+    }
+
+    #[test]
+    fn a_chord_on_eight_strings_has_a_string_for_each_note() {
+        let tuning = [30, 35, 40, 45, 50, 55, 59, 64];
+        let notes = tuning.iter().map(|pitch| note(*pitch, 0, 960)).collect();
+        let file = MidiFile::read(&smf_bytes(notes, Vec::new())).unwrap();
+        let eight = choice(MidiInstrument::Guitar, 30, &tuning);
+        assert!(file.fits(0, std::slice::from_ref(&eight), MidiGrid::Automatic)[0].is_whole());
+        let song = file.song(&MidiChoices {
+            grid: MidiGrid::Automatic,
+            tracks: vec![eight],
+        });
+        let song = song.unwrap();
+        let mut strings: Vec<i8> = song.tracks[0].measures[0].voices[0].beats[0]
+            .notes
+            .iter()
+            .map(|note| note.string)
+            .collect();
+        strings.sort_unstable();
+        assert_eq!(strings, [1, 2, 3, 4, 5, 6, 7, 8]);
+    }
+
+    #[test]
+    fn the_rhythm_grid_can_be_kept_to_sixteenths() {
+        let triplets = (0..3).map(|n| note(60, n * 320, 320)).collect();
+        let file = MidiFile::read(&smf_bytes(triplets, Vec::new())).unwrap();
+        let tuplets = |grid| {
+            let choices = MidiChoices {
+                grid,
+                ..file.proposed().clone()
+            };
+            let song = file.song(&choices).unwrap();
+            let beats = &song.tracks[0].measures[0].voices[0].beats;
+            beats.iter().any(|beat| beat.duration.tuplet_enters == 3)
+        };
+        assert!(tuplets(MidiGrid::Automatic) && tuplets(MidiGrid::Triplets));
+        assert!(!tuplets(MidiGrid::Sixteenths));
+    }
+
+    #[test]
+    fn a_choice_that_cannot_be_is_made_as_proposed() {
+        let file = MidiFile::read(&smf_bytes(vec![note(60, 0, 960)], Vec::new())).unwrap();
+        for tuning in [vec![], vec![200], vec![40; 9]] {
+            let choices = MidiChoices {
+                grid: MidiGrid::Automatic,
+                tracks: vec![choice(MidiInstrument::Guitar, 25, &tuning)],
+            };
+            assert_eq!(file.song(&choices).unwrap().tracks[0].strings, GUITAR);
+        }
+        assert_eq!(file.song(&MidiChoices::default()).unwrap().tracks.len(), 1);
     }
 
     #[test]
