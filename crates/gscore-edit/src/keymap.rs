@@ -672,6 +672,22 @@ impl Keymap {
             .map_err(|error| format!("`{}`: {error}", self.label(&chord)))
     }
 
+    /// Binds `chord` to `action` besides the keys it has; a chord another action had is
+    /// taken over. Fails as [`Keymap::bind`] does.
+    pub fn add_key(&mut self, action: ActionId, chord: Chord) -> Result<(), String> {
+        if action.has_fixed_keys() {
+            return self.bind(action, chord);
+        }
+        self.inner
+            .assign(
+                &CommandRef::new(action.id()),
+                Binding::new(chord),
+                Policy::Steal,
+            )
+            .map(|_| ())
+            .map_err(|error| format!("`{}`: {error}", self.label(&chord)))
+    }
+
     /// Removes every key bound to `action`.
     pub fn unbind(&mut self, action: ActionId) {
         for (command, _) in commands_of(action) {
@@ -882,6 +898,32 @@ mod tests {
         assert_eq!(keymap.keys_for(ActionId::Copy), [chord("Cmd+C")]);
         keymap.reset_all();
         assert_eq!(keymap, Keymap::new(Platform::Linux));
+    }
+
+    #[test]
+    fn a_key_can_be_added_to_the_ones_an_action_has() {
+        let mut keymap = Keymap::new(Platform::Linux);
+        let built_in = chord("Cmd+C");
+        assert_eq!(keymap.keys_for(ActionId::Copy), [built_in]);
+        keymap.add_key(ActionId::Copy, chord("F6")).unwrap();
+        keymap.add_key(ActionId::Copy, chord("F6")).unwrap();
+        // Another action's key moves over.
+        keymap.add_key(ActionId::Copy, chord("Cmd+X")).unwrap();
+        let keys = [built_in, chord("F6"), chord("Cmd+X")];
+        assert_eq!(keymap.keys_for(ActionId::Copy), keys);
+        assert!(keymap.keys_for(ActionId::Cut).is_empty());
+        for key in keys {
+            assert_eq!(keymap.action(&key), Some(Action::Plain(ActionId::Copy)));
+        }
+        // They are kept with the settings.
+        let again = Keymap::new(Platform::Linux).with_overrides(keymap.overrides().clone());
+        assert_eq!(again.keys_for(ActionId::Copy), keys);
+        // The same keys are refused as for a changed shortcut.
+        assert!(keymap.add_key(ActionId::Copy, chord("Alt+F4")).is_err());
+        assert!(keymap.add_key(ActionId::EnterFret, chord("F7")).is_err());
+        assert_eq!(keymap.keys_for(ActionId::Copy), keys);
+        keymap.revert_action(ActionId::Copy);
+        assert_eq!(keymap.keys_for(ActionId::Copy), [built_in]);
     }
 
     #[test]

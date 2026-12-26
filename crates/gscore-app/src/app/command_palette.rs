@@ -1595,19 +1595,9 @@ fn show_row(ui: &mut egui::Ui, row: &Row, selected: bool) -> egui::Response {
         let mut caps: Vec<&str> = row.detail.split(", ").filter(|k| !k.is_empty()).collect();
         caps.truncate(2);
         for cap in caps.into_iter().rev() {
-            let text = painter.layout_no_wrap(cap.to_owned(), small.clone(), weak);
-            let size = text.size() + vec2(12.0, 5.0);
-            let cap = egui::Rect::from_min_size(
-                egui::pos2(right - size.x, rect.center().y - size.y / 2.0),
-                size,
-            );
-            painter.rect_stroke(
-                cap,
-                4.0,
-                egui::Stroke::new(1.0, weak.gamma_multiply(0.6)),
-                egui::StrokeKind::Inside,
-            );
-            painter.galley(cap.min + vec2(6.0, 2.5), text, weak);
+            let cap = style::paint_key_cap(&painter, cap, weak, |size| {
+                egui::pos2(right - size.x, rect.center().y - size.y / 2.0)
+            });
             right = cap.left() - 5.0;
         }
     } else if !detail.is_empty() {

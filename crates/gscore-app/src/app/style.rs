@@ -480,6 +480,40 @@ pub(crate) fn escape_closes(ctx: &egui::Context, window_id: egui::Id) -> bool {
     ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
 }
 
+/// Draws a shortcut ("Ctrl+Z") in a box like a key's cap, where `place` puts one of its
+/// size; returns the box.
+pub(super) fn paint_key_cap(
+    painter: &egui::Painter,
+    keys: &str,
+    ink: Color32,
+    place: impl FnOnce(egui::Vec2) -> egui::Pos2,
+) -> egui::Rect {
+    let text = painter.layout_no_wrap(keys.to_owned(), FontId::proportional(12.0), ink);
+    let size = text.size() + vec2(12.0, 5.0);
+    let cap = egui::Rect::from_min_size(place(size), size);
+    painter.rect_stroke(
+        cap,
+        4.0,
+        Stroke::new(1.0, ink.gamma_multiply(0.6)),
+        egui::StrokeKind::Inside,
+    );
+    painter.galley(cap.min + vec2(6.0, 2.5), text, ink);
+    cap
+}
+
+/// A shortcut in its box, as a label.
+pub(super) fn key_cap(ui: &mut egui::Ui, keys: &str) {
+    let ink = tokens(ui).text;
+    let font = FontId::proportional(12.0);
+    let text = ui.painter().layout_no_wrap(keys.to_owned(), font, ink);
+    let (rect, response) =
+        ui.allocate_exact_size(text.size() + vec2(12.0, 5.0), egui::Sense::hover());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, keys));
+    if ui.is_rect_visible(rect) {
+        paint_key_cap(ui.painter(), keys, ink, |_| rect.min);
+    }
+}
+
 /// A titled section of a panel that can be folded away; its content is indented by the
 /// panel's margin. The title is small, bold and muted, like a property-sheet group.
 pub(crate) fn section<R>(

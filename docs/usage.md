@@ -152,6 +152,7 @@ out the channel and the sample rate, which the tuner window shows.
 The tuning dialog (Track panel → Tuning) also has a play button beside each string.
 
 Change any key in Settings → Editor; the changes are kept in the settings (`config.toml`).
+**Change** replaces a command's keys with one new key, **Add key** gives it another besides them.
 Letters and punctuation follow your keyboard layout (`+` is `+` wherever the layout puts
 it); the digits enter frets by the key's position too, so on AZERTY the digit row works
 with and without Shift. On macOS the shortcuts use ⌘. `gscore-cli keymap` prints every

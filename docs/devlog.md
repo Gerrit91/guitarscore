@@ -12744,3 +12744,5 @@ batch so one undo restores the selection's marks.
   palette's list gets shorter, or the palette moves down, where it would cover the bar.
 - The same for effects that are only on or off, note lengths, rests and ties.
 - Ctrl+Space opens the palette too (Control+Space on macOS). It no longer dims the app behind it.
+- The shortcut editor adds further keys to a command (Add key), besides replacing them (Change),
+  and shows each key in a box, as the palette does.

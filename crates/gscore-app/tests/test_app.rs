@@ -4276,6 +4276,24 @@ fn shortcuts_can_be_changed_and_reverted_from_the_editor() {
         Keymap::default().keys_for(gscore_edit::ActionId::Copy)
     );
 
+    // A second key joins the one it has; Escape while it waits for one changes nothing.
+    let copy_keys = |harness: &Harness<'static, GuitarScoreApp>| {
+        let keymap = harness.state().keymap();
+        keymap.keys_text(gscore_edit::ActionId::Copy)
+    };
+    for (key, keys) in [(egui::Key::Escape, "Ctrl+C"), (egui::Key::F6, "Ctrl+C, F6")] {
+        let first = harness.get_all_by_label("Add key").next().unwrap();
+        first.click();
+        harness.run();
+        harness.get_by_label_contains("Press another shortcut for");
+        harness.key_press(key);
+        harness.run();
+        assert_eq!(copy_keys(&harness), keys);
+    }
+    harness.get_by_label("Revert shortcut").click();
+    harness.run();
+    assert_eq!(copy_keys(&harness), "Ctrl+C");
+
     // A key another action uses is reported and can replace it.
     click_change_for_copy(&mut harness);
     harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::X);
@@ -4301,6 +4319,7 @@ fn shortcuts_can_be_changed_and_reverted_from_the_editor() {
 
 #[test]
 fn the_shortcut_table_spans_the_window() {
+    let _gpu = common::lock_gpu();
     let mut harness = app_with(Some(testdata("basic/note_lengths.gp")));
     harness.get_by_label("File").click();
     harness.run();
@@ -4315,17 +4334,32 @@ fn the_shortcut_table_spans_the_window() {
     harness.run();
     // The buttons column ends at the window's right edge, not after the longest text.
     let window = harness.get_by_label("Close Shortcuts").rect();
-    let change = harness
-        .query_all_by_label("Change")
+    let last = harness
+        .query_all_by_label("Add key")
         .next()
-        .expect("a Change button")
+        .expect("an Add key button")
         .rect();
     assert!(
-        window.right() - change.left() < 160.0,
+        window.right() - last.left() < 160.0,
         "the buttons start at {}, the window ends at {}",
-        change.left(),
+        last.left(),
         window.right()
     );
+    // Every key stands in a box; the row that waits for one more keeps its own.
+    harness
+        .get_all_by_label("Add key")
+        .nth(1)
+        .expect("a second row")
+        .click();
+    harness.run();
+    harness.snapshot("shortcut_editor");
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+    harness.get_by_label("Filter shortcuts").click();
+    harness.get_by_label("Filter shortcuts").type_text("chord");
+    harness.run();
+    harness.get_by_label("Alt+0–9");
+    harness.snapshot("shortcut_editor_fixed_keys");
 }
 
 #[test]
