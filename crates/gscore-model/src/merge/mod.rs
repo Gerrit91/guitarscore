@@ -261,7 +261,9 @@ pub(crate) fn field_label(field: &str) -> String {
         "repeat_alternative" => "alternative ending",
         "double_bar" => "double barline",
         "tempo" => "tempo change",
-        "end_tempos" | "mid_tempos" | "gradual_tempo" => "tempo change",
+        "gradual_tempo" => "gradual tempo change",
+        "mid_tempos" => "tempo changes within the bar",
+        "end_tempos" => "tempo at the bar's end",
         "tempo_name" => "tempo name",
         "hide_tempo" => "hidden tempo",
         "fermatas" => "fermata",
@@ -272,7 +274,6 @@ pub(crate) fn field_label(field: &str) -> String {
         "has_clef" | "clef_ottava" => "clef",
         "sound_changes" => "mixer changes",
         "sound_switches" => "sound changes",
-        "mix_points" => "volume and pan changes",
         "layout_second" => "layout",
         "percussion_track" => "drum track",
         "twelve_stringed_guitar_track" => "12-string guitar",
@@ -431,6 +432,12 @@ fn merge_with(mut resolver: Resolver<'_>, base: &Song, mine: &Song, theirs: &Son
     }
     out.measure_headers = headers;
     out.tracks = tracks_out;
+    merge_master_points(
+        &mut resolver,
+        [base_gp, mine_gp, theirs_gp],
+        &bar_origins,
+        &mut out,
+    );
     copy_lyrics(
         &mut out,
         (mine_gp, theirs_gp),
@@ -478,6 +485,91 @@ fn merge_with(mut resolver: Resolver<'_>, base: &Song, mine: &Song, theirs: &Son
         conflicts: resolver.conflicts,
         track_origins,
         bar_origins,
+    }
+}
+
+/// The place of a conflict about the whole song.
+fn song_field(what: &str) -> ConflictInfo {
+    ConflictInfo {
+        kind: ConflictKind::SongField,
+        location: what.to_owned(),
+        detail: String::new(),
+        bar: None,
+        track: None,
+        voice: None,
+        beat: None,
+    }
+}
+
+/// Where the master volume and pan change, and whether that is heard. Guitar Pro keeps them
+/// in one list for the song, by bar numbers that move as bars come and go: they are merged
+/// bar by bar, the volume and the pan each on its own.
+fn merge_master_points(
+    resolver: &mut Resolver<'_>,
+    [base, mine, theirs]: [&gp::Song; 3],
+    bar_origins: &[BarOrigin],
+    out: &mut gp::Song,
+) {
+    let words = |points: &Vec<gp::MixPoint>| readable::mix_points_value(points);
+    let in_bar = |points: &[(usize, gp::MixPoint)], bar: Option<usize>| {
+        let own = points.iter().filter(|(at, _)| Some(*at) == bar);
+        bar.map(|_| own.map(|(_, point)| *point).collect::<Vec<_>>())
+    };
+    for target in [gp::MixTarget::Volume, gp::MixTarget::Pan] {
+        let what = format!("master {} changes", readable::mix_word(target));
+        let points = [base, mine, theirs].map(|song| song.written_master_points(target));
+        let [base_points, mine_points, theirs_points] = &points;
+        for (bar, origin) in bar_origins.iter().enumerate() {
+            let merged = match (
+                in_bar(mine_points, origin.mine),
+                in_bar(theirs_points, origin.theirs),
+            ) {
+                (Some(mine), Some(theirs)) => resolver.pick_rendered(
+                    &in_bar(base_points, origin.base).unwrap_or_default(),
+                    &mine,
+                    &theirs,
+                    || ConflictInfo {
+                        kind: ConflictKind::BarHeader,
+                        bar: Some(bar),
+                        ..song_field(&format!("bar {}: {what}", bar.saturating_add(1)))
+                    },
+                    |mine, theirs| format!("mine: {}; theirs: {}", words(mine), words(theirs)),
+                    words,
+                ),
+                (Some(only), None) | (None, Some(only)) => only,
+                (None, None) => Vec::new(),
+            };
+            for point in &merged {
+                out.set_master_point(bar, point);
+            }
+        }
+        let value = readable::switch_value;
+        let on = resolver.pick_rendered(
+            &base.plays_master_points(target),
+            &mine.plays_master_points(target),
+            &theirs.plays_master_points(target),
+            || song_field(&format!("{what} on or off")),
+            |mine, theirs| format!("mine: {}; theirs: {}", value(mine), value(theirs)),
+            value,
+        );
+        if !on {
+            out.switch_master_points(target, false);
+        }
+    }
+    // A side's own list is kept when it says the same.
+    let says = |song: &gp::Song| {
+        let points = [gp::MixTarget::Volume, gp::MixTarget::Pan].map(|target| {
+            (
+                song.written_master_points(target),
+                song.plays_master_points(target),
+            )
+        });
+        (points, song.master_effects_without_points())
+    };
+    let merged = says(out);
+    if let Some(side) = [mine, theirs].into_iter().find(|side| says(side) == merged) {
+        out.gpif_master_effects
+            .clone_from(&side.gpif_master_effects);
     }
 }
 
@@ -916,14 +1008,13 @@ fn merge_song_fields(
         master_volume_pan,
         "master volume and pan"
     );
-    merge_field!(
-        resolver,
-        base,
-        mine,
-        theirs,
-        out,
-        gpif_master_effects,
-        "master effect chain"
+    // The master's points go with their bars: see `merge_master_points`.
+    out.gpif_master_effects = resolver.pick_described(
+        &base.master_effects_without_points(),
+        &mine.master_effects_without_points(),
+        &theirs.master_effects_without_points(),
+        || song_field("master effect chain"),
+        detail_pair,
     );
     merge_field!(
         resolver,

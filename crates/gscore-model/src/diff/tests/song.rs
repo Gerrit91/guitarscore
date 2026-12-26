@@ -273,3 +273,98 @@ fn a_drum_tracks_program_is_named_as_its_kit_not_a_general_midi_instrument() {
     assert_eq!(program.before, "Power (16)");
     assert_eq!(program.after, "Standard (0)");
 }
+
+/// The song-wide or header change named `what`.
+fn change_of(fields: &[FieldChange], what: &str) -> Option<(String, String)> {
+    let mut fields = fields.iter();
+    let field = fields.find(|field| field.what == what)?;
+    Some((field.before.clone(), field.after.clone()))
+}
+
+#[test]
+fn tempo_changes_within_a_bar_and_gradual_ones_are_told() {
+    let before = rest_bars(3);
+    let mut after = before.clone();
+    for (bar, place, tempo, gradual) in [
+        (0, 0.5, 100, false),
+        (1, 0.0, 90, true),
+        (1, 0.75, 70, false),
+    ] {
+        let _ = after
+            .set_tempo_point(MeasureIndex::new(bar), place, tempo, gradual)
+            .unwrap();
+    }
+    let changes = diff(&before, &after);
+    let told: Vec<_> = changes
+        .headers
+        .iter()
+        .map(|header| {
+            (
+                header.new,
+                change_of(&header.fields, "tempo change").unwrap(),
+            )
+        })
+        .collect();
+    let nothing = || "nothing".to_owned();
+    assert_eq!(
+        told,
+        [
+            (Some(0), (nothing(), "at 50%: 100 BPM".to_owned())),
+            (
+                Some(1),
+                (nothing(), "90 BPM, gradual; at 75%: 70 BPM".to_owned())
+            ),
+        ]
+    );
+}
+
+#[test]
+fn master_changes_move_with_their_bars_and_say_when_they_are_off() {
+    let mut before = rest_bars(4);
+    let point = crate::MixPoint {
+        position: 0.0,
+        target: crate::MixTarget::Volume,
+        value: 60,
+        gradual: false,
+    };
+    let _ = before
+        .set_master_point(MeasureIndex::new(2), point)
+        .unwrap();
+    let mut off = before.clone();
+    let _ = off
+        .switch_master_points(crate::MixTarget::Volume, false)
+        .unwrap();
+    assert_eq!(
+        change_of(&diff(&before, &off).song, "master volume changes"),
+        Some(("bar 3: 60".to_owned(), "switched off: bar 3: 60".to_owned()))
+    );
+    let mut longer = before.clone();
+    let _ = longer.insert_measure(MeasureIndex::new(1)).unwrap();
+    assert_eq!(
+        longer.written_master_points(crate::MixTarget::Volume)[0]
+            .0
+            .get(),
+        3
+    );
+    assert_eq!(
+        change_of(&diff(&before, &longer).song, "master volume changes"),
+        None
+    );
+}
+
+#[test]
+fn the_tempo_switch_is_one_change_without_linked_media() {
+    let before = rest_bars(1);
+    let mut after = before.clone();
+    let state = r#"{"rows":true,"enabled":true,"volume":1.0,"tempo_off":true,"points":[]}"#;
+    after.set_media_state(Some(state.to_owned())).unwrap();
+    let summaries = diff(&before, &after).summaries;
+    let [summary] = summaries.as_slice() else {
+        panic!("{summaries:?}");
+    };
+    assert!(
+        summary.after.contains("tempo changes switched off"),
+        "{summary:?}"
+    );
+    assert!(!summary.after.contains("follows the media"), "{summary:?}");
+}

@@ -9,8 +9,49 @@ use super::{BarAlignment, BarPair};
 use crate::Song;
 use crate::compare::shorten;
 
+/// The setting that switches the song's tempo changes off. It is kept with the linked media,
+/// as Guitar Pro has no place for it, and says nothing about the media.
+const TEMPO_OFF: &str = "tempo_off";
+
+/// The state `json` without the tempo's switch, `None` when it says nothing else, and whether
+/// the tempo changes are switched off. One that does not read stays as it is.
+pub fn split_tempo_switch(json: Option<&str>) -> (Option<String>, bool) {
+    let whole = || json.map(str::to_owned);
+    let Some(Value::Object(mut state)) = json.and_then(|json| serde_json::from_str(json).ok())
+    else {
+        return (whole(), false);
+    };
+    let Some(off) = state.remove(TEMPO_OFF) else {
+        return (whole(), false);
+    };
+    let rest = (!says_nothing(&state)).then(|| Value::Object(state).to_string());
+    (rest, off == Value::Bool(true))
+}
+
+/// The state `json` with the tempo changes switched off.
+pub fn with_tempo_switch(json: Option<&str>, off: bool) -> Option<String> {
+    let state = json.map(serde_json::from_str);
+    match state.unwrap_or_else(|| Ok(Value::Object(Map::new()))) {
+        Ok(Value::Object(mut state)) if off => {
+            let _ = state.insert(TEMPO_OFF.to_owned(), Value::Bool(true));
+            Some(Value::Object(state).to_string())
+        }
+        _ => json.map(str::to_owned),
+    }
+}
+
+/// Whether `state` has only what is written in every one.
+fn says_nothing(state: &Map<String, Value>) -> bool {
+    state.iter().all(|(key, value)| match key.as_str() {
+        "rows" | "enabled" => *value == Value::Bool(true),
+        "volume" => value.as_f64() == Some(1.0),
+        "points" => value.as_array().is_some_and(Vec::is_empty),
+        _ => false,
+    })
+}
+
 /// The settings a diff names in the app's words; others go by their key.
-const NAMES: [(&str, &str); 12] = [
+const NAMES: [(&str, &str); 13] = [
     ("source", "recording"),
     ("source_base", "recording's path starts at"),
     ("source_absolute", "recording's full path"),
@@ -23,6 +64,7 @@ const NAMES: [(&str, &str); 12] = [
     ("recording", "recording's level"),
     ("video_level", "video's level"),
     ("steady", "steady tempo"),
+    (TEMPO_OFF, "tempo changes switched off"),
 ];
 
 /// Where a marker sits: its bar (of the new song, or of the old one if that bar is gone),
@@ -82,6 +124,16 @@ pub(super) fn changes(
     let (Some(old), Some(new)) = (readable(before), readable(after)) else {
         return vec![("linked media".to_owned(), whole(before), whole(after))];
     };
+    // A state only there for the tempo's switch differs from none in nothing else.
+    let bare = |mut state: Map<String, Value>| {
+        let switch = state.remove(TEMPO_OFF);
+        if switch.is_some() && says_nothing(&state) {
+            state.clear();
+        }
+        state.extend(switch.map(|switch| (TEMPO_OFF.to_owned(), switch)));
+        state
+    };
+    let (old, new) = (bare(old), bare(new));
     let mut out = setting_changes(&old, &new);
     let moved: BTreeMap<usize, usize> = bars
         .iter()

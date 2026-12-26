@@ -1,7 +1,7 @@
 //! Mixer widgets for a track row: a pan knob and the geometry the volume slider, mute and
 //! solo buttons share. (The volume slider itself is egui's slider, placed by the row.)
 
-use egui::{Align2, Color32, FontId, Rect, RichText, Sense, Stroke, Vec2, pos2};
+use egui::{Color32, FontId, Rect, RichText, Sense, Stroke, Vec2, pos2};
 
 /// The x range the mixer controls get in a track row.
 pub(super) fn controls_rect(row: Rect) -> Rect {
@@ -246,28 +246,6 @@ pub(crate) fn db_text(volume: u8, unity: u8) -> String {
     }
 }
 
-/// Paints the gain in decibels beside its slider; highlighted while the slider is dragged.
-pub(super) fn paint_db(ui: &egui::Ui, row: Rect, volume: u8, unity: u8, active: bool) {
-    let rect = db_rect(row);
-    let visuals = ui.visuals();
-    if active {
-        ui.painter()
-            .rect_filled(rect, 3.0, visuals.selection.bg_fill.gamma_multiply(0.25));
-    }
-    let color = if active {
-        visuals.strong_text_color()
-    } else {
-        visuals.weak_text_color()
-    };
-    ui.painter().text(
-        rect.right_center(),
-        Align2::RIGHT_CENTER,
-        db_text(volume, unity),
-        FontId::proportional(10.0),
-        color,
-    );
-}
-
 /// The decibel field being typed into; shared by the grid rows and the mixer strips.
 #[derive(Debug)]
 pub(super) struct DbEdit {
@@ -488,7 +466,7 @@ pub(in crate::app) fn knob(
 }
 
 /// "C" (center), "L40" or "R30".
-fn pan_label(pan: u8) -> String {
+pub(super) fn pan_label(pan: u8) -> String {
     match i32::from(pan).saturating_sub(64) {
         0 => "C".to_owned(),
         offset if offset < 0 => format!("L{}", offset.unsigned_abs()),

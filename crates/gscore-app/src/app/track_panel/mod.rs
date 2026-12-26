@@ -655,7 +655,7 @@ impl GuitarScoreApp {
                         // The rename button takes its place at the right first, so a long
                         // name is shortened to the room left instead of widening the panel.
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if icons::button(
+                            if icons::toolbar_button(
                                 ui,
                                 Icon::Rename,
                                 "Rename track",

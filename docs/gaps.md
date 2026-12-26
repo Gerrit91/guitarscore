@@ -162,8 +162,8 @@ open-string tunings. Separate guitar presets are unavailable.
 GP3-5 song before 2026-12-24 holds an eighth of the volumes and pans far to the left; it
 cannot be told from a song mixed that way, so nothing corrects it (open the original again,
 or set the mixer). Volume and pan changes within a song, a track's and
-the master's, are played and saved since 2026-12-24, and named in a comparison, but not
-edited or shown in the score (M30). The older formats have none for the master (an export says
+the master's, are played and saved since 2026-12-24, and edited in the track grid's lanes since
+2026-12-26, but not shown in the score (M30). The older formats have none for the master (an export says
 so); for tracks they round them to steps of 8
 and to the nearest beat. Guitar Pro 7 stores a track's starting volume twice (the strip's
 parameter and its first automation); where they differ, GuitarScore takes the parameter,

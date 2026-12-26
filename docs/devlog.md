@@ -12606,3 +12606,18 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
 - Dirt saturates inside the feedback, before the cuts, at no more than unity gain, so a long
   trail still fades; its make-up is outside. Ducking lowers only what is heard.
 - New settings are written only when used, so older files and tones stay as they were.
+
+## 2026-12-26 — Volume, pan and tempo lanes in the track grid
+
+- A lane is one row under its track or the Master row and unfolds in place; the bar lines stay on
+  top. Places are thousandths of a bar, and points closer than 6e-4 are one (`SAME_PLACE`), which
+  also lets a sound change at a third of a bar be removed.
+- The song's start has the mixer's own value; only a gradual start is a point there. A tempo
+  written again is no automation.
+- The tempo's switch is `tempo_off` in the media state. Playback, exports and the song's length
+  use `playback::with_heard_tempo`; with sync points the written tempo still spaces the bars.
+- The master's points carry bar numbers, so a merge takes them bar by bar and moves them with
+  inserted bars (`merge_master_points`); before, any two changes were one question.
+- Muting the video closes the Video window its sound had opened (`VideoView::by_sound`).
+- The settings window looks for devices while it is open, so a test must not wait for it to
+  settle.

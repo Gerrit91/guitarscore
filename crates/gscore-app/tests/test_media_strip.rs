@@ -2651,17 +2651,59 @@ fn change_media(
     harness.run_steps(4);
 }
 
+/// Opens the tempo lane from the Master row's menu.
+fn open_tempo_lane(harness: &mut Harness<'static, GuitarScoreApp>) {
+    let master = harness.get_by_label("Master row").rect().left_center();
+    let pos = master + egui::vec2(20.0, 0.0);
+    harness.hover_at(pos);
+    harness.run_steps(2);
+    for pressed in [true, false] {
+        harness.input_mut().events.push(egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Secondary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.run_steps(2);
+    }
+    harness.get_by_label("Add tempo automation").click();
+    harness.run_steps(4);
+}
+
 /// The score keeps its written tempo while only its own sound plays; the recording's
 /// sound, the video's sound or the open Video window brings the sync points.
 #[test]
 fn the_score_follows_the_sync_points_only_while_media_plays_along() {
     let (mut harness, dir) = linked(false);
     assert!(follows(&harness), "the recording is heard");
+    open_tempo_lane(&mut harness);
+    let synced = "Tempo automation of Master, not heard: the sync sets the tempo";
+    harness.get_by_label(synced);
+    if let Ok(path) = std::env::var("GSCORE_LANE_PICTURE") {
+        let picture = harness.render().unwrap();
+        picture.save(path + ".synced.png").unwrap();
+    }
     change_media(&mut harness, |state| {
         state["rows"] = serde_json::json!(true);
         state["recording"] = serde_json::json!({"volume": 1.0, "muted": true});
     });
     assert!(!follows(&harness), "the recording is muted");
+    assert!(harness.query_by_label(synced).is_none());
+    // The sync is still on: the lane stays grey and says that nothing plays along.
+    let waits = "Tempo automation of Master, the sync is on and nothing plays along";
+    harness.get_by_label(waits);
+    if let Ok(path) = std::env::var("GSCORE_LANE_PICTURE") {
+        let picture = harness.render().unwrap();
+        picture.save(path + ".waits.png").unwrap();
+    }
+    change_media(&mut harness, |state| {
+        state["enabled"] = serde_json::json!(false);
+    });
+    harness.get_by_label("Tempo automation of Master");
+    change_media(&mut harness, |state| {
+        state["enabled"] = serde_json::json!(true);
+    });
+    harness.get_by_label(waits);
 
     let fake = FakeVideo::new(5_000_000);
     harness.state_mut().set_video_player(Some(Box::new(fake)));
@@ -3894,5 +3936,111 @@ fn the_video_is_chosen_beside_its_picture_too() {
     harness.get_by_label("1. youtu.be/dQw4w9WgXcQ").click();
     harness.run_steps(2);
     assert_eq!(active(&harness), 0);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Unmuting a video opens its window and muting it closes that window again: the song is
+/// back in its own tempo, as when it was opened. A window opened by hand stays.
+#[test]
+fn muting_the_video_closes_the_window_its_sound_opened() {
+    let (mut harness, dir) = linked(false);
+    harness
+        .state_mut()
+        .set_video_player(Some(Box::new(FakeVideo::new(5_000_000))));
+    link_video(&mut harness);
+    let mute = |harness: &mut Harness<'static, GuitarScoreApp>, muted: bool| {
+        change_media(harness, |state| {
+            state["video_level"] = serde_json::json!({"muted": muted, "soloed": false});
+        });
+    };
+    mute(&mut harness, true);
+    harness.get_by_label("Video").click();
+    harness.run_steps(3);
+    // A video not loaded yet, as in a song just opened.
+    change_media(&mut harness, |state| {
+        state["videos"] = serde_json::json!([{"video": "aqz-KE-bpKQ", "offset_micros": 0}]);
+    });
+    assert!(harness.state().video_hidden());
+    assert!(!follows(&harness));
+    for _ in 0..2 {
+        mute(&mut harness, false);
+        assert!(
+            !harness.state().video_hidden(),
+            "its sound opens the window"
+        );
+        assert!(follows(&harness));
+        mute(&mut harness, true);
+        assert!(harness.state().video_hidden(), "silent, it closes again");
+        assert!(!follows(&harness), "the song has its own tempo back");
+    }
+    harness.get_by_label("Video").click();
+    harness.run_steps(3);
+    mute(&mut harness, false);
+    mute(&mut harness, true);
+    assert!(!harness.state().video_hidden(), "opened by hand, it stays");
+    assert!(follows(&harness));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The Audio row belongs to no track: a click there moves the cursor to the bar in its own
+/// track, and a right click, on its name too, opens and closes the lanes of the whole song.
+#[test]
+fn a_click_on_the_audio_row_moves_the_cursor() {
+    let (mut harness, dir) = linked(false);
+    open_tempo_lane(&mut harness);
+    let name = harness.get_by_label_contains("Audio row: ").rect();
+    let row = name.center().y;
+    let grid = harness.get_by_label("Song grid").rect();
+    let pos = egui::pos2(grid.left() + 24.0 * 5.5, row);
+    for button in [egui::PointerButton::Primary, egui::PointerButton::Secondary] {
+        harness.hover_at(pos);
+        harness.run_steps(2);
+        for pressed in [true, false] {
+            harness.input_mut().events.push(egui::Event::PointerButton {
+                pos,
+                button,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            });
+            harness.run_steps(2);
+        }
+        let cursor = harness.state().document().unwrap().editor().cursor();
+        assert_eq!((cursor.track.get(), cursor.measure.get()), (0, 5));
+    }
+    assert!(harness.query_by_label("Copy bar").is_none());
+    assert!(harness.query_by_label("Add tempo automation").is_none());
+    harness.get_by_label("Hide all automations").click();
+    harness.run_steps(4);
+    let lane = |harness: &Harness<'static, GuitarScoreApp>| {
+        let mut lanes = harness.query_all_by_label_contains("Tempo automation of Master");
+        lanes.next().is_some()
+    };
+    assert!(!lane(&harness));
+    let editor = harness.state_mut().document_mut().unwrap().editor_mut();
+    editor
+        .execute_command(Command::SetTempoPoint {
+            measure: MeasureIndex::new(3),
+            position: 0,
+            tempo: 63,
+            gradual: false,
+        })
+        .unwrap();
+    harness.run_steps(4);
+    let name = harness.get_by_label_contains("Audio row: ").rect();
+    let pos = name.left_center() + egui::vec2(20.0, 0.0);
+    harness.hover_at(pos);
+    harness.run_steps(2);
+    for pressed in [true, false] {
+        harness.input_mut().events.push(egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Secondary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.run_steps(2);
+    }
+    harness.get_by_label("Show all automations").click();
+    harness.run_steps(4);
+    assert!(lane(&harness));
     let _ = std::fs::remove_dir_all(dir);
 }

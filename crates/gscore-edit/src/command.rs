@@ -9,8 +9,10 @@ use gscore_model::{
 };
 
 use crate::info::{
-    ADD_TRACK_SOUND, DELETE_TRACK_SOUND, MOVE_TRACK_SOUND, REMOVE_SOUND_SWITCH, RENAME_TRACK_SOUND,
-    SET_SOUND_SWITCH, SET_TRACK_SOUND_PROGRAM,
+    ADD_TRACK_SOUND, DELETE_TRACK_SOUND, MOVE_TRACK_SOUND, REMOVE_MASTER_POINT, REMOVE_MIX_POINT,
+    REMOVE_SOUND_SWITCH, REMOVE_TEMPO_POINT, RENAME_TRACK_SOUND, SET_MASTER_POINT, SET_MIX_POINT,
+    SET_SOUND_SWITCH, SET_TEMPO_POINT, SET_TRACK_SOUND_PROGRAM, SWITCH_MASTER_POINTS,
+    SWITCH_MIX_POINTS,
 };
 use crate::info::{
     BATCH, CLEAR_NOTE, CLEAR_SECTION, CommandInfo, DELETE_BEAT, DELETE_MEASURE, DELETE_SCORE_VIEW,
@@ -225,6 +227,88 @@ pub enum Command {
         measure: MeasureIndex,
         /// The place in the bar, in thousandths (0 to 1000).
         position: u16,
+    },
+    /// Make a track's volume or pan change at a point in a bar.
+    SetMixPoint {
+        /// The track.
+        track: TrackIndex,
+        /// The bar.
+        measure: MeasureIndex,
+        /// The place in the bar, in thousandths (0 to 1000).
+        position: u16,
+        /// What changes: the volume or the pan.
+        target: gscore_model::MixTarget,
+        /// The value from there on (0-127; 64 is the middle of a pan).
+        value: u8,
+        /// Whether the value moves evenly from there to the next point.
+        gradual: bool,
+    },
+    /// Switch a track's volume or pan changes on or off; off, they stay in the song.
+    SwitchMixPoints {
+        /// The track.
+        track: TrackIndex,
+        /// What changes: the volume or the pan.
+        target: gscore_model::MixTarget,
+        /// Whether they are heard.
+        on: bool,
+    },
+    /// Make the master's volume or pan change at a point in a bar.
+    SetMasterPoint {
+        /// The bar.
+        measure: MeasureIndex,
+        /// The place in the bar, in thousandths (0 to 1000).
+        position: u16,
+        /// What changes: the volume or the pan.
+        target: gscore_model::MixTarget,
+        /// The value from there on (0-127; 64 is the middle of a pan).
+        value: u8,
+        /// Whether the value moves evenly from there to the next point.
+        gradual: bool,
+    },
+    /// Switch the master's volume or pan changes on or off; off, they stay in the song.
+    SwitchMasterPoints {
+        /// What changes: the volume or the pan.
+        target: gscore_model::MixTarget,
+        /// Whether they are heard.
+        on: bool,
+    },
+    /// Remove the master's volume or pan change at a point in a bar.
+    RemoveMasterPoint {
+        /// The bar.
+        measure: MeasureIndex,
+        /// The place in the bar, in thousandths (0 to 1000).
+        position: u16,
+        /// What changes: the volume or the pan.
+        target: gscore_model::MixTarget,
+    },
+    /// Make the tempo change at a point in a bar.
+    SetTempoPoint {
+        /// The bar.
+        measure: MeasureIndex,
+        /// The place in the bar, in thousandths (0 to 1000).
+        position: u16,
+        /// Quarter notes per minute.
+        tempo: u32,
+        /// Whether the tempo moves evenly from there to the next change.
+        gradual: bool,
+    },
+    /// Remove the tempo change at a point in a bar.
+    RemoveTempoPoint {
+        /// The bar.
+        measure: MeasureIndex,
+        /// The place in the bar, in thousandths (0 to 1000).
+        position: u16,
+    },
+    /// Remove a track's volume or pan change at a point in a bar.
+    RemoveMixPoint {
+        /// The track.
+        track: TrackIndex,
+        /// The bar.
+        measure: MeasureIndex,
+        /// The place in the bar, in thousandths (0 to 1000).
+        position: u16,
+        /// What changes: the volume or the pan.
+        target: gscore_model::MixTarget,
     },
     /// Set GuitarScore's own song-wide sound state: the app's opaque payload (the mixer's
     /// reverb and compressor buses, ...), or `None` for the program's own settings.
@@ -699,6 +783,14 @@ pub enum Command {
     Redo,
 }
 
+/// A mixer value's name in a command line.
+pub(crate) fn target_name(target: gscore_model::MixTarget) -> &'static str {
+    match target {
+        gscore_model::MixTarget::Volume => "volume",
+        gscore_model::MixTarget::Pan => "pan",
+    }
+}
+
 impl Command {
     /// The command as one line of the command language, which [`crate::parse_line`] reads
     /// back as the same command (positions 1-based). The recovery journal stores commands
@@ -844,6 +936,71 @@ impl Command {
                 "{id} track={} measure={} position={position}",
                 one(track.get()),
                 one(measure.get())
+            ),
+            Command::SetMixPoint {
+                track,
+                measure,
+                position,
+                target,
+                value,
+                gradual,
+            } => format!(
+                "{id} track={} measure={} position={position} target={} value={value} \
+                 gradual={gradual}",
+                one(track.get()),
+                one(measure.get()),
+                target_name(*target),
+            ),
+            Command::SetMasterPoint {
+                measure,
+                position,
+                target,
+                value,
+                gradual,
+            } => format!(
+                "{id} measure={} position={position} target={} value={value} gradual={gradual}",
+                one(measure.get()),
+                target_name(*target),
+            ),
+            Command::SwitchMasterPoints { target, on } => {
+                format!("{id} target={} on={on}", target_name(*target))
+            }
+            Command::RemoveMasterPoint {
+                measure,
+                position,
+                target,
+            } => format!(
+                "{id} measure={} position={position} target={}",
+                one(measure.get()),
+                target_name(*target)
+            ),
+            Command::SetTempoPoint {
+                measure,
+                position,
+                tempo,
+                gradual,
+            } => format!(
+                "{id} measure={} position={position} tempo={tempo} gradual={gradual}",
+                one(measure.get())
+            ),
+            Command::RemoveTempoPoint { measure, position } => {
+                format!("{id} measure={} position={position}", one(measure.get()))
+            }
+            Command::SwitchMixPoints { track, target, on } => format!(
+                "{id} track={} target={} on={on}",
+                one(track.get()),
+                target_name(*target)
+            ),
+            Command::RemoveMixPoint {
+                track,
+                measure,
+                position,
+                target,
+            } => format!(
+                "{id} track={} measure={} position={position} target={}",
+                one(track.get()),
+                one(measure.get()),
+                target_name(*target)
             ),
             Command::SetSongMedia { state } => format!(
                 "{id} state={}",
@@ -1265,6 +1422,14 @@ impl Command {
             Command::MoveTrackSound { .. } => &MOVE_TRACK_SOUND,
             Command::SetSoundSwitch { .. } => &SET_SOUND_SWITCH,
             Command::RemoveSoundSwitch { .. } => &REMOVE_SOUND_SWITCH,
+            Command::SetMixPoint { .. } => &SET_MIX_POINT,
+            Command::SwitchMixPoints { .. } => &SWITCH_MIX_POINTS,
+            Command::SetMasterPoint { .. } => &SET_MASTER_POINT,
+            Command::SwitchMasterPoints { .. } => &SWITCH_MASTER_POINTS,
+            Command::RemoveMasterPoint { .. } => &REMOVE_MASTER_POINT,
+            Command::SetTempoPoint { .. } => &SET_TEMPO_POINT,
+            Command::RemoveTempoPoint { .. } => &REMOVE_TEMPO_POINT,
+            Command::RemoveMixPoint { .. } => &REMOVE_MIX_POINT,
             Command::SetSongSound { .. } => &SET_SONG_SOUND,
             Command::SetSongMedia { .. } => &SET_SONG_MEDIA,
             Command::SetTrackVolume { .. } => &SET_TRACK_VOLUME,
@@ -1455,6 +1620,14 @@ impl Command {
             | Command::MoveTrackSound { .. }
             | Command::SetSoundSwitch { .. }
             | Command::RemoveSoundSwitch { .. }
+            | Command::SetMixPoint { .. }
+            | Command::SwitchMixPoints { .. }
+            | Command::SetMasterPoint { .. }
+            | Command::SwitchMasterPoints { .. }
+            | Command::RemoveMasterPoint { .. }
+            | Command::SetTempoPoint { .. }
+            | Command::RemoveTempoPoint { .. }
+            | Command::RemoveMixPoint { .. }
             | Command::SetSongSound { .. }
             | Command::SetSongMedia { .. }
             | Command::SetTrackVolume { .. }
@@ -1499,7 +1672,11 @@ impl Command {
     /// sends every track's new sound at once, like [`Command::changes_sound`] for one.
     pub fn changes_master(&self) -> bool {
         match self {
-            Command::SetMasterVolume { .. } | Command::SetMasterPan { .. } => true,
+            Command::SetMasterVolume { .. }
+            | Command::SetMasterPan { .. }
+            | Command::SetMasterPoint { .. }
+            | Command::SwitchMasterPoints { .. }
+            | Command::RemoveMasterPoint { .. } => true,
             Command::Batch { commands } => {
                 !commands.is_empty() && commands.iter().all(Command::changes_master)
             }
@@ -1552,6 +1729,8 @@ impl Command {
             | Command::TransposeTunings { .. }
             | Command::SetTransposeActive { .. }
             | Command::SetMeasureTempo { .. }
+            | Command::SetTempoPoint { .. }
+            | Command::RemoveTempoPoint { .. }
             | Command::SetTimeSignature { .. }
             | Command::SetTimeSignatureHere { .. }
             | Command::SetNoteEffect { .. }
@@ -1604,6 +1783,51 @@ impl Command {
         }
     }
 
+    /// Where the track at `track` is once this command has run, or once it was `undone`;
+    /// `None` when it is gone.
+    pub fn track_after(&self, track: usize, undone: bool) -> Option<usize> {
+        let added = |at: usize| {
+            Some(if track >= at {
+                track.saturating_add(1)
+            } else {
+                track
+            })
+        };
+        let removed = |at: usize| match track.cmp(&at) {
+            std::cmp::Ordering::Less => Some(track),
+            std::cmp::Ordering::Equal => None,
+            std::cmp::Ordering::Greater => Some(track.saturating_sub(1)),
+        };
+        match self {
+            Command::InsertTrack { at } if undone => removed(at.get()),
+            Command::InsertTrack { at } => added(at.get()),
+            Command::DuplicateTrack { track } if undone => removed(track.get().saturating_add(1)),
+            Command::DuplicateTrack { track } => added(track.get().saturating_add(1)),
+            Command::DeleteTrack { track } if undone => added(track.get()),
+            Command::DeleteTrack { track } => removed(track.get()),
+            Command::MoveTrack { from, to } => {
+                let (from, to) = if undone { (to, from) } else { (from, to) };
+                let Some(rest) = removed(from.get()) else {
+                    return Some(to.get());
+                };
+                Some(if rest >= to.get() {
+                    rest.saturating_add(1)
+                } else {
+                    rest
+                })
+            }
+            Command::Batch { commands } => {
+                let step = |at: usize, command: &Command| command.track_after(at, undone);
+                if undone {
+                    commands.iter().rev().try_fold(track, step)
+                } else {
+                    commands.iter().try_fold(track, step)
+                }
+            }
+            _ => Some(track),
+        }
+    }
+
     /// The track a sound command changes.
     pub fn mix_track(&self) -> Option<TrackIndex> {
         match self {
@@ -1611,7 +1835,10 @@ impl Command {
             | Command::SetTrackPan { track, .. }
             | Command::SetTrackReverb { track, .. }
             | Command::SetTrackChorus { track, .. }
-            | Command::SetTrackProgram { track, .. } => Some(*track),
+            | Command::SetTrackProgram { track, .. }
+            | Command::SetMixPoint { track, .. }
+            | Command::SwitchMixPoints { track, .. }
+            | Command::RemoveMixPoint { track, .. } => Some(*track),
             // Only a batch of nothing but sound changes on one track can be sent live.
             Command::Batch { commands } => {
                 let mut track = None;
@@ -1860,6 +2087,52 @@ impl Command {
                 track,
                 measure,
                 position,
+            } => {
+                track.get() < song.track_count()
+                    && measure.get() < song.measure_count()
+                    && *position <= 1000
+            }
+            Command::SetMixPoint {
+                track,
+                measure,
+                position,
+                value,
+                ..
+            } => {
+                track.get() < song.track_count()
+                    && measure.get() < song.measure_count()
+                    && *position <= 1000
+                    && *value <= 127
+            }
+            Command::SwitchMixPoints { track, .. } => track.get() < song.track_count(),
+            Command::SwitchMasterPoints { .. } => true,
+            Command::SetMasterPoint {
+                measure,
+                position,
+                value,
+                ..
+            } => measure.get() < song.measure_count() && *position <= 1000 && *value <= 127,
+            Command::SetTempoPoint {
+                measure,
+                position,
+                tempo,
+                ..
+            } => {
+                measure.get() < song.measure_count()
+                    && *position <= 1000
+                    && (1..=MAX_TEMPO).contains(tempo)
+            }
+            Command::RemoveMasterPoint {
+                measure, position, ..
+            }
+            | Command::RemoveTempoPoint { measure, position } => {
+                measure.get() < song.measure_count() && *position <= 1000
+            }
+            Command::RemoveMixPoint {
+                track,
+                measure,
+                position,
+                ..
             } => {
                 track.get() < song.track_count()
                     && measure.get() < song.measure_count()
@@ -2165,6 +2438,62 @@ impl Command {
                 measure,
                 position,
             } => song.remove_sound_switch(*track, *measure, f32::from(*position) / 1000.0),
+            Command::SetMixPoint {
+                track,
+                measure,
+                position,
+                target,
+                value,
+                gradual,
+            } => song.set_mix_point(
+                *track,
+                *measure,
+                gscore_model::MixPoint {
+                    position: f32::from(*position) / 1000.0,
+                    target: *target,
+                    value: *value,
+                    gradual: *gradual,
+                },
+            ),
+            Command::SetMasterPoint {
+                measure,
+                position,
+                target,
+                value,
+                gradual,
+            } => song.set_master_point(
+                *measure,
+                gscore_model::MixPoint {
+                    position: f32::from(*position) / 1000.0,
+                    target: *target,
+                    value: *value,
+                    gradual: *gradual,
+                },
+            ),
+            Command::SwitchMasterPoints { target, on } => song.switch_master_points(*target, *on),
+            Command::RemoveMasterPoint {
+                measure,
+                position,
+                target,
+            } => song.remove_master_point(*measure, *target, f32::from(*position) / 1000.0),
+            Command::SetTempoPoint {
+                measure,
+                position,
+                tempo,
+                gradual,
+            } => song.set_tempo_point(*measure, f32::from(*position) / 1000.0, *tempo, *gradual),
+            Command::RemoveTempoPoint { measure, position } => {
+                song.remove_tempo_point(*measure, f32::from(*position) / 1000.0)
+            }
+            Command::SwitchMixPoints { track, target, on } => {
+                song.switch_mix_points(*track, *target, *on)
+            }
+            Command::RemoveMixPoint {
+                track,
+                measure,
+                position,
+                target,
+            } => song.remove_mix_point(*track, *measure, *target, f32::from(*position) / 1000.0),
             Command::SetScoreView {
                 view,
                 name,

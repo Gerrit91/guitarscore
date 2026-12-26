@@ -117,6 +117,65 @@ pub(crate) fn tempo_change_value(value: &i32) -> String {
     }
 }
 
+/// Where in a bar, as a share of it, and nothing at its start.
+fn place(position: f32) -> String {
+    match (position * 100.0).round() {
+        0.0 => String::new(),
+        percent => format!("at {percent}%: "),
+    }
+}
+
+/// The tempo changes within a bar (position, tempo, whether it is gradual), in words.
+pub(crate) fn tempos_value(tempos: impl Iterator<Item = (f32, i16, bool)>) -> String {
+    let tempos = tempos.map(|(position, tempo, gradual)| {
+        let gradual = if gradual { ", gradual" } else { "" };
+        format!("{}{tempo} BPM{gradual}", place(position))
+    });
+    let tempos: Vec<String> = tempos.collect();
+    if tempos.is_empty() {
+        "no tempo change".to_owned()
+    } else {
+        tempos.join("\n")
+    }
+}
+
+/// Whether the tempo goes gradually from a bar's start on, in words.
+pub(crate) fn gradual_value(gradual: &bool) -> String {
+    match gradual {
+        true => "the tempo moves gradually to the next change",
+        false => "the tempo holds until the next change",
+    }
+    .to_owned()
+}
+
+/// Whether changes are heard, in words.
+pub(crate) fn switch_value(on: &bool) -> String {
+    if *on { "on" } else { "off" }.to_owned()
+}
+
+/// A mixer value that changes within the song, in a word.
+pub(crate) fn mix_word(target: gscore_gp::MixTarget) -> &'static str {
+    match target {
+        gscore_gp::MixTarget::Volume => "volume",
+        gscore_gp::MixTarget::Pan => "pan",
+    }
+}
+
+/// The volume or pan changes in a bar, in words, with the mixer's values from 0 to 127.
+pub(crate) fn mix_points_value(points: &[gscore_gp::MixPoint]) -> String {
+    let points = points.iter().map(|point| {
+        let gradual = if point.gradual { ", gradual" } else { "" };
+        let value = (point.value * 127.0).round();
+        format!("{}{value}{gradual}", place(point.position))
+    });
+    let points: Vec<String> = points.collect();
+    if points.is_empty() {
+        "no change".to_owned()
+    } else {
+        points.join("\n")
+    }
+}
+
 /// A bar's fermatas as stored (`(type, offset, length)`), in words.
 pub(crate) fn fermatas_value(value: &[(String, String, String)]) -> String {
     if value.is_empty() {

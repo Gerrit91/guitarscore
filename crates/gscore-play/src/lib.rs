@@ -62,6 +62,7 @@ pub use midi_input::{
     ChordGatherer, ChordNote, DEFAULT_CHORD_WINDOW_MS, MAX_CHORD_NOTES as MAX_INPUT_CHORD_NOTES,
     MidiInput,
 };
+pub use mix::{AutomatedMix, AutomatedSong};
 pub use order::playback_order;
 // The model's types in a performance's public fields, so engines need not depend on the
 // model.

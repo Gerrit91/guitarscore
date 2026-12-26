@@ -11,6 +11,7 @@ use gscore_model::{MASTER_UNITY, TrackIndex};
 
 use super::TARGET;
 use crate::app::GuitarScoreApp;
+use crate::app::grid;
 use crate::app::grid::mixer::{TRACK_UNITY, db_text};
 use crate::app::style;
 
@@ -78,14 +79,19 @@ impl GuitarScoreApp {
         };
         let song = tab.document.song();
         let sound = tab.sound();
+        let automated = self.playback.automated_mix(song);
         let tokens = style::tokens(ui);
         let mut rows: Vec<Row> = song
             .tracks()
             .map(|track| {
                 let (red, green, blue) = track.color().parts();
-                let volume = song
-                    .track_sound(track.index())
-                    .map_or(104, |sound| sound.volume);
+                // While the song plays, the slider moves with the track's volume changes.
+                let volume = automated
+                    .tracks
+                    .get(track.index().get())
+                    .and_then(|mix| mix.volume)
+                    .or_else(|| song.track_sound(track.index()).map(|sound| sound.volume))
+                    .unwrap_or(104);
                 Row {
                     kind: Kind::Track(track.index().get()),
                     name: track.name().to_owned(),
@@ -109,7 +115,8 @@ impl GuitarScoreApp {
             muted: Some(!self.playback.metronome()),
             soloed: None,
         });
-        let master = song.master_mix().volume;
+        let own = song.master_mix().volume;
+        let master = automated.master.volume.unwrap_or(own);
         rows.push(Row {
             kind: Kind::Master,
             name: "Master".to_owned(),
@@ -137,6 +144,18 @@ impl GuitarScoreApp {
         }
     }
 
+    /// Sets a volume, unless the slider follows its automation now.
+    fn set_volume(&mut self, command: Command, merge: bool) {
+        let automated = self
+            .document()
+            .map(|document| self.playback.automated_mix(document.song()));
+        if grid::sets_automated(&command, &automated.unwrap_or_default()) {
+            self.status = Some(grid::AUTOMATED_NOTICE.to_owned());
+        } else {
+            self.apply_command(command, merge);
+        }
+    }
+
     /// Does what a row asked for.
     fn apply_mix_row(
         &mut self,
@@ -149,7 +168,7 @@ impl GuitarScoreApp {
             Kind::Track(index) => {
                 let track = TrackIndex::new(index);
                 if let Some((volume, merge)) = asked.volume {
-                    self.apply_command(Command::SetTrackVolume { track, volume }, merge);
+                    self.set_volume(Command::SetTrackVolume { track, volume }, merge);
                 }
                 if asked.mute {
                     let mute = !muted.unwrap_or_default();
@@ -171,7 +190,7 @@ impl GuitarScoreApp {
             }
             Kind::Master => {
                 if let Some((volume, merge)) = asked.volume {
-                    self.apply_command(Command::SetMasterVolume { volume }, merge);
+                    self.set_volume(Command::SetMasterVolume { volume }, merge);
                 }
             }
         }

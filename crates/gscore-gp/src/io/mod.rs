@@ -45,12 +45,14 @@ mod smf;
 mod smf_pitch;
 mod song;
 pub(crate) mod strip_points;
+mod tempo_edit;
 mod tempo_points;
 #[cfg(test)]
 mod tempo_points_tests;
 mod tg;
 mod track;
 
+pub use tempo_edit::{TempoEdit, TempoPlace};
 pub use tempo_points::{MovedTempos, TempoPoint};
 pub use track::track_name_as_stored;
 

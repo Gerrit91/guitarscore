@@ -9,7 +9,8 @@ impl GuitarScoreApp {
     /// Keeps the Video window's state with its tab. A song opens with the window shown only
     /// if its saved levels let the video be heard; afterwards the tab remembers the user's
     /// choice. A video that becomes heard before its page was loaded shows the window,
-    /// since only a shown window loads the page.
+    /// since only a shown window loads the page; silent again, that window closes again, so
+    /// the song is back in its own tempo. One opened by hand stays.
     fn settle_video_window(&mut self) {
         let Some(tab) = self.tabs.get(self.active) else {
             self.video.tab = None;
@@ -25,16 +26,30 @@ impl GuitarScoreApp {
             if let Some(before) = self.video.tab
                 && let Some(tab) = self.tabs.iter_mut().find(|tab| tab.id == before)
             {
-                tab.video_hidden = Some(self.video.hidden);
+                tab.video_hidden = Some((self.video.hidden, self.video.by_sound));
             }
             self.video.tab = Some(id);
-            self.video.hidden = remembered.unwrap_or(self.links_video() && !heard);
-        } else if heard
-            && !self.video.heard
-            && self.video.available()
-            && linked.is_some_and(|(video, _)| !self.video.loaded(&video))
-        {
-            self.video.hidden = false;
+            (self.video.hidden, self.video.by_sound) =
+                remembered.unwrap_or((self.links_video() && !heard, None));
+        } else {
+            // Opened or closed by hand since: that choice holds.
+            let hidden = self.video.hidden;
+            let by_sound = self.video.by_sound.filter(|set| *set == hidden);
+            let opens = heard
+                && !self.video.heard
+                && hidden
+                && self.video.available()
+                && (by_sound.is_some()
+                    || linked.is_some_and(|(video, _)| !self.video.loaded(&video)));
+            let closes = !heard && self.video.heard && by_sound == Some(false);
+            if opens || closes {
+                self.video.hidden = closes;
+            }
+            self.video.by_sound = if opens || closes {
+                Some(closes)
+            } else {
+                by_sound
+            };
         }
         self.video.heard = heard;
     }
@@ -50,6 +65,17 @@ impl GuitarScoreApp {
         if let Err(error) = self.playback.set_media_followed(tab.sound_song(), follows) {
             self.notice = Some(error);
         }
+    }
+
+    /// Whether only the open Video window makes the score follow the sync points: neither the
+    /// recording nor the video is heard.
+    pub(super) fn follows_silent_video(&self) -> bool {
+        let heard = self.document().and_then(|d| MediaState::of_song(d.song()));
+        let heard = heard.map(|state| state.heard());
+        self.playback.follows_media()
+            && !self.video.hidden
+            && !self.sync_mode_active()
+            && heard.is_some_and(|heard| !heard.video && !heard.recording)
     }
 
     /// Whether linked media plays along: the recording is heard (or is about to be, while

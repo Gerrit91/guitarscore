@@ -2,6 +2,7 @@
 //! the sequence of the open song. The player runs on its own thread (`gscore-audio`); this
 //! only sends it commands, so the UI never waits for the device or the SoundFont.
 
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 #[cfg(test)]
@@ -288,6 +289,8 @@ pub struct Playback {
     /// Whether the score's tracks were left out of the built sequence because the Master
     /// row is muted.
     score_silent: bool,
+    /// Whether the sequence built last leaves the song's tempo changes out.
+    tempo_off: bool,
     /// The open song's sequence, built on the first play.
     sequence: Option<Arc<Sequence>>,
     /// The output error last reported to the user, so it is reported once.
@@ -454,6 +457,7 @@ impl Default for Playback {
             soundfont: None,
             player: None,
             score_silent: false,
+            tempo_off: false,
             sequence: None,
             reported: None,
             paused_at: None,
@@ -1471,14 +1475,16 @@ impl Playback {
         crate::app::MediaState::of_song(song).is_some_and(|state| state.song_muted)
     }
 
-    /// The Master row's mute changed: while a sequence is loaded, rebuild it so its notes
-    /// take effect (or stop) at the same position.
+    /// The Master row's mute or the tempo lane's switch changed: while a sequence is loaded,
+    /// rebuild it so they take effect at the same position.
     pub fn score_mute_changed(&mut self, song: &Song) -> Result<(), String> {
         let silent = Self::score_silent(song);
-        if silent == self.score_silent {
+        let tempo_off = tempo_is_off(song);
+        if (silent, tempo_off) == (self.score_silent, self.tempo_off) {
             return Ok(());
         }
         self.score_silent = silent;
+        self.tempo_off = tempo_off;
         if self.sequence.is_none() {
             return Ok(());
         }
@@ -1726,6 +1732,7 @@ impl Playback {
     /// own tracks.
     fn build_sequence(&mut self, song: &Song) -> Result<Arc<Sequence>, String> {
         self.score_silent = Self::score_silent(song);
+        self.tempo_off = tempo_is_off(song);
         let sequence = self.sequence_of(song)?;
         let (primary, midi) = self.route_sequences(&sequence);
         self.sync_chains(&primary);
@@ -1751,6 +1758,14 @@ impl Playback {
             &pinned
         };
         let silent = Self::score_silent(song);
+        // Sync points set the tempo themselves, spaced by the written one between them.
+        let level;
+        let song = if tempo_is_off(song) && !self.follows_media() {
+            level = with_heard_tempo(song);
+            &level
+        } else {
+            song
+        };
         let sequence = Sequence::with_click(song, None, self.metronome.then(|| self.click()))
             .map(|sequence| self.engines(sequence))
             .map(|sequence| {
@@ -2299,6 +2314,17 @@ impl Playback {
         self.song_position(self.output_position())
     }
 
+    /// What each track's volume and pan changes have reached where playback is (playing or
+    /// paused); empty when stopped: the mixer shows its own values then.
+    pub fn automated_mix(&self, song: &Song) -> gscore_play::AutomatedSong {
+        match &self.sequence {
+            Some(sequence) if self.state() != PlayState::Stopped => {
+                sequence.automated_mix(song, self.display_position())
+            }
+            _ => gscore_play::AutomatedSong::default(),
+        }
+    }
+
     /// Like [`Self::position`], moving smoothly from frame to frame: for the cursor on the
     /// screen, never for timing decisions (loops, count-ins).
     pub fn display_position(&self) -> u64 {
@@ -2623,6 +2649,22 @@ fn file_name(path: &Path) -> String {
         || path.display().to_string(),
         |n| n.to_string_lossy().into_owned(),
     )
+}
+
+/// Whether the tempo changes of `song` are switched off (GuitarScore's own switch).
+pub(crate) fn tempo_is_off(song: &Song) -> bool {
+    crate::app::MediaState::of_song(song).is_some_and(|state| state.tempo_off)
+}
+
+/// `song` with the tempo changes that are heard: none while they are switched off.
+pub(crate) fn with_heard_tempo(song: &Song) -> Cow<'_, Song> {
+    if tempo_is_off(song) {
+        // Only a change that is not there could fail; the song then plays as written.
+        song.without_tempo_changes()
+            .map_or(Cow::Borrowed(song), Cow::Owned)
+    } else {
+        Cow::Borrowed(song)
+    }
 }
 
 /// `sequence` with its engines: modelled strings for guitar and bass tracks when
@@ -3051,6 +3093,52 @@ mod tests {
         assert_eq!(speed(&playback), 0.5, "after the count-in");
     }
 
+    /// A point moved in the automation lane while the song plays: it plays on, with the value
+    /// the change gives the place playback is at.
+    #[test]
+    fn a_volume_change_within_the_song_is_heard_without_a_stop() {
+        use gscore_edit::Command;
+        use gscore_model::{MeasureIndex, MixTarget};
+        let mut playback = playback_with(TestPlayer::new(Arc::new(AtomicBool::new(false))));
+        let mut song = gscore_model::testing::song(&[&[64], &[59], &[55]], 4).unwrap();
+        playback.play_pause(&song, None).unwrap();
+        let track = TrackIndex::new(0);
+        let set = Command::SetMixPoint {
+            track,
+            measure: MeasureIndex::new(1),
+            position: 0,
+            target: MixTarget::Volume,
+            value: 30,
+            gradual: false,
+        };
+        let moved = Command::Batch {
+            commands: vec![
+                Command::RemoveMixPoint {
+                    track,
+                    measure: MeasureIndex::new(1),
+                    position: 0,
+                    target: MixTarget::Volume,
+                },
+                set.clone(),
+            ],
+        };
+        for command in [set, moved] {
+            // What the app sends to the player for it (`EditEffect::of`).
+            assert_eq!(command.mix_track(), Some(track));
+            let _ = command.apply(&mut song).unwrap();
+            playback.send_track_sound(&song, track).unwrap();
+            assert_eq!(playback.state(), PlayState::Playing);
+            assert!(playback.automated_mix(&song).tracks[0].volume.is_some());
+            let sequence = playback.sequence().unwrap();
+            let volume = |tick| sequence.sound_at(track, tick).unwrap().volume;
+            assert_ne!(volume(0), 30);
+            assert_eq!(volume(u64::MAX), 30);
+        }
+        // Stopped, the mixer shows its own values.
+        playback.stop().unwrap();
+        assert!(playback.automated_mix(&song).tracks.is_empty());
+    }
+
     /// The metronome is heard whatever plays the guitars.
     #[test]
     fn the_metronome_clicks_with_every_engine() {
@@ -3169,6 +3257,30 @@ mod tests {
                 .len(),
             1
         );
+    }
+
+    #[test]
+    fn switched_off_tempo_changes_are_not_played() {
+        let notes: &[gscore_model::testing::TestNote] =
+            &[gscore_model::testing::TestNote::new(3, 2)];
+        let mut song = gscore_model::testing::song_with_notes(&[(1, notes), (1, notes)]).unwrap();
+        let _ = song
+            .set_tempo_point(MeasureIndex::new(0), 0.5, 200, false)
+            .unwrap();
+        let mut playback = playback_with(TestPlayer::new(Arc::new(AtomicBool::new(false))));
+        let written = playback.build_sequence(&song).unwrap();
+        assert_eq!(written.tempo.bpm_at(4 * 960), 200);
+        let _ = song
+            .set_media_state(Some(r#"{"tempo_off":true,"rows":true}"#.to_owned()))
+            .unwrap();
+        let level = playback.build_sequence(&song).unwrap();
+        assert_eq!(level.tempo.bpm_at(4 * 960), song.tempo());
+        assert_eq!(song.tempo_changes().len(), 1, "they stay in the song");
+        // Switched while the song is loaded, it goes on in the other tempo.
+        playback.sequence = Some(level);
+        let _ = song.set_media_state(None).unwrap();
+        playback.score_mute_changed(&song).unwrap();
+        assert_eq!(playback.sequence().unwrap().tempo.bpm_at(4 * 960), 200);
     }
 
     #[test]

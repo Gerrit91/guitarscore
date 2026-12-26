@@ -219,14 +219,107 @@ pub struct MasterEffectInfo {
 }
 
 impl Song {
-    /// GuitarScore addition: where the master volume or pan changes within the song, with
-    /// the bars: the points that are heard, none when Guitar Pro has them switched off.
-    pub fn master_points(&self, target: MixTarget) -> Vec<(usize, MixPoint)> {
+    /// GuitarScore addition: Guitar Pro's master effect for the volume and pan.
+    fn master_effect(&self) -> Option<&MasterEffectInfo> {
         let mut effects = self.gpif_master_effects.iter();
-        effects
-            .find(|effect| effect.id == crate::io::gpif_import::MASTER_VOLUME_PAN)
+        effects.find(|effect| effect.id == crate::io::gpif_import::MASTER_VOLUME_PAN)
+    }
+
+    /// The same to be changed, added when the song has none.
+    fn master_effect_mut(&mut self) -> Option<&mut MasterEffectInfo> {
+        const ID: &str = crate::io::gpif_import::MASTER_VOLUME_PAN;
+        if self.master_effect().is_none() {
+            self.gpif_master_effects.push(MasterEffectInfo {
+                id: ID.to_owned(),
+                by_pass: false,
+                parameters: None,
+                bypassed_automations: None,
+                automations: Vec::new(),
+            });
+        }
+        let mut effects = self.gpif_master_effects.iter_mut();
+        effects.find(|effect| effect.id == ID)
+    }
+
+    /// GuitarScore addition: where the master volume or pan changes within the song, with
+    /// the bars: the points that are heard, none when they are switched off.
+    pub fn master_points(&self, target: MixTarget) -> Vec<(usize, MixPoint)> {
+        if self.plays_master_points(target) {
+            self.written_master_points(target)
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// GuitarScore addition: [`Self::master_points`], also those switched off.
+    pub fn written_master_points(&self, target: MixTarget) -> Vec<(usize, MixPoint)> {
+        self.master_effect()
             .map(|effect| crate::io::strip_points::master_points(effect, target))
             .unwrap_or_default()
+    }
+
+    /// GuitarScore addition: whether the master's points of `target` are heard.
+    pub fn plays_master_points(&self, target: MixTarget) -> bool {
+        self.master_effect()
+            .is_none_or(|effect| effect.plays(target))
+    }
+
+    /// GuitarScore addition: switches the master's points of `target` on or off.
+    pub fn switch_master_points(&mut self, target: MixTarget, on: bool) {
+        if let Some(effect) = self.master_effect_mut() {
+            effect.switch(target, on);
+        }
+    }
+
+    /// GuitarScore addition: sets a point of the master's volume or pan in `bar`.
+    pub fn set_master_point(&mut self, bar: usize, point: &MixPoint) {
+        let (volume, pan) = self.master_volume_pan.unwrap_or((point.value, point.value));
+        let start = match point.target {
+            MixTarget::Volume => volume,
+            MixTarget::Pan => pan,
+        };
+        let bar = i32::try_from(bar).unwrap_or(i32::MAX);
+        if let Some(effect) = self.master_effect_mut() {
+            effect.set(bar, point, start);
+        }
+    }
+
+    /// GuitarScore addition: Guitar Pro's master effects without the points of the volume and
+    /// pan and their switches; what is left of theirs goes when it says nothing.
+    pub fn master_effects_without_points(&self) -> Vec<MasterEffectInfo> {
+        let mut song = self.clone_master_effects();
+        if song.master_effect().is_none() {
+            return song.gpif_master_effects;
+        }
+        for target in [MixTarget::Volume, MixTarget::Pan] {
+            song.switch_master_points(target, true);
+            if let Some(effect) = song.master_effect_mut() {
+                effect.clear(target);
+            }
+        }
+        song.gpif_master_effects.retain(|effect| {
+            effect.id != crate::io::gpif_import::MASTER_VOLUME_PAN
+                || effect.parameters.is_some()
+                || effect.bypassed_automations.is_some()
+                || !effect.automations.is_empty()
+        });
+        song.gpif_master_effects
+    }
+
+    /// An empty song with this one's master effects.
+    fn clone_master_effects(&self) -> Song {
+        Song {
+            gpif_master_effects: self.gpif_master_effects.clone(),
+            ..Song::default()
+        }
+    }
+
+    /// GuitarScore addition: removes the master's point of `target` at `position` of `bar`.
+    pub fn remove_master_point(&mut self, bar: usize, target: MixTarget, position: f32) {
+        let bar = i32::try_from(bar).unwrap_or(i32::MAX);
+        if let Some(effect) = self.master_effect_mut() {
+            effect.remove(bar, target, position);
+        }
     }
 }
 

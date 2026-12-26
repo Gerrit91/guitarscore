@@ -18,7 +18,9 @@ mod tests;
 mod track;
 mod values;
 
+pub use content::master_points_text;
 pub use media::linked_media_lines;
+pub use media::{split_tempo_switch, with_tempo_switch};
 
 use std::fmt;
 
@@ -397,7 +399,7 @@ impl SongDiff {
 pub fn diff(before: &crate::Song, after: &crate::Song) -> SongDiff {
     let matched = align::match_tracks(before, after);
     let bars = align::align_bars(before, after, &matched);
-    let mut song = content::compare_song(before, after);
+    let mut song = content::compare_song(before, after, &bars);
     if let Some((before, after)) = align::moved_tracks(after, &matched) {
         song.push(FieldChange {
             what: "order of the tracks",

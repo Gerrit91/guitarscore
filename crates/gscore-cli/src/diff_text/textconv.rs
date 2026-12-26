@@ -47,6 +47,12 @@ fn push_song_info(out: &mut String, song: &Song) {
         out.push_str(&format!("  {name} = {}\n", one_line(value)));
     }
     out.push_str(&format!("  tempo = {}\n", song.tempo()));
+    for (what, target) in [("volume", MixTarget::Volume), ("pan", MixTarget::Pan)] {
+        if !song.written_master_points(target).is_empty() {
+            let points = gscore_model::diff::master_points_text(song, target);
+            out.push_str(&format!("  master {what} changes = {points}\n"));
+        }
+    }
     // Notes carry GuitarScore's own sound block in `::GS` lines; the sound block is shown
     // decoded in its own section, so the raw lines are left out here.
     let mut notes: Vec<String> = song
@@ -134,9 +140,10 @@ fn instrument_kind_name(kind: gscore_model::InstrumentKind) -> &'static str {
 
 fn push_bars(out: &mut String, song: &Song) {
     let tracks: Vec<_> = song.tracks().collect();
+    let tempos = song.tempo_changes();
     for bar in 0..song.measure_count() {
         let measure_index = MeasureIndex::new(bar);
-        let header = bar_header(song, measure_index, bar);
+        let header = bar_header(song, &tempos, measure_index, bar);
         for track in &tracks {
             let track_index = track.index();
             let Some(measure) = track.measure(measure_index) else {
@@ -185,7 +192,12 @@ fn push_bars(out: &mut String, song: &Song) {
     }
 }
 
-fn bar_header(song: &Song, measure: MeasureIndex, bar: usize) -> String {
+fn bar_header(
+    song: &Song,
+    tempos: &[gscore_model::TempoChange],
+    measure: MeasureIndex,
+    bar: usize,
+) -> String {
     let mut parts: Vec<String> = vec![format!("bar {}", bar.saturating_add(1))];
     let signature = song
         .tracks()
@@ -199,6 +211,15 @@ fn bar_header(song: &Song, measure: MeasureIndex, bar: usize) -> String {
         && (bar > 0 || tempo != song.tempo())
     {
         parts.push(format!("tempo {tempo}"));
+    }
+    for change in tempos.iter().filter(|change| change.measure == measure) {
+        let at = f32::from(change.place) / 10.0;
+        match (change.place, change.gradual) {
+            (0, true) => parts.push("tempo gradual".to_owned()),
+            (0, false) => {}
+            (_, true) => parts.push(format!("tempo at {at:.0}% {}, gradual", change.tempo)),
+            (_, false) => parts.push(format!("tempo at {at:.0}% {}", change.tempo)),
+        }
     }
     if let Some(section) = song.section(measure) {
         parts.push(format!("section {}", one_line(section.title.trim())));

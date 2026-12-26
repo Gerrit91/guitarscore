@@ -270,7 +270,7 @@ fn measure(
     bank: &Mutex<Option<(PathBuf, gscore_audio::SoundBank)>>,
     cancel: &AtomicBool,
 ) -> Result<(Arc<Sequence>, Loudness), String> {
-    let mut song = song.clone();
+    let mut song = crate::playback::with_heard_tempo(song).into_owned();
     for index in 0..song.track_count() {
         let track = TrackIndex::new(index);
         let _ = song

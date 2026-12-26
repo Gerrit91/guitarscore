@@ -157,6 +157,12 @@ fn covered(change: &AutoChange, conflicts: &[MergeConflict]) -> bool {
                 }
             }
         })
+        // The master's changes are one row, and their conflicts lie in the bars.
+        || (place.location.starts_with("master ")
+            && conflicts.iter().any(|conflict| {
+                conflict.track.is_none()
+                    && conflict.location.ends_with(&format!(": {}", place.location))
+            }))
 }
 
 /// Whether `conflict` decides part of a diff summary category ("layout", "score views",
@@ -190,6 +196,7 @@ fn summary_conflict(category: &str, conflict: &MergeConflict) -> bool {
                 | "backing track enabled"
                 | "backing track padding"
                 | "Linked media"
+                | "Tempo changes on or off"
                 | "GuitarScore sound settings"
         ),
         "file metadata" => matches!(

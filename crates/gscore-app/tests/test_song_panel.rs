@@ -1094,6 +1094,11 @@ fn the_paste_dialog_repeats_copies_and_leaves_attributes_out() {
     };
     harness.key_press_modifiers(ctrl_shift, egui::Key::V);
     harness.run();
+    harness.get_by_label("Automations");
+    if let Ok(path) = std::env::var("GSCORE_LANE_PICTURE") {
+        let picture = harness.render().unwrap();
+        picture.save(path + ".paste.png").unwrap();
+    }
     // Two copies, without their section markers, after the selection (bars 6-8).
     harness.get_by_label("Paste copies").click();
     harness.run();

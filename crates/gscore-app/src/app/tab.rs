@@ -83,6 +83,15 @@ pub(super) struct Tab {
     /// The cursor's bar the song grid last followed: when the cursor goes to another bar
     /// (a click in the score, the arrow keys), the grid scrolls it into sight.
     pub(super) grid_followed: Option<usize>,
+    /// The song grid's open automation lanes, in the order they are drawn.
+    pub(super) lanes: Vec<super::grid::lane::OpenLane>,
+    /// The one of them unfolded for editing, if any.
+    pub(super) unfolded: Option<super::grid::lane::OpenLane>,
+    /// The point of a lane being typed, if any.
+    pub(super) lane_point: Option<super::grid::lane_point::PointForm>,
+    /// How many edits could be redone after the last one: more than before means it was an
+    /// undo, and the lanes follow their tracks back.
+    pub(super) redo_depth: usize,
     /// The right panel's state: the shown track, and the name being typed.
     pub(super) track_panel: TrackPanelState,
     /// The left panel's state: the chosen note length and header fields.
@@ -168,8 +177,9 @@ pub(super) struct Tab {
     /// holds the merged song read-only; Save writes it to the merge output path.
     pub(super) merge: Option<Box<MergeTab>>,
     /// Whether this song's Video window was hidden when another tab was last chosen
-    /// (`None` before its first look, which goes by the song's saved levels).
-    pub(super) video_hidden: Option<bool>,
+    /// (`None` before its first look, which goes by the song's saved levels), and whether
+    /// the video's sound did that (`VideoView::by_sound`).
+    pub(super) video_hidden: Option<(bool, Option<bool>)>,
 }
 
 impl Tab {
@@ -309,6 +319,10 @@ impl Tab {
             selection: None,
             grid_reveal: None,
             grid_followed: None,
+            lanes: Vec::new(),
+            unfolded: None,
+            lane_point: None,
+            redo_depth: 0,
             track_panel: TrackPanelState::default(),
             edit_palette: EditPaletteState::default(),
             drag_anchor: None,

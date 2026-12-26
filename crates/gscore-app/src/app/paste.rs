@@ -42,6 +42,8 @@ pub(super) struct PasteAround {
     time_signatures: bool,
     /// Take their tempo changes.
     tempo: bool,
+    /// Take their volume, pan and sound changes.
+    automations: bool,
     /// Take their section markers.
     sections: bool,
     /// Take their beat texts.
@@ -90,6 +92,7 @@ impl GuitarScoreApp {
             copies: 1,
             time_signatures: true,
             tempo: true,
+            automations: true,
             sections: true,
             texts: true,
             pos: None,
@@ -103,7 +106,7 @@ impl GuitarScoreApp {
         };
         let title = "Paste bars";
         let width = 400.0;
-        let size = vec2(width + 32.0, 390.0);
+        let size = vec2(width + 32.0, 414.0);
         let pos = *dialog
             .pos
             .get_or_insert_with(|| style::centered_window_pos(ctx, size));
@@ -187,6 +190,11 @@ impl GuitarScoreApp {
                         ui.checkbox(&mut dialog.sections, "Sections");
                         ui.checkbox(&mut dialog.texts, "Texts");
                     });
+                    ui.checkbox(&mut dialog.automations, "Automations")
+                        .on_hover_text(
+                            "The tracks' volume, pan and sound changes, and the master's volume \
+                             and pan when every track was copied",
+                        );
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
                         let tokens = style::tokens(ui);
@@ -214,6 +222,7 @@ impl GuitarScoreApp {
                 copies: dialog.copies,
                 time_signatures: dialog.time_signatures,
                 tempo: dialog.tempo,
+                automations: dialog.automations,
                 sections: dialog.sections,
                 texts: dialog.texts,
             };

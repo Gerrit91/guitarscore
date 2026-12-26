@@ -540,6 +540,74 @@ fn merged_staves(
     }
 }
 
+/// Whether a track's volume and pan changes are heard, each a choice of its own; Guitar Pro
+/// keeps both in one list with other names.
+fn merge_mix_switches(
+    resolver: &mut Resolver<'_>,
+    (base, mine, theirs): (&gp::Track, &gp::Track, &gp::Track),
+    out: &mut gp::Track,
+    track: usize,
+) {
+    const TARGETS: [gp::MixTarget; 2] = [gp::MixTarget::Volume, gp::MixTarget::Pan];
+    let info = |what: &str| ConflictInfo {
+        kind: ConflictKind::TrackField,
+        location: format!("Track {}: {what}", track.saturating_add(1)),
+        detail: String::new(),
+        bar: None,
+        track: Some(track),
+        voice: None,
+        beat: None,
+    };
+    let others = |side: &gp::Track| {
+        let mut list = gp::Track {
+            gpif_bypassed_automations: side.gpif_bypassed_automations.clone(),
+            ..gp::Track::default()
+        };
+        for target in TARGETS {
+            list.switch_mix_points(target, true);
+        }
+        list.gpif_bypassed_automations
+    };
+    out.gpif_bypassed_automations = resolver.pick_described(
+        &others(base),
+        &others(mine),
+        &others(theirs),
+        || info(&super::field_label("gpif_bypassed_automations")),
+        detail_pair,
+    );
+    for target in TARGETS {
+        let on = resolver.pick_rendered(
+            &base.plays_mix_points(target),
+            &mine.plays_mix_points(target),
+            &theirs.plays_mix_points(target),
+            || {
+                let word = super::readable::mix_word(target);
+                info(&format!("{word} changes on or off"))
+            },
+            |mine, theirs| {
+                let value = super::readable::switch_value;
+                format!("mine: {}; theirs: {}", value(mine), value(theirs))
+            },
+            super::readable::switch_value,
+        );
+        out.switch_mix_points(target, on);
+    }
+    // A side's own text is kept when it says the same.
+    let says = |side: &gp::Track| {
+        (
+            others(side),
+            TARGETS.map(|target| side.plays_mix_points(target)),
+        )
+    };
+    if let Some(side) = [mine, theirs]
+        .into_iter()
+        .find(|side| says(side) == says(out))
+    {
+        out.gpif_bypassed_automations
+            .clone_from(&side.gpif_bypassed_automations);
+    }
+}
+
 /// Merges one track (fields, channel and measures for the merged bar sequence).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn merge_track(
@@ -675,7 +743,12 @@ pub(super) fn merge_track(
                 _ => mine_value.clone(),
             };
         }
-        merge_track_attr!(gpif_bypassed_automations);
+        merge_mix_switches(
+            resolver,
+            (base_track, mine_track, theirs_track),
+            &mut out,
+            merged_track,
+        );
         // gpif_lyrics follows the lyrics decision (`copy_lyrics`).
         merge_track_attr!(gpif_instrument_set);
         merge_track_attr!(sound_entries);

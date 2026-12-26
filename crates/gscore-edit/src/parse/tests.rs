@@ -1196,6 +1196,49 @@ fn every_command_writes_a_line_that_parses_back_to_it() {
         measure: MeasureIndex::new(1),
         position: 500,
     });
+    commands.push(Command::SetMixPoint {
+        track,
+        measure: MeasureIndex::new(1),
+        position: 500,
+        target: gscore_model::MixTarget::Pan,
+        value: 20,
+        gradual: true,
+    });
+    let (measure, position) = (MeasureIndex::new(2), 250);
+    commands.push(Command::SetMasterPoint {
+        measure,
+        position,
+        target: gscore_model::MixTarget::Volume,
+        value: 90,
+        gradual: true,
+    });
+    commands.push(Command::SwitchMasterPoints {
+        target: gscore_model::MixTarget::Volume,
+        on: false,
+    });
+    commands.push(Command::RemoveMasterPoint {
+        measure,
+        position,
+        target: gscore_model::MixTarget::Pan,
+    });
+    commands.push(Command::SetTempoPoint {
+        measure,
+        position,
+        tempo: 97,
+        gradual: true,
+    });
+    commands.push(Command::RemoveTempoPoint { measure, position });
+    commands.push(Command::SwitchMixPoints {
+        track,
+        target: gscore_model::MixTarget::Pan,
+        on: false,
+    });
+    commands.push(Command::RemoveMixPoint {
+        track,
+        measure: MeasureIndex::new(1),
+        position: 500,
+        target: gscore_model::MixTarget::Volume,
+    });
     for info in crate::COMMANDS {
         assert!(
             commands.iter().any(|c| c.info().id == info.id),

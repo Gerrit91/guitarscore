@@ -333,3 +333,21 @@ fn two_sounds_of_a_track_never_have_the_same_name() {
     assert!(second.ends_with("x 2"));
     assert_eq!(second.chars().count(), crate::MAX_TRACK_NAME_CHARS);
 }
+
+/// A file has a third of a bar exactly; a command names it in thousandths.
+#[test]
+fn a_switch_on_a_third_of_a_bar_is_found_by_its_thousandths() {
+    let track = TrackIndex::new(0);
+    let bar = MeasureIndex::new(1);
+    let mut song = two_sounds();
+    for position in [1.0 / 3.0, 2.0 / 3.0] {
+        let count = song.sound_switches(track, bar).len();
+        let switch = |position| SoundSwitch::new(position, 1, None);
+        let _ = song.set_sound_switch(track, bar, switch(position)).unwrap();
+        let named = (position * 1000.0).round() / 1000.0;
+        let _ = song.set_sound_switch(track, bar, switch(named)).unwrap();
+        assert_eq!(song.sound_switches(track, bar).len(), count + 1);
+        let _ = song.remove_sound_switch(track, bar, named).unwrap();
+        assert_eq!(song.sound_switches(track, bar).len(), count);
+    }
+}

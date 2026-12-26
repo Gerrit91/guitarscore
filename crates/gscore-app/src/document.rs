@@ -39,6 +39,8 @@ pub struct GridData {
     pub sections: Vec<Option<Section>>,
     /// The repeat signs at each measure.
     pub repeats: Vec<Repeat>,
+    /// The tempo changes within the song, for its automation lane.
+    pub tempos: Vec<gscore_model::TempoChange>,
 }
 
 /// A song open in the app.
@@ -433,6 +435,7 @@ impl Document {
             repeats: (0..measures)
                 .map(|index| song.repeat(MeasureIndex::new(index)).unwrap_or_default())
                 .collect(),
+            tempos: song.tempo_changes(),
         });
         self.grid = Some((revision, Arc::clone(&grid)));
         grid
@@ -447,7 +450,9 @@ impl Document {
         {
             return timeline.clone();
         }
-        let timeline = Timeline::new(self.editor.song()).ok().map(Arc::new);
+        let timeline = Timeline::new(&crate::playback::with_heard_tempo(self.editor.song()))
+            .ok()
+            .map(Arc::new);
         self.timeline = Some((revision, timeline.clone()));
         timeline
     }

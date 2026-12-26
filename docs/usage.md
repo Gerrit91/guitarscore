@@ -177,6 +177,14 @@ In that window, **Add a sound change** uses the first selected bar or the
 cursor's beat. If that position already has a change, it uses the next free
 bar start. Hover over the row to check the destination before clicking.
 
+Volume, pan and tempo changes have lanes in the track grid. Right-click a track (or the Master
+row, which has the tempo) and choose **Add volume automation**; double-click the lane to unfold
+it, click to add a point and drag it. Points go to the beats, or anywhere with Ctrl (⌘ on macOS)
+held; **Enter a point…** in the lane's right-click menu takes typed values. The lane's icons
+switch it off, unfold, hide or delete it. The tempo lane is grey while the audio or video sync
+is on, whose sync points set the tempo while it plays along. Guitar Pro has no switch for the
+tempo and always plays its changes.
+
 The built-in synthesizer plays on the default audio device. It needs a General MIDI
 SoundFont (`.sf2`; `.sf3` files are not supported) and finds one in this order: the
 `GSCORE_SOUNDFONT` variable, `~/.local/share/soundfonts/`, the SoundFont shipped next to

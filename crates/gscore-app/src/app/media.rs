@@ -384,6 +384,10 @@ pub(crate) struct MediaState {
     /// Whether only the score is heard (the Master row's solo): both media rows go silent.
     #[serde(default, skip_serializing_if = "is_false")]
     pub song_soloed: bool,
+    /// Whether the song plays in its start tempo throughout (the tempo lane's switch).
+    /// Guitar Pro has no such switch: there the changes always play.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub tempo_off: bool,
     /// What is heard while the media is linked.
     #[serde(skip_serializing_if = "AudioSource::is_auto")]
     pub hear: AudioSource,
@@ -420,6 +424,8 @@ struct RawMediaState {
     #[serde(default)]
     song_soloed: bool,
     #[serde(default)]
+    tempo_off: bool,
+    #[serde(default)]
     rows: bool,
     hear: Option<AudioSource>,
     /// The old "hear the song" switch (`muted` in old payloads).
@@ -450,6 +456,7 @@ impl Default for RawMediaState {
             active_video: 0,
             song_muted: false,
             song_soloed: false,
+            tempo_off: false,
             hear: None,
             muted: None,
             mute: false,
@@ -515,6 +522,7 @@ impl From<RawMediaState> for MediaState {
             active_video,
             song_muted,
             song_soloed: raw.song_soloed,
+            tempo_off: raw.tempo_off,
             hear,
             enabled: raw.enabled,
             // The old top-level volume/mute were the recording's and the video's shared
@@ -638,6 +646,7 @@ impl Default for MediaState {
             active_video: 0,
             song_muted: false,
             song_soloed: false,
+            tempo_off: false,
             hear: AudioSource::Auto,
             enabled: true,
             recording: Level::default(),
@@ -668,6 +677,8 @@ struct WrittenMediaState<'a> {
     song_muted: bool,
     #[serde(skip_serializing_if = "is_false")]
     song_soloed: bool,
+    #[serde(skip_serializing_if = "is_false")]
+    tempo_off: bool,
     #[serde(skip_serializing_if = "AudioSource::is_auto")]
     hear: AudioSource,
     /// Always true: this build wrote the Audio and Video rows.
@@ -695,6 +706,7 @@ impl Serialize for MediaState {
             active_video: self.active_video,
             song_muted: self.song_muted,
             song_soloed: self.song_soloed,
+            tempo_off: self.tempo_off,
             hear: self.hear,
             rows: true,
             enabled: self.enabled,
@@ -719,7 +731,7 @@ impl Serialize for MediaState {
 /// are left out ([`super::media_link`]).
 pub(crate) fn shareable(json: Option<String>, song: &Song) -> Option<String> {
     let state = MediaState::from_json(json.as_deref()?)?;
-    if state.videos.is_empty() && state.points.is_empty() {
+    if state.videos.is_empty() && state.points.is_empty() && !state.tempo_off {
         return None;
     }
     let mut state = MediaState {
@@ -958,6 +970,14 @@ impl MediaState {
             next.song_soloed = false;
         }
         next
+    }
+
+    /// The state with the song's tempo changes heard or not.
+    pub(crate) fn with_tempo(&self, on: bool) -> Self {
+        MediaState {
+            tempo_off: !on,
+            ..self.clone()
+        }
     }
 
     /// The state after the Master row's solo: only the score is heard (both media rows go
@@ -1796,6 +1816,7 @@ mod tests {
             active_video: 0,
             song_muted: false,
             song_soloed: false,
+            tempo_off: true,
             hear: AudioSource::Video,
             enabled: true,
             recording: Level {

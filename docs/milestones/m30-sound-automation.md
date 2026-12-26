@@ -1,7 +1,8 @@
 # M30: Automation (a track's sounds, volume, pan and the tempo changing in the song)
 
 **Status:** the sounds about 90 % (2026-12-16, the maintainer's answers); volume, pan and
-tempo came in on 2026-12-25 and are not started ("Volume, pan and tempo" below). The sounds were built and merged into `main` on 2026-12-13 (`2cce75cd`), before they
+tempo are edited in lanes of the track grid since 2026-12-26 ("Volume, pan and tempo" below),
+the Guitar Pro 7 checks and a listening check are open. The sounds were built and merged into `main` on 2026-12-13 (`2cce75cd`), before they
 had a milestone number; numbered M30 on 2026-12-15. What was built:
 `docs/devlog.md`, "2026-12-13 — Sound automation (several sounds per track)".
 
@@ -12,22 +13,30 @@ had a milestone number; numbered M30 on 2026-12-15. What was built:
       2026-12-16).
 - [ ] The maintainer's check in Guitar Pro 7 that a saved song shows its sounds and switches
       (step 2; one file per fresh Guitar Pro start).
-- [ ] Volume, pan and tempo changes: editing them, and what they do after a repeat (next
+- [ ] Volume, pan and tempo changes: what they do after a repeat, and the checks (next
       section).
 
 ## Volume, pan and tempo (added 2026-12-25, maintainer)
 
-**Today:** a track's and the master's volume and pan changes and the tempo changes, sudden
-or gradual, are read from every format, played, exported, compared, merged, shared and
-saved. Of these only a tempo at the start of a bar can be set (`set_measure_tempo`, the
-Tempo dialog).
+Volume, pan and tempo changes, sudden or gradual, are read from every format, played, edited,
+exported, compared, merged, shared and saved.
 
-- [ ] Add, change and remove volume and pan changes of a track and of the master, at a place
-      in a bar, sudden or gradual, each one undo step, with a `gscore-cli edit` command.
-- [ ] The same for tempo changes inside a bar and for gradual ones.
-- [ ] Volume and pan changes in the score: not drawn today; whether and how, to be decided.
-- [ ] Where they are edited: to be decided with the maintainer before building (the Sound
-      automation window lists a track's sound changes today).
+- [x] Edited in **lanes** under the track, or under the Master row for the master volume, pan
+      and the tempo (2026-12-26): opened by a right click, one row high, unfolded in place.
+      Every change is one undo step and has a `gscore-cli edit` command.
+- [x] Each lane has a switch. Volume and pan use Guitar Pro's own; the tempo's is
+      GuitarScore's (`tempo_off` in the media state), as Guitar Pro has none: it always plays
+      the tempo changes.
+- [x] The tempo lane is grey while the audio or video sync is on. The score still follows the
+      sync points only while the audio or video is heard or shown.
+- [x] The paste window's **Automations**; tempo changes go with its **Tempo**.
+- [x] Diffs name them; merges take volume and pan apart, bar by bar.
+- [ ] Guitar Pro 7 reads the saved tempo and master points and the switches of both volume and
+      pan.
+- [ ] What Guitar Pro does with **Snap to grid** off. It stores a point's place as a share of
+      its bar. GuitarScore keeps any place: the command key while dragging, or typed.
+- [ ] Listening: lanes, the tempo switch, exports.
+- [ ] Volume and pan changes in the score: not drawn; whether and how, to be decided.
 - [ ] After a repeat or a jump. A track's **sound** follows this rule since 2026-12-25
       (`track_sound_plan` in `gscore-play/src/build.rs`): a bar that is jumped back to begins
       with the sound it had the first time, and a jump forward goes on in the one playing.

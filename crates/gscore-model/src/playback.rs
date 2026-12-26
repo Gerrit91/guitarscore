@@ -76,6 +76,13 @@ impl MasterMix {
     }
 }
 
+fn master_points(points: Vec<(usize, gscore_gp::MixPoint)>) -> Vec<(MeasureIndex, MixPoint)> {
+    let points = points.into_iter();
+    points
+        .map(|(bar, point)| (MeasureIndex::new(bar), mix_point(&point)))
+        .collect()
+}
+
 fn mix_point(point: &gscore_gp::MixPoint) -> MixPoint {
     MixPoint {
         position: crate::sound::clamp_position(point.position),
@@ -317,10 +324,17 @@ impl Song {
     /// none when Guitar Pro has these changes switched off. [`Self::master_mix`] is what the
     /// song starts with.
     pub fn master_points(&self, target: MixTarget) -> Vec<(MeasureIndex, MixPoint)> {
-        let points = self.inner().master_points(target).into_iter();
-        points
-            .map(|(bar, point)| (MeasureIndex::new(bar), mix_point(&point)))
-            .collect()
+        master_points(self.inner().master_points(target))
+    }
+
+    /// [`Self::master_points`], also when they are switched off.
+    pub fn written_master_points(&self, target: MixTarget) -> Vec<(MeasureIndex, MixPoint)> {
+        master_points(self.inner().written_master_points(target))
+    }
+
+    /// Whether the master's changes of `target` are heard.
+    pub fn master_points_play(&self, target: MixTarget) -> bool {
+        self.inner().plays_master_points(target)
     }
 
     /// Whether the points of `target` on `track` are heard: Guitar Pro can switch them off,

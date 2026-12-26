@@ -240,6 +240,9 @@ pub(super) struct VideoView {
     pub(super) hidden: bool,
     /// The tab `hidden` belongs to (each tab keeps its own, see `media_follow`).
     pub(super) tab: Option<super::tab::TabId>,
+    /// What `hidden` was set to when the video's sound opened or closed the window: silent
+    /// again, the window closes again. `None` once it was opened or closed by hand.
+    pub(super) by_sound: Option<bool>,
     /// The song's levels let the video be heard at the last look.
     pub(super) heard: bool,
     /// The Sync Video window, while it is open (it has the picture then).
@@ -296,6 +299,7 @@ impl Default for VideoView {
             key_volume: None,
             hidden: false,
             tab: None,
+            by_sound: None,
             heard: false,
             sync: None,
             sync_back_on_pause: true,
@@ -717,6 +721,7 @@ impl GuitarScoreApp {
             || tab.is_some_and(|tab| {
                 tab.new_track.is_some()
                     || tab.renaming.is_some()
+                    || tab.lane_point.is_some()
                     || tab.song_text.is_some()
                     || tab.track_panel.tuning_open()
                     || tab.edit_palette.staff.is_open()

@@ -8,6 +8,7 @@
 use gscore_model::{Choice, ConflictKind, MergeConflict, Song, TrackOrigin};
 
 use gscore_model::FieldChange;
+use gscore_model::diff::{split_tempo_switch, with_tempo_switch};
 
 use crate::chain_settings::{BlockChoice, BlockSetting};
 use crate::describe::{Unit, block_label, block_summary, string_sound_changes, with_unit};
@@ -444,17 +445,29 @@ fn sound_merge_with(
             track: None,
         },
     );
-    let media = resolver.pick(
-        &base_state.media,
-        &mine_state.media,
-        &theirs_state.media,
-        || ConflictInfo {
-            kind: ConflictKind::SoundBlock,
-            location: "Linked media".to_owned(),
-            detail: "mine and theirs changed the linked recording/video differently".to_owned(),
-            track: None,
-        },
-    );
+    // The tempo's switch is kept with the linked media and is a choice of its own.
+    let split = |state: &SongState| split_tempo_switch(state.media.as_deref());
+    let (base_media, base_off) = split(&base_state);
+    let (mine_media, mine_off) = split(&mine_state);
+    let (theirs_media, theirs_off) = split(&theirs_state);
+    let media = resolver.pick(&base_media, &mine_media, &theirs_media, || ConflictInfo {
+        kind: ConflictKind::SoundBlock,
+        location: "Linked media".to_owned(),
+        detail: "mine and theirs changed the linked recording/video differently".to_owned(),
+        track: None,
+    });
+    let tempo_off = resolver.pick(&base_off, &mine_off, &theirs_off, || ConflictInfo {
+        kind: ConflictKind::SoundBlock,
+        location: "Tempo changes on or off".to_owned(),
+        detail: "the tempo changes are switched off in one of mine and theirs".to_owned(),
+        track: None,
+    });
+    // A side's own text is kept when it says the same.
+    let media = [&mine_state.media, &theirs_state.media]
+        .into_iter()
+        .find(|side| split_tempo_switch(side.as_deref()) == (media.clone(), tempo_off))
+        .cloned()
+        .unwrap_or_else(|| with_tempo_switch(media.as_deref(), tempo_off));
     let state = SongState::new(tracks, merged_buses, views, media);
     SoundMerge {
         state,
@@ -569,6 +582,30 @@ mod tests {
             mine: Some(0),
             theirs: Some(0),
         }]
+    }
+
+    #[test]
+    fn the_tempo_switch_merges_beside_linked_media() {
+        let with_media = |media: Option<&str>| {
+            let base = Song::new_score().unwrap();
+            let media = media.map(str::to_owned);
+            match SongState::new(Vec::new(), Buses::default(), Vec::new(), media) {
+                Some(state) => base.with_notes(encode(Vec::new(), Some(&state))),
+                None => base,
+            }
+        };
+        let base = with_media(None);
+        let off = with_media(Some(
+            r#"{"rows":true,"enabled":true,"volume":1.0,"tempo_off":true,"points":[]}"#,
+        ));
+        let linked = with_media(Some(r#"{"source":"take.ogg","volume":1.0}"#));
+        for (mine, theirs) in [(&off, &linked), (&linked, &off)] {
+            let merged = sound_merge(&base, &base, mine, theirs, &origin(), &[]);
+            assert!(merged.conflicts.is_empty(), "{:?}", merged.conflicts);
+            let media = merged.state.unwrap().media.unwrap();
+            assert!(media.contains("take.ogg"), "{media}");
+            assert!(split_tempo_switch(Some(&media)).1);
+        }
     }
 
     #[test]

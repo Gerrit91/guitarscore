@@ -264,6 +264,13 @@ impl Track {
         !bypassed.is_some_and(|list| crate::io::strip_points::is_bypassed(list, target))
     }
 
+    /// GuitarScore addition: switches the points of `target` on or off; off, they stay in the
+    /// song and the mixer's value holds.
+    pub fn switch_mix_points(&mut self, target: MixTarget, on: bool) {
+        let known = self.gpif_bypassed_automations.as_deref();
+        self.gpif_bypassed_automations = crate::io::strip_points::switched(known, target, on);
+    }
+
     /// GuitarScore addition: points the track at entry `entry` of the song's channel table.
     /// Its port follows: a track that kept its neighbour's port was read back with another
     /// track's volume, pan and sends.

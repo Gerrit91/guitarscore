@@ -12,6 +12,10 @@ use crate::position::{MeasureIndex, TrackIndex};
 use crate::song::Song;
 use crate::sound::{SoundEntry, SoundSwitch, clamp_position};
 
+/// Switches closer together than this (a share of the bar) are the same: a command names its
+/// place in thousandths, a file has a third of a bar exactly.
+const SAME_PLACE: f32 = 6e-4;
+
 /// The switches of every measure of `track`, to restore them on undo.
 type Switches = Vec<(MeasureIndex, Vec<GpSwitch>)>;
 
@@ -334,7 +338,7 @@ impl Song {
             let at_position = clamp_position(switch.position);
             // A switch at exactly this point is replaced, whatever sound it named.
             bar.sound_switches
-                .retain(|known| (known.position - at_position).abs() >= 1e-4);
+                .retain(|known| (known.position - at_position).abs() >= SAME_PLACE);
             bar.sound_switches.push(GpSwitch {
                 position: at_position,
                 sound: switch.sound,
@@ -367,7 +371,7 @@ impl Song {
             let previous = bar.sound_switches.clone();
             let position = clamp_position(position);
             bar.sound_switches
-                .retain(|switch| (switch.position - position).abs() >= 1e-4);
+                .retain(|switch| (switch.position - position).abs() >= SAME_PLACE);
             Ok(previous)
         })
         .map(|previous| Change {

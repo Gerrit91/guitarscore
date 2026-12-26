@@ -765,3 +765,132 @@ fn two_new_tracks_with_one_name_and_other_notes_are_a_question() {
         assert_eq!(merged.conflicts[0].kind, ConflictKind::TrackStructure);
     }
 }
+
+/// `song` with a master volume (or pan) change at the start of `bar`.
+fn with_master(song: &Song, bar: usize, target: crate::MixTarget, value: u8) -> Song {
+    let mut song = song.clone();
+    let point = crate::MixPoint {
+        position: 0.0,
+        target,
+        value,
+        gradual: false,
+    };
+    let _ = song
+        .set_master_point(MeasureIndex::new(bar), point)
+        .unwrap();
+    song
+}
+
+fn master_bars(song: &Song, target: crate::MixTarget) -> Vec<(usize, u8)> {
+    let points = song.written_master_points(target).into_iter();
+    points
+        .map(|(bar, point)| (bar.get(), point.value))
+        .collect()
+}
+
+#[test]
+fn master_changes_merge_bar_by_bar_and_go_with_their_bars() {
+    use crate::MixTarget::{Pan, Volume};
+    let mut base = base_song(6);
+    for bar in 0..6 {
+        set_fret(&mut base, bar, 0, bar as u8 + 1);
+    }
+    let base = with_master(&base, 4, Volume, 90);
+    // Mine puts a bar in front of the change and pans; theirs changes the volume elsewhere.
+    let mut mine = with_master(&base, 5, Pan, 20);
+    let _ = mine.insert_measure(MeasureIndex::new(2)).unwrap();
+    set_fret(&mut mine, 2, 0, 12);
+    let theirs = with_master(&base, 3, Volume, 50);
+    for (mine, theirs) in [(&mine, &theirs), (&theirs, &mine)] {
+        let merged = merge(&base, mine, theirs, &[]);
+        assert!(merged.conflicts.is_empty(), "{:?}", merged.conflicts);
+        assert_eq!(master_bars(&merged.song, Volume), [(4, 50), (5, 90)]);
+        assert_eq!(master_bars(&merged.song, Pan), [(6, 20)]);
+    }
+    // Without a change of its own a side's list stays as it is.
+    let merged = merge(&base, &base, &base, &[]);
+    assert_eq!(
+        merged.song.inner().gpif_master_effects,
+        base.inner().gpif_master_effects
+    );
+    // The same bar on both sides is a question, in words.
+    let louder = with_master(&base, 4, Volume, 120);
+    let softer = with_master(&base, 4, Volume, 10);
+    let merged = merge(&base, &louder, &softer, &[Choice::Theirs]);
+    let [conflict] = merged.conflicts.as_slice() else {
+        panic!("{:?}", merged.conflicts);
+    };
+    assert_eq!(conflict.location, "bar 5: master volume changes");
+    assert_eq!(conflict.values, Some(("120".to_owned(), "10".to_owned())));
+    assert_eq!(master_bars(&merged.song, Volume), [(4, 10)]);
+}
+
+#[test]
+fn switched_off_automation_merges_volume_and_pan_apart() {
+    use crate::MixTarget::{Pan, Volume};
+    let track = TrackIndex::new(0);
+    let base = with_master(&with_master(&base_song(3), 1, Volume, 90), 1, Pan, 20);
+    let (mut mine, mut theirs) = (base.clone(), base.clone());
+    let _ = mine.switch_mix_points(track, Volume, false).unwrap();
+    let _ = mine.switch_master_points(Volume, false).unwrap();
+    let _ = theirs.switch_mix_points(track, Pan, false).unwrap();
+    let _ = theirs.switch_master_points(Pan, false).unwrap();
+    let merged = merge(&base, &mine, &theirs, &[]);
+    assert!(merged.conflicts.is_empty(), "{:?}", merged.conflicts);
+    for target in [Volume, Pan] {
+        assert!(!merged.song.mix_points_play(track, target), "{target:?}");
+        assert!(!merged.song.master_points_play(target), "{target:?}");
+    }
+    assert_eq!(master_bars(&merged.song, Volume), [(1, 90)]);
+}
+
+#[test]
+fn volume_and_pan_of_one_bar_merge_and_two_volumes_are_a_question() {
+    let track = TrackIndex::new(0);
+    let set = |song: &Song, target, value| {
+        let mut song = song.clone();
+        let bar = MeasureIndex::new(1);
+        let point = crate::MixPoint {
+            position: 0.5,
+            target,
+            value,
+            gradual: false,
+        };
+        let _ = song.set_mix_point(track, bar, point).unwrap();
+        song
+    };
+    let base = base_song(3);
+    let louder = set(&base, crate::MixTarget::Volume, 120);
+    let panned = set(&base, crate::MixTarget::Pan, 10);
+    let merged = merge(&base, &louder, &panned, &[]);
+    assert!(merged.conflicts.is_empty(), "{:?}", merged.conflicts);
+    let points = merged.song.mix_points(track, MeasureIndex::new(1));
+    assert_eq!(points.len(), 2);
+    let softer = set(&base, crate::MixTarget::Volume, 30);
+    let merged = merge(&base, &louder, &softer, &[]);
+    let [conflict] = merged.conflicts.as_slice() else {
+        panic!("{:?}", merged.conflicts);
+    };
+    assert_eq!(conflict.location, "bar 2, Track 1: volume changes");
+    let values = ("at 50%: 120".to_owned(), "at 50%: 30".to_owned());
+    assert_eq!(conflict.values, Some(values));
+}
+
+#[test]
+fn a_tempo_within_a_bar_is_not_lost_beside_a_new_rhythm() {
+    let base = base_song(3);
+    let mut rhythm = base.clone();
+    set_fret(&mut rhythm, 1, 0, 3);
+    for place in [0.25, 0.3] {
+        let mut slower = base.clone();
+        let _ = slower
+            .set_tempo_point(MeasureIndex::new(1), place, 70, true)
+            .unwrap();
+        for (mine, theirs) in [(&slower, &rhythm), (&rhythm, &slower)] {
+            let merged = merge(&base, mine, theirs, &[]);
+            assert!(merged.conflicts.is_empty(), "{:?}", merged.conflicts);
+            assert_eq!(merged.song.tempo_changes(), slower.tempo_changes());
+            assert_eq!(fret_at(&merged.song, 1, 0), Some(3));
+        }
+    }
+}

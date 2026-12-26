@@ -8,12 +8,14 @@ use egui::{Align2, Color32, FontId, Rect, Response, Sense, Stroke, pos2, vec2};
 
 use crate::app::media::{MediaState, VideoLink};
 use crate::app::media_strip::draw_span_peaks;
+use crate::app::page_menu;
 use crate::app::style;
 use crate::document::GridData;
 use crate::state::MeasureSelection;
 
 use super::super::page::SELECTION_ALPHA;
 use super::MasterWave;
+use super::lane::{LaneKind, LaneOwner, Lanes, row_menu};
 use super::rows::{TrackRow, color32};
 use super::{CELL_PADDING, GridAction, GridView, MEASURE_WIDTH, ROW_HEIGHT, RULER_HEIGHT, mixer};
 
@@ -397,13 +399,16 @@ fn sections(
 
 /// The measure matrix: one row of squares per track and the master row's line. The ruler
 /// above it is drawn by [`ruler`], which stays while these rows scroll.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn matrix(
     ui: &mut egui::Ui,
     wave: Option<&MasterWave>,
     media: Option<&MediaState>,
     rows: &[TrackRow],
+    lanes: &Lanes,
     grid: &GridData,
     view: GridView,
+    menu: BarMenu,
     actions: &mut Vec<GridAction>,
 ) {
     let mw = MEASURE_WIDTH * view.zoom;
@@ -411,7 +416,7 @@ pub(super) fn matrix(
     let total = super::row_count(rows, media);
     // One row more than the tracks and the media: the master row's line, so the matrix
     // ends where the track column does.
-    let height = (total as f32 + 1.0) * ROW_HEIGHT;
+    let height = view.height();
     let available = ui.available_width();
     let (rect, response) =
         ui.allocate_exact_size(vec2(width.max(available), height), Sense::click_and_drag());
@@ -425,8 +430,15 @@ pub(super) fn matrix(
 
     // Paint only the measures and rows the scroll area shows.
     let shown = ui.clip_rect().intersect(rect);
-    let first_row = ((shown.top() - rect.top()) / ROW_HEIGHT).floor().max(0.0) as usize;
-    let last_row = (((shown.bottom() - rect.top()) / ROW_HEIGHT).ceil() as usize).min(rows.len());
+    let in_sight = |row: &usize| {
+        let top = rect.top() + view.row_offset(*row);
+        top + ROW_HEIGHT > shown.top() && top < shown.bottom()
+    };
+    let first_row = (0..rows.len()).find(in_sight).unwrap_or(rows.len());
+    let last_row = (first_row..rows.len())
+        .rev()
+        .find(in_sight)
+        .map_or(first_row, |row| row.saturating_add(1));
     let first_measure = ((shown.left() - rect.left()) / mw).floor().max(0.0) as usize;
     let last_measure =
         (((shown.right() - rect.left()) / mw).ceil() as usize).min(view.measure_count);
@@ -445,13 +457,7 @@ pub(super) fn matrix(
         let Some(cells) = grid.cells.get(row) else {
             continue;
         };
-        let row_rect = Rect::from_min_max(
-            pos2(rect.left(), rect.top() + row as f32 * ROW_HEIGHT),
-            pos2(
-                rect.left() + rect.width(),
-                rect.top() + (row as f32 + 1.0) * ROW_HEIGHT,
-            ),
-        );
+        let row_rect = row_rect(rect, view, row);
         if view.stripes && row % 2 == 1 {
             painter.rect_filled(row_rect, 0.0, style::tokens(ui).grid_stripe);
         }
@@ -473,21 +479,38 @@ pub(super) fn matrix(
         }
     }
 
+    // What changes in a track whose lane is hidden.
+    let hidden = || lanes.hidden.iter().filter(|lane| lane.varies());
+    for lane in hidden() {
+        super::lane::draw_hidden(
+            ui,
+            row_rect(rect, view, view.lane_row(lane.open)),
+            lane,
+            view,
+        );
+    }
+
     // The tile lines, over the squares so the bars with notes are tiles too: one dark
     // line between every two bars and every two rows, as in Guitar Pro. The media rows are
     // tiled as well; the master row below them is not.
     let line = Stroke::new(GRID_LINE_WIDTH, style::tokens(ui).grid_line);
-    let rows_bottom = rect.top() + total as f32 * ROW_HEIGHT;
+    let rows_bottom = rect.top() + view.row_offset(total);
+    // Over the shape of the master's hidden automation too.
+    let lines_bottom = if hidden().any(|lane| lane.open.track().is_none()) {
+        rows_bottom + ROW_HEIGHT
+    } else {
+        rows_bottom
+    };
     for measure in first_measure..=last_measure {
         let x = rect.left() + measure as f32 * mw;
-        painter.line_segment([pos2(x, rect.top()), pos2(x, rows_bottom)], line);
+        painter.line_segment([pos2(x, rect.top()), pos2(x, lines_bottom)], line);
     }
     let (left, right) = (
         rect.left() + first_measure as f32 * mw,
         rect.left() + last_measure as f32 * mw,
     );
     for row in first_row.min(total)..=total {
-        let y = rect.top() + row as f32 * ROW_HEIGHT;
+        let y = rect.top() + view.row_offset(row);
         painter.line_segment([pos2(left, y), pos2(right, y)], line);
     }
 
@@ -495,10 +518,7 @@ pub(super) fn matrix(
     if view.stripes {
         for row in rows.len()..total {
             if row % 2 == 1 {
-                let row_rect = Rect::from_min_max(
-                    pos2(rect.left(), rect.top() + row as f32 * ROW_HEIGHT),
-                    pos2(rect.right(), rect.top() + (row as f32 + 1.0) * ROW_HEIGHT),
-                );
+                let row_rect = row_rect(rect, view, row);
                 painter.rect_filled(row_rect, 0.0, style::tokens(ui).grid_stripe);
             }
         }
@@ -512,7 +532,7 @@ pub(super) fn matrix(
         && view.cursor_track >= first_row
         && view.cursor_measure < view.measure_count
     {
-        let top = rect.top() + view.cursor_track as f32 * ROW_HEIGHT;
+        let top = rect.top() + view.row_offset(view.cursor_track);
         let measure = Rect::from_min_max(
             pos2(rect.left() + view.cursor_measure as f32 * mw, top),
             pos2(
@@ -538,11 +558,11 @@ pub(super) fn matrix(
         let rows_top = rect.top();
         let span = match selection.track {
             Some(track) if track < rows.len() => Some((
-                rows_top + track as f32 * ROW_HEIGHT,
-                rows_top + (track as f32 + 1.0) * ROW_HEIGHT,
+                rows_top + view.row_offset(track),
+                rows_top + view.row_offset(track) + ROW_HEIGHT,
             )),
             Some(_) => None,
-            None => Some((rows_top, rows_top + rows.len() as f32 * ROW_HEIGHT)),
+            None => Some((rows_top, rows_top + view.row_offset(rows.len()))),
         };
         if let Some((top, bottom)) = span {
             let area = Rect::from_min_max(
@@ -573,7 +593,7 @@ pub(super) fn matrix(
             pos2(left, rect.top()),
             pos2(
                 left + drag.count as f32 * mw,
-                rect.top() + rows.len() as f32 * ROW_HEIGHT,
+                rect.top() + view.row_offset(rows.len()),
             ),
         );
         painter.rect_filled(area, 0.0, view.selection_color.gamma_multiply(0.18));
@@ -594,7 +614,7 @@ pub(super) fn matrix(
     let mut media_row = rows.len();
     if let Some(media) = media {
         if media.source.is_some() {
-            let audio = row_rect(rect, media_row);
+            let audio = row_rect(rect, view, media_row);
             if let Some(wave) = wave {
                 media_wave(
                     &painter,
@@ -609,12 +629,12 @@ pub(super) fn matrix(
             media_row = media_row.saturating_add(1);
         }
         if let Some(video) = media.active_video() {
-            let video_row = row_rect(rect, media_row);
+            let video_row = row_rect(rect, view, media_row);
             video_position(&painter, video_row, video, ui);
         }
     }
 
-    let cell = pointer_cell(&response, rect, view.measure_count, rows.len(), view.zoom);
+    let cell = pointer_cell(&response, rect, view, rows.len());
     if let Some((track, measure)) = cell {
         let text = format!(
             "Track {}: {} — measure {}",
@@ -625,6 +645,85 @@ pub(super) fn matrix(
         response.clone().on_hover_text(text);
     }
     handle_matrix_clicks(ui, &response, rect, view, cell, rows.len(), actions);
+    menu.show(ui, &response, rect, rows, lanes, view, actions);
+    for lane in &lanes.open {
+        let strip = Rect::from_min_size(
+            pos2(rect.left(), rect.top() + view.lane_offset(lane.open)),
+            vec2(rect.width(), view.lane_height(lane.open)),
+        );
+        let row = lane.open.track().and_then(|track| rows.get(track));
+        super::lane::draw(ui, strip, lane, row, view, actions);
+    }
+}
+
+/// What the right-click menu of the bars acts on.
+#[derive(Clone, Copy)]
+pub(super) struct BarMenu<'a> {
+    pub(super) document: &'a crate::document::Document,
+    pub(super) keymap: &'a gscore_edit::Keymap,
+    /// The score shows several tracks.
+    pub(super) several: bool,
+}
+
+impl BarMenu<'_> {
+    /// The menu of the bar right-clicked. The cursor goes there first, unless the bar is one
+    /// of the selected ones. The master's row has only its automation, as on its name, and
+    /// the audio and video rows only what opens and closes all lanes.
+    #[allow(clippy::too_many_arguments)]
+    fn show(
+        self,
+        ui: &egui::Ui,
+        response: &Response,
+        rect: Rect,
+        rows: &[TrackRow],
+        lanes: &Lanes,
+        view: GridView,
+        actions: &mut Vec<GridAction>,
+    ) {
+        let id = ui.scope_id().with("bar_menu_row");
+        if response.secondary_clicked()
+            && let Some(pointer) = response.interact_pointer_pos()
+            && let Some(row) = view.row_at(pointer.y - rect.top())
+        {
+            ui.ctx().data_mut(|data| data.insert_temp(id, row));
+            let measure = ((pointer.x - rect.left()) / (MEASURE_WIDTH * view.zoom)) as usize;
+            let selected = view.selection.is_some_and(|selection| {
+                selection.contains(measure) && selection.track.is_none_or(|track| track == row)
+            });
+            if row < rows.len() && !selected && measure < view.measure_count {
+                if view.selection.is_some() {
+                    actions.push(GridAction::ClearSelection);
+                }
+                let track = row;
+                actions.push(GridAction::MoveCursor { track, measure });
+            }
+        }
+        let row: usize = ui.ctx().data(|data| data.get_temp(id)).unwrap_or_default();
+        if let Some(track) = rows.get(row) {
+            response.context_menu(|ui| {
+                let one = view.selection.is_none();
+                let bar = one.then(|| MeasureSelection::on(row, view.cursor_measure));
+                let mut choices = Vec::new();
+                page_menu::with_target(self.document, self.several, |target| {
+                    page_menu::grid_menu(ui, target, bar, self.keymap, &mut choices);
+                });
+                if !choices.is_empty() {
+                    actions.push(GridAction::Menu(choices));
+                }
+                ui.separator();
+                let owner = LaneOwner::Track(row);
+                row_menu(ui, owner, &LaneKind::TRACK, &track.changes, view, actions);
+            });
+        } else if row == view.master_row {
+            response.context_menu(|ui| {
+                let changes = lanes.master_changes();
+                let owner = LaneOwner::Master;
+                row_menu(ui, owner, &LaneKind::MASTER, &changes, view, actions);
+            });
+        } else if row < view.master_row {
+            super::lane::media_menu(response, view, actions);
+        }
+    }
 }
 
 /// The selected bars being dragged in the grid: the selection's first bar and length, the
@@ -684,12 +783,10 @@ fn drag_selected_bars(
         let Some(selection) = view.shown_selection() else {
             return false;
         };
-        cell_at(pos, rect, view.measure_count, track_count, view.zoom).is_some_and(
-            |(track, measure)| {
-                (selection.start()..=selection.end()).contains(&measure)
-                    && selection.track.is_none_or(|selected| selected == track)
-            },
-        )
+        cell_at(pos, rect, view, track_count).is_some_and(|(track, measure)| {
+            (selection.start()..=selection.end()).contains(&measure)
+                && selection.track.is_none_or(|selected| selected == track)
+        })
     };
     if response.drag_started()
         && let Some(origin) = ui.input(|input| input.pointer.press_origin())
@@ -776,10 +873,10 @@ fn ending_label(bits: u8) -> String {
 }
 
 /// The rectangle of `row` in the matrix.
-fn row_rect(rect: Rect, row: usize) -> Rect {
-    Rect::from_min_max(
-        pos2(rect.left(), rect.top() + row as f32 * ROW_HEIGHT),
-        pos2(rect.right(), rect.top() + (row as f32 + 1.0) * ROW_HEIGHT),
+fn row_rect(rect: Rect, view: GridView, row: usize) -> Rect {
+    Rect::from_min_size(
+        pos2(rect.left(), rect.top() + view.row_offset(row)),
+        vec2(rect.width(), ROW_HEIGHT),
     )
 }
 
@@ -887,30 +984,28 @@ fn measure_rect(rect: Rect, measure: usize, zoom: f32) -> Rect {
 fn pointer_cell(
     response: &Response,
     rect: Rect,
-    measure_count: usize,
+    view: GridView,
     track_count: usize,
-    zoom: f32,
 ) -> Option<(usize, usize)> {
     let pointer = response
         .hover_pos()
         .or_else(|| response.interact_pointer_pos())?;
-    cell_at(pointer, rect, measure_count, track_count, zoom)
+    cell_at(pointer, rect, view, track_count)
 }
 
 /// The track and measure at `pos`, if it is on one of the matrix's squares.
 fn cell_at(
     pos: egui::Pos2,
     rect: Rect,
-    measure_count: usize,
+    view: GridView,
     track_count: usize,
-    zoom: f32,
 ) -> Option<(usize, usize)> {
     if !rect.contains(pos) {
         return None;
     }
-    let track = ((pos.y - rect.top()) / ROW_HEIGHT) as usize;
-    let measure = ((pos.x - rect.left()) / (MEASURE_WIDTH * zoom)) as usize;
-    (track < track_count && measure < measure_count).then_some((track, measure))
+    let track = view.row_at(pos.y - rect.top())?;
+    let measure = ((pos.x - rect.left()) / (MEASURE_WIDTH * view.zoom)) as usize;
+    (track < track_count && measure < view.measure_count).then_some((track, measure))
 }
 
 /// Click puts the cursor on the bar's first beat, drag selects measures, shift-click
@@ -939,9 +1034,9 @@ fn handle_matrix_clicks(
     let at = response
         .interact_pointer_pos()
         .and_then(|pointer| at_x(pointer.x));
-    // The master row under the tracks shows the repeats; it is no place for a bar
-    // selection or the cursor.
-    let master_top = rect.top() + track_count as f32 * ROW_HEIGHT;
+    // The rows under the tracks (audio, video, master) belong to no track: a click puts the
+    // cursor on the bar in its own track, and bars are not selected there.
+    let master_top = rect.top() + view.row_offset(track_count);
     let pressed_in_master = ui
         .input(|input| input.pointer.press_origin())
         .is_some_and(|origin| origin.y >= master_top && rect.contains(origin));
@@ -959,7 +1054,7 @@ fn handle_matrix_clicks(
         .filter(|_| response.drag_started());
     let started = pressed.and_then(|origin| {
         let measure = at_x(origin.x)?;
-        let cell = cell_at(origin, rect, view.measure_count, track_count, view.zoom);
+        let cell = cell_at(origin, rect, view, track_count);
         Some((measure, cell.map(|(track, _)| track)))
     });
     if let Some((measure, track)) = started {
@@ -1022,6 +1117,11 @@ fn handle_matrix_clicks(
             actions.push(GridAction::Select(selection));
         } else if let Some((track, measure)) = cell {
             // A plain click only places the cursor on the bar's first beat.
+            actions.push(GridAction::Place { track, measure });
+        } else if let Some(pointer) = response.interact_pointer_pos()
+            && view.row_at(pointer.y - rect.top()).is_some()
+        {
+            let track = view.cursor_track;
             actions.push(GridAction::Place { track, measure });
         }
     }

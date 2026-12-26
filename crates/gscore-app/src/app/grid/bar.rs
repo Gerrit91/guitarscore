@@ -6,6 +6,7 @@ use egui::{Align2, FontId, Rect, RichText, Sense, pos2, vec2};
 use gscore_edit::{ActionId, Command, Keymap};
 use gscore_model::{MASTER_UNITY, MasterMix, TrackIndex};
 
+use super::lane::{LaneKind, LaneOwner};
 use super::rows::TrackRow;
 use super::{GridAction, GridView, ROW_HEIGHT, RULER_HEIGHT, mixer};
 use crate::app::icons::{self, Icon};
@@ -309,14 +310,24 @@ enum Toggle {
 #[allow(clippy::too_many_arguments)]
 pub(super) fn master_row(
     ui: &mut egui::Ui,
-    width: f32,
+    view: GridView,
+    changes: [bool; 3],
     master: MasterMix,
     level: f32,
     media: Option<&MediaState>,
     mixer_state: &mut super::MixerState,
     actions: &mut Vec<GridAction>,
 ) {
-    let (rect, _) = ui.allocate_exact_size(vec2(width, ROW_HEIGHT), Sense::hover());
+    let size = vec2(view.track_column, ROW_HEIGHT);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    response.context_menu(|ui| {
+        let owner = LaneOwner::Master;
+        super::lane::row_menu(ui, owner, &LaneKind::MASTER, &changes, view, actions);
+    });
+    ui.ctx().accesskit_node_builder(response.id, |node| {
+        node.set_label("Master row");
+        node.set_role(egui::Role::Group);
+    });
     // Widgets in a child limited to the row, like the track rows (see `rows.rs`).
     let ui = &mut ui.new_child(egui::UiBuilder::new().max_rect(rect));
     let visuals = ui.visuals().clone();
@@ -402,7 +413,22 @@ pub(super) fn master_row(
             actions.push(GridAction::Command { command, merge });
         }
     }
-    mixer::paint_db(ui, rect, volume, MASTER_UNITY, slider.dragged());
+    mixer::db_field(
+        ui,
+        mixer::db_rect(rect),
+        &mut mixer_state.editing_db,
+        usize::MAX,
+        volume,
+        MASTER_UNITY,
+        slider.dragged(),
+        "Master volume",
+        |volume| {
+            actions.push(GridAction::Command {
+                command: Command::SetMasterVolume { volume },
+                merge: false,
+            });
+        },
+    );
     let pan_rect = mixer::pan_rect(rect);
     let knob = mixer::pan_knob(ui, pan_rect, master.pan, usize::MAX, "Master pan");
     if knob.boundary {

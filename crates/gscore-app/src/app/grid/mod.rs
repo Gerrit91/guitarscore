@@ -12,6 +12,7 @@ use gscore_model::TrackIndex;
 
 use super::GuitarScoreApp;
 use super::media::{Heard, MediaState, heard_playable};
+use super::page_menu::MenuChoice;
 use super::shape_editor::Outcome;
 use super::style;
 use crate::chain_settings::{BlockSetting, DrumPart};
@@ -22,6 +23,8 @@ use crate::state::MeasureSelection;
 use rows::TrackRow;
 
 mod bar;
+pub(super) mod lane;
+pub(super) mod lane_point;
 mod matrix;
 pub(super) mod mixer;
 mod rows;
@@ -84,10 +87,22 @@ pub(super) enum GridAction {
     SetMedia { state: String, merge: bool },
     /// Open the new-track popup, inserting before this track.
     NewTrack { at: usize },
+    /// Run a command of an automation lane.
+    Lane(Command),
     /// Switch between the measure grid and the mixer.
     ToggleMixer,
     /// Open the Sound automation window for the shown track.
     SoundAutomation,
+    /// Open an automation lane under its track, or close it when it is open.
+    ToggleLane(lane::OpenLane),
+    /// Open these lanes too, those of all hidden automation.
+    ShowLanes(Vec<lane::OpenLane>),
+    /// Close every open lane; the automation stays.
+    HideLanes,
+    /// Unfold an open lane for editing (the one unfolded before folds), or fold it again.
+    UnfoldLane(lane::OpenLane),
+    /// Open the window a point of a lane is typed into.
+    EnterPoint(Box<lane_point::PointForm>),
     /// Show or hide the sync strip above the grid (only while a recording is linked).
     ToggleSyncStrip,
     /// Show or hide the video pane (or window, when the grid is hidden).
@@ -102,6 +117,8 @@ pub(super) enum GridAction {
     /// double click's reset is one step with the click that starts it. The inner action asks
     /// to merge (its `merge` is true), which the join lets it do.
     JoinPrevious(Box<GridAction>),
+    /// What was chosen in the right-click menu of the bars.
+    Menu(Vec<MenuChoice>),
     /// Move the cursor to the first beat of a track and measure.
     MoveCursor { track: usize, measure: usize },
     /// A plain click on a bar: drop the selection (and the loop it turned on), put the
@@ -195,6 +212,38 @@ pub(super) enum GridAction {
     },
 }
 
+/// Said when a slider that follows its track's changes is moved while the song plays.
+pub(super) const AUTOMATED_NOTICE: &str =
+    "This follows its automation while the song plays: change it in its lane";
+
+/// Whether `command` sets a volume or pan that `automated` (the changes in force) sets now.
+pub(super) fn sets_automated(command: &Command, automated: &gscore_play::AutomatedSong) -> bool {
+    match command {
+        Command::SetMasterVolume { .. } => automated.master.volume.is_some(),
+        Command::SetMasterPan { .. } => automated.master.pan.is_some(),
+        Command::SetTrackVolume { track, .. } => automated
+            .tracks
+            .get(track.get())
+            .is_some_and(|mix| mix.volume.is_some()),
+        Command::SetTrackPan { track, .. } => automated
+            .tracks
+            .get(track.get())
+            .is_some_and(|mix| mix.pan.is_some()),
+        _ => false,
+    }
+}
+
+impl GridAction {
+    /// Whether it moves a slider that follows its track's changes now.
+    fn moves_automated(&self, automated: &gscore_play::AutomatedSong) -> bool {
+        match self {
+            GridAction::Command { command, .. } => sets_automated(command, automated),
+            GridAction::JoinPrevious(action) => action.moves_automated(automated),
+            _ => false,
+        }
+    }
+}
+
 /// The rename window's state.
 #[derive(Debug)]
 pub(super) struct RenameTrack {
@@ -227,6 +276,7 @@ impl GuitarScoreApp {
         };
         let sync_strip_available = self.document().is_some();
         let sync_mode = self.sync_mode_active();
+        let silent_video = self.follows_silent_video();
         let video_linked = self.links_video();
         let video_available = self.video.available();
         let video_shown = !self.video.hidden;
@@ -238,6 +288,7 @@ impl GuitarScoreApp {
         };
         let sound = tab.sound();
         let shown = tab.shown_score(false).tracks;
+        let several = shown.len() > 1;
         let document = &mut tab.document;
         let grid = document.grid();
         let cursor = document.editor().cursor();
@@ -251,20 +302,45 @@ impl GuitarScoreApp {
             }
             tab.grid_followed = Some(cursor_measure);
         }
-        let rows = rows::track_rows(document, &shown, &sound);
+        let mut rows = rows::track_rows(document, &shown, &sound);
+        // While the song plays, the sliders move with the tracks' volume and pan changes.
+        let automated = self.playback.automated_mix(document.song());
+        for (row, mix) in rows.iter_mut().zip(&automated.tracks) {
+            row.follow(*mix);
+        }
+        let mut lanes = lane::Lanes::read(document.song(), &grid.tempos, &rows, &tab.lanes);
         let media = MediaState::of_song(document.song());
+        lanes.tempo_switch(media.as_ref());
+        // Grey whenever the sync is on, also while nothing plays along: the switch is what is
+        // seen, and the lane's note tells the rest.
+        if self.playback.media_linked() {
+            lanes.tempo_is_synced(if silent_video {
+                lane::Synced::SilentVideo
+            } else if self.playback.follows_media() {
+                lane::Synced::PlaysAlong
+            } else {
+                lane::Synced::Waits
+            });
+        }
+        let open_lanes: Vec<lane::OpenLane> = lanes.open.iter().map(|lane| lane.open).collect();
+        let hidden_lanes: Vec<lane::OpenLane> = lanes.hidden.iter().map(|lane| lane.open).collect();
         // What is actually heard: a missing recording or an unplayable video falls back to
         // the score, so the grid shows the score sounding rather than greyed as if muted.
         let heard = media.as_ref().map_or(Heard::song(), |media| {
             heard_playable(media, recording_loaded, video_available)
         });
         let song_heard = heard.song;
+        lanes.mark_muted(&rows, song_heard);
         let song_silence = if heard.song {
             None
         } else {
             media.as_ref().and_then(MediaState::song_silence)
         };
-        let master = document.song().master_mix();
+        let own = document.song().master_mix();
+        let master = gscore_model::MasterMix {
+            volume: automated.master.volume.unwrap_or(own.volume),
+            pan: automated.master.pan.unwrap_or(own.pan),
+        };
         let measure_count = document.song().measure_count();
         let playing = if sync_mode {
             None
@@ -444,8 +520,14 @@ impl GuitarScoreApp {
             wave.as_ref(),
             media.as_ref(),
             &rows,
+            &lanes,
             master,
             &grid,
+            matrix::BarMenu {
+                document: &tab.document,
+                keymap: &self.keymap,
+                several,
+            },
             strips::Buses {
                 reverb: reverb_bus,
                 compressor: compressor_bus,
@@ -474,6 +556,10 @@ impl GuitarScoreApp {
                         .selection,
                 ),
                 shown_track: tab.track,
+                master_row: row_count(&rows, media.as_ref()),
+                lanes: &open_lanes,
+                hidden_lanes: &hidden_lanes,
+                unfolded: tab.unfolded,
                 mixer: self.view.grid_mixer,
                 media_heard: heard,
                 sync_strip: self.view.show_sync_strip,
@@ -505,6 +591,10 @@ impl GuitarScoreApp {
             if let GridAction::OpenPluginEditor { track, place, name } = action {
                 let where_ = self.track_name(track);
                 self.open_plugin_editor(Owner::track(track, place), &name, &where_, &ctx);
+            } else if let GridAction::Menu(choices) = action {
+                self.run_menu_choices(choices, &ctx);
+            } else if action.moves_automated(&automated) {
+                self.status = Some(AUTOMATED_NOTICE.to_owned());
             } else {
                 self.apply_grid_action(action);
             }
@@ -573,6 +663,7 @@ impl GuitarScoreApp {
     pub(super) fn apply_grid_action(&mut self, action: GridAction) {
         match action {
             GridAction::Command { command, merge } => self.apply_command(command, merge),
+            GridAction::Lane(command) => self.apply_command(command, false),
             GridAction::SetMedia { state, merge } => {
                 self.apply_command(Command::SetSongMedia { state: Some(state) }, merge)
             }
@@ -597,6 +688,39 @@ impl GuitarScoreApp {
             GridAction::SoundAutomation => {
                 let shown = self.shown_track();
                 self.open_sound_automation(shown);
+            }
+            GridAction::UnfoldLane(lane) => {
+                if let Some(tab) = self.tabs.get_mut(self.active) {
+                    tab.unfolded = (tab.unfolded != Some(lane)).then_some(lane);
+                }
+            }
+            GridAction::EnterPoint(form) => {
+                if let Some(tab) = self.tabs.get_mut(self.active) {
+                    tab.lane_point = Some(*form);
+                }
+            }
+            GridAction::ToggleLane(lane) => {
+                if let Some(tab) = self.tabs.get_mut(self.active) {
+                    if tab.lanes.contains(&lane) {
+                        tab.lanes.retain(|open| *open != lane);
+                        tab.unfolded = tab.unfolded.filter(|open| *open != lane);
+                    } else {
+                        tab.lanes.push(lane);
+                        tab.lanes.sort();
+                    }
+                }
+            }
+            GridAction::ShowLanes(hidden) => {
+                if let Some(tab) = self.tabs.get_mut(self.active) {
+                    tab.lanes.extend(hidden);
+                    tab.lanes.sort();
+                }
+            }
+            GridAction::HideLanes => {
+                if let Some(tab) = self.tabs.get_mut(self.active) {
+                    tab.lanes.clear();
+                    tab.unfolded = None;
+                }
             }
             GridAction::ToggleSyncStrip => {
                 self.view.show_sync_strip = !self.view.show_sync_strip;
@@ -725,7 +849,7 @@ impl GuitarScoreApp {
             GridAction::OpenMasterChain => self.open_master_chain_window(),
             GridAction::OpenSoundChain { track } => self.open_sound_chain(track),
             // Opening a window needs the context; `show_grid` handles it there.
-            GridAction::OpenPluginEditor { .. } => {}
+            GridAction::OpenPluginEditor { .. } | GridAction::Menu(_) => {}
             GridAction::OpenSoundChainPart { track, part } => {
                 self.open_sound_chain_part(track, part);
             }
@@ -1119,7 +1243,7 @@ impl GuitarScoreApp {
 
 /// What the grid needs to know about the app while drawing.
 #[derive(Clone, Copy)]
-pub(super) struct GridView {
+pub(super) struct GridView<'a> {
     measure_count: usize,
     cursor_measure: usize,
     cursor_track: usize,
@@ -1133,6 +1257,14 @@ pub(super) struct GridView {
     /// The score's selection color, so a selection looks the same in both views.
     selection_color: Color32,
     shown_track: usize,
+    /// The master's row: below the tracks and the media.
+    master_row: usize,
+    /// The open automation lanes, by track, the volume first; the master's last.
+    lanes: &'a [lane::OpenLane],
+    /// The automation that has no open lane.
+    hidden_lanes: &'a [lane::OpenLane],
+    /// The one of them unfolded for editing.
+    unfolded: Option<lane::OpenLane>,
     mixer: bool,
     /// Whether the sync strip above the grid is shown, and whether a recording can show it.
     sync_strip: bool,
@@ -1168,7 +1300,54 @@ pub(super) struct GridView {
     input: Option<strips::InputView>,
 }
 
-impl GridView {
+impl GridView<'_> {
+    /// The row `lane` is below.
+    fn lane_row(&self, lane: lane::OpenLane) -> usize {
+        lane.track().unwrap_or(self.master_row)
+    }
+
+    /// How high all rows are, with the master's and every lane.
+    fn height(&self) -> f32 {
+        self.row_offset(self.master_row.saturating_add(1))
+    }
+
+    /// How high `lane` is.
+    fn lane_height(&self, lane: lane::OpenLane) -> f32 {
+        lane.rows(self.unfolded) as f32 * ROW_HEIGHT
+    }
+
+    /// Where `row` starts, from the first row's top: the rows below an open automation lane
+    /// make room for it.
+    fn row_offset(&self, row: usize) -> f32 {
+        let above = self.lanes.iter().filter(|lane| self.lane_row(**lane) < row);
+        row as f32 * ROW_HEIGHT + above.map(|lane| self.lane_height(*lane)).sum::<f32>()
+    }
+
+    /// Where `lane` starts, from the first row's top: below its track's row, and the track's
+    /// lanes before it.
+    fn lane_offset(&self, lane: lane::OpenLane) -> f32 {
+        let same = self.lanes.iter().filter(|open| open.owner == lane.owner);
+        let before = same.take_while(|open| **open != lane);
+        let before = before.map(|lane| self.lane_height(*lane)).sum::<f32>();
+        self.row_offset(self.lane_row(lane)) + ROW_HEIGHT + before
+    }
+
+    /// The row `y` below the first row's top; `None` in an open lane.
+    fn row_at(&self, y: f32) -> Option<usize> {
+        let mut lanes = 0.0;
+        for lane in self.lanes {
+            let top = self.lane_offset(*lane);
+            let height = self.lane_height(*lane);
+            if (top..top + height).contains(&y) {
+                return None;
+            }
+            if y >= top {
+                lanes += height;
+            }
+        }
+        (y >= 0.0).then(|| ((y - lanes) / ROW_HEIGHT) as usize)
+    }
+
     /// The selection as drawn: none while playing.
     fn shown_selection(&self) -> Option<MeasureSelection> {
         self.selection.filter(|_| self.show_selection)
@@ -1182,8 +1361,10 @@ fn draw(
     wave: Option<&MasterWave>,
     media: Option<&MediaState>,
     rows: &[TrackRow],
+    lanes: &lane::Lanes,
     master: gscore_model::MasterMix,
     grid: &GridData,
+    menu: matrix::BarMenu,
     buses: strips::Buses,
     readings: &strips::Readings,
     view: GridView,
@@ -1230,8 +1411,10 @@ fn draw(
             wave,
             media,
             rows,
+            lanes,
             master,
             grid,
+            menu,
             view,
             levels,
             offset,
@@ -1262,8 +1445,10 @@ fn body(
     wave: Option<&MasterWave>,
     media: Option<&MediaState>,
     rows: &[TrackRow],
+    lanes: &lane::Lanes,
     master: gscore_model::MasterMix,
     grid: &GridData,
+    menu: matrix::BarMenu,
     view: GridView,
     levels: &[f32],
     offset: egui::Vec2,
@@ -1288,6 +1473,7 @@ fn body(
                 rows::body(
                     ui,
                     rows,
+                    lanes,
                     media,
                     master,
                     view,
@@ -1320,7 +1506,7 @@ fn body(
         .max_height(height)
         .auto_shrink([false, false])
         .show(ui, |ui| {
-            matrix::matrix(ui, wave, media, rows, grid, view, actions)
+            matrix::matrix(ui, wave, media, rows, lanes, grid, view, menu, actions)
         });
     (scrolled.state.clamped_offset(), scrolled.inner_rect.width())
 }

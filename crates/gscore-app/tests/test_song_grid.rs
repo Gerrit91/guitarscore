@@ -554,3 +554,685 @@ fn double_clicking_the_master_volume_handle_resets_it_to_0_db() {
     harness.run_steps(3);
     assert_eq!(volume(&harness), 64, "one undo step for the double click");
 }
+
+fn volume_points(harness: &Harness<'static, GuitarScoreApp>) -> Vec<(usize, f32, u8, bool)> {
+    let song = harness.state().document().unwrap().song();
+    (0..song.measure_count())
+        .flat_map(|bar| {
+            song.mix_points(TrackIndex::new(1), MeasureIndex::new(bar))
+                .into_iter()
+                .map(move |point| (bar, point.position, point.value, point.gradual))
+        })
+        .collect()
+}
+
+/// The lane below a track's row: the rows below make room, a click adds a point on a beat, a
+/// drag moves it as one undo step, its menu makes it gradual and deletes it, and the grid
+/// keeps its cursor and selection meanwhile.
+#[test]
+fn volume_changes_are_set_in_the_lane_below_a_track() {
+    let _gpu = common::lock_gpu();
+    let mut harness = wide_song_at(3, Some(1.0 / 60.0));
+    let name = |track: usize| format!("Track {}: ", track + 1);
+    let top = |harness: &Harness<'static, GuitarScoreApp>, track: usize| {
+        harness.get_by_label_contains(&name(track)).rect().top()
+    };
+    let gap = top(&harness, 2) - top(&harness, 1);
+    let cursor = harness.state().document().unwrap().editor().cursor();
+    let menu = |harness: &mut Harness<'static, GuitarScoreApp>, entry: &str| {
+        // On the name: the row's buttons and slider take their own clicks.
+        let row = harness.get_by_label_contains(&name(1)).rect();
+        let at = row.left_center() + egui::vec2(60.0, 0.0);
+        harness.hover_at(at);
+        harness.run();
+        for pressed in [true, false] {
+            harness.input_mut().events.push(egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Secondary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            });
+            harness.run();
+        }
+        harness.get_by_label(entry).click();
+        harness.run();
+    };
+    menu(&mut harness, "Add volume automation");
+    assert_eq!(top(&harness, 2) - top(&harness, 1), gap + 96.0);
+
+    let lane = harness.get_by_label_contains("Volume automation of").rect();
+    let column = 24.0;
+    // Bar 4, a little off its third beat; a third of the way up.
+    let at = |bar: f32, height: f32| {
+        egui::pos2(
+            lane.left() + bar * column,
+            lane.bottom() - 6.0 - height * (lane.height() - 12.0),
+        )
+    };
+    click_at(&mut harness, at(3.54, 0.3), 1);
+    harness.run();
+    let set = volume_points(&harness);
+    assert_eq!(set.len(), 1);
+    assert_eq!((set[0].0, set[0].1, set[0].3), (3, 0.5, false));
+    assert!(set[0].2.abs_diff(38) <= 2, "{set:?}");
+
+    harness.drag_at(at(3.5, 0.3));
+    harness.run();
+    harness.hover_at(at(5.0, 0.6));
+    harness.run();
+    harness.hover_at(at(8.0, 0.8));
+    harness.run();
+    harness.drop_at(at(8.0, 0.8));
+    harness.run();
+    let moved = volume_points(&harness);
+    assert_eq!(moved.len(), 1, "{moved:?}");
+    assert_eq!((moved[0].0, moved[0].1), (8, 0.0));
+    let editor = harness.state().document().unwrap().editor();
+    assert_eq!(editor.cursor(), cursor, "the lane moved the grid's cursor");
+
+    let point = harness
+        .get_by_label_contains("Bar 9, beat 1:")
+        .rect()
+        .center();
+    harness
+        .get_by_label_contains("Bar 9, beat 1:")
+        .click_secondary();
+    harness.run();
+    harness
+        .get_by_label("Moves gradually to the next point")
+        .click();
+    harness.run();
+    assert!(volume_points(&harness)[0].3);
+    click_at(&mut harness, at(14.0, 0.2), 1);
+    click_at(&mut harness, at(20.0, 0.95), 1);
+    harness.run();
+    // The pan has a lane of its own below; a bar of the next track is still under its row.
+    menu(&mut harness, "Add pan automation");
+    // The one edited before folds to a row.
+    assert_eq!(top(&harness, 2) - top(&harness, 1), gap + 24.0 + 96.0);
+    let grid = song_grid(&harness);
+    let third = egui::pos2(
+        grid.left() + 2.5 * column,
+        harness.get_by_label_contains(&name(2)).rect().center().y,
+    );
+    click_at(&mut harness, third, 1);
+    harness.run();
+    let now = harness.state().document().unwrap().editor().cursor();
+    assert_eq!((now.track.get(), now.measure.get()), (2, 2));
+    if let Ok(path) = std::env::var("GSCORE_LANE_PICTURE") {
+        harness.render().unwrap().save(path).unwrap();
+    }
+    assert_eq!(volume_points(&harness).len(), 3);
+    let edit = |harness: &mut Harness<'static, GuitarScoreApp>, label: &str| {
+        let at = harness.get_by_label(label).rect().center();
+        click_at(harness, at, 1);
+        harness.run();
+    };
+    edit(&mut harness, "Edit the volume automation");
+    harness.hover_at(point);
+    harness
+        .get_by_label_contains("Bar 9, beat 1:")
+        .click_secondary();
+    harness.run();
+    harness.get_by_label("Delete the point").click();
+    harness.run();
+    assert_eq!(volume_points(&harness).len(), 2);
+
+    // Delete, two clicks, gradual, then the move: each one step.
+    let undo = |harness: &mut Harness<'static, GuitarScoreApp>| {
+        let editor = harness.state_mut().document_mut().unwrap().editor_mut();
+        editor.undo().unwrap();
+    };
+    for _ in 0..5 {
+        undo(&mut harness);
+    }
+    assert_eq!(volume_points(&harness), set);
+
+    edit(&mut harness, "Edit the pan automation");
+    // Folded, the volume only shows: a click sets nothing, a double click unfolds it.
+    let folded = harness.get_by_label_contains("Volume automation of").rect();
+    assert_eq!(folded.height(), 24.0);
+    click_at(
+        &mut harness,
+        folded.left_center() + egui::vec2(300.0, 0.0),
+        1,
+    );
+    harness.run();
+    assert_eq!(volume_points(&harness), set);
+    std::thread::sleep(Duration::from_millis(400));
+    harness.run_steps(30);
+    click_at(
+        &mut harness,
+        folded.left_center() + egui::vec2(300.0, 0.0),
+        2,
+    );
+    harness.run();
+    let unfolded = harness.get_by_label_contains("Volume automation of").rect();
+    assert_eq!(unfolded.height(), 96.0);
+    assert_eq!(volume_points(&harness), set);
+
+    // Hidden, the points stay, and the menu says so.
+    menu(&mut harness, "Hide volume automation");
+    let hide = harness.get_by_label("Hide the pan lane").rect().center();
+    click_at(&mut harness, hide, 1);
+    harness.run();
+    assert_eq!(top(&harness, 2) - top(&harness, 1), gap);
+    assert_eq!(volume_points(&harness), set);
+    menu(&mut harness, "Show volume automation");
+
+    // Switched off, the points stay and the mixer's value holds.
+    let plays = |harness: &Harness<'static, GuitarScoreApp>| {
+        let song = harness.state().document().unwrap().song();
+        song.mix_points_play(TrackIndex::new(1), gscore_model::MixTarget::Volume)
+    };
+    let press = |harness: &mut Harness<'static, GuitarScoreApp>, label: &str| {
+        let at = harness.get_by_label(label).rect().center();
+        click_at(harness, at, 1);
+        harness.run();
+    };
+    press(&mut harness, "The volume automation is heard");
+    assert!(!plays(&harness));
+    assert_eq!(volume_points(&harness), set);
+    if let Ok(path) = std::env::var("GSCORE_LANE_PICTURE") {
+        // Beside an open lane, one that is hidden.
+        let editor = harness.state_mut().document_mut().unwrap().editor_mut();
+        for (measure, value, gradual) in [(4, 30, true), (12, 120, false)] {
+            editor
+                .execute_command(Command::SetMixPoint {
+                    track: TrackIndex::new(0),
+                    measure: MeasureIndex::new(measure),
+                    position: 0,
+                    target: gscore_model::MixTarget::Volume,
+                    value,
+                    gradual,
+                })
+                .unwrap();
+        }
+        harness.run();
+        harness
+            .render()
+            .unwrap()
+            .save(path.clone() + ".off.png")
+            .unwrap();
+        let over = song_grid(&harness).left_top() + egui::vec2(200.0, 10.0);
+        harness.hover_at(over);
+        harness.input_mut().events.push(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(-5000.0, 0.0),
+            source: egui::MouseWheelSource::Unknown,
+            phase: egui::TouchPhase::Move,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.run();
+        harness.render().unwrap().save(path + ".notes.png").unwrap();
+        for _ in 0..2 {
+            undo(&mut harness);
+        }
+        harness.run();
+    }
+    // The trash can deletes them all and the lane goes; one step back brings them again.
+    press(&mut harness, "Delete the volume automation");
+    assert!(volume_points(&harness).is_empty());
+    assert!(plays(&harness), "a new point would not be heard");
+    assert_eq!(top(&harness, 2) - top(&harness, 1), gap);
+    undo(&mut harness);
+    assert_eq!(volume_points(&harness), set);
+    assert!(!plays(&harness));
+}
+
+fn press_right(harness: &mut Harness<'static, GuitarScoreApp>, at: egui::Pos2) {
+    harness.hover_at(at);
+    harness.run();
+    for pressed in [true, false] {
+        harness.input_mut().events.push(egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Secondary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.run();
+    }
+}
+
+fn right_click(harness: &mut Harness<'static, GuitarScoreApp>, at: egui::Pos2, entry: &str) {
+    press_right(harness, at);
+    // An entry's label ends with its keys, when it has any.
+    let keys = format!("{entry} Ctrl+");
+    let with_keys = harness.query_all_by_label_contains(&keys).last();
+    let plain = || harness.get_all_by_label(entry).last();
+    with_keys.or_else(plain).unwrap().click();
+    harness.run();
+}
+
+/// Undoes (Ctrl+Z) or redoes (Ctrl+Y).
+fn press(harness: &mut Harness<'static, GuitarScoreApp>, key: egui::Key) {
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, key);
+    harness.run();
+}
+
+fn type_point(harness: &mut Harness<'static, GuitarScoreApp>, fields: [(&str, &str); 3]) {
+    for (name, text) in fields {
+        let label = format!("Point {name}");
+        let at = harness.get_by_label(&label).rect().center();
+        // Three clicks take the whole field.
+        click_at(harness, at, 3);
+        harness.get_by_label(&label).type_text(text);
+        harness.run();
+    }
+}
+
+/// The master's lanes open from its own row; points are clicked, or typed at any place and
+/// with any value.
+#[test]
+fn the_tempo_and_master_volume_are_set_in_lanes_below_the_master_row() {
+    let _gpu = common::lock_gpu();
+    let mut harness = wide_song_at(3, Some(1.0 / 60.0));
+    let tempos = |harness: &Harness<'static, GuitarScoreApp>| {
+        let song = harness.state().document().unwrap().song();
+        let changes = song.tempo_changes().into_iter();
+        changes
+            .map(|c| (c.measure.get(), c.place, c.tempo, c.gradual))
+            .filter(|&(bar, place, ..)| (bar, place) != (0, 0) && bar < 50)
+            .collect::<Vec<_>>()
+    };
+    let start = harness.state().document().unwrap().song().tempo();
+    let master = harness.get_by_label("Master row").rect().left_center() + egui::vec2(20.0, 0.0);
+    // The song only writes its own tempo again further on, which is no automation.
+    right_click(&mut harness, master, "Add tempo automation");
+    let lane = harness.get_by_label("Tempo automation of Master").rect();
+    assert_eq!(lane.height(), 96.0);
+    let master = harness.get_by_label("Master row").rect();
+    assert_eq!(lane.top(), master.bottom());
+
+    // Typed: off the beats, and to the exact tempo.
+    let at = lane.left_center() + egui::vec2(24.0 * 4.1, 20.0);
+    right_click(&mut harness, at, "Enter a point\u{2026}");
+    if let Ok(path) = std::env::var("GSCORE_LANE_PICTURE") {
+        let picture = harness.render().unwrap();
+        picture.save(path + ".typed.png").unwrap();
+    }
+    type_point(
+        &mut harness,
+        [("bar", "6"), ("beat", "2.5"), ("tempo", "137")],
+    );
+    harness
+        .get_by_label("Moves gradually to the next point")
+        .click();
+    harness.run();
+    harness.get_by_label("Add").click();
+    harness.run();
+    assert_eq!(tempos(&harness), [(5, 375, 137, true)]);
+
+    // A wrong one is said and not taken.
+    right_click(&mut harness, at, "Enter a point\u{2026}");
+    type_point(
+        &mut harness,
+        [("bar", "600"), ("beat", "1"), ("tempo", "90")],
+    );
+    harness.get_by_label_contains("The bar is a number from 1 to");
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+    assert_eq!(tempos(&harness).len(), 1);
+
+    // An existing point, from its own menu; the song's start as well.
+    let point = harness
+        .get_by_label("Bar 6, beat 2.5: 137 BPM")
+        .rect()
+        .center();
+    right_click(&mut harness, point, "Edit the point\u{2026}");
+    type_point(
+        &mut harness,
+        [("bar", "7"), ("beat", "1"), ("tempo", "150")],
+    );
+    harness.key_press(egui::Key::Enter);
+    harness.run();
+    assert_eq!(tempos(&harness), [(6, 0, 150, true)]);
+
+    let volume = |harness: &Harness<'static, GuitarScoreApp>| {
+        let song = harness.state().document().unwrap().song();
+        let points = song.master_points(gscore_model::MixTarget::Volume);
+        points
+            .iter()
+            .map(|(bar, p)| (bar.get(), p.value))
+            .collect::<Vec<_>>()
+    };
+    let master = harness.get_by_label("Master row").rect().left_center() + egui::vec2(20.0, 0.0);
+    right_click(&mut harness, master, "Add volume automation");
+    let lane = harness.get_by_label("Volume automation of Master").rect();
+    click_at(
+        &mut harness,
+        lane.left_center() + egui::vec2(24.0 * 9.0, 0.0),
+        1,
+    );
+    harness.run();
+    assert_eq!(volume(&harness).len(), 1);
+    assert_eq!(volume(&harness)[0].0, 9);
+    if let Ok(path) = std::env::var("GSCORE_LANE_PICTURE") {
+        let picture = harness.render().unwrap();
+        picture.save(path + ".master.png").unwrap();
+    }
+    // The lane's own menu, on its name as on its line. The tempo has its switch too.
+    let name = harness.get_by_label("Hide the volume lane").rect().center();
+    let name = name - egui::vec2(120.0, 0.0);
+    right_click(&mut harness, name, "Switch the volume automation off");
+    assert!(volume(&harness).is_empty());
+    press(&mut harness, egui::Key::Z);
+    assert_eq!(volume(&harness).len(), 1);
+    assert!(
+        harness
+            .query_by_label("The tempo automation is heard")
+            .is_some()
+    );
+    let tempo = harness.get_by_label("Tempo automation of Master").rect();
+    let at = tempo.left_center() + egui::vec2(30.0, 0.0);
+    right_click(&mut harness, at, "Delete the tempo automation");
+    assert!(tempos(&harness).is_empty());
+    assert!(
+        harness
+            .query_by_label("Tempo automation of Master")
+            .is_none()
+    );
+    press(&mut harness, egui::Key::Z);
+    assert_eq!(tempos(&harness), [(6, 0, 150, true)]);
+    assert_eq!(harness.state().document().unwrap().song().tempo(), start);
+    if let Ok(path) = std::env::var("GSCORE_LANE_PICTURE") {
+        let picture = harness.render().unwrap();
+        picture.save(path + ".hidden.png").unwrap();
+    }
+}
+
+/// The volume and pan of a muted track, or of a muted score, are not heard and look so; the
+/// changes stay on, and the tempo still counts.
+#[test]
+fn the_lanes_of_what_is_muted_are_grey() {
+    let _gpu = common::lock_gpu();
+    let mut harness = wide_song_at(2, Some(1.0 / 60.0));
+    let editor = harness.state_mut().document_mut().unwrap().editor_mut();
+    for track in 0..2 {
+        editor
+            .execute_command(Command::SetMixPoint {
+                track: TrackIndex::new(track),
+                measure: MeasureIndex::new(4),
+                position: 0,
+                target: gscore_model::MixTarget::Volume,
+                value: 30,
+                gradual: false,
+            })
+            .unwrap();
+    }
+    harness.run();
+    let master = harness.get_by_label("Master row").rect().left_center() + egui::vec2(20.0, 0.0);
+    right_click(&mut harness, master, "Show all automations");
+    let master = harness.get_by_label("Master row").rect().left_center() + egui::vec2(20.0, 0.0);
+    right_click(&mut harness, master, "Add tempo automation");
+    let muted = |harness: &Harness<'static, GuitarScoreApp>| {
+        let lanes = harness.query_all_by_label_contains("Volume automation of ");
+        lanes
+            .map(|lane| format!("{lane:?}").contains(", muted"))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(muted(&harness), [false, false]);
+    let editor = harness.state_mut().document_mut().unwrap().editor_mut();
+    editor
+        .execute_command(Command::SetTrackMute {
+            track: TrackIndex::new(1),
+            mute: true,
+        })
+        .unwrap();
+    harness.run();
+    assert_eq!(muted(&harness), [false, true]);
+    harness.get_by_label("Mute score").click();
+    harness.run();
+    assert_eq!(muted(&harness), [true, true]);
+    harness.get_by_label("Tempo automation of Master");
+    let song = harness.state().document().unwrap().song();
+    assert!(song.mix_points_play(TrackIndex::new(0), gscore_model::MixTarget::Volume));
+    if let Ok(path) = std::env::var("GSCORE_LANE_PICTURE") {
+        let picture = harness.render().unwrap();
+        picture.save(path + ".muted.png").unwrap();
+    }
+}
+
+/// The tempo's lane has the switch the other lanes have; one undo brings the changes back.
+#[test]
+fn the_tempo_changes_can_be_switched_off() {
+    let _gpu = common::lock_gpu();
+    let mut harness = wide_song_at(2, Some(1.0 / 60.0));
+    let editor = harness.state_mut().document_mut().unwrap().editor_mut();
+    editor
+        .execute_command(Command::SetTempoPoint {
+            measure: MeasureIndex::new(3),
+            position: 0,
+            tempo: 60,
+            gradual: false,
+        })
+        .unwrap();
+    harness.run();
+    let master = harness.get_by_label("Master row").rect().left_center() + egui::vec2(20.0, 0.0);
+    right_click(&mut harness, master, "Show tempo automation");
+    let off = |harness: &Harness<'static, GuitarScoreApp>| {
+        let song = harness.state().document().unwrap().song();
+        let kept = song.tempo_changes().into_iter();
+        assert!(kept.map(|change| change.tempo).any(|tempo| tempo == 60));
+        let state = song.media_state().unwrap_or_default();
+        state.contains("\"tempo_off\":true")
+    };
+    assert!(!off(&harness));
+    harness
+        .get_by_label("The tempo automation is heard")
+        .click();
+    harness.run();
+    assert!(off(&harness));
+    if let Ok(path) = std::env::var("GSCORE_LANE_PICTURE") {
+        let picture = harness.render().unwrap();
+        picture.save(path + ".tempo_off.png").unwrap();
+    }
+    let editor = harness.state_mut().document_mut().unwrap().editor_mut();
+    let _ = editor.undo().unwrap();
+    harness.run();
+    assert!(!off(&harness));
+}
+
+/// A lane stays below its track when the track moves, also back again, and goes with it.
+#[test]
+fn an_open_lane_follows_its_track() {
+    let _gpu = common::lock_gpu();
+    let mut harness = wide_song_at(3, Some(1.0 / 60.0));
+    let name = |harness: &Harness<'static, GuitarScoreApp>, track: usize| {
+        harness
+            .get_by_label_contains(&format!("Track {}: ", track + 1))
+            .rect()
+    };
+    // The track the lane is below; none when there is no lane.
+    let below = |harness: &Harness<'static, GuitarScoreApp>| {
+        let lane = harness
+            .query_by_label_contains("Volume automation of")?
+            .rect();
+        let count = harness.state().document().unwrap().song().track_count();
+        (0..count)
+            .rev()
+            .find(|&track| name(harness, track).top() < lane.top())
+    };
+    let at = |harness: &Harness<'static, GuitarScoreApp>, track: usize| {
+        name(harness, track).left_center() + egui::vec2(60.0, 0.0)
+    };
+    let first = at(&harness, 0);
+    right_click(&mut harness, first, "Add volume automation");
+    assert_eq!(below(&harness), Some(0));
+    let first = at(&harness, 0);
+    right_click(&mut harness, first, "Move down");
+    assert_eq!(below(&harness), Some(1));
+    press(&mut harness, egui::Key::Z);
+    assert_eq!(below(&harness), Some(0));
+    press(&mut harness, egui::Key::Y);
+    assert_eq!(below(&harness), Some(1));
+    let first = at(&harness, 0);
+    right_click(&mut harness, first, "Duplicate track");
+    assert_eq!(below(&harness), Some(2));
+    let second = at(&harness, 1);
+    right_click(&mut harness, second, "Delete track");
+    assert_eq!(below(&harness), Some(1));
+    let own = at(&harness, 1);
+    right_click(&mut harness, own, "Delete track");
+    assert_eq!(below(&harness), None);
+}
+
+/// Every lane of the song opens and closes at once, from a track's, the master's and a lane's
+/// menu; an entry that would do nothing is not there.
+#[test]
+fn all_lanes_open_and_close_together() {
+    let _gpu = common::lock_gpu();
+    let mut harness = wide_song_at(3, Some(1.0 / 60.0));
+    let editor = harness.state_mut().document_mut().unwrap().editor_mut();
+    for (track, target) in [
+        (0, gscore_model::MixTarget::Volume),
+        (0, gscore_model::MixTarget::Pan),
+        (2, gscore_model::MixTarget::Volume),
+    ] {
+        editor
+            .execute_command(Command::SetMixPoint {
+                track: TrackIndex::new(track),
+                measure: MeasureIndex::new(4),
+                position: 0,
+                target,
+                value: 30,
+                gradual: false,
+            })
+            .unwrap();
+    }
+    harness.run();
+    let lanes = |harness: &Harness<'static, GuitarScoreApp>| {
+        harness
+            .query_all_by_label_contains(" automation of ")
+            .count()
+    };
+    let track = |harness: &Harness<'static, GuitarScoreApp>| {
+        let row = harness.get_by_label_contains("Track 2: ").rect();
+        row.left_center() + egui::vec2(60.0, 0.0)
+    };
+    let before = volume_points(&harness);
+    assert_eq!(lanes(&harness), 0);
+    let at = track(&harness);
+    right_click(&mut harness, at, "Show all automations");
+    // The three set here; the song's tempo is only written again further on.
+    assert_eq!(lanes(&harness), 3);
+    if let Ok(path) = std::env::var("GSCORE_LANE_PICTURE") {
+        let picture = harness.render().unwrap();
+        picture.save(path + ".all.png").unwrap();
+    }
+    let at = track(&harness);
+    harness.hover_at(at);
+    harness.run();
+    right_click(&mut harness, at, "Hide all automations");
+    assert_eq!(lanes(&harness), 0);
+
+    let master = harness.get_by_label("Master row").rect().left_center() + egui::vec2(20.0, 0.0);
+    right_click(&mut harness, master, "Show all automations");
+    assert_eq!(lanes(&harness), 3);
+    let lane = harness
+        .get_all_by_label_contains("Pan automation of")
+        .next();
+    let lane = lane.unwrap().rect().left_center() + egui::vec2(30.0, 0.0);
+    right_click(&mut harness, lane, "Hide all automations");
+    assert_eq!(lanes(&harness), 0);
+    assert_eq!(volume_points(&harness), before);
+}
+
+/// A click on the master's row puts the cursor on the bar, in the track it was in.
+#[test]
+fn a_click_on_the_master_row_moves_the_cursor_within_its_track() {
+    let _gpu = common::lock_gpu();
+    let mut harness = wide_song_at(3, Some(1.0 / 60.0));
+    let cursor = |harness: &Harness<'static, GuitarScoreApp>| {
+        let at = harness.state().document().unwrap().editor().cursor();
+        (at.track.get(), at.measure.get())
+    };
+    let bar = |harness: &Harness<'static, GuitarScoreApp>, row: &str, bar: f32| {
+        let row = harness.get_by_label_contains(row).rect().center().y;
+        egui::pos2(song_grid(harness).left() + (bar + 0.5) * 24.0, row)
+    };
+    let at = bar(&harness, "Track 2: ", 3.0);
+    click_at(&mut harness, at, 1);
+    harness.run();
+    assert_eq!(cursor(&harness), (1, 3));
+    let at = bar(&harness, "Master row", 8.0);
+    click_at(&mut harness, at, 1);
+    harness.run();
+    assert_eq!(cursor(&harness), (1, 8));
+    assert_eq!(harness.state().selection(), None);
+}
+
+/// The menu of a bar in the grid: the cursor goes to the bar clicked, a selection around it
+/// stays, and the bar is copied whole.
+#[test]
+fn a_right_click_on_a_bar_of_the_grid_opens_its_menu() {
+    let _gpu = common::lock_gpu();
+    let mut harness = wide_song_at(3, Some(1.0 / 60.0));
+    let cursor = |harness: &Harness<'static, GuitarScoreApp>| {
+        let at = harness.state().document().unwrap().editor().cursor();
+        (at.track.get(), at.measure.get())
+    };
+    let bar = |harness: &Harness<'static, GuitarScoreApp>, row: &str, bar: f32| {
+        let row = harness.get_by_label_contains(row).rect().center().y;
+        egui::pos2(song_grid(harness).left() + (bar + 0.5) * 24.0, row)
+    };
+    let copied = |harness: &Harness<'static, GuitarScoreApp>| {
+        harness
+            .state()
+            .document()
+            .unwrap()
+            .editor()
+            .clipboard_bars()
+    };
+    let at = bar(&harness, "Track 3: ", 5.0);
+    right_click(&mut harness, at, "Copy bar");
+    assert_eq!(cursor(&harness), (2, 5));
+    assert_eq!(copied(&harness), Some(1));
+    let selection = harness.state().selection().unwrap();
+    assert_eq!(selection.track, Some(2));
+
+    // In a selection, all of it is meant.
+    let (from, to) = (
+        bar(&harness, "Track 2: ", 2.0),
+        bar(&harness, "Track 2: ", 4.0),
+    );
+    drag_between(&mut harness, from, to);
+    let selection = harness.state().selection().unwrap();
+    assert_eq!((selection.anchor, selection.focus), (2, 4));
+    let at = bar(&harness, "Track 2: ", 3.0);
+    right_click(&mut harness, at, "Copy");
+    assert_eq!(copied(&harness), Some(3));
+    assert_eq!(harness.state().selection(), Some(selection));
+
+    let at = bar(&harness, "Track 1: ", 7.0);
+    if let Ok(path) = std::env::var("GSCORE_LANE_PICTURE") {
+        press_right(&mut harness, at);
+        let picture = harness.render().unwrap();
+        picture.save(path + ".menu.png").unwrap();
+        harness.key_press(egui::Key::Escape);
+        harness.run();
+    }
+    right_click(&mut harness, at, "Add pan automation");
+    assert_eq!(cursor(&harness), (0, 7));
+    assert_eq!(harness.state().selection(), None);
+    harness.get_by_label_contains("Pan automation of");
+    // The master's has no bar or track entries, and leaves the cursor.
+    let at = bar(&harness, "Master row", 9.0);
+    press_right(&mut harness, at);
+    assert!(harness.query_by_label("Copy bar").is_none());
+    harness.get_by_label("Add tempo automation").click();
+    harness.run();
+    assert_eq!(cursor(&harness), (0, 7));
+    harness.get_by_label("Tempo automation of Master");
+}
+
+fn drag_between(harness: &mut Harness<'static, GuitarScoreApp>, from: egui::Pos2, to: egui::Pos2) {
+    harness.drag_at(from);
+    harness.run();
+    harness.hover_at(from.lerp(to, 0.5));
+    harness.run();
+    harness.hover_at(to);
+    harness.run();
+    harness.drop_at(to);
+    harness.run();
+}

@@ -242,3 +242,302 @@ fn a_pickup_and_a_partial_last_bar_leave_both_neighbors_alone() {
     }
     undo(&mut editor, &song);
 }
+
+/// `(bar, place in thousandths, value, gradual)`.
+type Points = Vec<(usize, u16, u32, bool)>;
+
+const VOLUME: gscore_model::MixTarget = gscore_model::MixTarget::Volume;
+
+fn thousandths(position: f32) -> u16 {
+    (position * 1000.0).round() as u16
+}
+
+fn volumes(song: &gscore_model::Song, track: usize) -> Points {
+    let bars = (0..song.measure_count()).map(MeasureIndex::new);
+    let points = bars.flat_map(|bar| {
+        let points = song.mix_points(TrackIndex::new(track), bar).into_iter();
+        points.map(move |p| {
+            (
+                bar.get(),
+                thousandths(p.position),
+                p.value.into(),
+                p.gradual,
+            )
+        })
+    });
+    points.collect()
+}
+
+fn master_volumes(song: &gscore_model::Song) -> Points {
+    let points = song.master_points(VOLUME).into_iter();
+    points
+        .map(|(bar, p)| {
+            (
+                bar.get(),
+                thousandths(p.position),
+                p.value.into(),
+                p.gradual,
+            )
+        })
+        .collect()
+}
+
+fn tempos(song: &gscore_model::Song) -> Points {
+    let changes = song.tempo_changes().into_iter();
+    changes
+        .map(|c| (c.measure.get(), c.place, c.tempo, c.gradual))
+        .filter(|&(bar, place, ..)| (bar, place) != (0, 0))
+        .collect()
+}
+
+fn sounds(song: &gscore_model::Song, track: usize) -> Vec<(usize, u16, usize)> {
+    let bars = (0..song.measure_count()).map(MeasureIndex::new);
+    let switches = bars.flat_map(|bar| {
+        let switches = song.sound_switches(TrackIndex::new(track), bar).into_iter();
+        switches.map(move |s| (bar.get(), thousandths(s.position), s.sound))
+    });
+    switches.collect()
+}
+
+fn mix(track: usize, bar: usize, position: u16, value: u8, gradual: bool) -> Command {
+    Command::SetMixPoint {
+        track: TrackIndex::new(track),
+        measure: MeasureIndex::new(bar),
+        position,
+        target: VOLUME,
+        value,
+        gradual,
+    }
+}
+
+fn master(bar: usize, position: u16, value: u8) -> Command {
+    Command::SetMasterPoint {
+        measure: MeasureIndex::new(bar),
+        position,
+        target: VOLUME,
+        value,
+        gradual: false,
+    }
+}
+
+/// Two guitars of eight bars with `commands` done, and nothing to undo.
+#[allow(clippy::unwrap_used)]
+fn eight_bars(commands: &[Command]) -> TabEditor {
+    let song = testing::song(&[GUITAR_6, GUITAR_6], 8).unwrap();
+    let mut editor = TabEditor::new(song, TrackIndex::new(0));
+    for command in commands {
+        editor.execute_command(command.clone()).unwrap();
+    }
+    TabEditor::new(editor.song().clone(), TrackIndex::new(0))
+}
+
+#[allow(clippy::unwrap_used)]
+fn copy_bars(editor: &mut TabEditor, first: usize, last: usize, track: Option<usize>) {
+    editor.set_selection(Some(Selection::Measures {
+        anchor: MeasureIndex::new(first),
+        focus: MeasureIndex::new(last),
+        track: track.map(TrackIndex::new),
+    }));
+    editor.copy_selection().unwrap();
+}
+
+/// Copied bars keep the volume a change before them set, and what follows a paste keeps its
+/// own; inserted, twice, and undone.
+#[test]
+fn inserted_bars_sound_as_copied_and_the_rest_as_before() {
+    let mut editor = eight_bars(&[
+        mix(0, 1, 0, 40, false),
+        mix(0, 3, 500, 90, false),
+        mix(1, 6, 0, 20, false),
+        master(2, 250, 60),
+        master(5, 0, 110),
+    ]);
+    let before = editor.song().clone();
+    // Bars 3 and 4: the volume is 40 from bar 2 on, then 90.
+    copy_bars(&mut editor, 2, 3, None);
+    let options = gscore_edit::PasteOptions::default().with_copies(2);
+    editor
+        .paste_measures_inserting_with(MeasureIndex::new(7), options)
+        .unwrap();
+    let song = editor.song();
+    let own = [(1, 0, 40, false), (3, 500, 90, false)];
+    let pasted = [
+        (7, 0, 40, false),
+        (8, 500, 90, false),
+        (9, 0, 40, false),
+        (10, 500, 90, false),
+    ];
+    // The last bar was at 90 before, as the pasted ones end.
+    assert_eq!(volumes(song, 0), [&own[..], &pasted[..]].concat());
+    // The other track: the copied bars are at its mixer's volume, its last bar at 20.
+    let start = song.track_sound(TrackIndex::new(1)).unwrap().volume.into();
+    assert_eq!(
+        volumes(song, 1),
+        [(6, 0, 20, false), (7, 0, start, false), (11, 0, 20, false)]
+    );
+    let start = song.master_mix().volume.into();
+    assert_eq!(
+        master_volumes(song),
+        [
+            (2, 250, 60, false),
+            (5, 0, 110, false),
+            (7, 0, start, false),
+            (7, 250, 60, false),
+            (9, 0, start, false),
+            (9, 250, 60, false),
+            (11, 0, 110, false),
+        ]
+    );
+    undo(&mut editor, &before);
+}
+
+/// Written over other bars, the changes there go, and the value after them stays; without
+/// the option they are left alone.
+#[test]
+fn overwritten_bars_take_the_copied_changes_only_when_asked() {
+    let changes = [
+        mix(0, 1, 333, 30, true),
+        mix(0, 2, 0, 50, false),
+        mix(0, 5, 667, 80, false),
+        master(5, 0, 90),
+    ];
+    let mut editor = eight_bars(&changes);
+    let before = editor.song().clone();
+    copy_bars(&mut editor, 1, 1, Some(0));
+    let without = gscore_edit::PasteOptions {
+        automations: false,
+        ..gscore_edit::PasteOptions::default()
+    };
+    let at = MeasureIndex::new(5);
+    editor.paste_measures_overwriting_with(at, without).unwrap();
+    assert_eq!(volumes(editor.song(), 0), volumes(&before, 0));
+    editor.undo().unwrap();
+
+    copy_bars(&mut editor, 1, 1, Some(0));
+    editor.paste_measures_overwriting(at).unwrap();
+    let start = before
+        .track_sound(TrackIndex::new(0))
+        .unwrap()
+        .volume
+        .into();
+    assert_eq!(
+        volumes(editor.song(), 0),
+        [
+            (1, 333, 30, true),
+            (2, 0, 50, false),
+            (5, 0, start, false),
+            (5, 333, 30, true),
+            (6, 0, 80, false),
+        ]
+    );
+    // One track's bars leave the master alone.
+    assert_eq!(master_volumes(editor.song()), [(5, 0, 90, false)]);
+    undo(&mut editor, &before);
+
+    // Ctrl+V does the same, here into the other track.
+    copy_bars(&mut editor, 1, 1, Some(0));
+    editor.set_selection(Some(Selection::Measures {
+        anchor: at,
+        focus: at,
+        track: Some(TrackIndex::new(1)),
+    }));
+    editor.paste_clipboard().unwrap();
+    let there = volumes(editor.song(), 1);
+    assert_eq!(there[0], (5, 333, 30, true), "{there:?}");
+    assert_eq!(volumes(editor.song(), 0), volumes(&before, 0));
+}
+
+/// Nothing changes in bars without automation: no points appear.
+#[test]
+fn a_paste_without_automation_writes_none() {
+    let mut editor = eight_bars(&[]);
+    copy_bars(&mut editor, 1, 2, None);
+    editor
+        .paste_measures_inserting(MeasureIndex::new(4))
+        .unwrap();
+    assert!(volumes(editor.song(), 0).is_empty());
+    assert!(master_volumes(editor.song()).is_empty());
+    assert!(sounds(editor.song(), 0).is_empty());
+    assert!(tempos(editor.song()).is_empty());
+}
+
+/// A tempo within a bar and a gradual one come along, and those written over go.
+#[test]
+fn tempo_changes_anywhere_in_a_bar_are_pasted() {
+    let tempo = |bar: usize, position, tempo, gradual| Command::SetTempoPoint {
+        measure: MeasureIndex::new(bar),
+        position,
+        tempo,
+        gradual,
+    };
+    let mut editor = eight_bars(&[
+        tempo(1, 0, 100, true),
+        tempo(1, 375, 140, false),
+        tempo(5, 0, 80, false),
+        tempo(5, 500, 200, true),
+    ]);
+    let before = editor.song().clone();
+    copy_bars(&mut editor, 1, 1, None);
+    editor
+        .paste_measures_overwriting(MeasureIndex::new(5))
+        .unwrap();
+    assert_eq!(
+        tempos(editor.song()),
+        [
+            (1, 0, 100, true),
+            (1, 375, 140, false),
+            (5, 0, 100, true),
+            (5, 375, 140, false),
+        ]
+    );
+    undo(&mut editor, &before);
+}
+
+/// Sound changes go along to the same track, and to another one only for the sounds it has.
+#[test]
+fn sound_changes_are_pasted_where_the_track_has_the_sound() {
+    let add = |track: usize, name: &str| Command::AddTrackSound {
+        track: TrackIndex::new(track),
+        name: name.to_owned(),
+        program: Some(30),
+        path: None,
+    };
+    let switch = |bar: usize, position, sound| Command::SetSoundSwitch {
+        track: TrackIndex::new(0),
+        measure: MeasureIndex::new(bar),
+        position,
+        sound,
+        value: None,
+    };
+    let mut editor = eight_bars(&[
+        add(0, "Lead"),
+        add(0, "Clean"),
+        add(1, "Clean"),
+        switch(1, 0, 2),
+        switch(2, 500, 3),
+        switch(3, 0, 1),
+    ]);
+    let before = editor.song().clone();
+    copy_bars(&mut editor, 2, 2, Some(0));
+    editor
+        .paste_measures_inserting(MeasureIndex::new(6))
+        .unwrap();
+    assert_eq!(
+        sounds(editor.song(), 0)[3..],
+        [(6, 0, 1), (6, 500, 2), (7, 0, 0)]
+    );
+    undo(&mut editor, &before);
+
+    copy_bars(&mut editor, 2, 2, Some(0));
+    let at = MeasureIndex::new(6);
+    editor.set_selection(Some(Selection::Measures {
+        anchor: at,
+        focus: at,
+        track: Some(TrackIndex::new(1)),
+    }));
+    editor.paste_clipboard().unwrap();
+    // The second track has no "Lead"; its "Clean" is its second sound.
+    let there = sounds(editor.song(), 1);
+    assert!(there.contains(&(6, 500, 1)), "{there:?}");
+    assert_eq!(there.last(), Some(&(7, 0, 0)));
+}

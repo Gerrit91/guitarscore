@@ -351,6 +351,52 @@ fn bars_equal(mine: &gp::Song, mine_bar: usize, theirs: &gp::Song, theirs_bar: u
     })
 }
 
+/// The volume and pan changes in one bar of a track, each value a choice of its own.
+fn merge_mix_points(
+    resolver: &mut Resolver<'_>,
+    base: &gp::Measure,
+    mine: &gp::Measure,
+    theirs: &gp::Measure,
+    (bar, track): (usize, usize),
+) -> Vec<gp::MixPoint> {
+    let mut merged = Vec::new();
+    for target in [gp::MixTarget::Volume, gp::MixTarget::Pan] {
+        let of = |measure: &gp::Measure| -> Vec<gp::MixPoint> {
+            let points = measure.mix_points.iter();
+            points
+                .filter(|point| point.target == target)
+                .copied()
+                .collect()
+        };
+        merged.extend(resolver.pick_rendered(
+            &of(base),
+            &of(mine),
+            &of(theirs),
+            || ConflictInfo {
+                kind: ConflictKind::BarHeader,
+                location: format!(
+                    "bar {}, Track {}: {} changes",
+                    bar.saturating_add(1),
+                    track.saturating_add(1),
+                    super::readable::mix_word(target)
+                ),
+                detail: String::new(),
+                bar: Some(bar),
+                track: Some(track),
+                voice: None,
+                beat: None,
+            },
+            |mine, theirs| {
+                let value = |points: &Vec<gp::MixPoint>| super::readable::mix_points_value(points);
+                format!("mine: {}; theirs: {}", value(mine), value(theirs))
+            },
+            |points: &Vec<gp::MixPoint>| super::readable::mix_points_value(points),
+        ));
+    }
+    merged.sort_by(gp::MixPoint::order);
+    merged
+}
+
 macro_rules! merge_header_field {
     ($resolver:ident, $base:expr, $mine:expr, $theirs:expr, $out:expr, $field:ident, $bar:expr) => {
         merge_header_field!(
@@ -504,10 +550,34 @@ pub(super) fn merge_headers(
                     theirs_h,
                     merged,
                     gradual_tempo,
-                    bar
+                    bar,
+                    super::readable::gradual_value
                 );
-                merge_header_field!(resolver, base_h, mine_h, theirs_h, merged, end_tempos, bar);
-                merge_header_field!(resolver, base_h, mine_h, theirs_h, merged, mid_tempos, bar);
+                merge_header_field!(
+                    resolver,
+                    base_h,
+                    mine_h,
+                    theirs_h,
+                    merged,
+                    end_tempos,
+                    bar,
+                    |tempos: &Vec<(f32, i16)>| {
+                        let tempos = tempos.iter().map(|&(_, tempo)| (1.0, tempo, false));
+                        super::readable::tempos_value(tempos)
+                    }
+                );
+                merge_header_field!(
+                    resolver,
+                    base_h,
+                    mine_h,
+                    theirs_h,
+                    merged,
+                    mid_tempos,
+                    bar,
+                    |tempos: &Vec<(f32, i16, bool)>| {
+                        super::readable::tempos_value(tempos.iter().copied())
+                    }
+                );
                 merge_header_field!(resolver, base_h, mine_h, theirs_h, merged, free_time, bar);
                 merge_header_field!(
                     resolver,
@@ -678,7 +748,7 @@ fn merge_measure(
     merge_measure_field!(x_properties);
     merge_measure_field!(sound_changes);
     merge_measure_field!(sound_switches);
-    merge_measure_field!(mix_points);
+    merged.mix_points = merge_mix_points(resolver, base, mine, theirs, (merged_bar, merged_track));
     if let Some(side) = music {
         if side == super::Choice::Theirs {
             merged.voices.clone_from(&theirs.voices);

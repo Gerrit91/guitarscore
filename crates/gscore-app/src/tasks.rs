@@ -1733,7 +1733,7 @@ fn export_ascii(song: &Song, path: &std::path::Path) -> Result<String, String> {
 fn export_midi(song: &Song, path: &std::path::Path) -> Result<String, String> {
     // Every track goes into the file: muting and soloing are for listening in the app, and
     // a sequence would leave muted (or unsoloed) tracks out.
-    let mut song = song.clone();
+    let mut song = crate::playback::with_heard_tempo(song).into_owned();
     for index in 0..song.track_count() {
         let track = gscore_model::TrackIndex::new(index);
         let _ = song
@@ -1878,7 +1878,7 @@ fn write_stems(
     let bank = gscore_audio::SoundBank::open(&soundfont).map_err(|e| e.to_string())?;
     let rate = audio.sample_rate.unwrap_or(gscore_audio::WAV_SAMPLE_RATE);
     // Every track goes into its stem, as in the mix and the MIDI export.
-    let mut song = song.clone();
+    let mut song = crate::playback::with_heard_tempo(song).into_owned();
     for index in 0..song.track_count() {
         let track = gscore_model::TrackIndex::new(index);
         let _ = song
@@ -2155,7 +2155,7 @@ pub(crate) fn render_audio_to(
         .ok_or_else(|| "no SoundFont found; choose one in Settings › Audio I/O".to_owned())?;
     let bank = gscore_audio::SoundBank::open(&soundfont).map_err(|e| e.to_string())?;
     // Every track goes into the file, as in the MIDI export.
-    let mut song = song.clone();
+    let mut song = crate::playback::with_heard_tempo(song).into_owned();
     for index in 0..song.track_count() {
         let track = gscore_model::TrackIndex::new(index);
         let _ = song

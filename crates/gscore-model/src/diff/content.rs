@@ -10,7 +10,7 @@ use crate::playback::Repeat;
 use crate::position::MeasureIndex;
 use crate::style::KeySignature;
 use crate::views::TrackView;
-use crate::{MixPoint, MixTarget};
+use crate::{MixPoint, MixTarget, TempoChange};
 
 /// A readable instrument label for a track.
 pub(crate) fn instrument_label(track: &TrackView<'_>) -> String {
@@ -27,13 +27,19 @@ fn is_state_line(line: &str) -> bool {
         || (start.starts_with("[GuitarScore ") && line.trim_end().ends_with("[/GuitarScore]"))
 }
 
-/// The master volume's or pan's changes: `bar 60: 64, gradual; bar 65 at 33%: 39`.
-fn master_points_text(song: &Song, target: MixTarget) -> String {
+/// Where in a bar `share` of it is, for a change that is not at its start.
+fn place_text(share: f32) -> String {
+    match (share * 100.0).round() {
+        0.0 => String::new(),
+        percent => format!(" at {percent}%"),
+    }
+}
+
+/// The master volume's or pan's changes: `bar 60: 64, gradual; bar 65 at 33%: 39`, and first
+/// whether they are switched off.
+pub fn master_points_text(song: &Song, target: MixTarget) -> String {
     let point = |(bar, point): (MeasureIndex, MixPoint)| {
-        let at = match (point.position * 100.0).round() {
-            0.0 => String::new(),
-            percent => format!(" at {percent}%"),
-        };
+        let at = place_text(point.position);
         let gradual = if point.gradual { ", gradual" } else { "" };
         format!(
             "bar {}{at}: {}{gradual}",
@@ -41,8 +47,33 @@ fn master_points_text(song: &Song, target: MixTarget) -> String {
             point.value
         )
     };
-    let points: Vec<String> = song.master_points(target).into_iter().map(point).collect();
-    describe::text_or_nothing(&points.join("; "))
+    let points = song.written_master_points(target).into_iter().map(point);
+    let points = points.collect::<Vec<_>>().join("; ");
+    if points.is_empty() || song.master_points_play(target) {
+        describe::text_or_nothing(&points)
+    } else {
+        format!("switched off: {points}")
+    }
+}
+
+/// Whether the master's changes of `target` are the same: on the same bars, which may have
+/// moved as others came or went, and both heard or not.
+fn same_master_points(before: &Song, after: &Song, target: MixTarget, bars: &BarAlignment) -> bool {
+    let new_bar = |old: MeasureIndex| {
+        bars.iter().find_map(|pair| match *pair {
+            BarPair::Same { old: bar, new } | BarPair::Changed { old: bar, new } => {
+                (bar == old.get()).then_some(MeasureIndex::new(new))
+            }
+            BarPair::Inserted { .. } | BarPair::Removed { .. } => None,
+        })
+    };
+    let old = before.written_master_points(target).into_iter();
+    let moved: Option<Vec<_>> = old
+        .map(|(bar, point)| Some((new_bar(bar)?, point)))
+        .collect();
+    let new = after.written_master_points(target);
+    let heard = before.master_points_play(target) == after.master_points_play(target);
+    moved.is_some_and(|moved| moved == new) && (heard || new.is_empty())
 }
 
 /// The song's free-text notes without GuitarScore's stored-state lines and trailing blanks.
@@ -71,7 +102,7 @@ pub(crate) fn lyrics_text(song: &Song, track: crate::TrackIndex) -> String {
 }
 
 /// Song-wide information differences.
-pub(crate) fn compare_song(before: &Song, after: &Song) -> Vec<FieldChange> {
+pub(crate) fn compare_song(before: &Song, after: &Song, bars: &BarAlignment) -> Vec<FieldChange> {
     let mut out = Vec::new();
     let text_fields: [(&'static str, &str, &str); 9] = [
         ("title", before.title(), after.title()),
@@ -118,6 +149,9 @@ pub(crate) fn compare_song(before: &Song, after: &Song) -> Vec<FieldChange> {
         ("master volume changes", MixTarget::Volume),
         ("master pan changes", MixTarget::Pan),
     ] {
+        if same_master_points(before, after, target, bars) {
+            continue;
+        }
         describe::push(
             &mut out,
             what,
@@ -203,7 +237,8 @@ fn directions_text(directions: &[Direction]) -> String {
 
 impl BarHeader {
     /// Reads a bar's header fields; `None` compares against defaults (inserted/removed bars).
-    fn of(song: &Song, measure: Option<usize>) -> Self {
+    /// `tempos` are the song's tempo changes.
+    fn of(song: &Song, tempos: &[TempoChange], measure: Option<usize>) -> Self {
         let Some(index) = measure else {
             return BarHeader {
                 section: "nothing".to_owned(),
@@ -226,12 +261,7 @@ impl BarHeader {
             || "nothing".to_owned(),
             |section| describe::text_or_nothing(&section.title),
         );
-        let tempo = if index == 0 {
-            "nothing".to_owned()
-        } else {
-            song.tempo_change(at)
-                .map_or_else(|| "nothing".to_owned(), |tempo| tempo_text(song, at, tempo))
-        };
+        let tempo = bar_tempo_text(song, tempos, at);
         let key = song.key_signature(at).map_or_else(
             || {
                 key_text(KeySignature {
@@ -338,6 +368,7 @@ pub(crate) fn compare_headers(
     bars: &BarAlignment,
 ) -> Vec<HeaderChange> {
     let mut out = Vec::new();
+    let (old_tempos, new_tempos) = (before.tempo_changes(), after.tempo_changes());
     for pair in bars.iter() {
         let (old, new) = match *pair {
             BarPair::Same { .. } => continue,
@@ -345,8 +376,8 @@ pub(crate) fn compare_headers(
             BarPair::Inserted { new } => (None, Some(new)),
             BarPair::Removed { old } => (Some(old), None),
         };
-        let old_header = BarHeader::of(before, old);
-        let new_header = BarHeader::of(after, new);
+        let old_header = BarHeader::of(before, &old_tempos, old);
+        let new_header = BarHeader::of(after, &new_tempos, new);
         let fields = old_header.differences(&new_header);
         if !fields.is_empty() {
             out.push(HeaderChange { old, new, fields });
@@ -373,6 +404,28 @@ pub(crate) fn matched_track(
         sound_changes,
         bars,
     }
+}
+
+/// Every tempo change of bar `at`: "120 BPM, gradual; at 50%: 90 BPM". The tempo the song
+/// starts with is the song's own, so of the first bar's start only a gradual change counts.
+fn bar_tempo_text(song: &Song, tempos: &[TempoChange], at: MeasureIndex) -> String {
+    let own = tempos.iter().filter(|change| change.measure == at);
+    let parts = own.filter_map(|change| {
+        let gradual = if change.gradual { ", gradual" } else { "" };
+        match change.place {
+            0 if at.get() == 0 => change.gradual.then(|| "gradual from the start".to_owned()),
+            0 => Some(format!("{}{gradual}", tempo_text(song, at, change.tempo))),
+            place => {
+                let place = place_text(f32::from(place) / 1000.0);
+                Some(format!(
+                    "{}: {} BPM{gradual}",
+                    place.trim_start(),
+                    change.tempo
+                ))
+            }
+        }
+    });
+    describe::text_or_nothing(&parts.collect::<Vec<_>>().join("; "))
 }
 
 /// The tempo starting at `at`: "120 BPM", or "120 BPM (dotted quarter = 80)".

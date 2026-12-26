@@ -240,6 +240,40 @@ pub(super) fn show(
     });
 }
 
+/// The song grid's right-click menu. `bar` is the bar to cut or copy when none is selected.
+pub(super) fn grid_menu(
+    ui: &mut egui::Ui,
+    target: &MenuTarget<'_>,
+    bar: Option<MeasureSelection>,
+    keymap: &Keymap,
+    choices: &mut Vec<MenuChoice>,
+) {
+    let mut menu = Menu {
+        keymap,
+        snapshot: target.snapshot,
+        choices,
+    };
+    for (action, one_bar) in [(ActionId::Cut, "Cut bar"), (ActionId::Copy, "Copy bar")] {
+        // Without its keys: they cut or copy the cursor's beat when nothing is selected.
+        match bar {
+            Some(bar) => {
+                if ui.button(one_bar).clicked() {
+                    let select = GridAction::Select(bar);
+                    menu.choices.push(MenuChoice::Grid(Box::new(select)));
+                    menu.choices.push(MenuChoice::Action(action));
+                    ui.close();
+                }
+            }
+            None => menu.action(ui, action, None, true),
+        }
+    }
+    menu.action(ui, ActionId::Paste, None, true);
+    menu.action(ui, ActionId::PasteAround, None, true);
+    ui.separator();
+    super::paged_menu::submenu(ui, "Bar", |ui| menu.bar(ui, target));
+    super::paged_menu::submenu(ui, "Track", |ui| menu.track(ui, target));
+}
+
 struct Menu<'a> {
     keymap: &'a Keymap,
     snapshot: &'a PaletteSnapshot,

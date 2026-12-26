@@ -1327,8 +1327,21 @@ impl GuitarScoreApp {
                 .and_then(|d| MediaState::of_song(d.song()))
                 .as_ref()
                 .map_or(0, |media| grid::media_row_count(Some(media)));
-            let rows_total = tracks.saturating_add(media_rows);
-            let fit_rows = tracks.min(grid::OPEN_ROWS).saturating_add(media_rows);
+            // The open automation lanes are as high as a few rows each.
+            let lane_rows = self.tabs.get(self.active).map_or(0, |tab| {
+                let lanes = tab
+                    .lanes
+                    .iter()
+                    .filter(|lane| lane.track().is_none_or(|t| t < tracks));
+                lanes
+                    .map(|lane| lane.rows(tab.unfolded))
+                    .fold(0, usize::saturating_add)
+            });
+            let rows_total = tracks.saturating_add(media_rows).saturating_add(lane_rows);
+            let fit_rows = tracks
+                .min(grid::OPEN_ROWS)
+                .saturating_add(media_rows)
+                .saturating_add(lane_rows);
             let mixer = self.view.grid_mixer;
             let (fit, min, max, chosen, id) = if mixer {
                 let chosen = self.panel_sizes.mixer;
@@ -1344,7 +1357,7 @@ impl GuitarScoreApp {
                     id,
                 )
             } else {
-                let fit = grid::opening_height(tracks, media_rows);
+                let fit = grid::opening_height(tracks, media_rows.saturating_add(lane_rows));
                 let chosen =
                     chosen_grid_height(self.panel_sizes.grid, self.panel_sizes.grid_tracks, tracks);
                 let id = match chosen {
@@ -1822,6 +1835,7 @@ impl GuitarScoreApp {
         self.show_dialog(&ctx);
         self.show_new_song_dialog(&ctx);
         self.show_rename_window(&ctx);
+        self.show_lane_point_window(&ctx);
         self.show_paste_around(&ctx);
         self.show_tuning_dialog(&ctx);
         self.show_sound_chain(&ctx);

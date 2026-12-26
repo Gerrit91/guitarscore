@@ -164,7 +164,26 @@ pub(super) fn paste_measures(
     let mut commands = Vec::new();
     // The header data is the same in every track's and staff's copy: take the first's. The
     // copied bars repeat `copies` times.
+    let mut tempo_points = Vec::new();
     let mut previous_tempo = song.tempo_at(start);
+    if options.tempo {
+        // The tempo changes of the bars written over go; the copied ones take their place.
+        let mut cleared = song.clone();
+        for change in song.tempo_changes() {
+            if (start.get()..end).contains(&change.measure.get()) {
+                let remove = Command::RemoveTempoPoint {
+                    measure: change.measure,
+                    position: change.place,
+                };
+                let _ = remove.apply(&mut cleared).map_err(EditError::Model)?;
+                commands.push(remove);
+            }
+        }
+        // Written again where the bar had a tempo of its own.
+        if cleared.tempo_at(start) != previous_tempo {
+            previous_tempo = 0;
+        }
+    }
     for (offset, clip) in staves
         .first()
         .into_iter()
@@ -188,6 +207,20 @@ pub(super) fn paste_measures(
                 tempo: clip.tempo,
             });
             previous_tempo = clip.tempo;
+        }
+        if options.tempo {
+            for change in &clip.tempos {
+                // One at the bar's start is set above, all but its gradual move.
+                if change.place > 0 || change.gradual {
+                    tempo_points.push(Command::SetTempoPoint {
+                        measure,
+                        position: change.place,
+                        tempo: change.tempo,
+                        gradual: change.gradual,
+                    });
+                }
+                previous_tempo = change.tempo;
+            }
         }
         if options.sections {
             match &clip.section {
@@ -243,5 +276,7 @@ pub(super) fn paste_measures(
             }
         }
     }
+    // On the beats just written.
+    commands.extend(tempo_points);
     Ok(commands)
 }

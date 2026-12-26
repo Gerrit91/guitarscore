@@ -10,6 +10,7 @@ use gscore_model::{
     BeatIndex, BeatKind, BeatPosition, MeasureIndex, Song, StaffIndex, TrackIndex, VoiceIndex,
 };
 
+mod automation;
 mod clipboard;
 mod graces;
 mod paste;
@@ -32,6 +33,9 @@ pub struct PasteOptions {
     pub time_signatures: bool,
     /// Take their tempo changes.
     pub tempo: bool,
+    /// Take their volume, pan and sound changes, and the master's when every track was
+    /// copied.
+    pub automations: bool,
     /// Take their section markers.
     pub sections: bool,
     /// Take their beat texts.
@@ -47,6 +51,7 @@ impl Default for PasteOptions {
             copies: 1,
             time_signatures: true,
             tempo: true,
+            automations: true,
             sections: true,
             texts: true,
         }

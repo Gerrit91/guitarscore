@@ -383,8 +383,12 @@ impl GuitarScoreApp {
             Some(sequence) if playing => sequence.tempo.bpm_at(self.playback.display_position()),
             _ => {
                 let measure = tab.document.editor().cursor().measure;
-                let tempos = tab.document.song().measure_tempos();
-                tempos.get(measure.get()).copied().unwrap_or(120)
+                let song = tab.document.song();
+                if crate::playback::tempo_is_off(song) {
+                    song.tempo()
+                } else {
+                    song.tempo_at(measure)
+                }
             }
         };
         bpm as f32 * self.playback.speed()
@@ -573,7 +577,8 @@ mod tests {
         harness.get_by_label_contains("USB Audio Interface");
         harness.snapshot("monitor_confirmation");
         harness.get_by_label("Input settings…").click();
-        harness.run();
+        // The window looks for sound devices as long as it is open: it does not settle.
+        harness.run_steps(4);
         let app = harness.state();
         assert_eq!(app.live_input.confirming, None);
         assert_eq!(

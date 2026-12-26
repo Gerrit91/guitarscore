@@ -85,6 +85,7 @@ impl GuitarScoreApp {
             || self.new_song_dialog.is_some()
             || tab.is_some_and(|tab| tab.new_track.is_some())
             || tab.is_some_and(|tab| tab.renaming.is_some())
+            || tab.is_some_and(|tab| tab.lane_point.is_some())
             || tab.is_some_and(|tab| tab.song_text.is_some())
             || self.paste_around.is_some()
             || tab.is_some_and(|tab| tab.track_panel.tuning_open())
@@ -993,6 +994,18 @@ impl GuitarScoreApp {
         let Some(tab) = self.tabs.get_mut(self.active) else {
             return;
         };
+        // The automation lanes stay with their tracks.
+        let editor = tab.document.editor();
+        let undone = editor.redo_depth() > tab.redo_depth;
+        tab.redo_depth = editor.redo_depth();
+        if let Some(command) = editor.last_command() {
+            let after = |lane: super::grid::lane::OpenLane| lane.after(command, undone);
+            tab.lanes = tab.lanes.iter().copied().filter_map(after).collect();
+            tab.lanes.sort();
+            tab.unfolded = tab.unfolded.and_then(after);
+        }
+        // What a point window was opened for may have moved or gone.
+        tab.lane_point = None;
         let document = &mut tab.document;
         if layout_changed || matches!(effect, EditEffect::Tracks) {
             document.forget_layouts();

@@ -450,7 +450,10 @@ impl WriteGpifInGpifStringOrder for Song {
                 .flat_map(|(bar, measure)| measure.mix_points.iter().map(move |p| (bar, *p)))
                 .collect();
             xml.push_str("<RSE>");
-            xml.push_str(&strip_points::with_points(channel_strip, &points));
+            let strip = strip_points::with_points(channel_strip, &points);
+            let bypassed = track.gpif_bypassed_automations.as_deref();
+            let bypassed = bypassed.map(escape_xml);
+            xml.push_str(&strip_points::with_bypassed(strip, bypassed.as_deref()));
             xml.push_str("</RSE>");
             // Guitar Pro writes a forced-sound element on every track; without it a track
             // can come back silent. A GP7 file's own element is kept in `gpif_playback`.

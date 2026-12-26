@@ -24,9 +24,12 @@ mod mix;
 mod notes;
 mod paste;
 pub use paste::CopiedBeat;
+mod master_automation;
+mod mix_automation;
 mod page;
 mod song;
 mod sound_automation;
+mod tempo_automation;
 mod tied_bends;
 mod tracks;
 mod views;
@@ -35,6 +38,7 @@ pub use crate::validate::MAX_STRINGS;
 pub use design::{DESIGN_SCALE_RANGE, DESIGN_SPACING_RANGE, ScaleScope};
 pub use headers::MAX_SECTION_TITLE_CHARS;
 pub(crate) use page::{line_starts, system_break, systems_layout};
+pub use tempo_automation::TempoChange;
 pub use tied_bends::HeldPiece;
 pub use tracks::{MAX_SHORT_NAME_CHARS, MAX_TRACK_NAME_CHARS, MAX_TRACKS};
 
@@ -233,6 +237,28 @@ enum ChangeKind {
         at: TrackIndex,
         measure: MeasureIndex,
         previous: Vec<gscore_gp::SoundSwitch>,
+    },
+    /// The master's volume or pan changes changed or were switched on or off.
+    MasterPoints {
+        previous: Vec<gscore_gp::model::song::MasterEffectInfo>,
+        previous_mix: Option<(f32, f32)>,
+    },
+    /// A tempo change was set or removed.
+    TempoPoint {
+        measure: MeasureIndex,
+        previous: Box<gscore_gp::TempoEdit>,
+    },
+    /// A track's volume or pan changes were switched on or off; `previous` is the list of what
+    /// was off.
+    MixPointsSwitched {
+        at: TrackIndex,
+        previous: Option<String>,
+    },
+    /// The volume and pan changes of a bar changed.
+    MixPointsChanged {
+        at: TrackIndex,
+        measure: MeasureIndex,
+        previous: Vec<gscore_gp::MixPoint>,
     },
     /// The song-wide sound state (GuitarScore's opaque payload: the mixer's buses, ...)
     /// changed.
@@ -568,6 +594,20 @@ impl Change {
                         })
                         .sum(),
                 ),
+            ChangeKind::MasterPoints { previous, .. } => previous
+                .iter()
+                .map(|effect| {
+                    let points = effect.automations.len();
+                    points.saturating_mul(size_of::<gscore_gp::model::song::MasterAutomation>())
+                })
+                .sum(),
+            ChangeKind::TempoPoint { previous, .. } => previous.size(),
+            ChangeKind::MixPointsSwitched { previous, .. } => {
+                previous.as_ref().map_or(0, String::len)
+            }
+            ChangeKind::MixPointsChanged { previous, .. } => previous
+                .len()
+                .saturating_mul(size_of::<gscore_gp::MixPoint>()),
             ChangeKind::SoundPointChanged { previous, .. } => previous.len().saturating_mul(
                 size_of::<gscore_gp::SoundSwitch>().saturating_add(size_of::<String>()),
             ),
@@ -1025,6 +1065,35 @@ impl Song {
                     Ok(())
                 })
             }
+            ChangeKind::MasterPoints {
+                previous,
+                previous_mix,
+            } => self.edit_metadata(|inner| {
+                inner.gpif_master_effects.clone_from(previous);
+                inner.master_volume_pan = *previous_mix;
+                Ok(())
+            }),
+            ChangeKind::TempoPoint { measure, previous } => {
+                self.edit_headers(|inner| {
+                    previous.restore(inner);
+                    Ok(())
+                })?;
+                self.touch_tempo(*measure);
+                Ok(())
+            }
+            ChangeKind::MixPointsSwitched { at, previous } => self.edit_tracks(|inner| {
+                let track = track_mut(inner, *at)?;
+                track.gpif_bypassed_automations.clone_from(previous);
+                Ok(())
+            }),
+            ChangeKind::MixPointsChanged {
+                at,
+                measure,
+                previous,
+            } => self.edit_measure(*at, *measure, |bar| {
+                bar.mix_points.clone_from(previous);
+                Ok(())
+            }),
             ChangeKind::SongSoundState { previous } => {
                 self.replace_sound_state(previous.clone());
                 Ok(())

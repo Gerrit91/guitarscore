@@ -5,7 +5,7 @@ use gscore_model::{MasterMix, MeasureIndex, MixPoint, MixTarget, Song, TrackInde
 
 use crate::line::Line;
 use crate::performance::PerformanceMixChange;
-use crate::sequence::MeasureSpan;
+use crate::sequence::{MeasureSpan, Sequence};
 
 /// The written bars: the first tick and length of each.
 type Bars = [(u64, u64)];
@@ -123,4 +123,124 @@ pub(crate) fn mix_changes(
         }
     }
     changes
+}
+
+/// A track's own volume and pan (without the master's), or the master's, where points set them; `None`
+/// for one without points, which stays the mixer's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct AutomatedMix {
+    /// The volume in force (0-127).
+    pub volume: Option<u8>,
+    /// The pan in force (0-127, 64 is the middle).
+    pub pan: Option<u8>,
+}
+
+/// What the mixer's sliders show while a song plays.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct AutomatedSong {
+    /// Every track, in the song's order.
+    pub tracks: Vec<AutomatedMix>,
+    /// The master.
+    pub master: AutomatedMix,
+}
+
+impl Sequence {
+    /// What the volume and pan changes of every track and the master of `song` (the song this
+    /// sequence was made from) have reached at `tick`: what the mixer's sliders show there.
+    pub fn automated_mix(&self, song: &Song, tick: u64) -> AutomatedSong {
+        let bars = crate::timeline::written_bars(song);
+        // The played place as a place in the written song.
+        let written = self.measure_at(tick).and_then(|span| {
+            let &(bar, length) = bars.get(span.measure.get())?;
+            let within = tick.saturating_sub(span.start);
+            // At the bar's very end the next bar's values would hold.
+            Some(bar.saturating_add(within.min(length.saturating_sub(1))))
+        });
+        let master = song.master_mix();
+        let master_value = |target, start| {
+            let points = song.master_points(target);
+            let points = (!points.is_empty()).then(|| line(start, points, &bars))?;
+            Some(midi(points.at(written?)))
+        };
+        let master = AutomatedMix {
+            volume: master_value(MixTarget::Volume, master.volume),
+            pan: master_value(MixTarget::Pan, master.pan),
+        };
+        let tracks = (0..song.track_count())
+            .map(TrackIndex::new)
+            .map(|track| {
+                let (Some(written), Some(own)) = (written, song.track_sound(track)) else {
+                    return AutomatedMix::default();
+                };
+                let value = |target, start| {
+                    let points = track_points(song, track, target);
+                    let points = (!points.is_empty()).then(|| line(start, points, &bars))?;
+                    Some(midi(points.at(written)))
+                };
+                AutomatedMix {
+                    volume: value(MixTarget::Volume, own.volume),
+                    pan: value(MixTarget::Pan, own.pan),
+                }
+            })
+            .collect();
+        AutomatedSong { tracks, master }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
+    use super::*;
+    use crate::tempo::PPQ;
+
+    #[test]
+    fn the_sliders_follow_the_points_of_the_bar_played_also_after_a_jump_back() {
+        let mut song = gscore_model::testing::song(&[&[64], &[59], &[55]], 4).unwrap();
+        let track = TrackIndex::new(0);
+        let point = |position, value, gradual| MixPoint {
+            position,
+            target: MixTarget::Volume,
+            value,
+            gradual,
+        };
+        // Bar 2 falls from 100 to 20 over its first half; the song's first two bars repeat.
+        for point in [point(0.0, 100, true), point(0.5, 20, false)] {
+            let _ = song
+                .set_mix_point(track, MeasureIndex::new(1), point)
+                .unwrap();
+        }
+        let repeat = gscore_model::Repeat {
+            end_repeats: Some(1),
+            ..Default::default()
+        };
+        let _ = song.set_repeat(MeasureIndex::new(1), repeat).unwrap();
+        let sequence = Sequence::new(&song, None).unwrap();
+        let mixer = song.track_sound(track).unwrap().volume;
+        let bars = sequence.measures.clone();
+        let played: Vec<usize> = bars.iter().map(|span| span.measure.get()).collect();
+        assert_eq!(played[..5], [0, 1, 0, 1, 2]);
+        let at = |bar: usize, beats: u64| {
+            let tick = bars[bar].start + beats * u64::from(PPQ);
+            let mix = sequence.automated_mix(&song, tick).tracks[0];
+            assert_eq!(mix.pan, None, "the pan has no points");
+            mix.volume.unwrap()
+        };
+        assert_eq!(
+            [at(0, 0), at(1, 0), at(1, 1), at(1, 2)],
+            [mixer, 100, 60, 20]
+        );
+        // Back in bar 1 it is the mixer's again, as it is heard.
+        assert_eq!([at(2, 0), at(3, 1), at(4, 3)], [mixer, 60, 20]);
+        // The master follows its own points.
+        let _ = song
+            .set_master_point(MeasureIndex::new(1), point(0.0, 40, false))
+            .unwrap();
+        let master = |bar: usize| sequence.automated_mix(&song, bars[bar].start).master;
+        let start = song.master_mix().volume;
+        assert_eq!(
+            [0, 1].map(|bar| master(bar).volume),
+            [Some(start), Some(40)]
+        );
+        assert_eq!(master(1).pan, None);
+    }
 }

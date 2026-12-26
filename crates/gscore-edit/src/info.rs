@@ -657,6 +657,101 @@ pub(crate) const REMOVE_SOUND_SWITCH: CommandInfo = CommandInfo {
     params: &[TRACK, MEASURE, POSITION],
 };
 
+const MIX_TARGET: ParamInfo = ParamInfo {
+    name: "target",
+    required: true,
+    default: None,
+    help: "What changes: `volume` or `pan`",
+};
+
+const MIX_VALUE: ParamInfo = ParamInfo {
+    name: "value",
+    required: true,
+    default: None,
+    help: "The value from there on, 0 to 127 (a pan's middle is 64)",
+};
+
+const GRADUAL: ParamInfo = ParamInfo {
+    name: "gradual",
+    required: true,
+    default: None,
+    help: "`true`: the value moves evenly to the next change; `false`: it stays until then",
+};
+
+pub(crate) const SET_MIX_POINT: CommandInfo = CommandInfo {
+    id: "set_mix_point",
+    aliases: &[],
+    label: "Change volume or pan in a bar",
+    help: "Makes a track's volume or pan change at a point in a bar. The song's very start \
+           has the mixer's value; a change there only says whether it moves gradually.",
+    params: &[TRACK, MEASURE, POSITION, MIX_TARGET, MIX_VALUE, GRADUAL],
+};
+
+const MIX_ON: ParamInfo = ParamInfo {
+    name: "on",
+    required: true,
+    default: None,
+    help: "`true`: they are heard; `false`: they stay in the song and the mixer's value holds",
+};
+
+pub(crate) const SWITCH_MIX_POINTS: CommandInfo = CommandInfo {
+    id: "switch_mix_points",
+    aliases: &[],
+    label: "Switch volume or pan automation",
+    help: "Switches all volume or pan changes of a track on or off without removing them.",
+    params: &[TRACK, MIX_TARGET, MIX_ON],
+};
+
+pub(crate) const REMOVE_MIX_POINT: CommandInfo = CommandInfo {
+    id: "remove_mix_point",
+    aliases: &[],
+    label: "Remove a volume or pan change",
+    help: "Removes a track's volume or pan change at a point in a bar.",
+    params: &[TRACK, MEASURE, POSITION, MIX_TARGET],
+};
+
+pub(crate) const SET_MASTER_POINT: CommandInfo = CommandInfo {
+    id: "set_master_point",
+    aliases: &[],
+    label: "Change the master volume or pan in a bar",
+    help: "Makes the master's volume or pan change at a point in a bar. The song's very start \
+           has the master's own value; a change there only says whether it moves gradually.",
+    params: &[MEASURE, POSITION, MIX_TARGET, MIX_VALUE, GRADUAL],
+};
+
+pub(crate) const SWITCH_MASTER_POINTS: CommandInfo = CommandInfo {
+    id: "switch_master_points",
+    aliases: &[],
+    label: "Switch the master's volume or pan automation",
+    help: "Switches all changes of the master's volume or pan on or off without removing them.",
+    params: &[MIX_TARGET, MIX_ON],
+};
+
+pub(crate) const REMOVE_MASTER_POINT: CommandInfo = CommandInfo {
+    id: "remove_master_point",
+    aliases: &[],
+    label: "Remove a master volume or pan change",
+    help: "Removes the master's volume or pan change at a point in a bar.",
+    params: &[MEASURE, POSITION, MIX_TARGET],
+};
+
+pub(crate) const SET_TEMPO_POINT: CommandInfo = CommandInfo {
+    id: "set_tempo_point",
+    aliases: &[],
+    label: "Change the tempo in a bar",
+    help: "Makes the tempo change at a point in a bar; at the song's start it is the song's \
+           tempo.",
+    params: &[MEASURE, POSITION, TEMPO, GRADUAL],
+};
+
+pub(crate) const REMOVE_TEMPO_POINT: CommandInfo = CommandInfo {
+    id: "remove_tempo_point",
+    aliases: &[],
+    label: "Remove a tempo change",
+    help: "Removes the tempo change at a point in a bar. The song's start keeps its tempo.",
+    params: &[MEASURE, POSITION],
+};
+
 const SONG_SOUND_STATE: ParamInfo = ParamInfo {
     name: "state",
     required: true,
@@ -1531,6 +1626,14 @@ pub const COMMANDS: &[CommandInfo] = &[
     MOVE_TRACK_SOUND,
     SET_SOUND_SWITCH,
     REMOVE_SOUND_SWITCH,
+    SET_MIX_POINT,
+    REMOVE_MIX_POINT,
+    SWITCH_MIX_POINTS,
+    SET_MASTER_POINT,
+    REMOVE_MASTER_POINT,
+    SWITCH_MASTER_POINTS,
+    SET_TEMPO_POINT,
+    REMOVE_TEMPO_POINT,
     SET_SONG_SOUND,
     SET_SONG_MEDIA,
     SET_TRACK_VOLUME,

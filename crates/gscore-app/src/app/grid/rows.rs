@@ -2,12 +2,13 @@
 
 use egui::{Align2, Color32, FontId, Rect, Sense, pos2, vec2};
 use gscore_edit::{ActionId, Command, Keymap};
-use gscore_model::{MasterMix, TrackColor, TrackIndex, TrackSound};
+use gscore_model::{MasterMix, MixTarget, TrackColor, TrackIndex, TrackSound};
 
 use crate::app::media::{Level, MediaState};
 use crate::app::{icons, instrument, style};
 use crate::document::Document;
 
+use super::lane::{LaneKind, LaneOwner, Lanes};
 use super::{GridAction, GridView, ROW_HEIGHT, RULER_HEIGHT, bar, mixer};
 
 /// The control id of the Audio row's decibel field, away from the tracks' (0..n), the
@@ -44,9 +45,23 @@ pub(super) struct TrackRow {
     /// A stringed track (a tuning, not drums): the input can be monitored through its
     /// chain (the loudspeaker).
     pub(super) stringed: bool,
+    /// Its volume, and its pan, change within the song.
+    pub(super) changes: [bool; 2],
     /// The instrument's full name, for the row's tooltip.
     description: String,
     sound: Option<TrackSound>,
+}
+
+impl TrackRow {
+    /// Shows the volume and pan the track's changes have reached instead of the mixer's own.
+    pub(super) fn follow(&mut self, mix: gscore_play::AutomatedMix) {
+        self.volume = mix.volume.unwrap_or(self.volume);
+        self.pan = mix.pan.unwrap_or(self.pan);
+        if let Some(sound) = &mut self.sound {
+            sound.volume = self.volume;
+            sound.pan = self.pan;
+        }
+    }
 }
 
 /// The size of a row's eye.
@@ -107,6 +122,13 @@ pub(super) fn track_rows(
                     .song()
                     .track_sound(track.index())
                     .is_some_and(|sound| sound.percussion),
+            changes: [MixTarget::Volume, MixTarget::Pan].map(|target| {
+                (0..document.song().measure_count()).any(|bar| {
+                    let bar = gscore_model::MeasureIndex::new(bar);
+                    let points = document.song().mix_points(track.index(), bar);
+                    points.iter().any(|point| point.target == target)
+                })
+            }),
             description: track
                 .instrument_name()
                 .map_or_else(|| track.name().to_owned(), str::to_owned),
@@ -141,6 +163,7 @@ pub(super) fn header(
 pub(super) fn body(
     ui: &mut egui::Ui,
     rows: &[TrackRow],
+    lanes: &Lanes,
     media: Option<&MediaState>,
     master: MasterMix,
     view: GridView,
@@ -149,8 +172,7 @@ pub(super) fn body(
     mixer_state: &mut super::strips::MixerState,
     actions: &mut Vec<GridAction>,
 ) {
-    let media_count = super::media_row_count(media);
-    let height = (rows.len() as f32 + media_count as f32 + 1.0) * ROW_HEIGHT;
+    let height = view.height();
     ui.allocate_ui_with_layout(
         vec2(view.track_column, height),
         egui::Layout::top_down(egui::Align::Min),
@@ -173,6 +195,10 @@ pub(super) fn body(
                     mixer_state,
                     actions,
                 );
+                let mut own = lanes.open.iter();
+                for lane in own.by_ref().filter(|lane| lane.open.track() == Some(index)) {
+                    super::lane::header(ui, lane, Some(row), view, actions);
+                }
             }
             // The media's own rows, before the master: the recording and the video, each
             // with its mute, solo and level.
@@ -183,6 +209,7 @@ pub(super) fn body(
                     media_header(
                         ui,
                         index,
+                        view,
                         MediaKind::Audio,
                         media,
                         media.recording,
@@ -196,6 +223,7 @@ pub(super) fn body(
                     media_header(
                         ui,
                         index,
+                        view,
                         MediaKind::Video,
                         media,
                         media.video_level,
@@ -210,13 +238,18 @@ pub(super) fn body(
             let master_level = levels.iter().copied().fold(0.0_f32, f32::max);
             bar::master_row(
                 ui,
-                view.track_column,
+                view,
+                lanes.master_changes(),
                 master,
                 master_level,
                 media,
                 mixer_state,
                 actions,
             );
+            let own = lanes.open.iter();
+            for lane in own.filter(|lane| lane.open.track().is_none()) {
+                super::lane::header(ui, lane, None, view, actions);
+            }
         },
     );
 }
@@ -265,6 +298,7 @@ fn level_mut(state: &mut MediaState, kind: MediaKind) -> &mut Level {
 fn media_header(
     ui: &mut egui::Ui,
     index: usize,
+    view: GridView,
     kind: MediaKind,
     media: &MediaState,
     level: Level,
@@ -335,6 +369,7 @@ fn media_header(
         node.set_label(format!("{} row: {name}", kind.label()));
         node.set_role(egui::Role::Group);
     });
+    super::lane::media_menu(&row, view, actions);
     if kind == MediaKind::Video && row.double_clicked() {
         actions.push(GridAction::EditVideoLink);
     }
@@ -864,6 +899,9 @@ fn track_header(
             actions.push(GridAction::Rename { track: index });
             ui.close();
         }
+        ui.separator();
+        let owner = LaneOwner::Track(index);
+        super::lane::row_menu(ui, owner, &LaneKind::TRACK, &row.changes, view, actions);
         ui.separator();
         if ui
             .add_enabled(index > 0, egui::Button::new("Move up"))

@@ -347,6 +347,51 @@ fn build(info: &'static CommandInfo, args: &mut Args) -> Result<Command, ParseEr
             measure: MeasureIndex::new(required_position(args, "measure")?),
             position: position_arg(args)?,
         }),
+        "set_mix_point" => Ok(Command::SetMixPoint {
+            track: TrackIndex::new(optional_position(args, "track")?.unwrap_or(0)),
+            measure: MeasureIndex::new(required_position(args, "measure")?),
+            position: position_arg(args)?,
+            target: mix_target_arg(args)?,
+            value: midi_value_arg(args, "value")?,
+            gradual: bool_arg(args, "gradual")?,
+        }),
+        "switch_mix_points" => Ok(Command::SwitchMixPoints {
+            track: TrackIndex::new(optional_position(args, "track")?.unwrap_or(0)),
+            target: mix_target_arg(args)?,
+            on: bool_arg(args, "on")?,
+        }),
+        "remove_mix_point" => Ok(Command::RemoveMixPoint {
+            track: TrackIndex::new(optional_position(args, "track")?.unwrap_or(0)),
+            measure: MeasureIndex::new(required_position(args, "measure")?),
+            position: position_arg(args)?,
+            target: mix_target_arg(args)?,
+        }),
+        "set_master_point" => Ok(Command::SetMasterPoint {
+            measure: MeasureIndex::new(required_position(args, "measure")?),
+            position: position_arg(args)?,
+            target: mix_target_arg(args)?,
+            value: midi_value_arg(args, "value")?,
+            gradual: bool_arg(args, "gradual")?,
+        }),
+        "switch_master_points" => Ok(Command::SwitchMasterPoints {
+            target: mix_target_arg(args)?,
+            on: bool_arg(args, "on")?,
+        }),
+        "remove_master_point" => Ok(Command::RemoveMasterPoint {
+            measure: MeasureIndex::new(required_position(args, "measure")?),
+            position: position_arg(args)?,
+            target: mix_target_arg(args)?,
+        }),
+        "set_tempo_point" => Ok(Command::SetTempoPoint {
+            measure: MeasureIndex::new(required_position(args, "measure")?),
+            position: position_arg(args)?,
+            tempo: tempo_arg(args)?,
+            gradual: bool_arg(args, "gradual")?,
+        }),
+        "remove_tempo_point" => Ok(Command::RemoveTempoPoint {
+            measure: MeasureIndex::new(required_position(args, "measure")?),
+            position: position_arg(args)?,
+        }),
         "set_song_sound" => {
             let raw = args.required("state")?;
             let state = if raw == "none" {
@@ -1392,6 +1437,15 @@ fn position_arg(args: &mut Args) -> Result<u16, ParseError> {
         return Err(bad(args.command, "position", &text, expected));
     }
     Ok(value)
+}
+
+fn mix_target_arg(args: &mut Args) -> Result<gscore_model::MixTarget, ParseError> {
+    let text = args.required("target")?;
+    match text.as_str() {
+        "volume" => Ok(gscore_model::MixTarget::Volume),
+        "pan" => Ok(gscore_model::MixTarget::Pan),
+        _ => Err(bad(args.command, "target", &text, "`volume` or `pan`")),
+    }
 }
 
 fn midi_value_arg(args: &mut Args, name: &'static str) -> Result<u8, ParseError> {
