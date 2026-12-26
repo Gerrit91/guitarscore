@@ -16,8 +16,8 @@ use crate::effects;
 use crate::graces;
 use crate::hairpins;
 use crate::performance::{
-    Attack, MAX_LANES, PerformanceLane, PerformanceSoundChange, PerformanceTrack, PlayedNote,
-    TrackEngine,
+    Attack, MAX_LANES, PerformanceLane, PerformanceSoundChange, PerformanceTrack,
+    PerformanceWahChange, PlayedNote, TrackEngine,
 };
 use crate::sequence::{MeasureSpan, ticks};
 use crate::sounding::{self, Sounding};
@@ -280,6 +280,7 @@ pub(crate) fn collect(
 
         // Every staff plays (a piano's treble and bass), each on its own strings.
         let mut stretches: Vec<Stretch> = Vec::new();
+        let mut wahs: Vec<PerformanceWahChange> = Vec::new();
         for staff in track_view.all_staves() {
             let view = staff.view();
             let string_base = u8::try_from(staff.index().get())
@@ -330,6 +331,9 @@ pub(crate) fn collect(
                             pending_graces.clear();
                             hammering.retain(|(voice, _)| *voice != voice_index);
                             continue;
+                        }
+                        if let Some(wah) = beat.wah() {
+                            wahs.push(PerformanceWahChange { tick: start, wah });
                         }
                         let legato_beat = beat.legato().is_some_and(|legato| legato.destination);
                         let mut graces =
@@ -571,6 +575,10 @@ pub(crate) fn collect(
         if let Some(track) = tracks.get_mut(number)
             && !sound.percussion
         {
+            // Two voices with a sign at once: the first voice's.
+            wahs.sort_by_key(|change| change.tick);
+            wahs.dedup_by_key(|change| change.tick);
+            track.wah_changes = wahs;
             track.level_changes = level_changes(stretches);
         }
     }

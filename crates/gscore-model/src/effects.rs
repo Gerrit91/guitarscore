@@ -10,7 +10,7 @@ use gscore_gp::{
 
 use crate::error::ModelError;
 use crate::grace::Grace;
-use crate::techniques::{self, Fade, Finger, Hairpin, Hand, TremoloSpeed, Trill};
+use crate::techniques::{self, Fade, Finger, Hairpin, Hand, TremoloSpeed, Trill, Wah};
 use crate::views::{BeatView, NoteView};
 
 /// The direction of a pick or brush stroke.
@@ -461,6 +461,8 @@ pub enum BeatEffect {
     Octave(Option<OctaveSign>),
     /// The crescendo or decrescendo the beat is under; `None` removes it.
     Hairpin(Option<Hairpin>),
+    /// The wah pedal's position, a sign only; `None` removes it.
+    Wah(Option<Wah>),
 }
 
 impl NoteEffect {
@@ -549,10 +551,14 @@ impl BeatEffect {
             beat.kept.hairpin = hairpin.map(|hairpin| hairpin.name().to_owned());
             return Ok(());
         }
+        if let BeatEffect::Wah(wah) = self {
+            beat.kept.wah = wah.map(|wah| wah.name().to_owned());
+            return Ok(());
+        }
         let effects = &mut beat.effect;
         match self {
             // Set on the beat itself, above.
-            BeatEffect::Octave(_) | BeatEffect::Hairpin(_) => {}
+            BeatEffect::Octave(_) | BeatEffect::Hairpin(_) | BeatEffect::Wah(_) => {}
             BeatEffect::PickStroke(direction) => {
                 effects.pick_stroke = stroke_to_gp(*direction);
             }

@@ -434,6 +434,8 @@ fn other_names(id: ActionId) -> &'static str {
     match id {
         ActionId::ToggleCrescendo => "hairpin, louder, swell",
         ActionId::ToggleDecrescendo => "hairpin, diminuendo, softer",
+        ActionId::ToggleWahOpen => "wah-wah, wahwah, pedal",
+        ActionId::ToggleWahClosed => "wah-wah, wahwah, pedal",
         ActionId::TogglePalmMute => "pm, p.m.",
         ActionId::ToggleLetRing => "lr, sustain",
         ActionId::ToggleHammer => "ho, po, legato",

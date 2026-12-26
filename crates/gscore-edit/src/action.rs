@@ -257,6 +257,10 @@ pub enum ActionId {
     ToggleDeadSlapped,
     /// Palette: Rasgueado.
     ToggleRasgueado,
+    /// Palette: the sign for an open wah pedal.
+    ToggleWahOpen,
+    /// Palette: the sign for a closed wah pedal.
+    ToggleWahClosed,
     /// Palette: Left-hand tap.
     ToggleLeftHandTap,
     /// Palette: Circled string number.
@@ -467,6 +471,8 @@ impl ActionId {
                 | ActionId::ToggleArpeggioUp
                 | ActionId::ToggleDeadSlapped
                 | ActionId::ToggleRasgueado
+                | ActionId::ToggleWahOpen
+                | ActionId::ToggleWahClosed
                 | ActionId::ToggleLeftHandTap
                 | ActionId::ToggleStringNumber
                 | ActionId::TogglePickSlideDown
@@ -794,6 +800,8 @@ pub const ACTIONS: &[ActionInfo] = &[
         "Dead slapped",
     ),
     info(ActionId::ToggleRasgueado, "toggle_rasgueado", "Rasgueado"),
+    info(ActionId::ToggleWahOpen, "toggle_wah_open", "Wah open"),
+    info(ActionId::ToggleWahClosed, "toggle_wah_closed", "Wah closed"),
     info(
         ActionId::ToggleLeftHandTap,
         "toggle_left_hand_tap",
@@ -1096,6 +1104,6 @@ mod tests {
             );
         }
         assert_eq!(ActionId::from_id("no_such_action"), None);
-        assert_eq!(ACTIONS.len(), 166, "one entry per ActionId variant");
+        assert_eq!(ACTIONS.len(), 168, "one entry per ActionId variant");
     }
 }

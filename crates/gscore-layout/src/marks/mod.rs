@@ -95,6 +95,8 @@ pub(crate) struct MeasureMarks {
     pub(crate) ending: Option<Ending>,
     /// Whether a column has beat effects above the staff (pick strokes, tapping, fade-ins).
     pub(crate) beat_effects: bool,
+    /// Whether wah signs stand in a row over the other beat effects.
+    pub(crate) wah_row: bool,
     /// Whether a column has ornaments in the tab's lanes (trill, vibrato, whammy line).
     pub(crate) lane_ornaments: bool,
     /// Whether a column carries Guitar Pro's beat text.
@@ -190,6 +192,7 @@ pub(crate) fn plan(
                 fermatas: song.fermatas(index),
                 directions: song.directions(index),
                 beat_effects: measure.has_beat_effects(),
+                wah_row: measure.has_wah_row(),
                 lane_ornaments: measure.has_lane_ornaments(),
                 beat_text: measure.has_beat_text(),
                 chord_diagram: measure.has_chord_diagram(),
@@ -310,6 +313,7 @@ pub(crate) struct Rows {
     lift: f32,
     ornaments: bool,
     beat_effects: bool,
+    wah_row: bool,
     /// Whether the top staff is a tab (no notation), which puts the beat effects higher.
     tab_only: bool,
     beat_text: bool,
@@ -349,6 +353,7 @@ impl Rows {
             system,
             ornaments: notation && !tab && marks.iter().any(|m| m.lane_ornaments),
             beat_effects: marks.iter().any(|m| m.beat_effects),
+            wah_row: marks.iter().any(|m| m.wah_row),
             tab_only: !notation,
             beat_text: marks.iter().any(|m| m.beat_text),
             sound_switches: marks.iter().any(|m| !m.sound_switches.is_empty()),
@@ -468,7 +473,12 @@ impl Rows {
             (true, false) => BEAT_ROW,
             (true, true) => TAB_BEAT_ROW,
         };
-        self.ornament_band() + beat
+        let wah = if self.wah_row {
+            crate::ornaments::WAH_ROW
+        } else {
+            0.0
+        };
+        self.ornament_band() + beat + wah
     }
 
     /// The baseline of the `n`-th row (0 nearest the staff) above `top`.

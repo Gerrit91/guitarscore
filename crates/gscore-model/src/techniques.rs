@@ -200,6 +200,32 @@ impl Hairpin {
     }
 }
 
+/// The wah pedal's position written over a beat: a sign to read, it is not heard.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Wah {
+    /// Open (`o`).
+    Open,
+    /// Closed (`+`).
+    Closed,
+}
+
+impl Wah {
+    /// The name Guitar Pro stores, and the one shown.
+    pub fn name(self) -> &'static str {
+        match self {
+            Wah::Open => "Open",
+            Wah::Closed => "Closed",
+        }
+    }
+
+    /// The position called `name` (case-insensitive), if there is one.
+    pub fn from_name(name: &str) -> Option<Wah> {
+        [Wah::Open, Wah::Closed]
+            .into_iter()
+            .find(|wah| wah.name().eq_ignore_ascii_case(name.trim()))
+    }
+}
+
 /// Most characters a beat's text may have.
 pub const MAX_BEAT_TEXT_CHARS: usize = 255;
 
@@ -313,6 +339,11 @@ impl BeatView<'_> {
     /// The crescendo or decrescendo the beat is under, if any.
     pub fn hairpin(&self) -> Option<Hairpin> {
         Hairpin::from_name(self.inner.kept.hairpin.as_deref()?)
+    }
+
+    /// The wah pedal's position written over the beat, if any.
+    pub fn wah(&self) -> Option<Wah> {
+        Wah::from_name(self.inner.kept.wah.as_deref()?)
     }
 
     /// The text written above the beat (Guitar Pro's beat text); empty if none.

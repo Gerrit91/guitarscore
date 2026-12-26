@@ -575,3 +575,42 @@ fn the_modulation_blocks_run_in_a_chain_with_their_knobs() {
     chain.process(&quiet, &mut left, &mut right);
     assert!(left[24_000..].iter().all(|&x| x == 0.0), "gated");
 }
+
+#[test]
+fn a_wah_after_an_amp_still_follows_the_picking() {
+    use gscore_guitar::WahMode;
+    // Soft and hard playing through a loud amp, which makes both alike; the wah behind it
+    // opens for the hard one only, so that one comes out brighter against the dry amp.
+    let brightness = |volume: f32, mode: WahMode| {
+        let mut settings = [BlockSettings::default(); BLOCKS];
+        settings[0].amp.gain = 1.0;
+        settings[1].wah.mode = mode;
+        settings[1].wah.position = 0.0;
+        let mut spec = ChainSpec::default();
+        spec.blocks[0] = Some(BlockKind::Amp);
+        spec.blocks[1] = Some(BlockKind::Wah);
+        let mut chain = spec.prepare(48_000).instance(&settings, 0.0);
+        let mut out = Vec::new();
+        for block in 0..75_usize {
+            let input: Vec<f32> = (0..64)
+                .map(|i| {
+                    let at = (block * 64 + i) as f32 / 48_000.0;
+                    volume * (std::f32::consts::TAU * 220.0 * at).sin()
+                })
+                .collect();
+            let (mut left, mut right) = ([0.0_f32; 64], [0.0_f32; 64]);
+            chain.process(&input, &mut left, &mut right);
+            out.extend(left);
+        }
+        // The slope of the sound against its size: more highs, more slope.
+        let tail = &out[1_200..];
+        let slope: f32 = tail
+            .windows(2)
+            .map(|pair| (pair[1] - pair[0]).powi(2))
+            .sum();
+        slope / tail.iter().map(|x| x * x).sum::<f32>()
+    };
+    let opened = |volume| brightness(volume, WahMode::Touch) / brightness(volume, WahMode::Fixed);
+    let (soft, hard) = (opened(0.005), opened(0.2));
+    assert!(soft < 1.5 && hard > 2.0 * soft, "soft {soft}, hard {hard}");
+}

@@ -5,7 +5,7 @@ use crate::technique_text;
 use gscore_model::{
     AccentKind, BeatEffect, BendKind, BendPoint, BendShape, Fret, Grace, GraceSpeed, Hairpin,
     Harmonic, HarmonicKind, Legato, NoteEffect, OctaveSign, SlapKind, SlideKind, Stroke,
-    StrokeDirection, Vibrato, WhammyShape,
+    StrokeDirection, Vibrato, Wah, WhammyShape,
 };
 
 /// How a note effect is written: its id and its value.
@@ -144,6 +144,10 @@ pub(crate) fn beat_effect_text(effect: &BeatEffect) -> (&'static str, String) {
                 |hairpin| hairpin.name().to_lowercase(),
             ),
         ),
+        BeatEffect::Wah(wah) => (
+            "wah",
+            wah.map_or_else(|| "none".to_owned(), |wah| wah.name().to_lowercase()),
+        ),
     }
 }
 
@@ -214,6 +218,12 @@ pub(crate) fn parse_beat_effect(id: &str, value: &str) -> Result<BeatEffect, Str
                 Hairpin::from_name(name)
                     .ok_or_else(|| "hairpin: crescendo, decrescendo or none".to_owned())?,
             ),
+        }),
+        "wah" => BeatEffect::Wah(match value {
+            "none" => None,
+            name => {
+                Some(Wah::from_name(name).ok_or_else(|| "wah: open, closed or none".to_owned())?)
+            }
         }),
         "arpeggio" => BeatEffect::Arpeggio(parse_stroke_value(value, Stroke::ARPEGGIO_SPEED)?),
         "dead_slapped" => BeatEffect::DeadSlapped(boolean(value)?),

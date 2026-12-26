@@ -26,6 +26,7 @@ use crate::knobs::BlockSettings;
 use crate::phaser::Phaser;
 use crate::reverb::Reverb;
 use crate::tremolo::Tremolo;
+use crate::wah::Wah;
 
 /// The places for blocks after the strings.
 pub const BLOCKS: usize = 5;
@@ -74,6 +75,9 @@ pub enum BlockKind {
     Phaser,
     /// A flanger (see [`crate::FlangerKnobs`]): stereo from here on.
     Flanger,
+    /// A wah pedal (see [`crate::WahKnobs`]): both sides alike. It may follow the tempo
+    /// ([`Chain::set_transport`]) or the score's signs ([`Chain::set_wah_sign`]).
+    Wah,
     /// A place to look at the signal: it passes the sound unchanged, and the mixer can
     /// capture the samples reaching it for a spectrum display ([`Chain::set_probe`]).
     Spectrum,
@@ -124,6 +128,7 @@ enum PreparedBlock {
     Tremolo,
     Phaser,
     Flanger,
+    Wah,
     Spectrum,
     Sends,
     External(External),
@@ -180,6 +185,7 @@ impl ChainSpec {
                 BlockKind::Gate => PreparedBlock::Gate,
                 BlockKind::Tremolo => PreparedBlock::Tremolo,
                 BlockKind::Phaser => PreparedBlock::Phaser,
+                BlockKind::Wah => PreparedBlock::Wah,
                 BlockKind::Flanger => PreparedBlock::Flanger,
                 BlockKind::Spectrum => PreparedBlock::Spectrum,
                 BlockKind::Sends => PreparedBlock::Sends,
@@ -249,6 +255,9 @@ impl PreparedChain {
             }
             Some(PreparedBlock::Flanger) => {
                 Block::Flanger(Box::new(Flanger::new(rate, crate::FlangerKnobs::default())))
+            }
+            Some(PreparedBlock::Wah) => {
+                Block::Wah(Box::new(Wah::new(rate, crate::WahKnobs::default())))
             }
             Some(PreparedBlock::Drive) => Block::Drive(Box::new(
                 [(); 2].map(|()| Drive::new(rate, crate::DriveKnobs::default())),
@@ -322,6 +331,8 @@ pub(crate) enum Block {
     Phaser(Box<Phaser>),
     /// Both sides at once (stereo from here on).
     Flanger(Box<Flanger>),
+    /// Both sides alike.
+    Wah(Box<Wah>),
     /// A plugin: whole buffers at once, stereo (see `chain_run`).
     External(Instance),
 }
@@ -457,6 +468,10 @@ impl Chain {
                     flanger.set_knobs(new.flanger);
                     (None, (0.0, 0.0))
                 }
+                Block::Wah(wah) => {
+                    wah.set_knobs(new.wah);
+                    (None, (0.0, 0.0))
+                }
                 Block::Empty | Block::Sends(_) | Block::External(_) => (None, (0.0, 0.0)),
             };
             if let Some(filters) = filters {
@@ -483,14 +498,28 @@ impl Chain {
         self.output = 10.0_f32.powf(db / 20.0);
     }
 
-    /// Where the song is: its synced delays follow the tempo, its external blocks (plugins)
+    /// Where the song is: its synced delays follow the tempo, its wahs the beats, its external blocks (plugins)
     /// everything.
     pub fn set_transport(&mut self, transport: crate::Transport) {
         self.set_tempo(transport.bpm);
         self.set_asked(transport.asked);
         for block in &mut self.blocks {
-            if let Block::External(instance) = block {
-                instance.block.set_transport(transport);
+            match block {
+                Block::External(instance) => instance.block.set_transport(transport),
+                Block::Wah(wah) => {
+                    wah.set_song(transport.bpm, transport.playing.then_some(transport.beats));
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// The wah sign in force in the score: `Some(true)` open, `Some(false)` closed, `None`
+    /// none yet. A wah block that follows the signs moves there. No allocation.
+    pub fn set_wah_sign(&mut self, sign: Option<bool>) {
+        for block in &mut self.blocks {
+            if let Block::Wah(wah) = block {
+                wah.set_sign(sign);
             }
         }
     }
@@ -599,6 +628,7 @@ impl Chain {
                 Block::Sends(tap) => tap.frames = 0,
                 Block::Phaser(phaser) => phaser.reset(),
                 Block::Flanger(flanger) => flanger.reset(),
+                Block::Wah(wah) => wah.reset(),
                 Block::Reverb(reverb) => {
                     reverb.reverb.clear();
                     for filter in reverb.cuts.iter_mut().flatten() {

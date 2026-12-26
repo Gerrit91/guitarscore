@@ -1507,3 +1507,57 @@ fn let_ring_under_a_notation_only_staff_clears_the_low_notes() {
         );
     }
 }
+
+/// Where the wah signs stand: their baselines, from the left.
+fn wah_signs(layout: &Layout) -> Vec<(Glyph, f32)> {
+    let sign = |op: &DrawOp| match op {
+        DrawOp::Glyph {
+            glyph: glyph @ (Glyph::WahOpen | Glyph::WahClosed),
+            at,
+            ..
+        } => Some((*glyph, at.y)),
+        _ => None,
+    };
+    layout.ops.iter().filter_map(sign).collect()
+}
+
+#[test]
+fn wah_signs_stand_over_a_bars_other_beat_signs() {
+    use gscore_model::Wah;
+    let quarter = [TestNote::new(3, 5)];
+    let beats: Vec<(u16, &[TestNote<'_>])> = vec![(4, &quarter); 4];
+    let mut plain = song_with_notes(&beats).unwrap();
+    for (index, wah) in [(0, Wah::Open), (1, Wah::Closed), (3, Wah::Open)] {
+        let _ = plain
+            .set_beat_effect(at(index), BeatEffect::Wah(Some(wah)))
+            .unwrap();
+    }
+    let mut picked = plain.clone();
+    let _ = picked
+        .set_beat_effect(at(1), BeatEffect::PickStroke(Some(StrokeDirection::Down)))
+        .unwrap();
+    for staves in [
+        TrackStaves::TAB_ONLY,
+        TrackStaves::NOTATION_AND_TAB,
+        TrackStaves::NOTATION_ONLY,
+    ] {
+        let signs = wah_signs(&layout_with(&plain, staves));
+        let glyphs: Vec<Glyph> = signs.iter().map(|(glyph, _)| *glyph).collect();
+        assert_eq!(glyphs, [Glyph::WahOpen, Glyph::WahClosed, Glyph::WahOpen]);
+
+        // With a pick stroke in the bar they share a row above it.
+        let layout = layout_with(&picked, staves);
+        let signs = wah_signs(&layout);
+        let stroke = layout.ops.iter().find_map(|op| match op {
+            DrawOp::Glyph {
+                glyph: Glyph::DownStroke,
+                at,
+                ..
+            } => Some(at.y),
+            _ => None,
+        });
+        for (_, y) in signs {
+            assert!(y < stroke.unwrap() - 0.9, "{y} over {stroke:?}");
+        }
+    }
+}

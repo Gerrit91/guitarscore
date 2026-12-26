@@ -128,6 +128,7 @@ impl Sequence {
             track.sound = track.sound_at(origin);
             track.initial_lane = track.lane_at(origin);
             track.hold_level(origin);
+            track.hold_wah(origin);
             track.sound_changes.clear();
             track.mix_changes.clear();
         }

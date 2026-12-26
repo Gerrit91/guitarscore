@@ -688,6 +688,13 @@ fn the_advanced_effect_tiles_edit_the_note_and_beat() {
     assert!(beat_flag(&harness, |beat| beat.is_dead_slapped()));
     click(&mut harness, "Rasgueado");
     assert!(beat_flag(&harness, |beat| beat.has_rasgueado()));
+    use gscore_model::Wah;
+    click(&mut harness, "Wah open");
+    assert!(beat_flag(&harness, |beat| beat.wah() == Some(Wah::Open)));
+    click(&mut harness, "Wah closed");
+    assert!(beat_flag(&harness, |beat| beat.wah() == Some(Wah::Closed)));
+    click(&mut harness, "Wah closed");
+    assert!(beat_flag(&harness, |beat| beat.wah().is_none()));
     click(&mut harness, "Left-hand tap");
     assert!(note_flag(&harness, |note| note.is_left_hand_tapped()));
     click(&mut harness, "String number");

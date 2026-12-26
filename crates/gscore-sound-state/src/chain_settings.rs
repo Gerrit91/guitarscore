@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use gscore_guitar::{
     AmpKind, AmpKnobs, AmpVoice, BANDS, BLOCKS, BandShape, BlockSettings, BusAttack, BusRatio,
     BusRelease, CompModel, CompRatio, CompressorKnobs, DelayKnobs, DelayNote, DriveKind,
-    DriveKnobs, EqKnobs, ImpulseKnobs, LENGTH_RANGE, ReverbKnobs, RoomKnobs,
+    DriveKnobs, EqKnobs, ImpulseKnobs, LENGTH_RANGE, ReverbKnobs, RoomKnobs, WahKnobs, WahMode,
 };
 use gscore_play::StringKind;
 use serde::{Deserialize, Serialize};
@@ -47,6 +47,8 @@ pub enum BlockChoice {
     Phaser,
     /// A flanger.
     Flanger,
+    /// A wah pedal ([`WahSetting`]).
+    Wah,
     /// A display of the signal reaching this place: it passes the sound unchanged.
     Spectrum,
     /// Send the signal at this place to shared mixer buses, or out to a hardware effect
@@ -74,6 +76,7 @@ impl BlockChoice {
             BlockChoice::Tremolo => "Tremolo",
             BlockChoice::Phaser => "Phaser",
             BlockChoice::Flanger => "Flanger",
+            BlockChoice::Wah => "Wah",
             BlockChoice::Spectrum => "Spectrum",
             BlockChoice::Sends => "Send",
             BlockChoice::Plugin => "Plugin",
@@ -572,6 +575,77 @@ impl Default for DelayRight {
     }
 }
 
+/// What moves a wah's pedal, as the settings file keeps it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum WahModeSetting {
+    /// Nothing: it stands still.
+    Fixed,
+    /// How hard the strings are played.
+    Touch,
+    /// The song's tempo. A new wah starts so: it is heard to move at once.
+    #[default]
+    Tempo,
+    /// The wah signs in the score.
+    Signs,
+}
+
+impl WahModeSetting {
+    /// Every mode, as the window offers them.
+    pub const ALL: [WahModeSetting; 4] = [
+        WahModeSetting::Fixed,
+        WahModeSetting::Touch,
+        WahModeSetting::Tempo,
+        WahModeSetting::Signs,
+    ];
+
+    /// The engine's mode.
+    pub fn mode(self) -> WahMode {
+        match self {
+            WahModeSetting::Fixed => WahMode::Fixed,
+            WahModeSetting::Touch => WahMode::Touch,
+            WahModeSetting::Tempo => WahMode::Tempo,
+            WahModeSetting::Signs => WahMode::Signs,
+        }
+    }
+
+    /// The name the window shows.
+    pub fn label(self) -> &'static str {
+        match self {
+            WahModeSetting::Fixed => "Fixed",
+            WahModeSetting::Touch => "Touch",
+            WahModeSetting::Tempo => "Tempo",
+            WahModeSetting::Signs => "Signs",
+        }
+    }
+}
+
+/// A wah block's knobs (its mix is the block's `mix`); see [`WahKnobs`].
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WahSetting {
+    pub mode: WahModeSetting,
+    pub position: f32,
+    pub range: f32,
+    pub sensitivity: f32,
+    pub note: DelayNoteSetting,
+    pub resonance: f32,
+}
+
+impl Default for WahSetting {
+    fn default() -> Self {
+        let wah = WahKnobs::default();
+        WahSetting {
+            mode: WahModeSetting::default(),
+            position: wah.position,
+            range: wah.range,
+            sensitivity: wah.sensitivity,
+            note: wah.note.into(),
+            resonance: wah.resonance,
+        }
+    }
+}
+
 /// One place of a chain.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -671,6 +745,9 @@ pub struct BlockSetting {
     pub flanger_rate: f32,
     pub flanger_depth: f32,
     pub flanger_feedback: f32,
+    /// A wah's knobs (not written while they are the usual ones).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wah: Option<WahSetting>,
     /// A Cab block's built-in response, played while no file is loaded.
     pub cabinet: CabinetSetting,
     /// A Plugin block's plugin and its settings (boxed: every other block is without).
@@ -787,6 +864,7 @@ impl BlockSetting {
                 1.0,
             ),
             BlockChoice::Gate | BlockChoice::Tremolo => (1.0, 0.0, 0.0, 0.0, 1.0),
+            BlockChoice::Wah => (WahKnobs::default().mix, 0.0, 0.0, 0.0, 1.0),
             BlockChoice::Delay => {
                 let delay = DelayKnobs::default();
                 (
@@ -878,6 +956,7 @@ impl BlockSetting {
             flanger_rate: gscore_guitar::FlangerKnobs::default().rate_hz,
             flanger_depth: gscore_guitar::FlangerKnobs::default().depth_ms,
             flanger_feedback: gscore_guitar::FlangerKnobs::default().feedback,
+            wah: None,
             cabinet: CabinetSetting::default(),
             plugin: None,
         }
@@ -890,6 +969,20 @@ impl BlockSetting {
             self.length.clamp(LENGTH_RANGE.0, LENGTH_RANGE.1)
         } else {
             1.0
+        }
+    }
+
+    /// A wah block's knob values.
+    fn wah_knobs(&self) -> WahKnobs {
+        let wah = self.wah.unwrap_or_default();
+        WahKnobs {
+            mode: wah.mode.mode(),
+            position: wah.position,
+            range: wah.range,
+            sensitivity: wah.sensitivity,
+            note: wah.note.note(),
+            resonance: wah.resonance,
+            mix: self.mix,
         }
     }
 
@@ -1001,6 +1094,7 @@ impl BlockSetting {
                 feedback: self.flanger_feedback,
                 mix: self.mix,
             },
+            wah: self.wah_knobs(),
         }
         .sanitized()
     }

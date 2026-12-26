@@ -328,6 +328,7 @@ pub(crate) struct BeatContent {
     pub(crate) slap: Option<SlapKind>,
     pub(crate) fade: Option<Fade>,
     pub(crate) hairpin: Option<crate::Hairpin>,
+    pub(crate) wah: Option<crate::Wah>,
     pub(crate) octave: Option<crate::OctaveSign>,
     pub(crate) whammy_bar: Option<Whammy>,
     pub(crate) whammy_shape: Option<crate::WhammyShape>,
@@ -420,6 +421,7 @@ pub(crate) fn beat_content(beat: &BeatView<'_>) -> BeatContent {
         slap: beat.slap(),
         fade: beat.fade(),
         hairpin: beat.hairpin(),
+        wah: beat.wah(),
         octave: beat.octave(),
         whammy_bar: beat.whammy_bar(),
         whammy_shape: beat.whammy_shape(),
@@ -459,6 +461,7 @@ fn compare_beat(diff: &mut Diffs, at: &str, a: &BeatContent, b: &BeatContent) {
     diff.check(at, "slap", a.slap, b.slap);
     diff.check(at, "fade", a.fade, b.fade);
     diff.check(at, "hairpin", a.hairpin, b.hairpin);
+    diff.check(at, "wah", a.wah, b.wah);
     diff.check(at, "octave sign", a.octave, b.octave);
     diff.check(at, "arpeggio", a.arpeggio, b.arpeggio);
     diff.check(at, "dead slapped", a.dead_slapped, b.dead_slapped);

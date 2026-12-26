@@ -2,7 +2,7 @@
 //! popping (`T`, `S`, `P`, as Guitar Pro writes them), a fade's curved wedge, and the
 //! brush arrow beside a strummed chord's fret numbers.
 
-use gscore_model::{Fade, SlapKind, StrokeDirection};
+use gscore_model::{Fade, SlapKind, StrokeDirection, Wah};
 
 use super::notes::draw_glyph_centered;
 use super::symbols::{ARROW_LENGTH, draw_arrowhead, draw_vertical_wiggle};
@@ -41,6 +41,11 @@ const ARPEGGIO_AMPLITUDE: f32 = 0.16;
 const ARPEGGIO_STEP: f32 = 0.45;
 /// Room the arpeggio arrow takes left of the numbers.
 pub(crate) const ARPEGGIO_ROOM: f32 = ARPEGGIO_GAP + ARPEGGIO_AMPLITUDE + 0.4;
+/// How far the wah signs move up over a bar's other beat marks: beside them they would
+/// meet the next beat's in fast playing.
+pub(crate) const WAH_ROW: f32 = 1.7;
+/// Size of the wah signs.
+const WAH_SCALE: f32 = 0.85;
 /// Size of the `rasg.` label.
 const RASG_SIZE: f32 = 0.95;
 
@@ -99,6 +104,15 @@ pub(crate) fn draw_beat_marks(
             color: ColorToken::Notation,
         });
     }
+}
+
+/// Draws the wah pedal's sign (`o` open, `+` closed) over a column.
+pub(crate) fn draw_wah(x: f32, bottom: f32, wah: Wah, ctx: &Context<'_>, ops: &mut Vec<DrawOp>) {
+    let glyph = match wah {
+        Wah::Open => Glyph::WahOpen,
+        Wah::Closed => Glyph::WahClosed,
+    };
+    draw_glyph_centered(glyph, x, bottom, WAH_SCALE, ctx, ops);
 }
 
 /// A fade: opening (`<`), closing (`>`), or opening and closing (`<>`), its lines curved so

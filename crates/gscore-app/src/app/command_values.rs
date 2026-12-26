@@ -371,6 +371,7 @@ const EFFECTS: &[Effect] = &[
     ),
     on_beat("dead_slapped", ON_OFF),
     on_beat("rasgueado", ON_OFF),
+    on_beat("wah", &["open", "closed", "off"]),
     on_beat("octave", &["8va", "8vb", "15ma", "15mb", "off"]),
     on_beat("hairpin", &["crescendo", "decrescendo", "off"]),
     on_beat("legato", &["origin", "destination", "both", "off"]),
@@ -577,6 +578,11 @@ const SLAPS: Letters = &[
     ('p', "popping", 'P'),
     ('t', "tapping", 'T'),
 ];
+const WAHS: Letters = &[
+    ('o', "open", 'o'),
+    ('c', "closed", '+'),
+    ('+', "closed", '+'),
+];
 
 /// A pattern over beats: a value for each, `None` where the beat has no stroke.
 struct Pattern(Vec<(Option<&'static str>, char)>);
@@ -587,6 +593,7 @@ impl Pattern {
         let letters = match effect {
             "pick_stroke" | "brush_stroke" | "arpeggio" => STROKES,
             "slap" => SLAPS,
+            "wah" => WAHS,
             _ => return None,
         };
         let steps: Option<Vec<_>> = text
@@ -982,6 +989,7 @@ fn effect_words(name: &str) -> &'static str {
         "pick_stroke" => "pickstroke, picking pattern",
         "arpeggio" => "pattern",
         "slap" => "slap pop, pattern",
+        "wah" => "wah-wah, wahwah, pedal, pattern",
         _ => "",
     }
 }
@@ -1030,6 +1038,7 @@ fn effect_action(name: &str) -> Option<gscore_edit::ActionId> {
         "whammy" => ActionId::ToggleWhammy,
         "dead_slapped" => ActionId::ToggleDeadSlapped,
         "rasgueado" => ActionId::ToggleRasgueado,
+        "wah" => ActionId::ToggleWahOpen,
         "octave" => ActionId::ToggleOttava,
         "hairpin" => ActionId::ToggleCrescendo,
         "legato" => ActionId::ToggleLegato,
@@ -1214,6 +1223,7 @@ fn effect_ask(effect: &Effect) -> String {
                 .to_owned()
         }
         "slap" => "Choose one, or a pattern: s slap, p pop, t tap, - none, such as ssp-".to_owned(),
+        "wah" => "Open, closed, or a pattern: o open, c closed, - none, such as oc-c".to_owned(),
         _ => "Choose a value".to_owned(),
     }
 }
@@ -2135,6 +2145,25 @@ mod tests {
         let (_, song) = run_on(song, "brush up", None);
         assert_eq!(strokes(&song), "u-d---d-");
         assert!(problem("brush udx").contains("down"));
+    }
+
+    #[test]
+    fn a_wah_pattern_goes_over_the_bar() {
+        let (label, song) = run_on(eighths(), "wah oc-+", None);
+        assert_eq!(label, "Wah on 7 beats: o+\u{2013}+\u{b7}+\u{2013}+");
+        let at = |beat: usize| {
+            let bar = first_bars(1).unwrap().positions(&song);
+            song.beat(bar[beat]).unwrap().wah()
+        };
+        assert_eq!(at(0), Some(gscore_model::Wah::Open));
+        assert_eq!(at(1), Some(gscore_model::Wah::Closed));
+        assert_eq!(at(2), None);
+        let (_, song) = run_on(song.clone(), "wah closed", None);
+        let first = first_bars(1).unwrap().positions(&song)[0];
+        assert_eq!(
+            song.beat(first).unwrap().wah(),
+            Some(gscore_model::Wah::Closed)
+        );
     }
 
     #[test]

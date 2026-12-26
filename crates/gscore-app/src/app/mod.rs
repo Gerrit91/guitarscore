@@ -102,6 +102,7 @@ mod share_targets;
 pub mod video_page;
 mod video_placement;
 mod video_player;
+mod wah_knobs;
 #[cfg(any(target_os = "windows", target_os = "macos"))]
 mod webview_video;
 pub use practice::PracticeChoice;

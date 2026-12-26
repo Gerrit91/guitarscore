@@ -84,7 +84,7 @@ use gscore_model::{
     AccentKind, BeatEffect, BendKind, BendPoint, BendShape, Direction, Dynamic, Fermata, Finger,
     Fret, Grace, GraceSpeed, Hand, Harmonic, HarmonicKind, MeasureIndex, NoteEffect, OctaveSign,
     Repeat, SlapKind, SlideKind, Song, Stroke, StrokeDirection, TrackColor, TremoloSpeed, Trill,
-    TrillSpeed, Vibrato, WhammyShape,
+    TrillSpeed, Vibrato, Wah, WhammyShape,
 };
 
 /// Every note effect alone, each with its arguments.
@@ -185,6 +185,8 @@ fn beat_effects() -> Vec<BeatEffect> {
         BeatEffect::Rasgueado(true),
         BeatEffect::FadeOut(true),
         BeatEffect::VolumeSwell(true),
+        BeatEffect::Wah(Some(Wah::Open)),
+        BeatEffect::Wah(Some(Wah::Closed)),
         BeatEffect::Octave(Some(OctaveSign::Ottava)),
         BeatEffect::Octave(Some(OctaveSign::QuindicesimaBassa)),
     ]
@@ -264,7 +266,12 @@ fn unusual_songs() -> Vec<(String, Song)> {
     }
     songs.push(("beat effects".into(), b.song));
 
-    // Beat effects next to each other on sixteenths, with note effects too.
+    // Beat effects next to each other on sixteenths, with note effects too, and a wah sign
+    // over every beat.
+    let beside_wah: Vec<&BeatEffect> = beat_fx
+        .iter()
+        .filter(|effect| !matches!(effect, BeatEffect::Wah(_)))
+        .collect();
     let mut b = Build::new(&[guitar], 4);
     for m in 0..4 {
         b.even(m, 16, 16);
@@ -273,8 +280,13 @@ fn unusual_songs() -> Vec<(String, Song)> {
             b.chord(m, beat, notes);
             let _ = b.song.set_beat_effect(
                 at_on(0, m, beat),
-                beat_fx[(beat * 3 + m) % beat_fx.len()].clone(),
+                beside_wah[(beat * 3 + m) % beside_wah.len()].clone(),
             );
+            let wah = [Wah::Open, Wah::Closed][beat % 2];
+            let _ = b
+                .song
+                .set_beat_effect(at_on(0, m, beat), BeatEffect::Wah(Some(wah)))
+                .unwrap();
             let _ = b.song.set_note_effect(
                 at_on(0, m, beat),
                 gscore_model::StringNumber::new(notes[0].0).unwrap(),

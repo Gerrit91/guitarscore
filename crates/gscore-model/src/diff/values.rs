@@ -90,6 +90,11 @@ pub(crate) fn hairpin_text(hairpin: Option<crate::Hairpin>) -> String {
     )
 }
 
+/// The wah pedal's position.
+pub(crate) fn wah_text(wah: Option<crate::Wah>) -> String {
+    wah.map_or_else(|| "nothing".to_owned(), |wah| wah.name().to_lowercase())
+}
+
 /// A whammy bar movement.
 pub(crate) fn whammy_text(whammy: Option<&Whammy>) -> String {
     match whammy {

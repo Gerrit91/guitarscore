@@ -12746,3 +12746,24 @@ batch so one undo restores the selection's marks.
 - Ctrl+Space opens the palette too (Control+Space on macOS). It no longer dims the app behind it.
 - The shortcut editor adds further keys to a command (Add key), besides replacing them (Change),
   and shows each key in a box, as the palette does.
+
+## 2026-12-26 — Wah signs
+
+- A beat's `<Wah>` (Open, Closed) is drawn (`o`, `+`), edited and compared; before it was only
+  kept. It is a sign only: Guitar Pro does not play it either.
+- Where a bar has other beat signs (pick strokes, `T`/`S`/`P`, fades), the wah signs get a row
+  over them: side by side they would meet the next beat's in fast playing.
+- Leland has no wah glyphs and takes Bravura's. GP3-GP5 files cannot hold the signs.
+
+## 2026-12-26 — Wah block
+
+- `gscore-guitar/src/wah.rs`: a state variable band-pass, 400 Hz (heel) to 2200 Hz (toe), Q 1.5 to
+  8, a quarter of the lows kept. The pedal stands still, follows the picking, rocks on the
+  song's beats, or follows the wah signs.
+- The signs travel as our own controller 86 (as the dynamics' 85): one at the start and one at
+  each sign, sent again on a seek, a loop and an edit. Only the mixer hears it; MIDI files and
+  devices do not get it.
+- Touch hears the strings before the chain, wherever the block is: after an amp, which evens
+  the picking out, it hung open. It takes off what has been ringing a while, so each stroke of
+  steady eighths says "wah".
+- Open: the live input (monitoring) does not follow the signs.

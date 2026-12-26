@@ -16,7 +16,8 @@ mod notes;
 mod symbols;
 
 pub(crate) use beat::{
-    ARPEGGIO_ROOM, BRUSH_ROOM, TAB_BEAT_LANE, draw_beat_marks, draw_tab_arpeggio, draw_tab_brush,
+    ARPEGGIO_ROOM, BRUSH_ROOM, TAB_BEAT_LANE, WAH_ROW, draw_beat_marks, draw_tab_arpeggio,
+    draw_tab_brush, draw_wah,
 };
 
 pub(crate) use lines::{
@@ -210,6 +211,8 @@ pub(crate) struct ColumnMarks {
     pub(crate) fade: Option<Fade>,
     /// A rasgueado (a flamenco roll of the fingers).
     pub(crate) rasgueado: bool,
+    /// The wah pedal's position.
+    pub(crate) wah: Option<gscore_model::Wah>,
     /// A rolled chord (arpeggio) and its direction.
     pub(crate) arpeggio: Option<StrokeDirection>,
     /// A dead slapped beat: a large cross instead of its notes.
@@ -219,6 +222,11 @@ pub(crate) struct ColumnMarks {
 impl ColumnMarks {
     /// Whether the column has a mark in the beat lane.
     pub(crate) fn has_beat_lane(&self) -> bool {
+        self.wah.is_some() || self.has_beat_lane_below_wah()
+    }
+
+    /// Whether it has another mark in the beat lane than the wah's.
+    pub(crate) fn has_beat_lane_below_wah(&self) -> bool {
         self.pick.is_some() || self.slap.is_some() || self.fade.is_some() || self.rasgueado
     }
 }

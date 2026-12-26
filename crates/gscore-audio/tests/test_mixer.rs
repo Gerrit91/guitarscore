@@ -987,3 +987,56 @@ fn a_level_follows_an_edit_while_playing_and_a_restart() {
     let second = db(&mut again);
     assert!((first - second).abs() < 0.5, "{first} dB, then {second} dB");
 }
+
+#[test]
+fn a_wah_block_follows_the_signs_of_the_score() {
+    use gscore_guitar::WahMode;
+    use gscore_model::{
+        BeatEffect, BeatIndex, BeatPosition, MeasureIndex, StaffIndex, VoiceIndex, Wah,
+    };
+    // Two half notes A3 (220 Hz), the first open, the second closed: closed is nearer to it.
+    let note = [TestNote::new(3, 2)];
+    let mut song =
+        testing::song_with_notes_on_tracks(1, &[(2, &note[..]), (2, &note[..])]).unwrap();
+    for (beat, wah) in [Wah::Open, Wah::Closed].into_iter().enumerate() {
+        let at = BeatPosition {
+            track: TrackIndex::new(0),
+            staff: StaffIndex::new(0),
+            measure: MeasureIndex::new(0),
+            voice: VoiceIndex::new(0),
+            beat: BeatIndex::new(beat),
+        };
+        let _ = song
+            .set_beat_effect(at, BeatEffect::Wah(Some(wah)))
+            .unwrap();
+    }
+    let sequence = Sequence::new(&song, None).unwrap();
+    let halves = |mode: Option<WahMode>, seek: bool| {
+        let mut engine = engine(&sequence);
+        if let Some(mode) = mode {
+            let mut settings = [BlockSettings::default(); BLOCKS];
+            settings[0].wah.mode = mode;
+            let mut spec = ChainSpec::default();
+            spec.blocks[0] = Some(BlockKind::Wah);
+            let chain = spec.prepare(RATE).instance(&settings, 0.0);
+            let _ = engine.set_chain(0, Some(Box::new(chain)), unity(settings));
+        }
+        if seek {
+            // Played through once, then from the start again.
+            let _ = render(&mut engine, 1.6);
+            engine.stop();
+            let _ = render(&mut engine, 1.0);
+            engine.play();
+        }
+        let (left, _) = render(&mut engine, 2.0);
+        let half = RATE as usize;
+        [0, half].map(|from| rms(&left[from + half / 4..from + half * 3 / 4]))
+    };
+    let even = |[first, second]: [f32; 2]| (second / first - 1.0).abs() < 0.05;
+    assert!(even(halves(None, false)), "silent signs without the block");
+    assert!(even(halves(Some(WahMode::Fixed), false)));
+    for seek in [false, true] {
+        let [open, closed] = halves(Some(WahMode::Signs), seek);
+        assert!(closed > 1.5 * open, "open {open}, closed {closed}");
+    }
+}

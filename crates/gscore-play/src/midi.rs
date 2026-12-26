@@ -5,7 +5,7 @@
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, VecDeque};
 
-use gscore_model::TrackIndex;
+use gscore_model::{TrackIndex, Wah};
 
 use crate::channels::ChannelAllocator;
 use crate::event::{Channel, MidiEvent, controller};
@@ -68,8 +68,10 @@ pub(crate) fn derive(performance: &Performance) -> Midi {
         lost,
     };
     let levels = level_events(performance, &assigned.own);
+    let signs = wah_events(performance, &assigned.own);
     let mut midi = messages(performance, &notes, assigned);
     midi.events.extend(levels);
+    midi.events.extend(signs);
     midi
 }
 
@@ -100,6 +102,44 @@ pub(crate) fn level_event(channel: Channel, level: u8) -> MidiEvent {
         controller: controller::DYNAMICS,
         value: level,
     }
+}
+
+/// The wah signs of the tracks that have any. A MIDI file has none.
+fn wah_events(performance: &Performance, own: &[Channel]) -> Vec<TimedEvent> {
+    let mut events = Vec::new();
+    for (number, (track, &channel)) in performance.tracks.iter().zip(own).enumerate() {
+        if track.wah_changes.is_empty() {
+            continue;
+        }
+        // One at the start always, for a loop or a restart that comes back to it.
+        let later = track.wah_changes.iter().map(|change| change.tick);
+        let ticks = std::iter::once(0).chain(later.filter(|&tick| tick > 0));
+        events.extend(ticks.map(|tick| TimedEvent {
+            tick,
+            track: number,
+            event: wah_event(channel, track.wah_at(tick)),
+        }));
+    }
+    events
+}
+
+/// The message that gives `channel` the wah sign in force.
+pub(crate) fn wah_event(channel: Channel, wah: Option<Wah>) -> MidiEvent {
+    MidiEvent::Control {
+        channel,
+        controller: controller::WAH,
+        value: match wah {
+            None => 0,
+            Some(Wah::Closed) => 1,
+            Some(Wah::Open) => 127,
+        },
+    }
+}
+
+/// Whether the wah is open by the value of a [`controller::WAH`] message; `None` before the
+/// first sign.
+pub fn wah_sign(value: u8) -> Option<bool> {
+    (value > 0).then_some(value >= 64)
 }
 
 /// The MIDI messages of `performance` for a MIDI file: all drums on channel 10, and bends on

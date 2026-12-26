@@ -299,6 +299,7 @@ fn beat_place(song: &Song, at: BeatPosition) -> Option<u16> {
 }
 
 /// Where the beat at `at` is in its bar (a fraction), 0 for a place past its beats.
+#[cfg(not(target_arch = "wasm32"))]
 pub(super) fn beat_share(song: &Song, at: BeatPosition) -> f32 {
     beat_place(song, at).map_or(0.0, |place| f32::from(place) / 1000.0)
 }

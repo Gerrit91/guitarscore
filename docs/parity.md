@@ -83,7 +83,7 @@ useful first.
 | Feature | Verdict |
 |--------|--------|
 | Command palette | 2026-12-26. Tools menu, forgiving search over actions, windows, open and recent songs, groups (`note effect:`), places in the score (`@chorus`, `:45`), Tab completion, a silent preview of values in the score; commands with values (`bar 12`, `bend 1/4`, `repeat 10`) and every `gscore-cli edit` command, at the cursor or selection. See [usage](usage.md#command-palette). |
-| Wah-wah marks (open, closed) | Consider: kept on save, not drawn or played; the sound needs a wah block |
+| Wah-wah marks (open, closed) | 2026-12-26. Drawn above the staff or tab, set with tiles or the command palette (`wah oc-c`), saved. Guitar Pro never plays them; here a Wah block set to Signs does. |
 | Sustain pedal marks | Consider, later: not read |
 | Batch converter (a folder of old files to `.gp`) | Consider; small: `gscore-cli convert` does one file |
 | Transposing the synced audio track by semitones and cents | Consider; needs good pitch shifting |

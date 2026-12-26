@@ -23,6 +23,7 @@ use crate::app::style::{self, Tokens};
 use crate::app::track_engine::TrackPlayer;
 use crate::chain_settings::{
     BlockChoice, BlockSetting, CabinetSetting, ChainSetting, CompModelSetting, DrumPart, Tone,
+    WahModeSetting,
 };
 use crate::playback::{Heard, MidiOutRoute};
 use crate::plugins::Owner;
@@ -331,6 +332,14 @@ fn box_text(block: &BlockSetting) -> (String, String) {
         BlockChoice::Tremolo => format!("{:.1} Hz", block.tremolo_rate),
         BlockChoice::Phaser => format!("{:.2} Hz", block.phaser_rate),
         BlockChoice::Flanger => format!("{:.2} Hz", block.flanger_rate),
+        BlockChoice::Wah => {
+            let wah = block.wah.unwrap_or_default();
+            match wah.mode {
+                WahModeSetting::Fixed => format!("{:.0} %", wah.position * 100.0),
+                WahModeSetting::Tempo => wah.note.note().label().to_owned(),
+                WahModeSetting::Touch | WahModeSetting::Signs => wah.mode.label().to_lowercase(),
+            }
+        }
         BlockChoice::Delay => {
             let left = block.delay_note.note().label();
             match block.delay_right {
@@ -1454,6 +1463,12 @@ pub(super) fn block_choices(
             "An overdrive pedal: in front of an amp it tightens the lows and pushes the mids",
         ),
         (
+            BlockChoice::Wah,
+            "Wah",
+            "A wah pedal: it stands still, opens with your picking, rocks in time with the \
+             song, or follows the wah signs in the score. Put it before the amp",
+        ),
+        (
             BlockChoice::Amp,
             "Amp",
             "A computed guitar amp: clean, crunch or lead, with a tone stack. It plays direct: put \
@@ -2535,6 +2550,7 @@ pub(super) fn block_knobs(
             BlockChoice::Flanger => {
                 moved.changed |= super::amp_knobs::flanger_knobs(ui, block, all_wet);
             }
+            BlockChoice::Wah => moved.changed |= super::wah_knobs::wah_knobs(ui, block, all_wet),
             BlockChoice::Delay => moved.changed |= super::delay_knobs::delay_knobs(ui, block),
             // A plugin's parameters have a view of their own (`plugin_view`).
             BlockChoice::Plugin => {}
@@ -3822,7 +3838,7 @@ impl GuitarScoreApp {
                                 if let Some((place, choice)) = board.fill {
                                     let mut changed = chain.clone();
                                     if let Some(slot) = changed.blocks.get_mut(place) {
-                                        *slot = BlockSetting::of(choice);
+                                        *slot = self.new_block(window.track, choice);
                                     }
                                     actions.chain = Some(changed);
                                     window.selected = place.saturating_add(1);

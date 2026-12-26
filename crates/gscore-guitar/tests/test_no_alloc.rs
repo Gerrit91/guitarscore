@@ -81,14 +81,14 @@ fn playing_strings_and_running_a_chain_never_allocate() {
     let chorus_knobs = [BlockSettings::default(); BLOCKS];
     let mut chorus = chorus_spec.prepare(48_000).instance(&chorus_knobs, 0.0);
 
-    // The gate, tremolo, phaser and flanger: the flanger's lines are made with it.
+    // The gate, tremolo, phaser, flanger and wah: the flanger's lines are made with it.
     let modulation_spec = ChainSpec {
         blocks: [
             Some(BlockKind::Gate),
             Some(BlockKind::Tremolo),
             Some(BlockKind::Phaser),
             Some(BlockKind::Flanger),
-            None,
+            Some(BlockKind::Wah),
         ],
     };
     let mut modulation_knobs = [BlockSettings::default(); BLOCKS];
@@ -143,6 +143,8 @@ fn playing_strings_and_running_a_chain_never_allocate() {
             modulation_knobs[1].tremolo.rate_hz = 1.0 + 10.0 * share;
             modulation_knobs[2].phaser.depth = share;
             modulation_knobs[3].flanger.depth_ms = 4.0 * share;
+            modulation_knobs[4].wah.position = share;
+            modulation.set_wah_sign(Some(round % 100 == 0));
             modulation.set_settings(&modulation_knobs);
         }
         let (mut left, mut right) = ([0.0_f32; 64], [0.0_f32; 64]);

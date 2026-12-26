@@ -35,6 +35,14 @@ pub mod controller {
     /// Our own (undefined in MIDI): the level a modelled track's dynamics give it behind its
     /// tone, see [`crate::level_db`]. Only the mixer hears it.
     pub const DYNAMICS: u8 = 85;
+    /// Our own (undefined in MIDI): the wah sign in force, see [`crate::wah_sign`]. Only the
+    /// mixer hears it, for a wah block that follows the signs.
+    pub const WAH: u8 = 86;
+
+    /// Whether `controller` is one of our own, which no MIDI file or device gets.
+    pub fn is_our_own(controller: u8) -> bool {
+        matches!(controller, DYNAMICS | WAH)
+    }
     /// Reverb send (effects 1 depth).
     pub const REVERB: u8 = 91;
     /// Chorus send (effects 3 depth).

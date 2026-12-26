@@ -562,7 +562,10 @@ impl GuitarScoreApp {
             Window::Logs => self.open_logs(),
             Window::About => self.open_about(),
             Window::Shortcuts => self.open_shortcut_editor(),
+            #[cfg(not(target_arch = "wasm32"))]
             Window::Plugins => self.open_plugin_list(),
+            #[cfg(target_arch = "wasm32")]
+            Window::Plugins => {}
             Window::SongInfo => settings(self, SettingsTab::Song),
             Window::PageLayout => self.open_page_settings(),
             Window::EditorSettings => settings(self, SettingsTab::Editor),

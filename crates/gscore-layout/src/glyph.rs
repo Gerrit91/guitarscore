@@ -116,6 +116,9 @@ pub enum Glyph {
     /// Down and up pick strokes (`stringsDownBow`, `stringsUpBow`).
     DownStroke,
     UpStroke,
+    /// The wah pedal open and closed (`guitarOpenPedal`, `guitarClosePedal`).
+    WahOpen,
+    WahClosed,
     /// Hollow diamond head of a natural harmonic (`noteheadDiamondWhite`).
     NoteheadHarmonic,
     /// Parentheses around a ghost note's head (`noteheadParenthesisLeft`,
@@ -252,6 +255,8 @@ impl Glyph {
             Glyph::MarcatoBelow,
             Glyph::DownStroke,
             Glyph::UpStroke,
+            Glyph::WahOpen,
+            Glyph::WahClosed,
             Glyph::NoteheadHarmonic,
             Glyph::ParenthesisLeft,
             Glyph::ParenthesisRight,
@@ -357,6 +362,8 @@ impl Glyph {
             Glyph::MarcatoBelow => "articMarcatoBelow",
             Glyph::DownStroke => "stringsDownBow",
             Glyph::UpStroke => "stringsUpBow",
+            Glyph::WahOpen => "guitarOpenPedal",
+            Glyph::WahClosed => "guitarClosePedal",
             Glyph::NoteheadHarmonic => "noteheadDiamondWhite",
             Glyph::ParenthesisLeft => "noteheadParenthesisLeft",
             Glyph::ParenthesisRight => "noteheadParenthesisRight",
@@ -443,6 +450,8 @@ impl Glyph {
             Glyph::MarcatoBelow => 0xE4AD,
             Glyph::DownStroke => 0xE610,
             Glyph::UpStroke => 0xE612,
+            Glyph::WahOpen => 0xE83D,
+            Glyph::WahClosed => 0xE83F,
             Glyph::NoteheadHarmonic => 0xE0DD,
             Glyph::ParenthesisLeft => 0xE0F5,
             Glyph::ParenthesisRight => 0xE0F6,

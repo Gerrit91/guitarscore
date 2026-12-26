@@ -102,6 +102,7 @@ pub(super) fn column_items(
             marks.fade = marks.fade.or(beat.fade());
             marks.arpeggio = marks.arpeggio.or(beat.arpeggio());
             marks.rasgueado |= beat.has_rasgueado();
+            marks.wah = marks.wah.or(beat.wah());
         }
         marks.dead_slapped |= beat.is_dead_slapped();
     }

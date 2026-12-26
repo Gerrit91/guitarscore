@@ -557,6 +557,8 @@ impl TabEditor {
             | ActionId::ToggleArpeggioUp
             | ActionId::ToggleDeadSlapped
             | ActionId::ToggleRasgueado
+            | ActionId::ToggleWahOpen
+            | ActionId::ToggleWahClosed
             | ActionId::ToggleLeftHandTap
             | ActionId::ToggleStringNumber
             | ActionId::TogglePickSlideDown

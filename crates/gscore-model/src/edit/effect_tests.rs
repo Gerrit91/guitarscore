@@ -456,6 +456,26 @@ fn octave_signs_and_hairpins_toggle() {
 }
 
 #[test]
+fn wah_signs_toggle_and_stay_on_their_own_beat() {
+    for wah in [crate::Wah::Open, crate::Wah::Closed] {
+        round_trip_beat(
+            BeatEffect::Wah(Some(wah)),
+            |beat| assert_eq!(beat.wah(), Some(wah)),
+            |beat| assert_eq!(beat.wah(), None),
+        );
+    }
+    let mut song = crate::testing::song(&[crate::testing::GUITAR_6], 1).unwrap();
+    for beat in 0..2 {
+        let _ = song
+            .set_beat_effect(at(beat), BeatEffect::Wah(Some(crate::Wah::Open)))
+            .unwrap();
+    }
+    let eighth = crate::NoteValue::new(8, 0, None).unwrap();
+    let _ = song.insert_beat(at(1), eighth).unwrap();
+    assert_eq!(song.beat(at(1)).unwrap().wah(), None);
+}
+
+#[test]
 fn a_beat_inserted_inside_a_hairpin_belongs_to_it() {
     use crate::Hairpin::Crescendo;
     let mut song = crate::testing::song(&[crate::testing::GUITAR_6], 1).unwrap();

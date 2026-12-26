@@ -1037,3 +1037,54 @@ fn a_held_note_under_a_hairpin_grows() {
     assert!(levels.is_sorted_by(|a, b| a.1 < b.1), "{levels:?}");
     assert!(levels.last().is_some_and(|last| last.1 > 1.5), "{levels:?}");
 }
+
+/// The wah signs of `sequence`, as ticks and whether they open the pedal.
+fn wah_signs(events: impl Iterator<Item = (u64, MidiEvent)>) -> Vec<(u64, Option<bool>)> {
+    let sign = |(tick, event)| match event {
+        MidiEvent::Control {
+            controller: controller::WAH,
+            value,
+            ..
+        } => Some((tick, gscore_play::wah_sign(value))),
+        _ => None,
+    };
+    events.filter_map(sign).collect()
+}
+
+#[test]
+fn wah_signs_are_sent_to_the_mixer_only_and_stay_in_force() {
+    use gscore_model::Wah;
+    let note = [TestNote::new(6, 3)];
+    let mut song =
+        testing::song_with_notes(&[(4, &note), (4, &note), (4, &note), (4, &note)]).unwrap();
+    let all = |sequence: &Sequence| {
+        let events = sequence.events.iter();
+        wah_signs(events.map(|event| (event.tick, event.event)))
+    };
+    let plain = Sequence::new(&song, None).unwrap();
+    assert_eq!(all(&plain), [], "no signs, nothing sent");
+    for (beat, wah) in [(1, Wah::Open), (3, Wah::Closed)] {
+        let _ = song
+            .set_beat_effect(at(beat), BeatEffect::Wah(Some(wah)))
+            .unwrap();
+    }
+    let sequence = Sequence::new(&song, None).unwrap();
+    // One at the start too, so that a loop back there takes the last one away.
+    assert_eq!(
+        all(&sequence),
+        [(0, None), (960, Some(true)), (2880, Some(false))]
+    );
+    // Starting in the middle, the sign before it is in force.
+    let setup = |tick| {
+        let events = sequence.setup_at(tick).map(|event| (tick, event.event));
+        wah_signs(events).last().copied()
+    };
+    assert_eq!(setup(2000), Some((2000, Some(true))));
+    assert_eq!(setup(0), Some((0, None)));
+    // The web player's copy has them too, a MIDI file none.
+    let copy = gscore_play::decode_sequence(&gscore_play::encode_sequence(&sequence)).unwrap();
+    assert_eq!(copy.performance.tracks, sequence.performance.tracks);
+    let file = gscore_play::to_smf(&sequence, &song).unwrap().bytes;
+    let ours = [0xB0, controller::WAH];
+    assert!(!file.windows(2).any(|bytes| bytes == ours));
+}
