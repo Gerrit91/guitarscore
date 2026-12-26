@@ -38,6 +38,8 @@ pub(super) struct MediaLink {
     clip: Option<Arc<gscore_audio::Clip>>,
     /// The level of the recording while it is heard.
     gain: f32,
+    /// How far the recording is transposed, in semitones.
+    pitch: f32,
     /// What is heard instead of the song's tracks.
     heard: Heard,
     /// How far into the piece the recording starts (bars before it), in microseconds.
@@ -53,6 +55,7 @@ impl Default for MediaLink {
             problem: None,
             clip: None,
             gain: 1.0,
+            pitch: 0.0,
             heard: Heard::song(),
             lead: 0,
         }
@@ -144,6 +147,15 @@ impl Playback {
         self.send_recording_mix();
     }
 
+    /// How far the recording is transposed, in semitones; the song's tracks are not.
+    pub fn set_media_pitch(&mut self, semitones: f32) {
+        if semitones.to_bits() == self.media.pitch.to_bits() {
+            return;
+        }
+        self.media.pitch = semitones;
+        self.send_recording_mix();
+    }
+
     /// What is heard while media is linked: the recording, the video and/or the song.
     pub(crate) fn set_heard(&mut self, heard: Heard) {
         if heard == self.media.heard {
@@ -212,10 +224,16 @@ impl Playback {
             let _ = player.set_recording_gain(self.recording_gain());
             let _ = player.set_tracks_silent(self.tracks_silent());
             let _ = player.set_recording_lead(self.media.lead);
+            let _ = player.set_recording_pitch(self.media.pitch);
         }
         #[cfg(target_arch = "wasm32")]
         if let Some(super::Active::Web(player)) = &self.player {
-            player.set_recording_mix(self.recording_gain(), self.media.lead, self.tracks_silent());
+            player.set_recording_mix(
+                self.recording_gain(),
+                self.media.lead,
+                self.tracks_silent(),
+                self.media.pitch,
+            );
         }
     }
 

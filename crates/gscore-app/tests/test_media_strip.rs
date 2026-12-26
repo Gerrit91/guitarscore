@@ -2230,6 +2230,56 @@ fn a_song_with_only_a_video_keeps_the_whole_strip() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+#[test]
+fn the_recording_is_transposed_on_its_own_from_the_strip() {
+    let _gpu = common::lock_gpu();
+    let (mut harness, dir) = linked(true);
+    let saved = |harness: &Harness<'static, GuitarScoreApp>| {
+        let song = harness.state().document().unwrap().song();
+        let json: serde_json::Value = serde_json::from_str(song.media_state().unwrap()).unwrap();
+        assert_eq!(song.transposition(), Some(0), "the score keeps its pitch");
+        json["pitch"].clone()
+    };
+    assert!(harness.query_by_label("Audio semitones").is_none());
+    harness.get_by_label("Transpose the audio").click();
+    harness.run();
+    harness
+        .get_by_label("Transpose the audio down a semitone")
+        .click();
+    harness.run();
+    assert_eq!(saved(&harness), serde_json::json!({"semitones": -1}));
+    harness.get_by_label("Audio cents").click();
+    harness.run();
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    harness.event(egui::Event::Text("+15 ct".to_owned()));
+    harness.run();
+    harness.key_press(egui::Key::Enter);
+    harness.run();
+    assert_eq!(
+        saved(&harness),
+        serde_json::json!({"semitones": -1, "cents": 15})
+    );
+    if harness.query_by_label("Close Notifications").is_some() {
+        harness.get_by_label("Close Notifications").click();
+        harness.run();
+    }
+    harness.hover_at(egui::pos2(600.0, 400.0));
+    harness.run();
+    if let Ok(path) = std::env::var("PITCH_PICTURE") {
+        harness.render().unwrap().save(path).unwrap();
+    }
+    // One step back at a time.
+    let _ = harness
+        .state_mut()
+        .document_mut()
+        .unwrap()
+        .editor_mut()
+        .undo();
+    harness.run();
+    assert_eq!(saved(&harness), serde_json::json!({"semitones": -1}));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// The sync points as they are saved: measure, media time, and whether automatic.
 fn points_now(harness: &Harness<'static, GuitarScoreApp>) -> Vec<serde_json::Value> {
     let media = harness

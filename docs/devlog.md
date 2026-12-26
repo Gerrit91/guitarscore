@@ -12767,3 +12767,15 @@ batch so one undo restores the selection's marks.
   the picking out, it hung open. It takes off what has been ringing a while, so each stroke of
   steady eighths says "wah".
 - Open: the live input (monitoring) does not follow the signs.
+
+## 2026-12-26 — Transposing the recording
+
+- The recording played along with has its own transposition (semitones and cents), behind the
+  tuning fork in the strip; kept in the media state as `pitch`, not in share links.
+- `gscore-audio/src/recording_pitch.rs`: the phase vocoder of `craft-audio-dsp` (the commit of
+  craft-libs already used; the crate has no dependencies). Measured in stereo: about 1.5 % of a
+  core, within 1.5 cents.
+- It is 2048 frames late (43 ms at 48 kHz): the voice reads that much ahead, also after a change
+  of the practice speed, and fills it at each jump, so a first beat is not lost. At 0 the
+  recording does not go through it.
+- Open: drum hits lose some edge (energy about 11 dB under the hit in the 10 ms before it).

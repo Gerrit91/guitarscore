@@ -31,7 +31,9 @@ use std::sync::Arc;
 use super::GuitarScoreApp;
 use super::grid::mixer;
 use super::icons::{self, Icon};
-use super::media::{Heard, MAX_LEAD_MICROS, MediaPoint, MediaSource, MediaState, SourceToggle};
+use super::media::{
+    Heard, MAX_LEAD_MICROS, MediaPoint, MediaSource, MediaState, Pitch, SourceToggle,
+};
 use super::media_marks::{self, Mark, MarkKey};
 use super::media_recording::SyncOrigin;
 use super::style;
@@ -89,6 +91,9 @@ pub(super) struct StripView {
     pub(super) show_volume: bool,
     /// The speaker button's rect from this frame, so the panel opens under it.
     pub(super) volume_button: Option<Rect>,
+    /// The little transposition panel is shown, and the button that opens it.
+    show_pitch: bool,
+    pitch_button: Option<Rect>,
     /// Where the context menu was opened, in recording microseconds, and the marker there.
     menu: Option<(i64, Option<usize>)>,
     /// How far the waveform is scrolled, and where to scroll it next frame (zooming keeps
@@ -944,10 +949,42 @@ impl GuitarScoreApp {
                             self.recording.view.volume_button = Some(volume.rect);
                             if volume.clicked() {
                                 self.recording.view.show_volume = !self.recording.view.show_volume;
+                                self.recording.view.show_pitch = false;
                             }
                             volume.on_disabled_hover_text(
                                 "Volume\nLink a recording or a video first",
                             );
+                            // The tuning fork shows or hides the recording's transposition; it
+                            // stays lit while the recording is transposed.
+                            let shift = state.pitch.text();
+                            let tip = if shift.is_empty() {
+                                "Transpose the audio\nOnly the recording, not the score".to_owned()
+                            } else {
+                                format!("Transpose the audio\nThe recording plays {shift}")
+                            };
+                            let pitch = ui
+                                .add_enabled_ui(state.source.is_some(), |ui| {
+                                    icons::toggle_button(
+                                        ui,
+                                        Icon::TuningFork,
+                                        "Transpose the audio",
+                                        &tip,
+                                        self.recording.view.show_pitch || !shift.is_empty(),
+                                    )
+                                })
+                                .inner;
+                            self.recording.view.pitch_button = Some(pitch.rect);
+                            if pitch.clicked() {
+                                self.recording.view.show_pitch = !self.recording.view.show_pitch;
+                                self.recording.view.show_volume = false;
+                            }
+                            pitch.on_disabled_hover_text(if video_linked {
+                                "Transpose the audio\nA YouTube video cannot be transposed: its \
+                                 player has no such control. Link an audio file, or transpose the \
+                                 score to the video with the toolbar's tuning fork"
+                            } else {
+                                "Transpose the audio\nNo recording is linked"
+                            });
                             // The three source toggles mirror the rows and the score's mute; a
                             // click adds or removes that source. They are disabled while the
                             // audio is off or decoupled (Sync mode).
@@ -2216,6 +2253,22 @@ impl GuitarScoreApp {
             );
         }
 
+        if self.recording.view.show_pitch
+            && state.source.is_some()
+            && let Some(button) = self.recording.view.pitch_button
+            && let Some((pitch, merge)) = pitch_panel(ui, button, state.pitch)
+        {
+            let next = MediaState {
+                pitch,
+                ..state.clone()
+            };
+            actions.push(if merge {
+                Action::WriteOn(next)
+            } else {
+                Action::Write(next)
+            });
+        }
+
         for action in actions {
             match action {
                 Action::Write(state) => self.write_strip_state(state, false, tab_id),
@@ -3081,6 +3134,98 @@ fn draw_bars(
             labelled = x;
         }
     }
+}
+
+/// The recording's transposition in a small panel under `button`: semitones and cents. The
+/// new value when it changed, and whether it goes on with a drag (one undo step).
+fn pitch_panel(ui: &mut egui::Ui, button: Rect, pitch: Pitch) -> Option<(Pitch, bool)> {
+    const FIELD: egui::Vec2 = vec2(64.0, 24.0);
+    let tokens = style::tokens(ui);
+    let panel = Rect::from_min_size(
+        pos2(button.left(), button.bottom() + 4.0),
+        vec2(166.0, 36.0),
+    );
+    ui.painter().rect_filled(panel, 4.0, tokens.panel);
+    ui.painter().rect_stroke(
+        panel,
+        4.0,
+        Stroke::new(1.0, tokens.line),
+        egui::StrokeKind::Inside,
+    );
+    // Its clicks are not the waveform's.
+    let _shield = ui.interact(
+        panel,
+        ui.scope_id().with("media_pitch_box"),
+        Sense::click_and_drag(),
+    );
+    let mut next = pitch;
+    let mut merge = false;
+    ui.scope_builder(
+        UiBuilder::new()
+            .max_rect(panel.shrink2(vec2(6.0, 0.0)))
+            .layout(Layout::left_to_right(Align::Center)),
+        |ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            let (down, up) = icons::step_pair_high(
+                ui,
+                FIELD.y,
+                (
+                    "Transpose the audio down a semitone",
+                    "A semitone lower",
+                    pitch.semitones > -Pitch::MAX_SEMITONES,
+                ),
+                (
+                    "Transpose the audio up a semitone",
+                    "A semitone higher",
+                    pitch.semitones < Pitch::MAX_SEMITONES,
+                ),
+            );
+            next.semitones = next.semitones - i32::from(down) + i32::from(up);
+            let mut field =
+                |ui: &mut egui::Ui, value: &mut i32, most: i32, unit: &str, tip: &str| {
+                    let response = ui.add_sized(
+                        FIELD,
+                        egui::DragValue::new(value)
+                            .range(-most..=most)
+                            .speed(0.2)
+                            .custom_formatter(|value, _| match value.round() as i32 {
+                                0 => format!("0 {unit}"),
+                                value => format!("{value:+} {unit}"),
+                            })
+                            .custom_parser(|text| {
+                                text.trim_end_matches(|c: char| !c.is_ascii_digit())
+                                    .trim()
+                                    .parse()
+                                    .ok()
+                            }),
+                    );
+                    merge |= response.dragged() && !response.drag_started();
+                    response.on_hover_text(tip)
+                };
+            let semitones = field(
+                ui,
+                &mut next.semitones,
+                Pitch::MAX_SEMITONES,
+                "st",
+                "Semitones the recording is moved. The score keeps its pitch: it has the \
+                 toolbar's tuning fork.",
+            );
+            let cents = field(
+                ui,
+                &mut next.cents,
+                Pitch::MAX_CENTS,
+                "ct",
+                "Cents on top, for a recording between two tunings.",
+            );
+            ui.ctx().accesskit_node_builder(semitones.id, |node| {
+                node.set_label("Audio semitones");
+            });
+            ui.ctx().accesskit_node_builder(cents.id, |node| {
+                node.set_label("Audio cents");
+            });
+        },
+    );
+    (next != pitch).then_some((next, merge))
 }
 
 #[cfg(test)]

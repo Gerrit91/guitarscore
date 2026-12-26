@@ -355,6 +355,8 @@ impl GuitarScoreApp {
         let (wanted, missing) = self.wanted_recording(media.as_ref());
         let gain = state.as_ref().map_or(1.0, |state| state.recording.volume);
         self.playback.set_media_gain(gain);
+        let pitch = state.as_ref().map_or(0.0, |state| state.pitch.total());
+        self.playback.set_media_pitch(pitch);
         // What is heard, with the media rows' levels already applied. A source that cannot
         // play (a recording from another computer, a video this build has no player for)
         // gives the score its own sound back.

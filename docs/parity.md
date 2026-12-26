@@ -86,7 +86,7 @@ useful first.
 | Wah-wah marks (open, closed) | 2026-12-26. Drawn above the staff or tab, set with tiles or the command palette (`wah oc-c`), saved. Guitar Pro never plays them; here a Wah block set to Signs does. |
 | Sustain pedal marks | Consider, later: not read |
 | Batch converter (a folder of old files to `.gp`) | Consider; small: `gscore-cli convert` does one file |
-| Transposing the synced audio track by semitones and cents | Consider; needs good pitch shifting |
+| Transposing the synced audio track by semitones and cents | 2026-12-26: the tuning fork in the audio strip, 12 semitones and 50 cents either way, apart from the score's transposition. Not for YouTube videos: the player offers no pitch and its sound is out of reach. |
 | MusicXML export and import | Consider; large, export first (also in `docs/milestones/backlog.md`) |
 | Polyphonic tuner (all strings of one strum) | Consider; hard to make reliable |
 | Focus knob on the master track (the current track forward or back) | Unsure: helpful, but the mix changes without the faders showing it |
