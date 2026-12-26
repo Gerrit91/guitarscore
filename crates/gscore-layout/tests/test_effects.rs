@@ -1600,6 +1600,32 @@ fn a_barre_is_named_once_over_all_the_beats_it_is_held_for() {
         assert!(labels[0].1 < labels[1].1, "{labels:?}");
         assert_eq!(labels[0].2, labels[1].2);
         assert!(barre_labels(&layout_with(&plain, staves)).is_empty());
+        // The line ends with a hook at the last held note, well before the next beat.
+        let y = labels[0].2;
+        let hooks: Vec<f32> = layout
+            .ops
+            .iter()
+            .filter_map(|op| match op {
+                DrawOp::Line { from, to, .. }
+                    if from.x == to.x && from.y < to.y && from.y > y - 1.0 && to.y <= y + 0.1 =>
+                {
+                    Some(from.x)
+                }
+                _ => None,
+            })
+            .collect();
+        let frets: Vec<f32> = layout
+            .ops
+            .iter()
+            .filter_map(|op| match op {
+                DrawOp::Text { text, at, .. } if text == "5" => Some(at.x),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(hooks.len(), 1, "one line: the second barre has one note");
+        if let [_, second, third, _] = frets[..] {
+            assert!(hooks[0] > second && hooks[0] < (second + third) / 2.0);
+        }
     }
 }
 

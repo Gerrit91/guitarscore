@@ -1,27 +1,25 @@
-//! Barre signs: `B V` over the staff, with a dashed line over all the beats the barre is
-//! held for, across barlines and from line to line.
+//! Barre signs: a bold `B V` over the staff, with a line up to the last note the barre is
+//! held for, across barlines and from line to line, as Guitar Pro draws them.
 
 use std::sync::Arc;
 
 use gscore_model::Barre;
 
 use super::{MeasureMarks, Placed};
-use crate::Context;
 use crate::draw::{ColorToken, DrawOp, Point, TextAnchor, TextFont};
 use crate::measure::MeasureLayout;
-use crate::ornaments::draw_dashes;
 
-const SIZE: f32 = 1.0;
-/// How far left of its beat the sign starts.
-const LEAD: f32 = 0.5;
-/// Gap between the sign and its line, and between a line's end and what follows it.
-const GAP: f32 = 0.4;
+const SIZE: f32 = 1.7;
+/// Gap between the sign and its line, and between a line's end and the next sign.
+const GAP: f32 = 0.45;
+/// How far past the middle of its last note the line ends: at the notehead's edge.
+const TAIL: f32 = 0.6;
 /// How far the line is above the sign's baseline, and how far its hook comes down.
-const RISE: f32 = 0.35;
+const RISE: f32 = 0.6;
 const HOOK: f32 = 0.6;
-const HOOK_THICKNESS: f32 = 0.12;
+const THICKNESS: f32 = 0.14;
 /// The shortest line drawn.
-const SHORTEST: f32 = 0.8;
+const SHORTEST: f32 = 0.5;
 
 /// The part of a held barre in one measure.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -86,13 +84,7 @@ fn last_part(marks: &mut [MeasureMarks], measure: usize) -> Option<&mut Part> {
 
 /// Draws a measure's barres on `baseline`. One that goes on from the line before is named
 /// again at the start of its line.
-pub(super) fn draw(
-    placed: &Placed<'_>,
-    xs: &[f32],
-    baseline: f32,
-    ctx: &Context<'_>,
-    ops: &mut Vec<DrawOp>,
-) {
+pub(super) fn draw(placed: &Placed<'_>, xs: &[f32], baseline: f32, ops: &mut Vec<DrawOp>) {
     // Where the sign before ends: the next one never runs into it.
     let mut free = f32::NEG_INFINITY;
     for part in &placed.marks.barres {
@@ -102,37 +94,39 @@ pub(super) fn draw(
         let mut line = placed.left;
         if part.starts || placed.first {
             let label = part.barre.label();
-            let x = (first - LEAD).max(free);
-            line = x + ctx.fonts.text.width(&label, SIZE) + GAP;
+            let width = crate::pdf::bold_text_width(&label, SIZE);
+            // Over the middle of its first note.
+            let x = (first - width / 2.0).max(placed.left).max(free);
+            line = x + width + GAP;
             free = line;
             ops.push(DrawOp::Text {
                 text: label,
                 at: Point::new(x, baseline),
                 size: SIZE,
-                font: TextFont::Regular,
+                font: TextFont::Bold,
                 anchor: TextAnchor::Start,
-                color: ColorToken::Annotation,
+                color: ColorToken::Notation,
             });
         }
         let y = baseline - RISE;
-        let end = if part.ends {
-            // Up to the next beat, which is no longer held.
-            let next = xs.get(part.to.saturating_add(1)).map(|next| next - LEAD);
-            next.unwrap_or(placed.right) - GAP
-        } else {
-            placed.right
+        let end = match xs.get(part.to) {
+            Some(&last) if part.ends => last + TAIL,
+            _ => placed.right,
         };
         if end - line < SHORTEST {
             continue;
         }
-        draw_dashes(line, end, y, ColorToken::Annotation, ops);
-        if part.ends {
+        let mut stroke = |from, to| {
             ops.push(DrawOp::Line {
-                from: Point::new(end, y),
-                to: Point::new(end, y + HOOK),
-                thickness: HOOK_THICKNESS,
-                color: ColorToken::Annotation,
+                from,
+                to,
+                thickness: THICKNESS,
+                color: ColorToken::Notation,
             });
+        };
+        stroke(Point::new(line, y), Point::new(end, y));
+        if part.ends {
+            stroke(Point::new(end, y), Point::new(end, y + HOOK));
         }
         free = free.max(end + GAP);
     }

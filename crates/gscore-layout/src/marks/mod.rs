@@ -651,7 +651,7 @@ pub(crate) fn draw(
             color: ColorToken::Annotation,
         });
     }
-    barre::draw(&placed, &xs, rows.baseline(rows.barre_row(), top), ctx, ops);
+    barre::draw(&placed, &xs, rows.baseline(rows.barre_row(), top), ops);
     sound::draw(
         &placed,
         &xs,
