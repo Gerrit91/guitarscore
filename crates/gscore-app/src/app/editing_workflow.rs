@@ -210,6 +210,14 @@ fn command_palette_goes_to_places_songs_and_windows() {
     };
     assert!(editing(&harness), "the bend editor opened");
     press(&mut harness, Key::Escape);
+    // "change tempo" sets one; removing one is not the first thing offered.
+    search(&mut harness, "change tempo");
+    press(&mut harness, Key::Enter);
+    harness.event(Event::Text("90".into()));
+    harness.run();
+    press(&mut harness, Key::Enter);
+    let song_now = harness.state().document().unwrap().song();
+    assert_eq!(song_now.tempo(), 90);
     search(&mut harness, "tuner");
     press(&mut harness, Key::Enter);
     assert!(harness.state().tuner.is_some());
