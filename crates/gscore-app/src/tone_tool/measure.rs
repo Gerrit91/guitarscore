@@ -41,6 +41,7 @@ fn chain_spec(
             (BlockChoice::Phaser, _) => Some(BlockKind::Phaser),
             (BlockChoice::Flanger, _) => Some(BlockKind::Flanger),
             (BlockChoice::Wah, _) => Some(BlockKind::Wah),
+            (BlockChoice::Pitch, _) => Some(BlockKind::Pitch),
             (BlockChoice::Spectrum, _) => Some(BlockKind::Spectrum),
             (BlockChoice::Sends, _) if block.is_external() => None,
             (BlockChoice::Sends, _) => Some(BlockKind::Sends),

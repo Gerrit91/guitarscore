@@ -12,8 +12,8 @@ use gscore_guitar::{
     AmpKnobs, AmpVoice, BANDS, BLOCKS, BandShape, BlockKind, BlockSettings, BusAttack, BusRatio,
     BusRelease, ChainSpec, ChorusKnobs, CompModel, CompRatio, CompressorKnobs, DelayKnobs,
     DelayNote, DelayTime, DriveKind, DriveKnobs, EqKnobs, FlangerKnobs, GateKnobs, ImpulseKnobs,
-    ImpulseResponse, PhaserKnobs, Pickup, PluckStyle, ReverbKnobs, RoomKnobs, StringModel,
-    TremoloKnobs, WahKnobs, WahMode,
+    ImpulseResponse, PhaserKnobs, Pickup, PitchKnobs, PluckStyle, ReverbKnobs, RoomKnobs,
+    StringModel, TremoloKnobs, WahKnobs, WahMode,
 };
 use gscore_play::StringKind;
 
@@ -530,6 +530,7 @@ impl Writer {
                 Some(BlockKind::Flanger) => self.u8(14),
                 Some(BlockKind::Sends) => self.u8(15),
                 Some(BlockKind::Wah) => self.u8(16),
+                Some(BlockKind::Pitch) => self.u8(17),
             }
         }
     }
@@ -559,6 +560,7 @@ impl Writer {
             phaser,
             flanger,
             wah,
+            pitch,
         } = *settings;
         self.bool(bypass);
         for level in sends {
@@ -747,6 +749,17 @@ impl Writer {
         for value in [position, range, sensitivity, resonance, mix] {
             self.f32(value);
         }
+        let PitchKnobs {
+            semitones,
+            cents,
+            mix,
+            live,
+            lowest,
+        } = pitch;
+        for value in [semitones, cents, mix, lowest] {
+            self.f32(value);
+        }
+        self.bool(live);
     }
 }
 
@@ -910,6 +923,7 @@ impl<'a> Reader<'a> {
                 14 => Some(BlockKind::Flanger),
                 15 => Some(BlockKind::Sends),
                 16 => Some(BlockKind::Wah),
+                17 => Some(BlockKind::Pitch),
                 other => return Err(format!("unknown block {other}")),
             };
         }
@@ -1104,6 +1118,14 @@ impl<'a> Reader<'a> {
             resonance,
             mix,
         };
+        let [semitones, cents, mix, lowest] = self.floats()?;
+        let pitch = PitchKnobs {
+            semitones,
+            cents,
+            mix,
+            live: self.bool()?,
+            lowest,
+        };
         Ok(BlockSettings {
             bypass,
             sends,
@@ -1121,6 +1143,7 @@ impl<'a> Reader<'a> {
             phaser,
             flanger,
             wah,
+            pitch,
         })
     }
 }
@@ -1369,6 +1392,23 @@ mod modulation_wire_tests {
             depth_ms: 3.5,
             feedback: -0.7,
             mix: 0.6,
+        };
+        let message = SoundMessage::Chain(1, spec, knobs);
+        let back = decode_sound(&encode_sound(&message)).unwrap();
+        assert_eq!(format!("{back:?}"), format!("{message:?}"));
+    }
+
+    #[test]
+    fn the_pitch_block_crosses_the_wire_with_its_knobs() {
+        let mut spec = ChainSpec::default();
+        spec.blocks[2] = Some(BlockKind::Pitch);
+        let mut knobs = ChainKnobs::default();
+        knobs.settings[2].pitch = PitchKnobs {
+            semitones: -3.0,
+            cents: 12.0,
+            mix: 0.4,
+            live: true,
+            lowest: 82.4,
         };
         let message = SoundMessage::Chain(1, spec, knobs);
         let back = decode_sound(&encode_sound(&message)).unwrap();

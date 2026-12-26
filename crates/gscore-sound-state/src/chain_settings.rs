@@ -8,7 +8,8 @@ use std::path::PathBuf;
 use gscore_guitar::{
     AmpKind, AmpKnobs, AmpVoice, BANDS, BLOCKS, BandShape, BlockSettings, BusAttack, BusRatio,
     BusRelease, CompModel, CompRatio, CompressorKnobs, DelayKnobs, DelayNote, DriveKind,
-    DriveKnobs, EqKnobs, ImpulseKnobs, LENGTH_RANGE, ReverbKnobs, RoomKnobs, WahKnobs, WahMode,
+    DriveKnobs, EqKnobs, ImpulseKnobs, LENGTH_RANGE, PitchKnobs, ReverbKnobs, RoomKnobs, WahKnobs,
+    WahMode,
 };
 use gscore_play::StringKind;
 use serde::{Deserialize, Serialize};
@@ -49,6 +50,8 @@ pub enum BlockChoice {
     Flanger,
     /// A wah pedal ([`WahSetting`]).
     Wah,
+    /// A pitch shifter ([`PitchSetting`]).
+    Pitch,
     /// A display of the signal reaching this place: it passes the sound unchanged.
     Spectrum,
     /// Send the signal at this place to shared mixer buses, or out to a hardware effect
@@ -77,6 +80,7 @@ impl BlockChoice {
             BlockChoice::Phaser => "Phaser",
             BlockChoice::Flanger => "Flanger",
             BlockChoice::Wah => "Wah",
+            BlockChoice::Pitch => "Pitch",
             BlockChoice::Spectrum => "Spectrum",
             BlockChoice::Sends => "Send",
             BlockChoice::Plugin => "Plugin",
@@ -646,6 +650,38 @@ impl Default for WahSetting {
     }
 }
 
+/// A pitch block's knobs (its mix is the block's `mix`); see [`PitchKnobs`].
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PitchSetting {
+    pub semitones: f32,
+    pub cents: f32,
+    /// The quick shifter, to play through ([`PitchKnobs::live`]).
+    pub live: bool,
+}
+
+impl PitchSetting {
+    /// The two ways of shifting, as the window offers them: smooth, and live.
+    pub const MODES: [&'static str; 2] = ["Smooth", "Live"];
+
+    /// The chosen one's name.
+    pub fn mode_label(self) -> &'static str {
+        let [smooth, live] = Self::MODES;
+        if self.live { live } else { smooth }
+    }
+}
+
+impl Default for PitchSetting {
+    fn default() -> Self {
+        let pitch = PitchKnobs::default();
+        PitchSetting {
+            semitones: pitch.semitones,
+            cents: pitch.cents,
+            live: pitch.live,
+        }
+    }
+}
+
 /// One place of a chain.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -748,6 +784,9 @@ pub struct BlockSetting {
     /// A wah's knobs (not written while they are the usual ones).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub wah: Option<WahSetting>,
+    /// A pitch block's knobs (not written while they are the usual ones).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pitch: Option<PitchSetting>,
     /// A Cab block's built-in response, played while no file is loaded.
     pub cabinet: CabinetSetting,
     /// A Plugin block's plugin and its settings (boxed: every other block is without).
@@ -865,6 +904,7 @@ impl BlockSetting {
             ),
             BlockChoice::Gate | BlockChoice::Tremolo => (1.0, 0.0, 0.0, 0.0, 1.0),
             BlockChoice::Wah => (WahKnobs::default().mix, 0.0, 0.0, 0.0, 1.0),
+            BlockChoice::Pitch => (PitchKnobs::default().mix, 0.0, 0.0, 0.0, 1.0),
             BlockChoice::Delay => {
                 let delay = DelayKnobs::default();
                 (
@@ -957,6 +997,7 @@ impl BlockSetting {
             flanger_depth: gscore_guitar::FlangerKnobs::default().depth_ms,
             flanger_feedback: gscore_guitar::FlangerKnobs::default().feedback,
             wah: None,
+            pitch: None,
             cabinet: CabinetSetting::default(),
             plugin: None,
         }
@@ -983,6 +1024,19 @@ impl BlockSetting {
             note: wah.note.note(),
             resonance: wah.resonance,
             mix: self.mix,
+        }
+    }
+
+    /// A pitch block's knob values.
+    fn pitch_knobs(&self) -> PitchKnobs {
+        let pitch = self.pitch.unwrap_or_default();
+        PitchKnobs {
+            semitones: pitch.semitones,
+            cents: pitch.cents,
+            mix: self.mix,
+            live: pitch.live,
+            // The track's, which the chain knows.
+            lowest: 0.0,
         }
     }
 
@@ -1095,6 +1149,7 @@ impl BlockSetting {
                 mix: self.mix,
             },
             wah: self.wah_knobs(),
+            pitch: self.pitch_knobs(),
         }
         .sanitized()
     }
@@ -1171,6 +1226,10 @@ pub struct ChainSetting {
     /// The output level after every block and before the mixer's fader, in dB. It is the
     /// tone's own loudness: turning it does not change how hard an amp or a drive is fed.
     pub output_db: f32,
+    /// The lowest open string of the track it plays on (MIDI note), as far as it is known:
+    /// set for the engine only, never kept ([`gscore_guitar::ChainKnobs::tuned`]).
+    #[serde(skip)]
+    pub lowest: Option<u8>,
 }
 
 impl ChainSetting {
@@ -1190,6 +1249,10 @@ impl ChainSetting {
             settings: self.knobs(),
             output_db: self.output_db,
         }
+        .tuned(
+            self.lowest
+                .map_or(0.0, |key| gscore_guitar::frequency(key, 0.0)),
+        )
     }
 
     /// The output level in range, and not a value that is not a number.

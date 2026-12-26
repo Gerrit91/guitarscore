@@ -32,6 +32,7 @@ fn preset(name: &str, kind: &str, level: f32, blocks: Vec<BlockSetting>) -> Chai
                 array
             },
             output_db: 0.0,
+            lowest: None,
         },
         engine: String::new(),
     }
@@ -225,6 +226,7 @@ fn dropping_a_cabinet_file_leaves_the_built_in_cabinet_and_a_room_goes() {
                 array
             },
             output_db: 0.0,
+            lowest: None,
         },
     };
     let dropped = drop_impulse_responses(&mut tone);

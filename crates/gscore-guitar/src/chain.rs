@@ -24,6 +24,7 @@ use crate::gate::Gate;
 use crate::impulse::ImpulseResponse;
 use crate::knobs::BlockSettings;
 use crate::phaser::Phaser;
+use crate::pitch::Pitch;
 use crate::reverb::Reverb;
 use crate::tremolo::Tremolo;
 use crate::wah::Wah;
@@ -78,6 +79,9 @@ pub enum BlockKind {
     /// A wah pedal (see [`crate::WahKnobs`]): both sides alike. It may follow the tempo
     /// ([`Chain::set_transport`]) or the score's signs ([`Chain::set_wah_sign`]).
     Wah,
+    /// A pitch shifter (see [`crate::PitchKnobs`]): both sides alike. Its sound comes late
+    /// ([`Chain::latency`]).
+    Pitch,
     /// A place to look at the signal: it passes the sound unchanged, and the mixer can
     /// capture the samples reaching it for a spectrum display ([`Chain::set_probe`]).
     Spectrum,
@@ -129,6 +133,7 @@ enum PreparedBlock {
     Phaser,
     Flanger,
     Wah,
+    Pitch,
     Spectrum,
     Sends,
     External(External),
@@ -186,6 +191,7 @@ impl ChainSpec {
                 BlockKind::Tremolo => PreparedBlock::Tremolo,
                 BlockKind::Phaser => PreparedBlock::Phaser,
                 BlockKind::Wah => PreparedBlock::Wah,
+                BlockKind::Pitch => PreparedBlock::Pitch,
                 BlockKind::Flanger => PreparedBlock::Flanger,
                 BlockKind::Spectrum => PreparedBlock::Spectrum,
                 BlockKind::Sends => PreparedBlock::Sends,
@@ -258,6 +264,9 @@ impl PreparedChain {
             }
             Some(PreparedBlock::Wah) => {
                 Block::Wah(Box::new(Wah::new(rate, crate::WahKnobs::default())))
+            }
+            Some(PreparedBlock::Pitch) => {
+                Block::Pitch(Box::new(Pitch::new(rate, crate::PitchKnobs::default())))
             }
             Some(PreparedBlock::Drive) => Block::Drive(Box::new(
                 [(); 2].map(|()| Drive::new(rate, crate::DriveKnobs::default())),
@@ -333,6 +342,8 @@ pub(crate) enum Block {
     Flanger(Box<Flanger>),
     /// Both sides alike.
     Wah(Box<Wah>),
+    /// Left and right, as an amp's.
+    Pitch(Box<Pitch>),
     /// A plugin: whole buffers at once, stereo (see `chain_run`).
     External(Instance),
 }
@@ -472,6 +483,10 @@ impl Chain {
                     wah.set_knobs(new.wah);
                     (None, (0.0, 0.0))
                 }
+                Block::Pitch(pitch) => {
+                    pitch.set_knobs(new.pitch);
+                    (None, (0.0, 0.0))
+                }
                 Block::Empty | Block::Sends(_) | Block::External(_) => (None, (0.0, 0.0)),
             };
             if let Some(filters) = filters {
@@ -544,13 +559,14 @@ impl Chain {
     }
 
     /// How many frames late the chain's sound comes out: the latencies of its external
-    /// blocks that play (a bypassed one's sound does not pass it, so is not late).
+    /// blocks and pitch shifters that play (a bypassed one's sound does not pass it, so is not late).
     pub fn latency(&self) -> u32 {
         self.blocks
             .iter()
             .zip(&self.settings)
             .filter_map(|(block, settings)| match block {
                 Block::External(instance) if !settings.bypass => Some(instance.block.latency()),
+                Block::Pitch(pitch) if !settings.bypass => Some(pitch.latency()),
                 _ => None,
             })
             .fold(0, u32::saturating_add)
@@ -629,6 +645,7 @@ impl Chain {
                 Block::Phaser(phaser) => phaser.reset(),
                 Block::Flanger(flanger) => flanger.reset(),
                 Block::Wah(wah) => wah.reset(),
+                Block::Pitch(pitch) => pitch.reset(),
                 Block::Reverb(reverb) => {
                     reverb.reverb.clear();
                     for filter in reverb.cuts.iter_mut().flatten() {

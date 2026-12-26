@@ -3208,6 +3208,43 @@ fn a_wah_block_follows_the_signs_and_shows_the_knobs_of_its_mode() {
 }
 
 #[test]
+fn a_pitch_block_shifts_by_semitones_and_cents() {
+    let _gpu = common::lock_gpu();
+    use gscore_app::chain_settings::BlockChoice;
+    let mut harness = app_with("basic/note_lengths.gp");
+    open_sound_chain(&mut harness);
+    click_in_chain(&harness, "Block 3: +");
+    harness.run();
+    click_in_chain(&harness, "Pitch");
+    harness.run();
+    let shift = |harness: &Harness<'static, GuitarScoreApp>| {
+        let tone = harness
+            .state()
+            .playback()
+            .tone(0, 26, gscore_play::StringKind::Electric);
+        let block = tone.chain.blocks[2].clone();
+        assert_eq!(block.choice, BlockChoice::Pitch);
+        block.pitch.unwrap_or_default()
+    };
+    // A new one shifts nothing until a knob is turned.
+    assert_eq!(
+        (shift(&harness).semitones, shift(&harness).cents),
+        (0.0, 0.0)
+    );
+    for knob in ["Semitones value", "Cents value", "Mix value"] {
+        assert!(harness.query_all_by_label(knob).next().is_some(), "{knob}");
+    }
+    harness.hover_at(egui::pos2(600.0, 1090.0));
+    harness.run();
+    harness.snapshot("sound_chain_pitch");
+    // The quick way of shifting, for playing through.
+    assert!(!shift(&harness).live);
+    click_in_chain(&harness, "Live");
+    harness.run();
+    assert!(shift(&harness).live);
+}
+
+#[test]
 fn a_delay_block_syncs_to_a_note_value_or_runs_free() {
     let _gpu = common::lock_gpu();
     use gscore_app::chain_settings::{BlockChoice, DelayNoteSetting};

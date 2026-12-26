@@ -923,6 +923,13 @@ impl SynthEngine {
             };
             self.mixer.mix(frames, &sources, &self.synth, l, r);
         }
+        // The notes of a track just muted have faded out: end them.
+        for channel in 0..MIXER_CHANNELS {
+            if self.mixer.take_faded(channel) {
+                let channel = i32::try_from(channel).unwrap_or(0);
+                self.synth.note_off_all_channel(channel, true);
+            }
+        }
         self.finish_block(frames, now);
     }
 

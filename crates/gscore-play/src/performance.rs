@@ -283,6 +283,8 @@ pub struct Performance {
     /// notes: a live input on such a track still plays through its sounds and follows
     /// their changes. Not sent to the browser's audio thread.
     pub silent: Vec<PerformanceTrack>,
+    /// Whether a track is soloed: then nothing of the others may ring on in the buses.
+    pub soloed: bool,
     /// The notes, track by track in the order they were gathered (not sorted by time).
     pub notes: Vec<PlayedNote>,
     /// Tempo changes.
@@ -326,6 +328,7 @@ impl Performance {
                 .collect(),
             tracks: collected.tracks,
             silent: Vec::new(),
+            soloed: song.any_soloed(),
             notes: collected.notes,
             tempo,
             measures,
@@ -336,7 +339,7 @@ impl Performance {
         };
         // The silent tracks are left out only now: whatever the others were given beside
         // them (the keys of their further sounds) stays theirs when one is muted.
-        let soloed = song.any_soloed();
+        let soloed = performance.soloed;
         let _ = performance.keep_tracks(|track| {
             song.track(track)
                 .is_some_and(|view| !view.is_muted() && (!soloed || view.is_soloed()))

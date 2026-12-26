@@ -154,6 +154,17 @@ pub(super) fn paint(painter: &Painter, rect: Rect, choice: BlockChoice, color: C
             painter.line_segment([at(-0.46, 0.0), at(0.46, -0.34)], stroke);
             painter.line_segment([at(0.0, -0.17), at(0.0, 0.12)], stroke);
         }
+        BlockChoice::Pitch => {
+            // A tuning fork, as the transposition's switches have it.
+            let mut fork = vec![at(-0.22, -0.44)];
+            fork.extend((0..=12).map(|step| {
+                let angle = PI * (1.0 - step as f32 / 12.0);
+                at(0.22 * angle.cos(), -0.08 + 0.22 * angle.sin())
+            }));
+            fork.push(at(0.22, -0.44));
+            painter.add(Shape::line(fork, stroke));
+            painter.line_segment([at(0.0, 0.14), at(0.0, 0.44)], stroke);
+        }
         BlockChoice::Compressor => {
             // The transfer curve: level out against level in, rising, then flattening
             // above the threshold.
@@ -220,6 +231,7 @@ mod tests {
             BlockChoice::Phaser,
             BlockChoice::Flanger,
             BlockChoice::Wah,
+            BlockChoice::Pitch,
             BlockChoice::Delay,
             BlockChoice::Reverb,
             BlockChoice::Room,

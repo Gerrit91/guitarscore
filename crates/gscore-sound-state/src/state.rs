@@ -1361,6 +1361,7 @@ mod tests {
                         BlockSetting::default(),
                     ],
                     output_db: 0.0,
+                    lowest: None,
                 },
             },
         )

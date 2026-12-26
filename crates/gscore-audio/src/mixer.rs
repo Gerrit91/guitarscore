@@ -42,10 +42,12 @@ use rustysynth::PARTS;
 
 use crate::chains::{ChainKnobs, MAX_TONES, TrackTones};
 use crate::compensation::Delay;
+mod fades;
 mod sends;
 use crate::meters::{Ballistics, Meters, Needle, Peak, Which, peak_of};
 use crate::spectrum::SpectrumAnalyzer;
 use crate::synth::BLOCK;
+use fades::{Hush, Leaving};
 use sends::Sends;
 pub(crate) use sends::StripSound;
 
@@ -199,6 +201,8 @@ struct BusState {
     output: [[f32; BLOCK]; 2],
     peak: Peak,
     needle: Needle,
+    /// Its tail going away after a solo.
+    hush: Hush,
 }
 
 impl BusState {
@@ -210,6 +214,7 @@ impl BusState {
             output: [[0.0; BLOCK]; 2],
             peak: Peak::default(),
             needle: Needle::default(),
+            hush: Hush::No,
         }
     }
 }
@@ -270,6 +275,10 @@ pub(crate) struct Mixer {
     channel_strip: [Option<usize>; CHANNELS],
     /// Whether a channel is some strip's own (the others are borrowed for bends).
     home: [bool; CHANNELS],
+    /// The channels whose track just left the sequence: what rings there fades out.
+    leaving: [Leaving; CHANNELS],
+    /// How long a fade of a leaving track or a bus's tail takes, in frames.
+    fade_frames: usize,
     strips: [Strip; MAX_STRIPS],
     count: usize,
     /// The sequence the strips were set up for (by address; the transport owns it).
@@ -384,6 +393,8 @@ impl Mixer {
             channels: [[[0.0; BLOCK]; 2]; CHANNELS],
             channel_strip: [None; CHANNELS],
             home: [false; CHANNELS],
+            leaving: [Leaving::No; CHANNELS],
+            fade_frames: fades::frames(sample_rate),
             strips: [Strip::default(); MAX_STRIPS],
             count: 0,
             sequence: 0,
@@ -558,7 +569,7 @@ impl Mixer {
         self.sequence = address;
         let old = self.strips;
         let old_count = self.count;
-        self.channel_strip = [None; CHANNELS];
+        let old_channels = std::mem::replace(&mut self.channel_strip, [None; CHANNELS]);
         self.home = [false; CHANNELS];
         self.count = sequence.tracks.len().min(MAX_STRIPS);
         for (position, (strip, track)) in self
@@ -611,15 +622,19 @@ impl Mixer {
                 *home = true;
             }
         }
+        let old = old.get(..old_count).unwrap_or_default();
+        self.keep_borrowed(&old_channels, old);
+        self.move_delays(old);
+        // Soloed, nothing of the tracks that left may ring on in the buses.
+        let left = old.iter().any(|old| !self.has_strip(old.song_track));
+        if sequence.performance.soloed && left {
+            for bus in &mut self.buses {
+                bus.hush.start(self.fade_frames);
+            }
+        }
         // Tracks that no longer play: their meters fall silent.
-        for strip in old.iter().take(old_count) {
-            if !self
-                .strips
-                .iter()
-                .take(self.count)
-                .any(|now| now.song_track == strip.song_track)
-                && strip.song_track < MAX_TONES
-            {
+        for strip in old {
+            if !self.has_strip(strip.song_track) && strip.song_track < MAX_TONES {
                 self.meters
                     .publish(Which::Track(strip.song_track), Peak::default());
                 self.settle_parts(strip.song_track, Peak::default());
@@ -634,6 +649,80 @@ impl Mixer {
                 self.settle_parts(strip.song_track, Peak::default());
             }
         }
+    }
+
+    /// Whether the song's track `song_track` has a strip.
+    fn has_strip(&self, song_track: usize) -> bool {
+        let mut strips = self.strips.iter().take(self.count);
+        strips.any(|strip| strip.song_track == song_track)
+    }
+
+    /// After the strips were set up anew (`old`: those before, `old_channels`: whose each
+    /// channel was): a bend's borrowed channel stays with its track while that plays on;
+    /// a channel nobody has any more fades out.
+    fn keep_borrowed(&mut self, old_channels: &[Option<usize>; CHANNELS], old: &[Strip]) {
+        let strips = self.strips.get(..self.count).unwrap_or_default();
+        for (((owner, home), leaving), before) in self
+            .channel_strip
+            .iter_mut()
+            .zip(&self.home)
+            .zip(&mut self.leaving)
+            .zip(old_channels)
+        {
+            if *home {
+                *leaving = Leaving::No;
+                continue;
+            }
+            let Some(before) = before.and_then(|position| old.get(position)) else {
+                continue;
+            };
+            *owner = strips
+                .iter()
+                .position(|strip| strip.song_track == before.song_track);
+            if owner.is_none() {
+                // At its fader's level, as it was heard.
+                let gain = volume_gain(before.volume) * before.level_gain;
+                let (left, right) = pan_gains(before.pan);
+                *leaving = Leaving::Fading {
+                    at: 0,
+                    gain: [gain * left, gain * right],
+                };
+            }
+        }
+    }
+
+    /// Gives every strip the delay line its track had before (`old`: the strips before),
+    /// so none hands out what another track left in it; the other lines are emptied.
+    fn move_delays(&mut self, old: &[Strip]) {
+        let mut holds = [None; MAX_STRIPS];
+        for (holds, strip) in holds.iter_mut().zip(old) {
+            *holds = Some(strip.song_track);
+        }
+        for (position, strip) in self.strips.iter().take(self.count).enumerate() {
+            let track = Some(strip.song_track);
+            if let Some(from) = holds.iter().position(|holds| *holds == track)
+                && from != position
+                && from.max(position) < self.compensation.len()
+            {
+                holds.swap(from, position);
+                self.compensation.swap(from, position);
+            }
+        }
+        let now = self.strips.iter().take(self.count);
+        let now = now.map(|strip| Some(strip.song_track));
+        let now = now.chain(std::iter::repeat(None));
+        for ((delay, holds), now) in self.compensation.iter_mut().zip(holds).zip(now) {
+            if now.is_none() || holds != now {
+                delay.clear();
+            }
+        }
+    }
+
+    /// Whether `channel`'s left-over sound has just faded out: its voices can end now.
+    pub(crate) fn take_faded(&mut self, channel: usize) -> bool {
+        self.leaving
+            .get_mut(channel)
+            .is_some_and(|leaving| leaving.take_done(self.fade_frames))
     }
 
     /// Silences the meters of every part of `track` (a drum track that no longer plays or
@@ -660,6 +749,9 @@ impl Mixer {
                     && let Some(owner) = self.channel_strip.get_mut(channel)
                 {
                     *owner = Some(track);
+                    if let Some(leaving) = self.leaving.get_mut(channel) {
+                        *leaving = Leaving::No;
+                    }
                 }
                 true
             }
@@ -971,13 +1063,14 @@ impl Mixer {
             return;
         };
         self.empty(left, right);
-        // Channels no strip owns (sound left over from a sequence just replaced) go
-        // straight out (never into a bus stem).
+        // Channels no strip owns go straight out (never into a bus stem); what a track
+        // that just left still sounds there fades.
         if self.dry {
-            for (channel, [from_left, from_right]) in self.channels.iter().enumerate() {
+            for ((channel, from), leaving) in
+                self.channels.iter().enumerate().zip(&mut self.leaving)
+            {
                 if self.channel_strip.get(channel).copied().flatten().is_none() {
-                    add(left, from_left);
-                    add(right, from_right);
+                    leaving.add(from, left, right, self.fade_frames);
                 }
             }
         }
@@ -1811,6 +1904,16 @@ impl Mixer {
             in_left.get(..frames).unwrap_or_default(),
             in_right.get(..frames).unwrap_or_default(),
         );
+        // Faded out: the tail goes, and the bus comes back with what is sent from now on.
+        if state.hush.faded(self.fade_frames) {
+            if let Some(chain) = &mut state.chain {
+                chain.reset();
+            }
+            if let Some(delay) = self.bus_delays.get_mut(bus.index()) {
+                delay.clear();
+            }
+            state.hush = Hush::Up(0);
+        }
         let sent = in_left
             .iter()
             .chain(in_right.iter())
@@ -1863,6 +1966,12 @@ impl Mixer {
                 played = true;
             }
             delay.process(out_left, out_right, wait);
+        }
+        let [out_left, out_right] = &mut state.output;
+        if let (Some(l), Some(r)) = (out_left.get_mut(..frames), out_right.get_mut(..frames)) {
+            // A plugin may still hand back what it was given before.
+            let late = own.saturating_add(self.bus_latency);
+            state.hush.apply(l, r, self.fade_frames, late);
         }
         let (mut peak_left, mut peak_right) = (0.0_f32, 0.0_f32);
         if played {

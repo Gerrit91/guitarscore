@@ -286,6 +286,7 @@ pub fn lead_in(sequence: &Sequence, clicks: &Sequence, start: u64) -> Sequence {
     let source = &sequence.performance;
     let mut performance = Performance {
         places: source.places.clone(),
+        soloed: source.soloed,
         tracks: source
             .tracks
             .iter()

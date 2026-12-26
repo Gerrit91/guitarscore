@@ -122,6 +122,7 @@ pub(crate) fn encode_performance(out: &mut Vec<u8>, performance: &Performance) {
         out,
         u64::try_from(performance.skipped_notes).unwrap_or(u64::MAX),
     );
+    out.push(u8::from(performance.soloed));
     put_u32(
         out,
         u32::try_from(performance.notes.len()).unwrap_or(u32::MAX),
@@ -276,6 +277,7 @@ pub(crate) fn decode_performance(
         });
     }
     let skipped_notes = usize::try_from(reader.u64()?).unwrap_or(usize::MAX);
+    let soloed = reader.u8()? != 0;
     let note_count = reader.u32()? as usize;
     if note_count > MAX_NOTES || note_count > reader.remaining() / MIN_NOTE_BYTES {
         return Err(damaged("too many notes"));
@@ -290,6 +292,7 @@ pub(crate) fn decode_performance(
     }
     let mut performance = Performance {
         places: Vec::new(),
+        soloed,
         silent: Vec::new(),
         tracks,
         notes,

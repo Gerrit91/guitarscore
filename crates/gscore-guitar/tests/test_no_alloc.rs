@@ -96,6 +96,12 @@ fn playing_strings_and_running_a_chain_never_allocate() {
         .prepare(48_000)
         .instance(&modulation_knobs, 0.0);
 
+    // The pitch block: its shifter's frames are made with it.
+    let mut pitch_spec = ChainSpec::default();
+    pitch_spec.blocks[0] = Some(BlockKind::Pitch);
+    let mut pitch_knobs = [BlockSettings::default(); BLOCKS];
+    let mut pitch = pitch_spec.prepare(48_000).instance(&pitch_knobs, 0.0);
+
     // A recorded set, loaded before: choosing a take for each note start must not
     // allocate (review A-18: it collected and sorted the frets every time).
     let bank = PluckBank::load(PluckSet::SteelPick, 48_000).unwrap();
@@ -110,10 +116,15 @@ fn playing_strings_and_running_a_chain_never_allocate() {
             }
         }
     }
-    for _ in 0..200 {
+    for round in 0..200_u8 {
+        pitch_knobs[0].pitch.semitones = f32::from(round % 24) - 12.0;
+        // Long enough each way for the live shifter to jump.
+        pitch_knobs[0].pitch.live = round >= 40;
+        pitch.set_settings(&pitch_knobs);
         let (mut left, mut right) = ([0.0_f32; 64], [0.0_f32; 64]);
         left.copy_from_slice(&loud);
         right.copy_from_slice(&loud);
+        pitch.process_stereo(&mut left, &mut right);
         chorus.process_stereo(&mut left, &mut right);
     }
     for round in 0..500_usize {
@@ -160,6 +171,17 @@ fn playing_strings_and_running_a_chain_never_allocate() {
         }
         let input = block;
         chain.process(&input, &mut left, &mut right);
+    }
+    // A solo empties the buses' chains while they play.
+    for chain in [
+        &mut chain,
+        &mut eq,
+        &mut compressor,
+        &mut chorus,
+        &mut modulation,
+        &mut pitch,
+    ] {
+        chain.reset();
     }
     for (index, voice) in voices.iter_mut().enumerate() {
         for step in 0..400_usize {

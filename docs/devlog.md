@@ -12779,3 +12779,41 @@ batch so one undo restores the selection's marks.
   of the practice speed, and fills it at each jump, so a first beat is not lost. At 0 the
   recording does not go through it.
 - Open: drum hits lose some edge (energy about 11 dB under the hit in the 10 ms before it).
+
+## 2026-12-26 — A solo is heard alone at once
+
+- Pressing solo while playing left the other tracks audible for a second or more: their
+  SoundFont notes rang out past their fader and chain (up to 3 dB louder), and the reverb bus
+  kept their tail. A song started with the solo on was clean.
+- `mixer/fades.rs`: what a track that leaves still sounds fades out in 20 ms from its fader's
+  level. After a solo the buses fade out, are emptied and come back in 20 ms with the soloed
+  tracks' sends; a mute lets them ring out, so the other tracks' reverb has no gap.
+- A strip's latency delay line moves with its track: the soloed one took over the place, and up
+  to 43 ms, of another track when a pitch block or plugin was in the song.
+- A bend's borrowed channel stays with its track when others are muted or soloed.
+
+## 2026-12-26 — Pitch block
+
+- `gscore-guitar/src/pitch.rs`: the same phase vocoder as a block of the sound chain, with
+  semitones, cents and mix. Measured from low E to the high E's 12th fret, -12 to +12: exact to a
+  cent, within 1 dB, no wobble; 0.7 % of a core for a mono track.
+- The chain reports its 2048 frames as it does a plugin's, so the other tracks wait for it; the
+  dry share waits in the block. At 0 it passes the dry sound, just as late, so turning the knob
+  through 0 does not move the track in time.
+- The browser made up for no latency before (it has no plugins): now up to 4096 frames, two
+  pitch blocks in a row at 48 kHz.
+- A new block starts at 0 semitones: nothing changes until a knob is turned.
+- "Live" is a second way of shifting (`live_shift.rs`): a reading
+  place that drifts in a short delay line and jumps to where the waveform is most alike, or to
+  the front when a note is struck. Both sides share the place, so the stereo picture stands.
+- Against computed strings and chords at -1 and -2 semitones it was nearer to the exact sound than
+  the phase vocoder (low E at -2: -31 dB of error against -7; an open E minor: -6 against -5).
+  A longer span helped chords by 1 dB or less for 5 ms more delay; two or three bands with places
+  of their own were worse. An octave away, chords are rough either way.
+- It drifts 1.05 periods of the track's lowest open string (capo included, `ChainKnobs::tuned`, for
+  playback, the live input and exports): 8 ms late on the average in E standard, 10 with a low B,
+  15 on a bass, which a fixed span for a low B did not keep clean.
+- A stroke is heard by the bend of the wave against its most over the last period, not by loudness.
+  Modelled strings over a ringing low E, -2 to +2 semitones: nine of ten attacks within 5 ms (by
+  loudness the median was 10 to 14, the worst 22). Upwards the place then keeps some way ahead, so
+  the attack is not played twice.

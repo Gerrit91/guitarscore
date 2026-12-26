@@ -248,6 +248,10 @@ fn sample(block: &mut Block, settings: &BlockSettings, signal: &mut [f32; 2], st
             let (left, right) = wah.process(signal[0], signal[1]);
             *signal = [left, right];
         }
+        Block::Pitch(pitch) => {
+            let (left, right) = pitch.process(signal[0], signal[1], *stereo);
+            *signal = [left, right];
+        }
         Block::Phaser(phaser) => {
             // Its sides sweep apart: a mono signal becomes stereo.
             let (left, right) = phaser.process(signal[0], signal[1]);

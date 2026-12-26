@@ -372,6 +372,13 @@ pub(crate) fn block_entries(block: &BlockSetting) -> Vec<(&'static str, String)>
             entries.push((labels::RESONANCE, percent(wah.resonance)));
             entries.push((labels::MIX, percent(block.mix)));
         }
+        BlockChoice::Pitch => {
+            let pitch = block.pitch.unwrap_or_default();
+            entries.push((labels::MODE, pitch.mode_label().to_owned()));
+            entries.push((labels::SEMITONES, format!("{:+.0}", pitch.semitones)));
+            entries.push((labels::CENTS, format!("{:+.0}", pitch.cents)));
+            entries.push((labels::MIX, percent(block.mix)));
+        }
         BlockChoice::Flanger => {
             entries.push((labels::RATE, with_unit(block.flanger_rate, Unit::Hz)));
             entries.push((labels::DEPTH, with_unit(block.flanger_depth, Unit::Ms)));

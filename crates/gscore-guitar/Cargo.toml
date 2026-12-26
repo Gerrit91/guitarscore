@@ -8,6 +8,9 @@ repository.workspace = true
 description = "Physically modelled guitar and bass strings (digital waveguides)"
 
 [dependencies]
+# The pitch block's phase vocoder: the same commit of craft-libs as gscore-audio's, a crate
+# without dependencies (WebAssembly too).
+craft-audio-dsp = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a" }
 
 [lints]
 workspace = true
