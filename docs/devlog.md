@@ -12817,3 +12817,11 @@ batch so one undo restores the selection's marks.
   Modelled strings over a ringing low E, -2 to +2 semitones: nine of ten attacks within 5 ms (by
   loudness the median was 10 to 14, the worst 22). Upwards the place then keeps some way ahead, so
   the attack is not played twice.
+
+## 2026-12-26 — Barre, golpe and slashed beats are kept
+
+- Read against Guitar Pro 7.6's user guide, the list of what is missing is in
+  `docs/milestones/m33-guitar-pro-7-parity.md`.
+- A GP7 save dropped a beat's `<Golpe>`, `<Slashed />` and `BarreFret`/`BarreString` without a
+  word: no test file has them, so `gscore-cli audit` never saw one. They are kept in
+  `GpifBeatKept` and in share links; not drawn yet.

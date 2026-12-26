@@ -28,7 +28,7 @@ practice drawer's tuner page.
 | Feature | Status |
 |--------|--------|
 | Desktop crash recovery and save on close | New songs are journaled before their first save. Closing asks again for edits made during a save, including changed merge results (2026-12-19). A pending save guards against closing after Undo. Recovery with an intact base preserves pending redo and reports a partial final journal entry (2026-12-24). |
-| Read GP3, GP4, GP5, GPX (GP6), GP7+, TuxGuitar 2.x (`.tg`) and Standard MIDI (`.mid`) files | Live; TuxGuitar and MIDI are read only (save as GP7). MIDI import (M26): one track per channel, each channel's volume, pan and reverb/chorus sends, tempo and time signatures, notes on a standard-tuned guitar or the drum kit, quantized to a 16th grid (not yet: a choice of tuning/quantization, bends and controllers, lyrics and markers). PowerTab is recognized with a message but not read yet (`docs/tuxguitar.md`) |
+| Read GP3, GP4, GP5, GPX (GP6), GP7+, TuxGuitar 2.x (`.tg`) and Standard MIDI (`.mid`) files | Live; TuxGuitar and MIDI are read only (save as GP7). MIDI import (M26): one track per channel, each channel's volume, pan and reverb/chorus sends, tempo and time signatures, notes on a standard-tuned guitar or the drum kit, quantized to a 16th grid (not yet: a choice of tuning/quantization, bends and controllers, lyrics and markers). PowerTab is recognized with a message and not read (not planned, 2026-12-26) (`docs/tuxguitar.md`) |
 | Save GP7+ files safely (`.bak`, atomic replace, re-read check) | Live; track color, mixer volume/pan, mute and solo are kept, and anything else the format cannot keep is reported before writing |
 | `info`, ASCII-tab `dump`, `roundtrip-check` | Live |
 | Diff of two songs (text and read-only app view; `gscore-cli diff`, `diff-text`, `guitarscore --diff`) | Live (2026-12-16): aligned bars, changes in words and mini ASCII tab, Guitar Pro and GuitarScore sound fields/chains, layout/media summaries; works as a Subversion `diff-cmd` and git external diff/textconv driver. The app opens a read-only diff tab (dimmed grid with old/new rows and gaps, change list, old/new bar view with context bars, coloured additions/removals/modifications and tablature/standard/slash notation, sound panel, Next/Previous change keys F8/Shift+F8; also File › Compare with…); TortoiseSVN Diff Viewer and `git difftool` are configured in `docs/diff.md`. Guitar Pro has no diff feature. |
@@ -72,6 +72,8 @@ practice drawer's tuner page.
 
 ## Future Milestones
 
+What Guitar Pro 7 has and we do not, from its user guide: `docs/milestones/m33-guitar-pro-7-parity.md`.
+
 Milestones and their status: `docs/milestones/README.md`; each milestone's open items are in
 its file in `docs/milestones/`, ideas without a milestone in `docs/milestones/backlog.md`.
 
@@ -84,7 +86,7 @@ useful first.
 |--------|--------|
 | Command palette | 2026-12-26. Tools menu, forgiving search over actions, windows, open and recent songs, groups (`note effect:`), places in the score (`@chorus`, `:45`), Tab completion, a silent preview of values in the score; commands with values (`bar 12`, `bend 1/4`, `repeat 10`) and every `gscore-cli edit` command, at the cursor or selection. See [usage](usage.md#command-palette). |
 | Wah-wah marks (open, closed) | 2026-12-26. Drawn above the staff or tab, set with tiles or the command palette (`wah oc-c`), saved. Guitar Pro never plays them; here a Wah block set to Signs does. |
-| Sustain pedal marks | Consider, later: not read |
+| Sustain pedal marks | Wanted (2026-12-26, M33); not read yet |
 | Batch converter (a folder of old files to `.gp`) | Consider; small: `gscore-cli convert` does one file |
 | Transposing the synced audio track by semitones and cents | 2026-12-26: the tuning fork in the audio strip, 12 semitones and 50 cents either way, apart from the score's transposition. Not for YouTube videos: the player offers no pitch and its sound is out of reach. |
 | MusicXML export and import | Consider; large, export first (also in `docs/milestones/backlog.md`) |
