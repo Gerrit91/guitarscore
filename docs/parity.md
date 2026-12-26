@@ -56,7 +56,7 @@ practice drawer's tuner page.
 | Copy / cut / paste | Beat and measure selections keep imported music, including the original order of bend and whammy points, grace beats and separate voices. Multi-bar copies preserve pickups at the cursor and later beats after a partial final bar. Copied ties leave earlier beats untouched (2026-12-23). |
 | Multiple voices per track | Partial: read, viewed and edited per voice; no cross-voice editing |
 | Tempo changes | Partial: per measure (`set_measure_tempo`, palette) and as read from GP3-5 beats; written in the score where the tempo changes, with the note the file counts (a dotted quarter, a half; 2026-12-25). No gradual tempo changes (accelerando, ritardando) |
-| Dynamics | Live: ppp to fff per beat (`set_dynamic`, palette), played as note velocity, written under the notation (or the tab) where they change; mf, Guitar Pro's default, is not written. No hairpins (crescendo/diminuendo) |
+| Dynamics | Live: ppp to fff per beat (`set_dynamic`, palette), played as note velocity and, on the modelled strings, as 2 dB a step behind the tone, written under the notation (or the tab) where they change; mf, Guitar Pro's default, is not written. Crescendo and decrescendo hairpins over any number of beats and bars (palette, `set_beat_effect ... hairpin`), kept as GP7's `<Hairpin>`; played as rising or falling velocity and level (2026-12-26) |
 | Drum notation | Live: drum tracks on a five-line percussion staff (percussion clef, each General MIDI drum sound in its usual place with its notehead: crosses for hi-hat and cymbals, circled crosses for open hi-hat and side stick, ...), stems up; entered as MIDI note numbers on the kit's "strings" or from the drum map; an optional drum tab below the staff (the track's tablature switch, Track panel › Appearance: each hit's MIDI note on the kit's line it is stored on; off when a track becomes a kit) (2026-11-14). No custom drum maps, no second (feet) voice |
 | Time signature changes | Live: per measure from the Staff dialog and `set_time_signature`, in every track; kept and copied to new measures |
 | Repeat signs, alternative endings and double barlines | Live: edited from the Staff dialogs and `set_repeat` / `set_double_bar`; drawn and played (repeats and endings); segno, coda, fine and D.C./D.S./to coda jumps (several per bar) drawn, played and edited in the Jumps and codas dialog and with `set_directions` (2026-11-15) |
@@ -82,7 +82,6 @@ useful first.
 
 | Feature | Verdict |
 |--------|--------|
-| Crescendo and decrescendo hairpins over several beats and bars | Wanted, first of the list (maintainer: essential). GP7's `<Hairpin>` on each beat is kept on save, but not drawn, played or editable; see `docs/gaps.md` item 35. The one-beat fades (fade in, fade out, volume swell) are there |
 | Command palette (as in VS Code) | Consider; small: the app's actions with their shortcuts from the keymap |
 | Wah-wah marks (open, closed) | Consider: kept on save, not drawn or played; the sound needs a wah block |
 | Sustain pedal marks | Consider, later: not read |

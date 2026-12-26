@@ -259,13 +259,11 @@ amount on a dynamic, two long tempo marks at the right margin.
     per press until one more fits (Guitar Pro may use its own step); dragging a barline
     with several tracks shown edits the song's width, not one track's.
 
-35. **Crescendo and decrescendo hairpins are not drawn, played or editable.** Guitar Pro
-    marks every beat under one with `<Hairpin>` (`Crescendo`, `Decrescendo`), over any number
-    of beats and bars; we only keep the mark for saving (`beat.kept.hairpin`). The fades we
-    have (`Fadding`: fade in, fade out, volume swell) last one beat. Wanted: one hairpin
-    across barlines and line breaks, the volume going from the dynamic in force to the one
-    after it, and setting it on a selection. How Guitar Pro plays one without a dynamic after
-    it is not known. Found 2026-12-26.
+35. **How Guitar Pro plays a crescendo or decrescendo is not checked.** Ours moves how hard
+    notes are struck and, on the modelled strings, the level behind the tone (2 dB from one
+    dynamic to the next, `gscore-play/src/dynamics.rs`), so a held note grows there too. On
+    a SoundFont only the strike changes. A hairpin with no louder (or softer) dynamic after
+    it goes one step. GP3-5 have no hairpins, so a save there loses them.
 
 ## Editing and the app
 

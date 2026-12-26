@@ -12635,3 +12635,30 @@ moved to `gscore-model` (shared with the Tuning dialog), with C#, C and B standa
 Drop C#, C and B added.
 
 The maintainer tried it and is happy with it. Open: joining and splitting tracks.
+
+## 2026-12-26 — Crescendo and decrescendo hairpins
+
+- GP7 marks every beat under a hairpin; neighbouring beats of a voice with the same mark are
+  one. The score draws one straight wedge per line of music, in the row of the dynamics; where
+  it goes on in the next line it starts as far open as it had got. A dynamic written under it
+  parts it.
+- Played as velocity: from the dynamic at its start in even steps (by time) to the one after
+  it, else one step (16) louder or softer by its last beat. Worked out in written order, so a
+  repeated bar plays the same each time.
+- A beat inserted inside a hairpin belongs to it.
+- A fade in, fade out or volume swell stays on its own note, as in Guitar Pro. Its lines are
+  curved now, in the score and on the tiles, so it is not taken for a hairpin.
+- Found on the way: undo did not take an octave sign back, and the comparison the undo tests
+  use did not look at octave signs. Both do now.
+
+## 2026-12-26 — Dynamics heard behind the tone
+
+- Dynamics only set how hard the strings are struck, and the tones evened that out: from mf
+  to f the built-in tones gave 2.1 dB (clean), 1.0 (bass), 0.7 (steel), 0.6 (overdrive) and
+  0.2 dB (distortion); p to fff on the distorted one 0.1 dB.
+- A track played by modelled strings now also has a level behind its chain: 2 dB from one
+  dynamic to the next, none at mf (`DB_PER_DYNAMIC` in `gscore-play/src/dynamics.rs`). mf to f
+  is 2.2 to 4.1 dB now. A hairpin moves it through held notes too; with two voices the louder
+  one decides, and a rest keeps the level.
+- It travels as a control message of our own (85) that only the mixer takes, sent on a seek
+  like volume and pan. SoundFont tracks, drums, MIDI ports and MIDI files do not have it.
