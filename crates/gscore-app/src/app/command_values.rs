@@ -582,8 +582,14 @@ fn plan_effect(effect: &Effect, value: &str, place: &Place<'_>) -> Option<Planne
         Some(_) if effect.on_note && place.snapshot.note_targets.is_empty() => {
             Err("Put the cursor on a note first".to_owned())
         }
-        Some(commands) => {
+        Some(mut commands) => {
+            // As the tiles do: a sign the pitch cannot be written with leaves the note alone.
+            commands.retain(|command| can_be_written(command, place.song));
             let count = commands.len();
+            if count == 0 {
+                let sign = value.replace('_', " ");
+                return Some(Err(format!("No selected note can be written with {sign}")));
+            }
             let what = match (effect.on_note, count) {
                 (true, 1) => "the note".to_owned(),
                 (true, _) => format!("{count} notes"),
@@ -596,6 +602,29 @@ fn plan_effect(effect: &Effect, value: &str, place: &Place<'_>) -> Option<Planne
             ))
         }
         None => Err(format!("{shown}: {}", effect.values.join(", "))),
+    })
+}
+
+/// Whether `command` works on its note: an accidental never changes the pitch, so not every
+/// one fits.
+fn can_be_written(command: &Command, song: &Song) -> bool {
+    let Command::SetNoteEffect {
+        at,
+        string,
+        effect: NoteEffect::Accidental(Some(accidental)),
+    } = command
+    else {
+        return true;
+    };
+    let pitch = song.staff(at.track, at.staff).and_then(|track| {
+        let beat = song.beat(*at)?;
+        let note = beat
+            .notes()
+            .find(|note| note.string().ok() == Some(*string))?;
+        track.written_pitch(&note).ok()
+    });
+    pitch.is_some_and(|pitch| {
+        gscore_model::Accidental::choices(pitch.get()).any(|fits| fits == *accidental)
     })
 }
 
@@ -2314,6 +2343,11 @@ mod tests {
     fn every_value_offered_works() {
         for effect in EFFECTS {
             for value in effect.values {
+                // The note is an A: a sharp or a flat would change its pitch.
+                if effect.name == "accidental" && matches!(*value, "sharp" | "flat") {
+                    assert!(problem(&format!("accidental {value}")).contains(value));
+                    continue;
+                }
                 run(&format!("{} {value}", effect.name.replace('_', " ")), None);
             }
         }

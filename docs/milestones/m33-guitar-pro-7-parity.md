@@ -9,16 +9,19 @@ against the code. What we have is in `docs/parity.md`; this is only what is miss
 ## 1. Notation
 
 - [x] A save dropped barre signs, golpe signs and slashed beats (2026-12-26: kept).
-- [ ] **Barre** (whole or half, at a fret) over the staff: draw, set.
-- [ ] **Golpe** (finger, thumb): draw, set.
-- [ ] **Mordents and turns** (upper, lower, turn, inverted turn): kept in the file; draw, set, play.
-- [ ] **Timer** (minutes and seconds at a beat): kept in the file; draw, set.
-- [ ] **Stem direction** (automatic, turned): read and drawn; set.
-- [ ] **Beams** (automatic, joined, broken, secondary broken): read and drawn; set.
-- [ ] **Accidentals**: change a note's spelling without its pitch; the five signs.
-- [ ] **Slashed beats** inside a normal staff: draw, set (we have a slash staff per track).
-- [ ] **Sustain pedal** marks: Guitar Pro 8 only, but wanted for keyboards (maintainer,
-      2026-12-26).
+All of these since 2026-12-26 (branch `gp7-parity`), in the palette and the command palette:
+
+- [x] **Barre** (whole or half, at a fret) over the staff.
+- [x] **Golpe** (finger, thumb).
+- [x] **Mordents and turns** (upper, lower, turn, inverted turn), also played.
+- [x] **Timer** (minutes and seconds at a beat), worked out, as Guitar Pro does.
+- [x] **Stem direction** and **beams** (joined, broken, secondary broken).
+- [x] **Accidentals**: a note's spelling without its pitch; the five signs. With a capo or on a
+      harmonic only a sharp and a flat can be swapped in a GP7 file.
+- [x] **Slashed beats** inside a normal staff.
+- [x] **Sustain pedal** marks (Guitar Pro 8 only, but wanted for keyboards), also played.
+- [ ] Check in Guitar Pro 7: a file saved with all of these; and a file of its own with
+      double accidentals, a barre and a pedal opened here.
 - [ ] Gradual tempo changes in the score: check what is drawn (they play).
 
 ## 2. Tools
@@ -56,7 +59,7 @@ against the code. What we have is in `docs/parity.md`; this is only what is miss
 
 - [ ] **Drums**: ours are a General MIDI SoundFont, Guitar Pro has sampled kits. Needs free
       samples and a decision of its own.
-- [ ] Mordents and turns played; automatic let ring and brush on a whole track.
+- [ ] Automatic let ring and brush on a whole track.
 
 ## Not wanted
 

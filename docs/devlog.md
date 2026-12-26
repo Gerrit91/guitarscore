@@ -12824,4 +12824,22 @@ batch so one undo restores the selection's marks.
   `docs/milestones/m33-guitar-pro-7-parity.md`.
 - A GP7 save dropped a beat's `<Golpe>`, `<Slashed />` and `BarreFret`/`BarreString` without a
   word: no test file has them, so `gscore-cli audit` never saw one. They are kept in
-  `GpifBeatKept` and in share links; not drawn yet.
+  `GpifBeatKept` and in share links.
+
+## 2026-12-26 — Notation signs of Guitar Pro 7
+
+- Barre, golpe, mordents, turns, timers, slashed beats, stems, beams and accidentals are drawn and
+  set (`edit_effects.rs`, `BeatEffect`, `NoteEffect`); mordents and turns are played
+  (`gscore-play/src/ornaments.rs`).
+- Accidentals (`gscore-model/src/spelling.rs`): a GP7 note names its written pitch, GP5 only says
+  that a sharp and a flat are swapped. A chosen spelling is kept against the key it was read in,
+  and is forgotten in another key.
+- Sustain pedal: GP7's `SustainPedal` automations of a track (`0 1` down, `0 3` up) become
+  `Measure::pedals`, so bars carry them. The model works with stretches (`PedalSpan`): an edit cuts
+  its stretch out of the others, then adds its own. Drawn in a row of its own under the track's
+  lowest staff, ink and lyrics (`marks/pedal.rs`).
+- Playback lengthens notes last (`gscore-play/src/pedal.rs`), so no trill or bend gets longer. A
+  jump away from the pedal lifts it. A beat heard while editing does not ring on.
+- Timers need the play order and the tempo, which only `gscore-play` knows:
+  `gscore_play::timers` gives the times and the caller passes them in
+  (`LayoutOptions::with_timers`). They count to the first pass, as in Guitar Pro.
