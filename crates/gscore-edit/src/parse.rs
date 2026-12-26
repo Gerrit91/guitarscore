@@ -604,6 +604,12 @@ fn build(info: &'static CommandInfo, args: &mut Args) -> Result<Command, ParseEr
             tempo: tempo_arg(args)?,
             gradual: bool_arg(args, "gradual")?,
         }),
+        "set_tempo_label" => Ok(Command::SetTempoLabel {
+            measure: MeasureIndex::new(required_position(args, "measure")?),
+            position: position_arg(args)?,
+            label: text_arg(args, "label")?,
+            hidden: bool_arg(args, "hidden")?,
+        }),
         "remove_tempo_point" => Ok(Command::RemoveTempoPoint {
             measure: MeasureIndex::new(required_position(args, "measure")?),
             position: position_arg(args)?,

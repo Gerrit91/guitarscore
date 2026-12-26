@@ -211,12 +211,21 @@ pub(super) fn paste_measures(
         if options.tempo {
             for change in &clip.tempos {
                 // One at the bar's start is set above, all but its gradual move.
-                if change.place > 0 || change.gradual {
+                let signed = change.hidden || !change.label.is_empty();
+                if change.place > 0 || change.gradual || signed {
                     tempo_points.push(Command::SetTempoPoint {
                         measure,
                         position: change.place,
                         tempo: change.tempo,
                         gradual: change.gradual,
+                    });
+                }
+                if signed {
+                    tempo_points.push(Command::SetTempoLabel {
+                        measure,
+                        position: change.place,
+                        label: change.label.clone(),
+                        hidden: change.hidden,
                     });
                 }
                 previous_tempo = change.tempo;

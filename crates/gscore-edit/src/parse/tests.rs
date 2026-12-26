@@ -1228,6 +1228,12 @@ fn every_command_writes_a_line_that_parses_back_to_it() {
         tempo: 97,
         gradual: true,
     });
+    commands.push(Command::SetTempoLabel {
+        measure,
+        position,
+        label: "poco rit.".to_owned(),
+        hidden: true,
+    });
     commands.push(Command::RemoveTempoPoint { measure, position });
     commands.push(Command::SwitchMixPoints {
         track,

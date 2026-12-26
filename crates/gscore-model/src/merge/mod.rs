@@ -262,7 +262,7 @@ pub(crate) fn field_label(field: &str) -> String {
         "double_bar" => "double barline",
         "tempo" => "tempo change",
         "gradual_tempo" => "gradual tempo change",
-        "mid_tempos" => "tempo changes within the bar",
+        "mid_tempos" | "mid_tempo_signs" => "tempo changes within the bar",
         "end_tempos" => "tempo at the bar's end",
         "tempo_name" => "tempo name",
         "hide_tempo" => "hidden tempo",

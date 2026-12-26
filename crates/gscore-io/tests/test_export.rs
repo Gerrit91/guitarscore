@@ -263,3 +263,29 @@ fn every_rasgueado_pattern_reads_back() {
         assert_eq!(read(&song, FileFormat::Gp5), Some(Rasgueado::Plain));
     }
 }
+
+#[test]
+fn a_tempos_label_reads_back_wherever_it_stands() {
+    use gscore_model::MeasureIndex;
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../testdata/basic/note_lengths.gp");
+    let mut song = import_guitar_pro_from_bytes(&std::fs::read(path).unwrap())
+        .unwrap()
+        .song;
+    // At the song's start, at a bar's start, on a beat and where no beat starts.
+    let places = [(0, 0.0), (1, 0.0), (1, 0.5), (1, 0.437)];
+    for (bar, position) in places {
+        let at = MeasureIndex::new(bar);
+        let _ = song.set_tempo_point(at, position, 77, true).unwrap();
+        let label = format!("poco <rit.> {bar} & {position}");
+        let hidden = position == 0.437;
+        let _ = song.set_tempo_sign(at, position, &label, hidden).unwrap();
+    }
+    let bytes = export_to_bytes(&song, FileFormat::Gp).unwrap();
+    let read = import_guitar_pro_from_bytes(&bytes).unwrap().song;
+    assert_eq!(read.tempo_changes(), song.tempo_changes());
+    assert_eq!(read.tempo_label(), "poco <rit.> 0 & 0");
+    let labels = read.tempo_changes().into_iter();
+    let labels = labels.filter(|change| !change.label.is_empty());
+    assert!(labels.count() >= places.len() - 1);
+}

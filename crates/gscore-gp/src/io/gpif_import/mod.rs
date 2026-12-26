@@ -390,8 +390,14 @@ impl SongGpifOps for Song {
                     } else {
                         // Kept with its exact position so the save writes it back even
                         // where no beat starts (a ritardando that does not line up).
-                        mh.mid_tempos
-                            .push((auto.position, clamp_i16(tempo), is_gradual(auto)));
+                        mh.push_mid_tempo(
+                            (auto.position, clamp_i16(tempo), is_gradual(auto)),
+                            (
+                                automation_mark(auto),
+                                is_hidden(auto),
+                                automation_name(auto),
+                            ),
+                        );
                     }
                 }
             }

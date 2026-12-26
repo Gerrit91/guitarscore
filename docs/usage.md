@@ -312,7 +312,8 @@ row, which has the tempo) and choose **Add volume automation**; double-click the
 it, click to add a point and drag it. Points go to the beats, or anywhere with Ctrl (⌘ on macOS)
 held; **Enter a point…** in the lane's right-click menu takes typed values. The lane's icons
 switch it off, unfold, hide or delete it. The tempo lane is grey while the audio or video sync
-is on, whose sync points set the tempo while it plays along. Guitar Pro has no switch for the
+is on, whose sync points set the tempo while it plays along. A tempo point can have a label, such
+as "rit.", which the score writes before the tempo, or be hidden in the score. Guitar Pro has no switch for the
 tempo and always plays its changes.
 
 The built-in synthesizer plays on the default audio device. It needs a General MIDI

@@ -1047,3 +1047,32 @@ fn a_crescendo_goes_on_in_the_next_line() {
         assert!((pair[0].3 - pair[1].2).abs() < 0.01, "{drawn:?}");
     }
 }
+
+#[test]
+fn a_tempos_label_is_written_before_it_and_a_tempo_between_beats_too() {
+    let mut song = testing::song(&[testing::GUITAR_6], 1).unwrap();
+    let bar = MeasureIndex::new(0);
+    let start = song.tempo();
+    let _ = song.set_tempo_sign(bar, 0.0, "Moderato", false).unwrap();
+    // The same tempo is written again for its label; nothing starts at three eighths.
+    let _ = song.set_tempo_point(bar, 0.25, start, true).unwrap();
+    let _ = song.set_tempo_sign(bar, 0.25, "rit.", false).unwrap();
+    let _ = song.set_tempo_point(bar, 0.375, 90, false).unwrap();
+    let written = |song: &Song| -> Vec<(String, f32)> {
+        let wanted = |text: &str| text.starts_with("= ") || ["Moderato", "rit."].contains(&text);
+        let texts = texts(&layout(song)).into_iter();
+        let texts = texts.filter(|text| wanted(&text.0));
+        texts.map(|(text, _, x, _)| (text, x)).collect()
+    };
+    let found = written(&song);
+    let words: Vec<&str> = found.iter().map(|(text, _)| text.as_str()).collect();
+    let own = format!("= {start}");
+    assert_eq!(words, ["Moderato", &own, "rit.", &own, "= 90"]);
+    assert!(
+        found[2].1 < found[3].1 && found[3].1 < found[4].1,
+        "{found:?}"
+    );
+    // A hidden one is not written.
+    let _ = song.set_tempo_sign(bar, 0.25, "rit.", true).unwrap();
+    assert_eq!(written(&song).len(), 3);
+}

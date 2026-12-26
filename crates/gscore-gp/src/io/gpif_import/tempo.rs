@@ -134,6 +134,7 @@ fn forget_kept(song: &mut Song, bar: usize, position: f64, tempo: u16) {
         header.mid_tempos.retain(|&(kept, own, _)| {
             (f64::from(kept) - position).abs() >= SLACK || i32::from(own) != i32::from(tempo)
         });
+        header.drop_mid_signs();
     }
 }
 

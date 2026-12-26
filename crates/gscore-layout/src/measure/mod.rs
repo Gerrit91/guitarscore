@@ -56,10 +56,6 @@ pub(crate) struct BarContext {
     pub(crate) beam_groups: Vec<u8>,
 }
 
-/// The tempo that starts at a column: in quarters a minute, as written if otherwise, and
-/// whether it is shown.
-type ColumnTempo = (u32, Option<gscore_model::TempoMark>, bool);
-
 /// Space before and after a time signature.
 const TIME_SIG_PAD: (f32, f32) = (0.8, 0.6);
 /// How close a column moved in Guitar Pro's design mode may come to the one before it, in
@@ -233,8 +229,6 @@ struct Column {
     hairpin: Option<gscore_model::Hairpin>,
     /// The barre the first voice with one holds here.
     barre: Option<gscore_model::Barre>,
-    /// A tempo change on one of the beats (GP3-5 store tempo changes on beats).
-    tempo: Option<ColumnTempo>,
 }
 
 /// The notes of one column and the effects that belong to its beat.
@@ -308,7 +302,7 @@ impl Column {
 }
 
 impl MeasureLayout {
-    /// Locate a switch stored in thousandths of a bar on the actual beat columns.
+    /// Locate a sound switch or tempo change, a share of the bar, on the actual beat columns.
     pub(crate) fn switch_x(&self, xs: &[f32], position: f32, right: f32) -> Option<f32> {
         let duration = as_f64(self.end);
         let target = f64::from(position) * duration;
@@ -442,7 +436,7 @@ impl MeasureLayout {
         };
         let starts = beat_starts(measure, signature)?;
         let beat_length = as_f64(beat_length(signature)?);
-        type Pending = (ColumnData, f32, Option<Dynamic>, Option<ColumnTempo>);
+        type Pending = (ColumnData, f32, Option<Dynamic>);
         let mut columns: Vec<Pending> = Vec::with_capacity(starts.onsets.len());
         // Each column's start, beside `columns`.
         let mut onsets: Vec<Duration> = Vec::with_capacity(starts.onsets.len());
@@ -542,11 +536,7 @@ impl MeasureLayout {
             data.hairpin = hairpins.values().find_map(|hairpin| *hairpin);
             data.barre = barres.values().find_map(|barre| *barre);
             let dynamic = by_voice.iter().find_map(|(_, beat)| beat.dynamic());
-            let tempo = beats.iter().find_map(|(_, beat)| {
-                let tempo = beat.tempo_change()?;
-                Some((tempo, beat.tempo_mark(), !beat.tempo_is_hidden()))
-            });
-            columns.push((data, ctx.options.spacing.after(length), dynamic, tempo));
+            columns.push((data, ctx.options.spacing.after(length), dynamic));
             onsets.push(*onset);
         }
         if columns.is_empty() {
@@ -571,7 +561,6 @@ impl MeasureLayout {
                 },
                 ctx.options.spacing.after(as_f64(starts.end)),
                 None,
-                None,
             ));
             onsets.push(Duration::new(0, 1)?);
         }
@@ -579,13 +568,13 @@ impl MeasureLayout {
         // second down throughout, so their stems and beams do not run into each other.
         let two_voices = columns
             .iter()
-            .any(|(data, _, _, _)| data.notation.get(1).is_some_and(Option::is_some));
+            .any(|(data, _, _)| data.notation.get(1).is_some_and(Option::is_some));
         if two_voices
             && ctx
                 .notation
                 .is_some_and(|n| n.clef != notation::Clef::Percussion)
         {
-            for (data, _, _, _) in &mut columns {
+            for (data, _, _) in &mut columns {
                 for (voice, item) in data.notation.iter_mut().enumerate() {
                     if let Some(NotationItem::Chord(chord)) = item
                         && !chord.stem_set
@@ -610,7 +599,7 @@ impl MeasureLayout {
             notation::assign_accidentals(
                 columns
                     .iter_mut()
-                    .flat_map(|(d, _, _, _)| d.notation.iter_mut().flatten()),
+                    .flat_map(|(d, _, _)| d.notation.iter_mut().flatten()),
                 key,
             );
         }
@@ -619,16 +608,16 @@ impl MeasureLayout {
         // voice whose notehead shares a staff position with the first moves right.
         let offsets: Vec<f32> = columns
             .iter()
-            .map(|(data, _, _, _)| voice_offset(&data.notation, ctx))
+            .map(|(data, _, _)| voice_offset(&data.notation, ctx))
             .collect();
         let voices = columns
             .iter()
-            .map(|(data, _, _, _)| data.notation.len())
+            .map(|(data, _, _)| data.notation.len())
             .max()
             .unwrap_or(0);
         let beamed: Vec<Vec<bool>> = (0..voices)
             .map(|voice| {
-                notation::beamed_columns(columns.iter().map(|(data, _, _, _)| {
+                notation::beamed_columns(columns.iter().map(|(data, _, _)| {
                     (data.notation.get(voice).and_then(Option::as_ref), data.beat)
                 }))
             })
@@ -639,7 +628,7 @@ impl MeasureLayout {
         let (extents, gaps): (Vec<(f32, f32, f32)>, Vec<gaps::Extent>) = columns
             .iter()
             .enumerate()
-            .map(|(index, (data, _, _, _))| {
+            .map(|(index, (data, _, _))| {
                 let tab = half_width(&data.items, ctx);
                 // A brush or arpeggio arrow stands left of the fret numbers.
                 let mut tab_left = if data.marks.brush.is_some() {
@@ -729,7 +718,7 @@ impl MeasureLayout {
         // A high first note (from the space over the staff up) would stand on the measure
         // number at the bar's start: it moves right, clear of the number. After a
         // signature or clef change the note is clear of it anyway.
-        let high_first = columns.first().is_some_and(|(data, _, _, _)| {
+        let high_first = columns.first().is_some_and(|(data, _, _)| {
             data.notation.iter().flatten().any(|item| match item {
                 NotationItem::Chord(chord) => chord
                     .heads
@@ -752,7 +741,7 @@ impl MeasureLayout {
         let columns: Vec<Column> = columns
             .into_iter()
             .enumerate()
-            .map(|(i, (data, space, dynamic, tempo))| {
+            .map(|(i, (data, space, dynamic))| {
                 // The last column ends at the barline and needs the wider edge padding.
                 let room = match rooms.get(i) {
                     Some(&room) => room,
@@ -785,7 +774,6 @@ impl MeasureLayout {
                     dynamic,
                     hairpin: data.hairpin,
                     barre: data.barre,
-                    tempo,
                 }
             })
             .collect();

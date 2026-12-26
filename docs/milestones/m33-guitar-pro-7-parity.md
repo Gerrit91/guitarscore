@@ -24,7 +24,8 @@ All of these since 2026-12-26 (branch `gp7-parity`), in the palette and the comm
       directions, `rasg.` with a dashed line over beats in a row.
 - [ ] Check in Guitar Pro 7: a file saved with all of these; and a file of its own with
       double accidentals, a barre, a pedal and a rasgueado opened here.
-- [ ] Gradual tempo changes in the score: check what is drawn (they play).
+- [x] Gradual tempo changes in the score: every point is drawn with its label, or hidden
+  (2026-12-26).
 
 ## 2. Tools
 

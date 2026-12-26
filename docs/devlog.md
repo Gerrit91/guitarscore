@@ -12852,3 +12852,13 @@ batch so one undo restores the selection's marks.
   (`marks/held.rs`).
 - The settings window changes the song at once: no Apply, Revert or Done. Each change is an undo
   step, and undo works with the window open.
+
+## 2026-12-26 — Tempo labels
+
+- The score draws every tempo change from one list (`Song::tempo_changes`), so one between beats
+  is drawn too. A point with a label is written even when the tempo stays the same: that is where
+  a gradual change starts.
+- A tempo between beats lost its label, its note value and whether it is hidden on saving. They
+  are kept in `MeasureHeader::mid_tempo_signs`, and in share links.
+- `set_tempo_label` sets label and hidden; the point window has both fields. Moving a point takes
+  them along. Playback is not rebuilt for a label.

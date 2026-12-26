@@ -505,4 +505,6 @@ pub(crate) const KNOWN_KEYS: &[&str] = &[
     "PedalMark.down",
     "PedalMark.position",
     "PageSetup.tab_rhythm",
+    "MeasureHeader.mid_tempo_signs",
+    "MeasureHeader.mid_tempo_signs#",
 ];

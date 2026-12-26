@@ -24,17 +24,23 @@ const TEMPO_DOT_GAP: f32 = 0.12;
 /// How far an ending bracket's hooks reach down.
 const ENDING_HOOK: f32 = 1.2;
 
+/// Room after a tempo's label, in its own size.
+const LABEL_GAP: f32 = 0.5;
+
 /// A tempo as it is written: the note it counts and how many a minute.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct TempoSign {
     note: Glyph,
     dotted: bool,
     count: String,
+    /// What is written before it, such as "rit.".
+    label: String,
 }
 
 impl TempoSign {
-    /// The sign of `quarters` a minute, or of the `mark` that says it otherwise.
-    pub(crate) fn new(quarters: u32, mark: Option<TempoMark>) -> Self {
+    /// The sign of `quarters` a minute, or of the `mark` that says it otherwise, after
+    /// `label`.
+    pub(crate) fn new(quarters: u32, mark: Option<TempoMark>, label: &str) -> Self {
         let (note, dotted) = match mark.map(|mark| mark.unit) {
             Some(1) => (Glyph::Metronome8th, false),
             Some(3) => (Glyph::MetronomeQuarter, true),
@@ -47,6 +53,7 @@ impl TempoSign {
             note,
             dotted,
             count,
+            label: label.trim().to_owned(),
         }
     }
 
@@ -75,6 +82,28 @@ impl TempoSign {
         x + TEMPO_NOTE_GAP
     }
 
+    /// Writes the label in bold from `x` on and returns where the note goes.
+    pub(crate) fn draw_label(
+        &self,
+        x: f32,
+        baseline: f32,
+        (size, color): (f32, ColorToken),
+        ops: &mut Vec<DrawOp>,
+    ) -> f32 {
+        if self.label.is_empty() {
+            return x;
+        }
+        ops.push(DrawOp::Text {
+            text: self.label.clone(),
+            at: Point::new(x, baseline),
+            size,
+            font: TextFont::Bold,
+            anchor: TextAnchor::Start,
+            color,
+        });
+        x + crate::pdf::bold_text_width(&self.label, size) + LABEL_GAP * size
+    }
+
     /// "= 120".
     pub(crate) fn text(&self) -> String {
         format!("= {}", self.count)
@@ -89,7 +118,9 @@ pub(super) fn draw_tempo(
     ctx: &Context<'_>,
     ops: &mut Vec<DrawOp>,
 ) -> f32 {
-    let text_x = tempo.draw_note(Point::new(x, baseline), TEMPO_NOTE_SCALE, ctx, ops);
+    let style = (TEMPO_SIZE, ColorToken::Annotation);
+    let note_x = tempo.draw_label(x, baseline, style, ops);
+    let text_x = tempo.draw_note(Point::new(note_x, baseline), TEMPO_NOTE_SCALE, ctx, ops);
     let text = tempo.text();
     // Bold runs a little wider than the regular face the metrics are for.
     let text_width = ctx.fonts.text.width(&text, TEMPO_SIZE) * 1.08;

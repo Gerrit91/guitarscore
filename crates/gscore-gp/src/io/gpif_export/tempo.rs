@@ -96,14 +96,15 @@ impl Song {
             }
             // Those inside a bar where no beat starts.
             for &(position, tempo, gradual) in &header.mid_tempos {
+                let (mark, hidden, name) = header.mid_sign(position);
                 TempoAutomation {
                     bar: bar_at(index),
                     position: exact(position),
                     tempo: i32::from(tempo),
-                    mark: TempoMark::default(),
+                    mark,
                     gradual,
-                    hidden: false,
-                    name: "",
+                    hidden,
+                    name,
                 }
                 .write(xml);
             }

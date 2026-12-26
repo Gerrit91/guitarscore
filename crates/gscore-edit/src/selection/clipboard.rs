@@ -908,7 +908,7 @@ impl TabEditor {
                                 tempos: tempos
                                     .iter()
                                     .filter(|change| change.measure == measure_index)
-                                    .copied()
+                                    .cloned()
                                     .collect(),
                                 section: song.section(measure_index),
                             });

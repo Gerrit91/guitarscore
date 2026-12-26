@@ -72,8 +72,8 @@ pub(crate) struct MeasureMarks {
     pub(crate) section: Option<String>,
     /// A tempo change written at the start of the measure.
     pub(crate) tempo: Option<TempoSign>,
-    /// Tempo changes on beats: column index and tempo.
-    pub(crate) column_tempos: Vec<(usize, TempoSign)>,
+    /// Tempo changes later in the bar: where (a share of the bar) and the tempo.
+    pub(crate) inner_tempos: Vec<(f32, TempoSign)>,
     /// Dynamics written under columns: column index and mark.
     pub(crate) dynamics: Vec<(usize, Dynamic)>,
     /// The crescendos and decrescendos under columns, in the same row.
@@ -145,7 +145,7 @@ impl MeasureMarks {
     /// Whether the tempo row is needed: a tempo change or a feel mark.
     fn has_tempo(&self) -> bool {
         self.tempo.is_some()
-            || !self.column_tempos.is_empty()
+            || !self.inner_tempos.is_empty()
             || self.feel.is_some()
             || self.free_time_starts
     }
@@ -166,6 +166,7 @@ pub(crate) fn plan(
     // The sound in force: the track's own at the start.
     let mut sound = 0_usize;
     let mut tempo = tempo_before.unwrap_or_else(|| song.tempo());
+    let changes = song.tempo_changes();
     let mut dynamic = Dynamic::DEFAULT;
     let mut previous_feel = Feel::None;
     let mut previous_free = false;
@@ -215,25 +216,29 @@ pub(crate) fn plan(
                 marks.feel = Some(feel);
                 previous_feel = feel;
             }
-            if let Some(change) = song.tempo_change(index)
-                && change != tempo
-            {
-                marks.tempo = (!song.tempo_is_hidden(index))
-                    .then(|| TempoSign::new(change, song.tempo_mark(index)));
-                tempo = change;
-            }
-            for (column, (column_dynamic, column_tempo)) in measure.column_marks().enumerate() {
-                if let Some((change, mark, shown)) = column_tempo
-                    && change != tempo
-                {
-                    if shown {
-                        marks
-                            .column_tempos
-                            .push((column, TempoSign::new(change, mark)));
-                    }
-                    tempo = change;
+            let from = changes.partition_point(|change| change.measure < index);
+            let mut own = changes.iter().skip(from).peekable();
+            while let Some(change) = own.next_if(|change| change.measure == index) {
+                // A gradual change that ends where another one starts: only that one counts.
+                let next = own.peek();
+                if next.is_some_and(|next| (next.measure, next.place) == (index, change.place)) {
+                    continue;
                 }
-                if let Some(change) = column_dynamic
+                // The song's own tempo is in the header, with its label.
+                let labelled = !change.label.is_empty() && (index.get(), change.place) != (0, 0);
+                if !change.hidden && (change.tempo != tempo || labelled) {
+                    let sign = TempoSign::new(change.tempo, change.mark, &change.label);
+                    if change.place == 0 {
+                        marks.tempo = Some(sign);
+                    } else {
+                        let share = f32::from(change.place) / 1000.0;
+                        marks.inner_tempos.push((share, sign));
+                    }
+                }
+                tempo = change.tempo;
+            }
+            for (column, change) in measure.column_dynamics().enumerate() {
+                if let Some(change) = change
                     && change != dynamic
                 {
                     marks.dynamics.push((column, change));
@@ -740,24 +745,22 @@ pub(crate) fn draw(
             5.2
         });
     }
-    let own = marks.tempo.iter().map(|tempo| (0, true, tempo));
-    let beats = marks.column_tempos.iter().map(|(column, tempo)| {
-        // A beat's change at the measure start is written where a measure's would be.
-        (*column, *column == 0 && marks.tempo.is_none(), tempo)
-    });
+    let own = marks.tempo.iter().map(|tempo| (None, tempo));
+    let inner = marks.inner_tempos.iter();
+    let inner = inner.map(|(share, tempo)| (Some(*share), tempo));
     let mut feel = marks.feel;
-    for (column, at_start, tempo) in own.chain(beats) {
+    for (share, tempo) in own.chain(inner) {
+        let at_start = share.is_none();
         // The feel mark follows a tempo mark at the measure start.
         if !at_start && let Some(feel) = feel.take() {
             tempo_row.put(start, ops, |x, ops| {
                 feel::draw_feel(x, tempo_y, feel, ctx, ops)
             });
         }
-        let at = if at_start {
-            start
-        } else {
-            xs.get(column).copied().unwrap_or(placed.left) - 0.5
-        };
+        let at = share.map_or(start, |share| {
+            let x = placed.layout.switch_x(&xs, share, placed.right);
+            x.unwrap_or(placed.left) - 0.5
+        });
         let (left, right) = tempo_row.put(at, ops, |x, ops| {
             text::draw_tempo(x, tempo_y, tempo, ctx, ops)
         });
