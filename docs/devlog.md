@@ -12621,3 +12621,17 @@ Open: steel guitar buzz on high frets, the reload's decode and pluck preparation
 - Muting the video closes the Video window its sound had opened (`VideoView::by_sound`).
 - The settings window looks for devices while it is open, so a test must not wait for it to
   settle.
+
+## 2026-12-26 — M26: a window to choose how a MIDI file is imported
+
+Opening a MIDI file shows its tracks with the instrument, sound and tuning the import guesses,
+and how many notes do not fit; all of it can be changed, and the rhythm grid of the file. The
+import (`smf.rs`) takes these choices; without any it does what it did. Strings are counted up
+to 8 now (a chord on an eighth string could put two notes on it).
+
+A recovery journal of such a song starts from the song as chosen, since the file alone gives
+another one, and remembers that it is a MIDI file, so Save never writes over it. Common tunings
+moved to `gscore-model` (shared with the Tuning dialog), with C#, C and B standard and
+Drop C#, C and B added.
+
+The maintainer tried it and is happy with it. Open: joining and splitting tracks.

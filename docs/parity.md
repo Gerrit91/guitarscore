@@ -75,6 +75,26 @@ practice drawer's tuner page.
 Milestones and their status: `docs/milestones/README.md`; each milestone's open items are in
 its file in `docs/milestones/`, ideas without a milestone in `docs/milestones/backlog.md`.
 
+## Guitar Pro 8 features we do not have
+
+Looked through 2026-12-26 with the maintainer. Nothing here is started or scheduled; the most
+useful first.
+
+| Feature | Verdict |
+|--------|--------|
+| Crescendo and decrescendo hairpins over several beats and bars | Wanted, first of the list (maintainer: essential). GP7's `<Hairpin>` on each beat is kept on save, but not drawn, played or editable; see `docs/gaps.md` item 35. The one-beat fades (fade in, fade out, volume swell) are there |
+| Command palette (as in VS Code) | Consider; small: the app's actions with their shortcuts from the keymap |
+| Wah-wah marks (open, closed) | Consider: kept on save, not drawn or played; the sound needs a wah block |
+| Sustain pedal marks | Consider, later: not read |
+| Batch converter (a folder of old files to `.gp`) | Consider; small: `gscore-cli convert` does one file |
+| Transposing the synced audio track by semitones and cents | Consider; needs good pitch shifting |
+| MusicXML export and import | Consider; large, export first (also in `docs/milestones/backlog.md`) |
+| Polyphonic tuner (all strings of one strum) | Consider; hard to make reliable |
+| Focus knob on the master track (the current track forward or back) | Unsure: helpful, but the mix changes without the faders showing it |
+| File protection (a password to open or edit) | Unsure: little use, and a forgotten password locks the owner out |
+| Scale tool (scales that fit the selected bars) | Not wanted |
+| Fretlight guitars (LEDs on the fretboard) | Not wanted |
+
 ## Testing Policy
 
 All imported/exported files must pass round-trip tests and preserve musical content.

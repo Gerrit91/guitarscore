@@ -1,4 +1,4 @@
-//! Names of common tunings, recognized from the open-string pitches.
+//! The common tunings, and names of tunings, recognized from the open-string pitches.
 //!
 //! Recognition works on the intervals between neighbouring strings, so every transposition
 //! is named: "E standard", "B standard", "Drop D", "Drop A", "Open G", "DADGAD". Enharmonic
@@ -6,9 +6,117 @@
 
 use crate::position::Pitch;
 
+/// A common tuning: its name and the open strings from the lowest up.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CommonTuning {
+    /// Its name.
+    pub name: &'static str,
+    /// The open strings, as MIDI pitches.
+    pub pitches: &'static [u8],
+}
+
+/// The common tunings a tuning is picked from.
+pub const COMMON_TUNINGS: &[CommonTuning] = &[
+    CommonTuning {
+        name: "E standard (guitar)",
+        pitches: &[40, 45, 50, 55, 59, 64],
+    },
+    CommonTuning {
+        name: "Eb standard (guitar)",
+        pitches: &[39, 44, 49, 54, 58, 63],
+    },
+    CommonTuning {
+        name: "D standard (guitar)",
+        pitches: &[38, 43, 48, 53, 57, 62],
+    },
+    CommonTuning {
+        name: "C# standard (guitar)",
+        pitches: &[37, 42, 47, 52, 56, 61],
+    },
+    CommonTuning {
+        name: "C standard (guitar)",
+        pitches: &[36, 41, 46, 51, 55, 60],
+    },
+    CommonTuning {
+        name: "B standard (guitar)",
+        pitches: &[35, 40, 45, 50, 54, 59],
+    },
+    CommonTuning {
+        name: "Drop D",
+        pitches: &[38, 45, 50, 55, 59, 64],
+    },
+    CommonTuning {
+        name: "Drop C#",
+        pitches: &[37, 44, 49, 54, 58, 63],
+    },
+    CommonTuning {
+        name: "Drop C",
+        pitches: &[36, 43, 48, 53, 57, 62],
+    },
+    CommonTuning {
+        name: "Drop B",
+        pitches: &[35, 42, 47, 52, 56, 61],
+    },
+    CommonTuning {
+        name: "Double drop D",
+        pitches: &[38, 45, 50, 55, 59, 62],
+    },
+    CommonTuning {
+        name: "DADGAD",
+        pitches: &[38, 45, 50, 55, 57, 62],
+    },
+    CommonTuning {
+        name: "Open G",
+        pitches: &[38, 43, 50, 55, 59, 62],
+    },
+    CommonTuning {
+        name: "Open D",
+        pitches: &[38, 45, 50, 54, 57, 62],
+    },
+    CommonTuning {
+        name: "Open C",
+        pitches: &[36, 43, 48, 55, 60, 64],
+    },
+    CommonTuning {
+        name: "B standard (7-string)",
+        pitches: &[35, 40, 45, 50, 55, 59, 64],
+    },
+    CommonTuning {
+        name: "Drop A (7-string)",
+        pitches: &[33, 40, 45, 50, 55, 59, 64],
+    },
+    CommonTuning {
+        name: "F# standard (8-string)",
+        pitches: &[30, 35, 40, 45, 50, 55, 59, 64],
+    },
+    CommonTuning {
+        name: "E standard (bass)",
+        pitches: &[28, 33, 38, 43],
+    },
+    CommonTuning {
+        name: "Drop D (bass)",
+        pitches: &[26, 33, 38, 43],
+    },
+    CommonTuning {
+        name: "B standard (5-string bass)",
+        pitches: &[23, 28, 33, 38, 43],
+    },
+    CommonTuning {
+        name: "Drop A (5-string bass)",
+        pitches: &[21, 28, 33, 38, 43],
+    },
+];
+
+impl CommonTuning {
+    /// Whether it is a bass's.
+    pub fn is_bass(&self) -> bool {
+        self.pitches.last().is_some_and(|highest| *highest < 50)
+    }
+}
+
 /// The tuning's name, or `None` if it is not a common one. `pitches` lists the strings from
 /// the lowest up.
-pub(crate) fn recognize(pitches: &[Pitch]) -> Option<String> {
+pub fn recognize(pitches: &[Pitch]) -> Option<String> {
     let intervals: Vec<u8> = pitches
         .windows(2)
         .map(|pair| match pair {

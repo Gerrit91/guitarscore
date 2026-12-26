@@ -27,6 +27,7 @@ use super::save_close::Then;
 use super::tab::{Tab, TabId};
 use crate::document::Document;
 use crate::settings::same_file;
+use crate::tasks::MidiOpen;
 
 /// The path and format of a new, unsaved score: Save asks for a real `.gp` file.
 const UNTITLED: &str = "Untitled.gp";
@@ -243,6 +244,7 @@ impl GuitarScoreApp {
             .tasks
             .opening_path()
             .into_iter()
+            .chain(self.midi_imports.iter().map(|window| window.path()))
             .chain(self.pending_opens.iter().map(PathBuf::as_path))
             .any(|opening| same_file(opening, &path))
         {
@@ -254,9 +256,9 @@ impl GuitarScoreApp {
             return;
         }
         let options = self.settings.recovery_options();
-        if let Err(error) = self
-            .tasks
-            .open(path, self.recovery_dir.clone(), options, ctx)
+        if let Err(error) =
+            self.tasks
+                .open(path, self.recovery_dir.clone(), options, MidiOpen::Ask, ctx)
         {
             self.notice = Some(error);
         }
@@ -279,6 +281,17 @@ impl GuitarScoreApp {
         active: Option<PathBuf>,
         ctx: &egui::Context,
     ) {
+        self.restoring.clone_from(&files);
+        self.open_first(files, active, ctx);
+    }
+
+    /// Opens `files` one after another, then selects the tab of `active`.
+    pub(super) fn open_first(
+        &mut self,
+        files: Vec<PathBuf>,
+        active: Option<PathBuf>,
+        ctx: &egui::Context,
+    ) {
         self.startup_active = active;
         self.pending_opens = files.into();
         self.open_next_pending(ctx);
@@ -296,10 +309,15 @@ impl GuitarScoreApp {
             if self.find_open_tab(&path).is_some() {
                 continue;
             }
+            let restored = self.restoring.iter().position(|known| *known == path);
+            let midi = match restored.map(|index| self.restoring.swap_remove(index)) {
+                Some(path) => MidiOpen::Quiet(self.settings.midi_choices(&path).cloned()),
+                None => MidiOpen::Ask,
+            };
             // A spawn failure only skips this file; the next one still opens.
             if let Err(error) = self
                 .tasks
-                .open(path, self.recovery_dir.clone(), options, ctx)
+                .open(path, self.recovery_dir.clone(), options, midi, ctx)
             {
                 self.notice = Some(error);
                 continue;

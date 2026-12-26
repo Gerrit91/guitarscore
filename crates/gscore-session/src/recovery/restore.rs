@@ -10,8 +10,8 @@ use gscore_model::{Song, TrackIndex};
 use gscore_sound_state::state::for_editing;
 
 use super::{
-    BASE, JOURNAL, LOCK, META, PLACE, PLACE_MAX, SAVED, SNAPSHOT_INFO, SNAPSHOT_SONG, checksum,
-    journal_entries,
+    BASE, JOURNAL, LOCK, MADE_FROM, META, PLACE, PLACE_MAX, SAVED, SNAPSHOT_INFO, SNAPSHOT_SONG,
+    checksum, journal_entries,
 };
 
 /// How old a recovery folder without its metadata must be to count as left half made by a
@@ -150,8 +150,11 @@ pub fn recover_with(
     let source = read_source(dir);
     // The format decides whether Save writes in place. If the base is damaged, the file
     // name tells; failing that, a format that makes Save ask for a file (Save As).
-    let format = detect_format(&base)
-        .ok()
+    // A MIDI file's base is the song made of it, which must not be saved over that file.
+    let midi = read_meta(dir, MADE_FROM).as_deref() == Some("midi");
+    let format = midi
+        .then_some(FileFormat::Midi)
+        .or_else(|| detect_format(&base).ok())
         .or_else(|| source.as_deref().and_then(format_of_name))
         .unwrap_or(FileFormat::Gpx);
     let (entries, damaged) = read_journal(dir).unwrap_or_default();

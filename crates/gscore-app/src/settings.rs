@@ -212,6 +212,17 @@ impl StringSounds {
     }
 }
 
+/// How a MIDI file was imported: opened again, it is proposed to the user, and a tab from
+/// last time comes back so.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MidiImported {
+    /// The file.
+    pub path: PathBuf,
+    /// What was chosen.
+    pub choices: gscore_io::MidiChoices,
+}
+
 /// Where the cursor was and what was selected in a file when it was last open, so opening
 /// it again returns there. Guitar Pro files have no field for this, so it lives with the
 /// app's settings.
@@ -388,6 +399,8 @@ pub struct Settings {
     pub active_file: Option<PathBuf>,
     /// Where the cursor and selection were in files opened before, newest first.
     pub file_positions: Vec<FilePosition>,
+    /// How MIDI files were imported, the newest first.
+    pub midi_imports: Vec<MidiImported>,
     /// The note tools (fretboard, keyboard, drum map) open when the app closed, and where.
     pub note_tools: Vec<NoteToolState>,
     /// The file to reopen at startup (written for older versions; see `open_files`).
@@ -574,6 +587,7 @@ impl Default for Settings {
             open_files: Vec::new(),
             active_file: None,
             file_positions: Vec::new(),
+            midi_imports: Vec::new(),
             note_tools: Vec::new(),
             last_file: None,
             shortcuts: Overrides::default(),
@@ -694,6 +708,21 @@ impl Settings {
         self.file_positions
             .iter()
             .find(|position| same_file(&position.path, path))
+    }
+
+    /// How the MIDI file `path` was imported last time, if it was.
+    pub fn midi_choices(&self, path: &Path) -> Option<&gscore_io::MidiChoices> {
+        let mut imports = self.midi_imports.iter();
+        let import = imports.find(|import| same_file(&import.path, path));
+        import.map(|import| &import.choices)
+    }
+
+    /// Remembers how the MIDI file `path` was imported.
+    pub fn remember_midi_choices(&mut self, path: PathBuf, choices: gscore_io::MidiChoices) {
+        self.midi_imports
+            .retain(|import| !same_file(&import.path, &path));
+        self.midi_imports.insert(0, MidiImported { path, choices });
+        self.midi_imports.truncate(MAX_FILE_POSITIONS);
     }
 
     /// Remembers `position` as the newest, replacing the older one for the same file.
@@ -856,6 +885,7 @@ impl Settings {
         self.recent_files.truncate(MAX_RECENT_FILES);
         self.open_files.truncate(MAX_OPEN_FILES);
         // A broken path cannot be reopened anyway; a huge list would slow every start.
+        self.midi_imports.truncate(MAX_FILE_POSITIONS);
         self.file_positions.truncate(MAX_FILE_POSITIONS);
         self.file_positions
             .retain(|position| !position.path.as_os_str().is_empty());

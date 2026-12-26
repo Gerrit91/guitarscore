@@ -196,7 +196,7 @@ the badge rectangle for both drawing and hit testing.
 
 ## The command-line tool (`gscore-cli`)
 
-`info`, `dump` (ASCII tab), `render` (SVG or PDF), `midi`, `play`, `ports`, `convert`,
+`info`, `dump` (ASCII tab), `render` (SVG or PDF), `midi`, `midi-tracks`, `play`, `ports`, `convert`,
 `edit` and `commands`, `bench`, `keymap`, `legend` and `gui`; `roundtrip-check` is hidden.
 It shares opening, saving and the command parser with the app, so the whole pipeline can
 be tested without a window.

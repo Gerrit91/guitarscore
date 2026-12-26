@@ -42,6 +42,9 @@ pub const SNAPSHOT_INTERVAL: Duration = Duration::from_secs(60);
 const LOCK: &str = "lock";
 const META: &str = "meta";
 const BASE: &str = "base";
+/// The metadata key that says `midi` for a document whose base is the song made of a MIDI file, until it is
+/// saved to a file of its own.
+const MADE_FROM: &str = "made_from=";
 const JOURNAL: &str = "journal";
 const SNAPSHOT_SONG: &str = "snapshot.gp";
 const SNAPSHOT_INFO: &str = "snapshot";

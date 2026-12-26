@@ -338,6 +338,8 @@ gscore-cli play testdata/basic/note_lengths.gp                        # built-in
 gscore-cli play testdata/basic/note_lengths.gp --soundfont my.sf2    # with this SoundFont
 gscore-cli play testdata/basic/note_lengths.gp --from 5               # from measure 5
 gscore-cli midi testdata/basic/note_lengths.gp -o note_lengths.mid   # export a MIDI file
+gscore-cli midi-tracks song.mid                           # a MIDI file's tracks, as imported
+gscore-cli convert song.mid -o song.gp --midi-track "track=2 instrument=bass"
 ```
 
 To use an external synthesizer instead, start it and pick its MIDI port (`--port` on the
@@ -469,6 +471,13 @@ stems already finished stay. Exports use all processor cores but two; a song wit
 plugins on its tracks takes longer, as those are rendered one after the other. File › Export › ASCII tab writes the string tracks as text
 tablature, the same as `gscore-cli dump`. File › Import opens a Standard MIDI File or a
 TuxGuitar file directly (a `.gp`-family file still goes through File › Open).
+
+Opening a MIDI file shows the **Import MIDI** window first, because such a file does not say
+which strings and tuning were used. Each track has the instrument, sound and tuning the import
+guesses, and **Fit** says whether its notes can be played on them, or how many would be moved
+by an octave or left out. Change what is wrong, untick tracks you do not want, and choose
+**Rhythm** if the notes are written too finely. Enter imports, Escape opens nothing. The
+choices are remembered for the file.
 
 File › Export › Share Link… asks what the link carries: which tracks (with quick choices
 for all, no drums, or only the track shown), the linked YouTube video and its sync points,

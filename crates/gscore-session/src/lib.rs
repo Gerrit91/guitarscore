@@ -25,7 +25,9 @@ pub use config::{
 pub use crash_report::{default_crash_dir, default_log_dir, install_panic_hook};
 pub use export::{ExportReport, export, export_bytes};
 pub use gscore_io::FileFormat;
-pub use open::{OpenError, open, open_bytes, open_with_bytes, open_with_progress};
+pub use open::{
+    OpenError, open, open_bytes, open_with_bytes, open_with_progress, read_with_progress,
+};
 pub use recovery::{
     FoundSession, Journal, Recovered, RecoveryOptions, SNAPSHOT_EVERY, SNAPSHOT_INTERVAL,
     default_recovery_dir, discard, find_sessions, recover, recover_with,

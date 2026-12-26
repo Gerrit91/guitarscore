@@ -7,6 +7,7 @@ use gscore_session::{SAVE_FORMATS, SaveError, SaveOptions, export, save};
 
 use crate::CliError;
 use crate::format_arg::FormatArg;
+use crate::midi_import::MidiArgs;
 use crate::report;
 
 /// Reads `input` and saves it to `output` as `to` (default: from `output`'s extension).
@@ -15,6 +16,7 @@ pub(crate) fn run(
     output: &Path,
     to: Option<FormatArg>,
     allow_losses: bool,
+    midi: &MidiArgs,
 ) -> Result<String, CliError> {
     let format: FileFormat = to
         .or_else(|| FormatArg::from_path(output))
@@ -25,7 +27,11 @@ pub(crate) fn run(
             ))
         })?
         .into();
-    let original = crate::input::read_song(input)?;
+    let original = if midi.is_empty() {
+        crate::input::read_song(input)?
+    } else {
+        midi.read_song(input)?
+    };
     if !SAVE_FORMATS.contains(&format) {
         return export_to(input, output, format, &original, allow_losses);
     }
