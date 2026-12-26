@@ -3113,11 +3113,23 @@ fn pitch_controls(ui: &mut egui::Ui, state: &MediaState) -> Option<(Pitch, bool)
     } else {
         "No recording is linked"
     };
-    style::toolbar_group(ui, |ui| {
+    // One plate, as the toolbar's groups: a shade lighter than the strip, which has the
+    // colour of theirs, and the fields a shade lighter again.
+    let tokens = style::tokens(ui);
+    let plate = egui::Frame::new()
+        .fill(tokens.control)
+        .corner_radius(6.0)
+        .inner_margin(egui::Margin::symmetric(4, 1));
+    let group = |ui: &mut egui::Ui| {
         ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
         // No higher than the row, or everything in it would sit lower.
         ui.spacing_mut().interact_size.y = FIELD.y;
         ui.spacing_mut().button_padding.y = 0.0;
+        let widgets = &mut ui.visuals_mut().widgets;
+        widgets.inactive.bg_fill = tokens.control_hover;
+        widgets.inactive.weak_bg_fill = tokens.control_hover;
+        widgets.hovered.bg_fill = tokens.control_active;
+        widgets.hovered.weak_bg_fill = tokens.control_active;
         let mut field = |ui: &mut egui::Ui, value: &mut i32, most: i32, size, unit: &str, name| {
             let suffix = unit.to_owned();
             let field = egui::DragValue::new(value)
@@ -3212,7 +3224,8 @@ fn pitch_controls(ui: &mut egui::Ui, state: &MediaState) -> Option<(Pitch, bool)
         if fork.clicked() {
             next.off = !pitch.off;
         }
-    });
+    };
+    plate.show(ui, |ui| ui.horizontal(group));
     (next != pitch).then_some((next, merge))
 }
 
