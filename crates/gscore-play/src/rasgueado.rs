@@ -53,13 +53,23 @@ fn roll(chord: &[Sounding], strokes: &[RasgueadoStroke], length: u64, out: &mut 
             .filter(|note| stroke.direction.is_some() || Some(note.string) == lowest)
             .filter_map(|note| {
                 let start = note.onset.saturating_add(from);
+                // A note shorter than the beat (staccato, a muted string) is as short at
+                // every stroke, and ends with the beat at the latest.
+                let beat_end = note.onset.saturating_add(length);
+                let end = if note.end < beat_end {
+                    let lasts = note.end.saturating_sub(note.start);
+                    start.saturating_add(lasts).min(beat_end)
+                } else {
+                    note.end
+                };
                 let later = if index == 0 { 100 } else { LATER_PERCENT };
                 let way = match stroke.direction {
                     Some(StrokeDirection::Up) => UPSTROKE_PERCENT,
                     _ => 100,
                 };
-                (start < note.end).then(|| Sounding {
+                (start < end).then(|| Sounding {
                     start,
+                    end,
                     velocity: scale(scale(note.velocity, later), way),
                     stroke: stroke.direction.or(note.stroke),
                     rasgueado: None,

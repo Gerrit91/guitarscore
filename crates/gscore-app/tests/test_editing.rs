@@ -698,6 +698,18 @@ fn the_advanced_effect_tiles_edit_the_note_and_beat() {
     harness.get_by_label("OK").click();
     harness.run();
     assert_eq!(rasgueado(&harness), Some(Rasgueado::Amii));
+    // Listen changes nothing.
+    let depth = harness.state().document().unwrap().editor().undo_depth();
+    click(&mut harness, "Rasgueado…");
+    harness.get_by_label("ii").click();
+    harness.run();
+    harness.get_by_label("Listen").click();
+    harness.run();
+    assert_eq!(rasgueado(&harness), Some(Rasgueado::Amii));
+    let now = harness.state().document().unwrap().editor().undo_depth();
+    assert_eq!(now, depth, "listening changes nothing");
+    harness.get_by_label("Cancel").click();
+    harness.run();
     click(&mut harness, "Rasgueado…");
     harness.get_by_label("Remove").click();
     harness.run();

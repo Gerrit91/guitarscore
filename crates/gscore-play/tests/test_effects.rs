@@ -705,6 +705,34 @@ fn a_rasgueado_pattern_shares_the_beat_in_its_rhythm_and_directions() {
 }
 
 #[test]
+fn a_rasgueado_strikes_short_notes_with_every_finger() {
+    // Notes that end long before the beat does: staccato, and muted strings.
+    let mut staccato = chord_song();
+    for number in [6, 5, 1] {
+        let _ = staccato
+            .set_note_effect(at(0), string(number), NoteEffect::Staccato(true))
+            .unwrap();
+    }
+    let mut dead = chord_song();
+    let _ = dead
+        .set_beat_effect(at(0), BeatEffect::DeadSlapped(true))
+        .unwrap();
+    for (name, mut song) in [("staccato", staccato), ("dead", dead)] {
+        let once = note_ons(&Sequence::new(&song, None).unwrap()).len();
+        for pattern in Rasgueado::PATTERNS {
+            let effect = BeatEffect::Rasgueado(Some(pattern));
+            let _ = song.set_beat_effect(at(0), effect).unwrap();
+            let ons = note_ons(&Sequence::new(&song, None).unwrap());
+            let strokes = pattern.strokes().iter();
+            let expected: usize = strokes
+                .map(|stroke| if stroke.direction.is_some() { once } else { 1 })
+                .sum();
+            assert_eq!(ons.len(), expected, "{name}, {pattern:?}: {ons:?}");
+        }
+    }
+}
+
+#[test]
 fn a_dead_slapped_beat_hits_every_string_shortly_and_softly() {
     let mut song = testing::song_with_notes(&[(1, &[TestNote::new(6, 3)])]).unwrap();
     let _ = song
