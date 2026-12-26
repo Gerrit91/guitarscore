@@ -43,7 +43,7 @@ use clap::{Parser, Subcommand};
 #[command(
     name = "gscore-cli",
     version = gscore_version::VERSION,
-    after_help = "Supported formats: .gp3, .gp4, .gp5, .gpx (Guitar Pro 6), .gp (Guitar Pro 7+), .tg (TuxGuitar, read only)"
+    after_help = "Supported formats: .gp3, .gp4, .gp5, .gpx (Guitar Pro 6), .gp (Guitar Pro 7+), .tg (TuxGuitar), .mid, .musicxml and .mxl (read only)"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -262,7 +262,8 @@ enum Command {
     /// written (unless --allow-losses). A save keeps an existing output file as
     /// `<OUTPUT>.bak` the first time it is overwritten; the new file replaces it atomically.
     ///
-    /// A MIDI file's instruments and tunings are guessed; --midi-track and --midi-grid choose
+    /// A MIDI file's instruments and tunings are guessed, and so are those of MusicXML parts
+    /// without tablature; --midi-track and --midi-grid choose
     /// others (`gscore-cli midi-tracks` lists the guess, and how well the notes fit).
     Convert {
         /// The Guitar Pro file to read
@@ -279,7 +280,7 @@ enum Command {
         #[command(flatten)]
         midi: midi_import::MidiArgs,
     },
-    /// List the tracks of a MIDI file and how they are imported
+    /// List the tracks of a MIDI or MusicXML file and how they are imported
     ///
     /// Each track with its notes, range, instrument, sound and tuning as the import guesses
     /// them, and whether its notes fit. With --midi-track and --midi-grid it shows how they
@@ -288,7 +289,7 @@ enum Command {
     /// Example:
     ///   gscore-cli midi-tracks song.mid --midi-track "track=2 instrument=bass tuning=B0,E1,A1,D2,G2"
     MidiTracks {
-        /// The MIDI file to read
+        /// The MIDI or MusicXML file to read
         file: PathBuf,
         #[command(flatten)]
         midi: midi_import::MidiArgs,

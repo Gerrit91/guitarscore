@@ -481,7 +481,7 @@ gscore-cli play testdata/basic/note_lengths.gp --soundfont my.sf2    # with this
 gscore-cli play testdata/basic/note_lengths.gp --from 5               # from measure 5
 gscore-cli midi testdata/basic/note_lengths.gp -o note_lengths.mid   # export a MIDI file
 gscore-cli musicxml testdata/basic/note_lengths.gp -o note_lengths.musicxml   # for other notation programs
-gscore-cli midi-tracks song.mid                           # a MIDI file's tracks, as imported
+gscore-cli midi-tracks song.mid                           # a MIDI or MusicXML file's tracks, as imported
 gscore-cli convert song.mid -o song.gp --midi-track "track=2 instrument=bass"
 ```
 
@@ -621,8 +621,8 @@ plugins on its tracks takes longer, as those are rendered one after the other. F
 other notation programs (MuseScore, Dorico, Sibelius, ...): a track shown with notation and
 tablature gets a staff for each, with the same notes. Tones, volume and pan changes and the page
 layout are not in it. File › Export › ASCII tab writes the string tracks as text
-tablature, the same as `gscore-cli dump`. File › Import opens a Standard MIDI File or a
-TuxGuitar file directly (a `.gp`-family file still goes through File › Open).
+tablature, the same as `gscore-cli dump`. File › Import opens a Standard MIDI File, a
+MusicXML score or a TuxGuitar file directly (a `.gp`-family file still goes through File › Open).
 
 Opening a MIDI file shows the **Import MIDI** window first, because such a file does not say
 which strings and tuning were used. Each track has the instrument, sound and tuning the import
@@ -630,6 +630,12 @@ guesses, and **Fit** says whether its notes can be played on them, or how many w
 by an octave or left out. Change what is wrong, untick tracks you do not want, and choose
 **Rhythm** if the notes are written too finely. Enter imports, Escape opens nothing. The
 choices are remembered for the file.
+
+A MusicXML score (`.musicxml`, `.xml`, or compressed `.mxl`) with tablature opens straight
+away, with its strings, frets, rhythm, voices and signs as written. If a part has no tablature,
+the same window opens first: that part needs an instrument, a sound and a tuning, and the
+others stay as they are. Both kinds of file open as new songs that Save writes as `.gp`; the
+file itself is never changed.
 
 File › Export › Share Link… asks what the link carries: which tracks (with quick choices
 for all, no drums, or only the track shown), the linked YouTube video and its sync points,
@@ -762,7 +768,7 @@ D |--0-------------------------||
 ```
 
 - **`info`:** song information, tracks, instruments and tunings, and problems such as
-  unfilled measures. Reads Guitar Pro 3 to 7+, TuxGuitar 2.x (`.tg`) and Standard MIDI
+  unfilled measures. Reads Guitar Pro 3 to 7+, TuxGuitar 2.x (`.tg`), MusicXML and Standard MIDI
   files (`.mid`, `.midi`; M26: one track per instrument with its volume, pan and sends, notes
 on a 24-fret guitar or a five-string bass by the program, tuned down for lower notes, the drum
 kit for channel 10; a note still out of range is moved by an octave and the notices say so;

@@ -269,7 +269,7 @@ pub(crate) struct Opened {
     pub(crate) disk: Option<DiskStamp>,
 }
 
-/// What happens with a MIDI file that is opened.
+/// What happens with a MIDI file that is opened, or a MusicXML score without tablature.
 #[derive(Debug, Clone)]
 pub(crate) enum MidiOpen {
     /// The user is asked how to import it ([`Event::MidiRead`]).
@@ -280,7 +280,7 @@ pub(crate) enum MidiOpen {
     Quiet(Option<gscore_io::MidiChoices>),
 }
 
-/// A MIDI file that was read, for the import window.
+/// A MIDI or MusicXML file that was read, for the import window.
 #[derive(Debug)]
 pub(crate) struct MidiRead {
     pub(crate) import: gscore_io::MidiImport,
@@ -293,7 +293,7 @@ pub(crate) struct MidiRead {
 type Recovery = (PathBuf, RecoveryOptions);
 
 impl MidiRead {
-    /// Reads `bytes`, the MIDI file at `path`.
+    /// Reads `bytes`, the MIDI or MusicXML file at `path`.
     pub(crate) fn new(
         path: &std::path::Path,
         bytes: Vec<u8>,
@@ -317,8 +317,10 @@ impl MidiRead {
         let imported = self.import.song(choices);
         let imported = imported.map_err(|e| import_error(path, e))?;
         let song = imported.song;
-        let journal = recovery
-            .map(|(root, options)| Journal::start_chosen(&root, path, &self.bytes, &song, options));
+        let journal = recovery.map(|(root, options)| {
+            let format = imported.format;
+            Journal::start_chosen(&root, path, &self.bytes, format, &song, options)
+        });
         Ok(Opened {
             journal: journal.transpose(),
             song,
@@ -341,7 +343,8 @@ fn import_error(path: &std::path::Path, error: gscore_io::IoError) -> String {
     gscore_session::OpenError::Import { path, error }.to_string()
 }
 
-/// The song in `bytes`, the file at `path`, or the MIDI file to ask about.
+/// The song in `bytes`, the file at `path`, or the MIDI or MusicXML file to ask
+/// about.
 fn import(
     path: &std::path::Path,
     bytes: Vec<u8>,
@@ -349,11 +352,13 @@ fn import(
     midi: &MidiOpen,
     recovery: Option<Recovery>,
 ) -> Result<Read, String> {
-    if gscore_io::detect_format(&bytes).is_ok_and(|format| format == FileFormat::Midi) {
+    let format = gscore_io::detect_format(&bytes);
+    if format.is_ok_and(|format| matches!(format, FileFormat::Midi | FileFormat::MusicXml)) {
         let read = MidiRead::new(path, bytes, disk)?;
         let choices = match midi {
-            // A file without notes has nothing to ask about: its import says so.
-            MidiOpen::Ask if !read.import.tracks().is_empty() => {
+            // A score with all its tablature has nothing to ask about, nor has a file without
+            // notes: its import says so.
+            MidiOpen::Ask if read.import.needs_choices() => {
                 return Ok(Read::Midi(Box::new(read)));
             }
             MidiOpen::Quiet(Some(choices)) if read.import.takes(choices) => choices.clone(),
@@ -743,6 +748,7 @@ pub(crate) struct AudioJob {
 /// File name extensions offered by the file dialog.
 const SCORE_EXTENSIONS: &[&str] = &["gp", "gpx", "gp5", "gp4", "gp3"];
 const MIDI_EXTENSIONS: &[&str] = &["mid", "midi"];
+const MUSICXML_EXTENSIONS: &[&str] = &["musicxml", "mxl", "xml"];
 const TUXGUITAR_EXTENSIONS: &[&str] = &["tg"];
 
 impl Tasks {

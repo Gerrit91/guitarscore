@@ -4,7 +4,10 @@
 use super::MergeSides;
 #[cfg(target_arch = "wasm32")]
 use super::read_web_file;
-use super::{Event, MIDI_EXTENSIONS, Picked, SCORE_EXTENSIONS, TUXGUITAR_EXTENSIONS, Tasks};
+use super::{
+    Event, MIDI_EXTENSIONS, MUSICXML_EXTENSIONS, Picked, SCORE_EXTENSIONS, TUXGUITAR_EXTENSIONS,
+    Tasks,
+};
 #[cfg(target_arch = "wasm32")]
 use std::path::PathBuf;
 
@@ -43,7 +46,6 @@ impl Tasks {
     }
 
     /// Opens only MIDI files (File › Import › MIDI).
-    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn pick_midi(&mut self, ctx: &egui::Context) -> Result<(), String> {
         self.pick_files(
             ctx,
@@ -53,8 +55,17 @@ impl Tasks {
         )
     }
 
+    /// Opens only MusicXML files (File › Import › MusicXML).
+    pub(crate) fn pick_musicxml(&mut self, ctx: &egui::Context) -> Result<(), String> {
+        self.pick_files(
+            ctx,
+            "Import a MusicXML file",
+            "MusicXML",
+            MUSICXML_EXTENSIONS,
+        )
+    }
+
     /// Opens only TuxGuitar files (File › Import › TuxGuitar).
-    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn pick_tuxguitar(&mut self, ctx: &egui::Context) -> Result<(), String> {
         self.pick_files(
             ctx,
@@ -122,28 +133,6 @@ impl Tasks {
     #[cfg(target_arch = "wasm32")]
     pub(crate) fn pick_file(&mut self, ctx: &egui::Context) -> Result<(), String> {
         self.pick_files(ctx, "Open Guitar Pro files", "Guitar Pro", SCORE_EXTENSIONS)
-    }
-
-    /// Opens only MIDI files (File › Import › MIDI).
-    #[cfg(target_arch = "wasm32")]
-    pub(crate) fn pick_midi(&mut self, ctx: &egui::Context) -> Result<(), String> {
-        self.pick_files(
-            ctx,
-            "Import a MIDI file",
-            "Standard MIDI File",
-            MIDI_EXTENSIONS,
-        )
-    }
-
-    /// Opens only TuxGuitar files (File › Import › TuxGuitar).
-    #[cfg(target_arch = "wasm32")]
-    pub(crate) fn pick_tuxguitar(&mut self, ctx: &egui::Context) -> Result<(), String> {
-        self.pick_files(
-            ctx,
-            "Import a TuxGuitar file",
-            "TuxGuitar",
-            TUXGUITAR_EXTENSIONS,
-        )
     }
 
     #[cfg(target_arch = "wasm32")]

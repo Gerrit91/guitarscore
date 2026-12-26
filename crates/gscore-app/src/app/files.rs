@@ -497,6 +497,13 @@ impl GuitarScoreApp {
         }
     }
 
+    /// Shows the MusicXML import dialog (File › Import › MusicXML).
+    pub(super) fn ask_import_musicxml(&mut self, ctx: &egui::Context) {
+        if let Err(error) = self.tasks.pick_musicxml(ctx) {
+            self.notice = Some(error);
+        }
+    }
+
     /// Shows the TuxGuitar import dialog (File › Import › TuxGuitar).
     pub(super) fn ask_import_tuxguitar(&mut self, ctx: &egui::Context) {
         if let Err(error) = self.tasks.pick_tuxguitar(ctx) {
