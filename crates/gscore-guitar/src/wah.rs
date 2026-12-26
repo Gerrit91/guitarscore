@@ -103,10 +103,15 @@ const FOOT: f32 = 0.035;
 /// How fast [`WahMode::Touch`] hears a stroke and lets go of it, seconds.
 const ATTACK: f32 = 0.008;
 const RELEASE: f32 = 0.18;
-/// What [`WahMode::Touch`] multiplies the level by with the least and the most sensitivity:
-/// at 1 the pedal is all the way open. Halfway, a single modelled string opens it about a
-/// quarter at p, 70 % at mf and all the way at f (their levels here: 0.02, 0.05, 0.1).
-const TOUCH_GAIN: (f32, f32) = (3.0, 60.0);
+/// What [`WahMode::Touch`] takes off for what has been ringing a while (that share of a
+/// slow level, time constant in seconds): in steady playing the level hardly falls between
+/// the strokes, and the pedal would hang open instead of saying "wah" at each.
+const HELD: f32 = 0.75;
+const HELD_TIME: f32 = 0.2;
+/// What it multiplies the rest by with the least and the most sensitivity: at 1 the pedal
+/// is all the way open. Set by the modelled strings after the usual input trim (a single
+/// string at f reaches about 0.12, a chord 0.2).
+const TOUCH_GAIN: (f32, f32) = (4.0, 64.0);
 /// The filter is worked out again every this many samples (a `tan` per sample is wasted).
 const STEP: u32 = 8;
 
@@ -152,8 +157,11 @@ pub(crate) struct Wah {
     tuning: Tuning,
     /// Where the pedal is now.
     pedal: f32,
-    /// The level [`WahMode::Touch`] hears.
+    /// How loud the strings are now, before the chain, and the level [`WahMode::Touch`]
+    /// makes of it.
+    picking: f32,
     level: f32,
+    held: f32,
     /// Where [`WahMode::Tempo`] is in its rock, 0 to 1, and how far it goes a sample.
     phase: f32,
     bpm: f32,
@@ -171,7 +179,9 @@ impl Wah {
             sides: [Side::default(); 2],
             tuning: Tuning::default(),
             pedal: 0.0,
+            picking: 0.0,
             level: 0.0,
+            held: 0.0,
             phase: 0.0,
             bpm: 120.0,
             sign: None,
@@ -190,7 +200,9 @@ impl Wah {
     /// Silence in the filter and the pedal at rest. The sign in force stays: the song's.
     pub(crate) fn reset(&mut self) {
         self.sides = [Side::default(); 2];
+        self.picking = 0.0;
         self.level = 0.0;
+        self.held = 0.0;
         self.phase = 0.0;
         self.countdown = 0;
         self.pedal = self.target();
@@ -206,6 +218,13 @@ impl Wah {
         if let Some(beats) = beats.filter(|beats| beats.is_finite()) {
             let length = f64::from(self.knobs.note.quarters());
             self.phase = (beats / length).rem_euclid(1.0) as f32;
+        }
+    }
+
+    /// The peak of the strings reaching the chain in the buffer that comes next.
+    pub(crate) fn set_picking(&mut self, peak: f32) {
+        if peak.is_finite() {
+            self.picking = peak;
         }
     }
 
@@ -229,7 +248,7 @@ impl Wah {
             WahMode::Touch => {
                 let (least, most) = TOUCH_GAIN;
                 let gain = least * (most / least).powf(sensitivity);
-                opened((self.level * gain).min(1.0))
+                opened(((self.level - self.held * HELD) * gain).clamp(0.0, 1.0))
             }
             WahMode::Tempo => opened(0.5 - 0.5 * (TAU * self.phase).cos()),
             WahMode::Signs => match self.sign {
@@ -264,11 +283,15 @@ impl Wah {
 
     /// One frame through the wah. Both sides share the pedal: a mono signal stays mono.
     pub(crate) fn process(&mut self, left: f32, right: f32) -> (f32, f32) {
-        let loud = left.abs().max(right.abs());
-        if loud.is_finite() {
-            let time = if loud > self.level { ATTACK } else { RELEASE };
-            self.level = flushed(self.level + (loud - self.level) / (time * self.rate).max(1.0));
-        }
+        let time = if self.picking > self.level {
+            ATTACK
+        } else {
+            RELEASE
+        };
+        let share = 1.0 / (time * self.rate).max(1.0);
+        self.level = flushed(self.level + (self.picking - self.level) * share);
+        let share = 1.0 / (HELD_TIME * self.rate).max(1.0);
+        self.held = flushed(self.held + (self.level - self.held) * share);
         if self.countdown == 0 {
             self.retune();
             self.countdown = STEP;
@@ -372,10 +395,14 @@ mod tests {
         };
         let reach = |volume: f32| {
             let mut wah = wah(knobs);
-            for i in 0..4_800 {
+            wah.set_picking(volume);
+            let mut open = 0.0_f32;
+            for i in 0..48_000 {
                 wah.process(volume * sine(330.0, i), 0.0);
+                open = open.max(wah.pedal);
             }
-            let open = wah.pedal;
+            assert!(wah.pedal < open - 0.02, "it closes while the note is held");
+            wah.set_picking(0.0);
             for _ in 0..48_000 {
                 wah.process(0.0, 0.0);
             }

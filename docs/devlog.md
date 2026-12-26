@@ -12763,5 +12763,7 @@ batch so one undo restores the selection's marks.
 - The signs travel as our own controller 86 (as the dynamics' 85): one at the start and one at
   each sign, sent again on a seek, a loop and an edit. Only the mixer hears it; MIDI files and
   devices do not get it.
-- Touch was set to the modelled strings' level: one string opens it a quarter at p, 70 % at mf.
+- Touch hears the strings before the chain, wherever the block is: after an amp, which evens
+  the picking out, it hung open. It takes off what has been ringing a while, so each stroke of
+  steady eighths says "wah".
 - Open: the live input (monitoring) does not follow the signs.

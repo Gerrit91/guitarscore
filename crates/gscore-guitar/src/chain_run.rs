@@ -36,6 +36,21 @@ impl Chain {
         if !stereo_in {
             right.copy_from_slice(left);
         }
+        // How hard the strings are played, for a wah that follows the picking: before any
+        // block, for an amp evens it out.
+        if self
+            .blocks
+            .iter()
+            .any(|block| matches!(block, Block::Wah(_)))
+        {
+            let samples = left.iter().chain(right.iter());
+            let peak = samples.fold(0.0_f32, |peak, sample| peak.max(sample.abs()));
+            for block in &mut self.blocks {
+                if let Block::Wah(wah) = block {
+                    wah.set_picking(peak);
+                }
+            }
+        }
         // The place whose input the display wants, if this chain has its buffers.
         let probe = self.probe;
         let mut probe_left = self.probe_left.get_mut(..frames);
