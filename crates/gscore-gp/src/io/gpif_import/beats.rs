@@ -174,13 +174,6 @@ pub(super) fn convert_beat(
         };
     }
 
-    // Wah effect
-    if let Some(wah_str) = &g_beat.wah
-        && wah_str == "Open"
-    {
-        s_beat.effect.slap_effect = SlapEffect::None; // placeholder, wah is stored at mix table level in GP5
-    }
-
     // Whammy bar: GP7 stores the shape in <Whammy>, GP6 (GPX) in the WhammyBar* beat
     // properties below. <Tremolo> is a separate legacy field.
     if let Some(whammy) = &g_beat.whammy {

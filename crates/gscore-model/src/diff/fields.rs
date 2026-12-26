@@ -102,6 +102,7 @@ pub(crate) fn beat_fields(
             hairpin_text(b.hairpin),
         );
     }
+    push(&mut out, "wah", wah_text(a.wah), wah_text(b.wah));
     push(
         &mut out,
         "dead slapped",

@@ -73,6 +73,8 @@ impl InkBox {
                     | Trill
                     | UpStroke
                     | DownStroke
+                    | WahOpen
+                    | WahClosed
                     | Fermata(_)
                     | Dynamic(_)
             ),

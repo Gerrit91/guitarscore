@@ -103,6 +103,11 @@ impl MeasureLayout {
             return;
         }
         let span_end = |index: usize| xs.get(index.saturating_add(1)).copied().unwrap_or(right);
+        let wah_row = if self.has_wah_row() {
+            ornaments::WAH_ROW
+        } else {
+            0.0
+        };
         for (index, column) in self.columns.iter().enumerate() {
             let Some(&at) = xs.get(index) else {
                 continue;
@@ -113,12 +118,22 @@ impl MeasureLayout {
             let ceiling = ceilings.get(index).copied().unwrap_or(f32::MAX);
             let bottom = tops.beat_bottom.min(ceiling - BEAT_CLEARANCE);
             ornaments::draw_beat_marks(at, span_end(index), bottom, &column.marks, ctx, ops);
+            if let Some(wah) = column.marks.wah {
+                ornaments::draw_wah(at, bottom - wah_row, wah, ctx, ops);
+            }
         }
     }
 
     /// Whether a column has beat effects drawn above the staff.
     pub(crate) fn has_beat_effects(&self) -> bool {
         self.columns.iter().any(|c| c.marks.has_beat_lane())
+    }
+
+    /// Whether the wah signs stand in a row of their own over the bar's other beat effects.
+    pub(crate) fn has_wah_row(&self) -> bool {
+        let marks = || self.columns.iter().map(|column| &column.marks);
+        marks().any(|marks| marks.wah.is_some())
+            && marks().any(|marks| marks.has_beat_lane_below_wah())
     }
 
     /// Whether a column has a vibrato over a note bent up: the vibrato goes higher, and
@@ -179,6 +194,11 @@ impl MeasureLayout {
         if ctx.notation.is_some() {
             return 0.0;
         }
+        let wah_row = if self.has_wah_row() {
+            ornaments::WAH_ROW
+        } else {
+            0.0
+        };
         (0..self.columns.len())
             .filter(|&index| {
                 self.columns
@@ -189,7 +209,7 @@ impl MeasureLayout {
                 let reach = ornaments::lane_stack_reach(&self.tab_lane_marks(index, ctx), ctx);
                 let bottom = reach + BEAT_CLEARANCE;
                 if bottom > ornaments::TAB_BEAT_LANE {
-                    bottom + BEAT_MARK_HEIGHT
+                    bottom + BEAT_MARK_HEIGHT + wah_row
                 } else {
                     0.0
                 }

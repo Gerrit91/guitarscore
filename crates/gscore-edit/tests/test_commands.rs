@@ -824,6 +824,8 @@ fn note_and_beat_effects_edit_and_undo() {
         BeatEffect::Octave(Some(gscore_model::OctaveSign::Ottava)),
         BeatEffect::Hairpin(Some(gscore_model::Hairpin::Crescendo)),
         BeatEffect::Hairpin(Some(gscore_model::Hairpin::Decrescendo)),
+        BeatEffect::Wah(Some(gscore_model::Wah::Open)),
+        BeatEffect::Wah(Some(gscore_model::Wah::Closed)),
         BeatEffect::Vibrato(Some(Vibrato::Slight)),
         BeatEffect::Legato(Some(Legato {
             origin: true,
