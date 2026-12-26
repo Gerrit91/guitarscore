@@ -226,6 +226,9 @@ struct Column {
     spacing: f32,
     /// The dynamic of the first voice's beat (else another voice's), if it has notes.
     dynamic: Option<Dynamic>,
+    /// The crescendo or decrescendo the first voice with one is under here (also between
+    /// its beats, where only another voice has one).
+    hairpin: Option<gscore_model::Hairpin>,
     /// A tempo change on one of the beats (GP3-5 store tempo changes on beats).
     tempo: Option<ColumnTempo>,
 }
@@ -244,6 +247,7 @@ struct ColumnData {
     octave: Option<gscore_model::OctaveSign>,
     chord: Option<gscore_model::ChordDiagram>,
     beats: Vec<(VoiceIndex, BeatIndex)>,
+    hairpin: Option<gscore_model::Hairpin>,
     text: Option<String>,
     /// Guitar Pro's design mode: how far the column is moved from its natural place, in
     /// staff spaces (0 when it is not moved).
@@ -441,6 +445,8 @@ impl MeasureLayout {
         let mut earlier_lines = 0_u32;
         // What each tied note holds of a bend before it (over the barline too).
         let mut held_bends = held_bends::HeldBends::new(held_in);
+        // The hairpin each voice is under, by voice.
+        let mut hairpins = std::collections::BTreeMap::new();
         for (column_index, (onset, beats)) in starts.onsets.iter().enumerate() {
             let next = starts
                 .onsets
@@ -513,6 +519,10 @@ impl MeasureLayout {
                 .collect();
             let mut by_voice: Vec<&(usize, BeatView<'_>)> = beats.iter().collect();
             by_voice.sort_by_key(|(voice, _)| *voice);
+            for (voice, beat) in &by_voice {
+                hairpins.insert(*voice, beat.hairpin());
+            }
+            data.hairpin = hairpins.values().find_map(|hairpin| *hairpin);
             let dynamic = by_voice.iter().find_map(|(_, beat)| beat.dynamic());
             let tempo = beats.iter().find_map(|(_, beat)| {
                 let tempo = beat.tempo_change()?;
@@ -536,6 +546,7 @@ impl MeasureLayout {
                     octave: None,
                     chord: None,
                     beats: Vec::new(),
+                    hairpin: None,
                     text: None,
                     spacing: None,
                 },
@@ -745,6 +756,7 @@ impl MeasureLayout {
                     text: data.text,
                     spacing: data.spacing.unwrap_or(0.0),
                     dynamic,
+                    hairpin: data.hairpin,
                     tempo,
                 }
             })

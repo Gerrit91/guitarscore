@@ -266,6 +266,7 @@ pub(super) fn column_items(
         octave: None,
         chord: None,
         beats: Vec::new(),
+        hairpin: None,
         text,
         // Guitar Pro's design mode: the first moved beat of the column moves it.
         spacing: beats.iter().find_map(|(_, beat)| beat.spacing()),

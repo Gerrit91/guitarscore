@@ -1091,6 +1091,11 @@ impl MeasureLayout {
         self.columns.iter().map(|c| (c.dynamic, c.tempo))
     }
 
+    /// The crescendo or decrescendo each column is under, in order.
+    pub(crate) fn column_hairpins(&self) -> impl Iterator<Item = Option<gscore_model::Hairpin>> {
+        self.columns.iter().map(|column| column.hairpin)
+    }
+
     /// How far the tuplet brackets of the notation staff reach above its top line and below
     /// its bottom line, in staff spaces (0 within the staff): each is on its stems' side,
     /// beyond their ends (see `notation::tuplets`).

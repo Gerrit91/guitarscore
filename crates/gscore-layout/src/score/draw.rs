@@ -152,6 +152,7 @@ pub(super) fn draw_part(
         .unwrap_or_default();
     let mut x = system.x;
     let mut content = Vec::new();
+    let mut wedges = Vec::new();
     // On pages nothing runs past the right margin.
     let options = ctx.options;
     let mut tempo_row = marks::TempoRow::up_to(if options.page_height.is_some() {
@@ -262,7 +263,7 @@ pub(super) fn draw_part(
             }
         }
         x = content_x + measure.width(system.stretch) + after;
-        marks::draw(
+        wedges.extend(marks::draw(
             marks::Placed {
                 layout: measure,
                 marks: measure_marks,
@@ -277,7 +278,7 @@ pub(super) fn draw_part(
             &mut tempo_row,
             &mut content,
             &mut drawn.marks,
-        );
+        ));
         let is_final = system
             .plan_measures
             .start
@@ -363,6 +364,7 @@ pub(super) fn draw_part(
             });
         }
     }
+    marks::hairpins::draw(&wedges, &mut content);
     // Staff lines first, so masks and fret numbers paint over them.
     let left = system.left;
     let key = system.key;

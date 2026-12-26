@@ -73,13 +73,15 @@ fn run_end(last: Option<&Vec<StaffBar<'_>>>, is_final: bool) -> RunEnd {
     }
 }
 
-/// Every staff of the bar rests: no note, no bar-repetition sign, no dynamic.
+/// Every staff of the bar rests: no note, no bar-repetition sign, no dynamic or hairpin.
 fn rests(staves: Option<&Vec<StaffBar<'_>>>) -> bool {
     staves.is_some_and(|staves| {
         !staves.is_empty()
-            && staves
-                .iter()
-                .all(|bar| !bar.layout.has_notes() && bar.marks.dynamics.is_empty())
+            && staves.iter().all(|bar| {
+                !bar.layout.has_notes()
+                    && bar.marks.dynamics.is_empty()
+                    && bar.marks.hairpins.is_empty()
+            })
     })
 }
 

@@ -727,8 +727,8 @@
 <text x="40.82" y="183.63" font-family="Bravura" font-size="4" fill="#101010" data-glyph="noteheadWhole">&#xE0A2;</text>
 <text x="40.82" y="181.13" font-family="Bravura" font-size="4" fill="#101010" data-glyph="noteheadWhole">&#xE0A2;</text>
 <text x="40.82" y="180.13" font-family="Bravura" font-size="4" fill="#101010" data-glyph="noteheadWhole">&#xE0A2;</text>
-<line x1="41.37" y1="175.48" x2="43.57" y2="175.13" stroke="#101010" stroke-width="0.15"/>
-<line x1="41.37" y1="175.48" x2="43.57" y2="175.83" stroke="#101010" stroke-width="0.15"/>
+<path d="M 41.37 175.33 C 42.47 175.28 43.24 175.13 43.57 174.83" fill="none" stroke="#101010" stroke-width="0.15" stroke-linecap="round"/>
+<path d="M 41.37 175.33 C 42.47 175.38 43.24 175.53 43.57 175.83" fill="none" stroke="#101010" stroke-width="0.15" stroke-linecap="round"/>
 <text x="41.67" y="172.63" font-family="Noto Sans" font-size="1" fill="#404040">Fade in</text>
 <line x1="49.19" y1="192.13" x2="49.19" y2="199.63" stroke="#303030" stroke-width="0.16"/>
 <line x1="49.19" y1="180.13" x2="49.19" y2="184.13" stroke="#303030" stroke-width="0.16"/>
@@ -745,8 +745,8 @@
 <text x="50.47" y="183.63" font-family="Bravura" font-size="4" fill="#101010" data-glyph="noteheadWhole">&#xE0A2;</text>
 <text x="50.47" y="181.13" font-family="Bravura" font-size="4" fill="#101010" data-glyph="noteheadWhole">&#xE0A2;</text>
 <text x="50.47" y="180.13" font-family="Bravura" font-size="4" fill="#101010" data-glyph="noteheadWhole">&#xE0A2;</text>
-<line x1="51.01" y1="175.13" x2="53.21" y2="175.48" stroke="#101010" stroke-width="0.15"/>
-<line x1="51.01" y1="175.83" x2="53.21" y2="175.48" stroke="#101010" stroke-width="0.15"/>
+<path d="M 53.21 175.33 C 52.11 175.28 51.34 175.13 51.01 174.83" fill="none" stroke="#101010" stroke-width="0.15" stroke-linecap="round"/>
+<path d="M 53.21 175.33 C 52.11 175.38 51.34 175.53 51.01 175.83" fill="none" stroke="#101010" stroke-width="0.15" stroke-linecap="round"/>
 <text x="51.31" y="172.63" font-family="Noto Sans" font-size="1" fill="#404040">Fade Out</text>
 <line x1="57.94" y1="192.13" x2="57.94" y2="199.63" stroke="#303030" stroke-width="0.16"/>
 <line x1="58.67" y1="192.13" x2="58.67" y2="199.63" stroke="#303030" stroke-width="0.5"/>
