@@ -12742,3 +12742,4 @@ batch so one undo restores the selection's marks.
   signatures, dynamics), silently: it is laid out from a copy of the song with the edit, so the
   song, its history and its recovery journal are untouched until Enter. Not while playing. The
   palette's list gets shorter, or the palette moves down, where it would cover the bar.
+- The same for effects that are only on or off, note lengths, rests and ties.

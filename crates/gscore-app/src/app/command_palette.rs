@@ -1097,6 +1097,10 @@ impl GuitarScoreApp {
             (Some(Choice::Dynamic(value)), Some(snapshot)) if still => {
                 snapshot.dynamics.commands(*value)
             }
+            // Effects, note lengths and ties, as their keys would set them.
+            (Some(Choice::Action(id)), Some(_)) if still && id.is_palette() => {
+                self.palette_action_edits(*id)
+            }
             _ => Vec::new(),
         };
         if commands.iter().all(is_only_heard) {

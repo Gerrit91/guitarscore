@@ -364,6 +364,27 @@ fn command_values_show_in_the_score_before_they_are_chosen() {
     assert_eq!(differences(&song, document.song()), []);
     assert_eq!(document.editor().undo_depth(), 0);
     assert_eq!(document.editor().revision(), 0);
+    // An effect that is only on or off shows too, both ways, and commands that are no
+    // effect do not.
+    for on in [true, false] {
+        search(&mut harness, "palm mute");
+        let document = harness.state().document().unwrap();
+        let shown = document.shown_song().clone();
+        assert_ne!(differences(document.song(), &shown), [], "{on}");
+        harness.key_press(Key::Enter);
+        harness.run();
+        let document = harness.state().document().unwrap();
+        assert_eq!(differences(&shown, document.song()), []);
+        assert_eq!(differences(&song, document.song()).is_empty(), !on);
+    }
+    for line in ["delete bar", "cut", "bend"] {
+        search(&mut harness, line);
+        let document = harness.state().document().unwrap();
+        assert!(!document.is_previewing(), "{line}");
+        assert!(!harness.state().tabs[0].edit_palette.effects.is_editing());
+        harness.key_press(Key::Escape);
+        harness.run();
+    }
     // The arrow keys go through the values; the palette makes way for the bar at the top.
     harness.state_mut().view_mut().score_view = crate::state::ScoreView::ScreenVertical;
     harness.run();
@@ -395,7 +416,7 @@ fn command_values_show_in_the_score_before_they_are_chosen() {
     let document = harness.state().document().unwrap();
     assert!(!document.is_previewing());
     assert_eq!(differences(&shown, document.song()), []);
-    assert_eq!(document.editor().undo_depth(), 1);
+    assert_eq!(document.editor().undo_depth(), 3);
 }
 
 /// Escape closes every window the menus, tiles and the palette open.

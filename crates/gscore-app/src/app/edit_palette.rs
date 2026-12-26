@@ -545,123 +545,46 @@ impl GuitarScoreApp {
 
     /// Runs a palette action from a key, exactly like a click on its tile.
     pub(super) fn run_palette_action(&mut self, action: ActionId) {
+        let Some(snapshot) = self.key_snapshot() else {
+            return;
+        };
         let Some(tab) = self.tabs.get_mut(self.active) else {
             return;
         };
-        let document = &tab.document;
-        let (cursor, selection) = palette_position(&self.playback, tab);
-        let mut snapshot = PaletteSnapshot::of(document.song(), cursor, selection);
-        snapshot.rest_was_last = rest_was_last(&snapshot, document.editor().last_command());
-        let state = &mut tab.edit_palette;
-        // A key acts on the length the palette shows: the cursor beat's.
-        state.follow_cursor(&snapshot);
-        let value = match action {
-            ActionId::NoteWhole => Some(1),
-            ActionId::NoteHalf => Some(2),
-            ActionId::NoteQuarter => Some(4),
-            ActionId::NoteEighth => Some(8),
-            ActionId::NoteSixteenth => Some(16),
-            ActionId::NoteThirtySecond => Some(32),
-            ActionId::NoteSixtyFourth => Some(64),
-            _ => None,
-        };
-        let length = match (value, action) {
-            (Some(value), _) => {
-                state.value = value;
-                Some(LengthChange::Value)
-            }
-            (None, ActionId::ToggleDot) => {
-                toggle_dots(state, 1);
-                Some(LengthChange::Dots)
-            }
-            (None, ActionId::ToggleDoubleDot) => {
-                toggle_dots(state, 2);
-                Some(LengthChange::Dots)
-            }
-            (None, ActionId::TupletThree) => {
-                toggle_tuplet(state, (3, 2));
-                Some(LengthChange::Tuplet)
-            }
-            (None, ActionId::TupletFive) => {
-                toggle_tuplet(state, (5, 4));
-                Some(LengthChange::Tuplet)
-            }
-            (None, ActionId::TupletSeven) => {
-                toggle_tuplet(state, (7, 4));
-                Some(LengthChange::Tuplet)
-            }
-            (None, ActionId::TupletSix) => {
-                toggle_tuplet(state, (6, 4));
-                Some(LengthChange::Tuplet)
-            }
-            (None, ActionId::TupletOther) => {
-                state.tuplet_dialog = Some(TupletDialog::new(state.tuplet));
-                None
-            }
-            _ => None,
-        };
-        let mut commands = Vec::new();
-        if let Some(change) = length {
-            match change {
-                LengthChange::Value => apply_duration(state, &snapshot, &mut commands),
-                LengthChange::Dots => apply_dots(state, &snapshot, &mut commands),
-                LengthChange::Tuplet => apply_tuplet(state, &snapshot, &mut commands),
-            }
-        } else if action == ActionId::MakeRest {
-            commands = rest_commands(state, &snapshot);
-        } else if action == ActionId::ToggleTie {
-            commands = tie_commands(&snapshot);
-        } else if action == ActionId::TieBeat {
-            commands = tie_beat_commands(&snapshot);
-        } else if action == ActionId::EditBeatText {
-            state.effects.open_beat_text(&snapshot);
-        } else if action == ActionId::EditSection {
-            // Guitar Pro's Edit Section: the dialog starts with the bar's own title and
-            // colour, or blank when the bar starts none.
-            state
-                .staff
-                .open_dialog(edit_staff::Dialog::Section, &snapshot);
-        } else if action == ActionId::KeySignature {
-            state.staff.open_dialog(edit_staff::Dialog::Key, &snapshot);
-        } else if action == ActionId::TimeSignature {
-            state.staff.open_dialog(edit_staff::Dialog::Time, &snapshot);
-        } else if action == ActionId::Fermata {
-            state
-                .staff
-                .open_dialog(edit_staff::Dialog::Fermata, &snapshot);
-        } else if action == ActionId::EditLyrics {
-            state.effects.open_lyrics(&snapshot);
-        } else if action == ActionId::EditChordDiagram {
-            state.effects.open_chord(&snapshot);
-        } else if action == ActionId::EditLeftFinger {
-            state.effects.open_finger(&snapshot, Hand::Left);
-        } else if action == ActionId::EditRightFinger {
-            state.effects.open_finger(&snapshot, Hand::Right);
-        } else if action == ActionId::ToggleBend {
-            // Like a click on the bend or whammy tile: the editor opens.
-            state.effects.open_bend(&snapshot);
-        } else if action == ActionId::ToggleWhammy {
-            state.effects.open_whammy(&snapshot);
-        } else if action == ActionId::GraceNote {
-            state.effects.open_grace(&snapshot);
-        } else if action == ActionId::TrillOther {
-            state.effects.open_trill(&snapshot);
-        } else if action == ActionId::TremoloOther {
-            state.effects.open_tremolo(&snapshot);
-        } else if let Some((kind, direction)) =
-            super::edit_effects::fx_item(action).and_then(|item| item.fx.stroke_target())
-        {
-            state.effects.open_stroke(&snapshot, kind, direction);
-        } else if let Some(item) = super::edit_effects::fx_item(action) {
-            commands = super::edit_effects::fx_commands(item.fx, &snapshot);
-        }
-        let duration = state.duration();
+        let commands = run_key(&mut tab.edit_palette, &snapshot, action);
+        let duration = tab.edit_palette.duration();
         self.apply_commands(commands);
         if let Some(duration) = duration
             && let Some(tab) = self.tabs.get_mut(self.active)
         {
             tab.document.editor_mut().set_entry_value(duration);
         }
+    }
+
+    /// The edits a palette action would make now; none for one that opens a window.
+    pub(super) fn palette_action_edits(&self, action: ActionId) -> Vec<Command> {
+        let (Some(snapshot), Some(tab)) = (self.key_snapshot(), self.tabs.get(self.active)) else {
+            return Vec::new();
+        };
+        // On a copy: the tiles and their windows stay as they are.
+        let mut state = EditPaletteState {
+            value: tab.edit_palette.value,
+            dots: tab.edit_palette.dots,
+            tuplet: tab.edit_palette.tuplet,
+            followed: tab.edit_palette.followed,
+            ..Default::default()
+        };
+        run_key(&mut state, &snapshot, action)
+    }
+
+    /// What a palette action from a key acts on.
+    fn key_snapshot(&self) -> Option<PaletteSnapshot> {
+        let tab = self.tabs.get(self.active)?;
+        let document = &tab.document;
+        let (cursor, selection) = palette_position(&self.playback, tab);
+        let mut snapshot = PaletteSnapshot::of(document.song(), cursor, selection);
+        snapshot.rest_was_last = rest_was_last(&snapshot, document.editor().last_command());
+        Some(snapshot)
     }
 
     /// The bend or whammy editor, while one is open. It floats over the app, so it shows
@@ -843,6 +766,117 @@ impl GuitarScoreApp {
             })
             .or_else(|| positions.first().copied())
     }
+}
+
+/// Runs a palette action on the tiles' `state`: the edits it makes, or it opens a window.
+fn run_key(
+    state: &mut EditPaletteState,
+    snapshot: &PaletteSnapshot,
+    action: ActionId,
+) -> Vec<Command> {
+    // A key acts on the length the palette shows: the cursor beat's.
+    state.follow_cursor(snapshot);
+    let value = match action {
+        ActionId::NoteWhole => Some(1),
+        ActionId::NoteHalf => Some(2),
+        ActionId::NoteQuarter => Some(4),
+        ActionId::NoteEighth => Some(8),
+        ActionId::NoteSixteenth => Some(16),
+        ActionId::NoteThirtySecond => Some(32),
+        ActionId::NoteSixtyFourth => Some(64),
+        _ => None,
+    };
+    let length = match (value, action) {
+        (Some(value), _) => {
+            state.value = value;
+            Some(LengthChange::Value)
+        }
+        (None, ActionId::ToggleDot) => {
+            toggle_dots(state, 1);
+            Some(LengthChange::Dots)
+        }
+        (None, ActionId::ToggleDoubleDot) => {
+            toggle_dots(state, 2);
+            Some(LengthChange::Dots)
+        }
+        (None, ActionId::TupletThree) => {
+            toggle_tuplet(state, (3, 2));
+            Some(LengthChange::Tuplet)
+        }
+        (None, ActionId::TupletFive) => {
+            toggle_tuplet(state, (5, 4));
+            Some(LengthChange::Tuplet)
+        }
+        (None, ActionId::TupletSeven) => {
+            toggle_tuplet(state, (7, 4));
+            Some(LengthChange::Tuplet)
+        }
+        (None, ActionId::TupletSix) => {
+            toggle_tuplet(state, (6, 4));
+            Some(LengthChange::Tuplet)
+        }
+        (None, ActionId::TupletOther) => {
+            state.tuplet_dialog = Some(TupletDialog::new(state.tuplet));
+            None
+        }
+        _ => None,
+    };
+    let mut commands = Vec::new();
+    if let Some(change) = length {
+        match change {
+            LengthChange::Value => apply_duration(state, snapshot, &mut commands),
+            LengthChange::Dots => apply_dots(state, snapshot, &mut commands),
+            LengthChange::Tuplet => apply_tuplet(state, snapshot, &mut commands),
+        }
+    } else if action == ActionId::MakeRest {
+        commands = rest_commands(state, snapshot);
+    } else if action == ActionId::ToggleTie {
+        commands = tie_commands(snapshot);
+    } else if action == ActionId::TieBeat {
+        commands = tie_beat_commands(snapshot);
+    } else if action == ActionId::EditBeatText {
+        state.effects.open_beat_text(snapshot);
+    } else if action == ActionId::EditSection {
+        // Guitar Pro's Edit Section: the dialog starts with the bar's own title and
+        // colour, or blank when the bar starts none.
+        state
+            .staff
+            .open_dialog(edit_staff::Dialog::Section, snapshot);
+    } else if action == ActionId::KeySignature {
+        state.staff.open_dialog(edit_staff::Dialog::Key, snapshot);
+    } else if action == ActionId::TimeSignature {
+        state.staff.open_dialog(edit_staff::Dialog::Time, snapshot);
+    } else if action == ActionId::Fermata {
+        state
+            .staff
+            .open_dialog(edit_staff::Dialog::Fermata, snapshot);
+    } else if action == ActionId::EditLyrics {
+        state.effects.open_lyrics(snapshot);
+    } else if action == ActionId::EditChordDiagram {
+        state.effects.open_chord(snapshot);
+    } else if action == ActionId::EditLeftFinger {
+        state.effects.open_finger(snapshot, Hand::Left);
+    } else if action == ActionId::EditRightFinger {
+        state.effects.open_finger(snapshot, Hand::Right);
+    } else if action == ActionId::ToggleBend {
+        // Like a click on the bend or whammy tile: the editor opens.
+        state.effects.open_bend(snapshot);
+    } else if action == ActionId::ToggleWhammy {
+        state.effects.open_whammy(snapshot);
+    } else if action == ActionId::GraceNote {
+        state.effects.open_grace(snapshot);
+    } else if action == ActionId::TrillOther {
+        state.effects.open_trill(snapshot);
+    } else if action == ActionId::TremoloOther {
+        state.effects.open_tremolo(snapshot);
+    } else if let Some((kind, direction)) =
+        super::edit_effects::fx_item(action).and_then(|item| item.fx.stroke_target())
+    {
+        state.effects.open_stroke(snapshot, kind, direction);
+    } else if let Some(item) = super::edit_effects::fx_item(action) {
+        commands = super::edit_effects::fx_commands(item.fx, snapshot);
+    }
+    commands
 }
 
 /// Note lengths, dots and tuplets as tiles; choosing one sets the length of the selected
