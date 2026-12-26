@@ -12779,3 +12779,15 @@ batch so one undo restores the selection's marks.
   of the practice speed, and fills it at each jump, so a first beat is not lost. At 0 the
   recording does not go through it.
 - Open: drum hits lose some edge (energy about 11 dB under the hit in the 10 ms before it).
+
+## 2026-12-26 — Pitch block
+
+- `gscore-guitar/src/pitch.rs`: the same phase vocoder as a block of the sound chain, with
+  semitones, cents and mix. Measured from low E to the high E's 12th fret, -12 to +12: exact to a
+  cent, within 1 dB, no wobble; 0.7 % of a core for a mono track.
+- The chain reports its 2048 frames as it does a plugin's, so the other tracks wait for it; the
+  dry share waits in the block. At 0 it passes the dry sound, just as late, so turning the knob
+  through 0 does not move the track in time.
+- The browser made up for no latency before (it has no plugins): now up to 4096 frames, two
+  pitch blocks in a row at 48 kHz.
+- Open: a faster shifter for playing live, where 43 ms are felt.

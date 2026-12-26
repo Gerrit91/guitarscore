@@ -490,6 +490,7 @@ impl Playback {
                 (BlockChoice::Phaser, _) => Some(BlockKind::Phaser),
                 (BlockChoice::Flanger, _) => Some(BlockKind::Flanger),
                 (BlockChoice::Wah, _) => Some(BlockKind::Wah),
+                (BlockChoice::Pitch, _) => Some(BlockKind::Pitch),
                 (BlockChoice::Spectrum, _) => Some(BlockKind::Spectrum),
                 // A hardware effect plays in a track's own chain; elsewhere (an export, a
                 // drum part) the sound passes. The buses get the track's own sends at the
@@ -1279,7 +1280,8 @@ impl Playback {
             | BlockChoice::Tremolo
             | BlockChoice::Phaser
             | BlockChoice::Flanger
-            | BlockChoice::Wah => None,
+            | BlockChoice::Wah
+            | BlockChoice::Pitch => None,
             BlockChoice::Plugin => block
                 .plugin
                 .as_ref()

@@ -340,6 +340,10 @@ fn box_text(block: &BlockSetting) -> (String, String) {
                 WahModeSetting::Touch | WahModeSetting::Signs => wah.mode.label().to_lowercase(),
             }
         }
+        BlockChoice::Pitch => {
+            let pitch = block.pitch.unwrap_or_default();
+            super::pitch_knobs::shift_text(pitch)
+        }
         BlockChoice::Delay => {
             let left = block.delay_note.note().label();
             match block.delay_right {
@@ -1469,6 +1473,12 @@ pub(super) fn block_choices(
              song, or follows the wah signs in the score. Put it before the amp",
         ),
         (
+            BlockChoice::Pitch,
+            "Pitch",
+            "A pitch shifter: the track sounds up to an octave higher or lower, or doubled at an \
+             interval. Put it before the amp, so the amp and its speaker keep their character",
+        ),
+        (
             BlockChoice::Amp,
             "Amp",
             "A computed guitar amp: clean, crunch or lead, with a tone stack. It plays direct: put \
@@ -2551,6 +2561,9 @@ pub(super) fn block_knobs(
                 moved.changed |= super::amp_knobs::flanger_knobs(ui, block, all_wet);
             }
             BlockChoice::Wah => moved.changed |= super::wah_knobs::wah_knobs(ui, block, all_wet),
+            BlockChoice::Pitch => {
+                moved.changed |= super::pitch_knobs::pitch_knobs(ui, block, all_wet);
+            }
             BlockChoice::Delay => moved.changed |= super::delay_knobs::delay_knobs(ui, block),
             // A plugin's parameters have a view of their own (`plugin_view`).
             BlockChoice::Plugin => {}
