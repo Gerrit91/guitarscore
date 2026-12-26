@@ -107,6 +107,13 @@ impl TrackTones {
         }
     }
 
+    /// The wah sign in force for `track`, for a wah block that follows the signs.
+    pub(crate) fn set_wah_sign(&mut self, track: usize, sign: Option<bool>) {
+        if let Some(chain) = self.chain(track) {
+            chain.set_wah_sign(sign);
+        }
+    }
+
     /// Room for [`MAX_TONES`] tracks. Allocates.
     pub(crate) fn new() -> Self {
         TrackTones {

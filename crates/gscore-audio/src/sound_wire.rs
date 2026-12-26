@@ -13,7 +13,7 @@ use gscore_guitar::{
     BusRelease, ChainSpec, ChorusKnobs, CompModel, CompRatio, CompressorKnobs, DelayKnobs,
     DelayNote, DelayTime, DriveKind, DriveKnobs, EqKnobs, FlangerKnobs, GateKnobs, ImpulseKnobs,
     ImpulseResponse, PhaserKnobs, Pickup, PluckStyle, ReverbKnobs, RoomKnobs, StringModel,
-    TremoloKnobs,
+    TremoloKnobs, WahKnobs, WahMode,
 };
 use gscore_play::StringKind;
 
@@ -357,6 +357,13 @@ const BUS_RATIOS: [BusRatio; 3] = BusRatio::ALL_RATIOS;
 const BUS_ATTACKS: [BusAttack; 6] = BusAttack::ALL_STEPS;
 const BUS_RELEASES: [BusRelease; 5] = BusRelease::ALL_STEPS;
 const SHAPES: [BandShape; 3] = [BandShape::LowShelf, BandShape::Bell, BandShape::HighShelf];
+const WAH_MODES: [WahMode; 4] = [
+    WahMode::Fixed,
+    WahMode::Touch,
+    WahMode::Tempo,
+    WahMode::Signs,
+];
+
 const NOTES: [DelayNote; 10] = [
     DelayNote::Half,
     DelayNote::DottedQuarter,
@@ -522,6 +529,7 @@ impl Writer {
                 Some(BlockKind::Phaser) => self.u8(13),
                 Some(BlockKind::Flanger) => self.u8(14),
                 Some(BlockKind::Sends) => self.u8(15),
+                Some(BlockKind::Wah) => self.u8(16),
             }
         }
     }
@@ -550,6 +558,7 @@ impl Writer {
             tremolo,
             phaser,
             flanger,
+            wah,
         } = *settings;
         self.bool(bypass);
         for level in sends {
@@ -724,6 +733,20 @@ impl Writer {
         for value in [rate_hz, depth_ms, feedback, mix] {
             self.f32(value);
         }
+        let WahKnobs {
+            mode,
+            position,
+            range,
+            sensitivity,
+            note,
+            resonance,
+            mix,
+        } = wah;
+        self.u8(code_of(&WAH_MODES, &mode));
+        self.u8(code_of(&NOTES, &note));
+        for value in [position, range, sensitivity, resonance, mix] {
+            self.f32(value);
+        }
     }
 }
 
@@ -886,6 +909,7 @@ impl<'a> Reader<'a> {
                 13 => Some(BlockKind::Phaser),
                 14 => Some(BlockKind::Flanger),
                 15 => Some(BlockKind::Sends),
+                16 => Some(BlockKind::Wah),
                 other => return Err(format!("unknown block {other}")),
             };
         }
@@ -1068,6 +1092,18 @@ impl<'a> Reader<'a> {
             feedback,
             mix,
         };
+        let mode = choice_of(&WAH_MODES, self.u8()?, "wah mode")?;
+        let note = choice_of(&NOTES, self.u8()?, "wah note")?;
+        let [position, range, sensitivity, resonance, mix] = self.floats()?;
+        let wah = WahKnobs {
+            mode,
+            position,
+            range,
+            sensitivity,
+            note,
+            resonance,
+            mix,
+        };
         Ok(BlockSettings {
             bypass,
             sends,
@@ -1084,6 +1120,7 @@ impl<'a> Reader<'a> {
             tremolo,
             phaser,
             flanger,
+            wah,
         })
     }
 }
@@ -1336,5 +1373,26 @@ mod modulation_wire_tests {
         let message = SoundMessage::Chain(1, spec, knobs);
         let back = decode_sound(&encode_sound(&message)).unwrap();
         assert_eq!(format!("{back:?}"), format!("{message:?}"));
+    }
+
+    #[test]
+    fn the_wah_crosses_the_wire_with_its_knobs() {
+        for mode in WAH_MODES {
+            let mut spec = ChainSpec::default();
+            spec.blocks[1] = Some(BlockKind::Wah);
+            let mut knobs = ChainKnobs::default();
+            knobs.settings[1].wah = WahKnobs {
+                mode,
+                position: 0.1,
+                range: 0.2,
+                sensitivity: 0.3,
+                note: DelayNote::DottedEighth,
+                resonance: 0.6,
+                mix: 0.7,
+            };
+            let message = SoundMessage::Chain(1, spec, knobs);
+            let back = decode_sound(&encode_sound(&message)).unwrap();
+            assert_eq!(format!("{back:?}"), format!("{message:?}"));
+        }
     }
 }

@@ -126,6 +126,8 @@ struct Strip {
     /// The level its dynamics give it behind its chain, and the gain now (it glides there).
     level: u8,
     level_gain: f32,
+    /// The wah sign in force in its score, for a wah block in its chain.
+    wah: Option<bool>,
     peak: Peak,
     /// The peak before the chain (after the trim), for the input meter.
     input_peak: Peak,
@@ -145,6 +147,7 @@ impl Default for Strip {
             chorus: 0,
             level: NEUTRAL_LEVEL,
             level_gain: 1.0,
+            wah: None,
             peak: Peak::default(),
             input_peak: Peak::default(),
             output_peak: Peak::default(),
@@ -580,6 +583,7 @@ impl Mixer {
                     drums: track.sound.percussion,
                     // The setup sent after this brings it back, if the track still has one.
                     level: NEUTRAL_LEVEL,
+                    wah: None,
                     ..*kept
                 },
                 None => Strip {
@@ -592,6 +596,7 @@ impl Mixer {
                     chorus: track.sound.chorus,
                     level: NEUTRAL_LEVEL,
                     level_gain: 1.0,
+                    wah: None,
                     peak: Peak::default(),
                     input_peak: Peak::default(),
                     output_peak: Peak::default(),
@@ -660,7 +665,7 @@ impl Mixer {
             }
             MidiEvent::Control {
                 channel,
-                controller: controller::DYNAMICS,
+                controller: controller @ (controller::DYNAMICS | controller::WAH),
                 value,
             } => {
                 let owner = self.channel_strip.get(usize::from(channel.get())).copied();
@@ -669,7 +674,11 @@ impl Mixer {
                     .filter(|&position| position < self.count)
                     .and_then(|position| self.strips.get_mut(position))
                 {
-                    strip.level = value.min(127);
+                    if controller == controller::WAH {
+                        strip.wah = gscore_play::wah_sign(value);
+                    } else {
+                        strip.level = value.min(127);
+                    }
                 }
                 false
             }
@@ -1260,6 +1269,12 @@ impl Mixer {
         let Some(strip) = self.strips.get(position).copied() else {
             return false;
         };
+        // Every sound of the track follows its wah signs.
+        self.tones.set_wah_sign(strip.song_track, strip.wah);
+        let modelled = strings.slots_of(position).iter().map(|&(_, lane)| lane);
+        for lane in modelled.chain(strings.instrument_lanes(position).iter().copied()) {
+            self.tones.set_wah_sign(lane, strip.wah);
+        }
         // How late this strip's sound is (for the compensation after its chain), and for a
         // kit, how long its parts wait for their latest part (a part plugin's latency).
         let own_latency =

@@ -48,6 +48,7 @@ mod string_loop;
 mod tail;
 mod tremolo;
 pub mod tuning;
+mod wah;
 
 pub use air::{AirClip, AirFile, AirKind, StrokeAir};
 pub use amp::{AmpKind, AmpKnobs, AmpVoice};
@@ -79,6 +80,7 @@ pub use string::{
 };
 pub use tail::{LENGTH_RANGE, MAX_LENGTHENED_SECONDS};
 pub use tremolo::TremoloKnobs;
+pub use wah::{WahKnobs, WahMode};
 
 /// The frequency of MIDI note `key` plus `cents`, in Hz (A4 = note 69 = 440 Hz).
 pub fn frequency(key: u8, cents: f32) -> f32 {
