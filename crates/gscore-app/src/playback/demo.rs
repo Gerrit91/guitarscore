@@ -114,6 +114,7 @@ pub(super) fn phrase(kind: StringKind, track: usize, sound: usize, lane: usize) 
         .saturating_add(tick(2.0));
     let mut performance = Performance {
         places: Vec::new(),
+        soloed: false,
         silent: Vec::new(),
         tracks: vec![PerformanceTrack {
             // Played as this track of the song, so it is heard with that track's tone.

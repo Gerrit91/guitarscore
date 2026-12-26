@@ -1040,3 +1040,70 @@ fn a_wah_block_follows_the_signs_of_the_score() {
         assert!(closed > 1.5 * open, "open {open}, closed {closed}");
     }
 }
+
+/// A soloed track is heard alone at once: neither a note of another track that still rings
+/// nor what it left in the reverb bus goes on. A mute lets the bus ring out.
+#[test]
+fn a_solo_leaves_nothing_of_the_other_tracks() {
+    let mut song = song(2);
+    // The one soloed is silent, so all that is heard is the other's.
+    let _ = song.set_track_volume(TrackIndex::new(0), 0).unwrap();
+    let _ = song.set_track_reverb(TrackIndex::new(1), 120).unwrap();
+    let mut spec = ChainSpec::default();
+    spec.blocks[0] = Some(BlockKind::Reverb);
+    let mut settings = [BlockSettings::default(); BLOCKS];
+    settings[0].reverb.decay = 4.0;
+    settings[0].reverb.mix = 1.0;
+    let after = |reverb: bool, change: &dyn Fn(&mut Song)| {
+        let mut engine = engine(&Sequence::new(&song, None).unwrap());
+        if reverb {
+            engine.set_reverb_bus(Some(Box::new(spec.prepare(RATE).instance(&settings, 0.0))));
+            engine.set_reverb_bus_settings(unity(settings), 127, false);
+        }
+        let (before, _) = render(&mut engine, 0.5);
+        let mut changed = song.clone();
+        change(&mut changed);
+        engine.replace(Arc::new(Sequence::new(&changed, None).unwrap()));
+        let (fade, _) = render(&mut engine, 0.06);
+        let peak = |samples: &[f32]| samples.iter().fold(0.0_f32, |peak, x| peak.max(x.abs()));
+        assert!(
+            reverb || peak(&fade) <= 1.05 * peak(&before[RATE as usize / 4..]),
+            "it does not get louder as it goes"
+        );
+        let (left, right) = render(&mut engine, 0.5);
+        rms(&left).max(rms(&right))
+    };
+    let solo = |song: &mut Song| {
+        let _ = song.set_track_solo(TrackIndex::new(0), true).unwrap();
+    };
+    let mute = |song: &mut Song| {
+        let _ = song.set_track_mute(TrackIndex::new(1), true).unwrap();
+    };
+    for reverb in [false, true] {
+        let left = after(reverb, &solo);
+        assert!(left < 1e-6, "reverb {reverb}: {left} after the solo");
+    }
+    assert!(after(false, &mute) < 1e-6, "the muted notes are gone");
+    assert!(after(true, &mute) > 1e-3, "a mute's reverb rings out");
+}
+
+/// The soloed track's own reverb is there again right after the solo.
+#[test]
+fn a_soloed_track_keeps_its_reverb_while_it_plays() {
+    let mut song = song(2);
+    let _ = song.set_track_reverb(TrackIndex::new(0), 120).unwrap();
+    let mut spec = ChainSpec::default();
+    spec.blocks[0] = Some(BlockKind::Reverb);
+    let mut settings = [BlockSettings::default(); BLOCKS];
+    settings[0].reverb.mix = 1.0;
+    let mut engine = engine(&Sequence::new(&song, None).unwrap());
+    engine.set_reverb_bus(Some(Box::new(spec.prepare(RATE).instance(&settings, 0.0))));
+    engine.set_reverb_bus_settings(unity(settings), 127, false);
+    let _ = render(&mut engine, 0.7);
+    let before = engine.meters().reverb().left;
+    let _ = song.set_track_solo(TrackIndex::new(0), true).unwrap();
+    engine.replace(Arc::new(Sequence::new(&song, None).unwrap()));
+    let _ = render(&mut engine, 0.7);
+    let after = engine.meters().reverb().left;
+    assert!(after > 0.7 * before, "{after} against {before}");
+}

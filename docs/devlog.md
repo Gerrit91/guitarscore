@@ -12780,6 +12780,18 @@ batch so one undo restores the selection's marks.
   recording does not go through it.
 - Open: drum hits lose some edge (energy about 11 dB under the hit in the 10 ms before it).
 
+## 2026-12-26 — A solo is heard alone at once
+
+- Pressing solo while playing left the other tracks audible for a second or more: their
+  SoundFont notes rang out past their fader and chain (up to 3 dB louder), and the reverb bus
+  kept their tail. A song started with the solo on was clean.
+- `mixer/fades.rs`: what a track that leaves still sounds fades out in 20 ms from its fader's
+  level. After a solo the buses fade out, are emptied and come back in 20 ms with the soloed
+  tracks' sends; a mute lets them ring out, so the other tracks' reverb has no gap.
+- A strip's latency delay line moves with its track: the soloed one took over the place, and up
+  to 43 ms, of another track when a pitch block or plugin was in the song.
+- A bend's borrowed channel stays with its track when others are muted or soloed.
+
 ## 2026-12-26 — Pitch block
 
 - `gscore-guitar/src/pitch.rs`: the same phase vocoder as a block of the sound chain, with
@@ -12790,4 +12802,5 @@ batch so one undo restores the selection's marks.
   through 0 does not move the track in time.
 - The browser made up for no latency before (it has no plugins): now up to 4096 frames, two
   pitch blocks in a row at 48 kHz.
+- A new block starts at 0 semitones: nothing changes until a knob is turned.
 - Open: a faster shifter for playing live, where 43 ms are felt.

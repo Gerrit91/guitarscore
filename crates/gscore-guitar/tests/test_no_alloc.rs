@@ -170,6 +170,17 @@ fn playing_strings_and_running_a_chain_never_allocate() {
         let input = block;
         chain.process(&input, &mut left, &mut right);
     }
+    // A solo empties the buses' chains while they play.
+    for chain in [
+        &mut chain,
+        &mut eq,
+        &mut compressor,
+        &mut chorus,
+        &mut modulation,
+        &mut pitch,
+    ] {
+        chain.reset();
+    }
     for (index, voice) in voices.iter_mut().enumerate() {
         for step in 0..400_usize {
             match step % 50 {

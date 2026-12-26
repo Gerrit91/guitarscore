@@ -576,3 +576,30 @@ fn a_silent_modelled_track_does_not_show_another_strips_right_channel() {
         meters.input(1)
     );
 }
+
+/// Soloing the second track moves its strip to the first place: the delay line there still
+/// holds what the first track played, and must not be handed out as the second's.
+#[test]
+fn a_strips_delay_line_follows_its_track() {
+    use gscore_model::TrackIndex;
+
+    let mut song = testing::song(&[testing::GUITAR_6, testing::GUITAR_6], 1).unwrap();
+    let mut mixer = Mixer::new(48_000);
+    let both = Arc::new(Sequence::new(&song, None).unwrap());
+    mixer.follow(&both);
+    for (delay, level) in mixer.compensation.iter_mut().zip([0.25_f32, 0.5]) {
+        let (mut left, mut right) = ([level; BLOCK], [level; BLOCK]);
+        delay.process(&mut left, &mut right, BLOCK);
+    }
+    let _ = song.set_track_solo(TrackIndex::new(1), true).unwrap();
+    let soloed = Arc::new(Sequence::new(&song, None).unwrap());
+    mixer.follow(&soloed);
+    assert_eq!(mixer.strips[0].song_track, 1);
+    let mut held = |place: usize| {
+        let (mut left, mut right) = ([0.0_f32; BLOCK], [0.0_f32; BLOCK]);
+        mixer.compensation[place].process(&mut left, &mut right, BLOCK);
+        left[0]
+    };
+    assert_eq!(held(0), 0.5, "the soloed track's own sound");
+    assert_eq!(held(1), 0.0, "nothing of the other");
+}

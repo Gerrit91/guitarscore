@@ -31,6 +31,7 @@ impl Sequence {
         let collected = build::collect(song, &[track], &measures, Some(&none), None)?;
         let mut performance = Performance {
             places: Vec::new(),
+            soloed: false,
             silent: Vec::new(),
             tracks: collected.tracks,
             notes: Vec::new(),
@@ -135,6 +136,7 @@ impl Sequence {
         let bpm = song.tempo_at(at.measure);
         let mut performance = Performance {
             places: Vec::new(),
+            soloed: false,
             silent: Vec::new(),
             tracks,
             notes,
