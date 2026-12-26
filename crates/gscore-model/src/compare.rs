@@ -332,6 +332,7 @@ pub(crate) struct BeatContent {
     pub(crate) barre: Option<crate::Barre>,
     pub(crate) golpe: Option<crate::Golpe>,
     pub(crate) slashed: bool,
+    pub(crate) timer: bool,
     pub(crate) octave: Option<crate::OctaveSign>,
     pub(crate) whammy_bar: Option<Whammy>,
     pub(crate) whammy_shape: Option<crate::WhammyShape>,
@@ -432,6 +433,7 @@ pub(crate) fn beat_content(beat: &BeatView<'_>) -> BeatContent {
         barre: beat.barre(),
         golpe: beat.golpe(),
         slashed: beat.is_slashed(),
+        timer: beat.has_timer(),
         octave: beat.octave(),
         whammy_bar: beat.whammy_bar(),
         whammy_shape: beat.whammy_shape(),
@@ -475,6 +477,7 @@ fn compare_beat(diff: &mut Diffs, at: &str, a: &BeatContent, b: &BeatContent) {
     diff.check(at, "barre", a.barre, b.barre);
     diff.check(at, "golpe", a.golpe, b.golpe);
     diff.check(at, "slashed", a.slashed, b.slashed);
+    diff.check(at, "timer", a.timer, b.timer);
     diff.check(at, "octave sign", a.octave, b.octave);
     diff.check(at, "arpeggio", a.arpeggio, b.arpeggio);
     diff.check(at, "dead slapped", a.dead_slapped, b.dead_slapped);
@@ -638,6 +641,12 @@ pub fn settings_differences(before: &Song, after: &Song) -> Vec<Difference> {
                 "volume and pan changes",
                 before.mix_points(a.index(), old.index()),
                 after.mix_points(b.index(), new.index()),
+            );
+            diff.check(
+                &format!("{at}, {}", old.index()),
+                "sustain pedal",
+                before.pedal_marks(a.index(), old.index()),
+                after.pedal_marks(b.index(), new.index()),
             );
             diff.check(
                 &format!("{at}, {}", old.index()),

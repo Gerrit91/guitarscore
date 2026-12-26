@@ -186,6 +186,13 @@ fn push_bars(out: &mut String, song: &Song) {
                     point.value
                 ));
             }
+            for (position, down) in song.pedal_marks(track_index, measure_index) {
+                let state = if down { "down" } else { "up" };
+                out.push_str(&format!(
+                    "  sustain pedal at {:.0}% = {state}\n",
+                    position * 100.0
+                ));
+            }
             push_tab_for_bar(out, song, track_index, bar);
             out.push('\n');
         }

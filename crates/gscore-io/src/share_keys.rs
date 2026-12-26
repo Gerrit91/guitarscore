@@ -500,4 +500,8 @@ pub(crate) const KNOWN_KEYS: &[&str] = &[
     "GpifBeatKept.timer",
     "KeptPitch.key",
     "KeptPitch.key?",
+    "Measure.pedals",
+    "Measure.pedals#",
+    "PedalMark.down",
+    "PedalMark.position",
 ];

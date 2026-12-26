@@ -568,6 +568,20 @@ fn build(info: &'static CommandInfo, args: &mut Args) -> Result<Command, ParseEr
             position: position_arg(args)?,
             target: mix_target_arg(args)?,
         }),
+        "set_pedal" => {
+            let measure = MeasureIndex::new(required_position(args, "measure")?);
+            Ok(Command::SetPedal {
+                track: TrackIndex::new(optional_position(args, "track")?.unwrap_or(0)),
+                measure,
+                position: position_arg(args)?,
+                to: MeasureIndex::new(optional_position(args, "to")?.unwrap_or(measure.get())),
+                to_position: match args.take("to_position") {
+                    Some(text) => thousandths(args, "to_position", &text)?,
+                    None => 1000,
+                },
+                on: bool_arg(args, "on")?,
+            })
+        }
         "set_master_point" => Ok(Command::SetMasterPoint {
             measure: MeasureIndex::new(required_position(args, "measure")?),
             position: position_arg(args)?,
@@ -1631,14 +1645,16 @@ fn sound_arg(args: &mut Args) -> Result<usize, ParseError> {
 /// A place in a bar, in thousandths (0 to 1000).
 fn position_arg(args: &mut Args) -> Result<u16, ParseError> {
     let text = args.required("position")?;
+    thousandths(args, "position", &text)
+}
+
+/// A place in a bar.
+fn thousandths(args: &Args, name: &'static str, text: &str) -> Result<u16, ParseError> {
     let expected = "a whole number from 0 to 1000 (thousandths of the bar)";
-    let value: u16 = text
-        .parse()
-        .map_err(|_| bad(args.command, "position", &text, expected))?;
-    if value > 1000 {
-        return Err(bad(args.command, "position", &text, expected));
-    }
-    Ok(value)
+    let value: Option<u16> = text.parse().ok();
+    value
+        .filter(|value| *value <= 1000)
+        .ok_or_else(|| bad(args.command, name, text, expected))
 }
 
 fn mix_target_arg(args: &mut Args) -> Result<gscore_model::MixTarget, ParseError> {

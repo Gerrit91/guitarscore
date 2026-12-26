@@ -274,6 +274,7 @@ pub(crate) fn field_label(field: &str) -> String {
         "has_clef" | "clef_ottava" => "clef",
         "sound_changes" => "mixer changes",
         "sound_switches" => "sound changes",
+        "pedals" => "sustain pedal",
         "layout_second" => "layout",
         "percussion_track" => "drum track",
         "twelve_stringed_guitar_track" => "12-string guitar",

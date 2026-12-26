@@ -486,6 +486,11 @@ fn barre_golpe_slashes_stems_and_beams_toggle() {
         );
     }
     round_trip_beat(
+        BeatEffect::Timer(true),
+        |beat| assert!(beat.has_timer()),
+        |beat| assert!(!beat.has_timer()),
+    );
+    round_trip_beat(
         BeatEffect::Slashed(true),
         |beat| assert!(beat.is_slashed()),
         |beat| assert!(!beat.is_slashed()),

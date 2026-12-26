@@ -15,6 +15,7 @@ mod chord;
 mod directions;
 mod feel;
 pub(crate) mod hairpins;
+pub(crate) mod pedal;
 mod sound;
 mod text;
 
@@ -102,6 +103,8 @@ pub(crate) struct MeasureMarks {
     pub(crate) lane_ornaments: bool,
     /// The barres held over columns.
     pub(crate) barres: Vec<barre::Part>,
+    /// The sustain pedals held in the measure (on the track's lowest staff).
+    pub(crate) pedals: Vec<pedal::Part>,
     /// Whether a column carries Guitar Pro's beat text.
     pub(crate) beat_text: bool,
     /// Whether a column carries a chord diagram.
@@ -246,6 +249,11 @@ pub(crate) fn plan(
         .collect();
     hairpins::plan(measures, &mut planned);
     barre::plan(measures, &mut planned);
+    // The pedal is the track's: under its lowest staff.
+    let staves = song.track(track).map_or(1, |track| track.staff_count());
+    if staff.get().saturating_add(1) >= staves {
+        pedal::plan(&song.pedal_spans(track), &mut planned);
+    }
     planned
 }
 

@@ -104,6 +104,7 @@ pub(super) struct BeatState {
     barre: Option<Barre>,
     golpe: Option<Golpe>,
     slashed: bool,
+    timer: bool,
     stem_up: Option<bool>,
     beam: BeamJoin,
     whammy: Option<WhammyShape>,
@@ -127,6 +128,7 @@ impl BeatState {
             barre: beat.barre(),
             golpe: beat.golpe(),
             slashed: beat.is_slashed(),
+            timer: beat.has_timer(),
             stem_up: beat.user_stem_up(),
             beam: beat.beam_join(),
             whammy: beat.whammy_shape(),
@@ -212,6 +214,10 @@ pub(super) enum Fx {
     Golpe(Golpe),
     /// The beat is written as a slash.
     Slashed,
+    /// The time the beat is first played at.
+    Timer,
+    /// The sustain pedal, held over all the selected beats.
+    Pedal,
     /// The direction of the beat's stem, up or not.
     Stem(bool),
     /// How the beat's beam goes on to the next beat.
@@ -628,7 +634,13 @@ const WRITING_ITEMS: &[FxItem] = &[
         Face::Beam(BeamFace::Outer),
         Fx::Beam(BeamJoin::SplitSecondary),
     ),
+    item(
+        ActionId::ToggleSustainPedal,
+        glyph("\u{E650}", 22.0, 5.0),
+        Fx::Pedal,
+    ),
     item(ActionId::ToggleSlashed, Face::Slash, Fx::Slashed),
+    item(ActionId::ToggleTimer, Face::Text("0:00"), Fx::Timer),
 ];
 
 /// The accidental a note is written with, its pitch unchanged.
@@ -835,6 +847,7 @@ fn no_beat() -> BeatState {
         barre: None,
         golpe: None,
         slashed: false,
+        timer: false,
         stem_up: None,
         beam: BeamJoin::Auto,
         whammy: None,
@@ -886,6 +899,7 @@ fn is_on(fx: Fx, note: Option<&NoteState>, beat: &BeatState) -> bool {
         Fx::Barre => beat.barre.is_some(),
         Fx::Golpe(golpe) => beat.golpe == Some(golpe),
         Fx::Slashed => beat.slashed,
+        Fx::Timer => beat.timer,
         Fx::Stem(up) => beat.stem_up == Some(up),
         Fx::Beam(join) => beat.beam == join,
         Fx::Ornament(ornament) => note.is_some_and(|n| n.ornament == Some(ornament)),
@@ -898,7 +912,7 @@ fn is_on(fx: Fx, note: Option<&NoteState>, beat: &BeatState) -> bool {
         Fx::Whammy => beat.whammy.is_some(),
         Fx::Legato => beat.legato.is_some(),
         Fx::BeatVibrato(kind) => beat.vibrato == Some(kind),
-        Fx::ChordDiagram => false,
+        Fx::ChordDiagram | Fx::Pedal => false,
     }
 }
 
@@ -957,6 +971,10 @@ impl NoteState {
 fn is_on_for_targets(fx: Fx, snapshot: &PaletteSnapshot) -> bool {
     if fx == Fx::ChordDiagram {
         return snapshot.chord.is_some();
+    }
+    if fx == Fx::Pedal {
+        let pedals = &snapshot.pedals;
+        return !pedals.is_empty() && pedals.iter().all(|(_, _, held)| *held);
     }
     let none = no_beat();
     if fx.links_to_next() {
@@ -1127,7 +1145,14 @@ pub(super) fn fx_commands(fx: Fx, snapshot: &PaletteSnapshot) -> Vec<Command> {
             beats,
             BeatEffect::Golpe((!on).then_some(golpe)),
         ),
+        Fx::Timer => apply_beat(&mut commands, beats, BeatEffect::Timer(!on)),
         Fx::Slashed => apply_beat(&mut commands, beats, BeatEffect::Slashed(!on)),
+        Fx::Pedal => {
+            let pedals = snapshot.pedals.iter();
+            commands.extend(
+                pedals.map(|(track, span, _)| gscore_edit::pedal_command(*track, *span, !on)),
+            );
+        }
         Fx::Stem(up) => apply_beat(&mut commands, beats, BeatEffect::Stem((!on).then_some(up))),
         Fx::Beam(join) => {
             let join = if on { BeamJoin::Auto } else { join };

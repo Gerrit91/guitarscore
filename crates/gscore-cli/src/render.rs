@@ -123,7 +123,8 @@ pub(crate) fn run(
         },
         multi_bar_rests: staves.multi_bar_rests,
         ..options
-    };
+    }
+    .with_timers(gscore_play::timers(&imported.song));
     let layout = layout_tracks(&imported.song, &indices, first, &options, &fonts)
         .map_err(|e| CliError::Failed(format!("{}: {e}", input.display())))?;
     let bytes = if pdf {

@@ -463,6 +463,15 @@ impl MeasureLayout {
             let plain: Vec<BeatView<'_>> = beats.iter().map(|&(_, beat)| beat).collect();
             let held = held_bends.column(beats);
             let mut data = column_items(beats, &held, earlier_lines, ctx, column_index == 0)?;
+            if beats.iter().any(|(_, beat)| beat.has_timer())
+                && let Some(time) = ctx.options.timers.text(measure.index(), *onset)
+            {
+                // In the row of the beat texts, before one on the same beat.
+                data.text = Some(match data.text {
+                    Some(text) => format!("{time}  {text}"),
+                    None => time,
+                });
+            }
             // The strings an earlier column of this measure already draws: a tie there has
             // a curve to it (the tab's link reaches across rests), so its fret stays hidden.
             for item in &data.items {

@@ -16,6 +16,7 @@ use crate::effects;
 use crate::graces;
 use crate::hairpins;
 use crate::ornaments::{self, Figure};
+use crate::pedal;
 use crate::performance::{
     Attack, MAX_LANES, PerformanceLane, PerformanceSoundChange, PerformanceTrack,
     PerformanceWahChange, PlayedNote, TrackEngine,
@@ -609,6 +610,13 @@ pub(crate) fn collect(
     // The vibrato's speed is in time: it needs the tempo where each note starts.
     let tempo = crate::tempo::TempoMap::of_song(song, measures);
     effects::apply_vibrato(&mut notes, &tempo);
+    // Last, so a pedal makes no trill, bend or vibrato longer. An excerpt (a beat heard
+    // while editing) does not ring on for it.
+    if keep.is_none() {
+        for (number, &track) in selected.iter().enumerate() {
+            pedal::hold(song, track, number, measures, &mut notes);
+        }
+    }
     // The lane each note started in, fixed when it starts (a switch does not move a note
     // already sounding).
     let switch_lanes: Vec<Vec<(u64, usize)>> = tracks

@@ -566,6 +566,8 @@ impl TabEditor {
             | ActionId::ToggleGolpeFinger
             | ActionId::ToggleGolpeThumb
             | ActionId::EditBarre
+            | ActionId::ToggleSustainPedal
+            | ActionId::ToggleTimer
             | ActionId::ToggleSlashed
             | ActionId::ToggleStemUp
             | ActionId::ToggleStemDown

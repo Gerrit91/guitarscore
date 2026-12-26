@@ -748,6 +748,9 @@ fn merge_measure(
     merge_measure_field!(x_properties);
     merge_measure_field!(sound_changes);
     merge_measure_field!(sound_switches);
+    merge_measure_field!(pedals, |marks: &Vec<gp::PedalMark>| {
+        super::readable::pedals_value(marks)
+    });
     merged.mix_points = merge_mix_points(resolver, base, mine, theirs, (merged_bar, merged_track));
     if let Some(side) = music {
         if side == super::Choice::Theirs {

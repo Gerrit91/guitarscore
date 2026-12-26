@@ -402,7 +402,8 @@ impl DiffTab {
             let on_pages = |song: &Song| {
                 let options = gscore_layout::LayoutOptions::default()
                     .with_page_setup(&song.page_setup())
-                    .on_pages();
+                    .on_pages()
+                    .with_timers(gscore_play::timers(song));
                 if let Some(track) = track {
                     if track >= song.track_count() {
                         return None;

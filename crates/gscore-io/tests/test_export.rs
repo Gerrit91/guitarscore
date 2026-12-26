@@ -207,3 +207,26 @@ fn a_chosen_accidental_reads_back() {
     }
     assert_eq!(swapped, 5, "the black keys of an octave");
 }
+
+#[test]
+fn a_sustain_pedal_reads_back() {
+    use gscore_model::{PedalSpan, PedalSpot, TrackIndex};
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../testdata/basic/note_lengths.gp");
+    let mut song = import_guitar_pro_from_bytes(&std::fs::read(path).unwrap())
+        .unwrap()
+        .song;
+    let track = TrackIndex::new(0);
+    // Pressed anew where the first one is lifted.
+    for (from, to) in [((0, 0.0), (0, 0.5)), ((0, 0.5), (1, 1.0))] {
+        let span = PedalSpan {
+            start: PedalSpot::new(from.0, from.1),
+            end: PedalSpot::new(to.0, to.1),
+        };
+        let _ = song.set_pedal(track, span, true).unwrap();
+    }
+    let bytes = export_to_bytes(&song, FileFormat::Gp).unwrap();
+    let read = import_guitar_pro_from_bytes(&bytes).unwrap().song;
+    assert_eq!(read.pedal_spans(track), song.pedal_spans(track));
+    assert_eq!(read.pedal_spans(track).len(), 2);
+}

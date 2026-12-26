@@ -161,6 +161,8 @@ pub(super) fn draw_part(
         f32::INFINITY
     });
     let default_marks = MeasureMarks::default();
+    let pedal_baseline = top + part.pedal_baseline(system.plan_measures.clone());
+    let mut pedal_free = f32::NEG_INFINITY;
     // The multi-bar rest being drawn: where its content starts, how wide each of its bars'
     // slices is, and its place. Each bar of the run gets its own slice, in order, so the
     // cursor finds it there and playback crosses the rest once over all its bars.
@@ -263,16 +265,18 @@ pub(super) fn draw_part(
             }
         }
         x = content_x + measure.width(system.stretch) + after;
+        let placed = marks::Placed {
+            layout: measure,
+            marks: measure_marks,
+            first: offset == 0,
+            left,
+            right: x,
+            content: content_x,
+            stretch: system.stretch,
+        };
+        marks::pedal::draw(&placed, pedal_baseline, ctx, &mut pedal_free, &mut content);
         wedges.extend(marks::draw(
-            marks::Placed {
-                layout: measure,
-                marks: measure_marks,
-                first: offset == 0,
-                left,
-                right: x,
-                content: content_x,
-                stretch: system.stretch,
-            },
+            placed,
             rows,
             tops,
             ctx,

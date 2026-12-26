@@ -1,5 +1,9 @@
 //! Settings that shape the layout: page size, staff geometry, spacing.
 
+use std::collections::BTreeMap;
+
+use gscore_model::{Duration, MeasureIndex};
+
 /// Layout settings. Lengths are in staff spaces unless the name says otherwise.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LayoutOptions {
@@ -66,11 +70,26 @@ pub struct LayoutOptions {
     /// A bar never folded into a multi-bar rest: the app passes an empty bar the user just
     /// added while the cursor is in it, so it stays visible and can be filled. `None` for
     /// printing and for anything that only shows the score.
-    pub editing_measure: Option<gscore_model::MeasureIndex>,
+    pub editing_measure: Option<MeasureIndex>,
     /// The tempo in force before the first bar laid out, for an excerpt of a song (the
     /// bar previews): a tempo change on its first bar is then marked as a change. `None`
     /// starts from the song's tempo, which is not marked (Guitar Pro does not either).
     pub tempo_before: Option<u32>,
+    /// The times of the beats with a timer (see [`LayoutOptions::with_timers`]).
+    pub timers: Timers,
+}
+
+/// When beats are first played, in seconds, by their bar and where they start in it. Only
+/// playback knows it, so whoever lays out a score passes it in.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Timers(std::sync::Arc<BTreeMap<(MeasureIndex, Duration), u64>>);
+
+impl Timers {
+    /// The time written over a beat starting at `onset` in `measure`: minutes and seconds.
+    pub(crate) fn text(&self, measure: MeasureIndex, onset: Duration) -> Option<String> {
+        let seconds = self.0.get(&(measure, onset))?;
+        Some(format!("{}:{:02}", seconds / 60, seconds % 60))
+    }
 }
 
 /// With several tracks shown, what happens to a track's staves in a system where it has
@@ -119,6 +138,19 @@ const A4_HEIGHT_MM: f32 = 297.0;
 const STAFF_SPACE_MM: f32 = 1.5;
 
 impl LayoutOptions {
+    /// These options with the times its timers show: each beat's bar, where it starts in it
+    /// and the seconds since the song's start (`gscore_play::timers`).
+    pub fn with_timers(
+        self,
+        times: impl IntoIterator<Item = (MeasureIndex, Duration, u64)>,
+    ) -> Self {
+        let times = times.into_iter().map(|(bar, at, time)| ((bar, at), time));
+        LayoutOptions {
+            timers: Timers(std::sync::Arc::new(times.collect())),
+            ..self
+        }
+    }
+
     /// These options with the score on separate pages of the options' paper (A4 unless
     /// [`LayoutOptions::with_page_setup`] set another).
     pub fn on_pages(self) -> Self {
@@ -240,6 +272,7 @@ impl Default for LayoutOptions {
             header: true,
             editing_measure: None,
             tempo_before: None,
+            timers: Timers::default(),
         }
     }
 }

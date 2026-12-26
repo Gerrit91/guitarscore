@@ -44,6 +44,7 @@ mod midi_input;
 mod mix;
 mod order;
 mod ornaments;
+mod pedal;
 mod performance;
 mod pitch;
 mod player;
@@ -55,6 +56,7 @@ mod swing;
 mod sync;
 mod tempo;
 mod timeline;
+mod timers;
 mod wire;
 mod wire_notes;
 
@@ -88,6 +90,7 @@ pub use sync::{
 };
 pub use tempo::{PPQ, TempoMap, micros_per_quarter};
 pub use timeline::Timeline;
+pub use timers::timers;
 pub use wire::{decode_sequence, encode_sequence};
 
 // The integration tests sequence the files in `testdata/` with `gscore-io`; this marks the

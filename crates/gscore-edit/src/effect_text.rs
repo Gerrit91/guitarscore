@@ -164,6 +164,7 @@ pub(crate) fn beat_effect_text(effect: &BeatEffect) -> (&'static str, String) {
             "golpe",
             golpe.map_or_else(|| "none".to_owned(), |golpe| golpe.name().to_lowercase()),
         ),
+        BeatEffect::Timer(on) => ("timer", on.to_string()),
         BeatEffect::Slashed(on) => ("slashed", on.to_string()),
         BeatEffect::Stem(up) => (
             "stem",
@@ -280,6 +281,7 @@ pub(crate) fn parse_beat_effect(id: &str, value: &str) -> Result<BeatEffect, Str
                 Golpe::from_name(name).ok_or_else(|| "golpe: finger, thumb or none".to_owned())?,
             ),
         }),
+        "timer" => BeatEffect::Timer(boolean(value)?),
         "slashed" => BeatEffect::Slashed(boolean(value)?),
         "stem" => BeatEffect::Stem(match value {
             "up" => Some(true),

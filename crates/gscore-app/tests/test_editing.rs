@@ -730,6 +730,19 @@ fn the_advanced_effect_tiles_edit_the_note_and_beat() {
     click(&mut harness, "Slash");
     assert!(beat_flag(&harness, |b| b.is_slashed()));
     click(&mut harness, "Slash");
+    click(&mut harness, "Timer");
+    assert!(beat_flag(&harness, |b| b.has_timer()));
+    click(&mut harness, "Timer");
+    assert!(beat_flag(&harness, |b| !b.has_timer()));
+    let pedals = |harness: &Harness<'static, GuitarScoreApp>| {
+        let document = harness.state().document().unwrap();
+        let track = document.editor().cursor().track;
+        document.song().pedal_spans(track).len()
+    };
+    click(&mut harness, "Sustain pedal");
+    assert_eq!(pedals(&harness), 1);
+    click(&mut harness, "Sustain pedal");
+    assert_eq!(pedals(&harness), 0);
     // The first pitch the note can be written with another way, and back.
     let written = |harness: &Harness<'static, GuitarScoreApp>| {
         let document = harness.state().document().unwrap();

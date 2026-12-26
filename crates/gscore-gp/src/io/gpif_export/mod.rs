@@ -589,6 +589,15 @@ impl WriteGpifInGpifStringOrder for Song {
                         cdata(&value)
                     ));
                 }
+                for mark in &measure.pedals {
+                    sound_automations.push_str(&format!(
+                        "<Automation><Type>SustainPedal</Type><Linear>false</Linear>\
+                         <Bar>{bar}</Bar><Position>{}</Position><Visible>true</Visible>\
+                         <Value>0 {}</Value></Automation>",
+                        mark.position,
+                        if mark.down { 1 } else { 3 }
+                    ));
+                }
             }
             if !sound_automations.is_empty() {
                 xml.push_str("<Automations>");

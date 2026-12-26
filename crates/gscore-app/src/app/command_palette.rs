@@ -446,6 +446,8 @@ fn other_names(id: ActionId) -> &'static str {
             "accidental, enharmonic"
         }
         ActionId::ToggleDoubleSharp | ActionId::ToggleDoubleFlat => "accidental, enharmonic",
+        ActionId::ToggleSustainPedal => "piano, damper, ped",
+        ActionId::ToggleTimer => "time, minutes, seconds, clock",
         ActionId::ToggleSlashed => "rhythm slash, slashed beat",
         ActionId::ToggleStemUp | ActionId::ToggleStemDown => "stem direction, flip",
         ActionId::ToggleBeamJoin => "beaming, connect",

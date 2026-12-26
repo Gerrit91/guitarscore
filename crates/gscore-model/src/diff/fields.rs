@@ -106,6 +106,7 @@ pub(crate) fn beat_fields(
     push(&mut out, "barre", barre_text(a.barre), barre_text(b.barre));
     push(&mut out, "golpe", golpe_text(a.golpe), golpe_text(b.golpe));
     push(&mut out, "slashed", yes_no(a.slashed), yes_no(b.slashed));
+    push(&mut out, "timer", yes_no(a.timer), yes_no(b.timer));
     push(
         &mut out,
         "stem direction",

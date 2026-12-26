@@ -275,6 +275,10 @@ pub enum ActionId {
     ToggleGolpeThumb,
     /// Palette: a barre over the beats (opens the barre window).
     EditBarre,
+    /// Palette: hold the sustain pedal over the selected beats.
+    ToggleSustainPedal,
+    /// Palette: write the time the beat is played at over it.
+    ToggleTimer,
     /// Palette: write the beat as a slash.
     ToggleSlashed,
     /// Palette: the beat's stem up, or as the notes decide.
@@ -518,6 +522,8 @@ impl ActionId {
                 | ActionId::ToggleGolpeFinger
                 | ActionId::ToggleGolpeThumb
                 | ActionId::EditBarre
+                | ActionId::ToggleSustainPedal
+                | ActionId::ToggleTimer
                 | ActionId::ToggleSlashed
                 | ActionId::ToggleStemUp
                 | ActionId::ToggleStemDown
@@ -886,6 +892,12 @@ pub const ACTIONS: &[ActionInfo] = &[
         "Golpe with the thumb",
     ),
     info(ActionId::EditBarre, "edit_barre", "Barre…"),
+    info(
+        ActionId::ToggleSustainPedal,
+        "toggle_sustain_pedal",
+        "Sustain pedal",
+    ),
+    info(ActionId::ToggleTimer, "toggle_timer", "Timer"),
     info(ActionId::ToggleSlashed, "toggle_slashed", "Slash"),
     info(ActionId::ToggleStemUp, "toggle_stem_up", "Stem up"),
     info(ActionId::ToggleStemDown, "toggle_stem_down", "Stem down"),
@@ -1216,6 +1228,6 @@ mod tests {
             );
         }
         assert_eq!(ActionId::from_id("no_such_action"), None);
-        assert_eq!(ACTIONS.len(), 187, "one entry per ActionId variant");
+        assert_eq!(ACTIONS.len(), 189, "one entry per ActionId variant");
     }
 }

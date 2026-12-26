@@ -101,6 +101,10 @@ pub enum Glyph {
     Flat,
     /// Natural (`accidentalNatural`).
     Natural,
+    /// The sustain pedal goes down (`keyboardPedalPed`).
+    PedalDown,
+    /// The sustain pedal comes up (`keyboardPedalUp`).
+    PedalUp,
     /// Double sharp (`accidentalDoubleSharp`).
     DoubleSharp,
     /// Double flat (`accidentalDoubleFlat`).
@@ -260,6 +264,8 @@ impl Glyph {
             Glyph::Sharp,
             Glyph::Flat,
             Glyph::Natural,
+            Glyph::PedalDown,
+            Glyph::PedalUp,
             Glyph::DoubleSharp,
             Glyph::DoubleFlat,
             Glyph::AccentAbove,
@@ -370,6 +376,8 @@ impl Glyph {
             Glyph::Sharp => "accidentalSharp",
             Glyph::Flat => "accidentalFlat",
             Glyph::Natural => "accidentalNatural",
+            Glyph::PedalDown => "keyboardPedalPed",
+            Glyph::PedalUp => "keyboardPedalUp",
             Glyph::DoubleSharp => "accidentalDoubleSharp",
             Glyph::DoubleFlat => "accidentalDoubleFlat",
             Glyph::Flag(flag) => FLAG_NAMES
@@ -468,6 +476,8 @@ impl Glyph {
             Glyph::Sharp => 0xE262,
             Glyph::Flat => 0xE260,
             Glyph::Natural => 0xE261,
+            Glyph::PedalDown => 0xE650,
+            Glyph::PedalUp => 0xE655,
             Glyph::DoubleSharp => 0xE263,
             Glyph::DoubleFlat => 0xE264,
             Glyph::Flag(flag) => FLAG_FIRST.saturating_add(u32::from(flag.index())),

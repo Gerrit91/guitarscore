@@ -9,8 +9,8 @@ use super::shape_editor::Outcome;
 use super::tuplet_dialog::TupletDialog;
 use gscore_edit::{ActionId, Command, Cursor, Selection};
 use gscore_model::{
-    BeatIndex, BeatPosition, Feel, Fermata, Finger, Hand, MeasureIndex, NoteValue, Repeat, Song,
-    SystemBreak, VoiceIndex,
+    BeatIndex, BeatPosition, Feel, Fermata, Finger, Hand, MeasureIndex, NoteValue, PedalSpan,
+    Repeat, Song, SystemBreak, TrackIndex, VoiceIndex,
 };
 
 use super::GuitarScoreApp;
@@ -170,7 +170,7 @@ pub(super) struct PaletteSnapshot {
     /// dialog.
     pub(super) lyric_lines: Vec<gscore_model::LyricLine>,
     /// The cursor's track, whose lyrics the lyrics dialog edits.
-    pub(super) lyric_track: gscore_model::TrackIndex,
+    pub(super) lyric_track: TrackIndex,
     pub(super) lyric_track_name: String,
     /// How many measures the song has (for the lyrics dialog's start).
     pub(super) measure_count: usize,
@@ -187,6 +187,9 @@ pub(super) struct PaletteSnapshot {
     pub(super) target_states: Vec<NoteState>,
     /// The effects of each selected beat, in the order of `beats`.
     pub(super) beat_states: Vec<BeatState>,
+    /// By track of the selected beats: the stretch they are played over, and whether the
+    /// sustain pedal is held down all through it.
+    pub(super) pedals: Vec<(TrackIndex, PedalSpan, bool)>,
     /// The selected beats' dynamics and the one in effect at the cursor.
     pub(super) dynamics: DynamicsSnapshot,
 }
@@ -282,6 +285,15 @@ impl PaletteSnapshot {
                         target_states.push(state_of(*at, &note));
                     }
                 }
+            }
+        }
+        let mut pedals: Vec<(TrackIndex, PedalSpan, bool)> = Vec::new();
+        for of_track in beats.chunk_by(|a, b| a.track == b.track) {
+            if let Some((at, span)) = of_track
+                .first()
+                .zip(gscore_edit::pedal_span_of(song, of_track))
+            {
+                pedals.push((at.track, span, song.pedal_is_held(at.track, span)));
             }
         }
         let dynamics = DynamicsSnapshot::of(song, &beats);
@@ -381,6 +393,7 @@ impl PaletteSnapshot {
             note_targets,
             target_states,
             beat_states,
+            pedals,
             dynamics,
         }
     }

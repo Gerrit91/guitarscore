@@ -27,6 +27,7 @@ pub use paste::CopiedBeat;
 mod master_automation;
 mod mix_automation;
 mod page;
+mod pedals;
 mod song;
 mod sound_automation;
 mod tempo_automation;
@@ -259,6 +260,11 @@ enum ChangeKind {
         at: TrackIndex,
         measure: MeasureIndex,
         previous: Vec<gscore_gp::MixPoint>,
+    },
+    /// The sustain pedal marks of some bars of a track changed.
+    PedalsChanged {
+        at: TrackIndex,
+        previous: Vec<(usize, Vec<gscore_gp::PedalMark>)>,
     },
     /// The song-wide sound state (GuitarScore's opaque payload: the mixer's buses, ...)
     /// changed.
@@ -618,6 +624,10 @@ impl Change {
             ChangeKind::MixPointsChanged { previous, .. } => previous
                 .len()
                 .saturating_mul(size_of::<gscore_gp::MixPoint>()),
+            ChangeKind::PedalsChanged { previous, .. } => previous
+                .iter()
+                .map(|(_, marks)| size_of_val(marks.as_slice()))
+                .sum(),
             ChangeKind::SoundPointChanged { previous, .. } => previous.len().saturating_mul(
                 size_of::<gscore_gp::SoundSwitch>().saturating_add(size_of::<String>()),
             ),
@@ -1111,6 +1121,15 @@ impl Song {
                 previous,
             } => self.edit_measure(*at, *measure, |bar| {
                 bar.mix_points.clone_from(previous);
+                Ok(())
+            }),
+            ChangeKind::PedalsChanged { at, previous } => self.edit_tracks(|inner| {
+                let track = track_mut(inner, *at)?;
+                for (bar, marks) in previous {
+                    if let Some(measure) = track.measures.get_mut(*bar) {
+                        measure.pedals.clone_from(marks);
+                    }
+                }
                 Ok(())
             }),
             ChangeKind::SongSoundState { previous } => {

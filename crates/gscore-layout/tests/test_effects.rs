@@ -1724,3 +1724,81 @@ fn a_slashed_beat_is_one_slash_among_other_beats() {
     let tab = layout_with(&song, TrackStaves::TAB_ONLY);
     assert_eq!((numbers(&tab), slashes(&tab)), (6, 1));
 }
+
+#[test]
+fn a_held_pedal_is_drawn_under_the_lowest_staff_from_line_to_line() {
+    use gscore_model::{PedalSpan, PedalSpot, testing};
+    let track = TrackIndex::new(0);
+    let pedal = |song: &mut Song, from: (usize, f32), to: (usize, f32)| {
+        let span = PedalSpan {
+            start: PedalSpot::new(from.0, from.1),
+            end: PedalSpot::new(to.0, to.1),
+        };
+        let _ = song.set_pedal(track, span, true).unwrap();
+    };
+    let of = |layout: &Layout, wanted: Glyph| -> Vec<(f32, f32)> {
+        let ops = layout.ops.iter().filter_map(|op| match op {
+            DrawOp::Glyph { glyph, at, .. } if *glyph == wanted => Some((at.x, at.y)),
+            _ => None,
+        });
+        ops.collect()
+    };
+    let mut song = testing::song(&[testing::GUITAR_6], 3).unwrap();
+    let _ = song
+        .set_system_break(track, MeasureIndex::new(1), SystemBreak::Line)
+        .unwrap();
+    let plain = layout_with(&song, TrackStaves::TAB_ONLY);
+    // Pressed anew in the middle of the first bar, then held into the next line.
+    pedal(&mut song, (0, 0.0), (0, 0.5));
+    pedal(&mut song, (0, 0.5), (2, 0.0));
+    let layout = layout_with(&song, TrackStaves::TAB_ONLY);
+    let (down, up) = (of(&layout, Glyph::PedalDown), of(&layout, Glyph::PedalUp));
+    assert_eq!((down.len(), up.len()), (2, 2));
+    let (first, again) = (down.first().unwrap(), down.last().unwrap());
+    let (lifted, last) = (up.first().unwrap(), up.last().unwrap());
+    assert!(first.0 < lifted.0 && lifted.0 < again.0, "{down:?} {up:?}");
+    assert_eq!(first.1, again.1, "one row");
+    assert!(last.1 > again.1, "the next line");
+    // The row has room of its own.
+    assert!(layout.height > plain.height);
+
+    // A piano's pedal is under its bass staff alone.
+    let mut piano = testing::song_with_two_staves().unwrap();
+    pedal(&mut piano, (0, 0.0), (0, 1.0));
+    let layout = layout_track(
+        &piano,
+        track,
+        &LayoutOptions::default(),
+        &Fonts::bundled().unwrap(),
+    )
+    .unwrap();
+    assert_eq!(of(&layout, Glyph::PedalDown).len(), 1);
+}
+
+#[test]
+fn a_timer_is_written_before_the_text_of_its_beat() {
+    let note = [TestNote::new(1, 5)];
+    let mut song = song_with_notes(&[(4, &note[..]); 4]).unwrap();
+    let _ = song.set_beat_text(at(1), "Verse").unwrap();
+    for beat in [1, 2] {
+        let _ = song
+            .set_beat_effect(at(beat), BeatEffect::Timer(true))
+            .unwrap();
+    }
+    let place = |beat| (at(0).measure, song.beat_onset(at(beat)).unwrap().unwrap());
+    let options = LayoutOptions::default().with_timers([(1, 59), (2, 61)].map(|(beat, time)| {
+        let (measure, onset) = place(beat);
+        (measure, onset, time)
+    }));
+    let layout = layout_track(
+        &song,
+        TrackIndex::new(0),
+        &options,
+        &Fonts::bundled().unwrap(),
+    )
+    .unwrap();
+    for wanted in ["0:59  Verse", "1:01"] {
+        let written = |op: &DrawOp| matches!(op, DrawOp::Text { text, .. } if text == wanted);
+        assert!(layout.ops.iter().any(written), "{wanted}");
+    }
+}

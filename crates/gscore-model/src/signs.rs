@@ -185,6 +185,11 @@ impl BeatView<'_> {
         Golpe::from_name(self.inner.kept.golpe.as_deref()?)
     }
 
+    /// Whether the time the beat is first played at is written over it.
+    pub fn has_timer(&self) -> bool {
+        self.inner.kept.timer.is_some()
+    }
+
     /// Whether the beat is written as a slash in place of its notes, which still sound.
     pub fn is_slashed(&self) -> bool {
         self.inner.kept.slashed

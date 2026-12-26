@@ -81,6 +81,7 @@ fn rests(staves: Option<&Vec<StaffBar<'_>>>) -> bool {
                 !bar.layout.has_notes()
                     && bar.marks.dynamics.is_empty()
                     && bar.marks.hairpins.is_empty()
+                    && bar.marks.pedals.is_empty()
             })
     })
 }

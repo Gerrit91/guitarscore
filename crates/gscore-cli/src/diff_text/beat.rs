@@ -164,6 +164,9 @@ pub(crate) fn describe_beat(beat: &BeatView<'_>) -> String {
     if let Some(golpe) = beat.golpe() {
         text.push_str(&format!(", golpe {}", golpe.name().to_lowercase()));
     }
+    if beat.has_timer() {
+        text.push_str(", timer");
+    }
     if beat.is_slashed() {
         text.push_str(", slashed");
     }

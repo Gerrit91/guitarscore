@@ -5,7 +5,7 @@
 // Derived from the `guitarpro` crate by slundi (https://github.com/slundi/guitarpro,
 // MIT, see crates/gscore-gp/LICENSE-guitarpro). Changes: docs/guitarpro.md.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use crate::io::gpif::*;
 use crate::io::primitive::{
@@ -20,7 +20,7 @@ use crate::model::{
     enums::*,
     headers::{Marker, MeasureHeader},
     key_signature::*,
-    measure::{Measure, SoundChange},
+    measure::{Measure, PedalMark, SoundChange},
     midi::MidiChannel,
     note::Note as SongNote,
     song::*,
@@ -820,6 +820,11 @@ impl SongGpifOps for Song {
                     measure.sound_switches = switches.into_iter().filter_map(Result::ok).collect();
                 }
             }
+            for (bar, marks) in track_pedals(g_track) {
+                if let Some(measure) = track.measures.get_mut(bar) {
+                    measure.pedals = marks;
+                }
+            }
             // GuitarScore addition: its volume and pan changes, on their bars.
             let strip = track.gpif_channel_strip.as_deref().unwrap_or_default();
             for (bar, point) in strip_points::points_of(strip) {
@@ -944,6 +949,39 @@ fn track_sound_changes(track: &Track) -> Vec<(usize, Vec<SoundChange>)> {
                 None => by_bar.push((bar, vec![change])),
             }
         }
+    }
+    by_bar
+}
+
+/// The sustain pedal marks a track's automations write, by the bar they are in. The second
+/// number of a mark's value says what the pedal does: 1 down, 3 up (2 holds it, which it
+/// does anyway).
+fn track_pedals(track: &Track) -> BTreeMap<usize, Vec<PedalMark>> {
+    let mut by_bar: BTreeMap<usize, Vec<PedalMark>> = BTreeMap::new();
+    let automations = track.automations.iter().flat_map(|list| &list.automations);
+    for automation in automations.filter(|found| found.automation_type == "SustainPedal") {
+        let value = automation.value.as_ref().and_then(|v| v.items.first());
+        let down = match value.and_then(|value| value.split_whitespace().nth(1)) {
+            Some("1") => true,
+            Some("3") => false,
+            _ => continue,
+        };
+        let Ok(bar) = usize::try_from(automation.bar) else {
+            continue;
+        };
+        if automation.position.is_finite() {
+            by_bar.entry(bar).or_default().push(PedalMark {
+                position: automation.position.clamp(0.0, 1.0),
+                down,
+            });
+        }
+    }
+    for marks in by_bar.values_mut() {
+        // Up before down at one place: the pedal is pressed anew.
+        marks.sort_by(|a, b| {
+            let place = a.position.total_cmp(&b.position);
+            place.then(a.down.cmp(&b.down))
+        });
     }
     by_bar
 }

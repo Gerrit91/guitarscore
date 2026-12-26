@@ -13,6 +13,7 @@ use super::{BeatSpot, MAX_PASTE_COPIES, PasteOptions, Selection};
 use crate::command::Command;
 use crate::cursor::Cursor;
 use crate::editor::EditError;
+use crate::pedal::Pedals;
 use crate::tab_editor::{Outcome, TabEditor};
 
 /// The beats copied from one measure, with the bar's time signature and tempo, so a
@@ -64,6 +65,7 @@ pub(crate) enum Clip {
     Measures {
         staves: Vec<StaffClip>,
         automation: Automation,
+        pedals: Pedals,
         source: Option<MeasureIndex>,
     },
 }
@@ -372,7 +374,10 @@ impl TabEditor {
         options: PasteOptions,
     ) -> Result<Outcome, EditError> {
         let Clip::Measures {
-            staves, automation, ..
+            staves,
+            automation,
+            pedals,
+            ..
         } = self.clipboard.clone()
         else {
             return Err(EditError::NothingToPaste);
@@ -406,6 +411,7 @@ impl TabEditor {
             }
         }
         commands.extend(paste_measures(&target, at, &staves, options)?);
+        commands.extend(pedals.paste(&target, track, at.get(), (count, options.copies)));
         if options.automations {
             let end = at.get().saturating_add(total);
             let place = Place {
@@ -632,6 +638,7 @@ impl TabEditor {
             Clip::Measures {
                 staves,
                 automation,
+                pedals,
                 source,
             } => {
                 let count = staves.first().map_or(0, |(_, _, measures)| measures.len());
@@ -695,6 +702,7 @@ impl TabEditor {
                     track,
                 };
                 commands.extend(automation.paste(self.song(), &target, &place));
+                commands.extend(pedals.paste(&target, track, first.get(), (count, 1)));
                 let mut cursor = Cursor {
                     measure: first,
                     beat: BeatIndex::new(0),
@@ -870,6 +878,7 @@ impl TabEditor {
                     None => (0..song.track_count()).collect(),
                 };
                 let automation = Automation::copy(song, track, first, last);
+                let pedals = Pedals::copy(song, track, first, last);
                 let tempos = song.tempo_changes();
                 let mut staves = Vec::new();
                 for track_index in indices {
@@ -910,6 +919,7 @@ impl TabEditor {
                 Ok(Clip::Measures {
                     staves,
                     automation,
+                    pedals,
                     source: Some(MeasureIndex::new(first)),
                 })
             }

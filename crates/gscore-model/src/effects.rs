@@ -475,6 +475,8 @@ pub enum BeatEffect {
     Golpe(Option<Golpe>),
     /// The beat is written as a slash in place of its notes, which still sound.
     Slashed(bool),
+    /// The time the beat is first played at is written over it.
+    Timer(bool),
     /// The direction of the beat's stem, up or not; `None` lets the notes decide it.
     Stem(Option<bool>),
     /// How the beat's beam goes on to the next beat.
@@ -577,6 +579,8 @@ impl BeatEffect {
                 beat.kept.golpe = golpe.map(|golpe| golpe.name().to_owned());
             }
             BeatEffect::Slashed(on) => beat.kept.slashed = *on,
+            // The seconds are worked out when they are shown, as Guitar Pro does.
+            BeatEffect::Timer(on) => beat.kept.timer = on.then(|| "0".to_owned()),
             BeatEffect::Stem(up) => signs::set_user_stem(&mut beat.kept, *up),
             BeatEffect::Beam(join) => beat.set_beam_join(*join),
             BeatEffect::PickStroke(direction) => {
