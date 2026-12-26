@@ -1217,15 +1217,11 @@ impl GuitarScoreApp {
         } else {
             egui::Modal::default_area(id)
         };
-        // Places and edits are shown in the score, so it is not dimmed then.
-        let dim = if palette.origin.is_some() || previewing {
-            0
-        } else {
-            70
-        };
         let modal = egui::Modal::new(id)
             .area(area)
-            .backdrop_color(Color32::from_black_alpha(dim))
+            // Never dimmed: the score shows places and edits for some rows only, and would
+            // flicker on the way through the list.
+            .backdrop_color(Color32::TRANSPARENT)
             .frame(style::window_frame(ctx))
             .show(ctx, |ui| {
                 ui.set_width((screen.width() - 32.0).clamp(180.0, 560.0));
