@@ -127,10 +127,11 @@ impl Synth {
     }
 
     /// How the recording is heard: its level (0 to 1), how far into the piece it starts
-    /// (microseconds) and whether the song's tracks are silent meanwhile.
-    pub fn set_recording_mix(&mut self, gain: f32, lead: f64, tracks_silent: bool) {
+    /// (microseconds), whether the song's tracks are silent meanwhile and how far it is
+    /// transposed (semitones).
+    pub fn set_recording_mix(&mut self, gain: f32, lead: f64, tracks_silent: bool, pitch: f32) {
         self.engine
-            .set_recording_mix(gain, whole(lead), tracks_silent);
+            .set_recording_mix(gain, whole(lead), tracks_silent, pitch);
     }
 
     /// Sends one MIDI message now: a live volume or pan change. See

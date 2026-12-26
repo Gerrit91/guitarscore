@@ -39,6 +39,10 @@ gscore-plugin = { path = "../gscore-plugin" }
 # crates.io): pinned to a commit. Maintainer approval 2026-12-02.
 craft-audio = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a", features = ["decode", "flac-encode", "mp3-encode", "aac-encode", "vorbis-encode"] }
 
+# The pitch shifter of a recording played along with: the same commit of craft-libs, a crate
+# without dependencies (WebAssembly too).
+craft-audio-dsp = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a" }
+
 # Linux: cpal's PulseAudio host (a pure-Rust client of the PulseAudio protocol, which
 # PipeWire serves too) lists the real outputs for Settings › Audio I/O; ALSA alone lists
 # every plugin and each card several times. Playback through "System default" stays on

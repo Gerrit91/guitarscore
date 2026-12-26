@@ -104,6 +104,7 @@ class GuitarScoreSynth extends AudioWorkletProcessor {
             Number(message.gain),
             Number(message.lead) || 0,
             Boolean(message.silent),
+            Number(message.pitch) || 0,
           );
           break;
         case "midi":

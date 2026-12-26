@@ -28,7 +28,7 @@ enum Step {
     Ask(Request),
     Sound(SoundMessage),
     Recording(bool),
-    Mix(f32, u64, bool),
+    Mix(f32, u64, bool, f32),
 }
 
 /// The page's synthesizer, given each step as it crosses to the worklet.
@@ -46,7 +46,9 @@ fn page(engine: &mut LateEngine, step: &Step) {
         Step::Ask(request) => engine.ask(*request),
         Step::Sound(message) => engine.sound(decode_sound(&encode_sound(message)).unwrap()),
         Step::Recording(on) => engine.set_recording(on.then(clip)),
-        Step::Mix(gain, lead, silent) => engine.set_recording_mix(*gain, *lead, *silent),
+        Step::Mix(gain, lead, silent, pitch) => {
+            engine.set_recording_mix(*gain, *lead, *silent, *pitch);
+        }
     }
 }
 
@@ -58,7 +60,8 @@ fn desktop(engine: &mut SynthEngine, step: &Step) {
         Step::Ask(request) => carry_out(engine, *request),
         Step::Sound(message) => engine.apply_sound(message.clone()),
         Step::Recording(on) => drop(engine.set_recording(on.then(|| Arc::new(clip())))),
-        Step::Mix(gain, lead, silent) => {
+        Step::Mix(gain, lead, silent, pitch) => {
+            engine.set_recording_pitch(*pitch);
             engine.set_recording_gain(*gain);
             engine.set_recording_lead(*lead);
             engine.set_tracks_silent(*silent);
@@ -155,7 +158,12 @@ impl Rng {
             20 => Step::Recording(self.below(3) > 0),
             _ => {
                 let gain = f32::from(value) / 127.0;
-                Step::Mix(gain, ticks(self) * 100, self.below(3) == 0)
+                let pitch = match self.below(4) {
+                    0 => -1.0,
+                    1 => 2.5,
+                    _ => 0.0,
+                };
+                Step::Mix(gain, ticks(self) * 100, self.below(3) == 0, pitch)
             }
         }
     }

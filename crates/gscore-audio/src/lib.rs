@@ -66,7 +66,9 @@ mod output_device;
 #[cfg(not(target_arch = "wasm32"))]
 mod plugin_block;
 // The recording played along with, as a voice of the synth engine (M27).
+mod recording_pitch;
 mod recording_voice;
+pub use recording_pitch::MAX_RECORDING_PITCH;
 pub use recording_voice::Clip;
 mod align;
 pub use align::{AlignError, AutoSync, Timing, align_recording, align_recording_near};
