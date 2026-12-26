@@ -103,6 +103,11 @@ pub(super) fn column_items(
             marks.arpeggio = marks.arpeggio.or(beat.arpeggio());
             marks.rasgueado |= beat.has_rasgueado();
             marks.wah = marks.wah.or(beat.wah());
+            match beat.golpe() {
+                Some(gscore_model::Golpe::Finger) => marks.golpe_finger = true,
+                Some(gscore_model::Golpe::Thumb) => marks.golpe_thumb = true,
+                None => {}
+            }
         }
         marks.dead_slapped |= beat.is_dead_slapped();
     }
@@ -204,6 +209,7 @@ pub(super) fn column_items(
             note_marks.accent = note.accent();
             note_marks.staccato = note.is_staccato();
             note_marks.trill = note.trill();
+            note_marks.ornament = note.ornament();
             note_marks.tremolo = note.tremolo_speed();
             note_marks.pick_slide = note
                 .slides()
@@ -268,6 +274,7 @@ pub(super) fn column_items(
         chord: None,
         beats: Vec::new(),
         hairpin: None,
+        barre: None,
         text,
         // Guitar Pro's design mode: the first moved beat of the column moves it.
         spacing: beats.iter().find_map(|(_, beat)| beat.spacing()),

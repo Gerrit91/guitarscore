@@ -41,6 +41,7 @@ mod playback;
 mod position;
 mod score_views;
 mod share;
+mod signs;
 mod song;
 mod sound;
 mod staff_view;
@@ -101,6 +102,7 @@ pub use position::{
     VoiceIndex,
 };
 pub use score_views::{MAX_SCORE_VIEWS, MAX_VIEW_NAME_CHARS, ScoreView, ViewTrack};
+pub use signs::{Barre, Golpe, Ornament};
 pub use song::Song;
 pub use sound::{MixPoint, MixTarget, SoundEntry, SoundSwitch};
 pub use staff_view::StaffView;

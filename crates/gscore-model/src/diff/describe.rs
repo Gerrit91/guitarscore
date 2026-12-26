@@ -117,6 +117,9 @@ fn note_effect_names(note: &NoteContent) -> Vec<String> {
     if note.trill.is_some() {
         names.push("trill".to_owned());
     }
+    if let Some(ornament) = note.ornament {
+        names.push(ornament.label().to_lowercase());
+    }
     if note.tremolo_picking.is_some() {
         names.push("tremolo picking".to_owned());
     }

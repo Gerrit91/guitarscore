@@ -161,6 +161,7 @@ impl MeasureLayout {
             spacing: 0.0,
             dynamic: None,
             hairpin: None,
+            barre: None,
             tempo: None,
         }
     }

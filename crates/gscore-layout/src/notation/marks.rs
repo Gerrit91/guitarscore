@@ -156,7 +156,8 @@ pub(super) fn draw_articulations(
         highest = highest.min(y - bbox.y_max);
     }
     // The trill and the tap's circled T go in the lane above the staff, or higher, above
-    // the chord's highest head, its up stem and the marks above it; a tap above a trill.
+    // the chord's highest head, its up stem and the marks above it; a mordent or turn above
+    // a trill, and a tap above both.
     let mut ceiling = highest.min(y_of(top, high.position) - 0.5);
     if let Some(stem) = stem.filter(|stem| stem.up) {
         ceiling = ceiling.min(stem.to.min(stem.from));
@@ -171,17 +172,21 @@ pub(super) fn draw_articulations(
     for (_, y) in super::draw::string_number_spots(chord) {
         ceiling = ceiling.min(top + y - CIRCLE_RADIUS);
     }
-    if chord.marks.trill {
-        let glyph = Glyph::Trill;
+    let trill = chord.marks.trill.then_some((Glyph::Trill, 1.0));
+    let ornament = chord.marks.ornament.map(crate::ornaments::ornament_sign);
+    for (glyph, scale) in trill.into_iter().chain(ornament) {
         let bbox = font.bbox(glyph);
         let bottom = (top - UPPER_LANE).min(ceiling - ORNAMENT_GAP);
         ops.push(DrawOp::Glyph {
             glyph,
-            at: Point::new(x - (bbox.x_min + bbox.x_max) / 2.0, bottom + bbox.y_min),
-            scale: 1.0,
+            at: Point::new(
+                x - (bbox.x_min + bbox.x_max) / 2.0 * scale,
+                bottom + bbox.y_min * scale,
+            ),
+            scale,
             color: ColorToken::Notation,
         });
-        ceiling = bottom - (bbox.y_max - bbox.y_min);
+        ceiling = bottom - (bbox.y_max - bbox.y_min) * scale;
         highest = highest.min(ceiling);
     }
     if chord.marks.tap {
@@ -192,14 +197,18 @@ pub(super) fn draw_articulations(
     highest
 }
 
-/// How far above the staff's top line a chord's trill and tap reach, when the chord's own
+/// How far above the staff's top line a chord's trill, mordent or turn and tap reach, when the chord's own
 /// ink (heads, an up stem, the marks above it) reaches `notes` above it; 0 without them.
 pub(crate) fn ornaments_reach(chord: &Chord, notes: f32) -> f32 {
-    // Bravura's trill glyph is 1.6 spaces tall.
+    // Bravura's trill and mordent glyphs are 1.6 spaces tall.
     const TRILL_HEIGHT: f32 = 1.6;
     let mut reach = notes;
     let mut any = false;
     if chord.marks.trill {
+        reach = (reach + ORNAMENT_GAP).max(UPPER_LANE) + TRILL_HEIGHT;
+        any = true;
+    }
+    if chord.marks.ornament.is_some() {
         reach = (reach + ORNAMENT_GAP).max(UPPER_LANE) + TRILL_HEIGHT;
         any = true;
     }
@@ -239,26 +248,14 @@ fn accidental_room(chord: &Chord, ctx: &Context<'_>) -> f32 {
         .fold(0.0, f32::max)
 }
 
-/// How far a chord's fingering signs reach left of its heads and accidentals. The signs of
-/// two heads a second apart stand beside each other (see `draw::draw_heads`).
-pub(super) fn finger_room(chord: &Chord, ctx: &Context<'_>) -> f32 {
-    let sign = |sign: Option<&'static str>| {
-        sign.map_or(0.0, |sign| {
-            ctx.fonts.text.width(sign, super::FINGER_SIZE) + super::FINGER_GAP
-        })
-    };
-    let mut before: Option<(i32, f32)> = None;
-    let mut most = 0.0_f32;
-    for head in &chord.heads {
-        let own = sign(head.finger_left) + sign(head.finger_right);
-        let beside = before
-            .filter(|(position, _)| head.position.abs_diff(*position) <= 1)
-            .map_or(0.0, |(_, room)| room);
-        let room = if own > 0.0 { own + beside } else { 0.0 };
-        most = most.max(room);
-        before = Some((head.position, room));
-    }
-    most
+/// How far a chord's fingering signs reach left of its middle; 0 without any. A beam may
+/// turn its stem, and a second's head with it, so both ways count.
+pub(super) fn finger_reach(chord: &Chord, ctx: &Context<'_>) -> f32 {
+    [true, false]
+        .into_iter()
+        .flat_map(|up| super::draw::finger_spots(chord, up, ctx))
+        .map(|spot| -spot.left)
+        .fold(0.0, f32::max)
 }
 
 fn head_width(chord: &Chord, head: &Head, ctx: &Context<'_>) -> f32 {
@@ -441,9 +438,9 @@ pub(super) fn draw_links(
             }
             let from_x = x + head_width(chord, head, ctx) / 2.0 + SLIDE_GAP;
             let to_x = target_x
-                - head_width(target_chord, target_head, ctx) / 2.0
-                - accidental_room(target_chord, ctx)
-                - finger_room(target_chord, ctx)
+                - (head_width(target_chord, target_head, ctx) / 2.0
+                    + accidental_room(target_chord, ctx))
+                .max(finger_reach(target_chord, ctx))
                 - SLIDE_GAP;
             if to_x > from_x {
                 let rise = (to_y - from_y).clamp(-0.4, 0.4);
@@ -605,7 +602,9 @@ fn draw_bends(
                 };
                 // Its grace notes start further left still.
                 let grace = graces.get(n.saturating_add(1)).copied().unwrap_or(0.0);
-                next_x - (before + head).max(grace)
+                let fingers = finger_reach(next, ctx);
+                let fingers = if fingers > 0.0 { fingers + 0.2 } else { 0.0 };
+                next_x - (before + head).max(grace).max(fingers)
             });
             let end_x = (next_beat.unwrap_or(right) - BEND_TARGET_LEAD).max(x + BEND_REACH);
             // Where a line leaves a head (its upper right) and reaches one (its upper left).
@@ -960,7 +959,7 @@ fn draw_slides_in_out(
         0.0
     };
     let half = head_width(chord, head, ctx) / 2.0 + paren;
-    let left = x - half - accidental_room(chord, ctx) - finger_room(chord, ctx) - SLIDE_GAP;
+    let left = x - (half + accidental_room(chord, ctx)).max(finger_reach(chord, ctx)) - SLIDE_GAP;
     let dots = f32::from(chord.dots) * 0.6;
     let right = x + half + dots + SLIDE_GAP;
     // A bend's slide out goes from the bent pitch (see `draw_bends`).

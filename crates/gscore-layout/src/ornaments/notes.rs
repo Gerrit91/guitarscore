@@ -10,7 +10,7 @@ use crate::Context;
 use crate::draw::{ColorToken, DrawOp, Point, Rect, TextAnchor, TextFont};
 use crate::glyph::Glyph;
 use crate::measure::ReleaseSpan;
-use gscore_model::{AccentKind, BendKind, HarmonicKind, Vibrato};
+use gscore_model::{AccentKind, BendKind, HarmonicKind, Ornament, Vibrato};
 
 // Rows above the staff, measured up from the top line. Measure numbers take the band up
 // to about 1.6 staff spaces, so ornaments start above it and never collide with them.
@@ -389,6 +389,8 @@ pub(crate) enum LaneMark {
     /// A left-hand tap's circled "T".
     Tap,
     Trill,
+    /// A mordent or a turn.
+    Ornament(Ornament),
 }
 
 /// Gap between two marks stacked in the lane.
@@ -417,6 +419,10 @@ impl LaneMark {
             LaneMark::PickSlide => (0.0, cap * PICK_SLIDE_SIZE),
             LaneMark::Tap => (CIRCLE_RADIUS, CIRCLE_RADIUS),
             LaneMark::Trill => (0.0, height(Glyph::Trill)),
+            LaneMark::Ornament(ornament) => {
+                let (glyph, scale) = ornament_sign(ornament);
+                (0.0, height(glyph) * scale)
+            }
         }
     }
 
@@ -468,7 +474,23 @@ impl LaneMark {
             )),
             LaneMark::Tap => draw_circled_symbol("T", x, lane, CIRCLE_RADIUS, ctx, ops),
             LaneMark::Trill => draw_glyph_centered(Glyph::Trill, x, lane, 1.0, ctx, ops),
+            LaneMark::Ornament(ornament) => {
+                let (glyph, scale) = ornament_sign(ornament);
+                draw_glyph_centered(glyph, x, lane, scale, ctx, ops);
+            }
         }
+    }
+}
+
+/// The sign of a mordent or turn and its size: a mordent's is wide, and drawn smaller to
+/// stay over its own note.
+pub(crate) fn ornament_sign(ornament: Ornament) -> (Glyph, f32) {
+    const MORDENT_SCALE: f32 = 0.8;
+    match ornament {
+        Ornament::UpperMordent => (Glyph::UpperMordent, MORDENT_SCALE),
+        Ornament::LowerMordent => (Glyph::LowerMordent, MORDENT_SCALE),
+        Ornament::Turn => (Glyph::Turn, 1.0),
+        Ornament::InvertedTurn => (Glyph::InvertedTurn, 1.0),
     }
 }
 
@@ -513,6 +535,9 @@ pub(crate) fn lane_marks<'a>(
         // the notation draws itself).
         if note.trill.is_some() {
             marks.push(LaneMark::Trill);
+        }
+        if let Some(ornament) = note.ornament {
+            marks.push(LaneMark::Ornament(ornament));
         }
         if note.left_hand_tap {
             marks.push(LaneMark::Tap);

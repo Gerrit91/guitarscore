@@ -75,6 +75,11 @@ impl InkBox {
                     | DownStroke
                     | WahOpen
                     | WahClosed
+                    | Golpe
+                    | UpperMordent
+                    | LowerMordent
+                    | Turn
+                    | InvertedTurn
                     | Fermata(_)
                     | Dynamic(_)
             ),

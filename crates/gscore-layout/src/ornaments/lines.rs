@@ -500,6 +500,19 @@ pub(crate) fn draw_under_staff_run(
     });
 }
 
+/// Draws the sign of a golpe with the thumb at `x`, in under-staff row `lane`.
+pub(crate) fn draw_golpe_below(
+    x: f32,
+    lane: usize,
+    top: f32,
+    ctx: &Context<'_>,
+    ops: &mut Vec<DrawOp>,
+) {
+    let bottom = under_staff_baseline(lane, top, ctx);
+    let scale = super::beat::GOLPE_SCALE;
+    super::notes::draw_glyph_centered(crate::glyph::Glyph::Golpe, x, bottom, scale, ctx, ops);
+}
+
 /// Draws a slur from `from_x` to `to_x`; `curve` is positive for a dip below the notes and
 /// negative for an arch above them.
 fn draw_slur(from_x: f32, from_y: f32, to_x: f32, to_y: f32, curve: f32, ops: &mut Vec<DrawOp>) {

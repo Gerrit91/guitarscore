@@ -456,6 +456,68 @@ fn octave_signs_and_hairpins_toggle() {
 }
 
 #[test]
+fn barre_golpe_slashes_stems_and_beams_toggle() {
+    use crate::{Barre, BeamJoin, Golpe};
+    for barre in [(1, false), (5, true), (12, false)] {
+        let barre = Barre {
+            fret: barre.0,
+            half: barre.1,
+        };
+        round_trip_beat(
+            BeatEffect::Barre(Some(barre)),
+            |beat| assert_eq!(beat.barre(), Some(barre)),
+            |beat| assert_eq!(beat.barre(), None),
+        );
+    }
+    let mut song = song_with_note();
+    let nowhere = Barre {
+        fret: 0,
+        half: false,
+    };
+    assert!(
+        song.set_beat_effect(at(0), BeatEffect::Barre(Some(nowhere)))
+            .is_err()
+    );
+    for golpe in [Golpe::Finger, Golpe::Thumb] {
+        round_trip_beat(
+            BeatEffect::Golpe(Some(golpe)),
+            |beat| assert_eq!(beat.golpe(), Some(golpe)),
+            |beat| assert_eq!(beat.golpe(), None),
+        );
+    }
+    round_trip_beat(
+        BeatEffect::Slashed(true),
+        |beat| assert!(beat.is_slashed()),
+        |beat| assert!(!beat.is_slashed()),
+    );
+    for up in [true, false] {
+        round_trip_beat(
+            BeatEffect::Stem(Some(up)),
+            |beat| assert_eq!(beat.user_stem_up(), Some(up)),
+            |beat| assert_eq!(beat.user_stem_up(), None),
+        );
+    }
+    for join in [BeamJoin::Join, BeamJoin::Split, BeamJoin::SplitSecondary] {
+        round_trip_beat(
+            BeatEffect::Beam(join),
+            |beat| assert_eq!(beat.beam_join(), join),
+            |beat| assert_eq!(beat.beam_join(), BeamJoin::Auto),
+        );
+    }
+}
+
+#[test]
+fn ornaments_toggle() {
+    for ornament in crate::Ornament::ALL {
+        round_trip_note(
+            NoteEffect::Ornament(Some(ornament)),
+            |note| assert_eq!(note.ornament(), Some(ornament)),
+            |note| assert_eq!(note.ornament(), None),
+        );
+    }
+}
+
+#[test]
 fn wah_signs_toggle_and_stay_on_their_own_beat() {
     for wah in [crate::Wah::Open, crate::Wah::Closed] {
         round_trip_beat(

@@ -11,7 +11,7 @@ use crate::sounding::Sounding;
 use crate::tempo::{PPQ, TempoMap};
 
 /// A quarter note in ticks.
-const QUARTER: u64 = PPQ as u64;
+pub(crate) const QUARTER: u64 = PPQ as u64;
 /// Velocity shares (percent) of a ghost note and the two accents.
 const GHOST_PERCENT: u32 = 55;
 const ACCENT_PERCENT: u32 = 125;

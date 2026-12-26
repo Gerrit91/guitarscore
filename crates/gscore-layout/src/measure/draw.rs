@@ -719,6 +719,7 @@ impl MeasureLayout {
                     is_hammer(fret)
                         || marks.bend.is_some()
                         || marks.trill.is_some()
+                        || marks.ornament.is_some()
                         || marks.left_hand_tap
                 })
         });
@@ -1200,6 +1201,11 @@ impl MeasureLayout {
         self.columns.iter().map(|column| column.hairpin)
     }
 
+    /// The barre held on each column, in order.
+    pub(crate) fn column_barres(&self) -> impl Iterator<Item = Option<gscore_model::Barre>> {
+        self.columns.iter().map(|column| column.barre)
+    }
+
     /// How far the tuplet brackets of the notation staff reach above its top line and below
     /// its bottom line, in staff spaces (0 within the staff): each is on its stems' side,
     /// beyond their ends (see `notation::tuplets`).
@@ -1434,6 +1440,8 @@ impl MeasureLayout {
         let (xs, right) = self.column_positions(0.0, 1.0);
         let mut scratch = Vec::new();
         let _ = self.draw_notation(&xs, 0.0, right, !show_tab, 0, ctx, &mut scratch);
+        // String numbers under the staff hang lower where a beam or a slur is in their way.
+        super::settle::settle(&mut scratch, 0, &[], Some(notation::staff().height()), ctx);
         let drawn = crate::draw::ops_span(&scratch, &ctx.fonts.music)
             .map_or(0.0, |(_, lowest)| lowest - notation::staff().height());
         drawn.max(self.notation_reach().1).max(0.0)

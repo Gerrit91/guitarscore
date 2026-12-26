@@ -315,7 +315,12 @@ fn marks(
         let one = index..index.saturating_add(1);
         match op {
             DrawOp::Glyph {
-                glyph: Glyph::Trill,
+                glyph:
+                    Glyph::Trill
+                    | Glyph::UpperMordent
+                    | Glyph::LowerMordent
+                    | Glyph::Turn
+                    | Glyph::InvertedTurn,
                 ..
             } => add(one, None),
             DrawOp::Text {
@@ -345,6 +350,13 @@ fn marks(
                     _ => {}
                 }
             }
+            // A fingering sign beside a head, in the way of a slur.
+            DrawOp::Text {
+                size,
+                color: ColorToken::Notation,
+                anchor: TextAnchor::End,
+                ..
+            } if (*size - crate::notation::FINGER_SIZE).abs() < f32::EPSILON => add(one, None),
             // A bend's amount stands over its arrowhead, or over a release's fall.
             DrawOp::Text {
                 text,

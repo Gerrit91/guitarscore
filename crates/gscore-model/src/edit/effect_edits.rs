@@ -75,16 +75,16 @@ impl Song {
             let beat = beat_in(measure, at)?;
             let previous = Box::new(beat.effect.clone());
             let octave = beat.octave.clone();
-            let hairpin = beat.kept.hairpin.clone();
-            let wah = beat.kept.wah.clone();
+            let kept = Box::new(beat.kept.clone());
+            let x_properties = beat.x_properties.clone();
             effect.apply(beat)?;
             Ok(Change {
                 kind: ChangeKind::BeatEffect {
                     at,
                     previous,
                     octave,
-                    hairpin,
-                    wah,
+                    kept,
+                    x_properties,
                 },
             })
         })

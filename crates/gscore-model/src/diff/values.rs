@@ -95,6 +95,45 @@ pub(crate) fn wah_text(wah: Option<crate::Wah>) -> String {
     wah.map_or_else(|| "nothing".to_owned(), |wah| wah.name().to_lowercase())
 }
 
+/// A barre as written over the staff.
+pub(crate) fn barre_text(barre: Option<crate::Barre>) -> String {
+    barre.map_or_else(|| "nothing".to_owned(), crate::Barre::label)
+}
+
+/// A golpe.
+pub(crate) fn golpe_text(golpe: Option<crate::Golpe>) -> String {
+    golpe.map_or_else(|| "nothing".to_owned(), |golpe| golpe.name().to_lowercase())
+}
+
+/// The stem direction the user chose.
+pub(crate) fn stem_text(up: Option<bool>) -> String {
+    match up {
+        Some(true) => "up",
+        Some(false) => "down",
+        None => "automatic",
+    }
+    .to_owned()
+}
+
+/// How a beam goes on to the next beat.
+pub(crate) fn beam_text(join: crate::BeamJoin) -> String {
+    match join {
+        crate::BeamJoin::Auto => "automatic",
+        crate::BeamJoin::Join => "joined",
+        crate::BeamJoin::Split => "split",
+        crate::BeamJoin::SplitSecondary => "joined by the first beam only",
+    }
+    .to_owned()
+}
+
+/// A mordent or turn.
+pub(crate) fn ornament_text(ornament: Option<crate::Ornament>) -> String {
+    ornament.map_or_else(
+        || "nothing".to_owned(),
+        |ornament| ornament.label().to_lowercase(),
+    )
+}
+
 /// A whammy bar movement.
 pub(crate) fn whammy_text(whammy: Option<&Whammy>) -> String {
     match whammy {

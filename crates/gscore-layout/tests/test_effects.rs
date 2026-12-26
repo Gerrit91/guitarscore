@@ -8,7 +8,7 @@
 
 mod common;
 
-use gscore_layout::{DrawOp, Fonts, Glyph, Layout, LayoutOptions, layout_track};
+use gscore_layout::{ColorToken, DrawOp, Fonts, Glyph, Layout, LayoutOptions, layout_track};
 use gscore_model::testing::{TestNote, song_with_notes};
 use gscore_model::{
     AccentKind, BeatEffect, BeatIndex, BeatPosition, Harmonic, HarmonicKind, Legato, MeasureIndex,
@@ -1558,6 +1558,121 @@ fn wah_signs_stand_over_a_bars_other_beat_signs() {
         });
         for (_, y) in signs {
             assert!(y < stroke.unwrap() - 0.9, "{y} over {stroke:?}");
+        }
+    }
+}
+
+/// The barre signs and the dashed lines' ends of a layout, as (label, x, y).
+fn barre_labels(layout: &Layout) -> Vec<(String, f32, f32)> {
+    let label = |op: &DrawOp| match op {
+        DrawOp::Text { text, at, .. } if text.starts_with("B ") || text.starts_with("1/2B ") => {
+            Some((text.clone(), at.x, at.y))
+        }
+        _ => None,
+    };
+    layout.ops.iter().filter_map(label).collect()
+}
+
+#[test]
+fn a_barre_is_named_once_over_all_the_beats_it_is_held_for() {
+    use gscore_model::Barre;
+    let quarter = [TestNote::new(3, 5)];
+    let beats: Vec<(u16, &[TestNote<'_>])> = vec![(4, &quarter); 4];
+    let mut song = song_with_notes(&beats).unwrap();
+    let plain = song.clone();
+    let barre = |fret, half| BeatEffect::Barre(Some(Barre { fret, half }));
+    for (index, effect) in [
+        (0, barre(5, false)),
+        (1, barre(5, false)),
+        (3, barre(7, true)),
+    ] {
+        let _ = song.set_beat_effect(at(index), effect).unwrap();
+    }
+    for staves in [
+        TrackStaves::TAB_ONLY,
+        TrackStaves::NOTATION_AND_TAB,
+        TrackStaves::NOTATION_ONLY,
+    ] {
+        let layout = layout_with(&song, staves);
+        let labels = barre_labels(&layout);
+        let texts: Vec<&str> = labels.iter().map(|(text, _, _)| text.as_str()).collect();
+        assert_eq!(texts, ["B V", "1/2B VII"]);
+        assert!(labels[0].1 < labels[1].1, "{labels:?}");
+        assert_eq!(labels[0].2, labels[1].2);
+        assert!(barre_labels(&layout_with(&plain, staves)).is_empty());
+    }
+}
+
+#[test]
+fn a_golpe_stands_over_the_staff_for_a_finger_and_under_it_for_the_thumb() {
+    use gscore_model::Golpe;
+    let quarter = [TestNote::new(3, 5)];
+    let beats: Vec<(u16, &[TestNote<'_>])> = vec![(4, &quarter); 4];
+    for staves in [TrackStaves::TAB_ONLY, TrackStaves::NOTATION_ONLY] {
+        let sign = |golpe| {
+            let mut song = song_with_notes(&beats).unwrap();
+            let _ = song
+                .set_beat_effect(at(1), BeatEffect::Golpe(Some(golpe)))
+                .unwrap();
+            let layout = layout_with(&song, staves);
+            let staff = layout.ops.iter().filter_map(|op| match op {
+                DrawOp::Line {
+                    from,
+                    to,
+                    color: ColorToken::Staff,
+                    ..
+                } if (from.y - to.y).abs() < 0.01 => Some(from.y),
+                _ => None,
+            });
+            let (top, bottom) = staff.fold((f32::MAX, f32::MIN), |(top, bottom), y| {
+                (top.min(y), bottom.max(y))
+            });
+            let sign = layout.ops.iter().find_map(|op| match op {
+                DrawOp::Glyph {
+                    glyph: Glyph::Golpe,
+                    at,
+                    ..
+                } => Some(at.y),
+                _ => None,
+            });
+            (top, bottom, sign.unwrap())
+        };
+        let (top, _, finger) = sign(Golpe::Finger);
+        assert!(finger < top, "{finger} over {top}");
+        let (_, bottom, thumb) = sign(Golpe::Thumb);
+        assert!(thumb > bottom, "{thumb} under {bottom}");
+    }
+}
+
+#[test]
+fn mordents_and_turns_stand_over_their_note() {
+    use gscore_model::Ornament;
+    let quarter = [TestNote::new(3, 5)];
+    let beats: Vec<(u16, &[TestNote<'_>])> = vec![(4, &quarter); 4];
+    let mut song = song_with_notes(&beats).unwrap();
+    for (index, ornament) in Ornament::ALL.into_iter().enumerate() {
+        let _ = song
+            .set_note_effect(at(index), string(3), NoteEffect::Ornament(Some(ornament)))
+            .unwrap();
+    }
+    let signs = [
+        Glyph::UpperMordent,
+        Glyph::LowerMordent,
+        Glyph::Turn,
+        Glyph::InvertedTurn,
+    ];
+    for (staves, times) in [
+        (TrackStaves::TAB_ONLY, 1),
+        (TrackStaves::NOTATION_ONLY, 1),
+        (TrackStaves::NOTATION_AND_TAB, 2),
+    ] {
+        let layout = layout_with(&song, staves);
+        for sign in signs {
+            let drawn = layout
+                .ops
+                .iter()
+                .filter(|op| matches!(op, DrawOp::Glyph { glyph, .. } if *glyph == sign));
+            assert_eq!(drawn.count(), times, "{sign:?}");
         }
     }
 }

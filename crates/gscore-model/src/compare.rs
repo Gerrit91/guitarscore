@@ -329,6 +329,9 @@ pub(crate) struct BeatContent {
     pub(crate) fade: Option<Fade>,
     pub(crate) hairpin: Option<crate::Hairpin>,
     pub(crate) wah: Option<crate::Wah>,
+    pub(crate) barre: Option<crate::Barre>,
+    pub(crate) golpe: Option<crate::Golpe>,
+    pub(crate) slashed: bool,
     pub(crate) octave: Option<crate::OctaveSign>,
     pub(crate) whammy_bar: Option<Whammy>,
     pub(crate) whammy_shape: Option<crate::WhammyShape>,
@@ -361,6 +364,7 @@ pub(crate) struct NoteContent {
     pub(crate) let_ring: bool,
     pub(crate) staccato: bool,
     pub(crate) trill: Option<Trill>,
+    pub(crate) ornament: Option<crate::Ornament>,
     pub(crate) tremolo_picking: Option<TremoloSpeed>,
     pub(crate) vibrato: Option<Vibrato>,
     pub(crate) grace: Option<Grace>,
@@ -386,6 +390,7 @@ impl NoteContent {
             let_ring: note.is_let_ring(),
             staccato: note.is_staccato(),
             trill: note.trill(),
+            ornament: note.ornament(),
             tremolo_picking: note.tremolo_speed(),
             vibrato: note.vibrato(),
             grace: note.grace(),
@@ -422,6 +427,9 @@ pub(crate) fn beat_content(beat: &BeatView<'_>) -> BeatContent {
         fade: beat.fade(),
         hairpin: beat.hairpin(),
         wah: beat.wah(),
+        barre: beat.barre(),
+        golpe: beat.golpe(),
+        slashed: beat.is_slashed(),
         octave: beat.octave(),
         whammy_bar: beat.whammy_bar(),
         whammy_shape: beat.whammy_shape(),
@@ -462,6 +470,9 @@ fn compare_beat(diff: &mut Diffs, at: &str, a: &BeatContent, b: &BeatContent) {
     diff.check(at, "fade", a.fade, b.fade);
     diff.check(at, "hairpin", a.hairpin, b.hairpin);
     diff.check(at, "wah", a.wah, b.wah);
+    diff.check(at, "barre", a.barre, b.barre);
+    diff.check(at, "golpe", a.golpe, b.golpe);
+    diff.check(at, "slashed", a.slashed, b.slashed);
     diff.check(at, "octave sign", a.octave, b.octave);
     diff.check(at, "arpeggio", a.arpeggio, b.arpeggio);
     diff.check(at, "dead slapped", a.dead_slapped, b.dead_slapped);
@@ -495,6 +506,7 @@ fn compare_beat(diff: &mut Diffs, at: &str, a: &BeatContent, b: &BeatContent) {
         diff.check(&at, "let ring", na.let_ring, nb.let_ring);
         diff.check(&at, "staccato", na.staccato, nb.staccato);
         diff.check(&at, "trill", na.trill, nb.trill);
+        diff.check(&at, "ornament", na.ornament, nb.ornament);
         diff.check(
             &at,
             "tremolo picking",

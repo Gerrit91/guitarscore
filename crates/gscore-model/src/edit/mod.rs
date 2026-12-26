@@ -413,13 +413,14 @@ enum ChangeKind {
         previous: Box<gscore_gp::NoteEffect>,
     },
     /// One effect of a beat changed; `previous` is the beat's whole effect block, and the
-    /// octave sign, hairpin and wah the beat keeps beside it.
+    /// octave sign, the signs (hairpin, wah, barre, stem...) and the beam settings the beat
+    /// keeps beside it.
     BeatEffect {
         at: BeatPosition,
         previous: Box<gscore_gp::BeatEffects>,
         octave: gscore_gp::Octave,
-        hairpin: Option<String>,
-        wah: Option<String>,
+        kept: Box<gscore_gp::GpifBeatKept>,
+        x_properties: Vec<gscore_gp::XProperty>,
     },
     /// A measure's tempo changed; at measure 1 the song's initial tempo changed too.
     MeasureTempo {
@@ -691,7 +692,13 @@ impl Change {
                 previous.len().saturating_mul(size_of::<i16>())
             }
             ChangeKind::NoteEffect { .. } => size_of::<gscore_gp::NoteEffect>(),
-            ChangeKind::BeatEffect { .. } => size_of::<gscore_gp::BeatEffects>(),
+            ChangeKind::BeatEffect { x_properties, .. } => size_of::<gscore_gp::BeatEffects>()
+                .saturating_add(size_of::<gscore_gp::GpifBeatKept>())
+                .saturating_add(
+                    x_properties
+                        .len()
+                        .saturating_mul(size_of::<gscore_gp::XProperty>()),
+                ),
             ChangeKind::MeasureTempo {
                 previous_end_tempos,
                 ..
@@ -1426,14 +1433,14 @@ impl Song {
                 at,
                 previous,
                 octave,
-                hairpin,
-                wah,
+                kept,
+                x_properties,
             } => self.edit_measure_at(*at, |measure| {
                 let beat = beat_in(measure, *at)?;
                 beat.effect = previous.as_ref().clone();
                 beat.octave = octave.clone();
-                beat.kept.hairpin.clone_from(hairpin);
-                beat.kept.wah.clone_from(wah);
+                beat.kept = kept.as_ref().clone();
+                beat.x_properties.clone_from(x_properties);
                 Ok(())
             }),
             ChangeKind::MeasureTempo {

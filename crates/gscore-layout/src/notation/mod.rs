@@ -58,7 +58,7 @@ pub(crate) const MIDDLE: i32 = 4;
 /// Space between an accidental and its notehead.
 const ACCIDENTAL_GAP: f32 = 0.25;
 /// Fingering signs left of a notehead: their size and the gap to the head.
-const FINGER_SIZE: f32 = 0.9;
+pub(crate) const FINGER_SIZE: f32 = 0.9;
 const FINGER_GAP: f32 = 0.12;
 /// Space between a notehead and its first dot, and between dots.
 pub(crate) const DOT_GAP: f32 = 0.3;
@@ -184,6 +184,8 @@ pub(crate) struct ChordMarks {
     pub(crate) tremolo: Option<TremoloSpeed>,
     /// A trill: `tr` above the chord.
     pub(crate) trill: bool,
+    /// A mordent or turn above the chord.
+    pub(crate) ornament: Option<gscore_model::Ornament>,
     /// A left-hand tap: a circled T above the chord.
     pub(crate) tap: bool,
     /// A brush stroke: an arrow before the chord.
@@ -717,6 +719,7 @@ fn beat_item(
                     };
                     marks.staccato |= note.is_staccato();
                     marks.trill |= note.trill().is_some();
+                    marks.ornament = marks.ornament.or(note.ornament());
                     marks.tap |= note.is_left_hand_tapped();
                     if let Some(speed) = note.tremolo_speed() {
                         marks.tremolo = Some(
@@ -1069,7 +1072,9 @@ pub(crate) fn extent(item: &NotationItem, beamed: bool, ctx: &Context<'_>) -> (f
             } else {
                 0.0
             };
-            let fingers = marks::finger_room(chord, ctx);
+            let fingers = (marks::finger_reach(chord, ctx)
+                - (half + second_left + paren + accidental))
+                .max(0.0);
             // A bend writes its bent pitch beside the head (see `marks::draw_bends`).
             let bends = chord.heads.iter().filter_map(|head| head.bend);
             let (bend_left, bend_right) = bends.fold((0.0_f32, 0.0_f32), |(left, right), bend| {

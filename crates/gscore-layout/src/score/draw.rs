@@ -267,6 +267,7 @@ pub(super) fn draw_part(
             marks::Placed {
                 layout: measure,
                 marks: measure_marks,
+                first: offset == 0,
                 left,
                 right: x,
                 content: content_x,

@@ -103,8 +103,8 @@ impl MeasureLayout {
             return;
         }
         let span_end = |index: usize| xs.get(index.saturating_add(1)).copied().unwrap_or(right);
-        let wah_row = if self.has_wah_row() {
-            ornaments::WAH_ROW
+        let sign_row = if self.has_sign_row() {
+            ornaments::UPPER_SIGN_ROW
         } else {
             0.0
         };
@@ -118,9 +118,7 @@ impl MeasureLayout {
             let ceiling = ceilings.get(index).copied().unwrap_or(f32::MAX);
             let bottom = tops.beat_bottom.min(ceiling - BEAT_CLEARANCE);
             ornaments::draw_beat_marks(at, span_end(index), bottom, &column.marks, ctx, ops);
-            if let Some(wah) = column.marks.wah {
-                ornaments::draw_wah(at, bottom - wah_row, wah, ctx, ops);
-            }
+            ornaments::draw_upper_signs(at, bottom - sign_row, &column.marks, ctx, ops);
         }
     }
 
@@ -129,11 +127,12 @@ impl MeasureLayout {
         self.columns.iter().any(|c| c.marks.has_beat_lane())
     }
 
-    /// Whether the wah signs stand in a row of their own over the bar's other beat effects.
-    pub(crate) fn has_wah_row(&self) -> bool {
+    /// Whether the wah and golpe signs stand in a row of their own over the bar's other beat
+    /// effects.
+    pub(crate) fn has_sign_row(&self) -> bool {
         let marks = || self.columns.iter().map(|column| &column.marks);
-        marks().any(|marks| marks.wah.is_some())
-            && marks().any(|marks| marks.has_beat_lane_below_wah())
+        marks().any(ornaments::ColumnMarks::has_upper_sign)
+            && marks().any(ornaments::ColumnMarks::has_lower_beat_mark)
     }
 
     /// Whether a column has a vibrato over a note bent up: the vibrato goes higher, and
@@ -194,8 +193,8 @@ impl MeasureLayout {
         if ctx.notation.is_some() {
             return 0.0;
         }
-        let wah_row = if self.has_wah_row() {
-            ornaments::WAH_ROW
+        let sign_row = if self.has_sign_row() {
+            ornaments::UPPER_SIGN_ROW
         } else {
             0.0
         };
@@ -209,7 +208,7 @@ impl MeasureLayout {
                 let reach = ornaments::lane_stack_reach(&self.tab_lane_marks(index, ctx), ctx);
                 let bottom = reach + BEAT_CLEARANCE;
                 if bottom > ornaments::TAB_BEAT_LANE {
-                    bottom + BEAT_MARK_HEIGHT + wah_row
+                    bottom + BEAT_MARK_HEIGHT + sign_row
                 } else {
                     0.0
                 }
@@ -257,6 +256,7 @@ impl MeasureLayout {
                 || column.items.iter().any(|item| match item {
                     Item::Fret(fret) => {
                         fret.marks.trill.is_some()
+                            || fret.marks.ornament.is_some()
                             || fret
                                 .marks
                                 .harmonic
@@ -292,13 +292,20 @@ impl MeasureLayout {
     }
 
     /// How many rows of marks (tuplets on a tab without notation when `tuplets`, palm
-    /// mute, let ring) this measure has below the tab staff.
+    /// mute, let ring, golpes with the thumb) this measure has below the tab staff.
     pub(crate) fn under_staff_lanes(&self, tuplets: bool) -> usize {
         let marks = [UnderRow::PalmMute, UnderRow::LetRing]
             .into_iter()
             .filter(|row| self.columns.iter().any(|column| row.matches(column)))
             .count();
-        marks.saturating_add(usize::from(tuplets && self.has_tuplets()))
+        marks
+            .saturating_add(usize::from(tuplets && self.has_tuplets()))
+            .saturating_add(usize::from(self.has_golpe_below()))
+    }
+
+    /// Whether a beat has a golpe with the thumb, written below the staff.
+    fn has_golpe_below(&self) -> bool {
+        self.columns.iter().any(|column| column.marks.golpe_thumb)
     }
 
     /// Whether a beat of this measure is in a tuplet.
@@ -397,7 +404,7 @@ impl MeasureLayout {
     }
 
     /// The rows below the staff: tuplets first (when `tuplets`: a tab without a notation
-    /// staff to carry them), then palm mute and let ring. A run that goes on from the
+    /// staff to carry them), then palm mute, let ring and the golpes with the thumb. A run that goes on from the
     /// measure before (`joins`) starts at the measure's start without a label; one that
     /// goes on into the next runs to the measure's end without its closing tick. `left` is
     /// where the measure's content starts (just after its barline), `right` where it ends.
@@ -479,6 +486,11 @@ impl MeasureLayout {
                 index = end.saturating_add(1);
             }
             lane = lane.saturating_add(1);
+        }
+        for (column, &at) in self.columns.iter().zip(xs) {
+            if column.marks.golpe_thumb {
+                ornaments::draw_golpe_below(at, lane, top, ctx, ops);
+            }
         }
     }
 }

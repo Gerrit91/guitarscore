@@ -103,6 +103,16 @@ pub(crate) fn beat_fields(
         );
     }
     push(&mut out, "wah", wah_text(a.wah), wah_text(b.wah));
+    push(&mut out, "barre", barre_text(a.barre), barre_text(b.barre));
+    push(&mut out, "golpe", golpe_text(a.golpe), golpe_text(b.golpe));
+    push(&mut out, "slashed", yes_no(a.slashed), yes_no(b.slashed));
+    push(
+        &mut out,
+        "stem direction",
+        stem_text(a.stem_up),
+        stem_text(b.stem_up),
+    );
+    push(&mut out, "beam", beam_text(a.beam), beam_text(b.beam));
     push(
         &mut out,
         "dead slapped",
@@ -263,6 +273,12 @@ pub(crate) fn note_fields(a: &NoteContent, b: &NoteContent) -> Vec<FieldChange> 
             trill_text(b.trill.as_ref()),
         );
     }
+    push(
+        &mut out,
+        "ornament",
+        ornament_text(a.ornament),
+        ornament_text(b.ornament),
+    );
     if a.tremolo_picking != b.tremolo_picking {
         push(
             &mut out,
