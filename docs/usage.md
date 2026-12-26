@@ -491,8 +491,9 @@ song is heard (**Recording** / **Song** in the strip): with the recording, the s
 are silent but keep its time, so the cursor and the score follow along. There is no
 count-in while a recording is linked.
 
-The tuning fork in the strip transposes the recording, in semitones (12 either way) and cents,
-for one tuned differently from the tab. It is separate from the toolbar's transposition, which
+The strip has a transposition like the toolbar's (tuning fork, value, −/+) for the recording, in semitones (12 either way) and cents,
+for one tuned differently from the tab. The fork switches it off and
+on again to compare. It is separate from the toolbar's transposition, which
 moves only the score, and is saved with the song. A YouTube video cannot be transposed (its
 player has no such control): transpose the score to it with the toolbar instead.
 

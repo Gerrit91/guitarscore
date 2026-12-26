@@ -2240,9 +2240,6 @@ fn the_recording_is_transposed_on_its_own_from_the_strip() {
         assert_eq!(song.transposition(), Some(0), "the score keeps its pitch");
         json["pitch"].clone()
     };
-    assert!(harness.query_by_label("Audio semitones").is_none());
-    harness.get_by_label("Transpose the audio").click();
-    harness.run();
     harness
         .get_by_label("Transpose the audio down a semitone")
         .click();
@@ -2268,6 +2265,20 @@ fn the_recording_is_transposed_on_its_own_from_the_strip() {
     if let Ok(path) = std::env::var("PITCH_PICTURE") {
         harness.render().unwrap().save(path).unwrap();
     }
+    // The fork switches it off and on again, the value kept.
+    harness.get_by_label("Transpose the audio").click();
+    harness.run();
+    assert_eq!(
+        saved(&harness),
+        serde_json::json!({"semitones": -1, "cents": 15, "off": true})
+    );
+    let _ = harness
+        .state_mut()
+        .document_mut()
+        .unwrap()
+        .editor_mut()
+        .undo();
+    harness.run();
     // One step back at a time.
     let _ = harness
         .state_mut()

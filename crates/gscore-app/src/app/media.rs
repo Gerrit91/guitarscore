@@ -168,6 +168,9 @@ pub(crate) struct Pitch {
     /// Hundredths of a semitone on top.
     #[serde(skip_serializing_if = "is_zero_step")]
     pub cents: i32,
+    /// Switched off for now, its value kept (the tuning fork).
+    #[serde(skip_serializing_if = "is_false")]
+    pub off: bool,
 }
 
 #[allow(clippy::trivially_copy_pass_by_ref)] // serde passes a reference
@@ -181,8 +184,11 @@ impl Pitch {
     /// The most cents either way.
     pub(crate) const MAX_CENTS: i32 = 50;
 
-    /// Both together, in semitones.
+    /// What is heard: both together in semitones, 0 while it is switched off.
     pub(crate) fn total(self) -> f32 {
+        if self.off {
+            return 0.0;
+        }
         self.semitones as f32 + self.cents as f32 / 100.0
     }
 
@@ -191,7 +197,7 @@ impl Pitch {
         *self == Pitch::default()
     }
 
-    /// `-1 semitone`, `+2 semitones, -15 cents`; empty when it plays as it is.
+    /// `-1 semitone`, `+2 semitones, -15 cents`; empty for none.
     pub(crate) fn text(self) -> String {
         let mut parts = Vec::new();
         if self.semitones != 0 {
@@ -209,6 +215,7 @@ impl Pitch {
         Pitch {
             semitones: (self.semitones).clamp(-Self::MAX_SEMITONES, Self::MAX_SEMITONES),
             cents: self.cents.clamp(-Self::MAX_CENTS, Self::MAX_CENTS),
+            off: self.off && (self.semitones, self.cents) != (0, 0),
         }
     }
 }
@@ -1514,12 +1521,18 @@ mod tests {
         state.pitch = Pitch {
             semitones: -1,
             cents: 20,
+            off: false,
         };
         state.videos.push(video(0));
         let json = state.to_json();
         assert_eq!(MediaState::from_json(&json).unwrap().pitch, state.pitch);
         assert_eq!(state.pitch.text(), "-1 semitone, +20 cents");
         assert!((state.pitch.total() + 0.8).abs() < 1e-6);
+        let off = Pitch {
+            off: true,
+            ..state.pitch
+        };
+        assert_eq!(off.total(), 0.0);
         // A share link carries no recording, so nothing of how it is played either.
         let song = Song::new_score().unwrap();
         assert!(!shareable(Some(json), &song).unwrap().contains("pitch"));
@@ -1913,6 +1926,7 @@ mod tests {
             pitch: Pitch {
                 semitones: 2,
                 cents: 0,
+                off: true,
             },
             recording: Level {
                 volume: 0.5,
