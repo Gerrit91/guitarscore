@@ -412,10 +412,13 @@ enum ChangeKind {
         string: StringNumber,
         previous: Box<gscore_gp::NoteEffect>,
     },
-    /// One effect of a beat changed; `previous` is the beat's whole effect block.
+    /// One effect of a beat changed; `previous` is the beat's whole effect block, and the
+    /// octave sign and hairpin the beat keeps beside it.
     BeatEffect {
         at: BeatPosition,
         previous: Box<gscore_gp::BeatEffects>,
+        octave: gscore_gp::Octave,
+        hairpin: Option<String>,
     },
     /// A measure's tempo changed; at measure 1 the song's initial tempo changed too.
     MeasureTempo {
@@ -1418,8 +1421,16 @@ impl Song {
                 note.effect = previous.as_ref().clone();
                 Ok(())
             }),
-            ChangeKind::BeatEffect { at, previous } => self.edit_measure_at(*at, |measure| {
-                beat_in(measure, *at)?.effect = previous.as_ref().clone();
+            ChangeKind::BeatEffect {
+                at,
+                previous,
+                octave,
+                hairpin,
+            } => self.edit_measure_at(*at, |measure| {
+                let beat = beat_in(measure, *at)?;
+                beat.effect = previous.as_ref().clone();
+                beat.octave = octave.clone();
+                beat.kept.hairpin.clone_from(hairpin);
                 Ok(())
             }),
             ChangeKind::MeasureTempo {

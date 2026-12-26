@@ -94,6 +94,14 @@ pub(crate) fn beat_fields(
             fade_text(b.fade.as_ref()),
         );
     }
+    if a.hairpin != b.hairpin {
+        push(
+            &mut out,
+            "hairpin",
+            hairpin_text(a.hairpin),
+            hairpin_text(b.hairpin),
+        );
+    }
     push(
         &mut out,
         "dead slapped",

@@ -82,6 +82,14 @@ pub(crate) fn fade_text(fade: Option<&Fade>) -> String {
     }
 }
 
+/// A crescendo or decrescendo.
+pub(crate) fn hairpin_text(hairpin: Option<crate::Hairpin>) -> String {
+    hairpin.map_or_else(
+        || "nothing".to_owned(),
+        |hairpin| hairpin.name().to_lowercase(),
+    )
+}
+
 /// A whammy bar movement.
 pub(crate) fn whammy_text(whammy: Option<&Whammy>) -> String {
     match whammy {

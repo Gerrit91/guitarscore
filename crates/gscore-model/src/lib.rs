@@ -106,7 +106,7 @@ pub use sound::{MixPoint, MixTarget, SoundEntry, SoundSwitch};
 pub use staff_view::StaffView;
 pub use style::{Clef, KeySignature, Section, SimileMark, TrackColor, TrackStaves};
 pub use techniques::{
-    ChordDiagram, Fade, Finger, Hand, MAX_BEAT_TEXT_CHARS, TremoloSpeed, Trill, TrillSpeed,
+    ChordDiagram, Fade, Finger, Hairpin, Hand, MAX_BEAT_TEXT_CHARS, TremoloSpeed, Trill, TrillSpeed,
 };
 pub use tuning::{COMMON_TUNINGS, CommonTuning, recognize as tuning_name};
 pub use views::{

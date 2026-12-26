@@ -327,6 +327,8 @@ pub(crate) struct BeatContent {
     pub(crate) brush_stroke: Option<Stroke>,
     pub(crate) slap: Option<SlapKind>,
     pub(crate) fade: Option<Fade>,
+    pub(crate) hairpin: Option<crate::Hairpin>,
+    pub(crate) octave: Option<crate::OctaveSign>,
     pub(crate) whammy_bar: Option<Whammy>,
     pub(crate) whammy_shape: Option<crate::WhammyShape>,
     pub(crate) legato: Option<Legato>,
@@ -417,6 +419,8 @@ pub(crate) fn beat_content(beat: &BeatView<'_>) -> BeatContent {
         brush_stroke: beat.stroke(StrokeKind::Brush),
         slap: beat.slap(),
         fade: beat.fade(),
+        hairpin: beat.hairpin(),
+        octave: beat.octave(),
         whammy_bar: beat.whammy_bar(),
         whammy_shape: beat.whammy_shape(),
         legato: beat.legato(),
@@ -454,6 +458,8 @@ fn compare_beat(diff: &mut Diffs, at: &str, a: &BeatContent, b: &BeatContent) {
     diff.check(at, "brush stroke", a.brush_stroke, b.brush_stroke);
     diff.check(at, "slap", a.slap, b.slap);
     diff.check(at, "fade", a.fade, b.fade);
+    diff.check(at, "hairpin", a.hairpin, b.hairpin);
+    diff.check(at, "octave sign", a.octave, b.octave);
     diff.check(at, "arpeggio", a.arpeggio, b.arpeggio);
     diff.check(at, "dead slapped", a.dead_slapped, b.dead_slapped);
     diff.check(at, "rasgueado", a.rasgueado, b.rasgueado);

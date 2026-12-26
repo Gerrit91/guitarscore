@@ -821,6 +821,9 @@ fn note_and_beat_effects_edit_and_undo() {
         BeatEffect::BrushStroke(Some(Stroke::brush(StrokeDirection::Up))),
         BeatEffect::Slap(Some(SlapKind::Tapping)),
         BeatEffect::FadeIn(true),
+        BeatEffect::Octave(Some(gscore_model::OctaveSign::Ottava)),
+        BeatEffect::Hairpin(Some(gscore_model::Hairpin::Crescendo)),
+        BeatEffect::Hairpin(Some(gscore_model::Hairpin::Decrescendo)),
         BeatEffect::Vibrato(Some(Vibrato::Slight)),
         BeatEffect::Legato(Some(Legato {
             origin: true,

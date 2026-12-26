@@ -3,9 +3,9 @@
 
 use crate::technique_text;
 use gscore_model::{
-    AccentKind, BeatEffect, BendKind, BendPoint, BendShape, Fret, Grace, GraceSpeed, Harmonic,
-    HarmonicKind, Legato, NoteEffect, OctaveSign, SlapKind, SlideKind, Stroke, StrokeDirection,
-    Vibrato, WhammyShape,
+    AccentKind, BeatEffect, BendKind, BendPoint, BendShape, Fret, Grace, GraceSpeed, Hairpin,
+    Harmonic, HarmonicKind, Legato, NoteEffect, OctaveSign, SlapKind, SlideKind, Stroke,
+    StrokeDirection, Vibrato, WhammyShape,
 };
 
 /// How a note effect is written: its id and its value.
@@ -137,6 +137,13 @@ pub(crate) fn beat_effect_text(effect: &BeatEffect) -> (&'static str, String) {
         BeatEffect::FadeOut(on) => ("fade_out", on.to_string()),
         BeatEffect::VolumeSwell(on) => ("volume_swell", on.to_string()),
         BeatEffect::Octave(sign) => ("octave", sign.map_or("none", OctaveSign::label).to_owned()),
+        BeatEffect::Hairpin(hairpin) => (
+            "hairpin",
+            hairpin.map_or_else(
+                || "none".to_owned(),
+                |hairpin| hairpin.name().to_lowercase(),
+            ),
+        ),
     }
 }
 
@@ -199,6 +206,13 @@ pub(crate) fn parse_beat_effect(id: &str, value: &str) -> Result<BeatEffect, Str
             label => Some(
                 OctaveSign::from_label(label)
                     .ok_or_else(|| "octave: 8va, 8vb, 15ma, 15mb or none".to_owned())?,
+            ),
+        }),
+        "hairpin" => BeatEffect::Hairpin(match value {
+            "none" => None,
+            name => Some(
+                Hairpin::from_name(name)
+                    .ok_or_else(|| "hairpin: crescendo, decrescendo or none".to_owned())?,
             ),
         }),
         "arpeggio" => BeatEffect::Arpeggio(parse_stroke_value(value, Stroke::ARPEGGIO_SPEED)?),
