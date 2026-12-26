@@ -25,6 +25,10 @@ const RIGHT: &str = "PageSetup/pageRightMargin";
 const BOTTOM: &str = "PageSetup/pageBottomMargin";
 const SCALE: &str = "PageSetup/pageScale";
 const RUNNING_HEADER: &str = "Odd/drawOddHeader";
+/// Off hides the tab's rhythm where standard notation shows it ("Hide in tablature when using
+/// standard notation"). Taken for that option because every other rhythm option of Guitar
+/// Pro's stylesheet window has a key of its own; not checked in Guitar Pro.
+const TAB_RHYTHM: &str = "TablatureNotation/forceRhythmicBand";
 
 /// The style sheet in `data`, or `None` if it is not one (an unknown value type, a
 /// truncated entry or bytes left over).
@@ -169,6 +173,9 @@ pub(crate) fn apply_page_setup(sheet: &Stylesheet, setup: &mut PageSetup) {
         Some(false) => setup.header_and_footer &= !HEADER_FOOTER_RUNNING_HEADER,
         None => {}
     }
+    if let Some(on) = flag(sheet, TAB_RHYTHM) {
+        setup.tab_rhythm = on;
+    }
     page_texts::load(sheet, setup);
 }
 
@@ -191,6 +198,9 @@ pub(crate) fn store_page_setup(setup: &PageSetup, sheet: &mut Stylesheet) {
     sheet.set(SCALE, StyleValue::Float(setup.score_size_proportion));
     let running = setup.header_and_footer & HEADER_FOOTER_RUNNING_HEADER != 0;
     sheet.set(RUNNING_HEADER, StyleValue::Bool(running));
+    if setup.tab_rhythm || sheet.get(TAB_RHYTHM).is_some() {
+        sheet.set(TAB_RHYTHM, StyleValue::Bool(setup.tab_rhythm));
+    }
     page_texts::store(setup, sheet);
 }
 
@@ -274,6 +284,7 @@ mod tests {
         setup.score_size_proportion = 0.8;
         setup.header_and_footer |= HEADER_FOOTER_RUNNING_HEADER;
         setup.header_and_footer &= !HEADER_FOOTER_PAGE_NUMBER;
+        setup.tab_rhythm = true;
         let mut stored = sheet();
         store_page_setup(&setup, &mut stored);
         assert_eq!(stored.get(ORIENTATION), Some(&StyleValue::Int(1)));
@@ -287,6 +298,10 @@ mod tests {
         let mut back = PageSetup::default();
         apply_page_setup(&read(&write(&stored)).unwrap(), &mut back);
         assert!(back.same_layout(&setup), "{back:?}");
+        setup.tab_rhythm = false;
+        store_page_setup(&setup, &mut stored);
+        apply_page_setup(&stored, &mut back);
+        assert!(!back.tab_rhythm, "switched off again");
     }
 
     #[test]

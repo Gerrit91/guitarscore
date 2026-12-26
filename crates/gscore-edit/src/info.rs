@@ -986,13 +986,18 @@ const PAGE_PARAMS: &[ParamInfo] = &[
         "false",
         "Title and artist atop later pages: true or false",
     ),
+    page_mm(
+        "tab_rhythm",
+        "false",
+        "Stems and beams under the tab with standard notation too: true or false",
+    ),
 ];
 
 pub(crate) const SET_PAGE_SETUP: CommandInfo = CommandInfo {
     id: "set_page_setup",
     aliases: &[],
     label: "Set up the page",
-    help: "Sets the paper size, margins, score size, and what the header and footer show.",
+    help: "Sets the paper size, margins, score size, what the header and footer show, and the tab's rhythm.",
     params: PAGE_PARAMS,
 };
 

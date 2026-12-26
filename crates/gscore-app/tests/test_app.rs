@@ -4063,6 +4063,30 @@ fn the_music_font_can_be_chosen_in_the_page_layout_settings() {
 }
 
 #[test]
+fn the_tabs_stems_can_be_shown_beside_standard_notation() {
+    let mut harness = app_with(Some(testdata("basic/note_lengths.gp")));
+    let shown = |harness: &Harness<'static, GuitarScoreApp>| {
+        let document = harness.state().document().unwrap();
+        document.song().page_setup().tab_rhythm
+    };
+    assert!(!shown(&harness));
+    harness.get_by_label("File").click();
+    harness.run();
+    harness.get_by_label("Settings… Ctrl+,").click();
+    harness.run();
+    harness.get_by_label("Page layout").click();
+    harness.run();
+    let stems = "Tablature stems with standard notation";
+    harness.get_by_label(stems).scroll_to_me();
+    harness.run();
+    harness.get_by_label(stems).click();
+    harness.run();
+    harness.get_by_label("Apply").click();
+    harness.run();
+    assert!(shown(&harness));
+}
+
+#[test]
 fn the_page_layout_tab_scrolls_instead_of_growing_the_settings_window() {
     // The page tab's fields, preview and music fonts are taller than the window's usual
     // size: they scroll above the buttons, and the window keeps the size every other tab

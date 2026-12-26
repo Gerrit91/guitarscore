@@ -12843,3 +12843,6 @@ batch so one undo restores the selection's marks.
 - Timers need the play order and the tempo, which only `gscore-play` knows:
   `gscore_play::timers` gives the times and the caller passes them in
   (`LayoutOptions::with_timers`). They count to the first pass, as in Guitar Pro.
+- A tab's rhythm beside standard notation is a page setting (`PageSetup::tab_rhythm`), kept in
+  GP7's stylesheet as `TablatureNotation/forceRhythmicBand`. The key was found by elimination.
+- The barre sign follows Guitar Pro's: bold, with a solid line that ends at the last held note.

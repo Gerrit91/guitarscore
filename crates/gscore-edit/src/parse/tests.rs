@@ -719,6 +719,7 @@ fn every_command_writes_a_line_that_parses_back_to_it() {
                 page_numbers: false,
                 copyright: true,
                 running_header: true,
+                tab_rhythm: true,
             },
         },
         Command::SetSystemBreak {

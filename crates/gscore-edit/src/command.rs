@@ -1090,7 +1090,7 @@ impl Command {
             }
             Command::SetPageSetup { setup } => format!(
                 "{id} width={} height={} top={} right={} bottom={} left={} scale={} \
-                 page_numbers={} copyright={} header={}",
+                 page_numbers={} copyright={} header={} tab_rhythm={}",
                 setup.width_mm,
                 setup.height_mm,
                 setup.margins.top,
@@ -1100,7 +1100,8 @@ impl Command {
                 setup.scale_percent,
                 setup.page_numbers,
                 setup.copyright,
-                setup.running_header
+                setup.running_header,
+                setup.tab_rhythm
             ),
             Command::SetSystemBreak {
                 track,

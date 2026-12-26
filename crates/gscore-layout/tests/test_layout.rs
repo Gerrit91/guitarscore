@@ -846,3 +846,30 @@ fn a_voice_track_is_written_in_standard_notation() {
         .count();
     assert_eq!(heads, 2, "both notes, the negative fret too");
 }
+
+/// Stems and beams under a tab: always without standard notation, beside it only where the
+/// song asks for them, and never under a track without a tab.
+#[test]
+fn the_tab_carries_its_rhythm_beside_notation_only_when_asked() {
+    use gscore_model::TrackStaves;
+    let mut song = common::open("basic/steel_guitar_dadgad.gp");
+    let track = TrackIndex::new(0);
+    let lines = |song: &Song, tab_rhythm| {
+        let options = LayoutOptions {
+            tab_rhythm,
+            ..LayoutOptions::default()
+        };
+        let layout = layout_track(song, track, &options, &Fonts::bundled().unwrap()).unwrap();
+        let ops = layout.ops.len();
+        (ops, layout.height)
+    };
+    let mut check = |staves, more| {
+        let _ = song.set_track_staves(track, staves).unwrap();
+        let (hidden, shown) = (lines(&song, false), lines(&song, true));
+        assert_eq!(shown.0 > hidden.0, more, "{staves:?}: ink");
+        assert_eq!(shown.1 > hidden.1, more, "{staves:?}: room");
+    };
+    check(TrackStaves::NOTATION_AND_TAB, true);
+    check(TrackStaves::TAB_ONLY, false);
+    check(TrackStaves::NOTATION_ONLY, false);
+}

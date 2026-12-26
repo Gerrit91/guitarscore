@@ -212,7 +212,7 @@ pub(super) fn draw_part(
         }
         // Palm mutes and let ring run on across the barlines inside the system (a tab
         // without notation writes tuplets in the first row below it).
-        let joins = MeasureLayout::under_joins(line, offset, show_tab && ctx.notation.is_none());
+        let joins = MeasureLayout::under_joins(line, offset, show_tab && ctx.tab_tuplets());
         measure.draw(
             content_x,
             tops,

@@ -1440,6 +1440,7 @@ fn page_setup_arg(args: &mut Args) -> Result<PageSetup, ParseError> {
         page_numbers: bool_or(args, "page_numbers", d.page_numbers)?,
         copyright: bool_or(args, "copyright", d.copyright)?,
         running_header: bool_or(args, "header", d.running_header)?,
+        tab_rhythm: bool_or(args, "tab_rhythm", d.tab_rhythm)?,
     };
     setup.check().map_err(|_| {
         bad(

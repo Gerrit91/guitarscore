@@ -1005,8 +1005,8 @@ pub(crate) fn below_tab_depth(
 ) -> f32 {
     /// Half a fret number hangs below the bottom line.
     const FRET_HALF: f32 = 0.7;
-    // A tab without notation writes its tuplets in the first row.
-    let lanes = layout.under_staff_lanes(!notation);
+    // A tab without notation, or with its own rhythm, writes its tuplets in the first row.
+    let lanes = layout.under_staff_lanes(!notation || ctx.tab_rhythm());
     let rhythm = layout.rhythm_depth();
     let rows = if lanes == 0 {
         FRET_HALF.max(rhythm)

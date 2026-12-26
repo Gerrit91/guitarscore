@@ -28,6 +28,9 @@ pub struct LayoutOptions {
     pub copyright: bool,
     /// On pages: "title by artist" atop every page after the first.
     pub running_header: bool,
+    /// The tab carries the rhythm (stems, beams) under it although standard notation shows
+    /// it too; without standard or slash notation it always does.
+    pub tab_rhythm: bool,
     /// Distance between two lines of the tab staff.
     pub tab_line_spacing: f32,
     /// Font size of fret numbers.
@@ -184,6 +187,7 @@ impl LayoutOptions {
             page_numbers: setup.page_numbers,
             copyright: setup.copyright,
             running_header: setup.running_header,
+            tab_rhythm: setup.tab_rhythm,
             ..self
         }
     }
@@ -255,6 +259,7 @@ impl Default for LayoutOptions {
             page_numbers: true,
             copyright: true,
             running_header: false,
+            tab_rhythm: false,
             tab_line_spacing: 1.5,
             fret_size: 1.5,
             fret_bold: false,

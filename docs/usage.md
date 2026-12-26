@@ -165,9 +165,13 @@ The palette's **Strokes and beat** and **Notation** sections change how the sele
 beats are written:
 
 - **Barre…** asks for the fret and whether it is a half barre; beats next to each other with
-  the same barre share one line.
+  the same barre share one line, which ends at the last of them.
 - **Stem up**, **Stem down**, **Join beam** and **Break beam** replace the automatic ones; click
-  the lit tile to go back to automatic.
+  the lit tile to go back to automatic. Stems turn in standard notation only: a tab's always hang
+  below it.
+- A tab shows stems and beams only where no standard or slash notation does. To have them beside
+  standard notation too, switch on **Tablature stems with standard notation** in the page settings.
+  It is saved with the song.
 - **Change accidental** goes through the ways to write the note (F sharp, G flat); the five
   signs pick one. The pitch never changes, so signs that do not fit it are greyed out.
 - **Slash** writes the beat as a slash; its notes still sound.

@@ -20,6 +20,10 @@ All of these since 2026-12-26 (branch `gp7-parity`), in the palette and the comm
       harmonic only a sharp and a flat can be swapped in a GP7 file.
 - [x] **Slashed beats** inside a normal staff.
 - [x] **Sustain pedal** marks (Guitar Pro 8 only, but wanted for keyboards), also played.
+- [ ] **Rasgueado patterns**: Guitar Pro has a window with 18 (ii, mi, mii, pmp, pei, pai, ami,
+      ppp, amii, amip, eami, eamii, peami; some as a triplet or an anapaest), all played, and writes
+      `rasg.` with a dashed line over beats in a row. Ours is one switch with three quick strikes;
+      a file's pattern is kept, neither shown nor played.
 - [ ] Check in Guitar Pro 7: a file saved with all of these; and a file of its own with
       double accidentals, a barre and a pedal opened here.
 - [ ] Gradual tempo changes in the score: check what is drawn (they play).
@@ -51,8 +55,11 @@ All of these since 2026-12-26 (branch `gp7-parity`), in the palette and the comm
 
 - [ ] Transposing instruments and concert tone (a B flat clarinet, a guitar tuned down read
       as in standard).
-- [ ] Bar numbers on all bars, each line or none; where the rhythm stands in the tab; which
-      signs are hidden (H/P, sl., dynamics).
+- [x] The tab's rhythm shown beside standard notation (page settings, 2026-12-26). The stylesheet
+      key `TablatureNotation/forceRhythmicBand` was found by elimination: check in Guitar Pro.
+      The stem buttons do not turn a tab's stems.
+- [ ] The tab's rhythm per voice: above, below or hidden (ours: below, first voice).
+- [ ] Bar numbers on all bars, each line or none; which signs are hidden (H/P, sl., dynamics).
 - [ ] Fonts and texts of the header and footer, edited (read and drawn since 2026-12-25).
 
 ## 5. Sound

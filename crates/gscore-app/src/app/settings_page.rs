@@ -134,6 +134,14 @@ fn fields(ui: &mut Ui, setup: &mut PageSetup) {
         &mut setup.running_header,
         "Title and artist atop later pages",
     ));
+    ui.add(super::style::switch(
+        &mut setup.tab_rhythm,
+        "Tablature stems with standard notation",
+    ))
+    .on_hover_text(
+        "Draws stems and beams under the tablature although standard notation shows the \
+         rhythm too. Without standard or slash notation they are always there.",
+    );
 }
 
 /// The least height the page tab's scrolling part keeps, even in a very small window.

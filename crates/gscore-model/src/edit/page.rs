@@ -21,6 +21,7 @@ pub(crate) fn store(setup: &PageSetup, gp: &mut gscore_gp::page::PageSetup) {
     gp.page_margin.bottom = setup.margins.bottom;
     gp.page_margin.left = setup.margins.left;
     gp.score_size_proportion = f32::from(setup.scale_percent) / 100.0;
+    gp.tab_rhythm = setup.tab_rhythm;
     for (on, bit) in [
         (setup.page_numbers, HEADER_FOOTER_PAGE_NUMBER),
         (setup.copyright, HEADER_FOOTER_COPYRIGHT),
@@ -49,6 +50,7 @@ pub(crate) fn load(gp: &gscore_gp::page::PageSetup) -> PageSetup {
         page_numbers: gp.header_and_footer & HEADER_FOOTER_PAGE_NUMBER != 0,
         copyright: gp.header_and_footer & HEADER_FOOTER_COPYRIGHT != 0,
         running_header: gp.header_and_footer & HEADER_FOOTER_RUNNING_HEADER != 0,
+        tab_rhythm: gp.tab_rhythm,
     }
 }
 

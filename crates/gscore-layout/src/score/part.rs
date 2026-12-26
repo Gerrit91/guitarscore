@@ -97,6 +97,7 @@ impl<'a> Part<'a> {
             staff: Staff::new(view.string_count(), options.tab_line_spacing),
             notation,
             slash,
+            show_tab,
         };
         let mut measures = Vec::with_capacity(view.measures().len());
         // Lyrics belong to the track: they are written under its first staff only.

@@ -880,8 +880,8 @@ impl MeasureLayout {
                 stacks_drawn.push(from..ops.len());
             }
             self.draw_bend_arrows(&xs, right, top, joins, ctx, ops);
-            // Without a notation or slash staff, the tab shows the first voice's rhythm.
-            if self.rhythm_depth > 0.0 && tops.notation.is_none() && tops.slash.is_none() {
+            // The first voice's rhythm, where the tab carries it.
+            if self.rhythm_depth > 0.0 {
                 let (placed, reach) = self.rhythm_plan(&xs, top, ctx);
                 notation::draw_tab_rhythm(&placed, &reach, top + ctx.staff.height(), ctx, ops);
             }
@@ -1029,14 +1029,14 @@ impl MeasureLayout {
             .collect();
         self.draw_column_ornaments(&xs, x, right, &vec![top; xs.len()], &stacks, ctx, ops);
         self.draw_legato(&xs, top, ops);
-        // Without a notation staff, the tab carries the tuplets itself, right under it
-        // (under its rhythm).
+        // Without a notation staff, or with its own rhythm, the tab carries the tuplets
+        // itself, right under it (under its rhythm).
         self.draw_under_staff(
             &xs,
             x,
             right,
             top + self.rhythm_depth(),
-            tops.notation.is_none(),
+            ctx.tab_tuplets(),
             joins,
             ctx,
             ops,
