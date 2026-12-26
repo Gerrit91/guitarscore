@@ -45,7 +45,8 @@ All of these since 2026-12-26 (branch `gp7-parity`), in the palette and the comm
 
 ## 3. Files
 
-- [ ] **MusicXML** export, then import.
+- [x] **MusicXML** export (2026-12-26).
+- [ ] **MusicXML** import.
 - [ ] ASCII tab import (export is there).
 - [ ] PNG export.
 - [ ] Guitar Pro 1 and 2 (`.gtp`) and TablEdit: rare, last or not at all.

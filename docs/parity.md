@@ -90,7 +90,7 @@ useful first.
 | Barre, golpe, rasgueado patterns, mordents and turns, timers, slashed beats, stems, beams, accidentals | 2026-12-26. Drawn, set with tiles or the command palette, saved as Guitar Pro 7 does. Mordents, turns and rasgueados are played. |
 | Batch converter (a folder of old files to `.gp`) | Consider; small: `gscore-cli convert` does one file |
 | Transposing the synced audio track by semitones and cents | 2026-12-26: the tuning fork in the audio strip, 12 semitones and 50 cents either way, apart from the score's transposition. Not for YouTube videos: the player offers no pitch and its sound is out of reach. |
-| MusicXML export and import | Consider; large, export first (also in `docs/milestones/backlog.md`) |
+| MusicXML export and import | Export live (File › Export, `gscore-cli musicxml`, 2026-12-26): MusicXML 4.0, notation and tab staves with strings, frets, bends, slides, hammer-ons, tuplets, beams, drums, chords, lyrics, tempo, repeats and jumps. Import: next |
 | Polyphonic tuner (all strings of one strum) | Consider; hard to make reliable |
 | Focus knob on the master track (the current track forward or back) | Unsure: helpful, but the mix changes without the faders showing it |
 | File protection (a password to open or edit) | Unsure: little use, and a forgotten password locks the owner out |

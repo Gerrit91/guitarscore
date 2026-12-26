@@ -1,5 +1,5 @@
 //! The formats the File › Export menu offers: a printed score (PDF), a Standard MIDI File,
-//! the song rendered to audio (WAV, FLAC, MP3, Ogg Vorbis, M4A), and the Guitar Pro formats
+//! MusicXML for other notation programs, the song rendered to audio (WAV, FLAC, MP3, Ogg Vorbis, M4A), and the Guitar Pro formats
 //! an existing song can be converted to.
 
 use gscore_audio::AudioFileFormat;
@@ -12,6 +12,8 @@ pub(crate) enum ExportFormat {
     Pdf,
     /// A Standard MIDI File of every track.
     Midi,
+    /// The score as MusicXML, for other notation programs.
+    MusicXml,
     /// The string tracks as ASCII tablature, as `gscore-cli dump` prints them.
     Ascii,
     /// The song rendered to audio, in one of the audio file formats.
@@ -30,9 +32,10 @@ pub(crate) enum ExportFormat {
 
 impl ExportFormat {
     /// Every entry, in menu order (the audio formats form a submenu where the first is).
-    pub(crate) const ALL: [ExportFormat; 13] = [
+    pub(crate) const ALL: [ExportFormat; 14] = [
         ExportFormat::Pdf,
         ExportFormat::Midi,
+        ExportFormat::MusicXml,
         ExportFormat::Ascii,
         ExportFormat::Audio(AudioFileFormat::Wav),
         ExportFormat::Audio(AudioFileFormat::Flac),
@@ -58,6 +61,7 @@ impl ExportFormat {
         match self {
             ExportFormat::Pdf => "PDF",
             ExportFormat::Midi => "MIDI (.mid)",
+            ExportFormat::MusicXml => "MusicXML (.musicxml)",
             ExportFormat::Ascii => "ASCII tab (.txt)",
             ExportFormat::Audio(AudioFileFormat::Wav) => "Audio (WAV)",
             ExportFormat::Audio(AudioFileFormat::Flac) => "Audio (FLAC, lossless)",
@@ -89,6 +93,7 @@ impl ExportFormat {
         match self {
             ExportFormat::Pdf => "pdf",
             ExportFormat::Midi => "mid",
+            ExportFormat::MusicXml => "musicxml",
             ExportFormat::Ascii => "txt",
             ExportFormat::Audio(audio) => audio.extension(),
             ExportFormat::Gp => "gp",
@@ -104,6 +109,7 @@ impl ExportFormat {
         match self {
             ExportFormat::Pdf
             | ExportFormat::Midi
+            | ExportFormat::MusicXml
             | ExportFormat::Ascii
             | ExportFormat::Audio(_) => None,
             ExportFormat::Gp => Some(FileFormat::Gp),
@@ -120,6 +126,7 @@ impl ExportFormat {
         match self {
             ExportFormat::Pdf
             | ExportFormat::Midi
+            | ExportFormat::MusicXml
             | ExportFormat::Ascii
             | ExportFormat::Audio(_)
             | ExportFormat::Gp
@@ -170,6 +177,7 @@ mod tests {
                     format,
                     ExportFormat::Pdf
                         | ExportFormat::Midi
+                        | ExportFormat::MusicXml
                         | ExportFormat::Ascii
                         | ExportFormat::Audio(_)
                 )

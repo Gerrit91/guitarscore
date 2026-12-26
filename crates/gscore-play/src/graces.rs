@@ -54,7 +54,7 @@ pub(crate) fn length(bpm: u32, value: u16) -> u64 {
 /// MIDI sound, like the main note's.
 fn key(view: &TrackView<'_>, pitch: u8) -> u8 {
     if view.is_percussion() {
-        crate::drums::drum_key(pitch)
+        gscore_model::drum_key(pitch)
     } else {
         pitch
     }

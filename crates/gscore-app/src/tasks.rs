@@ -1438,6 +1438,18 @@ impl Tasks {
         })
     }
 
+    /// Writes every track of `song` as MusicXML at `path`, in the background.
+    pub(crate) fn export_musicxml(
+        &mut self,
+        song: Song,
+        path: PathBuf,
+        ctx: &egui::Context,
+    ) -> Result<(), String> {
+        self.spawn("MusicXML export", ctx, move || {
+            Event::Exported(export_musicxml(&song, &path))
+        })
+    }
+
     /// Writes the string tracks of `song` as ASCII tablature at `path`, in the background.
     pub(crate) fn export_ascii(
         &mut self,
@@ -1880,6 +1892,18 @@ fn export_midi(song: &Song, path: &std::path::Path) -> Result<String, String> {
         } else {
             "s"
         }
+    ))
+}
+
+/// The work of [`Tasks::export_musicxml`]: the status message, or why it failed.
+fn export_musicxml(song: &Song, path: &std::path::Path) -> Result<String, String> {
+    let bytes = gscore_io::export_musicxml(song).map_err(|e| e.to_string())?;
+    let name = file_name(path, "export.musicxml");
+    write_export(path, &bytes)?;
+    let count = song.track_count();
+    Ok(format!(
+        "Exported {name} ({count} track{})",
+        if count == 1 { "" } else { "s" }
     ))
 }
 
@@ -2416,6 +2440,19 @@ mod tests {
         let bytes = std::fs::read(&path).unwrap();
         // The header counts the conductor track and the three tracks.
         assert_eq!(bytes.get(10..12), Some(&[0, 4][..]));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_musicxml_export_writes_every_track() {
+        use gscore_model::testing::{BASS_4, GUITAR_6, song};
+        let dir = std::env::temp_dir().join(format!("gscore-mxl-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("song.musicxml");
+        let message = export_musicxml(&song(&[GUITAR_6, BASS_4], 2).unwrap(), &path).unwrap();
+        assert_eq!(message, "Exported song.musicxml (2 tracks)");
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(text.matches("<part id=").count(), 2);
         std::fs::remove_dir_all(dir).unwrap();
     }
 

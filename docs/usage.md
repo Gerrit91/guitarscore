@@ -479,6 +479,7 @@ gscore-cli play testdata/basic/note_lengths.gp                        # built-in
 gscore-cli play testdata/basic/note_lengths.gp --soundfont my.sf2    # with this SoundFont
 gscore-cli play testdata/basic/note_lengths.gp --from 5               # from measure 5
 gscore-cli midi testdata/basic/note_lengths.gp -o note_lengths.mid   # export a MIDI file
+gscore-cli musicxml testdata/basic/note_lengths.gp -o note_lengths.musicxml   # for other notation programs
 gscore-cli midi-tracks song.mid                           # a MIDI file's tracks, as imported
 gscore-cli convert song.mid -o song.gp --midi-track "track=2 instrument=bass"
 ```
@@ -615,7 +616,10 @@ folder, for mixing elsewhere; `gscore-cli wav song.gp --stems DIR` writes the tr
 files from the command line. While audio is exported, the notifications (the bell) show how
 far it is, with a Cancel; a cancelled export leaves an older file of that name as it was, and
 stems already finished stay. Exports use all processor cores but two; a song with
-plugins on its tracks takes longer, as those are rendered one after the other. File › Export › ASCII tab writes the string tracks as text
+plugins on its tracks takes longer, as those are rendered one after the other. File › Export › MusicXML writes every track for
+other notation programs (MuseScore, Dorico, Sibelius, ...): a track shown with notation and
+tablature gets a staff for each, with the same notes. Tones, volume and pan changes and the page
+layout are not in it. File › Export › ASCII tab writes the string tracks as text
 tablature, the same as `gscore-cli dump`. File › Import opens a Standard MIDI File or a
 TuxGuitar file directly (a `.gp`-family file still goes through File › Open).
 

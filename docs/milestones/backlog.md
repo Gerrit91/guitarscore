@@ -27,7 +27,7 @@ From `AGENTS.md` section 9, as it stood until 2026-12-15:
 - [ ] GP5 RSE effect changes beyond the instrument read into sounds (`docs/gaps.md` item 34;
       rare, old format; maintainer, 2026-12-16).
 - [ ] A fretboard view.
-- [ ] MusicXML import and export.
+- [ ] MusicXML import (export is there).
 - [ ] GP8 shortcuts that wait for a feature (go to bar, toggle loop, voices 1-4, panels,
       accidentals, barre, slap/pop, ...): the list and why each waits is in
       `docs/milestones/round-2026-12-07.md` section 7.2.

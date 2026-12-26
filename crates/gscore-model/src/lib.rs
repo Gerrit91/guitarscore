@@ -21,6 +21,7 @@
 mod chord_name;
 mod compare;
 pub mod diff;
+mod drums;
 mod duration;
 mod dynamics;
 mod edit;
@@ -68,6 +69,7 @@ pub use diff::{
     NoteChange, SongDiff, SoundPointChange, Summary, TrackDiff, TrackPairing, VoiceDiff, diff,
     linked_media_lines,
 };
+pub use drums::{DrumHead, DrumNote, drum_key, drum_name, drum_note};
 pub use duration::{Duration, NoteValue, TimeSignature};
 pub use dynamics::Dynamic;
 pub use edit::{

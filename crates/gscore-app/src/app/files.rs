@@ -733,6 +733,15 @@ impl GuitarScoreApp {
                     self.notice = Some(error);
                 }
             }
+            ExportFormat::MusicXml => {
+                let Some(tab) = self.tabs.get(self.active) else {
+                    return;
+                };
+                let song = tab.document.song().clone();
+                if let Err(error) = self.tasks.export_musicxml(song, path, ctx) {
+                    self.notice = Some(error);
+                }
+            }
             ExportFormat::Audio(file_format) => {
                 let Some(tab) = self.tabs.get(self.active) else {
                     return;
