@@ -311,6 +311,14 @@ impl Scheduler {
                 send(event.event);
             }
         }
+        // The level of the dynamics here: the mixer starts a rebuilt sequence without one,
+        // and the dynamic in force may be the edit.
+        for (track, performed) in new.tracks.iter().zip(&new.performance.tracks) {
+            if performed.has_levels() {
+                let level = performed.level_at(self.position);
+                send(crate::midi::level_event(track.channel, level));
+            }
+        }
     }
 
     /// How much faster (above 1) or slower than written it plays.

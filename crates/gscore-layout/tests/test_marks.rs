@@ -942,3 +942,108 @@ fn a_tempo_is_drawn_with_the_note_it_counts() {
     assert_eq!(glyphs, [MetronomeQuarter, MetronomeDot, MetronomeQuarter]);
     assert_eq!(texts, ["= 80", "= 90"]);
 }
+
+/// The slanted lines under the notes, in pairs: the hairpins, each as its left end, right
+/// end, and how far open it is there.
+fn hairpins(layout: &Layout) -> Vec<(f32, f32, f32, f32)> {
+    let lines: Vec<_> = layout
+        .ops
+        .iter()
+        .filter_map(|op| match op {
+            DrawOp::Line {
+                from,
+                to,
+                color: ColorToken::Notation,
+                ..
+            } if from.y != to.y && to.x > from.x => Some((*from, *to)),
+            _ => None,
+        })
+        .collect();
+    lines
+        .chunks(2)
+        .map(|pair| {
+            let (upper, lower) = (pair[0], pair[1]);
+            (
+                upper.0.x,
+                upper.1.x,
+                lower.0.y - upper.0.y,
+                lower.1.y - upper.1.y,
+            )
+        })
+        .collect()
+}
+
+fn hairpin(song: &mut Song, measure: usize, beat: usize, hairpin: gscore_model::Hairpin) {
+    let _ = song
+        .set_beat_effect(
+            at(measure, beat),
+            gscore_model::BeatEffect::Hairpin(Some(hairpin)),
+        )
+        .unwrap();
+}
+
+/// A crescendo over several bars is one wedge, across the barlines and up to the dynamic
+/// after it.
+#[test]
+fn a_crescendo_is_one_wedge_across_barlines() {
+    use gscore_model::Hairpin::{Crescendo, Decrescendo};
+    let mut song = quarters(3);
+    for beat in 0..4 {
+        hairpin(&mut song, 0, beat, Crescendo);
+        let _ = song.set_dynamic(at(2, beat), Dynamic::F).unwrap();
+    }
+    hairpin(&mut song, 1, 0, Crescendo);
+    hairpin(&mut song, 1, 1, Crescendo);
+    hairpin(&mut song, 2, 2, Decrescendo);
+    hairpin(&mut song, 2, 3, Decrescendo);
+    let laid = layout(&song);
+    let drawn = hairpins(&laid);
+    assert_eq!(drawn.len(), 2, "{drawn:?}");
+    let barline = laid.places.measures[1].left;
+    assert!(drawn[0].0 < barline && drawn[0].1 > barline, "{drawn:?}");
+    assert!(drawn[0].2 < 0.01 && drawn[0].3 > 1.0, "it opens: {drawn:?}");
+    assert!(
+        drawn[1].2 > 1.0 && drawn[1].3 < 0.01,
+        "it closes: {drawn:?}"
+    );
+}
+
+/// A dynamic written under a crescendo parts it in two wedges, one before and one after.
+#[test]
+fn a_dynamic_under_a_hairpin_parts_it() {
+    let mut song = quarters(1);
+    for beat in 0..4 {
+        hairpin(&mut song, 0, beat, gscore_model::Hairpin::Crescendo);
+    }
+    for beat in 2..4 {
+        let _ = song.set_dynamic(at(0, beat), Dynamic::F).unwrap();
+    }
+    let laid = layout(&song);
+    let drawn = hairpins(&laid);
+    assert_eq!(drawn.len(), 2, "{drawn:?}");
+    let boxes = glyph_boxes(&laid);
+    let forte = boxes
+        .iter()
+        .find(|b| b.0 == Glyph::Dynamic(Dynamic::F))
+        .unwrap();
+    assert!(drawn[0].1 < forte.1 && drawn[1].0 > forte.3, "{drawn:?}");
+}
+
+/// A crescendo that goes on in the next line is as far open there as the line before left
+/// it.
+#[test]
+fn a_crescendo_goes_on_in_the_next_line() {
+    let mut song = quarters(16);
+    for measure in 0..16 {
+        for beat in 0..4 {
+            hairpin(&mut song, measure, beat, gscore_model::Hairpin::Crescendo);
+        }
+    }
+    let laid = layout(&song);
+    let drawn = hairpins(&laid);
+    assert_eq!(drawn.len(), laid.places.systems.len(), "one in each line");
+    assert!(drawn.len() > 1);
+    for pair in drawn.windows(2) {
+        assert!((pair[0].3 - pair[1].2).abs() < 0.01, "{drawn:?}");
+    }
+}

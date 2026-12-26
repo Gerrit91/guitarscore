@@ -29,11 +29,13 @@ mod channels;
 mod click;
 mod curve;
 mod drums;
+mod dynamics;
 mod effects;
 mod event;
 mod excerpt;
 mod file_channels;
 mod graces;
+mod hairpins;
 mod line;
 mod midi;
 mod midi_input;
@@ -57,6 +59,7 @@ pub use channels::ChannelAllocator;
 pub use click::{
     CLICK_SOUND_CONTROLLER, CLICK_TRACK, Click, ClickSound, MAX_COUNT_IN_BARS, count_in, lead_in,
 };
+pub use dynamics::{NEUTRAL_LEVEL, level_db};
 pub use event::{Channel, MidiEvent, controller};
 pub use midi_input::{
     ChordGatherer, ChordNote, DEFAULT_CHORD_WINDOW_MS, MAX_CHORD_NOTES as MAX_INPUT_CHORD_NOTES,
@@ -68,8 +71,8 @@ pub use order::playback_order;
 // model.
 pub use gscore_model::{Fade, HarmonicKind, InstrumentKind, StrokeDirection};
 pub use performance::{
-    Attack, MAX_LANES, Performance, PerformanceLane, PerformanceMixChange, PerformanceSoundChange,
-    PerformanceTrack, PlayedNote, RESTRIKE_LEAST, StringKind, TrackEngine,
+    Attack, MAX_LANES, Performance, PerformanceLane, PerformanceLevelChange, PerformanceMixChange,
+    PerformanceSoundChange, PerformanceTrack, PlayedNote, RESTRIKE_LEAST, StringKind, TrackEngine,
 };
 pub use pitch::PitchShape;
 pub use player::{LiveNote, PlayError, PlayState, Player, Replaced, Scheduler, TEMPO_SCALE_RANGE};

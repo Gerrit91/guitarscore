@@ -37,7 +37,7 @@
 use std::sync::Arc;
 
 use gscore_guitar::Chain;
-use gscore_play::{MidiEvent, Sequence, controller};
+use gscore_play::{MidiEvent, NEUTRAL_LEVEL, Sequence, controller};
 use rustysynth::PARTS;
 
 use crate::chains::{ChainKnobs, MAX_TONES, TrackTones};
@@ -71,6 +71,21 @@ pub(crate) fn volume_gain(volume: u8) -> f32 {
 /// full send came back well under the track; with this a 100 % send returns at about the
 /// dry track's loudness (a reverb's peaks still read lower: it spreads a hit over its tail).
 pub(crate) const REVERB_RETURN_DB: f32 = 6.0;
+
+/// The share of the way to a new dynamics level taken each block (about 6 ms to get most of
+/// the way): at once for the ear, without a click on a note that rings on.
+const LEVEL_GLIDE: f32 = 0.2;
+
+/// The next block's gain on the way from `gain` to that of the dynamics `level`.
+fn glide_level(gain: f32, level: u8) -> f32 {
+    let target = 10.0_f32.powf(gscore_play::level_db(level) / 20.0);
+    let next = gain + (target - gain) * LEVEL_GLIDE;
+    if (next - target).abs() < 1e-4 {
+        target
+    } else {
+        next
+    }
+}
 
 /// Left and right gains for a pan (0 left, 64 middle, 127 right), equal power, 1 in the
 /// middle.
@@ -108,6 +123,9 @@ struct Strip {
     pan: u8,
     reverb: u8,
     chorus: u8,
+    /// The level its dynamics give it behind its chain, and the gain now (it glides there).
+    level: u8,
+    level_gain: f32,
     peak: Peak,
     /// The peak before the chain (after the trim), for the input meter.
     input_peak: Peak,
@@ -125,6 +143,8 @@ impl Default for Strip {
             pan: 64,
             reverb: 0,
             chorus: 0,
+            level: NEUTRAL_LEVEL,
+            level_gain: 1.0,
             peak: Peak::default(),
             input_peak: Peak::default(),
             output_peak: Peak::default(),
@@ -558,6 +578,8 @@ impl Mixer {
                 Some(kept) => Strip {
                     channel,
                     drums: track.sound.percussion,
+                    // The setup sent after this brings it back, if the track still has one.
+                    level: NEUTRAL_LEVEL,
                     ..*kept
                 },
                 None => Strip {
@@ -568,6 +590,8 @@ impl Mixer {
                     pan: track.sound.pan,
                     reverb: track.sound.reverb,
                     chorus: track.sound.chorus,
+                    level: NEUTRAL_LEVEL,
+                    level_gain: 1.0,
                     peak: Peak::default(),
                     input_peak: Peak::default(),
                     output_peak: Peak::default(),
@@ -633,6 +657,21 @@ impl Mixer {
                     *owner = Some(track);
                 }
                 true
+            }
+            MidiEvent::Control {
+                channel,
+                controller: controller::DYNAMICS,
+                value,
+            } => {
+                let owner = self.channel_strip.get(usize::from(channel.get())).copied();
+                if let Some(strip) = track
+                    .or(owner.flatten())
+                    .filter(|&position| position < self.count)
+                    .and_then(|position| self.strips.get_mut(position))
+                {
+                    strip.level = value.min(127);
+                }
+                false
             }
             MidiEvent::Control {
                 channel,
@@ -1272,7 +1311,11 @@ impl Mixer {
         // track's SoundFont parts came first, and Groove Agent there was never heard).
         let plugin_drums = strip.drums && !strings.instrument_lanes(position).is_empty();
         let lanes = strings.separate_lanes(position) && (!strip.drums || plugin_drums);
-        let gain = volume_gain(strip.volume);
+        let level_gain = glide_level(strip.level_gain, strip.level);
+        if let Some(strip) = self.strips.get_mut(position) {
+            strip.level_gain = level_gain;
+        }
+        let gain = volume_gain(strip.volume) * level_gain;
         let (to_left, to_right) = pan_gains(strip.pan);
         let mut on = self.buses_elsewhere;
         for (on, bus) in on.iter_mut().zip(&self.buses) {

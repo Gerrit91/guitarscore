@@ -173,6 +173,33 @@ pub enum Fade {
     Swell,
 }
 
+/// A crescendo or decrescendo (a hairpin) a beat is under. The hairpin runs over all the
+/// neighbouring beats of the voice with the same mark, across any number of bars.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Hairpin {
+    /// Growing louder.
+    Crescendo,
+    /// Growing softer.
+    Decrescendo,
+}
+
+impl Hairpin {
+    /// The name Guitar Pro stores, and the one shown.
+    pub fn name(self) -> &'static str {
+        match self {
+            Hairpin::Crescendo => "Crescendo",
+            Hairpin::Decrescendo => "Decrescendo",
+        }
+    }
+
+    /// The hairpin called `name` (case-insensitive), if there is one.
+    pub fn from_name(name: &str) -> Option<Hairpin> {
+        [Hairpin::Crescendo, Hairpin::Decrescendo]
+            .into_iter()
+            .find(|hairpin| hairpin.name().eq_ignore_ascii_case(name.trim()))
+    }
+}
+
 /// Most characters a beat's text may have.
 pub const MAX_BEAT_TEXT_CHARS: usize = 255;
 
@@ -281,6 +308,11 @@ impl BeatView<'_> {
         } else {
             None
         }
+    }
+
+    /// The crescendo or decrescendo the beat is under, if any.
+    pub fn hairpin(&self) -> Option<Hairpin> {
+        Hairpin::from_name(self.inner.kept.hairpin.as_deref()?)
     }
 
     /// The text written above the beat (Guitar Pro's beat text); empty if none.

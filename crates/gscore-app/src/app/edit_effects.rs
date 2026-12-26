@@ -10,9 +10,9 @@ use egui::vec2;
 use gscore_edit::{ActionId, Command};
 use gscore_model::{
     AccentKind, BeatEffect, BeatPosition, BeatView, BendKind, BendPoint, BendShape, Fade, Finger,
-    Grace, Hand, Harmonic, HarmonicKind, Legato, NoteEffect, NoteView, OctaveSign, SlapKind,
-    SlideKind, StringNumber, Stroke, StrokeDirection, StrokeKind, TremoloSpeed, Trill, TrillSpeed,
-    Vibrato, WhammyShape,
+    Grace, Hairpin, Hand, Harmonic, HarmonicKind, Legato, NoteEffect, NoteView, OctaveSign,
+    SlapKind, SlideKind, StringNumber, Stroke, StrokeDirection, StrokeKind, TremoloSpeed, Trill,
+    TrillSpeed, Vibrato, WhammyShape,
 };
 
 use super::beat_text_editor::BeatTextEditor;
@@ -85,6 +85,7 @@ pub(super) struct BeatState {
     arpeggio: Option<Stroke>,
     slap: Option<SlapKind>,
     fade: Option<Fade>,
+    hairpin: Option<Hairpin>,
     dead_slapped: bool,
     rasgueado: bool,
     whammy: Option<WhammyShape>,
@@ -101,6 +102,7 @@ impl BeatState {
             arpeggio: beat.stroke(StrokeKind::Arpeggio),
             slap: beat.slap(),
             fade: beat.fade(),
+            hairpin: beat.hairpin(),
             dead_slapped: beat.is_dead_slapped(),
             rasgueado: beat.has_rasgueado(),
             whammy: beat.whammy_shape(),
@@ -171,6 +173,8 @@ pub(super) enum Fx {
     FadeIn,
     FadeOut,
     VolumeSwell,
+    /// A crescendo or decrescendo over the selected beats.
+    Hairpin(Hairpin),
     /// An octave sign over or under the beat.
     Octave(OctaveSign),
     DeadSlapped,
@@ -556,19 +560,34 @@ pub(super) fn octave_tiles(
     effect_tiles(ui, OCTAVE_ITEMS, snapshot, hint, commands);
 }
 
+/// The hairpins, beside the dynamics they lead to.
+const HAIRPIN_ITEMS: &[FxItem] = &[
+    item(
+        ActionId::ToggleCrescendo,
+        Face::Crescendo,
+        Fx::Hairpin(Hairpin::Crescendo),
+    ),
+    item(
+        ActionId::ToggleDecrescendo,
+        Face::Decrescendo,
+        Fx::Hairpin(Hairpin::Decrescendo),
+    ),
+];
+
 /// The fades: dynamics, so they sit in the dynamics section of the palette.
 const FADE_ITEMS: &[FxItem] = &[
-    item(ActionId::ToggleFadeIn, Face::Hairpin, Fx::FadeIn),
-    item(ActionId::ToggleFadeOut, Face::HairpinOut, Fx::FadeOut),
+    item(ActionId::ToggleFadeIn, Face::FadeIn, Fx::FadeIn),
+    item(ActionId::ToggleFadeOut, Face::FadeOut, Fx::FadeOut),
     item(
         ActionId::ToggleVolumeSwell,
-        Face::HairpinSwell,
+        Face::VolumeSwell,
         Fx::VolumeSwell,
     ),
 ];
 
-/// The fade tiles, in the dynamics section: a fade-in, a fade-out and a volume swell.
-pub(super) fn fade_tiles(
+/// The hairpin and fade tiles, in the dynamics section: crescendo and decrescendo over the
+/// selected beats, then a note's fade-in, fade-out and volume swell.
+pub(super) fn hairpin_and_fade_tiles(
     ui: &mut egui::Ui,
     snapshot: &PaletteSnapshot,
     hint: &dyn Fn(ActionId) -> String,
@@ -576,6 +595,7 @@ pub(super) fn fade_tiles(
 ) {
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(2.0, 3.0);
+        effect_tiles(ui, HAIRPIN_ITEMS, snapshot, hint, commands);
         effect_tiles(ui, FADE_ITEMS, snapshot, hint, commands);
     });
 }
@@ -611,6 +631,7 @@ pub(super) fn faces() -> Vec<Face<'static>> {
         PITCH_ITEMS,
         HARMONIC_ITEMS,
         BEAT_ITEMS,
+        HAIRPIN_ITEMS,
         FADE_ITEMS,
         OCTAVE_ITEMS,
     ]
@@ -628,6 +649,7 @@ pub(super) fn fx_item(action: ActionId) -> Option<&'static FxItem> {
         NOTE_ITEMS,
         SLIDE_ITEMS,
         PITCH_ITEMS,
+        HAIRPIN_ITEMS,
         FADE_ITEMS,
         OCTAVE_ITEMS,
         BEAT_ITEMS,
@@ -651,6 +673,7 @@ fn no_beat() -> BeatState {
         arpeggio: None,
         slap: None,
         fade: None,
+        hairpin: None,
         dead_slapped: false,
         rasgueado: false,
         whammy: None,
@@ -694,6 +717,7 @@ fn is_on(fx: Fx, note: Option<&NoteState>, beat: &BeatState) -> bool {
         Fx::FadeIn => beat.fade == Some(Fade::In),
         Fx::FadeOut => beat.fade == Some(Fade::Out),
         Fx::VolumeSwell => beat.fade == Some(Fade::Swell),
+        Fx::Hairpin(hairpin) => beat.hairpin == Some(hairpin),
         Fx::Octave(sign) => beat.octave == Some(sign),
         Fx::DeadSlapped => beat.dead_slapped,
         Fx::Rasgueado => beat.rasgueado,
@@ -867,6 +891,11 @@ pub(super) fn fx_commands(fx: Fx, snapshot: &PaletteSnapshot) -> Vec<Command> {
         Fx::FadeIn => apply_beat(&mut commands, beats, BeatEffect::FadeIn(!on)),
         Fx::FadeOut => apply_beat(&mut commands, beats, BeatEffect::FadeOut(!on)),
         Fx::VolumeSwell => apply_beat(&mut commands, beats, BeatEffect::VolumeSwell(!on)),
+        Fx::Hairpin(hairpin) => apply_beat(
+            &mut commands,
+            beats,
+            BeatEffect::Hairpin((!on).then_some(hairpin)),
+        ),
         Fx::Octave(sign) => apply_beat(
             &mut commands,
             beats,

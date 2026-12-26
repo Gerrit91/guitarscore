@@ -13,6 +13,7 @@ use gscore_model::{Direction, Dynamic, Feel, Fermata, MeasureIndex, Repeat, Song
 mod chord;
 mod directions;
 mod feel;
+pub(crate) mod hairpins;
 mod sound;
 mod text;
 
@@ -73,6 +74,8 @@ pub(crate) struct MeasureMarks {
     pub(crate) column_tempos: Vec<(usize, TempoSign)>,
     /// Dynamics written under columns: column index and mark.
     pub(crate) dynamics: Vec<(usize, Dynamic)>,
+    /// The crescendos and decrescendos under columns, in the same row.
+    pub(crate) hairpins: Vec<hairpins::Part>,
     /// Repeat signs and alternative endings.
     pub(crate) repeat: Repeat,
     /// Whether the measure ends with a double barline.
@@ -156,7 +159,7 @@ pub(crate) fn plan(
     let mut dynamic = Dynamic::DEFAULT;
     let mut previous_feel = Feel::None;
     let mut previous_free = false;
-    measures
+    let mut planned: Vec<MeasureMarks> = measures
         .iter()
         .map(|measure| {
             let index = measure.index();
@@ -234,7 +237,9 @@ pub(crate) fn plan(
             }
             marks
         })
-        .collect()
+        .collect();
+    hairpins::plan(measures, &mut planned);
+    planned
 }
 
 /// The alternative-ending bracket of every measure, for drawing: the ending numbers it
@@ -575,7 +580,8 @@ impl TempoRow {
     }
 }
 
-/// Draws a measure's marks above its top staff (`top`) and its dynamics.
+/// Draws a measure's marks above its top staff (`top`) and its dynamics. Returns
+/// its pieces of hairpins, for the line to draw whole.
 pub(crate) fn draw(
     placed: Placed<'_>,
     rows: Rows,
@@ -584,7 +590,7 @@ pub(crate) fn draw(
     tempo_row: &mut TempoRow,
     ops: &mut Vec<DrawOp>,
     clickable: &mut Vec<ScoreMark>,
-) {
+) -> Vec<hairpins::Wedge> {
     let marks = placed.marks;
     let top = tops.top_line();
     let measure = placed.layout.index();
@@ -650,8 +656,7 @@ pub(crate) fn draw(
         });
     }
     if !rows.system {
-        draw_dynamics(placed, &xs, tops, ctx, ops);
-        return;
+        return draw_dynamics(placed, &xs, tops, ctx, ops);
     }
     if let Some(ending) = &marks.ending {
         text::draw_ending(
@@ -740,34 +745,37 @@ pub(crate) fn draw(
             frame_bottom,
         ));
     }
-    draw_dynamics(placed, &xs, tops, ctx, ops);
+    draw_dynamics(placed, &xs, tops, ctx, ops)
 }
 
-/// The dynamics under the measure's columns at `xs`.
+/// Draws the dynamics under the measure's columns at `xs`; returns its pieces of hairpins.
 fn draw_dynamics(
     placed: Placed<'_>,
     xs: &[f32],
     tops: Tops,
     ctx: &Context<'_>,
     ops: &mut Vec<DrawOp>,
-) {
-    if placed.marks.dynamics.is_empty() {
-        return;
+) -> Vec<hairpins::Wedge> {
+    let parts = &placed.marks.hairpins;
+    if placed.marks.dynamics.is_empty() && parts.is_empty() {
+        return Vec::new();
     }
     let beams = match tops.notation {
         Some(_) => placed.layout.beams_below(xs, tops.show_tab, ctx),
         None => Vec::new(),
     };
-    for spot in dynamic_spots(&placed.marks.dynamics, xs, ctx) {
-        let y = dynamic_baseline(
-            placed.layout,
-            spot.column,
-            spot.dynamic,
-            xs,
-            &beams,
-            tops,
-            ctx,
-        ) + spot.row as f32 * DYNAMIC_ROW;
+    let spots = dynamic_spots(&placed.marks.dynamics, xs, ctx);
+    let wedges = parts
+        .iter()
+        .filter_map(|part| {
+            let depth = hairpins::depth(placed.layout, part, xs, &beams);
+            let baseline = dynamic_baseline(placed.layout, depth, tops, ctx);
+            hairpins::wedge(&placed, part, xs, &spots, baseline, ctx)
+        })
+        .collect();
+    for spot in spots {
+        let depth = dynamic_depth(placed.layout, &spot, parts, xs, &beams, ctx);
+        let y = dynamic_baseline(placed.layout, depth, tops, ctx) + spot.row as f32 * DYNAMIC_ROW;
         let glyph = Glyph::Dynamic(spot.dynamic);
         let bbox = ctx.fonts.music.bbox(glyph);
         ops.push(DrawOp::Glyph {
@@ -777,6 +785,7 @@ fn draw_dynamics(
             color: ColorToken::Notation,
         });
     }
+    wedges
 }
 
 /// Gap between two dynamics side by side.
@@ -793,6 +802,13 @@ struct DynamicSpot {
     dynamic: Dynamic,
     left: f32,
     row: usize,
+}
+
+impl DynamicSpot {
+    fn right(&self, ctx: &Context<'_>) -> f32 {
+        let bbox = ctx.fonts.music.bbox(Glyph::Dynamic(self.dynamic));
+        self.left + bbox.x_max - bbox.x_min
+    }
 }
 
 /// Where the dynamics under the columns at `xs` go: centered under their notes, moved a
@@ -843,20 +859,20 @@ fn dynamic_rows(layout: &MeasureLayout, marks: &MeasureMarks, ctx: &Context<'_>)
         .unwrap_or(0)
 }
 
-/// How far below the notation staff's bottom line the baseline of `dynamic` under
-/// `column` goes (columns at `xs`): below the lowest ink of every column the mark spans,
+/// How far below the notation staff's bottom line the baseline of the dynamic at `spot`
+/// goes (columns at `xs`): below the lowest ink of every column the mark spans,
 /// accidentals, downward stems and the `beams` under it (see
-/// [`MeasureLayout::beams_below`]) included, and at least [`DYNAMIC_BELOW_STAFF`].
+/// [`MeasureLayout::beams_below`]) included, at least [`DYNAMIC_BELOW_STAFF`], and level with the hairpins beside it.
 fn dynamic_depth(
     layout: &MeasureLayout,
-    column: usize,
-    dynamic: Dynamic,
+    spot: &DynamicSpot,
+    parts: &[hairpins::Part],
     xs: &[f32],
     beams: &[(f32, f32, f32)],
     ctx: &Context<'_>,
 ) -> f32 {
-    let bbox = ctx.fonts.music.bbox(Glyph::Dynamic(dynamic));
-    let Some(&x) = xs.get(column) else {
+    let bbox = ctx.fonts.music.bbox(Glyph::Dynamic(spot.dynamic));
+    let Some(&x) = xs.get(spot.column) else {
         return DYNAMIC_BELOW_STAFF;
     };
     let half = (bbox.x_max - bbox.x_min) / 2.0;
@@ -874,11 +890,19 @@ fn dynamic_depth(
                 .map(|&(_, _, depth)| depth),
         )
         .fold(f32::MIN, f32::max);
-    DYNAMIC_BELOW_STAFF.max(deepest + DYNAMIC_CLEARANCE + bbox.y_max)
+    DYNAMIC_BELOW_STAFF
+        .max(deepest + DYNAMIC_CLEARANCE + bbox.y_max)
+        .max(hairpins::depth_beside(
+            layout,
+            parts,
+            spot.column,
+            xs,
+            beams,
+        ))
 }
 
-/// The deepest dynamic baseline of a measure below its notation staff (0 without
-/// dynamics), at the measure's natural spacing: a system stretched wider only moves its
+/// The deepest baseline of a measure's dynamics and hairpins below its notation staff (0
+/// without them), at the measure's natural spacing: a system stretched wider only moves its
 /// columns apart, so this is what the gap above the tab must leave room for.
 pub(crate) fn dynamics_depth(
     layout: &MeasureLayout,
@@ -889,35 +913,33 @@ pub(crate) fn dynamics_depth(
         return 0.0;
     }
     let (xs, _) = layout.column_positions(0.0, 1.0);
-    if marks.dynamics.is_empty() {
+    if marks.dynamics.is_empty() && marks.hairpins.is_empty() {
         return 0.0;
     }
     let beams = layout.beams_below(&xs, true, ctx);
     dynamic_spots(&marks.dynamics, &xs, ctx)
         .iter()
         .map(|spot| {
-            dynamic_depth(layout, spot.column, spot.dynamic, &xs, &beams, ctx)
+            dynamic_depth(layout, spot, &marks.hairpins, &xs, &beams, ctx)
                 + spot.row as f32 * DYNAMIC_ROW
         })
+        .chain(
+            marks
+                .hairpins
+                .iter()
+                .map(|part| hairpins::depth(layout, part, &xs, &beams)),
+        )
         .fold(0.0, f32::max)
 }
 
-/// Where a dynamic under `column` goes: below the notation staff, clear of every note it
-/// spans (the system leaves room for it above the tab), or below the tab and its P.M./let
+/// The baseline of the dynamics' row: `depth` below the notation staff, clear of every note
+/// over it (the system leaves room for it above the tab), or below the tab and its P.M./let
 /// ring rows when there is no notation.
-fn dynamic_baseline(
-    layout: &MeasureLayout,
-    column: usize,
-    dynamic: Dynamic,
-    xs: &[f32],
-    beams: &[(f32, f32, f32)],
-    tops: Tops,
-    ctx: &Context<'_>,
-) -> f32 {
+fn dynamic_baseline(layout: &MeasureLayout, depth: f32, tops: Tops, ctx: &Context<'_>) -> f32 {
     match tops.notation {
         Some(notation_top) => {
             let bottom = notation_top + crate::notation::staff().height();
-            let y = bottom + dynamic_depth(layout, column, dynamic, xs, beams, ctx);
+            let y = bottom + depth;
             if tops.show_tab {
                 y
             } else {
@@ -958,7 +980,7 @@ pub(crate) fn below_tab_depth(
     } else {
         rhythm + TAB_FIRST_LANE + (lanes as f32 - 1.0) * TAB_LANE_GAP + 0.4
     };
-    if notation || marks.dynamics.is_empty() {
+    if notation || (marks.dynamics.is_empty() && marks.hairpins.is_empty()) {
         rows
     } else {
         rhythm

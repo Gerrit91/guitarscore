@@ -5,8 +5,8 @@ use gscore_model::{Fade, HarmonicKind, InstrumentKind, StrokeDirection, TrackInd
 
 use crate::curve::Curve;
 use crate::performance::{
-    Attack, MAX_LANES, Performance, PerformanceLane, PerformanceMixChange, PerformanceSoundChange,
-    PerformanceTrack, PlayedNote, StringKind, TrackEngine,
+    Attack, MAX_LANES, Performance, PerformanceLane, PerformanceLevelChange, PerformanceMixChange,
+    PerformanceSoundChange, PerformanceTrack, PlayedNote, StringKind, TrackEngine,
 };
 use crate::pitch::{PitchShape, Wave};
 use crate::tempo::TempoMap;
@@ -76,6 +76,7 @@ pub(crate) fn encode_performance(out: &mut Vec<u8>, performance: &Performance) {
                 u8::from(sound.percussion),
             ]);
         }
+        put_u32(out, u32::try_from(track.initial_lane).unwrap_or(0));
         // The sounds it switches to.
         put_u32(
             out,
@@ -100,6 +101,13 @@ pub(crate) fn encode_performance(out: &mut Vec<u8>, performance: &Performance) {
         for change in &track.mix_changes {
             put_u64(out, change.tick);
             out.extend_from_slice(&[change.volume, change.pan]);
+        }
+        // Where its dynamics change its level.
+        let count = u32::try_from(track.level_changes.len()).unwrap_or(u32::MAX);
+        put_u32(out, count);
+        for change in &track.level_changes {
+            put_u64(out, change.tick);
+            out.push(change.level);
         }
     }
     put_u64(
@@ -187,6 +195,7 @@ pub(crate) fn decode_performance(
                 sound,
             });
         }
+        let initial_lane = reader.u32()? as usize;
         let change_count = reader.u32()? as usize;
         if change_count > MAX_SOUND_CHANGES || change_count > reader.remaining() / 18 {
             return Err(damaged("sound changes"));
@@ -217,6 +226,17 @@ pub(crate) fn decode_performance(
                 pan: reader.u8()?,
             });
         }
+        let level_count = reader.u32()? as usize;
+        if level_count > reader.remaining() / 9 {
+            return Err(damaged("dynamics"));
+        }
+        let mut level_changes = Vec::with_capacity(level_count);
+        for _ in 0..level_count {
+            level_changes.push(PerformanceLevelChange {
+                tick: reader.u64()?,
+                level: reader.u8()?,
+            });
+        }
         tracks.push(PerformanceTrack {
             track,
             name,
@@ -225,8 +245,10 @@ pub(crate) fn decode_performance(
             strings,
             engine,
             lanes,
+            initial_lane,
             sound_changes,
             mix_changes,
+            level_changes,
         });
     }
     let skipped_notes = usize::try_from(reader.u64()?).unwrap_or(usize::MAX);

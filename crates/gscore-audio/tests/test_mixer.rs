@@ -893,3 +893,97 @@ fn a_drum_tracks_part_chains_follow_it_when_a_track_before_it_is_muted() {
         "the kick's chain applies: {chained} against {plain}"
     );
 }
+
+#[test]
+fn dynamics_are_heard_behind_a_tone_that_evens_them_out() {
+    use gscore_model::{BeatIndex, BeatPosition, Dynamic, MeasureIndex, StaffIndex, VoiceIndex};
+    // A note through a compressor that holds everything; `level`: with the level its
+    // dynamic gives it behind that.
+    let loudness = |dynamic: Dynamic, level: bool| {
+        let mut song = song(1);
+        let at = BeatPosition {
+            track: TrackIndex::new(0),
+            staff: StaffIndex::new(0),
+            measure: MeasureIndex::new(0),
+            voice: VoiceIndex::new(0),
+            beat: BeatIndex::new(0),
+        };
+        let _ = song.set_dynamic(at, dynamic).unwrap();
+        let mut sequence = Sequence::new(&song, None).unwrap().with_modelled_guitars();
+        if !level {
+            for track in &mut Arc::make_mut(&mut sequence.performance).tracks {
+                track.level_changes.clear();
+            }
+            sequence.refresh_midi();
+        }
+        let mut engine = engine(&sequence);
+        let mut settings = [BlockSettings::default(); BLOCKS];
+        settings[0].compressor = hard_compressor();
+        let mut spec = ChainSpec::default();
+        spec.blocks[0] = Some(BlockKind::Compressor);
+        let chain = spec.prepare(RATE).instance(&settings, 0.0);
+        let _ = engine.set_chain(0, Some(Box::new(chain)), unity(settings));
+        let (left, _) = render(&mut engine, 1.0);
+        20.0 * rms(steady(&left)).log10()
+    };
+    let step = |dynamic| loudness(dynamic, true) - loudness(dynamic, false);
+    assert!(
+        (step(Dynamic::F) - 2.0).abs() < 0.05,
+        "{}",
+        step(Dynamic::F)
+    );
+    assert!(
+        (step(Dynamic::P) + 4.0).abs() < 0.05,
+        "{}",
+        step(Dynamic::P)
+    );
+    assert!(step(Dynamic::Mf).abs() < 1e-3, "{}", step(Dynamic::Mf));
+    let [soft, loud] = [Dynamic::Mf, Dynamic::F].map(|dynamic| loudness(dynamic, true));
+    assert!(loud - soft > 1.0, "{} dB", loud - soft);
+}
+
+#[test]
+fn a_level_follows_an_edit_while_playing_and_a_restart() {
+    use gscore_model::{BeatIndex, BeatPosition, Dynamic, MeasureIndex, StaffIndex, VoiceIndex};
+    let note = [TestNote::new(3, 2)];
+    let sequence = |first: Dynamic, second: Dynamic| {
+        let mut song =
+            testing::song_with_notes_on_tracks(1, &[(2, &note[..]), (2, &note[..])]).unwrap();
+        for (beat, dynamic) in [first, second].into_iter().enumerate() {
+            let at = BeatPosition {
+                track: TrackIndex::new(0),
+                staff: StaffIndex::new(0),
+                measure: MeasureIndex::new(0),
+                voice: VoiceIndex::new(0),
+                beat: BeatIndex::new(beat),
+            };
+            let _ = song.set_dynamic(at, dynamic).unwrap();
+        }
+        Sequence::new(&song, None).unwrap().with_modelled_guitars()
+    };
+    let db = |engine: &mut SynthEngine| {
+        let (left, _) = render(engine, 0.3);
+        20.0 * rms(&left).log10()
+    };
+    // The note already ringing takes the new dynamic's level.
+    let edited = |after: Dynamic| {
+        let mut engine = engine(&sequence(Dynamic::Mf, Dynamic::Mf));
+        let _ = render(&mut engine, 0.3);
+        engine.replace(Arc::new(sequence(after, Dynamic::Mf)));
+        let _ = render(&mut engine, 0.1);
+        db(&mut engine)
+    };
+    let step = edited(Dynamic::Ff) - edited(Dynamic::Mf);
+    assert!((step - 4.0).abs() < 0.1, "{step} dB");
+    // Back at the start after a loud end: mezzo-forte again.
+    let whole = sequence(Dynamic::Mf, Dynamic::Fff);
+    let mut fresh = engine(&whole);
+    let first = db(&mut fresh);
+    let mut again = engine(&whole);
+    let _ = render(&mut again, 1.5);
+    again.stop();
+    let _ = render(&mut again, 3.0);
+    again.play();
+    let second = db(&mut again);
+    assert!((first - second).abs() < 0.5, "{first} dB, then {second} dB");
+}

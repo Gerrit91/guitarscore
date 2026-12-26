@@ -867,3 +867,173 @@ fn a_beat_excerpt_keeps_brush_arpeggio_and_rasgueado_spreads() {
         assert!(last > 0, "{effect:?}: the chord is spread: {ons:?}");
     }
 }
+
+/// Eight eighths, those of `under` with a hairpin, with dynamics on some; their velocities.
+fn eighths_under(
+    hairpin: gscore_model::Hairpin,
+    under: std::ops::Range<usize>,
+    dynamics: &[(std::ops::Range<usize>, gscore_model::Dynamic)],
+) -> Vec<u8> {
+    let note = [TestNote::new(6, 3)];
+    let beats: Vec<(u16, &[TestNote])> = (0..8).map(|_| (8, &note[..])).collect();
+    let mut song = testing::song_with_notes(&beats).unwrap();
+    for (beats, dynamic) in dynamics {
+        for beat in beats.clone() {
+            let _ = song.set_dynamic(at(beat), *dynamic).unwrap();
+        }
+    }
+    for beat in under {
+        let _ = song
+            .set_beat_effect(at(beat), BeatEffect::Hairpin(Some(hairpin)))
+            .unwrap();
+    }
+    let sequence = Sequence::new(&song, None).unwrap();
+    note_ons(&sequence).iter().map(|note| note.2).collect()
+}
+
+#[test]
+fn a_crescendo_rises_steadily_to_the_dynamic_after_it() {
+    use gscore_model::{Dynamic, Hairpin};
+    let played = eighths_under(
+        Hairpin::Crescendo,
+        0..4,
+        &[(0..4, Dynamic::P), (4..8, Dynamic::F)],
+    );
+    assert_eq!(played, [47, 56, 67, 80, 95, 95, 95, 95]);
+}
+
+#[test]
+fn a_hairpin_without_a_dynamic_to_lead_to_goes_three_steps() {
+    use gscore_model::{Dynamic, Hairpin};
+    // Its last beat gets there; the beats after it are played as written.
+    let played = eighths_under(Hairpin::Decrescendo, 0..5, &[(0..8, Dynamic::Mf)]);
+    assert_eq!(played, [79, 63, 49, 39, 31, 79, 79, 79]);
+    // At the end of the piece, and where a softer dynamic follows a crescendo.
+    let played = eighths_under(Hairpin::Crescendo, 6..8, &[(0..8, Dynamic::Mf)]);
+    assert_eq!(played, [79, 79, 79, 79, 79, 79, 79, 127]);
+    let played = eighths_under(
+        Hairpin::Crescendo,
+        0..3,
+        &[(0..3, Dynamic::Mf), (3..8, Dynamic::P)],
+    );
+    assert_eq!(played, [79, 100, 127, 47, 47, 47, 47, 47]);
+}
+
+#[test]
+fn the_beats_between_do_not_hold_a_hairpin_up() {
+    use gscore_model::{Dynamic, Hairpin};
+    // Only its first and last beat were set; the others still say mezzo-forte.
+    let set = [(0..1, Dynamic::Pp), (1..7, Dynamic::Mf), (7..8, Dynamic::F)];
+    let played = eighths_under(Hairpin::Crescendo, 0..8, &set);
+    assert_eq!(played, [31, 36, 43, 50, 59, 69, 81, 95]);
+    // A softer one under a crescendo starts a new one.
+    let set = [(0..3, Dynamic::Mf), (3..6, Dynamic::P), (6..8, Dynamic::F)];
+    let played = eighths_under(Hairpin::Crescendo, 0..6, &set);
+    assert_eq!(played, [79, 100, 127, 47, 59, 75, 95, 95]);
+}
+
+#[test]
+fn a_crescendo_runs_on_over_barlines() {
+    use gscore_model::{Dynamic, Hairpin};
+    let mut song = testing::song(&[testing::GUITAR_6], 3).unwrap();
+    let place = |measure: usize, beat: usize| BeatPosition {
+        measure: MeasureIndex::new(measure),
+        ..at(beat)
+    };
+    for measure in 0..3 {
+        for beat in 0..4 {
+            let _ = song
+                .set_note(place(measure, beat), string(1), Fret::new(3).unwrap())
+                .unwrap();
+            let dynamic = if measure < 2 {
+                Dynamic::P
+            } else {
+                Dynamic::Fff
+            };
+            let _ = song.set_dynamic(place(measure, beat), dynamic).unwrap();
+            if measure < 2 {
+                let _ = song
+                    .set_beat_effect(
+                        place(measure, beat),
+                        BeatEffect::Hairpin(Some(Hairpin::Crescendo)),
+                    )
+                    .unwrap();
+            }
+        }
+    }
+    let sequence = Sequence::new(&song, None).unwrap();
+    let played: Vec<u8> = note_ons(&sequence).iter().map(|note| note.2).collect();
+    assert_eq!(
+        played,
+        [47, 53, 60, 68, 77, 87, 99, 112, 127, 127, 127, 127]
+    );
+}
+
+/// The dynamics' levels of `sequence`, as ticks and decibels.
+fn levels(sequence: &Sequence) -> Vec<(u64, f32)> {
+    let events = sequence
+        .events
+        .iter()
+        .map(|event| (event.tick, event.event));
+    events.filter_map(level_of).collect()
+}
+
+fn level_of((tick, event): (u64, MidiEvent)) -> Option<(u64, f32)> {
+    match event {
+        MidiEvent::Control {
+            controller: controller::DYNAMICS,
+            value,
+            ..
+        } => Some((tick, gscore_play::level_db(value))),
+        _ => None,
+    }
+}
+
+#[test]
+fn dynamics_set_the_level_behind_the_tone_of_modelled_strings_only() {
+    use gscore_model::Dynamic;
+    let note = [TestNote::new(6, 3)];
+    let mut song =
+        testing::song_with_notes(&[(4, &note), (4, &note), (4, &note), (4, &note)]).unwrap();
+    for (beat, dynamic) in [Dynamic::Mf, Dynamic::F, Dynamic::P, Dynamic::Mf]
+        .into_iter()
+        .enumerate()
+    {
+        let _ = song.set_dynamic(at(beat), dynamic).unwrap();
+    }
+    // A SoundFont's notes are louder by their velocity already.
+    let sequence = Sequence::new(&song, None).unwrap();
+    assert_eq!(levels(&sequence), []);
+    let modelled = sequence.with_modelled_guitars();
+    assert_eq!(
+        levels(&modelled),
+        [(0, 0.0), (960, 2.0), (1920, -4.0), (2880, 0.0)]
+    );
+    // Starting in the middle, and back at the start, the level there is sent first.
+    let setup = |tick| {
+        let events = modelled.setup_at(tick).map(|event| (tick, event.event));
+        events.filter_map(level_of).last()
+    };
+    assert_eq!(setup(2000), Some((2000, -4.0)));
+    assert_eq!(setup(0), Some((0, 0.0)));
+    // The web player's copy has them too, a MIDI file none.
+    let copy = gscore_play::decode_sequence(&gscore_play::encode_sequence(&modelled)).unwrap();
+    assert_eq!(copy.performance.tracks, modelled.performance.tracks);
+    let file = gscore_play::to_smf(&modelled, &song).unwrap().bytes;
+    let ours = [0xB0, controller::DYNAMICS];
+    assert!(!file.windows(2).any(|bytes| bytes == ours));
+}
+
+#[test]
+fn a_held_note_under_a_hairpin_grows() {
+    use gscore_model::Hairpin;
+    let mut song = testing::song_with_notes(&[(1, &[TestNote::new(6, 3)])]).unwrap();
+    let _ = song
+        .set_beat_effect(at(0), BeatEffect::Hairpin(Some(Hairpin::Crescendo)))
+        .unwrap();
+    let sequence = Sequence::new(&song, None).unwrap().with_modelled_guitars();
+    let levels = levels(&sequence);
+    assert!(levels.len() > 4, "{levels:?}");
+    assert!(levels.is_sorted_by(|a, b| a.1 < b.1), "{levels:?}");
+    assert!(levels.last().is_some_and(|last| last.1 > 1.5), "{levels:?}");
+}

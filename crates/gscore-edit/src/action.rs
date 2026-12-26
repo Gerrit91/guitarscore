@@ -231,6 +231,10 @@ pub enum ActionId {
     ToggleFadeOut,
     /// Palette: Volume swell (in and out again).
     ToggleVolumeSwell,
+    /// Palette: Crescendo (a hairpin over the selected beats).
+    ToggleCrescendo,
+    /// Palette: Decrescendo.
+    ToggleDecrescendo,
     /// Palette: 8va (an octave higher).
     ToggleOttava,
     /// Palette: 8vb (an octave lower).
@@ -448,6 +452,8 @@ impl ActionId {
                 | ActionId::ToggleFadeIn
                 | ActionId::ToggleFadeOut
                 | ActionId::ToggleVolumeSwell
+                | ActionId::ToggleCrescendo
+                | ActionId::ToggleDecrescendo
                 | ActionId::ToggleOttava
                 | ActionId::ToggleOttavaBassa
                 | ActionId::ToggleQuindicesima
@@ -736,6 +742,12 @@ pub const ACTIONS: &[ActionInfo] = &[
         ActionId::ToggleVolumeSwell,
         "toggle_volume_swell",
         "Volume swell",
+    ),
+    info(ActionId::ToggleCrescendo, "toggle_crescendo", "Crescendo"),
+    info(
+        ActionId::ToggleDecrescendo,
+        "toggle_decrescendo",
+        "Decrescendo",
     ),
     info(ActionId::ToggleOttava, "toggle_8va", "8va (an octave up)"),
     info(
@@ -1077,6 +1089,6 @@ mod tests {
             );
         }
         assert_eq!(ActionId::from_id("no_such_action"), None);
-        assert_eq!(ACTIONS.len(), 163, "one entry per ActionId variant");
+        assert_eq!(ACTIONS.len(), 165, "one entry per ActionId variant");
     }
 }

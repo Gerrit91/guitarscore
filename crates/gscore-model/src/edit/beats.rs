@@ -46,14 +46,17 @@ pub(super) fn insert(
                 voice.beats.len()
             )));
         }
-        voice.beats.insert(
-            index,
-            GpBeat {
-                duration: length.to_gp(),
-                status: BeatStatus::Rest,
-                ..GpBeat::default()
-            },
-        );
+        // A beat put inside a crescendo or decrescendo belongs to it: the hairpin goes on.
+        let hairpin_of = |beat: Option<&GpBeat>| beat.and_then(|beat| beat.kept.hairpin.clone());
+        let before = hairpin_of(index.checked_sub(1).and_then(|i| voice.beats.get(i)));
+        let after = hairpin_of(voice.beats.get(index));
+        let mut beat = GpBeat {
+            duration: length.to_gp(),
+            status: BeatStatus::Rest,
+            ..GpBeat::default()
+        };
+        beat.kept.hairpin = before.filter(|before| Some(before) == after.as_ref());
+        voice.beats.insert(index, beat);
         Ok(Change {
             kind: ChangeKind::BeatInserted {
                 at,

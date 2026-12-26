@@ -7,6 +7,21 @@ use egui::{Color32, FontFamily, FontId, Painter, Pos2, Rect, Shape, Stroke, vec2
 
 use crate::fonts::{BOLD, MUSIC};
 
+/// A fade's two curved lines, from its closed end at `tip` to the open one `length` right
+/// of it (left when negative), shaped like the score's.
+fn fade_horn(painter: &Painter, tip: Pos2, length: f32, ink: Color32) {
+    const HALF_OPENING: f32 = 7.5;
+    for side in [-1.0, 1.0] {
+        let at = |along: f32, out: f32| tip + vec2(length * along, side * out * HALF_OPENING);
+        painter.add(egui::epaint::CubicBezierShape::from_points_stroke(
+            [at(0.0, 0.0), at(0.5, 0.1), at(0.85, 0.4), at(1.0, 1.0)],
+            false,
+            Color32::TRANSPARENT,
+            Stroke::new(1.6, ink),
+        ));
+    }
+}
+
 /// What a tile shows.
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum Face<'a> {
@@ -52,12 +67,16 @@ pub(crate) enum Face<'a> {
     BendMore,
     /// A whammy dip whose tile opens the whammy editor.
     WhammyMore,
-    /// A fade-in hairpin ("<").
-    Hairpin,
-    /// A fade-out hairpin (">").
-    HairpinOut,
-    /// A volume swell ("<>").
-    HairpinSwell,
+    /// A crescendo: a long straight wedge opening to the right.
+    Crescendo,
+    /// A decrescendo: the wedge closing.
+    Decrescendo,
+    /// A note's fade-in: a short wedge with curved lines, unlike the hairpins.
+    FadeIn,
+    /// A note's fade-out.
+    FadeOut,
+    /// A note's volume swell, in and out again.
+    VolumeSwell,
     /// Text inside a circle ("T", "6"): the left-hand tap and the string number.
     CircledText(&'a str),
     /// A dead slapped beat: a large cross.
@@ -307,22 +326,24 @@ pub(super) fn paint_face(painter: &Painter, rect: Rect, face: Face<'_>, ink: Col
             }
             more_corner(painter, rect, ink);
         }
-        Face::Hairpin => {
-            let stroke = Stroke::new(1.6, ink);
-            painter.line_segment([at(-9.0, 0.0), at(9.0, -6.0)], stroke);
-            painter.line_segment([at(-9.0, 0.0), at(9.0, 6.0)], stroke);
+        Face::Crescendo | Face::Decrescendo => {
+            let side = if matches!(face, Face::Crescendo) {
+                1.0
+            } else {
+                -1.0
+            };
+            for y in [-4.5, 4.5] {
+                painter.line_segment(
+                    [at(-11.5 * side, 0.0), at(11.5 * side, y)],
+                    Stroke::new(1.6, ink),
+                );
+            }
         }
-        Face::HairpinOut => {
-            let stroke = Stroke::new(1.6, ink);
-            painter.line_segment([at(-9.0, -6.0), at(9.0, 0.0)], stroke);
-            painter.line_segment([at(-9.0, 6.0), at(9.0, 0.0)], stroke);
-        }
-        Face::HairpinSwell => {
-            let stroke = Stroke::new(1.6, ink);
-            painter.line_segment([at(-10.0, 0.0), at(-1.0, -6.0)], stroke);
-            painter.line_segment([at(-10.0, 0.0), at(-1.0, 6.0)], stroke);
-            painter.line_segment([at(-1.0, -6.0), at(10.0, 0.0)], stroke);
-            painter.line_segment([at(-1.0, 6.0), at(10.0, 0.0)], stroke);
+        Face::FadeIn => fade_horn(painter, at(-8.0, 0.0), 16.0, ink),
+        Face::FadeOut => fade_horn(painter, at(8.0, 0.0), -16.0, ink),
+        Face::VolumeSwell => {
+            fade_horn(painter, at(-11.0, 0.0), 11.0, ink);
+            fade_horn(painter, at(11.0, 0.0), -11.0, ink);
         }
         Face::CircledText(text) => {
             painter.circle_stroke(c, 9.5, Stroke::new(1.4, ink));

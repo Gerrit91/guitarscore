@@ -1,5 +1,5 @@
 //! Beat effects above the staff and beside a chord: pick strokes, tapping, slapping and
-//! popping (`T`, `S`, `P`, as Guitar Pro writes them), a fade-in's opening hairpin, and the
+//! popping (`T`, `S`, `P`, as Guitar Pro writes them), a fade's curved wedge, and the
 //! brush arrow beside a strummed chord's fret numbers.
 
 use gscore_model::{Fade, SlapKind, StrokeDirection};
@@ -19,9 +19,9 @@ pub(crate) const TAB_BEAT_LANE: f32 = 4.8;
 const STROKE_SCALE: f32 = 0.65;
 /// Size of the `T`, `S`, `P` letters.
 const LETTER_SIZE: f32 = 1.1;
-/// Fade-in hairpin: its length (at most), its opening, and the gap after a pick stroke.
+/// Fade: its length (at most), its opening, and the gap after a pick stroke.
 const FADE_LENGTH: f32 = 2.2;
-const FADE_OPENING: f32 = 0.7;
+const FADE_OPENING: f32 = 1.0;
 const FADE_GAP: f32 = 0.5;
 /// Gap between the next beat mark and the one before it in the lane.
 const MARK_STEP: f32 = 1.1;
@@ -101,35 +101,36 @@ pub(crate) fn draw_beat_marks(
     }
 }
 
-/// A fade hairpin: opening (`<`), closing (`>`), or opening and closing (`<>`).
+/// A fade: opening (`<`), closing (`>`), or opening and closing (`<>`), its lines curved so
+/// that it is not taken for a crescendo's straight hairpin.
 fn draw_fade(start: f32, end: f32, bottom: f32, fade: Fade, ops: &mut Vec<DrawOp>) {
     let middle = bottom - FADE_OPENING / 2.0;
-    let (top, low) = (middle - FADE_OPENING / 2.0, middle + FADE_OPENING / 2.0);
-    let line = |from: Point, to: Point, ops: &mut Vec<DrawOp>| {
-        ops.push(DrawOp::Line {
-            from,
-            to,
-            thickness: LINE_THICKNESS,
-            color: ColorToken::Notation,
-        });
+    // From the closed end (`tip`) to the open one: along the middle first, then outwards.
+    let mut horn = |tip: f32, mouth: f32| {
+        for side in [-1.0, 1.0] {
+            let at = |along: f32, out: f32| {
+                Point::new(
+                    tip + (mouth - tip) * along,
+                    middle + side * out * FADE_OPENING / 2.0,
+                )
+            };
+            ops.push(DrawOp::Curve {
+                from: at(0.0, 0.0),
+                to: at(1.0, 1.0),
+                control1: at(0.5, 0.1),
+                control2: at(0.85, 0.4),
+                thickness: LINE_THICKNESS,
+                color: ColorToken::Notation,
+            });
+        }
     };
     match fade {
-        Fade::In => {
-            for y in [top, low] {
-                line(Point::new(start, middle), Point::new(end, y), ops);
-            }
-        }
-        Fade::Out => {
-            for y in [top, low] {
-                line(Point::new(start, y), Point::new(end, middle), ops);
-            }
-        }
+        Fade::In => horn(start, end),
+        Fade::Out => horn(end, start),
         Fade::Swell => {
             let mid = (start + end) / 2.0;
-            for y in [top, low] {
-                line(Point::new(start, middle), Point::new(mid, y), ops);
-                line(Point::new(mid, y), Point::new(end, middle), ops);
-            }
+            horn(start, mid);
+            horn(end, mid);
         }
     }
 }

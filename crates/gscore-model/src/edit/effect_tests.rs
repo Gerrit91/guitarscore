@@ -437,6 +437,41 @@ fn fade_in_toggles() {
     );
 }
 
+/// The octave sign and the hairpin are kept beside the beat's other effects: undo takes
+/// them back too.
+#[test]
+fn octave_signs_and_hairpins_toggle() {
+    round_trip_beat(
+        BeatEffect::Octave(Some(crate::OctaveSign::Ottava)),
+        |beat| assert_eq!(beat.octave(), Some(crate::OctaveSign::Ottava)),
+        |beat| assert_eq!(beat.octave(), None),
+    );
+    for hairpin in [crate::Hairpin::Crescendo, crate::Hairpin::Decrescendo] {
+        round_trip_beat(
+            BeatEffect::Hairpin(Some(hairpin)),
+            |beat| assert_eq!(beat.hairpin(), Some(hairpin)),
+            |beat| assert_eq!(beat.hairpin(), None),
+        );
+    }
+}
+
+#[test]
+fn a_beat_inserted_inside_a_hairpin_belongs_to_it() {
+    use crate::Hairpin::Crescendo;
+    let mut song = crate::testing::song(&[crate::testing::GUITAR_6], 1).unwrap();
+    for beat in 0..2 {
+        let _ = song
+            .set_beat_effect(at(beat), BeatEffect::Hairpin(Some(Crescendo)))
+            .unwrap();
+    }
+    let eighth = crate::NoteValue::new(8, 0, None).unwrap();
+    let _ = song.insert_beat(at(1), eighth).unwrap();
+    assert_eq!(song.beat(at(1)).unwrap().hairpin(), Some(Crescendo));
+    // After its last beat a new one is outside.
+    let _ = song.insert_beat(at(3), eighth).unwrap();
+    assert_eq!(song.beat(at(3)).unwrap().hairpin(), None);
+}
+
 #[test]
 fn whammy_shape_is_written_read_back_and_removed() {
     let shape = WhammyShape::new(vec![point(0, 0), point(6, -4), point(12, 0)]).unwrap();

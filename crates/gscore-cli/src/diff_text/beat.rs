@@ -152,6 +152,9 @@ pub(crate) fn describe_beat(beat: &BeatView<'_>) -> String {
     if beat.has_fade_in() {
         text.push_str(", fade in");
     }
+    if let Some(hairpin) = beat.hairpin() {
+        text.push_str(&format!(", {}", hairpin.name().to_lowercase()));
+    }
     if beat.has_whammy_bar() {
         text.push_str(", whammy bar");
     }

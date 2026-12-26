@@ -606,6 +606,23 @@ mod tests {
     }
 
     #[test]
+    fn a_closed_tab_does_not_come_back_when_the_program_is_stopped() {
+        let ctx = egui::Context::default();
+        let (dir, file) = folder("closed");
+        let mut app = app(&ctx, &dir);
+        app.open(file.clone(), &ctx);
+        settle(&mut app, &ctx);
+        import_a_bass(&mut app, &ctx);
+        assert_eq!(app.settings_store.get().open_files, [file]);
+        // What the store has is written soon, whether the program exits normally or not.
+        app.close_tab(0);
+        let stored = app.settings_store.get();
+        assert!(stored.open_files.is_empty());
+        assert_eq!((&stored.active_file, &stored.last_file), (&None, &None));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn the_choices_survive_the_settings_file() {
         let mut settings = Settings::default();
         let choices = MidiChoices {

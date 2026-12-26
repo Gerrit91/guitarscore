@@ -543,6 +543,8 @@ impl TabEditor {
             | ActionId::ToggleFadeIn
             | ActionId::ToggleFadeOut
             | ActionId::ToggleVolumeSwell
+            | ActionId::ToggleCrescendo
+            | ActionId::ToggleDecrescendo
             | ActionId::ToggleOttava
             | ActionId::ToggleOttavaBassa
             | ActionId::ToggleQuindicesima

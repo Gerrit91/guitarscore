@@ -4,7 +4,7 @@
 use crate::tempo::PPQ;
 
 /// How often a gradual change moves: every 32nd note.
-const STEP: u64 = PPQ as u64 / 8;
+pub(crate) const STEP: u64 = PPQ as u64 / 8;
 
 pub(crate) struct Line {
     /// In force until the first point.
