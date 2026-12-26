@@ -1,7 +1,7 @@
 # M26: craft-libs and an automation channel for agents
 
 **Status:** closed 2026-12-03; one hand check is left (2026-12-16, the maintainer's
-answers). Added since: a MIDI import window (built 2026-12-26, the maintainer's look open).
+answers). Added since: a MIDI import window (built 2026-12-26, the maintainer's look passed).
 
 ## What is missing
 

@@ -12634,4 +12634,4 @@ another one, and remembers that it is a MIDI file, so Save never writes over it.
 moved to `gscore-model` (shared with the Tuning dialog), with C#, C and B standard and
 Drop C#, C and B added.
 
-Open: the maintainer's look; joining and splitting tracks.
+The maintainer tried it and is happy with it. Open: joining and splitting tracks.

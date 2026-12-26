@@ -259,6 +259,14 @@ amount on a dynamic, two long tempo marks at the right margin.
     per press until one more fits (Guitar Pro may use its own step); dragging a barline
     with several tracks shown edits the song's width, not one track's.
 
+35. **Crescendo and decrescendo hairpins are not drawn, played or editable.** Guitar Pro
+    marks every beat under one with `<Hairpin>` (`Crescendo`, `Decrescendo`), over any number
+    of beats and bars; we only keep the mark for saving (`beat.kept.hairpin`). The fades we
+    have (`Fadding`: fade in, fade out, volume swell) last one beat. Wanted: one hairpin
+    across barlines and line breaks, the volume going from the dynamic in force to the one
+    after it, and setting it on a selection. How Guitar Pro plays one without a dynamic after
+    it is not known. Found 2026-12-26.
+
 ## Editing and the app
 
 12. **Editing limits.** A beat selection stays in one track and voice (it may cross bars
