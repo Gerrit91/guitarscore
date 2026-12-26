@@ -131,3 +131,39 @@ fn a_drum_track_has_no_key_signature() {
     let laid = common::layout(&song, 0);
     assert!(glyphs(&laid, Glyph::Sharp).is_empty());
 }
+
+#[test]
+fn a_chosen_accidental_moves_the_note_to_its_own_line() {
+    use gscore_model::testing::{TestNote, song_with_notes};
+    use gscore_model::{Accidental, NoteEffect, StringNumber};
+    // F sharp on the highest string.
+    let note = [TestNote::new(1, 2)];
+    let mut song = song_with_notes(&[(4, &note)]).unwrap();
+    // Below the clef's line, as the staff itself may move.
+    let head = |song: &gscore_model::Song| {
+        let layout = common::layout(song, 0);
+        glyphs(&layout, Glyph::NoteheadBlack)[0].1 - glyphs(&layout, Glyph::GClef)[0].1
+    };
+    let as_sharp = head(&song);
+    for (accidental, glyph, steps) in [
+        (Accidental::Flat, Glyph::Flat, -0.5),
+        (Accidental::DoubleSharp, Glyph::DoubleSharp, 0.5),
+    ] {
+        let at = gscore_model::BeatPosition {
+            track: gscore_model::TrackIndex::new(0),
+            staff: gscore_model::StaffIndex::new(0),
+            measure: MeasureIndex::new(0),
+            voice: gscore_model::VoiceIndex::new(0),
+            beat: gscore_model::BeatIndex::new(0),
+        };
+        let string = StringNumber::new(1).unwrap();
+        let effect = NoteEffect::Accidental(Some(accidental));
+        let _ = song.set_note_effect(at, string, effect).unwrap();
+        assert_eq!(glyphs(&common::layout(&song, 0), glyph).len(), 1);
+        assert!(
+            (head(&song) - as_sharp - steps).abs() < 0.01,
+            "{accidental:?}: {} {as_sharp}",
+            head(&song)
+        );
+    }
+}

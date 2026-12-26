@@ -128,8 +128,27 @@ pub(crate) enum Face<'a> {
     SimileSingle,
     /// A two-bar repetition: two slashes between two dots.
     SimileDouble,
+    /// A golpe over the staff (with a finger) or under it (with the thumb).
+    Golpe { below: bool },
+    /// A sharp and a flat with a line between them: the same note written another way.
+    Enharmonic,
+    /// A slash on the staff's middle lines, as rhythm slashes are written.
+    Slash,
+    /// A note whose stem points up or down, with an arrow beside it.
+    Stem { up: bool },
+    /// Two notes under one beam (`joined`), under none, or with the first of two only.
+    Beam(BeamFace),
     /// The design mode: two guides with a drag handle above the first.
     Design,
+}
+
+/// What a beam tile shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum BeamFace {
+    Joined,
+    Split,
+    /// Joined by the first of two beams only.
+    Outer,
 }
 
 /// The music font at `size`.
@@ -348,6 +367,68 @@ pub(super) fn paint_face(painter: &Painter, rect: Rect, face: Face<'_>, ink: Col
         Face::CircledText(text) => {
             painter.circle_stroke(c, 9.5, Stroke::new(1.4, ink));
             lettering(painter, c, text, 12.0, false, ink);
+        }
+        Face::Golpe { below } => {
+            let side = if below { 1.0 } else { -1.0 };
+            for y in [0.0, 5.0] {
+                let y = -y * side;
+                painter.line_segment([at(-9.0, y), at(9.0, y)], Stroke::new(1.0, ink));
+            }
+            music_glyph(painter, at(0.0, 4.0 * side + 4.0), "\u{E842}", 26.0, ink);
+        }
+        Face::Enharmonic => {
+            music_glyph(painter, at(-7.0, -1.0), "\u{E262}", 21.0, ink);
+            music_glyph(painter, at(7.5, 4.0), "\u{E260}", 21.0, ink);
+            painter.line_segment([at(-3.0, 8.0), at(3.0, -8.0)], Stroke::new(1.2, ink));
+        }
+        Face::Slash => {
+            for y in [-6.0, 0.0, 6.0] {
+                painter.line_segment([at(-10.0, y), at(10.0, y)], Stroke::new(0.8, ink));
+            }
+            painter.line_segment([at(-4.5, 6.0), at(4.5, -6.0)], Stroke::new(3.6, ink));
+        }
+        Face::Stem { up } => {
+            let (note, baseline) = if up {
+                ("\u{E1D5}", 7.0)
+            } else {
+                ("\u{E1D6}", -7.0)
+            };
+            music_glyph(painter, at(-4.0, baseline), note, 24.0, ink);
+            let tip = if up { -7.0 } else { 7.0 };
+            let stroke = Stroke::new(1.6, ink);
+            painter.line_segment([at(6.5, -tip), at(6.5, tip)], stroke);
+            for dx in [-3.0, 3.0] {
+                painter.line_segment(
+                    [at(6.5 + dx, tip - tip.signum() * 3.5), at(6.5, tip)],
+                    stroke,
+                );
+            }
+        }
+        Face::Beam(kind) => {
+            let stem = Stroke::new(1.3, ink);
+            for x in [-9.0, 6.0] {
+                painter.circle_filled(at(x, 7.0), 2.9, ink);
+                painter.line_segment([at(x + 2.4, 7.0), at(x + 2.4, -8.0)], stem);
+            }
+            let (left, right) = (-6.6, 8.4);
+            let beam = |from: f32, to: f32, y: f32| {
+                painter.line_segment([at(from, y), at(to, y)], Stroke::new(2.8, ink));
+            };
+            match kind {
+                BeamFace::Joined => {
+                    beam(left, right, -7.0);
+                    beam(left, right, -2.5);
+                }
+                BeamFace::Split => {
+                    beam(left, left + 4.5, -7.0);
+                    beam(right - 4.5, right, -7.0);
+                }
+                BeamFace::Outer => {
+                    beam(left, right, -7.0);
+                    beam(left, left + 4.5, -2.5);
+                    beam(right - 4.5, right, -2.5);
+                }
+            }
         }
         Face::DeadSlap => {
             let stroke = Stroke::new(2.4, ink);

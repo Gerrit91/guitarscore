@@ -365,6 +365,7 @@ pub(crate) struct NoteContent {
     pub(crate) staccato: bool,
     pub(crate) trill: Option<Trill>,
     pub(crate) ornament: Option<crate::Ornament>,
+    pub(crate) spelling: Option<&'static str>,
     pub(crate) tremolo_picking: Option<TremoloSpeed>,
     pub(crate) vibrato: Option<Vibrato>,
     pub(crate) grace: Option<Grace>,
@@ -391,6 +392,7 @@ impl NoteContent {
             staccato: note.is_staccato(),
             trill: note.trill(),
             ornament: note.ornament(),
+            spelling: note.own_spelling(),
             tremolo_picking: note.tremolo_speed(),
             vibrato: note.vibrato(),
             grace: note.grace(),
@@ -507,6 +509,7 @@ fn compare_beat(diff: &mut Diffs, at: &str, a: &BeatContent, b: &BeatContent) {
         diff.check(&at, "staccato", na.staccato, nb.staccato);
         diff.check(&at, "trill", na.trill, nb.trill);
         diff.check(&at, "ornament", na.ornament, nb.ornament);
+        diff.check(&at, "accidental", na.spelling, nb.spelling);
         diff.check(
             &at,
             "tremolo picking",

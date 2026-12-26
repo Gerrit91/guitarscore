@@ -412,6 +412,11 @@ enum ChangeKind {
         string: StringNumber,
         previous: Box<gscore_gp::NoteEffect>,
     },
+    /// How a note and the ones tied to it are written changed.
+    Accidentals {
+        string: StringNumber,
+        previous: Vec<crate::spelling::StoredSpelling>,
+    },
     /// One effect of a beat changed; `previous` is the beat's whole effect block, and the
     /// octave sign, the signs (hairpin, wah, barre, stem...) and the beam settings the beat
     /// keeps beside it.
@@ -692,6 +697,9 @@ impl Change {
                 previous.len().saturating_mul(size_of::<i16>())
             }
             ChangeKind::NoteEffect { .. } => size_of::<gscore_gp::NoteEffect>(),
+            ChangeKind::Accidentals { previous, .. } => previous
+                .len()
+                .saturating_mul(size_of::<gscore_gp::KeptPitch>()),
             ChangeKind::BeatEffect { x_properties, .. } => size_of::<gscore_gp::BeatEffects>()
                 .saturating_add(size_of::<gscore_gp::GpifBeatKept>())
                 .saturating_add(
@@ -1413,6 +1421,12 @@ impl Song {
                 note.kind = previous.clone();
                 Ok(())
             }),
+            ChangeKind::Accidentals { string, previous } => {
+                for spelling in previous {
+                    self.swap_spelling(*string, spelling.clone())?;
+                }
+                Ok(())
+            }
             ChangeKind::NoteEffect {
                 at,
                 string,
@@ -1689,7 +1703,10 @@ fn voice_in(measure: &mut GpMeasure, at: BeatPosition) -> Result<&mut GpVoice, M
 }
 
 /// The beat addressed by `at` in its measure, or an error naming what is missing.
-fn beat_in(measure: &mut GpMeasure, at: BeatPosition) -> Result<&mut GpBeat, ModelError> {
+pub(crate) fn beat_in(
+    measure: &mut GpMeasure,
+    at: BeatPosition,
+) -> Result<&mut GpBeat, ModelError> {
     let voice = voice_in(measure, at)?;
     let beats = voice.beats.len();
     voice

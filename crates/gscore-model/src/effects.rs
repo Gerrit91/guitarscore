@@ -431,6 +431,9 @@ pub enum NoteEffect {
     Grace(Option<Grace>),
     /// A mordent or turn; `None` removes it.
     Ornament(Option<Ornament>),
+    /// The accidental it is written with: the same pitch on another line (`None`: as the
+    /// key signature has it).
+    Accidental(Option<crate::Accidental>),
 }
 
 /// One effect of a beat to set or clear; every other effect stays as it was.
@@ -539,6 +542,8 @@ impl NoteEffect {
             NoteEffect::Ornament(ornament) => {
                 note.effect.ornament = ornament.map(|ornament| ornament.name().to_owned());
             }
+            // Needs the note's pitch and key: `Song::set_accidental` sets it.
+            NoteEffect::Accidental(_) => {}
         }
         Ok(())
     }

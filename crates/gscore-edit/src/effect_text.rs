@@ -3,9 +3,9 @@
 
 use crate::technique_text;
 use gscore_model::{
-    AccentKind, Barre, BeamJoin, BeatEffect, BendKind, BendPoint, BendShape, Fret, Golpe, Grace,
-    GraceSpeed, Hairpin, Harmonic, HarmonicKind, Legato, NoteEffect, OctaveSign, Ornament,
-    SlapKind, SlideKind, Stroke, StrokeDirection, Vibrato, Wah, WhammyShape,
+    AccentKind, Accidental, Barre, BeamJoin, BeatEffect, BendKind, BendPoint, BendShape, Fret,
+    Golpe, Grace, GraceSpeed, Hairpin, Harmonic, HarmonicKind, Legato, NoteEffect, OctaveSign,
+    Ornament, SlapKind, SlideKind, Stroke, StrokeDirection, Vibrato, Wah, WhammyShape,
 };
 
 /// How a note effect is written: its id and its value.
@@ -50,6 +50,10 @@ pub(crate) fn note_effect_text(effect: &NoteEffect) -> (&'static str, String) {
         NoteEffect::Ornament(ornament) => {
             ("ornament", ornament.map_or("none", Ornament::id).to_owned())
         }
+        NoteEffect::Accidental(accidental) => (
+            "accidental",
+            accidental.map_or("auto", Accidental::id).to_owned(),
+        ),
     }
 }
 
@@ -218,6 +222,12 @@ pub(crate) fn parse_note_effect(id: &str, value: &str) -> Result<NoteEffect, Str
             _ => return Err("vibrato: slight, wide or none".to_owned()),
         }),
         "grace" => NoteEffect::Grace(parse_grace(value)?),
+        "accidental" => NoteEffect::Accidental(match value {
+            "auto" | "none" => None,
+            id => Some(Accidental::from_id(id).ok_or_else(|| {
+                "accidental: sharp, flat, natural, double_sharp, double_flat or auto".to_owned()
+            })?),
+        }),
         "ornament" => NoteEffect::Ornament(match value {
             "none" => None,
             id => Some(Ornament::from_id(id).ok_or_else(|| {

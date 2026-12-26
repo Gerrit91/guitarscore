@@ -261,6 +261,44 @@ pub enum ActionId {
     ToggleWahOpen,
     /// Palette: the sign for a closed wah pedal.
     ToggleWahClosed,
+    /// Palette: a mordent with the note above.
+    ToggleUpperMordent,
+    /// Palette: a mordent with the note below.
+    ToggleLowerMordent,
+    /// Palette: a turn, from the note above.
+    ToggleTurn,
+    /// Palette: a turn from the note below.
+    ToggleInvertedTurn,
+    /// Palette: the sign of a golpe with a finger.
+    ToggleGolpeFinger,
+    /// Palette: the sign of a golpe with the thumb.
+    ToggleGolpeThumb,
+    /// Palette: a barre over the beats (opens the barre window).
+    EditBarre,
+    /// Palette: write the beat as a slash.
+    ToggleSlashed,
+    /// Palette: the beat's stem up, or as the notes decide.
+    ToggleStemUp,
+    /// Palette: the beat's stem down, or as the notes decide.
+    ToggleStemDown,
+    /// Palette: join the beam to the next beat.
+    ToggleBeamJoin,
+    /// Palette: break the beam after the beat.
+    ToggleBeamSplit,
+    /// Palette: break the beams after the first one.
+    ToggleBeamSplitSecondary,
+    /// Palette: write the note with another accidental (F sharp as G flat).
+    ChangeAccidental,
+    /// Palette: write the note with a sharp.
+    ToggleSharp,
+    /// Palette: write the note with a flat.
+    ToggleFlat,
+    /// Palette: write the note without a sharp or flat.
+    ToggleNatural,
+    /// Palette: write the note with a double sharp.
+    ToggleDoubleSharp,
+    /// Palette: write the note with a double flat.
+    ToggleDoubleFlat,
     /// Palette: Left-hand tap.
     ToggleLeftHandTap,
     /// Palette: Circled string number.
@@ -473,6 +511,25 @@ impl ActionId {
                 | ActionId::ToggleRasgueado
                 | ActionId::ToggleWahOpen
                 | ActionId::ToggleWahClosed
+                | ActionId::ToggleUpperMordent
+                | ActionId::ToggleLowerMordent
+                | ActionId::ToggleTurn
+                | ActionId::ToggleInvertedTurn
+                | ActionId::ToggleGolpeFinger
+                | ActionId::ToggleGolpeThumb
+                | ActionId::EditBarre
+                | ActionId::ToggleSlashed
+                | ActionId::ToggleStemUp
+                | ActionId::ToggleStemDown
+                | ActionId::ToggleBeamJoin
+                | ActionId::ToggleBeamSplit
+                | ActionId::ToggleBeamSplitSecondary
+                | ActionId::ChangeAccidental
+                | ActionId::ToggleSharp
+                | ActionId::ToggleFlat
+                | ActionId::ToggleNatural
+                | ActionId::ToggleDoubleSharp
+                | ActionId::ToggleDoubleFlat
                 | ActionId::ToggleLeftHandTap
                 | ActionId::ToggleStringNumber
                 | ActionId::TogglePickSlideDown
@@ -803,6 +860,61 @@ pub const ACTIONS: &[ActionInfo] = &[
     info(ActionId::ToggleWahOpen, "toggle_wah_open", "Wah open"),
     info(ActionId::ToggleWahClosed, "toggle_wah_closed", "Wah closed"),
     info(
+        ActionId::ToggleUpperMordent,
+        "toggle_upper_mordent",
+        "Upper mordent",
+    ),
+    info(
+        ActionId::ToggleLowerMordent,
+        "toggle_lower_mordent",
+        "Lower mordent",
+    ),
+    info(ActionId::ToggleTurn, "toggle_turn", "Turn"),
+    info(
+        ActionId::ToggleInvertedTurn,
+        "toggle_inverted_turn",
+        "Inverted turn",
+    ),
+    info(
+        ActionId::ToggleGolpeFinger,
+        "toggle_golpe_finger",
+        "Golpe with a finger",
+    ),
+    info(
+        ActionId::ToggleGolpeThumb,
+        "toggle_golpe_thumb",
+        "Golpe with the thumb",
+    ),
+    info(ActionId::EditBarre, "edit_barre", "Barre…"),
+    info(ActionId::ToggleSlashed, "toggle_slashed", "Slash"),
+    info(ActionId::ToggleStemUp, "toggle_stem_up", "Stem up"),
+    info(ActionId::ToggleStemDown, "toggle_stem_down", "Stem down"),
+    info(ActionId::ToggleBeamJoin, "toggle_beam_join", "Join beam"),
+    info(ActionId::ToggleBeamSplit, "toggle_beam_split", "Break beam"),
+    info(
+        ActionId::ToggleBeamSplitSecondary,
+        "toggle_beam_split_secondary",
+        "Break inner beams",
+    ),
+    info(
+        ActionId::ChangeAccidental,
+        "change_accidental",
+        "Change accidental",
+    ),
+    info(ActionId::ToggleSharp, "toggle_sharp", "Sharp"),
+    info(ActionId::ToggleFlat, "toggle_flat", "Flat"),
+    info(ActionId::ToggleNatural, "toggle_natural", "Natural"),
+    info(
+        ActionId::ToggleDoubleSharp,
+        "toggle_double_sharp",
+        "Double sharp",
+    ),
+    info(
+        ActionId::ToggleDoubleFlat,
+        "toggle_double_flat",
+        "Double flat",
+    ),
+    info(
         ActionId::ToggleLeftHandTap,
         "toggle_left_hand_tap",
         "Left-hand tap",
@@ -1104,6 +1216,6 @@ mod tests {
             );
         }
         assert_eq!(ActionId::from_id("no_such_action"), None);
-        assert_eq!(ACTIONS.len(), 168, "one entry per ActionId variant");
+        assert_eq!(ACTIONS.len(), 187, "one entry per ActionId variant");
     }
 }

@@ -157,3 +157,53 @@ fn artificial_harmonics_keep_their_touch_point_in_older_formats() {
         .collect();
     assert_eq!(nodes, expected);
 }
+
+/// A chosen accidental comes back from GP7, and from GP5 where it is the other single one
+/// (GP5 only says that a sharp and a flat are swapped).
+#[test]
+fn a_chosen_accidental_reads_back() {
+    use gscore_model::{Accidental, BeatIndex, BeatPosition, MeasureIndex, NoteEffect};
+    use gscore_model::{Fret, StaffIndex, TrackIndex, VoiceIndex};
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../testdata/basic/note_lengths.gp");
+    let mut song = import_guitar_pro_from_bytes(&std::fs::read(path).unwrap())
+        .unwrap()
+        .song;
+    let at = BeatPosition {
+        track: TrackIndex::new(0),
+        staff: StaffIndex::new(0),
+        measure: MeasureIndex::new(0),
+        voice: VoiceIndex::new(0),
+        beat: BeatIndex::new(0),
+    };
+    let first = |song: &gscore_model::Song| {
+        let beat = song.beat(at).unwrap();
+        let note = beat.notes().next().unwrap();
+        let track = song.track(TrackIndex::new(0)).unwrap();
+        let pitch = track.written_pitch(&note).unwrap().get();
+        let spelling = track.spelling(&note, 0).unwrap();
+        (note.string().unwrap(), pitch, spelling.accidental)
+    };
+    let mut swapped = 0;
+    for fret in 0..12 {
+        let string = first(&song).0;
+        let _ = song.set_note(at, string, Fret::new(fret).unwrap()).unwrap();
+        let (_, pitch, usual) = first(&song);
+        for accidental in Accidental::choices(pitch) {
+            let effect = NoteEffect::Accidental(Some(accidental));
+            let _ = song.set_note_effect(at, string, effect).unwrap();
+            let expected = (string, pitch, accidental);
+            assert_eq!(first(&song), expected);
+            let read = |format| {
+                let bytes = export_to_bytes(&song, format).unwrap();
+                import_guitar_pro_from_bytes(&bytes).unwrap().song
+            };
+            assert_eq!(first(&read(FileFormat::Gp)), expected);
+            if (usual, accidental) == (Accidental::Sharp, Accidental::Flat) {
+                assert_eq!(first(&read(FileFormat::Gp5)), expected);
+                swapped += 1;
+            }
+        }
+    }
+    assert_eq!(swapped, 5, "the black keys of an octave");
+}

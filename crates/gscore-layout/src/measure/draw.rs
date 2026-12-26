@@ -846,6 +846,15 @@ impl MeasureLayout {
                 draw_dead_slap(at, notation_top, notation::staff().height(), ops);
             }
         }
+        // A slashed beat is one slash in the middle of the tab, too.
+        if tops.show_tab {
+            for (column, &at) in self.columns.iter().zip(&xs) {
+                if let Some(value) = column.marks.slash {
+                    let middle = top + ctx.staff.height() / 2.0;
+                    notation::draw_rhythm_slash(at, middle, value <= 2, ops);
+                }
+            }
+        }
         if tops.show_tab {
             for (index, column) in self.columns.iter().enumerate() {
                 let at = xs.get(index).copied().unwrap_or(right);

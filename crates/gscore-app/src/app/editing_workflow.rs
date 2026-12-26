@@ -520,6 +520,7 @@ fn command_windows_all_close_with_escape() {
         ActionId::GraceNote,
         ActionId::TrillOther,
         ActionId::TremoloOther,
+        ActionId::EditBarre,
         ActionId::EditLeftFinger,
         ActionId::EditRightFinger,
         ActionId::ToggleBrushDown,

@@ -279,6 +279,12 @@ pub(crate) fn note_fields(a: &NoteContent, b: &NoteContent) -> Vec<FieldChange> 
         ornament_text(a.ornament),
         ornament_text(b.ornament),
     );
+    push(
+        &mut out,
+        "accidental",
+        accidental_text(a.spelling),
+        accidental_text(b.spelling),
+    );
     if a.tremolo_picking != b.tremolo_picking {
         push(
             &mut out,

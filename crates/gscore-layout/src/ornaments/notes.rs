@@ -63,10 +63,10 @@ pub(crate) enum BendStart {
 }
 
 impl Fret {
-    /// Draws the number (with its mask and inline slide slashes). An empty tie continuation
-    /// shows nothing; one carried into a measure shows `(7)`.
+    /// Draws the number (with its mask and inline slide slashes). A note without a number
+    /// (a hidden tie, or under a slash) shows nothing.
     pub(crate) fn draw(&self, x: f32, top: f32, ctx: &Context<'_>, ops: &mut Vec<DrawOp>) {
-        if self.tie_destination && self.text.is_empty() {
+        if self.text.is_empty() {
             return;
         }
         let size = ctx.options.fret_size;

@@ -2,7 +2,7 @@
 //! picking's speed, chosen by clicking engraved signs.
 
 use egui::{Margin, Pos2, RichText, vec2};
-use gscore_model::{Finger, Hand, Stroke, StrokeDirection, TremoloSpeed, Trill, TrillSpeed};
+use gscore_model::{Barre, Finger, Hand, Stroke, StrokeDirection, TremoloSpeed, Trill, TrillSpeed};
 
 use super::super::harmonic_editor::{buttons, keys};
 use super::super::shape_editor::Outcome;
@@ -400,6 +400,109 @@ impl TremoloEditor {
             TremoloSpeed::ThirtySecond => "\u{E222}",
         };
         music_glyph(ui.painter(), rect.center(), sign, 40.0, tokens.text);
+    }
+}
+
+/// The open barre window.
+#[derive(Debug, Clone)]
+pub(super) struct BarreEditor {
+    pos: Option<Pos2>,
+    barre: Barre,
+}
+
+impl BarreEditor {
+    /// A window on `current`, or on a whole barre at `fret`.
+    pub(super) fn new(current: Option<Barre>, fret: u8) -> Self {
+        BarreEditor {
+            pos: None,
+            barre: current.unwrap_or(Barre { fret, half: false }),
+        }
+    }
+
+    /// The barre as chosen.
+    pub(super) fn barre(&self) -> Barre {
+        self.barre
+    }
+
+    /// Shows the window.
+    pub(super) fn show(&mut self, ctx: &egui::Context) -> Outcome {
+        let title = "Barre";
+        let size = vec2(WIDTH + 32.0, 340.0);
+        let pos = *self
+            .pos
+            .get_or_insert_with(|| style::centered_window_pos(ctx, size));
+        let mut outcome = Outcome::Open;
+        egui::Window::new(title)
+            .title_bar(false)
+            .collapsible(false)
+            .resizable(false)
+            .current_pos(pos)
+            .frame(style::window_frame(ctx))
+            .show(ctx, |ui| {
+                if style::window_title_bar(ui, title, &mut self.pos) {
+                    outcome = Outcome::Cancel;
+                }
+                egui::Frame::new()
+                    .inner_margin(Margin::symmetric(16, 12))
+                    .show(ui, |ui| {
+                        ui.set_width(WIDTH);
+                        self.sign(ui);
+                        ui.add_space(6.0);
+                        self.fret(ui);
+                        ui.add_space(8.0);
+                        for (half, name, detail, sign) in [
+                            (false, "Whole barre", "Over all the strings.", "B"),
+                            (true, "Half barre", "Over some of the strings.", "1/2B"),
+                        ] {
+                            let paint = |painter: &egui::Painter, rect: egui::Rect, ink| {
+                                let font = egui::FontId::proportional(15.0);
+                                let middle = egui::Align2::CENTER_CENTER;
+                                painter.text(rect.center(), middle, sign, font, ink);
+                            };
+                            let chosen = self.barre.half == half;
+                            if choice(ui, chosen, name, detail, paint).clicked() {
+                                self.barre.half = half;
+                            }
+                        }
+                        ui.add_space(6.0);
+                        ui.separator();
+                        ui.add_space(4.0);
+                        buttons(ui, &mut outcome, "No barre", None);
+                        keys(ui, &mut outcome);
+                    });
+            });
+        outcome
+    }
+
+    /// The sign as the score writes it, large.
+    fn sign(&self, ui: &mut egui::Ui) {
+        let tokens = style::tokens(ui);
+        let (rect, _) = ui.allocate_exact_size(vec2(WIDTH, 46.0), egui::Sense::hover());
+        ui.painter().text(
+            rect.center(),
+            egui::Align2::CENTER_CENTER,
+            self.barre.label(),
+            egui::FontId::proportional(28.0),
+            tokens.text,
+        );
+    }
+
+    fn fret(&mut self, ui: &mut egui::Ui) {
+        let (rect, change) = stepper(ui, "Barre fret", 34.0);
+        let tokens = style::tokens(ui);
+        ui.painter().text(
+            rect.center(),
+            egui::Align2::CENTER_CENTER,
+            self.barre.fret.to_string(),
+            egui::FontId::proportional(20.0),
+            tokens.text,
+        );
+        let next = i32::from(self.barre.fret).saturating_add(change);
+        if let Ok(fret) = u8::try_from(next)
+            && (1..=Barre::MAX_FRET).contains(&fret)
+        {
+            self.barre.fret = fret;
+        }
     }
 }
 

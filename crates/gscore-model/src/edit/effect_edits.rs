@@ -18,6 +18,12 @@ impl Song {
         effect: NoteEffect,
     ) -> Result<Change, ModelError> {
         effect.validate()?;
+        if let NoteEffect::Accidental(accidental) = effect {
+            let previous = self.set_accidental(at, string, accidental)?;
+            return Ok(Change {
+                kind: ChangeKind::Accidentals { string, previous },
+            });
+        }
         let tracks = self.track_count();
         let string_count = self
             .staff(at.track, at.staff)

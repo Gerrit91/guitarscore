@@ -192,6 +192,7 @@ fn beat_effects() -> Vec<BeatEffect> {
         BeatEffect::Wah(Some(Wah::Closed)),
         BeatEffect::Golpe(Some(Golpe::Finger)),
         BeatEffect::Golpe(Some(Golpe::Thumb)),
+        BeatEffect::Slashed(true),
         BeatEffect::Barre(Some(Barre {
             fret: 8,
             half: true,

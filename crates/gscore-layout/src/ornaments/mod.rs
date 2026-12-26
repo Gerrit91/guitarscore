@@ -183,10 +183,10 @@ pub(crate) struct Fret {
 }
 
 impl Fret {
-    /// Half the space the note needs, including its mask and slide slashes. An empty tie
-    /// continuation needs none; one that shows `(7)` needs its own.
+    /// Half the space the note needs, including its mask and slide slashes. A note without
+    /// a number (a hidden tie, or under a slash) needs none.
     pub(crate) fn half_width(&self) -> f32 {
-        if self.tie_destination && self.text.is_empty() {
+        if self.text.is_empty() {
             return 0.0;
         }
         self.width / 2.0 + MASK_PAD.0 + self.marks.extra_width() / 2.0
@@ -223,6 +223,8 @@ pub(crate) struct ColumnMarks {
     pub(crate) arpeggio: Option<StrokeDirection>,
     /// A dead slapped beat: a large cross instead of its notes.
     pub(crate) dead_slapped: bool,
+    /// The note value of a beat written as a slash instead of its notes.
+    pub(crate) slash: Option<u16>,
 }
 
 impl ColumnMarks {

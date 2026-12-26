@@ -204,7 +204,12 @@ impl PaletteSnapshot {
             beat.notes()
                 .find(|note| note.string().ok().map(|s| s.get()) == Some(cursor.string))
         });
-        let note_state = note.as_ref().map(NoteState::of);
+        let state_of = |at: BeatPosition, note: &gscore_model::NoteView<'_>| {
+            let staff = song.staff(at.track, at.staff);
+            let key = song.key_signature(at.measure).map_or(0, |key| key.key);
+            NoteState::of(note, staff.map(|staff| (staff, key)))
+        };
+        let note_state = note.as_ref().map(|note| state_of(cursor.position(), note));
         let held_bend = gscore_model::StringNumber::new(cursor.string)
             .ok()
             .filter(|_| note.is_some())
@@ -274,7 +279,7 @@ impl PaletteSnapshot {
                 for note in beat.notes() {
                     if let Ok(string) = note.string() {
                         note_targets.push((*at, string));
-                        target_states.push(NoteState::of(&note));
+                        target_states.push(state_of(*at, &note));
                     }
                 }
             }
@@ -869,6 +874,8 @@ fn run_key(
         state.effects.open_trill(snapshot);
     } else if action == ActionId::TremoloOther {
         state.effects.open_tremolo(snapshot);
+    } else if action == ActionId::EditBarre {
+        state.effects.open_barre(snapshot);
     } else if let Some((kind, direction)) =
         super::edit_effects::fx_item(action).and_then(|item| item.fx.stroke_target())
     {

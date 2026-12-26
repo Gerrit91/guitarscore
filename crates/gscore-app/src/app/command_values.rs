@@ -342,6 +342,27 @@ const EFFECTS: &[Effect] = &[
     on_note("staccato", ON_OFF),
     on_note("trill", ON_OFF),
     on_note("tremolo_picking", ON_OFF),
+    on_note(
+        "ornament",
+        &[
+            "upper_mordent",
+            "lower_mordent",
+            "turn",
+            "inverted_turn",
+            "off",
+        ],
+    ),
+    on_note(
+        "accidental",
+        &[
+            "sharp",
+            "flat",
+            "natural",
+            "double_sharp",
+            "double_flat",
+            "auto",
+        ],
+    ),
     on_note("left_hand_tap", ON_OFF),
     on_note("string_number", ON_OFF),
     on_note("vibrato", &["slight", "wide", "off"]),
@@ -372,6 +393,11 @@ const EFFECTS: &[Effect] = &[
     on_beat("dead_slapped", ON_OFF),
     on_beat("rasgueado", ON_OFF),
     on_beat("wah", &["open", "closed", "off"]),
+    on_beat("barre", &["1", "5", "5 half", "7", "off"]),
+    on_beat("golpe", &["finger", "thumb", "off"]),
+    on_beat("slashed", ON_OFF),
+    on_beat("stem", &["up", "down", "auto"]),
+    on_beat("beam", &["join", "split", "split_secondary", "auto"]),
     on_beat("octave", &["8va", "8vb", "15ma", "15mb", "off"]),
     on_beat("hairpin", &["crescendo", "decrescendo", "off"]),
     on_beat("legato", &["origin", "destination", "both", "off"]),
@@ -540,6 +566,9 @@ fn plan_effect(effect: &Effect, value: &str, place: &Place<'_>) -> Option<Planne
         "off" => vec!["none".to_owned(), "false".to_owned()],
         _ => match points {
             Some(points) => vec![points],
+            // "5 half" is a half barre at fret 5, "upper mordent" an ornament.
+            None if effect.name == "barre" => vec![value.replace(' ', ":")],
+            None if value.contains(' ') => vec![value.replace(' ', "_")],
             None => vec![value.to_owned(), format!("{value}:true")],
         },
     };
@@ -989,6 +1018,13 @@ fn effect_words(name: &str) -> &'static str {
         "pick_stroke" => "pickstroke, picking pattern",
         "arpeggio" => "pattern",
         "slap" => "slap pop, pattern",
+        "barre" => "bar chord",
+        "golpe" => "tap body, flamenco",
+        "ornament" => "mordent, turn, gruppetto, pralltriller",
+        "accidental" => "enharmonic, respell",
+        "slashed" => "rhythm slash",
+        "stem" => "stem direction",
+        "beam" => "beaming, break beam",
         "wah" => "wah-wah, wahwah, pedal, pattern",
         _ => "",
     }
@@ -1039,6 +1075,13 @@ fn effect_action(name: &str) -> Option<gscore_edit::ActionId> {
         "dead_slapped" => ActionId::ToggleDeadSlapped,
         "rasgueado" => ActionId::ToggleRasgueado,
         "wah" => ActionId::ToggleWahOpen,
+        "barre" => ActionId::EditBarre,
+        "golpe" => ActionId::ToggleGolpeFinger,
+        "slashed" => ActionId::ToggleSlashed,
+        "accidental" => ActionId::ChangeAccidental,
+        "stem" => ActionId::ToggleStemUp,
+        "beam" => ActionId::ToggleBeamJoin,
+        "ornament" => ActionId::ToggleUpperMordent,
         "octave" => ActionId::ToggleOttava,
         "hairpin" => ActionId::ToggleCrescendo,
         "legato" => ActionId::ToggleLegato,
@@ -1218,6 +1261,7 @@ fn effect_ask(effect: &Effect) -> String {
         }
         "trill" => "On, off, or the fret:note length".to_owned(),
         "finger" => "The hand:finger".to_owned(),
+        "barre" => "The fret, with \"half\" behind it for a half barre".to_owned(),
         "pick_stroke" | "brush_stroke" | "arpeggio" => {
             "Down, up, or a pattern over the beats: d down, u up, - none, such as d-du -udu"
                 .to_owned()

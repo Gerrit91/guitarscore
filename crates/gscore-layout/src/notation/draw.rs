@@ -912,7 +912,7 @@ fn stem_for(chord: &Chord, x: f32, up: bool, top: f32, ctx: &Context<'_>) -> Ste
 
 /// A rhythm slash centered on (`x`, `y`), rising to the right: a thick stroke, or for a
 /// half or whole note (`hollow`) its outline, as Guitar Pro writes them.
-fn draw_rhythm_slash(x: f32, y: f32, hollow: bool, ops: &mut Vec<DrawOp>) {
+pub(crate) fn draw_rhythm_slash(x: f32, y: f32, hollow: bool, ops: &mut Vec<DrawOp>) {
     let (low, high) = (
         Point::new(x - SLASH_HALF, y + SLASH_HALF),
         Point::new(x + SLASH_HALF, y - SLASH_HALF),

@@ -101,6 +101,10 @@ pub enum Glyph {
     Flat,
     /// Natural (`accidentalNatural`).
     Natural,
+    /// Double sharp (`accidentalDoubleSharp`).
+    DoubleSharp,
+    /// Double flat (`accidentalDoubleFlat`).
+    DoubleFlat,
     /// The flag of an unbeamed eighth or shorter note (`flag8thUp` ... `flag128thDown`).
     Flag(Flag),
     /// Accent above and below a note (`articAccentAbove`, `articAccentBelow`).
@@ -256,6 +260,8 @@ impl Glyph {
             Glyph::Sharp,
             Glyph::Flat,
             Glyph::Natural,
+            Glyph::DoubleSharp,
+            Glyph::DoubleFlat,
             Glyph::AccentAbove,
             Glyph::AccentBelow,
             Glyph::StaccatoAbove,
@@ -364,6 +370,8 @@ impl Glyph {
             Glyph::Sharp => "accidentalSharp",
             Glyph::Flat => "accidentalFlat",
             Glyph::Natural => "accidentalNatural",
+            Glyph::DoubleSharp => "accidentalDoubleSharp",
+            Glyph::DoubleFlat => "accidentalDoubleFlat",
             Glyph::Flag(flag) => FLAG_NAMES
                 .get(usize::from(flag.index()))
                 .copied()
@@ -460,6 +468,8 @@ impl Glyph {
             Glyph::Sharp => 0xE262,
             Glyph::Flat => 0xE260,
             Glyph::Natural => 0xE261,
+            Glyph::DoubleSharp => 0xE263,
+            Glyph::DoubleFlat => 0xE264,
             Glyph::Flag(flag) => FLAG_FIRST.saturating_add(u32::from(flag.index())),
             Glyph::AccentAbove => 0xE4A0,
             Glyph::AccentBelow => 0xE4A1,

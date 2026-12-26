@@ -1676,3 +1676,51 @@ fn mordents_and_turns_stand_over_their_note() {
         }
     }
 }
+
+#[test]
+fn a_slashed_beat_is_one_slash_among_other_beats() {
+    let chord = [TestNote::new(1, 5), TestNote::new(2, 7)];
+    let beats: Vec<(u16, &[TestNote<'_>])> = vec![(4, &chord); 4];
+    // Thick strokes that rise to the right: the slashes.
+    let slashes = |layout: &Layout| {
+        layout
+            .ops
+            .iter()
+            .filter(|op| {
+                matches!(op, DrawOp::Line { from, to, color: ColorToken::Notation, thickness }
+                    if from.y > to.y + 0.5 && to.x > from.x + 0.5 && *thickness > 0.2)
+            })
+            .count()
+    };
+    let glyphs = |layout: &Layout, wanted: Glyph| {
+        layout
+            .ops
+            .iter()
+            .filter(|op| matches!(op, DrawOp::Glyph { glyph, .. } if *glyph == wanted))
+            .count()
+    };
+    let numbers = |layout: &Layout| {
+        layout
+            .ops
+            .iter()
+            .filter(|op| matches!(op, DrawOp::Text { text, .. } if text == "5" || text == "7"))
+            .count()
+    };
+    let mut song = song_with_notes(&beats).unwrap();
+    for beat in [1, 2] {
+        let _ = song
+            .set_beat_effect(at(beat), BeatEffect::Slashed(true))
+            .unwrap();
+    }
+    let tab = layout_with(&song, TrackStaves::TAB_ONLY);
+    assert_eq!((numbers(&tab), slashes(&tab)), (4, 2), "tab");
+    let notation = layout_with(&song, TrackStaves::NOTATION_ONLY);
+    let heads = glyphs(&notation, Glyph::NoteheadBlack);
+    assert_eq!((heads, slashes(&notation)), (4, 2), "notation");
+    // The notes are still there.
+    let _ = song
+        .set_beat_effect(at(1), BeatEffect::Slashed(false))
+        .unwrap();
+    let tab = layout_with(&song, TrackStaves::TAB_ONLY);
+    assert_eq!((numbers(&tab), slashes(&tab)), (6, 1));
+}

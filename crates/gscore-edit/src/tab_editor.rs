@@ -559,6 +559,25 @@ impl TabEditor {
             | ActionId::ToggleRasgueado
             | ActionId::ToggleWahOpen
             | ActionId::ToggleWahClosed
+            | ActionId::ToggleUpperMordent
+            | ActionId::ToggleLowerMordent
+            | ActionId::ToggleTurn
+            | ActionId::ToggleInvertedTurn
+            | ActionId::ToggleGolpeFinger
+            | ActionId::ToggleGolpeThumb
+            | ActionId::EditBarre
+            | ActionId::ToggleSlashed
+            | ActionId::ToggleStemUp
+            | ActionId::ToggleStemDown
+            | ActionId::ToggleBeamJoin
+            | ActionId::ToggleBeamSplit
+            | ActionId::ToggleBeamSplitSecondary
+            | ActionId::ChangeAccidental
+            | ActionId::ToggleSharp
+            | ActionId::ToggleFlat
+            | ActionId::ToggleNatural
+            | ActionId::ToggleDoubleSharp
+            | ActionId::ToggleDoubleFlat
             | ActionId::ToggleLeftHandTap
             | ActionId::ToggleStringNumber
             | ActionId::TogglePickSlideDown

@@ -498,4 +498,6 @@ pub(crate) const KNOWN_KEYS: &[&str] = &[
     "GpifBeatKept.barre_string",
     "GpifBeatKept.barre_string?",
     "GpifBeatKept.timer",
+    "KeptPitch.key",
+    "KeptPitch.key?",
 ];

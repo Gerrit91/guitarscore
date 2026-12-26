@@ -44,6 +44,7 @@ mod share;
 mod signs;
 mod song;
 mod sound;
+mod spelling;
 mod staff_view;
 mod style;
 mod techniques;
@@ -105,6 +106,7 @@ pub use score_views::{MAX_SCORE_VIEWS, MAX_VIEW_NAME_CHARS, ScoreView, ViewTrack
 pub use signs::{Barre, Golpe, Ornament};
 pub use song::Song;
 pub use sound::{MixPoint, MixTarget, SoundEntry, SoundSwitch};
+pub use spelling::{Accidental, Spelling};
 pub use staff_view::StaffView;
 pub use style::{Clef, KeySignature, Section, SimileMark, TrackColor, TrackStaves};
 pub use techniques::{

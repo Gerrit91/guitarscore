@@ -437,6 +437,19 @@ fn other_names(id: ActionId) -> &'static str {
         ActionId::ToggleWahOpen => "wah-wah, wahwah, pedal",
         ActionId::ToggleWahClosed => "wah-wah, wahwah, pedal",
         ActionId::TogglePalmMute => "pm, p.m.",
+        ActionId::EditBarre => "bar chord, capo, finger",
+        ActionId::ToggleGolpeFinger | ActionId::ToggleGolpeThumb => "tap body, flamenco",
+        ActionId::ToggleUpperMordent | ActionId::ToggleLowerMordent => "ornament, pralltriller",
+        ActionId::ToggleTurn | ActionId::ToggleInvertedTurn => "ornament, gruppetto",
+        ActionId::ChangeAccidental => "enharmonic, respell, sharp flat",
+        ActionId::ToggleSharp | ActionId::ToggleFlat | ActionId::ToggleNatural => {
+            "accidental, enharmonic"
+        }
+        ActionId::ToggleDoubleSharp | ActionId::ToggleDoubleFlat => "accidental, enharmonic",
+        ActionId::ToggleSlashed => "rhythm slash, slashed beat",
+        ActionId::ToggleStemUp | ActionId::ToggleStemDown => "stem direction, flip",
+        ActionId::ToggleBeamJoin => "beaming, connect",
+        ActionId::ToggleBeamSplit | ActionId::ToggleBeamSplitSecondary => "beaming, split",
         ActionId::ToggleLetRing => "lr, sustain",
         ActionId::ToggleHammer => "ho, po, legato",
         ActionId::ToggleDeadNote => "muted note, x",

@@ -468,6 +468,7 @@ impl MeasureLayout {
             for item in &data.items {
                 if let Item::Fret(fret) = item
                     && !fret.tie_destination
+                    && !fret.text.is_empty()
                     && fret.line < 32
                 {
                     earlier_lines |= 1_u32 << fret.line;
@@ -678,6 +679,13 @@ impl MeasureLayout {
                     tab_left = tab_left.max(DEAD_SLAP_HALF);
                     spanning = spanning.max(DEAD_SLAP_HALF);
                     spanning_left = spanning_left.max(DEAD_SLAP_HALF);
+                }
+                // So does a slash, which stands for the numbers.
+                if data.marks.slash.is_some() {
+                    let half = notation::SLASH_HALF + 0.2;
+                    tab_left = tab_left.max(half);
+                    spanning = spanning.max(half);
+                    spanning_left = spanning_left.max(half);
                 }
                 let main = tab_left.max(left);
                 // Grace notes stand before the main note on both staves.

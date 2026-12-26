@@ -134,6 +134,11 @@ pub(crate) fn ornament_text(ornament: Option<crate::Ornament>) -> String {
     )
 }
 
+/// A note's own spelling.
+pub(crate) fn accidental_text(spelling: Option<&str>) -> String {
+    spelling.map_or_else(|| "as the key".to_owned(), |text| text.replace('_', " "))
+}
+
 /// A whammy bar movement.
 pub(crate) fn whammy_text(whammy: Option<&Whammy>) -> String {
     match whammy {

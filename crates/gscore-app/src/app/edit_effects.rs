@@ -9,10 +9,10 @@ mod editors;
 use egui::vec2;
 use gscore_edit::{ActionId, Command};
 use gscore_model::{
-    AccentKind, BeatEffect, BeatPosition, BeatView, BendKind, BendPoint, BendShape, Fade, Finger,
-    Grace, Hairpin, Hand, Harmonic, HarmonicKind, Legato, NoteEffect, NoteView, OctaveSign,
-    SlapKind, SlideKind, StringNumber, Stroke, StrokeDirection, StrokeKind, TremoloSpeed, Trill,
-    TrillSpeed, Vibrato, Wah, WhammyShape,
+    AccentKind, Accidental, Barre, BeamJoin, BeatEffect, BeatPosition, BeatView, BendKind,
+    BendPoint, BendShape, Fade, Finger, Golpe, Grace, Hairpin, Hand, Harmonic, HarmonicKind,
+    Legato, NoteEffect, NoteView, OctaveSign, Ornament, SlapKind, SlideKind, StringNumber, Stroke,
+    StrokeDirection, StrokeKind, TremoloSpeed, Trill, TrillSpeed, Vibrato, Wah, WhammyShape,
 };
 
 use super::beat_text_editor::BeatTextEditor;
@@ -24,6 +24,7 @@ use super::harmonic_editor::HarmonicEditor;
 use super::lyrics_editor::LyricsEditor;
 use super::shape_editor::ShapeEditor;
 use super::style;
+use super::tile_faces::BeamFace;
 use super::tiles::{self, Face};
 
 /// The effects of the note under the cursor.
@@ -47,12 +48,18 @@ pub(super) struct NoteState {
     slides: Vec<SlideKind>,
     bend: Option<BendShape>,
     grace: Option<Grace>,
+    ornament: Option<Ornament>,
+    /// How it is written, and the pitch written; `None` for a drum.
+    spelling: Option<(gscore_model::Spelling, u8)>,
     /// The note's fret (0 when it has none), for the harmonic and grace note editors.
     fret: u8,
 }
 
 impl NoteState {
-    pub(super) fn of(note: &NoteView<'_>) -> Self {
+    pub(super) fn of(
+        note: &NoteView<'_>,
+        staff: Option<(gscore_model::TrackView<'_>, i8)>,
+    ) -> Self {
         NoteState {
             dead: note.kind() == gscore_model::NoteKind::Dead,
             hammer: note.is_hammer(),
@@ -72,6 +79,11 @@ impl NoteState {
             slides: note.slides().collect(),
             bend: note.bend_shape(),
             grace: note.grace(),
+            ornament: note.ornament(),
+            spelling: staff.and_then(|(staff, key)| {
+                let pitch = staff.written_pitch(note).ok()?.get();
+                Some((staff.spelling(note, key)?, pitch))
+            }),
             fret: note.fret().map_or(0, |fret| fret.get()),
         }
     }
@@ -89,6 +101,11 @@ pub(super) struct BeatState {
     dead_slapped: bool,
     rasgueado: bool,
     wah: Option<Wah>,
+    barre: Option<Barre>,
+    golpe: Option<Golpe>,
+    slashed: bool,
+    stem_up: Option<bool>,
+    beam: BeamJoin,
     whammy: Option<WhammyShape>,
     legato: Option<Legato>,
     vibrato: Option<Vibrato>,
@@ -107,6 +124,11 @@ impl BeatState {
             dead_slapped: beat.is_dead_slapped(),
             rasgueado: beat.has_rasgueado(),
             wah: beat.wah(),
+            barre: beat.barre(),
+            golpe: beat.golpe(),
+            slashed: beat.is_slashed(),
+            stem_up: beat.user_stem_up(),
+            beam: beat.beam_join(),
             whammy: beat.whammy_shape(),
             legato: beat.legato(),
             vibrato: beat.vibrato(),
@@ -124,6 +146,7 @@ pub(super) struct EffectsState {
     grace: Option<GraceEditor>,
     trill: Option<TrillEditor>,
     tremolo: Option<TremoloEditor>,
+    barre: Option<dialogs::BarreEditor>,
     beat_text: Option<BeatTextEditor>,
     chord: Option<ChordEditor>,
     lyrics: Option<LyricsEditor>,
@@ -183,6 +206,22 @@ pub(super) enum Fx {
     Rasgueado,
     /// The wah pedal's position, a sign only.
     Wah(Wah),
+    /// A barre: the tile opens the barre window.
+    Barre,
+    /// The sign of a golpe.
+    Golpe(Golpe),
+    /// The beat is written as a slash.
+    Slashed,
+    /// The direction of the beat's stem, up or not.
+    Stem(bool),
+    /// How the beat's beam goes on to the next beat.
+    Beam(BeamJoin),
+    /// A mordent or a turn.
+    Ornament(Ornament),
+    /// The accidental the note is written with.
+    Accidental(Accidental),
+    /// The next accidental the note can be written with.
+    ChangeAccidental,
     LeftHandTap,
     StringNumber,
     FingerLeft,
@@ -230,6 +269,9 @@ impl Fx {
                 | Fx::Harmonic(_)
                 | Fx::AnyHarmonic
                 | Fx::Grace
+                | Fx::Ornament(_)
+                | Fx::Accidental(_)
+                | Fx::ChangeAccidental
                 | Fx::LeftHandTap
                 | Fx::StringNumber
                 | Fx::FingerLeft
@@ -330,6 +372,26 @@ const NOTE_ITEMS: &[FxItem] = &[
             baseline: 4.0,
         },
         Fx::Tremolo,
+    ),
+    item(
+        ActionId::ToggleUpperMordent,
+        glyph("\u{E56C}", 27.0, 3.0),
+        Fx::Ornament(Ornament::UpperMordent),
+    ),
+    item(
+        ActionId::ToggleLowerMordent,
+        glyph("\u{E56D}", 27.0, 3.0),
+        Fx::Ornament(Ornament::LowerMordent),
+    ),
+    item(
+        ActionId::ToggleTurn,
+        glyph("\u{E567}", 34.0, 4.0),
+        Fx::Ornament(Ornament::Turn),
+    ),
+    item(
+        ActionId::ToggleInvertedTurn,
+        glyph("\u{E568}", 34.0, 4.0),
+        Fx::Ornament(Ornament::InvertedTurn),
     ),
     item(
         ActionId::ToggleLeftHandTap,
@@ -526,6 +588,81 @@ const BEAT_ITEMS: &[FxItem] = &[
         glyph("\u{E83F}", 52.0, 7.0),
         Fx::Wah(Wah::Closed),
     ),
+    item(ActionId::EditBarre, Face::TextMore("B V"), Fx::Barre),
+    item(
+        ActionId::ToggleGolpeFinger,
+        Face::Golpe { below: false },
+        Fx::Golpe(Golpe::Finger),
+    ),
+    item(
+        ActionId::ToggleGolpeThumb,
+        Face::Golpe { below: true },
+        Fx::Golpe(Golpe::Thumb),
+    ),
+];
+
+/// How a beat is written: as a slash, its stem and its beam.
+const WRITING_ITEMS: &[FxItem] = &[
+    item(
+        ActionId::ToggleStemUp,
+        Face::Stem { up: true },
+        Fx::Stem(true),
+    ),
+    item(
+        ActionId::ToggleStemDown,
+        Face::Stem { up: false },
+        Fx::Stem(false),
+    ),
+    item(
+        ActionId::ToggleBeamJoin,
+        Face::Beam(BeamFace::Joined),
+        Fx::Beam(BeamJoin::Join),
+    ),
+    item(
+        ActionId::ToggleBeamSplit,
+        Face::Beam(BeamFace::Split),
+        Fx::Beam(BeamJoin::Split),
+    ),
+    item(
+        ActionId::ToggleBeamSplitSecondary,
+        Face::Beam(BeamFace::Outer),
+        Fx::Beam(BeamJoin::SplitSecondary),
+    ),
+    item(ActionId::ToggleSlashed, Face::Slash, Fx::Slashed),
+];
+
+/// The accidental a note is written with, its pitch unchanged.
+const ACCIDENTAL_ITEMS: &[FxItem] = &[
+    item(
+        ActionId::ChangeAccidental,
+        Face::Enharmonic,
+        Fx::ChangeAccidental,
+    ),
+    item(
+        ActionId::ToggleSharp,
+        glyph("\u{E262}", 25.0, 0.0),
+        Fx::Accidental(Accidental::Sharp),
+    ),
+    item(
+        ActionId::ToggleFlat,
+        glyph("\u{E260}", 25.0, 4.0),
+        Fx::Accidental(Accidental::Flat),
+    ),
+    item(
+        ActionId::ToggleNatural,
+        glyph("\u{E261}", 25.0, 0.0),
+        Fx::Accidental(Accidental::Natural),
+    ),
+    item(
+        ActionId::ToggleDoubleSharp,
+        glyph("\u{E263}", 27.0, 0.0),
+        Fx::Accidental(Accidental::DoubleSharp),
+    ),
+    item(
+        ActionId::ToggleDoubleFlat,
+        glyph("\u{E264}", 25.0, 4.0),
+        Fx::Accidental(Accidental::DoubleFlat),
+    ),
 ];
 
 /// The octave signs: they change where notes are written, so they sit in Note input.
@@ -645,6 +782,8 @@ pub(super) fn faces() -> Vec<Face<'static>> {
         PITCH_ITEMS,
         HARMONIC_ITEMS,
         BEAT_ITEMS,
+        WRITING_ITEMS,
+        ACCIDENTAL_ITEMS,
         HAIRPIN_ITEMS,
         FADE_ITEMS,
         OCTAVE_ITEMS,
@@ -667,6 +806,8 @@ pub(super) fn fx_item(action: ActionId) -> Option<&'static FxItem> {
         FADE_ITEMS,
         OCTAVE_ITEMS,
         BEAT_ITEMS,
+        WRITING_ITEMS,
+        ACCIDENTAL_ITEMS,
     ]
     .into_iter()
     .flatten()
@@ -691,6 +832,11 @@ fn no_beat() -> BeatState {
         dead_slapped: false,
         rasgueado: false,
         wah: None,
+        barre: None,
+        golpe: None,
+        slashed: false,
+        stem_up: None,
+        beam: BeamJoin::Auto,
         whammy: None,
         legato: None,
         vibrato: None,
@@ -737,6 +883,18 @@ fn is_on(fx: Fx, note: Option<&NoteState>, beat: &BeatState) -> bool {
         Fx::DeadSlapped => beat.dead_slapped,
         Fx::Rasgueado => beat.rasgueado,
         Fx::Wah(wah) => beat.wah == Some(wah),
+        Fx::Barre => beat.barre.is_some(),
+        Fx::Golpe(golpe) => beat.golpe == Some(golpe),
+        Fx::Slashed => beat.slashed,
+        Fx::Stem(up) => beat.stem_up == Some(up),
+        Fx::Beam(join) => beat.beam == join,
+        Fx::Ornament(ornament) => note.is_some_and(|n| n.ornament == Some(ornament)),
+        Fx::ChangeAccidental => note
+            .and_then(|n| n.spelling)
+            .is_some_and(|(spelling, _)| spelling.chosen),
+        Fx::Accidental(accidental) => note
+            .and_then(|n| n.spelling)
+            .is_some_and(|(spelling, _)| spelling.chosen && spelling.accidental == accidental),
         Fx::Whammy => beat.whammy.is_some(),
         Fx::Legato => beat.legato.is_some(),
         Fx::BeatVibrato(kind) => beat.vibrato == Some(kind),
@@ -770,6 +928,26 @@ fn link_origins(targets: &[(BeatPosition, StringNumber)]) -> Vec<usize> {
             later || !earlier
         })
         .collect()
+}
+
+impl NoteState {
+    /// Whether the note's pitch can be written with `accidental`.
+    fn takes(&self, accidental: Accidental) -> bool {
+        self.spelling
+            .is_some_and(|(_, pitch)| Accidental::choices(pitch).any(|a| a == accidental))
+    }
+
+    /// The accidental after the note's own: between its single ones (F sharp, G flat), or
+    /// for a note with only one of them, on to the double ones.
+    fn next_accidental(&self) -> Option<Accidental> {
+        let (spelling, pitch) = self.spelling?;
+        let double = |a: &Accidental| a.semitones().abs() == 2;
+        let all: Vec<_> = Accidental::choices(pitch).collect();
+        let single: Vec<_> = all.iter().copied().filter(|a| !double(a)).collect();
+        let round = if single.len() > 1 { single } else { all };
+        let after = round.iter().skip_while(|a| **a != spelling.accidental);
+        after.skip(1).chain(&round).next().copied()
+    }
 }
 
 /// Whether `fx` is on for the selection: every note it applies to (note effects) or every
@@ -828,6 +1006,24 @@ pub(super) fn fx_commands(fx: Fx, snapshot: &PaletteSnapshot) -> Vec<Command> {
             }
             return commands;
         }
+        Fx::Accidental(accidental) => {
+            // The notes it can be written on; the others stay.
+            let notes = targets.iter().zip(&snapshot.target_states);
+            let fitting = notes.filter(|(_, note)| on || note.takes(accidental));
+            let fitting: Vec<_> = fitting.map(|(target, _)| *target).collect();
+            let accidental = (!on).then_some(accidental);
+            apply_note(&mut commands, &fitting, NoteEffect::Accidental(accidental));
+            return commands;
+        }
+        Fx::ChangeAccidental => {
+            for (target, note) in targets.iter().zip(&snapshot.target_states) {
+                if let Some(next) = note.next_accidental() {
+                    let effect = NoteEffect::Accidental(Some(next));
+                    apply_note(&mut commands, &[*target], effect);
+                }
+            }
+            return commands;
+        }
         Fx::Ghost => Some(NoteEffect::Ghost(!on)),
         Fx::Hammer => Some(NoteEffect::Hammer(!on)),
         Fx::PalmMute => Some(NoteEffect::PalmMute(!on)),
@@ -850,6 +1046,7 @@ pub(super) fn fx_commands(fx: Fx, snapshot: &PaletteSnapshot) -> Vec<Command> {
         })),
         Fx::Vibrato(kind) => Some(NoteEffect::Vibrato((!on).then_some(kind))),
         Fx::Accent(kind) => Some(NoteEffect::Accent((!on).then_some(kind))),
+        Fx::Ornament(ornament) => Some(NoteEffect::Ornament((!on).then_some(ornament))),
         Fx::Harmonic(kind) => Some(NoteEffect::Harmonic((!on).then(|| Harmonic {
             kind,
             node: note.and_then(|n| n.harmonic.and_then(|h| h.node)),
@@ -925,6 +1122,17 @@ pub(super) fn fx_commands(fx: Fx, snapshot: &PaletteSnapshot) -> Vec<Command> {
         Fx::DeadSlapped => apply_beat(&mut commands, beats, BeatEffect::DeadSlapped(!on)),
         Fx::Rasgueado => apply_beat(&mut commands, beats, BeatEffect::Rasgueado(!on)),
         Fx::Wah(wah) => apply_beat(&mut commands, beats, BeatEffect::Wah((!on).then_some(wah))),
+        Fx::Golpe(golpe) => apply_beat(
+            &mut commands,
+            beats,
+            BeatEffect::Golpe((!on).then_some(golpe)),
+        ),
+        Fx::Slashed => apply_beat(&mut commands, beats, BeatEffect::Slashed(!on)),
+        Fx::Stem(up) => apply_beat(&mut commands, beats, BeatEffect::Stem((!on).then_some(up))),
+        Fx::Beam(join) => {
+            let join = if on { BeamJoin::Auto } else { join };
+            apply_beat(&mut commands, beats, BeatEffect::Beam(join));
+        }
         Fx::Whammy => {
             let shape = if on {
                 None
@@ -965,7 +1173,10 @@ impl EffectsState {
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = vec2(2.0, 3.0);
                 for item in items {
-                    let enabled = if item.fx.on_note() {
+                    let enabled = if let Fx::Accidental(accidental) = item.fx {
+                        let notes = &snapshot.target_states;
+                        notes.iter().any(|note| note.takes(accidental))
+                    } else if item.fx.on_note() {
                         has_notes
                     } else {
                         has_beats
@@ -977,6 +1188,11 @@ impl EffectsState {
                     };
                     let tip = if enabled {
                         format!("{label}{}", hint(item.action))
+                    } else if has_notes && item.fx.on_note() {
+                        format!(
+                            "{label}{}\nNo letter gives this pitch with it.",
+                            hint(item.action)
+                        )
                     } else if item.fx.on_note() {
                         format!(
                             "{label}{}\nPut the cursor on a note first.",
@@ -1003,6 +1219,7 @@ impl EffectsState {
                                 | Fx::FingerLeft
                                 | Fx::FingerRight
                                 | Fx::ChordDiagram
+                                | Fx::Barre
                         );
                     let response = if opens {
                         tiles::dialog_tile(ui, item.face, on, enabled, label, &tip)
@@ -1045,6 +1262,10 @@ impl EffectsState {
         style::section(ui, "beat_effects", "Strokes and beat", |ui| {
             row(ui, BEAT_ITEMS, commands);
         });
+        style::section(ui, "writing", "Notation", |ui| {
+            row(ui, WRITING_ITEMS, commands);
+            row(ui, ACCIDENTAL_ITEMS, commands);
+        });
         match open {
             Some(Fx::Bend) => self.open_bend(snapshot),
             Some(Fx::Whammy) => self.open_whammy(snapshot),
@@ -1055,6 +1276,7 @@ impl EffectsState {
             Some(Fx::FingerLeft) => self.open_finger(snapshot, Hand::Left),
             Some(Fx::FingerRight) => self.open_finger(snapshot, Hand::Right),
             Some(Fx::ChordDiagram) => self.open_chord(snapshot),
+            Some(Fx::Barre) => self.open_barre(snapshot),
             Some(fx) if fx.stroke_target().is_some() => {
                 if let Some((kind, direction)) = fx.stroke_target() {
                     self.open_stroke(snapshot, kind, direction);

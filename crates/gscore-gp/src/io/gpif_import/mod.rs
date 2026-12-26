@@ -831,7 +831,7 @@ impl SongGpifOps for Song {
         }
         // GuitarScore fix: GPIF numbers strings from the lowest; the legacy model's string 1
         // is the highest (as its tuning list is, see `extract_tuning`).
-        keep_read_against(&mut self.tracks);
+        keep_read_against(&mut self.tracks, &self.measure_headers);
         flip_note_strings(&mut self.tracks);
         spread_shared_strings(&mut self.tracks);
         convert_trills(&mut self.tracks, false);
@@ -1059,22 +1059,35 @@ fn apply_breaks(measures: &mut [Measure], systems: Option<&str>, pages: Option<&
 /// GuitarScore addition: notes the open string and the transposition each kept pitch was
 /// read against (strings still counted as GPIF counts them, the lowest first), so a save
 /// writes the file's own spelling back only while they are unchanged.
-fn keep_read_against(tracks: &mut [SongTrack]) {
+fn keep_read_against(tracks: &mut [SongTrack], headers: &[MeasureHeader]) {
     for track in tracks {
-        let transpose = track
-            .transpose_chromatic
-            .saturating_add(track.transpose_octave.saturating_mul(12));
+        let transpose = track.notation_transpose();
+        let drums = track.percussion_track;
         for staff in track.staves_mut() {
-            for note in staff
-                .measures
-                .iter_mut()
-                .flat_map(|measure| &mut measure.voices)
-                .flat_map(|voice| &mut voice.beats)
-                .flat_map(|beat| &mut beat.notes)
-            {
-                if let Some(kept) = note.gpif_pitch.as_deref_mut() {
-                    kept.open = gpif_open_pitch(staff.strings, kept.string);
-                    kept.transpose = transpose;
+            for (index, measure) in staff.measures.iter_mut().enumerate() {
+                let key = headers.get(index).map(|header| header.key_signature.key);
+                for note in measure
+                    .voices
+                    .iter_mut()
+                    .flat_map(|voice| &mut voice.beats)
+                    .flat_map(|beat| &mut beat.notes)
+                {
+                    if let Some(kept) = note.gpif_pitch.as_deref_mut() {
+                        kept.open = gpif_open_pitch(staff.strings, kept.string);
+                        kept.transpose = transpose;
+                        kept.key = key;
+                        // The older formats' way to say it, for a save to one of them.
+                        let spelled = |swapped| {
+                            crate::model::note::SpelledPitch::in_key(
+                                kept.concert.midi(),
+                                key.unwrap_or(0),
+                                swapped,
+                            )
+                        };
+                        note.swap_accidentals = !drums
+                            && spelled(false) != kept.concert
+                            && spelled(true) == kept.concert;
+                    }
                 }
             }
         }

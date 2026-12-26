@@ -790,3 +790,48 @@ fn a_grace_note_is_set_changed_and_removed() {
         .unwrap();
     assert_eq!(only_note(&song).grace(), None);
 }
+
+#[test]
+fn a_chosen_accidental_goes_over_the_tied_notes_and_a_new_key_drops_it() {
+    use crate::testing::{TestNote, song_with_notes};
+    use crate::{Accidental, MeasureIndex};
+    // F sharp, held over two tied notes, and struck again.
+    let struck = [TestNote::new(1, 2)];
+    let mut song = song_with_notes(&[(4, &struck[..]); 4]).unwrap();
+    for beat in [1, 2] {
+        let _ = song.set_note_tie(at(beat), string(1), true).unwrap();
+    }
+    let written = |song: &Song| -> Vec<Accidental> {
+        let track = song.track(TrackIndex::new(0)).unwrap();
+        let key = song.key_signature(MeasureIndex::new(0)).unwrap().key;
+        let beats = (0..4).map(|beat| song.beat(at(beat)).unwrap());
+        beats
+            .map(|beat| {
+                let note = beat.notes().next().unwrap();
+                track.spelling(&note, key).unwrap().accidental
+            })
+            .collect()
+    };
+    use Accidental::{Flat, Sharp};
+    let before = song.clone();
+    assert_eq!(written(&song), [Sharp; 4]);
+    // From a tied note as well as from the first.
+    let effect = NoteEffect::Accidental(Some(Flat));
+    let change = song.set_note_effect(at(1), string(1), effect).unwrap();
+    assert_eq!(written(&song), [Flat, Flat, Flat, Sharp]);
+    song.revert(&change).unwrap();
+    assert_unchanged(&before, &song);
+    assert_eq!(written(&song), [Sharp; 4]);
+
+    let effect = NoteEffect::Accidental(Some(Flat));
+    let _ = song.set_note_effect(at(0), string(1), effect).unwrap();
+    let _ = song
+        .set_key_signature(MeasureIndex::new(0), 1, false)
+        .unwrap();
+    assert_eq!(written(&song), [Sharp; 4], "G major has F sharp");
+
+    // No letter gives an F sharp without an accidental.
+    let effect = NoteEffect::Accidental(Some(Accidental::Natural));
+    let error = song.set_note_effect(at(0), string(1), effect).unwrap_err();
+    assert!(error.to_string().contains("sharp, flat, double_sharp"));
+}

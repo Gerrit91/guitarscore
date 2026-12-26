@@ -695,6 +695,63 @@ fn the_advanced_effect_tiles_edit_the_note_and_beat() {
     assert!(beat_flag(&harness, |beat| beat.wah() == Some(Wah::Closed)));
     click(&mut harness, "Wah closed");
     assert!(beat_flag(&harness, |beat| beat.wah().is_none()));
+    use gscore_model::{Barre, BeamJoin, Golpe, Ornament};
+    click(&mut harness, "Golpe with a finger");
+    assert!(beat_flag(&harness, |b| b.golpe() == Some(Golpe::Finger)));
+    click(&mut harness, "Golpe with the thumb");
+    assert!(beat_flag(&harness, |b| b.golpe() == Some(Golpe::Thumb)));
+    click(&mut harness, "Golpe with the thumb");
+    assert!(beat_flag(&harness, |b| b.golpe().is_none()));
+    // The barre window starts at the beat's lowest fret.
+    click(&mut harness, "Barre…");
+    harness.get_by_label("Half barre").click();
+    harness.run();
+    harness.get_by_label("OK").click();
+    harness.run();
+    assert!(beat_flag(&harness, |b| {
+        b.barre().is_some_and(|barre: Barre| barre.half)
+    }));
+    click(&mut harness, "Barre…");
+    harness.get_by_label("Remove").click();
+    harness.run();
+    assert!(beat_flag(&harness, |b| b.barre().is_none()));
+    click(&mut harness, "Stem up");
+    assert!(beat_flag(&harness, |b| b.user_stem_up() == Some(true)));
+    click(&mut harness, "Stem down");
+    assert!(beat_flag(&harness, |b| b.user_stem_up() == Some(false)));
+    click(&mut harness, "Stem down");
+    assert!(beat_flag(&harness, |b| b.user_stem_up().is_none()));
+    click(&mut harness, "Break beam");
+    assert!(beat_flag(&harness, |b| b.beam_join() == BeamJoin::Split));
+    click(&mut harness, "Join beam");
+    assert!(beat_flag(&harness, |b| b.beam_join() == BeamJoin::Join));
+    click(&mut harness, "Join beam");
+    assert!(beat_flag(&harness, |b| b.beam_join() == BeamJoin::Auto));
+    click(&mut harness, "Slash");
+    assert!(beat_flag(&harness, |b| b.is_slashed()));
+    click(&mut harness, "Slash");
+    // The first pitch the note can be written with another way, and back.
+    let written = |harness: &Harness<'static, GuitarScoreApp>| {
+        let document = harness.state().document().unwrap();
+        let (song, cursor) = (document.song(), document.editor().cursor());
+        let track = song.track(cursor.track).unwrap();
+        let beat = song.beat(cursor.position()).unwrap();
+        let mut notes = beat.notes();
+        let note = notes.find(|note| note.string().unwrap().get() == cursor.string);
+        track.spelling(&note.unwrap(), 0).unwrap()
+    };
+    let before = written(&harness);
+    click(&mut harness, "Change accidental");
+    assert_ne!(written(&harness).accidental, before.accidental);
+    assert!(written(&harness).chosen);
+    click(&mut harness, "Turn");
+    assert!(note_flag(&harness, |n| n.ornament() == Some(Ornament::Turn)));
+    click(&mut harness, "Upper mordent");
+    assert!(note_flag(&harness, |n| {
+        n.ornament() == Some(Ornament::UpperMordent)
+    }));
+    click(&mut harness, "Upper mordent");
+    assert!(note_flag(&harness, |n| n.ornament().is_none()));
     click(&mut harness, "Left-hand tap");
     assert!(note_flag(&harness, |note| note.is_left_hand_tapped()));
     click(&mut harness, "String number");

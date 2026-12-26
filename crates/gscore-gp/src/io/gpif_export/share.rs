@@ -60,9 +60,7 @@ impl Song {
         for (track, instrument) in song.tracks.iter_mut().zip(&instruments) {
             let staff = Staff {
                 strings: &[],
-                transpose: track
-                    .transpose_chromatic
-                    .saturating_add(track.transpose_octave.saturating_mul(12)),
+                transpose: track.notation_transpose(),
                 percussion: track.percussion_track,
                 keys: &keys,
                 instrument,

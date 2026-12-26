@@ -119,6 +119,7 @@ pub(super) fn written_pitch(
         && kept.fret == note.value
         && kept.open == open
         && kept.transpose == context.transpose
+        && kept.key.is_none_or(|key| key == context.key)
     {
         return (kept.concert.clone(), kept.transposed.clone());
     }
@@ -132,15 +133,14 @@ pub(super) fn written_pitch(
         return (pitch.clone(), pitch);
     };
     let concert = i32::from(open).saturating_add(i32::from(note.value));
-    let flats = (context.key < 0) != note.swap_accidentals;
-    let key = if note.swap_accidentals {
-        0
-    } else {
-        context.key
-    };
+    let swapped = note.swaps_accidental(context.key);
     (
-        spell_in(concert, flats, key),
-        spell_in(concert.saturating_sub(context.transpose), flats, key),
+        spell_for(concert, context.key, swapped),
+        spell_for(
+            concert.saturating_sub(context.transpose),
+            context.key,
+            swapped,
+        ),
     )
 }
 
@@ -162,7 +162,7 @@ pub(super) fn pitch_property(name: &str, pitch: &SpelledPitch) -> String {
 }
 
 /// A spelled pitch's MIDI note as Guitar Pro numbers them: `octave * 12 + step + accidental`.
-pub(super) fn spelled_midi(pitch: &SpelledPitch) -> i32 {
+pub(crate) fn spelled_midi(pitch: &SpelledPitch) -> i32 {
     let step = match pitch.step.as_str() {
         "C" => 0,
         "D" => 2,
@@ -175,7 +175,8 @@ pub(super) fn spelled_midi(pitch: &SpelledPitch) -> i32 {
     };
     let accidental = match pitch.accidental.as_str() {
         "#" => 1,
-        "##" => 2,
+        // Guitar Pro writes a double sharp as an x.
+        "x" | "##" => 2,
         "b" => -1,
         "bb" => -2,
         _ => 0,
@@ -186,6 +187,12 @@ pub(super) fn spelled_midi(pitch: &SpelledPitch) -> i32 {
         .saturating_add(step)
         .saturating_add(accidental)
         .clamp(0, 127)
+}
+
+/// `pitch` as a bar in `key` spells it, or with the other kind of accidental (`swapped`).
+pub(crate) fn spell_for(pitch: i32, key: i8, swapped: bool) -> SpelledPitch {
+    let flats = (key < 0) != swapped;
+    spell_in(pitch, flats, if swapped { 0 } else { key })
 }
 
 /// `pitch` spelled for a bar in `key`: as [`spell`], and in keys of six or more flats a

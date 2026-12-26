@@ -15,7 +15,8 @@ use super::super::harmonic_editor::HarmonicEditor;
 use super::super::lyrics_editor::LyricsEditor;
 use super::super::shape_editor::{Outcome, ShapeEditor, ShapeTarget};
 use super::dialogs::{
-    FingerEditor, FingerOutcome, StrokeEditor, StrokeEditorKind, TremoloEditor, TrillEditor,
+    BarreEditor, FingerEditor, FingerOutcome, StrokeEditor, StrokeEditorKind, TremoloEditor,
+    TrillEditor,
 };
 use super::{EffectsState, LyricsPreview, apply_beat, apply_note, default_bend, default_whammy};
 use crate::settings::{Settings, ShapePreset};
@@ -71,6 +72,7 @@ impl EffectsState {
             || self.grace.is_some()
             || self.trill.is_some()
             || self.tremolo.is_some()
+            || self.barre.is_some()
             || self.beat_text.is_some()
             || self.chord.is_some()
             || self.lyrics.is_some()
@@ -85,6 +87,7 @@ impl EffectsState {
             || self.grace.is_some()
             || self.trill.is_some()
             || self.tremolo.is_some()
+            || self.barre.is_some()
             || self.beat_text.is_some()
             || self.chord.is_some()
             || self.lyrics.is_some()
@@ -110,6 +113,7 @@ impl EffectsState {
         self.show_grace(ctx, snapshot, commands, trial);
         self.show_trill(ctx, snapshot, commands);
         self.show_tremolo(ctx, snapshot, commands);
+        self.show_barre(ctx, snapshot, commands);
         self.show_beat_text(ctx, snapshot, commands);
         self.show_chord(ctx, snapshot, commands);
         self.show_lyrics(ctx, snapshot, commands);
@@ -448,6 +452,45 @@ impl EffectsState {
             apply_note(commands, &snapshot.note_targets, effect);
         }
         self.tremolo = None;
+    }
+
+    /// Opens the barre window on the cursor beat's barre (or the first selected beat's), or
+    /// at the lowest fret the beat is played on.
+    pub(in crate::app) fn open_barre(&mut self, snapshot: &PaletteSnapshot) {
+        if snapshot.beats.is_empty() {
+            return;
+        }
+        let current = snapshot
+            .beat_state
+            .as_ref()
+            .or(snapshot.beat_states.first())
+            .and_then(|beat| beat.barre);
+        let frets = snapshot.beat_shape.iter();
+        let lowest = frets
+            .filter_map(|&fret| u8::try_from(fret).ok().filter(|&fret| fret > 0))
+            .min();
+        self.barre = Some(BarreEditor::new(current, lowest.unwrap_or(1)));
+    }
+
+    fn show_barre(
+        &mut self,
+        ctx: &egui::Context,
+        snapshot: &PaletteSnapshot,
+        commands: &mut Vec<Command>,
+    ) {
+        let Some(editor) = &mut self.barre else {
+            return;
+        };
+        let effect = match editor.show(ctx) {
+            Outcome::Open => return,
+            Outcome::Apply => Some(BeatEffect::Barre(Some(editor.barre()))),
+            Outcome::Remove => Some(BeatEffect::Barre(None)),
+            Outcome::Cancel | Outcome::Listen => None,
+        };
+        if let Some(effect) = effect {
+            apply_beat(commands, &snapshot.beats, effect);
+        }
+        self.barre = None;
     }
 
     /// Opens the grace note dialog on the cursor note's grace note (or the first selected
