@@ -12687,3 +12687,5 @@ The maintainer tried it and is happy with it. Open: joining and splitting tracks
 `gscore-app` searches the same action catalogue and dispatches through
 `perform_action`. Dynamics use the edit palette's selected beats and command
 batch so one undo restores the selection's marks.
+
+2026-12-26 — Changed the default palette shortcut to Ctrl+Shift+P (⇧⌘P on macOS).

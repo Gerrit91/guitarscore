@@ -28,7 +28,7 @@ has the overview.
 | Ctrl+Tab / Ctrl+Shift+Tab | Next / previous tab |
 | Ctrl+W / Ctrl+Shift+W | Close the tab / close every tab (asking about unsaved changes) |
 | Ctrl+, | Settings |
-| Ctrl+E | Command palette |
+| Ctrl+Shift+P | Command palette |
 | Ctrl+Q | Quit (asks about unsaved changes) |
 | Shift+H | History |
 | Shift+L | Lyrics |
@@ -160,7 +160,7 @@ imported once.
 
 ### Command palette
 
-Open **Tools → Command palette** (Ctrl+E, ⌘E on macOS). Type part of a name,
+Open **Tools → Command palette** (Ctrl+Shift+P, ⇧⌘P on macOS). Type part of a name,
 action id or shortcut. Leave the field empty or type `?` to browse available
 actions. The empty field puts recent choices first, while `?` sorts by name.
 The list follows the active tab and selection. Use the up and down

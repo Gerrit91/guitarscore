@@ -77,7 +77,7 @@ fn command_palette_keeps_typing_out_of_the_score_and_dynamics_undo() {
             app
         });
     harness.run();
-    harness.key_press_modifiers(Modifiers::COMMAND, Key::E);
+    harness.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::P);
     digit(&mut harness, "7");
     harness.key_press(Key::Escape);
     harness.run();
@@ -87,7 +87,7 @@ fn command_palette_keeps_typing_out_of_the_score_and_dynamics_undo() {
         []
     );
 
-    harness.key_press_modifiers(Modifiers::COMMAND, Key::E);
+    harness.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::P);
     harness.run();
     harness.event(Event::Text("ff".into()));
     harness.run();
@@ -112,7 +112,7 @@ fn command_palette_keeps_typing_out_of_the_score_and_dynamics_undo() {
         []
     );
     // The last choice comes first when the search is empty.
-    harness.key_press_modifiers(Modifiers::COMMAND, Key::E);
+    harness.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::P);
     harness.run();
     harness.key_press(Key::Enter);
     harness.run();

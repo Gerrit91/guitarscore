@@ -203,7 +203,9 @@ fn command_palette_filters_and_runs_a_window_action_without_a_song() {
     let mut harness = app_with(None);
     harness.get_by_label("Tools").click();
     harness.run();
-    harness.get_by_label("Command palette… Ctrl+E").click();
+    harness
+        .get_by_label("Command palette… Ctrl+Shift+P")
+        .click();
     harness.run();
     harness.event(egui::Event::Text("palm-mute".into()));
     harness.run();
@@ -853,7 +855,10 @@ fn the_page_matches_its_snapshot_in_both_themes() {
     harness.state_mut().view_mut().theme = ThemeChoice::Dark;
     harness.run();
     harness.snapshot("steel_guitar_dadgad_dark");
-    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::E);
+    harness.key_press_modifiers(
+        egui::Modifiers::COMMAND | egui::Modifiers::SHIFT,
+        egui::Key::P,
+    );
     harness.run();
     harness.event(egui::Event::Text("note".into()));
     harness.run();
