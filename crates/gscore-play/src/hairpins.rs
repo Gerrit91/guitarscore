@@ -1,5 +1,6 @@
-//! Crescendos and decrescendos: the notes under a hairpin grow louder or softer step by
-//! step, from the dynamic it starts at to the one written after it.
+//! Crescendos and decrescendos: one hairpin is one steady fade, from the dynamic it starts at
+//! to the one it ends at. Every beat has a dynamic of its own in the file, also the ones
+//! nobody set, so what the beats in between say does not hold the fade up.
 
 use std::collections::HashMap;
 
@@ -7,16 +8,21 @@ use gscore_model::{BeatKind, Dynamic, Hairpin, MeasureIndex, TrackView};
 
 use crate::sequence::ticks;
 
-/// How far a hairpin goes when no louder (or softer) dynamic follows it: the step from one
-/// dynamic to the next.
-const STEP: i32 = 16;
+/// How far a hairpin goes when it ends at no louder (or softer) dynamic: three dynamics (mf
+/// to fff). One was too little to hear over a few beats.
+const REACH: i32 = 48;
+/// The velocities of the softest and the loudest dynamic.
+const SOFTEST: i32 = 15;
+const LOUDEST: i32 = 127;
 
 /// How much louder (or softer) than written a beat is, as MIDI velocity differences.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) struct Change {
-    /// Where it is struck.
+    /// How it is struck: evenly in decibels, as the velocity sets the amplitude.
     pub(crate) struck: i32,
-    /// Where it ends: a held note goes on growing (or falling) up to there.
+    /// Where the fade is when it starts and when it ends, evenly in time: a held note goes on
+    /// growing (or falling).
+    pub(crate) start: i32,
     pub(crate) end: i32,
 }
 
@@ -64,13 +70,16 @@ pub(crate) fn levels(view: &TrackView<'_>, measures: usize) -> Levels {
                 any = true;
                 let hairpin = beat.hairpin();
                 let written = beat.dynamic().unwrap_or(dynamic);
-                let changes = written != dynamic;
-                dynamic = written;
                 let velocity = i32::from(written.velocity());
-                // A dynamic under a hairpin is where the one before it leads to, and the
-                // start of the next.
-                if let Some(ended) = run
-                    .take_if(|run| Some(run.kind) != hairpin || (changes && !run.beats.is_empty()))
+                let back = match hairpin {
+                    Some(Hairpin::Crescendo) => written < dynamic,
+                    Some(Hairpin::Decrescendo) => written > dynamic,
+                    None => false,
+                };
+                dynamic = written;
+                // Softer under a crescendo (or louder under a decrescendo): a new one starts.
+                if let Some(ended) =
+                    run.take_if(|run| Some(run.kind) != hairpin || (back && !run.beats.is_empty()))
                 {
                     finish(&ended, now, Some(velocity), &mut levels);
                 }
@@ -106,39 +115,51 @@ fn finish(run: &Run, end: u64, after: Option<i32>, levels: &mut Levels) {
         return;
     };
     let from = first.written;
-    let leads = after.filter(|&after| match run.kind {
-        Hairpin::Crescendo => after > from,
-        Hairpin::Decrescendo => after < from,
-    });
-    let (target, end) = match leads {
-        Some(after) => (after, end),
-        // Nothing louder (or softer) is written after it: the last beat is a step up (or
-        // down).
-        None => {
-            let step = match run.kind {
-                Hairpin::Crescendo => STEP,
-                Hairpin::Decrescendo => -STEP,
+    let further = |velocity: i32| match run.kind {
+        Hairpin::Crescendo => velocity > from,
+        Hairpin::Decrescendo => velocity < from,
+    };
+    // The dynamic it ends at is written on its last beat or on the one after it: the one
+    // further along counts.
+    let at_last = Some(last.written).filter(|&velocity| further(velocity));
+    let after = after.filter(|&velocity| further(velocity));
+    let (target, end) = match (at_last, after) {
+        (Some(at_last), Some(after)) if after.abs_diff(from) >= at_last.abs_diff(from) => {
+            (after, end)
+        }
+        (None, Some(after)) => (after, end),
+        (Some(at_last), _) => (at_last, last.onset),
+        (None, None) => {
+            let reach = match run.kind {
+                Hairpin::Crescendo => REACH,
+                Hairpin::Decrescendo => -REACH,
             };
-            (from.saturating_add(step), last.onset)
+            let target = from.saturating_add(reach).clamp(SOFTEST, LOUDEST);
+            (target, last.onset)
         }
     };
     let length = end.saturating_sub(first.onset);
-    let change_at = |onset: u64| {
+    let share_at = |onset: u64| {
         let along = onset.saturating_sub(first.onset);
-        let share = if length == 0 {
+        if length == 0 {
             0.0
         } else {
-            along as f64 / length as f64
-        };
-        (f64::from(target.saturating_sub(from)) * share).round() as i32
+            (along as f64 / length as f64).min(1.0)
+        }
     };
-    let ends = run.beats.iter().skip(1).map(|next| change_at(next.onset));
+    let distance = f64::from(target.saturating_sub(from));
+    let level_at = |onset: u64| from.saturating_add((distance * share_at(onset)).round() as i32);
+    let ratio = f64::from(target) / f64::from(from.max(1));
+    let struck_at = |onset: u64| (f64::from(from) * ratio.powf(share_at(onset))).round() as i32;
+    let ends = run.beats.iter().skip(1).map(|next| level_at(next.onset));
     // The last beat gets where the hairpin leads, also when it is the only one.
-    let ends = ends.chain([target.saturating_sub(from)]);
+    let ends = ends.chain([target]);
     for (beat, end) in run.beats.iter().zip(ends) {
+        // What the beat itself says is what these are added to.
         let change = Change {
-            struck: change_at(beat.onset),
-            end,
+            struck: struck_at(beat.onset).saturating_sub(beat.written),
+            start: level_at(beat.onset).saturating_sub(beat.written),
+            end: end.saturating_sub(beat.written),
         };
         if change != Change::default() {
             levels.insert(beat.key, change);

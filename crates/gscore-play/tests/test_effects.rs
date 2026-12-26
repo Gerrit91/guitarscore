@@ -899,35 +899,37 @@ fn a_crescendo_rises_steadily_to_the_dynamic_after_it() {
         0..4,
         &[(0..4, Dynamic::P), (4..8, Dynamic::F)],
     );
-    assert_eq!(played, [47, 59, 71, 83, 95, 95, 95, 95]);
+    assert_eq!(played, [47, 56, 67, 80, 95, 95, 95, 95]);
 }
 
 #[test]
-fn a_hairpin_without_a_dynamic_to_lead_to_goes_one_step() {
+fn a_hairpin_without_a_dynamic_to_lead_to_goes_three_steps() {
     use gscore_model::{Dynamic, Hairpin};
-    // Its last beat is a step softer; the beats after it are played as written.
+    // Its last beat gets there; the beats after it are played as written.
     let played = eighths_under(Hairpin::Decrescendo, 0..5, &[(0..8, Dynamic::Mf)]);
-    assert_eq!(played, [79, 75, 71, 67, 63, 79, 79, 79]);
+    assert_eq!(played, [79, 63, 49, 39, 31, 79, 79, 79]);
     // At the end of the piece, and where a softer dynamic follows a crescendo.
     let played = eighths_under(Hairpin::Crescendo, 6..8, &[(0..8, Dynamic::Mf)]);
-    assert_eq!(played, [79, 79, 79, 79, 79, 79, 79, 95]);
+    assert_eq!(played, [79, 79, 79, 79, 79, 79, 79, 127]);
     let played = eighths_under(
         Hairpin::Crescendo,
         0..3,
         &[(0..3, Dynamic::Mf), (3..8, Dynamic::P)],
     );
-    assert_eq!(played, [79, 87, 95, 47, 47, 47, 47, 47]);
+    assert_eq!(played, [79, 100, 127, 47, 47, 47, 47, 47]);
 }
 
 #[test]
-fn a_dynamic_under_a_hairpin_is_reached_on_the_way() {
+fn the_beats_between_do_not_hold_a_hairpin_up() {
     use gscore_model::{Dynamic, Hairpin};
-    let played = eighths_under(
-        Hairpin::Crescendo,
-        0..6,
-        &[(0..4, Dynamic::P), (4..6, Dynamic::Mf), (6..8, Dynamic::Ff)],
-    );
-    assert_eq!(played, [47, 55, 63, 71, 79, 95, 111, 111]);
+    // Only its first and last beat were set; the others still say mezzo-forte.
+    let set = [(0..1, Dynamic::Pp), (1..7, Dynamic::Mf), (7..8, Dynamic::F)];
+    let played = eighths_under(Hairpin::Crescendo, 0..8, &set);
+    assert_eq!(played, [31, 36, 43, 50, 59, 69, 81, 95]);
+    // A softer one under a crescendo starts a new one.
+    let set = [(0..3, Dynamic::Mf), (3..6, Dynamic::P), (6..8, Dynamic::F)];
+    let played = eighths_under(Hairpin::Crescendo, 0..6, &set);
+    assert_eq!(played, [79, 100, 127, 47, 59, 75, 95, 95]);
 }
 
 #[test]
@@ -963,7 +965,7 @@ fn a_crescendo_runs_on_over_barlines() {
     let played: Vec<u8> = note_ons(&sequence).iter().map(|note| note.2).collect();
     assert_eq!(
         played,
-        [47, 57, 67, 77, 87, 97, 107, 117, 127, 127, 127, 127]
+        [47, 53, 60, 68, 77, 87, 99, 112, 127, 127, 127, 127]
     );
 }
 

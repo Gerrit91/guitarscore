@@ -344,7 +344,7 @@ pub(crate) fn collect(
                             stretches.push(Stretch {
                                 start,
                                 end,
-                                from: written.saturating_add(level.struck),
+                                from: written.saturating_add(level.start),
                                 to: written.saturating_add(level.end),
                             });
                         }
