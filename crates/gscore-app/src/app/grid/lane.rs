@@ -161,6 +161,15 @@ impl Point {
     }
 }
 
+/// What the score writes at a tempo change.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub(super) struct TempoText {
+    /// Written before the tempo, such as "rit.".
+    pub(super) label: String,
+    /// The tempo is played and not written.
+    pub(super) hidden: bool,
+}
+
 /// The tracks' automation: the open lanes, and what is hidden.
 pub(super) struct Lanes {
     pub(super) open: Vec<LaneData>,
@@ -289,6 +298,8 @@ pub(super) struct LaneData {
     pub(super) open: OpenLane,
     /// In the song's order; the first is the song's start.
     points: Vec<Point>,
+    /// What is written at the points of a tempo lane, by bar and place, where it is anything.
+    texts: Vec<((usize, u16), TempoText)>,
     /// The beats of each bar.
     beats: Vec<u8>,
     /// The changes are switched off.
@@ -368,9 +379,26 @@ impl LaneData {
                     .map_or(4, |signature| signature.numerator().max(1))
             })
             .collect();
+        let mut texts = Vec::new();
+        if open.kind == LaneKind::Tempo {
+            let start = TempoText {
+                label: song.tempo_label().to_owned(),
+                hidden: song.tempo_is_hidden(MeasureIndex::new(0)),
+            };
+            texts.push(((0, 0), start));
+            let later = tempos.iter().map(|change| {
+                let text = TempoText {
+                    label: change.label.clone(),
+                    hidden: change.hidden,
+                };
+                ((change.measure.get(), change.place), text)
+            });
+            texts.extend(later.filter(|(at, _)| *at != (0, 0)));
+        }
         Some(LaneData {
             open,
             points,
+            texts,
             beats,
             off,
             synced: None,
@@ -558,8 +586,21 @@ impl LaneData {
         })
     }
 
+    /// What is written at `point`.
+    pub(super) fn text(&self, point: Point) -> TempoText {
+        let at = (point.measure, point.place);
+        let known = self.texts.iter().find(|(place, _)| *place == at);
+        known.map(|(_, text)| text.clone()).unwrap_or_default()
+    }
+
     /// Puts `to` in, in place of `from` or of the point that is there already: one undo step.
+    /// What is written there moves along.
     pub(super) fn put(&self, from: Option<Point>, to: Point) -> Command {
+        self.put_with(from, to, self.text(from.unwrap_or(to)))
+    }
+
+    /// [`Self::put`] with what is written at a tempo.
+    pub(super) fn put_with(&self, from: Option<Point>, to: Point, text: TempoText) -> Command {
         let place = |point: &Point| (point.measure, point.place);
         let known = self.points.iter().find(|point| place(point) == place(&to));
         let start = self.points.first().copied().unwrap_or_default();
@@ -578,6 +619,14 @@ impl LaneData {
             }
         } else if known != Some(&to) {
             commands.push(self.set(to));
+        }
+        if self.open.kind == LaneKind::Tempo && text != self.text(to) {
+            commands.push(Command::SetTempoLabel {
+                measure: MeasureIndex::new(to.measure),
+                position: to.place,
+                label: text.label,
+                hidden: text.hidden,
+            });
         }
         match <[Command; 1]>::try_from(commands) {
             Ok([command]) => command,
@@ -1186,6 +1235,7 @@ mod tests {
                 kind: LaneKind::Volume,
             },
             points: Vec::new(),
+            texts: Vec::new(),
             beats: beats.to_vec(),
             off: false,
             synced: None,

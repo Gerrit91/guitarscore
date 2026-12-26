@@ -10,7 +10,6 @@ use gscore_model::{
 };
 
 use crate::curve::Curve;
-use crate::drums;
 use crate::dynamics::{Stretch, level_changes};
 use crate::effects;
 use crate::graces;
@@ -492,7 +491,7 @@ pub(crate) fn collect(
                             // A drum note's number is Guitar Pro's articulation; play the
                             // General MIDI sound it stands for.
                             let key = if sound.percussion {
-                                drums::drum_key(pitch.get())
+                                gscore_model::drum_key(pitch.get())
                             } else {
                                 pitch.get()
                             };

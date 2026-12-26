@@ -27,6 +27,8 @@ pub struct TempoPoint {
     pub hidden: bool,
     /// What is written there, such as "rit.".
     pub name: String,
+    /// The note it counts, if not in whole quarters.
+    pub mark: TempoMark,
 }
 
 impl From<&TempoPoint> for Place {
@@ -130,12 +132,14 @@ impl Song {
             let own = (header.tempo > 0).then_some(header.tempo);
             let first = (bar == 0 && header.gradual_tempo).then_some(i32::from(self.tempo));
             if let (Some(tempo), Some(tick)) = (own.or(first), at(bar, 0.0)) {
+                let song = self.gpif_tempo_text.as_ref().filter(|_| bar == 0);
                 points.push(TempoPoint {
                     tick,
                     tempo,
                     gradual: header.gradual_tempo,
-                    hidden: header.hide_tempo,
-                    name: header.tempo_name.clone(),
+                    hidden: header.hide_tempo || (bar == 0 && self.hide_tempo),
+                    name: song.unwrap_or(&header.tempo_name).clone(),
+                    mark: header.tempo_mark,
                 });
             }
             let ends = header
@@ -144,12 +148,14 @@ impl Song {
                 .map(|&(at, tempo)| (at, tempo, false));
             for (position, tempo, gradual) in header.mid_tempos.iter().copied().chain(ends) {
                 if let Some(tick) = at(bar, f64::from(position)) {
+                    let (mark, hidden, name) = header.mid_sign(position);
                     points.push(TempoPoint {
                         tick,
                         tempo: i32::from(tempo),
                         gradual,
-                        hidden: false,
-                        name: String::new(),
+                        hidden,
+                        name: name.to_owned(),
+                        mark,
                     });
                 }
             }
@@ -162,6 +168,7 @@ impl Song {
                     gradual: change.gradual,
                     hidden: change.hidden,
                     name: change.name,
+                    mark: change.mark,
                 });
             }
         }
@@ -198,7 +205,10 @@ impl Song {
             if let Some(header) = self.measure_headers.get_mut(change.bar) {
                 let tempo = i16::try_from(change.tempo).unwrap_or(i16::MAX);
                 let position = change.position.to_f32().unwrap_or(0.0);
-                header.mid_tempos.push((position, tempo, change.gradual));
+                header.push_mid_tempo(
+                    (position, tempo, change.gradual),
+                    (change.mark, change.hidden, change.name.clone()),
+                );
             }
         }
         place_mid_bar_tempos(self, &lost);
@@ -310,7 +320,10 @@ impl Song {
                 header.end_tempos.push((1.0, short));
             } else {
                 let position = offset as f32 / length.max(1) as f32;
-                header.mid_tempos.push((position, short, place.gradual));
+                header.push_mid_tempo(
+                    (position, short, place.gradual),
+                    (TempoMark::default(), hidden, name.clone()),
+                );
                 inside.push(MidTempo {
                     bar,
                     position: f64::from(position),

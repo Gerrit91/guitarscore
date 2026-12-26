@@ -107,6 +107,7 @@ fn hash_header(hasher: &mut Fingerprint, song: &Song, measure: usize) {
     hasher.bool(header.gradual_tempo);
     hasher.debug(&header.end_tempos);
     hasher.debug(&header.mid_tempos);
+    hasher.debug(&header.mid_tempo_signs);
 }
 
 /// The fingerprint of one bar: its header and every matched track's measure content, in

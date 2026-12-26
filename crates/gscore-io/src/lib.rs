@@ -16,6 +16,7 @@ pub mod export;
 pub mod format;
 pub mod import;
 pub mod midi;
+pub mod musicxml;
 pub mod share;
 mod share_columns;
 mod share_keys;
@@ -28,4 +29,5 @@ pub use gscore_gp::{
 };
 pub use import::{Imported, MAX_INPUT_BYTES, import_guitar_pro_from_bytes};
 pub use midi::MidiImport;
+pub use musicxml::export_musicxml;
 pub use share::{MAX_SHARE_BYTES, import_shared_bytes, share_bytes};

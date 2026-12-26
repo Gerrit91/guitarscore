@@ -411,7 +411,13 @@ pub(crate) fn matched_track(
 fn bar_tempo_text(song: &Song, tempos: &[TempoChange], at: MeasureIndex) -> String {
     let own = tempos.iter().filter(|change| change.measure == at);
     let parts = own.filter_map(|change| {
-        let gradual = if change.gradual { ", gradual" } else { "" };
+        let mut gradual = if change.gradual { ", gradual" } else { "" }.to_owned();
+        if !change.label.is_empty() {
+            gradual.push_str(&format!(", \"{}\"", change.label));
+        }
+        if change.hidden {
+            gradual.push_str(", hidden");
+        }
         match change.place {
             0 if at.get() == 0 => change.gradual.then(|| "gradual from the start".to_owned()),
             0 => Some(format!("{}{gradual}", tempo_text(song, at, change.tempo))),

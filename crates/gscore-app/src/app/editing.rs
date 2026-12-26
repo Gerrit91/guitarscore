@@ -1,7 +1,7 @@
 //! Keys and actions: key presses go through the keymap to the document's editor; what the
 //! editor hands back (play, save) is done here.
 
-use crate::SystemTime;
+use crate::{Instant, SystemTime};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use gscore_edit::{Action, ActionId, Command, Cursor, Outcome, Request};
@@ -471,6 +471,26 @@ impl GuitarScoreApp {
                 _ => false,
             };
             if moved {
+                ctx.request_repaint();
+                return;
+            }
+        }
+        // While the song plays, the cursor follows it: the arrow keys and the bar keys move
+        // what is played, a bar at a time.
+        if self.playback.state() == PlayState::Playing
+            && let Action::Plain(id) = action
+        {
+            let forward = match id {
+                ActionId::CursorLeft | ActionId::PreviousMeasure => Some(false),
+                ActionId::CursorRight | ActionId::NextMeasure => Some(true),
+                _ => None,
+            };
+            if let Some(forward) = forward {
+                if forward {
+                    self.next_bar();
+                } else {
+                    self.previous_bar();
+                }
                 ctx.request_repaint();
                 return;
             }
@@ -1360,11 +1380,75 @@ impl GuitarScoreApp {
         self.move_play_origin_to_cursor();
     }
 
+    /// While the song plays: goes on from the start of the bar before or after the one
+    /// playing, in the order they are played, so a repeat keeps its pass. False when it does
+    /// not play, or still counts in.
+    fn step_played_bar(&mut self, forward: bool) -> bool {
+        /// The player takes a jump over a moment later: until then, the next key press
+        /// counts from the bar the last one went to.
+        const TAKES_OVER: std::time::Duration = std::time::Duration::from_millis(250);
+        if self.playback.state() != PlayState::Playing || self.playback.count_in_pending() {
+            return false;
+        }
+        let Some(sequence) = self.playback.sequence().cloned() else {
+            return false;
+        };
+        let Some(tab) = self.tabs.get_mut(self.active) else {
+            return false;
+        };
+        let now = Instant::now();
+        let position = self.playback.position();
+        let recent = self
+            .bar_step
+            .filter(|(at, _)| now.saturating_duration_since(*at) < TAKES_OVER);
+        let here = recent.map_or_else(
+            || {
+                let after = sequence.measures.partition_point(|m| m.start <= position);
+                after.saturating_sub(1)
+            },
+            |(_, bar)| bar,
+        );
+        let next = if forward {
+            here.saturating_add(1)
+        } else {
+            here.saturating_sub(1)
+        };
+        // Past the last bar there is nothing to go to.
+        let Some(span) = sequence.measures.get(next) else {
+            return true;
+        };
+        let tick = span.start;
+        let timeline = tab.document.timeline();
+        let loop_range = timeline
+            .as_deref()
+            .filter(|_| self.playback.loop_selection())
+            .and_then(|timeline| tab.loop_range(tab.document.song(), timeline));
+        let cursor = tab.document.editor().cursor();
+        tab.document.editor_mut().set_cursor(Cursor {
+            measure: span.measure,
+            beat: BeatIndex::new(0),
+            ..cursor
+        });
+        if loop_range.is_some_and(|(start, end)| tick < start || tick >= end) {
+            // As with every jump outside the loop: a way to leave it.
+            self.playback.set_loop_selection(false);
+        }
+        self.bar_step = Some((now, next));
+        if let Err(error) = self.playback.seek_tick(tick) {
+            self.notice = Some(error);
+        }
+        self.move_play_origin_to_cursor();
+        true
+    }
+
     /// Moves to the previous bar (and seeks there while playing or paused). In Sync mode
     /// it moves the audio cursor a bar back; the score stays where it is.
     pub fn previous_bar(&mut self) {
         if self.sync_mode_active() {
             self.seek_audio_bars(-1);
+            return;
+        }
+        if self.step_played_bar(false) {
             return;
         }
         let Some(document) = self.tabs.get(self.active).map(|tab| &tab.document) else {
@@ -1379,6 +1463,9 @@ impl GuitarScoreApp {
     pub fn next_bar(&mut self) {
         if self.sync_mode_active() {
             self.seek_audio_bars(1);
+            return;
+        }
+        if self.step_played_bar(true) {
             return;
         }
         let Some(document) = self.tabs.get(self.active).map(|tab| &tab.document) else {

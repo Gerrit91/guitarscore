@@ -12852,3 +12852,26 @@ batch so one undo restores the selection's marks.
   (`marks/held.rs`).
 - The settings window changes the song at once: no Apply, Revert or Done. Each change is an undo
   step, and undo works with the window open.
+
+## 2026-12-26 — Tempo labels
+
+- The score draws every tempo change from one list (`Song::tempo_changes`), so one between beats
+  is drawn too. A point with a label is written even when the tempo stays the same: that is where
+  a gradual change starts.
+- A tempo between beats lost its label, its note value and whether it is hidden on saving. They
+  are kept in `MeasureHeader::mid_tempo_signs`, and in share links.
+- `set_tempo_label` sets label and hidden; the point window has both fields. Moving a point takes
+  them along. Playback is not rebuilt for a label.
+
+## 2026-12-26 — MusicXML export
+
+- `gscore-io/src/musicxml`: MusicXML 4.0, `score-partwise`. A track with notation and tablature
+  has two staves with the same notes, as other programs write it. The tab staff only repeats what a tab
+  shows: signs on it twice confuse readers.
+- Joins are worked out first (`links.rs`): ties, hammer-ons, slides, tuplet brackets and signs
+  over several beats need the next note. Beams are written because some programs draw no others.
+- Lengths are exact: the divisions are the least common multiple of every length in the song.
+- Checked by hand against the official MusicXML 4.0 schema (`xmllint`, every test file) and by
+  drawing it with Verovio. The tests compare every note's time and pitch with the song.
+- Dead slaps have no notes: a rest with the words. Rhythm slashes, fades and timers are left out.
+- Drum staff places, names and articulations moved to `gscore-model/src/drums.rs`.

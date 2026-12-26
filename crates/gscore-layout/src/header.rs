@@ -219,10 +219,12 @@ pub(crate) fn draw(
     // Tempo mark: a note, then "= 120". The note's stem reaches above the text, so the line
     // is moved down by the stem's height, not the text's.
     let first = MeasureIndex::new(0);
-    let sign = TempoSign::new(song.tempo(), song.tempo_mark(first));
+    let sign = TempoSign::new(song.tempo(), song.tempo_mark(first), song.tempo_label());
     let stem = ctx.fonts.music.bbox(Glyph::MetronomeQuarter).y_max * TEMPO_NOTE_SCALE;
     lines.y += stem.max(TEMPO.size * LINE_HEIGHT) - TEMPO.size * LINE_HEIGHT + 0.5;
-    let note_at = Point::new(left, lines.y + TEMPO.size * LINE_HEIGHT);
+    let baseline = lines.y + TEMPO.size * LINE_HEIGHT;
+    let note_x = sign.draw_label(left, baseline, (TEMPO.size, TEMPO.color), lines.ops);
+    let note_at = Point::new(note_x, baseline);
     let text_x = sign.draw_note(note_at, TEMPO_NOTE_SCALE, ctx, lines.ops);
     let tempo = sign.text();
     lines.push(&tempo, text_x, &TEMPO);

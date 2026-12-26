@@ -29,7 +29,6 @@ mod build;
 mod channels;
 mod click;
 mod curve;
-mod drums;
 mod dynamics;
 mod effects;
 mod event;

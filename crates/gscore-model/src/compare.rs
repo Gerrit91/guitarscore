@@ -537,6 +537,10 @@ impl TempoLine {
         let mut points = song.tempo_points();
         // The first measure's tempo is the song's, compared on its own.
         points.retain(|point| point.tick > 0 || point.gradual);
+        // The notes they count are compared with the bars and beats.
+        for point in &mut points {
+            point.mark = gscore_gp::TempoMark::default();
+        }
         TempoLine(points)
     }
 }

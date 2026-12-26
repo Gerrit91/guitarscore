@@ -4,7 +4,7 @@
 
 use egui::{Align, Layout, Margin, RichText, vec2};
 
-use super::lane::{LaneData, LaneKind, OpenLane, Point};
+use super::lane::{LaneData, LaneKind, OpenLane, Point, TempoText};
 use super::mixer;
 use crate::app::{GuitarScoreApp, style};
 
@@ -20,6 +20,8 @@ pub(in crate::app) struct PointForm {
     /// The value the window opened with: the text rounds it, so it stays while the text does.
     known: u16,
     gradual: bool,
+    /// What the score writes at a tempo.
+    text: TempoText,
     /// Whether the first field has been focused yet.
     focused: bool,
     pos: Option<egui::Pos2>,
@@ -36,6 +38,7 @@ impl PointForm {
             value: value_field(lane.open, at.value),
             known: at.value,
             gradual: at.gradual,
+            text: from.map(|from| lane.text(from)).unwrap_or_default(),
             focused: false,
             pos: None,
         }
@@ -192,11 +195,28 @@ impl GuitarScoreApp {
                                     ui.label(RichText::new(hint).weak());
                                     ui.end_row();
                                 }
+                                if form.lane.kind == LaneKind::Tempo {
+                                    ui.label("Label");
+                                    let field = egui::TextEdit::singleline(&mut form.text.label)
+                                        .desired_width(70.0)
+                                        .min_size(vec2(78.0, 24.0));
+                                    let field = ui.add(field);
+                                    ui.ctx().accesskit_node_builder(field.id, |node| {
+                                        node.set_label("Point label");
+                                    });
+                                    let hint = "in the score, such as rit.";
+                                    ui.label(RichText::new(hint).weak());
+                                    ui.end_row();
+                                }
                             });
                         form.focused = true;
                         ui.add_space(6.0);
                         ui.radio_value(&mut form.gradual, false, STAYS);
                         ui.radio_value(&mut form.gradual, true, MOVES);
+                        if form.lane.kind == LaneKind::Tempo {
+                            ui.add_space(4.0);
+                            ui.checkbox(&mut form.text.hidden, "Hidden in the score");
+                        }
                         ui.add_space(4.0);
                         let problem = typed.as_ref().err().map_or("", String::as_str);
                         ui.label(
@@ -230,7 +250,11 @@ impl GuitarScoreApp {
             return;
         }
         match typed {
-            Ok(point) if apply => self.apply_command(lane.put(form.from, point), false),
+            Ok(point) if apply => {
+                let mut text = form.text.clone();
+                text.label = text.label.trim().to_owned();
+                self.apply_command(lane.put_with(form.from, point, text), false);
+            }
             _ => tab.lane_point = Some(form),
         }
     }

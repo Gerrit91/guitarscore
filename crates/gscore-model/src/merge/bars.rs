@@ -578,6 +578,14 @@ pub(super) fn merge_headers(
                         super::readable::tempos_value(tempos.iter().copied())
                     }
                 );
+                // As with the note a tempo counts: it belongs to the changes taken.
+                let taken = [&mine_h, &theirs_h].into_iter().find(|side| {
+                    side.mid_tempos == merged.mid_tempos
+                        && side.mid_tempo_signs != base_h.mid_tempo_signs
+                });
+                merged
+                    .mid_tempo_signs
+                    .clone_from(&taken.unwrap_or(&mine_h).mid_tempo_signs);
                 merge_header_field!(resolver, base_h, mine_h, theirs_h, merged, free_time, bar);
                 merge_header_field!(
                     resolver,

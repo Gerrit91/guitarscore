@@ -11,8 +11,8 @@ use gscore_model::{
 use crate::info::{
     ADD_TRACK_SOUND, DELETE_TRACK_SOUND, MOVE_TRACK_SOUND, REMOVE_MASTER_POINT, REMOVE_MIX_POINT,
     REMOVE_SOUND_SWITCH, REMOVE_TEMPO_POINT, RENAME_TRACK_SOUND, SET_MASTER_POINT, SET_MIX_POINT,
-    SET_SOUND_SWITCH, SET_TEMPO_POINT, SET_TRACK_SOUND_PROGRAM, SWITCH_MASTER_POINTS,
-    SWITCH_MIX_POINTS,
+    SET_SOUND_SWITCH, SET_TEMPO_LABEL, SET_TEMPO_POINT, SET_TRACK_SOUND_PROGRAM,
+    SWITCH_MASTER_POINTS, SWITCH_MIX_POINTS,
 };
 use crate::info::{
     BATCH, CLEAR_NOTE, CLEAR_SECTION, CommandInfo, DELETE_BEAT, DELETE_MEASURE, DELETE_SCORE_VIEW,
@@ -306,6 +306,17 @@ pub enum Command {
         tempo: u32,
         /// Whether the tempo moves evenly from there to the next change.
         gradual: bool,
+    },
+    /// Say what is written at a tempo change.
+    SetTempoLabel {
+        /// The bar.
+        measure: MeasureIndex,
+        /// The place in the bar, in thousandths (0 to 1000).
+        position: u16,
+        /// What is written before the tempo, such as "rit."; empty for nothing.
+        label: String,
+        /// Whether the tempo is hidden in the score. It is played all the same.
+        hidden: bool,
     },
     /// Remove the tempo change at a point in a bar.
     RemoveTempoPoint {
@@ -1012,6 +1023,16 @@ impl Command {
                 "{id} measure={} position={position} tempo={tempo} gradual={gradual}",
                 one(measure.get())
             ),
+            Command::SetTempoLabel {
+                measure,
+                position,
+                label,
+                hidden,
+            } => format!(
+                "{id} measure={} position={position} label={} hidden={hidden}",
+                one(measure.get()),
+                crate::parse::encode_text(label)
+            ),
             Command::RemoveTempoPoint { measure, position } => {
                 format!("{id} measure={} position={position}", one(measure.get()))
             }
@@ -1459,6 +1480,7 @@ impl Command {
             Command::RemoveMasterPoint { .. } => &REMOVE_MASTER_POINT,
             Command::SetTempoPoint { .. } => &SET_TEMPO_POINT,
             Command::RemoveTempoPoint { .. } => &REMOVE_TEMPO_POINT,
+            Command::SetTempoLabel { .. } => &SET_TEMPO_LABEL,
             Command::RemoveMixPoint { .. } => &REMOVE_MIX_POINT,
             Command::SetPedal { .. } => &SET_PEDAL,
             Command::SetSongSound { .. } => &SET_SONG_SOUND,
@@ -1658,6 +1680,7 @@ impl Command {
             | Command::RemoveMasterPoint { .. }
             | Command::SetTempoPoint { .. }
             | Command::RemoveTempoPoint { .. }
+            | Command::SetTempoLabel { .. }
             | Command::RemoveMixPoint { .. }
             | Command::SetSongSound { .. }
             | Command::SetSongMedia { .. }
@@ -1808,6 +1831,7 @@ impl Command {
             | Command::SetSection { .. }
             | Command::ClearSection { .. }
             | Command::SetDoubleBar { .. }
+            | Command::SetTempoLabel { .. }
             | Command::SetKeySignature { .. }
             | Command::SetClef { .. } => true,
             Command::Batch { commands } => commands.iter().all(Command::changes_display_only),
@@ -2174,6 +2198,9 @@ impl Command {
             | Command::RemoveTempoPoint { measure, position } => {
                 measure.get() < song.measure_count() && *position <= 1000
             }
+            Command::SetTempoLabel {
+                measure, position, ..
+            } => *position <= 1000 && song.has_tempo_at(*measure, f32::from(*position) / 1000.0),
             Command::RemoveMixPoint {
                 track,
                 measure,
@@ -2532,6 +2559,12 @@ impl Command {
                 tempo,
                 gradual,
             } => song.set_tempo_point(*measure, f32::from(*position) / 1000.0, *tempo, *gradual),
+            Command::SetTempoLabel {
+                measure,
+                position,
+                label,
+                hidden,
+            } => song.set_tempo_sign(*measure, f32::from(*position) / 1000.0, label, *hidden),
             Command::RemoveTempoPoint { measure, position } => {
                 song.remove_tempo_point(*measure, f32::from(*position) / 1000.0)
             }

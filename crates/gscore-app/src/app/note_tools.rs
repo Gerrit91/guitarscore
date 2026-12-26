@@ -283,63 +283,6 @@ fn key_at(rect: Rect, pos: Pos2) -> Option<u8> {
         .map(|(pitch, _)| pitch)
 }
 
-/// The General MIDI name of drum note `key`.
-fn drum_name(key: u8) -> &'static str {
-    const NAMES: [&str; 47] = [
-        "Acoustic bass drum",
-        "Bass drum 1",
-        "Side stick",
-        "Acoustic snare",
-        "Hand clap",
-        "Electric snare",
-        "Low floor tom",
-        "Closed hi-hat",
-        "High floor tom",
-        "Pedal hi-hat",
-        "Low tom",
-        "Open hi-hat",
-        "Low-mid tom",
-        "Hi-mid tom",
-        "Crash cymbal 1",
-        "High tom",
-        "Ride cymbal 1",
-        "Chinese cymbal",
-        "Ride bell",
-        "Tambourine",
-        "Splash cymbal",
-        "Cowbell",
-        "Crash cymbal 2",
-        "Vibraslap",
-        "Ride cymbal 2",
-        "Hi bongo",
-        "Low bongo",
-        "Mute hi conga",
-        "Open hi conga",
-        "Low conga",
-        "High timbale",
-        "Low timbale",
-        "High agogo",
-        "Low agogo",
-        "Cabasa",
-        "Maracas",
-        "Short whistle",
-        "Long whistle",
-        "Short guiro",
-        "Long guiro",
-        "Claves",
-        "Hi wood block",
-        "Low wood block",
-        "Mute cuica",
-        "Open cuica",
-        "Mute triangle",
-        "Open triangle",
-    ];
-    key.checked_sub(*DRUM_KEYS.start())
-        .and_then(|index| NAMES.get(usize::from(index)))
-        .copied()
-        .unwrap_or("Unnamed")
-}
-
 /// The kit part drum note `key` is mixed in.
 fn drum_part(key: u8) -> DrumPart {
     DrumPart::at(gscore_audio::drum_part(key)).unwrap_or(DrumPart::Percussion)
@@ -822,7 +765,7 @@ fn drum_map(ui: &mut egui::Ui, beat: &BeatNotes) -> Option<Click> {
                         if beat.percussion {
                             // The name is the row's button.
                             let name = ui
-                                .add(egui::Button::selectable(on, drum_name(key)))
+                                .add(egui::Button::selectable(on, gscore_model::drum_name(key)))
                                 .on_hover_text(if on {
                                     "Take this drum out of the beat"
                                 } else {
@@ -832,7 +775,7 @@ fn drum_map(ui: &mut egui::Ui, beat: &BeatNotes) -> Option<Click> {
                                 click = Some(Click::Drum(key));
                             }
                         } else {
-                            ui.label(text(drum_name(key).to_owned()));
+                            ui.label(text(gscore_model::drum_name(key).to_owned()));
                         }
                         ui.label(text(drum_part(key).label().to_owned()));
                         ui.end_row();
@@ -888,9 +831,9 @@ mod tests {
 
     #[test]
     fn the_drum_map_names_the_kit() {
-        assert_eq!(drum_name(36), "Bass drum 1");
-        assert_eq!(drum_name(81), "Open triangle");
-        assert_eq!(drum_name(20), "Unnamed");
+        assert_eq!(gscore_model::drum_name(36), "Bass drum 1");
+        assert_eq!(gscore_model::drum_name(81), "Open triangle");
+        assert_eq!(gscore_model::drum_name(20), "Unnamed");
         assert_eq!(drum_part(36), DrumPart::Kick);
         assert_eq!(drum_part(38), DrumPart::Snare);
         assert_eq!(drum_part(42), DrumPart::HiHat);

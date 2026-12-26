@@ -884,9 +884,37 @@ fn the_tempo_and_master_volume_are_set_in_lanes_below_the_master_row() {
         &mut harness,
         [("bar", "7"), ("beat", "1"), ("tempo", "150")],
     );
+    // What the score writes there is typed with it, and stays when the point moves.
+    let field = harness.get_by_label("Point label");
+    field.focus();
+    field.type_text("rit.");
+    harness.run();
     harness.key_press(egui::Key::Enter);
     harness.run();
     assert_eq!(tempos(&harness), [(6, 0, 150, true)]);
+    let written = |harness: &Harness<'static, GuitarScoreApp>, bar: usize| {
+        let song = harness.state().document().unwrap().song();
+        let mut changes = song.tempo_changes().into_iter();
+        let change = changes.find(|change| change.measure.get() == bar).unwrap();
+        (change.label, change.hidden)
+    };
+    assert_eq!(written(&harness, 6), ("rit.".to_owned(), false));
+    let point = harness.get_by_label("Bar 7, beat 1: 150 BPM").rect();
+    right_click(&mut harness, point.center(), "Edit the point\u{2026}");
+    type_point(
+        &mut harness,
+        [("bar", "8"), ("beat", "1"), ("tempo", "150")],
+    );
+    harness.get_by_label("Hidden in the score").click();
+    harness.run();
+    if let Ok(path) = std::env::var("GSCORE_LANE_PICTURE") {
+        let picture = harness.render().unwrap();
+        picture.save(path + ".label.png").unwrap();
+    }
+    harness.key_press(egui::Key::Enter);
+    harness.run();
+    assert_eq!(tempos(&harness), [(7, 0, 150, true)]);
+    assert_eq!(written(&harness, 7), ("rit.".to_owned(), true));
 
     let volume = |harness: &Harness<'static, GuitarScoreApp>| {
         let song = harness.state().document().unwrap().song();
@@ -933,7 +961,7 @@ fn the_tempo_and_master_volume_are_set_in_lanes_below_the_master_row() {
             .is_none()
     );
     press(&mut harness, egui::Key::Z);
-    assert_eq!(tempos(&harness), [(6, 0, 150, true)]);
+    assert_eq!(tempos(&harness), [(7, 0, 150, true)]);
     assert_eq!(harness.state().document().unwrap().song().tempo(), start);
     if let Ok(path) = std::env::var("GSCORE_LANE_PICTURE") {
         let picture = harness.render().unwrap();

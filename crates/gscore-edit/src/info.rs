@@ -779,6 +779,29 @@ pub(crate) const SET_TEMPO_POINT: CommandInfo = CommandInfo {
     params: &[MEASURE, POSITION, TEMPO, GRADUAL],
 };
 
+const TEMPO_LABEL: ParamInfo = ParamInfo {
+    name: "label",
+    required: true,
+    default: None,
+    help: "What is written before the tempo, such as `rit.`; empty for nothing \
+           (percent-encoded for spaces, as GuitarScore writes it)",
+};
+
+const TEMPO_HIDDEN: ParamInfo = ParamInfo {
+    name: "hidden",
+    required: true,
+    default: None,
+    help: "`true`: the tempo is played and not written in the score; `false`: it is written",
+};
+
+pub(crate) const SET_TEMPO_LABEL: CommandInfo = CommandInfo {
+    id: "set_tempo_label",
+    aliases: &[],
+    label: "Label a tempo change",
+    help: "Says what the score writes at a tempo change, or hides it there.",
+    params: &[MEASURE, POSITION, TEMPO_LABEL, TEMPO_HIDDEN],
+};
+
 pub(crate) const REMOVE_TEMPO_POINT: CommandInfo = CommandInfo {
     id: "remove_tempo_point",
     aliases: &[],
@@ -1674,6 +1697,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     REMOVE_MASTER_POINT,
     SWITCH_MASTER_POINTS,
     SET_TEMPO_POINT,
+    SET_TEMPO_LABEL,
     REMOVE_TEMPO_POINT,
     SET_SONG_SOUND,
     SET_SONG_MEDIA,

@@ -7,7 +7,7 @@ use crate::position::{MeasureIndex, TrackIndex};
 use crate::song::Song;
 
 /// A tempo change at its place in the written song.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TempoChange {
     /// The bar.
     pub measure: MeasureIndex,
@@ -17,6 +17,12 @@ pub struct TempoChange {
     pub tempo: u32,
     /// Whether the tempo moves evenly from here to the next change.
     pub gradual: bool,
+    /// Whether it is played and not shown.
+    pub hidden: bool,
+    /// What is written there, such as "rit."; empty for nothing.
+    pub label: String,
+    /// How the tempo is written, if not in whole quarters a minute.
+    pub mark: Option<gscore_gp::TempoMark>,
 }
 
 impl Song {
@@ -30,6 +36,9 @@ impl Song {
                 place: (place.position * 1000.0).round() as u16,
                 tempo: place.tempo.max(1).unsigned_abs(),
                 gradual: place.gradual,
+                hidden: place.hidden,
+                mark: place.mark.saying(place.tempo),
+                label: place.name,
             })
             .collect()
     }
@@ -60,6 +69,42 @@ impl Song {
         position: f32,
     ) -> Result<Change, ModelError> {
         self.edit_tempo_point(measure, position, None)
+    }
+
+    /// Whether a tempo starts at `position` of `measure` that can have a label.
+    pub fn has_tempo_at(&self, measure: MeasureIndex, position: f32) -> bool {
+        let position = f64::from(crate::sound::clamp_position(position));
+        self.inner().has_tempo_at(measure.get(), position)
+    }
+
+    /// Says what is written at the tempo change at `position` of `measure`: its label (empty
+    /// for none), and whether the tempo is hidden in the score.
+    pub fn set_tempo_sign(
+        &mut self,
+        measure: MeasureIndex,
+        position: f32,
+        label: &str,
+        hidden: bool,
+    ) -> Result<Change, ModelError> {
+        let position = f64::from(crate::sound::clamp_position(position));
+        let label = label.trim();
+        let previous = self.edit_headers(|inner| {
+            inner
+                .edit_tempo_sign(measure.get(), position, label, hidden)
+                .ok_or_else(|| ModelError::Invalid(format!("{measure}: no tempo change there")))
+        })?;
+        self.touch_tempo(measure);
+        Ok(Change {
+            kind: ChangeKind::TempoPoint {
+                measure,
+                previous: Box::new(previous),
+            },
+        })
+    }
+
+    /// The label of the song's own tempo, such as "Moderato"; empty for none.
+    pub fn tempo_label(&self) -> &str {
+        self.inner().gpif_tempo_text.as_deref().unwrap_or_default()
     }
 
     /// The song in its start tempo throughout: what plays while its tempo changes are
@@ -178,6 +223,48 @@ mod tests {
         assert!(
             song.set_tempo_point(MeasureIndex::new(1), 0.0, 0, false)
                 .is_err()
+        );
+    }
+
+    #[test]
+    fn a_tempos_label_stays_with_it_and_is_undone() {
+        let label = |song: &Song, bar, place| {
+            let mut changes = song.tempo_changes().into_iter();
+            let found = changes.find(|c| (c.measure.get(), c.place) == (bar, place));
+            found.map(|change| (change.label, change.hidden))
+        };
+        for (bar, place) in [(1, 500), (1, 430), (1, 0), (2, 333)] {
+            let mut song = song();
+            let at = MeasureIndex::new(bar);
+            let position = f32::from(place) / 1000.0;
+            assert!(song.set_tempo_sign(at, position, "rit.", false).is_err());
+            let _ = song.set_tempo_point(at, position, 90, true).unwrap();
+            let set = song.set_tempo_sign(at, position, " rit. ", true).unwrap();
+            let named = Some(("rit.".to_owned(), true));
+            assert_eq!(label(&song, bar, place), named, "{bar} {place}");
+            // Another tempo there keeps it; without a tempo it is gone.
+            let _ = song.set_tempo_point(at, position, 80, false).unwrap();
+            assert_eq!(label(&song, bar, place), named);
+            let removed = song.remove_tempo_point(at, position).unwrap();
+            let again = song.set_tempo_point(at, position, 80, false).unwrap();
+            assert_eq!(label(&song, bar, place), Some((String::new(), false)));
+            song.revert(&again).unwrap();
+            song.revert(&removed).unwrap();
+            assert_eq!(label(&song, bar, place), named);
+            song.revert(&set).unwrap();
+        }
+        // The song's own tempo has one too.
+        let mut song = song();
+        let start = MeasureIndex::new(0);
+        let set = song.set_tempo_sign(start, 0.0, "Moderato", true).unwrap();
+        assert_eq!(
+            (song.tempo_label(), song.tempo_is_hidden(start)),
+            ("Moderato", true)
+        );
+        song.revert(&set).unwrap();
+        assert_eq!(
+            (song.tempo_label(), song.tempo_is_hidden(start)),
+            ("", false)
         );
     }
 

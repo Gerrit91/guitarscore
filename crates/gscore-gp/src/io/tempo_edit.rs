@@ -17,7 +17,7 @@ const SAME_PLACE: f64 = 6e-4;
 const BAR_END: f64 = 0.9985;
 
 /// A tempo change at its place in a bar.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct TempoPlace {
     pub bar: usize,
     /// The share of the bar before it (1 only at the song's end).
@@ -26,12 +26,21 @@ pub struct TempoPlace {
     pub tempo: i32,
     /// The tempo moves gradually from this one to the next.
     pub gradual: bool,
+    /// Played and not shown.
+    pub hidden: bool,
+    /// What is written there, such as "rit.".
+    pub name: String,
+    /// The note it counts, if not in whole quarters.
+    pub mark: TempoMark,
 }
 
 /// What an edit of a tempo change replaced ([`Song::edit_tempo_point`]).
 #[derive(Debug, Clone)]
 pub struct TempoEdit {
     tempo: i16,
+    /// The song's own tempo: hidden, and its label.
+    hidden: bool,
+    names: (Option<String>, String),
     headers: Vec<(usize, MeasureHeader)>,
     /// `(track, bar, voice, beat)` and the mix table it had.
     tables: Vec<([usize; 4], Option<MixTableChange>)>,
@@ -41,6 +50,8 @@ impl TempoEdit {
     /// Puts the song's tempo, the bars and the beats back.
     pub fn restore(&self, song: &mut Song) {
         song.tempo = self.tempo;
+        song.hide_tempo = self.hidden;
+        (song.gpif_tempo_text, song.tempo_name) = self.names.clone();
         for (bar, before) in &self.headers {
             if let Some(header) = song.measure_headers.get_mut(*bar) {
                 header.clone_from(before);
@@ -79,6 +90,9 @@ impl Song {
                 position: (within / length.max(1) as f64).clamp(0.0, 1.0),
                 tempo: point.tempo,
                 gradual: point.gradual,
+                hidden: point.hidden,
+                name: point.name,
+                mark: point.mark,
             })
         };
         self.tempo_points().into_iter().filter_map(place).collect()
@@ -96,12 +110,7 @@ impl Song {
         to: Option<(i16, bool)>,
     ) -> Option<TempoEdit> {
         self.measure_headers.get(bar)?;
-        let next = bar.saturating_add(1);
-        let (bar, position) = if position >= BAR_END && next < self.measure_headers.len() {
-            (next, 0.0)
-        } else {
-            (bar, position.clamp(0.0, 1.0))
-        };
+        let (bar, position) = self.tempo_spot(bar, position);
         let before = self.tempo_state(bar);
         if position < SAME_PLACE {
             self.edit_bar_tempo(bar, to);
@@ -110,6 +119,89 @@ impl Song {
             header.end_tempos = to.map(|(tempo, _)| (1.0, tempo)).into_iter().collect();
         } else {
             self.edit_mid_tempo(bar, position, to);
+        }
+        Some(before)
+    }
+
+    /// The bar and the share of it that `position` of `bar` means: the end of a bar is the
+    /// next one's start.
+    fn tempo_spot(&self, bar: usize, position: f64) -> (usize, f64) {
+        let next = bar.saturating_add(1);
+        if position >= BAR_END && next < self.measure_headers.len() {
+            (next, 0.0)
+        } else {
+            (bar, position.clamp(0.0, 1.0))
+        }
+    }
+
+    /// Whether a tempo starts at `position` (a share) of `bar` that can have a label: the
+    /// song's own, or a change.
+    pub fn has_tempo_at(&self, bar: usize, position: f64) -> bool {
+        let (bar, position) = self.tempo_spot(bar, position);
+        let Some(header) = self.measure_headers.get(bar) else {
+            return false;
+        };
+        if position < SAME_PLACE {
+            return bar == 0 || header.tempo > 0;
+        }
+        let is_here = |other: f64| (other - position).abs() < SAME_PLACE;
+        let mut kept = header.mid_tempos.iter();
+        let mut on_beats = mid_bar_tempos(self).into_iter();
+        kept.any(|&(at, ..)| is_here(f64::from(at)))
+            || on_beats.any(|change| change.bar == bar && is_here(change.position))
+    }
+
+    /// Says what is written at the tempo change at `position` (a share) of `bar`: its label
+    /// (none when empty), and whether it is hidden. Returns what was there, to undo it;
+    /// `None` when no tempo change is there.
+    pub fn edit_tempo_sign(
+        &mut self,
+        bar: usize,
+        position: f64,
+        name: &str,
+        hidden: bool,
+    ) -> Option<TempoEdit> {
+        if !self.has_tempo_at(bar, position) {
+            return None;
+        }
+        let (bar, position) = self.tempo_spot(bar, position);
+        let before = self.tempo_state(bar);
+        if position < SAME_PLACE {
+            if bar == 0 {
+                self.hide_tempo = hidden;
+                self.tempo_name = name.to_owned();
+                self.gpif_tempo_text = Some(name.to_owned()).filter(|name| !name.is_empty());
+                return Some(before);
+            }
+            let header = self.measure_headers.get_mut(bar)?;
+            header.hide_tempo = hidden;
+            header.tempo_name = name.to_owned();
+            return Some(before);
+        }
+        let is_here = |other: f64| (other - position).abs() < SAME_PLACE;
+        let header = self.measure_headers.get_mut(bar)?;
+        let length = f64::from(bar_length(header));
+        let kept = header.mid_tempos.iter().map(|&(at, ..)| at);
+        let kept: Vec<f32> = kept.filter(|&at| is_here(f64::from(at))).collect();
+        for at in kept {
+            let (mark, ..) = header.mid_sign(at);
+            header.set_mid_sign(at, (mark, hidden, name.to_owned()));
+        }
+        for track in &mut self.tracks {
+            let measure = track.measures.get_mut(bar);
+            for voice in measure.into_iter().flat_map(|measure| &mut measure.voices) {
+                let starts = beat_starts(voice);
+                for (beat, start) in voice.beats.iter_mut().zip(starts) {
+                    let at = start.map(|start| f64::from(start) / length);
+                    let table = beat.effect.mix_table_change.as_mut();
+                    if let Some(table) = table.filter(|table| table.tempo.is_some())
+                        && at.is_some_and(is_here)
+                    {
+                        table.hide_tempo = hidden;
+                        table.tempo_name = name.to_owned();
+                    }
+                }
+            }
         }
         Some(before)
     }
@@ -131,6 +223,8 @@ impl Song {
         }
         TempoEdit {
             tempo: self.tempo,
+            hidden: self.hide_tempo,
+            names: (self.gpif_tempo_text.clone(), self.tempo_name.clone()),
             headers: headers.collect(),
             tables,
         }
@@ -174,12 +268,17 @@ impl Song {
         let Some(header) = self.measure_headers.get_mut(bar) else {
             return;
         };
+        // So does one between two beats.
+        let mut signs = header.mid_tempo_signs.iter();
+        let sign = signs.find(|sign| is_here(f64::from(sign.0))).cloned();
+        let sign = sign.map(|(_, mark, hidden, name)| (mark, hidden, name));
         let length = f64::from(bar_length(header));
         let kept = header.mid_tempos.iter();
         let kept = kept.map(|&(at, ..)| f64::from(at)).find(|&at| is_here(at));
         header
             .mid_tempos
             .retain(|&(at, ..)| !is_here(f64::from(at)));
+        header.drop_mid_signs();
         for track in &mut self.tracks {
             let measure = track.measures.get_mut(bar);
             for voice in measure.into_iter().flat_map(|measure| &mut measure.voices) {
@@ -207,19 +306,21 @@ impl Song {
         // One replaced keeps its exact place.
         let exact = known.as_ref().map(|known| known.position).or(kept);
         let position = exact.unwrap_or_else(|| self.beat_place(bar, position, length));
+        let known = known.map(|known| (known.mark, known.hidden, known.name));
+        let (mark, hidden, name) = known.or(sign).unwrap_or_default();
         if let Some(header) = self.measure_headers.get_mut(bar) {
             let at = position.to_f32().unwrap_or(0.0);
-            header.mid_tempos.push((at, tempo, gradual));
+            header.push_mid_tempo((at, tempo, gradual), (mark, hidden, name.clone()));
             header.mid_tempos.sort_by(|a, b| a.0.total_cmp(&b.0));
         }
         let change = MidTempo {
             bar,
             position,
             tempo: u16::try_from(tempo).unwrap_or(1),
-            mark: known.as_ref().map_or_else(TempoMark::default, |k| k.mark),
+            mark,
             gradual,
-            hidden: known.as_ref().is_some_and(|known| known.hidden),
-            name: known.map(|known| known.name).unwrap_or_default(),
+            hidden,
+            name,
         };
         place_mid_bar_tempos(self, &[change]);
     }

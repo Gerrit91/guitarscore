@@ -22,6 +22,7 @@ quick-xml = "0.42"
 serde = "1.0.228"
 
 [dev-dependencies]
+gscore-model = { path = "../gscore-model", features = ["test-support"] }
 # Hostile-input sweeps with a time limit per case, so a reader that hangs fails the test
 # instead of stalling it (M26). Test support only, not part of any build; the craft-libs
 # commit the other craft crates use. Maintainer approval 2026-12-03.

@@ -263,6 +263,8 @@ pub struct GuitarScoreApp {
     keys: KeyReader,
     /// A typed fret (or step-entry beat) held back until no second digit can change it.
     deferred_audition: Option<editing::DeferredAudition>,
+    /// The played bar the last bar key went to, and when.
+    bar_step: Option<(crate::Instant, usize)>,
     /// A question for the user (unsaved changes, a lossy save), shown as a window.
     dialog: Option<files::Dialog>,
     save_close: save_close::SaveClose,
@@ -632,6 +634,7 @@ impl GuitarScoreApp {
             keymap,
             keys: KeyReader::default(),
             deferred_audition: None,
+            bar_step: None,
             dialog: None,
             save_close: save_close::SaveClose::default(),
             auto_saving: autosave::AutoSave::default(),

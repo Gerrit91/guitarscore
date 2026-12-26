@@ -76,6 +76,9 @@ pub struct MeasureHeader {
     /// where no beat starts: the position, the tempo, and whether it moves gradually to the
     /// next change. One where a beat starts is on that beat's mix table.
     pub mid_tempos: Vec<(f32, i16, bool)>,
+    /// GuitarScore addition: how those of `mid_tempos` are written that are not plain: the
+    /// position, the note they count, whether they are hidden, and their label ("rit.").
+    pub mid_tempo_signs: Vec<(f32, TempoMark, bool, String)>,
     /// Free time (no metronome) from GPIF (GP6/GP7)
     pub free_time: bool,
     /// GuitarScore addition: Guitar Pro's opaque layout properties for the whole song's
@@ -122,6 +125,7 @@ impl Default for MeasureHeader {
             fermatas: Vec::new(),
             end_tempos: Vec::new(),
             mid_tempos: Vec::new(),
+            mid_tempo_signs: Vec::new(),
             free_time: false,
             x_properties: Vec::new(),
         }
@@ -161,4 +165,43 @@ pub struct RepeatGroup {
     pub closings: Vec<usize>,
     pub openings: Vec<usize>,
     pub is_closed: bool,
+}
+
+impl MeasureHeader {
+    /// Adds a tempo change inside the bar where no beat starts, with how it is written.
+    pub(crate) fn push_mid_tempo(
+        &mut self,
+        (position, tempo, gradual): (f32, i16, bool),
+        (mark, hidden, name): (TempoMark, bool, String),
+    ) {
+        self.mid_tempos.push((position, tempo, gradual));
+        self.set_mid_sign(position, (mark, hidden, name));
+    }
+
+    /// Says how the tempo change at `position` is written.
+    pub(crate) fn set_mid_sign(
+        &mut self,
+        position: f32,
+        (mark, hidden, name): (TempoMark, bool, String),
+    ) {
+        self.mid_tempo_signs.retain(|sign| sign.0 != position);
+        if mark != TempoMark::default() || hidden || !name.is_empty() {
+            self.mid_tempo_signs.push((position, mark, hidden, name));
+        }
+    }
+
+    /// How the tempo change at `position` is written: the note, hidden, the label.
+    pub(crate) fn mid_sign(&self, position: f32) -> (TempoMark, bool, &str) {
+        let sign = self.mid_tempo_signs.iter().find(|sign| sign.0 == position);
+        sign.map_or((TempoMark::default(), false, ""), |sign| {
+            (sign.1, sign.2, sign.3.as_str())
+        })
+    }
+
+    /// Forgets how changes were written that are gone.
+    pub(crate) fn drop_mid_signs(&mut self) {
+        let kept = &self.mid_tempos;
+        self.mid_tempo_signs
+            .retain(|sign| kept.iter().any(|kept| kept.0 == sign.0));
+    }
 }

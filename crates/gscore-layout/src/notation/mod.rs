@@ -756,7 +756,7 @@ fn beat_item(
                 };
                 let head = if notation.clef == Clef::Percussion {
                     // A drum's "pitch" is the sound; it has a place, never an accidental.
-                    let drum = drums::drum_note(pitch.get());
+                    let drum = gscore_model::drum_note(pitch.get());
                     Head {
                         position: drum.position,
                         step: drum.position,
@@ -764,7 +764,7 @@ fn beat_item(
                         accidental: None,
                         tied: kind == NoteKind::Tie,
                         dead: false,
-                        glyph: drum.head.glyph(),
+                        glyph: drums::head_glyph(drum.head),
                         ..Head::plain()
                     }
                 } else {

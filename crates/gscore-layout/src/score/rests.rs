@@ -94,7 +94,7 @@ fn starts_clean(staves: Option<&Vec<StaffBar<'_>>>) -> bool {
             !bar.layout.shows_signature_change()
                 && marks.section.is_none()
                 && marks.tempo.is_none()
-                && marks.column_tempos.is_empty()
+                && marks.inner_tempos.is_empty()
                 && !marks.repeat.start
                 && marks.ending.is_none()
                 && marks.fermatas.is_empty()

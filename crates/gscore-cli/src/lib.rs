@@ -22,6 +22,7 @@ mod keymap;
 mod legend;
 mod merge;
 mod midi_import;
+mod musicxml;
 mod play;
 mod plugins;
 mod render;
@@ -97,6 +98,18 @@ enum Command {
         /// Only these tracks (1-based; repeat for several)
         #[arg(long = "track", value_name = "N")]
         tracks: Vec<usize>,
+    },
+    /// Write a song as a MusicXML file (.musicxml)
+    ///
+    /// MusicXML 4.0, which other notation programs read: every track is a part, a track with
+    /// notation and tablature has a staff for each. Tones, volume and pan changes, page layout
+    /// and media are not written.
+    Musicxml {
+        /// The Guitar Pro file to read
+        file: PathBuf,
+        /// The MusicXML file to write (.musicxml or .xml)
+        #[arg(short, long)]
+        output: PathBuf,
     },
     /// Write a song as an audio file (WAV, FLAC, MP3, Ogg Vorbis or M4A)
     ///
@@ -681,6 +694,7 @@ where
             allow_losses,
         } => edit::run(&file, &output, &commands, script.as_deref(), allow_losses),
         Command::Commands => Ok(commands::run()),
+        Command::Musicxml { file, output } => musicxml::export(&file, &output),
         Command::Midi {
             file,
             output,

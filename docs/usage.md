@@ -8,6 +8,7 @@ has the overview.
 | Key | Does |
 |---|---|
 | Arrows | Move between beats and strings (click a note to jump there) |
+| Left / Right while playing | Go on a bar earlier / later |
 | `0`–`9` | Type a fret; two digits typed quickly make one number (`1` `2` is fret 12) |
 | `+` / `-` | Shorter / longer note |
 | Insert / Delete | Add a beat; Delete removes the note under the cursor (with the notes tied to it), or the whole beat when that string has none; with Ctrl: a bar |
@@ -312,7 +313,8 @@ row, which has the tempo) and choose **Add volume automation**; double-click the
 it, click to add a point and drag it. Points go to the beats, or anywhere with Ctrl (⌘ on macOS)
 held; **Enter a point…** in the lane's right-click menu takes typed values. The lane's icons
 switch it off, unfold, hide or delete it. The tempo lane is grey while the audio or video sync
-is on, whose sync points set the tempo while it plays along. Guitar Pro has no switch for the
+is on, whose sync points set the tempo while it plays along. A tempo point can have a label, such
+as "rit.", which the score writes before the tempo, or be hidden in the score. Guitar Pro has no switch for the
 tempo and always plays its changes.
 
 The built-in synthesizer plays on the default audio device. It needs a General MIDI
@@ -478,6 +480,7 @@ gscore-cli play testdata/basic/note_lengths.gp                        # built-in
 gscore-cli play testdata/basic/note_lengths.gp --soundfont my.sf2    # with this SoundFont
 gscore-cli play testdata/basic/note_lengths.gp --from 5               # from measure 5
 gscore-cli midi testdata/basic/note_lengths.gp -o note_lengths.mid   # export a MIDI file
+gscore-cli musicxml testdata/basic/note_lengths.gp -o note_lengths.musicxml   # for other notation programs
 gscore-cli midi-tracks song.mid                           # a MIDI file's tracks, as imported
 gscore-cli convert song.mid -o song.gp --midi-track "track=2 instrument=bass"
 ```
@@ -614,7 +617,10 @@ folder, for mixing elsewhere; `gscore-cli wav song.gp --stems DIR` writes the tr
 files from the command line. While audio is exported, the notifications (the bell) show how
 far it is, with a Cancel; a cancelled export leaves an older file of that name as it was, and
 stems already finished stay. Exports use all processor cores but two; a song with
-plugins on its tracks takes longer, as those are rendered one after the other. File › Export › ASCII tab writes the string tracks as text
+plugins on its tracks takes longer, as those are rendered one after the other. File › Export › MusicXML writes every track for
+other notation programs (MuseScore, Dorico, Sibelius, ...): a track shown with notation and
+tablature gets a staff for each, with the same notes. Tones, volume and pan changes and the page
+layout are not in it. File › Export › ASCII tab writes the string tracks as text
 tablature, the same as `gscore-cli dump`. File › Import opens a Standard MIDI File or a
 TuxGuitar file directly (a `.gp`-family file still goes through File › Open).
 
