@@ -262,8 +262,8 @@ amount on a dynamic, two long tempo marks at the right margin.
 35. **How Guitar Pro plays a crescendo or decrescendo is not checked.** Ours moves how hard
     notes are struck and, on the modelled strings, the level behind the tone (2 dB from one
     dynamic to the next, `gscore-play/src/dynamics.rs`), so a held note grows there too. On
-    a SoundFont only the strike changes. A hairpin with no louder (or softer) dynamic after
-    it goes one step. GP3-5 have no hairpins, so a save there loses them.
+    a SoundFont only the strike changes. A hairpin that ends at no louder (or softer) dynamic
+    goes three steps, and the notes after it are back at what they say. GP3-5 have no hairpins, so a save there loses them.
 
 ## Editing and the app
 

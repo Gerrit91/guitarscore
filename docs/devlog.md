@@ -12662,3 +12662,21 @@ The maintainer tried it and is happy with it. Open: joining and splitting tracks
   one decides, and a rest keeps the level.
 - It travels as a control message of our own (85) that only the mixer takes, sent on a seek
   like volume and pan. SoundFont tracks, drums, MIDI ports and MIDI files do not have it.
+
+## 2026-12-26 — One hairpin is one steady fade
+
+- The maintainer heard nothing without a dynamic, and from pp to f only the first two notes
+  change. Every beat has a dynamic in the file: with pp set on the first beat and f on the
+  last, those between still say mf, and the hairpin took the first of them for its goal.
+- A hairpin now goes from its first beat's dynamic to the one on its last beat or after it,
+  whatever the beats between say; only a softer one under a crescendo (louder under a
+  decrescendo) starts a new one. With no goal it goes three dynamics (mf to fff), not one.
+- The level moves evenly in time and the strikes evenly in decibels (in even velocity steps
+  most of the change came first). pp to f on the distorted tone: about 1 dB a beat over eight
+  beats; before, 4 dB on the second beat and 2 dB over the rest.
+
+## 2026-12-26 — A closed tab stays closed
+
+- The list of open tabs was saved when a tab opened and at a normal exit, but not when one
+  closed: a program that was stopped brought the closed tab back at every start (seen with an
+  imported MIDI file). Closing a tab saves it now.
