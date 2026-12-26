@@ -162,6 +162,17 @@ const SHORTS: &[Short] = &[
         plan: bend,
     },
     Short {
+        names: &["fingers", "fingering"],
+        group: "Note effect",
+        label: "Finger pattern",
+        words: "right hand left hand picking pattern",
+        sign: Sign::Face(Face::Text("pima")),
+        example: "fingers pima",
+        ask: "A letter for each note: p i m a c, or 0 1 2 3 4 T for the left hand; - skips one",
+        values: &["pima", "pimami", "pim", "1234"],
+        plan: fingers,
+    },
+    Short {
         names: &["fret"],
         group: "Note",
         label: "Set fret",
@@ -314,10 +325,10 @@ const EFFECTS: &[Effect] = &[
         &["5:fast:before", "5:fast:on", "5:fast:before:hammer", "off"],
     ),
     on_note("finger", &["left:1", "right:p"]),
-    on_beat("pick_stroke", &["down", "up", "off"]),
-    on_beat("brush_stroke", &["down", "up", "off"]),
-    on_beat("arpeggio", &["down", "up", "off"]),
-    on_beat("slap", &["tapping", "slapping", "popping", "off"]),
+    on_beat("pick_stroke", &["down", "du", "ddu", "up", "off"]),
+    on_beat("brush_stroke", &["down", "du", "d-du -udu", "up", "off"]),
+    on_beat("arpeggio", &["down", "du", "up", "off"]),
+    on_beat("slap", &["slapping", "sp", "popping", "tapping", "off"]),
     on_beat("fade_in", ON_OFF),
     on_beat("fade_out", ON_OFF),
     on_beat("volume_swell", ON_OFF),
@@ -357,6 +368,12 @@ fn named<T>(line: &str, fewest: usize, find: impl Fn(&str) -> Option<T>) -> Opti
 }
 
 fn effect(name: &str) -> Option<&'static Effect> {
+    let name = match name {
+        "brush" | "strum" => "brush_stroke",
+        "pick" | "pickstroke" => "pick_stroke",
+        "slap_pop" => "slap",
+        name => name,
+    };
     EFFECTS.iter().find(|effect| effect.name == name)
 }
 
@@ -400,6 +417,9 @@ fn plan_effect(effect: &Effect, value: &str, place: &Place<'_>) -> Option<Planne
     if value.is_empty() {
         return None;
     }
+    if let Some(pattern) = Pattern::read(effect.name, value) {
+        return Some(plan_pattern(effect.name, &pattern, place));
+    }
     let id = if effect.on_note {
         "set_note_effect"
     } else {
@@ -436,6 +456,210 @@ fn plan_effect(effect: &Effect, value: &str, place: &Place<'_>) -> Option<Planne
         }
         None => Err(format!("{shown}: {}", effect.values.join(", "))),
     })
+}
+
+/// What each letter of a pattern sets, and the sign that shows it: "du" is down, up.
+type Letters = &'static [(char, &'static str, char)];
+
+const STROKES: Letters = &[('d', "down", 'd'), ('u', "up", 'u')];
+const SLAPS: Letters = &[
+    ('s', "slapping", 'S'),
+    ('p', "popping", 'P'),
+    ('t', "tapping", 'T'),
+];
+
+/// A pattern over beats: a value for each, `None` where the beat has no stroke.
+struct Pattern(Vec<(Option<&'static str>, char)>);
+
+impl Pattern {
+    /// `text` as a pattern of `effect`, such as "d-du -udu". Spaces only group the letters.
+    fn read(effect: &str, text: &str) -> Option<Self> {
+        let letters = match effect {
+            "pick_stroke" | "brush_stroke" | "arpeggio" => STROKES,
+            "slap" => SLAPS,
+            _ => return None,
+        };
+        let steps: Option<Vec<_>> = text
+            .to_lowercase()
+            .chars()
+            .filter(|letter| !letter.is_whitespace())
+            .map(|letter| {
+                if letter == '-' {
+                    return Some((None, '\u{2013}'));
+                }
+                let known = letters.iter().find(|(known, _, _)| *known == letter);
+                known.map(|(_, value, sign)| (Some(*value), *sign))
+            })
+            .collect();
+        steps
+            .map(Pattern)
+            .filter(|pattern| pattern.0.iter().any(|(value, _)| value.is_some()))
+    }
+}
+
+/// The beats a pattern goes over, each voice of a track by itself: the selected ones, or
+/// the cursor's bar.
+fn pattern_beats(place: &Place<'_>) -> Vec<Vec<BeatPosition>> {
+    let cursor = place.snapshot.cursor;
+    let beats = if place.selection.is_some() {
+        place.snapshot.beats.clone()
+    } else {
+        let bar = Selection::Measures {
+            anchor: cursor.measure,
+            focus: cursor.measure,
+            track: Some(cursor.track),
+        };
+        let mut beats = bar.positions(place.song);
+        beats.retain(|at| at.staff == cursor.staff && at.voice == cursor.voice);
+        beats
+    };
+    let mut voices: Vec<Vec<BeatPosition>> = Vec::new();
+    for at in beats {
+        let same = |voice: &&mut Vec<BeatPosition>| {
+            voice.first().is_some_and(|first| {
+                (first.track, first.staff, first.voice) == (at.track, at.staff, at.voice)
+            })
+        };
+        match voices.iter_mut().find(same) {
+            Some(voice) => voice.push(at),
+            None => voices.push(vec![at]),
+        }
+    }
+    voices
+}
+
+/// The signs of a pattern as its row shows them, bar by bar.
+#[derive(Default)]
+struct Shown {
+    text: String,
+    count: usize,
+    bar: Option<MeasureIndex>,
+}
+
+impl Shown {
+    fn add(&mut self, bar: MeasureIndex, sign: char) {
+        self.count = self.count.saturating_add(1);
+        if self.count > 24 {
+            if self.count == 25 {
+                self.text.push('\u{2026}');
+            }
+            return;
+        }
+        if self.bar.is_some_and(|before| before != bar) {
+            self.text.push(' ');
+        }
+        self.bar = Some(bar);
+        self.text.push(sign);
+    }
+}
+
+/// Sets `effect` beat by beat, starting the pattern again when it runs out. A rest takes a
+/// letter but gets nothing, so the hand keeps moving through it.
+fn plan_pattern(effect: &str, pattern: &Pattern, place: &Place<'_>) -> Planned {
+    let info = gscore_edit::find_command("set_beat_effect").ok_or("No such command")?;
+    let mut commands = Vec::new();
+    let mut shown = Shown::default();
+    for (index, voice) in pattern_beats(place).iter().enumerate() {
+        for (at, (value, sign)) in voice.iter().zip(pattern.0.iter().cycle()) {
+            let rest = place
+                .song
+                .beat(*at)
+                .is_none_or(|beat| beat.notes().next().is_none());
+            if index == 0 {
+                shown.add(at.measure, if rest { '\u{b7}' } else { *sign });
+            }
+            if rest {
+                continue;
+            }
+            let cursor = gscore_edit::Cursor {
+                track: at.track,
+                staff: at.staff,
+                measure: at.measure,
+                voice: at.voice,
+                beat: at.beat,
+                string: 1,
+            };
+            let value = value.unwrap_or("none");
+            let line = format!("{} effect={effect} value={value}", info.id);
+            commands.extend(parse_line_at(&line, cursor, None).map_err(|e| e.to_string())?);
+        }
+    }
+    if commands.is_empty() {
+        return Err(format!("No notes in {}", place.bars_text()));
+    }
+    let name = capital(&effect.replace('_', " "));
+    let beats = counted(commands.len(), "beat");
+    Ok((
+        format!("{name} on {beats}: {}", shown.text),
+        Run::Edit(commands),
+    ))
+}
+
+/// "1 beat", "8 beats".
+fn counted(count: usize, what: &str) -> String {
+    let plural = if count == 1 { "" } else { "s" };
+    format!("{count} {what}{plural}")
+}
+
+/// A finger for each note, the notes of a chord from the lowest string up. The letters say
+/// which hand: "pima" or "1234".
+fn fingers(value: &str, place: &Place<'_>) -> Planned {
+    let info = gscore_edit::find_command("set_note_effect").ok_or("No such command")?;
+    let value = value.to_lowercase();
+    let letters: Vec<char> = value.chars().filter(|c| !c.is_whitespace()).collect();
+    let only = |known: &str| letters.iter().all(|c| *c == '-' || known.contains(*c));
+    let hand = if only("pimac") {
+        "right"
+    } else if only("01234t") {
+        "left"
+    } else {
+        return Err("p i m a c for the right hand, or 0 1 2 3 4 T for the left".to_owned());
+    };
+    if letters.iter().all(|letter| *letter == '-') {
+        return Err("A finger for at least one note".to_owned());
+    }
+    let mut commands = Vec::new();
+    let mut shown = Shown::default();
+    for (index, voice) in pattern_beats(place).iter().enumerate() {
+        let mut next = letters.iter().cycle();
+        for at in voice {
+            let Some(beat) = place.song.beat(*at) else {
+                continue;
+            };
+            let mut strings: Vec<u8> = beat
+                .notes()
+                .filter_map(|note| note.string().ok().map(|string| string.get()))
+                .collect();
+            strings.sort_unstable_by(|a, b| b.cmp(a));
+            for string in strings {
+                let letter = next.next().copied().unwrap_or('-');
+                if index == 0 {
+                    shown.add(at.measure, if letter == '-' { '\u{2013}' } else { letter });
+                }
+                if letter == '-' {
+                    continue;
+                }
+                let cursor = gscore_edit::Cursor {
+                    track: at.track,
+                    staff: at.staff,
+                    measure: at.measure,
+                    voice: at.voice,
+                    beat: at.beat,
+                    string,
+                };
+                let line = format!("{} effect=finger value={hand}:{letter}", info.id);
+                commands.extend(parse_line_at(&line, cursor, None).map_err(|e| e.to_string())?);
+            }
+        }
+    }
+    if commands.is_empty() {
+        return Err(format!("No notes in {}", place.bars_text()));
+    }
+    let notes = counted(commands.len(), "note");
+    Ok((
+        format!("{} hand on {notes}: {}", capital(hand), shown.text),
+        Run::Edit(commands),
+    ))
 }
 
 /// One edit command as `gscore-cli edit` takes it.
@@ -562,6 +786,8 @@ pub(super) struct Entry {
     pub(super) sign: Option<Sign>,
     /// An edit command by its id, which stands behind the others.
     pub(super) by_id: bool,
+    /// Without a selection it works on the cursor's bar, not on one note.
+    pub(super) on_bar: bool,
 }
 
 /// Every command with a value: the short ones, the effects, and the edit commands by id.
@@ -579,6 +805,7 @@ pub(super) fn catalogue() -> Vec<Entry> {
             words: format!("{}, {}", short.names.join(", "), short.words),
             sign: Some(short.sign),
             by_id: false,
+            on_bar: first == "fingers",
         });
     }
     for effect in EFFECTS {
@@ -602,9 +829,10 @@ pub(super) fn catalogue() -> Vec<Entry> {
                 example: examples.join(", ").replace('_', " "),
             },
             group: effect_group(effect),
-            words: format!("set {shown}"),
+            words: format!("set {shown}, {}", effect_words(effect.name)),
             sign,
             by_id: false,
+            on_bar: false,
         });
     }
     for info in COMMANDS {
@@ -631,9 +859,21 @@ pub(super) fn catalogue() -> Vec<Entry> {
             words: info.id.replace('_', " "),
             sign: None,
             by_id: true,
+            on_bar: false,
         });
     }
     entries
+}
+
+/// Other words that find an effect.
+fn effect_words(name: &str) -> &'static str {
+    match name {
+        "brush_stroke" => "strum, strumming pattern",
+        "pick_stroke" => "pickstroke, picking pattern",
+        "arpeggio" => "pattern",
+        "slap" => "slap pop, pattern",
+        _ => "",
+    }
 }
 
 fn effect_group(effect: &Effect) -> &'static str {
@@ -855,6 +1095,11 @@ fn effect_ask(effect: &Effect) -> String {
         "whammy" => "Points as position (0 to 12):quarter tones, or off".to_owned(),
         "trill" => "On, off, or the fret:note length".to_owned(),
         "finger" => "The hand:finger".to_owned(),
+        "pick_stroke" | "brush_stroke" | "arpeggio" => {
+            "Down, up, or a pattern over the beats: d down, u up, - none, such as d-du -udu"
+                .to_owned()
+        }
+        "slap" => "Choose one, or a pattern: s slap, p pop, t tap, - none, such as ssp-".to_owned(),
         _ => "Choose a value".to_owned(),
     }
 }
@@ -1567,6 +1812,108 @@ mod tests {
         at_cursor(&tune(), None, |place| plan(line, place))
             .unwrap()
             .unwrap_err()
+    }
+
+    /// A bar of eight eighths with a rest as the fifth, and a chord on the first.
+    fn eighths() -> Song {
+        let mut song = tune();
+        let at = |beat: usize| BeatPosition {
+            track: TrackIndex::new(0),
+            staff: StaffIndex::new(0),
+            measure: MeasureIndex::new(0),
+            voice: VoiceIndex::new(0),
+            beat: BeatIndex::new(beat),
+        };
+        let apply = |song: &mut Song, line: &str, beat: usize| {
+            let cursor = Cursor {
+                beat: BeatIndex::new(beat),
+                ..Cursor::start(TrackIndex::new(0))
+            };
+            let command = parse_line_at(line, cursor, None).unwrap().unwrap();
+            let _ = command.apply(song).unwrap();
+        };
+        apply(&mut song, "set_duration 1/8", 0);
+        for beat in 0..8 {
+            if song.beat(at(beat)).is_none() {
+                apply(
+                    &mut song,
+                    &format!("insert_beat 1/8 beat={}", beat + 1),
+                    beat - 1,
+                );
+            }
+            apply(&mut song, "set_duration 1/8", beat);
+            if beat != 4 {
+                apply(&mut song, "set_fret 5 string=1", beat);
+            }
+        }
+        apply(&mut song, "set_fret 7 string=4", 0);
+        song
+    }
+
+    fn run_on(mut song: Song, line: &str, selection: Option<Selection>) -> (String, Song) {
+        let planned = at_cursor(&song, selection, |place| plan(line, place));
+        let (label, run) = planned.unwrap().unwrap();
+        let Run::Edit(commands) = run else {
+            panic!("{line} edits nothing");
+        };
+        for command in commands {
+            let _ = command.apply(&mut song).unwrap();
+        }
+        (label, song)
+    }
+
+    fn strokes(song: &Song) -> String {
+        let bar = first_bars(1).unwrap();
+        let beats = bar.positions(song).into_iter();
+        beats
+            .map(|at| match song.beat(at).unwrap().brush_stroke() {
+                Some(gscore_model::StrokeDirection::Down) => 'd',
+                Some(gscore_model::StrokeDirection::Up) => 'u',
+                None => '-',
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_stroke_pattern_goes_over_the_bar_and_starts_again() {
+        // Without a selection: the cursor's bar. The rest takes its letter.
+        let (label, song) = run_on(eighths(), "brush udud udud", None);
+        assert_eq!(strokes(&song), "udud-dud");
+        assert_eq!(label, "Brush stroke on 7 beats: udud\u{b7}dud");
+        // Shorter than the bar, it starts again; "-" takes a stroke away.
+        let (_, song) = run_on(song, "strum d-", first_bars(1));
+        assert_eq!(strokes(&song), "d-d---d-");
+        // One word is still one value for the cursor's beat.
+        let (_, song) = run_on(song, "brush up", None);
+        assert_eq!(strokes(&song), "u-d---d-");
+        assert!(problem("brush udx").contains("down"));
+    }
+
+    #[test]
+    fn a_finger_pattern_goes_note_by_note_from_the_low_string() {
+        let (label, song) = run_on(eighths(), "fingers p-im", None);
+        assert_eq!(label, "Right hand on 6 notes: p\u{2013}imp\u{2013}im");
+        let bar = first_bars(1).unwrap();
+        let hand = gscore_model::Hand::Right;
+        let found: Vec<String> = bar
+            .positions(&song)
+            .into_iter()
+            .flat_map(|at| {
+                let beat = song.beat(at).unwrap();
+                let mut notes: Vec<_> = beat
+                    .notes()
+                    .map(|note| {
+                        let finger = note.finger(hand);
+                        let sign = finger.map_or("-", |finger| finger.sign(hand));
+                        (note.string().unwrap().get(), sign.to_owned())
+                    })
+                    .collect();
+                notes.sort_by_key(|note| std::cmp::Reverse(note.0));
+                notes.into_iter().map(|(_, sign)| sign)
+            })
+            .collect();
+        assert_eq!(found.concat(), "p-imp-im");
+        assert!(problem("fingers p1").contains("right hand"));
     }
 
     #[test]

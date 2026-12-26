@@ -218,6 +218,19 @@ your own. Backspace in the empty field goes back. You can also type it all at on
 | `speed 80` | Playback speed in percent |
 | `vibrato wide`, `slide out_downwards`, `palm mute on` | Any note or beat effect; its name alone lists the values |
 
+A pattern sets one stroke or finger after the other. It goes over the selected beats, or
+over the cursor's bar when nothing is selected, and starts again when it runs out:
+
+| Type | What it does |
+|---|---|
+| `brush d-du -udu` | Strum: `d` down, `u` up, `-` no stroke on that beat |
+| `pick du`, `arpeggio ddu` | The same for pick strokes and arpeggios |
+| `slap ssp-` | `s` slap, `p` pop, `t` tap |
+| `fingers pima`, `fingers 1234` | A finger for each note, chords from the lowest string up: `p i m a c` for the right hand, `0`–`4` and `T` for the left; `-` leaves a note as it is |
+
+Spaces only make a pattern easier to read. A rest takes a letter too but gets no stroke,
+so the hand keeps its movement.
+
 Every command of `gscore-cli edit` works too, by its id. Leave out the places
 and they come from the cursor: `set_fret 12`, `set_track_volume 90`,
 `set_note_effect ghost on`, or with a place `set_fret 12 string=2 measure=9`.

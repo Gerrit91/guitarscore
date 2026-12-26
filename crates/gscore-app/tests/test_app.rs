@@ -877,6 +877,7 @@ fn the_page_matches_its_snapshot_in_both_themes() {
         ("plm mt", false, "command_palette_forgiving"),
         // What cannot run now is greyed and says why.
         ("undo", false, "command_palette_greyed"),
+        ("brush d-du -udu", false, "command_palette_pattern"),
     ] {
         harness.key_press(egui::Key::Escape);
         harness.run();

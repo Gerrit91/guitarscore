@@ -790,7 +790,7 @@ impl GuitarScoreApp {
         for entry in command_values::catalogue() {
             let off = match (snapshot, entry.group) {
                 (None, _) => Some(self.no_song()),
-                (Some(snapshot), "Note effect") => effect_off(true, snapshot),
+                (Some(snapshot), "Note effect") if !entry.on_bar => effect_off(true, snapshot),
                 (Some(snapshot), "Beat effect") => effect_off(false, snapshot),
                 _ => None,
             };

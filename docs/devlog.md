@@ -12727,3 +12727,6 @@ batch so one undo restores the selection's marks.
 - What cannot run now is greyed at the end of the list, with the reason. The last six commands
   are kept in the settings (`recent_commands`). The tab in front is listed too, and tabs are
   found by title and file name.
+- Patterns: `brush d-du -udu`, `pick`, `arpeggio`, `slap ssp-` and `fingers pima` go over the
+  selected beats or the cursor's bar and start again. Spaces only group, `-` is no stroke
+  (Guitar Pro 8 uses the space for that). Not yet: golpe, wah, bend shapes by name, `n:m`.
