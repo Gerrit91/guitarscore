@@ -116,6 +116,13 @@ impl GuitarScoreApp {
         if index >= self.tabs.len() {
             return;
         }
+        self.take_tab_out(index);
+        // At once, not only at a normal exit: a program that is stopped must not bring a
+        // closed tab back at the next start.
+        self.save_settings();
+    }
+
+    fn take_tab_out(&mut self, index: usize) {
         let was_active = index == self.active;
         // Where the tab was stays remembered for the next time the file opens.
         let remembered = self.tabs.get(index).and_then(|tab| {

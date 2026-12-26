@@ -264,3 +264,32 @@ fn a_keymap_file_alone_is_imported_too() {
     assert!(!store.get().shortcuts.is_empty());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn closing_the_last_tab_takes_the_last_file_out_of_the_file() {
+    let dir = std::env::temp_dir().join(format!("gscore-last-file-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let open = || SettingsStore::open_with(options_at(Location::Dir(dir.clone()), None)).0;
+    let file = PathBuf::from("/tabs/a.mid");
+    let mut store = open();
+    let mut settings = store.get().clone();
+    settings.open_files = vec![file.clone()];
+    settings.active_file = Some(file.clone());
+    settings.last_file = Some(file.clone());
+    store.set(settings.clone());
+    store.flush().unwrap();
+    drop(store);
+    let mut store = open();
+    assert_eq!(store.get().last_file, Some(file));
+    settings.open_files.clear();
+    settings.active_file = None;
+    settings.last_file = None;
+    store.set(settings);
+    store.flush().unwrap();
+    drop(store);
+    let read = open().get().clone();
+    assert!(read.open_files.is_empty());
+    assert_eq!((read.active_file, read.last_file), (None, None));
+    std::fs::remove_dir_all(dir).unwrap();
+}
