@@ -11,8 +11,10 @@ use gscore_model::{
 
 use crate::curve::Curve;
 use crate::drums;
+use crate::dynamics::{Stretch, level_changes};
 use crate::effects;
 use crate::graces;
+use crate::hairpins;
 use crate::performance::{
     Attack, MAX_LANES, PerformanceLane, PerformanceSoundChange, PerformanceTrack, PlayedNote,
     TrackEngine,
@@ -254,13 +256,12 @@ pub(crate) fn collect(
             if let Some(sound) = plan.1 {
                 track.sound = sound;
             }
-            initial_lanes.push(
-                track
-                    .lanes
-                    .iter()
-                    .position(|lane| lane.sound_index == plan.0)
-                    .unwrap_or(0),
-            );
+            track.initial_lane = track
+                .lanes
+                .iter()
+                .position(|lane| lane.sound_index == plan.0)
+                .unwrap_or(0);
+            initial_lanes.push(track.initial_lane);
             track.sound_changes = plan
                 .2
                 .iter()
@@ -278,11 +279,13 @@ pub(crate) fn collect(
         }
 
         // Every staff plays (a piano's treble and bass), each on its own strings.
+        let mut stretches: Vec<Stretch> = Vec::new();
         for staff in track_view.all_staves() {
             let view = staff.view();
             let string_base = u8::try_from(staff.index().get())
                 .unwrap_or(u8::MAX)
                 .saturating_mul(STAFF_STRINGS);
+            let hairpins = hairpins::levels(&view, song.measure_count());
             // The note currently sounding on each (voice, string), to extend it on a tie.
             // Voices are independent: a tie in one must not extend a note of another on the
             // same string.
@@ -291,7 +294,8 @@ pub(crate) fn collect(
             let mut hammering: HashSet<(usize, u8)> = HashSet::new();
             for span in measures {
                 // A bar-repetition mark plays the bar it repeats.
-                let Some(measure) = view.measure(view.sounding_measure(span.measure)) else {
+                let sounding_measure = view.sounding_measure(span.measure);
+                let Some(measure) = view.measure(sounding_measure) else {
                     continue;
                 };
                 let feel = song.feel(span.measure).unwrap_or_default();
@@ -330,8 +334,23 @@ pub(crate) fn collect(
                         let legato_beat = beat.legato().is_some_and(|legato| legato.destination);
                         let mut graces =
                             graces::gather(&view, &pending_graces, &beat, &mut skipped_notes);
+                        // Louder or softer than written under a crescendo or decrescendo.
+                        let level = hairpins
+                            .get(&(sounding_measure.get(), voice_index, beat.index().get()))
+                            .copied()
+                            .unwrap_or_default();
+                        if let Some(written) = beat.notes().map(|note| note.velocity()).max() {
+                            let written = i32::from(written);
+                            stretches.push(Stretch {
+                                start,
+                                end,
+                                from: written.saturating_add(level.struck),
+                                to: written.saturating_add(level.end),
+                            });
+                        }
                         // On the staff's own strings, as its main notes.
                         for grace in &mut graces {
+                            grace.velocity = hairpins::shifted(grace.velocity, level.struck);
                             grace.string = grace.string.saturating_add(string_base);
                         }
                         pending_graces.clear();
@@ -421,15 +440,15 @@ pub(crate) fn collect(
                                 skipped_notes = skipped_notes.saturating_add(1);
                                 continue;
                             };
+                            let struck = hairpins::shifted(note.velocity(), level.struck);
                             let (end, velocity) = if kind == NoteKind::Dead {
-                                let soft =
-                                    u16::from(note.velocity()) * DEAD_NOTE_VELOCITY_PERCENT / 100;
+                                let soft = u16::from(struck) * DEAD_NOTE_VELOCITY_PERCENT / 100;
                                 (
                                     end.min(start.saturating_add(DEAD_NOTE_TICKS)),
                                     u8::try_from(soft).unwrap_or(1).max(1),
                                 )
                             } else {
-                                (end, note.velocity())
+                                (end, struck)
                             };
                             // Drums have no pitch to bend, slide or shake.
                             let pitched = !sound.percussion;
@@ -548,6 +567,11 @@ pub(crate) fn collect(
                     }
                 }
             }
+        }
+        if let Some(track) = tracks.get_mut(number)
+            && !sound.percussion
+        {
+            track.level_changes = level_changes(stretches);
         }
     }
 

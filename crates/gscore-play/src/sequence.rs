@@ -269,7 +269,18 @@ impl Sequence {
                     event,
                 })
             });
-        start.chain(changed)
+        let levels = self
+            .tracks
+            .iter()
+            .zip(&self.performance.tracks)
+            .enumerate()
+            .filter(|(_, (_, performed))| performed.has_levels())
+            .map(move |(number, (track, performed))| TimedEvent {
+                tick: 0,
+                track: number,
+                event: crate::midi::level_event(track.channel, performed.level_at(tick)),
+            });
+        start.chain(changed).chain(levels)
     }
 
     /// The length of the whole sequence in microseconds.

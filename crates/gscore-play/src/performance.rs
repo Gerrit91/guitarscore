@@ -100,6 +100,16 @@ pub struct PerformanceMixChange {
     pub pan: u8,
 }
 
+/// How loud a track's dynamics make it behind its tone from `tick` on (see
+/// [`crate::level_db`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PerformanceLevelChange {
+    /// When it happens, in ticks.
+    pub tick: u64,
+    /// The level from there on (0 to 127, [`crate::NEUTRAL_LEVEL`] changes nothing).
+    pub level: u8,
+}
+
 /// A track as it is performed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PerformanceTrack {
@@ -119,6 +129,8 @@ pub struct PerformanceTrack {
     pub engine: TrackEngine,
     /// Its sounds: lane 0 is its own, the rest are the ones the song switches to.
     pub lanes: Vec<PerformanceLane>,
+    /// The lane it starts in (an index of `lanes`).
+    pub initial_lane: usize,
     /// The further sounds the song switches to, in tick order: from each tick on, the track
     /// plays this lane (its program, volume, pan and sends). Empty when it keeps one
     /// sound. A note already sounding goes on in the lane it started in.
@@ -126,6 +138,9 @@ pub struct PerformanceTrack {
     /// Where its volume or pan changes within the song, in tick order; a gradual change is
     /// many small ones. Heard on every sound of the track.
     pub mix_changes: Vec<PerformanceMixChange>,
+    /// Where its dynamics change how loud it is behind its tone, in tick order. Heard only
+    /// while modelled strings play it: a SoundFont's notes already follow their velocity.
+    pub level_changes: Vec<PerformanceLevelChange>,
 }
 
 /// How a note is set going.
@@ -426,8 +441,10 @@ impl PerformanceTrack {
                 engine: TrackEngine::SoundFont,
                 sound,
             }],
+            initial_lane: 0,
             sound_changes: Vec::new(),
             mix_changes: Vec::new(),
+            level_changes: Vec::new(),
         })
     }
 
@@ -456,11 +473,86 @@ impl PerformanceTrack {
         sound
     }
 
+    /// The level its dynamics give it at `tick`, whatever plays it.
+    fn written_level_at(&self, tick: u64) -> u8 {
+        let after = self
+            .level_changes
+            .partition_point(|change| change.tick <= tick);
+        let last = after
+            .checked_sub(1)
+            .and_then(|last| self.level_changes.get(last));
+        last.map_or(crate::NEUTRAL_LEVEL, |change| change.level)
+    }
+
+    /// The lane in force at `tick`.
+    pub(crate) fn lane_at(&self, tick: u64) -> usize {
+        let after = self
+            .sound_changes
+            .partition_point(|change| change.tick <= tick);
+        after
+            .checked_sub(1)
+            .and_then(|last| self.sound_changes.get(last))
+            .map_or(self.initial_lane, |change| change.lane)
+    }
+
+    /// Whether modelled strings play it at `tick`.
+    fn modelled_at(&self, tick: u64) -> bool {
+        self.lanes
+            .get(self.lane_at(tick))
+            .is_some_and(|lane| matches!(lane.engine, TrackEngine::Modelled(_)))
+    }
+
+    /// The level behind its tone at `tick`: its dynamics' while modelled strings play it.
+    pub(crate) fn level_at(&self, tick: u64) -> u8 {
+        if self.modelled_at(tick) {
+            self.written_level_at(tick)
+        } else {
+            crate::NEUTRAL_LEVEL
+        }
+    }
+
+    /// Whether its level is ever another than the neutral one.
+    pub(crate) fn has_levels(&self) -> bool {
+        !self.level_changes.is_empty()
+            && self
+                .lanes
+                .iter()
+                .any(|lane| matches!(lane.engine, TrackEngine::Modelled(_)))
+    }
+
+    /// The ticks where [`Self::level_at`] may change, not in order.
+    pub(crate) fn level_ticks(&self) -> impl Iterator<Item = u64> + '_ {
+        let own = self.level_changes.iter().map(|change| change.tick);
+        own.chain(self.sound_changes.iter().map(|change| change.tick))
+    }
+
+    /// Only the level in force at `tick`, from the start on.
+    pub(crate) fn hold_level(&mut self, tick: u64) {
+        let level = self.written_level_at(tick);
+        self.level_changes = if level == crate::NEUTRAL_LEVEL {
+            Vec::new()
+        } else {
+            vec![PerformanceLevelChange { tick: 0, level }]
+        };
+    }
+
     /// This track played from `start` on: it starts with the sound in force there, and each
     /// later change is where `moved` puts it.
     pub(crate) fn starting_at(&self, start: u64, moved: impl Fn(u64) -> u64) -> Self {
         let mut track = self.clone();
         track.sound = self.sound_at(start);
+        track.initial_lane = self.lane_at(start);
+        track.hold_level(start);
+        let later = self
+            .level_changes
+            .iter()
+            .filter(|change| change.tick > start);
+        track
+            .level_changes
+            .extend(later.map(|change| PerformanceLevelChange {
+                tick: moved(change.tick),
+                ..*change
+            }));
         track.sound_changes.retain(|change| change.tick > start);
         for change in &mut track.sound_changes {
             change.tick = moved(change.tick);

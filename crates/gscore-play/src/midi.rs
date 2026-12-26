@@ -67,7 +67,39 @@ pub(crate) fn derive(performance: &Performance) -> Midi {
         notes: channels,
         lost,
     };
-    messages(performance, &notes, assigned)
+    let levels = level_events(performance, &assigned.own);
+    let mut midi = messages(performance, &notes, assigned);
+    midi.events.extend(levels);
+    midi
+}
+
+/// The levels the dynamics give the tracks that modelled strings play. A MIDI file has none.
+fn level_events(performance: &Performance, own: &[Channel]) -> Vec<TimedEvent> {
+    let mut events = Vec::new();
+    for (number, (track, &channel)) in performance.tracks.iter().zip(own).enumerate() {
+        if !track.has_levels() {
+            continue;
+        }
+        // One at the start always, for a loop or a restart that comes back to it.
+        let mut ticks: Vec<u64> = std::iter::once(0).chain(track.level_ticks()).collect();
+        ticks.sort_unstable();
+        ticks.dedup();
+        events.extend(ticks.into_iter().map(|tick| TimedEvent {
+            tick,
+            track: number,
+            event: level_event(channel, track.level_at(tick)),
+        }));
+    }
+    events
+}
+
+/// The message that gives `channel` the level of its dynamics.
+pub(crate) fn level_event(channel: Channel, level: u8) -> MidiEvent {
+    MidiEvent::Control {
+        channel,
+        controller: controller::DYNAMICS,
+        value: level,
+    }
 }
 
 /// The MIDI messages of `performance` for a MIDI file: all drums on channel 10, and bends on

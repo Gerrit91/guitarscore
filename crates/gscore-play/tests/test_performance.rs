@@ -522,7 +522,18 @@ fn guitar_and_bass_tracks_can_be_played_by_the_modelled_strings() {
             .all(|t| t.engine == TrackEngine::SoundFont)
     );
     let modelled = plain.clone().with_modelled_guitars();
-    assert_eq!(modelled.events, plain.events, "the MIDI stays");
+    // Only the level of their dynamics behind the tone is added, for our own mixer.
+    let mut events = modelled.events.clone();
+    events.retain(|event| {
+        !matches!(
+            event.event,
+            MidiEvent::Control {
+                controller: gscore_play::controller::DYNAMICS,
+                ..
+            }
+        )
+    });
+    assert_eq!(events, plain.events, "the MIDI stays");
     for track in &modelled.performance.tracks {
         let expected = match StringKind::for_program(track.sound.program) {
             Some(kind) if !track.sound.percussion && track.kind == InstrumentKind::Strings => {

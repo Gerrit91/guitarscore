@@ -126,6 +126,8 @@ impl Sequence {
         let mut tracks = collected.tracks;
         for track in &mut tracks {
             track.sound = track.sound_at(origin);
+            track.initial_lane = track.lane_at(origin);
+            track.hold_level(origin);
             track.sound_changes.clear();
             track.mix_changes.clear();
         }
