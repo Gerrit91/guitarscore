@@ -1,21 +1,30 @@
-//! A Standard MIDI File between reading it and making it a song, so that a caller can ask
-//! the user how (the app's import window, `gscore-cli`).
+//! A file that does not say everything a song needs, between reading it and making it a song,
+//! so that a caller can ask the user (the app's import window, `gscore-cli`): a Standard MIDI
+//! File, or a MusicXML score with parts that have no tablature.
 
-use gscore_gp::{MidiChoices, MidiFile, MidiFit, MidiGrid, MidiInstrument, MidiTrackChoice};
+use gscore_gp::{
+    MidiChoices, MidiFile, MidiFit, MidiGrid, MidiInstrument, MidiTrackChoice, MusicXmlFile,
+};
 use gscore_model::interop;
 
 use crate::contain::contain;
 use crate::error::IoError;
-use crate::format::FileFormat;
+use crate::format::{FileFormat, detect_format};
 use crate::import::{Imported, MAX_INPUT_BYTES};
 
-/// A MIDI file that was read, with what was found in it. As every import, nothing here
-/// panics on a malformed file.
+/// A MIDI or MusicXML file that was read, with what was found in it. As every import, nothing
+/// here panics on a malformed file.
 #[derive(Debug, Clone)]
-pub struct MidiImport(MidiFile);
+pub struct MidiImport(Source);
+
+#[derive(Debug, Clone)]
+enum Source {
+    Midi(MidiFile),
+    MusicXml(MusicXmlFile),
+}
 
 impl MidiImport {
-    /// Reads `bytes`, a Standard MIDI File.
+    /// Reads `bytes`, a Standard MIDI File or MusicXML.
     pub fn read(bytes: &[u8]) -> Result<Self, IoError> {
         if bytes.len() > MAX_INPUT_BYTES {
             return Err(IoError::UnsupportedFormat(format!(
@@ -23,49 +32,104 @@ impl MidiImport {
                 bytes.len()
             )));
         }
-        contain(FileFormat::Midi, "parser", || MidiFile::read(bytes)).map(MidiImport)
+        let source = if detect_format(bytes).is_ok_and(|format| format == FileFormat::MusicXml) {
+            let read = || MusicXmlFile::read(bytes);
+            Source::MusicXml(contain(FileFormat::MusicXml, "parser", read)?)
+        } else {
+            Source::Midi(contain(FileFormat::Midi, "parser", || {
+                MidiFile::read(bytes)
+            })?)
+        };
+        Ok(MidiImport(source))
+    }
+
+    /// The format of the file.
+    pub fn format(&self) -> FileFormat {
+        match self.0 {
+            Source::Midi(_) => FileFormat::Midi,
+            Source::MusicXml(_) => FileFormat::MusicXml,
+        }
+    }
+
+    /// Whether the file leaves something open that the user should say: always for a MIDI
+    /// file with notes, for a score only when a part has no tablature.
+    pub fn needs_choices(&self) -> bool {
+        match &self.0 {
+            Source::Midi(file) => !file.tracks().is_empty(),
+            Source::MusicXml(file) => file.needs_choices(),
+        }
+    }
+
+    /// Whether the file has its rhythm written, so that there is no grid to choose.
+    pub fn has_rhythm(&self) -> bool {
+        matches!(self.0, Source::MusicXml(_))
+    }
+
+    /// Whether `track` is written with its strings and frets: only whether it is imported can
+    /// be chosen.
+    pub fn is_fixed(&self, track: usize) -> bool {
+        match &self.0 {
+            Source::Midi(_) => false,
+            Source::MusicXml(file) => file.is_fixed(track),
+        }
     }
 
     /// The tracks found.
     pub fn tracks(&self) -> &[gscore_gp::MidiTrack] {
-        self.0.tracks()
+        match &self.0 {
+            Source::Midi(file) => file.tracks(),
+            Source::MusicXml(file) => file.tracks(),
+        }
     }
 
     /// What the import chooses by itself.
     pub fn proposed(&self) -> &MidiChoices {
-        self.0.proposed()
+        match &self.0 {
+            Source::Midi(file) => file.proposed(),
+            Source::MusicXml(file) => file.proposed(),
+        }
     }
 
     /// Whether `choices`, made for a file read earlier, are for one with as many tracks as
     /// this has.
     pub fn takes(&self, choices: &MidiChoices) -> bool {
+        let mut tracks = choices.tracks.iter().enumerate();
         choices.tracks.len() == self.tracks().len()
-            && choices.tracks.iter().all(MidiTrackChoice::is_usable)
+            && tracks.all(|(track, choice)| choice.is_usable() || self.is_fixed(track))
     }
 
     /// The tuning proposed for `track` on `instrument`, from the lowest string up; empty for
     /// an instrument without strings.
     pub fn tuning_for(&self, track: usize, instrument: MidiInstrument) -> Vec<u8> {
-        contain(FileFormat::Midi, "tuning", || {
-            Ok::<_, IoError>(self.0.tuning_for(track, instrument))
+        contain(self.format(), "tuning", || {
+            Ok::<_, IoError>(match &self.0 {
+                Source::Midi(file) => file.tuning_for(track, instrument),
+                Source::MusicXml(file) => file.tuning_for(track, instrument),
+            })
         })
         .unwrap_or_default()
     }
 
     /// How well `track` fits each of `choices` (empty if that cannot be told).
     pub fn fits(&self, track: usize, choices: &[MidiTrackChoice], grid: MidiGrid) -> Vec<MidiFit> {
-        contain(FileFormat::Midi, "fit", || {
-            Ok::<_, IoError>(self.0.fits(track, choices, grid))
+        contain(self.format(), "fit", || {
+            Ok::<_, IoError>(match &self.0 {
+                Source::Midi(file) => file.fits(track, choices, grid),
+                Source::MusicXml(file) => file.fits(track, choices),
+            })
         })
         .unwrap_or_default()
     }
 
     /// The song, made as `choices` say.
     pub fn song(&self, choices: &MidiChoices) -> Result<Imported, IoError> {
-        let song = contain(FileFormat::Midi, "import", || self.0.song(choices))?;
+        let song = contain(self.format(), "import", || match &self.0 {
+            Source::Midi(file) => file.song(choices),
+            Source::MusicXml(file) => file.song(choices),
+        })?;
         Ok(Imported {
             song: interop::from_gp(song).map_err(IoError::InvalidSong)?,
-            format: FileFormat::Midi,
+            format: self.format(),
         })
     }
 }

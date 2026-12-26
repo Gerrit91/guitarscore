@@ -18,8 +18,7 @@ use crate::io::error::GpResult;
 use crate::io::gpif_import::tempo::{MidTempo, place_mid_bar_tempos};
 use crate::io::primitive::{low_i8, low_u8};
 use crate::io::smf_choices::{
-    MAX_MIDI_STRINGS, MidiChoices, MidiFile, MidiFit, MidiGrid, MidiInstrument, MidiTrack,
-    MidiTrackChoice,
+    MidiChoices, MidiFile, MidiFit, MidiGrid, MidiInstrument, MidiTrack, MidiTrackChoice,
 };
 use crate::io::smf_pitch::{Kind, Movement, Wheel, follows};
 use crate::io::song::change_programs;
@@ -37,7 +36,9 @@ const MAX_FRET: i16 = 24;
 /// General MIDI's drum channel, 0-based.
 const DRUM_CHANNEL: u8 = 9;
 /// Something for every string, by its number (1 = the highest).
-type ByString<T> = [T; MAX_MIDI_STRINGS + 1];
+pub(super) type ByString<T> = [T; STRINGS];
+/// The strings a track can have, and one more: they are counted from 1.
+pub(super) const STRINGS: usize = 13;
 /// How a track's notes meet the strings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Placement {
@@ -69,7 +70,7 @@ const EXACT: i64 = 4;
 /// The most measures one file may become (far above any song; bounds a hostile length).
 const MAX_MEASURES: usize = 10_000;
 /// The program of a channel that names none: a steel guitar.
-const DEFAULT_PROGRAM: i32 = 25;
+pub(super) const DEFAULT_PROGRAM: i32 = 25;
 /// The tempo when the file has none.
 const DEFAULT_TEMPO: i16 = 120;
 
@@ -135,7 +136,7 @@ pub(super) fn found(smf: &Smf) -> Vec<(MidiTrack, MidiTrackChoice)> {
             MidiInstrument::Drums
         } else if !is_stringed(program) {
             MidiInstrument::Notation
-        } else if is_bass(program, &part.notes) {
+        } else if is_bass(program, &part.pitches()) {
             MidiInstrument::Bass
         } else {
             MidiInstrument::Guitar
@@ -170,7 +171,7 @@ fn part_tuning(part: &Part, instrument: MidiInstrument) -> Vec<u8> {
         return Vec::new();
     }
     let bass = instrument == MidiInstrument::Bass;
-    let strings = tuning_for(bass, Placement::Strings, &part.notes);
+    let strings = tuning_for(bass, Placement::Strings, &part.pitches());
     let pitches = strings.iter().rev();
     pitches
         .map(|(_, pitch)| u8::try_from(*pitch).unwrap_or(0))
@@ -204,8 +205,8 @@ fn strings_of(part: &Part, choice: &MidiTrackChoice) -> Vec<(i8, i8)> {
     match choice.instrument.placement() {
         Placement::Strings => choice.strings(),
         placement => {
-            let bass = is_bass(i32::from(choice.program), &part.notes);
-            tuning_for(bass, placement, &part.notes)
+            let bass = is_bass(i32::from(choice.program), &part.pitches());
+            tuning_for(bass, placement, &part.pitches())
         }
     }
 }
@@ -425,6 +426,10 @@ fn parts(source: &craft_midi::SmfTrack, together: bool) -> Vec<Part<'_>> {
 }
 
 impl Part<'_> {
+    fn pitches(&self) -> Vec<u8> {
+        self.notes.iter().map(|note| note.pitch).collect()
+    }
+
     /// The program `note` plays.
     fn program_of(&self, note: &MidiNote) -> i32 {
         let own = self
@@ -578,10 +583,10 @@ fn track_name(base: &str, program: i32, percussion: bool, channels: usize) -> St
 
 /// Whether a part with a MIDI program is a bass's (General MIDI programs 32 to 39), not one
 /// above a bass's frets that only has its sound.
-fn is_bass(program: i32, notes: &[&MidiNote]) -> bool {
-    let above = |note: &&MidiNote| i16::from(note.pitch) > highest_pitch(BASS);
-    let below = |note: &&MidiNote| note.pitch < 28;
-    (32..=39).contains(&program) && (!notes.iter().any(above) || notes.iter().any(below))
+pub(super) fn is_bass(program: i32, pitches: &[u8]) -> bool {
+    let above = |pitch: &u8| i16::from(*pitch) > highest_pitch(BASS);
+    let below = |pitch: &u8| *pitch < 28;
+    (32..=39).contains(&program) && (!pitches.iter().any(above) || pitches.iter().any(below))
 }
 
 /// The strings of a bass, or of the guitar every other melodic track is placed on. A guitar
@@ -589,12 +594,12 @@ fn is_bass(program: i32, notes: &[&MidiNote]) -> bool {
 /// open strings is tuned down, all strings alike and at most an octave, so that chords keep
 /// their shapes and every note its pitch. A guitar whose highest notes would then be beyond
 /// its frets has seven strings: the highest as it was, and the tuned-down ones below it.
-fn tuning_for(bass: bool, placement: Placement, notes: &[&MidiNote]) -> Vec<(i8, i8)> {
+pub(super) fn tuning_for(bass: bool, placement: Placement, pitches: &[u8]) -> Vec<(i8, i8)> {
     let strings = if bass { BASS } else { GUITAR };
     let open = strings.last().map_or(0, |(_, pitch)| *pitch);
-    let down = notes
+    let down = pitches
         .iter()
-        .filter_map(|note| open.checked_sub(i8::try_from(note.pitch).ok()?))
+        .filter_map(|pitch| open.checked_sub(i8::try_from(*pitch).ok()?))
         .filter(|down| placement == Placement::Strings && (1..=12).contains(down))
         .max()
         .unwrap_or(0);
@@ -603,8 +608,8 @@ fn tuning_for(bass: bool, placement: Placement, notes: &[&MidiNote]) -> Vec<(i8,
         .map(|&(string, pitch)| (string, pitch.saturating_sub(down)))
         .collect();
     let lost = highest_pitch(&tuned)..highest_pitch(strings);
-    let high = |note: &&MidiNote| lost.contains(&i16::from(note.pitch).saturating_sub(1));
-    if bass || !notes.iter().any(high) {
+    let high = |pitch: &u8| lost.contains(&i16::from(*pitch).saturating_sub(1));
+    if bass || !pitches.iter().any(high) {
         return tuned;
     }
     let below = tuned
@@ -620,7 +625,7 @@ fn highest_pitch(tuning: &[(i8, i8)]) -> i16 {
 
 /// Whether a program is a stringed instrument (a guitar or a bass); a keyboard, a synth or
 /// a wind instrument has to be put on strings anyway, which the notice says.
-fn is_stringed(program: i32) -> bool {
+pub(super) fn is_stringed(program: i32) -> bool {
     (24..=39).contains(&program)
 }
 
@@ -1019,7 +1024,7 @@ fn place_notes(
     let mut slides: Vec<(i64, i8, usize)> = Vec::new();
     let mut arrived: Vec<usize> = Vec::new();
     // Until when each string sounds.
-    let mut sounding = [0_i64; MAX_MIDI_STRINGS + 1];
+    let mut sounding = [0_i64; STRINGS];
     let mut index = 0usize;
     while index < sorted.len() {
         let Some(first) = sorted.get(index) else {
@@ -1042,7 +1047,7 @@ fn place_notes(
             (start, end)
         };
         if placement == Placement::Drums {
-            let mut used = [false; MAX_MIDI_STRINGS + 1];
+            let mut used = [false; STRINGS];
             let mut last = None;
             for note in group {
                 let (start, end) = quantized(note);
@@ -1116,7 +1121,7 @@ fn place_notes(
             let wanted: Vec<Vec<i8>> = from.iter().zip(&moves).map(slides_on).collect();
             let mut spots = chord_places(&group, &wanted, instrument, held);
             if spots.contains(&None) {
-                spots = chord_places(&group, &wanted, instrument, [false; MAX_MIDI_STRINGS + 1]);
+                spots = chord_places(&group, &wanted, instrument, [false; STRINGS]);
             }
             for (((note, spot), from), movement) in group.iter().zip(spots).zip(from).zip(moves) {
                 let (start, end) = quantized(note);
@@ -1183,14 +1188,14 @@ fn chord_places(
     instrument: &Instrument,
     held: ByString<bool>,
 ) -> Vec<Option<((i8, i16), bool)>> {
-    let mut used = [false; MAX_MIDI_STRINGS + 1];
+    let mut used = [false; STRINGS];
     let place = |note: &MidiNote, used: &ByString<bool>| match instrument.placement {
         Placement::Strings => place_free(note.pitch, used, instrument.tuning),
         _ => place_pitched(note.pitch, used, instrument.tuning),
     };
     let mut first = Vec::with_capacity(group.len());
     for (note, wanted) in group.iter().zip(wanted) {
-        let mut others = [true; MAX_MIDI_STRINGS + 1];
+        let mut others = [true; STRINGS];
         for string in wanted {
             if let Some(other) = others.get_mut(usize::try_from(*string).unwrap_or(0)) {
                 *other = is_used(&used, *string);
@@ -1220,12 +1225,12 @@ fn chord_places(
 }
 
 /// Whether `string` is among the taken ones, `used[1..]`.
-fn is_used(used: &ByString<bool>, string: i8) -> bool {
+pub(super) fn is_used(used: &ByString<bool>, string: i8) -> bool {
     used.get(usize::try_from(string).unwrap_or(0)).copied() == Some(true)
 }
 
 /// Marks `string` as taken.
-fn take(used: &mut ByString<bool>, string: i8) {
+pub(super) fn take(used: &mut ByString<bool>, string: i8) {
     if let Some(taken) = used.get_mut(usize::try_from(string).unwrap_or(0)) {
         *taken = true;
     }
@@ -1233,7 +1238,11 @@ fn take(used: &mut ByString<bool>, string: i8) {
 
 /// The free string with the lowest fret for `pitch` (`used[1..]` are the taken strings),
 /// and whether the pitch had to be moved by an octave; `None` when every string is taken.
-fn place_free(pitch: u8, used: &ByString<bool>, tuning: &[(i8, i8)]) -> Option<((i8, i16), bool)> {
+pub(super) fn place_free(
+    pitch: u8,
+    used: &ByString<bool>,
+    tuning: &[(i8, i8)],
+) -> Option<((i8, i16), bool)> {
     let highest = highest_pitch(tuning);
     let lowest = i16::from(tuning.last().map_or(40, |(_, pitch)| *pitch));
     let mut shifted = i16::from(pitch);
@@ -1264,7 +1273,7 @@ fn place_free(pitch: u8, used: &ByString<bool>, tuning: &[(i8, i8)]) -> Option<(
 /// the highest at or below the note (the smallest fret of 0 or more), so the pitch is exact;
 /// a note below every string takes the lowest string with a negative fret, as Guitar Pro
 /// writes a voice's low notes. `None` when every string is taken.
-fn place_pitched(
+pub(super) fn place_pitched(
     pitch: u8,
     used: &ByString<bool>,
     tuning: &[(i8, i8)],
@@ -1292,7 +1301,7 @@ fn place_pitched(
 }
 
 /// The string a drum articulation is played on, as Guitar Pro's own kit lays it out.
-fn drum_string(articulation: u8) -> i8 {
+pub(super) fn drum_string(articulation: u8) -> i8 {
     match articulation {
         35 | 36 => 1,           // kick
         38 | 40 => 4,           // snare, rim shot
@@ -1481,7 +1490,7 @@ impl Places {
 }
 
 /// One track with `measures`.
-fn track(
+pub(super) fn track(
     index: usize,
     name: String,
     placement: Placement,
@@ -1549,35 +1558,15 @@ mod tests {
     #[test]
     fn pitches_are_placed_on_the_lowest_fret() {
         // C4 (60): the B string's first fret.
-        assert_eq!(
-            place_free(60, &[false; MAX_MIDI_STRINGS + 1], GUITAR)
-                .unwrap()
-                .0,
-            (2, 1)
-        );
+        assert_eq!(place_free(60, &[false; STRINGS], GUITAR).unwrap().0, (2, 1));
         // Low E (40): the lowest string, open.
-        assert_eq!(
-            place_free(40, &[false; MAX_MIDI_STRINGS + 1], GUITAR)
-                .unwrap()
-                .0,
-            (6, 0)
-        );
+        assert_eq!(place_free(40, &[false; STRINGS], GUITAR).unwrap().0, (6, 0));
         // E4 (64): the highest string, open.
-        assert_eq!(
-            place_free(64, &[false; MAX_MIDI_STRINGS + 1], GUITAR)
-                .unwrap()
-                .0,
-            (1, 0)
-        );
+        assert_eq!(place_free(64, &[false; STRINGS], GUITAR).unwrap().0, (1, 0));
         // A bass's low E stays where it is on a bass.
-        assert_eq!(
-            place_free(28, &[false; MAX_MIDI_STRINGS + 1], BASS)
-                .unwrap()
-                .0,
-            (4, 0)
-        );
+        assert_eq!(place_free(28, &[false; STRINGS], BASS).unwrap().0, (4, 0));
         // A pitch no string reaches falls an octave.
-        let (placement, moved) = place_free(100, &[false; MAX_MIDI_STRINGS + 1], GUITAR).unwrap();
+        let (placement, moved) = place_free(100, &[false; STRINGS], GUITAR).unwrap();
         assert!(moved);
         assert!((1..=6).contains(&placement.0));
     }

@@ -35,6 +35,7 @@ mod mix_points_tests;
 #[cfg(test)]
 mod mix_sound_tests;
 mod mix_table;
+mod musicxml;
 mod note;
 mod page;
 #[cfg(test)]
@@ -53,6 +54,7 @@ mod tempo_points_tests;
 mod tg;
 mod track;
 
+pub use musicxml::{MusicXmlFile, is_musicxml};
 pub use smf_choices::{
     MAX_MIDI_STRINGS, MidiChoices, MidiFile, MidiFit, MidiGrid, MidiInstrument, MidiTrack,
     MidiTrackChoice,
