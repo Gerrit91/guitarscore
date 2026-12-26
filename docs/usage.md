@@ -8,6 +8,7 @@ has the overview.
 | Key | Does |
 |---|---|
 | Arrows | Move between beats and strings (click a note to jump there) |
+| Left / Right while playing | Go on a bar earlier / later |
 | `0`–`9` | Type a fret; two digits typed quickly make one number (`1` `2` is fret 12) |
 | `+` / `-` | Shorter / longer note |
 | Insert / Delete | Add a beat; Delete removes the note under the cursor (with the notes tied to it), or the whole beat when that string has none; with Ctrl: a bar |

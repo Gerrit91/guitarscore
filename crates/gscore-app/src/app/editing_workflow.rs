@@ -747,3 +747,76 @@ fn the_rasgueado_window_plays_a_pattern_and_takes_it_on_a_double_click() {
     assert_eq!(pattern, Some(gscore_model::Rasgueado::Peami));
     assert!(harness.query_by_label("peami").is_none(), "it is closed");
 }
+
+/// While the song plays, Left and Right move the playback a bar, in the order the bars are
+/// played; the song is not edited. Stopped, they move the cursor.
+#[test]
+fn the_arrow_keys_move_the_playback_by_bars() {
+    // Bars 1 and 2 are played twice: 1 2 1 2 3 4.
+    let song = testing::song_with_repeats(4, &[(0, true, -1, 0), (1, false, 1, 0)]).unwrap();
+    let mut harness = egui_kittest::Harness::builder()
+        .with_size(egui::vec2(1000.0, 700.0))
+        .build_eframe(|cc| {
+            let mut app = GuitarScoreApp::with_settings(
+                &cc.egui_ctx,
+                None,
+                Keymap::default(),
+                None,
+                Settings::default(),
+                None,
+            );
+            app.playback.use_test_player();
+            app.push_tab(Document::new(
+                "bars.gp".into(),
+                song.clone(),
+                gscore_session::FileFormat::Gp,
+            ));
+            app
+        });
+    harness.run();
+    harness.key_press(Key::ArrowRight);
+    harness.step();
+    let cursor = |app: &GuitarScoreApp| {
+        let cursor = app.document().unwrap().editor().cursor();
+        (cursor.measure.get(), cursor.beat.get())
+    };
+    assert_eq!(cursor(harness.state()), (0, 1), "stopped: the next beat");
+
+    harness.key_press(Key::Space);
+    harness.step();
+    let bar = 4 * u64::from(PPQ);
+    let at = |app: &GuitarScoreApp| app.playback.test_playing().expect("it plays").1;
+    let mut press = |key: Key, wanted: u64, measure: usize| {
+        harness.key_press(key);
+        harness.step();
+        assert_eq!(at(harness.state()), wanted * bar);
+        assert_eq!(cursor(harness.state()), (measure, 0));
+    };
+    press(Key::ArrowRight, 1, 1);
+    // On into the second pass, not back to the first one's bar 3.
+    press(Key::ArrowRight, 2, 0);
+    press(Key::ArrowRight, 3, 1);
+    press(Key::ArrowRight, 4, 2);
+    press(Key::ArrowLeft, 3, 1);
+    press(Key::ArrowRight, 4, 2);
+    press(Key::ArrowRight, 5, 3);
+    // The last bar plays on.
+    press(Key::ArrowRight, 5, 3);
+    for left in (0..5).rev() {
+        press(
+            Key::ArrowLeft,
+            left,
+            [0, 1, 0, 1, 2][usize::try_from(left).unwrap()],
+        );
+    }
+    press(Key::ArrowLeft, 0, 0);
+    let after = harness.state().document().unwrap();
+    assert_eq!(differences(&song, after.song()), [], "nothing was edited");
+    // From within a bar, once the player has taken the last jump over.
+    let app = harness.state_mut();
+    app.bar_step = None;
+    app.playback.test_advance(bar + bar / 2);
+    harness.key_press(Key::ArrowRight);
+    harness.step();
+    assert_eq!(at(harness.state()), 2 * bar);
+}
