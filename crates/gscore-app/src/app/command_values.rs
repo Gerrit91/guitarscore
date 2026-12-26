@@ -9,7 +9,11 @@ use gscore_model::{
 };
 
 use super::GuitarScoreApp;
+use super::command_search::Sign;
+use super::command_windows::{Editor, editors};
 use super::edit_palette::{PaletteSnapshot, section_barline};
+use super::icons::Icon;
+use super::tiles::Face;
 use crate::state::MeasureSelection;
 
 /// Where a command runs: the song, the cursor with what is selected.
@@ -88,7 +92,11 @@ type Planned = Result<(String, Run), String>;
 struct Short {
     /// Its names; the first is the one shown.
     names: &'static [&'static str],
+    group: &'static str,
     label: &'static str,
+    /// Other words that find it.
+    words: &'static str,
+    sign: Sign,
     example: &'static str,
     /// What it asks for once it is chosen.
     ask: &'static str,
@@ -100,7 +108,10 @@ struct Short {
 const SHORTS: &[Short] = &[
     Short {
         names: &["bar", "go", "goto", "measure"],
-        label: "Go to bar or section",
+        group: "Go",
+        label: "Bar or section",
+        words: "go to jump measure",
+        sign: Sign::Icon(Icon::NextBar),
         example: "bar 12, bar chorus",
         ask: "A bar's number, or a section",
         values: &[],
@@ -108,7 +119,10 @@ const SHORTS: &[Short] = &[
     },
     Short {
         names: &["track"],
-        label: "Go to track",
+        group: "Go",
+        label: "Track",
+        words: "go to instrument jump",
+        sign: Sign::Icon(Icon::Band),
         example: "track 2, track bass",
         ask: "A track's number or name",
         values: &[],
@@ -116,7 +130,10 @@ const SHORTS: &[Short] = &[
     },
     Short {
         names: &["select"],
+        group: "Edit",
         label: "Select bars",
+        words: "selection range",
+        sign: Sign::Icon(Icon::Grid),
         example: "select 5-12",
         ask: "The first and the last bar, such as 5-12",
         values: &[],
@@ -124,7 +141,10 @@ const SHORTS: &[Short] = &[
     },
     Short {
         names: &["repeat"],
+        group: "Bar",
         label: "Repeat bars",
+        words: "times loop sign",
+        sign: Sign::Face(Face::RepeatEnd),
         example: "repeat 10, repeat off",
         ask: "How many times the bars are played: 2 to 100, or off",
         values: &["2", "3", "4", "8", "off"],
@@ -132,7 +152,10 @@ const SHORTS: &[Short] = &[
     },
     Short {
         names: &["bend"],
+        group: "Note effect",
         label: "Bend by",
+        words: "full half quarter",
+        sign: Sign::Face(Face::BendMore),
         example: "bend 1/4, bend full",
         ask: "How far, in steps: 1/4 (0.25), 1/2, full, up to 3, or off",
         values: &["full", "1/2", "1/4", "1 1/2", "2", "off"],
@@ -140,7 +163,10 @@ const SHORTS: &[Short] = &[
     },
     Short {
         names: &["fret"],
+        group: "Note",
         label: "Set fret",
+        words: "number",
+        sign: Sign::Icon(Icon::Fretboard),
         example: "fret 12",
         ask: "The fret on the cursor's string",
         values: &[],
@@ -148,7 +174,10 @@ const SHORTS: &[Short] = &[
     },
     Short {
         names: &["tempo", "bpm"],
+        group: "Bar",
         label: "Set tempo from here",
+        words: "speed beats",
+        sign: Sign::Face(Face::Tempo),
         example: "tempo 140",
         ask: "Beats per minute, such as 140",
         values: &[],
@@ -156,7 +185,10 @@ const SHORTS: &[Short] = &[
     },
     Short {
         names: &["time"],
+        group: "Bar",
         label: "Set time signature from here",
+        words: "meter",
+        sign: Sign::Face(Face::TimeSig),
         example: "time 7/8",
         ask: "Any time signature, such as 7/8",
         values: &["4/4", "3/4", "2/4", "6/8", "7/8", "12/8"],
@@ -164,7 +196,10 @@ const SHORTS: &[Short] = &[
     },
     Short {
         names: &["key"],
+        group: "Bar",
         label: "Set key signature from here",
+        words: "major minor sharps flats",
+        sign: Sign::Face(Face::KeySig),
         example: "key Em, key Bb",
         ask: "A key, such as Em or Bb",
         values: &[],
@@ -172,7 +207,10 @@ const SHORTS: &[Short] = &[
     },
     Short {
         names: &["section"],
+        group: "Bar",
         label: "Name a section here",
+        words: "verse chorus marker",
+        sign: Sign::Face(Face::Section),
         example: "section Chorus",
         ask: "The section's name",
         values: &[],
@@ -180,7 +218,10 @@ const SHORTS: &[Short] = &[
     },
     Short {
         names: &["text"],
+        group: "Note",
         label: "Write text over the beat",
+        words: "comment lettering",
+        sign: Sign::Face(Face::BeatText),
         example: "text let it ring",
         ask: "The text",
         values: &[],
@@ -188,7 +229,10 @@ const SHORTS: &[Short] = &[
     },
     Short {
         names: &["insert"],
+        group: "Bar",
         label: "Insert empty bars",
+        words: "add measures",
+        sign: Sign::Icon(Icon::Add),
         example: "insert 4",
         ask: "How many empty bars, 1 to 100",
         values: &[],
@@ -196,7 +240,10 @@ const SHORTS: &[Short] = &[
     },
     Short {
         names: &["speed"],
-        label: "Playback speed in %",
+        group: "Play",
+        label: "Speed in %",
+        words: "playback slow fast percent practice",
+        sign: Sign::Icon(Icon::SpeedTrainer),
         example: "speed 80",
         ask: "Percent of the tempo, 25 to 150",
         values: &["100", "90", "75", "50"],
@@ -506,105 +553,206 @@ fn takes(info: &CommandInfo) -> Vec<String> {
     lines
 }
 
-/// The commands with a value for what is typed so far, each with its rank among the
-/// palette's rows.
-pub(super) fn offers(typed: &str, place: &Place<'_>) -> Vec<(Offer, u8)> {
-    let (name, value) = split(typed);
-    let mut offers = Vec::new();
-    if name.is_empty() {
-        return offers;
-    }
-    match plan(typed, place) {
-        Some(Ok(_)) => offers.extend(ready(typed, place).map(|offer| (offer, 0))),
-        // After whatever else matches the words.
-        Some(Err(problem)) if !value.is_empty() => offers.push((Offer::Problem(problem), 8)),
-        Some(Err(_)) | None => {}
-    }
-    // What a command takes, as `gscore-cli commands` lists it.
-    let command = named(typed, 2, long)
-        .or_else(|| named(typed, 1, long).filter(|_| short(&name).is_none()))
-        .filter(|_| named(typed, 1, effect).is_none());
-    if let Some((info, _)) = command {
-        offers.extend(
-            takes(info)
-                .into_iter()
-                .map(|line| (Offer::Problem(line), 9)),
-        );
-    }
-    let wanted = typed.trim().to_lowercase().replace([' ', '-'], "_");
-    for effect in EFFECTS {
-        let exact = effect.name == wanted;
-        if !exact
-            && (wanted.len() < 3 || !format!("set_{}", effect.name).contains(&wanted))
-            && wanted != "?"
-        {
-            continue;
-        }
-        let shown = effect.name.replace('_', " ");
-        offers.push((
-            Offer::Start {
-                text: format!("{shown} "),
-                label: format!("Set {shown}\u{2026}"),
-                example: effect
-                    .values
-                    .iter()
-                    .take(3)
-                    .copied()
-                    .collect::<Vec<_>>()
-                    .join(", "),
-            },
-            3,
-        ));
-    }
-    // The commands by id once enough is typed to mean one.
-    if wanted.len() > 2 || wanted == "?" {
-        for info in COMMANDS {
-            let label = info.label.to_lowercase();
-            let found = wanted == "?"
-                || info.id.contains(&wanted)
-                || wanted.split('_').all(|word| label.contains(word));
-            if NOT_TYPED.contains(&info.id) || !found {
-                continue;
-            }
-            // One that needs nothing more runs at once; the exact id is offered above.
-            let offer = match ready(info.id, place) {
-                Some(_) if info.id == wanted => continue,
-                Some(Offer::Ready { line, label, .. }) => Offer::Ready {
-                    detail: line.clone(),
-                    line,
-                    label,
-                },
-                _ => Offer::Start {
-                    text: format!("{} ", info.id),
-                    label: format!("{}\u{2026}", info.label),
-                    example: info.id.to_owned(),
-                },
-            };
-            offers.push((offer, if info.id == wanted { 0 } else { 4 }));
-        }
-    }
-    // By a name, or by the words the row shows ("bend by" has no value yet).
-    let words = typed.trim().to_lowercase();
+/// A command of the catalogue: a row the search can find.
+pub(super) struct Entry {
+    pub(super) offer: Offer,
+    pub(super) group: &'static str,
+    /// Its other names, separated by ", ", and words that find it.
+    pub(super) words: String,
+    pub(super) sign: Option<Sign>,
+    /// An edit command by its id, which stands behind the others.
+    pub(super) by_id: bool,
+}
+
+/// Every command with a value: the short ones, the effects, and the edit commands by id.
+pub(super) fn catalogue() -> Vec<Entry> {
+    let mut entries = Vec::new();
     for short in SHORTS {
-        let named = value.is_empty() && short.names.iter().any(|own| own.starts_with(&name));
-        let said = words.len() > 2 && short.label.to_lowercase().contains(&words);
-        if !named && !said && words != "?" {
-            continue;
-        }
-        if said {
-            offers.retain(|(offer, _)| !matches!(offer, Offer::Problem(_)));
-        }
-        let first = short.names.first().copied().unwrap_or_default();
-        offers.push((
-            Offer::Start {
+        let first = first_name(short);
+        entries.push(Entry {
+            offer: Offer::Start {
                 text: format!("{first} "),
                 label: format!("{}\u{2026}", short.label),
                 example: short.example.to_owned(),
             },
-            1,
-        ));
+            group: short.group,
+            words: format!("{}, {}", short.names.join(", "), short.words),
+            sign: Some(short.sign),
+            by_id: false,
+        });
     }
-    offers
+    for effect in EFFECTS {
+        // One that is only on or off is its action's row; "ghost off" can still be typed.
+        let switch = effect
+            .values
+            .iter()
+            .all(|value| matches!(*value, "on" | "off"));
+        if switch && effect_action(effect.name).is_some() {
+            continue;
+        }
+        let shown = effect.name.replace('_', " ");
+        let examples: Vec<&str> = effect.values.iter().take(3).copied().collect();
+        let sign = effect_action(effect.name)
+            .and_then(super::edit_effects::fx_item)
+            .map(|item| Sign::Face(item.face));
+        entries.push(Entry {
+            offer: Offer::Start {
+                text: format!("{shown} "),
+                label: format!("{}\u{2026}", capital(&shown)),
+                example: examples.join(", ").replace('_', " "),
+            },
+            group: effect_group(effect),
+            words: format!("set {shown}"),
+            sign,
+            by_id: false,
+        });
+    }
+    for info in COMMANDS {
+        if NOT_TYPED.contains(&info.id) {
+            continue;
+        }
+        // One that needs nothing more runs at once.
+        let offer = if next_param(info, "").is_none() && info.id != "batch" {
+            Offer::Ready {
+                line: info.id.to_owned(),
+                label: info.label.to_owned(),
+                detail: info.id.to_owned(),
+            }
+        } else {
+            Offer::Start {
+                text: format!("{} ", info.id),
+                label: format!("{}\u{2026}", info.label),
+                example: info.id.to_owned(),
+            }
+        };
+        entries.push(Entry {
+            offer,
+            group: "Command",
+            words: info.id.replace('_', " "),
+            sign: None,
+            by_id: true,
+        });
+    }
+    entries
+}
+
+fn effect_group(effect: &Effect) -> &'static str {
+    if effect.on_note {
+        "Note effect"
+    } else {
+        "Beat effect"
+    }
+}
+
+fn capital(text: &str) -> String {
+    let mut letters = text.chars();
+    letters.next().map_or_else(String::new, |first| {
+        first.to_uppercase().chain(letters).collect()
+    })
+}
+
+/// The action whose tile shows the effect `name`.
+fn effect_action(name: &str) -> Option<gscore_edit::ActionId> {
+    use gscore_edit::ActionId;
+    Some(match name {
+        "hammer" => ActionId::ToggleHammer,
+        "slide" => ActionId::ToggleShiftSlide,
+        "harmonic" => ActionId::ToggleNaturalHarmonic,
+        "ghost" => ActionId::ToggleGhostNote,
+        "accent" => ActionId::ToggleAccent,
+        "palm_mute" => ActionId::TogglePalmMute,
+        "let_ring" => ActionId::ToggleLetRing,
+        "staccato" => ActionId::ToggleStaccato,
+        "trill" => ActionId::ToggleTrill,
+        "tremolo_picking" => ActionId::ToggleTremoloPicking,
+        "left_hand_tap" => ActionId::ToggleLeftHandTap,
+        "string_number" => ActionId::ToggleStringNumber,
+        "vibrato" => ActionId::ToggleVibrato,
+        "grace" => ActionId::GraceNote,
+        "finger" => ActionId::EditLeftFinger,
+        "pick_stroke" => ActionId::TogglePickDown,
+        "brush_stroke" => ActionId::ToggleBrushDown,
+        "arpeggio" => ActionId::ToggleArpeggioDown,
+        "slap" => ActionId::ToggleSlapping,
+        "fade_in" => ActionId::ToggleFadeIn,
+        "fade_out" => ActionId::ToggleFadeOut,
+        "volume_swell" => ActionId::ToggleVolumeSwell,
+        "whammy" => ActionId::ToggleWhammy,
+        "dead_slapped" => ActionId::ToggleDeadSlapped,
+        "rasgueado" => ActionId::ToggleRasgueado,
+        "octave" => ActionId::ToggleOttava,
+        "hairpin" => ActionId::ToggleCrescendo,
+        "legato" => ActionId::ToggleLegato,
+        _ => return None,
+    })
+}
+
+/// What a line typed in full does.
+pub(super) struct Typed {
+    /// The row to run, or why it does not work.
+    pub(super) offer: Option<Offer>,
+    /// What the command takes, while it lacks something.
+    pub(super) help: Vec<String>,
+    /// The windows that do more than the command.
+    pub(super) editors: &'static [(&'static str, Editor)],
+}
+
+/// `line` as a command with its values; nothing for a name alone or a search.
+pub(super) fn typed(line: &str, place: &Place<'_>) -> Typed {
+    let (name, value) = split(line);
+    let offer = match plan(line, place) {
+        Some(Ok(_)) => ready(line, place),
+        Some(Err(problem)) if !value.is_empty() => Some(Offer::Problem(problem)),
+        Some(Err(_)) | None => None,
+    };
+    if offer.is_none() {
+        return Typed {
+            offer,
+            help: Vec::new(),
+            editors: &[],
+        };
+    }
+    let known = named(line, 2, effect)
+        .map(|(effect, _)| (effect.name, None))
+        .or_else(|| named(line, 2, long).map(|(info, _)| (info.id, Some(info))))
+        .or_else(|| short(&name).map(|short| (first_name(short), None)))
+        .or_else(|| effect(&name).map(|effect| (effect.name, None)))
+        .or_else(|| long(&name).map(|info| (info.id, Some(info))));
+    let info = known.and_then(|(_, info)| info);
+    Typed {
+        help: match &offer {
+            Some(Offer::Problem(_)) => info.map(takes).unwrap_or_default(),
+            _ => Vec::new(),
+        },
+        editors: known.map_or(&[], |(name, _)| editors(name)),
+        offer,
+    }
+}
+
+fn first_name(short: &Short) -> &'static str {
+    short.names.first().copied().unwrap_or_default()
+}
+
+/// The next value `info` needs besides those `given` by name. Places come from the cursor,
+/// and a range from the selection.
+fn next_param(info: &'static CommandInfo, given: &str) -> Option<&'static gscore_edit::ParamInfo> {
+    let has = |key: &str| {
+        given
+            .split_whitespace()
+            .any(|word| word.split_once('=').is_some_and(|(name, _)| name == key))
+    };
+    let ranged = is_ranged(info);
+    info.params.iter().find(|param| {
+        param.required
+            && !is_place(param.name)
+            && !has(param.name)
+            && !(ranged && matches!(param.name, "from" | "to"))
+    })
+}
+
+/// Whether `info` works on a range of notes, which the selection gives.
+fn is_ranged(info: &CommandInfo) -> bool {
+    info.params.iter().any(|param| param.name == "from_beat")
 }
 
 /// A command that was chosen and asks for its value.
@@ -614,6 +762,8 @@ pub(super) struct Step {
     /// What to type.
     pub(super) ask: String,
     pub(super) offers: Vec<Offer>,
+    /// The windows that do more than the command.
+    pub(super) editors: &'static [(&'static str, Editor)],
 }
 
 /// What the command that `line` starts ("bend ", or "set_fret " with the values it already
@@ -622,9 +772,13 @@ pub(super) struct Step {
 pub(super) fn step(line: &str, typed: &str, place: &Place<'_>) -> Step {
     let (name, given) = split(line);
     let typed = typed.trim();
-    let (title, ask, before, values) = if let Some((effect, _)) = named(line, 1, effect) {
+    let (title, ask, before, values, windows) = if let Some((effect, _)) = named(line, 1, effect) {
         (
-            format!("Set {}", effect.name.replace('_', " ")),
+            format!(
+                "{}: {}",
+                effect_group(effect),
+                capital(&effect.name.replace('_', " "))
+            ),
             effect_ask(effect),
             line.to_owned(),
             effect
@@ -632,20 +786,28 @@ pub(super) fn step(line: &str, typed: &str, place: &Place<'_>) -> Step {
                 .iter()
                 .map(|&value| value.to_owned())
                 .collect(),
+            editors(effect.name),
         )
     } else if let Some(short) = short(&name) {
         let mut values = own_values(&name, place);
         values.extend(short.values.iter().map(|&value| value.to_owned()));
         (
-            short.label.to_owned(),
+            format!("{}: {}", short.group, short.label),
             short.ask.to_owned(),
             line.to_owned(),
             values,
+            editors(first_name(short)),
         )
     } else if let Some(info) = long(&name) {
         return edit_step(info, line, given, typed, place);
     } else {
-        (String::new(), String::new(), line.to_owned(), Vec::new())
+        (
+            String::new(),
+            String::new(),
+            line.to_owned(),
+            Vec::new(),
+            editors(""),
+        )
     };
     let mut offers = Vec::new();
     if !typed.is_empty() {
@@ -672,7 +834,12 @@ pub(super) fn step(line: &str, typed: &str, place: &Place<'_>) -> Step {
         }
         offers.extend(problem.map(Offer::Problem));
     }
-    Step { title, ask, offers }
+    Step {
+        title,
+        ask,
+        offers,
+        editors: windows,
+    }
 }
 
 /// Whether `value` is one to show for what is typed (not the typed value itself, which has
@@ -780,21 +947,10 @@ fn edit_step(
     typed: &str,
     place: &Place<'_>,
 ) -> Step {
-    let has = |key: &str| {
-        given
-            .split_whitespace()
-            .any(|word| word.split_once('=').is_some_and(|(name, _)| name == key))
-    };
-    // A range is the selection's.
-    let ranged = info.params.iter().any(|param| param.name == "from_beat");
-    let next = info.params.iter().find(|param| {
-        param.required
-            && !is_place(param.name)
-            && !has(param.name)
-            && !(ranged && matches!(param.name, "from" | "to"))
-    });
+    let ranged = is_ranged(info);
+    let windows = editors(info.id);
     let title = info.label.to_owned();
-    let Some(next) = next else {
+    let Some(next) = next_param(info, given) else {
         // Only text or places are left to type ("batch", which has no parameters).
         let offers = match plan(&format!("{line}{typed}"), place) {
             Some(Ok(_)) => ready(&format!("{line}{typed}"), place)
@@ -807,6 +963,7 @@ fn edit_step(
             title,
             ask: info.help.to_owned(),
             offers,
+            editors: windows,
         };
     };
     let on_note = match info.id {
@@ -835,6 +992,7 @@ fn edit_step(
             title,
             ask: "Choose an effect".to_owned(),
             offers,
+            editors: windows,
         };
     }
     let known = |word: &str| {
@@ -909,7 +1067,12 @@ fn edit_step(
     if !optional.is_empty() {
         ask.push_str(&format!(" (also: {})", optional.join(" ")));
     }
-    Step { title, ask, offers }
+    Step {
+        title,
+        ask,
+        offers,
+        editors: windows,
+    }
 }
 
 /// A bar's number that exists in the song, as an index.
@@ -1513,14 +1676,14 @@ mod tests {
     fn every_edit_command_can_be_found_and_typed() {
         let song = tune();
         at_cursor(&song, None, |place| {
-            let all = offers("?", place);
+            let all = catalogue();
             for info in COMMANDS {
                 if NOT_TYPED.contains(&info.id) {
                     continue;
                 }
                 assert!(
-                    all.iter().any(|(offer, _)| matches!(
-                        offer,
+                    all.iter().any(|entry| matches!(
+                        &entry.offer,
                         Offer::Start { text: line, .. } | Offer::Ready { line, .. }
                             if line.trim() == info.id
                     )),
@@ -1545,31 +1708,11 @@ mod tests {
     }
 
     #[test]
-    fn a_command_is_found_by_the_words_its_row_shows() {
-        at_cursor(&tune(), None, |place| {
-            for (offer, _) in offers("?", place) {
-                let Offer::Start { text, label, .. } = offer else {
-                    continue;
-                };
-                let words = label.trim_end_matches('\u{2026}');
-                let found = offers(words, place);
-                assert!(
-                    found.iter().any(|(offer, _)| matches!(
-                        offer,
-                        Offer::Start { text: own, .. } if *own == text
-                    )),
-                    "\"{words}\" does not find {text}"
-                );
-            }
-        });
-    }
-
-    #[test]
     fn every_command_chosen_asks_for_its_value() {
         let song = tune();
         at_cursor(&song, None, |place| {
-            for (offer, _) in offers("?", place) {
-                let Offer::Start { text, .. } = offer else {
+            for entry in catalogue() {
+                let Offer::Start { text, .. } = entry.offer else {
                     continue;
                 };
                 let step = step(&text, "", place);

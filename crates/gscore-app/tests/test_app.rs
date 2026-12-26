@@ -866,9 +866,14 @@ fn the_page_matches_its_snapshot_in_both_themes() {
     harness.run();
     harness.snapshot("command_palette");
     // Commands that take a value: what to type, and what one does before it runs.
-    for (typed, name) in [
-        ("bend by", "command_palette_bend"),
-        ("set_clef", "command_palette_edit"),
+    for (typed, enter, name) in [
+        ("bend by", true, "command_palette_bend"),
+        ("set_clef", true, "command_palette_edit"),
+        // Nothing typed: the groups; then one of them, and a search with letters left out.
+        ("", false, "command_palette_start"),
+        ("go:", false, "command_palette_go"),
+        ("note effect:", false, "command_palette_note_effect"),
+        ("plm mt", false, "command_palette_forgiving"),
     ] {
         harness.key_press(egui::Key::Escape);
         harness.run();
@@ -879,8 +884,10 @@ fn the_page_matches_its_snapshot_in_both_themes() {
         harness.run();
         harness.event(egui::Event::Text(typed.into()));
         harness.run();
-        harness.key_press(egui::Key::Enter);
-        harness.run();
+        if enter {
+            harness.key_press(egui::Key::Enter);
+            harness.run();
+        }
         harness.snapshot(name);
     }
 }

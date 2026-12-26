@@ -161,15 +161,39 @@ imported once.
 ### Command palette
 
 Open **Tools → Command palette** (Ctrl+Shift+P, ⇧⌘P on macOS). Type part of a name,
-action id or shortcut. Leave the field empty or type `?` to browse available
-actions. The empty field puts recent choices first, while `?` sorts by name.
-The list follows the active tab and selection. Use the up and down
-arrows to choose a row, Tab to complete its name, Enter or a click to run it,
-and Escape to cancel.
+an id or a shortcut. Letters may be missing (`plm mt` finds palm mute), first letters
+work (`pm`), and so do other names (`hairpin` finds the crescendo). Use the up and down
+arrows to choose a row, Tab to complete its name, Enter or a click to run it, and
+Escape to cancel.
 
-Try `palm-mute` on a note. An effect marked **(on)** is already active.
-Search for `bend` to open its editor, or type `ff` to set fortissimo on
-the selected notes. Undo works as usual.
+The empty field shows what you used last, then the groups. Type a group and a colon
+to see only its rows, and go on typing to search in it:
+
+| Type | What it lists |
+|---|---|
+| `go:` | Sections, tracks, songs, cursor moves |
+| `note effect:`, `beat effect:` | Every effect; `note effect: sl` narrows it to slides |
+| `note:`, `bar:`, `track:`, `edit:` | What changes the score |
+| `play:`, `file:`, `view:`, `tool:` | Playback, songs and exports, panels, windows and settings |
+| `command:` | Every command of `gscore-cli edit` |
+
+The first letters of a group are enough (`beat:`).
+
+These signs start a search of their own:
+
+| Type | What it does |
+|---|---|
+| `@chorus`, `@bass` | Go to a section, track, tempo or time change, or text. The score shows each place while you move through the list; Escape takes you back |
+| `:45`, `:+8`, `:-4` | Go to a bar, or that many bars on or back |
+| `?` | List everything |
+
+Type part of a song's name to switch to its tab, or to open it if it is a recent song.
+
+The palette also opens the windows of the menus and tiles: tuner, transpose, updates,
+exports, mixer buses, settings. A command that has a window of its own offers it under
+its values, so `bend` lists full, 1/2 and 1/4 and then the editor to draw the bend in.
+
+An effect marked **(on)** is already active. Undo works as usual.
 
 Commands take a value right after their name and act on the cursor or the
 selection. The row says what will happen before you press Enter.
@@ -197,7 +221,7 @@ and they come from the cursor: `set_fret 12`, `set_track_volume 90`,
 You can type spaces for the underscores and drop `set` and `track` at the
 start (`duration 1/8`, `capo 2`). Values go in order or by name, and
 `track=all` transposes or palm mutes every track. The id alone shows what
-the command takes; `?` lists them all.
+the command takes; `command:` lists them all.
 
 ## Who plays a track
 

@@ -47,7 +47,7 @@ pub(super) struct EditPaletteState {
     /// A voice chosen this frame, for the caller to move the cursor.
     pending_voice: Option<usize>,
     /// The bend and whammy editors and the effects shown.
-    effects: EffectsState,
+    pub(super) effects: EffectsState,
 }
 
 impl Default for EditPaletteState {
@@ -1052,7 +1052,7 @@ fn tie_commands(snapshot: &PaletteSnapshot) -> Vec<Command> {
 }
 
 /// The tile face of one or two augmentation dots.
-fn dot_face(dots: u8) -> Face<'static> {
+pub(super) fn dot_face(dots: u8) -> Face<'static> {
     let text = if dots == 1 {
         "\u{E1E7}"
     } else {
@@ -1066,7 +1066,7 @@ fn dot_face(dots: u8) -> Face<'static> {
 }
 
 /// The rest tile: a quarter rest.
-const REST_FACE: Face<'static> = Face::Glyph {
+pub(super) const REST_FACE: Face<'static> = Face::Glyph {
     text: "\u{E4E5}",
     size: 22.0,
     baseline: 1.0,
@@ -1125,7 +1125,7 @@ pub(super) fn faces() -> (Vec<Face<'static>>, Vec<Face<'static>>) {
 }
 
 /// The tile face of a note value: the note from the music font.
-fn note_face(value: u16) -> Face<'static> {
+pub(super) fn note_face(value: u16) -> Face<'static> {
     // SMuFL "Individual notes", stems up. Longer stems (32nd, 64th) sit a little higher.
     let (text, baseline) = match value {
         1 => ("\u{E1D2}", 2.0),

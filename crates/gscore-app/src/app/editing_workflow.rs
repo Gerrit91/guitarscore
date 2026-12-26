@@ -129,6 +129,105 @@ fn command_palette_runs_commands_with_values() {
 }
 
 #[test]
+fn command_palette_goes_to_places_songs_and_windows() {
+    let mut song = testing::song(&[testing::GUITAR_6, testing::BASS_4], 6).unwrap();
+    set_fret(&mut song, at(0, 0), 4);
+    let _ = gscore_edit::Command::SetSection {
+        measure: MeasureIndex::new(3),
+        title: "Chorus".into(),
+        color: gscore_model::Section::DEFAULT_COLOR,
+    }
+    .apply(&mut song)
+    .unwrap();
+    let mut harness = egui_kittest::Harness::builder()
+        .with_size(egui::vec2(1000.0, 700.0))
+        .build_eframe(|cc| {
+            let mut app = GuitarScoreApp::new(&cc.egui_ctx, None);
+            app.playback.use_test_player();
+            for name in ["other.gp", "edit.gp"] {
+                app.push_tab(Document::new(
+                    name.into(),
+                    song.clone(),
+                    gscore_session::FileFormat::Gp,
+                ));
+            }
+            app
+        });
+    harness.run();
+    type App = egui_kittest::Harness<'static, GuitarScoreApp>;
+    let bar = |harness: &App| {
+        let document = harness.state().document().unwrap();
+        document.editor().cursor().measure.get()
+    };
+    let search = |harness: &mut App, text: &str| {
+        harness.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::P);
+        harness.run();
+        harness.event(Event::Text(text.into()));
+        harness.run();
+    };
+    let press = |harness: &mut App, key| {
+        harness.key_press(key);
+        harness.run();
+    };
+    // A place shows in the score while it is chosen; Escape goes back, Enter stays.
+    search(&mut harness, "@chor");
+    assert_eq!(bar(&harness), 3);
+    press(&mut harness, Key::Escape);
+    assert_eq!(bar(&harness), 0);
+    for (typed, there) in [
+        ("@chrs", 3),
+        (":2", 1),
+        (":+3", 4),
+        (":-1", 3),
+        ("go: bar 6", 3),
+    ] {
+        search(&mut harness, typed);
+        if typed.starts_with("go") {
+            // Not a value: the group's rows only.
+            press(&mut harness, Key::Escape);
+        } else {
+            press(&mut harness, Key::Enter);
+        }
+        assert_eq!(bar(&harness), there, "{typed}");
+    }
+    let song_before = harness.state().document().unwrap().song().clone();
+    assert_eq!(
+        differences(&song, &song_before),
+        [],
+        "looking changes nothing"
+    );
+    // The bend's editor stands under its values.
+    search(&mut harness, ":1");
+    press(&mut harness, Key::Enter);
+    search(&mut harness, "note effect: bend by");
+    press(&mut harness, Key::Enter);
+    press(&mut harness, Key::ArrowUp);
+    press(&mut harness, Key::Enter);
+    let editing = |harness: &App| {
+        let app = harness.state();
+        let tab = app.tabs.get(app.active).unwrap();
+        tab.edit_palette.effects.is_editing()
+    };
+    assert!(editing(&harness), "the bend editor opened");
+    press(&mut harness, Key::Escape);
+    search(&mut harness, "tuner");
+    press(&mut harness, Key::Enter);
+    assert!(harness.state().tuner.is_some());
+    harness.state_mut().tuner = None;
+    harness.run();
+    search(&mut harness, "transpose");
+    press(&mut harness, Key::Enter);
+    assert!(harness.state().transpose.is_some());
+    harness.state_mut().transpose = None;
+    harness.run();
+    // The other tab, by its name.
+    assert_eq!(harness.state().active, 1);
+    search(&mut harness, "other.gp");
+    press(&mut harness, Key::Enter);
+    assert_eq!(harness.state().active, 0);
+}
+
+#[test]
 fn command_palette_keeps_typing_out_of_the_score_and_dynamics_undo() {
     let mut song = testing::song(&[testing::GUITAR_6], 1).unwrap();
     set_fret(&mut song, at(0, 0), 4);

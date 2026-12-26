@@ -12714,3 +12714,13 @@ batch so one undo restores the selection's marks.
 - A chosen command that needs a value asks for it in a second step: the field empties, a line
   says what to enter, and the values that fit are listed. Commands with several values ask for
   one after the other.
+
+## 2026-12-26 — Places, groups and windows in the palette
+
+- `app/command_search.rs`: a search that forgives (letters left out, first letters, other
+  names) and marks what it found; the song's places for `@`. `:45` and `:+8` go to a bar. The
+  score shows a place while it is chosen and goes back on Escape; not while playing.
+- Rows belong to groups with a picture each; `go:` or `note effect:` lists only that group.
+- `app/command_windows.rs`: what the menus and tiles open, and which window goes with which
+  command. A value step ends with a row for that window.
+- Open tabs and recent songs are found by name. The palette stands at the top of the window.
