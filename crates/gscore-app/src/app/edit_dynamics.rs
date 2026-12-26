@@ -106,7 +106,7 @@ pub(super) fn section(
                 }
             }
         });
-        super::edit_effects::fade_tiles(ui, snapshot, hint, commands);
+        super::edit_effects::hairpin_and_fade_tiles(ui, snapshot, hint, commands);
     });
 }
 
