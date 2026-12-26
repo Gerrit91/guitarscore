@@ -13,6 +13,28 @@ pub(super) struct Palette {
     query: String,
     selected: usize,
     shown: bool,
+    /// The commands chosen that ask for a value, each with what stood in the field before
+    /// (the last one asks now).
+    steps: Vec<(String, String)>,
+}
+
+impl Palette {
+    /// Lets the command that `line` starts ask for its value.
+    fn ask(&mut self, line: String) {
+        let before = std::mem::take(&mut self.query);
+        self.steps.push((line, before));
+        self.selected = 0;
+        self.shown = false;
+    }
+
+    /// Goes back to where the last command was chosen.
+    fn back(&mut self) {
+        if let Some((_, before)) = self.steps.pop() {
+            self.query = before;
+            self.selected = 0;
+            self.shown = false;
+        }
+    }
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -21,7 +43,7 @@ pub(super) enum Choice {
     Dynamic(Dynamic),
     /// A command with its value, as typed ("bend 1/4"): it runs at the cursor.
     Line(String),
-    /// A command that still needs its value: choosing it puts its name in the field.
+    /// A command that still needs a value: choosing it asks for that.
     Start(String),
     /// A line to read: what is wrong with the value typed so far, or what a command takes.
     Problem,
@@ -32,6 +54,30 @@ struct Row {
     label: String,
     keys: String,
     rank: u8,
+}
+
+impl Row {
+    fn offered(offer: Offer, rank: u8) -> Self {
+        let (choice, label, keys) = match offer {
+            Offer::Ready {
+                line,
+                label,
+                detail,
+            } => (Choice::Line(line), label, detail),
+            Offer::Start {
+                text,
+                label,
+                example,
+            } => (Choice::Start(text), label, example),
+            Offer::Problem(problem) => (Choice::Problem, problem, String::new()),
+        };
+        Row {
+            choice,
+            label,
+            keys,
+            rank,
+        }
+    }
 }
 
 fn normalize(text: &str) -> String {
@@ -159,29 +205,7 @@ impl GuitarScoreApp {
                 .filter_map(|line| Some((command_values::ready(line, &place)?, 1)))
                 .chain(command_values::offers(typed, &place))
             {
-                let (choice, label, keys) = match offer {
-                    Offer::Ready { line, label } => {
-                        // What to type for it, unless that is what stands in the field.
-                        let keys = if line == typed.trim() {
-                            String::new()
-                        } else {
-                            line.clone()
-                        };
-                        (Choice::Line(line), label, keys)
-                    }
-                    Offer::Start {
-                        text,
-                        label,
-                        example,
-                    } => (Choice::Start(text), label, example),
-                    Offer::Problem(problem) => (Choice::Problem, problem, String::new()),
-                };
-                rows.push(Row {
-                    choice,
-                    label,
-                    keys,
-                    rank,
-                });
+                rows.push(Row::offered(offer, rank));
             }
         }
         // By name, but values and what a command takes keep their own order, below.
@@ -202,6 +226,28 @@ impl GuitarScoreApp {
             });
         }
         rows
+    }
+
+    /// What the chosen command `line` asks for, with the rows for what is `typed`.
+    fn ask_for_value(
+        &self,
+        line: &str,
+        typed: &str,
+        snapshot: &PaletteSnapshot,
+    ) -> Option<(String, String, Vec<Row>)> {
+        let tab = self.tabs.get(self.active)?;
+        let place = command_values::Place {
+            song: tab.document.song(),
+            snapshot,
+            selection: palette_position(&self.playback, tab).1,
+        };
+        let step = command_values::step(line, typed, &place);
+        let rows = step
+            .offers
+            .into_iter()
+            .map(|offer| Row::offered(offer, 0))
+            .collect();
+        Some((step.title, step.ask, rows))
     }
 
     pub(super) fn show_command_palette(&mut self, ctx: &egui::Context) {
@@ -231,13 +277,25 @@ impl GuitarScoreApp {
                 take(Key::Escape),
             )
         });
+        // Backspace in the empty field goes back to the list of commands.
+        if palette.query.is_empty()
+            && !palette.steps.is_empty()
+            && ctx.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Backspace))
+        {
+            palette.back();
+            cursor_to_end(ctx, field, &palette.query);
+        }
         let mut chosen = None;
         let mut close = cancel;
         let modal = egui::Modal::new(egui::Id::unique("command-palette"))
             .frame(style::window_frame(ctx))
             .show(ctx, |ui| {
                 ui.set_width((ctx.content_rect().width() - 32.0).clamp(180.0, 510.0));
-                close |= style::window_title_bar(ui, "Command palette", &mut None);
+                let step = palette.steps.last().and_then(|(line, _)| {
+                    self.ask_for_value(line, &palette.query, snapshot.as_ref()?)
+                });
+                let title = step.as_ref().map_or("Command palette", |step| &step.0);
+                close |= style::window_title_bar(ui, title, &mut None);
                 egui::Frame::new().inner_margin(12).show(ui, |ui| {
                     ctx.memory_mut(|m| m.request_focus(field));
                     let search = ui.add(
@@ -245,12 +303,22 @@ impl GuitarScoreApp {
                             .id(field)
                             .char_limit(1000)
                             .desired_width(f32::INFINITY)
-                            .hint_text("Search, or type a command: bar 12, bend 1/4, repeat 10"),
+                            .hint_text(if step.is_some() {
+                                "Type a value or choose one (Backspace goes back)"
+                            } else {
+                                "Search, or type a command: bar 12, bend 1/4, repeat 10"
+                            }),
                     );
                     if search.changed() {
                         palette.selected = 0;
                     }
-                    let rows = self.choices(&palette.query, snapshot.as_ref());
+                    let asked = palette.steps.last().and_then(|(line, _)| {
+                        self.ask_for_value(line, &palette.query, snapshot.as_ref()?)
+                    });
+                    let (ask, rows) = match asked {
+                        Some((_, ask, rows)) => (Some(ask), rows),
+                        None => (None, self.choices(&palette.query, snapshot.as_ref())),
+                    };
                     let last = rows
                         .iter()
                         .filter(|row| row.choice != Choice::Problem)
@@ -277,8 +345,14 @@ impl GuitarScoreApp {
                                 Choice::Dynamic(value) => {
                                     palette.query = format!("dynamic {}", value.id());
                                 }
-                                Choice::Line(line) => palette.query.clone_from(line),
-                                Choice::Start(text) => palette.query.clone_from(text),
+                                Choice::Line(line) => {
+                                    let asked = palette.steps.last();
+                                    let own = asked
+                                        .and_then(|(start, _)| line.strip_prefix(start.as_str()))
+                                        .unwrap_or(line);
+                                    palette.query = own.to_owned();
+                                }
+                                Choice::Start(_) => chosen = Some(row.choice.clone()),
                                 Choice::Problem => {}
                             }
                             cursor_to_end(ctx, field, &palette.query);
@@ -287,11 +361,15 @@ impl GuitarScoreApp {
                         }
                     }
                     ui.add_space(6.0);
+                    if let Some(ask) = &ask {
+                        ui.weak(ask);
+                        ui.add_space(4.0);
+                    }
                     egui::ScrollArea::vertical()
                         .max_height((ctx.content_rect().height() - 140.0).clamp(60.0, 310.0))
                         .auto_shrink([false, false])
                         .show(ui, |ui| {
-                            if rows.is_empty() {
+                            if rows.is_empty() && ask.is_none() {
                                 ui.weak("No matching commands here");
                             }
                             for (index, row) in rows.iter().enumerate() {
@@ -325,11 +403,10 @@ impl GuitarScoreApp {
                     palette.shown = true;
                 });
             });
-        // A command that needs a value goes on in the field.
-        if let Some(Choice::Start(text)) = &chosen {
-            palette.query.clone_from(text);
-            palette.selected = 0;
-            cursor_to_end(ctx, field, &palette.query);
+        // A command that needs a value asks for it next.
+        if let Some(Choice::Start(line)) = &chosen {
+            palette.ask(line.clone());
+            cursor_to_end(ctx, field, "");
             ctx.request_repaint();
             chosen = None;
         }

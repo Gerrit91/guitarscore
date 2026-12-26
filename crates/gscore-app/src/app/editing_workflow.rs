@@ -104,6 +104,17 @@ fn command_palette_runs_commands_with_values() {
     // Enter on a command without its value goes on in the field.
     harness.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::P);
     harness.run();
+    harness.event(Event::Text("bend by".into()));
+    harness.run();
+    harness.key_press(Key::Enter);
+    harness.run();
+    // It asks for its value; Backspace in the empty field goes back to the search.
+    harness.key_press(Key::Backspace);
+    harness.run();
+    for _ in 0.."bend by".len() {
+        harness.key_press(Key::Backspace);
+    }
+    harness.run();
     harness.event(Event::Text("bar".into()));
     harness.run();
     harness.key_press(Key::Enter);

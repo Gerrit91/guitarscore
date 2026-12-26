@@ -174,6 +174,9 @@ the selected notes. Undo works as usual.
 Commands take a value right after their name and act on the cursor or the
 selection. The row says what will happen before you press Enter.
 
+A row that ends in "…" asks for its value next: choose one from the list or type
+your own. Backspace in the empty field goes back. You can also type it all at once:
+
 | Type | What it does |
 |---|---|
 | `bar 12`, `bar chorus` | Go to a bar, or to the next section of that name |

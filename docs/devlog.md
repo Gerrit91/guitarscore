@@ -12711,3 +12711,6 @@ batch so one undo restores the selection's marks.
   the cursor's or the selection's, values may come without names, texts may have spaces.
   `parse_line` itself is unchanged except that switches also take `on` and `off`.
 - `repeat 10` stores nine jumps back, which the score shows as "x10".
+- A chosen command that needs a value asks for it in a second step: the field empties, a line
+  says what to enter, and the values that fit are listed. Commands with several values ask for
+  one after the other.

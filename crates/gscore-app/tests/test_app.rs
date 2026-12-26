@@ -867,8 +867,8 @@ fn the_page_matches_its_snapshot_in_both_themes() {
     harness.snapshot("command_palette");
     // Commands that take a value: what to type, and what one does before it runs.
     for (typed, name) in [
-        ("bend", "command_palette_bend"),
-        ("set_note_effect", "command_palette_edit"),
+        ("bend by", "command_palette_bend"),
+        ("set_clef", "command_palette_edit"),
     ] {
         harness.key_press(egui::Key::Escape);
         harness.run();
@@ -878,6 +878,8 @@ fn the_page_matches_its_snapshot_in_both_themes() {
         );
         harness.run();
         harness.event(egui::Event::Text(typed.into()));
+        harness.run();
+        harness.key_press(egui::Key::Enter);
         harness.run();
         harness.snapshot(name);
     }
