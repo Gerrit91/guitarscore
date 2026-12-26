@@ -4,8 +4,8 @@ use std::fmt::Display;
 
 use gscore_model::{
     AccentKind, Accidental, BeatView, BendPoint, DrumHead, Finger, Hand, HarmonicKind, NoteKind,
-    NoteValue, NoteView, Ornament, SlapKind, SlideKind, Spelling, StrokeDirection, TrackView,
-    TremoloSpeed, Vibrato, Wah, drum_key, drum_note,
+    NoteValue, NoteView, Ornament, Rasgueado, SlapKind, SlideKind, Spelling, StrokeDirection,
+    TrackView, TremoloSpeed, Vibrato, Wah, drum_key, drum_note,
 };
 
 use super::links::{BeatKey, Links, StaffLinks};
@@ -61,7 +61,8 @@ pub(super) fn beat(xml: &mut Xml, beat: &BeatView<'_>, length: Length, place: Pl
         return;
     }
     let mut first = true;
-    for note in &notes {
+    // A file can say it twice: as a grace beat, and on the grace beat's notes.
+    for note in notes.iter().filter(|_| !beat.is_grace()) {
         first = !attached_grace(xml, note, first, place) && first;
     }
     for (index, note) in notes.iter().enumerate() {
@@ -424,7 +425,8 @@ impl<'a> Written<'a> {
         if slurred(links.hammer_to, links.slide_to) {
             xml.empty("slur", &[("type", &"start"), ("number", number)]);
         }
-        if self.view.grace().is_some_and(|grace| grace.hammer) {
+        let grace = self.view.grace().filter(|_| !beat.is_grace());
+        if grace.is_some_and(|grace| grace.hammer) {
             xml.empty("slur", &[("type", &"stop"), ("number", &GRACE_SLUR)]);
         }
         if let Some(legato) = beat.legato().filter(|_| first) {
@@ -554,8 +556,17 @@ impl<'a> Written<'a> {
                 Some(SlapKind::Popping) => xml.leaf("other-technical", "P"),
                 None => {}
             }
-            if beat.has_rasgueado() {
-                xml.leaf("other-technical", "rasg.");
+            // The roll is written with the notations, and MusicXML has no sign of its own for
+            // a brush stroke. (Not `other-notation`: MuseScore 4 hangs on that element.)
+            if !place.again && beat.arpeggio().is_none() && beat.brush_stroke().is_some() {
+                xml.leaf("other-technical", "brush");
+            }
+            if let Some(rasgueado) = beat.rasgueado() {
+                let text = match rasgueado {
+                    Rasgueado::Plain => "rasg.".to_owned(),
+                    pattern => format!("rasg. {}", pattern.stored().unwrap_or_default()),
+                };
+                xml.leaf("other-technical", text);
             }
         }
     }
@@ -575,9 +586,8 @@ impl<'a> Written<'a> {
                 SlideKind::IntoFromAbove => xml.empty("plop", &[]),
                 SlideKind::OutUpwards => xml.empty("doit", &[]),
                 SlideKind::OutDownwards => xml.empty("falloff", &[]),
-                SlideKind::PickSlideDown | SlideKind::PickSlideUp => {
-                    xml.leaf("other-articulation", "pick slide");
-                }
+                SlideKind::PickSlideDown => xml.leaf("other-articulation", "pick slide down"),
+                SlideKind::PickSlideUp => xml.leaf("other-articulation", "pick slide up"),
                 SlideKind::ShiftSlideTo | SlideKind::LegatoSlideTo => {}
             }
         }
