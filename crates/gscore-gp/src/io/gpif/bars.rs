@@ -276,6 +276,12 @@ pub(crate) struct Beat {
     /// `<Timer>`: a timer effect.
     #[serde(rename = "Timer", default)]
     pub timer: Option<String>,
+    /// `<Golpe>`: a tap on the guitar's body, `Finger` or `Thumb`.
+    #[serde(rename = "Golpe", default)]
+    pub golpe: Option<String>,
+    /// `<Slashed />`: the beat is written as a slash, its notes kept.
+    #[serde(rename = "Slashed", default)]
+    pub slashed: Option<EnableTag>,
     /// The stem direction as written (GuitarScore keeps all four markers verbatim).
     #[serde(rename = "TransposedPitchStemOrientation", default)]
     pub transposed_stem_orientation: Option<String>,
@@ -353,6 +359,12 @@ pub(crate) struct BeatProperty {
     /// GuitarScore addition: a `Rasgueado` property's pattern (`amii_1`).
     #[serde(rename = "Rasgueado", default)]
     pub rasgueado: Option<String>,
+    /// The fret of a `BarreFret` property.
+    #[serde(rename = "Fret", default)]
+    pub fret: Option<i32>,
+    /// How much of the neck a `BarreString` property covers.
+    #[serde(rename = "String", default)]
+    pub string: Option<i32>,
     /// GuitarScore addition: a stroke's speed (a note-value denominator) in a
     /// `GuitarScoreBrush`/`GuitarScoreArpeggio` property.
     #[serde(rename = "Duration", default)]

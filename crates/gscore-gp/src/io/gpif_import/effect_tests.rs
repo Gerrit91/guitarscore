@@ -392,6 +392,8 @@ fn gp6_whammy_properties_are_imported() {
             flags: None,
             strength: None,
             rasgueado: None,
+            fret: None,
+            string: None,
             duration: None,
             text: None,
         };

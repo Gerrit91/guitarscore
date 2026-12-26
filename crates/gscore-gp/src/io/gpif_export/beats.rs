@@ -136,6 +136,12 @@ pub(super) fn build_beat_xml(
     if let Some(timer) = &kept.timer {
         bxml.push_str(&format!("<Timer>{}</Timer>", escape_xml(timer)));
     }
+    if let Some(golpe) = &kept.golpe {
+        bxml.push_str(&format!("<Golpe>{}</Golpe>", escape_xml(golpe)));
+    }
+    if kept.slashed {
+        bxml.push_str("<Slashed />");
+    }
     // Stem directions and their two "user defined" markers, exactly as written.
     if let Some(direction) = &kept.stem_orientation {
         bxml.push_str(&format!(
@@ -303,8 +309,20 @@ pub(super) fn build_beat_xml(
         || own_grace
         || slap.is_some()
         || whammy_shape.is_some()
+        || kept.barre_fret.is_some()
+        || kept.barre_string.is_some()
     {
         bxml.push_str("<Properties>");
+        if let Some(fret) = kept.barre_fret {
+            bxml.push_str(&format!(
+                "<Property name=\"BarreFret\"><Fret>{fret}</Fret></Property>"
+            ));
+        }
+        if let Some(string) = kept.barre_string {
+            bxml.push_str(&format!(
+                "<Property name=\"BarreString\"><String>{string}</String></Property>"
+            ));
+        }
         if has_brush {
             let dir = if matches!(beat.effect.stroke.direction, BeatStrokeDirection::Down) {
                 "Down"

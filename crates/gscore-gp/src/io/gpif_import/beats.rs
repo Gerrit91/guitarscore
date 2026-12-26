@@ -237,6 +237,8 @@ pub(super) fn convert_beat(
                     s_beat.effect.has_rasgueado = true;
                     s_beat.kept.rasgueado.clone_from(&bp.rasgueado);
                 }
+                "BarreFret" => s_beat.kept.barre_fret = bp.fret,
+                "BarreString" => s_beat.kept.barre_string = bp.string,
                 // Tapping, slap and pop are beat properties in Guitar Pro's files.
                 "Tapped" => s_beat.effect.slap_effect = SlapEffect::Tapping,
                 "Slapped" => s_beat.effect.slap_effect = SlapEffect::Slapping,
@@ -291,6 +293,8 @@ pub(super) fn convert_beat(
     s_beat.kept.whammy_extend = g_beat.whammy_extend.is_some();
     s_beat.kept.placeholder = g_beat.placeholder.is_some();
     s_beat.kept.timer.clone_from(&g_beat.timer);
+    s_beat.kept.golpe.clone_from(&g_beat.golpe);
+    s_beat.kept.slashed = g_beat.slashed.is_some();
     s_beat
         .kept
         .stem_orientation

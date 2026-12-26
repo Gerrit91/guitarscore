@@ -167,7 +167,7 @@ fn first_beat(song: &mut Song) -> &mut crate::model::Beat {
 }
 
 /// What a beat holds that nothing uses yet (hairpin, wah, variation, a held or flat
-/// whammy, a rasgueado's pattern) and a section's letter survive a GP7 round trip.
+/// whammy, a rasgueado's pattern, a golpe, a slash, a barre) and a section's letter survive a GP7 round trip.
 #[test]
 fn kept_beat_elements_and_section_letters_round_trip_through_gpif() {
     let mut song = Song::default();
@@ -183,6 +183,10 @@ fn kept_beat_elements_and_section_letters_round_trip_through_gpif() {
         flat_whammy: true,
         rasgueado: Some("amii_1".to_owned()),
         rest_dynamic: None,
+        golpe: Some("Thumb".to_owned()),
+        slashed: true,
+        barre_fret: Some(5),
+        barre_string: Some(1),
         ..Default::default()
     };
     first_beat(&mut song).kept = kept.clone();
