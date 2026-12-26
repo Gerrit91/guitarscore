@@ -58,7 +58,7 @@ impl Default for WahKnobs {
     fn default() -> Self {
         WahKnobs {
             mode: WahMode::Fixed,
-            position: 0.2,
+            position: 0.0,
             range: 1.0,
             sensitivity: 0.5,
             note: DelayNote::Quarter,
