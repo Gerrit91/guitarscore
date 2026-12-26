@@ -12729,4 +12729,6 @@ batch so one undo restores the selection's marks.
   found by title and file name.
 - Patterns: `brush d-du -udu`, `pick`, `arpeggio`, `slap ssp-` and `fingers pima` go over the
   selected beats or the cursor's bar and start again. Spaces only group, `-` is no stroke
-  (Guitar Pro 8 uses the space for that). Not yet: golpe, wah, bend shapes by name, `n:m`.
+  (Guitar Pro 8 uses the space for that). Not yet: golpe, wah.
+- Shapes by name (`prebend 1/2`, `bend-release`, `dive 1`) from the editors' own presets;
+  `tuplet 5:4`; and values alone: `7/8`, `1/8`, `5:4`, `G maj`, `ff`.

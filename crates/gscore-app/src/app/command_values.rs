@@ -13,7 +13,9 @@ use super::command_search::Sign;
 use super::command_windows::{Editor, editors};
 use super::edit_palette::{PaletteSnapshot, section_barline};
 use super::icons::Icon;
+use super::shape_editor::{self, ShapeTarget};
 use super::tiles::Face;
+use super::tuplet_dialog;
 use crate::state::MeasureSelection;
 
 /// Where a command runs: the song, the cursor with what is selected.
@@ -154,11 +156,23 @@ const SHORTS: &[Short] = &[
         names: &["bend"],
         group: "Note effect",
         label: "Bend by",
-        words: "full half quarter",
+        words: "full half quarter shape prebend bend/release release hold",
         sign: Sign::Face(Face::BendMore),
         example: "bend 1/4, bend full",
-        ask: "How far, in steps: 1/4 (0.25), 1/2, full, up to 3, or off",
-        values: &["full", "1/2", "1/4", "1 1/2", "2", "off"],
+        ask: "Steps: 1/4 (0.25), 1/2, full, up to 3; or a shape, such as prebend 1/2; or off",
+        values: &[
+            "full",
+            "1/2",
+            "1/4",
+            "1 1/2",
+            "2",
+            "bend/release",
+            "bend/release/bend",
+            "prebend",
+            "prebend/release",
+            "release only",
+            "off",
+        ],
         plan: bend,
     },
     Short {
@@ -182,6 +196,17 @@ const SHORTS: &[Short] = &[
         ask: "The fret on the cursor's string",
         values: &[],
         plan: fret,
+    },
+    Short {
+        names: &["tuplet"],
+        group: "Note",
+        label: "Set tuplet",
+        words: "triplet quintuplet n:m",
+        sign: Sign::Face(Face::Text("n:m")),
+        example: "tuplet 5:4",
+        ask: "Notes in the time of: 3:2 is a triplet, 5:4 a quintuplet; or off",
+        values: &["3:2", "5:4", "6:4", "7:4", "9:8", "off"],
+        plan: tuplet,
     },
     Short {
         names: &["tempo", "bpm"],
@@ -332,7 +357,18 @@ const EFFECTS: &[Effect] = &[
     on_beat("fade_in", ON_OFF),
     on_beat("fade_out", ON_OFF),
     on_beat("volume_swell", ON_OFF),
-    on_beat("whammy", &["0:0,6:-4,12:0", "0:0,12:-4", "off"]),
+    on_beat(
+        "whammy",
+        &[
+            "dip",
+            "dive",
+            "return",
+            "inverted dip",
+            "release up",
+            "release down",
+            "off",
+        ],
+    ),
     on_beat("dead_slapped", ON_OFF),
     on_beat("rasgueado", ON_OFF),
     on_beat("octave", &["8va", "8vb", "15ma", "15mb", "off"]),
@@ -386,8 +422,68 @@ fn long(name: &str) -> Option<&'static CommandInfo> {
         .filter(|info| !NOT_TYPED.contains(&info.id))
 }
 
+/// `line` with the command that a value alone stands for: "7/8" is a time signature, "1/8" a
+/// note's length, "5:4" a tuplet, "G maj" or "Em" a key, "prebend 1/2" a bend, "dive" the
+/// whammy bar.
+fn spelled_out(line: &str) -> String {
+    let line = line.trim();
+    let digits = |sign: char| {
+        line.split_once(sign).filter(|(a, b)| {
+            let number = |text: &str| !text.is_empty() && text.chars().all(|c| c.is_ascii_digit());
+            number(a) && number(b)
+        })
+    };
+    let command = if let Some((over, _)) = digits('/') {
+        if over == "1" { "set_duration" } else { "time" }
+    } else if digits(':').is_some() {
+        "tuplet"
+    } else if key_of(line).is_some_and(|(_, minor, _)| minor || line.contains(' ')) {
+        "key"
+    } else if !line.to_lowercase().starts_with("bend ")
+        && shape(ShapeTarget::Bend, line)
+            .is_some_and(|(name, ..)| !matches!(name, "Bend" | "Release"))
+    {
+        "bend"
+    } else if shape(ShapeTarget::Whammy, line)
+        .is_some_and(|(name, ..)| matches!(name, "Dip" | "Dive" | "Inverted Dip"))
+    {
+        "whammy"
+    } else {
+        return line.to_owned();
+    };
+    format!("{command} {line}")
+}
+
+/// The preset `text` names, with how far it goes behind the name: "prebend/release 1/2".
+/// Alone, a bend is a full one and the whammy bar goes two steps.
+fn shape(
+    target: ShapeTarget,
+    text: &str,
+) -> Option<(
+    &'static str,
+    gscore_model::BendKind,
+    Vec<gscore_model::BendPoint>,
+)> {
+    let words: Vec<&str> = text.split_whitespace().collect();
+    (1..=words.len()).rev().find_map(|count| {
+        let (name, amount) = words.split_at_checked(count)?;
+        let reach = match (amount.is_empty(), target) {
+            (true, ShapeTarget::Bend) => 4,
+            (true, ShapeTarget::Whammy) => 8,
+            (false, _) => bend_reach(&amount.join(" "))?,
+        };
+        let name = name.concat().to_lowercase();
+        if name.chars().any(|c| c.is_ascii_digit()) {
+            return None;
+        }
+        let name: String = name.chars().filter(|c| c.is_alphabetic()).collect();
+        shape_editor::preset(target, &name, i8::try_from(reach).ok()?)
+    })
+}
+
 /// What `line` does at `place`; `None` when it names no command with a value.
 fn plan(line: &str, place: &Place<'_>) -> Option<Planned> {
+    let line = &spelled_out(line);
     // Names of several words first: "track volume 90" is not a track's name.
     if let Some((effect, value)) = named(line, 2, effect) {
         return plan_effect(effect, value, place);
@@ -420,6 +516,17 @@ fn plan_effect(effect: &Effect, value: &str, place: &Place<'_>) -> Option<Planne
     if let Some(pattern) = Pattern::read(effect.name, value) {
         return Some(plan_pattern(effect.name, &pattern, place));
     }
+    // A whammy shape by its name, written as its points.
+    let points = (effect.name == "whammy")
+        .then(|| shape(ShapeTarget::Whammy, value))
+        .flatten()
+        .map(|(_, _, points)| {
+            let points = points.iter();
+            let points: Vec<String> = points
+                .map(|point| format!("{}:{}", point.position, point.value))
+                .collect();
+            points.join(",")
+        });
     let id = if effect.on_note {
         "set_note_effect"
     } else {
@@ -430,7 +537,10 @@ fn plan_effect(effect: &Effect, value: &str, place: &Place<'_>) -> Option<Planne
     let written = match value.to_lowercase().as_str() {
         "on" => vec!["true".to_owned()],
         "off" => vec!["none".to_owned(), "false".to_owned()],
-        _ => vec![value.to_owned(), format!("{value}:true")],
+        _ => match points {
+            Some(points) => vec![points],
+            None => vec![value.to_owned(), format!("{value}:true")],
+        },
     };
     let name = effect.name;
     let commands = written.iter().find_map(|value| {
@@ -939,6 +1049,7 @@ pub(super) struct Typed {
 
 /// `line` as a command with its values; nothing for a name alone or a search.
 pub(super) fn typed(line: &str, place: &Place<'_>) -> Typed {
+    let line = &spelled_out(line);
     let (name, value) = split(line);
     let offer = match plan(line, place) {
         Some(Ok(_)) => ready(line, place),
@@ -1092,7 +1203,10 @@ fn matches(value: &str, typed: &str) -> bool {
 fn effect_ask(effect: &Effect) -> String {
     match effect.name {
         "grace" => "Fret:fast, normal or slow:before or on (the beat)".to_owned(),
-        "whammy" => "Points as position (0 to 12):quarter tones, or off".to_owned(),
+        "whammy" => {
+            "A shape and how many steps, such as dive 1; or points as position:quarter tones"
+                .to_owned()
+        }
         "trill" => "On, off, or the fret:note length".to_owned(),
         "finger" => "The hand:finger".to_owned(),
         "pick_stroke" | "brush_stroke" | "arpeggio" => {
@@ -1487,30 +1601,78 @@ fn bend(value: &str, place: &Place<'_>) -> Planned {
     if targets.is_empty() {
         return Err("Put the cursor on a note first".to_owned());
     }
-    let shape = if is_off(value) {
-        None
+    let notes = place.notes_text();
+    // "bend release" goes up and back, as one would say it.
+    let named = match value.to_lowercase().split_once("release") {
+        Some(("", amount)) => match amount.trim().strip_prefix("only") {
+            Some(amount) => shape(ShapeTarget::Bend, &format!("release {amount}")),
+            None => shape(ShapeTarget::Bend, &format!("bend/release {amount}")),
+        },
+        _ => shape(ShapeTarget::Bend, value),
+    };
+    let (label, bent) = if is_off(value) {
+        (format!("Remove the bend of {notes}"), None)
+    } else if let Some((name, kind, points)) = named {
+        let reach = points.iter().map(|point| point.value).max().unwrap_or(0);
+        let bent = BendShape::new(kind, points).map_err(|error| error.to_string())?;
+        let reach = reach_text(reach.into());
+        (format!("{name} of {notes} by {reach}"), Some(bent))
     } else {
-        let reach = bend_reach(value)
-            .ok_or("How far, in steps of 1/4: 1/4 (0.25), 1/2, full, 1 1/2 \u{2026} 3, or off")?;
-        Some(BendShape::up(reach).map_err(|error| error.to_string())?)
+        let reach = bend_reach(value).ok_or(
+            "Steps of 1/4: 1/4 (0.25), 1/2, full \u{2026} 3, a shape such as prebend 1/2, or off",
+        )?;
+        let bent = BendShape::up(reach).map_err(|error| error.to_string())?;
+        (format!("Bend {notes} by {}", reach_text(reach)), Some(bent))
     };
     let held = place.snapshot.held_bend.is_some();
     let commands = targets
         .iter()
-        .map(|&(at, string)| bend_command(at, string, shape.clone(), held))
+        .map(|&(at, string)| bend_command(at, string, bent.clone(), held))
         .collect();
-    let notes = place.notes_text();
-    let label = if shape.is_some() {
-        format!("Bend {notes} by {}", bend_text(value))
-    } else {
-        format!("Remove the bend of {notes}")
-    };
     Ok((label, Run::Edit(commands)))
 }
 
+/// Sets how many notes of the selected beats stand in the time of how many; each beat keeps
+/// its written length.
+fn tuplet(value: &str, place: &Place<'_>) -> Planned {
+    const ASK: &str = "Notes in the time of, such as 3:2 or 5:4 (up to 32), or off";
+    let (label, chosen) = if is_off(value) {
+        ("No tuplet".to_owned(), None)
+    } else {
+        let number = |text: &str| {
+            let number = text.trim().parse::<u8>().ok();
+            number.filter(|number| (1..=tuplet_dialog::MAX).contains(number))
+        };
+        let (enters, times) = match value.split_once(':') {
+            Some((enters, times)) => number(enters).zip(number(times)),
+            None => {
+                number(value).and_then(|enters| Some((enters, tuplet_dialog::usual_times(enters)?)))
+            }
+        }
+        .filter(|(enters, times)| enters != times)
+        .ok_or(ASK)?;
+        let label = format!("Tuplet {enters}:{times}");
+        (label, Some((enters, times)))
+    };
+    let beats = place.snapshot.beats.iter();
+    let lengths = beats.zip(&place.snapshot.beat_values);
+    let commands: Vec<Command> = lengths
+        .filter_map(|(at, length)| {
+            let length = (*length)?;
+            let duration =
+                gscore_model::NoteValue::new(length.value(), length.dots(), chosen).ok()?;
+            Some(Command::SetDuration { at: *at, duration })
+        })
+        .collect();
+    if commands.is_empty() {
+        return Err("Put the cursor on a note or a rest first".to_owned());
+    }
+    let beats = counted(commands.len(), "beat");
+    Ok((format!("{label} on {beats}"), Run::Edit(commands)))
+}
+
 /// The amount as the score writes it.
-fn bend_text(value: &str) -> String {
-    let reach = bend_reach(value).unwrap_or(0);
+fn reach_text(reach: i16) -> String {
     let (whole, rest) = (reach.div_euclid(4), reach.rem_euclid(4));
     let part = match rest {
         1 => "1/4",
@@ -1618,26 +1780,29 @@ const KEYS: [(i8, &str, &str); 15] = [
     (7, "C#", "A#m"),
 ];
 
-fn key(value: &str, place: &Place<'_>) -> Planned {
-    let mut wanted: String = value.split_whitespace().collect::<String>().to_lowercase();
-    for (word, short) in [("major", ""), ("minor", "m")] {
+/// The key `text` names ("Em", "G maj", "F# minor"): its signature, whether it is minor, and
+/// its name.
+fn key_of(text: &str) -> Option<(i8, bool, String)> {
+    let mut wanted: String = text.split_whitespace().collect::<String>().to_lowercase();
+    for (word, short) in [("major", ""), ("minor", "m"), ("maj", ""), ("min", "m")] {
         if let Some(root) = wanted.strip_suffix(word) {
             wanted = format!("{root}{short}");
         }
     }
-    let (key, minor, name) = KEYS
-        .iter()
-        .find_map(|&(key, major, minor)| {
-            if major.to_lowercase() == wanted {
-                Some((key, false, format!("{major} major")))
-            } else if minor.to_lowercase() == wanted {
-                let root = minor.trim_end_matches('m');
-                Some((key, true, format!("{root} minor")))
-            } else {
-                None
-            }
-        })
-        .ok_or("A key such as C, Em, F#m or Bb")?;
+    KEYS.iter().find_map(|&(key, major, minor)| {
+        if major.to_lowercase() == wanted {
+            Some((key, false, format!("{major} major")))
+        } else if minor.to_lowercase() == wanted {
+            let root = minor.trim_end_matches('m');
+            Some((key, true, format!("{root} minor")))
+        } else {
+            None
+        }
+    })
+}
+
+fn key(value: &str, place: &Place<'_>) -> Planned {
+    let (key, minor, name) = key_of(value).ok_or("A key such as C, Em, F#m or Bb")?;
     let (measure, _) = place.bars();
     Ok((
         format!("Key of {name} from bar {}", number(measure.get())),
@@ -1872,6 +2037,73 @@ mod tests {
                 None => '-',
             })
             .collect()
+    }
+
+    #[test]
+    fn a_value_alone_names_its_command() {
+        for (typed, line) in [
+            ("7/8", "time 7/8"),
+            ("1/8", "set_duration 1/8"),
+            ("5:4", "tuplet 5:4"),
+            ("G maj", "key G maj"),
+            ("em", "key em"),
+            ("prebend 1/2", "bend prebend 1/2"),
+            ("bend-release", "bend bend-release"),
+            ("dive 1", "whammy dive 1"),
+            // These are words to search for, or commands of their own.
+            ("g", "g"),
+            ("release", "release"),
+            ("bend release", "bend release"),
+            ("bend", "bend"),
+            ("bar 3", "bar 3"),
+        ] {
+            assert_eq!(spelled_out(typed), line);
+        }
+        let (label, _) = run("G min", None);
+        assert_eq!(label, "Key of G minor from bar 1");
+    }
+
+    #[test]
+    fn a_bend_takes_a_shape_by_name() {
+        let points = |line: &str| {
+            let (label, song) = run(line, None);
+            let at = Cursor::start(TrackIndex::new(0)).position();
+            let beat = song.beat(at).unwrap();
+            let note = beat.notes().next().unwrap();
+            let shape = note.bend_shape().unwrap();
+            let points = shape.points.iter();
+            let points: Vec<_> = points.map(|p| (p.position, p.value)).collect();
+            (label, points)
+        };
+        let (label, shape) = points("prebend 1/2");
+        assert_eq!(label, "Pre-Bend of the note by 1/2 step");
+        assert_eq!(shape, [(0, 2), (12, 2)]);
+        let there_and_back = [(0, 0), (3, 4), (6, 4), (9, 0), (12, 0)];
+        assert_eq!(points("bend release").1, there_and_back);
+        assert_eq!(points("bend-release").1, there_and_back);
+        assert_eq!(points("bend release only 2").1, [(0, 8), (6, 0), (12, 0)]);
+        // The whammy bar has names too, two steps unless told.
+        let (_, song) = run("dive", None);
+        let beat = song.beat(Cursor::start(TrackIndex::new(0)).position());
+        let points = beat.unwrap().whammy_shape().unwrap().points;
+        assert_eq!(points.last().map(|point| point.value), Some(-8));
+    }
+
+    #[test]
+    fn a_tuplet_keeps_the_written_length() {
+        let length = |song: &Song| {
+            let beat = song.beat(Cursor::start(TrackIndex::new(0)).position());
+            let value = beat.unwrap().note_value().unwrap();
+            (value.value(), value.tuplet())
+        };
+        let (label, song) = run_on(eighths(), "3:2", None);
+        assert_eq!(label, "Tuplet 3:2 on 1 beat");
+        assert_eq!(length(&song), (8, Some((3, 2))));
+        let (_, song) = run_on(song, "tuplet 5", None);
+        assert_eq!(length(&song), (8, Some((5, 4))));
+        let (_, song) = run_on(song, "tuplet off", None);
+        assert_eq!(length(&song), (8, None));
+        assert!(problem("tuplet 0:2").contains("3:2"));
     }
 
     #[test]

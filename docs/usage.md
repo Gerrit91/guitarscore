@@ -218,6 +218,20 @@ your own. Backspace in the empty field goes back. You can also type it all at on
 | `speed 80` | Playback speed in percent |
 | `vibrato wide`, `slide out_downwards`, `palm mute on` | Any note or beat effect; its name alone lists the values |
 
+Bends and the whammy bar also take the shapes of their editors by name, with how far they
+go behind it: `prebend 1/2`, `bend-release`, `prebend-release 2`, `dive 1`, `dip`. A bend
+is a full one unless you say more, the whammy bar goes two steps.
+
+Some values say enough without a command:
+
+| Type | What it does |
+|---|---|
+| `7/8` | Time signature from this bar on |
+| `1/8` | The note's length |
+| `3:2`, `5:4` | Tuplet: so many notes in the time of so many; `tuplet off` takes it away |
+| `Em`, `G maj` | Key signature from this bar on |
+| `ff` | Dynamic |
+
 A pattern sets one stroke or finger after the other. It goes over the selected beats, or
 over the cursor's bar when nothing is selected, and starts again when it runs out:
 

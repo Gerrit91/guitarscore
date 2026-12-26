@@ -123,6 +123,30 @@ const WHAMMY_PRESETS: &[Builtin] = &[
     },
 ];
 
+/// The built-in shape called `name` (its letters only, in lower case: "prebendrelease"),
+/// reaching `quarter_tones` at its farthest: the name, the kind and the points.
+pub(super) fn preset(
+    target: ShapeTarget,
+    name: &str,
+    quarter_tones: i8,
+) -> Option<(&'static str, BendKind, Vec<BendPoint>)> {
+    let presets = match target {
+        ShapeTarget::Bend => BEND_PRESETS,
+        ShapeTarget::Whammy => WHAMMY_PRESETS,
+    };
+    let letters = |text: &str| -> String {
+        let letters = text.chars().filter(|c| c.is_alphabetic());
+        letters.flat_map(char::to_lowercase).collect()
+    };
+    let found = presets.iter().find(|preset| letters(preset.name) == name)?;
+    let points = found.points.iter().map(|&(position, value)| BendPoint {
+        position,
+        // The presets only rest at 0 or stand at their full reach.
+        value: value.signum().saturating_mul(quarter_tones),
+    });
+    Some((found.name, found.kind, points.collect()))
+}
+
 /// A bend or whammy shape being edited.
 #[derive(Debug)]
 pub(super) struct ShapeEditor {

@@ -501,7 +501,7 @@ pub(super) fn editors(name: &str) -> &'static [(&'static str, Editor)] {
             "Open the chord diagram window…",
             Action(ActionId::EditChordDiagram),
         )],
-        "set_duration" => &[("Open the tuplet window…", Action(ActionId::TupletOther))],
+        "tuplet" | "set_duration" => &[("Open the tuplet window…", Action(ActionId::TupletOther))],
         "transpose_song"
         | "transpose_track"
         | "transpose_notes"
