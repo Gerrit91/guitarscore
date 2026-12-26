@@ -12732,3 +12732,7 @@ batch so one undo restores the selection's marks.
   (Guitar Pro 8 uses the space for that). Not yet: golpe, wah.
 - Shapes by name (`prebend 1/2`, `bend-release`, `dive 1`) from the editors' own presets;
   `tuplet 5:4`; and values alone: `7/8`, `1/8`, `5:4`, `G maj`, `ff`.
+- Added what the menus had and the palette lacked: the video window, unlinking audio and
+  video, the score's theme and page view, the interface size, clearing the recent files.
+- Also the toolbar's and grid's switches (loop, Return on Stop, metronome, count-in, speed
+  trainer, mute, solo, monitoring, automation lanes) and the tone presets of the shown track.

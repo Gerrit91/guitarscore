@@ -1155,10 +1155,9 @@ impl GuitarScoreApp {
         let Some(tab) = self.tabs.get_mut(self.active) else {
             return;
         };
-        let selected = tab.selected_sound(index);
         let mut picker = std::mem::take(&mut tab.track_panel.tone_picker);
         let mut actions = SoundActions::default();
-        let mut commands = Vec::new();
+        let mut chosen = None;
         let player = &panel.player;
         let pm = match player.engine {
             gscore_play::TrackEngine::Modelled(kind) => gscore_play::TrackEngine::Modelled(kind),
@@ -1198,39 +1197,59 @@ impl GuitarScoreApp {
                 actions.delete_preset = Some(delete);
             }
             if let Some(choice) = picked.choice {
-                if let Some(program) = super::tone_picker::choice_program(&choice) {
-                    let track = TrackIndex::new(index);
-                    let command = if selected == 0 {
-                        Command::SetTrackProgram { track, program }
-                    } else {
-                        Command::SetTrackSoundProgram {
-                            track,
-                            sound: selected.saturating_add(1),
-                            program,
-                        }
-                    };
-                    commands.push(command);
-                } else if let Some(tone) = tone_of_choice(&choice, &panel.saved) {
-                    actions.tone = Some((choice, tone));
-                }
+                chosen = Some(choice);
             }
         }
-        for command in commands {
-            self.apply_command(command, false);
+        if let Some(choice) = chosen {
+            self.choose_sound(index, choice);
         }
         if let Some(engine) = actions.engine {
             self.set_track_engine(index, engine);
             // Another table is shown now: a filter typed for the old one would hide all.
             picker = super::tone_picker::TonePickerState::new();
         }
-        if let Some((choice, tone)) = actions.tone {
-            self.choose_track_tone(index, choice, tone);
-        }
         if let Some((kind, name)) = actions.delete_preset {
             self.delete_saved_tone(&kind, &name);
         }
         if let Some(tab) = self.tabs.get_mut(self.active) {
             tab.track_panel.tone_picker = picker;
+        }
+    }
+
+    /// The tone presets for what plays track `index`: the modelled tones, or the General
+    /// MIDI programs.
+    pub(super) fn sound_rows(&self, index: usize) -> Vec<super::tone_picker::PickerRow> {
+        let Some(panel) = self.sound_panel(index) else {
+            return Vec::new();
+        };
+        match panel.player.engine {
+            gscore_play::TrackEngine::Modelled(_) => super::tone_picker::tone_rows(
+                panel.current.as_ref(),
+                panel.default_tone.as_deref(),
+                &panel.saved,
+            ),
+            _ => super::tone_picker::general_midi_rows(panel.player.program, panel.player.drums),
+        }
+    }
+
+    /// Plays track `index`'s edited sound with a tone preset or program.
+    pub(super) fn choose_sound(&mut self, index: usize, choice: super::tone_picker::PickerChoice) {
+        let Some(tab) = self.tabs.get(self.active) else {
+            return;
+        };
+        if let Some(program) = super::tone_picker::choice_program(&choice) {
+            let track = TrackIndex::new(index);
+            let command = match tab.selected_sound(index) {
+                0 => Command::SetTrackProgram { track, program },
+                sound => Command::SetTrackSoundProgram {
+                    track,
+                    sound: sound.saturating_add(1),
+                    program,
+                },
+            };
+            self.apply_command(command, false);
+        } else if let Some(tone) = tone_of_choice(&choice, &self.settings.string_presets) {
+            self.choose_track_tone(index, choice, tone);
         }
     }
 }

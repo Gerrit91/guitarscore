@@ -192,7 +192,10 @@ Type part of a song's title or file name to switch to its tab, or to open it if 
 recent song.
 
 The palette also opens the windows of the menus and tiles: tuner, transpose, updates,
-exports, mixer buses, settings. A command that has a window of its own offers it under
+exports, mixer buses, settings. It has the switches of the toolbar and the grid as well: loop,
+Return on Stop, metronome, count-in, the video window, mute, solo, the automation lanes.
+**Tone preset…** lists the sounds for the track; a preset is also found by its name
+alone. A command that has a window of its own offers it under
 its values, so `bend` lists full, 1/2 and 1/4 and then the editor to draw the bend in.
 
 A grey row cannot run now and says why, such as "Needs a note". An effect marked

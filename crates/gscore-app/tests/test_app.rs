@@ -878,6 +878,7 @@ fn the_page_matches_its_snapshot_in_both_themes() {
         // What cannot run now is greyed and says why.
         ("undo", false, "command_palette_greyed"),
         ("brush d-du -udu", false, "command_palette_pattern"),
+        ("tone preset", true, "command_palette_tones"),
     ] {
         harness.key_press(egui::Key::Escape);
         harness.run();

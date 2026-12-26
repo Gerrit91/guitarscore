@@ -15,6 +15,7 @@ use super::edit_palette::{PaletteSnapshot, dot_face, note_face, palette_position
 use super::icons::{self, Icon};
 use super::tab::TabId;
 use super::tiles::Face;
+use super::tone_picker::PickerChoice;
 use super::{GuitarScoreApp, edit_effects, editing, style, tile_faces};
 use crate::fonts::BOLD;
 use crate::state::MeasureSelection;
@@ -88,6 +89,8 @@ enum Ask {
     Value(String),
     /// An open or a recent song.
     Song,
+    /// A tone preset for the shown track.
+    Tone,
 }
 
 /// A place in the score to come back to.
@@ -130,6 +133,9 @@ pub(super) enum Choice {
     Start(String),
     /// Asks which song to go to.
     Song,
+    /// Asks which tone plays the track.
+    AskTone,
+    Tone(PickerChoice),
     Tab(TabId),
     Open(PathBuf),
     Goal(Goal),
@@ -494,6 +500,20 @@ impl GuitarScoreApp {
                     ),
                 };
             }
+            Some((Ask::Tone, _)) => {
+                let query = normalize(&palette.query);
+                let rows = self.tone_rows().into_iter();
+                let rows = rows.filter_map(|row| row.matching(&query));
+                return Listing {
+                    title: "Track: Tone preset".to_owned(),
+                    hint: "What the shown track sounds like at the cursor".to_owned(),
+                    rows: if query.is_empty() {
+                        rows.collect()
+                    } else {
+                        sorted(rows, &[])
+                    },
+                };
+            }
             Some((Ask::Value(line), _)) => {
                 if let Some(listing) = self.ask_for_value(line, &palette.query, snapshot) {
                     return listing;
@@ -637,6 +657,14 @@ impl GuitarScoreApp {
         };
         let mut rows = self.every_row(snapshot);
         rows.extend(self.song_rows());
+        // To look through, "track:" has the command that lists them.
+        if !wanted.is_empty() {
+            rows.extend(self.tone_rows().into_iter().map(|row| Row {
+                heading: None,
+                detail: format!("tone preset, {}", row.detail),
+                ..row
+            }));
+        }
         if group.is_some_and(|group| "go".starts_with(group)) {
             rows.extend(self.landmarks(palette).iter().map(Row::landmark));
         }
@@ -804,11 +832,41 @@ impl GuitarScoreApp {
             });
         }
         rows.push(Row {
+            words: "sound, tone, program, instrument, amp, change".to_owned(),
+            sign: Some(Sign::Icon(Icon::StompBox)),
+            off: snapshot.is_none().then(|| self.no_song()),
+            ..Row::new(Choice::AskTone, "Track", "Tone preset…")
+        });
+        rows.push(Row {
             words: "song, tab, switch, open recent, go to".to_owned(),
             sign: Some(Sign::Icon(Icon::Open)),
             ..Row::new(Choice::Song, "Go", "Tab or recent song…")
         });
         rows
+    }
+
+    /// The tone presets for the shown track, under the headings of its panel.
+    fn tone_rows(&self) -> Vec<Row> {
+        let Some(tab) = self.tabs.get(self.active) else {
+            return Vec::new();
+        };
+        if tab.is_diff() || tab.is_merge() {
+            return Vec::new();
+        }
+        let row = |row: super::tone_picker::PickerRow| Row {
+            detail: if row.selected {
+                "in use".to_owned()
+            } else if row.default {
+                "default".to_owned()
+            } else {
+                row.group.unwrap_or_default().to_owned()
+            },
+            words: row.hint,
+            tier: 5,
+            heading: row.group,
+            ..Row::new(Choice::Tone(row.choice), "Track", row.label)
+        };
+        self.sound_rows(tab.track).into_iter().map(row).collect()
     }
 
     /// The open tabs, and the recent songs that are not open. A tab is found by its title
@@ -1131,7 +1189,10 @@ impl GuitarScoreApp {
                         } else if complete {
                             match &row.choice {
                                 // It asks for more: go on to that.
-                                Choice::Start(_) | Choice::Song | Choice::Fill(_) => {
+                                Choice::Start(_)
+                                | Choice::Song
+                                | Choice::AskTone
+                                | Choice::Fill(_) => {
                                     chosen = Some(row.choice.clone());
                                 }
                                 Choice::Problem => {}
@@ -1205,6 +1266,7 @@ impl GuitarScoreApp {
         let next = match &chosen {
             Some(Choice::Start(line)) => Some(Ask::Value(line.clone())),
             Some(Choice::Song) => Some(Ask::Song),
+            Some(Choice::AskTone) => Some(Ask::Tone),
             _ => None,
         };
         if let Some(next) = next {
@@ -1269,7 +1331,16 @@ impl GuitarScoreApp {
             }
             Choice::Open(path) => self.open(path, ctx),
             Choice::Goal(goal) => self.go_to(goal),
-            Choice::Start(_) | Choice::Song | Choice::Fill(_) | Choice::Problem => {}
+            Choice::Tone(choice) => {
+                if let Some(track) = self.tabs.get(self.active).map(|tab| tab.track) {
+                    self.choose_sound(track, choice);
+                }
+            }
+            Choice::Start(_)
+            | Choice::Song
+            | Choice::AskTone
+            | Choice::Fill(_)
+            | Choice::Problem => {}
         }
     }
 }

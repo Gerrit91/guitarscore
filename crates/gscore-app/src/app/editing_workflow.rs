@@ -244,6 +244,48 @@ fn command_palette_goes_to_places_songs_and_windows() {
         let choice = super::command_palette::Choice::from_saved(saved).unwrap();
         assert_eq!(choice.saved().as_ref(), Some(saved));
     }
+    // A song without a video says so; the menu's other switches are there too.
+    let video = super::command_windows::Window::Video;
+    let snapshot = {
+        let song = harness.state().document().unwrap().song();
+        super::edit_palette::PaletteSnapshot::of(
+            song,
+            gscore_edit::Cursor::start(TrackIndex::new(0)),
+            None,
+        )
+    };
+    let off = harness.state().window_off(video, Some(&snapshot));
+    assert_eq!(off, Some("Link a video first"));
+    search(&mut harness, "dark score");
+    press(&mut harness, Key::Enter);
+    assert_eq!(harness.state().view.theme, crate::state::ThemeChoice::Dark);
+    // The toolbar's switches, and the track's.
+    use super::command_windows::Window as Switch;
+    for (typed, switch) in [
+        ("return on stop", Switch::ReturnOnStop),
+        ("metronome on", Switch::Metronome),
+        ("count-in", Switch::CountIn),
+        ("mute track", Switch::Mute),
+        ("solo track", Switch::Solo),
+        ("volume automation", Switch::VolumeLane),
+        ("tempo automation", Switch::TempoLane),
+    ] {
+        let before = harness.state().window_is_on(switch).unwrap();
+        search(&mut harness, typed);
+        press(&mut harness, Key::Enter);
+        let now = harness.state().window_is_on(switch);
+        assert_eq!(now, Some(!before), "{typed}");
+    }
+    // A tone preset: by its name, or from the list of the command.
+    let tone = |harness: &App| harness.state().sound_panel(0).unwrap().tone_name;
+    let before = tone(&harness);
+    search(&mut harness, "tone preset");
+    press(&mut harness, Key::Enter);
+    press(&mut harness, Key::ArrowDown);
+    press(&mut harness, Key::ArrowDown);
+    press(&mut harness, Key::Enter);
+    assert!(harness.state().command_palette.is_none());
+    assert_ne!(tone(&harness), before, "another tone plays the track");
     // The other tab, by its name.
     assert_eq!(harness.state().active, 1);
     search(&mut harness, "other.gp");
