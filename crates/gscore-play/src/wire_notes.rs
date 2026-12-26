@@ -6,7 +6,8 @@ use gscore_model::{Fade, HarmonicKind, InstrumentKind, StrokeDirection, TrackInd
 use crate::curve::Curve;
 use crate::performance::{
     Attack, MAX_LANES, Performance, PerformanceLane, PerformanceLevelChange, PerformanceMixChange,
-    PerformanceSoundChange, PerformanceTrack, PlayedNote, StringKind, TrackEngine,
+    PerformanceSoundChange, PerformanceTrack, PerformanceWahChange, PlayedNote, StringKind,
+    TrackEngine,
 };
 use crate::pitch::{PitchShape, Wave};
 use crate::tempo::TempoMap;
@@ -108,6 +109,13 @@ pub(crate) fn encode_performance(out: &mut Vec<u8>, performance: &Performance) {
         for change in &track.level_changes {
             put_u64(out, change.tick);
             out.push(change.level);
+        }
+        // Its wah signs.
+        let count = u32::try_from(track.wah_changes.len()).unwrap_or(u32::MAX);
+        put_u32(out, count);
+        for change in &track.wah_changes {
+            put_u64(out, change.tick);
+            out.push(u8::from(change.wah == gscore_model::Wah::Open));
         }
     }
     put_u64(
@@ -237,6 +245,21 @@ pub(crate) fn decode_performance(
                 level: reader.u8()?,
             });
         }
+        let wah_count = reader.u32()? as usize;
+        if wah_count > reader.remaining() / 9 {
+            return Err(damaged("wah signs"));
+        }
+        let mut wah_changes = Vec::with_capacity(wah_count);
+        for _ in 0..wah_count {
+            wah_changes.push(PerformanceWahChange {
+                tick: reader.u64()?,
+                wah: if reader.u8()? != 0 {
+                    gscore_model::Wah::Open
+                } else {
+                    gscore_model::Wah::Closed
+                },
+            });
+        }
         tracks.push(PerformanceTrack {
             track,
             name,
@@ -249,6 +272,7 @@ pub(crate) fn decode_performance(
             sound_changes,
             mix_changes,
             level_changes,
+            wah_changes,
         });
     }
     let skipped_notes = usize::try_from(reader.u64()?).unwrap_or(usize::MAX);

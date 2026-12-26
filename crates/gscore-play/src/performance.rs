@@ -110,6 +110,15 @@ pub struct PerformanceLevelChange {
     pub level: u8,
 }
 
+/// A wah sign (`o`, `+`) in the score, for a wah block that follows them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PerformanceWahChange {
+    /// When it happens, in ticks.
+    pub tick: u64,
+    /// The pedal's position from there on.
+    pub wah: gscore_model::Wah,
+}
+
 /// A track as it is performed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PerformanceTrack {
@@ -141,6 +150,8 @@ pub struct PerformanceTrack {
     /// Where its dynamics change how loud it is behind its tone, in tick order. Heard only
     /// while modelled strings play it: a SoundFont's notes already follow their velocity.
     pub level_changes: Vec<PerformanceLevelChange>,
+    /// Its wah signs, in tick order.
+    pub wah_changes: Vec<PerformanceWahChange>,
 }
 
 /// How a note is set going.
@@ -445,6 +456,7 @@ impl PerformanceTrack {
             sound_changes: Vec::new(),
             mix_changes: Vec::new(),
             level_changes: Vec::new(),
+            wah_changes: Vec::new(),
         })
     }
 
@@ -536,6 +548,26 @@ impl PerformanceTrack {
         };
     }
 
+    /// The wah sign in force at `tick`.
+    pub(crate) fn wah_at(&self, tick: u64) -> Option<gscore_model::Wah> {
+        let after = self
+            .wah_changes
+            .partition_point(|change| change.tick <= tick);
+        let last = after
+            .checked_sub(1)
+            .and_then(|last| self.wah_changes.get(last));
+        last.map(|change| change.wah)
+    }
+
+    /// Only the wah sign in force at `tick`, from the start on.
+    pub(crate) fn hold_wah(&mut self, tick: u64) {
+        let held = self.wah_at(tick);
+        self.wah_changes = held
+            .map(|wah| PerformanceWahChange { tick: 0, wah })
+            .into_iter()
+            .collect();
+    }
+
     /// This track played from `start` on: it starts with the sound in force there, and each
     /// later change is where `moved` puts it.
     pub(crate) fn starting_at(&self, start: u64, moved: impl Fn(u64) -> u64) -> Self {
@@ -550,6 +582,14 @@ impl PerformanceTrack {
         track
             .level_changes
             .extend(later.map(|change| PerformanceLevelChange {
+                tick: moved(change.tick),
+                ..*change
+            }));
+        track.hold_wah(start);
+        let later = self.wah_changes.iter().filter(|change| change.tick > start);
+        track
+            .wah_changes
+            .extend(later.map(|change| PerformanceWahChange {
                 tick: moved(change.tick),
                 ..*change
             }));

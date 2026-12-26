@@ -229,14 +229,10 @@ struct Output {
 
 impl Sink for Output {
     fn send(&mut self, event: MidiEvent) {
-        // The dynamics behind a modelled track's tone are our mixer's own, no device's.
-        if matches!(
-            event,
-            MidiEvent::Control {
-                controller: gscore_play::controller::DYNAMICS,
-                ..
-            }
-        ) {
+        // Our mixer's own controllers (dynamics behind a tone, wah signs) are no device's.
+        if let MidiEvent::Control { controller, .. } = event
+            && gscore_play::controller::is_our_own(controller)
+        {
             return;
         }
         if let Err(e) = self.connection.send(&event.bytes()) {

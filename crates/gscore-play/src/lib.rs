@@ -38,6 +38,7 @@ mod graces;
 mod hairpins;
 mod line;
 mod midi;
+pub use midi::wah_sign;
 mod midi_input;
 mod mix;
 mod order;
@@ -72,7 +73,8 @@ pub use order::playback_order;
 pub use gscore_model::{Fade, HarmonicKind, InstrumentKind, StrokeDirection};
 pub use performance::{
     Attack, MAX_LANES, Performance, PerformanceLane, PerformanceLevelChange, PerformanceMixChange,
-    PerformanceSoundChange, PerformanceTrack, PlayedNote, RESTRIKE_LEAST, StringKind, TrackEngine,
+    PerformanceSoundChange, PerformanceTrack, PerformanceWahChange, PlayedNote, RESTRIKE_LEAST,
+    StringKind, TrackEngine,
 };
 pub use pitch::PitchShape;
 pub use player::{LiveNote, PlayError, PlayState, Player, Replaced, Scheduler, TEMPO_SCALE_RANGE};

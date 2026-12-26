@@ -280,7 +280,18 @@ impl Sequence {
                 track: number,
                 event: crate::midi::level_event(track.channel, performed.level_at(tick)),
             });
-        start.chain(changed).chain(levels)
+        let signs = self
+            .tracks
+            .iter()
+            .zip(&self.performance.tracks)
+            .enumerate()
+            .filter(|(_, (_, performed))| !performed.wah_changes.is_empty())
+            .map(move |(number, (track, performed))| TimedEvent {
+                tick: 0,
+                track: number,
+                event: crate::midi::wah_event(track.channel, performed.wah_at(tick)),
+            });
+        start.chain(changed).chain(levels).chain(signs)
     }
 
     /// The length of the whole sequence in microseconds.

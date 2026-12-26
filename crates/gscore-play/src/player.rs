@@ -318,6 +318,11 @@ impl Scheduler {
                 let level = performed.level_at(self.position);
                 send(crate::midi::level_event(track.channel, level));
             }
+            // The wah sign too, for the same reasons.
+            if !performed.wah_changes.is_empty() {
+                let wah = performed.wah_at(self.position);
+                send(crate::midi::wah_event(track.channel, wah));
+            }
         }
     }
 
