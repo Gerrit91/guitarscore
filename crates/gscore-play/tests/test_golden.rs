@@ -26,9 +26,9 @@ use std::path::PathBuf;
 use gscore_model::testing::{self, TestNote};
 use gscore_model::{
     AccentKind, BeatEffect, BeatIndex, BeatPosition, BendKind, BendPoint, BendShape, Fret, Grace,
-    GraceSpeed, Harmonic, HarmonicKind, Legato, MeasureIndex, NoteEffect, SlapKind, SlideKind,
-    Song, StringNumber, Stroke, StrokeDirection, TrackIndex, TremoloSpeed, Trill, TrillSpeed,
-    Vibrato, VoiceIndex, WhammyShape,
+    GraceSpeed, Harmonic, HarmonicKind, Legato, MeasureIndex, NoteEffect, Rasgueado, SlapKind,
+    SlideKind, Song, StringNumber, Stroke, StrokeDirection, TrackIndex, TremoloSpeed, Trill,
+    TrillSpeed, Vibrato, VoiceIndex, WhammyShape,
 };
 use gscore_play::{Click, MidiEvent, Sequence, count_in, lead_in};
 
@@ -393,7 +393,7 @@ const EFFECTS: &[(&str, Edit)] = &[
                 on_beat: true,
             })),
         );
-        beat_edit(song, 1, BeatEffect::Rasgueado(true));
+        beat_edit(song, 1, BeatEffect::Rasgueado(Some(Rasgueado::Plain)));
     }),
     ("slap_pop_tap_dead_slap", |song| {
         beat_edit(song, 0, BeatEffect::Slap(Some(SlapKind::Slapping)));

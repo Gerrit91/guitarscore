@@ -14,8 +14,9 @@
 use gscore_model::testing::{self, TestNote};
 use gscore_model::{
     AccentKind, BeatEffect, BeatIndex, BeatPosition, BendKind, BendPoint, BendShape, Fret, Grace,
-    GraceSpeed, MeasureIndex, NoteEffect, SlideKind, Song, StringNumber, Stroke, StrokeDirection,
-    TrackIndex, TremoloSpeed, Trill, TrillSpeed, Vibrato, VoiceIndex, WhammyShape,
+    GraceSpeed, MeasureIndex, NoteEffect, Ornament, Rasgueado, SlideKind, Song, StringNumber,
+    Stroke, StrokeDirection, TrackIndex, TremoloSpeed, Trill, TrillSpeed, Vibrato, VoiceIndex,
+    WhammyShape,
 };
 use gscore_play::{MidiEvent, PPQ, Sequence, controller};
 
@@ -621,7 +622,7 @@ fn a_stroke_ending_on_the_first_beat_of_the_song_has_no_room_and_lands_together(
 fn a_rasgueado_strikes_the_chord_three_times_softer_each_time() {
     let mut song = chord_song();
     let _ = song
-        .set_beat_effect(at(0), BeatEffect::Rasgueado(true))
+        .set_beat_effect(at(0), BeatEffect::Rasgueado(Some(Rasgueado::Plain)))
         .unwrap();
     let ons = note_ons(&Sequence::new(&song, None).unwrap());
     assert_eq!(ons.len(), 9, "three strings struck three times");
@@ -654,6 +655,80 @@ fn a_rasgueado_strikes_the_chord_three_times_softer_each_time() {
             );
         }
         assert!(off <= 4 * u64::from(PPQ), "{key} rings past its whole note");
+    }
+}
+
+#[test]
+fn a_rasgueado_pattern_shares_the_beat_in_its_rhythm_and_directions() {
+    // Every stroke's first string: where in the beat, and whether it is the lowest one.
+    let strokes = |pattern: Rasgueado| -> Vec<(u64, bool)> {
+        let mut song = chord_song();
+        let effect = BeatEffect::Rasgueado(Some(pattern));
+        let _ = song.set_beat_effect(at(0), effect).unwrap();
+        let ons = note_ons(&Sequence::new(&song, None).unwrap());
+        let lowest = ons.iter().map(|on| on.1).min().unwrap();
+        let whole = 4 * u64::from(PPQ);
+        let shares: u64 = pattern.strokes().iter().map(|s| u64::from(s.share)).sum();
+        let mut before = 0;
+        pattern
+            .strokes()
+            .iter()
+            .map(|stroke| {
+                let from = whole * before / shares;
+                before += u64::from(stroke.share);
+                let until = whole * before / shares;
+                let struck: Vec<_> = ons
+                    .iter()
+                    .filter(|on| (from..until).contains(&on.0))
+                    .collect();
+                let strings = if stroke.direction.is_some() { 3 } else { 1 };
+                assert_eq!(struck.len(), strings, "{pattern:?}: {ons:?}");
+                let first = struck.iter().min_by_key(|on| on.0).unwrap();
+                assert_eq!(first.0, from, "{pattern:?}");
+                (from, first.1 == lowest)
+            })
+            .collect()
+    };
+    let beat = u64::from(PPQ);
+    assert_eq!(
+        strokes(Rasgueado::MiiAnapaest),
+        [(0, true), (beat, true), (2 * beat, false)]
+    );
+    assert_eq!(strokes(Rasgueado::Ii), [(0, true), (2 * beat, false)]);
+    assert_eq!(
+        strokes(Rasgueado::Ppp),
+        [(0, true), (beat, true), (2 * beat, false)]
+    );
+    for pattern in Rasgueado::PATTERNS {
+        assert_eq!(strokes(pattern).len(), pattern.strokes().len());
+    }
+}
+
+#[test]
+fn a_rasgueado_strikes_short_notes_with_every_finger() {
+    // Notes that end long before the beat does: staccato, and muted strings.
+    let mut staccato = chord_song();
+    for number in [6, 5, 1] {
+        let _ = staccato
+            .set_note_effect(at(0), string(number), NoteEffect::Staccato(true))
+            .unwrap();
+    }
+    let mut dead = chord_song();
+    let _ = dead
+        .set_beat_effect(at(0), BeatEffect::DeadSlapped(true))
+        .unwrap();
+    for (name, mut song) in [("staccato", staccato), ("dead", dead)] {
+        let once = note_ons(&Sequence::new(&song, None).unwrap()).len();
+        for pattern in Rasgueado::PATTERNS {
+            let effect = BeatEffect::Rasgueado(Some(pattern));
+            let _ = song.set_beat_effect(at(0), effect).unwrap();
+            let ons = note_ons(&Sequence::new(&song, None).unwrap());
+            let strokes = pattern.strokes().iter();
+            let expected: usize = strokes
+                .map(|stroke| if stroke.direction.is_some() { once } else { 1 })
+                .sum();
+            assert_eq!(ons.len(), expected, "{name}, {pattern:?}: {ons:?}");
+        }
     }
 }
 
@@ -724,6 +799,46 @@ fn a_trill_alternates_with_its_fret_at_its_speed() {
     for pair in keys.windows(2) {
         assert_ne!(pair[0], pair[1], "the trill alternates");
     }
+}
+
+#[test]
+fn mordents_and_turns_play_the_keys_notes_around_the_note() {
+    // The open first string's E, in C major: F above it, D below.
+    let played = |ornament, value: u16| {
+        let mut song = testing::song_with_notes(&[(value, &[TestNote::new(1, 12)])]).unwrap();
+        let _ = song
+            .set_note_effect(at(0), string(1), NoteEffect::Ornament(Some(ornament)))
+            .unwrap();
+        note_ons(&Sequence::new(&song, None).unwrap())
+    };
+    let steps = |ornament, value| {
+        let notes = played(ornament, value);
+        let main = i16::from(notes.last().unwrap().1);
+        let steps: Vec<i16> = notes.iter().map(|&(_, k, _)| i16::from(k) - main).collect();
+        steps
+    };
+    assert_eq!(steps(Ornament::UpperMordent, 2), [0, 1, 0]);
+    assert_eq!(steps(Ornament::LowerMordent, 2), [0, -2, 0]);
+    assert_eq!(steps(Ornament::Turn, 2), [1, 0, -2, 0]);
+    assert_eq!(steps(Ornament::InvertedTurn, 2), [-2, 0, 1, 0]);
+    // Quick notes, whatever the length: the note itself is held for the rest of it.
+    let ticks = |ornament, value| -> Vec<u64> {
+        played(ornament, value)
+            .iter()
+            .map(|&(tick, ..)| tick)
+            .collect()
+    };
+    let quarter = u64::from(PPQ);
+    let short = quarter / 8;
+    assert_eq!(ticks(Ornament::UpperMordent, 2), [0, short, short * 2]);
+    let sixteenth = quarter / 4;
+    assert_eq!(
+        ticks(Ornament::Turn, 2),
+        [0, sixteenth, sixteenth * 2, sixteenth * 3]
+    );
+    // Even a sixteenth has room for all of it.
+    assert_eq!(ticks(Ornament::Turn, 16).len(), 4);
+    assert!(*ticks(Ornament::Turn, 16).last().unwrap() < sixteenth);
 }
 
 #[test]
@@ -853,7 +968,7 @@ fn a_beat_excerpt_keeps_brush_arpeggio_and_rasgueado_spreads() {
     for effect in [
         BeatEffect::BrushStroke(Some(Stroke::brush(StrokeDirection::Down))),
         BeatEffect::Arpeggio(Some(Stroke::arpeggio(StrokeDirection::Down))),
-        BeatEffect::Rasgueado(true),
+        BeatEffect::Rasgueado(Some(Rasgueado::Plain)),
     ] {
         let mut song = chord_song();
         let _ = song.set_beat_effect(at(0), effect.clone()).unwrap();

@@ -9,8 +9,8 @@ use super::shape_editor::Outcome;
 use super::tuplet_dialog::TupletDialog;
 use gscore_edit::{ActionId, Command, Cursor, Selection};
 use gscore_model::{
-    BeatIndex, BeatPosition, Feel, Fermata, Finger, Hand, MeasureIndex, NoteValue, Repeat, Song,
-    SystemBreak, VoiceIndex,
+    BeatIndex, BeatPosition, Feel, Fermata, Finger, Hand, MeasureIndex, NoteValue, PedalSpan,
+    Repeat, Song, SystemBreak, TrackIndex, TrackStaves, TrackView, VoiceIndex,
 };
 
 use super::GuitarScoreApp;
@@ -170,7 +170,7 @@ pub(super) struct PaletteSnapshot {
     /// dialog.
     pub(super) lyric_lines: Vec<gscore_model::LyricLine>,
     /// The cursor's track, whose lyrics the lyrics dialog edits.
-    pub(super) lyric_track: gscore_model::TrackIndex,
+    pub(super) lyric_track: TrackIndex,
     pub(super) lyric_track_name: String,
     /// How many measures the song has (for the lyrics dialog's start).
     pub(super) measure_count: usize,
@@ -187,6 +187,12 @@ pub(super) struct PaletteSnapshot {
     pub(super) target_states: Vec<NoteState>,
     /// The effects of each selected beat, in the order of `beats`.
     pub(super) beat_states: Vec<BeatState>,
+    /// By track of the selected beats: the stretch they are played over, and whether the
+    /// sustain pedal is held down all through it.
+    pub(super) pedals: Vec<(TrackIndex, PedalSpan, bool)>,
+    /// The cursor's track shows a standard notation staff, the only one whose stems can be
+    /// turned: a tab's hang below it, as in Guitar Pro.
+    pub(super) stems_turn: bool,
     /// The selected beats' dynamics and the one in effect at the cursor.
     pub(super) dynamics: DynamicsSnapshot,
 }
@@ -204,7 +210,12 @@ impl PaletteSnapshot {
             beat.notes()
                 .find(|note| note.string().ok().map(|s| s.get()) == Some(cursor.string))
         });
-        let note_state = note.as_ref().map(NoteState::of);
+        let state_of = |at: BeatPosition, note: &gscore_model::NoteView<'_>| {
+            let staff = song.staff(at.track, at.staff);
+            let key = song.key_signature(at.measure).map_or(0, |key| key.key);
+            NoteState::of(note, staff.map(|staff| (staff, key)))
+        };
+        let note_state = note.as_ref().map(|note| state_of(cursor.position(), note));
         let held_bend = gscore_model::StringNumber::new(cursor.string)
             .ok()
             .filter(|_| note.is_some())
@@ -274,9 +285,18 @@ impl PaletteSnapshot {
                 for note in beat.notes() {
                     if let Ok(string) = note.string() {
                         note_targets.push((*at, string));
-                        target_states.push(NoteState::of(&note));
+                        target_states.push(state_of(*at, &note));
                     }
                 }
+            }
+        }
+        let mut pedals: Vec<(TrackIndex, PedalSpan, bool)> = Vec::new();
+        for of_track in beats.chunk_by(|a, b| a.track == b.track) {
+            if let Some((at, span)) = of_track
+                .first()
+                .zip(gscore_edit::pedal_span_of(song, of_track))
+            {
+                pedals.push((at.track, span, song.pedal_is_held(at.track, span)));
             }
         }
         let dynamics = DynamicsSnapshot::of(song, &beats);
@@ -376,8 +396,30 @@ impl PaletteSnapshot {
             note_targets,
             target_states,
             beat_states,
+            pedals,
+            stems_turn: track.is_some_and(|track| shows_notation(&track, track.staves())),
             dynamics,
         }
+    }
+}
+
+/// Whether `track` has a standard notation staff when it shows `staves`: drums and
+/// keyboards always do.
+fn shows_notation(track: &TrackView<'_>, staves: TrackStaves) -> bool {
+    track.is_percussion() || track.staff_count() > 1 || staves.notation()
+}
+
+impl PaletteSnapshot {
+    /// The same with the staves the score of `tab` shows: a score view has its own.
+    pub(super) fn in_score_of(mut self, tab: &super::tab::Tab) -> Self {
+        let score = tab.shown_score(true);
+        let own = score.staves.iter().find(|(at, _)| *at == self.lyric_track);
+        if let Some((at, staves)) = own
+            && let Some(track) = tab.document.song().track(*at)
+        {
+            self.stems_turn = shows_notation(&track, *staves);
+        }
+        self
     }
 }
 
@@ -427,7 +469,7 @@ impl GuitarScoreApp {
         let several = tab.shown_tracks().len() > 1;
         let document = &tab.document;
         let (cursor, selection) = palette_position(&self.playback, tab);
-        let mut snapshot = PaletteSnapshot::of(document.song(), cursor, selection);
+        let mut snapshot = PaletteSnapshot::of(document.song(), cursor, selection).in_score_of(tab);
         snapshot.rest_was_last = rest_was_last(&snapshot, document.editor().last_command());
         // With several tracks shown, the line breaks are the multitrack layout's.
         snapshot.system_break =
@@ -582,7 +624,7 @@ impl GuitarScoreApp {
         let tab = self.tabs.get(self.active)?;
         let document = &tab.document;
         let (cursor, selection) = palette_position(&self.playback, tab);
-        let mut snapshot = PaletteSnapshot::of(document.song(), cursor, selection);
+        let mut snapshot = PaletteSnapshot::of(document.song(), cursor, selection).in_score_of(tab);
         snapshot.rest_was_last = rest_was_last(&snapshot, document.editor().last_command());
         Some(snapshot)
     }
@@ -869,6 +911,10 @@ fn run_key(
         state.effects.open_trill(snapshot);
     } else if action == ActionId::TremoloOther {
         state.effects.open_tremolo(snapshot);
+    } else if action == ActionId::EditBarre {
+        state.effects.open_barre(snapshot);
+    } else if action == ActionId::ToggleRasgueado {
+        state.effects.open_rasgueado(snapshot);
     } else if let Some((kind, direction)) =
         super::edit_effects::fx_item(action).and_then(|item| item.fx.stroke_target())
     {

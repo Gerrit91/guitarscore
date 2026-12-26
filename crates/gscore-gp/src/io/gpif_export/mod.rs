@@ -17,7 +17,7 @@ mod channel_strip_tests;
 mod gm_sounds;
 mod gm_sounds_rse;
 mod helpers;
-mod instrument;
+pub(crate) mod instrument;
 mod notes;
 #[cfg(test)]
 mod repeat_tests;
@@ -589,6 +589,15 @@ impl WriteGpifInGpifStringOrder for Song {
                         cdata(&value)
                     ));
                 }
+                for mark in &measure.pedals {
+                    sound_automations.push_str(&format!(
+                        "<Automation><Type>SustainPedal</Type><Linear>false</Linear>\
+                         <Bar>{bar}</Bar><Position>{}</Position><Visible>true</Visible>\
+                         <Value>0 {}</Value></Automation>",
+                        mark.position,
+                        if mark.down { 1 } else { 3 }
+                    ));
+                }
             }
             if !sound_automations.is_empty() {
                 xml.push_str("<Automations>");
@@ -629,9 +638,7 @@ impl WriteGpifInGpifStringOrder for Song {
             let staves = std::iter::once(&track.measures)
                 .chain(track.staves.iter().map(|staff| &staff.measures));
             let instrument = instrument::Instrument::of(track, track_program(self, track));
-            let transpose = track
-                .transpose_chromatic
-                .saturating_add(track.transpose_octave.saturating_mul(12));
+            let transpose = track.notation_transpose();
             let staff_strings = std::iter::once(track.strings.as_slice())
                 .chain(track.staves.iter().map(|staff| staff.strings.as_slice()));
             for (s_idx, (measures, strings)) in staves.zip(staff_strings).enumerate() {

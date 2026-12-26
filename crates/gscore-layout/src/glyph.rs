@@ -101,6 +101,14 @@ pub enum Glyph {
     Flat,
     /// Natural (`accidentalNatural`).
     Natural,
+    /// The sustain pedal goes down (`keyboardPedalPed`).
+    PedalDown,
+    /// The sustain pedal comes up (`keyboardPedalUp`).
+    PedalUp,
+    /// Double sharp (`accidentalDoubleSharp`).
+    DoubleSharp,
+    /// Double flat (`accidentalDoubleFlat`).
+    DoubleFlat,
     /// The flag of an unbeamed eighth or shorter note (`flag8thUp` ... `flag128thDown`).
     Flag(Flag),
     /// Accent above and below a note (`articAccentAbove`, `articAccentBelow`).
@@ -119,6 +127,15 @@ pub enum Glyph {
     /// The wah pedal open and closed (`guitarOpenPedal`, `guitarClosePedal`).
     WahOpen,
     WahClosed,
+    /// A golpe, a tap on the guitar's body (`guitarGolpe`).
+    Golpe,
+    /// A mordent with the note above and with the one below (`ornamentShortTrill`,
+    /// `ornamentMordent`).
+    UpperMordent,
+    LowerMordent,
+    /// A turn from above and from below (`ornamentTurn`, `ornamentTurnInverted`).
+    Turn,
+    InvertedTurn,
     /// Hollow diamond head of a natural harmonic (`noteheadDiamondWhite`).
     NoteheadHarmonic,
     /// Parentheses around a ghost note's head (`noteheadParenthesisLeft`,
@@ -247,6 +264,10 @@ impl Glyph {
             Glyph::Sharp,
             Glyph::Flat,
             Glyph::Natural,
+            Glyph::PedalDown,
+            Glyph::PedalUp,
+            Glyph::DoubleSharp,
+            Glyph::DoubleFlat,
             Glyph::AccentAbove,
             Glyph::AccentBelow,
             Glyph::StaccatoAbove,
@@ -257,6 +278,11 @@ impl Glyph {
             Glyph::UpStroke,
             Glyph::WahOpen,
             Glyph::WahClosed,
+            Glyph::Golpe,
+            Glyph::UpperMordent,
+            Glyph::LowerMordent,
+            Glyph::Turn,
+            Glyph::InvertedTurn,
             Glyph::NoteheadHarmonic,
             Glyph::ParenthesisLeft,
             Glyph::ParenthesisRight,
@@ -350,6 +376,10 @@ impl Glyph {
             Glyph::Sharp => "accidentalSharp",
             Glyph::Flat => "accidentalFlat",
             Glyph::Natural => "accidentalNatural",
+            Glyph::PedalDown => "keyboardPedalPed",
+            Glyph::PedalUp => "keyboardPedalUp",
+            Glyph::DoubleSharp => "accidentalDoubleSharp",
+            Glyph::DoubleFlat => "accidentalDoubleFlat",
             Glyph::Flag(flag) => FLAG_NAMES
                 .get(usize::from(flag.index()))
                 .copied()
@@ -364,6 +394,11 @@ impl Glyph {
             Glyph::UpStroke => "stringsUpBow",
             Glyph::WahOpen => "guitarOpenPedal",
             Glyph::WahClosed => "guitarClosePedal",
+            Glyph::Golpe => "guitarGolpe",
+            Glyph::UpperMordent => "ornamentShortTrill",
+            Glyph::LowerMordent => "ornamentMordent",
+            Glyph::Turn => "ornamentTurn",
+            Glyph::InvertedTurn => "ornamentTurnInverted",
             Glyph::NoteheadHarmonic => "noteheadDiamondWhite",
             Glyph::ParenthesisLeft => "noteheadParenthesisLeft",
             Glyph::ParenthesisRight => "noteheadParenthesisRight",
@@ -441,6 +476,10 @@ impl Glyph {
             Glyph::Sharp => 0xE262,
             Glyph::Flat => 0xE260,
             Glyph::Natural => 0xE261,
+            Glyph::PedalDown => 0xE650,
+            Glyph::PedalUp => 0xE655,
+            Glyph::DoubleSharp => 0xE263,
+            Glyph::DoubleFlat => 0xE264,
             Glyph::Flag(flag) => FLAG_FIRST.saturating_add(u32::from(flag.index())),
             Glyph::AccentAbove => 0xE4A0,
             Glyph::AccentBelow => 0xE4A1,
@@ -452,6 +491,11 @@ impl Glyph {
             Glyph::UpStroke => 0xE612,
             Glyph::WahOpen => 0xE83D,
             Glyph::WahClosed => 0xE83F,
+            Glyph::Golpe => 0xE842,
+            Glyph::UpperMordent => 0xE56C,
+            Glyph::LowerMordent => 0xE56D,
+            Glyph::Turn => 0xE567,
+            Glyph::InvertedTurn => 0xE568,
             Glyph::NoteheadHarmonic => 0xE0DD,
             Glyph::ParenthesisLeft => 0xE0F5,
             Glyph::ParenthesisRight => 0xE0F6,

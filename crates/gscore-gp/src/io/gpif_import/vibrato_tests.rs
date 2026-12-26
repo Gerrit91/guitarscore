@@ -65,6 +65,8 @@ fn beat_vibrato_survives_reading_and_writing() {
         flags: None,
         strength: Some("Wide".to_owned()),
         rasgueado: None,
+        fret: None,
+        string: None,
         duration: None,
         text: None,
     };

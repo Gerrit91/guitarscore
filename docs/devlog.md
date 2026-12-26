@@ -12817,3 +12817,38 @@ batch so one undo restores the selection's marks.
   Modelled strings over a ringing low E, -2 to +2 semitones: nine of ten attacks within 5 ms (by
   loudness the median was 10 to 14, the worst 22). Upwards the place then keeps some way ahead, so
   the attack is not played twice.
+
+## 2026-12-26 — Barre, golpe and slashed beats are kept
+
+- Read against Guitar Pro 7.6's user guide, the list of what is missing is in
+  `docs/milestones/m33-guitar-pro-7-parity.md`.
+- A GP7 save dropped a beat's `<Golpe>`, `<Slashed />` and `BarreFret`/`BarreString` without a
+  word: no test file has them, so `gscore-cli audit` never saw one. They are kept in
+  `GpifBeatKept` and in share links.
+
+## 2026-12-26 — Notation signs of Guitar Pro 7
+
+- Barre, golpe, mordents, turns, timers, slashed beats, stems, beams and accidentals are drawn and
+  set (`edit_effects.rs`, `BeatEffect`, `NoteEffect`); mordents and turns are played
+  (`gscore-play/src/ornaments.rs`).
+- Accidentals (`gscore-model/src/spelling.rs`): a GP7 note names its written pitch, GP5 only says
+  that a sharp and a flat are swapped. A chosen spelling is kept against the key it was read in,
+  and is forgotten in another key.
+- Sustain pedal: GP7's `SustainPedal` automations of a track (`0 1` down, `0 3` up) become
+  `Measure::pedals`, so bars carry them. The model works with stretches (`PedalSpan`): an edit cuts
+  its stretch out of the others, then adds its own. Drawn in a row of its own under the track's
+  lowest staff, ink and lyrics (`marks/pedal.rs`).
+- Playback lengthens notes last (`gscore-play/src/pedal.rs`), so no trill or bend gets longer. A
+  jump away from the pedal lifts it. A beat heard while editing does not ring on.
+- Timers need the play order and the tempo, which only `gscore-play` knows:
+  `gscore_play::timers` gives the times and the caller passes them in
+  (`LayoutOptions::with_timers`). They count to the first pass, as in Guitar Pro.
+- A tab's rhythm beside standard notation is a page setting (`PageSetup::tab_rhythm`), kept in
+  GP7's stylesheet as `TablatureNotation/forceRhythmicBand`. The key was found by elimination.
+- The barre sign follows Guitar Pro's: bold, with a solid line that ends at the last held note.
+- Rasgueados have Guitar Pro's 18 patterns (`gscore-model/src/rasgueado.rs`): fingers, directions
+  and shares of the beat. The strokes fill the written beat, however long it is. Without a pattern
+  (Guitar Pro 5, older files) it stays three quick strikes. `rasg.` and barres share their drawing
+  (`marks/held.rs`).
+- The settings window changes the song at once: no Apply, Revert or Done. Each change is an undo
+  step, and undo works with the window open.

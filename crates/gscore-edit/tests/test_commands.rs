@@ -812,6 +812,10 @@ fn note_and_beat_effects_edit_and_undo() {
             )
             .unwrap(),
         )),
+        NoteEffect::Ornament(Some(gscore_model::Ornament::UpperMordent)),
+        NoteEffect::Ornament(Some(gscore_model::Ornament::LowerMordent)),
+        NoteEffect::Ornament(Some(gscore_model::Ornament::Turn)),
+        NoteEffect::Ornament(Some(gscore_model::Ornament::InvertedTurn)),
     ];
     for effect in note_effects {
         apply_then_undo(&song, &Command::SetNoteEffect { at, string, effect });
@@ -826,6 +830,24 @@ fn note_and_beat_effects_edit_and_undo() {
         BeatEffect::Hairpin(Some(gscore_model::Hairpin::Decrescendo)),
         BeatEffect::Wah(Some(gscore_model::Wah::Open)),
         BeatEffect::Wah(Some(gscore_model::Wah::Closed)),
+        BeatEffect::Rasgueado(Some(gscore_model::Rasgueado::Plain)),
+        BeatEffect::Rasgueado(Some(gscore_model::Rasgueado::PmpAnapaest)),
+        BeatEffect::Barre(Some(gscore_model::Barre {
+            fret: 5,
+            half: false,
+        })),
+        BeatEffect::Barre(Some(gscore_model::Barre {
+            fret: 12,
+            half: true,
+        })),
+        BeatEffect::Golpe(Some(gscore_model::Golpe::Finger)),
+        BeatEffect::Golpe(Some(gscore_model::Golpe::Thumb)),
+        BeatEffect::Slashed(true),
+        BeatEffect::Stem(Some(true)),
+        BeatEffect::Stem(Some(false)),
+        BeatEffect::Beam(gscore_model::BeamJoin::Join),
+        BeatEffect::Beam(gscore_model::BeamJoin::Split),
+        BeatEffect::Beam(gscore_model::BeamJoin::SplitSecondary),
         BeatEffect::Vibrato(Some(Vibrato::Slight)),
         BeatEffect::Legato(Some(Legato {
             origin: true,

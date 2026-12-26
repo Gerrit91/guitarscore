@@ -912,7 +912,7 @@ fn stem_for(chord: &Chord, x: f32, up: bool, top: f32, ctx: &Context<'_>) -> Ste
 
 /// A rhythm slash centered on (`x`, `y`), rising to the right: a thick stroke, or for a
 /// half or whole note (`hollow`) its outline, as Guitar Pro writes them.
-fn draw_rhythm_slash(x: f32, y: f32, hollow: bool, ops: &mut Vec<DrawOp>) {
+pub(crate) fn draw_rhythm_slash(x: f32, y: f32, hollow: bool, ops: &mut Vec<DrawOp>) {
     let (low, high) = (
         Point::new(x - SLASH_HALF, y + SLASH_HALF),
         Point::new(x + SLASH_HALF, y - SLASH_HALF),
@@ -943,6 +943,92 @@ fn draw_rhythm_slash(x: f32, y: f32, hollow: bool, ops: &mut Vec<DrawOp>) {
             color: ColorToken::Notation,
         });
     }
+}
+
+/// A fingering sign beside a chord: its left and right end from the chord's middle, and
+/// its baseline below the staff's top line.
+pub(super) struct FingerSpot {
+    sign: &'static str,
+    pub(super) left: f32,
+    right: f32,
+    baseline: f32,
+}
+
+/// Where a chord's fingering signs go: each just left of its head and accidental, and
+/// further left where another head, accidental or sign of the chord is in the way.
+pub(super) fn finger_spots(chord: &Chord, up: bool, ctx: &Context<'_>) -> Vec<FingerSpot> {
+    let fingered = |head: &super::Head| head.finger_left.is_some() || head.finger_right.is_some();
+    if !chord.heads.iter().any(fingered) {
+        return Vec::new();
+    }
+    let font = &ctx.fonts.music;
+    let head_width = chord
+        .heads
+        .iter()
+        .map(|head| font.advance(chord.head_glyph(head)))
+        .fold(0.0, f32::max);
+    let shift = chord.second_shift(head_width, font);
+    let (second_left, _) = chord.second_reach(shift, up);
+    let paren = |head: &super::Head| {
+        if head.ghost || head.written_bent() {
+            paren_room(font)
+        } else {
+            0.0
+        }
+    };
+    let chord_paren = chord.heads.iter().map(paren).fold(0.0, f32::max);
+    let chord_left = -head_width / 2.0 - second_left - chord_paren - chord.tremolo_room(up);
+    let shifted = chord.shifted(up);
+    let (offsets, _) = chord.accidental_columns(font);
+    // What the signs keep clear of: left, right, top, bottom.
+    let mut taken: Vec<(f32, f32, f32, f32)> = Vec::new();
+    let mut edges = Vec::with_capacity(chord.heads.len());
+    for (index, head) in chord.heads.iter().enumerate() {
+        const HEAD_HALF: f32 = 0.5;
+        let y = y_of(0.0, head.position);
+        let width = font.advance(chord.head_glyph(head));
+        let moved = match shifted.get(index) {
+            Some(true) if up => shift,
+            Some(true) => -shift,
+            _ => 0.0,
+        };
+        let left = moved - width / 2.0 - paren(head);
+        taken.push((left, moved + width / 2.0, y - HEAD_HALF, y + HEAD_HALF));
+        let mut edge = left.min(chord_left);
+        if let Some(accidental) = head.accidental {
+            let gap = offsets.get(index).copied().flatten();
+            let right = chord_left - gap.unwrap_or(ACCIDENTAL_GAP);
+            edge = right - font.advance(accidental);
+            let bbox = font.bbox(accidental);
+            taken.push((edge, right, y - bbox.y_max, y - bbox.y_min));
+        }
+        edges.push(edge);
+    }
+    let cap = ctx.fonts.text.cap_height * super::FINGER_SIZE;
+    let mut spots = Vec::new();
+    for (head, edge) in chord.heads.iter().zip(edges) {
+        let y = y_of(0.0, head.position);
+        let (high, low) = (y - cap / 2.0, y + cap / 2.0);
+        let mut right = edge - super::FINGER_GAP;
+        for sign in [head.finger_left, head.finger_right].into_iter().flatten() {
+            let width = ctx.fonts.text.width(sign, super::FINGER_SIZE);
+            while let Some(&(left, _, _, _)) = taken.iter().find(|&&(left, end, top, bottom)| {
+                left < right && end > right - width && top < low && bottom > high
+            }) {
+                right = left - super::FINGER_GAP;
+            }
+            let left = right - width;
+            taken.push((left, right, high, low));
+            spots.push(FingerSpot {
+                sign,
+                left,
+                right,
+                baseline: low,
+            });
+            right = left - super::FINGER_GAP;
+        }
+    }
+    spots
 }
 
 /// Noteheads (seconds side by side), ledger lines, accidentals and dots, these clear of a
@@ -982,8 +1068,6 @@ fn draw_heads(
     };
     let chord_left = x - head_width / 2.0 - second_left - chord_paren - chord.tremolo_room(up);
     let (accidental_offsets, _) = chord.accidental_columns(font);
-    // The fingering signs placed so far: left, right, top, bottom.
-    let mut fingers: Vec<(f32, f32, f32, f32)> = Vec::new();
     for (index, head) in chord.heads.iter().enumerate() {
         let glyph = chord.head_glyph(head);
         let width = font.advance(glyph);
@@ -1013,7 +1097,7 @@ fn draw_heads(
         });
         // A ghost note's head in parentheses (and a tied note bent into, as Guitar Pro writes
         // it); its accidental and dots move out of the way.
-        let paren = if head.ghost || head.written_bent() {
+        if head.ghost || head.written_bent() {
             let (open, close) = (Glyph::ParenthesisLeft, Glyph::ParenthesisRight);
             ops.push(DrawOp::Glyph {
                 glyph: open,
@@ -1028,11 +1112,7 @@ fn draw_heads(
                 scale: 1.0,
                 color: ColorToken::Notation,
             });
-            paren_room(font)
-        } else {
-            0.0
-        };
-        let mut left_edge = ((x - width / 2.0).min(left) - paren).min(chord_left);
+        }
         if let Some(accidental) = head.accidental {
             let right = accidental_offsets
                 .get(index)
@@ -1046,31 +1126,17 @@ fn draw_heads(
                 scale: 1.0,
                 color: ColorToken::Notation,
             });
-            left_edge = accidental_x;
         }
-        // Fingering signs sit just left of the head (and of its accidental), and left of
-        // another head's sign they would run into (in a second).
-        let cap = ctx.fonts.text.cap_height * super::FINGER_SIZE;
-        let mut finger_x = left_edge - super::FINGER_GAP;
-        for finger in [head.finger_left, head.finger_right].into_iter().flatten() {
-            let width = ctx.fonts.text.width(finger, super::FINGER_SIZE);
-            let (low, high) = (y - cap / 2.0, y + cap / 2.0);
-            while let Some(&(left, _, _, _)) = fingers.iter().find(|&&(left, right, t, b)| {
-                left < finger_x && right > finger_x - width && t < high && b > low
-            }) {
-                finger_x = left - super::FINGER_GAP;
-            }
-            fingers.push((finger_x - width, finger_x, low, high));
-            ops.push(DrawOp::Text {
-                text: finger.to_owned(),
-                at: Point::new(finger_x, y + cap / 2.0),
-                size: super::FINGER_SIZE,
-                font: TextFont::Regular,
-                anchor: TextAnchor::End,
-                color: ColorToken::Notation,
-            });
-            finger_x -= width + super::FINGER_GAP;
-        }
+    }
+    for finger in finger_spots(chord, up, ctx) {
+        ops.push(DrawOp::Text {
+            text: finger.sign.to_owned(),
+            at: Point::new(x + finger.right, top + finger.baseline),
+            size: super::FINGER_SIZE,
+            font: TextFont::Regular,
+            anchor: TextAnchor::End,
+            color: ColorToken::Notation,
+        });
     }
     // The dots: one column right of the whole chord (also of a head moved right of an
     // up-stem), one dot per space (see `Chord::dot_positions`).

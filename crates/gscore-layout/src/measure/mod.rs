@@ -231,6 +231,8 @@ struct Column {
     /// The crescendo or decrescendo the first voice with one is under here (also between
     /// its beats, where only another voice has one).
     hairpin: Option<gscore_model::Hairpin>,
+    /// The barre the first voice with one holds here.
+    barre: Option<gscore_model::Barre>,
     /// A tempo change on one of the beats (GP3-5 store tempo changes on beats).
     tempo: Option<ColumnTempo>,
 }
@@ -250,6 +252,7 @@ struct ColumnData {
     chord: Option<gscore_model::ChordDiagram>,
     beats: Vec<(VoiceIndex, BeatIndex)>,
     hairpin: Option<gscore_model::Hairpin>,
+    barre: Option<gscore_model::Barre>,
     text: Option<String>,
     /// Guitar Pro's design mode: how far the column is moved from its natural place, in
     /// staff spaces (0 when it is not moved).
@@ -447,8 +450,9 @@ impl MeasureLayout {
         let mut earlier_lines = 0_u32;
         // What each tied note holds of a bend before it (over the barline too).
         let mut held_bends = held_bends::HeldBends::new(held_in);
-        // The hairpin each voice is under, by voice.
+        // The hairpin each voice is under and the barre it holds, by voice.
         let mut hairpins = std::collections::BTreeMap::new();
+        let mut barres = std::collections::BTreeMap::new();
         for (column_index, (onset, beats)) in starts.onsets.iter().enumerate() {
             let next = starts
                 .onsets
@@ -459,11 +463,21 @@ impl MeasureLayout {
             let plain: Vec<BeatView<'_>> = beats.iter().map(|&(_, beat)| beat).collect();
             let held = held_bends.column(beats);
             let mut data = column_items(beats, &held, earlier_lines, ctx, column_index == 0)?;
+            if beats.iter().any(|(_, beat)| beat.has_timer())
+                && let Some(time) = ctx.options.timers.text(measure.index(), *onset)
+            {
+                // In the row of the beat texts, before one on the same beat.
+                data.text = Some(match data.text {
+                    Some(text) => format!("{time}  {text}"),
+                    None => time,
+                });
+            }
             // The strings an earlier column of this measure already draws: a tie there has
             // a curve to it (the tab's link reaches across rests), so its fret stays hidden.
             for item in &data.items {
                 if let Item::Fret(fret) = item
                     && !fret.tie_destination
+                    && !fret.text.is_empty()
                     && fret.line < 32
                 {
                     earlier_lines |= 1_u32 << fret.line;
@@ -523,8 +537,10 @@ impl MeasureLayout {
             by_voice.sort_by_key(|(voice, _)| *voice);
             for (voice, beat) in &by_voice {
                 hairpins.insert(*voice, beat.hairpin());
+                barres.insert(*voice, beat.barre());
             }
             data.hairpin = hairpins.values().find_map(|hairpin| *hairpin);
+            data.barre = barres.values().find_map(|barre| *barre);
             let dynamic = by_voice.iter().find_map(|(_, beat)| beat.dynamic());
             let tempo = beats.iter().find_map(|(_, beat)| {
                 let tempo = beat.tempo_change()?;
@@ -549,6 +565,7 @@ impl MeasureLayout {
                     chord: None,
                     beats: Vec::new(),
                     hairpin: None,
+                    barre: None,
                     text: None,
                     spacing: None,
                 },
@@ -672,6 +689,13 @@ impl MeasureLayout {
                     spanning = spanning.max(DEAD_SLAP_HALF);
                     spanning_left = spanning_left.max(DEAD_SLAP_HALF);
                 }
+                // So does a slash, which stands for the numbers.
+                if data.marks.slash.is_some() {
+                    let half = notation::SLASH_HALF + 0.2;
+                    tab_left = tab_left.max(half);
+                    spanning = spanning.max(half);
+                    spanning_left = spanning_left.max(half);
+                }
                 let main = tab_left.max(left);
                 // Grace notes stand before the main note on both staves.
                 let (notation_left, spanning_left) = if data.grace_width > 0.0 {
@@ -760,6 +784,7 @@ impl MeasureLayout {
                     spacing: data.spacing.unwrap_or(0.0),
                     dynamic,
                     hairpin: data.hairpin,
+                    barre: data.barre,
                     tempo,
                 }
             })

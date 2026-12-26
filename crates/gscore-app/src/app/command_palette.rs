@@ -437,6 +437,22 @@ fn other_names(id: ActionId) -> &'static str {
         ActionId::ToggleWahOpen => "wah-wah, wahwah, pedal",
         ActionId::ToggleWahClosed => "wah-wah, wahwah, pedal",
         ActionId::TogglePalmMute => "pm, p.m.",
+        ActionId::EditBarre => "bar chord, capo, finger",
+        ActionId::ToggleRasgueado => "rasguado, flamenco, strum, roll",
+        ActionId::ToggleGolpeFinger | ActionId::ToggleGolpeThumb => "tap body, flamenco",
+        ActionId::ToggleUpperMordent | ActionId::ToggleLowerMordent => "ornament, pralltriller",
+        ActionId::ToggleTurn | ActionId::ToggleInvertedTurn => "ornament, gruppetto",
+        ActionId::ChangeAccidental => "enharmonic, respell, sharp flat",
+        ActionId::ToggleSharp | ActionId::ToggleFlat | ActionId::ToggleNatural => {
+            "accidental, enharmonic"
+        }
+        ActionId::ToggleDoubleSharp | ActionId::ToggleDoubleFlat => "accidental, enharmonic",
+        ActionId::ToggleSustainPedal => "piano, damper, ped",
+        ActionId::ToggleTimer => "time, minutes, seconds, clock",
+        ActionId::ToggleSlashed => "rhythm slash, slashed beat",
+        ActionId::ToggleStemUp | ActionId::ToggleStemDown => "stem direction, flip",
+        ActionId::ToggleBeamJoin => "beaming, connect",
+        ActionId::ToggleBeamSplit | ActionId::ToggleBeamSplitSecondary => "beaming, split",
         ActionId::ToggleLetRing => "lr, sustain",
         ActionId::ToggleHammer => "ho, po, legato",
         ActionId::ToggleDeadNote => "muted note, x",
@@ -766,6 +782,9 @@ impl GuitarScoreApp {
             _ => {}
         }
         let (snapshot, item) = (snapshot?, edit_effects::fx_item(id)?);
+        if item.fx.turns_stem() && !snapshot.stems_turn {
+            return Some(NEEDS_NOTATION);
+        }
         effect_off(item.fx.on_note(), snapshot)
     }
 
@@ -834,6 +853,12 @@ impl GuitarScoreApp {
             let off = match (snapshot, entry.group) {
                 (None, _) => Some(self.no_song()),
                 (Some(snapshot), "Note effect") if !entry.on_bar => effect_off(true, snapshot),
+                (Some(snapshot), "Beat effect")
+                    if !snapshot.stems_turn
+                        && matches!(&entry.offer, Offer::Start { text, .. } if text == "stem ") =>
+                {
+                    Some(NEEDS_NOTATION)
+                }
                 (Some(snapshot), "Beat effect") => effect_off(false, snapshot),
                 _ => None,
             };
@@ -1162,7 +1187,7 @@ impl GuitarScoreApp {
             .filter(|tab| !tab.is_diff() && !tab.is_merge())
             .map(|tab| {
                 let (cursor, selection) = palette_position(&self.playback, tab);
-                PaletteSnapshot::of(tab.document.song(), cursor, selection)
+                PaletteSnapshot::of(tab.document.song(), cursor, selection).in_score_of(tab)
             });
         let field = egui::Id::unique("command-search");
         let (up, down, complete, enter, cancel) = ctx.input_mut(|input| {
@@ -1502,6 +1527,9 @@ fn goal_cursor(goal: Goal, from: Cursor) -> Cursor {
 }
 
 /// Why an effect on notes, or on beats, cannot be set.
+/// Why a stem cannot be turned.
+const NEEDS_NOTATION: &str = "Needs standard notation";
+
 fn effect_off(on_note: bool, snapshot: &PaletteSnapshot) -> Option<&'static str> {
     if on_note {
         snapshot.note_targets.is_empty().then_some(NEEDS_NOTE)

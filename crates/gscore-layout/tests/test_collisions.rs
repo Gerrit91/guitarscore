@@ -81,10 +81,10 @@ fn the_test_files_draw_nothing_on_top_of_each_other() {
 
 use common::build::{Build, at_on, value};
 use gscore_model::{
-    AccentKind, BeatEffect, BendKind, BendPoint, BendShape, Direction, Dynamic, Fermata, Finger,
-    Fret, Grace, GraceSpeed, Hand, Harmonic, HarmonicKind, MeasureIndex, NoteEffect, OctaveSign,
-    Repeat, SlapKind, SlideKind, Song, Stroke, StrokeDirection, TrackColor, TremoloSpeed, Trill,
-    TrillSpeed, Vibrato, Wah, WhammyShape,
+    AccentKind, Barre, BeatEffect, BendKind, BendPoint, BendShape, Direction, Dynamic, Fermata,
+    Finger, Fret, Golpe, Grace, GraceSpeed, Hand, Harmonic, HarmonicKind, MeasureIndex, NoteEffect,
+    OctaveSign, Ornament, Repeat, SlapKind, SlideKind, Song, Stroke, StrokeDirection, TrackColor,
+    TremoloSpeed, Trill, TrillSpeed, Vibrato, Wah, WhammyShape,
 };
 
 /// Every note effect alone, each with its arguments.
@@ -154,6 +154,9 @@ fn note_effects() -> Vec<NoteEffect> {
             dead: false,
             hammer: false,
         })),
+        NoteEffect::Ornament(Some(Ornament::UpperMordent)),
+        NoteEffect::Ornament(Some(Ornament::LowerMordent)),
+        NoteEffect::Ornament(Some(Ornament::Turn)),
     ]
 }
 
@@ -182,11 +185,18 @@ fn beat_effects() -> Vec<BeatEffect> {
         BeatEffect::Vibrato(Some(Vibrato::Slight)),
         BeatEffect::Arpeggio(Some(Stroke::arpeggio(StrokeDirection::Up))),
         BeatEffect::DeadSlapped(true),
-        BeatEffect::Rasgueado(true),
+        BeatEffect::Rasgueado(Some(gscore_model::Rasgueado::AmiTriplet)),
         BeatEffect::FadeOut(true),
         BeatEffect::VolumeSwell(true),
         BeatEffect::Wah(Some(Wah::Open)),
         BeatEffect::Wah(Some(Wah::Closed)),
+        BeatEffect::Golpe(Some(Golpe::Finger)),
+        BeatEffect::Golpe(Some(Golpe::Thumb)),
+        BeatEffect::Slashed(true),
+        BeatEffect::Barre(Some(Barre {
+            fret: 8,
+            half: true,
+        })),
         BeatEffect::Octave(Some(OctaveSign::Ottava)),
         BeatEffect::Octave(Some(OctaveSign::QuindicesimaBassa)),
     ]

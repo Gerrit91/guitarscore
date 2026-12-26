@@ -449,7 +449,8 @@ impl MergeTab {
             let on_pages = |song: &Song, track: Option<usize>| {
                 let options = gscore_layout::LayoutOptions::default()
                     .with_page_setup(&song.page_setup())
-                    .on_pages();
+                    .on_pages()
+                    .with_timers(gscore_play::timers(song));
                 if let Some(track) = track {
                     gscore_layout::LayoutCache::default()
                         .layout(song, TrackIndex::new(track), &options, fonts)

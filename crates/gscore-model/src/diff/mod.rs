@@ -158,11 +158,11 @@ pub struct HeaderChange {
     pub fields: Vec<FieldChange>,
 }
 
-/// A point along a track where its sound, volume or pan changes, that was added, removed
-/// or changed.
+/// A point along a track where its sound, volume, pan or sustain pedal changes, that was
+/// added, removed or changed.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SoundPointChange {
-    /// What changes there: "sound", "volume" or "pan".
+    /// What changes there: "sound", "volume", "pan" or "sustain pedal".
     pub what: &'static str,
     /// Zero-based old bar, unless the bar was inserted.
     pub old_bar: Option<usize>,

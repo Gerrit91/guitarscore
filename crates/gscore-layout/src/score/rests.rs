@@ -81,6 +81,7 @@ fn rests(staves: Option<&Vec<StaffBar<'_>>>) -> bool {
                 !bar.layout.has_notes()
                     && bar.marks.dynamics.is_empty()
                     && bar.marks.hairpins.is_empty()
+                    && bar.marks.pedals.is_empty()
             })
     })
 }
@@ -103,6 +104,8 @@ fn starts_clean(staves: Option<&Vec<StaffBar<'_>>>) -> bool {
                 && !marks.beat_effects
                 && !marks.lane_ornaments
                 && !marks.beat_text
+                && marks.barres.is_empty()
+                && marks.rasgueados.is_empty()
                 && !marks.chord_diagram
         })
     })

@@ -320,3 +320,17 @@ fn the_tools_enter_a_note_in_a_bar_without_beats() {
     assert_eq!(notes.len(), 1, "{notes:?}");
     assert_eq!(notes[0].1, 36);
 }
+
+#[test]
+fn the_rasgueado_window_draws_every_pattern() {
+    let _gpu = common::lock_gpu();
+    let mut harness = app_with("basic/steel_guitar_dadgad.gp");
+    harness.get_by_label("Rasgueado…").scroll_to_me();
+    harness.run();
+    harness.get_by_label("Rasgueado…").click();
+    harness.run();
+    for pattern in gscore_model::Rasgueado::PATTERNS {
+        assert!(harness.query_by_label(&pattern.label()).is_some());
+    }
+    harness.snapshot("rasgueado_window");
+}

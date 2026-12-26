@@ -46,6 +46,7 @@ fn the_page_setup_is_set_checked_and_undone() {
         page_numbers: false,
         copyright: false,
         running_header: true,
+        tab_rhythm: true,
     };
     let change = song.set_page_setup(letter).unwrap();
     assert_eq!(song.page_setup(), letter);

@@ -176,6 +176,20 @@ pub(crate) fn mix_points_value(points: &[gscore_gp::MixPoint]) -> String {
     }
 }
 
+/// The sustain pedal marks in a bar, in words.
+pub(crate) fn pedals_value(marks: &[gscore_gp::PedalMark]) -> String {
+    let marks = marks.iter().map(|mark| {
+        let state = if mark.down { "down" } else { "up" };
+        format!("{}pedal {state}", place(mark.position))
+    });
+    let marks: Vec<String> = marks.collect();
+    if marks.is_empty() {
+        "no pedal".to_owned()
+    } else {
+        marks.join("\n")
+    }
+}
+
 /// A bar's fermatas as stored (`(type, offset, length)`), in words.
 pub(crate) fn fermatas_value(value: &[(String, String, String)]) -> String {
     if value.is_empty() {

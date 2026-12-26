@@ -456,6 +456,73 @@ fn octave_signs_and_hairpins_toggle() {
 }
 
 #[test]
+fn barre_golpe_slashes_stems_and_beams_toggle() {
+    use crate::{Barre, BeamJoin, Golpe};
+    for barre in [(1, false), (5, true), (12, false)] {
+        let barre = Barre {
+            fret: barre.0,
+            half: barre.1,
+        };
+        round_trip_beat(
+            BeatEffect::Barre(Some(barre)),
+            |beat| assert_eq!(beat.barre(), Some(barre)),
+            |beat| assert_eq!(beat.barre(), None),
+        );
+    }
+    let mut song = song_with_note();
+    let nowhere = Barre {
+        fret: 0,
+        half: false,
+    };
+    assert!(
+        song.set_beat_effect(at(0), BeatEffect::Barre(Some(nowhere)))
+            .is_err()
+    );
+    for golpe in [Golpe::Finger, Golpe::Thumb] {
+        round_trip_beat(
+            BeatEffect::Golpe(Some(golpe)),
+            |beat| assert_eq!(beat.golpe(), Some(golpe)),
+            |beat| assert_eq!(beat.golpe(), None),
+        );
+    }
+    round_trip_beat(
+        BeatEffect::Timer(true),
+        |beat| assert!(beat.has_timer()),
+        |beat| assert!(!beat.has_timer()),
+    );
+    round_trip_beat(
+        BeatEffect::Slashed(true),
+        |beat| assert!(beat.is_slashed()),
+        |beat| assert!(!beat.is_slashed()),
+    );
+    for up in [true, false] {
+        round_trip_beat(
+            BeatEffect::Stem(Some(up)),
+            |beat| assert_eq!(beat.user_stem_up(), Some(up)),
+            |beat| assert_eq!(beat.user_stem_up(), None),
+        );
+    }
+    for join in [BeamJoin::Join, BeamJoin::Split, BeamJoin::SplitSecondary] {
+        round_trip_beat(
+            BeatEffect::Beam(join),
+            |beat| assert_eq!(beat.beam_join(), join),
+            |beat| assert_eq!(beat.beam_join(), BeamJoin::Auto),
+        );
+    }
+}
+
+#[test]
+fn ornaments_toggle() {
+    for ornament in crate::Ornament::ALL {
+        round_trip_note(
+            NoteEffect::Ornament(Some(ornament)),
+            |note| assert_eq!(note.ornament(), Some(ornament)),
+            |note| assert_eq!(note.ornament(), None),
+        );
+    }
+}
+
+#[test]
 fn wah_signs_toggle_and_stay_on_their_own_beat() {
     for wah in [crate::Wah::Open, crate::Wah::Closed] {
         round_trip_beat(
@@ -727,4 +794,49 @@ fn a_grace_note_is_set_changed_and_removed() {
         .set_note_effect(at(0), string(1), NoteEffect::Grace(None))
         .unwrap();
     assert_eq!(only_note(&song).grace(), None);
+}
+
+#[test]
+fn a_chosen_accidental_goes_over_the_tied_notes_and_a_new_key_drops_it() {
+    use crate::testing::{TestNote, song_with_notes};
+    use crate::{Accidental, MeasureIndex};
+    // F sharp, held over two tied notes, and struck again.
+    let struck = [TestNote::new(1, 2)];
+    let mut song = song_with_notes(&[(4, &struck[..]); 4]).unwrap();
+    for beat in [1, 2] {
+        let _ = song.set_note_tie(at(beat), string(1), true).unwrap();
+    }
+    let written = |song: &Song| -> Vec<Accidental> {
+        let track = song.track(TrackIndex::new(0)).unwrap();
+        let key = song.key_signature(MeasureIndex::new(0)).unwrap().key;
+        let beats = (0..4).map(|beat| song.beat(at(beat)).unwrap());
+        beats
+            .map(|beat| {
+                let note = beat.notes().next().unwrap();
+                track.spelling(&note, key).unwrap().accidental
+            })
+            .collect()
+    };
+    use Accidental::{Flat, Sharp};
+    let before = song.clone();
+    assert_eq!(written(&song), [Sharp; 4]);
+    // From a tied note as well as from the first.
+    let effect = NoteEffect::Accidental(Some(Flat));
+    let change = song.set_note_effect(at(1), string(1), effect).unwrap();
+    assert_eq!(written(&song), [Flat, Flat, Flat, Sharp]);
+    song.revert(&change).unwrap();
+    assert_unchanged(&before, &song);
+    assert_eq!(written(&song), [Sharp; 4]);
+
+    let effect = NoteEffect::Accidental(Some(Flat));
+    let _ = song.set_note_effect(at(0), string(1), effect).unwrap();
+    let _ = song
+        .set_key_signature(MeasureIndex::new(0), 1, false)
+        .unwrap();
+    assert_eq!(written(&song), [Sharp; 4], "G major has F sharp");
+
+    // No letter gives an F sharp without an accidental.
+    let effect = NoteEffect::Accidental(Some(Accidental::Natural));
+    let error = song.set_note_effect(at(0), string(1), effect).unwrap_err();
+    assert!(error.to_string().contains("sharp, flat, double_sharp"));
 }

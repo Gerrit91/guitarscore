@@ -42,6 +42,8 @@ pub struct PageSetup {
     pub copyright: bool,
     /// "Title by artist" at the top of every page after the first.
     pub running_header: bool,
+    /// The rhythm (stems, beams) under the tab although standard notation shows it too.
+    pub tab_rhythm: bool,
 }
 
 /// Paper sizes offered by name.
@@ -111,6 +113,7 @@ impl Default for PageSetup {
             page_numbers: true,
             copyright: true,
             running_header: false,
+            tab_rhythm: false,
         }
     }
 }

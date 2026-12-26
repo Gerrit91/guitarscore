@@ -103,13 +103,22 @@ pub(super) fn column_items(
             marks.arpeggio = marks.arpeggio.or(beat.arpeggio());
             marks.rasgueado |= beat.has_rasgueado();
             marks.wah = marks.wah.or(beat.wah());
+            match beat.golpe() {
+                Some(gscore_model::Golpe::Finger) => marks.golpe_finger = true,
+                Some(gscore_model::Golpe::Thumb) => marks.golpe_thumb = true,
+                None => {}
+            }
         }
         marks.dead_slapped |= beat.is_dead_slapped();
+        if is_slash(beat) {
+            marks.slash = marks.slash.or(Some(beat.note_value()?.value()));
+        }
     }
     for &(voice, beat) in beats
         .iter()
         .filter(|(_, b)| b.kind() == BeatKind::Normal && !b.is_dead_slapped())
     {
+        let first_item = items.len();
         for note in beat.notes() {
             let held = note
                 .string()
@@ -204,6 +213,7 @@ pub(super) fn column_items(
             note_marks.accent = note.accent();
             note_marks.staccato = note.is_staccato();
             note_marks.trill = note.trill();
+            note_marks.ornament = note.ornament();
             note_marks.tremolo = note.tremolo_speed();
             note_marks.pick_slide = note
                 .slides()
@@ -230,6 +240,22 @@ pub(super) fn column_items(
                 fret: fret_value,
                 tie_destination: false,
             }));
+        }
+        // A slash stands for the notes: they keep only what is written over the staff.
+        if beat.is_slashed() {
+            for item in items.iter_mut().skip(first_item) {
+                if let Item::Fret(fret) = item {
+                    fret.text.clear();
+                    fret.width = 0.0;
+                    fret.marks = NoteMarks {
+                        accent: fret.marks.accent,
+                        staccato: fret.marks.staccato,
+                        palm_mute: fret.marks.palm_mute,
+                        let_ring: fret.marks.let_ring,
+                        ..NoteMarks::new()
+                    };
+                }
+            }
         }
     }
     // With notation shown, rests are written there only, as in Guitar Pro. A dead slapped
@@ -268,10 +294,16 @@ pub(super) fn column_items(
         chord: None,
         beats: Vec::new(),
         hairpin: None,
+        barre: None,
         text,
         // Guitar Pro's design mode: the first moved beat of the column moves it.
         spacing: beats.iter().find_map(|(_, beat)| beat.spacing()),
     })
+}
+
+/// Whether the beat's notes are written as one slash.
+fn is_slash(beat: BeatView<'_>) -> bool {
+    beat.is_slashed() && beat.kind() == BeatKind::Normal && !beat.is_dead_slapped()
 }
 
 /// The beat notes are beamed within: a dotted quarter in compound meters (6/8, 9/8,

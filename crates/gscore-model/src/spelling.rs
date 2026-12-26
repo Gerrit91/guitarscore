@@ -1,0 +1,424 @@
+//! How a note's pitch is written: with a sharp, a flat, a natural or a double accidental.
+//! The key signature decides it unless the file, or the user, chose another way to write
+//! the same pitch (G flat for F sharp).
+
+use gscore_gp::{KeptPitch, SpelledPitch};
+
+use crate::error::ModelError;
+use crate::song::Song;
+use crate::views::{NoteKind, NoteView, TrackView};
+use crate::{BeatIndex, BeatPosition, Fret, MeasureIndex, StringNumber};
+
+/// The accidental a note is written with (whether or not the bar needs it shown).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Accidental {
+    Natural,
+    Sharp,
+    Flat,
+    DoubleSharp,
+    DoubleFlat,
+}
+
+/// The natural notes: their letters and pitch classes, C first.
+const LETTERS: [(&str, i32); 7] = [
+    ("C", 0),
+    ("D", 2),
+    ("E", 4),
+    ("F", 5),
+    ("G", 7),
+    ("A", 9),
+    ("B", 11),
+];
+
+impl Accidental {
+    /// Every accidental, the common ones first.
+    pub const ALL: [Accidental; 5] = [
+        Accidental::Sharp,
+        Accidental::Flat,
+        Accidental::Natural,
+        Accidental::DoubleSharp,
+        Accidental::DoubleFlat,
+    ];
+
+    /// How far it moves its letter, in semitones.
+    pub fn semitones(self) -> i32 {
+        match self {
+            Accidental::Natural => 0,
+            Accidental::Sharp => 1,
+            Accidental::Flat => -1,
+            Accidental::DoubleSharp => 2,
+            Accidental::DoubleFlat => -2,
+        }
+    }
+
+    /// The word edit commands use for it.
+    pub fn id(self) -> &'static str {
+        match self {
+            Accidental::Natural => "natural",
+            Accidental::Sharp => "sharp",
+            Accidental::Flat => "flat",
+            Accidental::DoubleSharp => "double_sharp",
+            Accidental::DoubleFlat => "double_flat",
+        }
+    }
+
+    /// The accidental with this [`Self::id`] (case-insensitive), if there is one.
+    pub fn from_id(id: &str) -> Option<Accidental> {
+        Self::ALL
+            .into_iter()
+            .find(|accidental| accidental.id().eq_ignore_ascii_case(id.trim()))
+    }
+
+    /// The text Guitar Pro stores.
+    fn stored(self) -> &'static str {
+        match self {
+            Accidental::Natural => "",
+            Accidental::Sharp => "#",
+            Accidental::Flat => "b",
+            Accidental::DoubleSharp => "x",
+            Accidental::DoubleFlat => "bb",
+        }
+    }
+
+    fn from_stored(text: &str) -> Option<Accidental> {
+        if text == "##" {
+            return Some(Accidental::DoubleSharp);
+        }
+        Self::ALL
+            .into_iter()
+            .find(|accidental| accidental.stored() == text)
+    }
+
+    /// `pitch` (a MIDI note) written with this accidental, or `None` where no letter gives
+    /// it (a C has no flat).
+    fn write(self, pitch: i32) -> Option<SpelledPitch> {
+        let natural = pitch.saturating_sub(self.semitones());
+        let (step, _) = LETTERS
+            .iter()
+            .find(|(_, class)| *class == natural.rem_euclid(12))?;
+        Some(SpelledPitch {
+            step: (*step).to_owned(),
+            accidental: self.stored().to_owned(),
+            octave: natural.div_euclid(12),
+        })
+    }
+
+    /// The accidentals `pitch` (a MIDI note) can be written with.
+    pub fn choices(pitch: u8) -> impl Iterator<Item = Accidental> {
+        Self::ALL
+            .into_iter()
+            .filter(move |accidental| accidental.write(i32::from(pitch)).is_some())
+    }
+}
+
+/// How a note is written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Spelling {
+    pub accidental: Accidental,
+    /// It was chosen: the key signature would write the note another way.
+    pub chosen: bool,
+}
+
+impl TrackView<'_> {
+    /// How `note` is written in a bar whose key signature has `key` sharps (flats below 0);
+    /// `None` for a drum and for a note without a pitch.
+    pub fn spelling(&self, note: &NoteView<'_>, key: i8) -> Option<Spelling> {
+        if self.is_percussion() {
+            return None;
+        }
+        let written = i32::from(self.written_pitch(note).ok()?.get());
+        let usual = SpelledPitch::in_key(written, key, false);
+        let same =
+            |spelled: &&SpelledPitch| spelled.midi().rem_euclid(12) == written.rem_euclid(12);
+        let kept = note.inner.gpif_pitch.as_deref().filter(|kept| {
+            kept.fret == note.inner.value
+                && gp_string(self.string_count(), note.inner.string) == Some(kept.string)
+                && kept.key.is_none_or(|read| read == key)
+        });
+        let chosen = kept
+            .and_then(|kept| [&kept.concert, &kept.transposed].into_iter().find(same))
+            .cloned()
+            .or_else(|| {
+                note.inner
+                    .swaps_accidental(key)
+                    .then(|| SpelledPitch::in_key(written, key, true))
+            })
+            .and_then(|spelled| Accidental::from_stored(&spelled.accidental))
+            .filter(|accidental| accidental.stored() != usual.accidental);
+        Some(Spelling {
+            accidental: match chosen {
+                Some(accidental) => accidental,
+                None => Accidental::from_stored(&usual.accidental)?,
+            },
+            chosen: chosen.is_some(),
+        })
+    }
+}
+
+impl NoteView<'_> {
+    /// What the note's own spelling is, if it has one, in words that are the same whether
+    /// an older file or GP7 keeps it (to compare songs).
+    pub(crate) fn own_spelling(&self) -> Option<&'static str> {
+        if self.inner.swap_accidentals {
+            return Some("the other accidental");
+        }
+        let kept = self.inner.gpif_pitch.as_deref()?;
+        if kept.fret != self.inner.value {
+            return None;
+        }
+        let usual = SpelledPitch::in_key(kept.concert.midi(), kept.key?, false);
+        (usual.accidental != kept.concert.accidental)
+            .then(|| Accidental::from_stored(&kept.concert.accidental))
+            .flatten()
+            .map(Accidental::id)
+    }
+}
+
+/// The string as GP7 counts it (1 is the lowest).
+fn gp_string(count: usize, string: i8) -> Option<i8> {
+    i8::try_from(count)
+        .ok()?
+        .checked_add(1)?
+        .checked_sub(string)
+}
+
+/// A note's spelling as stored, for undo.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct StoredSpelling {
+    at: BeatPosition,
+    swapped: bool,
+    kept: Option<Box<KeptPitch>>,
+}
+
+impl Song {
+    /// Writes the note at `at` on `string`, and the notes tied to it, with `accidental`:
+    /// the same pitch on another line (`None`: as the key signature has it). Returns what
+    /// was stored before.
+    pub(crate) fn set_accidental(
+        &mut self,
+        at: BeatPosition,
+        string: StringNumber,
+        accidental: Option<Accidental>,
+    ) -> Result<Vec<StoredSpelling>, ModelError> {
+        let invalid = |text: String| ModelError::Invalid(format!("{at}: {text}"));
+        let track = self
+            .staff(at.track, at.staff)
+            .ok_or_else(|| invalid("no such track".to_owned()))?;
+        if track.is_percussion() {
+            return Err(invalid("a drum has no accidental".to_owned()));
+        }
+        let tied = self.tied_notes(at, string);
+        if tied.is_empty() {
+            return Err(invalid(format!("no note on {string}")));
+        }
+        let mut stored = Vec::new();
+        for &at in &tied {
+            stored.push((at, self.new_spelling(at, string, accidental)?));
+        }
+        let mut previous = Vec::new();
+        for (at, (swapped, kept)) in stored {
+            previous.push(self.swap_spelling(string, StoredSpelling { at, swapped, kept })?);
+        }
+        Ok(previous)
+    }
+
+    /// Stores a spelling and returns the one it replaces.
+    pub(crate) fn swap_spelling(
+        &mut self,
+        string: StringNumber,
+        spelling: StoredSpelling,
+    ) -> Result<StoredSpelling, ModelError> {
+        let StoredSpelling { at, swapped, kept } = spelling;
+        self.edit_measure_at(at, |measure| {
+            let note = crate::edit::beat_in(measure, at)?
+                .notes
+                .iter_mut()
+                .find(|note| u8::try_from(note.string).ok() == Some(string.get()))
+                .ok_or_else(|| ModelError::Invalid(format!("{at}: no note on {string}")))?;
+            Ok(StoredSpelling {
+                at,
+                swapped: std::mem::replace(&mut note.swap_accidentals, swapped),
+                kept: std::mem::replace(&mut note.gpif_pitch, kept),
+            })
+        })
+    }
+
+    /// What to store for the note at `at` on `string` to be written with `accidental`:
+    /// whether its accidental is swapped (all an older file can say), and its pitch as GP7
+    /// writes it.
+    fn new_spelling(
+        &self,
+        at: BeatPosition,
+        string: StringNumber,
+        accidental: Option<Accidental>,
+    ) -> Result<(bool, Option<Box<KeptPitch>>), ModelError> {
+        let Some(accidental) = accidental else {
+            return Ok((false, None));
+        };
+        let missing = || ModelError::Invalid(format!("{at}: no note on {string}"));
+        let track = self.staff(at.track, at.staff).ok_or_else(missing)?;
+        let beat = self.beat(at).ok_or_else(missing)?;
+        let note = beat
+            .notes()
+            .find(|note| note.string().ok() == Some(string))
+            .ok_or_else(missing)?;
+        let key = self.key_signature(at.measure).map_or(0, |key| key.key);
+        let written = i32::from(track.written_pitch(&note)?.get());
+        if accidental.write(written).is_none() {
+            let choices: Vec<_> = Accidental::choices(track.written_pitch(&note)?.get())
+                .map(Accidental::id)
+                .collect();
+            return Err(ModelError::Invalid(format!(
+                "{at}, {string}: this pitch can be written with {}",
+                choices.join(", ")
+            )));
+        }
+        let usual = SpelledPitch::in_key(written, key, false);
+        if usual.accidental == accidental.stored() {
+            return Ok((false, None));
+        }
+        let swapped = SpelledPitch::in_key(written, key, true).accidental == accidental.stored();
+        // GP7 stores the open string's pitch and the fret; with a capo, or for a harmonic,
+        // the written pitch is another one and only the swap can be kept.
+        let transpose = track.inner.notation_transpose();
+        let open = track
+            .written_pitch_at(string, Fret::new(0)?)
+            .ok()
+            .map(|open| i32::from(open.get()))
+            .filter(|open| {
+                track.capo().ok() == Some(0)
+                    && open.saturating_add(i32::from(note.inner.value)) == written
+            });
+        let kept = open.and_then(|open| {
+            let concert = accidental.write(written)?;
+            let transposed = written.saturating_sub(transpose);
+            Some(Box::new(KeptPitch {
+                string: gp_string(track.string_count(), note.inner.string)?,
+                fret: note.inner.value,
+                open: i16::try_from(open).ok(),
+                transpose,
+                key: Some(key),
+                concert,
+                // An instrument in another key reads another note there.
+                transposed: accidental
+                    .write(transposed)
+                    .unwrap_or_else(|| SpelledPitch::in_key(transposed, key, false)),
+            }))
+        });
+        if kept.is_none() && !swapped {
+            return Err(ModelError::Invalid(format!(
+                "{at}, {string}: with a capo or on a harmonic, only a sharp or a flat"
+            )));
+        }
+        Ok((swapped, kept))
+    }
+
+    /// The note at `at` on `string` with the notes it is tied to, before and after it.
+    fn tied_notes(&self, at: BeatPosition, string: StringNumber) -> Vec<BeatPosition> {
+        let kind = |at: BeatPosition| {
+            self.beat(at)?
+                .notes()
+                .find(|note| note.string().ok() == Some(string))
+                .map(|note| note.kind())
+        };
+        let Some(first) = kind(at) else {
+            return Vec::new();
+        };
+        let mut chain = vec![at];
+        let (mut here, mut tied) = (at, first == NoteKind::Tie);
+        while tied && let Some(before) = self.beat_before(here) {
+            here = before;
+            if let Some(kind) = kind(before) {
+                chain.push(before);
+                tied = kind == NoteKind::Tie;
+            }
+        }
+        here = at;
+        while let Some(after) = self.beat_after(here) {
+            here = after;
+            match kind(after) {
+                Some(NoteKind::Tie) => chain.push(after),
+                Some(_) => break,
+                None => {}
+            }
+        }
+        chain
+    }
+
+    /// The beat of the same voice before `at`, across barlines.
+    fn beat_before(&self, at: BeatPosition) -> Option<BeatPosition> {
+        if let Some(beat) = at.beat.get().checked_sub(1) {
+            return Some(BeatPosition {
+                beat: BeatIndex::new(beat),
+                ..at
+            });
+        }
+        let mut measure = at.measure.get().checked_sub(1)?;
+        loop {
+            let last = self.voice_length(at, measure).checked_sub(1);
+            if let Some(beat) = last {
+                return Some(BeatPosition {
+                    measure: MeasureIndex::new(measure),
+                    beat: BeatIndex::new(beat),
+                    ..at
+                });
+            }
+            measure = measure.checked_sub(1)?;
+        }
+    }
+
+    /// The beat of the same voice after `at`, across barlines.
+    fn beat_after(&self, at: BeatPosition) -> Option<BeatPosition> {
+        let next = at.beat.get().saturating_add(1);
+        if next < self.voice_length(at, at.measure.get()) {
+            return Some(BeatPosition {
+                beat: BeatIndex::new(next),
+                ..at
+            });
+        }
+        (at.measure.get().saturating_add(1)..self.measure_count())
+            .find(|&measure| self.voice_length(at, measure) > 0)
+            .map(|measure| BeatPosition {
+                measure: MeasureIndex::new(measure),
+                beat: BeatIndex::new(0),
+                ..at
+            })
+    }
+
+    /// How many beats the voice of `at` has in `measure`.
+    fn voice_length(&self, at: BeatPosition, measure: usize) -> usize {
+        self.staff(at.track, at.staff)
+            .and_then(|staff| staff.measure(MeasureIndex::new(measure)))
+            .and_then(|measure| measure.voices().nth(at.voice.get()))
+            .map_or(0, |voice| voice.beats().count())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_pitch_has_the_accidentals_a_letter_gives_it() {
+        let choices = |pitch| Accidental::choices(pitch).collect::<Vec<_>>();
+        use Accidental::{DoubleFlat, DoubleSharp, Flat, Natural, Sharp};
+        // C: B sharp, C, D double flat.
+        assert_eq!(choices(60), [Sharp, Natural, DoubleFlat]);
+        // D: D, C double sharp, E double flat.
+        assert_eq!(choices(62), [Natural, DoubleSharp, DoubleFlat]);
+        // F sharp: G flat, E double sharp.
+        assert_eq!(choices(66), [Sharp, Flat, DoubleSharp]);
+        // G sharp has no double accidental.
+        assert_eq!(choices(68), [Sharp, Flat]);
+    }
+
+    #[test]
+    fn an_accidental_can_move_the_note_into_another_octave() {
+        let spelled = |accidental: Accidental, pitch| {
+            let spelled = accidental.write(pitch).map(|p| (p.step, p.octave));
+            spelled.unwrap_or_default()
+        };
+        assert_eq!(spelled(Accidental::Sharp, 60), ("B".to_owned(), 4));
+        assert_eq!(spelled(Accidental::Flat, 59), ("C".to_owned(), 5));
+    }
+}

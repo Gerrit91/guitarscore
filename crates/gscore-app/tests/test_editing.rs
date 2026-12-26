@@ -18,7 +18,7 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use gscore_app::{GuitarScoreApp, MeasureSelection};
 use gscore_model::{
-    BeatIndex, BeatPosition, Fade, Finger, Hand, MeasureIndex, NoteView, StringNumber,
+    BeatIndex, BeatPosition, Fade, Finger, Hand, MeasureIndex, NoteView, Rasgueado, StringNumber,
     StrokeDirection, TrackIndex, VoiceIndex,
 };
 
@@ -686,8 +686,34 @@ fn the_advanced_effect_tiles_edit_the_note_and_beat() {
     assert_eq!(arpeggio(&harness), None, "Remove clears it");
     click(&mut harness, "Dead slapped");
     assert!(beat_flag(&harness, |beat| beat.is_dead_slapped()));
-    click(&mut harness, "Rasgueado");
-    assert!(beat_flag(&harness, |beat| beat.has_rasgueado()));
+    let rasgueado = |harness: &Harness<'static, GuitarScoreApp>| {
+        let document = harness.state().document().unwrap();
+        let at = document.editor().cursor().position();
+        document.song().beat(at).unwrap().rasgueado()
+    };
+    click(&mut harness, "Rasgueado…");
+    harness.get_by_label("amii").click();
+    harness.run();
+    assert_eq!(rasgueado(&harness), None, "nothing changes until OK");
+    harness.get_by_label("OK").click();
+    harness.run();
+    assert_eq!(rasgueado(&harness), Some(Rasgueado::Amii));
+    // Listen changes nothing.
+    let depth = harness.state().document().unwrap().editor().undo_depth();
+    click(&mut harness, "Rasgueado…");
+    harness.get_by_label("ii").click();
+    harness.run();
+    harness.get_by_label("Listen").click();
+    harness.run();
+    assert_eq!(rasgueado(&harness), Some(Rasgueado::Amii));
+    let now = harness.state().document().unwrap().editor().undo_depth();
+    assert_eq!(now, depth, "listening changes nothing");
+    harness.get_by_label("Cancel").click();
+    harness.run();
+    click(&mut harness, "Rasgueado…");
+    harness.get_by_label("Remove").click();
+    harness.run();
+    assert_eq!(rasgueado(&harness), None, "Remove clears it");
     use gscore_model::Wah;
     click(&mut harness, "Wah open");
     assert!(beat_flag(&harness, |beat| beat.wah() == Some(Wah::Open)));
@@ -695,6 +721,76 @@ fn the_advanced_effect_tiles_edit_the_note_and_beat() {
     assert!(beat_flag(&harness, |beat| beat.wah() == Some(Wah::Closed)));
     click(&mut harness, "Wah closed");
     assert!(beat_flag(&harness, |beat| beat.wah().is_none()));
+    use gscore_model::{Barre, BeamJoin, Golpe, Ornament};
+    click(&mut harness, "Golpe with a finger");
+    assert!(beat_flag(&harness, |b| b.golpe() == Some(Golpe::Finger)));
+    click(&mut harness, "Golpe with the thumb");
+    assert!(beat_flag(&harness, |b| b.golpe() == Some(Golpe::Thumb)));
+    click(&mut harness, "Golpe with the thumb");
+    assert!(beat_flag(&harness, |b| b.golpe().is_none()));
+    // The barre window starts at the beat's lowest fret.
+    click(&mut harness, "Barre…");
+    harness.get_by_label("Half barre").click();
+    harness.run();
+    harness.get_by_label("OK").click();
+    harness.run();
+    assert!(beat_flag(&harness, |b| {
+        b.barre().is_some_and(|barre: Barre| barre.half)
+    }));
+    click(&mut harness, "Barre…");
+    harness.get_by_label("Remove").click();
+    harness.run();
+    assert!(beat_flag(&harness, |b| b.barre().is_none()));
+    click(&mut harness, "Stem up");
+    assert!(beat_flag(&harness, |b| b.user_stem_up() == Some(true)));
+    click(&mut harness, "Stem down");
+    assert!(beat_flag(&harness, |b| b.user_stem_up() == Some(false)));
+    click(&mut harness, "Stem down");
+    assert!(beat_flag(&harness, |b| b.user_stem_up().is_none()));
+    click(&mut harness, "Break beam");
+    assert!(beat_flag(&harness, |b| b.beam_join() == BeamJoin::Split));
+    click(&mut harness, "Join beam");
+    assert!(beat_flag(&harness, |b| b.beam_join() == BeamJoin::Join));
+    click(&mut harness, "Join beam");
+    assert!(beat_flag(&harness, |b| b.beam_join() == BeamJoin::Auto));
+    click(&mut harness, "Slash");
+    assert!(beat_flag(&harness, |b| b.is_slashed()));
+    click(&mut harness, "Slash");
+    click(&mut harness, "Timer");
+    assert!(beat_flag(&harness, |b| b.has_timer()));
+    click(&mut harness, "Timer");
+    assert!(beat_flag(&harness, |b| !b.has_timer()));
+    let pedals = |harness: &Harness<'static, GuitarScoreApp>| {
+        let document = harness.state().document().unwrap();
+        let track = document.editor().cursor().track;
+        document.song().pedal_spans(track).len()
+    };
+    click(&mut harness, "Sustain pedal");
+    assert_eq!(pedals(&harness), 1);
+    click(&mut harness, "Sustain pedal");
+    assert_eq!(pedals(&harness), 0);
+    // The first pitch the note can be written with another way, and back.
+    let written = |harness: &Harness<'static, GuitarScoreApp>| {
+        let document = harness.state().document().unwrap();
+        let (song, cursor) = (document.song(), document.editor().cursor());
+        let track = song.track(cursor.track).unwrap();
+        let beat = song.beat(cursor.position()).unwrap();
+        let mut notes = beat.notes();
+        let note = notes.find(|note| note.string().unwrap().get() == cursor.string);
+        track.spelling(&note.unwrap(), 0).unwrap()
+    };
+    let before = written(&harness);
+    click(&mut harness, "Change accidental");
+    assert_ne!(written(&harness).accidental, before.accidental);
+    assert!(written(&harness).chosen);
+    click(&mut harness, "Turn");
+    assert!(note_flag(&harness, |n| n.ornament() == Some(Ornament::Turn)));
+    click(&mut harness, "Upper mordent");
+    assert!(note_flag(&harness, |n| {
+        n.ornament() == Some(Ornament::UpperMordent)
+    }));
+    click(&mut harness, "Upper mordent");
+    assert!(note_flag(&harness, |n| n.ornament().is_none()));
     click(&mut harness, "Left-hand tap");
     assert!(note_flag(&harness, |note| note.is_left_hand_tapped()));
     click(&mut harness, "String number");
@@ -2462,8 +2558,6 @@ fn breaks_bars_per_line_and_the_page_setup_are_edited_from_the_menus() {
     harness.run();
     harness.get_by_label("Page preview");
     harness.get_by_label("Landscape").click();
-    harness.run();
-    harness.get_by_label("Apply").click();
     harness.run();
     assert!(song(&harness).page_setup().is_landscape());
     harness.get_by_label("Close Settings").click();

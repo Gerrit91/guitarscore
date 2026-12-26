@@ -1775,8 +1775,8 @@ fn printed_layout(song: &Song, score: &PrintedScore) -> Result<gscore_layout::La
     let first = *indices
         .first()
         .ok_or_else(|| "there is no track to show".to_owned())?;
-    gscore_layout::layout_tracks(song, &indices, first, &score.options, &fonts)
-        .map_err(|e| e.to_string())
+    let options = score.options.clone().with_timers(gscore_play::timers(song));
+    gscore_layout::layout_tracks(song, &indices, first, &options, &fonts).map_err(|e| e.to_string())
 }
 
 /// `pages` of `score` as a PDF, and how many of the score's pages it holds.

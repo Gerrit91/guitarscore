@@ -8,7 +8,7 @@
 
 mod common;
 
-use gscore_layout::{DrawOp, Fonts, Glyph, Layout, LayoutOptions, layout_track};
+use gscore_layout::{ColorToken, DrawOp, Fonts, Glyph, Layout, LayoutOptions, layout_track};
 use gscore_model::testing::{TestNote, song_with_notes};
 use gscore_model::{
     AccentKind, BeatEffect, BeatIndex, BeatPosition, Harmonic, HarmonicKind, Legato, MeasureIndex,
@@ -1559,5 +1559,296 @@ fn wah_signs_stand_over_a_bars_other_beat_signs() {
         for (_, y) in signs {
             assert!(y < stroke.unwrap() - 0.9, "{y} over {stroke:?}");
         }
+    }
+}
+
+/// The barre signs and the dashed lines' ends of a layout, as (label, x, y).
+fn barre_labels(layout: &Layout) -> Vec<(String, f32, f32)> {
+    let label = |op: &DrawOp| match op {
+        DrawOp::Text { text, at, .. } if text.starts_with("B ") || text.starts_with("1/2B ") => {
+            Some((text.clone(), at.x, at.y))
+        }
+        _ => None,
+    };
+    layout.ops.iter().filter_map(label).collect()
+}
+
+#[test]
+fn a_barre_is_named_once_over_all_the_beats_it_is_held_for() {
+    use gscore_model::Barre;
+    let quarter = [TestNote::new(3, 5)];
+    let beats: Vec<(u16, &[TestNote<'_>])> = vec![(4, &quarter); 4];
+    let mut song = song_with_notes(&beats).unwrap();
+    let plain = song.clone();
+    let barre = |fret, half| BeatEffect::Barre(Some(Barre { fret, half }));
+    for (index, effect) in [
+        (0, barre(5, false)),
+        (1, barre(5, false)),
+        (3, barre(7, true)),
+    ] {
+        let _ = song.set_beat_effect(at(index), effect).unwrap();
+    }
+    for staves in [
+        TrackStaves::TAB_ONLY,
+        TrackStaves::NOTATION_AND_TAB,
+        TrackStaves::NOTATION_ONLY,
+    ] {
+        let layout = layout_with(&song, staves);
+        let labels = barre_labels(&layout);
+        let texts: Vec<&str> = labels.iter().map(|(text, _, _)| text.as_str()).collect();
+        assert_eq!(texts, ["B V", "1/2B VII"]);
+        assert!(labels[0].1 < labels[1].1, "{labels:?}");
+        assert_eq!(labels[0].2, labels[1].2);
+        assert!(barre_labels(&layout_with(&plain, staves)).is_empty());
+        // The line ends with a hook at the last held note, well before the next beat.
+        let y = labels[0].2;
+        let hooks: Vec<f32> = layout
+            .ops
+            .iter()
+            .filter_map(|op| match op {
+                DrawOp::Line { from, to, .. }
+                    if from.x == to.x && from.y < to.y && from.y > y - 1.0 && to.y <= y + 0.1 =>
+                {
+                    Some(from.x)
+                }
+                _ => None,
+            })
+            .collect();
+        let frets: Vec<f32> = layout
+            .ops
+            .iter()
+            .filter_map(|op| match op {
+                DrawOp::Text { text, at, .. } if text == "5" => Some(at.x),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(hooks.len(), 1, "one line: the second barre has one note");
+        if let [_, second, third, _] = frets[..] {
+            assert!(hooks[0] > second && hooks[0] < (second + third) / 2.0);
+        }
+    }
+}
+
+#[test]
+fn a_golpe_stands_over_the_staff_for_a_finger_and_under_it_for_the_thumb() {
+    use gscore_model::Golpe;
+    let quarter = [TestNote::new(3, 5)];
+    let beats: Vec<(u16, &[TestNote<'_>])> = vec![(4, &quarter); 4];
+    for staves in [TrackStaves::TAB_ONLY, TrackStaves::NOTATION_ONLY] {
+        let sign = |golpe| {
+            let mut song = song_with_notes(&beats).unwrap();
+            let _ = song
+                .set_beat_effect(at(1), BeatEffect::Golpe(Some(golpe)))
+                .unwrap();
+            let layout = layout_with(&song, staves);
+            let staff = layout.ops.iter().filter_map(|op| match op {
+                DrawOp::Line {
+                    from,
+                    to,
+                    color: ColorToken::Staff,
+                    ..
+                } if (from.y - to.y).abs() < 0.01 => Some(from.y),
+                _ => None,
+            });
+            let (top, bottom) = staff.fold((f32::MAX, f32::MIN), |(top, bottom), y| {
+                (top.min(y), bottom.max(y))
+            });
+            let sign = layout.ops.iter().find_map(|op| match op {
+                DrawOp::Glyph {
+                    glyph: Glyph::Golpe,
+                    at,
+                    ..
+                } => Some(at.y),
+                _ => None,
+            });
+            (top, bottom, sign.unwrap())
+        };
+        let (top, _, finger) = sign(Golpe::Finger);
+        assert!(finger < top, "{finger} over {top}");
+        let (_, bottom, thumb) = sign(Golpe::Thumb);
+        assert!(thumb > bottom, "{thumb} under {bottom}");
+    }
+}
+
+#[test]
+fn mordents_and_turns_stand_over_their_note() {
+    use gscore_model::Ornament;
+    let quarter = [TestNote::new(3, 5)];
+    let beats: Vec<(u16, &[TestNote<'_>])> = vec![(4, &quarter); 4];
+    let mut song = song_with_notes(&beats).unwrap();
+    for (index, ornament) in Ornament::ALL.into_iter().enumerate() {
+        let _ = song
+            .set_note_effect(at(index), string(3), NoteEffect::Ornament(Some(ornament)))
+            .unwrap();
+    }
+    let signs = [
+        Glyph::UpperMordent,
+        Glyph::LowerMordent,
+        Glyph::Turn,
+        Glyph::InvertedTurn,
+    ];
+    for (staves, times) in [
+        (TrackStaves::TAB_ONLY, 1),
+        (TrackStaves::NOTATION_ONLY, 1),
+        (TrackStaves::NOTATION_AND_TAB, 2),
+    ] {
+        let layout = layout_with(&song, staves);
+        for sign in signs {
+            let drawn = layout
+                .ops
+                .iter()
+                .filter(|op| matches!(op, DrawOp::Glyph { glyph, .. } if *glyph == sign));
+            assert_eq!(drawn.count(), times, "{sign:?}");
+        }
+    }
+}
+
+#[test]
+fn a_slashed_beat_is_one_slash_among_other_beats() {
+    let chord = [TestNote::new(1, 5), TestNote::new(2, 7)];
+    let beats: Vec<(u16, &[TestNote<'_>])> = vec![(4, &chord); 4];
+    // Thick strokes that rise to the right: the slashes.
+    let slashes = |layout: &Layout| {
+        layout
+            .ops
+            .iter()
+            .filter(|op| {
+                matches!(op, DrawOp::Line { from, to, color: ColorToken::Notation, thickness }
+                    if from.y > to.y + 0.5 && to.x > from.x + 0.5 && *thickness > 0.2)
+            })
+            .count()
+    };
+    let glyphs = |layout: &Layout, wanted: Glyph| {
+        layout
+            .ops
+            .iter()
+            .filter(|op| matches!(op, DrawOp::Glyph { glyph, .. } if *glyph == wanted))
+            .count()
+    };
+    let numbers = |layout: &Layout| {
+        layout
+            .ops
+            .iter()
+            .filter(|op| matches!(op, DrawOp::Text { text, .. } if text == "5" || text == "7"))
+            .count()
+    };
+    let mut song = song_with_notes(&beats).unwrap();
+    for beat in [1, 2] {
+        let _ = song
+            .set_beat_effect(at(beat), BeatEffect::Slashed(true))
+            .unwrap();
+    }
+    let tab = layout_with(&song, TrackStaves::TAB_ONLY);
+    assert_eq!((numbers(&tab), slashes(&tab)), (4, 2), "tab");
+    let notation = layout_with(&song, TrackStaves::NOTATION_ONLY);
+    let heads = glyphs(&notation, Glyph::NoteheadBlack);
+    assert_eq!((heads, slashes(&notation)), (4, 2), "notation");
+    // The notes are still there.
+    let _ = song
+        .set_beat_effect(at(1), BeatEffect::Slashed(false))
+        .unwrap();
+    let tab = layout_with(&song, TrackStaves::TAB_ONLY);
+    assert_eq!((numbers(&tab), slashes(&tab)), (6, 1));
+}
+
+#[test]
+fn a_held_pedal_is_drawn_under_the_lowest_staff_from_line_to_line() {
+    use gscore_model::{PedalSpan, PedalSpot, testing};
+    let track = TrackIndex::new(0);
+    let pedal = |song: &mut Song, from: (usize, f32), to: (usize, f32)| {
+        let span = PedalSpan {
+            start: PedalSpot::new(from.0, from.1),
+            end: PedalSpot::new(to.0, to.1),
+        };
+        let _ = song.set_pedal(track, span, true).unwrap();
+    };
+    let of = |layout: &Layout, wanted: Glyph| -> Vec<(f32, f32)> {
+        let ops = layout.ops.iter().filter_map(|op| match op {
+            DrawOp::Glyph { glyph, at, .. } if *glyph == wanted => Some((at.x, at.y)),
+            _ => None,
+        });
+        ops.collect()
+    };
+    let mut song = testing::song(&[testing::GUITAR_6], 3).unwrap();
+    let _ = song
+        .set_system_break(track, MeasureIndex::new(1), SystemBreak::Line)
+        .unwrap();
+    let plain = layout_with(&song, TrackStaves::TAB_ONLY);
+    // Pressed anew in the middle of the first bar, then held into the next line.
+    pedal(&mut song, (0, 0.0), (0, 0.5));
+    pedal(&mut song, (0, 0.5), (2, 0.0));
+    let layout = layout_with(&song, TrackStaves::TAB_ONLY);
+    let (down, up) = (of(&layout, Glyph::PedalDown), of(&layout, Glyph::PedalUp));
+    assert_eq!((down.len(), up.len()), (2, 2));
+    let (first, again) = (down.first().unwrap(), down.last().unwrap());
+    let (lifted, last) = (up.first().unwrap(), up.last().unwrap());
+    assert!(first.0 < lifted.0 && lifted.0 < again.0, "{down:?} {up:?}");
+    assert_eq!(first.1, again.1, "one row");
+    assert!(last.1 > again.1, "the next line");
+    // The row has room of its own.
+    assert!(layout.height > plain.height);
+
+    // A piano's pedal is under its bass staff alone.
+    let mut piano = testing::song_with_two_staves().unwrap();
+    pedal(&mut piano, (0, 0.0), (0, 1.0));
+    let layout = layout_track(
+        &piano,
+        track,
+        &LayoutOptions::default(),
+        &Fonts::bundled().unwrap(),
+    )
+    .unwrap();
+    assert_eq!(of(&layout, Glyph::PedalDown).len(), 1);
+}
+
+#[test]
+fn a_timer_is_written_before_the_text_of_its_beat() {
+    let note = [TestNote::new(1, 5)];
+    let mut song = song_with_notes(&[(4, &note[..]); 4]).unwrap();
+    let _ = song.set_beat_text(at(1), "Verse").unwrap();
+    for beat in [1, 2] {
+        let _ = song
+            .set_beat_effect(at(beat), BeatEffect::Timer(true))
+            .unwrap();
+    }
+    let place = |beat| (at(0).measure, song.beat_onset(at(beat)).unwrap().unwrap());
+    let options = LayoutOptions::default().with_timers([(1, 59), (2, 61)].map(|(beat, time)| {
+        let (measure, onset) = place(beat);
+        (measure, onset, time)
+    }));
+    let layout = layout_track(
+        &song,
+        TrackIndex::new(0),
+        &options,
+        &Fonts::bundled().unwrap(),
+    )
+    .unwrap();
+    for wanted in ["0:59  Verse", "1:01"] {
+        let written = |op: &DrawOp| matches!(op, DrawOp::Text { text, .. } if text == wanted);
+        assert!(layout.ops.iter().any(written), "{wanted}");
+    }
+}
+
+#[test]
+fn rasgueados_in_a_row_share_one_sign() {
+    let quarter = [TestNote::new(3, 5)];
+    let beats: Vec<(u16, &[TestNote<'_>])> = vec![(4, &quarter); 4];
+    let mut song = song_with_notes(&beats).unwrap();
+    // The pattern may change on the way: the sign is the same.
+    for (index, pattern) in [
+        (0, gscore_model::Rasgueado::Ii),
+        (1, gscore_model::Rasgueado::Amii),
+        (3, gscore_model::Rasgueado::Plain),
+    ] {
+        let effect = BeatEffect::Rasgueado(Some(pattern));
+        let _ = song.set_beat_effect(at(index), effect).unwrap();
+    }
+    for staves in [TrackStaves::TAB_ONLY, TrackStaves::NOTATION_ONLY] {
+        let layout = layout_with(&song, staves);
+        let signs = layout
+            .ops
+            .iter()
+            .filter(|op| matches!(op, DrawOp::Text { text, .. } if text == "rasg."));
+        assert_eq!(signs.count(), 2);
     }
 }

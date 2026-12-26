@@ -32,9 +32,9 @@ use gscore_model::{
 pub(crate) use beams::BeatSpot;
 pub(crate) use draw::{
     BeamPlan, KEY_GAPS, KeySigLayout, SLASH_HALF, SLASH_PREFIX, clef_change_width, clef_reach,
-    draw_clef_change, draw_measure, draw_round_slur, draw_staff_start, draw_tab_staff_start,
-    draw_tie_curve, key_start_width, ledger_positions, prefix_width, string_number_spots,
-    tab_prefix_width, y_of,
+    draw_clef_change, draw_measure, draw_rhythm_slash, draw_round_slur, draw_staff_start,
+    draw_tab_staff_start, draw_tie_curve, key_start_width, ledger_positions, prefix_width,
+    string_number_spots, tab_prefix_width, y_of,
 };
 pub(crate) use marks::{
     BEND_LINE_REACH, BarlineEnd, HAMMER_LETTER_REACH, HAMMER_REACH, draw_arrow, draw_barline_link,
@@ -58,7 +58,7 @@ pub(crate) const MIDDLE: i32 = 4;
 /// Space between an accidental and its notehead.
 const ACCIDENTAL_GAP: f32 = 0.25;
 /// Fingering signs left of a notehead: their size and the gap to the head.
-const FINGER_SIZE: f32 = 0.9;
+pub(crate) const FINGER_SIZE: f32 = 0.9;
 const FINGER_GAP: f32 = 0.12;
 /// Space between a notehead and its first dot, and between dots.
 pub(crate) const DOT_GAP: f32 = 0.3;
@@ -184,6 +184,8 @@ pub(crate) struct ChordMarks {
     pub(crate) tremolo: Option<TremoloSpeed>,
     /// A trill: `tr` above the chord.
     pub(crate) trill: bool,
+    /// A mordent or turn above the chord.
+    pub(crate) ornament: Option<gscore_model::Ornament>,
     /// A left-hand tap: a circled T above the chord.
     pub(crate) tap: bool,
     /// A brush stroke: an arrow before the chord.
@@ -717,6 +719,7 @@ fn beat_item(
                     };
                     marks.staccato |= note.is_staccato();
                     marks.trill |= note.trill().is_some();
+                    marks.ornament = marks.ornament.or(note.ornament());
                     marks.tap |= note.is_left_hand_tapped();
                     if let Some(speed) = note.tremolo_speed() {
                         marks.tremolo = Some(
@@ -765,8 +768,19 @@ fn beat_item(
                         ..Head::plain()
                     }
                 } else {
-                    let (spelled, position) =
-                        notation.clef.place(pitch.get(), key, notation.octave_up);
+                    // The file, or the user, can have it on another line than the key.
+                    let chosen = notation
+                        .track
+                        .spelling(&note, key)
+                        .filter(|spelling| spelling.chosen)
+                        .and_then(|spelling| {
+                            let alter = spelling.accidental.into();
+                            let up = notation.octave_up;
+                            notation.clef.place_with(pitch.get(), alter, up)
+                        });
+                    let (spelled, position) = chosen.unwrap_or_else(|| {
+                        notation.clef.place(pitch.get(), key, notation.octave_up)
+                    });
                     Head {
                         position,
                         step: spelled.step,
@@ -843,6 +857,14 @@ fn beat_item(
             if heads.is_empty() {
                 return Ok(None);
             }
+            if beat.is_slashed() {
+                // One slash on the middle line stands for the notes.
+                heads = vec![Head {
+                    position: MIDDLE,
+                    tied: heads.iter().any(|head| head.tied),
+                    ..Head::plain()
+                }];
+            }
             heads.sort_by_key(|h| h.position);
             Ok(Some(NotationItem::Chord(Chord {
                 heads,
@@ -861,7 +883,7 @@ fn beat_item(
                 },
                 stem_set: beat.user_stem_up().is_some(),
                 join: beat.beam_join(),
-                slash: false,
+                slash: beat.is_slashed(),
                 marks,
             })))
         }
@@ -879,6 +901,10 @@ pub(crate) fn assign_accidentals<'i>(items: impl Iterator<Item = &'i mut Notatio
         let NotationItem::Chord(chord) = item else {
             continue;
         };
+        // A slash has no pitch.
+        if chord.slash {
+            continue;
+        }
         for head in &mut chord.heads {
             let letter = usize::try_from(head.step.rem_euclid(7)).unwrap_or(0);
             let key_alter = alters.get(letter).copied().unwrap_or(Alter::Natural);
@@ -1069,7 +1095,9 @@ pub(crate) fn extent(item: &NotationItem, beamed: bool, ctx: &Context<'_>) -> (f
             } else {
                 0.0
             };
-            let fingers = marks::finger_room(chord, ctx);
+            let fingers = (marks::finger_reach(chord, ctx)
+                - (half + second_left + paren + accidental))
+                .max(0.0);
             // A bend writes its bent pitch beside the head (see `marks::draw_bends`).
             let bends = chord.heads.iter().filter_map(|head| head.bend);
             let (bend_left, bend_right) = bends.fold((0.0_f32, 0.0_f32), |(left, right), bend| {

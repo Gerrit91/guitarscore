@@ -16,19 +16,19 @@ mod notes;
 mod symbols;
 
 pub(crate) use beat::{
-    ARPEGGIO_ROOM, BRUSH_ROOM, TAB_BEAT_LANE, WAH_ROW, draw_beat_marks, draw_tab_arpeggio,
-    draw_tab_brush, draw_wah,
+    ARPEGGIO_ROOM, BRUSH_ROOM, TAB_BEAT_LANE, UPPER_SIGN_ROW, draw_beat_marks, draw_tab_arpeggio,
+    draw_tab_brush, draw_upper_signs,
 };
 
 pub(crate) use lines::{
-    ANNOTATION_LANE, ANNOTATION_ROW_GAP, WHAMMY_REACH, draw_hammer_run, draw_legato_run, draw_link,
-    draw_pick_slide, draw_slide_fragment, draw_tie, draw_tie_fragment, draw_under_staff_run,
-    draw_whammy, under_staff_baseline,
+    ANNOTATION_LANE, ANNOTATION_ROW_GAP, WHAMMY_REACH, draw_dashes, draw_golpe_below,
+    draw_hammer_run, draw_legato_run, draw_link, draw_pick_slide, draw_slide_fragment, draw_tie,
+    draw_tie_fragment, draw_under_staff_run, draw_whammy, under_staff_baseline,
 };
 pub(crate) use notes::{
     BEND_END_GAP, BEND_REACH, BENT_VIBRATO_REACH, BendStart, LANE_REACH, LaneMark,
     VIBRATO_OVER_BEND, WIGGLE_INSET, draw_lane_stack, draw_vibrato_span, lane_marks,
-    lane_stack_reach, vibrato_lift,
+    lane_stack_reach, ornament_sign, vibrato_lift,
 };
 pub(crate) use symbols::{
     CIRCLE_RADIUS, draw_arrowhead, draw_circled_symbol, draw_slanted_wiggle, draw_vertical_wiggle,
@@ -70,6 +70,8 @@ pub(crate) struct NoteMarks {
     pub(crate) staccato: bool,
     /// A trill with its other fret and speed.
     pub(crate) trill: Option<Trill>,
+    /// A mordent or a turn.
+    pub(crate) ornament: Option<gscore_model::Ornament>,
     /// Tremolo picking and how fast it repeats.
     pub(crate) tremolo: Option<TremoloSpeed>,
     /// A pick slide along the string (the note is usually muted).
@@ -102,6 +104,7 @@ impl NoteMarks {
             accent: None,
             staccato: false,
             trill: None,
+            ornament: None,
             tremolo: None,
             pick_slide: None,
             left_hand_tap: false,
@@ -180,10 +183,10 @@ pub(crate) struct Fret {
 }
 
 impl Fret {
-    /// Half the space the note needs, including its mask and slide slashes. An empty tie
-    /// continuation needs none; one that shows `(7)` needs its own.
+    /// Half the space the note needs, including its mask and slide slashes. A note without
+    /// a number (a hidden tie, or under a slash) needs none.
     pub(crate) fn half_width(&self) -> f32 {
-        if self.tie_destination && self.text.is_empty() {
+        if self.text.is_empty() {
             return 0.0;
         }
         self.width / 2.0 + MASK_PAD.0 + self.marks.extra_width() / 2.0
@@ -213,21 +216,31 @@ pub(crate) struct ColumnMarks {
     pub(crate) rasgueado: bool,
     /// The wah pedal's position.
     pub(crate) wah: Option<gscore_model::Wah>,
+    /// A golpe with a finger (over the staff) and one with the thumb (under it).
+    pub(crate) golpe_finger: bool,
+    pub(crate) golpe_thumb: bool,
     /// A rolled chord (arpeggio) and its direction.
     pub(crate) arpeggio: Option<StrokeDirection>,
     /// A dead slapped beat: a large cross instead of its notes.
     pub(crate) dead_slapped: bool,
+    /// The note value of a beat written as a slash instead of its notes.
+    pub(crate) slash: Option<u16>,
 }
 
 impl ColumnMarks {
     /// Whether the column has a mark in the beat lane.
     pub(crate) fn has_beat_lane(&self) -> bool {
-        self.wah.is_some() || self.has_beat_lane_below_wah()
+        self.has_upper_sign() || self.has_lower_beat_mark()
     }
 
-    /// Whether it has another mark in the beat lane than the wah's.
-    pub(crate) fn has_beat_lane_below_wah(&self) -> bool {
-        self.pick.is_some() || self.slap.is_some() || self.fade.is_some() || self.rasgueado
+    /// Whether it has a sign that goes over the bar's other beat marks: a wah or a golpe.
+    pub(crate) fn has_upper_sign(&self) -> bool {
+        self.wah.is_some() || self.golpe_finger
+    }
+
+    /// Whether it has another mark in the beat lane than those.
+    pub(crate) fn has_lower_beat_mark(&self) -> bool {
+        self.pick.is_some() || self.slap.is_some() || self.fade.is_some()
     }
 }
 

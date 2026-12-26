@@ -88,7 +88,7 @@ impl MusicFontChoice {
     /// Glyphs this font does not draw itself: they are taken from Bravura's metrics and
     /// drawn with Bravura. Leland is missing a few marks guitar tablature and scores use
     /// (its text-sized notes, the white diamond of a natural harmonic, the wah
-    /// signs, the shortest fermata).
+    /// and golpe signs, the shortest fermata).
     pub fn fallbacks(self) -> &'static [Glyph] {
         match self {
             MusicFontChoice::Leland => &[
@@ -100,6 +100,7 @@ impl MusicFontChoice {
                 Glyph::NoteheadHarmonic,
                 Glyph::WahOpen,
                 Glyph::WahClosed,
+                Glyph::Golpe,
                 Glyph::Fermata(Fermata::VeryShort),
             ],
             MusicFontChoice::Bravura | MusicFontChoice::Petaluma => &[],

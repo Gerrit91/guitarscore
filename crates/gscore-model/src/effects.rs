@@ -10,6 +10,8 @@ use gscore_gp::{
 
 use crate::error::ModelError;
 use crate::grace::Grace;
+use crate::rasgueado::Rasgueado;
+use crate::signs::{self, Barre, Golpe, Ornament};
 use crate::techniques::{self, Fade, Finger, Hairpin, Hand, TremoloSpeed, Trill, Wah};
 use crate::views::{BeatView, NoteView};
 
@@ -428,6 +430,11 @@ pub enum NoteEffect {
     Vibrato(Option<Vibrato>),
     /// The grace note before (or on) the note; `None` removes it.
     Grace(Option<Grace>),
+    /// A mordent or turn; `None` removes it.
+    Ornament(Option<Ornament>),
+    /// The accidental it is written with: the same pitch on another line (`None`: as the
+    /// key signature has it).
+    Accidental(Option<crate::Accidental>),
 }
 
 /// One effect of a beat to set or clear; every other effect stays as it was.
@@ -451,8 +458,8 @@ pub enum BeatEffect {
     Arpeggio(Option<Stroke>),
     /// A dead slapped beat (a slap on muted strings instead of the notes).
     DeadSlapped(bool),
-    /// A rasgueado.
-    Rasgueado(bool),
+    /// A rasgueado and its pattern; `None` removes it.
+    Rasgueado(Option<Rasgueado>),
     /// A fade out (switching it on removes a fade-in or volume swell).
     FadeOut(bool),
     /// A volume swell, in and out again (switching it on removes the other fades).
@@ -463,6 +470,18 @@ pub enum BeatEffect {
     Hairpin(Option<Hairpin>),
     /// The wah pedal's position, a sign only; `None` removes it.
     Wah(Option<Wah>),
+    /// The barre written over the beat, a sign only; `None` removes it.
+    Barre(Option<Barre>),
+    /// The golpe written with the beat, a sign only; `None` removes it.
+    Golpe(Option<Golpe>),
+    /// The beat is written as a slash in place of its notes, which still sound.
+    Slashed(bool),
+    /// The time the beat is first played at is written over it.
+    Timer(bool),
+    /// The direction of the beat's stem, up or not; `None` lets the notes decide it.
+    Stem(Option<bool>),
+    /// How the beat's beam goes on to the next beat.
+    Beam(crate::BeamJoin),
 }
 
 impl NoteEffect {
@@ -523,6 +542,11 @@ impl NoteEffect {
                 note.effect.wide_vibrato = matches!(vibrato, Some(Vibrato::Wide));
             }
             NoteEffect::Grace(grace) => Grace::apply(*grace, note)?,
+            NoteEffect::Ornament(ornament) => {
+                note.effect.ornament = ornament.map(|ornament| ornament.name().to_owned());
+            }
+            // Needs the note's pitch and key: `Song::set_accidental` sets it.
+            NoteEffect::Accidental(_) => {}
         }
         Ok(())
     }
@@ -537,28 +561,29 @@ impl BeatEffect {
             BeatEffect::BrushStroke(Some(stroke)) | BeatEffect::Arpeggio(Some(stroke)) => {
                 stroke.validate()
             }
+            BeatEffect::Barre(Some(barre)) => barre.validate(),
             _ => Ok(()),
         }
     }
 
     /// Applies this effect to `beat`, leaving the beat's other effects untouched.
     pub(crate) fn apply(&self, beat: &mut gscore_gp::Beat) -> Result<(), ModelError> {
-        if let BeatEffect::Octave(sign) = self {
-            beat.octave = OctaveSign::to_gp(*sign);
-            return Ok(());
-        }
-        if let BeatEffect::Hairpin(hairpin) = self {
-            beat.kept.hairpin = hairpin.map(|hairpin| hairpin.name().to_owned());
-            return Ok(());
-        }
-        if let BeatEffect::Wah(wah) = self {
-            beat.kept.wah = wah.map(|wah| wah.name().to_owned());
-            return Ok(());
-        }
         let effects = &mut beat.effect;
         match self {
-            // Set on the beat itself, above.
-            BeatEffect::Octave(_) | BeatEffect::Hairpin(_) | BeatEffect::Wah(_) => {}
+            BeatEffect::Octave(sign) => beat.octave = OctaveSign::to_gp(*sign),
+            BeatEffect::Hairpin(hairpin) => {
+                beat.kept.hairpin = hairpin.map(|hairpin| hairpin.name().to_owned());
+            }
+            BeatEffect::Wah(wah) => beat.kept.wah = wah.map(|wah| wah.name().to_owned()),
+            BeatEffect::Barre(barre) => Barre::to_gp(*barre, &mut beat.kept),
+            BeatEffect::Golpe(golpe) => {
+                beat.kept.golpe = golpe.map(|golpe| golpe.name().to_owned());
+            }
+            BeatEffect::Slashed(on) => beat.kept.slashed = *on,
+            // The seconds are worked out when they are shown, as Guitar Pro does.
+            BeatEffect::Timer(on) => beat.kept.timer = on.then(|| "0".to_owned()),
+            BeatEffect::Stem(up) => signs::set_user_stem(&mut beat.kept, *up),
+            BeatEffect::Beam(join) => beat.set_beam_join(*join),
             BeatEffect::PickStroke(direction) => {
                 effects.pick_stroke = stroke_to_gp(*direction);
             }
@@ -594,7 +619,7 @@ impl BeatEffect {
                 }
             },
             BeatEffect::DeadSlapped(on) => effects.dead_slapped = *on,
-            BeatEffect::Rasgueado(on) => effects.has_rasgueado = *on,
+            BeatEffect::Rasgueado(pattern) => Rasgueado::to_gp(*pattern, beat),
             BeatEffect::Whammy(shape) => {
                 effects.tremolo_bar = match shape {
                     Some(shape) => Some(whammy_to_gp(shape)?),

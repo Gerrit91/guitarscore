@@ -719,6 +719,7 @@ fn every_command_writes_a_line_that_parses_back_to_it() {
                 page_numbers: false,
                 copyright: true,
                 running_header: true,
+                tab_rhythm: true,
             },
         },
         Command::SetSystemBreak {
@@ -1238,6 +1239,14 @@ fn every_command_writes_a_line_that_parses_back_to_it() {
         measure: MeasureIndex::new(1),
         position: 500,
         target: gscore_model::MixTarget::Volume,
+    });
+    commands.push(Command::SetPedal {
+        track,
+        measure: MeasureIndex::new(1),
+        position: 250,
+        to: MeasureIndex::new(2),
+        to_position: 500,
+        on: true,
     });
     for info in crate::COMMANDS {
         assert!(

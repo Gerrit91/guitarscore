@@ -12,7 +12,8 @@
 //! borrowed channel, so the rest of the chord stays put; the model stores only the highest
 //! point of a bend, so bend curves are simplified), ghost notes and accents (velocity),
 //! staccato and palm mute (shorter), let ring, tremolo picking at its speed, trills (the
-//! note alternating with the trilled fret), the whammy bar, pick and brush strokes and
+//! note alternating with the trilled fret), mordents and turns (quick notes of the key around
+//! the note), the whammy bar, pick and brush strokes and
 //! arpeggios (the chord struck string by string), rasgueados (three quick strikes), dead
 //! slapped beats (muted hits on every string), tapping, slapping and popping (velocity),
 //! left-hand taps and grace hammer-ons (softer, like legato), pick slides (a quick muted
@@ -42,9 +43,12 @@ pub use midi::wah_sign;
 mod midi_input;
 mod mix;
 mod order;
+mod ornaments;
+mod pedal;
 mod performance;
 mod pitch;
 mod player;
+mod rasgueado;
 mod sequence;
 mod smf;
 mod sounding;
@@ -53,6 +57,7 @@ mod swing;
 mod sync;
 mod tempo;
 mod timeline;
+mod timers;
 mod wire;
 mod wire_notes;
 
@@ -86,6 +91,7 @@ pub use sync::{
 };
 pub use tempo::{PPQ, TempoMap, micros_per_quarter};
 pub use timeline::Timeline;
+pub use timers::timers;
 pub use wire::{decode_sequence, encode_sequence};
 
 // The integration tests sequence the files in `testdata/` with `gscore-io`; this marks the

@@ -97,6 +97,7 @@ impl<'a> Part<'a> {
             staff: Staff::new(view.string_count(), options.tab_line_spacing),
             notation,
             slash,
+            show_tab,
         };
         let mut measures = Vec::with_capacity(view.measures().len());
         // Lyrics belong to the track: they are written under its first staff only.
@@ -364,6 +365,9 @@ impl<'a> Part<'a> {
     /// From the top staff's top line to the lowest staff's bottom line, in a system of
     /// `measures`, with the lyrics under it when they go there.
     pub(super) fn staves_height(&self, measures: std::ops::Range<usize>) -> f32 {
+        if self.has_pedal(measures.clone()) {
+            return self.pedal_top(measures) + crate::marks::pedal::ROW;
+        }
         let staves = self.lowest_staff_bottom(measures.clone());
         let lines = self.lyric_lines(measures.clone());
         if lines == 0 || self.lyrics_between_staves() {
@@ -382,6 +386,30 @@ impl<'a> Part<'a> {
         } else {
             staves + self.ink_below_lowest(measures) + LYRIC_GAP + LYRIC_LINE * lines as f32
         }
+    }
+
+    /// Whether the sustain pedal is held somewhere in `measures`.
+    fn has_pedal(&self, measures: std::ops::Range<usize>) -> bool {
+        let marks = self.marks.get(measures).unwrap_or_default();
+        marks.iter().any(|marks| !marks.pedals.is_empty())
+    }
+
+    /// The top of the sustain pedal's row: under the lowest staff's ink and its lyrics.
+    fn pedal_top(&self, measures: std::ops::Range<usize>) -> f32 {
+        let ink =
+            self.lowest_staff_bottom(measures.clone()) + self.ink_below_lowest(measures.clone());
+        let lines = self.lyric_lines(measures);
+        if lines == 0 || self.lyrics_between_staves() {
+            ink
+        } else {
+            ink + LYRIC_GAP + LYRIC_LINE * lines as f32
+        }
+    }
+
+    /// The baseline of the sustain pedal's signs in a system of `measures`, below its top
+    /// staff's top line.
+    pub(super) fn pedal_baseline(&self, measures: std::ops::Range<usize>) -> f32 {
+        self.pedal_top(measures) + crate::marks::pedal::BASELINE
     }
 
     /// How many staff rows this part draws in a system: standard notation, the tablature and

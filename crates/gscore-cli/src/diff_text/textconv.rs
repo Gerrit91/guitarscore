@@ -186,6 +186,13 @@ fn push_bars(out: &mut String, song: &Song) {
                     point.value
                 ));
             }
+            for (position, down) in song.pedal_marks(track_index, measure_index) {
+                let state = if down { "down" } else { "up" };
+                out.push_str(&format!(
+                    "  sustain pedal at {:.0}% = {state}\n",
+                    position * 100.0
+                ));
+            }
             push_tab_for_bar(out, song, track_index, bar);
             out.push('\n');
         }
@@ -328,7 +335,7 @@ fn push_summaries(out: &mut String, song: &Song) {
     out.push_str(&format!("  tracks = {}\n", song.track_count()));
     let page = song.page_setup();
     out.push_str(&format!(
-        "  page = {} x {} mm; margins {}/{}/{}/{} mm; scale {}%; page numbers {}; copyright {}; running header {}\n",
+        "  page = {} x {} mm; margins {}/{}/{}/{} mm; scale {}%; page numbers {}; copyright {}; running header {}{}\n",
         page.width_mm,
         page.height_mm,
         page.margins.top,
@@ -339,6 +346,11 @@ fn push_summaries(out: &mut String, song: &Song) {
         on_off(page.page_numbers),
         on_off(page.copyright),
         on_off(page.running_header),
+        if page.tab_rhythm {
+            "; tab rhythm with notation on"
+        } else {
+            ""
+        },
     ));
     if let Some(audio) = song.embedded_audio() {
         let sync = song.embedded_sync_points().count();

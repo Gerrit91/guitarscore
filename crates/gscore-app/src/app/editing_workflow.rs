@@ -520,6 +520,8 @@ fn command_windows_all_close_with_escape() {
         ActionId::GraceNote,
         ActionId::TrillOther,
         ActionId::TremoloOther,
+        ActionId::EditBarre,
+        ActionId::ToggleRasgueado,
         ActionId::EditLeftFinger,
         ActionId::EditRightFinger,
         ActionId::ToggleBrushDown,
@@ -694,4 +696,54 @@ fn the_selected_edit_reaches_playback_after_undo_and_redo() {
         })
         .collect();
     assert_eq!(keys, [71], "first string at fret seven");
+}
+
+#[test]
+fn the_rasgueado_window_plays_a_pattern_and_takes_it_on_a_double_click() {
+    use egui_kittest::kittest::Queryable;
+    use gscore_edit::{Action, ActionId};
+    let mut song = testing::song(&[testing::GUITAR_6], 1).unwrap();
+    set_fret(&mut song, at(0, 0), 4);
+    let mut harness = egui_kittest::Harness::builder()
+        .with_size(egui::vec2(1000.0, 700.0))
+        // Short frames: the two clicks must land within egui's double-click window.
+        .with_step_dt(1.0 / 120.0)
+        .build_eframe(|cc| {
+            let mut app = GuitarScoreApp::new(&cc.egui_ctx, None);
+            app.playback.use_test_player();
+            app.push_tab(Document::new(
+                "edit.gp".into(),
+                song.clone(),
+                gscore_session::FileFormat::Gp,
+            ));
+            app
+        });
+    harness.run();
+    let ctx = harness.ctx.clone();
+    let open = Action::Plain(ActionId::ToggleRasgueado);
+    harness.state_mut().perform_action(open, &ctx);
+    harness.run();
+    for (pattern, strikes) in [("peami", 5), ("ii", 2)] {
+        harness.get_by_label(pattern).click();
+        harness.run();
+        harness.get_by_label("Listen").click();
+        harness.run();
+        let excerpt = harness.state().playback.preview_sequence().unwrap();
+        let events = excerpt.events.iter();
+        let ons = events.filter(
+            |event| matches!(event.event, MidiEvent::NoteOn { velocity, .. } if velocity > 0),
+        );
+        assert_eq!(ons.count(), strikes, "{pattern}");
+    }
+    let now = harness.state().document().unwrap().song();
+    assert_eq!(differences(&song, now), [], "listening changes nothing");
+    // The clicks before are long over: these two are no triple click.
+    harness.run_steps(120);
+    harness.get_by_label("peami").click();
+    harness.get_by_label("peami").click();
+    harness.run();
+    let song = harness.state().document().unwrap().song();
+    let pattern = song.beat(at(0, 0)).unwrap().rasgueado();
+    assert_eq!(pattern, Some(gscore_model::Rasgueado::Peami));
+    assert!(harness.query_by_label("peami").is_none(), "it is closed");
 }

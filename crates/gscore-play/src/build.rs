@@ -15,10 +15,13 @@ use crate::dynamics::{Stretch, level_changes};
 use crate::effects;
 use crate::graces;
 use crate::hairpins;
+use crate::ornaments::{self, Figure};
+use crate::pedal;
 use crate::performance::{
     Attack, MAX_LANES, PerformanceLane, PerformanceSoundChange, PerformanceTrack,
     PerformanceWahChange, PlayedNote, TrackEngine,
 };
+use crate::rasgueado;
 use crate::sequence::{MeasureSpan, ticks};
 use crate::sounding::{self, Sounding};
 use crate::strokes;
@@ -472,6 +475,15 @@ pub(crate) fn collect(
                                     view.sounding_pitch_at(string, Fret::new(fret).ok()?).ok()?;
                                 Some((pitch.get(), fret, trill.speed))
                             });
+                            // A trill or tremolo already repeats the note.
+                            let ornament = note
+                                .ornament()
+                                .filter(|_| trill.is_none() && note.tremolo_speed().is_none())
+                                .and_then(|ornament| {
+                                    let written = view.written_pitch(&note).ok()?.get();
+                                    let key = song.key_signature(span.measure)?.key;
+                                    Some(Figure::new(ornament, written, key))
+                                });
                             let pick_slide = note.slides().find_map(|slide| match slide {
                                 SlideKind::PickSlideUp => Some(StrokeDirection::Up),
                                 SlideKind::PickSlideDown => Some(StrokeDirection::Down),
@@ -501,6 +513,7 @@ pub(crate) fn collect(
                             sounding.let_ring = note.is_let_ring();
                             sounding.tremolo = note.tremolo_speed();
                             sounding.trill = trill.filter(|_| pitched);
+                            sounding.ornament = ornament.filter(|_| pitched);
                             sounding.pick_slide = pick_slide.filter(|_| pitched);
                             sounding.bend_curve = note
                                 .bend_shape()
@@ -566,7 +579,7 @@ pub(crate) fn collect(
                             }
                         }
                         if let Some(chord) = notes.get_mut(first_note..) {
-                            strokes::shape_beat(chord, &beat);
+                            strokes::shape_beat(chord, &beat, end.saturating_sub(start));
                         }
                     }
                 }
@@ -591,12 +604,20 @@ pub(crate) fn collect(
     }
     let mut notes = effects::tremolo_picking(notes);
     notes = effects::trills(notes);
+    notes = ornaments::play(notes);
     notes = effects::pick_slides(notes);
-    notes = effects::rasgueados(notes);
+    notes = rasgueado::play(notes);
     sounding::apply_bends(&mut notes);
     // The vibrato's speed is in time: it needs the tempo where each note starts.
     let tempo = crate::tempo::TempoMap::of_song(song, measures);
     effects::apply_vibrato(&mut notes, &tempo);
+    // Last, so a pedal makes no trill, bend or vibrato longer. An excerpt (a beat heard
+    // while editing) does not ring on for it.
+    if keep.is_none() {
+        for (number, &track) in selected.iter().enumerate() {
+            pedal::hold(song, track, number, measures, &mut notes);
+        }
+    }
     // The lane each note started in, fixed when it starts (a switch does not move a note
     // already sounding).
     let switch_lanes: Vec<Vec<(u64, usize)>> = tracks

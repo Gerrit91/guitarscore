@@ -199,11 +199,11 @@ fn the_settings_page_has_the_click_and_opens_every_setting_as_a_sheet() {
         sheet.bottom() > 812.0,
         "the sheet reaches the screen's bottom: {sheet:?}"
     );
-    let done = harness.get_by_label("Done").rect();
+    let notes = harness.get_by_label("Notes field").rect();
     let drawer = harness.get_by_label("More controls").rect();
     assert!(
-        done.bottom() < drawer.top(),
-        "the buttons stay above the drawer: {done:?} {drawer:?}"
+        notes.bottom() < drawer.top(),
+        "the fields stay above the drawer: {notes:?} {drawer:?}"
     );
     assert!(
         harness.query_by_label("More controls").is_some(),

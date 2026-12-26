@@ -727,25 +727,33 @@ tempo 0 500000
 0 t0 cc ch0 93 0
 0 t0 cc ch0 11 127
 0 t0 on ch0 45 79
-0 t0 on ch0 52 79
-0 t0 on ch0 59 79
-0 t0 on ch0 60 79
-60 t0 off ch0 45
-60 t0 off ch0 52
-60 t0 off ch0 59
-60 t0 off ch0 60
-60 t0 on ch0 45 67
-60 t0 on ch0 52 67
-60 t0 on ch0 59 67
-60 t0 on ch0 60 67
-120 t0 off ch0 45
-120 t0 off ch0 52
-120 t0 off ch0 59
-120 t0 off ch0 60
-120 t0 on ch0 45 55
-120 t0 on ch0 52 55
-120 t0 on ch0 59 55
-120 t0 on ch0 60 55
+20 t0 on ch0 52 79
+40 t0 on ch0 59 79
+60 t0 on ch0 60 79
+640 t0 off ch0 45
+640 t0 on ch0 45 69
+660 t0 off ch0 52
+660 t0 on ch0 52 69
+680 t0 off ch0 59
+680 t0 on ch0 59 69
+700 t0 off ch0 60
+700 t0 on ch0 60 69
+1280 t0 off ch0 45
+1280 t0 on ch0 45 69
+1300 t0 off ch0 52
+1300 t0 on ch0 52 69
+1320 t0 off ch0 59
+1320 t0 on ch0 59 69
+1340 t0 off ch0 60
+1340 t0 on ch0 60 69
+1920 t0 off ch0 60
+1920 t0 on ch0 60 62
+1940 t0 off ch0 59
+1940 t0 on ch0 59 62
+1960 t0 off ch0 52
+1960 t0 on ch0 52 62
+1980 t0 off ch0 45
+1980 t0 on ch0 45 62
 3840 t0 off ch0 45
 3840 t0 off ch0 52
 3840 t0 off ch0 59

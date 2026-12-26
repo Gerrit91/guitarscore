@@ -315,6 +315,7 @@ pub(super) fn convert_note(
             fret: s_note.value,
             open: None,
             transpose: 0,
+            key: None,
             concert,
             transposed,
         }));

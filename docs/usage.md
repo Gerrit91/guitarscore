@@ -159,6 +159,30 @@ with and without Shift. On macOS the shortcuts use ⌘. `gscore-cli keymap` prin
 action id with its keys and the built-in keymap. A `keymap.txt` from an older version is
 imported once.
 
+### Notation signs
+
+The palette's **Strokes and beat** and **Notation** sections change how the selected notes and
+beats are written:
+
+- **Barre…** asks for the fret and whether it is a half barre; beats next to each other with
+  the same barre share one line, which ends at the last of them.
+- **Rasgueado…** offers Guitar Pro's 18 patterns, drawn with their rhythm, fingers and directions;
+  **Listen** plays the beat with the chosen one. The strokes share the beat's length. In the
+  command palette: `rasgueado amii`.
+- **Stem up**, **Stem down**, **Join beam** and **Break beam** replace the automatic ones; click
+  the lit tile to go back to automatic. Stems turn in standard notation only: a tab's always hang
+  below it.
+- A tab shows stems and beams only where no standard or slash notation does. To have them beside
+  standard notation too, switch on **Tablature stems with standard notation** in the page settings.
+  It is saved with the song.
+- **Change accidental** goes through the ways to write the note (F sharp, G flat); the five
+  signs pick one. The pitch never changes, so signs that do not fit it are greyed out.
+- **Slash** writes the beat as a slash; its notes still sound.
+- **Timer** writes the time at which the beat is first played. It follows the tempo.
+- The mordents and turns are played too; golpe signs are not.
+- **Sustain pedal** (beside let ring, under **Techniques**) holds the pedal from the first selected beat to the end of the last one.
+  Notes ring until it comes up. With the pedal down over the whole selection, it is lifted there.
+
 ### Command palette
 
 Open **Tools → Command palette** (Ctrl+Shift+P or Ctrl+Space; on macOS ⇧⌘P or ⌃Space). Type part of a name,

@@ -30,7 +30,7 @@ use crate::info::{
 };
 use crate::info::{
     SET_BARS_PER_SYSTEM, SET_BEAT_SPACING, SET_MEASURE_SCALE, SET_PAGE_SETUP, SET_PALM_MUTES,
-    SET_SCORE_LINE_BREAK, SET_SCORE_VIEW, SET_SYSTEM_BREAK, SET_TRACK_SHORT_NAME,
+    SET_PEDAL, SET_SCORE_LINE_BREAK, SET_SCORE_VIEW, SET_SYSTEM_BREAK, SET_TRACK_SHORT_NAME,
     SET_TRACK_VISIBLE, SET_TRANSPOSE_ACTIVE, SET_TRANSPOSITION,
 };
 use crate::palm_mutes::NoteFilter;
@@ -250,6 +250,21 @@ pub enum Command {
         /// What changes: the volume or the pan.
         target: gscore_model::MixTarget,
         /// Whether they are heard.
+        on: bool,
+    },
+    /// Hold a track's sustain pedal down from one place to another, or keep it up there.
+    SetPedal {
+        /// The track.
+        track: TrackIndex,
+        /// The bar it starts in.
+        measure: MeasureIndex,
+        /// The place in that bar, in thousandths (0 to 1000).
+        position: u16,
+        /// The bar it ends in.
+        to: MeasureIndex,
+        /// The place in that bar, in thousandths (1000 is the bar's end).
+        to_position: u16,
+        /// Down, or up.
         on: bool,
     },
     /// Make the master's volume or pan change at a point in a bar.
@@ -962,6 +977,20 @@ impl Command {
                 one(measure.get()),
                 target_name(*target),
             ),
+            Command::SetPedal {
+                track,
+                measure,
+                position,
+                to,
+                to_position,
+                on,
+            } => format!(
+                "{id} track={} measure={} position={position} to={} to_position={to_position} \
+                 on={on}",
+                one(track.get()),
+                one(measure.get()),
+                one(to.get()),
+            ),
             Command::SwitchMasterPoints { target, on } => {
                 format!("{id} target={} on={on}", target_name(*target))
             }
@@ -1061,7 +1090,7 @@ impl Command {
             }
             Command::SetPageSetup { setup } => format!(
                 "{id} width={} height={} top={} right={} bottom={} left={} scale={} \
-                 page_numbers={} copyright={} header={}",
+                 page_numbers={} copyright={} header={} tab_rhythm={}",
                 setup.width_mm,
                 setup.height_mm,
                 setup.margins.top,
@@ -1071,7 +1100,8 @@ impl Command {
                 setup.scale_percent,
                 setup.page_numbers,
                 setup.copyright,
-                setup.running_header
+                setup.running_header,
+                setup.tab_rhythm
             ),
             Command::SetSystemBreak {
                 track,
@@ -1430,6 +1460,7 @@ impl Command {
             Command::SetTempoPoint { .. } => &SET_TEMPO_POINT,
             Command::RemoveTempoPoint { .. } => &REMOVE_TEMPO_POINT,
             Command::RemoveMixPoint { .. } => &REMOVE_MIX_POINT,
+            Command::SetPedal { .. } => &SET_PEDAL,
             Command::SetSongSound { .. } => &SET_SONG_SOUND,
             Command::SetSongMedia { .. } => &SET_SONG_MEDIA,
             Command::SetTrackVolume { .. } => &SET_TRACK_VOLUME,
@@ -1736,6 +1767,7 @@ impl Command {
             | Command::SetNoteEffect { .. }
             | Command::PasteBeats { .. }
             | Command::SetHeldBend { .. }
+            | Command::SetPedal { .. }
             | Command::SetPalmMutes { .. }
             | Command::SetBeatEffect { .. }
             | Command::SetDeadNote { .. }
@@ -2106,6 +2138,20 @@ impl Command {
             }
             Command::SwitchMixPoints { track, .. } => track.get() < song.track_count(),
             Command::SwitchMasterPoints { .. } => true,
+            Command::SetPedal {
+                track,
+                position,
+                to,
+                to_position,
+                ..
+            } => {
+                let span = self.pedal_span();
+                track.get() < song.track_count()
+                    && to.get() < song.measure_count()
+                    && *position <= 1000
+                    && *to_position <= 1000
+                    && span.is_some_and(|span| span.start.is_before(span.end))
+            }
             Command::SetMasterPoint {
                 measure,
                 position,
@@ -2470,6 +2516,10 @@ impl Command {
                     gradual: *gradual,
                 },
             ),
+            Command::SetPedal { track, on, .. } => match self.pedal_span() {
+                Some(span) => song.set_pedal(*track, span, *on),
+                None => Err(ModelError::Invalid("not a pedal".to_owned())),
+            },
             Command::SwitchMasterPoints { target, on } => song.switch_master_points(*target, *on),
             Command::RemoveMasterPoint {
                 measure,

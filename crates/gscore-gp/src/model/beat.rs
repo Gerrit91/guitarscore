@@ -251,6 +251,14 @@ pub struct GpifBeatKept {
     pub concert_stem_orientation: Option<String>,
     /// `<Timer>`: a timer effect, as written.
     pub timer: Option<String>,
+    /// `<Golpe>`: a tap on the guitar's body, `Finger` or `Thumb`.
+    pub golpe: Option<String>,
+    /// `<Slashed />`: the beat is written as a slash, its notes kept.
+    pub slashed: bool,
+    /// The `BarreFret` property: the fret of a barre written over the beat.
+    pub barre_fret: Option<i32>,
+    /// The `BarreString` property: whether it is a whole barre or a half one, as written.
+    pub barre_string: Option<i32>,
     /// A grace beat the user made, which reading must not fold into the next beat. Set for
     /// writing ([`Song::with_grace_beats`]).
     pub own_grace: bool,
@@ -295,6 +303,10 @@ impl GpifBeatKept {
             && !self.placeholder
             && self.chord_reference.is_none()
             && self.timer.is_none()
+            && self.golpe.is_none()
+            && !self.slashed
+            && self.barre_fret.is_none()
+            && self.barre_string.is_none()
     }
 }
 

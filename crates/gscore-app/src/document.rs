@@ -543,8 +543,9 @@ impl Document {
         let shown = self.layouts.shown.as_ref()?;
         let tracks: Vec<TrackIndex> = shown.tracks.iter().copied().map(TrackIndex::new).collect();
         let primary = TrackIndex::new(shown.primary);
-        let fresh =
-            gscore_layout::layout_tracks(self.song(), &tracks, primary, &shown.options, fonts);
+        let options = shown.options.clone();
+        let options = options.with_timers(gscore_play::timers(self.song()));
+        let fresh = gscore_layout::layout_tracks(self.song(), &tracks, primary, &options, fonts);
         Some(fresh.is_ok_and(|fresh| fresh == *layout))
     }
 
@@ -576,10 +577,11 @@ impl Document {
             }) if preview.is_some() => song,
             _ => self.editor.song(),
         };
+        let timed = options.clone().with_timers(gscore_play::timers(song));
         let cache = &mut layouts.cache;
         let indices: Vec<TrackIndex> = tracks.iter().copied().map(TrackIndex::new).collect();
         let laid_out = catch_unwind(AssertUnwindSafe(|| {
-            cache.layout_tracks(song, &indices, TrackIndex::new(primary), options, fonts)
+            cache.layout_tracks(song, &indices, TrackIndex::new(primary), &timed, fonts)
         }));
         let layout = match laid_out {
             Ok(Ok(layout)) => Ok(Arc::new(layout)),

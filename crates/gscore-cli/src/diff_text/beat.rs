@@ -128,8 +128,11 @@ pub(crate) fn describe_beat(beat: &BeatView<'_>) -> String {
     if beat.is_dead_slapped() {
         text.push_str(", dead slapped");
     }
-    if beat.has_rasgueado() {
+    if let Some(pattern) = beat.rasgueado() {
         text.push_str(", rasgueado");
+        if pattern != gscore_model::Rasgueado::Plain {
+            text.push_str(&format!(" {}", pattern.label()));
+        }
     }
     if let Some(stroke) = beat.brush_stroke() {
         text.push_str(&format!(
@@ -157,6 +160,18 @@ pub(crate) fn describe_beat(beat: &BeatView<'_>) -> String {
     }
     if let Some(wah) = beat.wah() {
         text.push_str(&format!(", wah {}", wah.name().to_lowercase()));
+    }
+    if let Some(barre) = beat.barre() {
+        text.push_str(&format!(", barre {}", barre.label()));
+    }
+    if let Some(golpe) = beat.golpe() {
+        text.push_str(&format!(", golpe {}", golpe.name().to_lowercase()));
+    }
+    if beat.has_timer() {
+        text.push_str(", timer");
+    }
+    if beat.is_slashed() {
+        text.push_str(", slashed");
     }
     if beat.has_whammy_bar() {
         text.push_str(", whammy bar");
@@ -225,6 +240,9 @@ pub(crate) fn describe_note(note: &NoteView<'_>) -> String {
     }
     if note.has_trill() {
         effects.push("trill".to_owned());
+    }
+    if let Some(ornament) = note.ornament() {
+        effects.push(ornament.label().to_lowercase());
     }
     if note.has_tremolo_picking() {
         effects.push("tremolo picking".to_owned());

@@ -50,6 +50,19 @@ pub struct SpelledPitch {
     pub octave: i32,
 }
 
+impl SpelledPitch {
+    /// MIDI note `pitch` as a bar in `key` (sharps, or flats below 0) spells it; `swapped`:
+    /// with a flat where the key takes a sharp, and the other way round.
+    pub fn in_key(pitch: i32, key: i8, swapped: bool) -> SpelledPitch {
+        crate::io::gpif_export::instrument::spell_for(pitch, key, swapped)
+    }
+
+    /// The MIDI note it names (Guitar Pro's octave is the MIDI note divided by 12).
+    pub fn midi(&self) -> i32 {
+        crate::io::gpif_export::instrument::spelled_midi(self)
+    }
+}
+
 /// GuitarScore addition: a GP7 note's concert and transposed pitch as read, with what
 /// they were read against. Guitar Pro 7 shows a bar without them as empty, so every note
 /// is written with a pitch; the file's own spelling is kept while the note's string,
@@ -63,8 +76,21 @@ pub struct KeptPitch {
     pub open: Option<i16>,
     /// The track's transposition in semitones when read.
     pub transpose: i32,
+    /// The bar's key when read (`None`: not known, from an older save). In another key the
+    /// note is spelled anew.
+    #[serde(default)]
+    pub key: Option<i8>,
     pub concert: SpelledPitch,
     pub transposed: SpelledPitch,
+}
+
+impl Note {
+    /// Whether it is written with the other kind of accidental than a bar in `key` takes.
+    /// Not where the bar had another key when the note's spelling was read or chosen.
+    pub fn swaps_accidental(&self, key: i8) -> bool {
+        let stale = |kept: &KeptPitch| kept.key.is_some_and(|read| read != key);
+        self.swap_accidentals && !self.gpif_pitch.as_deref().is_some_and(stale)
+    }
 }
 
 impl Default for Note {

@@ -710,6 +710,41 @@ pub(crate) const REMOVE_MIX_POINT: CommandInfo = CommandInfo {
     params: &[TRACK, MEASURE, POSITION, MIX_TARGET],
 };
 
+const PEDAL_TO: ParamInfo = ParamInfo {
+    name: "to",
+    required: false,
+    default: Some("the same bar"),
+    help: "the bar where the pedal comes up",
+};
+const PEDAL_TO_POSITION: ParamInfo = ParamInfo {
+    name: "to_position",
+    required: false,
+    default: Some("1000"),
+    help: "the place in that bar, in thousandths (1000 is its end)",
+};
+const PEDAL_ON: ParamInfo = ParamInfo {
+    name: "on",
+    required: true,
+    default: None,
+    help: "`true`: the pedal is held down there; `false`: it stays up",
+};
+
+pub(crate) const SET_PEDAL: CommandInfo = CommandInfo {
+    id: "set_pedal",
+    aliases: &["sustain_pedal"],
+    label: "Sustain pedal",
+    help: "Holds a track's sustain pedal down from one place to another, or lifts it there. \
+           The notes ring on until it comes up.",
+    params: &[
+        TRACK,
+        MEASURE,
+        POSITION,
+        PEDAL_TO,
+        PEDAL_TO_POSITION,
+        PEDAL_ON,
+    ],
+};
+
 pub(crate) const SET_MASTER_POINT: CommandInfo = CommandInfo {
     id: "set_master_point",
     aliases: &[],
@@ -951,13 +986,18 @@ const PAGE_PARAMS: &[ParamInfo] = &[
         "false",
         "Title and artist atop later pages: true or false",
     ),
+    page_mm(
+        "tab_rhythm",
+        "false",
+        "Stems and beams under the tab with standard notation too: true or false",
+    ),
 ];
 
 pub(crate) const SET_PAGE_SETUP: CommandInfo = CommandInfo {
     id: "set_page_setup",
     aliases: &[],
     label: "Set up the page",
-    help: "Sets the paper size, margins, score size, and what the header and footer show.",
+    help: "Sets the paper size, margins, score size, what the header and footer show, and the tab's rhythm.",
     params: PAGE_PARAMS,
 };
 
@@ -1628,6 +1668,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     REMOVE_SOUND_SWITCH,
     SET_MIX_POINT,
     REMOVE_MIX_POINT,
+    SET_PEDAL,
     SWITCH_MIX_POINTS,
     SET_MASTER_POINT,
     REMOVE_MASTER_POINT,

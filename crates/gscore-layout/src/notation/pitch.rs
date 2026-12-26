@@ -8,6 +8,20 @@ pub(crate) enum Alter {
     Natural,
     Sharp,
     Flat,
+    DoubleSharp,
+    DoubleFlat,
+}
+
+impl From<gscore_model::Accidental> for Alter {
+    fn from(accidental: gscore_model::Accidental) -> Self {
+        match accidental {
+            gscore_model::Accidental::Natural => Alter::Natural,
+            gscore_model::Accidental::Sharp => Alter::Sharp,
+            gscore_model::Accidental::Flat => Alter::Flat,
+            gscore_model::Accidental::DoubleSharp => Alter::DoubleSharp,
+            gscore_model::Accidental::DoubleFlat => Alter::DoubleFlat,
+        }
+    }
 }
 
 impl Alter {
@@ -18,6 +32,8 @@ impl Alter {
             Alter::Natural => 0,
             Alter::Sharp => 1,
             Alter::Flat => 11,
+            Alter::DoubleSharp => 2,
+            Alter::DoubleFlat => 10,
         }
     }
 
@@ -27,6 +43,8 @@ impl Alter {
             Alter::Natural => Glyph::Natural,
             Alter::Sharp => Glyph::Sharp,
             Alter::Flat => Glyph::Flat,
+            Alter::DoubleSharp => Glyph::DoubleSharp,
+            Alter::DoubleFlat => Glyph::DoubleFlat,
         }
     }
 }
@@ -214,6 +232,33 @@ impl Clef {
             spelled,
             spelled.step.saturating_sub(self.bottom_line_step()),
         )
+    }
+
+    /// Where a note sounding at `midi` is written with `alter` instead of the accidental its
+    /// key takes, as [`Self::place`]; `None` where no letter gives it.
+    pub(crate) fn place_with(
+        self,
+        midi: u8,
+        alter: Alter,
+        octave_up: bool,
+    ) -> Option<(Spelled, i32)> {
+        let raised = if octave_up { WRITTEN_OCTAVE_UP } else { 0 };
+        let moved = match alter.semitones() {
+            down @ 6.. => down.saturating_sub(12),
+            up => up,
+        };
+        let natural = i32::from(midi.saturating_add(raised)).saturating_sub(moved);
+        let letter = NATURAL_PITCH_CLASSES
+            .iter()
+            .position(|&class| class == natural.rem_euclid(12))?;
+        let octave = natural.div_euclid(12).saturating_sub(1);
+        let step = octave
+            .saturating_mul(7)
+            .saturating_add(i32::try_from(letter).ok()?);
+        Some((
+            Spelled { step, alter },
+            step.saturating_sub(self.bottom_line_step()),
+        ))
     }
 
     /// Where a grace note sounding at `midi` is written in `key`: its staff position and

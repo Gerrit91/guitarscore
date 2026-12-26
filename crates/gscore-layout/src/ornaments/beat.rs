@@ -41,13 +41,13 @@ const ARPEGGIO_AMPLITUDE: f32 = 0.16;
 const ARPEGGIO_STEP: f32 = 0.45;
 /// Room the arpeggio arrow takes left of the numbers.
 pub(crate) const ARPEGGIO_ROOM: f32 = ARPEGGIO_GAP + ARPEGGIO_AMPLITUDE + 0.4;
-/// How far the wah signs move up over a bar's other beat marks: beside them they would
+/// How far the wah and golpe signs move up over a bar's other beat marks: beside them they would
 /// meet the next beat's in fast playing.
-pub(crate) const WAH_ROW: f32 = 1.7;
+pub(crate) const UPPER_SIGN_ROW: f32 = 1.7;
 /// Size of the wah signs.
 const WAH_SCALE: f32 = 0.85;
-/// Size of the `rasg.` label.
-const RASG_SIZE: f32 = 0.95;
+/// Size of the golpe sign.
+pub(super) const GOLPE_SCALE: f32 = 0.85;
 
 /// Draws a column's pick stroke, tap/slap/pop letter and fade-in with their bottom at
 /// `bottom`, side by side from `x`; the fade-in stops before `span_end`.
@@ -92,27 +92,30 @@ pub(crate) fn draw_beat_marks(
         };
         let end = (span_end - 0.6).min(start + FADE_LENGTH).max(start + 1.0);
         draw_fade(start, end, bottom, fade, ops);
-        at += MARK_STEP;
-    }
-    if marks.rasgueado {
-        ops.push(DrawOp::Text {
-            text: "rasg.".to_owned(),
-            at: Point::new(at, bottom),
-            size: RASG_SIZE,
-            font: TextFont::Regular,
-            anchor: TextAnchor::Start,
-            color: ColorToken::Notation,
-        });
     }
 }
 
-/// Draws the wah pedal's sign (`o` open, `+` closed) over a column.
-pub(crate) fn draw_wah(x: f32, bottom: f32, wah: Wah, ctx: &Context<'_>, ops: &mut Vec<DrawOp>) {
-    let glyph = match wah {
-        Wah::Open => Glyph::WahOpen,
-        Wah::Closed => Glyph::WahClosed,
-    };
-    draw_glyph_centered(glyph, x, bottom, WAH_SCALE, ctx, ops);
+/// Draws the wah pedal's sign (`o` open, `+` closed) over a column, and beside it the sign
+/// of a golpe with a finger.
+pub(crate) fn draw_upper_signs(
+    x: f32,
+    bottom: f32,
+    marks: &ColumnMarks,
+    ctx: &Context<'_>,
+    ops: &mut Vec<DrawOp>,
+) {
+    let mut at = x;
+    if let Some(wah) = marks.wah {
+        let glyph = match wah {
+            Wah::Open => Glyph::WahOpen,
+            Wah::Closed => Glyph::WahClosed,
+        };
+        draw_glyph_centered(glyph, at, bottom, WAH_SCALE, ctx, ops);
+        at += MARK_STEP;
+    }
+    if marks.golpe_finger {
+        draw_glyph_centered(Glyph::Golpe, at, bottom, GOLPE_SCALE, ctx, ops);
+    }
 }
 
 /// A fade: opening (`<`), closing (`>`), or opening and closing (`<>`), its lines curved so

@@ -5,7 +5,7 @@
 // Derived from the `guitarpro` crate by slundi (https://github.com/slundi/guitarpro,
 // MIT, see crates/gscore-gp/LICENSE-guitarpro). Changes: docs/guitarpro.md.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use crate::io::gpif::*;
 use crate::io::primitive::{
@@ -20,7 +20,7 @@ use crate::model::{
     enums::*,
     headers::{Marker, MeasureHeader},
     key_signature::*,
-    measure::{Measure, SoundChange},
+    measure::{Measure, PedalMark, SoundChange},
     midi::MidiChannel,
     note::Note as SongNote,
     song::*,
@@ -820,6 +820,11 @@ impl SongGpifOps for Song {
                     measure.sound_switches = switches.into_iter().filter_map(Result::ok).collect();
                 }
             }
+            for (bar, marks) in track_pedals(g_track) {
+                if let Some(measure) = track.measures.get_mut(bar) {
+                    measure.pedals = marks;
+                }
+            }
             // GuitarScore addition: its volume and pan changes, on their bars.
             let strip = track.gpif_channel_strip.as_deref().unwrap_or_default();
             for (bar, point) in strip_points::points_of(strip) {
@@ -831,7 +836,7 @@ impl SongGpifOps for Song {
         }
         // GuitarScore fix: GPIF numbers strings from the lowest; the legacy model's string 1
         // is the highest (as its tuning list is, see `extract_tuning`).
-        keep_read_against(&mut self.tracks);
+        keep_read_against(&mut self.tracks, &self.measure_headers);
         flip_note_strings(&mut self.tracks);
         spread_shared_strings(&mut self.tracks);
         convert_trills(&mut self.tracks, false);
@@ -948,6 +953,39 @@ fn track_sound_changes(track: &Track) -> Vec<(usize, Vec<SoundChange>)> {
     by_bar
 }
 
+/// The sustain pedal marks a track's automations write, by the bar they are in. The second
+/// number of a mark's value says what the pedal does: 1 down, 3 up (2 holds it, which it
+/// does anyway).
+fn track_pedals(track: &Track) -> BTreeMap<usize, Vec<PedalMark>> {
+    let mut by_bar: BTreeMap<usize, Vec<PedalMark>> = BTreeMap::new();
+    let automations = track.automations.iter().flat_map(|list| &list.automations);
+    for automation in automations.filter(|found| found.automation_type == "SustainPedal") {
+        let value = automation.value.as_ref().and_then(|v| v.items.first());
+        let down = match value.and_then(|value| value.split_whitespace().nth(1)) {
+            Some("1") => true,
+            Some("3") => false,
+            _ => continue,
+        };
+        let Ok(bar) = usize::try_from(automation.bar) else {
+            continue;
+        };
+        if automation.position.is_finite() {
+            by_bar.entry(bar).or_default().push(PedalMark {
+                position: automation.position.clamp(0.0, 1.0),
+                down,
+            });
+        }
+    }
+    for marks in by_bar.values_mut() {
+        // Up before down at one place: the pedal is pressed anew.
+        marks.sort_by(|a, b| {
+            let place = a.position.total_cmp(&b.position);
+            place.then(a.down.cmp(&b.down))
+        });
+    }
+    by_bar
+}
+
 /// The master volume and pan from `I01_VolumeAndPan`'s parameters (`volume pan`, each 0.0
 /// to 1.0), or `None` if they are not two finite numbers.
 fn master_volume_pan(text: &str) -> Option<(f32, f32)> {
@@ -1059,22 +1097,35 @@ fn apply_breaks(measures: &mut [Measure], systems: Option<&str>, pages: Option<&
 /// GuitarScore addition: notes the open string and the transposition each kept pitch was
 /// read against (strings still counted as GPIF counts them, the lowest first), so a save
 /// writes the file's own spelling back only while they are unchanged.
-fn keep_read_against(tracks: &mut [SongTrack]) {
+fn keep_read_against(tracks: &mut [SongTrack], headers: &[MeasureHeader]) {
     for track in tracks {
-        let transpose = track
-            .transpose_chromatic
-            .saturating_add(track.transpose_octave.saturating_mul(12));
+        let transpose = track.notation_transpose();
+        let drums = track.percussion_track;
         for staff in track.staves_mut() {
-            for note in staff
-                .measures
-                .iter_mut()
-                .flat_map(|measure| &mut measure.voices)
-                .flat_map(|voice| &mut voice.beats)
-                .flat_map(|beat| &mut beat.notes)
-            {
-                if let Some(kept) = note.gpif_pitch.as_deref_mut() {
-                    kept.open = gpif_open_pitch(staff.strings, kept.string);
-                    kept.transpose = transpose;
+            for (index, measure) in staff.measures.iter_mut().enumerate() {
+                let key = headers.get(index).map(|header| header.key_signature.key);
+                for note in measure
+                    .voices
+                    .iter_mut()
+                    .flat_map(|voice| &mut voice.beats)
+                    .flat_map(|beat| &mut beat.notes)
+                {
+                    if let Some(kept) = note.gpif_pitch.as_deref_mut() {
+                        kept.open = gpif_open_pitch(staff.strings, kept.string);
+                        kept.transpose = transpose;
+                        kept.key = key;
+                        // The older formats' way to say it, for a save to one of them.
+                        let spelled = |swapped| {
+                            crate::model::note::SpelledPitch::in_key(
+                                kept.concert.midi(),
+                                key.unwrap_or(0),
+                                swapped,
+                            )
+                        };
+                        note.swap_accidentals = !drums
+                            && spelled(false) != kept.concert
+                            && spelled(true) == kept.concert;
+                    }
                 }
             }
         }

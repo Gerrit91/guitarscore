@@ -37,12 +37,16 @@ mod media;
 pub mod merge;
 mod metadata;
 mod page;
+mod pedal;
 mod playback;
 mod position;
+mod rasgueado;
 mod score_views;
 mod share;
+mod signs;
 mod song;
 mod sound;
+mod spelling;
 mod staff_view;
 mod style;
 mod techniques;
@@ -95,14 +99,18 @@ pub use page::{
     MAX_BARS_PER_SYSTEM, MAX_MARGIN_MM, Margins, PAGE_SIZE_MM, PageSetup, PaperSize, SCALE_RANGE,
     SystemBreak,
 };
+pub use pedal::{PedalSpan, PedalSpot};
 pub use playback::{MASTER_UNITY, MasterMix, Repeat, RepeatGroup, TrackSound};
 pub use position::{
     BeatIndex, BeatPosition, Fret, MeasureIndex, Pitch, StaffIndex, StringNumber, TrackIndex,
     VoiceIndex,
 };
+pub use rasgueado::{Rasgueado, RasgueadoStroke};
 pub use score_views::{MAX_SCORE_VIEWS, MAX_VIEW_NAME_CHARS, ScoreView, ViewTrack};
+pub use signs::{Barre, Golpe, Ornament};
 pub use song::Song;
 pub use sound::{MixPoint, MixTarget, SoundEntry, SoundSwitch};
+pub use spelling::{Accidental, Spelling};
 pub use staff_view::StaffView;
 pub use style::{Clef, KeySignature, Section, SimileMark, TrackColor, TrackStaves};
 pub use techniques::{

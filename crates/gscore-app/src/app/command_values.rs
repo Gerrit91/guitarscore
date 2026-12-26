@@ -342,6 +342,27 @@ const EFFECTS: &[Effect] = &[
     on_note("staccato", ON_OFF),
     on_note("trill", ON_OFF),
     on_note("tremolo_picking", ON_OFF),
+    on_note(
+        "ornament",
+        &[
+            "upper_mordent",
+            "lower_mordent",
+            "turn",
+            "inverted_turn",
+            "off",
+        ],
+    ),
+    on_note(
+        "accidental",
+        &[
+            "sharp",
+            "flat",
+            "natural",
+            "double_sharp",
+            "double_flat",
+            "auto",
+        ],
+    ),
     on_note("left_hand_tap", ON_OFF),
     on_note("string_number", ON_OFF),
     on_note("vibrato", &["slight", "wide", "off"]),
@@ -370,8 +391,38 @@ const EFFECTS: &[Effect] = &[
         ],
     ),
     on_beat("dead_slapped", ON_OFF),
-    on_beat("rasgueado", ON_OFF),
+    on_beat(
+        "rasgueado",
+        &[
+            "ii",
+            "mi",
+            "mii triplet",
+            "mii anapaest",
+            "pmp triplet",
+            "pmp anapaest",
+            "pei triplet",
+            "pei anapaest",
+            "pai triplet",
+            "pai anapaest",
+            "ami triplet",
+            "ami anapaest",
+            "ppp",
+            "amii",
+            "amip",
+            "eami",
+            "eamii",
+            "peami",
+            "plain",
+            "off",
+        ],
+    ),
     on_beat("wah", &["open", "closed", "off"]),
+    on_beat("barre", &["1", "5", "5 half", "7", "off"]),
+    on_beat("golpe", &["finger", "thumb", "off"]),
+    on_beat("slashed", ON_OFF),
+    on_beat("timer", ON_OFF),
+    on_beat("stem", &["up", "down", "auto"]),
+    on_beat("beam", &["join", "split", "split_secondary", "auto"]),
     on_beat("octave", &["8va", "8vb", "15ma", "15mb", "off"]),
     on_beat("hairpin", &["crescendo", "decrescendo", "off"]),
     on_beat("legato", &["origin", "destination", "both", "off"]),
@@ -514,6 +565,11 @@ fn plan_effect(effect: &Effect, value: &str, place: &Place<'_>) -> Option<Planne
     if value.is_empty() {
         return None;
     }
+    if effect.name == "stem" && !place.snapshot.stems_turn {
+        return Some(Err(
+            "Stems are turned in standard notation, which this track does not show".to_owned(),
+        ));
+    }
     if let Some(pattern) = Pattern::read(effect.name, value) {
         return Some(plan_pattern(effect.name, &pattern, place));
     }
@@ -540,6 +596,9 @@ fn plan_effect(effect: &Effect, value: &str, place: &Place<'_>) -> Option<Planne
         "off" => vec!["none".to_owned(), "false".to_owned()],
         _ => match points {
             Some(points) => vec![points],
+            // "5 half" is a half barre at fret 5, "upper mordent" an ornament.
+            None if effect.name == "barre" => vec![value.replace(' ', ":")],
+            None if value.contains(' ') => vec![value.replace(' ', "_")],
             None => vec![value.to_owned(), format!("{value}:true")],
         },
     };
@@ -552,8 +611,14 @@ fn plan_effect(effect: &Effect, value: &str, place: &Place<'_>) -> Option<Planne
         Some(_) if effect.on_note && place.snapshot.note_targets.is_empty() => {
             Err("Put the cursor on a note first".to_owned())
         }
-        Some(commands) => {
+        Some(mut commands) => {
+            // As the tiles do: a sign the pitch cannot be written with leaves the note alone.
+            commands.retain(|command| can_be_written(command, place.song));
             let count = commands.len();
+            if count == 0 {
+                let sign = value.replace('_', " ");
+                return Some(Err(format!("No selected note can be written with {sign}")));
+            }
             let what = match (effect.on_note, count) {
                 (true, 1) => "the note".to_owned(),
                 (true, _) => format!("{count} notes"),
@@ -566,6 +631,29 @@ fn plan_effect(effect: &Effect, value: &str, place: &Place<'_>) -> Option<Planne
             ))
         }
         None => Err(format!("{shown}: {}", effect.values.join(", "))),
+    })
+}
+
+/// Whether `command` works on its note: an accidental never changes the pitch, so not every
+/// one fits.
+fn can_be_written(command: &Command, song: &Song) -> bool {
+    let Command::SetNoteEffect {
+        at,
+        string,
+        effect: NoteEffect::Accidental(Some(accidental)),
+    } = command
+    else {
+        return true;
+    };
+    let pitch = song.staff(at.track, at.staff).and_then(|track| {
+        let beat = song.beat(*at)?;
+        let note = beat
+            .notes()
+            .find(|note| note.string().ok() == Some(*string))?;
+        track.written_pitch(&note).ok()
+    });
+    pitch.is_some_and(|pitch| {
+        gscore_model::Accidental::choices(pitch.get()).any(|fits| fits == *accidental)
     })
 }
 
@@ -989,6 +1077,14 @@ fn effect_words(name: &str) -> &'static str {
         "pick_stroke" => "pickstroke, picking pattern",
         "arpeggio" => "pattern",
         "slap" => "slap pop, pattern",
+        "barre" => "bar chord",
+        "golpe" => "tap body, flamenco",
+        "rasgueado" => "rasguado, flamenco, strum, roll",
+        "ornament" => "mordent, turn, gruppetto, pralltriller",
+        "accidental" => "enharmonic, respell",
+        "slashed" => "rhythm slash",
+        "stem" => "stem direction",
+        "beam" => "beaming, break beam",
         "wah" => "wah-wah, wahwah, pedal, pattern",
         _ => "",
     }
@@ -1039,6 +1135,14 @@ fn effect_action(name: &str) -> Option<gscore_edit::ActionId> {
         "dead_slapped" => ActionId::ToggleDeadSlapped,
         "rasgueado" => ActionId::ToggleRasgueado,
         "wah" => ActionId::ToggleWahOpen,
+        "barre" => ActionId::EditBarre,
+        "golpe" => ActionId::ToggleGolpeFinger,
+        "slashed" => ActionId::ToggleSlashed,
+        "timer" => ActionId::ToggleTimer,
+        "accidental" => ActionId::ChangeAccidental,
+        "stem" => ActionId::ToggleStemUp,
+        "beam" => ActionId::ToggleBeamJoin,
+        "ornament" => ActionId::ToggleUpperMordent,
         "octave" => ActionId::ToggleOttava,
         "hairpin" => ActionId::ToggleCrescendo,
         "legato" => ActionId::ToggleLegato,
@@ -1218,6 +1322,7 @@ fn effect_ask(effect: &Effect) -> String {
         }
         "trill" => "On, off, or the fret:note length".to_owned(),
         "finger" => "The hand:finger".to_owned(),
+        "barre" => "The fret, with \"half\" behind it for a half barre".to_owned(),
         "pick_stroke" | "brush_stroke" | "arpeggio" => {
             "Down, up, or a pattern over the beats: d down, u up, - none, such as d-du -udu"
                 .to_owned()
@@ -2268,6 +2373,11 @@ mod tests {
     fn every_value_offered_works() {
         for effect in EFFECTS {
             for value in effect.values {
+                // The note is an A: a sharp or a flat would change its pitch.
+                if effect.name == "accidental" && matches!(*value, "sharp" | "flat") {
+                    assert!(problem(&format!("accidental {value}")).contains(value));
+                    continue;
+                }
                 run(&format!("{} {value}", effect.name.replace('_', " ")), None);
             }
         }

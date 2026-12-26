@@ -4,10 +4,11 @@
 use std::collections::HashMap;
 
 use gscore_model::{
-    Fade, HarmonicKind, SlideKind, StrokeDirection, TremoloSpeed, TrillSpeed, Vibrato,
+    Fade, HarmonicKind, Rasgueado, SlideKind, StrokeDirection, TremoloSpeed, TrillSpeed, Vibrato,
 };
 
 use crate::curve::Curve;
+use crate::ornaments::Figure;
 use crate::performance::{Attack, PlayedNote};
 use crate::pitch::PitchShape;
 use crate::tempo::PPQ;
@@ -54,10 +55,13 @@ pub(super) struct Sounding {
     pub(super) tremolo: Option<TremoloSpeed>,
     /// The note's trill: the other key and fret, and how fast it alternates.
     pub(super) trill: Option<(u8, u8, TrillSpeed)>,
+    /// The note's mordent or turn, and the notes of the key it moves to.
+    pub(super) ornament: Option<Figure>,
     /// A pick slide along the string and its direction.
     pub(super) pick_slide: Option<StrokeDirection>,
-    /// The beat is played as a rasgueado, repeated by [`crate::effects::rasgueados`].
-    pub(super) rasgueado: bool,
+    /// The beat is played as this rasgueado, over so many ticks, by
+    /// [`crate::rasgueado::play`].
+    pub(super) rasgueado: Option<(Rasgueado, u64)>,
     /// Where its beat starts (a brush stroke may delay the note itself).
     pub(super) onset: u64,
     /// Whether the note stops dead at its end (staccato, palm mute) instead of fading
@@ -108,8 +112,9 @@ impl Sounding {
             let_ring: false,
             tremolo: None,
             trill: None,
+            ornament: None,
             pick_slide: None,
-            rasgueado: false,
+            rasgueado: None,
             onset: start,
             damp: false,
             bend_curve: None,

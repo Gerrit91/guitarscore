@@ -424,7 +424,7 @@ fn side_changes(
                 if !fields.is_empty() {
                     what.push(fields_names(fields));
                 }
-                for kind in ["sound", "volume", "pan"] {
+                for kind in ["sound", "volume", "pan", "sustain pedal"] {
                     if sound_changes.iter().any(|change| change.what == kind) {
                         what.push(format!("{kind} changes"));
                     }

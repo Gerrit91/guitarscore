@@ -11,7 +11,7 @@ use crate::sounding::Sounding;
 use crate::tempo::{PPQ, TempoMap};
 
 /// A quarter note in ticks.
-const QUARTER: u64 = PPQ as u64;
+pub(crate) const QUARTER: u64 = PPQ as u64;
 /// Velocity shares (percent) of a ghost note and the two accents.
 const GHOST_PERCENT: u32 = 55;
 const ACCENT_PERCENT: u32 = 125;
@@ -29,12 +29,6 @@ const SIXTEENTH: u64 = QUARTER / 4;
 const PICK_SLIDE_TICKS: u64 = QUARTER / 2;
 /// How many notes a pick slide scrapes through.
 const PICK_SLIDE_NOTES: u64 = 6;
-/// A rasgueado has three quick strikes; each is this far after the one before.
-const RASGUEADO_STRIKES: u64 = 3;
-const RASGUEADO_STEP: u64 = SIXTY_FOURTH;
-/// Velocity shares of the later rasgueado strikes (percent).
-const RASGUEADO_SECOND_PERCENT: u32 = 85;
-const RASGUEADO_THIRD_PERCENT: u32 = 70;
 /// Vibrato: how far the pitch swings either way (cents) and how fast (thousandths of a
 /// hertz), slight and wide. A hand shakes the string at about the same speed whatever the
 /// tempo, so the rate is in time, not in beats (it was a third and a half of a beat, ±50
@@ -386,65 +380,6 @@ pub(crate) fn pick_slides(notes: Vec<Sounding>) -> Vec<Sounding> {
                 ..*note
             });
         }
-    }
-    out
-}
-
-/// Adds two more quick strikes to a rasgueado beat, softer than the first.
-pub(crate) fn rasgueados(notes: Vec<Sounding>) -> Vec<Sounding> {
-    let mut out = Vec::with_capacity(notes.len());
-    let mut index = 0;
-    while let Some(note) = notes.get(index) {
-        if !note.rasgueado {
-            out.push(*note);
-            index = index.saturating_add(1);
-            continue;
-        }
-        // The whole beat shares its onset.
-        let onset = note.onset;
-        let start = index;
-        let mut end = index;
-        while notes
-            .get(end)
-            .is_some_and(|other| other.rasgueado && other.onset == onset)
-        {
-            end = end.saturating_add(1);
-        }
-        let chord = notes.get(start..end).unwrap_or_default();
-        for note in chord {
-            // Each strike sounds until the next one on its string; the last one keeps the
-            // note's end, so nothing rings into the next note (strings were already cut to
-            // one note at a time). A note too short for the strikes is struck once.
-            let room = note.end.saturating_sub(note.start);
-            let strikes = if room > RASGUEADO_STEP.saturating_mul(RASGUEADO_STRIKES) {
-                RASGUEADO_STRIKES
-            } else {
-                1
-            };
-            for strike in 0..strikes {
-                let percent = match strike {
-                    0 => 100,
-                    1 => RASGUEADO_SECOND_PERCENT,
-                    _ => RASGUEADO_THIRD_PERCENT,
-                };
-                let start = note
-                    .start
-                    .saturating_add(RASGUEADO_STEP.saturating_mul(strike));
-                let end = if strike.saturating_add(1) < strikes {
-                    start.saturating_add(RASGUEADO_STEP)
-                } else {
-                    note.end
-                };
-                out.push(Sounding {
-                    start,
-                    end,
-                    velocity: scale(note.velocity, percent),
-                    rasgueado: false,
-                    ..*note
-                });
-            }
-        }
-        index = end;
     }
     out
 }

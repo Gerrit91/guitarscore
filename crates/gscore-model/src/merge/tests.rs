@@ -686,7 +686,13 @@ fn sounding_differently() -> (Song, Vec<Song>) {
     for bar in 0..3 {
         set_fret(&mut base, bar, 0, [3, 4, 5][bar]);
     }
-    let changed = vec![with_volume(&base, 1, 0.25), with_switch(&base, 1)];
+    let mut pedal = base.clone();
+    let span = crate::PedalSpan {
+        start: crate::PedalSpot::new(1, 0.25),
+        end: crate::PedalSpot::new(1, 1.0),
+    };
+    let _ = pedal.set_pedal(TrackIndex::new(0), span, true).unwrap();
+    let changed = vec![with_volume(&base, 1, 0.25), with_switch(&base, 1), pedal];
     (base, changed)
 }
 
@@ -730,6 +736,7 @@ fn a_new_rhythm_and_a_change_of_volume_or_sound_in_one_bar_merge() {
             );
             assert_eq!(fret_at(song, 1, 1), Some(4), "change {index}: the rhythm");
             assert_eq!(song.mix_points(track, bar), louder.mix_points(track, bar));
+            assert_eq!(song.pedal_marks(track, bar), louder.pedal_marks(track, bar));
             assert_eq!(
                 song.sound_switches(track, bar),
                 louder.sound_switches(track, bar)

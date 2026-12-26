@@ -62,5 +62,6 @@ table was `AGENTS.md` section 9 until 2026-12-18.
 | M30 Automation: sounds, volume, pan and tempo | sounds ~90 %; volume, pan and tempo lanes built 2026-12-26, Guitar Pro 7 and listening checks open | `m30-sound-automation.md` |
 | M31 Refactoring and testing | ~98 % (2026-12-25; the maintainer's look left) | `m31-refactoring-and-testing.md` |
 | M32 External sends and returns | ~65 % (plays in playback, delay measured; monitor, export and a real pedal open) | `m32-external-sends-and-returns.md` |
+| M33 What Guitar Pro 7 has and we do not | started 2026-12-26: the list, from the official guide | `m33-guitar-pro-7-parity.md` |
 
 Ideas without a milestone: `docs/milestones/backlog.md`.

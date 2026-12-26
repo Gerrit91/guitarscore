@@ -299,7 +299,8 @@ pub(crate) fn track_fields(
 /// A point in a bar: where it is, what changes there and to what, in words.
 type SoundPoint = (f32, &'static str, String);
 
-/// The points in one bar of a track where its sound, volume or pan changes, by position.
+/// The points in one bar of a track where its sound, volume, pan or sustain pedal changes, by
+/// position.
 fn sound_points(song: &Song, track: usize, bar: usize, entries: &[SoundEntry]) -> Vec<SoundPoint> {
     let (track, measure) = (TrackIndex::new(track), MeasureIndex::new(bar));
     let switches = song
@@ -322,7 +323,14 @@ fn sound_points(song: &Song, track: usize, bar: usize, entries: &[SoundEntry]) -
         let value = format!("{}{gradual}", point.value);
         (point.position, mix_word(point.target), value)
     });
-    let mut points: Vec<SoundPoint> = switches.chain(mix).collect();
+    let pedal = song
+        .pedal_marks(track, measure)
+        .into_iter()
+        .map(|(position, down)| {
+            let state = if down { "down" } else { "up" };
+            (position, "sustain pedal", state.to_owned())
+        });
+    let mut points: Vec<SoundPoint> = switches.chain(mix).chain(pedal).collect();
     points.sort_by(|a, b| a.0.total_cmp(&b.0));
     points
 }

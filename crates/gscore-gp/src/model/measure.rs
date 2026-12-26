@@ -46,6 +46,18 @@ pub struct Measure {
     /// GuitarScore addition: where the track's volume and pan change in this bar, in the
     /// order of [`MixPoint::order`]. Stored on the bar like the sound switches.
     pub mix_points: Vec<MixPoint>,
+    /// GuitarScore addition: where the sustain pedal goes down and up in this bar, in bar
+    /// order (Guitar Pro's `SustainPedal` automations). Stored on the bar like the rest.
+    pub pedals: Vec<PedalMark>,
+}
+
+/// GuitarScore addition: the sustain pedal goes down or up.
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq)]
+pub struct PedalMark {
+    /// Where in the bar (0.0 to 1.0, the bar's end).
+    pub position: f32,
+    /// Down, or else up.
+    pub down: bool,
 }
 
 /// GuitarScore addition: a mixer value that changes within the song.
@@ -134,6 +146,7 @@ impl Default for Measure {
             sound_changes: Vec::new(),
             sound_switches: Vec::new(),
             mix_points: Vec::new(),
+            pedals: Vec::new(),
         }
     }
 }

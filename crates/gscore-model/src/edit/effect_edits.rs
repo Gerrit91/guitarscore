@@ -18,6 +18,12 @@ impl Song {
         effect: NoteEffect,
     ) -> Result<Change, ModelError> {
         effect.validate()?;
+        if let NoteEffect::Accidental(accidental) = effect {
+            let previous = self.set_accidental(at, string, accidental)?;
+            return Ok(Change {
+                kind: ChangeKind::Accidentals { string, previous },
+            });
+        }
         let tracks = self.track_count();
         let string_count = self
             .staff(at.track, at.staff)
@@ -75,16 +81,16 @@ impl Song {
             let beat = beat_in(measure, at)?;
             let previous = Box::new(beat.effect.clone());
             let octave = beat.octave.clone();
-            let hairpin = beat.kept.hairpin.clone();
-            let wah = beat.kept.wah.clone();
+            let kept = Box::new(beat.kept.clone());
+            let x_properties = beat.x_properties.clone();
             effect.apply(beat)?;
             Ok(Change {
                 kind: ChangeKind::BeatEffect {
                     at,
                     previous,
                     octave,
-                    hairpin,
-                    wah,
+                    kept,
+                    x_properties,
                 },
             })
         })

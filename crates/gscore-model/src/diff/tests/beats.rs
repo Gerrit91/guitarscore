@@ -194,3 +194,31 @@ fn a_second_voice_added_is_a_voice_diff() {
             .all(|change| matches!(change, BeatChange::Added { .. }))
     );
 }
+
+#[test]
+fn another_rasgueado_pattern_is_a_change() {
+    let mut old = wrap(test_support::song(vec![test_support::track(
+        "Guitar",
+        GUITAR_6,
+        vec![test_support::measure(
+            (4, 4),
+            vec![vec![test_support::beat(1, &[(1, 0)])]],
+        )],
+    )]));
+    let set = |song: &mut Song, pattern| {
+        let effect = crate::BeatEffect::Rasgueado(Some(pattern));
+        let _ = song.set_beat_effect(at(0, 0), effect).unwrap();
+    };
+    let mut new = old.clone();
+    set(&mut old, crate::Rasgueado::AmiTriplet);
+    set(&mut new, crate::Rasgueado::Amii);
+    let diff = diff(&old, &new);
+    let TrackDiff::Matched { bars, .. } = only_matched(&diff) else {
+        panic!("matched");
+    };
+    let shown = format!("{:?}", bars[0].voices[0].beats[0]);
+    assert!(
+        shown.contains("ami (triplet)") && shown.contains("amii"),
+        "{shown}"
+    );
+}

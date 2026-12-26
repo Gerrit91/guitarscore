@@ -541,3 +541,37 @@ fn sound_changes_are_pasted_where_the_track_has_the_sound() {
     assert!(there.contains(&(6, 500, 1)), "{there:?}");
     assert_eq!(there.last(), Some(&(7, 0, 0)));
 }
+
+#[test]
+fn copied_bars_bring_their_sustain_pedal() {
+    use gscore_model::{PedalSpan, PedalSpot};
+    let span = |from: (usize, f32), to: (usize, f32)| PedalSpan {
+        start: PedalSpot::new(from.0, from.1),
+        end: PedalSpot::new(to.0, to.1),
+    };
+    let track = TrackIndex::new(0);
+    let pedal = |from: usize, to: usize| {
+        gscore_edit::pedal_command(track, span((from, 0.5), (to, 0.5)), true)
+    };
+    let mut editor = eight_bars(&[pedal(0, 2), pedal(5, 7)]);
+    // The second bar is held all through; pasted over the seventh, the pedal there is cut.
+    copy_bars(&mut editor, 1, 1, Some(0));
+    editor
+        .paste_measures_overwriting(MeasureIndex::new(6))
+        .unwrap();
+    assert_eq!(
+        editor.song().pedal_spans(track),
+        [
+            span((0, 0.5), (2, 0.5)),
+            span((5, 0.5), (5, 1.0)),
+            span((6, 0.0), (6, 1.0)),
+            span((7, 0.0), (7, 0.5)),
+        ]
+    );
+    // A bar without a pedal takes it away.
+    copy_bars(&mut editor, 3, 3, Some(0));
+    editor
+        .paste_measures_overwriting(MeasureIndex::new(6))
+        .unwrap();
+    assert_eq!(editor.song().pedal_spans(track).len(), 3);
+}

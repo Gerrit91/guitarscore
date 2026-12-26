@@ -14,6 +14,8 @@ mod chord;
 mod directions;
 mod feel;
 pub(crate) mod hairpins;
+mod held;
+pub(crate) mod pedal;
 mod sound;
 mod text;
 
@@ -95,10 +97,16 @@ pub(crate) struct MeasureMarks {
     pub(crate) ending: Option<Ending>,
     /// Whether a column has beat effects above the staff (pick strokes, tapping, fade-ins).
     pub(crate) beat_effects: bool,
-    /// Whether wah signs stand in a row over the other beat effects.
-    pub(crate) wah_row: bool,
+    /// Whether wah and golpe signs stand in a row over the other beat effects.
+    pub(crate) sign_row: bool,
     /// Whether a column has ornaments in the tab's lanes (trill, vibrato, whammy line).
     pub(crate) lane_ornaments: bool,
+    /// The barres held over columns.
+    pub(crate) barres: Vec<held::Part>,
+    /// The rasgueados over columns.
+    pub(crate) rasgueados: Vec<held::Part>,
+    /// The sustain pedals held in the measure (on the track's lowest staff).
+    pub(crate) pedals: Vec<pedal::Part>,
     /// Whether a column carries Guitar Pro's beat text.
     pub(crate) beat_text: bool,
     /// Whether a column carries a chord diagram.
@@ -192,7 +200,7 @@ pub(crate) fn plan(
                 fermatas: song.fermatas(index),
                 directions: song.directions(index),
                 beat_effects: measure.has_beat_effects(),
-                wah_row: measure.has_wah_row(),
+                sign_row: measure.has_sign_row(),
                 lane_ornaments: measure.has_lane_ornaments(),
                 beat_text: measure.has_beat_text(),
                 chord_diagram: measure.has_chord_diagram(),
@@ -242,6 +250,12 @@ pub(crate) fn plan(
         })
         .collect();
     hairpins::plan(measures, &mut planned);
+    held::plan(measures, &mut planned);
+    // The pedal is the track's: under its lowest staff.
+    let staves = song.track(track).map_or(1, |track| track.staff_count());
+    if staff.get().saturating_add(1) >= staves {
+        pedal::plan(&song.pedal_spans(track), &mut planned);
+    }
     planned
 }
 
@@ -313,12 +327,15 @@ pub(crate) struct Rows {
     lift: f32,
     ornaments: bool,
     beat_effects: bool,
-    wah_row: bool,
+    sign_row: bool,
     /// Whether the top staff is a tab (no notation), which puts the beat effects higher.
     tab_only: bool,
     beat_text: bool,
     /// A second beat-text row, for texts that would run into the one before them.
     beat_text_second: bool,
+    /// `rasg.` signs, over the beat text, and barre signs, over those.
+    rasgueado: bool,
+    barre: bool,
     sound_switches: bool,
     fermata: bool,
     endings: bool,
@@ -353,11 +370,13 @@ impl Rows {
             system,
             ornaments: notation && !tab && marks.iter().any(|m| m.lane_ornaments),
             beat_effects: marks.iter().any(|m| m.beat_effects),
-            wah_row: marks.iter().any(|m| m.wah_row),
+            sign_row: marks.iter().any(|m| m.sign_row),
             tab_only: !notation,
             beat_text: marks.iter().any(|m| m.beat_text),
             sound_switches: marks.iter().any(|m| !m.sound_switches.is_empty()),
             beat_text_second: false,
+            rasgueado: marks.iter().any(|m| !m.rasgueados.is_empty()),
+            barre: marks.iter().any(|m| !m.barres.is_empty()),
             fermata: marks.iter().any(|m| !m.fermatas.is_empty()),
             endings: system && marks.iter().any(|m| m.ending.is_some()),
             directions: system && marks.iter().any(|m| !m.directions.is_empty()),
@@ -443,6 +462,8 @@ impl Rows {
         [
             self.beat_text,
             self.beat_text_second,
+            self.rasgueado,
+            self.barre,
             self.sound_switches,
             self.fermata,
             self.endings,
@@ -473,12 +494,12 @@ impl Rows {
             (true, false) => BEAT_ROW,
             (true, true) => TAB_BEAT_ROW,
         };
-        let wah = if self.wah_row {
-            crate::ornaments::WAH_ROW
+        let signs = if self.sign_row {
+            crate::ornaments::UPPER_SIGN_ROW
         } else {
             0.0
         };
-        self.ornament_band() + beat + wah
+        self.ornament_band() + beat + signs
     }
 
     /// The baseline of the `n`-th row (0 nearest the staff) above `top`.
@@ -505,8 +526,17 @@ impl Rows {
             .saturating_add(usize::from(self.sound_switches))
     }
 
-    fn sound_row(self) -> usize {
+    fn rasgueado_row(self) -> usize {
         usize::from(self.beat_text).saturating_add(usize::from(self.beat_text_second))
+    }
+
+    fn barre_row(self) -> usize {
+        self.rasgueado_row()
+            .saturating_add(usize::from(self.rasgueado))
+    }
+
+    fn sound_row(self) -> usize {
+        self.barre_row().saturating_add(usize::from(self.barre))
     }
 
     fn ending_row(self) -> usize {
@@ -532,6 +562,8 @@ impl Rows {
 pub(crate) struct Placed<'a> {
     pub(crate) layout: &'a MeasureLayout,
     pub(crate) marks: &'a MeasureMarks,
+    /// Whether it is the first of its system.
+    pub(crate) first: bool,
     /// The measure's left edge (its barline) and right edge.
     pub(crate) left: f32,
     pub(crate) right: f32,
@@ -628,6 +660,12 @@ pub(crate) fn draw(
             anchor: TextAnchor::Start,
             color: ColorToken::Annotation,
         });
+    }
+    for (parts, row) in [
+        (&placed.marks.rasgueados, rows.rasgueado_row()),
+        (&placed.marks.barres, rows.barre_row()),
+    ] {
+        held::draw(parts, &placed, &xs, rows.baseline(row, top), ctx, ops);
     }
     sound::draw(
         &placed,
@@ -982,8 +1020,8 @@ pub(crate) fn below_tab_depth(
 ) -> f32 {
     /// Half a fret number hangs below the bottom line.
     const FRET_HALF: f32 = 0.7;
-    // A tab without notation writes its tuplets in the first row.
-    let lanes = layout.under_staff_lanes(!notation);
+    // A tab without notation, or with its own rhythm, writes its tuplets in the first row.
+    let lanes = layout.under_staff_lanes(!notation || ctx.tab_rhythm());
     let rhythm = layout.rhythm_depth();
     let rows = if lanes == 0 {
         FRET_HALF.max(rhythm)

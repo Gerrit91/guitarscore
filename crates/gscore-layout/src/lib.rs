@@ -230,6 +230,8 @@ pub(crate) struct Context<'a> {
     pub(crate) notation: Option<Notation<'a>>,
     /// Whether the track shows a slash-notation staff (rhythm slashes, no pitches).
     pub(crate) slash: bool,
+    /// Whether the track shows its tab.
+    pub(crate) show_tab: bool,
 }
 
 impl Context<'_> {
@@ -239,9 +241,15 @@ impl Context<'_> {
     }
 
     /// Whether the tab carries the rhythm (stems, beams, flags) under it: when no
-    /// notation or slash staff shows it, as Guitar Pro does.
+    /// notation or slash staff shows it, as Guitar Pro does, or beside standard notation
+    /// where the song asks for it.
     pub(crate) fn tab_rhythm(&self) -> bool {
-        self.notation.is_none() && !self.slash
+        self.show_tab && !self.slash && (self.notation.is_none() || self.options.tab_rhythm)
+    }
+
+    /// Whether the tab writes its tuplets itself: under its rhythm, or without notation.
+    pub(crate) fn tab_tuplets(&self) -> bool {
+        self.notation.is_none() || self.tab_rhythm()
     }
 }
 

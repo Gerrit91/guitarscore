@@ -307,6 +307,13 @@ impl Track {
             .chain(self.staves.iter_mut().map(|staff| &mut staff.measures))
     }
 
+    /// GuitarScore addition: how far the instrument sounds from the notes GP7 writes for it,
+    /// in semitones (an octave down for a guitar: −12).
+    pub fn notation_transpose(&self) -> i32 {
+        self.transpose_chromatic
+            .saturating_add(self.transpose_octave.saturating_mul(12))
+    }
+
     /// GuitarScore addition: every staff with its strings and capo, the first staff's
     /// first.
     pub fn staves_mut(&mut self) -> Vec<StaffMut<'_>> {

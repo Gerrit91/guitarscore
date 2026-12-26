@@ -74,7 +74,6 @@ impl GuitarScoreApp {
         // Without a song only the actions that need none (files, windows, the view) run.
         let without_song = tab.is_none();
         if self.dialog.is_some()
-            || self.settings_window.is_some()
             || self.shortcuts.is_some()
             || self.tuner.is_some()
             || self.print_dialog.is_some()
@@ -97,6 +96,12 @@ impl GuitarScoreApp {
             || ctx.text_edit_focused()
             || egui::Popup::is_any_open(ctx)
         {
+            return;
+        }
+        // Changes in the settings window are edits of the song: undo and redo work there, and
+        // nothing else reaches the score behind it.
+        let in_settings = self.settings_window.is_some();
+        if in_settings && tab.is_some_and(|tab| tab.is_diff() || tab.is_merge()) {
             return;
         }
         // In a diff tab the bare arrow keys step through the Changes panel (Up/Down) and
@@ -181,6 +186,7 @@ impl GuitarScoreApp {
         let finger_hand = self
             .tabs
             .get(self.active)
+            .filter(|_| !in_settings)
             .and_then(|tab| tab.edit_palette.finger_hand());
         // In step entry its own keys come first (letters are notes then).
         let step_entry = self
@@ -246,7 +252,14 @@ impl GuitarScoreApp {
                     Some((action, press.typed_text))
                 });
             match action {
-                Some((action, typed_text)) if !without_song || needs_no_song(action) => {
+                Some((action, typed_text))
+                    if (!without_song || needs_no_song(action))
+                        && (!in_settings
+                            || matches!(
+                                action,
+                                Action::Plain(ActionId::Undo | ActionId::Redo)
+                            )) =>
+                {
                     opening_palette = matches!(action, Action::Plain(ActionId::CommandPalette));
                     actions.push(action);
                     skip_text = typed_text;

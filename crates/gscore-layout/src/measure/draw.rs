@@ -719,6 +719,7 @@ impl MeasureLayout {
                     is_hammer(fret)
                         || marks.bend.is_some()
                         || marks.trill.is_some()
+                        || marks.ornament.is_some()
                         || marks.left_hand_tap
                 })
         });
@@ -845,6 +846,15 @@ impl MeasureLayout {
                 draw_dead_slap(at, notation_top, notation::staff().height(), ops);
             }
         }
+        // A slashed beat is one slash in the middle of the tab, too.
+        if tops.show_tab {
+            for (column, &at) in self.columns.iter().zip(&xs) {
+                if let Some(value) = column.marks.slash {
+                    let middle = top + ctx.staff.height() / 2.0;
+                    notation::draw_rhythm_slash(at, middle, value <= 2, ops);
+                }
+            }
+        }
         if tops.show_tab {
             for (index, column) in self.columns.iter().enumerate() {
                 let at = xs.get(index).copied().unwrap_or(right);
@@ -870,8 +880,8 @@ impl MeasureLayout {
                 stacks_drawn.push(from..ops.len());
             }
             self.draw_bend_arrows(&xs, right, top, joins, ctx, ops);
-            // Without a notation or slash staff, the tab shows the first voice's rhythm.
-            if self.rhythm_depth > 0.0 && tops.notation.is_none() && tops.slash.is_none() {
+            // The first voice's rhythm, where the tab carries it.
+            if self.rhythm_depth > 0.0 {
                 let (placed, reach) = self.rhythm_plan(&xs, top, ctx);
                 notation::draw_tab_rhythm(&placed, &reach, top + ctx.staff.height(), ctx, ops);
             }
@@ -1019,14 +1029,14 @@ impl MeasureLayout {
             .collect();
         self.draw_column_ornaments(&xs, x, right, &vec![top; xs.len()], &stacks, ctx, ops);
         self.draw_legato(&xs, top, ops);
-        // Without a notation staff, the tab carries the tuplets itself, right under it
-        // (under its rhythm).
+        // Without a notation staff, or with its own rhythm, the tab carries the tuplets
+        // itself, right under it (under its rhythm).
         self.draw_under_staff(
             &xs,
             x,
             right,
             top + self.rhythm_depth(),
-            tops.notation.is_none(),
+            ctx.tab_tuplets(),
             joins,
             ctx,
             ops,
@@ -1198,6 +1208,16 @@ impl MeasureLayout {
     /// The crescendo or decrescendo each column is under, in order.
     pub(crate) fn column_hairpins(&self) -> impl Iterator<Item = Option<gscore_model::Hairpin>> {
         self.columns.iter().map(|column| column.hairpin)
+    }
+
+    /// The barre held on each column, in order.
+    pub(crate) fn column_barres(&self) -> impl Iterator<Item = Option<gscore_model::Barre>> {
+        self.columns.iter().map(|column| column.barre)
+    }
+
+    /// Whether each column is played as a rasgueado, in order.
+    pub(crate) fn column_rasgueados(&self) -> impl Iterator<Item = bool> {
+        self.columns.iter().map(|column| column.marks.rasgueado)
     }
 
     /// How far the tuplet brackets of the notation staff reach above its top line and below
@@ -1434,6 +1454,8 @@ impl MeasureLayout {
         let (xs, right) = self.column_positions(0.0, 1.0);
         let mut scratch = Vec::new();
         let _ = self.draw_notation(&xs, 0.0, right, !show_tab, 0, ctx, &mut scratch);
+        // String numbers under the staff hang lower where a beam or a slur is in their way.
+        super::settle::settle(&mut scratch, 0, &[], Some(notation::staff().height()), ctx);
         let drawn = crate::draw::ops_span(&scratch, &ctx.fonts.music)
             .map_or(0.0, |(_, lowest)| lowest - notation::staff().height());
         drawn.max(self.notation_reach().1).max(0.0)

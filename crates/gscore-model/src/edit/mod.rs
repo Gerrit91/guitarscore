@@ -27,6 +27,7 @@ pub use paste::CopiedBeat;
 mod master_automation;
 mod mix_automation;
 mod page;
+mod pedals;
 mod song;
 mod sound_automation;
 mod tempo_automation;
@@ -260,6 +261,11 @@ enum ChangeKind {
         measure: MeasureIndex,
         previous: Vec<gscore_gp::MixPoint>,
     },
+    /// The sustain pedal marks of some bars of a track changed.
+    PedalsChanged {
+        at: TrackIndex,
+        previous: Vec<(usize, Vec<gscore_gp::PedalMark>)>,
+    },
     /// The song-wide sound state (GuitarScore's opaque payload: the mixer's buses, ...)
     /// changed.
     SongSoundState { previous: Option<String> },
@@ -412,14 +418,20 @@ enum ChangeKind {
         string: StringNumber,
         previous: Box<gscore_gp::NoteEffect>,
     },
+    /// How a note and the ones tied to it are written changed.
+    Accidentals {
+        string: StringNumber,
+        previous: Vec<crate::spelling::StoredSpelling>,
+    },
     /// One effect of a beat changed; `previous` is the beat's whole effect block, and the
-    /// octave sign, hairpin and wah the beat keeps beside it.
+    /// octave sign, the signs (hairpin, wah, barre, stem...) and the beam settings the beat
+    /// keeps beside it.
     BeatEffect {
         at: BeatPosition,
         previous: Box<gscore_gp::BeatEffects>,
         octave: gscore_gp::Octave,
-        hairpin: Option<String>,
-        wah: Option<String>,
+        kept: Box<gscore_gp::GpifBeatKept>,
+        x_properties: Vec<gscore_gp::XProperty>,
     },
     /// A measure's tempo changed; at measure 1 the song's initial tempo changed too.
     MeasureTempo {
@@ -612,6 +624,10 @@ impl Change {
             ChangeKind::MixPointsChanged { previous, .. } => previous
                 .len()
                 .saturating_mul(size_of::<gscore_gp::MixPoint>()),
+            ChangeKind::PedalsChanged { previous, .. } => previous
+                .iter()
+                .map(|(_, marks)| size_of_val(marks.as_slice()))
+                .sum(),
             ChangeKind::SoundPointChanged { previous, .. } => previous.len().saturating_mul(
                 size_of::<gscore_gp::SoundSwitch>().saturating_add(size_of::<String>()),
             ),
@@ -691,7 +707,16 @@ impl Change {
                 previous.len().saturating_mul(size_of::<i16>())
             }
             ChangeKind::NoteEffect { .. } => size_of::<gscore_gp::NoteEffect>(),
-            ChangeKind::BeatEffect { .. } => size_of::<gscore_gp::BeatEffects>(),
+            ChangeKind::Accidentals { previous, .. } => previous
+                .len()
+                .saturating_mul(size_of::<gscore_gp::KeptPitch>()),
+            ChangeKind::BeatEffect { x_properties, .. } => size_of::<gscore_gp::BeatEffects>()
+                .saturating_add(size_of::<gscore_gp::GpifBeatKept>())
+                .saturating_add(
+                    x_properties
+                        .len()
+                        .saturating_mul(size_of::<gscore_gp::XProperty>()),
+                ),
             ChangeKind::MeasureTempo {
                 previous_end_tempos,
                 ..
@@ -1098,6 +1123,15 @@ impl Song {
                 bar.mix_points.clone_from(previous);
                 Ok(())
             }),
+            ChangeKind::PedalsChanged { at, previous } => self.edit_tracks(|inner| {
+                let track = track_mut(inner, *at)?;
+                for (bar, marks) in previous {
+                    if let Some(measure) = track.measures.get_mut(*bar) {
+                        measure.pedals.clone_from(marks);
+                    }
+                }
+                Ok(())
+            }),
             ChangeKind::SongSoundState { previous } => {
                 self.replace_sound_state(previous.clone());
                 Ok(())
@@ -1406,6 +1440,12 @@ impl Song {
                 note.kind = previous.clone();
                 Ok(())
             }),
+            ChangeKind::Accidentals { string, previous } => {
+                for spelling in previous {
+                    self.swap_spelling(*string, spelling.clone())?;
+                }
+                Ok(())
+            }
             ChangeKind::NoteEffect {
                 at,
                 string,
@@ -1426,14 +1466,14 @@ impl Song {
                 at,
                 previous,
                 octave,
-                hairpin,
-                wah,
+                kept,
+                x_properties,
             } => self.edit_measure_at(*at, |measure| {
                 let beat = beat_in(measure, *at)?;
                 beat.effect = previous.as_ref().clone();
                 beat.octave = octave.clone();
-                beat.kept.hairpin.clone_from(hairpin);
-                beat.kept.wah.clone_from(wah);
+                beat.kept = kept.as_ref().clone();
+                beat.x_properties.clone_from(x_properties);
                 Ok(())
             }),
             ChangeKind::MeasureTempo {
@@ -1682,7 +1722,10 @@ fn voice_in(measure: &mut GpMeasure, at: BeatPosition) -> Result<&mut GpVoice, M
 }
 
 /// The beat addressed by `at` in its measure, or an error naming what is missing.
-fn beat_in(measure: &mut GpMeasure, at: BeatPosition) -> Result<&mut GpBeat, ModelError> {
+pub(crate) fn beat_in(
+    measure: &mut GpMeasure,
+    at: BeatPosition,
+) -> Result<&mut GpBeat, ModelError> {
     let voice = voice_in(measure, at)?;
     let beats = voice.beats.len();
     voice
