@@ -3237,6 +3237,11 @@ fn a_pitch_block_shifts_by_semitones_and_cents() {
     harness.hover_at(egui::pos2(600.0, 1090.0));
     harness.run();
     harness.snapshot("sound_chain_pitch");
+    // The quick way of shifting, for playing through.
+    assert!(!shift(&harness).live);
+    click_in_chain(&harness, "Live");
+    harness.run();
+    assert!(shift(&harness).live);
 }
 
 #[test]

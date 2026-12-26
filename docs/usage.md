@@ -362,8 +362,9 @@ synthesis)", on by default). Every other instrument, and the drums, stay on the 
   (Signs: `o` opens it, `+` closes it, and it stays there until the next sign). A new Wah starts on Signs if the
   track has any, else on Tempo. A Pitch block shifts the track by semitones and cents; put it
   before the Amp, so the amp and its speaker keep their character. Its Mix leaves some of the
-  dry sound under it (-12 at half is an octave pedal). It stays in time in playback; played
-  live, its sound comes about 40 ms late. "Save
+  dry sound under it (-12 at half is an octave pedal). It stays in time in playback. Smooth is
+  the cleanest and best for playback, but comes about 40 ms late when you play through it; Live
+  comes after about 10 ms, and full chords sound rougher the further they are shifted. "Save
   tone" and "Save as…" keep the sound under a name for other tracks and songs.
   Click an effect to show its controls. Clicking the highlighted effect opens
   the replacement list, including just after adding it.

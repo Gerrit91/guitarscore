@@ -374,6 +374,7 @@ pub(crate) fn block_entries(block: &BlockSetting) -> Vec<(&'static str, String)>
         }
         BlockChoice::Pitch => {
             let pitch = block.pitch.unwrap_or_default();
+            entries.push((labels::MODE, pitch.mode_label().to_owned()));
             entries.push((labels::SEMITONES, format!("{:+.0}", pitch.semitones)));
             entries.push((labels::CENTS, format!("{:+.0}", pitch.cents)));
             entries.push((labels::MIX, percent(block.mix)));

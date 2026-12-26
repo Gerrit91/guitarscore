@@ -40,6 +40,22 @@ pub(super) fn pitch_knobs(ui: &mut egui::Ui, block: &mut BlockSetting, all_wet: 
     };
     let mut index = place(pitch.semitones);
     let mut changed = false;
+    let tips = [
+        "The cleanest sound, for playback: the other tracks wait for it. Played live, it comes \
+         about 40 ms after your hands",
+        "For playing through: about 10 ms after your hands. Full chords sound rougher the \
+         further they are shifted",
+    ];
+    let [smooth, live] = PitchSetting::MODES;
+    let items = [(smooth, smooth, tips[0], true), (live, live, tips[1], true)];
+    if let Some(index) =
+        super::tiles::segments_with_tips_vertical(ui, &items, usize::from(pitch.live))
+        && (index == 1) != pitch.live
+    {
+        pitch.live = index == 1;
+        changed = true;
+    }
+    ui.add_space(6.0);
     if stepped_knob(
         ui,
         &mut index,
@@ -47,8 +63,7 @@ pub(super) fn pitch_knobs(ui: &mut egui::Ui, block: &mut BlockSetting, all_wet: 
         knobs::SEMITONES,
         place(defaults.semitones),
         "How many semitones higher or lower the track sounds: -1 plays a standard tuning in E \
-         flat, -12 an octave down. In playback it stays in time with the other tracks; played \
-         live, its sound comes about 40 ms after your hands.",
+         flat, -12 an octave down. In playback it stays in time with the other tracks.",
     )
     .changed
     {
@@ -92,7 +107,13 @@ mod tests {
 
     #[test]
     fn the_box_says_how_far_it_shifts() {
-        let text = |semitones, cents| shift_text(PitchSetting { semitones, cents });
+        let text = |semitones, cents| {
+            shift_text(PitchSetting {
+                semitones,
+                cents,
+                live: false,
+            })
+        };
         assert_eq!(text(-1.0, 0.0), "-1 st");
         assert_eq!(text(0.0, 0.0), "0 st");
         assert_eq!(text(7.0, -10.0), "+7 st -10 ct");

@@ -118,6 +118,8 @@ fn playing_strings_and_running_a_chain_never_allocate() {
     }
     for round in 0..200_u8 {
         pitch_knobs[0].pitch.semitones = f32::from(round % 24) - 12.0;
+        // Long enough each way for the live shifter to jump.
+        pitch_knobs[0].pitch.live = round >= 40;
         pitch.set_settings(&pitch_knobs);
         let (mut left, mut right) = ([0.0_f32; 64], [0.0_f32; 64]);
         left.copy_from_slice(&loud);

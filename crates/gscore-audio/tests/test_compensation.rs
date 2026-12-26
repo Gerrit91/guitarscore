@@ -81,6 +81,11 @@ fn onsets(late: usize, bypass: bool) -> (usize, usize, u32) {
 
 /// [`onsets`] with `block` in the second track's chain.
 fn onsets_of(block: BlockKind, bypass: bool) -> (usize, usize, u32) {
+    onsets_with(block, |settings| settings.bypass = bypass)
+}
+
+/// [`onsets_of`] with the block's knobs set by `set`.
+fn onsets_with(block: BlockKind, set: impl Fn(&mut BlockSettings)) -> (usize, usize, u32) {
     let mut song = testing::song_with_notes_on_tracks(2, &[(1, &[TestNote::new(3, 2)])]).unwrap();
     let _ = song.set_track_pan(TrackIndex::new(0), 0).unwrap();
     let _ = song.set_track_pan(TrackIndex::new(1), 127).unwrap();
@@ -91,7 +96,7 @@ fn onsets_of(block: BlockKind, bypass: bool) -> (usize, usize, u32) {
     let mut spec = ChainSpec::default();
     spec.blocks[0] = Some(block);
     let mut settings = [BlockSettings::default(); BLOCKS];
-    settings[0].bypass = bypass;
+    set(&mut settings[0]);
     let knobs = ChainKnobs {
         settings,
         output_db: 0.0,
@@ -116,6 +121,18 @@ fn a_pitch_block_does_not_make_its_track_late() {
         "{left} against {right}"
     );
     assert_eq!(onsets_of(BlockKind::Pitch, true).2, 0, "bypassed: not late");
+}
+
+#[test]
+fn a_live_pitch_block_holds_the_others_back_only_a_little() {
+    for semitones in [-2.0, 2.0] {
+        let (left, right, held) = onsets_with(BlockKind::Pitch, |settings| {
+            settings.pitch.live = true;
+            settings.pitch.semitones = semitones;
+        });
+        assert_eq!(held, 480);
+        assert!(left.abs_diff(right) < 500, "{left} against {right}");
+    }
 }
 
 #[test]

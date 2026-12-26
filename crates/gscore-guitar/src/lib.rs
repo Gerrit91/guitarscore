@@ -34,6 +34,7 @@ mod flanger;
 mod gate;
 mod impulse;
 mod knobs;
+mod live_shift;
 mod measured_body;
 mod model;
 mod oversample;

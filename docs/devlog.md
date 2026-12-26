@@ -12803,4 +12803,10 @@ batch so one undo restores the selection's marks.
 - The browser made up for no latency before (it has no plugins): now up to 4096 frames, two
   pitch blocks in a row at 48 kHz.
 - A new block starts at 0 semitones: nothing changes until a knob is turned.
-- Open: a faster shifter for playing live, where 43 ms are felt.
+- "Live" is a second way of shifting (`live_shift.rs`), about 10 ms late (1 to 20): a reading
+  place that drifts in a short delay line and jumps to where the waveform is most alike, or to
+  the front when a note is struck. Both sides share the place, so the stereo picture stands.
+- Against computed strings and chords at -1 and -2 semitones it was nearer to the exact sound than
+  the phase vocoder (low E at -2: -31 dB of error against -7; an open E minor: -6 against -5).
+  A longer span helped chords by 1 dB or less for 5 ms more delay; two or three bands with places
+  of their own were worse. An octave away, chords are rough either way.

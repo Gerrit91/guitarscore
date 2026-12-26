@@ -656,6 +656,19 @@ impl Default for WahSetting {
 pub struct PitchSetting {
     pub semitones: f32,
     pub cents: f32,
+    /// The quick shifter, to play through ([`PitchKnobs::live`]).
+    pub live: bool,
+}
+
+impl PitchSetting {
+    /// The two ways of shifting, as the window offers them: smooth, and live.
+    pub const MODES: [&'static str; 2] = ["Smooth", "Live"];
+
+    /// The chosen one's name.
+    pub fn mode_label(self) -> &'static str {
+        let [smooth, live] = Self::MODES;
+        if self.live { live } else { smooth }
+    }
 }
 
 impl Default for PitchSetting {
@@ -664,6 +677,7 @@ impl Default for PitchSetting {
         PitchSetting {
             semitones: pitch.semitones,
             cents: pitch.cents,
+            live: pitch.live,
         }
     }
 }
@@ -1020,6 +1034,7 @@ impl BlockSetting {
             semitones: pitch.semitones,
             cents: pitch.cents,
             mix: self.mix,
+            live: pitch.live,
         }
     }
 
