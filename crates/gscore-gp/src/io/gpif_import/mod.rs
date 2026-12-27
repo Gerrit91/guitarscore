@@ -201,6 +201,7 @@ impl SongGpifOps for Song {
         // Notices
         self.score_systems_layout = gpif.score.score_systems_layout.clone();
         self.score_systems_default = gpif.score.score_systems_default.clone();
+        self.multi_voice = gpif.score.multi_voice.trim().starts_with('1');
         // Every line as written, empty ones included (also the last: `lines()` would drop
         // it, so a note ending in an empty line lost a line on each save).
         if !gpif.score.notices.is_empty() {

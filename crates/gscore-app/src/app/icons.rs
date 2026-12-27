@@ -124,6 +124,8 @@ pub(crate) enum Icon {
     Filter,
     /// Step entry (a note with an arrow after it: each note moves the cursor on).
     StepEntry,
+    /// Two voices: a note with its stem up and one with its stem down.
+    Voices,
     /// Mute (a loudspeaker with a cross after it).
     Mute,
     /// Solo (headphones).
@@ -1405,6 +1407,21 @@ pub(crate) fn paint(painter: &Painter, rect: Rect, color: Color32, icon: Icon) {
                 })
                 .collect();
             painter.add(Shape::line(wave, stroke));
+        }
+        Icon::Voices => {
+            for (side, up) in [(-1.0_f32, 1.0_f32), (1.0, -1.0)] {
+                let head = pos2(center.x + side * size * 0.17, center.y + up * size * 0.24);
+                painter.add(egui::epaint::EllipseShape::filled(
+                    head,
+                    vec2(size * 0.15, size * 0.11),
+                    stroke.color,
+                ));
+                let stem_x = head.x + up * size * 0.13;
+                painter.line_segment(
+                    [pos2(stem_x, head.y), pos2(stem_x, head.y - up * size * 0.6)],
+                    stroke,
+                );
+            }
         }
         Icon::StepEntry => {
             // A note (a slanted head with its stem) and a chevron after it.

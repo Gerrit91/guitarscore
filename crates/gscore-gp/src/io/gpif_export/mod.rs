@@ -129,6 +129,9 @@ impl WriteGpifInGpifStringOrder for Song {
                 escape_xml(layout)
             ));
         }
+        // Guitar Pro's own spelling, with the `>`.
+        let multi_voice = if self.multi_voice { "1>" } else { "0>" };
+        xml.push_str(&format!("<MultiVoice>{multi_voice}</MultiVoice>"));
         xml.push_str("</Score>");
 
         // MasterTrack

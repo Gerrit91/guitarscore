@@ -237,10 +237,6 @@ const VERDICTS: &[(&str, Verdict)] = &[
         "Score <ScoreZoomPolicy>",
         Verdict::Rebuilt("Guitar Pro's zoom when the file was saved"),
     ),
-    (
-        "Score <MultiVoice>",
-        Verdict::Rebuilt("Guitar Pro's voice view when the file was saved"),
-    ),
 ];
 
 /// The verdict on losing `key`.

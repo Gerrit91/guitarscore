@@ -618,6 +618,10 @@ pub(crate) struct Score {
     /// The default bars per line of the multitrack view.
     #[serde(rename = "ScoreSystemsDefaultLayout", default)]
     pub score_systems_default: Option<String>,
+    /// Guitar Pro's multivoice mode. The text looks odd but is what it writes: `1>` when
+    /// it is on, `0>` when it is off.
+    #[serde(rename = "MultiVoice", default)]
+    pub multi_voice: String,
 }
 
 // ---------------------------------------------------------------------------

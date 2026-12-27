@@ -8,7 +8,7 @@
 use super::chord_editor::Held;
 use super::shape_editor::Outcome;
 use super::tuplet_dialog::TupletDialog;
-use gscore_edit::{ActionId, Command, Cursor, Selection};
+use gscore_edit::{ActionId, Command, Cursor, Selection, VoiceAction};
 use gscore_model::{
     BeatIndex, BeatPosition, Feel, Fermata, Finger, Hand, MeasureIndex, NoteValue, PedalSpan,
     Repeat, Song, SystemBreak, TrackIndex, TrackStaves, TrackView, VoiceIndex,
@@ -187,6 +187,8 @@ pub(super) struct PaletteSnapshot {
     pub(super) note_targets: Vec<(BeatPosition, gscore_model::StringNumber)>,
     /// What moves the cursor's note, or the selected notes, to the higher and to the lower
     /// string, each with why it cannot be done, if so.
+    /// Whether the song is in the multivoice mode.
+    pub(super) multi_voice: bool,
     pub(super) string_moves: [(Command, Option<String>); 2],
     /// The effects of each of those notes, in the same order.
     pub(super) target_states: Vec<NoteState>,
@@ -409,6 +411,7 @@ impl PaletteSnapshot {
             held_bend,
             beat_state,
             note_targets,
+            multi_voice: song.multi_voice(),
             string_moves,
             target_states,
             beat_states,
@@ -482,7 +485,10 @@ impl GuitarScoreApp {
         let Some(tab) = self.tabs.get_mut(self.active) else {
             return;
         };
-        let several = tab.shown_tracks().len() > 1;
+        let shown_tracks = tab.shown_tracks();
+        let several = shown_tracks.len() > 1;
+        // The chosen voice's button in the cursor's color, where the page has it too.
+        let told_apart = super::voices::told_apart(tab, &shown_tracks);
         let document = &tab.document;
         let (cursor, selection) = palette_position(&self.playback, tab);
         let mut snapshot = PaletteSnapshot::of(document.song(), cursor, selection).in_score_of(tab);
@@ -525,35 +531,70 @@ impl GuitarScoreApp {
                          frets (alt+digit for a chord), r a rest",
                         hint(ActionId::ToggleStepEntry)
                     );
-                    // Four voice segments (36 wide, 2 apart, in a 2-wide frame), a gap and
-                    // the button: centered as one row.
-                    let row =
-                        egui::vec2(4.0 * 36.0 + 3.0 * 2.0 + 4.0 + 8.0 + icons::BUTTON.x, 26.0);
+                    // Four voice segments (28 wide, 2 apart, in a 2-wide frame) and two buttons
+                    // with their gaps: centered as one row.
+                    let row = egui::vec2(
+                        4.0 * 28.0 + 3.0 * 2.0 + 4.0 + 2.0 * (6.0 + icons::BUTTON.x),
+                        26.0,
+                    );
                     ui.with_layout(egui::Layout::top_down(egui::Align::Center), |ui| {
                         ui.allocate_ui_with_layout(
                             row,
                             egui::Layout::left_to_right(egui::Align::Center),
                             |ui| {
-                        ui.spacing_mut().item_spacing.x = 8.0;
-                        if let Some(voice) = tiles::segments_with_tips(
+                        ui.spacing_mut().item_spacing.x = 6.0;
+                        let tips = [0, 1, 2, 3].map(|voice: usize| {
+                            let number = voice.saturating_add(1);
+                            let action = |wanted: VoiceAction| {
+                                let mut actions = gscore_edit::ACTIONS.iter();
+                                let found =
+                                    actions.find(|info| info.action.voice_action() == Some(wanted));
+                                found.map_or_else(String::new, |info| hint(info.action))
+                            };
+                            let index = VoiceIndex::new(voice);
+                            let kept = if voice > 1 {
+                                ". Kept in GP7 files; GP3-5 keep two voices"
+                            } else {
+                                ""
+                            };
+                            format!(
+                                "Write in voice {number}{}. Move notes there{}{kept}",
+                                action(VoiceAction::Choose(index)),
+                                action(VoiceAction::Move(index)),
+                            )
+                        });
+                        let [first, second, third, fourth] = &tips;
+                        if let Some(voice) = tiles::voice_segments(
                             ui,
                             &[
-                                ("1", "Voice 1", "First voice"),
-                                ("2", "Voice 2", "Second voice"),
-                                (
-                                    "3",
-                                    "Voice 3",
-                                    "Third voice (kept in GP7 files; GP3-5 keep two voices)",
-                                ),
-                                (
-                                    "4",
-                                    "Voice 4",
-                                    "Fourth voice (kept in GP7 files; GP3-5 keep two voices)",
-                                ),
+                                ("1", "Voice 1", first, true),
+                                ("2", "Voice 2", second, true),
+                                ("3", "Voice 3", third, true),
+                                ("4", "Voice 4", fourth, true),
                             ],
                             snapshot.cursor.voice.get(),
+                            told_apart.then(|| super::voices::colors(snapshot.cursor.voice)),
                         ) {
                             tab.edit_palette.pending_voice = Some(voice);
+                        }
+                        let tip = format!(
+                            "Edit all voices{}: every voice is black and a click takes the note \
+                             it is on. Off, only the chosen voice can be edited and the others \
+                             are gray. Saved with the song",
+                            hint(ActionId::ToggleMultivoice)
+                        );
+                        if icons::toggle_button(
+                            ui,
+                            icons::Icon::Voices,
+                            "Edit all voices",
+                            &tip,
+                            snapshot.multi_voice,
+                        )
+                        .clicked()
+                        {
+                            commands.push(Command::SetMultiVoice {
+                                on: !snapshot.multi_voice,
+                            });
                         }
                         if icons::toggle_button(
                             ui,
@@ -594,9 +635,9 @@ impl GuitarScoreApp {
                 tab.document.editor_mut().set_entry_value(duration);
             }
             if let Some(voice) = pending_voice {
-                let mut cursor = tab.document.editor().cursor();
-                cursor.voice = VoiceIndex::new(voice);
-                tab.document.editor_mut().set_cursor(cursor);
+                tab.document
+                    .editor_mut()
+                    .choose_voice(VoiceIndex::new(voice));
             }
         }
     }

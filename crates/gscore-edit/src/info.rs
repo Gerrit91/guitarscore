@@ -1476,6 +1476,22 @@ pub(crate) const SET_TRACK_VISIBLE: CommandInfo = CommandInfo {
     params: &[TRACK, VISIBLE],
 };
 
+const MULTI_VOICE_ON: ParamInfo = ParamInfo {
+    name: "on",
+    required: true,
+    default: None,
+    help: "true: every voice, false: only the cursor's",
+};
+
+pub(crate) const SET_MULTI_VOICE: CommandInfo = CommandInfo {
+    id: "set_multi_voice",
+    aliases: &["multivoice"],
+    label: "Edit all voices at once",
+    help: "Guitar Pro's multivoice mode, saved with the song: every voice is shown black and \
+           can be edited. Off, only the cursor's voice can; the others are gray.",
+    params: &[MULTI_VOICE_ON],
+};
+
 pub(crate) const SET_DIRECTIONS: CommandInfo = CommandInfo {
     id: "set_directions",
     aliases: &["set_direction"],
@@ -1712,6 +1728,64 @@ pub(crate) const REFINGER: CommandInfo = CommandInfo {
     ],
 };
 
+const FROM_VOICE: ParamInfo = ParamInfo {
+    name: "from_voice",
+    required: false,
+    default: Some("the range's voice, else 1"),
+    help: "The voice the notes are in, 1 to 4",
+};
+
+const TO_VOICE: ParamInfo = ParamInfo {
+    name: "to_voice",
+    required: true,
+    default: None,
+    help: "The other voice, 1 to 4",
+};
+
+pub(crate) const MOVE_TO_VOICE: CommandInfo = CommandInfo {
+    id: "move_to_voice",
+    aliases: &[],
+    label: "Move notes to another voice",
+    help: "Moves the notes of a range from one voice to another. They keep their time, length \
+           and effects, and rests take their places. Notes joined by a tie, a hammer-on, a \
+           pull-off or a slide move along. Where the other voice has a beat of the same \
+           length at that time, they join it as a chord; where it plays another rhythm or \
+           has a note on the string, nothing moves. One undo step.",
+    params: &[
+        RANGE_TRACK,
+        RANGE_STAFF,
+        RANGE_VOICE,
+        RANGE_FROM,
+        FROM_BEAT,
+        RANGE_TO,
+        TO_BEAT,
+        FILTER_STRINGS,
+        FRETS,
+        CHORDS,
+        FROM_VOICE,
+        TO_VOICE,
+    ],
+};
+
+pub(crate) const SWAP_VOICES: CommandInfo = CommandInfo {
+    id: "swap_voices",
+    aliases: &[],
+    label: "Swap two voices",
+    help: "Swaps two voices in whole bars: each takes the other's notes and rests. A note \
+           tied to one that is no longer in its voice is struck. One undo step.",
+    params: &[
+        RANGE_TRACK,
+        RANGE_STAFF,
+        RANGE_VOICE,
+        RANGE_FROM,
+        FROM_BEAT,
+        RANGE_TO,
+        TO_BEAT,
+        FROM_VOICE,
+        TO_VOICE,
+    ],
+};
+
 pub(crate) const FIX_BARS: CommandInfo = CommandInfo {
     id: "fix_bars",
     aliases: &[],
@@ -1854,6 +1928,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     SET_SCORE_VIEW,
     DELETE_SCORE_VIEW,
     SET_TRACK_VISIBLE,
+    SET_MULTI_VOICE,
     SET_CLEF,
     SET_FREE_TIME,
     SET_SIMILE_MARK,
@@ -1863,6 +1938,8 @@ pub const COMMANDS: &[CommandInfo] = &[
     MOVE_TO_STRING,
     REFINGER,
     FIX_BARS,
+    MOVE_TO_VOICE,
+    SWAP_VOICES,
     SET_BEAT_EFFECT,
     BATCH,
     UNDO,

@@ -37,8 +37,9 @@ mod tab_editor;
 mod technique_text;
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing;
+mod voices;
 
-pub use action::{ACTIONS, Action, ActionId, ActionInfo, Letter};
+pub use action::{ACTIONS, Action, ActionId, ActionInfo, Letter, VoiceAction};
 pub use bar_lengths::wrong_bars;
 pub use command::{Command, Recorded};
 pub use cursor::Cursor;

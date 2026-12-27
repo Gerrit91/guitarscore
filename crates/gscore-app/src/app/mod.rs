@@ -152,6 +152,7 @@ mod tuner;
 mod tuplet_dialog;
 mod updates;
 mod vector_icon;
+mod voices;
 #[cfg(target_arch = "wasm32")]
 mod wake_lock;
 #[cfg(target_arch = "wasm32")]

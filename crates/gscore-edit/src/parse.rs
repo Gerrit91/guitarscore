@@ -1012,6 +1012,9 @@ fn build(info: &'static CommandInfo, args: &mut Args) -> Result<Command, ParseEr
         "delete_score_view" => Ok(Command::DeleteScoreView {
             view: required_position(args, "view")?,
         }),
+        "set_multi_voice" => Ok(Command::SetMultiVoice {
+            on: bool_arg(args, "on")?,
+        }),
         "set_track_visible" => Ok(Command::SetTrackVisible {
             track: TrackIndex::new(optional_position(args, "track")?.unwrap_or(0)),
             visible: bool_arg(args, "visible")?,
@@ -1075,6 +1078,22 @@ fn build(info: &'static CommandInfo, args: &mut Args) -> Result<Command, ParseEr
             let filter = note_filter_arg(args)?;
             let on = bool_arg(args, "on")?;
             Ok(Command::SetPalmMutes { range, filter, on })
+        }
+        "move_to_voice" => {
+            let range = range_arg(args)?;
+            let filter = note_filter_arg(args)?;
+            let (from, to) = voices_arg(args, range)?;
+            Ok(Command::MoveToVoice {
+                range,
+                filter,
+                from,
+                to,
+            })
+        }
+        "swap_voices" => {
+            let range = range_arg(args)?;
+            let (from, to) = voices_arg(args, range)?;
+            Ok(Command::SwapVoices { range, from, to })
         }
         "fix_bars" => Ok(Command::FixBars {
             range: range_arg(args)?,
@@ -1176,6 +1195,17 @@ fn range_arg(args: &mut Args) -> Result<Selection, ParseError> {
             beat: BeatIndex::new(to_beat),
         },
     })
+}
+
+/// The voices `from_voice` (a beat range's own when left out, else the first) and `to_voice`.
+fn voices_arg(args: &mut Args, range: Selection) -> Result<(VoiceIndex, VoiceIndex), ParseError> {
+    let own = match range {
+        Selection::Beats { voice, .. } => voice,
+        Selection::Measures { .. } => VoiceIndex::new(0),
+    };
+    let from = optional_position(args, "from_voice")?.map_or(own, VoiceIndex::new);
+    let to = VoiceIndex::new(required_position(args, "to_voice")?);
+    Ok((from, to))
 }
 
 /// The lowest and the highest fret in `text`, the parameter `name`: `5-9`, or one fret.

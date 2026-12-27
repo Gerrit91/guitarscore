@@ -121,6 +121,16 @@ impl Song {
         Ok(())
     }
 
+    /// The bar `at` is in, as it is stored.
+    pub(super) fn bar_of(&self, at: BeatPosition) -> Option<&gscore_gp::Measure> {
+        let track = self.inner().tracks.get(at.track.get())?;
+        let measures = match at.staff.get().checked_sub(1) {
+            None => &track.measures,
+            Some(more) => &track.staves.get(more)?.measures,
+        };
+        measures.get(at.measure.get())
+    }
+
     /// How rests make the voice at `at` as long as its bar, if they can.
     fn repair(&self, at: BeatPosition, signature: TimeSignature) -> Option<Repair> {
         let track = self.inner().tracks.get(at.track.get())?;
@@ -165,13 +175,13 @@ impl Song {
         Some(Repair {
             keep,
             count: voice.beats.len(),
-            rests: rests_between(end, signature, &tuplets)?,
+            rests: rests_between(end, bar, signature, &tuplets)?,
         })
     }
 }
 
 /// Whether `beat` is a rest that holds nothing else, so nothing is lost with it.
-fn is_bare_rest(beat: &GpBeat) -> bool {
+pub(super) fn is_bare_rest(beat: &GpBeat) -> bool {
     beat.status == BeatStatus::Rest
         && !beat.grace
         && beat.text.is_empty()
@@ -181,14 +191,15 @@ fn is_bare_rest(beat: &GpBeat) -> bool {
         && beat.effect.mix_table_change.is_none()
 }
 
-/// The rests from `from` to the end of a bar. An unfinished tuplet is finished first; each
+/// The rests from `from` to `to`, the end of a bar or of a gap in it. An unfinished tuplet is finished first; each
 /// of `tuplets` is a note of one played there.
-fn rests_between(
+pub(super) fn rests_between(
     from: Duration,
+    to: Duration,
     signature: TimeSignature,
     tuplets: &[NoteValue],
 ) -> Option<Vec<NoteValue>> {
-    if let Some(rests) = plain_rests(from, signature) {
+    if let Some(rests) = plain_rests(from, to, signature) {
         return Some(rests);
     }
     tuplets.iter().find_map(|unit| {
@@ -209,13 +220,13 @@ fn rests_between(
                         for _ in 0..count {
                             end = end.checked_add(length).ok()?;
                         }
-                        let inside = end <= signature.measure_length();
+                        let inside = end <= to;
                         let gap = end.checked_sub(from).ok()?;
                         if !inside || (to_group && !(is_multiple(end, group) && gap < group)) {
                             return None;
                         }
                         let mut rests = vec![rest; usize::from(count)];
-                        rests.extend(plain_rests(end, signature)?);
+                        rests.extend(plain_rests(end, to, signature)?);
                         Some(rests)
                     })
                 })
@@ -223,11 +234,10 @@ fn rests_between(
     })
 }
 
-/// The rests without tuplets from `from` to the end of a bar, as they are written by hand:
+/// The rests without tuplets from `from` to `to`, as they are written by hand:
 /// short ones up to the next beat, then longer ones. In 6/8, 9/8 and 12/8 none crosses a
 /// dotted beat.
-fn plain_rests(from: Duration, signature: TimeSignature) -> Option<Vec<NoteValue>> {
-    let bar = signature.measure_length();
+fn plain_rests(from: Duration, to: Duration, signature: TimeSignature) -> Option<Vec<NoteValue>> {
     let upper = signature.numerator();
     let compound = upper > 3 && upper.is_multiple_of(3) && signature.denominator() >= 8;
     let beat = compound
@@ -239,22 +249,24 @@ fn plain_rests(from: Duration, signature: TimeSignature) -> Option<Vec<NoteValue
         .flatten();
     let mut rests = Vec::new();
     let mut at = from;
-    while at < bar {
+    while at < to {
         if rests.len() >= MAX_RESTS {
             return None;
         }
         // The end of the beat a rest has to stay in.
-        let mut limit = bar;
+        let mut limit = to;
         if let Some((beat, length)) = beat {
-            if is_multiple(at, length) {
+            let end = at.checked_add(length).ok()?;
+            if is_multiple(at, length) && end <= to {
                 rests.push(beat);
-                at = at.checked_add(length).ok()?;
+                at = end;
                 continue;
             }
-            limit = Duration::ZERO;
-            while limit <= at {
-                limit = limit.checked_add(length).ok()?;
+            let mut end = Duration::ZERO;
+            while end <= at {
+                end = end.checked_add(length).ok()?;
             }
+            limit = limit.min(end);
         }
         let fitting = [1_u16, 2, 4, 8, 16, 32, 64, 128]
             .into_iter()
@@ -285,10 +297,13 @@ mod tests {
     fn rests(from: (u64, u64), signature: (u8, u16), tuplets: &[NoteValue]) -> String {
         let from = Duration::new(from.0, from.1).unwrap();
         let signature = TimeSignature::new(signature.0, signature.1).unwrap();
-        rests_between(from, signature, tuplets).map_or("none".to_owned(), |rests| {
-            let rests: Vec<_> = rests.iter().map(ToString::to_string).collect();
-            rests.join(" ")
-        })
+        rests_between(from, signature.measure_length(), signature, tuplets).map_or(
+            "none".to_owned(),
+            |rests| {
+                let rests: Vec<_> = rests.iter().map(ToString::to_string).collect();
+                rests.join(" ")
+            },
+        )
     }
 
     #[test]

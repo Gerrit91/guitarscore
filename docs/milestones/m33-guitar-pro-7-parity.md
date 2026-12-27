@@ -39,7 +39,8 @@ All of these since 2026-12-26 (branch `gp7-parity`), in the palette and the comm
   Tools › Bar lengths lists the wrong bars, goes to them and fixes them with rests at their
   end. Notes are never cut.
 - [ ] Arrange bars by their notes' lengths: notes past a bar line go on in the next bar.
-- [ ] **Move or swap voices**; edit all voices at once (we edit voices 1 to 4 one at a time).
+- [x] **Move or swap voices**; edit all voices at once (2026-12-27): the chosen voice black,
+      the others gray and locked, Guitar Pro's multivoice mode kept in GP7 files.
 - [ ] **Automatic fingering** of notes already written (step entry has it for new ones).
 - [x] **Move to another place on the neck** (2026-12-27): Tools › Fingering, by frets and strings.
   The imports of MIDI and of MusicXML without tab choose their strings with the same search.

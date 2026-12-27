@@ -13,6 +13,9 @@ has the overview.
 | `+` / `-` | Shorter / longer note |
 | Insert / Delete | Add a beat; Delete removes the note under the cursor (with the notes tied to it), or the whole beat when that string has none; with Ctrl: a bar |
 | Alt+Up / Alt+Down | Move the note, or the selected ones, to the higher / lower string at the same pitch; effects stay, and notes joined by a tie, hammer-on or slide come along (in note-name entry: a semitone up / down) |
+| Ctrl+Alt+1 to Ctrl+Alt+4 | Write in voice 1 to 4 |
+| Alt+1 to Alt+4 | Move the note, or the selected ones, to voice 1 to 4 (in note-name entry: a fret of a chord) |
+| Ctrl+M | Edit all voices, or only the chosen one |
 | Shift+Insert | Name the section that starts at the bar (Guitar Pro's Edit Section) |
 | Right at the end of a bar | Fill it with rests, then start a new bar |
 | Shift+arrows | Select beats |
@@ -178,6 +181,25 @@ outside, and red ones stay outside where they are. Notes that were there already
   span. Effects are kept.
 - In the command palette, `frets 5-9` or `frets 0-24 strings 1-2` does the same for the
   selection or the cursor's bar.
+
+### Voices
+
+A track can hold up to four independent lines, such as a bass line under a melody. Choose the
+one to write in with the buttons 1 to 4 under *Note input*. Once a track has more than one voice,
+the chosen voice is black, its color is on the cursor and its button, and the others are gray: a
+click does not reach them. *Edit all voices* (the button beside them) shows every voice black, and
+a click takes the note it is on; Guitar Pro calls it multivoice, and it is saved with the song.
+None of this is printed.
+
+*Voices* in the score's right-click menu, the command palette and the keys above:
+
+- *Move to voice …* takes the note or the selected notes to another voice, at the same time and
+  with the same length. Rests take their places. Tied, hammered and slid notes come along. Where
+  the other voice has a beat of the same length at that time, the notes join it as a chord. Where
+  it has another rhythm, other effects or a note on the same string, nothing moves, and a message
+  says why.
+- *Swap with voice …* swaps two voices in the cursor's bar or the selected bars. A note tied to
+  one that stays behind is struck again.
 
 ### Bar lengths
 

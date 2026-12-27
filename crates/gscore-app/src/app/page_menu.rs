@@ -3,7 +3,7 @@
 //! selection); a right-click first moves the cursor to what was clicked, unless it is inside
 //! the selection.
 
-use gscore_edit::{ActionId, Command, Keymap};
+use gscore_edit::{ActionId, Command, Keymap, VoiceAction};
 use gscore_model::{MeasureIndex, SystemBreak, TrackIndex};
 
 use super::GuitarScoreApp;
@@ -387,6 +387,7 @@ impl Menu<'_> {
             let movable = self.snapshot.string_move(higher).1.is_none();
             self.action(ui, action, None, movable);
         }
+        self.voices(ui, notes);
         self.action(ui, ActionId::EditBeatText, Some("Beat text…"), beats);
         self.action(ui, ActionId::MakeRest, Some("Make rest"), beats);
         self.action(ui, ActionId::ClearNote, Some("Delete note"), notes);
@@ -395,6 +396,28 @@ impl Menu<'_> {
         self.action(ui, ActionId::DurationLonger, None, beats);
         self.action(ui, ActionId::InsertBeat, None, true);
         self.action(ui, ActionId::DeleteBeat, None, beats);
+    }
+
+    /// Notes to another voice, the bar's voices swapped, and every voice open to edits.
+    fn voices(&mut self, ui: &mut egui::Ui, notes: bool) {
+        let own = self.snapshot.cursor.voice;
+        super::paged_menu::submenu(ui, "Voices", |ui| {
+            for info in gscore_edit::ACTIONS {
+                let enabled = match info.action.voice_action() {
+                    Some(VoiceAction::Move(to)) => notes && to != own,
+                    Some(VoiceAction::Swap(to)) => to != own,
+                    Some(_) => true,
+                    None => continue,
+                };
+                self.action(ui, info.action, None, enabled);
+                if matches!(
+                    info.action,
+                    ActionId::VoiceFour | ActionId::MoveToVoiceFour | ActionId::SwapWithVoiceFour
+                ) {
+                    ui.separator();
+                }
+            }
+        });
     }
 
     fn bar(&mut self, ui: &mut egui::Ui, target: &MenuTarget<'_>) {

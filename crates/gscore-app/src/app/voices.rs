@@ -1,0 +1,297 @@
+//! The voices on the page, as Guitar Pro shows them: the voice written in keeps the usual
+//! ink and lends its color to the cursor, the others are gray and a click does not reach
+//! them. In the multivoice mode every voice is black and open to edits.
+
+use egui::Color32;
+use gscore_edit::Cursor;
+use gscore_layout::{Hit, Layout, Point, Rgb, Theme};
+use gscore_model::{Song, TrackIndex, VoiceIndex};
+
+use super::tab::Tab;
+
+/// The color of each voice, for the cursor and the voice buttons (Guitar Pro's yellow, green,
+/// pink and purple, dark enough for white paper).
+const COLORS: [Rgb; 4] = [
+    Rgb(0xd9, 0x95, 0x00),
+    Rgb(0x2e, 0x9e, 0x4f),
+    Rgb(0xd6, 0x45, 0x7f),
+    Rgb(0x8a, 0x4f, 0xd0),
+];
+
+/// The color of `voice` and that of a text on it.
+pub(super) fn colors(voice: VoiceIndex) -> (Color32, Color32) {
+    let fill = COLORS.get(voice.get()).copied().unwrap_or(Rgb(0, 0, 0));
+    let text = if voice.get() == 0 {
+        Color32::from_rgb(0x20, 0x18, 0x00)
+    } else {
+        Color32::WHITE
+    };
+    (crate::canvas::color(fill), text)
+}
+
+/// Whether a voice after the first one has beats somewhere in `track`.
+fn uses_voices(song: &Song, track: TrackIndex) -> bool {
+    song.track(track).is_some_and(|track| {
+        track.all_staves().any(|staff| {
+            let bars = staff.view().measures();
+            bars.into_iter()
+                .any(|bar| bar.voices().any(|voice| voice.index().get() > 0))
+        })
+    })
+}
+
+/// Whether `track` has beats in `voice`.
+fn has_voice(song: &Song, track: TrackIndex, voice: VoiceIndex) -> bool {
+    song.track(track).is_some_and(|track| {
+        track.all_staves().any(|staff| {
+            let bars = staff.view().measures();
+            bars.into_iter().any(|bar| bar.voice(voice).is_some())
+        })
+    })
+}
+
+/// Which tracks were looked at for more than one voice, at which revision, and the answer.
+#[derive(Debug, Default)]
+pub(super) struct Seen {
+    revision: u64,
+    tracks: Vec<usize>,
+    several: Option<bool>,
+}
+
+/// Whether the voices of `tracks` are told apart: one of them has more than one, or the
+/// cursor is in another than the first. The answer is kept until the song changes.
+pub(super) fn told_apart(tab: &mut Tab, tracks: &[usize]) -> bool {
+    let editor = tab.document.editor();
+    if editor.cursor().voice.get() > 0 {
+        return true;
+    }
+    let (revision, song) = (editor.revision(), editor.song());
+    let seen = &mut tab.voices;
+    if seen.several.is_none() || seen.revision != revision || seen.tracks != tracks {
+        let mut tracks_of = tracks.iter().copied().map(TrackIndex::new);
+        *seen = Seen {
+            revision,
+            tracks: tracks.to_vec(),
+            several: Some(tracks_of.any(|track| uses_voices(song, track))),
+        };
+    }
+    seen.several == Some(true)
+}
+
+/// `theme` with the cursor in the color of `voice`, and the other voices gray unless every
+/// voice is open to edits (`multi`).
+pub(super) fn theme(theme: &Theme, voice: VoiceIndex, multi: bool) -> Theme {
+    let Rgb(red, green, blue) = theme.paper;
+    let dark = u16::from(red)
+        .saturating_add(green.into())
+        .saturating_add(blue.into())
+        < 384;
+    let gray = if dark {
+        Rgb(0x62, 0x66, 0x6c)
+    } else {
+        Rgb(0xb0, 0xb0, 0xb0)
+    };
+    let mut own = theme.clone();
+    own.cursor = COLORS.get(voice.get()).copied().unwrap_or(theme.cursor);
+    for (index, ink) in own.voices.iter_mut().enumerate() {
+        *ink = (!multi && index != voice.get()).then_some(gray);
+    }
+    own
+}
+
+/// What `point` is on for the cursor: a beat of its own voice, or in the multivoice mode the
+/// beat with a note on the string there. In a track that does not use the cursor's voice it
+/// is the first one.
+pub(super) fn hit(
+    layout: &Layout,
+    song: &Song,
+    cursor: Cursor,
+    point: Point,
+) -> Option<(TrackIndex, Hit)> {
+    let (track, hit) = layout.hit(point)?;
+    if !song.multi_voice() {
+        let voice = if track == cursor.track || has_voice(song, track, cursor.voice) {
+            cursor.voice
+        } else {
+            VoiceIndex::new(0)
+        };
+        let own = layout.hit_in_voice_on(point, track, hit.staff, voice);
+        return Some((track, own.unwrap_or(hit)));
+    }
+    let places = layout
+        .staff_places(track, hit.staff)
+        .unwrap_or(&layout.places);
+    let away = |hit: &Hit| {
+        let column = places.column_rect(hit.measure, hit.voice, hit.beat);
+        column.map_or(f32::INFINITY, |column| {
+            (column.origin.x + column.width / 2.0 - point.x).abs()
+        })
+    };
+    let nearest = away(&hit);
+    let with_note = (0..COLORS.len())
+        .filter_map(|voice| layout.hit_in_voice_on(point, track, hit.staff, VoiceIndex::new(voice)))
+        .filter(|other| away(other) <= nearest + 0.05)
+        .find(|other| {
+            let at = Cursor {
+                staff: other.staff,
+                track,
+                measure: other.measure,
+                voice: other.voice,
+                beat: other.beat,
+                string: other.string,
+            };
+            song.beat(at.position()).is_some_and(|beat| {
+                beat.notes().any(|note| {
+                    note.string()
+                        .is_ok_and(|string| string.get() == other.string)
+                })
+            })
+        });
+    Some((track, with_note.unwrap_or(hit)))
+}
+
+#[cfg(test)]
+mod tests {
+    use egui::{Key, Modifiers, PointerButton, Pos2, vec2};
+    use egui_kittest::kittest::Queryable as _;
+    use gscore_edit::Selection;
+    use gscore_model::testing::{self, TestNote};
+    use gscore_model::{BeatIndex, TrackStaves};
+
+    use super::super::{Document, GuitarScoreApp};
+    use super::*;
+
+    type App = egui_kittest::Harness<'static, GuitarScoreApp>;
+
+    /// Chords in quarters whose bass, two half notes, is the second voice.
+    fn app() -> App {
+        let both = [
+            TestNote::new(6, 3),
+            TestNote::new(1, 5),
+            TestNote::new(2, 6),
+        ];
+        let high = [TestNote::new(1, 7), TestNote::new(2, 8)];
+        let mut song =
+            testing::song_with_notes(&[(4, &both), (4, &high), (4, &both), (4, &high)]).unwrap();
+        let track = TrackIndex::new(0);
+        let _ = song
+            .set_track_staves(track, TrackStaves::NOTATION_AND_TAB)
+            .unwrap();
+        let mut harness = egui_kittest::Harness::builder()
+            .with_size(vec2(1200.0, 700.0))
+            .build_eframe(|cc| {
+                let mut app = GuitarScoreApp::new(&cc.egui_ctx, None);
+                app.playback.use_test_player();
+                app.push_tab(Document::new(
+                    "voices.gp".into(),
+                    song.clone(),
+                    gscore_session::FileFormat::Gp,
+                ));
+                app
+            });
+        harness.run_steps(3);
+        harness
+    }
+
+    fn edit(harness: &mut App, line: &str) {
+        let command = gscore_edit::parse_line(line).unwrap().unwrap();
+        let editor = harness.state_mut().document_mut().unwrap().editor_mut();
+        let _ = editor.execute_command(command).unwrap();
+        harness.run();
+    }
+
+    fn cursor(harness: &App) -> Cursor {
+        harness.state().document().unwrap().editor().cursor()
+    }
+
+    /// Where a beat's string is on the screen: the cursor goes there and back.
+    fn place(harness: &mut App, voice: usize, beat: usize, string: u8) -> Pos2 {
+        let before = cursor(harness);
+        let there = Cursor {
+            voice: VoiceIndex::new(voice),
+            beat: BeatIndex::new(beat),
+            string,
+            ..before
+        };
+        let set = |harness: &mut App, cursor| {
+            let editor = harness.state_mut().document_mut().unwrap().editor_mut();
+            editor.set_cursor(cursor);
+            harness.run();
+        };
+        set(harness, there);
+        let column = harness.state().tabs[0].cursor_on_screen.unwrap();
+        set(harness, before);
+        // The column spans the standard staff and the tablature under it.
+        let step = f32::from(6 - string) * 12.0;
+        Pos2::new(column.center().x, column.bottom() - 8.0 - step)
+    }
+
+    fn click(harness: &mut App, at: Pos2) {
+        harness.hover_at(at);
+        for pressed in [true, false] {
+            harness.event(egui::Event::PointerButton {
+                pos: at,
+                button: PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            });
+        }
+        harness.run();
+    }
+
+    #[test]
+    fn a_click_stays_in_the_voice_unless_all_are_edited() {
+        let mut harness = app();
+        edit(
+            &mut harness,
+            "move_to_voice track=1 from=1 to=1 strings=6 to_voice=2",
+        );
+        let bass = place(&mut harness, 0, 2, 6);
+        click(&mut harness, bass);
+        let own = cursor(&harness);
+        assert_eq!((own.voice.get(), own.beat.get(), own.string), (0, 2, 6));
+        harness.snapshot("voices_first");
+        // The buttons take the cursor to the other voice, at the same time.
+        harness.get_by_label("Voice 2").click();
+        harness.run();
+        assert_eq!(cursor(&harness).voice.get(), 1);
+        let high = place(&mut harness, 0, 0, 1);
+        click(&mut harness, high);
+        assert_eq!(cursor(&harness).voice.get(), 1);
+        harness.snapshot("voices_second");
+        // With every voice open to edits, a click takes the note it is on.
+        harness.key_press_modifiers(Modifiers::COMMAND, Key::M);
+        harness.run();
+        assert!(harness.state().document().unwrap().song().multi_voice());
+        click(&mut harness, high);
+        assert_eq!(cursor(&harness).voice.get(), 0);
+        click(&mut harness, bass);
+        assert_eq!(cursor(&harness).voice.get(), 1);
+        harness.snapshot("voices_all");
+    }
+
+    #[test]
+    fn the_keys_choose_a_voice_and_move_a_note() {
+        let mut harness = app();
+        let bass = place(&mut harness, 0, 0, 6);
+        click(&mut harness, bass);
+        harness.key_press_modifiers(Modifiers::ALT, Key::Num2);
+        harness.run();
+        let song = harness.state().document().unwrap().song().clone();
+        assert!(uses_voices(&song, TrackIndex::new(0)));
+        assert_eq!(cursor(&harness).voice.get(), 0);
+        harness.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::Num2);
+        harness.run();
+        assert_eq!(cursor(&harness).voice.get(), 1);
+        // Moved again from where it is not: a notice, no change.
+        harness.key_press_modifiers(Modifiers::ALT, Key::Num2);
+        harness.run();
+        assert!(harness.state().notice().is_some());
+        let now = harness.state().document().unwrap().song();
+        assert!(gscore_model::differences(&song, now).is_empty());
+        assert!(!matches!(
+            harness.state().document().unwrap().editor().selection(),
+            Some(Selection::Beats { .. })
+        ));
+    }
+}

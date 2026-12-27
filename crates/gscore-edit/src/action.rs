@@ -7,6 +7,8 @@
 
 use std::fmt;
 
+use gscore_model::VoiceIndex;
+
 /// What an action id stands for. `EnterFret` takes its digit from the key that was typed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum ActionId {
@@ -146,6 +148,32 @@ pub enum ActionId {
     NoteToHigherString,
     /// The same to the lower string.
     NoteToLowerString,
+    /// Write in voice 1: the cursor goes to it.
+    VoiceOne,
+    /// Write in voice 2: the cursor goes to it.
+    VoiceTwo,
+    /// Write in voice 3: the cursor goes to it.
+    VoiceThree,
+    /// Write in voice 4: the cursor goes to it.
+    VoiceFour,
+    /// Move the cursor's note, or the selected ones, to voice 1.
+    MoveToVoiceOne,
+    /// Move the cursor's note, or the selected ones, to voice 2.
+    MoveToVoiceTwo,
+    /// Move the cursor's note, or the selected ones, to voice 3.
+    MoveToVoiceThree,
+    /// Move the cursor's note, or the selected ones, to voice 4.
+    MoveToVoiceFour,
+    /// Swap the cursor's voice with voice 1 in its bar or the selected bars.
+    SwapWithVoiceOne,
+    /// Swap the cursor's voice with voice 2 in its bar or the selected bars.
+    SwapWithVoiceTwo,
+    /// Swap the cursor's voice with voice 3 in its bar or the selected bars.
+    SwapWithVoiceThree,
+    /// Swap the cursor's voice with voice 4 in its bar or the selected bars.
+    SwapWithVoiceFour,
+    /// Guitar Pro's multivoice mode: every voice black and open to edits, or only one.
+    ToggleMultivoice,
     /// Palette: text written above the beat (opens the beat text dialog).
     EditBeatText,
     /// Palette: name the section that starts at the cursor's bar (opens the section
@@ -405,7 +433,40 @@ pub enum ActionId {
     StepStringDown,
 }
 
+/// What an action does with the voices.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VoiceAction {
+    /// The cursor goes to this voice.
+    Choose(VoiceIndex),
+    /// Notes go to this voice.
+    Move(VoiceIndex),
+    /// The cursor's voice and this one are swapped.
+    Swap(VoiceIndex),
+    /// Every voice is open to edits, or only the cursor's.
+    Multivoice,
+}
+
 impl ActionId {
+    /// What this action does with the voices, if it is about them.
+    pub fn voice_action(self) -> Option<VoiceAction> {
+        Some(match self {
+            ActionId::VoiceOne => VoiceAction::Choose(VoiceIndex::new(0)),
+            ActionId::VoiceTwo => VoiceAction::Choose(VoiceIndex::new(1)),
+            ActionId::VoiceThree => VoiceAction::Choose(VoiceIndex::new(2)),
+            ActionId::VoiceFour => VoiceAction::Choose(VoiceIndex::new(3)),
+            ActionId::MoveToVoiceOne => VoiceAction::Move(VoiceIndex::new(0)),
+            ActionId::MoveToVoiceTwo => VoiceAction::Move(VoiceIndex::new(1)),
+            ActionId::MoveToVoiceThree => VoiceAction::Move(VoiceIndex::new(2)),
+            ActionId::MoveToVoiceFour => VoiceAction::Move(VoiceIndex::new(3)),
+            ActionId::SwapWithVoiceOne => VoiceAction::Swap(VoiceIndex::new(0)),
+            ActionId::SwapWithVoiceTwo => VoiceAction::Swap(VoiceIndex::new(1)),
+            ActionId::SwapWithVoiceThree => VoiceAction::Swap(VoiceIndex::new(2)),
+            ActionId::SwapWithVoiceFour => VoiceAction::Swap(VoiceIndex::new(3)),
+            ActionId::ToggleMultivoice => VoiceAction::Multivoice,
+            _ => return None,
+        })
+    }
+
     /// True for the actions bound only while step entry is on: their keys (letters among
     /// them) run other actions otherwise.
     pub fn step_entry_only(self) -> bool {
@@ -688,6 +749,55 @@ pub const ACTIONS: &[ActionInfo] = &[
     info(ActionId::MakeRest, "make_rest", "Rest"),
     info(ActionId::ToggleTie, "toggle_tie", "Tie"),
     info(ActionId::TieBeat, "tie_beat", "Tie beat"),
+    info(ActionId::VoiceOne, "voice_1", "Voice 1"),
+    info(ActionId::VoiceTwo, "voice_2", "Voice 2"),
+    info(ActionId::VoiceThree, "voice_3", "Voice 3"),
+    info(ActionId::VoiceFour, "voice_4", "Voice 4"),
+    info(
+        ActionId::MoveToVoiceOne,
+        "move_to_voice_1",
+        "Move to voice 1",
+    ),
+    info(
+        ActionId::MoveToVoiceTwo,
+        "move_to_voice_2",
+        "Move to voice 2",
+    ),
+    info(
+        ActionId::MoveToVoiceThree,
+        "move_to_voice_3",
+        "Move to voice 3",
+    ),
+    info(
+        ActionId::MoveToVoiceFour,
+        "move_to_voice_4",
+        "Move to voice 4",
+    ),
+    info(
+        ActionId::SwapWithVoiceOne,
+        "swap_with_voice_1",
+        "Swap with voice 1",
+    ),
+    info(
+        ActionId::SwapWithVoiceTwo,
+        "swap_with_voice_2",
+        "Swap with voice 2",
+    ),
+    info(
+        ActionId::SwapWithVoiceThree,
+        "swap_with_voice_3",
+        "Swap with voice 3",
+    ),
+    info(
+        ActionId::SwapWithVoiceFour,
+        "swap_with_voice_4",
+        "Swap with voice 4",
+    ),
+    info(
+        ActionId::ToggleMultivoice,
+        "toggle_multivoice",
+        "Edit all voices",
+    ),
     info(
         ActionId::NoteToHigherString,
         "note_to_higher_string",
@@ -1244,6 +1354,6 @@ mod tests {
             );
         }
         assert_eq!(ActionId::from_id("no_such_action"), None);
-        assert_eq!(ACTIONS.len(), 191, "one entry per ActionId variant");
+        assert_eq!(ACTIONS.len(), 204, "one entry per ActionId variant");
     }
 }

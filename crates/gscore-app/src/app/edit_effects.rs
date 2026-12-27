@@ -8,7 +8,7 @@ pub(in crate::app) use dialogs::finger_key;
 mod editors;
 
 use egui::vec2;
-use gscore_edit::{ActionId, Command};
+use gscore_edit::{ActionId, Command, VoiceAction};
 use gscore_model::{
     AccentKind, Accidental, Barre, BeamJoin, BeatEffect, BeatPosition, BeatView, BendKind,
     BendPoint, BendShape, Fade, Finger, Golpe, Grace, Hairpin, Hand, Harmonic, HarmonicKind,
@@ -838,6 +838,11 @@ pub(super) fn fx_item(action: ActionId) -> Option<&'static FxItem> {
 /// Whether the effect bound to `action` is on for the selected notes or beats, as its
 /// palette tile shows it; `None` for an action without a tile.
 pub(super) fn action_is_on(action: ActionId, snapshot: &PaletteSnapshot) -> Option<bool> {
+    match action.voice_action() {
+        Some(VoiceAction::Choose(voice)) => return Some(snapshot.cursor.voice == voice),
+        Some(VoiceAction::Multivoice) => return Some(snapshot.multi_voice),
+        _ => {}
+    }
     fx_item(action).map(|item| is_on_for_targets(item.fx, snapshot))
 }
 

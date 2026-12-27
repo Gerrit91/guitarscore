@@ -5,7 +5,7 @@ use gscore_model::{
     Dynamic, Feel, Fermata, Fret, InstrumentSymbol, MAX_BARS_PER_SYSTEM, MAX_SECTION_TITLE_CHARS,
     MAX_TEMPO, MeasureIndex, ModelError, NoteEffect, NoteValue, PageSetup, Pitch, Repeat,
     ScaleScope, SimileMark, Song, SongTextField, StaffIndex, StringNumber, SystemBreak,
-    TimeSignature, TrackColor, TrackIndex, TrackStaves, ViewTrack,
+    TimeSignature, TrackColor, TrackIndex, TrackStaves, ViewTrack, VoiceIndex,
 };
 
 use crate::info::{
@@ -719,6 +719,12 @@ pub enum Command {
         /// Whether it is shown.
         visible: bool,
     },
+    /// Switch Guitar Pro's multivoice mode: every voice black and open to edits, or only
+    /// the cursor's.
+    SetMultiVoice {
+        /// Whether it is on.
+        on: bool,
+    },
     /// Set a measure's navigation signs (codas, segnos, fine, D.C./D.S. jumps); empty
     /// clears them.
     SetDirections {
@@ -816,6 +822,27 @@ pub enum Command {
     FixBars {
         /// The bars: of one track or of every track, or of one voice.
         range: Selection,
+    },
+    /// Notes of one voice moved to another, at their time and with their length; notes joined
+    /// with them by a tie, hammer-on or slide move along.
+    MoveToVoice {
+        /// The notes' range: a beat selection, or bars of one track or of every track.
+        range: Selection,
+        /// Which notes of it.
+        filter: NoteFilter,
+        /// The voice they are in (a beat selection's own).
+        from: VoiceIndex,
+        /// The voice they go to.
+        to: VoiceIndex,
+    },
+    /// Two voices swapped in whole bars.
+    SwapVoices {
+        /// The bars: of one track or of every track.
+        range: Selection,
+        /// One voice.
+        from: VoiceIndex,
+        /// The other one.
+        to: VoiceIndex,
     },
     /// Set or clear one effect of a whole beat.
     SetBeatEffect {
@@ -1369,6 +1396,7 @@ impl Command {
                 view_tracks_text(tracks)
             ),
             Command::DeleteScoreView { view } => format!("{id} view={}", one(*view)),
+            Command::SetMultiVoice { on } => format!("{id} on={on}"),
             Command::SetTrackVisible { track, visible } => {
                 format!("{id} track={} visible={visible}", one(track.get()))
             }
@@ -1438,6 +1466,23 @@ impl Command {
                     crate::palm_mutes::range_text(*range, filter)
                 )
             }
+            Command::MoveToVoice {
+                range,
+                filter,
+                from,
+                to,
+            } => format!(
+                "{id} {} from_voice={} to_voice={}",
+                crate::palm_mutes::range_text(*range, filter),
+                one(from.get()),
+                one(to.get())
+            ),
+            Command::SwapVoices { range, from, to } => format!(
+                "{id} {} from_voice={} to_voice={}",
+                crate::palm_mutes::range_text(*range, &NoteFilter::default()),
+                one(from.get()),
+                one(to.get())
+            ),
             Command::FixBars { range } => {
                 let range = crate::palm_mutes::range_text(*range, &NoteFilter::default());
                 format!("{id} {range}")
@@ -1609,6 +1654,7 @@ impl Command {
             Command::SetScoreView { .. } => &SET_SCORE_VIEW,
             Command::DeleteScoreView { .. } => &DELETE_SCORE_VIEW,
             Command::SetTrackVisible { .. } => &SET_TRACK_VISIBLE,
+            Command::SetMultiVoice { .. } => &crate::info::SET_MULTI_VOICE,
             Command::SetFermata { .. } => &SET_FERMATA,
             Command::SetClef { .. } => &SET_CLEF,
             Command::SetFreeTime { .. } => &SET_FREE_TIME,
@@ -1619,6 +1665,8 @@ impl Command {
             Command::MoveToString { .. } => &crate::info::MOVE_TO_STRING,
             Command::Refinger { .. } => &crate::info::REFINGER,
             Command::FixBars { .. } => &crate::info::FIX_BARS,
+            Command::MoveToVoice { .. } => &crate::info::MOVE_TO_VOICE,
+            Command::SwapVoices { .. } => &crate::info::SWAP_VOICES,
             Command::SetBeatEffect { .. } => &SET_BEAT_EFFECT,
             Command::Batch { .. } => &BATCH,
             Command::Undo => &UNDO,
@@ -1787,6 +1835,7 @@ impl Command {
             | Command::SetScoreView { .. }
             | Command::DeleteScoreView { .. }
             | Command::SetTrackVisible { .. }
+            | Command::SetMultiVoice { .. }
             | Command::InsertTrack { .. }
             | Command::DeleteTrack { .. }
             | Command::DuplicateTrack { .. }
@@ -1871,6 +1920,8 @@ impl Command {
             | Command::MoveToString { .. }
             | Command::Refinger { .. }
             | Command::FixBars { .. }
+            | Command::MoveToVoice { .. }
+            | Command::SwapVoices { .. }
             | Command::SetBeatEffect { .. }
             | Command::SetDeadNote { .. }
             | Command::SetBeatTie { .. }
@@ -1895,6 +1946,7 @@ impl Command {
             Command::SetScoreView { .. }
             | Command::DeleteScoreView { .. }
             | Command::SetTrackVisible { .. }
+            | Command::SetMultiVoice { .. }
             | Command::RenameTrack { .. }
             | Command::SetTrackShortName { .. }
             | Command::SetTrackColor { .. }
@@ -2240,7 +2292,7 @@ impl Command {
                     && *value <= 127
             }
             Command::SwitchMixPoints { track, .. } => track.get() < song.track_count(),
-            Command::SwitchMasterPoints { .. } => true,
+            Command::SwitchMasterPoints { .. } | Command::SetMultiVoice { .. } => true,
             Command::SetPedal {
                 track,
                 position,
@@ -2497,6 +2549,9 @@ impl Command {
                 let found = crate::strings::refingering(song, *range, filter, area);
                 !found.moved().is_empty()
             }
+            Command::MoveToVoice { .. } | Command::SwapVoices { .. } => {
+                self.voice_problem(song).is_none()
+            }
             Command::FixBars { range } => {
                 let bars = crate::bar_lengths::wrong_bars(song, *range);
                 bars.iter().any(gscore_model::WrongBar::can_fix)
@@ -2704,6 +2759,7 @@ impl Command {
                 let _ = views.remove(*view);
                 song.set_score_views(&views)
             }
+            Command::SetMultiVoice { on } => song.set_multi_voice(*on),
             Command::SetTrackVisible { track, visible } => song.set_track_visible(*track, *visible),
             Command::SetSongSound { state } => song.set_sound_state(state.clone()),
             Command::SetSongMedia { state } => song.set_media_state(state.clone()),
@@ -2863,6 +2919,18 @@ impl Command {
             } => {
                 let notes = crate::palm_mutes::places(song, *range, filter);
                 song.refinger(&notes, area.clone())
+            }
+            Command::MoveToVoice {
+                range,
+                filter,
+                from,
+                to,
+            } => {
+                let notes = crate::voices::notes(song, *range, filter, *from);
+                song.move_to_voice(&notes, *to)
+            }
+            Command::SwapVoices { range, from, to } => {
+                crate::voices::swap(song, *range, *from, *to)
             }
             Command::FixBars { range } => {
                 song.fix_bars(&crate::bar_lengths::wrong_bars(song, *range))

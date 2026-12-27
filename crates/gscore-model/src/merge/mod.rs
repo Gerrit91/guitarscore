@@ -1084,6 +1084,15 @@ fn merge_song_fields(
         score_systems_default,
         "default systems layout"
     );
+    merge_field!(
+        resolver,
+        base,
+        mine,
+        theirs,
+        out,
+        multi_voice,
+        "multivoice mode"
+    );
     merge_field!(resolver, base, mine, theirs, out, stylesheet, "stylesheet");
     merge_field!(
         resolver,

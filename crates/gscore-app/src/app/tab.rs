@@ -130,6 +130,8 @@ pub(super) struct Tab {
     /// The song's bar count when the page was last drawn (`None` before the first frame):
     /// when it grows, the empty bar the cursor lands on was just added.
     pub(super) seen_bars: Option<usize>,
+    /// Whether the tracks shown have more than one voice, as last looked at.
+    pub(super) voices: super::voices::Seen,
     /// A bar just added (inserted, appended, pasted) that the cursor is still in: it stays
     /// out of a multi-bar rest until the cursor leaves it, so it can be filled. Any other
     /// empty bar stays folded in its rest, also under the cursor.
@@ -345,6 +347,7 @@ impl Tab {
             previewed: false,
             notes_on_screen: None,
             seen_bars: None,
+            voices: super::voices::Seen::default(),
             fresh_bar: None,
             turn_to_cursor: false,
             grid_keys: false,

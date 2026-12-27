@@ -621,3 +621,8 @@ Code comments mark changed spots with "GuitarScore". Each fix could be offered u
     guitar tuned down (or with a seventh string) for low notes. The pitch wheel
     (`src/io/smf_pitch.rs`) becomes bends, slides, vibratos or the whammy bar, and program
     changes become the track's sounds.
+69. Multivoice mode (`Song::multi_voice`, 2026-12-27): GP7's `<MultiVoice>` in `<Score>` was
+    dropped on saving. Its text is `0>` when the other voices are gray and locked and `1>`
+    when every voice is open to edits; the `>` is part of what Guitar Pro writes. Every
+    Guitar Pro file seen has `0>`; the meaning of `1>` is documented by alphaTab's exporter.
+    Not in share links. Test `the_multivoice_mode_is_kept`.

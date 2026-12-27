@@ -148,7 +148,18 @@ pub(crate) fn segments_with_tips_enabled(
     items: &[(&str, &str, &str, bool)],
     chosen: usize,
 ) -> Option<usize> {
-    segments_with_tips_sized(ui, items, chosen, 12.0, 22.0, 36.0, false)
+    segments_with_tips_sized(ui, items, chosen, 12.0, 22.0, 36.0, false, None)
+}
+
+/// The voice buttons: [`segments_with_tips_enabled`] a little narrower, the chosen one in the
+/// colors `chosen_colors` (its fill and its text) instead of the accent.
+pub(crate) fn voice_segments(
+    ui: &mut egui::Ui,
+    items: &[(&str, &str, &str, bool)],
+    chosen: usize,
+    chosen_colors: Option<(Color32, Color32)>,
+) -> Option<usize> {
+    segments_with_tips_sized(ui, items, chosen, 12.0, 22.0, 28.0, false, chosen_colors)
 }
 
 /// [`segments_with_tips_enabled`] in a smaller size, for a narrow column (the EQ bands'
@@ -158,7 +169,7 @@ pub(crate) fn segments_compact_with_tips(
     items: &[(&str, &str, &str, bool)],
     chosen: usize,
 ) -> Option<usize> {
-    segments_with_tips_sized(ui, items, chosen, 8.5, 18.0, 24.0, false)
+    segments_with_tips_sized(ui, items, chosen, 8.5, 18.0, 24.0, false, None)
 }
 
 /// [`segments_with_tips_enabled`] stacked downwards, for a choice that stood in a column
@@ -168,11 +179,12 @@ pub(crate) fn segments_with_tips_vertical(
     items: &[(&str, &str, &str, bool)],
     chosen: usize,
 ) -> Option<usize> {
-    segments_with_tips_sized(ui, items, chosen, 12.0, 22.0, 36.0, true)
+    segments_with_tips_sized(ui, items, chosen, 12.0, 22.0, 36.0, true, None)
 }
 
 /// The segment row at `font_size` and `height`, each segment at least `min_width` wide;
 /// stacked downwards when `vertical`.
+#[allow(clippy::too_many_arguments)] // plain sizes, private
 fn segments_with_tips_sized(
     ui: &mut egui::Ui,
     items: &[(&str, &str, &str, bool)],
@@ -181,8 +193,10 @@ fn segments_with_tips_sized(
     height: f32,
     min_width: f32,
     vertical: bool,
+    chosen_colors: Option<(Color32, Color32)>,
 ) -> Option<usize> {
     let tokens = style::tokens(ui);
+    let (chosen_fill, chosen_text) = chosen_colors.unwrap_or((tokens.accent, tokens.on_accent));
     let width = |text: &str| (font_size * 0.6 * text.chars().count() as f32 + 10.0).max(min_width);
     let widest = items
         .iter()
@@ -206,7 +220,7 @@ fn segments_with_tips_sized(
                     egui::WidgetInfo::selected(egui::Role::Button, *enabled, on, *label)
                 });
                 let fill = if on {
-                    tokens.accent
+                    chosen_fill
                 } else if *enabled && response.hovered() {
                     tokens.control_hover
                 } else {
@@ -216,7 +230,7 @@ fn segments_with_tips_sized(
                 let ink = if !*enabled {
                     tokens.text_weak
                 } else if on {
-                    tokens.on_accent
+                    chosen_text
                 } else {
                     tokens.text
                 };

@@ -160,6 +160,15 @@ R = make_rest
 L = toggle_tie
 Alt+Up = note_to_higher_string
 Alt+Down = note_to_lower_string
+Cmd+Alt+1 = voice_1
+Cmd+Alt+2 = voice_2
+Cmd+Alt+3 = voice_3
+Cmd+Alt+4 = voice_4
+Alt+1 = move_to_voice_1
+Alt+2 = move_to_voice_2
+Alt+3 = move_to_voice_3
+Alt+4 = move_to_voice_4
+Cmd+M = toggle_multivoice
 X = toggle_dead_note
 G = toggle_ghost_note
 Shift+G = grace_note
@@ -965,7 +974,10 @@ mod tests {
                 chord: true
             })
         );
-        assert_eq!(keymap.action_in(&chord("Alt+3"), false), None);
+        assert_eq!(
+            keymap.action_in(&chord("Alt+3"), false),
+            Some(Action::Plain(ActionId::MoveToVoiceThree))
+        );
         assert_eq!(
             keymap.action_in(&chord("Alt+3"), true),
             Some(Action::ChordDigit(3))
