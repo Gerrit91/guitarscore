@@ -482,12 +482,44 @@ impl ChordEditor {
         self.own_frets = false;
     }
 
-    /// Takes `chord` as the one to find shapes for, and names it.
+    /// Takes `chord`, chosen by its root, type, bass or notes, and names it. The diagram
+    /// follows, also one that was there before: it stays where it has the chord already, goes
+    /// to the shape next to it on the same root, and to the easiest one on another.
     fn set_chord(&mut self, chord: ChordNotes) {
+        let same_root = self.chord.is_some_and(|now| now.root == chord.root);
         self.name = self.written(chord.name());
         self.naming = false;
         self.chord = Some(chord);
+        let own_frets = std::mem::replace(&mut self.own_frets, true);
         self.look_up();
+        self.own_frets = own_frets;
+        if self.has_notes_of(&chord) {
+            return;
+        }
+        let shape = if same_root {
+            let shapes = self.shapes.iter();
+            shapes.min_by_key(|shape| moves(&self.frets, shape))
+        } else {
+            self.shapes.first()
+        };
+        if let Some(shape) = shape.cloned() {
+            self.take(&shape);
+        }
+    }
+
+    /// Whether the frets play `chord`: all it must have, nothing it leaves out, on its bass.
+    fn has_notes_of(&self, chord: &ChordNotes) -> bool {
+        let played = self.notes_played();
+        let has = |note: u8| played.contains(&(chord.root.wrapping_add(note) % 12));
+        let bass = chord.bass;
+        let extra = |note: u8| bass == Some(chord.root.wrapping_add(note) % 12);
+        !played.is_empty()
+            && bass.is_none_or(|bass| played.first() == Some(&bass))
+            && (0..12).all(|note| match chord.part(note) {
+                ChordPart::Must => has(note),
+                ChordPart::May => true,
+                ChordPart::Out => !has(note) || extra(note),
+            })
     }
 
     /// The diagram as chosen.
@@ -1097,6 +1129,21 @@ impl ChordEditor {
     }
 }
 
+/// How far the hand goes from one shape to another: the frets each finger moves, and a few for
+/// a string that is played in one of them only.
+fn moves(from: &[i8], to: &[i8]) -> u32 {
+    let strings = from.iter().zip(to);
+    strings
+        .map(|(from, to)| {
+            if (*from < 0) == (*to < 0) {
+                u32::from(from.abs_diff(*to))
+            } else {
+                3
+            }
+        })
+        .sum()
+}
+
 /// A voicing's name and what it is.
 fn voicing_text(voicing: Voicing) -> (&'static str, &'static str) {
     match voicing {
@@ -1397,10 +1444,12 @@ mod tests {
         assert_eq!(high.name, "C", "named from the beat's notes");
         assert!(!high.writes_notes(), "the beat keeps its notes");
         assert!(!high.shapes.is_empty());
-        high.set_chord(ChordNotes::parse("D").unwrap());
+        high.name = "D".to_owned();
+        high.naming = false;
+        high.read();
         assert_eq!(
             high.frets, shape,
-            "the beat's own frets stay until a shape is chosen"
+            "a name typed leaves the beat's own frets"
         );
         // An existing six-string diagram on a seven-string track gets the seventh string.
         let six = ChordDiagram::of_shape("E", &[0, 2, 2, 1, 0, 0]);
@@ -1587,6 +1636,30 @@ mod tests {
         editor.name = "G7alt".to_owned();
         editor.read();
         assert!(!editor.shapes.is_empty());
+    }
+
+    #[test]
+    fn a_diagram_from_the_score_follows_the_chord_chosen() {
+        let there = || Some(ChordDiagram::of_shape("Am7", &[5, 7, 5, 5, 5, 5]));
+        let mut editor = editor(&[-1; 6], None, there());
+        // The ninth is found close to where the hand is.
+        editor.turn_note(2);
+        assert_eq!(editor.name, "Am9");
+        let near = editor.frets().to_vec();
+        assert_ne!(near, [5, 7, 5, 5, 5, 5]);
+        assert!(
+            near.iter().all(|fret| *fret < 0 || (3..=8).contains(fret)),
+            "{near:?}"
+        );
+        assert!(editor.degrees().contains(&Some("9")), "{near:?}");
+        // It may be missing: the shape is right as it is. Left out, it goes.
+        editor.turn_note(2);
+        assert_eq!(editor.frets(), near);
+        editor.turn_note(2);
+        assert!(!editor.degrees().contains(&Some("9")));
+        // Another root starts from the easiest shape.
+        editor.set_chord(ChordNotes::parse("C").unwrap());
+        assert_eq!(text(editor.frets()), "x32010");
     }
 
     #[test]

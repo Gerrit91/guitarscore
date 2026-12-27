@@ -690,6 +690,7 @@ finger over several strings is drawn as a bar.
 
 *Notes* shows what the chord is made of. A click on a note goes round: played (filled), may be
 missing (outlined), not played. So any chord can be built, also without its root or fifth. The
+diagram follows, in the shape closest to the one it had; a new root starts from the easiest shape. The
 lists over the shapes narrow them down:
 
 | List | Shapes |
