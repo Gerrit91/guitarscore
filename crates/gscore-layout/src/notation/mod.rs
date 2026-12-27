@@ -34,7 +34,7 @@ pub(crate) use draw::{
     BeamPlan, KEY_GAPS, KeySigLayout, SLASH_HALF, SLASH_PREFIX, TIE_REACH, clef_change_width,
     clef_reach, draw_clef_change, draw_measure, draw_rhythm_slash, draw_round_slur,
     draw_staff_start, draw_tab_staff_start, draw_tie_curve, key_start_width, ledger_positions,
-    prefix_width, string_number_spots, tab_prefix_width, y_of,
+    paren_room, prefix_width, string_number_spots, tab_prefix_width, y_of,
 };
 pub(crate) use marks::{
     BEND_LINE_REACH, BarlineEnd, HAMMER_LETTER_REACH, HAMMER_REACH, draw_arrow, draw_barline_link,
@@ -42,7 +42,9 @@ pub(crate) use marks::{
 };
 pub(crate) use pitch::{Alter, Clef};
 pub(crate) use rhythm::{draw_tab_rhythm, rhythm_depth};
-pub(crate) use tuplets::{BRACKET_FLOOR, BRACKET_REACH, tuplet_groups, written_length};
+pub(crate) use tuplets::{
+    BRACKET_FLOOR, BRACKET_OVERHANG, BRACKET_REACH, tuplet_groups, written_length,
+};
 
 use crate::Context;
 use crate::error::LayoutError;
@@ -360,7 +362,7 @@ impl Chord {
     /// the moved head's never meet its neighbour's.
     pub(crate) fn second_shift(&self, head_width: f32, font: &crate::metrics::MusicFont) -> f32 {
         if self.heads.iter().any(|h| h.ghost || h.written_bent()) {
-            head_width + 2.0 * draw::paren_room(font)
+            head_width + 2.0 * paren_room(font)
         } else {
             head_width
         }
@@ -1068,7 +1070,7 @@ pub(crate) fn extent(item: &NotationItem, beamed: bool, ctx: &Context<'_>) -> (f
                 0.0
             };
             let paren = if chord.heads.iter().any(|h| h.ghost || h.written_bent()) {
-                draw::paren_room(font)
+                paren_room(font)
             } else {
                 0.0
             };

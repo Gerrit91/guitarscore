@@ -138,6 +138,8 @@ pub(crate) struct MeasureLayout {
     /// The height of the measure number's digits, which a key signature standing out over
     /// the staff lifts.
     number_height: f32,
+    /// The width of one of its digits.
+    number_digit: f32,
     time_signature: Option<TimeSigLayout>,
     /// Free time: the measure's time signature is written in parentheses.
     free_time: bool,
@@ -730,11 +732,9 @@ impl MeasureLayout {
         let plain_start = !show_time_signature
             && key_signature.is_none()
             && !previous_clef.is_some_and(|previous| previous != clef);
+        let number_digit = fret_text_width("0", ctx.options.measure_number_size, ctx);
         let number_room = match extents.first() {
-            Some(&(_, left, _)) if high_first && plain_start => {
-                let digit = fret_text_width("0", ctx.options.measure_number_size, ctx);
-                Some((digit, left))
-            }
+            Some(&(_, left, _)) if high_first && plain_start => Some((number_digit, left)),
             _ => None,
         };
         let rooms = gaps::rooms(&gaps, min_gap);
@@ -816,6 +816,7 @@ impl MeasureLayout {
             },
             clef_width,
             key_signature,
+            number_digit,
             number_height: ctx.fonts.text.cap_height * ctx.options.measure_number_size,
             time_signature,
             free_time,
@@ -932,14 +933,18 @@ impl MeasureLayout {
             + self.lead()
     }
 
+    /// How many digits the measure number has.
+    fn number_digits(&self) -> f32 {
+        self.index.get().saturating_add(1).to_string().len() as f32
+    }
+
     /// Fixed space from the measure start (after the signature changes) to the first
     /// column: wider before a high first note, to keep the measure number free.
     pub(super) fn lead(&self) -> f32 {
         match self.number_room {
-            Some((digit, left)) => {
-                let digits = self.index.get().saturating_add(1).to_string().len() as f32;
-                self.lead.max(digits * digit + NUMBER_GAP + left)
-            }
+            Some((digit, left)) => self
+                .lead
+                .max(self.number_digits() * digit + NUMBER_GAP + left),
             None => self.lead,
         }
     }
@@ -1155,8 +1160,10 @@ fn half_width(items: &[Item], ctx: &Context<'_>) -> f32 {
 fn voice_offset(items: &[Option<NotationItem>], ctx: &Context<'_>) -> f32 {
     /// Between the heads of two voices side by side.
     const GAP: f32 = 0.1;
+    /// Half the height of the parentheses around a head.
+    const PAREN: f32 = 0.75;
     let font = &ctx.fonts.music;
-    // What a chord covers: left, right, lowest and highest.
+    // What a chord covers, its parentheses too: left, right, lowest and highest.
     let boxes = |chord: &notation::Chord| -> Vec<[f32; 4]> {
         let width = |head| font.advance(chord.head_glyph(head));
         let half = chord.heads.iter().map(width).fold(0.0, f32::max) / 2.0;
@@ -1166,11 +1173,24 @@ fn voice_offset(items: &[Option<NotationItem>], ctx: &Context<'_>) -> f32 {
         let (reach, _) = chord.second_reach(beside.abs(), up);
         let shifted = chord.shifted(up);
         let (signs, _) = chord.accidental_columns(font);
+        let parens = |head: &notation::Head| {
+            if head.ghost || head.written_bent() {
+                notation::paren_room(font)
+            } else {
+                0.0
+            }
+        };
+        let reach =
+            reach + chord.heads.iter().map(parens).fold(0.0, f32::max) + chord.tremolo_room(up);
         let mut boxes = Vec::new();
         for ((head, right), shifted) in chord.heads.iter().zip(signs).zip(shifted) {
             let y = head.position as f32 / 2.0;
             let at = if shifted { beside } else { 0.0 };
             boxes.push([at - half, at + half, y - 0.5, y + 0.5]);
+            let paren = parens(head);
+            if paren > 0.0 {
+                boxes.push([at - half - paren, at + half + paren, y - PAREN, y + PAREN]);
+            }
             if let (Some(sign), Some(right)) = (head.accidental, right) {
                 let (right, bbox) = (-half - reach - right, font.bbox(sign));
                 let left = right - font.advance(sign);

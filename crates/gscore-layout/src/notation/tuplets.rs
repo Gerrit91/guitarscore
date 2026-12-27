@@ -141,7 +141,7 @@ pub(crate) const BRACKET_REACH: f32 = 1.6;
 const BRACKET_CLEARANCE: f32 = 1.1;
 pub(crate) const BRACKET_FLOOR: f32 = BRACKET_CLEARANCE + 0.5;
 /// How far a tuplet's bracket reaches past the outer heads' centers.
-const BRACKET_OVERHANG: f32 = 0.55;
+pub(crate) const BRACKET_OVERHANG: f32 = 0.55;
 
 /// A tuplet's bracket: a line beyond the stems' ends (the beam) with hooks pointing back to
 /// the notes and the number in a gap in its middle, on the side most of its stems point to.

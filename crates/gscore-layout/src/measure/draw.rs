@@ -1222,6 +1222,16 @@ impl MeasureLayout {
     /// its bottom line, in staff spaces (0 within the staff): each is on its stems' side,
     /// beyond their ends (see `notation::tuplets`).
     pub(crate) fn tuplet_reach(&self) -> (f32, f32) {
+        let brackets = self.brackets();
+        let reach = |up| {
+            let own = brackets.iter().filter(move |bracket| bracket.up == up);
+            own.map(|bracket| bracket.reach).fold(0.0, f32::max)
+        };
+        (reach(true), reach(false))
+    }
+
+    /// The tuplet brackets of the notation staff.
+    fn brackets(&self) -> Vec<Bracket> {
         const TOP_LINE: i32 = 8;
         const STEM: f32 = 3.5;
         const HEAD: f32 = 0.5;
@@ -1231,8 +1241,7 @@ impl MeasureLayout {
             .map(|column| column.notation.len())
             .max()
             .unwrap_or(0);
-        let mut above = 0.0_f32;
-        let mut below = 0.0_f32;
+        let mut brackets = Vec::new();
         for voice in 0..voices {
             let items: Vec<Option<&NotationItem>> = self
                 .columns
@@ -1264,8 +1273,8 @@ impl MeasureLayout {
                     .saturating_mul(2)
                     >= chords.len();
                 // The bracket goes beyond the stems' ends on their side, clear of the staff.
-                if up {
-                    let highest = chords
+                let reach = if up {
+                    chords
                         .iter()
                         .filter_map(|chord| {
                             let high = chord.heads.last()?;
@@ -1275,26 +1284,25 @@ impl MeasureLayout {
                                     + if stem { STEM } else { HEAD },
                             )
                         })
-                        .fold(0.0_f32, f32::max);
-                    above = above
-                        .max(highest + notation::BRACKET_REACH)
-                        .max(notation::BRACKET_FLOOR);
+                        .fold(0.0_f32, f32::max)
                 } else {
-                    let lowest = chords
+                    chords
                         .iter()
                         .filter_map(|chord| {
                             let low = chord.heads.first()?;
                             let stem = !chord.stem_up() && chord.value >= 2;
                             Some(-(low.position as f32) / 2.0 + if stem { STEM } else { HEAD })
                         })
-                        .fold(0.0_f32, f32::max);
-                    below = below
-                        .max(lowest + notation::BRACKET_REACH)
-                        .max(notation::BRACKET_FLOOR);
-                }
+                        .fold(0.0_f32, f32::max)
+                };
+                brackets.push(Bracket {
+                    first: indices.first().copied().unwrap_or(0),
+                    up,
+                    reach: (reach + notation::BRACKET_REACH).max(notation::BRACKET_FLOOR),
+                });
             }
         }
-        (above, below)
+        brackets
     }
 
     /// How far above the top line the measure number's baseline must stand to clear the
@@ -1325,7 +1333,8 @@ impl MeasureLayout {
     }
 
     /// How far above the notation staff the measure number's baseline must stand to clear
-    /// the first column's heads and grace notes.
+    /// the first column's heads and grace notes, and the bracket of a tuplet that starts
+    /// there when the number reaches that far.
     fn number_over_notes(&self) -> f32 {
         const GAP: f32 = 0.3;
         const HEAD: f32 = 0.5;
@@ -1343,6 +1352,17 @@ impl MeasureLayout {
                 NotationItem::Rest { .. } => None,
             })
             .map(|head| (head.position, if head.tied { TIE } else { 0.0 }));
+        let digits = self.number_digits() * self.number_digit;
+        let bracket = self.fixed_width() - notation::BRACKET_OVERHANG;
+        let brackets = if digits + GAP > bracket {
+            self.brackets()
+        } else {
+            Vec::new()
+        };
+        let brackets = brackets
+            .into_iter()
+            .filter(|bracket| bracket.up && bracket.first == 0)
+            .map(|bracket| bracket.reach + GAP);
         let graces = first
             .graces
             .iter()
@@ -1351,6 +1371,7 @@ impl MeasureLayout {
         heads
             .chain(graces)
             .map(|(position, extra)| position as f32 / 2.0 - 4.0 + HEAD + extra + GAP)
+            .chain(brackets)
             .fold(0.0, f32::max)
     }
 
@@ -1927,6 +1948,14 @@ fn next_on_line(columns: &[Column], from: usize, line: usize) -> Option<(usize, 
         index = index.saturating_add(1);
     }
     None
+}
+
+/// A tuplet's bracket: the column it starts at, its side, and how far it reaches beyond the
+/// staff there.
+struct Bracket {
+    first: usize,
+    up: bool,
+    reach: f32,
 }
 
 /// The tuplet of a notation item, if it has one.

@@ -1166,7 +1166,7 @@ fn draw_heads(
 const PAREN_GAP: f32 = 0.2;
 
 /// Room one parenthesis of a ghost note takes beside the head.
-pub(super) fn paren_room(font: &crate::metrics::MusicFont) -> f32 {
+pub(crate) fn paren_room(font: &crate::metrics::MusicFont) -> f32 {
     let bbox = font.bbox(Glyph::ParenthesisLeft);
     font.advance(Glyph::ParenthesisLeft)
         .max(bbox.x_max - bbox.x_min.min(0.0))

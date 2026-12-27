@@ -459,6 +459,58 @@ fn unusual_songs() -> Vec<(String, Song)> {
     }
     songs.push(("rhythms".into(), b.song));
 
+    // Bars that start with a tuplet, with long bar numbers: notes low and high, and rests.
+    let triplet = value(8, 0, Some((3, 2)));
+    let mut b = Build::new(&[guitar], 112);
+    for m in 0..112 {
+        let quarter = value(4, 0, None);
+        let rhythm = [triplet, triplet, triplet, quarter, quarter, quarter];
+        b.rhythm(m, &rhythm);
+        for beat in 0..3 {
+            match m % 4 {
+                0 => b.note(m, beat, 4, 2),
+                1 => b.note(m, beat, 2, 3),
+                2 => b.note(m, beat, 6, 0),
+                _ => &mut b,
+            };
+        }
+    }
+    songs.push(("tuplets at the bar line".into(), b.song));
+
+    // A second voice with accidentals close to the first one's notes in parentheses.
+    let mut b = Build::new(&[guitar], 12);
+    for m in 0..12 {
+        for beat in 0..4 {
+            let (string, fret) = [(2, 3), (3, 2), (1, 0), (2, 0)][beat];
+            let first = string;
+            b.note(m, beat, string, fret);
+            b.note_effect(m, beat, string, NoteEffect::Ghost(true));
+            let mut at = at_on(0, m, beat);
+            at.voice = gscore_model::VoiceIndex::new(1);
+            let quarter = value(4, 0, None);
+            let _ = b.song.insert_beat(at, quarter).unwrap();
+            // Two voices on one string is another matter.
+            let lower = [(6, 40), (5, 45), (4, 50), (3, 55)];
+            let mut others = lower.iter().cycle().skip((m + beat) % 4);
+            let &(string, open) = others.find(|(string, _)| *string != first).unwrap();
+            let pitch = [64, 59, 55, 50, 45, 40][usize::from([2, 3, 1, 2][beat] - 1_u8)] + fret;
+            let own = (i16::from(pitch) + i16::try_from(m).unwrap() - 6 - open).clamp(0, 24);
+            let _ = b
+                .song
+                .set_note(
+                    at,
+                    gscore_model::StringNumber::new(string).unwrap(),
+                    Fret::new(u8::try_from(own).unwrap()).unwrap(),
+                )
+                .unwrap();
+            if m % 2 == 1 {
+                let string = gscore_model::StringNumber::new(string).unwrap();
+                let _ = b.song.set_note_effect(at, string, NoteEffect::Ghost(true));
+            }
+        }
+    }
+    songs.push(("voices in parentheses".into(), b.song));
+
     // Extended ranges: 7- and 8-string guitars, bass, very high frets.
     for (name, tuning) in [
         ("7-string", gscore_model::testing::GUITAR_7),
