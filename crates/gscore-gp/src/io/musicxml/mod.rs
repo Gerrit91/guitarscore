@@ -20,6 +20,7 @@ use crate::io::smf::{self, DEFAULT_PROGRAM, Placement};
 use crate::io::smf_choices::{
     MAX_MIDI_STRINGS, MidiChoices, MidiFit, MidiGrid, MidiInstrument, MidiTrack, MidiTrackChoice,
 };
+use crate::io::tuning_guess::{Played, guess};
 use crate::model::{CHANNEL_DEFAULT_NAMES, Song};
 use build::Plan;
 use score::{Part, Score};
@@ -38,7 +39,18 @@ impl MusicXmlFile {
     pub fn read(bytes: &[u8]) -> GpResult<Self> {
         let score = Score::read(&Element::parse(&file::text(bytes)?)?)?;
         let parts = score.parts.iter();
-        let choices: Vec<MidiTrackChoice> = parts.map(Part::proposed).collect();
+        let mut choices: Vec<MidiTrackChoice> = parts.map(Part::proposed).collect();
+        let played: Vec<Played> = score
+            .parts
+            .iter()
+            .zip(&choices)
+            .map(|(part, choice)| part.played(choice.instrument))
+            .collect();
+        for (track, (part, choice)) in score.parts.iter().zip(&mut choices).enumerate() {
+            if !part.has_tab() {
+                choice.tuning = guess(&played, track);
+            }
+        }
         let tracks = score.parts.iter().zip(&choices).map(|(part, choice)| {
             let pitches = part.pitches();
             MidiTrack {
@@ -86,8 +98,15 @@ impl MusicXmlFile {
 
     /// The tuning proposed for `track` on `instrument`; empty for one without strings.
     pub fn tuning_for(&self, track: usize, instrument: MidiInstrument) -> Vec<u8> {
-        self.part(track)
-            .map_or_else(Vec::new, |part| part.tuning_on(instrument))
+        let parts = self.score.parts.iter().zip(&self.proposed.tracks);
+        let played = parts.enumerate().map(|(index, (part, choice))| {
+            part.played(if index == track {
+                instrument
+            } else {
+                choice.instrument
+            })
+        });
+        guess(&played.collect::<Vec<_>>(), track)
     }
 
     /// How well `track` fits each of `choices`.
@@ -218,13 +237,13 @@ impl Part {
 
     /// The pitches it sounds at.
     pub(super) fn pitches(&self) -> Vec<u8> {
+        self.notes().map(|note| self.pitch(note)).collect()
+    }
+
+    fn pitch(&self, note: &note::ReadNote) -> u8 {
         let shift = if self.percussion { 0 } else { self.transpose };
-        self.notes()
-            .map(|note| {
-                let pitch = note.pitch.saturating_add(shift).clamp(0, 127);
-                u8::try_from(pitch).unwrap_or(0)
-            })
-            .collect()
+        let pitch = note.pitch.saturating_add(shift).clamp(0, 127);
+        u8::try_from(pitch).unwrap_or(0)
     }
 
     /// Whether it says on which strings its notes are.
@@ -282,23 +301,27 @@ impl Part {
             tuning: if self.has_tab() {
                 self.written_tuning(bass)
             } else {
-                self.tuning_on(instrument)
+                Vec::new()
             },
             frets: None,
         }
     }
 
-    /// The tuning proposed for it on `instrument`, from the lowest string up.
-    fn tuning_on(&self, instrument: MidiInstrument) -> Vec<u8> {
-        if instrument.placement() != Placement::Strings {
-            return Vec::new();
+    /// What it plays on `instrument`.
+    fn played(&self, instrument: MidiInstrument) -> Played {
+        let bars = self.staves.iter().flat_map(|staff| &staff.bars);
+        let events = bars.flat_map(score::StaffBar::events);
+        let chords = events.map(|event| {
+            let notes = event.notes.iter().map(|note| self.pitch(note));
+            let mut chord: Vec<u8> = notes.collect();
+            chord.sort_unstable();
+            chord.dedup();
+            chord
+        });
+        Played {
+            instrument,
+            chords: chords.filter(|chord| !chord.is_empty()).collect(),
         }
-        let bass = instrument == MidiInstrument::Bass;
-        let strings = smf::tuning_for(bass, Placement::Strings, &self.pitches());
-        let pitches = strings.iter().rev();
-        pitches
-            .map(|(_, pitch)| u8::try_from(*pitch).unwrap_or(0))
-            .collect()
     }
 
     /// The tuning its tablature has, from the lowest string up: as the file says, or as its

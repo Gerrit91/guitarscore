@@ -766,8 +766,8 @@ mod tests {
         settle(&mut app, &ctx);
         let document = &mut app.tabs[0].document;
         let violin = document.song().tracks().nth(1).unwrap();
-        // The bass that MIDI files get too.
-        assert_eq!(violin.string_count(), 5);
+        // It never goes below the E: a bass with four strings.
+        assert_eq!(violin.string_count(), 4);
         document
             .editor_mut()
             .perform(gscore_edit::Action::Digit(7), 0)

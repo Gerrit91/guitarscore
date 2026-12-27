@@ -53,6 +53,7 @@ mod tempo_points;
 mod tempo_points_tests;
 mod tg;
 mod track;
+mod tuning_guess;
 
 pub use musicxml::{MusicXmlFile, is_musicxml};
 pub use smf_choices::{

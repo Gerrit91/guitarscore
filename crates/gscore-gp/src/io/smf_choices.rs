@@ -131,10 +131,10 @@ impl MidiFile {
         &self.proposed
     }
 
-    /// The tuning proposed for `track` on `instrument`: the standard one, tuned down as far
-    /// as the lowest note needs. Empty for an instrument without strings.
+    /// The tuning proposed for `track` on `instrument`: the one the song's guitars were
+    /// most likely played in. Empty for an instrument without strings.
     pub fn tuning_for(&self, track: usize, instrument: MidiInstrument) -> Vec<u8> {
-        smf::proposed_tuning(&self.smf, track, instrument)
+        smf::proposed_tuning(&self.smf, &self.proposed, track, instrument)
     }
 
     /// How well `track` fits each of `choices`.

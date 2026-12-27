@@ -647,7 +647,7 @@ MusicXML score or a TuxGuitar file directly (a `.gp`-family file still goes thro
 
 Opening a MIDI file shows the **Import MIDI** window first, because such a file does not say
 which strings and tuning were used. Each track has the instrument, sound and tuning the import
-guesses, and **Fit** says whether its notes can be played on them, or how many would be moved
+guesses (one tuning for all guitars, dropped if their chords are easier that way), and **Fit** says whether its notes can be played on them, or how many would be moved
 by an octave or left out. Change what is wrong, untick tracks you do not want, and choose
 **Rhythm** if the notes are written too finely. **Frets** says where on the neck a track is played:
 *Automatic* chooses strings as a guitarist would, staying in one position where it can. Enter imports, Escape opens nothing. The

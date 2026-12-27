@@ -3,8 +3,8 @@
 //! drum kit) and put on the note grid.
 //!
 //! What a MIDI file cannot say is proposed here and can be chosen otherwise
-//! ([`MidiFile`](super::smf_choices::MidiFile)). A melodic track plays a guitar in standard
-//! tuning, tuned down as far as its lowest note needs, each note on the string with the
+//! ([`MidiFile`](super::smf_choices::MidiFile)). A melodic track plays a guitar in the
+//! tuning the song's guitars most likely have (`tuning_guess`), each note on the string with the
 //! lowest fret (`gscore-io` then fingers the whole track); one still out of reach is moved by an octave. Each quarter note of a track
 //! has the grid its notes fit: sixteenths, triplets, or finer where they lie exactly on it.
 //! A note longer than its beat is tied on; channel 10 (General MIDI's drums) becomes a
@@ -22,6 +22,7 @@ use crate::io::smf_choices::{
 };
 use crate::io::smf_pitch::{Kind, Movement, Wheel, follows};
 use crate::io::song::change_programs;
+use crate::io::tuning_guess::{Played, guess};
 use crate::model::*;
 
 /// Standard guitar tuning: (legacy string, MIDI pitch of the open string), highest first
@@ -64,6 +65,8 @@ const FINE_GRIDS: [i64; 5] = [
     DURATION_QUARTER_TIME / 16,
     DURATION_QUARTER_TIME / 24,
 ];
+/// Notes that start within this are struck together: a 64th note.
+const TOGETHER: i64 = DURATION_QUARTER_TIME / 16;
 /// How far from a grid a note may be, in ticks, and still lie on it exactly (rounding from
 /// another resolution).
 const EXACT: i64 = 4;
@@ -152,31 +155,35 @@ pub(super) fn found(smf: &Smf) -> Vec<(MidiTrack, MidiTrackChoice)> {
             import: true,
             instrument,
             program: u8::try_from(program).unwrap_or(0),
-            tuning: part_tuning(&part, instrument),
+            tuning: Vec::new(),
             frets: None,
         };
-        (track, choice)
+        ((track, choice), part.played(instrument))
     });
-    found.collect()
-}
-
-/// The tuning proposed for part `track` on `instrument`.
-pub(super) fn proposed_tuning(smf: &Smf, track: usize, instrument: MidiInstrument) -> Vec<u8> {
-    let part = all_parts(smf).into_iter().nth(track);
-    part.map_or_else(Vec::new, |(_, part, _)| part_tuning(&part, instrument))
-}
-
-/// The tuning proposed for `part` on `instrument`, from the lowest string up.
-fn part_tuning(part: &Part, instrument: MidiInstrument) -> Vec<u8> {
-    if instrument.placement() != Placement::Strings {
-        return Vec::new();
+    let (mut found, played): (Vec<(MidiTrack, MidiTrackChoice)>, Vec<Played>) = found.unzip();
+    for (track, (_, choice)) in found.iter_mut().enumerate() {
+        choice.tuning = guess(&played, track);
     }
-    let bass = instrument == MidiInstrument::Bass;
-    let strings = tuning_for(bass, Placement::Strings, &part.pitches());
-    let pitches = strings.iter().rev();
-    pitches
-        .map(|(_, pitch)| u8::try_from(*pitch).unwrap_or(0))
-        .collect()
+    found
+}
+
+/// The tuning proposed for part `track` on `instrument`, from the lowest string up; the other
+/// parts play what is proposed for them.
+pub(super) fn proposed_tuning(
+    smf: &Smf,
+    proposed: &MidiChoices,
+    track: usize,
+    instrument: MidiInstrument,
+) -> Vec<u8> {
+    let parts = all_parts(smf).into_iter().zip(&proposed.tracks).enumerate();
+    let played = parts.map(|(index, ((_, part, _), choice))| {
+        part.played(if index == track {
+            instrument
+        } else {
+            choice.instrument
+        })
+    });
+    guess(&played.collect::<Vec<_>>(), track)
 }
 
 /// How well part `track` of `smf` fits each of `choices`.
@@ -429,6 +436,28 @@ fn parts(source: &craft_midi::SmfTrack, together: bool) -> Vec<Part<'_>> {
 }
 
 impl Part<'_> {
+    /// What it plays on `instrument`: notes that start together are a chord.
+    fn played(&self, instrument: MidiInstrument) -> Played {
+        let mut chords: Vec<(i64, Vec<u8>)> = Vec::new();
+        for note in &self.notes {
+            match chords.last_mut() {
+                Some((start, chord)) if note.start.saturating_sub(*start) < TOGETHER => {
+                    chord.push(note.pitch);
+                }
+                _ => chords.push((note.start, vec![note.pitch])),
+            }
+        }
+        let chords = chords.into_iter().map(|(_, mut chord)| {
+            chord.sort_unstable();
+            chord.dedup();
+            chord
+        });
+        Played {
+            instrument,
+            chords: chords.collect(),
+        }
+    }
+
     fn pitches(&self) -> Vec<u8> {
         self.notes.iter().map(|note| note.pitch).collect()
     }
@@ -1992,13 +2021,13 @@ mod tests {
     #[test]
     fn a_bass_keeps_its_low_notes() {
         // Program 33 (electric bass, fingers): a low E is the bass's open fourth string, not
-        // an octave up.
+        // an octave up, and with nothing below it there is no fifth.
         let song = read(&smf_with_program(
             33,
             vec![note(28, 0, 960), note(31, 960, 960)],
         ));
         let track = &song.tracks[0];
-        assert_eq!(track.strings, BASS.to_vec());
+        assert_eq!(track.strings, BASS[..4]);
         let beats = &track.measures[0].voices[0].beats;
         assert_eq!((beats[0].notes[0].string, beats[0].notes[0].value), (4, 0));
         assert_eq!((beats[1].notes[0].string, beats[1].notes[0].value), (4, 3));
@@ -2083,7 +2112,7 @@ mod tests {
         assert!(piano.name.starts_with("Band"));
         assert!(!piano.settings.tablature);
         let bass = &song.tracks[1];
-        assert_eq!(bass.strings, BASS.to_vec());
+        assert_eq!(bass.strings, BASS[..4]);
         assert_eq!(
             (
                 bass.measures[0].voices[0].beats[0].notes[0].string,
