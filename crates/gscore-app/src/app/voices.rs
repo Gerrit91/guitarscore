@@ -150,6 +150,25 @@ pub(super) fn hit(
     Some((track, with_note.unwrap_or(hit)))
 }
 
+impl super::GuitarScoreApp {
+    /// Tells playback which voice alone is heard of the cursor's track, if any: not in the
+    /// practice view, which has no switch for it.
+    pub(super) fn sync_one_voice(&mut self) {
+        let Some(tab) = self.tabs.get(self.active) else {
+            return;
+        };
+        let on = tab.one_voice && !self.practice.shown && !tab.is_diff() && !tab.is_merge();
+        let cursor = tab.document.editor().cursor();
+        let only = on.then_some(gscore_play::OneVoice {
+            track: cursor.track,
+            voice: cursor.voice,
+        });
+        if let Err(error) = self.playback.set_one_voice(tab.document.song(), only) {
+            self.notice = Some(error);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use egui::{Key, Modifiers, PointerButton, Pos2, vec2};
@@ -361,5 +380,36 @@ mod tests {
         );
         assert!(uses_voices(song, track));
         assert_eq!(cursor(&harness).voice.get(), 1);
+    }
+
+    #[test]
+    fn only_the_chosen_voice_is_heard_while_asked_for() {
+        let mut harness = app();
+        edit(
+            &mut harness,
+            "move_to_voice track=1 from=1 to=1 strings=6 to_voice=2",
+        );
+        harness.state_mut().play_pause();
+        harness.run_steps(3);
+        let heard = |harness: &App| -> Vec<u8> {
+            let sequence = harness.state().playback.sequence().unwrap();
+            let notes = sequence.performance.notes.iter();
+            let mut strings: Vec<u8> = notes.map(|note| note.string).collect();
+            strings.sort_unstable();
+            strings.dedup();
+            strings
+        };
+        assert_eq!(heard(&harness), [1, 2, 6]);
+        harness.get_by_label("Hear only this voice").click();
+        harness.run_steps(3);
+        assert_eq!(heard(&harness), [1, 2]);
+        harness.get_by_label("Voice 2").click();
+        harness.run_steps(3);
+        assert_eq!(heard(&harness), [6]);
+        let state = harness.state().playback.state();
+        assert_eq!(state, gscore_play::PlayState::Playing, "it plays on");
+        harness.get_by_label("Hear only this voice").click();
+        harness.run_steps(3);
+        assert_eq!(heard(&harness), [1, 2, 6]);
     }
 }

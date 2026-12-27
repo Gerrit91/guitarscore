@@ -73,6 +73,7 @@ pub(super) enum Window {
     CountIn,
     Loop,
     ReturnOnStop,
+    HearVoice,
     SpeedTrainer,
     Notifications,
     Mute,
@@ -151,6 +152,7 @@ const WINDOWS: &[Window] = &[
     Window::CountIn,
     Window::Loop,
     Window::ReturnOnStop,
+    Window::HearVoice,
     Window::SpeedTrainer,
     Window::Notifications,
     Window::Mute,
@@ -257,6 +259,10 @@ impl Window {
             Window::CountIn => ("Count-in", "toggle on off lead in"),
             Window::Loop => ("Loop selection", "repeat practice toggle on off"),
             Window::ReturnOnStop => ("Return on Stop", "toggle cursor back start"),
+            Window::HearVoice => (
+                "Hear only this voice",
+                "solo mute voices listen playback toggle",
+            ),
             Window::SpeedTrainer => ("Speed trainer", "toggle practice faster tempo on off"),
             Window::Notifications => ("Notifications", "messages bell"),
             Window::Mute => ("Mute track", "silence unmute toggle"),
@@ -332,6 +338,7 @@ impl Window {
             Window::CountIn => Icon::CountIn,
             Window::Loop => Icon::Loop,
             Window::ReturnOnStop => Icon::ReturnOnStop,
+            Window::HearVoice => Icon::Solo,
             Window::SpeedTrainer => Icon::SpeedTrainer,
             Window::Notifications => Icon::Bell,
             Window::Mute => return Sign::Face(Face::Text("M")),
@@ -370,6 +377,7 @@ impl Window {
             | Window::CountIn
             | Window::Loop
             | Window::ReturnOnStop
+            | Window::HearVoice
             | Window::SpeedTrainer => "Play",
             Window::Video
             | Window::Theme(_)
@@ -542,6 +550,7 @@ impl GuitarScoreApp {
             Window::CountIn => Some(self.playback.count_in()),
             Window::Loop => Some(self.playback.loop_selection()),
             Window::ReturnOnStop => Some(self.settings.return_on_stop),
+            Window::HearVoice => tab.map(|tab| tab.one_voice),
             Window::SpeedTrainer => Some(self.playback.trainer().enabled),
             Window::Mute => track(|track| track.is_muted()),
             Window::Solo => track(|track| track.is_soloed()),
@@ -647,6 +656,11 @@ impl GuitarScoreApp {
             Window::CountIn => self.set_count_in(!on),
             Window::Loop => self.set_loop_selection(!on),
             Window::ReturnOnStop => self.set_return_on_stop(!on),
+            Window::HearVoice => {
+                if let Some(tab) = self.tabs.get_mut(self.active) {
+                    tab.one_voice = !on;
+                }
+            }
             Window::SpeedTrainer => {
                 let trainer = self.playback.trainer();
                 self.set_speed_trainer(crate::playback::SpeedTrainer {

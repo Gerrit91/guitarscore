@@ -21,7 +21,7 @@ has the overview.
 | Shift+arrows | Select beats |
 | `b` / `w` | Bend / whammy bar editor |
 | `p`, `h`, `v`, `x`, `g` … | Palm mute, hammer-on, vibrato, dead note, ghost note …; the palette's tooltips show every key |
-| Ctrl+Z or Ctrl+Shift+Z / Ctrl+Y | Undo / redo |
+| Ctrl+Z / Ctrl+Y or Ctrl+Shift+Z | Undo / redo |
 | Ctrl+C / Ctrl+X / Ctrl+V | Copy / cut / paste |
 | Space | Play / pause |
 | Shift+Space | Play from the song's beginning |
@@ -191,6 +191,10 @@ click does not reach them. *Multi-voice editing* (the button beside them) shows 
 a click takes the note it is on; Guitar Pro calls it multivoice, and it is saved with the song.
 None of this is printed.
 
+*Hear only this voice* (the headphones) plays the chosen voice of the track alone; choosing
+another one changes what is heard, also during playback. The other tracks play as usual, so solo
+the track to hear nothing else. It is not saved, and exports have every voice.
+
 The last two tiles under *Notation*, *Voices* in the score's right-click menu, the command palette
 and the keys above:
 
@@ -199,8 +203,8 @@ and the keys above:
   the other voice has a beat of the same length at that time, the notes join it as a chord. Where
   it has another rhythm, other effects or a note on the same string, nothing moves, and a message
   says why.
-- *Swap with voice …* swaps two voices in the cursor's bar or the selected bars. A note tied to
-  one that stays behind is struck again.
+- *Swap with voice …* swaps two voices in the cursor's bar or the selected bars. Where a
+  tie, a hammer-on or a slide reaches into the next bar, that bar is swapped too.
 
 To put a part from another track beside the notes of this one, copy its bars in the song grid,
 select the bars here and choose *Paste before or after…*: with *Into voice* 1 to 4 the notes go

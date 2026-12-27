@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use gscore_model::{
     BeatKind, BeatView, BendKind, BendPoint, Duration, Fret, ModelError, NoteKind, SlideKind, Song,
-    StringNumber, StrokeDirection, TrackIndex, TrackSound,
+    StringNumber, StrokeDirection, TrackIndex, TrackSound, VoiceIndex,
 };
 
 use crate::curve::Curve;
@@ -191,7 +191,23 @@ pub(crate) struct Collected {
     pub(crate) skipped_notes: usize,
 }
 
-/// Gathers the notes of `selected` over the played `measures`. With `keep`, only the notes
+/// The one voice heard of a track; the other tracks play all of theirs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OneVoice {
+    /// The track.
+    pub track: TrackIndex,
+    /// Its voice that plays.
+    pub voice: VoiceIndex,
+}
+
+impl OneVoice {
+    fn leaves_out(self, track: TrackIndex, voice: VoiceIndex) -> bool {
+        track == self.track && voice != self.voice
+    }
+}
+
+/// Gathers the notes of `selected` over the played `measures`, of a track with `only` one
+/// voice as if the others were not written. With `keep`, only the notes
 /// it accepts stay (an excerpt); they still get the effects worked out from their
 /// neighbours (slides, let ring) first. A tied note starting at `fresh_at` is struck
 /// anew instead of continuing the note before (an excerpt of a tied beat must sound).
@@ -200,6 +216,7 @@ pub(crate) fn collect(
     selected: &[TrackIndex],
     measures: &[MeasureSpan],
     keep: Option<&dyn Fn(&Sounding) -> bool>,
+    only: Option<OneVoice>,
     fresh_at: Option<u64>,
 ) -> Result<Collected, ModelError> {
     let mut tracks = Vec::with_capacity(selected.len());
@@ -304,6 +321,9 @@ pub(crate) fn collect(
                 let feel = song.feel(span.measure).unwrap_or_default();
                 let measure_ticks = span.end.saturating_sub(span.start);
                 for voice in measure.voices() {
+                    if only.is_some_and(|only| only.leaves_out(track_index, voice.index())) {
+                        continue;
+                    }
                     let voice_index = voice.index().get();
                     let mut onset = Duration::new(0, 1)?;
                     // Grace beats do not take time; their notes play just before the next beat.

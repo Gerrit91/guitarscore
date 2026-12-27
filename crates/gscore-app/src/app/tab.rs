@@ -87,6 +87,8 @@ pub(super) struct Tab {
     pub(super) lanes: Vec<super::grid::lane::OpenLane>,
     /// The one of them unfolded for editing, if any.
     pub(super) unfolded: Option<super::grid::lane::OpenLane>,
+    /// Only the cursor's voice is heard of its track; not saved, a help for listening.
+    pub(super) one_voice: bool,
     /// The point of a lane being typed, if any.
     pub(super) lane_point: Option<super::grid::lane_point::PointForm>,
     /// How many edits could be redone after the last one: more than before means it was an
@@ -329,6 +331,7 @@ impl Tab {
             grid_followed: None,
             lanes: Vec::new(),
             unfolded: None,
+            one_voice: false,
             lane_point: None,
             redo_depth: 0,
             track_panel: TrackPanelState::default(),

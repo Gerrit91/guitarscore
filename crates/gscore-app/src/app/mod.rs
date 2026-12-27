@@ -1864,6 +1864,7 @@ impl GuitarScoreApp {
         } else {
             self.full_ui(ui, &ctx);
         }
+        self.sync_one_voice();
         title_bar::resize_edges(&ctx);
         self.show_dialog(&ctx);
         self.show_new_song_dialog(&ctx);

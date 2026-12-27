@@ -543,10 +543,10 @@ impl GuitarScoreApp {
                          frets (alt+digit for a chord), r a rest",
                         hint(ActionId::ToggleStepEntry)
                     );
-                    // Four voice segments (28 wide, 2 apart, in a 2-wide frame) and two buttons
+                    // Four voice segments (22 wide, 2 apart, in a 2-wide frame) and three buttons
                     // with their gaps: centered as one row.
                     let row = egui::vec2(
-                        4.0 * 28.0 + 3.0 * 2.0 + 4.0 + 2.0 * (6.0 + icons::BUTTON.x),
+                        4.0 * 22.0 + 3.0 * 2.0 + 4.0 + 3.0 * (4.0 + icons::BUTTON.x),
                         26.0,
                     );
                     ui.with_layout(egui::Layout::top_down(egui::Align::Center), |ui| {
@@ -554,7 +554,7 @@ impl GuitarScoreApp {
                             row,
                             egui::Layout::left_to_right(egui::Align::Center),
                             |ui| {
-                        ui.spacing_mut().item_spacing.x = 6.0;
+                        ui.spacing_mut().item_spacing.x = 4.0;
                         let tips = [0, 1, 2, 3].map(|voice: usize| {
                             let number = voice.saturating_add(1);
                             let action = |wanted: VoiceAction| {
@@ -607,6 +607,19 @@ impl GuitarScoreApp {
                             commands.push(Command::SetMultiVoice {
                                 on: !snapshot.multi_voice,
                             });
+                        }
+                        if icons::toggle_button(
+                            ui,
+                            icons::Icon::Solo,
+                            "Hear only this voice",
+                            "Hear only this voice: of this track, playback plays the chosen \
+                             voice alone; the other tracks play as usual. Not saved, and exports \
+                             have every voice",
+                            tab.one_voice,
+                        )
+                        .clicked()
+                        {
+                            tab.one_voice = !tab.one_voice;
                         }
                         if icons::toggle_button(
                             ui,
@@ -1440,7 +1453,8 @@ fn voice_tiles(
         (
             true,
             "Swap two voices",
-            "Swap this voice with another one, in this bar or in the selected ones",
+            "Swap this voice with another one, in this bar or in the selected ones; bars that a \
+             tie or slide reaches into are swapped too",
         ),
     ] {
         let face = Face::ToVoice { swap };

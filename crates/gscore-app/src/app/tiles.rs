@@ -159,7 +159,7 @@ pub(crate) fn voice_segments(
     chosen: usize,
     chosen_colors: Option<(Color32, Color32)>,
 ) -> Option<usize> {
-    segments_with_tips_sized(ui, items, chosen, 12.0, 22.0, 28.0, false, chosen_colors)
+    segments_with_tips_sized(ui, items, chosen, 12.0, 22.0, 22.0, false, chosen_colors)
 }
 
 /// [`segments_with_tips_enabled`] in a smaller size, for a narrow column (the EQ bands'
