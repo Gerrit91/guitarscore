@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use gscore_model::{Duration, MeasureIndex};
+use gscore_model::{Duration, MeasureIndex, VoiceIndex};
 
 /// Layout settings. Lengths are in staff spaces unless the name says otherwise.
 #[derive(Debug, Clone, PartialEq)]
@@ -82,6 +82,10 @@ pub struct LayoutOptions {
     /// [`crate::ColorToken::VoiceNotation`]), for a screen that shows which voice is edited.
     /// Nothing moves with it.
     pub mark_voices: bool,
+    /// The voice whose dynamics, crescendos and decrescendos are written, for a screen that
+    /// shows which voice is edited; a staff without this voice writes the first one's.
+    /// `None`: on each beat the first voice's that has one there.
+    pub dynamics_of: Option<VoiceIndex>,
     /// The times of the beats with a timer (see [`LayoutOptions::with_timers`]).
     pub timers: Timers,
 }
@@ -221,6 +225,8 @@ impl LayoutOptions {
             // Which bar the cursor is in changes no measure's layout.
             editing_measure: None,
             tempo_before: None,
+            // Each bar's context names the voice, so the bars of the voices seen are kept.
+            dynamics_of: None,
             ..self.clone()
         }
     }
@@ -282,6 +288,7 @@ impl Default for LayoutOptions {
             editing_measure: None,
             tempo_before: None,
             mark_voices: false,
+            dynamics_of: None,
             timers: Timers::default(),
         }
     }

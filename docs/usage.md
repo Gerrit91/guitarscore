@@ -189,7 +189,8 @@ one to write in with the buttons 1 to 4 under *Note input*. Once a track has mor
 the chosen voice is black, its color is on the cursor and its button, and the others are gray: a
 click does not reach them. *Multi-voice editing* (the button beside them) shows every voice black, and
 a click takes the note it is on; Guitar Pro calls it multivoice, and it is saved with the song.
-None of this is printed.
+The dynamics and crescendos shown are the chosen voice's; with multi-voice editing and in print,
+the first voice's. The colors and the gray are not printed.
 
 *Hear only this voice* (the headphones) plays the chosen voice of the track alone; choosing
 another one changes what is heard, also during playback. The other tracks play as usual, so solo

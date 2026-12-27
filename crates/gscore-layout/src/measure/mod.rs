@@ -54,6 +54,9 @@ pub(crate) struct BarContext {
     pub(crate) held_in: HeldIn,
     /// How many eighths its beams join, group by group; empty: beat by beat.
     pub(crate) beam_groups: Vec<u8>,
+    /// The voice whose dynamics and hairpins are written (see
+    /// [`crate::LayoutOptions::dynamics_of`]).
+    pub(crate) dynamics_of: Option<VoiceIndex>,
 }
 
 /// Space before and after a time signature.
@@ -415,6 +418,7 @@ impl MeasureLayout {
             previous_clef,
             held_in,
             ref beam_groups,
+            dynamics_of,
         } = bar;
         // The staff's items and key signature are laid out in this measure's clef.
         let local;
@@ -551,9 +555,16 @@ impl MeasureLayout {
                 hairpins.insert(*voice, beat.hairpin());
                 barres.insert(*voice, beat.barre());
             }
-            data.hairpin = hairpins.values().find_map(|hairpin| *hairpin);
+            let written = |voice: usize| dynamics_of.is_none_or(|own| own.get() == voice);
+            data.hairpin = hairpins
+                .iter()
+                .filter(|(voice, _)| written(**voice))
+                .find_map(|(_, hairpin)| *hairpin);
             data.barre = barres.values().find_map(|barre| *barre);
-            let dynamic = by_voice.iter().find_map(|(_, beat)| beat.dynamic());
+            let dynamic = by_voice
+                .iter()
+                .filter(|(voice, _)| written(*voice))
+                .find_map(|(_, beat)| beat.dynamic());
             columns.push((data, ctx.options.spacing.after(length), dynamic));
             onsets.push(*onset);
         }

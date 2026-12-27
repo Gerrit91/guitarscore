@@ -412,4 +412,30 @@ mod tests {
         harness.run_steps(3);
         assert_eq!(heard(&harness), [1, 2, 6]);
     }
+
+    #[test]
+    fn the_page_shows_the_chosen_voices_dynamics() {
+        let mut harness = app();
+        edit(
+            &mut harness,
+            "move_to_voice track=1 from=1 to=1 strings=6 to_voice=2",
+        );
+        let soft = gscore_model::Dynamic::Pp;
+        let mut at = Cursor::start(TrackIndex::new(0));
+        at.voice = VoiceIndex::new(1);
+        let editor = harness.state_mut().document_mut().unwrap().editor_mut();
+        let _ = editor
+            .execute_command(gscore_edit::Command::SetDynamic {
+                at: at.position(),
+                dynamic: soft,
+            })
+            .unwrap();
+        harness.run();
+        harness.get_by_label("Voice 2").click();
+        harness.run();
+        harness.snapshot("voices_dynamics_second");
+        harness.get_by_label("Voice 1").click();
+        harness.run();
+        harness.snapshot("voices_dynamics_first");
+    }
 }

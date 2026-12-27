@@ -373,9 +373,12 @@ impl GuitarScoreApp {
         let shown = score.tracks;
         // The voices are told apart on the page being edited, never in print.
         let voices = !practice && super::voices::told_apart(tab, &shown);
+        let one = voices && !tab.document.song().multi_voice();
         let document = &mut tab.document;
         let options = gscore_layout::LayoutOptions {
             mark_voices: voices,
+            // The chosen voice's dynamics alone, as only it is black.
+            dynamics_of: one.then_some(cursor.voice),
             ..options
         };
         let layout = match document.layout(&shown, tab.track, &options, fonts) {
