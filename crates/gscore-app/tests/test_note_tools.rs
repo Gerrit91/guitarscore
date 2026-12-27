@@ -430,6 +430,24 @@ fn a_chord_is_named_and_a_shape_chosen() {
     harness.snapshot("chord_window_differs");
     harness.get_by_label("Take the notes of the tab").click();
     harness.run();
+    // The fingers in the dots, one of them changed.
+    harness.get_by_label("Fingers").click();
+    harness.run();
+    let grid = harness.get_by_label("Chord diagram grid").rect();
+    let dot = grid.min + egui::vec2(34.0 + 2.0 * 30.0, 26.0 + 1.5 * 34.0);
+    harness.hover_at(dot);
+    for pressed in [true, false] {
+        harness.event(egui::Event::PointerButton {
+            pos: dot,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+    }
+    harness.run();
+    harness.snapshot("chord_window_fingers");
+    harness.get_by_label("Functions").click();
+    harness.run();
     assert!(
         harness
             .query_by_label("The tab plays x02010 here.")

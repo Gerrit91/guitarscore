@@ -696,7 +696,7 @@ impl GuitarScoreApp {
                                 .clone()
                                 .on_hover_text("The tab plays other notes than this diagram shows");
                             let center =
-                                response.rect.right_bottom() + egui::vec2(0.5, -0.9) * scale;
+                                response.rect.right_bottom() + egui::vec2(0.9, -0.9) * scale;
                             painter.circle_filled(
                                 center,
                                 (0.35 * scale).max(2.5),

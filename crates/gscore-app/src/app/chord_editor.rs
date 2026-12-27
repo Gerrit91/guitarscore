@@ -8,9 +8,10 @@
 use egui::{Color32, Pos2, RichText, Sense, Stroke, Ui, vec2};
 use gscore_edit::{Command, Cursor};
 use gscore_model::{
-    BeatPosition, CHORD_QUALITIES, ChordDiagram, ChordNotes, ChordPart, ChordSymbol, Fret,
-    NoteKind, NoteView, Pitch, ShapeFilter, Song, StringNumber, Voicing, chord_barre, chord_degree,
-    chord_name, chord_on_root, chord_shapes, chord_symbol, jazz_chord_name, note_name,
+    BeatPosition, CHORD_QUALITIES, ChordDiagram, ChordNotes, ChordPart, ChordSymbol, Finger, Fret,
+    Hand, NoteKind, NoteView, Pitch, ShapeFilter, Song, StringNumber, Voicing, chord_barres,
+    chord_degree, chord_fingers, chord_name, chord_on_root, chord_shapes, chord_symbol,
+    jazz_chord_name, note_name,
 };
 
 use super::edit_palette::PaletteSnapshot;
@@ -35,6 +36,23 @@ enum Tab {
     Name,
     /// From the chord to its frets.
     Build,
+}
+
+/// What the dots of the diagram say.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Dots {
+    /// What each note is in the chord: 1, b3, 5.
+    Functions,
+    /// The finger on each string: 1 to 4 and T.
+    Fingers,
+}
+
+/// What a dot says, and its colors.
+#[derive(Debug, Clone, Copy)]
+struct Label {
+    text: &'static str,
+    fill: Color32,
+    ink: Color32,
 }
 
 /// One way to read the notes of the frets.
@@ -109,6 +127,11 @@ pub(super) struct ChordEditor {
     base_fret: u8,
     /// One fret per string, from the lowest; -1 is x (not played), 0 an open string.
     frets: Vec<i8>,
+    /// The finger on each string that is held down.
+    fingers: Vec<Option<Finger>>,
+    /// The fingers are written under the diagram in the score.
+    show_fingers: bool,
+    dots: Dots,
     /// The frets are the beat's, or were set by hand: another chord does not replace them.
     own_frets: bool,
     /// The frets the window opened with.
@@ -303,6 +326,16 @@ impl ChordEditor {
         };
         // Notes are named as they are; a diagram keeps the name it has.
         let named = snapshot.chord.is_none() && !empty;
+        // A diagram keeps its fingers; one without any does not get them in the score unasked.
+        let kept = snapshot.chord.as_ref().map(|chord| {
+            let strings = (0..u8::try_from(strings).unwrap_or(u8::MAX)).map(|s| chord.finger(s));
+            (strings.collect::<Vec<_>>(), chord.show_fingers)
+        });
+        let (fingers, show_fingers) = match kept {
+            Some((fingers, shown)) if fingers.iter().any(Option::is_some) => (fingers, shown),
+            Some(_) => (chord_fingers(&frets), false),
+            None => (chord_fingers(&frets), true),
+        };
         let mut editor = ChordEditor {
             pos: None,
             tab: if named { Tab::Name } else { Tab::Build },
@@ -314,6 +347,9 @@ impl ChordEditor {
             own_frets: frets.iter().any(|fret| *fret >= 0),
             first_frets: frets.clone(),
             frets,
+            fingers,
+            show_fingers,
+            dots: Dots::Functions,
             typed_from: None,
             chord: None,
             filter: ShapeFilter::default(),
@@ -617,6 +653,7 @@ impl ChordEditor {
     fn take(&mut self, shape: &[i8]) {
         self.base_fret = ChordDiagram::of_shape("", shape).base_fret;
         self.frets = shape.to_vec();
+        self.fingers = chord_fingers(shape);
         // The next chord chosen brings its own.
         self.own_frets = false;
     }
@@ -665,6 +702,8 @@ impl ChordEditor {
         if diagram.name.trim().is_empty() {
             diagram.name = "Chord".to_owned();
         }
+        diagram.set_fingers(&self.fingers);
+        diagram.show_fingers = self.show_fingers && !diagram.fingers.is_empty();
         diagram
     }
 
@@ -674,8 +713,17 @@ impl ChordEditor {
     }
 
     /// What a click on `spot` does: a finger on a fret (a second click takes it off, leaving
-    /// the string open); above a string, open and not played take turns.
+    /// the string open); above a string, open and not played take turns. Where the dots say
+    /// fingers, a click on one takes the next finger.
     fn click(&mut self, spot: Spot) {
+        if let (Dots::Fingers, Spot::Fret(string, fret)) = (self.dots, spot)
+            && self.frets.get(string) == Some(&fret)
+        {
+            if let Some(finger) = self.fingers.get_mut(string) {
+                *finger = Some(next_finger(*finger));
+            }
+            return;
+        }
         // A name that was found from the notes goes on following them; one of the user's own
         // stays.
         if self.name.trim().is_empty() {
@@ -701,6 +749,7 @@ impl ChordEditor {
             }
         }
         self.own_frets = true;
+        self.fingers = chord_fingers(&self.frets);
         if self.naming {
             self.read();
         }
@@ -801,16 +850,20 @@ impl ChordEditor {
                         self.click(spot);
                     }
                     self.first_fret_row(ui);
+                    self.dots_row(ui);
                     ui.add_space(4.0);
                     self.difference(ui, &snapshot.held);
-                    ui.label(
-                        RichText::new(
+                    let hint = match self.dots {
+                        Dots::Functions => {
                             "Click the grid to put a finger on a fret (again to take it off); \
-                             click above a string to make it open (o) or not played (x).",
-                        )
-                        .weak()
-                        .small(),
-                    );
+                             click above a string to make it open (o) or not played (x)."
+                        }
+                        Dots::Fingers => {
+                            "Click a dot for the next finger: 1 to 4, then T for the thumb. \
+                             Orange: one finger on two frets."
+                        }
+                    };
+                    ui.label(RichText::new(hint).weak().small());
                 });
                 ui.add_space(8.0);
                 ui.vertical(|ui| match self.tab {
@@ -1218,6 +1271,75 @@ impl ChordEditor {
         });
     }
 
+    /// What the dots say, and whether the score has the fingers.
+    fn dots_row(&mut self, ui: &mut Ui) {
+        ui.horizontal(|ui| {
+            ui.label("Dots");
+            let items = [
+                (
+                    "Functions",
+                    "Functions",
+                    "What each note is in the chord: 1 for the root, b3, 5",
+                ),
+                (
+                    "Fingers",
+                    "Fingers",
+                    "Which finger holds each string; click a dot to change it",
+                ),
+            ];
+            let chosen = usize::from(self.dots == Dots::Fingers);
+            if let Some(index) = super::tiles::segments_with_tips(ui, &items, chosen) {
+                self.dots = if index == 0 {
+                    Dots::Functions
+                } else {
+                    Dots::Fingers
+                };
+            }
+        });
+        ui.add(style::switch(
+            &mut self.show_fingers,
+            "Fingers in the score",
+        ))
+        .on_hover_text("Write the finger numbers under the diagram");
+    }
+
+    /// What the dots of the diagram say.
+    fn labels(&self, tokens: &style::Tokens) -> Vec<Option<Label>> {
+        let plain = |text| Label {
+            text,
+            fill: tokens.text,
+            ink: tokens.panel,
+        };
+        match self.dots {
+            Dots::Functions => {
+                let degrees = self.degrees().into_iter();
+                let label = |text| match text {
+                    "1" => Label {
+                        text,
+                        fill: tokens.accent,
+                        ink: tokens.on_accent,
+                    },
+                    _ => plain(text),
+                };
+                degrees.map(|degree| degree.map(label)).collect()
+            }
+            Dots::Fingers => {
+                let held = || self.fingers.iter().copied().zip(self.frets.iter().copied());
+                held()
+                    .map(|(finger, fret)| {
+                        let own = finger?;
+                        let twice = held().any(|(other, at)| other == finger && at != fret);
+                        let label = plain(finger_text(own));
+                        Some(Label {
+                            fill: if twice { tokens.solo } else { label.fill },
+                            ..label
+                        })
+                    })
+                    .collect()
+            }
+        }
+    }
+
     /// The shapes of the chord, to click one.
     fn shape_list(&mut self, ui: &mut Ui) {
         let title = match (self.chord, self.shapes.len()) {
@@ -1291,13 +1413,13 @@ impl ChordEditor {
         let tokens = style::tokens(ui);
         let ink = tokens.text;
         let painter = ui.painter();
-        let degrees = self.degrees();
+        let labels = self.labels(tokens);
         let under = painter.add(egui::Shape::Noop);
         draw(
             painter,
             rect.min,
             LARGE,
-            (&self.frets, &degrees),
+            (&self.frets, &self.fingers, &labels),
             self.base_fret,
             tokens,
         );
@@ -1421,6 +1543,25 @@ fn moves(from: &[i8], to: &[i8]) -> u32 {
         .sum()
 }
 
+/// How a finger is written in and under a diagram.
+fn finger_text(finger: Finger) -> &'static str {
+    match finger {
+        Finger::Thumb => "T",
+        _ => finger.sign(Hand::Left),
+    }
+}
+
+/// The finger after `finger`, round the hand.
+fn next_finger(finger: Option<Finger>) -> Finger {
+    match finger {
+        Some(Finger::Index) => Finger::Middle,
+        Some(Finger::Middle) => Finger::Ring,
+        Some(Finger::Ring) => Finger::Little,
+        Some(Finger::Little) => Finger::Thumb,
+        Some(Finger::Thumb | Finger::Open) | None => Finger::Index,
+    }
+}
+
 /// A voicing's name and what it is.
 fn voicing_text(voicing: Voicing) -> (&'static str, &'static str) {
     match voicing {
@@ -1515,7 +1656,7 @@ fn tile(ui: &mut Ui, shape: &[i8], chosen: bool) -> egui::Response {
         ui.painter(),
         rect.min + vec2(0.0, 2.0),
         SMALL,
-        (shape, &[]),
+        (shape, &chord_fingers(shape), &[]),
         base,
         tokens,
     );
@@ -1523,22 +1664,22 @@ fn tile(ui: &mut Ui, shape: &[i8], chosen: bool) -> egui::Response {
 }
 
 /// Draws `frets` as a diagram that starts at `base_fret`, as the score draws it. A string
-/// with a degree has it written in its dot; the root is in the accent color.
+/// with a label has it in its dot.
 fn draw(
     painter: &egui::Painter,
     at: Pos2,
     scale: Scale,
-    (frets, degrees): (&[i8], &[Option<&'static str>]),
+    (frets, fingers, labels): (&[i8], &[Option<Finger>], &[Option<Label>]),
     base_fret: u8,
     tokens: &style::Tokens,
 ) {
     let ink = tokens.text;
-    let degree = |string: usize| degrees.get(string).copied().flatten();
-    let write = |center: Pos2, degree: &str, color: Color32| {
+    let label = |string: usize| labels.get(string).copied().flatten();
+    let write = |center: Pos2, text: &str, color: Color32| {
         painter.text(
             center,
             egui::Align2::CENTER_CENTER,
-            degree,
+            text,
             egui::FontId::proportional(scale.font - 2.0),
             color,
         );
@@ -1576,7 +1717,7 @@ fn draw(
     let marker_y = at.y + scale.marker_row / 2.0 - scale.line;
     let stroke = Stroke::new(scale.line, ink);
     // One finger over several strings is one bar, as thick as the dots, which round its ends.
-    if let Some((from, to, fret)) = chord_barre(frets) {
+    for (from, to, fret) in chord_barres(frets, fingers) {
         let row = fret.saturating_sub(first);
         if (0..i8::try_from(FRETS).unwrap_or(5)).contains(&row) {
             let y = top + (f32::from(row) + 0.5) * scale.fret_gap;
@@ -1592,11 +1733,16 @@ fn draw(
                 painter.line_segment([center - across, center + across], stroke);
             }
         } else if fret == 0 {
-            match degree(string) {
-                Some(degree) => {
-                    let color = if degree == "1" { tokens.accent } else { ink };
+            match label(string) {
+                Some(label) => {
+                    // The root's circle has its color.
+                    let color = if label.fill == tokens.accent {
+                        tokens.accent
+                    } else {
+                        ink
+                    };
                     painter.circle_stroke(center, scale.dot - 1.0, Stroke::new(scale.line, color));
-                    write(center, degree, ink);
+                    write(center, label.text, ink);
                 }
                 None => {
                     painter.circle_stroke(center, scale.marker * 1.1, stroke);
@@ -1607,18 +1753,10 @@ fn draw(
             if (0..i8::try_from(FRETS).unwrap_or(5)).contains(&row) {
                 let y = top + (f32::from(row) + 0.5) * scale.fret_gap;
                 let center = egui::pos2(center.x, y);
-                match degree(string) {
-                    Some("1") => {
-                        painter.circle_filled(center, scale.dot, tokens.accent);
-                        write(center, "1", tokens.on_accent);
-                    }
-                    Some(degree) => {
-                        painter.circle_filled(center, scale.dot, ink);
-                        write(center, degree, tokens.panel);
-                    }
-                    None => {
-                        painter.circle_filled(center, scale.dot, ink);
-                    }
+                let label = label(string);
+                painter.circle_filled(center, scale.dot, label.map_or(ink, |label| label.fill));
+                if let Some(label) = label {
+                    write(center, label.text, label.ink);
                 }
             }
         }
@@ -1972,6 +2110,43 @@ mod tests {
         // Another root starts from the easiest shape.
         editor.set_chord(ChordNotes::parse("C").unwrap());
         assert_eq!(text(editor.frets()), "x32010");
+    }
+
+    #[test]
+    fn a_diagram_has_its_fingers() {
+        let hand = |editor: &ChordEditor| -> String {
+            let fingers = editor.fingers.iter();
+            fingers
+                .map(|finger| finger.map_or("-", finger_text))
+                .collect()
+        };
+        let mut window = editor(&[-1; 6], None, None);
+        window.name = "C".to_owned();
+        window.name_typed();
+        assert_eq!(hand(&window), "-32-1-");
+        // In the functions a click takes the finger off, in the fingers it takes the next.
+        window.dots = Dots::Fingers;
+        window.click(Spot::Fret(1, 3));
+        window.click(Spot::Fret(1, 3));
+        assert_eq!(
+            (&*hand(&window), &*text(window.frets())),
+            ("-T2-1-", "x32010")
+        );
+        let diagram = window.diagram();
+        assert!(diagram.show_fingers);
+        assert_eq!(diagram.finger(1), Some(Finger::Thumb));
+        // Opened again, it has them still; another fret asks for other fingers.
+        let mut again = editor(&[-1; 6], None, Some(diagram));
+        assert_eq!(hand(&again), "-T2-1-");
+        again.click(Spot::Fret(3, 2));
+        assert_eq!(hand(&again), "-4231-");
+        // A diagram that had none does not show any unasked.
+        let mut old = ChordDiagram::of_shape("C", &[-1, 3, 2, 0, 1, 0]);
+        old.set_fingers(&[]);
+        old.show_fingers = false;
+        let old = editor(&[-1; 6], None, Some(old));
+        assert_eq!(hand(&old), "-32-1-");
+        assert!(!old.diagram().show_fingers);
     }
 
     #[test]

@@ -689,6 +689,12 @@ both, a click on the diagram moves a finger, *Listen* plays the chord, and the d
 each note is in it: `1` for the root, `b3`, `5`, `#11`. One finger over several strings is drawn
 as a bar.
 
+*Dots* switches what the dots say: *Functions* or *Fingers*. The window suggests a finger for each
+string (`1` to `4`). With *Fingers* on, a click on a dot takes the next one, `T` for the thumb
+after `4`; an orange dot is a finger on two frets. Give several strings the same finger on one
+fret for a barre. Another shape or fret brings a new suggestion. *Fingers in the score* writes the
+numbers under the diagram. Guitar Pro 7 files and MusicXML keep the fingers.
+
 **Name it** opens for a beat that has notes and no diagram yet. It lists what the notes can be
 called: the usual name first, then the other chords they make (`Am7` is `C6/A`), those whose
 root is left to the bass player, and names that spell the notes out. A click takes one. *Root* reads the
