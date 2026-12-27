@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use gscore_gp::{Note as GpNote, NoteType};
 
 use super::Change;
-use super::strings::{Place, joins_next, place_on};
+use super::strings::{Place, place_on};
 use crate::duration::Duration;
 use crate::error::ModelError;
 use crate::instrument::InstrumentKind;
@@ -440,12 +440,10 @@ impl Song {
             let Some(beat) = self.beat(*at) else { continue };
             let index = steps.len();
             let notes = beat.inner.notes.clone();
-            let before = self.beat_before(*at);
             let mut spots = Vec::with_capacity(notes.len());
             for (nth, (note, view)) in notes.iter().zip(beat.notes()).enumerate() {
                 let joined = view.string().ok().is_some_and(|string| {
-                    let leads = before.and_then(|before| self.note_on(before, string));
-                    view.kind() == NoteKind::Tie || leads.is_some_and(|note| joins_next(&note))
+                    view.kind() == NoteKind::Tie || self.led_from(*at, string).is_some()
                 });
                 let earlier = last.get(&note.string).copied().filter(|_| joined);
                 let chain = match earlier {
