@@ -12,6 +12,8 @@ const STRING_GAP: f32 = 0.75;
 const FRET_GAP: f32 = 0.85;
 /// The radius of a fretted string's dot.
 const DOT_RADIUS: f32 = 0.27;
+/// The line that joins the dots of a finger over several strings.
+const BARRE: f32 = 0.3;
 /// The size of an open string's circle and a muted string's cross (half their width).
 const MARKER_HALF: f32 = 0.2;
 /// The marker row above the grid.
@@ -29,6 +31,18 @@ const MIN_FRETS: usize = 4;
 
 /// The height of the chord diagrams' row: name, markers, a five-fret grid and the gap below.
 pub(super) const ROW: f32 = NAME_SIZE + NAME_GAP + MARKER_ROW + 5.0 * FRET_GAP + BELOW;
+
+/// Half the width of the diagram's grid with its outer dots.
+pub(super) fn half_width(diagram: &ChordDiagram) -> f32 {
+    let gaps = usize::from(diagram.string_count.max(1)).saturating_sub(1);
+    gaps as f32 * STRING_GAP / 2.0 + DOT_RADIUS
+}
+
+/// How far the diagram reaches above its row's bottom.
+pub(super) fn height(diagram: &ChordDiagram) -> f32 {
+    let frets = usize::from(diagram.fret_count).max(MIN_FRETS);
+    NAME_SIZE + NAME_GAP + MARKER_ROW + frets as f32 * FRET_GAP + BELOW
+}
 
 /// Draws `diagram` centered on `x`, its row ending at `bottom`.
 pub(super) fn draw(x: f32, bottom: f32, diagram: &ChordDiagram, ops: &mut Vec<DrawOp>) {
@@ -93,6 +107,26 @@ pub(super) fn draw(x: f32, bottom: f32, diagram: &ChordDiagram, ops: &mut Vec<Dr
         });
     }
     let first = i32::from(diagram.base_fret.max(1));
+    let row_y = |row: i32| grid_top + (row as f32 + 0.5) * FRET_GAP;
+    let shape: Vec<i8> = (0..strings)
+        .map(|string| {
+            let own = diagram.frets.iter();
+            own.clone()
+                .find(|(number, _)| usize::from(*number) == string)
+                .map_or(-1, |(_, fret)| *fret)
+        })
+        .collect();
+    // One finger over several strings joins its dots.
+    if let Some((from, to, fret)) = gscore_model::chord_barre(&shape) {
+        let row = i32::from(fret).saturating_sub(first);
+        if row >= 0 && row < i32::try_from(frets).unwrap_or(i32::MAX) {
+            ops.push(line(
+                Point::new(string_x(from), row_y(row)),
+                Point::new(string_x(to), row_y(row)),
+                BARRE,
+            ));
+        }
+    }
     for string in 0..strings {
         let sx = string_x(string);
         let fret = diagram

@@ -19,6 +19,7 @@
 #![warn(clippy::arithmetic_side_effects)]
 
 mod chord_name;
+mod chord_notes;
 mod chord_shapes;
 mod compare;
 pub mod diff;
@@ -67,7 +68,8 @@ pub use chord_name::{
     CHORD_QUALITIES, ChordQuality, ChordSymbol, RootedChord, chord_degree, chord_name,
     chord_on_root, chord_symbol, jazz_chord_name, note_name,
 };
-pub use chord_shapes::chord_shapes;
+pub use chord_notes::{ChordNotes, ChordPart};
+pub use chord_shapes::{ShapeFilter, Voicing, chord_barre, chord_shapes};
 pub use compare::{Difference, differences, gp7_format_losses, settings_differences};
 pub use diff::{
     BarAlignment, BarDiff, BarPair, BeatChange, BeatPos, FieldChange, Fraction, HeaderChange,

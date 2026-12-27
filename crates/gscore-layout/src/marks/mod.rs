@@ -681,11 +681,25 @@ pub(crate) fn draw(
         clickable,
     );
     // Chord diagrams, centered over their column, in the topmost row.
-    for (column, diagram) in placed.layout.chord_diagrams() {
+    for (column, (voice, beat, diagram)) in placed.layout.chord_diagrams() {
         let Some(&x) = xs.get(column) else {
             continue;
         };
-        chord::draw(x, rows.chord_bottom(top), diagram, ops);
+        let bottom = rows.chord_bottom(top);
+        chord::draw(x, bottom, diagram, ops);
+        let half = chord::half_width(diagram);
+        clickable.push(ScoreMark::new(
+            ScoreMarkKind::ChordDiagram {
+                track: gscore_model::TrackIndex::new(marks.track),
+                measure,
+                voice: *voice,
+                beat: *beat,
+            },
+            x - half,
+            bottom - chord::height(diagram),
+            x + half,
+            bottom,
+        ));
     }
     for &(fermata, at) in &marks.fermatas {
         // Over the column of the beat it stands on.

@@ -1,6 +1,6 @@
 //! The ways to play a chord on a tuning, the easiest first.
 
-use crate::chord_name::{CHORD_QUALITIES, ChordSymbol};
+use crate::chord_notes::{ChordNotes, ChordPart};
 use crate::position::Pitch;
 
 /// How many frets a shape covers from its lowest finger, and the highest fret it starts at.
@@ -31,22 +31,136 @@ const LOW_FRETS: i8 = 3;
 const MOVABLE: f32 = 1.2;
 const MANY_STRINGS: usize = 5;
 
+/// A way to lay a chord out over the strings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Voicing {
+    /// Any.
+    #[default]
+    All,
+    /// Up to four different notes without the root, which the bass plays.
+    Rootless,
+    /// Root, third and seventh (or sixth) alone.
+    Shell,
+    /// Four notes as close as they get, the second from the top an octave lower.
+    Drop2,
+    /// The same with the third from the top.
+    Drop3,
+}
+
+/// Which of a chord's shapes are wanted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ShapeFilter {
+    /// How the notes are laid out.
+    pub voicing: Voicing,
+    /// Any note of the chord may be the lowest, not only the root.
+    pub inversions: bool,
+    /// The lowest string played, 1 for the highest string.
+    pub from_string: Option<usize>,
+    /// The highest note, in semitones above the root.
+    pub top: Option<u8>,
+}
+
+impl ShapeFilter {
+    /// `chord` with the notes this asks for; `None` when it has none to ask for.
+    fn applied(&self, chord: &ChordNotes) -> Option<ChordNotes> {
+        let mut chord = *chord;
+        match self.voicing {
+            Voicing::All | Voicing::Drop2 | Voicing::Drop3 => {}
+            Voicing::Rootless => chord.set_out(0),
+            Voicing::Shell => {
+                let notes = chord.notes();
+                let first = |of: &[u8]| of.iter().copied().find(|note| notes.contains(note));
+                let shell = [0, first(&[4, 3, 5, 2])?, first(&[10, 11, 9])?];
+                let bass = chord.bass;
+                chord = ChordNotes::of_notes(chord.root, &shell);
+                chord.bass = bass;
+            }
+        }
+        Some(chord)
+    }
+
+    /// The most strings such a shape has.
+    fn strings(&self) -> usize {
+        match self.voicing {
+            Voicing::All => usize::MAX,
+            Voicing::Shell => 3,
+            Voicing::Rootless | Voicing::Drop2 | Voicing::Drop3 => 4,
+        }
+    }
+
+    /// Whether a shape that sounds `pitches` (from the lowest string) is one of these.
+    fn fits(&self, pitches: &[u8], root: u8) -> bool {
+        let mut sorted = pitches.to_vec();
+        sorted.sort_unstable();
+        let top = sorted.last().copied().unwrap_or(0);
+        let above = (top % 12).wrapping_add(12).wrapping_sub(root) % 12;
+        if self.top.is_some_and(|top| top != above) {
+            return false;
+        }
+        match (self.voicing, sorted.as_slice()) {
+            (Voicing::All, _) => true,
+            (Voicing::Rootless, notes) => {
+                let mut classes: Vec<u8> = notes.iter().map(|note| note % 12).collect();
+                classes.sort_unstable();
+                classes.dedup();
+                classes.len() == notes.len() && notes.len() > 2
+            }
+            (Voicing::Shell, notes) => notes.len() == 3,
+            (Voicing::Drop2 | Voicing::Drop3, &[dropped, low, middle, high]) => {
+                let raised = dropped.saturating_add(12);
+                let close = low < middle && middle < high && high.saturating_sub(low) < 12;
+                let between = if self.voicing == Voicing::Drop2 {
+                    middle < raised && raised < high
+                } else {
+                    low < raised && raised < middle
+                };
+                // Four different notes.
+                close && between
+            }
+            _ => false,
+        }
+    }
+}
+
 /// The shapes for `chord` on the open strings `open`, the lowest first, up to fret `last`: for
 /// each string its fret, 0 open and -1 not played. The easiest come first.
-pub fn chord_shapes(chord: ChordSymbol, open: &[Pitch], last: u8) -> Vec<Vec<i8>> {
-    let Some(quality) = CHORD_QUALITIES.get(chord.quality) else {
+pub fn chord_shapes(
+    chord: &ChordNotes,
+    filter: &ShapeFilter,
+    open: &[Pitch],
+    last: u8,
+) -> Vec<Vec<i8>> {
+    let Some(chord) = filter.applied(chord) else {
         return Vec::new();
     };
-    let above = |interval: &u8| interval.saturating_add(chord.root) % 12;
-    let notes: Vec<u8> = quality.intervals.iter().map(above).collect();
-    let needed = quality.intervals.iter();
-    let needed = needed.filter(|interval| !quality.optional.contains(interval));
-    let bass = chord.bass.unwrap_or(chord.root);
+    let class = |interval: &u8| interval.saturating_add(chord.root) % 12;
+    let classes = |part: ChordPart| -> Vec<u8> {
+        let notes = chord.with_part(part);
+        notes.iter().map(class).collect()
+    };
+    let needed = classes(ChordPart::Must);
+    let may = classes(ChordPart::May);
+    let notes: Vec<u8> = needed.iter().chain(&may).copied().collect();
+    if notes.is_empty() {
+        return Vec::new();
+    }
+    // The dropped voicings have an inversion on every note.
+    let dropped = matches!(filter.voicing, Voicing::Drop2 | Voicing::Drop3);
+    let rootless = chord.part(0) == ChordPart::Out;
+    let bass = match chord.bass {
+        Some(bass) => vec![bass],
+        None if filter.inversions || dropped || rootless => notes.clone(),
+        None => vec![chord.root],
+    };
     let mut search = Search {
-        needed: needed.map(above).collect(),
         full: notes.len() > 2,
+        needed,
+        may,
+        some: chord.some(),
         notes,
         bass,
+        filter: *filter,
+        root: chord.root,
         open: open.iter().map(|pitch| pitch.get()).collect(),
         steps: STEPS,
         found: Vec::new(),
@@ -74,6 +188,31 @@ pub fn chord_shapes(chord: ChordSymbol, open: &[Pitch], last: u8) -> Vec<Vec<i8>
     kept.into_iter().map(|shape| shape.frets).collect()
 }
 
+/// The strings one finger lies over at the lowest fret of `frets` (from the lowest string, 0
+/// open, -1 not played): the first and the last of them, and the fret. `None` where every
+/// note has a finger of its own.
+pub fn chord_barre(frets: &[i8]) -> Option<(usize, usize, i8)> {
+    let start = frets.iter().copied().filter(|fret| *fret > 0).min()?;
+    let (from, to) = barre_over(frets, start)?;
+    let down = frets.iter().filter(|fret| **fret > 0).count();
+    // An open chord with a finger for each note is played with them.
+    let own_fingers = down <= FINGERS && frets.contains(&0);
+    (!own_fingers).then_some((from, to, start))
+}
+
+/// The strings a finger can lie over at fret `start`, the lowest of `frets`, if it saves the
+/// hand anything.
+fn barre_over(frets: &[i8], start: i8) -> Option<(usize, usize)> {
+    let strings = || frets.iter().copied().enumerate();
+    let low = || strings().filter(|(_, fret)| *fret == start);
+    let (from, to) = (low().next()?.0, low().next_back()?.0);
+    let count = low().count();
+    let open = strings().any(|(string, fret)| fret == 0 && (from..=to).contains(&string));
+    let down = frets.iter().filter(|fret| **fret > 0).count();
+    // Two strings at the nut take two fingers as easily.
+    (count > 1 && !open && (count > 2 || down > 3 || start > 4)).then_some((from, to))
+}
+
 struct Shape {
     frets: Vec<i8>,
     fingers: usize,
@@ -84,9 +223,15 @@ struct Search {
     /// The pitch classes of the chord, and those a shape has to have.
     notes: Vec<u8>,
     needed: Vec<u8>,
+    /// Those that may be missing, and how many of them have to be there.
+    may: Vec<u8>,
+    some: usize,
     /// Whether it is more than a power chord, which is played on few strings.
     full: bool,
-    bass: u8,
+    /// The notes that may be the lowest.
+    bass: Vec<u8>,
+    filter: ShapeFilter,
+    root: u8,
     /// The open strings, the lowest first.
     open: Vec<u8>,
     steps: usize,
@@ -113,20 +258,25 @@ impl Search {
             }
             return;
         }
-        let begun = frets.iter().any(|fret| *fret >= 0);
+        let down = frets.iter().filter(|fret| **fret >= 0).count();
+        let begun = down > 0;
         for fret in std::iter::once(0).chain(start..=end) {
             let fret = i8::try_from(fret).unwrap_or(i8::MAX);
             let Some(class) = self.class(string, fret) else {
                 continue;
             };
             let fits = if begun {
-                self.notes.contains(&class) || class == self.bass
+                self.notes.contains(&class) || self.bass.contains(&class)
             } else {
-                class == self.bass
+                self.bass.contains(&class)
+                    && self
+                        .filter
+                        .from_string
+                        .is_none_or(|from| self.open.len().checked_sub(string) == Some(from))
             };
             // One string between the others may be silenced, no more.
             let silenced = begun && frets.last().is_some_and(|before| *before < 0);
-            if fits && !(silenced && gap) {
+            if fits && !(silenced && gap) && down < self.filter.strings() {
                 frets.push(fret);
                 self.next(frets, start, end, gap || silenced);
                 frets.pop();
@@ -155,6 +305,18 @@ impl Search {
         if !self.needed.iter().all(|note| classes.contains(note)) {
             return None;
         }
+        let there = self.may.iter().filter(|note| classes.contains(note));
+        if there.count() < self.some {
+            return None;
+        }
+        let pitch = |(string, fret): (usize, i8)| {
+            let fret = u8::try_from(fret).ok()?;
+            self.open.get(string)?.checked_add(fret)
+        };
+        let pitches: Vec<u8> = played().filter_map(pitch).collect();
+        if !self.filter.fits(&pitches, self.root) {
+            return None;
+        }
         let first = played().next()?.0;
         let last = played().next_back()?.0;
         let inside = |string: &usize| (first..=last).contains(string);
@@ -163,21 +325,11 @@ impl Search {
         if silenced.len() > 1 {
             return None;
         }
-        // One finger lies over all strings at the lowest fret, unless one between them is open.
-        let low: Vec<usize> = strings()
-            .filter(|(_, fret)| *fret == start)
-            .map(|(string, _)| string)
-            .collect();
-        let over = low.first().zip(low.last());
-        let barre = low.len() > 1
-            && over.is_some_and(|(from, to)| {
-                !strings().any(|(string, fret)| fret == 0 && (*from..=*to).contains(&string))
-            });
         let down = fingers.clone().count();
-        // Two strings at the nut take two fingers as easily.
-        let barre = barre && (low.len() > 2 || down > 3 || start > 4);
+        let low = fingers.clone().filter(|fret| *fret == start).count();
+        let barre = barre_over(frets, start).is_some();
         let needed = if barre {
-            down.saturating_sub(low.len()).saturating_add(1)
+            down.saturating_sub(low).saturating_add(1)
         } else {
             down
         };
@@ -226,15 +378,20 @@ mod tests {
     #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
     use super::*;
+    use crate::chord_name::{CHORD_QUALITIES, ChordSymbol};
 
     const STANDARD: [u8; 6] = [40, 45, 50, 55, 59, 64];
 
     fn shapes_on(name: &str, open: &[u8]) -> Vec<String> {
+        filtered(name, open, ShapeFilter::default())
+    }
+
+    fn filtered(name: &str, open: &[u8], filter: ShapeFilter) -> Vec<String> {
         let open: Vec<Pitch> = open
             .iter()
             .map(|&pitch| Pitch::new(pitch).unwrap())
             .collect();
-        let shapes = chord_shapes(ChordSymbol::parse(name).unwrap(), &open, 24);
+        let shapes = chord_shapes(&ChordNotes::parse(name).unwrap(), &filter, &open, 24);
         let written = |shape: &Vec<i8>| {
             let fret = |fret: &i8| match fret {
                 -1 => "x".to_owned(),
@@ -314,7 +471,7 @@ mod tests {
                         bass,
                     };
                     let open = STANDARD.map(|pitch| Pitch::new(pitch).unwrap());
-                    let found = chord_shapes(symbol, &open, 24);
+                    let found = chord_shapes(&symbol.into(), &ShapeFilter::default(), &open, 24);
                     // Five notes over a sixth in the bass may be out of reach.
                     assert!(!found.is_empty() || bass.is_some(), "{}", symbol.name());
                     for shape in &found {
@@ -334,6 +491,110 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_filter_leaves_the_voicings_asked_for() {
+        let of = |name: &str, filter: ShapeFilter| filtered(name, &STANDARD, filter);
+        let voicing = |voicing| ShapeFilter {
+            voicing,
+            ..ShapeFilter::default()
+        };
+        for (name, way, shape) in [
+            ("Cmaj7", Voicing::Drop2, "xx5557"),
+            ("Cmaj7", Voicing::Drop2, "x3545x"),
+            ("Cmaj7", Voicing::Drop3, "8x998x"),
+            ("Cmaj7", Voicing::Shell, "8x99xx"),
+            ("Cmaj7", Voicing::Shell, "x324xx"),
+            ("Dm7", Voicing::Shell, "x535xx"),
+            ("G13", Voicing::Rootless, "xx3455"),
+            ("A9", Voicing::Rootless, "xx5657"),
+        ] {
+            let found = of(name, voicing(way));
+            assert!(
+                found.contains(&shape.to_owned()),
+                "{name} {way:?} {shape}: {found:?}"
+            );
+        }
+        // A triad has no seventh for a shell and no four notes to drop one of.
+        assert!(of("C", voicing(Voicing::Shell)).is_empty());
+        assert!(of("C", voicing(Voicing::Drop2)).is_empty());
+        let from_fourth = ShapeFilter {
+            from_string: Some(4),
+            ..voicing(Voicing::Drop2)
+        };
+        let found = of("Cmaj7", from_fourth);
+        assert!(!found.is_empty());
+        let on_four = |shape: &String| shape.starts_with("xx") && !shape.starts_with("xxx");
+        assert!(found.iter().all(on_four), "{found:?}");
+        // The fifth, G, on top.
+        let open = STANDARD.map(|pitch| Pitch::new(pitch).unwrap());
+        let fifth = ShapeFilter {
+            top: Some(7),
+            ..ShapeFilter::default()
+        };
+        let chord = ChordNotes::parse("Cmaj7").unwrap();
+        let found = chord_shapes(&chord, &fifth, &open, 24);
+        assert!(!found.is_empty());
+        for shape in found {
+            let sounds = shape.iter().zip(STANDARD).filter(|(fret, _)| **fret >= 0);
+            let highest = sounds
+                .map(|(fret, open)| open + u8::try_from(*fret).unwrap())
+                .max();
+            assert_eq!(highest.unwrap() % 12, 7, "{shape:?}");
+        }
+        let turned = ShapeFilter {
+            inversions: true,
+            ..ShapeFilter::default()
+        };
+        assert!(of("C", turned).contains(&"xx2010".to_owned()));
+        assert!(!of("C", ShapeFilter::default()).contains(&"xx2010".to_owned()));
+    }
+
+    #[test]
+    fn a_chord_with_changes_has_shapes_with_all_of_them() {
+        // The Hendrix chord with a flat ninth more, and an altered one with two changes.
+        for name in ["G7(b9,b13)", "C7(b9)", "Ebmaj7(b5,no3)", "G7alt"] {
+            let chord = ChordNotes::parse(name).unwrap();
+            let found = shapes(name);
+            assert!(!found.is_empty(), "{name}");
+            let open = STANDARD.map(|pitch| Pitch::new(pitch).unwrap());
+            for shape in chord_shapes(&chord, &ShapeFilter::default(), &open, 24) {
+                let sounds = shape.iter().zip(STANDARD).filter(|(fret, _)| **fret >= 0);
+                let sounds: Vec<u8> = sounds
+                    .map(|(fret, open)| {
+                        (open + u8::try_from(*fret).unwrap() + 12 - chord.root) % 12
+                    })
+                    .collect();
+                let must = chord.with_part(ChordPart::Must);
+                assert!(
+                    must.iter().all(|note| sounds.contains(note)),
+                    "{name} {shape:?}"
+                );
+                if name == "G7alt" {
+                    let altered = [1, 3, 6, 8].iter().filter(|note| sounds.contains(note));
+                    assert!(altered.count() >= 2, "{shape:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_finger_lies_over_the_strings_it_has_to() {
+        assert_eq!(chord_barre(&[1, 3, 3, 2, 1, 1]), Some((0, 5, 1)));
+        assert_eq!(chord_barre(&[-1, 2, 4, 4, 3, 2]), Some((1, 5, 2)));
+        assert_eq!(chord_barre(&[-1, -1, 3, 2, 1, 1]), Some((4, 5, 1)));
+        assert_eq!(chord_barre(&[-1, -1, 5, 5, 5, 7]), Some((2, 4, 5)));
+        // Open chords have a finger for each note.
+        for open in [
+            [-1, 0, 2, 2, 2, 0],
+            [0, 2, 2, 0, 0, 0],
+            [-1, -1, 0, 2, 3, 2],
+        ] {
+            assert_eq!(chord_barre(&open), None);
+        }
+        assert_eq!(chord_barre(&[0, 0, 0, 0, 0, 0]), None);
+        assert_eq!(chord_barre(&[]), None);
     }
 
     #[test]

@@ -11,7 +11,7 @@ const NAMES: [&str; 12] = [
 #[derive(Debug)]
 pub struct ChordQuality {
     /// What is written after the root; the first is the usual one, the others are read too.
-    signs: &'static [&'static str],
+    pub(crate) signs: &'static [&'static str],
     /// Its name in words.
     pub label: &'static str,
     /// Its notes above the root, in semitones (the root's 0 included), ascending.
@@ -153,8 +153,7 @@ pub struct ChordSymbol {
 impl ChordSymbol {
     /// Reads a name such as `Am7`, `F#m7b5` or `C/E`; `None` for any other text.
     pub fn parse(text: &str) -> Option<Self> {
-        // The triangle's other character, and the one keyboards have.
-        let text = text.trim().replace(['\u{2206}', '^'], "\u{394}");
+        let text = tidy_name(text);
         let text = text.as_str();
         let read = |text: &str, bass: Option<u8>| {
             let (root, rest) = note(text)?;
@@ -201,8 +200,14 @@ pub fn jazz_chord_name(name: &str) -> String {
     format!("{root}{}", jazz_sign(rest))
 }
 
+/// `text` with the one triangle this reads for its other character, and for the sign that
+/// keyboards have.
+pub(crate) fn tidy_name(text: &str) -> String {
+    text.trim().replace(['\u{2206}', '^'], "\u{394}")
+}
+
 /// What follows the root in the symbols of jazz.
-fn jazz_sign(sign: &str) -> String {
+pub(crate) fn jazz_sign(sign: &str) -> String {
     if let Some(rest) = sign.strip_prefix("m7b5") {
         return format!("\u{f8}{rest}");
     }
@@ -224,7 +229,7 @@ pub fn note_name(class: u8) -> &'static str {
 }
 
 /// The note `text` starts with, and what follows it.
-fn note(text: &str) -> Option<(u8, &str)> {
+pub(crate) fn note(text: &str) -> Option<(u8, &str)> {
     let letter = text.chars().next()?;
     let natural = match letter.to_ascii_uppercase() {
         'C' => 0,
@@ -320,20 +325,21 @@ pub struct RootedChord {
 /// What `pitches` are when `root` (0 for C to 11) is the root, whether it is played or not.
 /// Every set of notes has a name so. `None` without a note.
 pub fn chord_on_root(pitches: &[Pitch], root: u8) -> Option<RootedChord> {
-    if pitches.is_empty() {
-        return None;
-    }
-    let played = above(root, pitches);
+    (!pitches.is_empty()).then(|| rooted(root, &above(root, pitches)))
+}
+
+/// What the notes `played`, in semitones above `root`, are.
+pub(crate) fn rooted(root: u8, played: &[u8]) -> RootedChord {
     let kinds = CHORD_QUALITIES.iter().enumerate();
     let known = kinds
-        .filter_map(|(quality, own)| Some((missing(own, &played, true)?, quality, own)))
+        .filter_map(|(quality, own)| Some((missing(own, played, true)?, quality, own)))
         .min_by_key(|(missing, ..)| *missing);
     // One note alone is not a chord of its own kind.
     if let Some((_, quality, own)) = known.filter(|_| played.len() > 1) {
-        return Some(RootedChord {
+        return RootedChord {
             name: format!("{}{}", note_name(root), own.sign()),
             quality: Some(quality),
-        });
+        };
     }
     let has = |note: u8| played.contains(&note);
     let (minor, seventh) = (!has(4) && has(3), has(10) || has(11));
@@ -359,12 +365,12 @@ pub fn chord_on_root(pitches: &[Pitch], root: u8) -> Option<RootedChord> {
         None => "",
     });
     let mut added: Vec<String> = Vec::new();
-    for &note in &played {
+    for &note in played {
         let plain = matches!(note, 0 | 4 | 7 | 10) || note == 3 && minor;
         if plain || Some(note) == suspended || note == 11 && !has(10) {
             continue;
         }
-        let degree = chord_degree(note, &played);
+        let degree = chord_degree(note, played);
         let add = matches!(degree, "9" | "11") && !seventh;
         added.push(if note == 11 {
             "maj7".to_owned()
@@ -380,10 +386,10 @@ pub fn chord_on_root(pitches: &[Pitch], root: u8) -> Option<RootedChord> {
     if !added.is_empty() {
         name = format!("{name}({})", added.join(","));
     }
-    Some(RootedChord {
+    RootedChord {
         name,
         quality: None,
-    })
+    }
 }
 
 /// What a note is in a chord: "1" for the root, "b3", "5", "#11". `note` and the notes of
