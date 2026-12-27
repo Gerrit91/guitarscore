@@ -1937,13 +1937,8 @@ fn chord(value: &str, place: &Place<'_>) -> Planned {
     // The chord played there, by its own name, is the shape it is played with.
     let held = &snapshot.held;
     if held.name.as_deref().and_then(ChordSymbol::parse) == Some(chord) {
-        let played = held
-            .shape_played()
-            .or_else(|| held.nearest(&shapes).cloned());
-        if let Some(played) = played {
-            shapes.retain(|shape| *shape != played);
-            shapes.insert(0, played);
-        }
+        shapes.retain(|shape| *shape != held.shape);
+        shapes.insert(0, held.shape.clone());
     }
     let Some(shape) = nth.checked_sub(1).and_then(|index| shapes.get(index)) else {
         return Err(match shapes.len() {

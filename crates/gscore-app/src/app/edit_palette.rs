@@ -276,7 +276,7 @@ impl PaletteSnapshot {
                 open.collect()
             })
             .unwrap_or_default();
-        let held = Held::of(song, cursor, &beats, &open_strings);
+        let held = Held::of(song, cursor, &beats);
         let lyric_lines = song.lyric_lines(cursor.track);
         let measure_count = song.measure_count();
         let mut note_targets = Vec::new();

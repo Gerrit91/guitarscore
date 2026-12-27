@@ -100,18 +100,16 @@ pub(super) struct Held {
     pub(super) at: BeatPosition,
     /// The frets of that beat alone, from the lowest string; -1 where it has no note.
     pub(super) beat: Vec<i8>,
-    /// The frets of all the beats, a string's most played one; none where they are too far
-    /// apart for a hand.
+    /// The frets of all the beats. Those of `beat` alone where they are no one shape: a
+    /// string plays two different frets, or they are too far apart for a hand.
     pub(super) shape: Vec<i8>,
     /// The chord they make ("Am"), if they make one.
     pub(super) name: Option<String>,
-    /// Every string (from the lowest, 0) and fret played.
-    places: Vec<(usize, i8)>,
 }
 
 impl Held {
-    /// What `beats` hold on the cursor's staff, a track with the open strings `open`.
-    pub(super) fn of(song: &Song, cursor: Cursor, beats: &[BeatPosition], open: &[Pitch]) -> Self {
+    /// What `beats` hold on the cursor's staff.
+    pub(super) fn of(song: &Song, cursor: Cursor, beats: &[BeatPosition]) -> Self {
         let track = song.track(cursor.track);
         let strings = track.map_or(6, |track| track.string_count()).max(1);
         // String 1 is the highest; a diagram starts at the lowest.
@@ -127,82 +125,41 @@ impl Held {
             .peekable();
         let at = played.peek().map_or(cursor.position(), |(at, _)| *at);
         let mut beat = vec![-1; strings];
-        let mut count = 0_usize;
-        // How often each place is played, in the order they come.
-        let mut often: Vec<((usize, i8), usize)> = Vec::new();
-        let mut pitches = Vec::new();
+        let mut shape = beat.clone();
+        let (mut own, mut all) = (Vec::new(), Vec::new());
+        let mut one_shape = true;
         for (position, view) in played {
-            count = count.saturating_add(1);
             for note in view.notes() {
-                let pitch = track.and_then(|track| track.sounding_pitch(&note).ok());
-                if let Some(pitch) = pitch.filter(|pitch| !pitches.contains(pitch)) {
-                    pitches.push(pitch);
+                let first = position == at;
+                if let Some(pitch) = track.and_then(|track| track.sounding_pitch(&note).ok()) {
+                    all.push(pitch);
+                    if first {
+                        own.push(pitch);
+                    }
                 }
-                let Some(place) = place(&note) else {
+                let Some((string, fret)) = place(&note) else {
                     continue;
                 };
-                if position == at
-                    && let Some(slot) = beat.get_mut(place.0)
-                {
-                    *slot = place.1;
+                if first && let Some(slot) = beat.get_mut(string) {
+                    *slot = fret;
                 }
-                match often.iter_mut().find(|(own, _)| *own == place) {
-                    Some((_, times)) => *times = times.saturating_add(1),
-                    None => often.push((place, 1)),
+                if let Some(slot) = shape.get_mut(string) {
+                    // The same fret again is the same note of the chord.
+                    one_shape &= *slot < 0 || *slot == fret;
+                    *slot = fret;
                 }
             }
         }
-        let places = often.iter().map(|(place, _)| *place).collect();
-        let whole = chord_name(&pitches);
-        if count <= 1 {
-            let shape = beat.clone();
-            return Held {
-                at,
-                beat,
-                shape,
-                name: whole,
-                places,
-            };
+        if !one_shape || !in_reach(&shape) {
+            shape.clone_from(&beat);
+            all = own;
         }
-        // The first of those played most: a melody passes by, the chord stays.
-        let mut shape = vec![-1; strings];
-        let mut most = vec![0_usize; strings];
-        for ((string, fret), times) in often {
-            if let (Some(slot), Some(most)) = (shape.get_mut(string), most.get_mut(string))
-                && times > *most
-            {
-                *slot = fret;
-                *most = times;
-            }
-        }
-        let sounds = open.iter().zip(&shape).filter_map(sound);
-        let name = chord_name(&sounds.collect::<Vec<_>>()).filter(|_| in_reach(&shape));
-        if name.is_none() && (whole.is_some() || !in_reach(&shape)) {
-            shape.fill(-1);
-        }
-        let name = name.or(whole);
         Held {
             at,
             beat,
             shape,
-            name,
-            places,
+            name: chord_name(&all),
         }
-    }
-
-    /// The shape, if one hand holds it.
-    pub(super) fn shape_played(&self) -> Option<Vec<i8>> {
-        let any = self.shape.iter().any(|fret| *fret >= 0);
-        (any && in_reach(&self.shape)).then(|| self.shape.clone())
-    }
-
-    /// The one of `shapes` with most of the notes played; the first of them among equals.
-    pub(super) fn nearest<'a>(&self, shapes: &'a [Vec<i8>]) -> Option<&'a Vec<i8>> {
-        let shared = |shape: &[i8]| {
-            let has = |(string, fret): &&(usize, i8)| shape.get(*string) == Some(fret);
-            self.places.iter().filter(has).count()
-        };
-        shapes.iter().rev().max_by_key(|shape| shared(shape))
     }
 }
 
@@ -267,12 +224,6 @@ impl ChordEditor {
             shown: false,
         };
         editor.look_up();
-        // Notes no hand holds at once: the shape that has most of them.
-        if !editor.own_frets
-            && let Some(shape) = snapshot.held.nearest(&editor.shapes).cloned()
-        {
-            editor.take(&shape);
-        }
         editor
     }
 
@@ -914,25 +865,15 @@ mod tests {
             ("Am", "x02210")
         );
         assert!(!editor.writes_notes(), "the arpeggio stays as it is");
-        // A melody note on a string of the chord does not count.
+        // Two frets on one string are no one shape: nothing is suggested.
         let melody = [(5, 3), (4, 2), (3, 0), (2, 1), (2, 3), (2, 1), (3, 0)];
         let (_, editor) = broken(&melody);
         assert_eq!(
             (editor.name.as_str(), &*text(editor.frets())),
-            ("C", "x3201x")
+            ("", "x3xxxx")
         );
-        // Up one string: no hand holds that, but it is a chord with a shape near it.
-        let (snapshot, editor) = broken(&[(1, 5), (1, 8), (1, 12), (1, 17)]);
-        assert_eq!(snapshot.held.shape_played(), None);
-        assert_eq!(editor.name, "Am");
-        assert!(editor.shapes.contains(&editor.frets));
-        assert!(
-            [5, 8, 12, 17].contains(&editor.frets[5]),
-            "{:?}",
-            editor.frets
-        );
-        // A run is no chord: nothing is suggested.
-        let (_, editor) = broken(&[(6, 1), (6, 2), (6, 3), (6, 4), (6, 5), (6, 6)]);
+        // Nor are frets no hand reaches.
+        let (_, editor) = broken(&[(5, 12), (4, 2), (3, 2)]);
         assert_eq!(editor.name, "");
     }
 
