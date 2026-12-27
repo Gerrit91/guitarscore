@@ -37,8 +37,31 @@ const REACH: f32 = 3.0;
 const MOVE: f32 = 1.0;
 /// What a note costs that is played again in the next beat, on another string.
 const REPEATED: f32 = 1.0;
-/// What a note costs on a string that another voice plays at the same time.
-const TAKEN: f32 = 6.0;
+/// What a note costs on a string that another voice plays at the same time: more than any
+/// way of the hand.
+const TAKEN: f32 = 40.0;
+/// From this fret up the lower strings are avoided: they are hard to reach over the body, and
+/// out of tune there. What each fret from there costs.
+const BODY: i32 = 17;
+const OVER_BODY: f32 = 0.5;
+/// How high the hand may be for an open string to be at hand, and what each fret beyond it
+/// costs.
+const OPEN_REACH: f32 = 5.0;
+const OPEN: f32 = 0.1;
+// What a beat costs whose place is not known yet, as after an import. Measured on tabs that
+// guitarists wrote: these likings find their strings for four of five notes, the lowest free
+// fret for two of three.
+/// Each fret the hand is away from the middle of the neck, where lines and power chords are
+/// played; full chords are played low.
+const FROM_HOME: f32 = 0.05;
+const HOME: f32 = 5.0;
+/// The least notes of a full chord.
+const FULL: usize = 4;
+/// An open string in a line or a power chord, other than the lowest: it rings on.
+const RINGING: f32 = 0.1;
+/// Each fret between a chord's lowest and highest, and each string left out in it.
+const SPREAD: f32 = 0.1;
+const SKIPPED: f32 = 1.5;
 /// The most fingerings of one beat that are tried, and that are kept to choose among.
 const MOST_TRIED: usize = 20_000;
 const MOST_KEPT: usize = 48;
@@ -119,6 +142,9 @@ struct Choice {
     string: i8,
     /// The fret, of a note that takes a finger.
     finger: Option<i32>,
+    /// Whether it is an open string, and one that is not the lowest.
+    open: bool,
+    ringing: bool,
     /// How far a note is outside the area, in frets; `None` where nothing is to choose.
     outside: Option<i32>,
     cost: f32,
@@ -129,6 +155,25 @@ struct Fingering {
     choices: Vec<Choice>,
     cost: f32,
     /// Where the hand is; `None` when no finger is down.
+    hand: Option<f32>,
+    /// Whether an open string is played.
+    open: bool,
+}
+
+/// What a search is for.
+struct Wish {
+    area: NeckArea,
+    /// The strings the notes have now say nothing: an import put them anywhere.
+    afresh: bool,
+}
+
+/// The cheapest way to a fingering of a beat.
+#[derive(Clone, Copy)]
+struct Path {
+    cost: f32,
+    /// The fingering before it.
+    from: usize,
+    /// Where the hand is, or was before the open strings.
     hand: Option<f32>,
 }
 
@@ -145,7 +190,54 @@ impl Song {
     /// Strings and frets for `notes` in `area`, as near to it as each can be. Notes joined to them move along. Notes of drums and of instruments
     /// without a neck stay out of it.
     pub fn refingering(&self, notes: &[Place], area: impl Into<NeckArea>) -> Refingering {
-        let area = &area.into();
+        self.search(
+            notes,
+            &Wish {
+                area: area.into(),
+                afresh: false,
+            },
+        )
+    }
+
+    /// Chooses the strings of all notes of `track` anew, for a track that was read without
+    /// any: in the frets given, else wherever they are played best.
+    pub fn finger_track(
+        &mut self,
+        track: TrackIndex,
+        frets: Option<(u8, u8)>,
+    ) -> Result<(), ModelError> {
+        let mut notes = Vec::new();
+        let staves = self
+            .track(track)
+            .into_iter()
+            .flat_map(|own| own.all_staves());
+        for (staff_index, staff) in staves.enumerate() {
+            for measure in staff.measures() {
+                for (voice, beats) in measure.voices().enumerate() {
+                    for beat in beats.beats() {
+                        let at = BeatPosition {
+                            track,
+                            staff: StaffIndex::new(staff_index),
+                            measure: measure.index(),
+                            voice: crate::position::VoiceIndex::new(voice),
+                            beat: beat.index(),
+                        };
+                        let strings = beat.notes().filter_map(|note| note.string().ok());
+                        notes.extend(strings.map(|string| (at, string)));
+                    }
+                }
+            }
+        }
+        let wish = Wish {
+            area: frets.unwrap_or((0, u8::MAX)).into(),
+            afresh: true,
+        };
+        let found = self.search(&notes, &wish);
+        self.replace_notes(found.beats).map(|_| ())
+    }
+
+    fn search(&self, notes: &[Place], wish: &Wish) -> Refingering {
+        let area = &wish.area;
         let mut staves: BTreeMap<_, BTreeMap<BeatPosition, BTreeSet<i8>>> = BTreeMap::new();
         for (at, string) in self.joined_notes(notes) {
             let voices = staves.entry((at.track, at.staff, at.voice)).or_default();
@@ -163,7 +255,7 @@ impl Song {
             let Some(neck) = self.neck(*track, *staff) else {
                 continue;
             };
-            let steps = self.steps(beats, &neck, area);
+            let steps = self.steps(beats, &neck, wish);
             let mut others: BTreeMap<MeasureIndex, Sounding> = BTreeMap::new();
             let ways: Vec<Vec<Fingering>> = steps
                 .iter()
@@ -172,7 +264,7 @@ impl Song {
                         .entry(step.at.measure)
                         .or_insert_with(|| self.other_voices(step.at, &all, &done));
                     let taken = self.taken(step.at, others);
-                    step.fingerings(&taken)
+                    step.fingerings(&taken, wish.afresh)
                 })
                 .collect();
             let chosen = best(&steps, &ways);
@@ -216,6 +308,18 @@ impl Neck {
         open.map(|(_, pitch)| *pitch)
     }
 
+    fn is_lowest(&self, string: i8) -> bool {
+        let lowest = self.open.iter().map(|(_, open)| *open).min();
+        lowest == self.open(string)
+    }
+
+    /// Whether `string` is one of the lower half.
+    fn is_low(&self, string: i8) -> bool {
+        let own = self.open(string);
+        let higher = self.open.iter().filter(|(_, open)| Some(*open) > own);
+        higher.count().saturating_mul(2) >= self.open.len()
+    }
+
     fn pitch(&self, note: &GpNote) -> Option<i32> {
         let open = self.open(note.string)?;
         (note.kind != NoteType::Dead).then(|| open.saturating_add(note.value.into()))
@@ -232,7 +336,7 @@ impl Neck {
 
     /// Where `note` may go, its own string first: never further from the area than it is, and
     /// to no string that was not asked for.
-    fn choices(&self, note: &GpNote, area: &NeckArea) -> Vec<Choice> {
+    fn choices(&self, note: &GpNote, Wish { area, afresh }: &Wish) -> Vec<Choice> {
         let own = std::iter::once(note.string);
         let others = self.open.iter().map(|(string, _)| *string);
         let others = others.filter(|string| *string != note.string && area.on(*string));
@@ -252,16 +356,23 @@ impl Neck {
                     return Some(Choice {
                         string,
                         finger: None,
+                        open: false,
+                        ringing: false,
                         outside,
                         cost: away * DEAD_NOTE,
                     });
                 }
                 let fret = i32::from(there.value);
+                let away = if *afresh { 0.0 } else { away };
+                let over = fret.saturating_sub(BODY).saturating_add(1).max(0);
+                let over = if self.is_low(string) { over } else { 0 };
                 Some(Choice {
                     string,
                     finger: (fret > 0).then_some(fret),
+                    open: fret == 0,
+                    ringing: fret == 0 && !self.is_lowest(string),
                     outside,
-                    cost: away * OTHER_STRING,
+                    cost: away * OTHER_STRING + as_f32(over) * OVER_BODY,
                 })
             })
             .collect()
@@ -275,6 +386,8 @@ impl Neck {
             .map(|string| Choice {
                 string,
                 finger: None,
+                open: false,
+                ringing: false,
                 outside: None,
                 cost: 0.0,
             })
@@ -317,7 +430,7 @@ impl Song {
         &self,
         beats: &BTreeMap<BeatPosition, BTreeSet<i8>>,
         neck: &Neck,
-        area: &NeckArea,
+        wish: &Wish,
     ) -> Vec<Step> {
         let mut steps: Vec<Step> = Vec::with_capacity(beats.len());
         // By string: the chain of its last note, and that note's step.
@@ -354,7 +467,7 @@ impl Song {
                     }
                 };
                 last.insert(note.string, (chain, index));
-                let mut options = neck.choices(note, area);
+                let mut options = neck.choices(note, wish);
                 if !moving.contains(&note.string) {
                     options.truncate(1);
                 }
@@ -435,13 +548,13 @@ impl Song {
 impl Step {
     /// The ways to play the beat, the cheapest first; its own is always one of them, so
     /// there is a way through every chain.
-    fn fingerings(&self, taken: &BTreeSet<i8>) -> Vec<Fingering> {
+    fn fingerings(&self, taken: &BTreeSet<i8>, afresh: bool) -> Vec<Fingering> {
         let own: Vec<Choice> = self
             .spots
             .iter()
             .filter_map(|spot| spot.options.first().copied())
             .collect();
-        let own = fingering(own, taken);
+        let own = fingering(own, taken, afresh);
         let mut strings: Vec<i8> = own.choices.iter().map(|choice| choice.string).collect();
         strings.sort_unstable();
         // Two notes on one string, as a faulty file may have them: they stay.
@@ -450,7 +563,7 @@ impl Step {
         }
         let mut found = Vec::new();
         let mut tried = 0_usize;
-        self.search(&mut Vec::new(), taken, &mut tried, &mut found);
+        self.search(&mut Vec::new(), taken, afresh, &mut tried, &mut found);
         found.sort_by(|a, b| a.cost.total_cmp(&b.cost));
         found.truncate(MOST_KEPT);
         let same = |other: &Fingering| {
@@ -467,12 +580,13 @@ impl Step {
         &self,
         chosen: &mut Vec<Choice>,
         taken: &BTreeSet<i8>,
+        afresh: bool,
         tried: &mut usize,
         found: &mut Vec<Fingering>,
     ) {
         let Some(spot) = self.spots.get(chosen.len()) else {
             *tried = tried.saturating_add(1);
-            found.push(fingering(chosen.clone(), taken));
+            found.push(fingering(chosen.clone(), taken, afresh));
             return;
         };
         for choice in &spot.options {
@@ -481,7 +595,7 @@ impl Step {
             }
             if chosen.iter().all(|other| other.string != choice.string) {
                 chosen.push(*choice);
-                self.search(chosen, taken, tried, found);
+                self.search(chosen, taken, afresh, tried, found);
                 chosen.pop();
             }
         }
@@ -523,8 +637,31 @@ impl Step {
     }
 }
 
+/// What `choices` cost with the hand at `hand` by what guitarists like.
+fn likings(choices: &[Choice], hand: Option<f32>) -> f32 {
+    let full = choices.len() >= FULL;
+    let home = if full { 0.0 } else { HOME };
+    let height = hand.map_or(0.0, |hand| (hand - home).abs());
+    let ringing = choices.iter().filter(|choice| choice.ringing && !full);
+    let between = |values: &mut dyn Iterator<Item = i32>| {
+        let ends = values.fold(None, |ends: Option<(i32, i32)>, value| {
+            let (low, high) = ends.unwrap_or((value, value));
+            Some((low.min(value), high.max(value)))
+        });
+        ends.map_or(0, |(low, high)| high.saturating_sub(low))
+    };
+    let spread = between(&mut choices.iter().filter_map(|choice| choice.finger));
+    let strings = between(&mut choices.iter().map(|choice| i32::from(choice.string)));
+    let notes = i32::try_from(choices.len()).unwrap_or(i32::MAX);
+    let skipped = strings.saturating_add(1).saturating_sub(notes).max(0);
+    height * FROM_HOME
+        + ringing.map(|_| RINGING).sum::<f32>()
+        + as_f32(spread) * SPREAD
+        + as_f32(skipped) * SKIPPED
+}
+
 /// A beat played with `choices`: what it costs, and where the hand is.
-fn fingering(choices: Vec<Choice>, taken: &BTreeSet<i8>) -> Fingering {
+fn fingering(choices: Vec<Choice>, taken: &BTreeSet<i8>, afresh: bool) -> Fingering {
     let fingers = || choices.iter().filter_map(|choice| choice.finger);
     let (low, high) = (fingers().min(), fingers().max());
     let wide = low.zip(high).map_or(0, |(low, high)| {
@@ -540,31 +677,46 @@ fn fingering(choices: Vec<Choice>, taken: &BTreeSet<i8>) -> Fingering {
             .map(as_f32)
     };
     let away = away().sum::<f32>() / away().map(|_| 1.0).sum::<f32>().max(1.0);
+    let hand = low.zip(high);
+    let hand = hand.map(|(low, high)| as_f32(low.saturating_add(high)) / 2.0);
     let cost = choices.iter().map(|choice| choice.cost).sum::<f32>()
         + away * OUTSIDE
         + as_f32(wide) * WIDE
-        + shared.map(|_| TAKEN).sum::<f32>();
-    let hand = low.zip(high);
-    let hand = hand.map(|(low, high)| as_f32(low.saturating_add(high)) / 2.0);
+        + shared.map(|_| TAKEN).sum::<f32>()
+        + if afresh { likings(&choices, hand) } else { 0.0 };
     Fingering {
+        open: choices.iter().any(|choice| choice.open),
         choices,
         cost,
         hand,
     }
 }
 
+impl Fingering {
+    /// Playing it when the hand was at `before` and `cost` was spent, after fingering `from`.
+    fn after(&self, before: Option<f32>, cost: f32, from: usize) -> Path {
+        let hand = self.hand.or(before);
+        let away = hand.map_or(0.0, |hand| (hand - OPEN_REACH).max(0.0));
+        let open = if self.open { away * OPEN } else { 0.0 };
+        Path {
+            cost: cost + self.cost + open,
+            from,
+            hand,
+        }
+    }
+}
+
 /// The cheapest way through all beats: one fingering for each of them, each chain on one
 /// string.
 fn best(steps: &[Step], ways: &[Vec<Fingering>]) -> Vec<Vec<Choice>> {
-    // For each beat and way: the cost up to it, and the way before it.
-    let mut paths: Vec<Vec<(f32, usize)>> = Vec::with_capacity(ways.len());
+    let mut paths: Vec<Vec<Path>> = Vec::with_capacity(ways.len());
     for (index, here) in ways.iter().enumerate() {
         let before = index.checked_sub(1).and_then(|before| {
             let step = steps.get(before)?;
             Some((step, ways.get(before)?, paths.get(before)?))
         });
         let Some((step, earlier, reached)) = before else {
-            paths.push(here.iter().map(|way| (way.cost, 0)).collect());
+            paths.push(here.iter().map(|way| way.after(None, 0.0, 0)).collect());
             continue;
         };
         // The spots of both beats that share a string, and those that repeat a note.
@@ -581,12 +733,16 @@ fn best(steps: &[Step], ways: &[Vec<Fingering>]) -> Vec<Vec<Choice>> {
         }
         let on = |way: &Fingering, spot: usize| way.choices.get(spot).map(|choice| choice.string);
         let costs = here.iter().map(|way| {
-            let mut best = (f32::INFINITY, 0);
-            for (nth, (from, (cost, _))) in earlier.iter().zip(reached).enumerate() {
+            let mut best = Path {
+                cost: f32::INFINITY,
+                from: 0,
+                hand: None,
+            };
+            for (nth, (from, path)) in earlier.iter().zip(reached).enumerate() {
                 if shared.iter().any(|&(a, b)| on(from, a) != on(way, b)) {
                     continue;
                 }
-                let moves = from.hand.zip(way.hand).map_or(0.0, |(from, to)| {
+                let moves = path.hand.zip(way.hand).map_or(0.0, |(from, to)| {
                     ((from - to).abs() - REACH).max(0.0) * MOVE
                 });
                 let elsewhere = repeated
@@ -594,9 +750,9 @@ fn best(steps: &[Step], ways: &[Vec<Fingering>]) -> Vec<Vec<Choice>> {
                     .filter(|&&(a, b)| on(from, a) != on(way, b))
                     .map(|_| REPEATED)
                     .sum::<f32>();
-                let total = cost + moves + elsewhere + way.cost;
-                if total < best.0 {
-                    best = (total, nth);
+                let next = way.after(path.hand, path.cost + moves + elsewhere, nth);
+                if next.cost < best.cost {
+                    best = next;
                 }
             }
             best
@@ -604,13 +760,9 @@ fn best(steps: &[Step], ways: &[Vec<Fingering>]) -> Vec<Vec<Choice>> {
         let costs = costs.collect();
         paths.push(costs);
     }
-    let cheapest = |costs: &Vec<(f32, usize)>| {
-        let mut costs = costs.iter().enumerate();
-        let first = costs.next().map(|(nth, (cost, _))| (nth, *cost));
-        let best = costs.fold(first, |best, (nth, (cost, _))| match best {
-            Some((_, least)) if least <= *cost => best,
-            _ => Some((nth, *cost)),
-        });
+    let cheapest = |paths: &Vec<Path>| {
+        let paths = paths.iter().enumerate();
+        let best = paths.min_by(|(_, a), (_, b)| a.cost.total_cmp(&b.cost));
         best.map_or(0, |(nth, _)| nth)
     };
     let mut way = paths.last().map_or(0, cheapest);
@@ -620,7 +772,7 @@ fn best(steps: &[Step], ways: &[Vec<Fingering>]) -> Vec<Vec<Choice>> {
             here.get(way)
                 .map_or_else(Vec::new, |way| way.choices.clone()),
         );
-        way = costs.get(way).map_or(0, |(_, before)| *before);
+        way = costs.get(way).map_or(0, |path| path.from);
     }
     chosen.reverse();
     chosen
@@ -797,6 +949,67 @@ mod tests {
         let found = song.refingering(&notes, area);
         assert_eq!(found.moved(), [(at(1), string(1))]);
         assert_eq!(found.outside(), [(at(2), string(3))]);
+    }
+
+    #[test]
+    fn the_low_strings_are_not_played_over_the_body() {
+        let (mut song, notes) = song(&[&[(6, 17)], &[(5, 12)]]);
+        let _ = song.refinger(&notes, (12, 17)).unwrap();
+        assert_eq!(placed(&song, 2), [[(5, 12)], [(5, 12)]]);
+        // On a high string these frets are fine.
+        let (song, notes) = self::song(&[&[(1, 17)], &[(1, 19)]]);
+        assert!(song.refingering(&notes, (12, 19)).moved().is_empty());
+    }
+
+    #[test]
+    fn an_imported_track_is_played_as_a_guitarist_would() {
+        let fingered = |notes: &[&[(u8, u8)]], frets| {
+            let (mut song, _) = song(notes);
+            song.finger_track(TrackIndex::new(0), frets).unwrap();
+            placed(&song, notes.len())
+        };
+        // Open chords stay open.
+        let open: [&[(u8, u8)]; 3] = [
+            &[(5, 3), (4, 2), (3, 0), (2, 1), (1, 0)],
+            &[(6, 3), (5, 2), (4, 0), (3, 0), (2, 0), (1, 3)],
+            &[(5, 0), (4, 2), (3, 2), (2, 1), (1, 0)],
+        ];
+        assert_eq!(fingered(&open, None), open);
+        // A line over open strings goes to one position.
+        let line = [&[(4, 0)][..], &[(4, 2)], &[(3, 0)], &[(3, 2)], &[(2, 1)]];
+        let line = fingered(&line, None);
+        let frets = line.iter().map(|beat| beat[0].1);
+        let (low, high) = (frets.clone().min().unwrap(), frets.max().unwrap());
+        assert!(low > 0 && high - low <= 4, "{line:?}");
+        // The lowest string is played open.
+        let chug: [&[(u8, u8)]; 2] = [&[(6, 0)], &[(6, 0)]];
+        assert_eq!(fingered(&chug, None), chug);
+        // Frets asked for are taken.
+        let asked = fingered(&[&[(1, 0)], &[(1, 1)]], Some((9, 10)));
+        assert_eq!(asked, [[(3, 9)], [(3, 10)]]);
+    }
+
+    #[test]
+    fn a_trill_and_a_chosen_accidental_move_along() {
+        let (mut song, notes) = song(&[&[(2, 5)]]);
+        let trill = crate::Trill {
+            fret: Some(7),
+            speed: crate::TrillSpeed::default(),
+        };
+        let trill = NoteEffect::Trill(Some(trill));
+        let _ = song.set_note_effect(at(0), string(2), trill).unwrap();
+        // The E written as a D with a double sharp.
+        let double = NoteEffect::Accidental(Some(crate::Accidental::DoubleSharp));
+        let _ = song.set_note_effect(at(0), string(2), double).unwrap();
+        let _ = song.refinger(&notes, (8, 11)).unwrap();
+        assert_eq!(placed(&song, 1), [[(3, 9)]]);
+        let track = song.track(TrackIndex::new(0)).unwrap();
+        let beat = song.beat(at(0)).unwrap();
+        let spelled = track.spelling(&beat.notes().next().unwrap(), 0).unwrap();
+        assert_eq!(spelled.accidental, crate::Accidental::DoubleSharp);
+        let beat = song.beat(at(0)).unwrap();
+        let trill = beat.notes().next().unwrap().trill().unwrap();
+        assert_eq!(trill.fret, Some(11));
     }
 
     #[test]

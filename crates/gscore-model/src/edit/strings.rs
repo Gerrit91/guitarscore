@@ -217,6 +217,16 @@ pub(super) fn place_on(note: &mut GpNote, from: i8, step: i32, last: i32) -> Res
     {
         grace.fret = i8::try_from(fret(grace.fret.into())?).unwrap_or(grace.fret);
     }
+    if let Some(trill) = &mut note.effect.trill {
+        trill.fret = i8::try_from(fret(trill.fret.into())?).unwrap_or(trill.fret);
+    }
+    // The spelling is that of the pitch, which stays.
+    if let Some(kept) = note.gpif_pitch.as_deref_mut() {
+        let step = i16::try_from(step).unwrap_or(0);
+        kept.string = kept.string.saturating_add(from).saturating_sub(to);
+        kept.fret = kept.fret.saturating_add(step);
+        kept.open = kept.open.map(|open| open.saturating_sub(step));
+    }
     Ok(())
 }
 
