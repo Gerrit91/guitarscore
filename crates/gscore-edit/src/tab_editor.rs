@@ -283,7 +283,8 @@ impl TabEditor {
         command: Command,
         merge: bool,
     ) -> Result<Outcome, EditError> {
-        self.execute(command, self.cursor, merge)
+        let after = command.cursor_after(self.song(), self.cursor);
+        self.execute(command, after, merge)
     }
 
     /// Runs `action` at the cursor. `now_ms` is any monotonic clock in milliseconds; it
@@ -500,6 +501,8 @@ impl TabEditor {
             | ActionId::MakeRest
             | ActionId::ToggleTie
             | ActionId::TieBeat
+            | ActionId::NoteToHigherString
+            | ActionId::NoteToLowerString
             | ActionId::EditBeatText
             | ActionId::EditSection
             | ActionId::KeySignature

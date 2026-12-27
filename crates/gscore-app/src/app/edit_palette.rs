@@ -183,6 +183,9 @@ pub(super) struct PaletteSnapshot {
     pub(super) beat_state: Option<BeatState>,
     /// Every note in the selected beats: where it is and which string.
     pub(super) note_targets: Vec<(BeatPosition, gscore_model::StringNumber)>,
+    /// What moves the cursor's note, or the selected notes, to the higher and to the lower
+    /// string, each with why it cannot be done, if so.
+    pub(super) string_moves: [(Command, Option<String>); 2],
     /// The effects of each of those notes, in the same order.
     pub(super) target_states: Vec<NoteState>,
     /// The effects of each selected beat, in the order of `beats`.
@@ -197,7 +200,16 @@ pub(super) struct PaletteSnapshot {
     pub(super) dynamics: DynamicsSnapshot,
 }
 
+/// A selection of more notes is only checked when it is moved: this runs with every frame.
+const CHECKED_NOTES: usize = 64;
+
 impl PaletteSnapshot {
+    /// The move to the higher or to the lower string, and why it cannot be done.
+    pub(super) fn string_move(&self, higher: bool) -> &(Command, Option<String>) {
+        let [up, down] = &self.string_moves;
+        if higher { up } else { down }
+    }
+
     pub(super) fn of(song: &Song, cursor: Cursor, selection: Option<Selection>) -> Self {
         let beats = selected_beats(song, cursor, selection);
         let measure = cursor.measure;
@@ -299,6 +311,17 @@ impl PaletteSnapshot {
                 pedals.push((at.track, span, song.pedal_is_held(at.track, span)));
             }
         }
+        let string_moves = [true, false].map(|higher| {
+            let command = Command::string_move(cursor, selection, higher);
+            let why = if note_targets.is_empty() || selection.is_none() && note.is_none() {
+                Some(super::command_windows::NEEDS_NOTE.to_owned())
+            } else if note_targets.len() > CHECKED_NOTES {
+                None
+            } else {
+                command.string_move_problem(song)
+            };
+            (command, why)
+        });
         let dynamics = DynamicsSnapshot::of(song, &beats);
         let beat_values = beats
             .iter()
@@ -394,6 +417,7 @@ impl PaletteSnapshot {
             held_bend,
             beat_state,
             note_targets,
+            string_moves,
             target_states,
             beat_states,
             pedals,
@@ -876,6 +900,13 @@ fn run_key(
         commands = tie_commands(snapshot);
     } else if action == ActionId::TieBeat {
         commands = tie_beat_commands(snapshot);
+    } else if matches!(
+        action,
+        ActionId::NoteToHigherString | ActionId::NoteToLowerString
+    ) {
+        // Also when it cannot be done: the edit then says why.
+        let (command, _) = snapshot.string_move(action == ActionId::NoteToHigherString);
+        commands = vec![command.clone()];
     } else if action == ActionId::EditBeatText {
         state.effects.open_beat_text(snapshot);
     } else if action == ActionId::EditSection {
@@ -1178,6 +1209,8 @@ pub(super) fn faces() -> (Vec<Face<'static>>, Vec<Face<'static>>) {
         REST_FACE,
         Face::Tie,
         Face::BeatTie,
+        Face::ToString { higher: true },
+        Face::ToString { higher: false },
     ]);
     let wide = vec![
         Face::TupletBracket {
@@ -1297,6 +1330,26 @@ fn beat_buttons(
         );
         if tie_beat.clicked() {
             commands.extend(tie_beat_commands(snapshot));
+        }
+        for (action, higher, name) in [
+            (ActionId::NoteToHigherString, true, "higher"),
+            (ActionId::NoteToLowerString, false, "lower"),
+        ] {
+            let (command, why) = snapshot.string_move(higher);
+            let mut tip = format!(
+                "Move the note, or the selected ones, to the {name} string: same pitch, \
+                 effects kept, joined notes come along{}",
+                hint(action)
+            );
+            if let Some(why) = why {
+                tip.push('\n');
+                tip.push_str(why);
+            }
+            let face = Face::ToString { higher };
+            let label = format!("Move to the {name} string");
+            if tiles::tile(ui, face, false, why.is_none(), &label, &tip).clicked() {
+                commands.push(command.clone());
+            }
         }
         // Octave signs change where the notes are written: the last of Note input.
         super::edit_effects::octave_tiles(ui, snapshot, hint, commands);

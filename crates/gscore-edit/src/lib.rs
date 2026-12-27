@@ -31,6 +31,7 @@ mod pedal;
 pub use pasted_beats::PastedBeats;
 mod selection;
 mod step_entry;
+mod strings;
 mod tab_editor;
 mod technique_text;
 #[cfg(any(test, feature = "test-support"))]

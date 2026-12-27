@@ -3759,3 +3759,62 @@ fn a_slide_over_a_run_of_selected_notes_links_each_pair_once() {
     type_char(&mut harness, "s", Modifiers::NONE);
     assert_eq!(slides(&harness, 2), [gscore_model::SlideKind::ShiftSlideTo]);
 }
+
+#[test]
+fn a_note_moves_to_the_string_beside_it_and_the_cursor_follows() {
+    let mut harness = app_with(&testdata("basic/note_lengths.gp"));
+    let cursor = |harness: &Harness<'static, GuitarScoreApp>| {
+        let document = harness.state().document().unwrap();
+        document.editor().cursor()
+    };
+    // String and fret of the notes at the cursor's beat.
+    let placed = |harness: &Harness<'static, GuitarScoreApp>| -> Vec<(u8, u8)> {
+        let document = harness.state().document().unwrap();
+        let beat = document.song().beat(cursor(harness).position()).unwrap();
+        beat.notes()
+            .map(|note| (note.string().unwrap().get(), note.fret().unwrap().get()))
+            .collect()
+    };
+    while cursor(&harness).string < 3 {
+        press(&mut harness, Key::ArrowDown);
+    }
+    type_char(&mut harness, "7", Modifiers::NONE);
+    harness.run();
+    let before = placed(&harness);
+    assert!(before.contains(&(3, 7)), "{before:?}");
+
+    harness
+        .get_by_label("Move to the higher string")
+        .scroll_to_me();
+    harness.run();
+    harness
+        .get_by_label("Move to the higher string")
+        .click_accesskit();
+    harness.run();
+    assert!(placed(&harness).contains(&(2, 3)), "{:?}", placed(&harness));
+    assert_eq!(cursor(&harness).string, 2);
+
+    // Its third fret is too low for the string above: the key says so and changes nothing.
+    harness.key_press_modifiers(Modifiers::ALT, Key::ArrowUp);
+    harness.run();
+    assert!(placed(&harness).contains(&(2, 3)));
+    assert_eq!(cursor(&harness).string, 2);
+
+    // Twice down by the key goes over the first string to the next one.
+    for _ in 0..2 {
+        harness.key_press_modifiers(Modifiers::ALT, Key::ArrowDown);
+        harness.run();
+    }
+    assert!(
+        placed(&harness).contains(&(4, 12)),
+        "{:?}",
+        placed(&harness)
+    );
+    assert_eq!(cursor(&harness).string, 4);
+    for _ in 0..3 {
+        harness.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+        harness.run();
+    }
+    assert_eq!(placed(&harness), before);
+    assert_eq!(cursor(&harness).string, 3);
+}

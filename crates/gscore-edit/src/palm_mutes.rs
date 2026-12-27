@@ -126,6 +126,16 @@ pub fn matching_notes(song: &Song, range: Selection, filter: &NoteFilter) -> Vec
     found
 }
 
+/// Where the notes are that the filter takes.
+pub(crate) fn places(
+    song: &Song,
+    range: Selection,
+    filter: &NoteFilter,
+) -> Vec<(BeatPosition, StringNumber)> {
+    let notes = matching_notes(song, range, filter);
+    notes.iter().map(|note| (note.at, note.string)).collect()
+}
+
 /// Palm mutes on (`on`) or off every note of `range` the filter takes, as one change.
 /// Notes that are as asked already stay untouched; with none left to change it fails (an
 /// edit that does nothing is no undo step).

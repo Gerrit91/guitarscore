@@ -1630,6 +1630,36 @@ pub(crate) const SET_PALM_MUTES: CommandInfo = CommandInfo {
     ],
 };
 
+const DIRECTION: ParamInfo = ParamInfo {
+    name: "direction",
+    required: true,
+    default: None,
+    help: "higher (the string that sounds higher) or lower",
+};
+
+pub(crate) const MOVE_TO_STRING: CommandInfo = CommandInfo {
+    id: "move_to_string",
+    aliases: &[],
+    label: "Move notes to the next string",
+    help: "Moves the notes of a range that are on the given strings to the string beside \
+           theirs, at the same pitch and with their effects. Notes joined by a tie, a \
+           hammer-on, a pull-off or a slide move along. If one of them cannot be played \
+           there, nothing moves. One undo step.",
+    params: &[
+        RANGE_TRACK,
+        RANGE_STAFF,
+        RANGE_VOICE,
+        RANGE_FROM,
+        FROM_BEAT,
+        RANGE_TO,
+        TO_BEAT,
+        FILTER_STRINGS,
+        FRETS,
+        CHORDS,
+        DIRECTION,
+    ],
+};
+
 pub(crate) const SET_BEAT_EFFECT: CommandInfo = CommandInfo {
     id: "set_beat_effect",
     aliases: &[],
@@ -1759,6 +1789,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     SET_NOTE_EFFECT,
     SET_HELD_BEND,
     SET_PALM_MUTES,
+    MOVE_TO_STRING,
     SET_BEAT_EFFECT,
     BATCH,
     UNDO,

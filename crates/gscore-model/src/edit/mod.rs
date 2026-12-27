@@ -30,6 +30,7 @@ mod page;
 mod pedals;
 mod song;
 mod sound_automation;
+mod strings;
 mod tempo_automation;
 mod tied_bends;
 mod tracks;

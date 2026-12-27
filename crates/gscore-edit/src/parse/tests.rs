@@ -1110,6 +1110,11 @@ fn every_command_writes_a_line_that_parses_back_to_it() {
                 filter: filter.clone(),
                 on,
             });
+            commands.push(Command::MoveToString {
+                range,
+                filter: filter.clone(),
+                higher: on,
+            });
         }
     }
     // Transposing: the song, a track, the notes (whole song and one track) and the switch.

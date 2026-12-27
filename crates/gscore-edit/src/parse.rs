@@ -302,7 +302,7 @@ fn fill_places(info: &CommandInfo, args: &mut Args, cursor: Cursor, selection: O
     }
     let every_track = matches!(
         info.id,
-        "transpose_notes" | "transpose_tunings" | "set_palm_mutes"
+        "transpose_notes" | "transpose_tunings" | "set_palm_mutes" | "move_to_string"
     );
     if every_track && args.values.get("track").is_some_and(|track| track == "all") {
         args.values.remove("track");
@@ -1056,6 +1056,28 @@ fn build(info: &'static CommandInfo, args: &mut Args) -> Result<Command, ParseEr
             let filter = note_filter_arg(args)?;
             let on = bool_arg(args, "on")?;
             Ok(Command::SetPalmMutes { range, filter, on })
+        }
+        "move_to_string" => {
+            let range = range_arg(args)?;
+            let filter = note_filter_arg(args)?;
+            let direction = text_arg(args, "direction")?;
+            let higher = match direction.as_str() {
+                "higher" | "up" => true,
+                "lower" | "down" => false,
+                _ => {
+                    return Err(bad(
+                        args.command,
+                        "direction",
+                        &direction,
+                        "higher or lower",
+                    ));
+                }
+            };
+            Ok(Command::MoveToString {
+                range,
+                filter,
+                higher,
+            })
         }
         "set_beat_effect" => {
             let at = position(args)?;
