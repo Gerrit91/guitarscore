@@ -16,8 +16,8 @@ use gscore_sound_state::state::for_saving;
 
 use super::restore::Recovered;
 use super::{
-    BASE, JOURNAL, LOCK, MADE_FROM, META, PLACE, PLACE_EVERY, PLACE_MAX, SAVED, SNAPSHOT_EVERY,
-    SNAPSHOT_INFO, SNAPSHOT_INTERVAL, SNAPSHOT_SONG, checksum, journal_line,
+    BASE, JOURNAL, LOCK, MADE_FROM, MADE_FROM_NAMES, META, PLACE, PLACE_EVERY, PLACE_MAX, SAVED,
+    SNAPSHOT_EVERY, SNAPSHOT_INFO, SNAPSHOT_INTERVAL, SNAPSHOT_SONG, checksum, journal_line,
 };
 
 /// Jobs queued before entries wait in the journal's own buffer.
@@ -111,7 +111,7 @@ impl Journal {
         base: &[u8],
         options: RecoveryOptions,
     ) -> Result<Self, String> {
-        Self::start_from(root, source, base, &checksum(base), false, options)
+        Self::start_from(root, source, base, &checksum(base), None, options)
     }
 
     /// The journal that goes on for `recovered`. It remembers the file as the crashed
@@ -127,24 +127,32 @@ impl Journal {
             source,
             &recovered.base,
             &recovered.known_file,
-            recovered.format == FileFormat::Midi,
+            Some(recovered.format),
             options,
         )
     }
 
-    /// The journal of `song`, which the user chose how to make of the MIDI file `file` at
-    /// `source`: the base is the song itself, as the file alone would give another one. This
+    /// The journal of `song`, which the user chose how to make of `file` at `source`, a MIDI
+    /// or MusicXML file (`format`): the base is the song itself, as the file alone would give another one. This
     /// writes files, as [`Journal::start`].
     pub fn start_chosen(
         root: &Path,
         source: &Path,
         file: &[u8],
+        format: FileFormat,
         song: &Song,
         options: RecoveryOptions,
     ) -> Result<Self, String> {
         let base = export_to_bytes(song, FileFormat::Gp)
             .map_err(|error| format!("cannot prepare the recovery score: {error}"))?;
-        Self::start_from(root, Some(source), &base, &checksum(file), true, options)
+        Self::start_from(
+            root,
+            Some(source),
+            &base,
+            &checksum(file),
+            Some(format),
+            options,
+        )
     }
 
     fn start_from(
@@ -152,11 +160,11 @@ impl Journal {
         source: Option<&Path>,
         base: &[u8],
         known_file: &str,
-        from_midi: bool,
+        made_from: Option<FileFormat>,
         options: RecoveryOptions,
     ) -> Result<Self, String> {
         let dir = Self::folder(root);
-        let files = Self::initialize(&dir, source, base, known_file, from_midi)?;
+        let files = Self::initialize(&dir, source, base, known_file, made_from)?;
         Self::spawn(dir, options, move |_| Ok(files))
     }
 
@@ -166,7 +174,7 @@ impl Journal {
         Self::spawn(Self::folder(root), options, move |dir| {
             let bytes = export_to_bytes(&song, FileFormat::Gp)
                 .map_err(|error| format!("cannot prepare the recovery score: {error}"))?;
-            Self::initialize(dir, None, &bytes, &checksum(&bytes), false)
+            Self::initialize(dir, None, &bytes, &checksum(&bytes), None)
         })
     }
 
@@ -187,7 +195,7 @@ impl Journal {
         source: Option<&Path>,
         base: &[u8],
         known_file: &str,
-        from_midi: bool,
+        made_from: Option<FileFormat>,
     ) -> Result<(File, File), String> {
         let failed = |what: &str, e: std::io::Error| format!("recovery journal: {what}: {e}");
         std::fs::create_dir_all(dir).map_err(|e| failed("cannot create the folder", e))?;
@@ -195,9 +203,11 @@ impl Journal {
         lock.try_lock()
             .map_err(|e| format!("recovery journal: cannot lock {}: {e}", dir.display()))?;
         let mut meta = meta_text(source, known_file);
-        if from_midi {
-            meta.push_str(MADE_FROM);
-            meta.push_str("midi\n");
+        if let Some((_, name)) = MADE_FROM_NAMES
+            .iter()
+            .find(|(own, _)| Some(*own) == made_from)
+        {
+            meta.push_str(&format!("{MADE_FROM}{name}\n"));
         }
         write_atomic(dir, META, meta.as_bytes())
             .map_err(|e| failed("cannot write the metadata", e))?;
@@ -638,7 +648,7 @@ mod tests {
         let bytes = export_to_bytes(editor.song(), FileFormat::Gp).unwrap();
         let (mut journal, receiver) = stalled_writer();
         journal.dir = Journal::folder(&root);
-        let (lock, mut file) = Journal::initialize(&journal.dir, None, &bytes, "", false).unwrap();
+        let (lock, mut file) = Journal::initialize(&journal.dir, None, &bytes, "", None).unwrap();
         let mut write_next = |journal: &Journal| {
             let writer = Writer {
                 dir: &journal.dir,

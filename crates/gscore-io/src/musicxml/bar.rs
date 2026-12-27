@@ -388,6 +388,8 @@ impl<'a> Bars<'a> {
         let free = self.song.free_time(bar).unwrap_or(false);
         if free && !self.free {
             signs.push(Sign::words(0, "Free time"));
+        } else if self.free && !free {
+            signs.push(Sign::words(0, "In time"));
         }
         self.free = free;
         let feel = self.song.feel(bar).unwrap_or(Feel::None);

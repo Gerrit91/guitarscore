@@ -1,5 +1,5 @@
-//! How a MIDI file becomes a song: the choices of the app's import window as options, and
-//! `midi-tracks`, which lists them.
+//! How a MIDI file, or a MusicXML score with parts that have no tablature, becomes a song:
+//! the choices of the app's import window as options, and `midi-tracks`, which lists them.
 
 use std::path::Path;
 
@@ -8,14 +8,15 @@ use gscore_model::Pitch;
 
 use crate::CliError;
 
-/// The choices for a MIDI file.
+/// The choices for a MIDI or MusicXML file.
 #[derive(Debug, Default, clap::Args)]
 pub(crate) struct MidiArgs {
     /// How a MIDI file's track is imported (repeatable), as "track=2 instrument=bass"
     ///
     /// Tracks count from 1. The keys: import=yes|no, instrument=guitar|bass|drums|notation,
     /// program=0..127 (the General MIDI sound, or the drum kit), tuning=E1,A1,D2,G2 (the
-    /// open strings from the lowest up). What is not named stays as guessed.
+    /// open strings from the lowest up). What is not named stays as guessed. Of a MusicXML
+    /// file's part with tablature only import can be chosen.
     #[arg(long = "midi-track", value_name = "CHOICE")]
     tracks: Vec<String>,
     /// The rhythm grid of a MIDI file
@@ -40,7 +41,7 @@ impl MidiArgs {
         self.tracks.is_empty() && self.grid.is_none()
     }
 
-    /// The song of the MIDI file at `path`, made as chosen.
+    /// The song of the MIDI or MusicXML file at `path`, made as chosen.
     pub(crate) fn read_song(&self, path: &Path) -> Result<Imported, CliError> {
         let import = read(path)?;
         let choices = self.choices(&import)?;
@@ -50,6 +51,10 @@ impl MidiArgs {
     /// What is chosen for `import`.
     fn choices(&self, import: &MidiImport) -> Result<MidiChoices, CliError> {
         let mut choices = import.proposed().clone();
+        if self.grid.is_some() && import.has_rhythm() {
+            let why = "--midi-grid: this file has its rhythm written\n";
+            return Err(CliError::Usage(why.to_owned()));
+        }
         choices.grid = match self.grid {
             None | Some(GridArg::Automatic) => MidiGrid::Automatic,
             Some(GridArg::Sixteenths) => MidiGrid::Sixteenths,
@@ -82,6 +87,10 @@ fn choose(import: &MidiImport, choices: &mut MidiChoices, text: &str) -> Result<
     let (index, choice) = index
         .and_then(|index| Some((index, choices.tracks.get_mut(index)?)))
         .ok_or_else(|| format!("there is no track {number}; the file has {count}"))?;
+    let mut keys = pairs.iter().map(|(key, _)| *key);
+    if import.is_fixed(index) && keys.any(|key| !matches!(key, "track" | "import")) {
+        return Err("this track has its tablature written: choose only import".to_owned());
+    }
     // Before the tuning, which it brings along.
     if let Some(name) = value("instrument") {
         choice.instrument = match name {
@@ -131,7 +140,7 @@ fn choose(import: &MidiImport, choices: &mut MidiChoices, text: &str) -> Result<
     }
 }
 
-/// Lists the tracks of the MIDI file at `path` and how they are imported.
+/// Lists the tracks of the MIDI or MusicXML file at `path` and how they are imported.
 pub(crate) fn list(path: &Path, args: &MidiArgs) -> Result<String, CliError> {
     let import = read(path)?;
     let choices = args.choices(&import)?;
@@ -162,6 +171,10 @@ pub(crate) fn list(path: &Path, args: &MidiArgs) -> Result<String, CliError> {
         if !choice.tuning.is_empty() {
             let strings: Vec<String> = choice.tuning.iter().map(|pitch| name(*pitch)).collect();
             out.push_str(&format!(", tuning {}", strings.join(",")));
+        }
+        if import.is_fixed(index) {
+            out.push_str("\n   as written\n");
+            continue;
         }
         let fits = import.fits(index, std::slice::from_ref(choice), choices.grid);
         out.push_str(&format!(
@@ -222,6 +235,26 @@ mod tests {
         assert_eq!(track.tuning_name().unwrap().as_deref(), Some("DADGAD"));
         let listed = list(&file(), &args("track=1 instrument=bass")).unwrap();
         assert!(listed.contains("bass, 33"), "{listed}");
+    }
+
+    #[test]
+    fn a_scores_tablature_stays_as_it_is_written() {
+        let file = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../testdata/musicxml/ornaments_musescore4.mxl");
+        let listed = list(&file, &MidiArgs::default()).unwrap();
+        assert!(listed.contains("as written"), "{listed}");
+        let error = list(&file, &args("track=1 tuning=D2,A2,D3,G3,A3,D4"));
+        assert!(
+            error
+                .unwrap_err()
+                .to_string()
+                .contains("choose only import")
+        );
+        let grid = MidiArgs {
+            tracks: Vec::new(),
+            grid: Some(GridArg::Triplets),
+        };
+        assert!(list(&file, &grid).is_err());
     }
 
     #[test]

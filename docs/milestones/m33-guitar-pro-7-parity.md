@@ -36,6 +36,9 @@ All of these since 2026-12-26 (branch `gp7-parity`), in the palette and the comm
 - [ ] **Check bar durations** as a tool that goes through the song (`gscore-cli info` lists them).
 - [ ] **Move or swap voices**; edit all voices at once (we edit voices 1 to 4 one at a time).
 - [ ] **Automatic fingering** of notes already written (step entry has it for new ones).
+- [ ] **Move to another place on the neck**: selected notes keep their pitches and get the strings
+  and frets of another region, chords and runs staying playable. The imports of MIDI and of
+  MusicXML without tab take the lowest free fret of each note; they should use the same search.
 - [ ] Let ring per string over a range (palm mutes have their dialog).
 - [ ] Pickup bar (anacrusis) as a switch: kept in the file, not set.
 - [ ] Fretboard: left-handed; the next beat or the bar beside the beat.
@@ -46,7 +49,7 @@ All of these since 2026-12-26 (branch `gp7-parity`), in the palette and the comm
 ## 3. Files
 
 - [x] **MusicXML** export (2026-12-26).
-- [ ] **MusicXML** import.
+- [x] **MusicXML** import (2026-12-27).
 - [ ] ASCII tab import (export is there).
 - [ ] PNG export.
 - [ ] Guitar Pro 1 and 2 (`.gtp`) and TablEdit: rare, last or not at all.

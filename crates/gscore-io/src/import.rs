@@ -21,8 +21,8 @@ pub struct Imported {
     pub format: FileFormat,
 }
 
-/// Parses Guitar Pro bytes (GP3, GP4, GP5, GPX or GP7+), a TuxGuitar file or a Standard
-/// MIDI File (M26), detected from the content.
+/// Parses Guitar Pro bytes (GP3, GP4, GP5, GPX or GP7+), a TuxGuitar file, a Standard
+/// MIDI File (M26) or MusicXML, detected from the content.
 ///
 /// Malformed input yields an error, never a panic: the parser runs inside `catch_unwind`,
 /// and songs that break the model's invariants are rejected.
@@ -60,6 +60,7 @@ pub fn import_guitar_pro_from_bytes(bytes: &[u8]) -> Result<Imported, IoError> {
             FileFormat::Gp => gp_song.read_gp(bytes),
             FileFormat::Tg => gp_song.read_tg(bytes),
             FileFormat::Midi => gp_song.read_midi(bytes),
+            FileFormat::MusicXml => gp_song.read_musicxml(bytes),
         };
         result.map(|()| gp_song)
     })

@@ -154,7 +154,11 @@ fn part_head(xml: &mut Xml, song: &Song, track: &TrackView<'_>) {
     // Percent, and degrees to the left and right.
     let volume = sound.map_or(80.0, |sound| f64::from(sound.volume) / 1.27);
     let pan = sound.map_or(0.0, |sound| (f64::from(sound.pan) - 64.0) / 64.0 * 90.0);
-    let (volume, pan) = (volume.round(), pan.round().clamp(-90.0, 90.0));
+    // Precise enough for MIDI's 128 steps.
+    let (volume, pan) = (
+        (volume * 10.0).round() / 10.0,
+        pan.round().clamp(-90.0, 90.0),
+    );
     let program = sound.map_or(1, |sound| u16::from(sound.program).saturating_add(1));
     if track.is_percussion() {
         let drums = drums(track);

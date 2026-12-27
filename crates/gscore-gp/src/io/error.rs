@@ -65,6 +65,12 @@ pub enum GpError {
 /// Convenience type alias
 pub type GpResult<T> = Result<T, GpError>;
 
+impl From<&str> for GpError {
+    fn from(text: &str) -> Self {
+        GpError::from(text.to_owned())
+    }
+}
+
 impl From<String> for GpError {
     fn from(msg: String) -> Self {
         GpError::FormatError(msg)

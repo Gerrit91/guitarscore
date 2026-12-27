@@ -31,6 +31,8 @@ mod restore;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use gscore_io::FileFormat;
+
 pub use journal::{Journal, RecoveryOptions};
 pub use restore::{FoundSession, Recovered, discard, find_sessions, recover, recover_with};
 
@@ -42,9 +44,13 @@ pub const SNAPSHOT_INTERVAL: Duration = Duration::from_secs(60);
 const LOCK: &str = "lock";
 const META: &str = "meta";
 const BASE: &str = "base";
-/// The metadata key that says `midi` for a document whose base is the song made of a MIDI file, until it is
-/// saved to a file of its own.
+/// The metadata key that names, for a document whose base is the song made of a file that
+/// cannot be saved to, that file's format, until it is saved to a file of its own.
 const MADE_FROM: &str = "made_from=";
+const MADE_FROM_NAMES: [(FileFormat, &str); 2] = [
+    (FileFormat::Midi, "midi"),
+    (FileFormat::MusicXml, "musicxml"),
+];
 const JOURNAL: &str = "journal";
 const SNAPSHOT_SONG: &str = "snapshot.gp";
 const SNAPSHOT_INFO: &str = "snapshot";

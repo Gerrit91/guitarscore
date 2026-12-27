@@ -44,6 +44,7 @@ pub(super) enum Window {
     Harmonic,
     Staff(Dialog),
     ImportMidi,
+    ImportMusicXml,
     ImportTuxGuitar,
     OpenLink,
     ShareLink,
@@ -119,6 +120,7 @@ const WINDOWS: &[Window] = &[
     Window::Staff(Dialog::Break),
     Window::Staff(Dialog::Bars),
     Window::ImportMidi,
+    Window::ImportMusicXml,
     Window::ImportTuxGuitar,
     Window::OpenLink,
     Window::ShareLink,
@@ -213,6 +215,7 @@ impl Window {
                 Dialog::Bars => ("Bars per line…", "system layout"),
             },
             Window::ImportMidi => ("Import MIDI…", "mid open"),
+            Window::ImportMusicXml => ("Import MusicXML…", "xml mxl open musescore"),
             Window::ImportTuxGuitar => ("Import TuxGuitar…", "tg open"),
             Window::OpenLink => ("Open a share link…", "import url"),
             Window::ShareLink => ("Share link…", "export url send"),
@@ -300,7 +303,10 @@ impl Window {
                     Dialog::Bars => Face::Bars,
                 });
             }
-            Window::ImportMidi | Window::ImportTuxGuitar | Window::OpenLink => Icon::Import,
+            Window::ImportMidi
+            | Window::ImportMusicXml
+            | Window::ImportTuxGuitar
+            | Window::OpenLink => Icon::Import,
             Window::ShareLink | Window::Stems | Window::Export(_) => Icon::Export,
             Window::Compare => Icon::Swap,
             Window::LinkAudio | Window::SyncStrip => Icon::Waveform,
@@ -368,6 +374,7 @@ impl Window {
             | Window::PanelSizes
             | Window::ScoreViews => "View",
             Window::ImportMidi
+            | Window::ImportMusicXml
             | Window::ImportTuxGuitar
             | Window::OpenLink
             | Window::ShareLink
@@ -434,6 +441,7 @@ impl GuitarScoreApp {
             | Window::InputSettings
             | Window::Tool(_)
             | Window::ImportMidi
+            | Window::ImportMusicXml
             | Window::ImportTuxGuitar
             | Window::OpenLink
             | Window::TrackGrid
@@ -591,6 +599,7 @@ impl GuitarScoreApp {
                 }
             }
             Window::ImportMidi => self.ask_import_midi(ctx),
+            Window::ImportMusicXml => self.ask_import_musicxml(ctx),
             Window::ImportTuxGuitar => self.ask_import_tuxguitar(ctx),
             Window::OpenLink => self.ask_open_share_link(),
             Window::ShareLink => self.share_link_active(ctx),

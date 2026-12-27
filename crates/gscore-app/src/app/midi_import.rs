@@ -1,11 +1,13 @@
-//! The MIDI import window. A MIDI file does not say which instrument, how many strings or
-//! which tuning was used, so opening one shows the tracks found with a proposal for each,
-//! and how well the notes fit it. The user changes what is wrong, then imports.
+//! The import window. A MIDI file does not say which instrument, how many strings or which
+//! tuning was used, so opening one shows the tracks found with a proposal for each, and how
+//! well the notes fit it. The user changes what is wrong, then imports. A MusicXML score with
+//! parts that have no tablature is asked about in the same window: only those parts can be
+//! changed.
 
 use std::path::{Path, PathBuf};
 
 use egui::{Margin, RichText, vec2};
-use gscore_io::{MidiChoices, MidiFit, MidiGrid, MidiInstrument, MidiTrackChoice};
+use gscore_io::{FileFormat, MidiChoices, MidiFit, MidiGrid, MidiInstrument, MidiTrackChoice};
 use gscore_model::{COMMON_TUNINGS, Pitch};
 
 use super::GuitarScoreApp;
@@ -39,7 +41,7 @@ const GRIDS: [(MidiGrid, &str, &str); 3] = [
     ),
 ];
 
-/// A MIDI file being asked about.
+/// A MIDI or MusicXML file being asked about.
 #[derive(Debug)]
 pub(super) struct MidiImportWindow {
     path: PathBuf,
@@ -67,7 +69,7 @@ enum Answer {
 }
 
 impl GuitarScoreApp {
-    /// Asks how to import the MIDI file `path`: as last time, or as the import proposes.
+    /// Asks how to import the MIDI or MusicXML file `path`: as last time, or as the import proposes.
     pub(super) fn ask_midi_import(&mut self, path: PathBuf, read: Box<MidiRead>) {
         let last = self.settings.midi_choices(&path);
         let choices = last.filter(|choices| read.import.takes(choices)).cloned();
@@ -76,7 +78,7 @@ impl GuitarScoreApp {
             .push_back(MidiImportWindow::new(path, read, choices));
     }
 
-    /// The import window of the first MIDI file waiting for one.
+    /// The import window of the first file waiting for one.
     pub(super) fn show_midi_import(&mut self, ctx: &egui::Context) {
         let Some(window) = self.midi_imports.front_mut() else {
             return;
@@ -207,7 +209,19 @@ impl MidiImportWindow {
             .get_or_insert_with(|| style::centered_window_pos(ctx, SIZE));
         // Before the window's own lists and buttons take the key.
         let idle = !egui::Popup::is_any_open(ctx) && ctx.memory(|m| m.focused()).is_none();
-        egui::Window::new("Import MIDI")
+        let (title, hint) = match self.read.import.format() {
+            FileFormat::MusicXml => (
+                "Import MusicXML",
+                "Parts without tablature get an instrument and a tuning. \
+                 The others stay as they are written.",
+            ),
+            _ => (
+                "Import MIDI",
+                "A MIDI file does not name its strings and tunings. \
+                 Change what was guessed wrong.",
+            ),
+        };
+        egui::Window::new(title)
             .title_bar(false)
             .collapsible(false)
             .resizable(false)
@@ -219,23 +233,23 @@ impl MidiImportWindow {
                 let room = ctx.content_rect().size() - vec2(48.0, 230.0);
                 let width = ui.data(|data| data.get_temp(width_id));
                 ui.set_width(width.unwrap_or(SIZE.x).min(room.x) + 32.0);
-                if style::window_title_bar(ui, "Import MIDI", &mut self.pos) {
+                if style::window_title_bar(ui, title, &mut self.pos) {
                     answer = Some(Answer::Cancel);
                 }
                 let popup = egui::Popup::is_any_open(ctx);
                 let escape = style::dialog_body(ui, Margin::symmetric(16, 12), |ui| {
                     let name = self.path.file_name().map(|name| name.to_string_lossy());
                     ui.label(RichText::new(name.unwrap_or_default()).strong());
-                    let hint = "A MIDI file does not name its strings and tunings. \
-                                Change what was guessed wrong.";
                     ui.add(egui::Label::new(RichText::new(hint).weak()).wrap());
                     ui.add_space(8.0);
                     let table = egui::ScrollArea::both()
                         .max_height(room.y.max(80.0))
                         .show(ui, |ui| self.table(ui));
                     ui.data_mut(|data| data.insert_temp(width_id, table.content_size.x));
-                    ui.add_space(8.0);
-                    self.rhythm(ui);
+                    if !self.read.import.has_rhythm() {
+                        ui.add_space(8.0);
+                        self.rhythm(ui);
+                    }
                     ui.add_space(10.0);
                     ui.separator();
                     ui.horizontal(|ui| {
@@ -302,6 +316,10 @@ impl MidiImportWindow {
         let drums = instrument == MidiInstrument::Drums;
         let range = if drums { "–" } else { &range };
         ui.add_enabled(import, egui::Label::new(range));
+        if self.read.import.is_fixed(track) {
+            self.written(ui, track);
+            return;
+        }
         ui.add_enabled_ui(import, |ui| self.instrument_list(ui, track, instrument));
         ui.add_enabled_ui(import, |ui| self.sound_list(ui, track));
         ui.add_enabled_ui(import, |ui| self.tuning_list(ui, track));
@@ -316,6 +334,35 @@ impl MidiImportWindow {
         } else {
             ui.label(RichText::new("not imported").weak());
         }
+    }
+
+    /// The rest of the row of a track that the file says everything about.
+    fn written(&self, ui: &mut egui::Ui, track: usize) {
+        let Some(choice) = self.choices.tracks.get(track) else {
+            return;
+        };
+        let mut instruments = INSTRUMENTS.iter();
+        let instrument = instruments.find(|(own, _)| *own == choice.instrument);
+        let tuning = if choice.tuning.is_empty() {
+            "–".to_owned()
+        } else {
+            tuning_text(&choice.tuning)
+        };
+        for text in [
+            instrument.map_or("", |(_, name)| *name),
+            sound_name(choice),
+            &tuning,
+        ] {
+            ui.add_enabled(choice.import, egui::Label::new(text));
+        }
+        ui.label(
+            RichText::new(if choice.import {
+                "as written"
+            } else {
+                "not imported"
+            })
+            .weak(),
+        );
     }
 
     fn instrument_list(&mut self, ui: &mut egui::Ui, track: usize, current: MidiInstrument) {
@@ -342,13 +389,8 @@ impl MidiImportWindow {
             return;
         };
         let drums = choice.instrument == MidiInstrument::Drums;
-        let shown = if drums {
-            super::tone_picker::drum_kit_name(choice.program).to_owned()
-        } else {
-            gscore_model::program_name(choice.program).to_owned()
-        };
         let combo = egui::ComboBox::from_id_salt(("midi_sound", track))
-            .selected_text(shown)
+            .selected_text(sound_name(choice))
             .width(170.0)
             .truncate()
             .height(320.0)
@@ -439,6 +481,15 @@ impl MidiImportWindow {
             self.tunings.fill(None);
             self.fit_all();
         }
+    }
+}
+
+/// The sound chosen for a track, by name.
+fn sound_name(choice: &MidiTrackChoice) -> &'static str {
+    if choice.instrument == MidiInstrument::Drums {
+        super::tone_picker::drum_kit_name(choice.program)
+    } else {
+        gscore_model::program_name(choice.program)
     }
 }
 
@@ -569,7 +620,7 @@ mod tests {
         assert!(!restored.file_changed());
         assert_eq!((restored.replayed, restored.lost), (1, 0));
         assert_eq!(restored.source.as_deref(), Some(file.as_path()));
-        assert_eq!(restored.format, gscore_session::FileFormat::Midi);
+        assert_eq!(restored.format, FileFormat::Midi);
         let differences = gscore_model::differences(&edited, restored.editor.song());
         assert!(differences.is_empty(), "{differences:?}");
         std::fs::remove_dir_all(dir).unwrap();
@@ -619,6 +670,84 @@ mod tests {
         let stored = app.settings_store.get();
         assert!(stored.open_files.is_empty());
         assert_eq!((&stored.active_file, &stored.last_file), (&None, &None));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// A MusicXML score with a guitar, with its tablature or without, and a violin's part
+    /// without if `violin`.
+    fn score(tab: bool, violin: bool) -> String {
+        let note = |more: &str| {
+            format!(
+                "<measure number=\"1\"><attributes><divisions>1</divisions><time><beats>4</beats>\
+                 <beat-type>4</beat-type></time></attributes><note><pitch><step>C</step>\
+                 <octave>4</octave></pitch><duration>4</duration><type>whole</type>{more}</note>\
+                 </measure>"
+            )
+        };
+        let place =
+            "<notations><technical><string>3</string><fret>5</fret></technical></notations>";
+        let mut list = "<score-part id=\"G\"><part-name>Guitar</part-name></score-part>".to_owned();
+        let mut parts = format!(
+            "<part id=\"G\">{}</part>",
+            note(if tab { place } else { "" })
+        );
+        if violin {
+            list.push_str("<score-part id=\"V\"><part-name>Violin</part-name></score-part>");
+            parts.push_str(&format!("<part id=\"V\">{}</part>", note("")));
+        }
+        format!(
+            "<?xml version=\"1.0\"?><score-partwise version=\"4.0\"><part-list>{list}\
+             </part-list>{parts}</score-partwise>"
+        )
+    }
+
+    #[test]
+    fn a_score_is_asked_about_only_for_its_parts_without_tablature() {
+        let ctx = egui::Context::default();
+        let (dir, file) = folder("musicxml");
+        std::fs::write(&file, score(true, false)).unwrap();
+        let mut app = app(&ctx, &dir);
+        app.open(file.clone(), &ctx);
+        settle(&mut app, &ctx);
+        assert!(app.midi_imports.is_empty());
+        assert_eq!(app.tabs[0].document.song().track_count(), 1);
+
+        app.close_tab(0);
+        std::fs::write(&file, score(true, true)).unwrap();
+        app.open(file.clone(), &ctx);
+        settle(&mut app, &ctx);
+        assert!(app.tabs.is_empty());
+        let import = &app.midi_imports[0].read.import;
+        assert!(import.is_fixed(0) && !import.is_fixed(1));
+        let mut window = app.midi_imports.pop_front().unwrap();
+        window.set_instrument(1, MidiInstrument::Bass);
+        let options = app.settings.recovery_options();
+        let recovery = app.recovery_dir.clone();
+        let (path, read, choices) = (window.path, *window.read, window.choices);
+        app.tasks
+            .open_midi(path, read, choices, recovery, options, &ctx)
+            .unwrap();
+        settle(&mut app, &ctx);
+        let document = &mut app.tabs[0].document;
+        let violin = document.song().tracks().nth(1).unwrap();
+        // The bass that MIDI files get too.
+        assert_eq!(violin.string_count(), 5);
+        document
+            .editor_mut()
+            .perform(gscore_edit::Action::Digit(7), 0)
+            .unwrap();
+        assert!(document.record_changes().is_none());
+        let edited = document.song().clone();
+        drop(app);
+
+        // A crash: the song comes back, and is not saved over the score.
+        let sessions = gscore_session::find_sessions(&dir.join("recovery"));
+        let restored = gscore_session::recover(&sessions[0]).unwrap();
+        assert_eq!(restored.format, FileFormat::MusicXml);
+        assert!(!restored.file_changed());
+        let differences = gscore_model::differences(&edited, restored.editor.song());
+        assert!(differences.is_empty(), "{differences:?}");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), score(true, true));
         std::fs::remove_dir_all(dir).unwrap();
     }
 

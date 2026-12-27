@@ -19,13 +19,16 @@ pub fn export_to_bytes(song: &Song, format: FileFormat) -> Result<Vec<u8>, IoErr
     let mut song = song.clone();
     song.synchronize_lyrics();
     let gp = interop::as_gp(&song);
-    if matches!(format, FileFormat::Tg | FileFormat::Midi) {
+    if matches!(
+        format,
+        FileFormat::Tg | FileFormat::Midi | FileFormat::MusicXml
+    ) {
         log::warn!(
             target: "gscore_io::export",
             "refusing to write {format}: it can be read but not written"
         );
         return Err(IoError::UnsupportedFormat(
-            "TuxGuitar and MIDI files can be read but not written; save as Guitar Pro 7+ (.gp)"
+            "TuxGuitar, MIDI and MusicXML files can be read but not saved to; save as Guitar Pro 7+ (.gp)"
                 .to_owned(),
         ));
     }
@@ -36,11 +39,11 @@ pub fn export_to_bytes(song: &Song, format: FileFormat) -> Result<Vec<u8>, IoErr
         FileFormat::Gp4 => gp.write((4, 0, 6), None),
         FileFormat::Gp3 => gp.write((3, 0, 0), None),
         // Handled above; an error keeps this arm panic-free.
-        FileFormat::Tg | FileFormat::Midi => {
-            Err("TuxGuitar and MIDI files can be read but not written"
+        FileFormat::Tg | FileFormat::Midi | FileFormat::MusicXml => Err(
+            "TuxGuitar, MIDI and MusicXML files can be read but not saved to"
                 .to_owned()
-                .into())
-        }
+                .into(),
+        ),
     })
     .inspect_err(|error| {
         log::warn!(target: "gscore_io::export", "{format}: {error}");

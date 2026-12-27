@@ -124,6 +124,10 @@ impl GuitarScoreApp {
                             self.ask_import_midi(ui.ctx());
                             ui.close();
                         }
+                        if ui.button("MusicXML…").clicked() {
+                            self.ask_import_musicxml(ui.ctx());
+                            ui.close();
+                        }
                         if ui.button("TuxGuitar…").clicked() {
                             self.ask_import_tuxguitar(ui.ctx());
                             ui.close();

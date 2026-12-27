@@ -31,6 +31,9 @@ pub enum FileFormat {
     Tg,
     /// A Standard MIDI File (`.mid`, `.midi`), read only (M26).
     Midi,
+    /// MusicXML (`.musicxml`, `.xml`, or compressed `.mxl`), read only as a song's file; a
+    /// score is written with [`crate::export_musicxml`].
+    MusicXml,
 }
 
 impl FileFormat {
@@ -44,6 +47,7 @@ impl FileFormat {
             FileFormat::Gp => "gp",
             FileFormat::Tg => "tg",
             FileFormat::Midi => "mid",
+            FileFormat::MusicXml => "musicxml",
         }
     }
 }
@@ -58,6 +62,7 @@ impl fmt::Display for FileFormat {
             FileFormat::Gp => "Guitar Pro 7+",
             FileFormat::Tg => "TuxGuitar 2.x",
             FileFormat::Midi => "Standard MIDI File",
+            FileFormat::MusicXml => "MusicXML",
         };
         write!(f, "{name} (.{})", self.extension())
     }
@@ -81,6 +86,10 @@ pub fn detect_format(bytes: &[u8]) -> Result<FileFormat, IoError> {
         if contains(bytes, b"content.xml") && contains(bytes, b"version.txt") {
             return Ok(FileFormat::Tg);
         }
+        // A compressed MusicXML file says there which of its files is the score.
+        if contains(bytes, b"META-INF/container.xml") && !contains(bytes, b"score.gpif") {
+            return Ok(FileFormat::MusicXml);
+        }
         return Ok(FileFormat::Gp);
     }
     // The uncompressed TuxGuitar form TuxGuitar's own tests use.
@@ -90,6 +99,9 @@ pub fn detect_format(bytes: &[u8]) -> Result<FileFormat, IoError> {
     // A Standard MIDI File (M26): its tracks and notes become a song on a guitar.
     if bytes.starts_with(MIDI_MAGIC) {
         return Ok(FileFormat::Midi);
+    }
+    if gscore_gp::is_musicxml(bytes) {
+        return Ok(FileFormat::MusicXml);
     }
     // PowerTab (`ptab` and a two-byte version). Its binary format is not read yet.
     if bytes.starts_with(b"ptab") {
@@ -116,7 +128,7 @@ pub fn detect_format(bytes: &[u8]) -> Result<FileFormat, IoError> {
         };
     }
     Err(IoError::UnsupportedFormat(
-        "not a Guitar Pro, TuxGuitar or MIDI file (unknown header); supported: .gp3, .gp4, .gp5, .gpx, .gp, .tg, .mid".to_owned(),
+        "not a Guitar Pro, TuxGuitar, MIDI or MusicXML file (unknown header); supported: .gp3, .gp4, .gp5, .gpx, .gp, .tg, .mid, .musicxml, .mxl".to_owned(),
     ))
 }
 
@@ -162,6 +174,14 @@ mod tests {
             ),
             // A Standard MIDI File (M26).
             (b"MThd\x00\x00\x00\x06\x00\x00".to_vec(), FileFormat::Midi),
+            (
+                b"<?xml version=\"1.0\"?><score-partwise version=\"4.0\">".to_vec(),
+                FileFormat::MusicXml,
+            ),
+            (
+                b"PK\x03\x04\x14\x00META-INF/container.xml".to_vec(),
+                FileFormat::MusicXml,
+            ),
         ];
         for (bytes, expected) in cases {
             assert_eq!(detect_format(&bytes).unwrap(), expected);

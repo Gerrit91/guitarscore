@@ -490,6 +490,7 @@ fn command_windows_all_close_with_escape() {
         if matches!(
             window,
             Window::ImportMidi
+                | Window::ImportMusicXml
                 | Window::ImportTuxGuitar
                 | Window::Export(_)
                 | Window::Stems
