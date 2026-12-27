@@ -1200,6 +1200,7 @@ impl EffectsState {
         &mut self,
         ui: &mut egui::Ui,
         snapshot: &PaletteSnapshot,
+        voices: super::edit_palette::VoiceRow<'_>,
         hint: &dyn Fn(ActionId) -> String,
         commands: &mut Vec<Command>,
     ) {
@@ -1313,6 +1314,7 @@ impl EffectsState {
             row(ui, WRITING_ITEMS, commands);
             row(ui, ACCIDENTAL_ITEMS, commands);
             super::edit_palette::string_tiles(ui, snapshot, hint, commands);
+            super::edit_palette::voice_row(ui, snapshot, voices, hint, commands);
         });
         match open {
             Some(Fx::Bend) => self.open_bend(snapshot),

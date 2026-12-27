@@ -535,113 +535,26 @@ impl GuitarScoreApp {
                     tab.edit_palette.effects.open_lyrics(&snapshot);
                 }
                 style::section(ui, "note_input", "Note input", |ui| {
-                    // The voice, centered at the top: which voice the cursor writes into;
-                    // step entry beside it.
-                    let step_tip = format!(
-                        "Step entry{}: each note, chord or rest moves the cursor on. Letters \
-                         a-g enter notes by name (capitals add to the chord), digits type \
-                         frets (alt+digit for a chord), r a rest",
-                        hint(ActionId::ToggleStepEntry)
-                    );
-                    // Four voice segments (22 wide, 2 apart, in a 2-wide frame) and three buttons
-                    // with their gaps: centered as one row.
-                    let row = egui::vec2(
-                        4.0 * 22.0 + 3.0 * 2.0 + 4.0 + 3.0 * (4.0 + icons::BUTTON.x),
-                        26.0,
-                    );
-                    ui.with_layout(egui::Layout::top_down(egui::Align::Center), |ui| {
-                        ui.allocate_ui_with_layout(
-                            row,
-                            egui::Layout::left_to_right(egui::Align::Center),
-                            |ui| {
-                        ui.spacing_mut().item_spacing.x = 4.0;
-                        let tips = [0, 1, 2, 3].map(|voice: usize| {
-                            let number = voice.saturating_add(1);
-                            let action = |wanted: VoiceAction| {
-                                let mut actions = gscore_edit::ACTIONS.iter();
-                                let found =
-                                    actions.find(|info| info.action.voice_action() == Some(wanted));
-                                found.map_or_else(String::new, |info| hint(info.action))
-                            };
-                            let index = VoiceIndex::new(voice);
-                            let kept = if voice > 1 {
-                                ". Kept in GP7 files; GP3-5 keep two voices"
-                            } else {
-                                ""
-                            };
-                            format!(
-                                "Write in voice {number}{}. Move notes there{}{kept}",
-                                action(VoiceAction::Choose(index)),
-                                action(VoiceAction::Move(index)),
-                            )
-                        });
-                        let [first, second, third, fourth] = &tips;
-                        if let Some(voice) = tiles::voice_segments(
-                            ui,
-                            &[
-                                ("1", "Voice 1", first, true),
-                                ("2", "Voice 2", second, true),
-                                ("3", "Voice 3", third, true),
-                                ("4", "Voice 4", fourth, true),
-                            ],
-                            snapshot.cursor.voice.get(),
-                            told_apart.then(|| super::voices::colors(snapshot.cursor.voice)),
-                        ) {
-                            tab.edit_palette.pending_voice = Some(voice);
-                        }
-                        let tip = format!(
-                            "Multi-voice editing{}: every voice is black and a click takes the note \
-                             it is on. Off, only the chosen voice can be edited and the others \
-                             are gray. Saved with the song",
-                            hint(ActionId::ToggleMultivoice)
-                        );
-                        if icons::toggle_button(
-                            ui,
-                            icons::Icon::Voices,
-                            "Multi-voice editing",
-                            &tip,
-                            snapshot.multi_voice,
-                        )
-                        .clicked()
-                        {
-                            commands.push(Command::SetMultiVoice {
-                                on: !snapshot.multi_voice,
-                            });
-                        }
-                        if icons::toggle_button(
-                            ui,
-                            icons::Icon::Solo,
-                            "Hear only this voice",
-                            "Hear only this voice: of this track, playback plays the chosen \
-                             voice alone; the other tracks play as usual. Not saved, and exports \
-                             have every voice",
-                            tab.one_voice,
-                        )
-                        .clicked()
-                        {
-                            tab.one_voice = !tab.one_voice;
-                        }
-                        if icons::toggle_button(
-                            ui,
-                            icons::Icon::StepEntry,
-                            "Step entry",
-                            &step_tip,
-                            step_entry,
-                        )
-                        .clicked()
-                        {
-                            toggle_step_entry = true;
-                        }
-                            },
-                        );
-                    });
                     note_length(ui, &mut tab.edit_palette, &snapshot, &hint, &mut commands);
-                    beat_buttons(ui, &mut tab.edit_palette, &snapshot, &hint, &mut commands);
+                    toggle_step_entry = beat_buttons(
+                        ui,
+                        &mut tab.edit_palette,
+                        &snapshot,
+                        step_entry,
+                        &hint,
+                        &mut commands,
+                    );
                 });
                 edit_dynamics::section(ui, &snapshot, &hint, &mut commands, &mut heard);
-                tab.edit_palette
+                let palette = &mut tab.edit_palette;
+                let voices = VoiceRow {
+                    told_apart,
+                    chosen: &mut palette.pending_voice,
+                    alone: &mut tab.one_voice,
+                };
+                palette
                     .effects
-                    .panel(ui, &snapshot, &hint, &mut commands);
+                    .panel(ui, &snapshot, voices, &hint, &mut commands);
             });
         // New beats past the cursor take the palette's length; a voice choice is a cursor
         // move, which no command expresses. Both are read before the commands run.
@@ -1335,11 +1248,21 @@ fn beat_buttons(
     ui: &mut egui::Ui,
     state: &mut EditPaletteState,
     snapshot: &PaletteSnapshot,
+    step_entry: bool,
     hint: &dyn Fn(ActionId) -> String,
     commands: &mut Vec<Command>,
-) {
+) -> bool {
+    let mut toggle_step_entry = false;
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = egui::vec2(2.0, 3.0);
+        let tip = format!(
+            "Step entry{}: each note, chord or rest moves the cursor on. Letters a-g enter notes \
+             by name (capitals add to the chord), digits type frets (alt+digit for a chord), r a \
+             rest",
+            hint(ActionId::ToggleStepEntry)
+        );
+        let face = Face::Icon(icons::Icon::StepEntry);
+        toggle_step_entry = tiles::tile(ui, face, step_entry, true, "Step entry", &tip).clicked();
         let rest = REST_FACE;
         let tip = format!(
             "Rest: the selected beats become rests (click again to get their notes back); \
@@ -1398,6 +1321,7 @@ fn beat_buttons(
         // Octave signs change where the notes are written: the last of Note input.
         super::edit_effects::octave_tiles(ui, snapshot, hint, commands);
     });
+    toggle_step_entry
 }
 
 /// The tiles that move notes to the string beside theirs, in the Notation section: the pitch
@@ -1431,6 +1355,96 @@ pub(super) fn string_tiles(
             }
         }
         voice_tiles(ui, snapshot, hint, commands);
+    });
+}
+
+/// What the row of voice buttons shows and changes besides the song.
+pub(super) struct VoiceRow<'a> {
+    /// The page tells the voices apart: the chosen one's button has the cursor's color.
+    pub(super) told_apart: bool,
+    /// The voice clicked.
+    pub(super) chosen: &'a mut Option<usize>,
+    /// Only the chosen voice is heard of its track.
+    pub(super) alone: &'a mut bool,
+}
+
+/// The voice the cursor writes into, whether every voice can be edited and whether only the
+/// chosen one is heard: the last row of the Notation section.
+pub(super) fn voice_row(
+    ui: &mut egui::Ui,
+    snapshot: &PaletteSnapshot,
+    row: VoiceRow<'_>,
+    hint: &dyn Fn(ActionId) -> String,
+    commands: &mut Vec<Command>,
+) {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
+        let tips = [0, 1, 2, 3].map(|voice: usize| {
+            let number = voice.saturating_add(1);
+            let action = |wanted: VoiceAction| {
+                let mut actions = gscore_edit::ACTIONS.iter();
+                let found = actions.find(|info| info.action.voice_action() == Some(wanted));
+                found.map_or_else(String::new, |info| hint(info.action))
+            };
+            let index = VoiceIndex::new(voice);
+            let kept = if voice > 1 {
+                ". Kept in GP7 files; GP3-5 keep two voices"
+            } else {
+                ""
+            };
+            format!(
+                "Write in voice {number}{}. Move notes there{}{kept}",
+                action(VoiceAction::Choose(index)),
+                action(VoiceAction::Move(index)),
+            )
+        });
+        let [first, second, third, fourth] = &tips;
+        if let Some(voice) = tiles::voice_segments(
+            ui,
+            &[
+                ("1", "Voice 1", first, true),
+                ("2", "Voice 2", second, true),
+                ("3", "Voice 3", third, true),
+                ("4", "Voice 4", fourth, true),
+            ],
+            snapshot.cursor.voice.get(),
+            row.told_apart
+                .then(|| super::voices::colors(snapshot.cursor.voice)),
+        ) {
+            *row.chosen = Some(voice);
+        }
+        let tip = format!(
+            "Multi-voice editing{}: every voice is black and a click takes the note \
+                             it is on. Off, only the chosen voice can be edited and the others \
+                             are gray. Saved with the song",
+            hint(ActionId::ToggleMultivoice)
+        );
+        if icons::toggle_button(
+            ui,
+            icons::Icon::Voices,
+            "Multi-voice editing",
+            &tip,
+            snapshot.multi_voice,
+        )
+        .clicked()
+        {
+            commands.push(Command::SetMultiVoice {
+                on: !snapshot.multi_voice,
+            });
+        }
+        if icons::toggle_button(
+            ui,
+            icons::Icon::Solo,
+            "Hear only this voice",
+            "Hear only this voice: of this track, playback plays the chosen \
+                             voice alone; the other tracks play as usual. Not saved, and exports \
+                             have every voice",
+            *row.alone,
+        )
+        .clicked()
+        {
+            *row.alone = !*row.alone;
+        }
     });
 }
 

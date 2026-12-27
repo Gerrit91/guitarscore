@@ -62,6 +62,8 @@ pub(crate) enum Face<'a> {
         /// To the higher string.
         higher: bool,
     },
+    /// A sign of the toolbar's set.
+    Icon(super::icons::Icon),
     /// Notes in another voice: the numbers of two voices and an arrow from the first to
     /// the second, or one each way.
     ToVoice {
@@ -325,6 +327,10 @@ pub(super) fn paint_face(painter: &Painter, rect: Rect, face: Face<'_>, ink: Col
             );
             let head = vec![at(0.0, -6.0 * up), at(-3.8, -up), at(3.8, -up)];
             painter.add(Shape::convex_polygon(head, ink, Stroke::NONE));
+        }
+        Face::Icon(icon) => {
+            let room = Rect::from_center_size(rect.center(), vec2(18.0, 18.0));
+            super::icons::paint(painter, room, ink, icon);
         }
         Face::ToVoice { swap } => {
             lettering(painter, at(-8.0, 0.0), "1", 12.0, false, ink);

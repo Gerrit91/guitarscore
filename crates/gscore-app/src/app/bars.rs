@@ -761,12 +761,16 @@ impl GuitarScoreApp {
                     .filter(|_| self.view.score_view.on_pages())
                     .map(|(page, pages)| format!("Page {page} of {pages}"));
                 let cursor = document.editor().cursor();
-                let at = format!(
+                let mut at = format!(
                     "Measure {}, beat {}, string {}",
                     cursor.measure.get() + 1,
                     cursor.beat.get() + 1,
                     cursor.string
                 );
+                // Its button may be scrolled away in the palette.
+                if cursor.voice.get() > 0 {
+                    at.push_str(&format!(", voice {}", cursor.voice.get() + 1));
+                }
                 (counts, page, at)
             });
             if let Some((counts, page, at)) = texts {

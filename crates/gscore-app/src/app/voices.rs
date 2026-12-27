@@ -258,6 +258,14 @@ mod tests {
         harness.run();
     }
 
+    /// Clicks a button of the palette, scrolled into sight.
+    fn press(harness: &mut App, label: &str) {
+        harness.get_by_label(label).scroll_to_me();
+        harness.run_steps(8);
+        harness.get_by_label(label).click();
+        harness.run_steps(3);
+    }
+
     #[test]
     fn a_click_stays_in_the_voice_unless_all_are_edited() {
         let mut harness = app();
@@ -271,7 +279,7 @@ mod tests {
         assert_eq!((own.voice.get(), own.beat.get(), own.string), (0, 2, 6));
         harness.snapshot("voices_first");
         // The buttons take the cursor to the other voice, at the same time.
-        harness.get_by_label("Voice 2").click();
+        press(&mut harness, "Voice 2");
         harness.run();
         assert_eq!(cursor(&harness).voice.get(), 1);
         let high = place(&mut harness, 0, 0, 1);
@@ -400,15 +408,15 @@ mod tests {
             strings
         };
         assert_eq!(heard(&harness), [1, 2, 6]);
-        harness.get_by_label("Hear only this voice").click();
+        press(&mut harness, "Hear only this voice");
         harness.run_steps(3);
         assert_eq!(heard(&harness), [1, 2]);
-        harness.get_by_label("Voice 2").click();
+        press(&mut harness, "Voice 2");
         harness.run_steps(3);
         assert_eq!(heard(&harness), [6]);
         let state = harness.state().playback.state();
         assert_eq!(state, gscore_play::PlayState::Playing, "it plays on");
-        harness.get_by_label("Hear only this voice").click();
+        press(&mut harness, "Hear only this voice");
         harness.run_steps(3);
         assert_eq!(heard(&harness), [1, 2, 6]);
     }
@@ -431,10 +439,10 @@ mod tests {
             })
             .unwrap();
         harness.run();
-        harness.get_by_label("Voice 2").click();
+        press(&mut harness, "Voice 2");
         harness.run();
         harness.snapshot("voices_dynamics_second");
-        harness.get_by_label("Voice 1").click();
+        press(&mut harness, "Voice 1");
         harness.run();
         harness.snapshot("voices_dynamics_first");
     }

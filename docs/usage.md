@@ -185,7 +185,7 @@ outside, and red ones stay outside where they are. Notes that were there already
 ### Voices
 
 A track can hold up to four independent lines, such as a bass line under a melody. Choose the
-one to write in with the buttons 1 to 4 under *Note input*. Once a track has more than one voice,
+one to write in with the buttons 1 to 4 under *Notation*. Once a track has more than one voice,
 the chosen voice is black, its color is on the cursor and its button, and the others are gray: a
 click does not reach them. *Multi-voice editing* (the button beside them) shows every voice black, and
 a click takes the note it is on; Guitar Pro calls it multivoice, and it is saved with the song.
@@ -196,7 +196,7 @@ the first voice's. The colors and the gray are not printed.
 another one changes what is heard, also during playback. The other tracks play as usual, so solo
 the track to hear nothing else. It is not saved, and exports have every voice.
 
-The last two tiles under *Notation*, *Voices* in the score's right-click menu, the command palette
+The tiles 1→2 and 1⇄2 above them, *Voices* in the score's right-click menu, the command palette
 and the keys above:
 
 - *Move to voice …* takes the note or the selected notes to another voice, at the same time and
