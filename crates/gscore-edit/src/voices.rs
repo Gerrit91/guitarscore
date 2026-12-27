@@ -128,6 +128,16 @@ fn beat_at(song: &Song, at: BeatPosition, time: Duration) -> BeatIndex {
     found
 }
 
+impl Cursor {
+    /// The cursor in `voice`, on its beat at the same time.
+    pub fn in_voice(mut self, song: &Song, voice: VoiceIndex) -> Cursor {
+        let time = onset(song, self.position());
+        self.voice = voice;
+        self.beat = beat_at(song, self.position(), time);
+        self
+    }
+}
+
 impl TabEditor {
     /// Runs an action about the voices at the cursor or on the selection.
     pub(crate) fn perform_voice(&mut self, action: VoiceAction) -> Result<Outcome, EditError> {
@@ -152,10 +162,7 @@ impl TabEditor {
     /// The cursor goes to `voice`, to its beat at the same time. The selected beats, which
     /// are of one voice, are let go; selected bars stay.
     pub fn choose_voice(&mut self, voice: VoiceIndex) {
-        let mut cursor = self.cursor();
-        let time = onset(self.song(), cursor.position());
-        cursor.voice = voice;
-        cursor.beat = beat_at(self.song(), cursor.position(), time);
+        let cursor = self.cursor().in_voice(self.song(), voice);
         if matches!(self.selection(), Some(Selection::Beats { .. })) {
             self.set_selection(None);
         }

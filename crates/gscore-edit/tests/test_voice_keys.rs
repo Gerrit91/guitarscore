@@ -130,8 +130,8 @@ fn swap_and_multivoice_are_undone() {
 
 #[test]
 fn a_swap_of_two_empty_voices_names_the_bar() {
-    let song = gscore_model::testing::song(&[gscore_model::testing::GUITAR_6], 2).unwrap();
-    let mut editor = TabEditor::new(song, gscore_model::TrackIndex::new(0));
+    let song = testing::song(&[testing::GUITAR_6], 2).unwrap();
+    let mut editor = TabEditor::new(song, TrackIndex::new(0));
     let swap = Action::Plain(ActionId::SwapWithVoiceThree);
     let refused = editor.perform(swap, 0).unwrap_err().to_string();
     assert_eq!(refused, "neither voice 1 nor voice 3 has notes in bar 1");

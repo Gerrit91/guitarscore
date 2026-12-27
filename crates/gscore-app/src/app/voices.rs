@@ -3,7 +3,7 @@
 //! them. In the multivoice mode every voice is black and open to edits.
 
 use egui::Color32;
-use gscore_edit::Cursor;
+use gscore_edit::{Cursor, Selection};
 use gscore_layout::{Hit, Layout, Point, Rgb, Theme};
 use gscore_model::{Song, TrackIndex, VoiceIndex};
 
@@ -151,6 +151,32 @@ pub(super) fn hit(
 }
 
 impl super::GuitarScoreApp {
+    /// A voice chosen while the song plays counts for the places remembered from its start
+    /// too: the note the palette shows, and where Stop goes back to.
+    pub(super) fn keep_chosen_voice(&mut self) {
+        let Some(tab) = self.tabs.get_mut(self.active) else {
+            return;
+        };
+        let now = tab.document.editor().cursor();
+        let song = tab.document.song();
+        let choose = |cursor: &mut Cursor, selection: &mut Option<Selection>| {
+            if (cursor.track, cursor.staff) != (now.track, now.staff) || cursor.voice == now.voice {
+                return;
+            }
+            *cursor = cursor.in_voice(song, now.voice);
+            // Selected beats are of one voice.
+            if matches!(selection, Some(Selection::Beats { voice, .. }) if *voice != now.voice) {
+                *selection = None;
+            }
+        };
+        if let Some((cursor, selection)) = &mut tab.palette_anchor {
+            choose(cursor, selection);
+        }
+        if let Some(origin) = &mut tab.play_origin {
+            choose(&mut origin.cursor, &mut origin.selection);
+        }
+    }
+
     /// Tells playback which voice alone is heard of the cursor's track, if any: not in the
     /// practice view, which has no switch for it.
     pub(super) fn sync_one_voice(&mut self) {
@@ -419,6 +445,38 @@ mod tests {
         press(&mut harness, "Hear only this voice");
         harness.run_steps(3);
         assert_eq!(heard(&harness), [1, 2, 6]);
+    }
+
+    #[test]
+    fn a_voice_chosen_during_playback_stays_chosen() {
+        let mut harness = app();
+        edit(
+            &mut harness,
+            "move_to_voice track=1 from=1 to=1 strings=6 to_voice=2",
+        );
+        let shown = |harness: &App| {
+            let app = harness.state();
+            let tab = app.tabs.get(app.active).unwrap();
+            let palette = super::super::edit_palette::palette_position(&app.playback, tab);
+            palette.0.voice.get()
+        };
+        harness.state_mut().play_pause();
+        harness.run_steps(3);
+        press(&mut harness, "Voice 2");
+        assert_eq!((cursor(&harness).voice.get(), shown(&harness)), (1, 1));
+        // The keys do the same.
+        harness.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::Num1);
+        harness.run_steps(3);
+        assert_eq!((cursor(&harness).voice.get(), shown(&harness)), (0, 0));
+        press(&mut harness, "Voice 2");
+        let state = harness.state().playback.state();
+        assert_eq!(state, gscore_play::PlayState::Playing);
+        harness.state_mut().settings.return_on_stop = true;
+        harness.state_mut().stop_playback();
+        harness.run_steps(3);
+        let at = cursor(&harness);
+        assert_eq!((at.measure.get(), at.beat.get(), at.voice.get()), (0, 0, 1));
+        assert_eq!(shown(&harness), 1);
     }
 
     #[test]
