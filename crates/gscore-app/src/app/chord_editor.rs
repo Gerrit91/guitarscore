@@ -1251,13 +1251,13 @@ fn draw(
     let first = i8::try_from(base_fret.max(1)).unwrap_or(1);
     let marker_y = at.y + scale.marker_row / 2.0 - scale.line;
     let stroke = Stroke::new(scale.line, ink);
-    // One finger over several strings joins its dots.
+    // One finger over several strings is one bar, as thick as the dots, which round its ends.
     if let Some((from, to, fret)) = chord_barre(frets) {
         let row = fret.saturating_sub(first);
         if (0..i8::try_from(FRETS).unwrap_or(5)).contains(&row) {
             let y = top + (f32::from(row) + 0.5) * scale.fret_gap;
             let ends = [egui::pos2(string_x(from), y), egui::pos2(string_x(to), y)];
-            painter.line_segment(ends, Stroke::new(scale.dot, ink));
+            painter.line_segment(ends, Stroke::new(2.0 * scale.dot, ink));
         }
     }
     for (string, &fret) in frets.iter().enumerate() {

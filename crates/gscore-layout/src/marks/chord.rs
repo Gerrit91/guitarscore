@@ -12,8 +12,8 @@ const STRING_GAP: f32 = 0.75;
 const FRET_GAP: f32 = 0.85;
 /// The radius of a fretted string's dot.
 const DOT_RADIUS: f32 = 0.27;
-/// The line that joins the dots of a finger over several strings.
-const BARRE: f32 = 0.3;
+/// The bar of a finger over several strings: as thick as the dots, which round its ends.
+const BARRE: f32 = 2.0 * DOT_RADIUS;
 /// The size of an open string's circle and a muted string's cross (half their width).
 const MARKER_HALF: f32 = 0.2;
 /// The marker row above the grid.
@@ -99,7 +99,7 @@ pub(super) fn draw(x: f32, bottom: f32, diagram: &ChordDiagram, ops: &mut Vec<Dr
     if !at_nut {
         ops.push(DrawOp::Text {
             text: format!("{}fr", diagram.base_fret),
-            at: Point::new(left + width + 0.35, grid_top + FRET_GAP * 0.8),
+            at: Point::new(left + width + DOT_RADIUS + 0.25, grid_top + FRET_GAP * 0.8),
             size: 0.85,
             font: TextFont::Regular,
             anchor: TextAnchor::Start,
@@ -116,7 +116,7 @@ pub(super) fn draw(x: f32, bottom: f32, diagram: &ChordDiagram, ops: &mut Vec<Dr
                 .map_or(-1, |(_, fret)| *fret)
         })
         .collect();
-    // One finger over several strings joins its dots.
+    // One finger over several strings is one bar.
     if let Some((from, to, fret)) = gscore_model::chord_barre(&shape) {
         let row = i32::from(fret).saturating_sub(first);
         if row >= 0 && row < i32::try_from(frets).unwrap_or(i32::MAX) {

@@ -685,8 +685,8 @@ removes it) or click it. While the window is open those keys set fingers, not fr
 The technique matrix holds the chord diagram; a click on a diagram in the score opens it
 again. Type a chord (`Am7`, `D/F#`, `G7(b9,b13)`, `G7alt`) or choose its root, type and bass:
 the window lists how it can be played on the track's tuning, the easiest first. A click takes a
-shape into the large diagram, where frets can still be changed. *Listen* plays it. A line
-joins the dots of one finger over several strings.
+shape into the large diagram, where frets can still be changed. *Listen* plays it. One
+finger over several strings is drawn as a bar.
 
 *Notes* shows what the chord is made of. A click on a note goes round: played (filled), may be
 missing (outlined), not played. So any chord can be built, also without its root or fifth. The
