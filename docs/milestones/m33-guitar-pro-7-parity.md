@@ -50,7 +50,6 @@ All of these since 2026-12-26 (branch `gp7-parity`), in the palette and the comm
 
 - [x] **MusicXML** export (2026-12-26).
 - [x] **MusicXML** import (2026-12-27).
-- [ ] ASCII tab import (export is there).
 - [ ] PNG export.
 - [ ] Guitar Pro 1 and 2 (`.gtp`) and TablEdit: rare, last or not at all.
 
@@ -73,5 +72,5 @@ All of these since 2026-12-26 (branch `gp7-parity`), in the palette and the comm
 
 ## Not wanted
 
-PowerTab import (maintainer, 2026-12-26), the scale tool and Fretlight guitars
+PowerTab import (maintainer, 2026-12-26), ASCII tab import (maintainer, 2026-12-27), the scale tool and Fretlight guitars
 (2026-12-26). File protection: unsure. An app in several languages: not decided.
