@@ -147,6 +147,14 @@ const FOUND: &[(&str, &[&str], &str)] = &[
     (
         "staff.gp",
         &[
+            "transpose_track track=1 semitones=3",
+            "set_track_drums track=1 drums=true",
+        ],
+        "a transposed track turned into drums played other drums until it was saved",
+    ),
+    (
+        "staff.gp",
+        &[
             "insert_measure measure=1",
             "set_directions measure=16 directions=da_capo_al_coda",
             "set_measure_tempo measure=16 tempo=113",
