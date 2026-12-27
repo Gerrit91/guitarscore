@@ -331,7 +331,19 @@ fn draw_tab_barline_links(
                 ornaments::draw_pick_slide(ox, tx, origin_tops.tab, source, dest, ctx, ops);
             } else {
                 let below = slur_below(origin, origin_index, line, ctx);
-                ornaments::draw_link(ox, tx, origin_tops.tab, source, dest, below, ctx, ops);
+                let after = origin_xs.get(origin_index.saturating_add(1));
+                let next_x = after.copied().unwrap_or(tx);
+                ornaments::draw_link(
+                    ox,
+                    tx,
+                    next_x,
+                    origin_tops.tab,
+                    source,
+                    dest,
+                    below,
+                    ctx,
+                    ops,
+                );
             }
             mark_voice(ops, start, Some(source.voice), ctx);
             continue;
@@ -1211,7 +1223,10 @@ impl MeasureLayout {
                     }
                 } else if origin.marks.direct_slide().is_some() {
                     let below = slur_below(self, index, origin.line, ctx);
-                    ornaments::draw_link(at, target_x, top, origin, target, below, ctx, ops);
+                    let next_x = xs.get(index.saturating_add(1)).copied().unwrap_or(target_x);
+                    ornaments::draw_link(
+                        at, target_x, next_x, top, origin, target, below, ctx, ops,
+                    );
                 }
                 mark_voice(ops, start, Some(origin.voice), ctx);
             }

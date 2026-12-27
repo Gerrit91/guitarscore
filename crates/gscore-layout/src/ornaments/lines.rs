@@ -49,11 +49,13 @@ const ANNOTATION_THICKNESS: f32 = 0.2;
 const MAX_DASHES: usize = 4096;
 
 /// Draws the slur or line that connects two neighbouring notes. `below` is the side a
-/// hammer-on's slur bows to on the notation staff, when it is shown.
+/// hammer-on's slur bows to on the notation staff, when it is shown. `next_x` is where the
+/// beat after the first note stands, a rest perhaps: a text goes before it.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn draw_link(
     origin_x: f32,
     target_x: f32,
+    next_x: f32,
     top: f32,
     origin: &Fret,
     target: &Fret,
@@ -92,7 +94,7 @@ pub(crate) fn draw_link(
             );
             ops.push(DrawOp::Text {
                 text: "sl.".to_owned(),
-                at: Point::new((from_x + to_x) / 2.0, y - SLUR_CURVE - 0.3),
+                at: Point::new((from_x + to_x.min(next_x)) / 2.0, y - SLUR_CURVE - 0.3),
                 size: 0.9,
                 font: TextFont::Regular,
                 anchor: TextAnchor::Middle,
