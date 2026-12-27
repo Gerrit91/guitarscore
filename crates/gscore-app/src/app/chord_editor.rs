@@ -3,12 +3,12 @@
 //! clicking it (a click on the grid puts a finger there, a click above a string makes it
 //! open or not played). It has as many strings as the track's instrument.
 
-use egui::{Color32, Pos2, Rect, RichText, Sense, Stroke, Ui, vec2};
+use egui::{Color32, Pos2, RichText, Sense, Stroke, Ui, vec2};
 use gscore_edit::{Command, Cursor};
 use gscore_model::{
     BeatPosition, CHORD_QUALITIES, ChordDiagram, ChordSymbol, Fret, NoteKind, NoteView, Pitch,
     Song, StringNumber, chord_degree, chord_name, chord_on_root, chord_shapes, chord_symbol,
-    note_name,
+    jazz_chord_name, note_name,
 };
 
 use super::edit_palette::PaletteSnapshot;
@@ -74,10 +74,11 @@ pub(super) struct ChordEditor {
     pos: Option<Pos2>,
     name: String,
     /// The name is found from the frets and follows them, instead of being given.
-    guess: bool,
-    /// While guessing, the root and the bass chosen for the notes; `None` finds them.
+    naming: bool,
+    /// The root chosen for the notes; `None` finds it.
     root: Option<u8>,
-    bass: Option<u8>,
+    /// Names are written in jazz symbols.
+    jazz: bool,
     /// How the notes are read: what the lists show, and what the dots are called by.
     reading: Option<Reading>,
     /// The fret at the top of the grid (0 and 1: the nut).
@@ -256,9 +257,9 @@ impl ChordEditor {
         let mut editor = ChordEditor {
             pos: None,
             // Notes are named as they are; a diagram keeps the name it has.
-            guess: snapshot.chord.is_none() && !empty,
+            naming: snapshot.chord.is_none() && !empty,
             root: None,
-            bass: None,
+            jazz: false,
             reading: None,
             name,
             base_fret,
@@ -288,10 +289,10 @@ impl ChordEditor {
         self.write_notes && !self.open.is_empty()
     }
 
-    /// Reads the chord anew: from the frets while guessing, from the name otherwise.
+    /// Reads the chord anew: from the frets while naming, from the name otherwise.
     fn read(&mut self) {
-        if self.guess {
-            self.guess_name();
+        if self.naming {
+            self.name_notes();
         } else {
             self.reading = ChordSymbol::parse(&self.name).map(Reading::from);
         }
@@ -318,12 +319,10 @@ impl ChordEditor {
         classes
     }
 
-    /// Names the frets, on the root and over the bass chosen, if any.
-    fn guess_name(&mut self) {
+    /// Names the frets, on the root chosen, if any.
+    fn name_notes(&mut self) {
         let sounds = self.sounds();
         let played = self.notes_played();
-        // A bass no string plays any more is found anew.
-        self.bass = self.bass.filter(|bass| played.contains(bass));
         let found = match self.root {
             Some(root) => {
                 chord_on_root(&sounds, root).map(|chord| (root, chord.quality, chord.name))
@@ -341,8 +340,8 @@ impl ChordEditor {
             self.name.clear();
             return;
         };
-        let lowest = self.bass.or(played.first().copied());
-        let bass = lowest.filter(|bass| *bass != root);
+        // The lowest note is the bass.
+        let bass = played.first().copied().filter(|bass| *bass != root);
         if let Some(bass) = bass {
             name = format!("{name}/{}", note_name(bass));
         }
@@ -351,17 +350,40 @@ impl ChordEditor {
             quality,
             bass,
         });
-        self.name = name;
+        self.name = self.written(name);
     }
 
-    /// Switches guessing on or off. On, it starts from the notes of the score, which may have
+    /// `name` in the symbols chosen.
+    fn written(&self, name: String) -> String {
+        if self.jazz {
+            jazz_chord_name(&name)
+        } else {
+            name
+        }
+    }
+
+    /// A kind's `sign` in the symbols chosen.
+    fn sign(&self, sign: &str) -> String {
+        self.written(format!("C{sign}")).split_off(1)
+    }
+
+    /// Writes the name in the symbols chosen now. A name that is no chord stays.
+    fn set_jazz(&mut self, jazz: bool) {
+        self.jazz = jazz;
+        if self.naming {
+            self.read();
+        } else if let Some(chord) = self.chord {
+            self.name = self.written(chord.name());
+        }
+    }
+
+    /// Switches naming from the notes on or off. On, it starts from the notes of the score, which may have
     /// changed since the diagram was made, unless the frets were changed here.
-    fn set_guess(&mut self, guess: bool, held: &Held) {
-        self.guess = guess;
+    fn set_naming(&mut self, naming: bool, held: &Held) {
+        self.naming = naming;
         self.root = None;
-        self.bass = None;
         let several = held.shape.iter().filter(|fret| **fret >= 0).count() > 1;
-        if guess && several && self.frets == self.first_frets {
+        if naming && several && self.frets == self.first_frets {
             self.take(&held.shape);
             self.own_frets = true;
         }
@@ -386,14 +408,14 @@ impl ChordEditor {
             .map(|chord| chord_shapes(chord, &self.open, self.last_fret))
             .unwrap_or_default();
         if !self.own_frets
-            && !self.guess
+            && !self.naming
             && let Some(first) = self.shapes.first().cloned()
         {
             self.take(&first);
         }
     }
 
-    /// What each string's note is in the chord ("R", "b3"), if the chord is known.
+    /// What each string's note is in the chord ("1", "b3"), if the chord is known.
     fn degrees(&self) -> Vec<Option<&'static str>> {
         let Some(reading) = self.reading else {
             return vec![None; self.frets.len()];
@@ -419,8 +441,8 @@ impl ChordEditor {
 
     /// Names the chord by root, type and bass.
     fn set_chord(&mut self, chord: ChordSymbol) {
-        self.name = chord.name();
-        self.guess = false;
+        self.name = self.written(chord.name());
+        self.naming = false;
         self.read();
     }
 
@@ -464,14 +486,25 @@ impl ChordEditor {
         }
         self.own_frets = true;
         // Without a name, the frets find one.
-        self.guess |= self.name.trim().is_empty();
-        if self.guess {
+        self.naming |= self.name.trim().is_empty();
+        if self.naming {
             self.read();
         }
     }
 
     /// Shows the window.
-    pub(super) fn show(&mut self, ctx: &egui::Context, snapshot: &PaletteSnapshot) -> Outcome {
+    pub(super) fn show(
+        &mut self,
+        ctx: &egui::Context,
+        snapshot: &PaletteSnapshot,
+        jazz: &mut bool,
+    ) -> Outcome {
+        if !self.shown {
+            self.jazz = *jazz;
+            if self.naming {
+                self.read();
+            }
+        }
         let size = vec2(660.0, 556.0);
         let pos = *self
             .pos
@@ -490,27 +523,42 @@ impl ChordEditor {
                 egui::Frame::new()
                     .inner_margin(egui::Margin::symmetric(16, 12))
                     .show(ui, |ui| {
-                        self.body(ui, snapshot, &mut outcome);
+                        self.body(ui, snapshot, jazz, &mut outcome);
                     });
             });
         outcome
     }
 
-    fn body(&mut self, ui: &mut Ui, snapshot: &PaletteSnapshot, outcome: &mut Outcome) {
+    fn body(
+        &mut self,
+        ui: &mut Ui,
+        snapshot: &PaletteSnapshot,
+        jazz: &mut bool,
+        outcome: &mut Outcome,
+    ) {
         ui.horizontal(|ui| self.chord_row(ui, outcome));
         ui.add_space(4.0);
-        let mut guess = self.guess;
-        let switch = ui
-            .add_enabled(
-                !self.open.is_empty(),
-                style::switch(&mut guess, "Guess the chord from its notes"),
-            )
-            .on_hover_text(
-                "The name follows the notes. Choose another root or bass to read them another way",
-            );
-        if switch.clicked() {
-            self.set_guess(guess, &snapshot.held);
-        }
+        ui.horizontal(|ui| {
+            let mut naming = self.naming;
+            let named = ui
+                .add_enabled(
+                    !self.open.is_empty(),
+                    style::switch(&mut naming, "Name the chord from its notes"),
+                )
+                .on_hover_text(
+                    "The name follows the notes. Choose another root to read them another way",
+                );
+            if named.clicked() {
+                self.set_naming(naming, &snapshot.held);
+            }
+            ui.add_space(16.0);
+            let symbols = ui
+                .add(style::switch(jazz, "Jazz symbols"))
+                .on_hover_text("C\u{394} for Cmaj7, C-7 for Cm7, C\u{f8} for Cm7b5");
+            if symbols.clicked() {
+                self.set_jazz(*jazz);
+            }
+        });
         ui.add_space(8.0);
         ui.horizontal_top(|ui| {
             ui.vertical(|ui| {
@@ -595,7 +643,7 @@ impl ChordEditor {
             response.request_focus();
         }
         if response.changed() {
-            self.guess = false;
+            self.naming = false;
             self.read();
         }
         if response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)) {
@@ -639,13 +687,13 @@ impl ChordEditor {
         let kind = now.and_then(|now| CHORD_QUALITIES.get(now.quality?));
         let kind = kind.map_or("\u{2013}", |kind| kind.label);
         let kind = ui
-            .add_enabled_ui(!self.guess, |ui| {
+            .add_enabled_ui(!self.naming, |ui| {
                 list("chord_type", kind, 170.0).show_ui(ui, |ui| {
                     for (index, kind) in CHORD_QUALITIES.iter().enumerate() {
                         let same = now.is_some_and(|now| now.quality == Some(index));
                         let text = match kind.sign() {
                             "" => kind.label.to_owned(),
-                            sign => format!("{} ({sign})", kind.label),
+                            sign => format!("{} ({})", kind.label, self.sign(sign)),
                         };
                         if ui.selectable_label(same, text).clicked() {
                             next.quality = index;
@@ -658,30 +706,23 @@ impl ChordEditor {
         label(ui, &kind.response, "Chord type");
         ui.label("Bass");
         let bass = shown(next.bass.map_or("Root", note_name));
-        let bass = list("chord_bass", &bass, 56.0).show_ui(ui, |ui| {
-            // Guessing, only what a string plays can be the bass.
-            let notes = if self.guess {
-                self.notes_played()
-            } else {
-                (0..12).collect()
-            };
-            let has_root = notes.contains(&next.root);
-            let others = notes
-                .into_iter()
-                .filter(|bass| *bass != next.root)
-                .map(Some);
-            for bass in has_root.then_some(None).into_iter().chain(others) {
-                let same = now.is_some_and(|now| now.bass == bass);
-                let text = bass.map_or("Root", note_name);
-                if ui.selectable_label(same, text).clicked() {
-                    next.bass = bass;
-                    self.bass = Some(bass.unwrap_or(next.root));
-                    chosen = true;
-                }
-            }
-        });
+        let bass = ui
+            .add_enabled_ui(!self.naming, |ui| {
+                list("chord_bass", &bass, 56.0).show_ui(ui, |ui| {
+                    let others = (0..12).filter(|bass| *bass != next.root).map(Some);
+                    for bass in std::iter::once(None).chain(others) {
+                        let same = now.is_some_and(|now| now.bass == bass);
+                        let text = bass.map_or("Root", note_name);
+                        if ui.selectable_label(same, text).clicked() {
+                            next.bass = bass;
+                            chosen = true;
+                        }
+                    }
+                })
+            })
+            .inner;
         label(ui, &bass.response, "Bass note");
-        if chosen && self.guess {
+        if chosen && self.naming {
             self.read();
         } else if chosen {
             self.set_chord(next);
@@ -707,9 +748,12 @@ impl ChordEditor {
     fn shape_list(&mut self, ui: &mut Ui) {
         let title = match (self.chord, self.shapes.len()) {
             (None, _) => "Shapes".to_owned(),
-            (Some(chord), 1) => format!("1 shape for {}", chord.name()),
+            (Some(chord), 1) => format!("1 shape for {}", self.written(chord.name())),
             (Some(chord), count) => {
-                format!("{count} shapes for {}, the easiest first", chord.name())
+                format!(
+                    "{count} shapes for {}, the easiest first",
+                    self.written(chord.name())
+                )
             }
         };
         ui.label(title);
@@ -761,6 +805,7 @@ impl ChordEditor {
         let ink = tokens.text;
         let painter = ui.painter();
         let degrees = self.degrees();
+        let under = painter.add(egui::Shape::Noop);
         draw(
             painter,
             rect.min,
@@ -808,11 +853,8 @@ impl ChordEditor {
                 }
                 Spot::Marker(string) => {
                     let center = egui::pos2(string_x(string), marker_y);
-                    painter.rect_filled(
-                        Rect::from_center_size(center, vec2(18.0, 18.0)),
-                        4.0,
-                        tokens.control_hover,
-                    );
+                    let glow = egui::Shape::circle_filled(center, LARGE.dot, tokens.control_hover);
+                    painter.set(under, glow);
                 }
                 Spot::Fret(..) => {}
             }
@@ -920,7 +962,7 @@ fn draw(
         } else if fret == 0 {
             match degree(string) {
                 Some(degree) => {
-                    let color = if degree == "R" { tokens.accent } else { ink };
+                    let color = if degree == "1" { tokens.accent } else { ink };
                     painter.circle_stroke(center, scale.dot - 1.0, Stroke::new(scale.line, color));
                     write(center, degree, ink);
                 }
@@ -934,9 +976,9 @@ fn draw(
                 let y = top + (f32::from(row) + 0.5) * scale.fret_gap;
                 let center = egui::pos2(center.x, y);
                 match degree(string) {
-                    Some("R") => {
+                    Some("1") => {
                         painter.circle_filled(center, scale.dot, tokens.accent);
-                        write(center, "R", tokens.on_accent);
+                        write(center, "1", tokens.on_accent);
                     }
                     Some(degree) => {
                         painter.circle_filled(center, scale.dot, ink);
@@ -1118,7 +1160,7 @@ mod tests {
     fn the_notes_are_read_on_another_root_and_bass() {
         // x02010: A, E, G, C, E.
         let mut editor = editor(&[-1, 0, 2, 0, 1, 0], None, None);
-        assert!(editor.guess);
+        assert!(editor.naming);
         assert_eq!(editor.name, "Am7");
         let degrees = |editor: &ChordEditor| {
             let shown = editor.degrees().into_iter();
@@ -1127,18 +1169,18 @@ mod tests {
                 .collect::<Vec<_>>()
                 .join(" ")
         };
-        assert_eq!(degrees(&editor), "x R 5 b7 b3 5");
+        assert_eq!(degrees(&editor), "x 1 5 b7 b3 5");
         editor.root = Some(0);
         editor.read();
         assert_eq!(editor.name, "C6/A");
-        assert_eq!(degrees(&editor), "x 6 3 5 R 3");
-        // The bass is one of the notes played, and is let go with its last string.
+        assert_eq!(degrees(&editor), "x 6 3 5 1 3");
+        // The bass is the lowest note.
         assert_eq!(editor.notes_played(), [9, 4, 7, 0]);
-        editor.bass = Some(7);
-        editor.read();
-        assert_eq!(editor.name, "C6/G");
+        editor.click(Spot::Marker(1));
+        assert_eq!(editor.name, "C/E");
+        editor.click(Spot::Marker(1));
         editor.click(Spot::Fret(3, 2));
-        assert_eq!(editor.name, "C6/A", "A for G: the lowest note again");
+        assert_eq!(editor.name, "C6/A");
         // A chord without a common name has one on the root chosen.
         assert_eq!(text(editor.frets()), "x02210");
         editor.root = Some(10);
@@ -1148,17 +1190,38 @@ mod tests {
         assert_eq!(
             text(editor.frets()),
             "x02210",
-            "guessing never moves the frets"
+            "naming never moves the frets"
         );
     }
 
     #[test]
-    fn guessing_starts_from_the_notes_as_they_are_now() {
+    fn names_are_written_in_jazz_symbols() {
+        let mut editor = editor(&[-1, 3, 2, 0, 0, 0], None, None);
+        assert_eq!(editor.name, "Cmaj7");
+        editor.set_jazz(true);
+        assert_eq!(editor.name, "C\u{394}");
+        editor.root = Some(9);
+        editor.read();
+        assert_eq!(editor.name, "A-9/C");
+        // A name given is written anew, too, and still brings its shapes.
+        editor.set_chord(ChordSymbol::parse("Bm7b5").unwrap());
+        assert_eq!(editor.name, "B\u{f8}");
+        assert!(!editor.shapes.is_empty());
+        editor.set_jazz(false);
+        assert_eq!(editor.name, "Bm7b5");
+        editor.name = "Em riff".to_owned();
+        editor.read();
+        editor.set_jazz(true);
+        assert_eq!(editor.name, "Em riff");
+    }
+
+    #[test]
+    fn naming_starts_from_the_notes_as_they_are_now() {
         // The diagram says Am, the beat was changed to C since.
         let old = ChordDiagram::of_shape("Am", &[-1, 0, 2, 2, 1, 0]);
         let shape = [-1, 3, 2, 0, 1, 0];
         let mut window = editor(&shape, None, Some(old.clone()));
-        assert!(!window.guess);
+        assert!(!window.naming);
         assert_eq!(
             (window.name.as_str(), &*text(window.frets())),
             ("Am", "x02210")
@@ -1170,18 +1233,18 @@ mod tests {
             name: None,
             why_not: None,
         };
-        window.set_guess(true, &held);
+        window.set_naming(true, &held);
         assert_eq!(
             (window.name.as_str(), &*text(window.frets())),
             ("C", "x32010")
         );
         // Off again, the name stays and can be changed.
-        window.set_guess(false, &held);
+        window.set_naming(false, &held);
         assert_eq!(window.name, "C");
         // One note of an arpeggio is not what the diagram is about.
         held.shape = vec![-1, 0, -1, -1, -1, -1];
         let mut window = editor(&held.shape, None, Some(old));
-        window.set_guess(true, &held);
+        window.set_naming(true, &held);
         assert_eq!(
             (window.name.as_str(), &*text(window.frets())),
             ("Am", "x02210")
@@ -1212,7 +1275,7 @@ mod tests {
         editor.click(Spot::Fret(4, 1));
         assert_eq!(editor.name, "Am");
         editor.name = "Verse".to_owned();
-        editor.guess = false;
+        editor.naming = false;
         editor.click(Spot::Fret(4, 2));
         assert_eq!(editor.name, "Verse");
     }

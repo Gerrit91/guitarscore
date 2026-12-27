@@ -119,7 +119,7 @@ impl EffectsState {
         self.show_barre(ctx, snapshot, commands);
         self.show_rasgueado(ctx, snapshot, commands, trial);
         self.show_beat_text(ctx, snapshot, commands);
-        self.show_chord(ctx, snapshot, commands, trial);
+        self.show_chord(ctx, snapshot, &mut settings.jazz_chords, commands, trial);
         self.show_lyrics(ctx, snapshot, commands);
         self.show_finger(ctx, snapshot, commands, Hand::Left);
         self.show_finger(ctx, snapshot, commands, Hand::Right);
@@ -261,13 +261,14 @@ impl EffectsState {
         &mut self,
         ctx: &egui::Context,
         snapshot: &PaletteSnapshot,
+        jazz: &mut bool,
         commands: &mut Vec<Command>,
         trial: &mut Vec<Command>,
     ) {
         let Some(editor) = &mut self.chord else {
             return;
         };
-        let outcome = editor.show(ctx, snapshot);
+        let outcome = editor.show(ctx, snapshot, jazz);
         let at = snapshot.held.at;
         match outcome {
             Outcome::Open => return,

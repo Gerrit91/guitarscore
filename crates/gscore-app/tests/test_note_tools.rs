@@ -441,10 +441,18 @@ fn selected_single_notes_are_put_together_into_a_chord() {
     harness.run();
     harness.get_by_label("C").click();
     harness.run();
+    harness.get_by_label("Jazz symbols").click();
+    harness.run();
+    // Over the open string's circle.
+    let grid = harness.get_by_label("Chord diagram grid").rect();
+    harness.hover_at(grid.min + egui::vec2(64.0, 11.0));
+    harness.run();
     harness.snapshot("chord_window_arpeggio");
+    harness.get_by_label("Jazz symbols").click();
+    harness.run();
     for _ in 0..2 {
         harness
-            .get_by_label("Guess the chord from its notes")
+            .get_by_label("Name the chord from its notes")
             .click();
         harness.run();
     }

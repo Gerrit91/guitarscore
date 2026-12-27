@@ -1952,7 +1952,14 @@ fn chord(value: &str, place: &Place<'_>) -> Planned {
     if empty {
         commands.extend(chord_editor::notes(at, &snapshot.held.beat, shape));
     }
-    let diagram = Some(gscore_model::ChordDiagram::of_shape(chord.name(), shape));
+    // In the symbols it was asked for in.
+    let jazz = name.contains(['-', '^', '\u{394}', '\u{2206}', '\u{f8}', '\u{b0}', '+']);
+    let written = if jazz {
+        gscore_model::jazz_chord_name(&chord.name())
+    } else {
+        chord.name()
+    };
+    let diagram = Some(gscore_model::ChordDiagram::of_shape(&written, shape));
     commands.push(Command::SetChordDiagram { at, diagram });
     let what = if empty {
         "with its notes"
@@ -1960,7 +1967,7 @@ fn chord(value: &str, place: &Place<'_>) -> Planned {
         "over the beat"
     };
     Ok((
-        format!("{} as {}, {what}", chord.name(), chord_editor::text(shape)),
+        format!("{written} as {}, {what}", chord_editor::text(shape)),
         Run::Edit(commands),
     ))
 }
@@ -2516,6 +2523,7 @@ mod tests {
         assert!(label.contains("x02010, over the beat"), "{label}");
         assert_eq!(diagram.name, "Am7");
         assert_eq!(notes, 1, "the beat keeps its own note");
+        assert_eq!(run("chord A-7").1.name, "A-7");
         assert_ne!(run("chord Am7 2").1.frets, diagram.frets);
         // Selected notes: their chord is offered first, and put on the first of them.
         at_cursor(&song, first_bars(1), |place| {

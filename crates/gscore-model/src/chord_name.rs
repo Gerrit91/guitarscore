@@ -49,7 +49,7 @@ pub const CHORD_QUALITIES: &[ChordQuality] = &[
     quality(&["5"], "Power chord", &[0, 7], &[]),
     quality(&["7", "dom7"], "Seventh", &[0, 4, 7, 10], &[7]),
     quality(
-        &["maj7", "M7", "\u{394}"],
+        &["maj7", "M7", "\u{394}7"],
         "Major seventh",
         &[0, 4, 7, 11],
         &[7],
@@ -74,7 +74,7 @@ pub const CHORD_QUALITIES: &[ChordQuality] = &[
     quality(&["add9", "add2"], "Added ninth", &[0, 2, 4, 7], &[7]),
     quality(&["dim", "\u{b0}", "o"], "Diminished", &[0, 3, 6], &[]),
     quality(
-        &["m7b5", "\u{f8}", "min7b5"],
+        &["m7b5", "\u{f8}7", "min7b5", "-7b5"],
         "Half-diminished",
         &[0, 3, 6, 10],
         &[],
@@ -153,12 +153,14 @@ pub struct ChordSymbol {
 impl ChordSymbol {
     /// Reads a name such as `Am7`, `F#m7b5` or `C/E`; `None` for any other text.
     pub fn parse(text: &str) -> Option<Self> {
-        let text = text.trim();
+        // The triangle's other character, and the one keyboards have.
+        let text = text.trim().replace(['\u{2206}', '^'], "\u{394}");
+        let text = text.as_str();
         let read = |text: &str, bass: Option<u8>| {
             let (root, rest) = note(text)?;
             let quality = CHORD_QUALITIES
                 .iter()
-                .position(|own| own.signs.contains(&rest))?;
+                .position(|own| own.signs.contains(&rest) || jazz_sign(own.sign()) == rest)?;
             let bass = bass.filter(|bass| *bass != root);
             Some(ChordSymbol {
                 root,
@@ -185,6 +187,34 @@ impl ChordSymbol {
             name.push_str(note_name(bass));
         }
         name
+    }
+}
+
+/// A chord's name as this crate writes it ("Cmaj7", "Am7b5") in the symbols of jazz lead
+/// sheets: a triangle for the major seventh, a minus for minor, "ø" for half-diminished.
+pub fn jazz_chord_name(name: &str) -> String {
+    let Some((_, rest)) = note(name) else {
+        return name.to_owned();
+    };
+    let root = name.strip_suffix(rest).unwrap_or(name);
+    // Only a bass follows a slash, which has no sign; "6/9" has none to change.
+    format!("{root}{}", jazz_sign(rest))
+}
+
+/// What follows the root in the symbols of jazz.
+fn jazz_sign(sign: &str) -> String {
+    if let Some(rest) = sign.strip_prefix("m7b5") {
+        return format!("\u{f8}{rest}");
+    }
+    let sign = sign
+        .replace("mMaj7", "-\u{394}")
+        .replace("maj7", "\u{394}")
+        .replace("maj", "\u{394}")
+        .replace("dim", "\u{b0}")
+        .replace("aug", "+");
+    match sign.strip_prefix('m') {
+        Some(rest) => format!("-{rest}"),
+        None => sign,
     }
 }
 
@@ -356,14 +386,14 @@ pub fn chord_on_root(pitches: &[Pitch], root: u8) -> Option<RootedChord> {
     })
 }
 
-/// What a note is in a chord: "R" for the root, "b3", "5", "#11". `note` and the notes of
+/// What a note is in a chord: "1" for the root, "b3", "5", "#11". `note` and the notes of
 /// the chord, `chord`, are in semitones above the root.
 pub fn chord_degree(note: u8, chord: &[u8]) -> &'static str {
     let has = |note: u8| chord.contains(&note);
     let third = has(3) || has(4);
     let seventh = has(10) || has(11);
     match note % 12 {
-        0 => "R",
+        0 => "1",
         1 => "b9",
         2 if third || has(5) => "9",
         2 => "2",
@@ -447,6 +477,37 @@ mod tests {
     }
 
     #[test]
+    fn jazz_symbols_are_written_and_read() {
+        for (plain, jazz) in [
+            ("Cmaj7", "C\u{394}"),
+            ("Cmaj9/G", "C\u{394}9/G"),
+            ("F#m", "F#-"),
+            ("Bbm7", "Bb-7"),
+            ("Bm7b5", "B\u{f8}"),
+            ("Bdim7", "B\u{b0}7"),
+            ("Am7/G", "A-7/G"),
+            ("CmMaj7", "C-\u{394}"),
+            ("Caug", "C+"),
+            ("G7", "G7"),
+            ("C6/9", "C6/9"),
+        ] {
+            assert_eq!(jazz_chord_name(plain), jazz);
+            assert_eq!(ChordSymbol::parse(jazz).unwrap().name(), plain, "{jazz}");
+        }
+        for quality in 0..CHORD_QUALITIES.len() {
+            let chord = ChordSymbol {
+                root: 10,
+                quality,
+                bass: Some(2),
+            };
+            let jazz = jazz_chord_name(&chord.name());
+            assert_eq!(ChordSymbol::parse(&jazz), Some(chord), "{jazz}");
+        }
+        assert_eq!(ChordSymbol::parse("C^7"), ChordSymbol::parse("Cmaj7"));
+        assert_eq!(jazz_chord_name("Ebmaj7(b5,no3)"), "Eb\u{394}(b5,no3)");
+    }
+
+    #[test]
     fn notes_have_their_place_in_the_chord() {
         let degrees = |sign: &str| {
             let of = |kind: &&ChordQuality| kind.signs.contains(&sign);
@@ -454,14 +515,14 @@ mod tests {
             let names: Vec<_> = own.iter().map(|&note| chord_degree(note, own)).collect();
             names.join(" ")
         };
-        assert_eq!(degrees("m7"), "R b3 5 b7");
-        assert_eq!(degrees("sus2"), "R 2 5");
-        assert_eq!(degrees("7sus4"), "R 4 5 b7");
-        assert_eq!(degrees("dim7"), "R b3 b5 bb7");
-        assert_eq!(degrees("7#5"), "R 3 #5 b7");
-        assert_eq!(degrees("7#9"), "R #9 3 5 b7");
-        assert_eq!(degrees("7#11"), "R 3 #11 5 b7");
-        assert_eq!(degrees("13"), "R 9 3 11 5 13 b7");
+        assert_eq!(degrees("m7"), "1 b3 5 b7");
+        assert_eq!(degrees("sus2"), "1 2 5");
+        assert_eq!(degrees("7sus4"), "1 4 5 b7");
+        assert_eq!(degrees("dim7"), "1 b3 b5 bb7");
+        assert_eq!(degrees("7#5"), "1 3 #5 b7");
+        assert_eq!(degrees("7#9"), "1 #9 3 5 b7");
+        assert_eq!(degrees("7#11"), "1 3 #11 5 b7");
+        assert_eq!(degrees("13"), "1 9 3 11 5 13 b7");
     }
 
     #[test]
