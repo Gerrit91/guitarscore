@@ -6,8 +6,8 @@
 use egui::{Color32, Pos2, Rect, RichText, Sense, Stroke, Ui, vec2};
 use gscore_edit::{Command, Cursor};
 use gscore_model::{
-    BeatPosition, CHORD_QUALITIES, ChordDiagram, ChordSymbol, Fret, NoteView, Pitch, Song,
-    StringNumber, chord_name, chord_shapes, note_name,
+    BeatPosition, CHORD_QUALITIES, ChordDiagram, ChordSymbol, Fret, NoteKind, NoteView, Pitch,
+    Song, StringNumber, chord_name, chord_shapes, note_name,
 };
 
 use super::edit_palette::PaletteSnapshot;
@@ -90,6 +90,8 @@ pub(super) struct ChordEditor {
     write_notes: bool,
     /// The window was shown before: the name has had the keyboard.
     shown: bool,
+    /// Why the notes there suggest no chord.
+    why_not: Option<&'static str>,
 }
 
 /// The chord the left hand holds at the cursor's beat or, broken into single notes, in the
@@ -105,6 +107,8 @@ pub(super) struct Held {
     pub(super) shape: Vec<i8>,
     /// The chord they make ("Am"), if they make one.
     pub(super) name: Option<String>,
+    /// Why several notes suggest no chord.
+    why_not: Option<&'static str>,
 }
 
 impl Held {
@@ -129,7 +133,8 @@ impl Held {
         let (mut own, mut all) = (Vec::new(), Vec::new());
         let mut one_shape = true;
         for (position, view) in played {
-            for note in view.notes() {
+            // A dead note sounds no pitch.
+            for note in view.notes().filter(|note| note.kind() != NoteKind::Dead) {
                 let first = position == at;
                 if let Some(pitch) = track.and_then(|track| track.sounding_pitch(&note).ok()) {
                     all.push(pitch);
@@ -150,15 +155,28 @@ impl Held {
                 }
             }
         }
-        if !one_shape || !in_reach(&shape) {
+        let mut why_not = if !one_shape {
+            Some("A string plays two different frets in the selection, so it is not one chord.")
+        } else if !in_reach(&shape) {
+            Some("The selected notes are too far apart for one hand.")
+        } else {
+            None
+        };
+        if why_not.is_some() {
             shape.clone_from(&beat);
             all = own;
+        }
+        let name = chord_name(&all);
+        if name.is_none() && why_not.is_none() && all.len() > 1 {
+            why_not =
+                Some("These notes make no chord with a common name. Give it a name of your own.");
         }
         Held {
             at,
             beat,
             shape,
-            name: chord_name(&all),
+            name,
+            why_not,
         }
     }
 }
@@ -222,6 +240,7 @@ impl ChordEditor {
             // As in Guitar Pro: notes the beat has stay.
             write_notes: empty,
             shown: false,
+            why_not: snapshot.held.why_not.filter(|_| snapshot.chord.is_none()),
         };
         editor.look_up();
         editor
@@ -544,7 +563,10 @@ impl ChordEditor {
                     } else if self.chord.is_some() {
                         "No hand can play this chord on the track\u{2019}s tuning."
                     } else {
-                        "Type a chord or choose its root and type to see how it can be played."
+                        let why_not = self.why_not.filter(|_| self.name.is_empty());
+                        why_not.unwrap_or(
+                            "Type a chord or choose its root and type to see how it can be played.",
+                        )
                     };
                     ui.label(RichText::new(text).weak());
                     return;
@@ -872,6 +894,14 @@ mod tests {
             (editor.name.as_str(), &*text(editor.frets())),
             ("", "x3xxxx")
         );
+        assert!(editor.why_not.unwrap().contains("two different frets"));
+        // Three open-position notes make a chord without its fifth.
+        let (_, editor) = broken(&[(1, 1), (2, 0), (3, 0), (2, 0)]);
+        assert_eq!(
+            (editor.name.as_str(), &*text(editor.frets())),
+            ("G7", "xxx001")
+        );
+        assert_eq!(editor.why_not, None);
         // Nor are frets no hand reaches.
         let (_, editor) = broken(&[(5, 12), (4, 2), (3, 2)]);
         assert_eq!(editor.name, "");

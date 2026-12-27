@@ -228,29 +228,41 @@ pub fn chord_name(pitches: &[Pitch]) -> Option<String> {
     }
     // The bass as the root first, then the others: a root position reads before an
     // inversion of another chord.
-    let roots = std::iter::once(bass).chain(classes.iter().copied().filter(|&c| c != bass));
-    for root in roots {
-        let mut intervals: Vec<u8> = classes
-            .iter()
-            .map(|&class| class.wrapping_add(12).wrapping_sub(root) % 12)
-            .collect();
-        intervals.sort_unstable();
-        // A power chord is only one over its own root: a fourth is no chord.
-        let mut known = CHORD_QUALITIES.iter().enumerate();
-        let found = known.find(|(_, own)| {
-            own.intervals == intervals.as_slice() && (own.sign() != "5" || root == bass)
-        });
-        if let Some((quality, _)) = found {
-            let bass = (root != bass).then_some(bass);
-            let symbol = ChordSymbol {
-                root,
-                quality,
-                bass,
+    let roots = || std::iter::once(bass).chain(classes.iter().copied().filter(|&c| c != bass));
+    let above = |root: u8| -> Vec<u8> {
+        let from_root = |&class: &u8| class.wrapping_add(12).wrapping_sub(root) % 12;
+        classes.iter().map(from_root).collect()
+    };
+    // How many notes of a kind are missing, if they are ones a guitarist may leave out.
+    let missing = |own: &ChordQuality, played: &[u8]| {
+        let known = played.iter().all(|note| own.intervals.contains(note));
+        let left_out = || own.intervals.iter().filter(|note| !played.contains(note));
+        (known && left_out().all(|note| own.optional.contains(note))).then(|| left_out().count())
+    };
+    let mut best: Option<(usize, ChordSymbol)> = None;
+    for root in roots() {
+        let played = above(root);
+        for (quality, own) in CHORD_QUALITIES.iter().enumerate() {
+            // A power chord is only one over its own root: a fourth is no chord.
+            if own.sign() == "5" && root != bass {
+                continue;
+            }
+            let Some(missing) = missing(own, &played) else {
+                continue;
             };
-            return Some(symbol.name());
+            // The most complete one; of those, the first.
+            if best.is_none_or(|(least, _)| missing < least) {
+                let bass = (root != bass).then_some(bass);
+                let symbol = ChordSymbol {
+                    root,
+                    quality,
+                    bass,
+                };
+                best = Some((missing, symbol));
+            }
         }
     }
-    None
+    best.map(|(_, symbol)| symbol.name())
 }
 
 #[cfg(test)]
@@ -276,6 +288,19 @@ mod tests {
         // C over its third in the bass.
         assert_eq!(name(&[52, 55, 60, 64]).as_deref(), Some("C/E"));
         assert_eq!(name(&[46, 53, 58, 62]).as_deref(), Some("Bb"));
+    }
+
+    #[test]
+    fn a_chord_is_named_without_its_fifth() {
+        // The three highest strings at 0, 0 and 1: G, B and F.
+        assert_eq!(name(&[55, 59, 65]).as_deref(), Some("G7"));
+        assert_eq!(name(&[48, 52, 59]).as_deref(), Some("Cmaj7"));
+        assert_eq!(name(&[45, 55, 60]).as_deref(), Some("Am7"));
+        assert_eq!(name(&[48, 52, 58, 62]).as_deref(), Some("C9"));
+        // A complete chord reads before one with a note missing.
+        assert_eq!(name(&[48, 52, 57]).as_deref(), Some("Am/C"));
+        // The third is not left out.
+        assert_eq!(name(&[39, 45, 50]), None);
     }
 
     #[test]
