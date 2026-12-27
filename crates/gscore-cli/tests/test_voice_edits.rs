@@ -75,7 +75,7 @@ fn voice_edit(rng: &mut Rng, song: &Song) -> String {
     let from = rng.number(1, last);
     let to = (from + rng.number(0, 2)).min(last);
     let track = rng.number(1, i32::try_from(song.track_count()).unwrap());
-    // Every other swap takes the whole track, where no tie, slide or hairpin is cut.
+    // Every other swap takes the whole track, where no hairpin is cut.
     let (from, to) = if rng.number(0, 1) == 0 {
         (1, last)
     } else {
@@ -124,10 +124,10 @@ fn another_voice_sounds_the_same_and_is_undone() {
                     wrong.entry(what).or_default().push(place);
                 };
                 let (was, now) = (heard(&before), heard(editor.song()));
-                // A swap of some bars cuts what goes over their edges; a cut tie is struck.
+                // A swap of some bars takes joined notes along, but may cut a hairpin.
                 let whole = line.contains(&format!(" from=1 to={} ", before.measure_count()));
                 let same = if swap && !whole {
-                    struck(editor.song()).is_superset(&struck(&before))
+                    struck(editor.song()) == struck(&before)
                 } else {
                     was == now
                 };

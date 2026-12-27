@@ -1771,8 +1771,8 @@ pub(crate) const SWAP_VOICES: CommandInfo = CommandInfo {
     id: "swap_voices",
     aliases: &[],
     label: "Swap two voices",
-    help: "Swaps two voices in whole bars: each takes the other's notes and rests. A note \
-           tied to one that is no longer in its voice is struck. One undo step.",
+    help: "Swaps two voices in whole bars: each takes the other's notes and rests. Bars \
+           joined to them by a tie, a hammer-on or a slide are swapped too. One undo step.",
     params: &[
         RANGE_TRACK,
         RANGE_STAFF,

@@ -230,7 +230,8 @@ fn has_music(beats: &[GpBeat]) -> bool {
 }
 
 impl Song {
-    /// Swaps voice `at.voice` with `other` in every bar from `at.measure` to `last`. A first
+    /// Swaps voice `at.voice` with `other` in every bar from `at.measure` to `last`, and in the
+    /// bars beside them that a tie, a hammer-on or a slide of either voice joins to them. A first
     /// voice left without music gets rests, another one becomes unused.
     pub fn swap_voices(
         &mut self,
@@ -242,6 +243,11 @@ impl Song {
             return Err(problem);
         }
         let pair = [at.voice, other];
+        let (first, last) = self.joined_bars(at, last, pair);
+        let at = BeatPosition {
+            measure: first,
+            ..at
+        };
         // What each tied note holds, to tell those that lose it at the edges.
         let held = self.held_frets(at, last, pair);
         self.keep_sync_points(|song| {
@@ -288,6 +294,47 @@ impl Song {
             }
             Ok(Change::batch(changes))
         })
+    }
+
+    /// The first and the last bar that must be swapped along with the bars `at.measure` to
+    /// `last` for no joined notes of `voices` to be cut apart.
+    fn joined_bars(
+        &self,
+        at: BeatPosition,
+        last: MeasureIndex,
+        voices: [VoiceIndex; 2],
+    ) -> (MeasureIndex, MeasureIndex) {
+        let mut reach = (at.measure, last);
+        let mut open: Vec<usize> = (at.measure.get()..=last.get()).collect();
+        while !open.is_empty() {
+            let mut notes: Vec<Place> = Vec::new();
+            for measure in open.drain(..) {
+                for voice in voices {
+                    let bar = BeatPosition {
+                        measure: MeasureIndex::new(measure),
+                        voice,
+                        ..at
+                    };
+                    let beats = self.measure_at(bar).and_then(|bar| bar.voice(voice));
+                    for beat in beats.iter().flat_map(|voice| voice.beats()) {
+                        let place = BeatPosition {
+                            beat: beat.index(),
+                            ..bar
+                        };
+                        let strings = beat.notes().filter_map(|note| note.string().ok());
+                        notes.extend(strings.map(|string| (place, string)));
+                    }
+                }
+            }
+            let (from, to) = reach;
+            for (place, _) in self.joined_notes(&notes) {
+                reach.0 = reach.0.min(place.measure);
+                reach.1 = reach.1.max(place.measure);
+            }
+            open.extend(reach.0.get()..from.get());
+            open.extend(to.get().saturating_add(1)..=reach.1.get());
+        }
+        reach
     }
 
     /// Why [`Self::swap_voices`] would do nothing, if it would.
@@ -872,7 +919,7 @@ mod tests {
     }
 
     #[test]
-    fn a_tie_that_loses_its_note_in_a_swap_is_struck() {
+    fn a_swap_takes_the_bars_a_tie_reaches_into() {
         let mut song = testing::song(&[testing::GUITAR_6], 3).unwrap();
         let whole = NoteValue::new(1, 0, None).unwrap();
         for measure in 0..3 {
@@ -891,13 +938,15 @@ mod tests {
         let before = song.clone();
         let middle = MeasureIndex::new(1);
         let change = song.swap_voices(at(1, 0, 0), middle, voice(1)).unwrap();
-        // Neither bar 2 nor bar 3 has the note before it any more.
-        assert_eq!(shown(&song, 1, 1), "1:5/1");
-        assert_eq!(shown(&song, 2, 0), "1:5/1");
-        undone(&before, &mut song, &change);
-        // All of it swapped, every tie stays.
-        let last = MeasureIndex::new(2);
-        let _ = song.swap_voices(at(0, 0, 0), last, voice(1)).unwrap();
+        // The note is held through all three bars: they are swapped together.
+        assert_eq!(shown(&song, 0, 1), "1:5/1");
         assert!(shown(&song, 1, 1).starts_with("~1:5"));
+        assert!(shown(&song, 2, 1).starts_with("~1:5"));
+        undone(&before, &mut song, &change);
+        // Without the tie into the last bar, that one stays as it is.
+        let _ = song.set_note_tie(at(2, 0, 0), string(1), false).unwrap();
+        let _ = song.swap_voices(at(1, 0, 0), middle, voice(1)).unwrap();
+        assert!(shown(&song, 1, 1).starts_with("~1:5"));
+        assert_eq!(shown(&song, 2, 0), "1:5/1");
     }
 }
