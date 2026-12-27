@@ -691,7 +691,8 @@ as a bar.
 
 **Name it** opens for a beat that has notes and no diagram yet. It lists what the notes can be
 called: the usual name first, then the other chords they make (`Am7` is `C6/A`), those whose
-root is left to the bass player, and names that spell the notes out. A click takes one. The name
+root is left to the bass player, and names that spell the notes out. A click takes one. *Root* reads the
+notes on any other root, also one that is not played. The name
 follows when a fret changes. A name can also be typed; that moves no finger, and the name stays.
 
 With an arpeggio or a picking pattern selected, the window puts its notes together: the frets

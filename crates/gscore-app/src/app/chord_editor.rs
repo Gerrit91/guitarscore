@@ -784,8 +784,9 @@ impl ChordEditor {
             ui.set_min_height(TAB_HEIGHT);
             ui.horizontal(|ui| {
                 self.name_field(ui, outcome);
-                if self.tab == Tab::Build {
-                    self.chord_lists(ui);
+                match self.tab {
+                    Tab::Name => self.root_list(ui),
+                    Tab::Build => self.chord_lists(ui),
                 }
             });
             if self.tab == Tab::Build {
@@ -909,6 +910,47 @@ impl ChordEditor {
         if response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)) {
             *outcome = Outcome::Apply;
         }
+    }
+
+    /// The root to read the notes on: any, also one the list of names leaves out.
+    fn root_list(&mut self, ui: &mut Ui) {
+        ui.add_space(8.0);
+        ui.label("Root");
+        let now = self.chord.map(|chord| chord.root);
+        let any = !self.notes_played().is_empty();
+        let mut chosen = None;
+        let list = ui
+            .add_enabled_ui(any, |ui| {
+                egui::ComboBox::from_id_salt("chord_name_root")
+                    .selected_text(now.map_or("\u{2013}", note_name))
+                    .width(48.0)
+                    .height(400.0)
+                    .show_ui(ui, |ui| {
+                        for root in 0..12 {
+                            let name = self.read_on(root).map(|chord| self.reading_name(chord));
+                            let text = name.unwrap_or_else(|| note_name(root).to_owned());
+                            if ui.selectable_label(now == Some(root), text).clicked() {
+                                chosen = Some(root);
+                            }
+                        }
+                    })
+            })
+            .inner;
+        ui.ctx()
+            .accesskit_node_builder(list.response.id, |node| node.set_label("Root"));
+        list.response
+            .on_hover_text("Read the notes on this root, whether it is played or not")
+            .on_disabled_hover_text("Put notes on the diagram first");
+        if let Some(root) = chosen {
+            self.read_as(root);
+        }
+    }
+
+    /// Names the notes as a chord on `root`.
+    fn read_as(&mut self, root: u8) {
+        self.root = Some(root);
+        self.naming = true;
+        self.read();
     }
 
     /// The chord's root, type and bass to choose from.
@@ -1097,10 +1139,8 @@ impl ChordEditor {
                     }
                 }
             });
-        if chosen.is_some() {
-            self.root = chosen;
-            self.naming = true;
-            self.read();
+        if let Some(root) = chosen {
+            self.read_as(root);
         }
     }
 
@@ -1820,6 +1860,21 @@ mod tests {
         // No chord anyone knows is still spelled out; a note alone is nothing to name.
         assert!(!names(&[0, 1, 2, 3, -1, -1]).is_empty());
         assert!(names(&[-1, 3, -1, -1, -1, -1]).is_empty());
+        // A root chosen by hand is read, too, and has its line in the list.
+        let mut own = editor(&[-1, 0, 2, 2, 1, 0], None, None);
+        assert!(
+            !own.readings()
+                .iter()
+                .any(|reading| reading.chord.root == 10)
+        );
+        own.read_as(10);
+        assert!(own.name.starts_with("Bb"), "{}", own.name);
+        assert!(
+            own.readings()
+                .iter()
+                .any(|reading| reading.name == own.name)
+        );
+        assert_eq!(text(own.frets()), "x02210");
         // The lines say what the notes are.
         let readings = editor(&[-1, 0, 2, 0, 1, 0], None, None).readings();
         assert_eq!(readings[0].degrees, "1  5  b7  b3");
