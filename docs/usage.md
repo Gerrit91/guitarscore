@@ -683,15 +683,44 @@ shows the cursor note's finger: move through the notes with the arrows and press
 finger's key (`0`-`4` and `t` for the left hand, `p i m a c` for the right; Backspace
 removes it) or click it. While the window is open those keys set fingers, not frets.
 The technique matrix holds the chord diagram; a click on a diagram in the score opens it
-again. Type a chord (`Am7`, `D/F#`, `G7(b9,b13)`, `G7alt`) or choose its root, type and bass:
-the window lists how it can be played on the track's tuning, the easiest first. A click takes a
-shape into the large diagram, where frets can still be changed. *Listen* plays it. One
-finger over several strings is drawn as a bar.
+again. The window has two tabs around one diagram. *Name it* goes from the frets to the chord,
+*Build it* from the chord to the frets. Changing the tab keeps the chord and the diagram. In
+both, a click on the diagram moves a finger, *Listen* plays the chord, and the dots say what
+each note is in it: `1` for the root, `b3`, `5`, `#11`. One finger over several strings is drawn
+as a bar.
 
-*Notes* shows what the chord is made of. A click on a note goes round: played (filled), may be
-missing (outlined), not played. So any chord can be built, also without its root or fifth. The
-diagram follows, in the shape closest to the one it had; a new root starts from the easiest shape. The
-lists over the shapes narrow them down:
+**Name it** opens for a beat that has notes and no diagram yet. It lists what the notes can be
+called: the usual name first, then the other chords they make (`Am7` is `C6/A`), those whose
+root is left to the bass player, and names that spell the notes out. A click takes one. The name
+follows when a fret changes. A name can also be typed; that moves no finger, and the name stays.
+
+With an arpeggio or a picking pattern selected, the window puts its notes together: the frets
+the hand holds, and the name of their chord. It suggests nothing when a string plays two
+different frets, or when they are out of a hand's reach. The diagram goes on the first selected note; the notes stay as they are.
+
+*Name the chord from its notes* keeps the name in step with the frets: it is on when the beat
+has notes and no diagram yet. Choose another root to read the same notes another way (`Am7` is
+`C6/A` on C). The type follows from the notes, and the lowest note is the bass. Notes that are
+no common chord are spelled out on the root chosen, such as `Ebmaj7(b5,no3)`. Switched on for a
+beat that has a diagram, it starts from the notes the beat or the selection has now. Typing a
+name switches it off. The dots say what each note is in the chord: `1` for the root, `b3`, `5`,
+`#11`.
+
+**Build it** opens for an empty beat and for a diagram that is there. Type a chord (`Am7`,
+`D/F#`, `G7(b9,b13)`, `G7alt`) or choose its root, type and bass: the window lists how it can be
+played on the track's tuning, the easiest first. A click takes a shape. When the chord changes,
+the diagram follows in the shape closest to the one it had; a new root starts from the easiest.
+
+*Notes* shows what the chord is made of. A click on a note goes round:
+
+| Note | Shapes listed |
+|---|---|
+| filled: always played | only those with it |
+| outlined: optional | those with and those without it |
+| grey: not played | only those without it |
+
+So any chord can be built, also without its root or fifth. The lists over the shapes narrow them
+down:
 
 | List | Shapes |
 |---|---|
@@ -708,18 +737,6 @@ diagram's notes take the place of the beat's, and in a selected arpeggio every n
 diagram's fret on its string. A diagram that shows other notes than the tab plays has an orange
 dot in the score (never in print), and the window says what the tab plays and can take it over.
 A melody under a chord does not count.
-
-With an arpeggio or a picking pattern selected, the window puts its notes together: the frets
-the hand holds, and the name of their chord. It suggests nothing when a string plays two
-different frets, or when they are out of a hand's reach. The diagram goes on the first selected note; the notes stay as they are.
-
-*Name the chord from its notes* keeps the name in step with the frets: it is on when the beat
-has notes and no diagram yet. Choose another root to read the same notes another way (`Am7` is
-`C6/A` on C). The type follows from the notes, and the lowest note is the bass. Notes that are
-no common chord are spelled out on the root chosen, such as `Ebmaj7(b5,no3)`. Switched on for a
-beat that has a diagram, it starts from the notes the beat or the selection has now. Typing a
-name switches it off. The dots say what each note is in the chord: `1` for the root, `b3`, `5`,
-`#11`.
 
 *Jazz symbols* writes the names as lead sheets do: `CΔ` for `Cmaj7`, `C-7` for `Cm7`, `Cø` for
 `Cm7b5`, `C°` for `Cdim`. The settings have the same switch. Both ways can always be typed; `^` stands for the triangle.

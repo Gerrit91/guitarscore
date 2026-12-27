@@ -437,10 +437,6 @@ fn a_chord_is_named_and_a_shape_chosen() {
     );
 
     // A chord note by note, of which shapes without the root are wanted.
-    harness
-        .get_by_label("Name the chord from its notes")
-        .click();
-    harness.run();
     harness.get_by_label("Note b9").click();
     harness.run();
     harness
@@ -493,11 +489,7 @@ fn selected_single_notes_are_put_together_into_a_chord() {
     harness.get_by_label("Chord diagram…").click();
     harness.run();
     // Read as a C chord, then as it was found.
-    harness
-        .get_by_role_and_label(egui::accesskit::Role::ComboBox, "Root")
-        .click();
-    harness.run();
-    harness.get_by_label("C").click();
+    harness.get_by_label("Read as C6/A").click();
     harness.run();
     harness.get_by_label("Jazz symbols").click();
     harness.run();
@@ -508,12 +500,12 @@ fn selected_single_notes_are_put_together_into_a_chord() {
     harness.snapshot("chord_window_arpeggio");
     harness.get_by_label("Jazz symbols").click();
     harness.run();
-    for _ in 0..2 {
-        harness
-            .get_by_label("Name the chord from its notes")
-            .click();
-        harness.run();
-    }
+    harness.get_by_label("Read as Am").click();
+    harness.run();
+    // The other tab has the same chord and diagram.
+    harness.get_by_label("Build it").click();
+    harness.run();
+    assert!(harness.query_by_label_contains("shapes for Am").is_some());
     harness.get_by_label("Apply").click();
     harness.run();
     let editor = harness.state().document().unwrap().editor();
