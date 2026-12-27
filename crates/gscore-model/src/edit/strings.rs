@@ -1,0 +1,369 @@
+//! Notes moved to the string beside theirs: the pitch and every effect stay, the fret
+//! changes.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use gscore_gp::{HarmonicType, Note as GpNote, NoteType};
+
+use super::beat_flags::beat_mut;
+use super::{Change, ChangeKind};
+use crate::effects::SlideKind;
+use crate::error::ModelError;
+use crate::instrument::InstrumentKind;
+use crate::position::{BeatPosition, StringNumber};
+use crate::song::Song;
+use crate::views::{NoteKind, NoteView};
+
+/// A note by its beat and string.
+pub(super) type Place = (BeatPosition, StringNumber);
+
+impl Song {
+    /// Moves `notes` to the string beside theirs (the higher-sounding one, or the lower), to
+    /// the fret with the same pitch. Notes that belong together stay together: those a note
+    /// is tied to, and those a hammer-on, pull-off or slide joins it with, move along, so
+    /// nothing is lost. A chord moves as a whole. A dead note keeps its fret. When one of
+    /// them cannot be played there, or another note has the string, nothing moves.
+    pub fn move_to_string(&mut self, notes: &[Place], higher: bool) -> Result<Change, ModelError> {
+        let moved = self.string_move(notes, higher)?;
+        self.replace_notes(moved)
+    }
+
+    /// Gives each beat its new notes, all of them or none.
+    pub(super) fn replace_notes(
+        &mut self,
+        moved: Vec<(BeatPosition, Vec<GpNote>)>,
+    ) -> Result<Change, ModelError> {
+        let mut previous = Vec::with_capacity(moved.len());
+        for (at, notes) in moved {
+            let edited = self.edit_measure_at(at, |measure| {
+                Ok(std::mem::replace(&mut beat_mut(measure, at)?.notes, notes))
+            });
+            match edited {
+                Ok(before) => previous.push((at, before)),
+                Err(error) => {
+                    self.revert(&Change {
+                        kind: ChangeKind::NotesTransposed { previous },
+                    })?;
+                    return Err(error);
+                }
+            }
+        }
+        Ok(Change {
+            kind: ChangeKind::NotesTransposed { previous },
+        })
+    }
+
+    /// Why [`Self::move_to_string`] would fail, if it would.
+    pub fn string_move_problem(&self, notes: &[Place], higher: bool) -> Option<ModelError> {
+        self.string_move(notes, higher).err()
+    }
+
+    /// The beats a string move changes, with their notes after it.
+    fn string_move(
+        &self,
+        notes: &[Place],
+        higher: bool,
+    ) -> Result<Vec<(BeatPosition, Vec<GpNote>)>, ModelError> {
+        let mut beats: BTreeMap<BeatPosition, BTreeSet<i8>> = BTreeMap::new();
+        for (at, string) in self.joined_notes(notes) {
+            let own = beats.entry(at).or_default();
+            own.insert(i8::try_from(string.get()).unwrap_or(i8::MAX));
+        }
+        if beats.is_empty() {
+            return Err(ModelError::Invalid("there is no note to move".to_owned()));
+        }
+        beats
+            .into_iter()
+            .map(|(at, strings)| {
+                let moved = self.beat_on_other_strings(at, &strings, higher);
+                let why = |why| ModelError::Invalid(format!("bar {}: {why}", bar(at)));
+                Ok((at, moved.map_err(why)?))
+            })
+            .collect()
+    }
+
+    /// The notes of the beat at `at` with those on `strings` moved one string over.
+    fn beat_on_other_strings(
+        &self,
+        at: BeatPosition,
+        strings: &BTreeSet<i8>,
+        higher: bool,
+    ) -> Result<Vec<GpNote>, String> {
+        let missing = || "there is no such beat".to_owned();
+        let track = self.staff(at.track, at.staff).ok_or_else(missing)?;
+        if track.instrument_kind() != InstrumentKind::Strings {
+            return Err("only notes of a guitar or bass have strings to move to".to_owned());
+        }
+        let last = i32::from(track.fret_count());
+        let beat = self.beat(at).ok_or_else(missing)?;
+        let tuning = track.tuning().map_err(|error| error.to_string())?;
+        let tuning = tuning.ok_or("this track has no tuning")?;
+        let open = |string: i8| {
+            let mut tuning = tuning.iter();
+            let open = tuning.find(|own| i8::try_from(own.string.get()) == Ok(string));
+            open.map(|own| i32::from(own.pitch.get()))
+        };
+        let mut notes = beat.inner.notes.clone();
+        for note in notes
+            .iter_mut()
+            .filter(|note| strings.contains(&note.string))
+        {
+            let from = note.string;
+            let to = from.saturating_add(if higher { -1 } else { 1 });
+            let (Some(old), Some(new)) = (open(from), open(to)) else {
+                let edge = if higher { "highest" } else { "lowest" };
+                return Err(format!("string {from} is the {edge} one"));
+            };
+            note.string = to;
+            place_on(note, from, old.saturating_sub(new), last)?;
+        }
+        let mut taken = BTreeSet::new();
+        match notes.iter().find(|note| !taken.insert(note.string)) {
+            Some(note) => Err(format!("string {} has another note there", note.string)),
+            None => Ok(notes),
+        }
+    }
+
+    /// `notes` with every note a tie, a hammer-on, a pull-off or a slide joins them to.
+    pub(super) fn joined_notes(&self, notes: &[Place]) -> Vec<Place> {
+        let mut all: Vec<Place> = Vec::new();
+        let mut known = BTreeSet::new();
+        let mut open = notes.to_vec();
+        while let Some((at, string)) = open.pop() {
+            let Some(own) = self.note_on(at, string) else {
+                continue;
+            };
+            if !known.insert((at, string)) {
+                continue;
+            }
+            all.push((at, string));
+            if own.kind() == NoteKind::Tie {
+                // Over beats without the string, as a tie holds over them.
+                let mut before = self.beat_before(at);
+                while let Some(here) = before
+                    && self.note_on(here, string).is_none()
+                {
+                    before = self.beat_before(here);
+                }
+                open.extend(before.map(|at| (at, string)));
+            }
+            let mut after = self.beat_after(at);
+            if after.is_some_and(|after| {
+                let next = self.note_on(after, string);
+                next.is_some() && joins_next(&own)
+            }) {
+                open.extend(after.map(|at| (at, string)));
+            }
+            while let Some(here) = after {
+                match self.note_on(here, string) {
+                    None => after = self.beat_after(here),
+                    Some(note) => {
+                        if note.kind() == NoteKind::Tie {
+                            open.push((here, string));
+                        }
+                        break;
+                    }
+                }
+            }
+            if let Some(before) = self.beat_before(at)
+                && self
+                    .note_on(before, string)
+                    .is_some_and(|note| joins_next(&note))
+            {
+                open.push((before, string));
+            }
+        }
+        all
+    }
+
+    pub(super) fn note_on(&self, at: BeatPosition, string: StringNumber) -> Option<NoteView<'_>> {
+        let mut notes = self.beat(at)?.notes();
+        notes.find(|note| note.string().ok() == Some(string))
+    }
+}
+
+/// Sets the fret of `note`, now on `note.string` and before on `from`, for the same pitch:
+/// `step` semitones lie between the open strings, the neck has `last` frets. The error says
+/// why the note cannot be played there.
+pub(super) fn place_on(note: &mut GpNote, from: i8, step: i32, last: i32) -> Result<(), String> {
+    let to = note.string;
+    if note.kind == NoteType::Dead || to == from {
+        return Ok(());
+    }
+    let harmonic = note.effect.harmonic.as_ref();
+    if harmonic.is_some_and(|harmonic| harmonic.kind == HarmonicType::Natural) {
+        return Err(format!(
+            "the natural harmonic on string {from} sounds only there"
+        ));
+    }
+    let fret = |fret: i32| {
+        let there = fret.saturating_add(step);
+        if there < 0 {
+            Err(format!(
+                "fret {fret} of string {from} is too low for string {to}"
+            ))
+        } else if there > last.max(fret) {
+            Err(format!(
+                "fret {fret} of string {from} would be fret {there} on string {to}; \
+                 the neck has {last}"
+            ))
+        } else {
+            Ok(there)
+        }
+    };
+    note.value = i16::try_from(fret(note.value.into())?).unwrap_or(note.value);
+    if let Some(grace) = &mut note.effect.grace
+        && !grace.is_dead
+    {
+        grace.fret = i8::try_from(fret(grace.fret.into())?).unwrap_or(grace.fret);
+    }
+    if let Some(trill) = &mut note.effect.trill {
+        trill.fret = i8::try_from(fret(trill.fret.into())?).unwrap_or(trill.fret);
+    }
+    // The spelling is that of the pitch, which stays.
+    if let Some(kept) = note.gpif_pitch.as_deref_mut() {
+        let step = i16::try_from(step).unwrap_or(0);
+        kept.string = kept.string.saturating_add(from).saturating_sub(to);
+        kept.fret = kept.fret.saturating_add(step);
+        kept.open = kept.open.map(|open| open.saturating_sub(step));
+    }
+    Ok(())
+}
+
+/// Whether `note` leads to the next one on its string: a hammer-on, a pull-off or a slide.
+pub(super) fn joins_next(note: &NoteView<'_>) -> bool {
+    let mut slides = note.slides();
+    note.is_hammer()
+        || slides.any(|slide| matches!(slide, SlideKind::ShiftSlideTo | SlideKind::LegatoSlideTo))
+}
+
+fn bar(at: BeatPosition) -> usize {
+    at.measure.get().saturating_add(1)
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+
+    use super::*;
+    use crate::effects::{BendShape, NoteEffect};
+    use crate::position::{BeatIndex, MeasureIndex, StaffIndex, TrackIndex, VoiceIndex};
+    use crate::testing::{TestNote, song_with_notes};
+
+    fn at(beat: usize) -> BeatPosition {
+        BeatPosition {
+            track: TrackIndex::new(0),
+            staff: StaffIndex::new(0),
+            measure: MeasureIndex::new(0),
+            voice: VoiceIndex::new(0),
+            beat: BeatIndex::new(beat),
+        }
+    }
+
+    fn string(number: u8) -> StringNumber {
+        StringNumber::new(number).unwrap()
+    }
+
+    /// String and fret of every note, by beat.
+    fn placed(song: &Song) -> Vec<Vec<(u8, u8)>> {
+        let measure = song.track(TrackIndex::new(0)).unwrap();
+        let measure = measure.measure(MeasureIndex::new(0)).unwrap();
+        let voice = measure.voice(VoiceIndex::new(0)).unwrap();
+        let place = |note: NoteView<'_>| (note.string().unwrap().get(), note.fret().unwrap().get());
+        let beats = voice.beats();
+        beats
+            .map(|beat| beat.notes().map(place).collect())
+            .collect()
+    }
+
+    /// A quarter for each of `notes`.
+    fn song(notes: &[&[(u8, u8)]]) -> Song {
+        let notes: Vec<Vec<TestNote<'_>>> = notes
+            .iter()
+            .map(|beat| beat.iter().map(|&(s, f)| TestNote::new(s, f)).collect())
+            .collect();
+        let beats: Vec<(u16, &[TestNote<'_>])> =
+            notes.iter().map(|beat| (4, beat.as_slice())).collect();
+        song_with_notes(&beats).unwrap()
+    }
+
+    #[test]
+    fn a_note_keeps_its_pitch_and_effects_and_undo_brings_it_back() {
+        let mut song = song(&[&[(3, 7)], &[(3, 9)]]);
+        let bend = NoteEffect::Bend(Some(BendShape::up(4).unwrap()));
+        let _ = song.set_note_effect(at(0), string(3), bend).unwrap();
+        let before = song.clone();
+        let change = song.move_to_string(&[(at(0), string(3))], true).unwrap();
+        // G string, seventh fret: the B string's third.
+        assert_eq!(placed(&song), [[(2, 3)], [(3, 9)]]);
+        let beat = song.beat(at(0)).unwrap();
+        assert!(beat.notes().next().unwrap().bend_shape().is_some());
+        song.revert(&change).unwrap();
+        assert!(crate::differences(&before, &song).is_empty());
+        let _ = song.move_to_string(&[(at(0), string(3))], false).unwrap();
+        assert_eq!(placed(&song)[0], [(4, 12)]);
+    }
+
+    #[test]
+    fn joined_notes_move_along() {
+        let mut song = song(&[&[(3, 5)], &[(3, 7)], &[(3, 9)], &[(3, 9)]]);
+        let hammer = NoteEffect::Hammer(true);
+        let _ = song.set_note_effect(at(0), string(3), hammer).unwrap();
+        let _ = song.set_note_tie(at(3), string(3), true).unwrap();
+        // The second of a hammer-on takes the first with it.
+        let _ = song.move_to_string(&[(at(1), string(3))], false).unwrap();
+        assert_eq!(placed(&song), [[(4, 10)], [(4, 12)], [(3, 9)], [(3, 9)]]);
+        assert!(
+            song.beat(at(0))
+                .unwrap()
+                .notes()
+                .next()
+                .unwrap()
+                .is_hammer()
+        );
+        // A tied note takes the one it holds.
+        let _ = song.move_to_string(&[(at(3), string(3))], true).unwrap();
+        assert_eq!(placed(&song)[2..], [[(2, 5)], [(2, 5)]]);
+        let slide = NoteEffect::Slide(SlideKind::LegatoSlideTo, true);
+        let _ = song.set_note_effect(at(0), string(4), slide).unwrap();
+        let _ = song.move_to_string(&[(at(0), string(4))], true).unwrap();
+        assert_eq!(placed(&song)[..2], [[(3, 5)], [(3, 7)]]);
+    }
+
+    #[test]
+    fn a_chord_moves_as_a_whole_and_a_taken_string_stops_a_single_note() {
+        let mut song = song(&[&[(6, 5), (5, 7), (4, 7)]]);
+        let before = song.clone();
+        let why = |problem: Option<ModelError>| problem.unwrap().to_string();
+        let one = [(at(0), string(6))];
+        assert!(why(song.string_move_problem(&one, true)).contains("another note"));
+        let whole = [6, 5, 4].map(|number| (at(0), string(number)));
+        let _ = song.move_to_string(&whole, true).unwrap();
+        assert_eq!(placed(&song), [[(5, 0), (4, 2), (3, 2)]]);
+        // Now its lowest fret is too low, so all of it stays.
+        let whole = [5, 4, 3].map(|number| (at(0), string(number)));
+        let shown = song.clone();
+        assert!(song.move_to_string(&whole, true).is_err());
+        assert!(crate::differences(&shown, &song).is_empty());
+        let _ = song.move_to_string(&whole, false).unwrap();
+        assert!(crate::differences(&before, &song).is_empty());
+    }
+
+    #[test]
+    fn the_edges_of_the_neck_are_named() {
+        let song = song(&[&[(1, 3)], &[(6, 3)], &[(5, 22)], &[(3, 12)]]);
+        let why = |beat, number, higher| {
+            let problem = song.string_move_problem(&[(at(beat), string(number))], higher);
+            problem.unwrap().to_string()
+        };
+        assert!(why(0, 1, true).contains("highest"));
+        assert!(why(1, 6, false).contains("lowest"));
+        assert!(why(2, 5, false).contains("neck has 24"));
+        assert!(why(1, 6, true).contains("too low"));
+        assert!(song.string_move_problem(&[], true).is_some());
+        assert!(
+            song.string_move_problem(&[(at(3), string(3))], true)
+                .is_none()
+        );
+    }
+}

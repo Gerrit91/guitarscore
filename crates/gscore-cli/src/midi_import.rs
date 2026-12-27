@@ -15,7 +15,7 @@ pub(crate) struct MidiArgs {
     ///
     /// Tracks count from 1. The keys: import=yes|no, instrument=guitar|bass|drums|notation,
     /// program=0..127 (the General MIDI sound, or the drum kit), tuning=E1,A1,D2,G2 (the
-    /// open strings from the lowest up). What is not named stays as guessed. Of a MusicXML
+    /// open strings from the lowest up), frets=auto|5-9 (where on the neck). What is not named stays as guessed. Of a MusicXML
     /// file's part with tablature only import can be chosen.
     #[arg(long = "midi-track", value_name = "CHOICE")]
     tracks: Vec<String>,
@@ -127,6 +127,20 @@ fn choose(import: &MidiImport, choices: &mut MidiChoices, text: &str) -> Result<
                     .collect();
                 choice.tuning = pitches.map_err(|error| error.to_string())?;
             }
+            "frets" => {
+                if choice.tuning.is_empty() {
+                    return Err("this instrument has no strings".to_owned());
+                }
+                choice.frets = match value.split_once('-') {
+                    None if *value == "auto" => None,
+                    ends => {
+                        let fret = |text: &str| text.parse::<u8>().ok().filter(|own| *own <= 24);
+                        let ends = ends.and_then(|(low, high)| fret(low).zip(fret(high)));
+                        let ends = ends.filter(|(low, high)| low <= high);
+                        Some(ends.ok_or("frets are auto, or two from 0 to 24 as 5-9")?)
+                    }
+                };
+            }
             _ => return Err(format!("there is no choice \"{key}\"")),
         }
     }
@@ -171,6 +185,9 @@ pub(crate) fn list(path: &Path, args: &MidiArgs) -> Result<String, CliError> {
         if !choice.tuning.is_empty() {
             let strings: Vec<String> = choice.tuning.iter().map(|pitch| name(*pitch)).collect();
             out.push_str(&format!(", tuning {}", strings.join(",")));
+            if let Some((low, high)) = choice.frets {
+                out.push_str(&format!(", frets {low}-{high}"));
+            }
         }
         if import.is_fixed(index) {
             out.push_str("\n   as written\n");
@@ -235,6 +252,38 @@ mod tests {
         assert_eq!(track.tuning_name().unwrap().as_deref(), Some("DADGAD"));
         let listed = list(&file(), &args("track=1 instrument=bass")).unwrap();
         assert!(listed.contains("bass, 33"), "{listed}");
+    }
+
+    #[test]
+    fn a_track_is_played_in_the_frets_chosen() {
+        let inside = |choice: &str| {
+            let song = args(choice).read_song(&file()).unwrap().song;
+            let track = song.track(gscore_model::TrackIndex::new(0)).unwrap();
+            let beats = track.measures().flat_map(|bar| bar.voices());
+            let notes = beats
+                .flat_map(|voice| voice.beats())
+                .flat_map(|b| b.notes());
+            let frets: Vec<u8> = notes.map(|note| note.fret().unwrap().get()).collect();
+            let inside = frets.iter().filter(|fret| (7..=11).contains(*fret));
+            (inside.count(), frets.len())
+        };
+        let (automatic, all) = inside("track=1 frets=auto");
+        let (chosen, same) = inside("track=1 frets=7-11");
+        assert_eq!(all, same, "no note is lost");
+        assert!(chosen > automatic, "{chosen} and {automatic} of {all}");
+        let listed = list(&file(), &args("track=1 frets=7-11")).unwrap();
+        assert!(listed.contains("frets 7-11"), "{listed}");
+        for wrong in [
+            "frets=9-5",
+            "frets=x",
+            "frets=5",
+            "instrument=drums frets=0-4",
+        ] {
+            assert!(
+                list(&file(), &args(&format!("track=1 {wrong}"))).is_err(),
+                "{wrong}"
+            );
+        }
     }
 
     #[test]

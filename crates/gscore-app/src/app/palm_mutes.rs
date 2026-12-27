@@ -9,7 +9,7 @@ use egui::{
     pos2, vec2,
 };
 use gscore_edit::{Command, NoteFilter, Selection, matching_notes, pitch_name};
-use gscore_model::{BeatPosition, MeasureIndex, Song, StringNumber};
+use gscore_model::{BeatPosition, MeasureIndex, Song, StringNumber, TrackIndex, TrackView};
 
 use super::GuitarScoreApp;
 use super::shape_editor::Outcome;
@@ -20,7 +20,7 @@ const WIDTH: f32 = 440.0;
 
 /// Which notes the window works on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Scope {
+pub(super) enum Scope {
     /// The selected beats or bars.
     Selection,
     /// Every bar of the track the cursor is on.
@@ -45,7 +45,6 @@ pub(super) struct PalmMuteWindow {
     /// Where the window is; `None` until it is centered on its first frame.
     pos: Option<Pos2>,
     /// The fret a drag across the fretboard started on, while it lasts.
-    fret_drag: Option<u8>,
     scope: Scope,
     /// Which strings are ticked, string 1 (the highest) first; sized to the track's
     /// strings on the first frame, with only the lowest ticked.
@@ -131,7 +130,6 @@ impl GuitarScoreApp {
             .is_some_and(|document| document.editor().selection().is_some());
         self.palm_mutes = Some(PalmMuteWindow {
             pos: None,
-            fret_drag: None,
             scope: if selected {
                 Scope::Selection
             } else {
@@ -160,25 +158,8 @@ impl GuitarScoreApp {
         let selection = editor.selection();
         let track = editor.cursor().track;
         let view = song.track(track);
-        let track_name = view
-            .map(|view| view.name().trim().to_owned())
-            .filter(|name| !name.is_empty())
-            .unwrap_or_else(|| format!("track {}", track.get() + 1));
-        // The track's open strings, string 1 first, to name the string buttons.
-        let open: Vec<Option<u8>> = match view {
-            Some(view) => {
-                let tuning = view.note_tuning().ok().flatten().unwrap_or_default();
-                (1..=view.string_count())
-                    .map(|number| {
-                        tuning
-                            .iter()
-                            .find(|string| usize::from(string.string.get()) == number)
-                            .map(|string| string.pitch.get())
-                    })
-                    .collect()
-            }
-            None => Vec::new(),
-        };
+        let track_name = track_name(song, track);
+        let open = view.map(open_strings).unwrap_or_default();
         if window.strings.len() != open.len() {
             // The lowest string alone, as most palm mutes go.
             window.strings = vec![false; open.len()];
@@ -194,31 +175,11 @@ impl GuitarScoreApp {
         if selection.is_none() {
             window.scope = Scope::Track;
         }
-        let whole_track = Selection::Measures {
-            anchor: MeasureIndex::new(0),
-            focus: MeasureIndex::new(song.measure_count().saturating_sub(1)),
-            track: Some(track),
-        };
         let range = match (window.scope, selection) {
             (Scope::Selection, Some(selection)) => selection,
-            _ => whole_track,
+            _ => whole_track(song, track),
         };
-        let selection_text = selection.map(|selection| {
-            let first = selection.first_measure().get() + 1;
-            let last = selection.last_measure().get() + 1;
-            let bars = if first == last {
-                format!("bar {first}")
-            } else {
-                format!("bars {first} to {last}")
-            };
-            match selection {
-                Selection::Beats { .. } => format!("The selected notes ({bars})"),
-                Selection::Measures { track: None, .. } => {
-                    format!("The selection ({bars}, every track)")
-                }
-                Selection::Measures { .. } => format!("The selection ({bars})"),
-            }
-        });
+        let selection_text = selection.map(selection_text);
         let revision = editor.revision();
         let (matched, changing) = {
             let found = window.update_found(song, revision, range);
@@ -311,12 +272,12 @@ impl GuitarScoreApp {
                     ui.horizontal(|ui| {
                         ui.label("From");
                         let (mut lowest, mut highest) = window.frets;
-                        let from = ui.add(egui::DragValue::new(&mut lowest).range(0..=last_fret));
+                        let from = ui.add(fret_field(&mut lowest, last_fret));
                         ui.ctx().accesskit_node_builder(from.id, |node| {
                             node.set_label("Lowest fret");
                         });
                         ui.label("to");
-                        let to = ui.add(egui::DragValue::new(&mut highest).range(0..=last_fret));
+                        let to = ui.add(fret_field(&mut highest, last_fret));
                         ui.ctx().accesskit_node_builder(to.id, |node| {
                             node.set_label("Highest fret");
                         });
@@ -338,7 +299,11 @@ impl GuitarScoreApp {
                         }
                     });
                     ui.add_space(8.0);
-                    fretboard(ui, &mut window, &open, last_fret);
+                    let board = Fretboard {
+                        strings: &mut window.strings,
+                        frets: &mut window.frets,
+                    };
+                    fretboard(ui, board, &open, last_fret);
                     ui.add_space(4.0);
                     ui.checkbox(&mut window.skip_chords, "Skip chords")
                         .on_hover_text("Leave out beats with two or more notes, so only notes played alone get the change");
@@ -455,8 +420,54 @@ impl GuitarScoreApp {
     }
 }
 
+/// The name of `track`, or its number.
+pub(super) fn track_name(song: &Song, track: TrackIndex) -> String {
+    song.track(track)
+        .map(|view| view.name().trim().to_owned())
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| format!("track {}", track.get() + 1))
+}
+
+/// The open strings of `view`, string 1 first.
+pub(super) fn open_strings(view: TrackView<'_>) -> Vec<Option<u8>> {
+    let tuning = view.note_tuning().ok().flatten().unwrap_or_default();
+    (1..=view.string_count())
+        .map(|number| {
+            tuning
+                .iter()
+                .find(|string| usize::from(string.string.get()) == number)
+                .map(|string| string.pitch.get())
+        })
+        .collect()
+}
+
+/// Every bar of `track`.
+pub(super) fn whole_track(song: &Song, track: TrackIndex) -> Selection {
+    Selection::Measures {
+        anchor: MeasureIndex::new(0),
+        focus: MeasureIndex::new(song.measure_count().saturating_sub(1)),
+        track: Some(track),
+    }
+}
+
+/// What `selection` holds, in words.
+pub(super) fn selection_text(selection: Selection) -> String {
+    let first = selection.first_measure().get() + 1;
+    let last = selection.last_measure().get() + 1;
+    let bars = if first == last {
+        format!("bar {first}")
+    } else {
+        format!("bars {first} to {last}")
+    };
+    match selection {
+        Selection::Beats { .. } => format!("The selected notes ({bars})"),
+        Selection::Measures { track: None, .. } => format!("The selection ({bars}, every track)"),
+        Selection::Measures { .. } => format!("The selection ({bars})"),
+    }
+}
+
 /// "1 note", "18 notes".
-fn count(number: usize, one: &str, many: &str) -> String {
+pub(super) fn count(number: usize, one: &str, many: &str) -> String {
     if number == 1 {
         format!("1 {one}")
     } else {
@@ -471,10 +482,30 @@ const NAMES: f32 = 30.0;
 /// The frets with an inlay dot; 12 and 24 have two.
 const INLAYS: [u8; 10] = [3, 5, 7, 9, 12, 15, 17, 19, 21, 24];
 
+/// The field for one end of a fret range. It takes a typed number when it is left: the 1 of
+/// a 15 would pull the other end along.
+pub(super) fn fret_field(fret: &mut u8, last_fret: u8) -> egui::DragValue<'_> {
+    egui::DragValue::new(fret)
+        .range(0..=last_fret)
+        .update_while_editing(false)
+}
+
+/// What is chosen on a [`fretboard`].
+pub(super) struct Fretboard<'a> {
+    pub(super) strings: &'a mut [bool],
+    /// The lowest and the highest fret.
+    pub(super) frets: &'a mut (u8, u8),
+}
+
 /// The strings and frets chosen, drawn on a fretboard: string 1 on top as in the tab, the
-/// open strings left of the nut, the chosen spots filled. A drag across the frets chooses
-/// them, a click on a string's name ticks it.
-fn fretboard(ui: &mut egui::Ui, window: &mut PalmMuteWindow, open: &[Option<u8>], last_fret: u8) {
+/// open strings left of the nut, the chosen spots filled. A drag chooses the frets and
+/// strings it spans (over the strings' names, the strings alone), a click switches a string.
+pub(super) fn fretboard(
+    ui: &mut egui::Ui,
+    window: Fretboard<'_>,
+    open: &[Option<u8>],
+    last_fret: u8,
+) {
     let tokens = style::tokens(ui);
     let rows = window.strings.len();
     if rows == 0 {
@@ -488,7 +519,9 @@ fn fretboard(ui: &mut egui::Ui, window: &mut PalmMuteWindow, open: &[Option<u8>]
     });
     let response = response
         .on_hover_cursor(egui::CursorIcon::PointingHand)
-        .on_hover_text("Drag across the frets to choose them, click a string's name to tick it");
+        .on_hover_text(
+            "Drag over the frets and strings to choose; click a string to switch it on or off",
+        );
     let top = rect.top() + 2.0;
     let board_left = rect.left() + NAMES;
     // The open strings take one column left of the nut, as wide as a fret.
@@ -507,28 +540,31 @@ fn fretboard(ui: &mut egui::Ui, window: &mut PalmMuteWindow, open: &[Option<u8>]
         (fret.min(f32::from(last_fret))) as u8
     };
 
-    // Choosing.
-    if let Some(pointer) = response.interact_pointer_pos()
-        && pointer.x >= board_left
+    // Choosing: a drag spans the strings and the frets, one over the names the strings alone.
+    let row_at = |y: f32| -> usize {
+        // Within 0..rows, so the cast is exact.
+        ((y - top) / ROW).clamp(0.0, rows as f32 - 1.0) as usize
+    };
+    if response.dragged()
+        && let Some(start) = ui.input(|input| input.pointer.press_origin())
+        && let Some(pointer) = response.interact_pointer_pos()
     {
-        let fret = fret_at(pointer.x);
-        let from = *window.fret_drag.get_or_insert(fret);
-        window.frets = (from.min(fret), from.max(fret));
-    }
-    if !response.is_pointer_button_down_on() {
-        window.fret_drag = None;
+        let (from, to) = (row_at(start.y), row_at(pointer.y));
+        for (row, ticked) in window.strings.iter_mut().enumerate() {
+            *ticked = (from.min(to)..=from.max(to)).contains(&row);
+        }
+        if start.x >= board_left {
+            let (from, to) = (fret_at(start.x), fret_at(pointer.x));
+            *window.frets = (from.min(to), from.max(to));
+        }
     }
     if response.clicked()
         && let Some(pointer) = response.interact_pointer_pos()
-        && pointer.x < board_left
         && pointer.y >= top
         && pointer.y < bottom
+        && let Some(ticked) = window.strings.get_mut(row_at(pointer.y))
     {
-        // Within 0..rows, so the cast is exact.
-        let row = ((pointer.y - top) / ROW) as usize;
-        if let Some(ticked) = window.strings.get_mut(row) {
-            *ticked = !*ticked;
-        }
+        *ticked = !*ticked;
     }
 
     // Drawing.
@@ -552,7 +588,7 @@ fn fretboard(ui: &mut egui::Ui, window: &mut PalmMuteWindow, open: &[Option<u8>]
         }
     }
     // The chosen spots, under the strings.
-    let (lowest, highest) = window.frets;
+    let (lowest, highest) = *window.frets;
     let fill = tokens.accent.gamma_multiply(0.45);
     for (row, ticked) in window.strings.iter().enumerate() {
         if !*ticked {

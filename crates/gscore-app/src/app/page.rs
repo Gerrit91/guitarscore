@@ -203,12 +203,16 @@ impl GuitarScoreApp {
             }
         };
         let music = self.view.music_font;
-        // The notes Tools › Palm mutes would change, marked while its window is open.
-        let palm_marks: Vec<(gscore_model::BeatPosition, gscore_model::StringNumber)> = self
+        // The notes Tools › Palm mutes or Fingering would change, marked while the window is
+        // open.
+        let note_marks: Vec<super::refinger::NoteMark> = self
             .palm_mutes
             .as_ref()
-            .map(|window| window.marks().to_vec())
-            .unwrap_or_default();
+            .map(|window| {
+                let marks = window.marks().iter();
+                marks.map(|(at, string)| (*at, *string, None)).collect()
+            })
+            .unwrap_or_else(|| self.fingering_marks());
         // The practice view fits the score to a phone's screen: less paper around it, and
         // fret numbers a little bigger and bold.
         let practice = self.practice.shown;
@@ -535,6 +539,7 @@ impl GuitarScoreApp {
                 );
                 // A position on the screen as a point of the layout.
                 let to_layout = |pos: egui::Pos2| arrangement.layout_point((pos - origin) / scale);
+                let mut notes_area: Option<Rect> = None;
                 // The selection: one solid band per system line it touches.
                 if let Some(selection) = shown_selection {
                     let bands = layout_selection_bands(&layout, document.shown_song(), selection);
@@ -545,6 +550,7 @@ impl GuitarScoreApp {
                             origin + Vec2::new(band.origin.x, band.origin.y) * scale,
                             Vec2::new(band.width, band.height) * scale,
                         );
+                        notes_area = Some(notes_area.map_or(rect, |area| area.union(rect)));
                         // A loop in the practice view is lighter, so the playing beat shows
                         // inside it.
                         let alpha = if practice_loop {
@@ -578,7 +584,7 @@ impl GuitarScoreApp {
                     )
                 };
                 // The notes the palm-mute window would change: a ring around each.
-                for (at, string) in &palm_marks {
+                for (at, string, color) in &note_marks {
                     let places = layout.staff_places(at.track, at.staff).or_else(|| {
                         // One track shown: the layout's own places are the shown track's.
                         (layout.tracks.is_empty()
@@ -594,7 +600,7 @@ impl GuitarScoreApp {
                     else {
                         continue;
                     };
-                    let ink = canvas::color(theme.selection);
+                    let ink = color.unwrap_or_else(|| canvas::color(theme.selection));
                     let rect = rect.expand(1.5);
                     painter.rect_filled(rect, 3.0, ink.gamma_multiply(SELECTION_ALPHA));
                     painter.rect_stroke(
@@ -720,7 +726,11 @@ impl GuitarScoreApp {
                     && let Some(bar) = places.measure_rect(cursor.measure).map(to_screen)
                 {
                     canvas::paint_cursor_bar(&painter, bar, theme);
+                    notes_area = Some(bar);
                 }
+                tab.notes_on_screen = notes_area
+                    .map(|area| area.intersect(ui.clip_rect()))
+                    .filter(Rect::is_positive);
                 if let (Some(column), Some(string)) = (column, string) {
                     // While playing, the moving column is enough; the string box would only
                     // flicker from note to note.

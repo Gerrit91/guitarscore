@@ -125,6 +125,8 @@ pub(super) struct Tab {
     pub(super) cursor_on_screen: Option<egui::Rect>,
     /// Whether the score showed an edit being chosen in the command palette.
     pub(super) previewed: bool,
+    /// Where the selected notes (or the cursor's bar) were drawn last, as far as in view.
+    pub(super) notes_on_screen: Option<egui::Rect>,
     /// The song's bar count when the page was last drawn (`None` before the first frame):
     /// when it grows, the empty bar the cursor lands on was just added.
     pub(super) seen_bars: Option<usize>,
@@ -341,6 +343,7 @@ impl Tab {
             cursor_in_view: false,
             cursor_on_screen: None,
             previewed: false,
+            notes_on_screen: None,
             seen_bars: None,
             fresh_bar: None,
             turn_to_cursor: false,

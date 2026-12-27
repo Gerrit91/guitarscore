@@ -12,6 +12,7 @@ has the overview.
 | `0`–`9` | Type a fret; two digits typed quickly make one number (`1` `2` is fret 12) |
 | `+` / `-` | Shorter / longer note |
 | Insert / Delete | Add a beat; Delete removes the note under the cursor (with the notes tied to it), or the whole beat when that string has none; with Ctrl: a bar |
+| Alt+Up / Alt+Down | Move the note, or the selected ones, to the higher / lower string at the same pitch; effects stay, and notes joined by a tie, hammer-on or slide come along (in note-name entry: a semitone up / down) |
 | Shift+Insert | Name the section that starts at the bar (Guitar Pro's Edit Section) |
 | Right at the end of a bar | Fill it with rests, then start a new bar |
 | Shift+arrows | Select beats |
@@ -160,6 +161,24 @@ with and without Shift. On macOS the shortcuts use ⌘. `gscore-cli keymap` prin
 action id with its keys and the built-in keymap. A `keymap.txt` from an older version is
 imported once.
 
+### Fingering
+
+**Tools → Fingering…** plays the selection, or the whole track, in other frets at the same
+pitch. Choose the frets on the fretboard; the score shows the new fingering before you apply it.
+
+A drag on the fretboard chooses the frets and the strings it spans; over the strings' names it
+chooses strings alone. A click switches a string on or off. Two strings along the whole neck turn a scale into a line that climbs on them.
+
+In the score, blue notes moved into the part chosen, orange ones moved nearer but are still
+outside, and red ones stay outside where they are. Notes that were there already have no mark.
+
+- Notes that are not in these frets on the strings chosen go as near as they can, or
+  stay. No note moves further away, and the hand does not jump for a single chord.
+- Notes joined by a tie, hammer-on or slide stay on one string, and chords stay within a hand's
+  span. Effects are kept.
+- In the command palette, `frets 5-9` or `frets 0-24 strings 1-2` does the same for the
+  selection or the cursor's bar.
+
 ### Notation signs
 
 The palette's **Strokes and beat** and **Notation** sections change how the selected notes and
@@ -178,6 +197,8 @@ beats are written:
   It is saved with the song.
 - **Change accidental** goes through the ways to write the note (F sharp, G flat); the five
   signs pick one. The pitch never changes, so signs that do not fit it are greyed out.
+- **Move to the higher string** and **Move to the lower string** keep the pitch and the effects;
+  notes joined by a tie, hammer-on or slide come along.
 - **Slash** writes the beat as a slash; its notes still sound.
 - **Timer** writes the time at which the beat is first played. It follows the tempo.
 - The mordents and turns are played too; golpe signs are not.
@@ -628,12 +649,13 @@ Opening a MIDI file shows the **Import MIDI** window first, because such a file 
 which strings and tuning were used. Each track has the instrument, sound and tuning the import
 guesses, and **Fit** says whether its notes can be played on them, or how many would be moved
 by an octave or left out. Change what is wrong, untick tracks you do not want, and choose
-**Rhythm** if the notes are written too finely. Enter imports, Escape opens nothing. The
+**Rhythm** if the notes are written too finely. **Frets** says where on the neck a track is played:
+*Automatic* chooses strings as a guitarist would, staying in one position where it can. Enter imports, Escape opens nothing. The
 choices are remembered for the file.
 
 A MusicXML score (`.musicxml`, `.xml`, or compressed `.mxl`) with tablature opens straight
 away, with its strings, frets, rhythm, voices and signs as written. If a part has no tablature,
-the same window opens first: that part needs an instrument, a sound and a tuning, and the
+the same window opens first: that part needs an instrument, a sound, a tuning and frets, and the
 others stay as they are. Both kinds of file open as new songs that Save writes as `.gp`; the
 file itself is never changed.
 

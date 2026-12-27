@@ -378,6 +378,8 @@ fn sign(id: ActionId) -> Option<Sign> {
         ActionId::MakeRest | ActionId::StepRest => Sign::Face(super::edit_palette::REST_FACE),
         ActionId::ToggleTie => Sign::Face(Face::Tie),
         ActionId::TieBeat => Sign::Face(Face::BeatTie),
+        ActionId::NoteToHigherString => Sign::Face(Face::ToString { higher: true }),
+        ActionId::NoteToLowerString => Sign::Face(Face::ToString { higher: false }),
         ActionId::EditBeatText => Sign::Face(Face::BeatText),
         ActionId::EditLyrics => Sign::Face(Face::Text("Ly")),
         ActionId::EditSection => Sign::Face(Face::Section),
@@ -465,6 +467,8 @@ fn other_names(id: ActionId) -> &'static str {
         ActionId::ToggleTremoloPicking => "fast picking",
         ActionId::MakeRest => "silence, pause",
         ActionId::ToggleTie => "hold, held note",
+        ActionId::NoteToHigherString => "string up, other string, fingering, same pitch",
+        ActionId::NoteToLowerString => "string down, other string, fingering, same pitch",
         ActionId::EditSection => "marker, rehearsal mark, verse, chorus",
         ActionId::OpenSettings => "preferences, options, configuration",
         ActionId::PlayPause => "start",
@@ -781,7 +785,16 @@ impl GuitarScoreApp {
             }
             _ => {}
         }
-        let (snapshot, item) = (snapshot?, edit_effects::fx_item(id)?);
+        let snapshot = snapshot?;
+        if let ActionId::NoteToHigherString | ActionId::NoteToLowerString = id {
+            let higher = id == ActionId::NoteToHigherString;
+            return match &snapshot.string_move(higher).1 {
+                Some(why) if why == NEEDS_NOTE => Some(NEEDS_NOTE),
+                Some(_) => Some("Cannot be played there"),
+                None => None,
+            };
+        }
+        let item = edit_effects::fx_item(id)?;
         if item.fx.turns_stem() && !snapshot.stems_turn {
             return Some(NEEDS_NOTATION);
         }
@@ -1128,6 +1141,8 @@ impl GuitarScoreApp {
             (Some(Choice::Action(id)), Some(_)) if still && id.is_palette() => {
                 self.palette_action_edits(*id)
             }
+            // The fingering window shows its edit in the same way.
+            _ if still => self.fingering_preview(),
             _ => Vec::new(),
         };
         if commands.iter().all(is_only_heard) {

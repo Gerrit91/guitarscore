@@ -52,6 +52,9 @@ pub struct MidiTrackChoice {
     /// The open strings from the lowest up, as MIDI pitches; empty without strings
     /// ([`MidiInstrument::Drums`], [`MidiInstrument::Notation`]).
     pub tuning: Vec<u8>,
+    /// The lowest and the highest fret to play it in; `None` wherever it is played best.
+    /// Whoever turns the song into a model fingers it (`gscore-io`).
+    pub frets: Option<(u8, u8)>,
 }
 
 /// What is chosen for a file.
@@ -142,6 +145,11 @@ impl MidiFile {
     /// The song, made as `choices` say. A track they do not name, or name strings for that
     /// cannot be, is made as proposed.
     pub fn song(&self, choices: &MidiChoices) -> GpResult<Song> {
+        self.song_of(choices).map(|(song, _)| song)
+    }
+
+    /// [`Self::song`], with the choice each of its tracks was made by.
+    pub fn song_of(&self, choices: &MidiChoices) -> GpResult<(Song, Vec<MidiTrackChoice>)> {
         let usable = |(index, proposed): (usize, &MidiTrackChoice)| {
             let chosen = choices.tracks.get(index);
             chosen
@@ -159,9 +167,9 @@ impl MidiFile {
                 .map(usable)
                 .collect(),
         };
-        let mut song = smf::from_smf(&self.smf, &choices)?;
+        let (mut song, made) = smf::from_smf(&self.smf, &choices)?;
         song.name.clone_from(&self.title);
-        Ok(song)
+        Ok((song, made))
     }
 }
 
@@ -187,6 +195,7 @@ impl MidiTrackChoice {
             MidiInstrument::Guitar | MidiInstrument::Bass
         );
         self.program <= 127
+            && self.frets.is_none_or(|(low, high)| low <= high)
             && (!strings
                 || ((1..=MAX_MIDI_STRINGS).contains(&self.tuning.len())
                     && self.tuning.iter().all(|pitch| *pitch <= 127)))

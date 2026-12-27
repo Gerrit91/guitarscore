@@ -5,7 +5,7 @@
 //! What a MIDI file cannot say is proposed here and can be chosen otherwise
 //! ([`MidiFile`](super::smf_choices::MidiFile)). A melodic track plays a guitar in standard
 //! tuning, tuned down as far as its lowest note needs, each note on the string with the
-//! lowest fret; one still out of reach is moved by an octave. Each quarter note of a track
+//! lowest fret (`gscore-io` then fingers the whole track); one still out of reach is moved by an octave. Each quarter note of a track
 //! has the grid its notes fit: sixteenths, triplets, or finer where they lie exactly on it.
 //! A note longer than its beat is tied on; channel 10 (General MIDI's drums) becomes a
 //! percussion track. Time signature changes apply at the next bar line when a file puts
@@ -153,6 +153,7 @@ pub(super) fn found(smf: &Smf) -> Vec<(MidiTrack, MidiTrackChoice)> {
             instrument,
             program: u8::try_from(program).unwrap_or(0),
             tuning: part_tuning(&part, instrument),
+            frets: None,
         };
         (track, choice)
     });
@@ -252,13 +253,14 @@ fn channel_of(part: &Part, choice: &MidiTrackChoice, taken: &[u8]) -> u8 {
 }
 
 /// The song `smf` describes, its parts made as `choices` say (one for every part).
-pub(super) fn from_smf(smf: &Smf, choices: &MidiChoices) -> GpResult<Song> {
+pub(super) fn from_smf(smf: &Smf, choices: &MidiChoices) -> GpResult<(Song, Vec<MidiTrackChoice>)> {
     let layout = layout(smf, end_of(smf));
     let mut song = Song {
         measure_headers: layout.headers.clone(),
         ..Default::default()
     };
     let mut misfits = MidiFit::default();
+    let mut made = Vec::new();
     let parts = all_parts(smf);
     let mut taken: Vec<u8> = parts.iter().map(|(_, part, _)| part.channel).collect();
     for ((source, part, melodic), choice) in parts.iter().zip(&choices.tracks) {
@@ -285,6 +287,7 @@ pub(super) fn from_smf(smf: &Smf, choices: &MidiChoices) -> GpResult<Song> {
             change_programs(&mut track, u16::try_from(program).ok(), changes);
         }
         song.tracks.push(track);
+        made.push(choice.clone());
         let channel = channel_of(part, choice, &taken);
         taken.push(channel);
         song.channels.push(MidiChannel {
@@ -311,7 +314,7 @@ pub(super) fn from_smf(smf: &Smf, choices: &MidiChoices) -> GpResult<Song> {
             "Imported from MIDI: {dropped} note(s) could not be placed on the strings and were left out."
         ));
     }
-    Ok(song)
+    Ok((song, made))
 }
 
 /// The song's title: the name of the first track when that one only conducts (a file with
@@ -1628,6 +1631,7 @@ mod tests {
             instrument,
             program,
             tuning: tuning.to_vec(),
+            frets: None,
         }
     }
 

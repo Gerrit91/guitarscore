@@ -579,7 +579,8 @@ impl TrackView<'_> {
     /// (their fret numbers and the score) never change with it; playback sounds this much
     /// above or below them. Drum kits are not transposed.
     pub fn transpose(&self) -> i32 {
-        if self.transpose_active() {
+        // A track turned into a kit keeps its setting, for when it is turned back.
+        if self.transpose_active() && !self.is_percussion() {
             self.transposition()
         } else {
             0

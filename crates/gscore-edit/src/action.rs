@@ -142,6 +142,10 @@ pub enum ActionId {
     ToggleTie,
     /// Palette: tie the whole beat to the previous one.
     TieBeat,
+    /// The cursor's note, or the selected ones, to the higher string at the same pitch.
+    NoteToHigherString,
+    /// The same to the lower string.
+    NoteToLowerString,
     /// Palette: text written above the beat (opens the beat text dialog).
     EditBeatText,
     /// Palette: name the section that starts at the cursor's bar (opens the section
@@ -456,6 +460,8 @@ impl ActionId {
                 | ActionId::MakeRest
                 | ActionId::ToggleTie
                 | ActionId::TieBeat
+                | ActionId::NoteToHigherString
+                | ActionId::NoteToLowerString
                 | ActionId::EditBeatText
                 | ActionId::EditSection
                 | ActionId::KeySignature
@@ -682,6 +688,16 @@ pub const ACTIONS: &[ActionInfo] = &[
     info(ActionId::MakeRest, "make_rest", "Rest"),
     info(ActionId::ToggleTie, "toggle_tie", "Tie"),
     info(ActionId::TieBeat, "tie_beat", "Tie beat"),
+    info(
+        ActionId::NoteToHigherString,
+        "note_to_higher_string",
+        "Move to the higher string",
+    ),
+    info(
+        ActionId::NoteToLowerString,
+        "note_to_lower_string",
+        "Move to the lower string",
+    ),
     info(ActionId::EditBeatText, "edit_beat_text", "Beat text…"),
     info(ActionId::EditSection, "edit_section", "Section…"),
     info(ActionId::KeySignature, "key_signature", "Key signature…"),
@@ -1228,6 +1244,6 @@ mod tests {
             );
         }
         assert_eq!(ActionId::from_id("no_such_action"), None);
-        assert_eq!(ACTIONS.len(), 189, "one entry per ActionId variant");
+        assert_eq!(ACTIONS.len(), 191, "one entry per ActionId variant");
     }
 }

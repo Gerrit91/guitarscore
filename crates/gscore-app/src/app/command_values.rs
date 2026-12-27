@@ -142,6 +142,17 @@ const SHORTS: &[Short] = &[
         plan: select_bars,
     },
     Short {
+        names: &["frets"],
+        group: "Note",
+        label: "Play in other frets",
+        words: "fingering position strings neck region move",
+        sign: Sign::Icon(Icon::Fretboard),
+        example: "frets 5-9",
+        ask: "The lowest and the highest fret, such as 5-9 or 0-24 strings 1-2; the pitches stay",
+        values: &["0-4", "5-9", "7-11", "12-16", "0-24 strings 1-2"],
+        plan: frets,
+    },
+    Short {
         names: &["repeat"],
         group: "Bar",
         label: "Repeat bars",
@@ -1010,7 +1021,7 @@ pub(super) fn catalogue() -> Vec<Entry> {
             words: format!("{}, {}", short.names.join(", "), short.words),
             sign: Some(short.sign),
             by_id: false,
-            on_bar: first == "fingers",
+            on_bar: matches!(first, "fingers" | "frets"),
         });
     }
     for effect in EFFECTS {
@@ -1630,6 +1641,60 @@ fn select_bars(value: &str, place: &Place<'_>) -> Planned {
 
 fn is_off(value: &str) -> bool {
     matches!(value.to_lowercase().as_str(), "off" | "none" | "0")
+}
+
+/// Refingers the selection, or the cursor's bar, into the frets given, on the strings given.
+fn frets(value: &str, place: &Place<'_>) -> Planned {
+    let (value, strings) = value.split_once("string").unwrap_or((value, ""));
+    let strings = strings.trim_start_matches('s').trim();
+    let Some(strings) = string_numbers(strings) else {
+        return Err("The strings to play on, such as 1-2 or 3,4".to_owned());
+    };
+    let ends = value.split_once(['-', '\u{2013}']);
+    let fret = |text: &str| text.trim().parse::<u8>().ok().filter(|fret| *fret <= 36);
+    let ends = ends.and_then(|(low, high)| fret(low).zip(fret(high)));
+    let Some(frets) = ends.filter(|(low, high)| low <= high) else {
+        return Err("The lowest and the highest fret, such as 5-9".to_owned());
+    };
+    let (low, high) = frets;
+    let here = place.snapshot.cursor;
+    let range = place.selection.unwrap_or(Selection::Measures {
+        anchor: here.measure,
+        focus: here.measure,
+        track: Some(here.track),
+    });
+    let filter = gscore_edit::NoteFilter::default();
+    let area = gscore_model::NeckArea { frets, strings };
+    let found = gscore_edit::refingering(place.song, range, &filter, &area);
+    let bars = place.bars_text();
+    if found.moved().is_empty() {
+        return Err(format!(
+            "No note of {bars} can be nearer to frets {low}-{high}"
+        ));
+    }
+    let notes = counted(found.moved().len(), "note");
+    Ok((
+        format!("Play {bars} in frets {low}\u{2013}{high}: {notes} on another string"),
+        Run::Edit(vec![Command::Refinger {
+            range,
+            filter,
+            area,
+        }]),
+    ))
+}
+
+/// Strings such as `1-2` or `3,4`; none for an empty text.
+fn string_numbers(text: &str) -> Option<Vec<StringNumber>> {
+    let number = |text: &str| text.trim().parse::<u8>().ok().filter(|own| *own <= 12);
+    let mut strings = Vec::new();
+    for part in text.split(',').filter(|_| !text.is_empty()) {
+        let (from, to) = part.split_once(['-', '\u{2013}']).unwrap_or((part, part));
+        let (from, to) = (number(from)?, number(to)?);
+        for string in from.min(to)..=from.max(to) {
+            strings.push(StringNumber::new(string).ok()?);
+        }
+    }
+    Some(strings)
 }
 
 /// Repeat signs around the selected bars (or the cursor's), played `value` times.
@@ -2370,6 +2435,37 @@ mod tests {
     }
 
     #[test]
+    fn frets_play_the_bar_in_another_part_of_the_neck() {
+        let mut song = tune();
+        let places = |song: &Song| {
+            let beat = song
+                .beat(Cursor::start(TrackIndex::new(0)).position())
+                .unwrap();
+            let place = |note: gscore_model::NoteView<'_>| {
+                (note.string().unwrap().get(), note.fret().unwrap().get())
+            };
+            beat.notes().map(place).collect::<Vec<_>>()
+        };
+        let before = places(&song);
+        let Some(Run::Edit(commands)) = ["frets 0-4", "frets 5-9", "frets 10-14"]
+            .iter()
+            .find_map(|line| at_cursor(&song, None, |place| plan(line, place))?.ok())
+            .map(|(_, run)| run)
+        else {
+            panic!("no frets to move to");
+        };
+        let _ = commands[0].apply(&mut song).unwrap();
+        assert_ne!(places(&song), before);
+        assert!(problem("frets 9-5").contains("5-9"));
+        assert!(problem("frets five").contains("5-9"));
+        assert!(problem("frets 0-9 strings x").contains("strings"));
+        let strings = |text| string_numbers(text).map(|own| own.iter().map(|s| s.get()).collect());
+        assert_eq!(strings("2-1"), Some(vec![1, 2]));
+        assert_eq!(strings("3, 4"), Some(vec![3, 4]));
+        assert_eq!(strings(""), Some(vec![]));
+    }
+
+    #[test]
     fn every_value_offered_works() {
         for effect in EFFECTS {
             for value in effect.values {
@@ -2400,6 +2496,11 @@ mod tests {
                 for value in own.into_iter().chain(fixed) {
                     let line = format!("{name} {value}");
                     let planned = at_cursor(&tune(), None, |place| plan(&line, place));
+                    // Frets the bar is played in already, or cannot be played in, say so.
+                    let nothing = |why: &String| why.starts_with("No note of bar");
+                    if *name == "frets" && matches!(&planned, Some(Err(why)) if nothing(why)) {
+                        continue;
+                    }
                     assert!(matches!(planned, Some(Ok(_))), "{line}");
                 }
             }

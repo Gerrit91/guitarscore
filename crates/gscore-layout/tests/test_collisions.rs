@@ -630,6 +630,42 @@ fn a_beat_text_clears_the_amounts_of_a_whammy_line() {
     check(&b.song, &tab_only(), "whammy with a beat text");
 }
 
+/// Over notation alone, a beat text stands above the ties and the whammy line of notes high
+/// over the staff.
+#[test]
+fn a_beat_text_clears_the_ties_and_the_whammy_line_of_high_notes() {
+    // A whole chord tied into the next bar, just high enough to reach the text.
+    let mut ties = common::open("basic/advanced_ornaments.gp");
+    let _ = ties.set_track_capo(TrackIndex::new(0), 5).unwrap();
+    // Under an empty track: over the first one, the bar numbers lift the text.
+    let _ = ties.insert_track(TrackIndex::new(0)).unwrap();
+    let options = LayoutOptions {
+        empty_staves: gscore_layout::EmptyStaves::Hidden,
+        multi_bar_rests: true,
+        ..LayoutOptions::default()
+            .with_page_setup(&ties.page_setup())
+            .on_pages()
+    };
+    check(&ties, &options, "beat text over ties");
+
+    let notation = LayoutOptions {
+        track_staves: vec![(TrackIndex::new(0), gscore_model::TrackStaves::NOTATION_ONLY)],
+        ..LayoutOptions::default()
+    };
+    let mut whammy = Build::new(&[gscore_model::testing::GUITAR_6], 2);
+    let dive = [(0, 0), (6, -12), (12, -12)]
+        .map(|(position, value)| BendPoint { position, value })
+        .to_vec();
+    for m in 0..2 {
+        whammy.note(m, 0, 1, 12);
+        let shape = WhammyShape::new(dive.clone()).unwrap();
+        whammy.beat_effect(m, 0, BeatEffect::Whammy(Some(shape)));
+        let at = at_on(0, m, 0);
+        let _ = whammy.song.set_beat_text(at, "Dive bomb").unwrap();
+    }
+    check(&whammy.song, &notation, "beat text over a whammy line");
+}
+
 /// The dynamic changing on every 16th: a dynamic moves a little right of the one before,
 /// or into a second row under it, never onto it.
 #[test]

@@ -344,7 +344,7 @@ impl Strings<'_> {
 
 /// Gives every note of `chord` without a place one: the highest first, each on the string with
 /// the lowest fret that is left; one that still sounds (`held`) only when no other will do.
-/// This is the simplest choice; one that looks at the notes around it can take its place.
+/// This is the simplest choice; `gscore-io` then fingers the whole track.
 fn place_chord(
     chord: &mut [Placing],
     strings: &Strings,

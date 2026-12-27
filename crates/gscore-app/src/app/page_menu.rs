@@ -380,6 +380,13 @@ impl Menu<'_> {
         ui.separator();
         self.action(ui, ActionId::ToggleTie, None, notes);
         self.action(ui, ActionId::TieBeat, Some("Tie beat"), beats);
+        for (action, higher) in [
+            (ActionId::NoteToHigherString, true),
+            (ActionId::NoteToLowerString, false),
+        ] {
+            let movable = self.snapshot.string_move(higher).1.is_none();
+            self.action(ui, action, None, movable);
+        }
         self.action(ui, ActionId::EditBeatText, Some("Beat text…"), beats);
         self.action(ui, ActionId::MakeRest, Some("Make rest"), beats);
         self.action(ui, ActionId::ClearNote, Some("Delete note"), notes);

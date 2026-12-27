@@ -182,7 +182,11 @@ fn a_part_without_tablature_asks_and_gets_what_is_chosen() {
     assert!(lead[0].contains("/Some(1)/false"), "{lead:?}");
     let violin = song.track(TrackIndex::new(1)).unwrap();
     assert!(!violin.is_percussion());
-    // The open highest string.
+    // Where a guitarist plays it, and in the frets asked for: the open highest string.
+    assert!(bars(&violin, 1)[0].contains("/Some(5)/false"));
+    choices.tracks[1].frets = Some((0, 1));
+    let song = file.song(&choices).unwrap().song;
+    let violin = song.track(TrackIndex::new(1)).unwrap();
     assert!(bars(&violin, 1)[0].contains("/Some(0)/false"));
 
     choices.tracks[1].import = false;

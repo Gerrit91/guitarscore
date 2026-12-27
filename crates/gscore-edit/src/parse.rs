@@ -302,7 +302,7 @@ fn fill_places(info: &CommandInfo, args: &mut Args, cursor: Cursor, selection: O
     }
     let every_track = matches!(
         info.id,
-        "transpose_notes" | "transpose_tunings" | "set_palm_mutes"
+        "transpose_notes" | "transpose_tunings" | "set_palm_mutes" | "move_to_string" | "refinger"
     );
     if every_track && args.values.get("track").is_some_and(|track| track == "all") {
         args.values.remove("track");
@@ -1057,6 +1057,40 @@ fn build(info: &'static CommandInfo, args: &mut Args) -> Result<Command, ParseEr
             let on = bool_arg(args, "on")?;
             Ok(Command::SetPalmMutes { range, filter, on })
         }
+        "refinger" => {
+            let range = range_arg(args)?;
+            let filter = note_filter_arg(args)?;
+            let frets = text_arg(args, "to_frets")?;
+            let frets = fret_range(args.command, "to_frets", &frets)?;
+            let strings = strings_arg(args, "to_strings")?;
+            Ok(Command::Refinger {
+                range,
+                filter,
+                area: gscore_model::NeckArea { frets, strings },
+            })
+        }
+        "move_to_string" => {
+            let range = range_arg(args)?;
+            let filter = note_filter_arg(args)?;
+            let direction = text_arg(args, "direction")?;
+            let higher = match direction.as_str() {
+                "higher" | "up" => true,
+                "lower" | "down" => false,
+                _ => {
+                    return Err(bad(
+                        args.command,
+                        "direction",
+                        &direction,
+                        "higher or lower",
+                    ));
+                }
+            };
+            Ok(Command::MoveToString {
+                range,
+                filter,
+                higher,
+            })
+        }
         "set_beat_effect" => {
             let at = position(args)?;
             let effect = beat_effect_arg(args)?;
@@ -1122,40 +1156,44 @@ fn range_arg(args: &mut Args) -> Result<Selection, ParseError> {
     })
 }
 
+/// The lowest and the highest fret in `text`, the parameter `name`: `5-9`, or one fret.
+fn fret_range(
+    command: &'static str,
+    name: &'static str,
+    text: &str,
+) -> Result<(u8, u8), ParseError> {
+    let expected = "the lowest and the highest fret from 0 to 127, such as 0-3";
+    let fret = |part: &str| {
+        let fret = part.trim().parse::<u8>().ok();
+        fret.filter(|fret| *fret <= HIGHEST_FRET)
+    };
+    let parsed = match text.split_once('-') {
+        Some((low, high)) => fret(low).zip(fret(high)),
+        None => fret(text).map(|fret| (fret, fret)),
+    };
+    parsed
+        .filter(|(low, high)| low <= high)
+        .ok_or_else(|| bad(command, name, text, expected))
+}
+
+/// Comma-separated string numbers; none when left out.
+fn strings_arg(args: &mut Args, name: &'static str) -> Result<Vec<StringNumber>, ParseError> {
+    let Some(text) = args.take(name) else {
+        return Ok(Vec::new());
+    };
+    let expected = "string numbers from 1 up, comma-separated, such as 5,6";
+    let string = |part: &str| StringNumber::new(part.trim().parse::<u8>().ok()?).ok();
+    let strings: Option<Vec<_>> = text.split(',').map(string).collect();
+    strings.ok_or_else(|| bad(args.command, name, &text, expected))
+}
+
 /// The `strings` (comma-separated, every string when left out) and `frets` (`low-high`,
 /// every fret when left out) of a note filter.
 fn note_filter_arg(args: &mut Args) -> Result<NoteFilter, ParseError> {
-    let mut strings = Vec::new();
-    if let Some(text) = args.take("strings") {
-        let expected = "string numbers from 1 up, comma-separated, such as 5,6";
-        for part in text.split(',') {
-            let string = part
-                .trim()
-                .parse::<u8>()
-                .ok()
-                .and_then(|number| StringNumber::new(number).ok())
-                .ok_or_else(|| bad(args.command, "strings", &text, expected))?;
-            strings.push(string);
-        }
-    }
+    let strings = strings_arg(args, "strings")?;
     let (lowest, highest) = match args.take("frets") {
         None => (0, HIGHEST_FRET),
-        Some(text) => {
-            let expected = "the lowest and the highest fret from 0 to 127, such as 0-3";
-            let fret = |part: &str| {
-                part.trim()
-                    .parse::<u8>()
-                    .ok()
-                    .filter(|fret| *fret <= HIGHEST_FRET)
-            };
-            let parsed = match text.split_once('-') {
-                Some((low, high)) => fret(low).zip(fret(high)),
-                None => fret(&text).map(|fret| (fret, fret)),
-            };
-            parsed
-                .filter(|(low, high)| low <= high)
-                .ok_or_else(|| bad(args.command, "frets", &text, expected))?
-        }
+        Some(text) => fret_range(args.command, "frets", &text)?,
     };
     let single_notes = match args.take("chords") {
         None => false,

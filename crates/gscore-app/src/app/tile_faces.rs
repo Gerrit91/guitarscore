@@ -57,6 +57,11 @@ pub(crate) enum Face<'a> {
     Tie,
     /// A whole beat tied: two stacked noteheads on each side under one arc.
     BeatTie,
+    /// A note moved to the string above or below it: two strings, a dot and an arrow.
+    ToString {
+        /// To the higher string.
+        higher: bool,
+    },
     /// Text above a beat: a "T" under a line.
     BeatText,
     /// A slur over a short line (a beat-level legato run).
@@ -301,6 +306,19 @@ pub(super) fn paint_face(painter: &Painter, rect: Rect, face: Face<'_>, ink: Col
             }
             let points = crescent(at(-7.0, 10.0), at(8.0, 10.0), 4.0, 1.4);
             fill_crescent(painter, &points, ink);
+        }
+        Face::ToString { higher } => {
+            let up = if higher { 1.0 } else { -1.0 };
+            for dy in [-7.0, 7.0] {
+                painter.line_segment([at(-10.0, dy), at(10.0, dy)], Stroke::new(1.0, ink));
+            }
+            painter.circle_filled(at(0.0, 7.0 * up), 3.2, ink);
+            painter.line_segment(
+                [at(0.0, 7.0 * up), at(0.0, -2.0 * up)],
+                Stroke::new(1.5, ink),
+            );
+            let head = vec![at(0.0, -6.0 * up), at(-3.8, -up), at(3.8, -up)];
+            painter.add(Shape::convex_polygon(head, ink, Stroke::NONE));
         }
         Face::BeatText => {
             painter.line_segment([at(-8.0, -9.0), at(8.0, -9.0)], Stroke::new(1.5, ink));

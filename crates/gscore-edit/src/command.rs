@@ -791,6 +791,26 @@ pub enum Command {
         /// On or off.
         on: bool,
     },
+    /// The chosen notes of a range to the string beside theirs, at the same pitch and with
+    /// their effects; the notes a tie, hammer-on or slide joins them to move along.
+    MoveToString {
+        /// The notes' range: a beat selection, or bars of one track or of every track.
+        range: Selection,
+        /// Which notes of it.
+        filter: NoteFilter,
+        /// To the higher-sounding string, or to the lower one.
+        higher: bool,
+    },
+    /// The chosen notes of a range to the strings where they lie in a part of the neck, or as
+    /// near to it as they can be played.
+    Refinger {
+        /// The notes' range: a beat selection, or bars of one track or of every track.
+        range: Selection,
+        /// Which notes of it.
+        filter: NoteFilter,
+        /// The frets and strings to play them on.
+        area: gscore_model::NeckArea,
+    },
     /// Set or clear one effect of a whole beat.
     SetBeatEffect {
         /// The beat.
@@ -1378,6 +1398,36 @@ impl Command {
                     crate::palm_mutes::range_text(*range, filter)
                 )
             }
+            Command::Refinger {
+                range,
+                filter,
+                area,
+            } => {
+                let (low, high) = area.frets;
+                let strings: Vec<String> = area
+                    .strings
+                    .iter()
+                    .map(|string| string.get().to_string())
+                    .collect();
+                let strings = if strings.is_empty() {
+                    String::new()
+                } else {
+                    format!(" to_strings={}", strings.join(","))
+                };
+                format!(
+                    "{id} {} to_frets={low}-{high}{strings}",
+                    crate::palm_mutes::range_text(*range, filter)
+                )
+            }
+            Command::MoveToString {
+                range,
+                filter,
+                higher,
+            } => format!(
+                "{id} {} direction={}",
+                crate::palm_mutes::range_text(*range, filter),
+                if *higher { "higher" } else { "lower" }
+            ),
             Command::SetNoteEffect {
                 at: p,
                 string,
@@ -1543,6 +1593,8 @@ impl Command {
             Command::SetNoteEffect { .. } => &SET_NOTE_EFFECT,
             Command::SetHeldBend { .. } => &crate::info::SET_HELD_BEND,
             Command::SetPalmMutes { .. } => &SET_PALM_MUTES,
+            Command::MoveToString { .. } => &crate::info::MOVE_TO_STRING,
+            Command::Refinger { .. } => &crate::info::REFINGER,
             Command::SetBeatEffect { .. } => &SET_BEAT_EFFECT,
             Command::Batch { .. } => &BATCH,
             Command::Undo => &UNDO,
@@ -1792,6 +1844,8 @@ impl Command {
             | Command::SetHeldBend { .. }
             | Command::SetPedal { .. }
             | Command::SetPalmMutes { .. }
+            | Command::MoveToString { .. }
+            | Command::Refinger { .. }
             | Command::SetBeatEffect { .. }
             | Command::SetDeadNote { .. }
             | Command::SetBeatTie { .. }
@@ -2409,6 +2463,15 @@ impl Command {
             Command::SetPalmMutes { range, filter, on } => {
                 crate::palm_mutes::changed_count(song, *range, filter, *on) > 0
             }
+            Command::MoveToString { .. } => self.string_move_problem(song).is_none(),
+            Command::Refinger {
+                range,
+                filter,
+                area,
+            } => {
+                let found = crate::strings::refingering(song, *range, filter, area);
+                !found.moved().is_empty()
+            }
             Command::SetBeatEffect { at, effect } => {
                 effect.validate().is_ok() && song.beat(*at).is_some()
             }
@@ -2755,6 +2818,22 @@ impl Command {
             }
             Command::SetPalmMutes { range, filter, on } => {
                 crate::palm_mutes::set_palm_mutes(song, *range, filter, *on)
+            }
+            Command::MoveToString {
+                range,
+                filter,
+                higher,
+            } => {
+                let notes = crate::palm_mutes::places(song, *range, filter);
+                song.move_to_string(&notes, *higher)
+            }
+            Command::Refinger {
+                range,
+                filter,
+                area,
+            } => {
+                let notes = crate::palm_mutes::places(song, *range, filter);
+                song.refinger(&notes, area.clone())
             }
             Command::SetBeatEffect { at, effect } => song.set_beat_effect(*at, effect.clone()),
             Command::Undo | Command::Redo => Err(ModelError::Invalid(

@@ -31,6 +31,7 @@ mod pedal;
 pub use pasted_beats::PastedBeats;
 mod selection;
 mod step_entry;
+mod strings;
 mod tab_editor;
 mod technique_text;
 #[cfg(any(test, feature = "test-support"))]
@@ -51,6 +52,7 @@ pub use parse::{ParseError, parse_line, parse_line_at};
 pub use pedal::{pedal_command, pedal_span_of};
 pub use selection::{BeatSpot, Clipboard, MAX_PASTE_COPIES, PasteOptions, Selection};
 pub use step_entry::StepInput;
+pub use strings::refingering;
 pub use tab_editor::{FRET_DIGIT_WINDOW_MS, Outcome, Request, TabEditor};
 
 // The integration tests save edited songs again with `gscore-io`; this marks the

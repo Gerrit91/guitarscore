@@ -346,7 +346,7 @@ impl Song {
     }
 
     /// The beat of the same voice before `at`, across barlines.
-    fn beat_before(&self, at: BeatPosition) -> Option<BeatPosition> {
+    pub(crate) fn beat_before(&self, at: BeatPosition) -> Option<BeatPosition> {
         if let Some(beat) = at.beat.get().checked_sub(1) {
             return Some(BeatPosition {
                 beat: BeatIndex::new(beat),
@@ -368,7 +368,7 @@ impl Song {
     }
 
     /// The beat of the same voice after `at`, across barlines.
-    fn beat_after(&self, at: BeatPosition) -> Option<BeatPosition> {
+    pub(crate) fn beat_after(&self, at: BeatPosition) -> Option<BeatPosition> {
         let next = at.beat.get().saturating_add(1);
         if next < self.voice_length(at, at.measure.get()) {
             return Some(BeatPosition {

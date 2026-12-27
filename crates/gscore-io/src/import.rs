@@ -6,6 +6,7 @@ use gscore_model::{Song, interop};
 use crate::contain::contain;
 use crate::error::IoError;
 use crate::format::{FileFormat, detect_format};
+use crate::midi::MidiImport;
 
 /// Largest input accepted, in bytes. Real scores are far smaller (even GP7+ files with
 /// embedded audio rarely exceed a few MB); the cap bounds what a hostile file can make the
@@ -50,6 +51,15 @@ pub fn import_guitar_pro_from_bytes(bytes: &[u8]) -> Result<Imported, IoError> {
         "reading {} bytes as {format}",
         bytes.len()
     );
+    // These may not say on which strings they are played.
+    if matches!(format, FileFormat::Midi | FileFormat::MusicXml) {
+        let read = MidiImport::read(bytes);
+        return read
+            .and_then(|read| read.song(read.proposed()))
+            .inspect_err(|error| {
+                log::warn!(target: "gscore_io::import", "{format}: {error}");
+            });
+    }
     let gp_song = contain(format, "parser", || {
         let mut gp_song = GpSong::default();
         let result = match format {

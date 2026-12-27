@@ -192,6 +192,8 @@ pub(crate) fn y_of(top: f32, position: i32) -> f32 {
 /// least and at most.
 const TIE_OFFSET: f32 = 0.6;
 const TIE_DEPTH: (f32, f32, f32) = (0.12, 0.25, 1.0);
+/// How far a tie's top may stand over the middle of its heads.
+pub(crate) const TIE_REACH: f32 = TIE_OFFSET + TIE_DEPTH.2 + CURVE_MIDDLE / 2.0;
 /// Ties and slurs are drawn thickest in their middle and thin towards their ends, as
 /// Guitar Pro and engravers draw them.
 const CURVE_MIDDLE: f32 = 0.2;

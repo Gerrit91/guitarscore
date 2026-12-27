@@ -739,7 +739,7 @@ fn last_notes_before(
 }
 
 /// The beat at `at` in a measure being edited.
-fn beat_mut(
+pub(super) fn beat_mut(
     measure: &mut gscore_gp::Measure,
     at: BeatPosition,
 ) -> Result<&mut gscore_gp::Beat, ModelError> {

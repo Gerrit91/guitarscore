@@ -21,6 +21,7 @@ pub(super) enum Window {
     Tuner,
     Transpose,
     PalmMutes,
+    Fingering,
     Tool(NoteTool),
     Updates,
     Logs,
@@ -90,6 +91,7 @@ const WINDOWS: &[Window] = &[
     Window::Tuner,
     Window::Transpose,
     Window::PalmMutes,
+    Window::Fingering,
     Window::Updates,
     Window::Logs,
     Window::About,
@@ -178,6 +180,7 @@ impl Window {
             Window::Tuner => ("Tuner…", "tune pitch reference tone"),
             Window::Transpose => ("Transpose…", "transposition key semitones"),
             Window::PalmMutes => ("Palm mutes…", "pm many notes"),
+            Window::Fingering => ("Fingering…", "frets position strings neck region move"),
             Window::Tool(tool) => return (tool.title().to_owned(), "note tool piano drums"),
             Window::Updates => ("Check for updates…", "upgrade new version release"),
             Window::Logs => ("Show app logs…", "errors debug"),
@@ -269,7 +272,7 @@ impl Window {
             Window::Tuner => Icon::Tuner,
             Window::Transpose | Window::Tuning => Icon::TuningFork,
             Window::PalmMutes => return Sign::Face(Face::Text("P.M.")),
-            Window::Tool(NoteTool::Fretboard) => Icon::Fretboard,
+            Window::Tool(NoteTool::Fretboard) | Window::Fingering => Icon::Fretboard,
             Window::Tool(NoteTool::Keyboard) => Icon::PianoKeys,
             Window::Tool(NoteTool::Drums) | Window::KitRoom => Icon::DrumMap,
             Window::Updates => Icon::Revert,
@@ -341,7 +344,7 @@ impl Window {
     /// The group it is in.
     pub(super) fn group(self) -> &'static str {
         match self {
-            Window::Harmonic | Window::PalmMutes => "Note",
+            Window::Harmonic | Window::PalmMutes | Window::Fingering => "Note",
             Window::Staff(_) => "Bar",
             Window::SoundChain
             | Window::Tuning
@@ -565,6 +568,7 @@ impl GuitarScoreApp {
             Window::Tuner => self.open_tuner(),
             Window::Transpose => self.open_transpose(),
             Window::PalmMutes => self.open_palm_mutes(),
+            Window::Fingering => self.open_fingering(),
             Window::Tool(tool) => self.toggle_note_tool(tool),
             Window::Updates => self.check_for_updates(ctx),
             Window::Logs => self.open_logs(),
@@ -731,6 +735,7 @@ pub(super) fn editors(name: &str) -> &'static [(&'static str, Editor)] {
             Action(ActionId::ToggleArpeggioDown),
         )],
         "palm_mute" | "set_palm_mutes" => &[("Palm mute many notes…", Open(Window::PalmMutes))],
+        "frets" | "refinger" => &[("Open the fingering window…", Open(Window::Fingering))],
         "repeat" | "set_repeat" => &[
             (
                 "Open the repeat window…",
