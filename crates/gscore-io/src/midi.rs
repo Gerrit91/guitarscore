@@ -5,7 +5,7 @@
 use gscore_gp::{
     MidiChoices, MidiFile, MidiFit, MidiGrid, MidiInstrument, MidiTrackChoice, MusicXmlFile,
 };
-use gscore_model::interop;
+use gscore_model::{TrackIndex, interop};
 
 use crate::contain::contain;
 use crate::error::IoError;
@@ -123,12 +123,26 @@ impl MidiImport {
 
     /// The song, made as `choices` say.
     pub fn song(&self, choices: &MidiChoices) -> Result<Imported, IoError> {
-        let song = contain(self.format(), "import", || match &self.0 {
-            Source::Midi(file) => file.song(choices),
-            Source::MusicXml(file) => file.song(choices),
+        let (song, made) = contain(self.format(), "import", || match &self.0 {
+            Source::Midi(file) => {
+                let (song, made) = file.song_of(choices)?;
+                Ok((song, made.into_iter().map(Some).collect::<Vec<_>>()))
+            }
+            Source::MusicXml(file) => file.song_of(choices),
         })?;
+        let mut song = interop::from_gp(song).map_err(IoError::InvalidSong)?;
+        // Each note is on some string now; here all of a track are looked at together.
+        for (track, choice) in made.into_iter().enumerate() {
+            let strings = choice.filter(|choice| !choice.tuning.is_empty());
+            if let Some(choice) = strings {
+                song = contain(self.format(), "fingering", move || {
+                    song.finger_track(TrackIndex::new(track), choice.frets)
+                        .map(|()| song)
+                })?;
+            }
+        }
         Ok(Imported {
-            song: interop::from_gp(song).map_err(IoError::InvalidSong)?,
+            song,
             format: self.format(),
         })
     }

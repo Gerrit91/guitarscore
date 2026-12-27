@@ -108,6 +108,13 @@ impl MusicXmlFile {
     /// The song, made as `choices` say. A track they do not name, or name strings for that
     /// cannot be, is made as proposed; so is one with tablature, if it is imported.
     pub fn song(&self, choices: &MidiChoices) -> GpResult<Song> {
+        self.song_of(choices).map(|(song, _)| song)
+    }
+
+    /// [`Self::song`], with the choice each of its tracks was made by; `None` for one with
+    /// its own tablature.
+    #[allow(clippy::type_complexity)]
+    pub fn song_of(&self, choices: &MidiChoices) -> GpResult<(Song, Vec<Option<MidiTrackChoice>>)> {
         let tracks: Vec<MidiTrackChoice> = self
             .proposed
             .tracks
@@ -134,7 +141,9 @@ impl MusicXmlFile {
         if plans.iter().all(Option::is_none) {
             return Err("no track of the MusicXML file is chosen".into());
         }
-        Ok(build::song(&self.score, &plans))
+        let made = plans.iter().flatten();
+        let made = made.map(|plan| (!plan.fixed).then(|| plan.choice.clone()));
+        Ok((build::song(&self.score, &plans), made.collect()))
     }
 }
 
@@ -275,6 +284,7 @@ impl Part {
             } else {
                 self.tuning_on(instrument)
             },
+            frets: None,
         }
     }
 

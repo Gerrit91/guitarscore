@@ -16,13 +16,15 @@ use super::track_panel::tuning_note_name as note_name;
 use crate::tasks::MidiRead;
 
 /// The window's size at first; it opens centered and fits its tracks.
-const SIZE: egui::Vec2 = vec2(860.0, 360.0);
+const SIZE: egui::Vec2 = vec2(1090.0, 360.0);
 const INSTRUMENTS: [(MidiInstrument, &str); 4] = [
     (MidiInstrument::Guitar, "Guitar"),
     (MidiInstrument::Bass, "Bass"),
     (MidiInstrument::Drums, "Drums"),
     (MidiInstrument::Notation, "Notation only"),
 ];
+/// Parts of the neck a track can be played in.
+const FRETS: [(u8, u8); 6] = [(0, 4), (3, 7), (5, 9), (7, 11), (9, 13), (12, 16)];
 const GRIDS: [(MidiGrid, &str, &str); 3] = [
     (
         MidiGrid::Automatic,
@@ -284,6 +286,7 @@ impl MidiImportWindow {
                 "Instrument",
                 "Sound",
                 "Tuning",
+                "Frets",
                 "Fit",
             ] {
                 ui.label(RichText::new(title).weak());
@@ -323,6 +326,7 @@ impl MidiImportWindow {
         ui.add_enabled_ui(import, |ui| self.instrument_list(ui, track, instrument));
         ui.add_enabled_ui(import, |ui| self.sound_list(ui, track));
         ui.add_enabled_ui(import, |ui| self.tuning_list(ui, track));
+        ui.add_enabled_ui(import, |ui| self.fret_list(ui, track));
         let fit = self.fits.get(track).copied().unwrap_or_default();
         if import {
             let text = RichText::new(fit_text(fit));
@@ -352,6 +356,7 @@ impl MidiImportWindow {
             instrument.map_or("", |(_, name)| *name),
             sound_name(choice),
             &tuning,
+            "–",
         ] {
             ui.add_enabled(choice.import, egui::Label::new(text));
         }
@@ -456,6 +461,30 @@ impl MidiImportWindow {
         }
     }
 
+    /// Where on the neck a track is played.
+    fn fret_list(&mut self, ui: &mut egui::Ui, track: usize) {
+        let Some(choice) = self.choices.tracks.get_mut(track) else {
+            return;
+        };
+        if choice.tuning.is_empty() {
+            ui.label(RichText::new("–").weak());
+            return;
+        }
+        let combo = egui::ComboBox::from_id_salt(("midi_frets", track))
+            .selected_text(frets_text(choice.frets))
+            .width(90.0)
+            .show_ui(ui, |ui| {
+                for frets in std::iter::once(None).chain(FRETS.map(Some)) {
+                    ui.selectable_value(&mut choice.frets, frets, frets_text(frets));
+                }
+            });
+        let response = combo.response.on_hover_text(
+            "Where on the neck it is played. Automatic stays in one position where it can; \
+             Tools › Fingering changes it later.",
+        );
+        name_list(ui, &response, "Frets", track);
+    }
+
     /// The rhythm grid of the whole file.
     fn rhythm(&mut self, ui: &mut egui::Ui) {
         let current = self.choices.grid;
@@ -491,6 +520,13 @@ fn sound_name(choice: &MidiTrackChoice) -> &'static str {
     } else {
         gscore_model::program_name(choice.program)
     }
+}
+
+fn frets_text(frets: Option<(u8, u8)>) -> String {
+    frets.map_or_else(
+        || "Automatic".to_owned(),
+        |(low, high)| format!("{low} to {high}"),
+    )
 }
 
 /// Names a track's list for assistive technology.
@@ -761,6 +797,7 @@ mod tests {
                 instrument: MidiInstrument::Bass,
                 program: 34,
                 tuning: vec![28, 33, 38, 43],
+                frets: Some((5, 9)),
             }],
         };
         settings.remember_midi_choices(PathBuf::from("/tabs/a.mid"), choices.clone());
