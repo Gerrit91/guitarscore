@@ -398,3 +398,50 @@ fn a_chord_is_named_and_a_shape_chosen() {
     harness.run();
     assert_eq!(sorted(&harness), am7);
 }
+
+#[test]
+fn selected_single_notes_are_put_together_into_a_chord() {
+    let _gpu = common::lock_gpu();
+    let mut harness = app_with("basic/note_lengths.gp");
+    let press = |harness: &mut Harness<'static, GuitarScoreApp>, key: egui::Key, times: usize| {
+        for _ in 0..times {
+            harness.key_press(key);
+            harness.run();
+        }
+    };
+    for _ in 0..200 {
+        if beat_notes(&harness).is_empty() {
+            break;
+        }
+        press(&mut harness, egui::Key::ArrowRight, 1);
+    }
+    // A, E and C on three strings, one after the other, in three empty bars.
+    let first = harness.state().document().unwrap().editor().cursor();
+    press(&mut harness, egui::Key::ArrowDown, 4);
+    press(&mut harness, egui::Key::Num0, 1);
+    press(&mut harness, egui::Key::ArrowRight, 1);
+    press(&mut harness, egui::Key::ArrowUp, 1);
+    press(&mut harness, egui::Key::Num2, 1);
+    press(&mut harness, egui::Key::ArrowRight, 1);
+    press(&mut harness, egui::Key::ArrowUp, 2);
+    press(&mut harness, egui::Key::Num1, 1);
+    assert_eq!(beat_notes(&harness), [(2, 1)]);
+    for _ in 0..2 {
+        harness.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::ArrowLeft);
+        harness.run();
+    }
+    harness.get_by_label("Chord diagram…").scroll_to_me();
+    harness.run();
+    harness.get_by_label("Chord diagram…").click();
+    harness.run();
+    harness.snapshot("chord_window_arpeggio");
+    harness.get_by_label("Apply").click();
+    harness.run();
+    let editor = harness.state().document().unwrap().editor();
+    let beat = editor.song().beat(first.position()).unwrap();
+    let diagram = beat.chord_diagram().unwrap();
+    assert_eq!(diagram.name, "Am");
+    let frets: Vec<i8> = diagram.frets.iter().map(|(_, fret)| *fret).collect();
+    assert_eq!(frets, [-1, 0, 2, -1, 1, -1]);
+    assert_eq!(beat.notes().count(), 1, "the arpeggio stays as it is");
+}

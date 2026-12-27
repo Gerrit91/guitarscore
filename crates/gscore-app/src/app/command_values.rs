@@ -1382,6 +1382,8 @@ fn own_values(name: &str, place: &Place<'_>) -> Vec<String> {
             .iter()
             .flat_map(|(_, major, minor)| [(*major).to_owned(), (*minor).to_owned()])
             .collect(),
+        // What is played there first.
+        "chord" => place.snapshot.held.name.clone().into_iter().collect(),
         _ => Vec::new(),
     }
 }
@@ -1931,18 +1933,29 @@ fn chord(value: &str, place: &Place<'_>) -> Planned {
     if snapshot.beats.is_empty() {
         return Err("Put the cursor on a beat first".to_owned());
     }
-    let shapes = gscore_model::chord_shapes(chord, &snapshot.open_strings, snapshot.last_fret);
+    let mut shapes = gscore_model::chord_shapes(chord, &snapshot.open_strings, snapshot.last_fret);
+    // The chord played there, by its own name, is the shape it is played with.
+    let held = &snapshot.held;
+    if held.name.as_deref().and_then(ChordSymbol::parse) == Some(chord) {
+        let played = held
+            .shape_played()
+            .or_else(|| held.nearest(&shapes).cloned());
+        if let Some(played) = played {
+            shapes.retain(|shape| *shape != played);
+            shapes.insert(0, played);
+        }
+    }
     let Some(shape) = nth.checked_sub(1).and_then(|index| shapes.get(index)) else {
         return Err(match shapes.len() {
             0 => format!("No hand can play {} on this tuning", chord.name()),
             count => format!("{} has {count} shapes here", chord.name()),
         });
     };
-    let at = snapshot.cursor.position();
-    let empty = snapshot.beat_shape.iter().all(|fret| *fret < 0);
+    let at = snapshot.held.at;
+    let empty = snapshot.held.beat.iter().all(|fret| *fret < 0);
     let mut commands = Vec::new();
     if empty {
-        commands.extend(chord_editor::notes(at, &snapshot.beat_shape, shape));
+        commands.extend(chord_editor::notes(at, &snapshot.held.beat, shape));
     }
     let diagram = Some(gscore_model::ChordDiagram::of_shape(chord.name(), shape));
     commands.push(Command::SetChordDiagram { at, diagram });
@@ -2509,6 +2522,16 @@ mod tests {
         assert_eq!(diagram.name, "Am7");
         assert_eq!(notes, 1, "the beat keeps its own note");
         assert_ne!(run("chord Am7 2").1.frets, diagram.frets);
+        // Selected notes: their chord is offered first, and put on the first of them.
+        at_cursor(&song, first_bars(1), |place| {
+            let held = &place.snapshot.held;
+            let first = step("chord ", "", place).offers.into_iter().next();
+            let Some(Offer::Ready { line, .. }) = first else {
+                panic!("nothing offered");
+            };
+            let name = held.name.clone().unwrap_or_else(|| "C".to_owned());
+            assert_eq!(line, format!("chord {name}"));
+        });
         assert!(problem("chord Am7 999").contains("shapes"));
         assert!(problem("chord Hm").contains("Am7"));
     }

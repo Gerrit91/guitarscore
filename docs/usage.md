@@ -689,6 +689,10 @@ changed; without a name, the chord is named by its frets. *Listen* plays it. *Wr
 too* puts the notes on the beat with the diagram; it is on for an empty beat, and off for one
 that has notes, which it would replace. A diagram can be edited or removed again.
 
+With an arpeggio or a picking pattern selected, the window puts its notes together: the frets
+the hand holds, and the name of their chord. A melody note that passes by on one of the
+strings is left out. The diagram goes on the first selected note; the notes stay as they are.
+
 ## Updates (desktop)
 
 Help → Check for updates asks GitHub for the latest release (or ticks "Check daily" at the

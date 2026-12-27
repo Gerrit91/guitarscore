@@ -248,7 +248,8 @@ impl EffectsState {
         }
     }
 
-    /// Opens the chord diagram dialog on the cursor beat's diagram, or on an empty one.
+    /// Opens the chord diagram dialog on the cursor beat's diagram, or on what the hand holds
+    /// there or in the selected beats.
     pub(in crate::app) fn open_chord(&mut self, snapshot: &PaletteSnapshot) {
         if snapshot.beats.is_empty() {
             return;
@@ -267,20 +268,16 @@ impl EffectsState {
             return;
         };
         let outcome = editor.show(ctx, snapshot);
-        let at = snapshot.cursor.position();
+        let at = snapshot.held.at;
         match outcome {
             Outcome::Open => return,
             Outcome::Listen => {
-                trial.extend(chord_editor::notes(
-                    at,
-                    &snapshot.beat_shape,
-                    editor.frets(),
-                ));
+                trial.extend(chord_editor::notes(at, &snapshot.held.beat, editor.frets()));
                 return;
             }
             Outcome::Apply => {
                 if editor.writes_notes() {
-                    let notes = chord_editor::notes(at, &snapshot.beat_shape, editor.frets());
+                    let notes = chord_editor::notes(at, &snapshot.held.beat, editor.frets());
                     commands.extend(notes);
                 }
                 commands.push(Command::SetChordDiagram {
@@ -477,7 +474,7 @@ impl EffectsState {
             .as_ref()
             .or(snapshot.beat_states.first())
             .and_then(|beat| beat.barre);
-        let frets = snapshot.beat_shape.iter();
+        let frets = snapshot.held.shape.iter();
         let lowest = frets
             .filter_map(|&fret| u8::try_from(fret).ok().filter(|&fret| fret > 0))
             .min();

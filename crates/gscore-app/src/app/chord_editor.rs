@@ -4,10 +4,10 @@
 //! open or not played). It has as many strings as the track's instrument.
 
 use egui::{Color32, Pos2, Rect, RichText, Sense, Stroke, Ui, vec2};
-use gscore_edit::Command;
+use gscore_edit::{Command, Cursor};
 use gscore_model::{
-    BeatPosition, CHORD_QUALITIES, ChordDiagram, ChordSymbol, Fret, Pitch, StringNumber,
-    chord_name, chord_shapes, note_name,
+    BeatPosition, CHORD_QUALITIES, ChordDiagram, ChordSymbol, Fret, NoteView, Pitch, Song,
+    StringNumber, chord_name, chord_shapes, note_name,
 };
 
 use super::edit_palette::PaletteSnapshot;
@@ -92,6 +92,132 @@ pub(super) struct ChordEditor {
     shown: bool,
 }
 
+/// The chord the left hand holds at the cursor's beat or, broken into single notes, in the
+/// selected beats.
+#[derive(Debug, Clone)]
+pub(super) struct Held {
+    /// The beat a diagram goes to: the cursor's, or the first selected one with notes.
+    pub(super) at: BeatPosition,
+    /// The frets of that beat alone, from the lowest string; -1 where it has no note.
+    pub(super) beat: Vec<i8>,
+    /// The frets of all the beats, a string's most played one; none where they are too far
+    /// apart for a hand.
+    pub(super) shape: Vec<i8>,
+    /// The chord they make ("Am"), if they make one.
+    pub(super) name: Option<String>,
+    /// Every string (from the lowest, 0) and fret played.
+    places: Vec<(usize, i8)>,
+}
+
+impl Held {
+    /// What `beats` hold on the cursor's staff, a track with the open strings `open`.
+    pub(super) fn of(song: &Song, cursor: Cursor, beats: &[BeatPosition], open: &[Pitch]) -> Self {
+        let track = song.track(cursor.track);
+        let strings = track.map_or(6, |track| track.string_count()).max(1);
+        // String 1 is the highest; a diagram starts at the lowest.
+        let place = |note: &NoteView<'_>| {
+            let string = strings.checked_sub(usize::from(note.string().ok()?.get()))?;
+            Some((string, i8::try_from(note.fret().ok()?.get()).ok()?))
+        };
+        let mut played = beats
+            .iter()
+            .filter(|at| at.track == cursor.track && at.staff == cursor.staff)
+            .filter_map(|at| Some((*at, song.beat(*at)?)))
+            .filter(|(_, beat)| beat.notes().next().is_some())
+            .peekable();
+        let at = played.peek().map_or(cursor.position(), |(at, _)| *at);
+        let mut beat = vec![-1; strings];
+        let mut count = 0_usize;
+        // How often each place is played, in the order they come.
+        let mut often: Vec<((usize, i8), usize)> = Vec::new();
+        let mut pitches = Vec::new();
+        for (position, view) in played {
+            count = count.saturating_add(1);
+            for note in view.notes() {
+                let pitch = track.and_then(|track| track.sounding_pitch(&note).ok());
+                if let Some(pitch) = pitch.filter(|pitch| !pitches.contains(pitch)) {
+                    pitches.push(pitch);
+                }
+                let Some(place) = place(&note) else {
+                    continue;
+                };
+                if position == at
+                    && let Some(slot) = beat.get_mut(place.0)
+                {
+                    *slot = place.1;
+                }
+                match often.iter_mut().find(|(own, _)| *own == place) {
+                    Some((_, times)) => *times = times.saturating_add(1),
+                    None => often.push((place, 1)),
+                }
+            }
+        }
+        let places = often.iter().map(|(place, _)| *place).collect();
+        let whole = chord_name(&pitches);
+        if count <= 1 {
+            let shape = beat.clone();
+            return Held {
+                at,
+                beat,
+                shape,
+                name: whole,
+                places,
+            };
+        }
+        // The first of those played most: a melody passes by, the chord stays.
+        let mut shape = vec![-1; strings];
+        let mut most = vec![0_usize; strings];
+        for ((string, fret), times) in often {
+            if let (Some(slot), Some(most)) = (shape.get_mut(string), most.get_mut(string))
+                && times > *most
+            {
+                *slot = fret;
+                *most = times;
+            }
+        }
+        let sounds = open.iter().zip(&shape).filter_map(sound);
+        let name = chord_name(&sounds.collect::<Vec<_>>()).filter(|_| in_reach(&shape));
+        if name.is_none() && (whole.is_some() || !in_reach(&shape)) {
+            shape.fill(-1);
+        }
+        let name = name.or(whole);
+        Held {
+            at,
+            beat,
+            shape,
+            name,
+            places,
+        }
+    }
+
+    /// The shape, if one hand holds it.
+    pub(super) fn shape_played(&self) -> Option<Vec<i8>> {
+        let any = self.shape.iter().any(|fret| *fret >= 0);
+        (any && in_reach(&self.shape)).then(|| self.shape.clone())
+    }
+
+    /// The one of `shapes` with most of the notes played; the first of them among equals.
+    pub(super) fn nearest<'a>(&self, shapes: &'a [Vec<i8>]) -> Option<&'a Vec<i8>> {
+        let shared = |shape: &[i8]| {
+            let has = |(string, fret): &&(usize, i8)| shape.get(*string) == Some(fret);
+            self.places.iter().filter(has).count()
+        };
+        shapes.iter().rev().max_by_key(|shape| shared(shape))
+    }
+}
+
+/// Whether the diagram has room for the frets of `shape`.
+fn in_reach(shape: &[i8]) -> bool {
+    let fingers = || shape.iter().copied().filter(|fret| *fret > 0);
+    let (low, high) = (fingers().min().unwrap_or(0), fingers().max().unwrap_or(0));
+    high.saturating_sub(low) < i8::try_from(FRETS).unwrap_or(i8::MAX)
+}
+
+/// What a string sounds at a fret, if it is played.
+fn sound((open, fret): (&Pitch, &i8)) -> Option<Pitch> {
+    Pitch::new(open.get().checked_add(u8::try_from(*fret).ok()?)?).ok()
+}
+
 /// Where a click on the diagram lands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Spot {
@@ -102,12 +228,12 @@ enum Spot {
 }
 
 impl ChordEditor {
-    /// A dialog on the cursor beat's diagram, or on its notes and the chord they make when it
-    /// has none yet.
+    /// A dialog on the cursor beat's diagram, or on what the hand holds there (or in the
+    /// selected beats) and the chord it makes when there is none yet.
     pub(super) fn new(snapshot: &PaletteSnapshot) -> Self {
         let strings = snapshot.string_count.clamp(1, MAX_STRINGS);
         let mut frets = vec![-1; strings];
-        let empty = snapshot.beat_shape.iter().all(|fret| *fret < 0);
+        let empty = snapshot.held.beat.iter().all(|fret| *fret < 0);
         let (name, base_fret) = match &snapshot.chord {
             Some(chord) => {
                 for &(string, fret) in &chord.frets {
@@ -118,10 +244,10 @@ impl ChordEditor {
                 (chord.name.clone(), chord.base_fret)
             }
             None => {
-                for (slot, fret) in frets.iter_mut().zip(&snapshot.beat_shape) {
+                for (slot, fret) in frets.iter_mut().zip(&snapshot.held.shape) {
                     *slot = *fret;
                 }
-                let name = snapshot.beat_chord.clone().unwrap_or_default();
+                let name = snapshot.held.name.clone().unwrap_or_default();
                 (name, ChordDiagram::of_shape("", &frets).base_fret)
             }
         };
@@ -141,6 +267,12 @@ impl ChordEditor {
             shown: false,
         };
         editor.look_up();
+        // Notes no hand holds at once: the shape that has most of them.
+        if !editor.own_frets
+            && let Some(shape) = snapshot.held.nearest(&editor.shapes).cloned()
+        {
+            editor.take(&shape);
+        }
         editor
     }
 
@@ -226,13 +358,7 @@ impl ChordEditor {
         }
         self.own_frets = true;
         if self.found_name || self.name.trim().is_empty() {
-            let sounds = self
-                .open
-                .iter()
-                .zip(&self.frets)
-                .filter_map(|(open, fret)| {
-                    Pitch::new(open.get().checked_add(u8::try_from(*fret).ok()?)?).ok()
-                });
+            let sounds = self.open.iter().zip(&self.frets).filter_map(sound);
             self.name = chord_name(&sounds.collect::<Vec<_>>()).unwrap_or_default();
             self.found_name = true;
             self.look_up();
@@ -692,13 +818,14 @@ mod tests {
 
     fn editor(beat: &[i8], name: Option<&str>, current: Option<ChordDiagram>) -> ChordEditor {
         let song = gscore_model::testing::song(&[gscore_model::testing::GUITAR_7], 1).unwrap();
-        let cursor = gscore_edit::Cursor::start(gscore_model::TrackIndex::new(0));
+        let cursor = Cursor::start(gscore_model::TrackIndex::new(0));
         let mut snapshot = PaletteSnapshot::of(&song, cursor, None);
         let open = [35, 40, 45, 50, 55, 59, 64].map(|pitch| Pitch::new(pitch).unwrap());
         snapshot.string_count = beat.len();
         snapshot.open_strings = open[7 - beat.len().min(7)..].to_vec();
-        snapshot.beat_shape = beat.to_vec();
-        snapshot.beat_chord = name.map(str::to_owned);
+        snapshot.held.beat = beat.to_vec();
+        snapshot.held.shape = beat.to_vec();
+        snapshot.held.name = name.map(str::to_owned);
         snapshot.chord = current;
         ChordEditor::new(&snapshot)
     }
@@ -750,6 +877,63 @@ mod tests {
         let seven = editor(&[-1; 7], None, Some(six));
         assert_eq!(seven.frets, [0, 2, 2, 1, 0, 0, -1]);
         assert_eq!(seven.base_fret, 0);
+    }
+
+    /// The chord window on a selection of single notes, each (string, fret).
+    fn broken(notes: &[(u8, u8)]) -> (PaletteSnapshot, ChordEditor) {
+        use gscore_model::testing::{TestNote, song_with_notes};
+        let notes: Vec<_> = notes
+            .iter()
+            .map(|(string, fret)| [TestNote::new(*string, *fret)])
+            .collect();
+        let beats: Vec<_> = notes.iter().map(|note| (8_u16, note.as_slice())).collect();
+        let song = song_with_notes(&beats).unwrap();
+        let first = Cursor::start(gscore_model::TrackIndex::new(0));
+        let mut last = first;
+        last.beat = gscore_model::BeatIndex::new(notes.len() - 1);
+        let selection = gscore_edit::Selection::Beats {
+            track: first.track,
+            staff: first.staff,
+            voice: first.voice,
+            anchor: gscore_edit::BeatSpot::of(first),
+            focus: gscore_edit::BeatSpot::of(last),
+        };
+        // The cursor is at the end of what was selected.
+        let snapshot = PaletteSnapshot::of(&song, last, Some(selection));
+        assert_eq!(snapshot.held.at, first.position());
+        let editor = ChordEditor::new(&snapshot);
+        (snapshot, editor)
+    }
+
+    #[test]
+    fn a_broken_chord_is_put_together() {
+        let am = [(5, 0), (4, 2), (3, 2), (2, 1), (1, 0), (2, 1), (3, 2)];
+        let (_, editor) = broken(&am);
+        assert_eq!(
+            (editor.name.as_str(), &*text(editor.frets())),
+            ("Am", "x02210")
+        );
+        assert!(!editor.writes_notes(), "the arpeggio stays as it is");
+        // A melody note on a string of the chord does not count.
+        let melody = [(5, 3), (4, 2), (3, 0), (2, 1), (2, 3), (2, 1), (3, 0)];
+        let (_, editor) = broken(&melody);
+        assert_eq!(
+            (editor.name.as_str(), &*text(editor.frets())),
+            ("C", "x3201x")
+        );
+        // Up one string: no hand holds that, but it is a chord with a shape near it.
+        let (snapshot, editor) = broken(&[(1, 5), (1, 8), (1, 12), (1, 17)]);
+        assert_eq!(snapshot.held.shape_played(), None);
+        assert_eq!(editor.name, "Am");
+        assert!(editor.shapes.contains(&editor.frets));
+        assert!(
+            [5, 8, 12, 17].contains(&editor.frets[5]),
+            "{:?}",
+            editor.frets
+        );
+        // A run is no chord: nothing is suggested.
+        let (_, editor) = broken(&[(6, 1), (6, 2), (6, 3), (6, 4), (6, 5), (6, 6)]);
+        assert_eq!(editor.name, "");
     }
 
     #[test]
