@@ -563,6 +563,17 @@ impl GuitarScoreApp {
                         self.open_fingering();
                         ui.close();
                     }
+                    if ui
+                        .add_enabled(has_document, egui::Button::new("Bar lengths…"))
+                        .on_hover_text(
+                            "Find the bars that are too short or too long for their time \
+                         signature, and make them right with rests",
+                        )
+                        .clicked()
+                    {
+                        self.open_bar_lengths();
+                        ui.close();
+                    }
                     if self.action_button(ui, ActionId::SoundAutomation, has_document) {
                         let track = self.tabs.get(self.active).map_or(0, |tab| tab.track);
                         self.open_sound_automation(track);

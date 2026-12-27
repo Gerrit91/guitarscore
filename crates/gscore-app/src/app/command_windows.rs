@@ -22,6 +22,7 @@ pub(super) enum Window {
     Transpose,
     PalmMutes,
     Fingering,
+    BarLengths,
     Tool(NoteTool),
     Updates,
     Logs,
@@ -92,6 +93,7 @@ const WINDOWS: &[Window] = &[
     Window::Transpose,
     Window::PalmMutes,
     Window::Fingering,
+    Window::BarLengths,
     Window::Updates,
     Window::Logs,
     Window::About,
@@ -181,6 +183,10 @@ impl Window {
             Window::Transpose => ("Transpose…", "transposition key semitones"),
             Window::PalmMutes => ("Palm mutes…", "pm many notes"),
             Window::Fingering => ("Fingering…", "frets position strings neck region move"),
+            Window::BarLengths => (
+                "Bar lengths…",
+                "check duration complete reduce fill rests short long incomplete",
+            ),
             Window::Tool(tool) => return (tool.title().to_owned(), "note tool piano drums"),
             Window::Updates => ("Check for updates…", "upgrade new version release"),
             Window::Logs => ("Show app logs…", "errors debug"),
@@ -289,6 +295,7 @@ impl Window {
             Window::ReverbBus | Window::CompressorBus | Window::ChorusBus => Icon::Mixer,
             Window::ScoreViews => Icon::Eye,
             Window::Harmonic => return Sign::Face(Face::Text("Harm.")),
+            Window::BarLengths => return Sign::Face(Face::TimeSig),
             Window::Staff(dialog) => {
                 return Sign::Face(match dialog {
                     Dialog::Tempo => Face::Tempo,
@@ -345,7 +352,7 @@ impl Window {
     pub(super) fn group(self) -> &'static str {
         match self {
             Window::Harmonic | Window::PalmMutes | Window::Fingering => "Note",
-            Window::Staff(_) => "Bar",
+            Window::Staff(_) | Window::BarLengths => "Bar",
             Window::SoundChain
             | Window::Tuning
             | Window::KitRoom
@@ -569,6 +576,7 @@ impl GuitarScoreApp {
             Window::Transpose => self.open_transpose(),
             Window::PalmMutes => self.open_palm_mutes(),
             Window::Fingering => self.open_fingering(),
+            Window::BarLengths => self.open_bar_lengths(),
             Window::Tool(tool) => self.toggle_note_tool(tool),
             Window::Updates => self.check_for_updates(ctx),
             Window::Logs => self.open_logs(),
@@ -735,6 +743,7 @@ pub(super) fn editors(name: &str) -> &'static [(&'static str, Editor)] {
             Action(ActionId::ToggleArpeggioDown),
         )],
         "palm_mute" | "set_palm_mutes" => &[("Palm mute many notes…", Open(Window::PalmMutes))],
+        "fix_bars" => &[("Open the bar lengths window…", Open(Window::BarLengths))],
         "frets" | "refinger" => &[("Open the fingering window…", Open(Window::Fingering))],
         "repeat" | "set_repeat" => &[
             (

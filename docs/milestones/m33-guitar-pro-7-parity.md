@@ -35,8 +35,10 @@ All of these since 2026-12-26 (branch `gp7-parity`), in the palette and the comm
       diagram and the notes differ. Finger numbers, suggested and
       changed by a click, kept in Guitar Pro 7 files.
 - [ ] The track's chords in one list, to use one again; diagrams at the top of the score.
-- [ ] **Complete or reduce bars with rests**; arrange bars by their notes' lengths.
-- [ ] **Check bar durations** as a tool that goes through the song (`gscore-cli info` lists them).
+- [x] **Complete or reduce bars with rests** and **check bar durations** (2026-12-27):
+  Tools › Bar lengths lists the wrong bars, goes to them and fixes them with rests at their
+  end. Notes are never cut.
+- [ ] Arrange bars by their notes' lengths: notes past a bar line go on in the next bar.
 - [ ] **Move or swap voices**; edit all voices at once (we edit voices 1 to 4 one at a time).
 - [ ] **Automatic fingering** of notes already written (step entry has it for new ones).
 - [x] **Move to another place on the neck** (2026-12-27): Tools › Fingering, by frets and strings.

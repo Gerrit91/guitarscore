@@ -179,6 +179,14 @@ outside, and red ones stay outside where they are. Notes that were there already
 - In the command palette, `frets 5-9` or `frets 0-24 strings 1-2` does the same for the
   selection or the cursor's bar.
 
+### Bar lengths
+
+**Tools → Bar lengths…** lists the bars whose notes and rests do not add up to their time
+signature, in the selection, the track or the whole song. Click one to go there. **Fix with
+rests** completes bars that are too short (orange) and takes surplus rests off the end of bars
+that are too long. Notes always stay: a bar whose notes alone are too long (red) is yours to
+change.
+
 ### Notation signs
 
 The palette's **Strokes and beat** and **Notation** sections change how the selected notes and

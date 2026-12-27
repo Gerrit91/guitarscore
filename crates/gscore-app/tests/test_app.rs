@@ -6342,3 +6342,60 @@ fn song_loudness_is_off_by_default_and_the_setting_levels_the_song() {
     assert_eq!(harness.state().song_loudness_gain(), 0.0);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn the_bar_lengths_window_goes_to_wrong_bars_and_fixes_them_in_one_undo_step() {
+    let mut harness = wide_app_with(Some(testdata("basic/ornaments.gp5")));
+    let run = |harness: &mut Harness<'static, GuitarScoreApp>, line: &str| {
+        let command = gscore_edit::parse_line(line).unwrap().unwrap();
+        let app = harness.state_mut();
+        let editor = app.document_mut().unwrap().editor_mut();
+        editor.execute_command(command).unwrap();
+    };
+    let wrong = |harness: &Harness<'static, GuitarScoreApp>| {
+        let song = harness.state().document().unwrap().song();
+        song.wrong_bars().len()
+    };
+    let before = wrong(&harness);
+    // One bar too short, and one that a rest inside makes too long.
+    run(
+        &mut harness,
+        "insert_beat track=1 measure=1 beat=1 duration=1/4",
+    );
+    run(
+        &mut harness,
+        "set_duration track=1 measure=2 beat=1 duration=1/16",
+    );
+    assert_eq!(wrong(&harness), before + 2);
+    harness.get_by_label("Tools").click();
+    harness.run();
+    harness.get_by_label("Bar lengths…").click();
+    harness.run();
+    let row = harness
+        .get_all_by_role(egui::accesskit::Role::Button)
+        .find(|node| {
+            let label = node.accesskit_node().label().unwrap_or_default();
+            label.starts_with("Bar 2,")
+        });
+    row.unwrap().click();
+    harness.run();
+    let cursor = harness.state().document().unwrap().editor().cursor();
+    assert_eq!(cursor.measure.get(), 1);
+    harness.snapshot("bar_lengths_window");
+    let fix = harness
+        .get_all_by_role(egui::accesskit::Role::Button)
+        .find(|node| {
+            let label = node.accesskit_node().label().unwrap_or_default();
+            label.starts_with("Fix ")
+        });
+    fix.unwrap().click();
+    harness.run();
+    assert!(wrong(&harness) < before + 2);
+    let editor = harness.state_mut().document_mut().unwrap().editor_mut();
+    editor.undo().unwrap();
+    harness.run();
+    assert_eq!(wrong(&harness), before + 2, "one undo step");
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+    assert!(harness.query_by_label("Bars in").is_none());
+}

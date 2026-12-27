@@ -1046,7 +1046,7 @@ pub(super) fn bar_fill(
 }
 
 /// `numerator / denominator` as "4", "5.5" or "3.33" (at most two decimals).
-fn beats_text(numerator: u128, denominator: u128) -> String {
+pub(super) fn beats_text(numerator: u128, denominator: u128) -> String {
     let whole = numerator / denominator;
     let rest = numerator % denominator;
     if rest == 0 {
