@@ -431,7 +431,7 @@ fn obstacles(op: usize, draw: &DrawOp, ctx: &Context<'_>) -> Vec<Obstacle> {
         }
         DrawOp::Glyph { glyph, .. } => one(area_of(draw, ctx), is_notehead(*glyph)),
         DrawOp::Text { text, color, .. } if !text.trim().is_empty() => {
-            one(area_of(draw, ctx), *color == ColorToken::FretNumber)
+            one(area_of(draw, ctx), color.is_fret())
         }
         DrawOp::Rect { .. } | DrawOp::Polygon { .. } => one(area_of(draw, ctx), false),
         DrawOp::Line {

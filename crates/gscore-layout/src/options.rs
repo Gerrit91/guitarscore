@@ -78,6 +78,10 @@ pub struct LayoutOptions {
     /// bar previews): a tempo change on its first bar is then marked as a change. `None`
     /// starts from the song's tempo, which is not marked (Guitar Pro does not either).
     pub tempo_before: Option<u32>,
+    /// Draw each voice's notes in an ink of its own ([`crate::ColorToken::VoiceFret`],
+    /// [`crate::ColorToken::VoiceNotation`]), for a screen that shows which voice is edited.
+    /// Nothing moves with it.
+    pub mark_voices: bool,
     /// The times of the beats with a timer (see [`LayoutOptions::with_timers`]).
     pub timers: Timers,
 }
@@ -277,6 +281,7 @@ impl Default for LayoutOptions {
             header: true,
             editing_measure: None,
             tempo_before: None,
+            mark_voices: false,
             timers: Timers::default(),
         }
     }

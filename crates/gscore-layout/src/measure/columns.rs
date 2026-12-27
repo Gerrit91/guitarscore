@@ -193,6 +193,7 @@ pub(super) fn column_items(
                 marks.slides = note.slides().collect();
                 items.push(Item::Fret(Fret {
                     line,
+                    voice,
                     text: base,
                     width,
                     marks,
@@ -234,6 +235,7 @@ pub(super) fn column_items(
             let width = super::fret_text_width(&text, ctx.options.fret_size, ctx);
             items.push(Item::Fret(Fret {
                 line,
+                voice,
                 text,
                 width,
                 marks: note_marks,
@@ -263,16 +265,14 @@ pub(super) fn column_items(
     if items.is_empty()
         && !marks.dead_slapped
         && ctx.notation.is_none()
-        && let Some(rest) = beats
-            .iter()
-            .map(|&(_, b)| b)
-            .find(|b| b.kind() == BeatKind::Rest)
+        && let Some(&(voice, rest)) = beats.iter().find(|(_, b)| b.kind() == BeatKind::Rest)
     {
         let value = rest.note_value()?;
         if let Some(glyph) = Glyph::rest(value.value()) {
             items.push(Item::Rest {
                 glyph,
                 dots: value.dots(),
+                voice,
             });
         }
     }

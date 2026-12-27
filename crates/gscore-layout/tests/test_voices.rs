@@ -11,7 +11,9 @@
 
 mod common;
 
-use gscore_layout::{DrawOp, Glyph, Layout};
+use gscore_layout::{
+    ColorToken, DrawOp, Fonts, Glyph, Layout, LayoutOptions, Rgb, Theme, layout_track,
+};
 use gscore_model::{
     BeatIndex, BeatPosition, Fret, MeasureIndex, NoteValue, StringNumber, SystemBreak, TrackIndex,
     VoiceIndex, testing,
@@ -285,5 +287,75 @@ fn a_tie_in_the_second_voice_crosses_the_barline() {
     assert!(
         crossing_curves(&laid, boundary) >= 1,
         "the second voice's tie continues across the barline"
+    );
+}
+
+/// The ink of every drawing operation, the paper and staff lines left out.
+fn inks(layout: &Layout) -> Vec<ColorToken> {
+    let ink = |op: &DrawOp| match op {
+        DrawOp::Line { color, .. }
+        | DrawOp::Rect { color, .. }
+        | DrawOp::Polygon { color, .. }
+        | DrawOp::Curve { color, .. }
+        | DrawOp::Slur { color, .. }
+        | DrawOp::Glyph { color, .. }
+        | DrawOp::Text { color, .. }
+        | DrawOp::VerticalText { color, .. } => *color,
+    };
+    layout.ops.iter().map(ink).collect()
+}
+
+#[test]
+fn marking_the_voices_changes_their_ink_and_moves_nothing() {
+    let mut song = testing::song(&[testing::GUITAR_6], 2).unwrap();
+    let quarter = NoteValue::new(4, 0, None).unwrap();
+    for measure in 0..2 {
+        let _ = song
+            .set_note(at(measure, 0, 0), string(1), Fret::new(5).unwrap())
+            .unwrap();
+        let _ = song.insert_beat(at(measure, 0, 1), quarter).unwrap();
+        let _ = song
+            .set_note(at(measure, 0, 1), string(6), Fret::new(3).unwrap())
+            .unwrap();
+    }
+    let fonts = Fonts::bundled().unwrap();
+    let plain = LayoutOptions::default();
+    let marked = LayoutOptions {
+        mark_voices: true,
+        ..plain.clone()
+    };
+    let track = TrackIndex::new(0);
+    let before = layout_track(&song, track, &plain, &fonts).unwrap();
+    let after = layout_track(&song, track, &marked, &fonts).unwrap();
+    assert_eq!(before.places, after.places);
+    for theme in Theme::ALL {
+        // The usual inks: the same picture.
+        let colors = |layout: &Layout| -> Vec<_> {
+            inks(layout)
+                .into_iter()
+                .map(|ink| theme.color(ink))
+                .collect()
+        };
+        assert_eq!(colors(&before), colors(&after));
+    }
+    let has = |layout: &Layout, ink| inks(layout).contains(&ink);
+    for voice in 0..2 {
+        assert!(has(&after, ColorToken::VoiceFret(voice)));
+        assert!(has(&after, ColorToken::VoiceNotation(voice)));
+        assert!(!has(&before, ColorToken::VoiceFret(voice)));
+    }
+    assert!(
+        !has(&after, ColorToken::FretNumber),
+        "every fret has a voice"
+    );
+    let gray = Rgb(150, 150, 150);
+    let first_gray = Theme {
+        voices: [Some(gray), None, None, None],
+        ..Theme::LIGHT
+    };
+    assert_eq!(first_gray.color(ColorToken::VoiceFret(0)), gray);
+    assert_eq!(
+        first_gray.color(ColorToken::VoiceFret(1)),
+        Theme::LIGHT.fret_number
     );
 }

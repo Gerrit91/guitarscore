@@ -168,6 +168,8 @@ pub(crate) const MASK_PAD: (f32, f32) = (0.15, 0.2);
 pub(crate) struct Fret {
     /// The staff line (0 = top).
     pub(crate) line: usize,
+    /// The voice it belongs to (0 is the first).
+    pub(crate) voice: usize,
     /// The text shown (ghost notes in parentheses, harmonics in brackets, ...).
     pub(crate) text: String,
     /// Text width in staff spaces.

@@ -11,7 +11,7 @@ use super::{
 };
 
 use crate::Context;
-use crate::draw::{ColorToken, DrawOp, Point, TextAnchor, TextFont};
+use crate::draw::{ColorToken, DrawOp, Point, TextAnchor, TextFont, mark_voice};
 use crate::notation::{self, BeamPlan, Chord, Head, NotationItem};
 use crate::ornaments::{self, Fret};
 use crate::place::{BeatPlace, MeasurePlace};
@@ -57,6 +57,7 @@ pub(crate) fn draw_barline_links(
                 continue;
             };
             // A tied note written at a bent pitch is reached by the bend's line instead.
+            let start = ops.len();
             for head in dest.heads.iter().filter(|head| head.tied && !head.bent_tie) {
                 let Some((origin_index, origin_chord, origin_head)) =
                     last_head(origin, voice, head.position)
@@ -81,6 +82,7 @@ pub(crate) fn draw_barline_links(
                     notation::draw_tie_curve(into, to_y, to_x, to_y, up, ops);
                 }
             }
+            mark_voice(ops, start, Some(voice), ctx);
         }
     }
 
@@ -102,6 +104,7 @@ pub(crate) fn draw_barline_links(
             let Some(&ox) = origin_xs.get(origin_index) else {
                 continue;
             };
+            let start = ops.len();
             let up = dest.stem_up();
             let half = notation::SLASH_HALF;
             let from_x = ox + half + 0.1;
@@ -116,6 +119,7 @@ pub(crate) fn draw_barline_links(
                 let into = (to_x - 1.2).max(target_x - TIE_IN_ROOM);
                 notation::draw_tie_curve(into, to_y, to_x, to_y, up, ops);
             }
+            mark_voice(ops, start, Some(voice), ctx);
         }
     }
 
@@ -133,6 +137,7 @@ pub(crate) fn draw_barline_links(
             let Some(&ox) = origin_xs.get(origin_index) else {
                 continue;
             };
+            let start = ops.len();
             if same_system {
                 ornaments::draw_tie(ox, target_first_x, origin_tops.tab, source, dest, ctx, ops);
             } else {
@@ -145,6 +150,7 @@ pub(crate) fn draw_barline_links(
                 let into = (to_x - 1.2).max(target_x - TIE_IN_ROOM);
                 ornaments::draw_tie_fragment(into, to_x, target_y, thickness, ops);
             }
+            mark_voice(ops, start, Some(dest.voice), ctx);
         }
     }
 
@@ -211,6 +217,7 @@ pub(crate) fn draw_barline_links(
                 }
                 span
             });
+            let start = ops.len();
             fret.draw_held_bend(
                 x,
                 peak_x,
@@ -222,6 +229,7 @@ pub(crate) fn draw_barline_links(
                 ctx,
                 ops,
             );
+            mark_voice(ops, start, Some(fret.voice), ctx);
         }
     }
 
@@ -250,6 +258,7 @@ pub(crate) fn draw_barline_links(
             .max()
             .unwrap_or(0);
         for voice in 0..voices {
+            let start = ops.len();
             draw_notation_barline_links(
                 origin,
                 &origin_xs,
@@ -264,6 +273,7 @@ pub(crate) fn draw_barline_links(
                 ctx,
                 ops,
             );
+            mark_voice(ops, start, Some(voice), ctx);
         }
     }
 }
@@ -315,6 +325,7 @@ fn draw_tab_barline_links(
         // first beat); a note on the string further on is not where the slide goes, so the
         // line just leaves the note, as at a system break.
         let next_beat = target_index == 0;
+        let start = ops.len();
         if same_system && next_beat {
             if pick {
                 ornaments::draw_pick_slide(ox, tx, origin_tops.tab, source, dest, ctx, ops);
@@ -322,6 +333,7 @@ fn draw_tab_barline_links(
                 let below = slur_below(origin, origin_index, line, ctx);
                 ornaments::draw_link(ox, tx, origin_tops.tab, source, dest, below, ctx, ops);
             }
+            mark_voice(ops, start, Some(source.voice), ctx);
             continue;
         }
         let from_x = ox + source.half_width() + 0.05;
@@ -343,6 +355,7 @@ fn draw_tab_barline_links(
                 ornaments::draw_slide_fragment(into, to_x, target_y, descending, ops);
             }
         }
+        mark_voice(ops, start, Some(source.voice), ctx);
     }
 }
 
@@ -859,6 +872,11 @@ impl MeasureLayout {
             for (index, column) in self.columns.iter().enumerate() {
                 let at = xs.get(index).copied().unwrap_or(right);
                 for item in &column.items {
+                    let from = ops.len();
+                    let voice = match item {
+                        Item::Fret(fret) => fret.voice,
+                        Item::Rest { voice, .. } => *voice,
+                    };
                     match item {
                         Item::Fret(fret) => {
                             fret.draw(at, top, ctx, ops);
@@ -873,17 +891,21 @@ impl MeasureLayout {
                         }
                         Item::Rest { .. } => item.draw(at, top, ctx, ops),
                     }
+                    mark_voice(ops, from, Some(voice), ctx);
                 }
                 let marks = self.tab_lane_marks(index, ctx);
                 let from = ops.len();
                 ornaments::draw_lane_stack(at, top, &marks, ctx, ops);
+                mark_voice(ops, from, column.only_voice(), ctx);
                 stacks_drawn.push(from..ops.len());
             }
             self.draw_bend_arrows(&xs, right, top, joins, ctx, ops);
             // The first voice's rhythm, where the tab carries it.
             if self.rhythm_depth > 0.0 {
                 let (placed, reach) = self.rhythm_plan(&xs, top, ctx);
+                let from = ops.len();
                 notation::draw_tab_rhythm(&placed, &reach, top + ctx.staff.height(), ctx, ops);
+                mark_voice(ops, from, Some(0), ctx);
             }
         }
         // Octave signs go over or under the staff that carries the notes.
@@ -936,7 +958,9 @@ impl MeasureLayout {
                         })
                     })
                     .collect();
+                let from = ops.len();
                 notation::draw_measure(&placed, slash_top, right, true, 0, ctx, ops);
+                mark_voice(ops, from, Some(voice), ctx);
             }
         }
         // The highest point of each column's notation, so marks above the staff clear it.
@@ -966,7 +990,9 @@ impl MeasureLayout {
         // Grace notes sit just left of their column's main note, on both staves.
         for (index, column) in self.columns.iter().enumerate() {
             if let Some(&at) = xs.get(index) {
+                let from = ops.len();
                 super::graces::draw(at, column, tops, ctx, ops);
+                mark_voice(ops, from, column.only_voice(), ctx);
             }
         }
         // Without a tab, the ornaments that live above and below it go above and below
@@ -988,6 +1014,7 @@ impl MeasureLayout {
                     };
                     let from = ops.len();
                     ornaments::draw_lane_stack(at, lane, &marks, ctx, ops);
+                    mark_voice(ops, from, column.only_voice(), ctx);
                     stacks_drawn.push(from..ops.len());
                 }
                 self.draw_column_ornaments(&xs, x, right, &lanes, &stacks, ctx, ops);
@@ -1009,6 +1036,7 @@ impl MeasureLayout {
             let Some(&at) = xs.get(index) else {
                 continue;
             };
+            let from = ops.len();
             if let Some(direction) = column.marks.brush {
                 let frets = column.items.iter().filter_map(|item| match item {
                     Item::Fret(fret) => Some(fret),
@@ -1023,6 +1051,7 @@ impl MeasureLayout {
                 });
                 ornaments::draw_tab_arpeggio(at, frets, top, direction, ctx, ops);
             }
+            mark_voice(ops, from, column.only_voice(), ctx);
         }
         let stacks: Vec<f32> = (0..self.columns.len())
             .map(|index| ornaments::lane_stack_reach(&self.tab_lane_marks(index, ctx), ctx))
@@ -1136,11 +1165,13 @@ impl MeasureLayout {
                 let Some(&target_x) = xs.get(target_index) else {
                     continue;
                 };
+                let start = ops.len();
                 if origin.tie_destination {
                     // A written tied note tied on to the next written one.
                     if !origin.text.is_empty() && target.tie_destination && !target.text.is_empty()
                     {
                         ornaments::draw_tie(at, target_x, top, origin, target, ctx, ops);
+                        mark_voice(ops, start, Some(origin.voice), ctx);
                     }
                     continue;
                 }
@@ -1182,6 +1213,7 @@ impl MeasureLayout {
                     let below = slur_below(self, index, origin.line, ctx);
                     ornaments::draw_link(at, target_x, top, origin, target, below, ctx, ops);
                 }
+                mark_voice(ops, start, Some(origin.voice), ctx);
             }
         }
     }
@@ -1449,6 +1481,7 @@ impl MeasureLayout {
                     ))
                 })
                 .unzip();
+            let from = ops.len();
             let highest = notation::draw_measure(
                 &placed,
                 notation_top,
@@ -1458,6 +1491,7 @@ impl MeasureLayout {
                 ctx,
                 ops,
             );
+            mark_voice(ops, from, Some(voice), ctx);
             for (index, y) in indices.into_iter().zip(highest) {
                 if let Some(slot) = ceilings.get_mut(index) {
                     *slot = slot.min(y);

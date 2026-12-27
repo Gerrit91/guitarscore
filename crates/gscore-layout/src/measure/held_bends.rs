@@ -14,7 +14,7 @@ use gscore_model::{BeatKind, MeasureView, NoteKind, NoteView};
 
 use super::{Item, MeasureLayout, UnderJoins};
 use crate::Context;
-use crate::draw::DrawOp;
+use crate::draw::{DrawOp, mark_voice};
 use crate::notation::{Chord, Head, NotationItem};
 use crate::ornaments::{BendStart, Fret};
 
@@ -450,6 +450,7 @@ impl MeasureLayout {
                 .filter(|(_, other)| alike(other))
                 .filter_map(|&(other, _)| self.fret_at(arrow.start, other))
                 .collect();
+            let from = ops.len();
             // Past the widest of the numbers.
             let lead = chord
                 .iter()
@@ -493,6 +494,7 @@ impl MeasureLayout {
                 ctx,
                 ops,
             );
+            mark_voice(ops, from, Some(fret.voice), ctx);
         }
     }
 

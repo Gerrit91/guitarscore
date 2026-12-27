@@ -264,10 +264,21 @@ enum Item {
     /// A fret number (or `x`, `x`, ...) on a staff line (0 = top).
     Fret(Fret),
     /// A rest, centered on the staff.
-    Rest { glyph: Glyph, dots: u8 },
+    Rest {
+        glyph: Glyph,
+        dots: u8,
+        voice: usize,
+    },
 }
 
 impl Column {
+    /// The voice all its notes are of; `None` without notes or with those of several.
+    pub(crate) fn only_voice(&self) -> Option<usize> {
+        let mut voices = self.frets().map(|fret| fret.voice);
+        let first = voices.next()?;
+        voices.all(|voice| voice == first).then_some(first)
+    }
+
     /// The top of the column's grace notes on the notation staff (their up stems), below
     /// the staff's top line (negative above it); `None` without grace notes there.
     pub(crate) fn grace_top(&self) -> Option<f32> {
@@ -1097,7 +1108,7 @@ impl Item {
     fn draw(&self, x: f32, top: f32, ctx: &Context<'_>, ops: &mut Vec<DrawOp>) {
         match self {
             Item::Fret(_) => {}
-            Item::Rest { glyph, dots } => {
+            Item::Rest { glyph, dots, .. } => {
                 let font = &ctx.fonts.music;
                 let bbox = font.bbox(*glyph);
                 let middle = top + ctx.staff.middle();
@@ -1128,7 +1139,7 @@ impl Item {
     fn half_width(&self, ctx: &Context<'_>) -> f32 {
         match self {
             Item::Fret(fret) => fret.half_width(),
-            Item::Rest { glyph, dots } => {
+            Item::Rest { glyph, dots, .. } => {
                 let font = &ctx.fonts.music;
                 let dots = f32::from(*dots) * (font.advance(Glyph::AugmentationDot) + DOT_GAP);
                 // The drawn width: some rests (64th, 128th) are wider than their advance.

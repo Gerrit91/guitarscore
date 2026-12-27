@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use super::{Column, Item, MeasureLayout, Tops};
 use crate::Context;
-use crate::draw::DrawOp;
+use crate::draw::{DrawOp, mark_voice};
 use crate::ornaments;
 
 /// Gap between a column's highest note (or mark) and a beat effect above it.
@@ -38,7 +38,9 @@ impl MeasureLayout {
                 continue;
             };
             if let Some(whammy) = &column.marks.whammy {
+                let from = ops.len();
                 ornaments::draw_whammy(at, span_end(index), top, whammy, ctx, ops);
+                mark_voice(ops, from, column.only_voice(), ctx);
             }
         }
         // Over a note bent up, a vibrato goes above the bend's arrow and label (also right
@@ -82,7 +84,9 @@ impl MeasureLayout {
                 } else {
                     None
                 };
+                let start = ops.len();
                 ornaments::draw_vibrato_span(at, from, span_end(end), to, top, vibrato, ops);
+                mark_voice(ops, start, column.only_voice(), ctx);
             }
             index = end.saturating_add(1);
         }
@@ -117,8 +121,10 @@ impl MeasureLayout {
             }
             let ceiling = ceilings.get(index).copied().unwrap_or(f32::MAX);
             let bottom = tops.beat_bottom.min(ceiling - BEAT_CLEARANCE);
+            let from = ops.len();
             ornaments::draw_beat_marks(at, span_end(index), bottom, &column.marks, ctx, ops);
             ornaments::draw_upper_signs(at, bottom - sign_row, &column.marks, ctx, ops);
+            mark_voice(ops, from, column.only_voice(), ctx);
         }
     }
 
