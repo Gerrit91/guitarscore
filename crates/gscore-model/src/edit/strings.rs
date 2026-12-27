@@ -15,7 +15,7 @@ use crate::song::Song;
 use crate::views::{NoteKind, NoteView};
 
 /// A note by its beat and string.
-type Place = (BeatPosition, StringNumber);
+pub(super) type Place = (BeatPosition, StringNumber);
 
 impl Song {
     /// Moves `notes` to the string beside theirs (the higher-sounding one, or the lower), to
@@ -25,6 +25,14 @@ impl Song {
     /// them cannot be played there, or another note has the string, nothing moves.
     pub fn move_to_string(&mut self, notes: &[Place], higher: bool) -> Result<Change, ModelError> {
         let moved = self.string_move(notes, higher)?;
+        self.replace_notes(moved)
+    }
+
+    /// Gives each beat its new notes, all of them or none.
+    pub(super) fn replace_notes(
+        &mut self,
+        moved: Vec<(BeatPosition, Vec<GpNote>)>,
+    ) -> Result<Change, ModelError> {
         let mut previous = Vec::with_capacity(moved.len());
         for (at, notes) in moved {
             let edited = self.edit_measure_at(at, |measure| {
@@ -107,36 +115,7 @@ impl Song {
                 return Err(format!("string {from} is the {edge} one"));
             };
             note.string = to;
-            if note.kind == NoteType::Dead {
-                continue;
-            }
-            let harmonic = note.effect.harmonic.as_ref();
-            if harmonic.is_some_and(|harmonic| harmonic.kind == HarmonicType::Natural) {
-                return Err(format!(
-                    "the natural harmonic on string {from} sounds only there"
-                ));
-            }
-            let fret = |fret: i32| {
-                let there = fret.saturating_add(old).saturating_sub(new);
-                if there < 0 {
-                    Err(format!(
-                        "fret {fret} of string {from} is too low for string {to}"
-                    ))
-                } else if there > last.max(fret) {
-                    Err(format!(
-                        "fret {fret} of string {from} would be fret {there} on string {to}; \
-                         the neck has {last}"
-                    ))
-                } else {
-                    Ok(there)
-                }
-            };
-            note.value = i16::try_from(fret(note.value.into())?).unwrap_or(note.value);
-            if let Some(grace) = &mut note.effect.grace
-                && !grace.is_dead
-            {
-                grace.fret = i8::try_from(fret(grace.fret.into())?).unwrap_or(grace.fret);
-            }
+            place_on(note, from, old.saturating_sub(new), last)?;
         }
         let mut taken = BTreeSet::new();
         match notes.iter().find(|note| !taken.insert(note.string)) {
@@ -146,7 +125,7 @@ impl Song {
     }
 
     /// `notes` with every note a tie, a hammer-on, a pull-off or a slide joins them to.
-    fn joined_notes(&self, notes: &[Place]) -> Vec<Place> {
+    pub(super) fn joined_notes(&self, notes: &[Place]) -> Vec<Place> {
         let mut all: Vec<Place> = Vec::new();
         let mut known = BTreeSet::new();
         let mut open = notes.to_vec();
@@ -197,14 +176,52 @@ impl Song {
         all
     }
 
-    fn note_on(&self, at: BeatPosition, string: StringNumber) -> Option<NoteView<'_>> {
+    pub(super) fn note_on(&self, at: BeatPosition, string: StringNumber) -> Option<NoteView<'_>> {
         let mut notes = self.beat(at)?.notes();
         notes.find(|note| note.string().ok() == Some(string))
     }
 }
 
+/// Sets the fret of `note`, now on `note.string` and before on `from`, for the same pitch:
+/// `step` semitones lie between the open strings, the neck has `last` frets. The error says
+/// why the note cannot be played there.
+pub(super) fn place_on(note: &mut GpNote, from: i8, step: i32, last: i32) -> Result<(), String> {
+    let to = note.string;
+    if note.kind == NoteType::Dead || to == from {
+        return Ok(());
+    }
+    let harmonic = note.effect.harmonic.as_ref();
+    if harmonic.is_some_and(|harmonic| harmonic.kind == HarmonicType::Natural) {
+        return Err(format!(
+            "the natural harmonic on string {from} sounds only there"
+        ));
+    }
+    let fret = |fret: i32| {
+        let there = fret.saturating_add(step);
+        if there < 0 {
+            Err(format!(
+                "fret {fret} of string {from} is too low for string {to}"
+            ))
+        } else if there > last.max(fret) {
+            Err(format!(
+                "fret {fret} of string {from} would be fret {there} on string {to}; \
+                 the neck has {last}"
+            ))
+        } else {
+            Ok(there)
+        }
+    };
+    note.value = i16::try_from(fret(note.value.into())?).unwrap_or(note.value);
+    if let Some(grace) = &mut note.effect.grace
+        && !grace.is_dead
+    {
+        grace.fret = i8::try_from(fret(grace.fret.into())?).unwrap_or(grace.fret);
+    }
+    Ok(())
+}
+
 /// Whether `note` leads to the next one on its string: a hammer-on, a pull-off or a slide.
-fn joins_next(note: &NoteView<'_>) -> bool {
+pub(super) fn joins_next(note: &NoteView<'_>) -> bool {
     let mut slides = note.slides();
     note.is_hammer()
         || slides.any(|slide| matches!(slide, SlideKind::ShiftSlideTo | SlideKind::LegatoSlideTo))

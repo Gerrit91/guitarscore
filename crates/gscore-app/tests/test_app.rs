@@ -4882,6 +4882,87 @@ fn the_palm_mute_window_mutes_the_strings_ticked_in_one_undo_step() {
     );
 }
 
+/// String and fret of every note of track one.
+fn places_of_track_one(harness: &Harness<'static, GuitarScoreApp>) -> Vec<(u8, u8)> {
+    let song = harness.state().document().unwrap().song();
+    let track = song.track(gscore_model::TrackIndex::new(0)).unwrap();
+    let mut places = Vec::new();
+    for measure in track.measures() {
+        for voice in measure.voices() {
+            for beat in voice.beats() {
+                for note in beat.notes() {
+                    places.push((note.string().unwrap().get(), note.fret().unwrap().get()));
+                }
+            }
+        }
+    }
+    places
+}
+
+#[test]
+fn the_fingering_window_shows_the_new_frets_and_applies_them_in_one_undo_step() {
+    let mut harness = wide_app_with(Some(testdata("basic/ornaments.gp5")));
+    let before = places_of_track_one(&harness);
+    let previewing = |harness: &Harness<'static, GuitarScoreApp>| {
+        harness.state().document().unwrap().is_previewing()
+    };
+    let open = |harness: &mut Harness<'static, GuitarScoreApp>| {
+        harness.get_by_label("Tools").click();
+        harness.run();
+        harness.get_by_label("Fingering…").click();
+        harness.run();
+    };
+    open(&mut harness);
+    // It opens with the frets as they are: nothing moves yet.
+    assert!(!previewing(&harness));
+    // A drag over the frets chooses others, and the score shows them at once.
+    let board = harness
+        .get_by_label("Fretboard with the frets chosen")
+        .rect();
+    let fret = |fret: f32| {
+        let cell = (board.width() - 30.0) / 25.0;
+        egui::pos2(
+            board.left() + 30.0 + cell * (fret + 0.5),
+            board.top() + 30.0,
+        )
+    };
+    harness.drag_at(fret(9.0));
+    harness.run();
+    harness.hover_at(fret(13.0));
+    harness.run();
+    harness.drop_at(fret(13.0));
+    harness.run();
+    assert!(previewing(&harness));
+    assert_eq!(places_of_track_one(&harness), before, "only shown");
+    harness.snapshot("fingering_window");
+    // Escape leaves the song as it was.
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+    assert!(!previewing(&harness));
+    assert_eq!(places_of_track_one(&harness), before);
+
+    open(&mut harness);
+    harness.drag_at(fret(9.0));
+    harness.run();
+    harness.hover_at(fret(13.0));
+    harness.run();
+    harness.drop_at(fret(13.0));
+    harness.run();
+    harness.get_by_label("Apply the fingering").click();
+    harness.run();
+    assert!(harness.query_by_label("Apply the fingering").is_none());
+    assert!(!previewing(&harness));
+    let after = places_of_track_one(&harness);
+    let inside = |places: &[(u8, u8)]| {
+        let inside = places.iter().filter(|(_, fret)| (9..=13).contains(fret));
+        inside.count()
+    };
+    assert!(inside(&after) > inside(&before), "{after:?}");
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+    harness.run();
+    assert_eq!(places_of_track_one(&harness), before);
+}
+
 #[test]
 fn the_transpose_window_changes_the_tunings_by_default() {
     let mut harness = wide_app_with(Some(testdata("basic/note_lengths.gp")));

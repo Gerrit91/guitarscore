@@ -1,11 +1,23 @@
-//! Moving notes to the string beside theirs (`Command::MoveToString`).
+//! Moving notes to other strings: the one beside theirs (`Command::MoveToString`), or those
+//! where they lie in certain frets (`Command::Refinger`).
 
-use gscore_model::StringNumber;
+use gscore_model::{Refingering, Song, StringNumber};
 
 use crate::command::Command;
 use crate::cursor::Cursor;
 use crate::palm_mutes::{HIGHEST_FRET, NoteFilter, places};
 use crate::selection::{BeatSpot, Selection};
+
+/// Where the notes of `range` that `filter` takes go when they are played in the frets
+/// `frets` (`Command::Refinger`), and how many of them cannot.
+pub fn refingering(
+    song: &Song,
+    range: Selection,
+    filter: &NoteFilter,
+    frets: (u8, u8),
+) -> Refingering {
+    song.refingering(&places(song, range, filter), frets)
+}
 
 impl Command {
     /// The edit that moves the note at `cursor`, or every note of `selection`, to the
@@ -37,7 +49,7 @@ impl Command {
 
     /// Why this move to another string cannot be done on `song`; `None` when it can, and
     /// for any other command.
-    pub fn string_move_problem(&self, song: &gscore_model::Song) -> Option<String> {
+    pub fn string_move_problem(&self, song: &Song) -> Option<String> {
         let Command::MoveToString {
             range,
             filter,
@@ -52,7 +64,7 @@ impl Command {
     }
 
     /// Where `cursor` goes with this edit: along with its note to another string.
-    pub(crate) fn cursor_after(&self, song: &gscore_model::Song, mut cursor: Cursor) -> Cursor {
+    pub(crate) fn cursor_after(&self, song: &Song, mut cursor: Cursor) -> Cursor {
         let Command::MoveToString {
             range,
             filter,

@@ -1660,6 +1660,37 @@ pub(crate) const MOVE_TO_STRING: CommandInfo = CommandInfo {
     ],
 };
 
+const TO_FRETS: ParamInfo = ParamInfo {
+    name: "to_frets",
+    required: true,
+    default: None,
+    help: "The frets to play in: the lowest and the highest, such as 5-9",
+};
+
+pub(crate) const REFINGER: CommandInfo = CommandInfo {
+    id: "refinger",
+    aliases: &[],
+    label: "Play notes in other frets",
+    help: "Moves the notes of a range that are on the given strings and frets to the strings \
+           where they lie in `to_frets`, or as near to them as they can be played, at the \
+           same pitch and with their effects. Notes joined by a tie, a hammer-on, a pull-off \
+           or a slide stay on one string, and a chord stays within a hand's span. One undo \
+           step.",
+    params: &[
+        RANGE_TRACK,
+        RANGE_STAFF,
+        RANGE_VOICE,
+        RANGE_FROM,
+        FROM_BEAT,
+        RANGE_TO,
+        TO_BEAT,
+        FILTER_STRINGS,
+        FRETS,
+        CHORDS,
+        TO_FRETS,
+    ],
+};
+
 pub(crate) const SET_BEAT_EFFECT: CommandInfo = CommandInfo {
     id: "set_beat_effect",
     aliases: &[],
@@ -1790,6 +1821,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     SET_HELD_BEND,
     SET_PALM_MUTES,
     MOVE_TO_STRING,
+    REFINGER,
     SET_BEAT_EFFECT,
     BATCH,
     UNDO,

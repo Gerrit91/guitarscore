@@ -1141,6 +1141,8 @@ impl GuitarScoreApp {
             (Some(Choice::Action(id)), Some(_)) if still && id.is_palette() => {
                 self.palette_action_edits(*id)
             }
+            // The fingering window shows its edit in the same way.
+            _ if still => self.fingering_preview(),
             _ => Vec::new(),
         };
         if commands.iter().all(is_only_heard) {

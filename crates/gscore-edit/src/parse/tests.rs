@@ -1110,6 +1110,11 @@ fn every_command_writes_a_line_that_parses_back_to_it() {
                 filter: filter.clone(),
                 on,
             });
+            commands.push(Command::Refinger {
+                range,
+                filter: filter.clone(),
+                frets: if on { (5, 9) } else { (0, 0) },
+            });
             commands.push(Command::MoveToString {
                 range,
                 filter: filter.clone(),

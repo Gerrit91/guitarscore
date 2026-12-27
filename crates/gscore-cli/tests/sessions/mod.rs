@@ -59,6 +59,7 @@ pub const EDITS: &[&str] = &[
     "set_beat_effect track=T measure=M beat=B effect=pick_stroke value=down|up|none",
     "set_beat_effect track=T measure=M beat=B effect=whammy value=0:0,12:-4|none",
     "set_palm_mutes track=T from=M to=M strings=5,6 on=true|false",
+    "refinger track=T from=M to=M to_frets=0-4|5-9|10-14",
     "move_to_string track=T from=M to=M strings=2,3,4 direction=higher|lower",
     "insert_measure measure=M",
     "insert_measure measure=M",

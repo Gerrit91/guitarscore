@@ -161,6 +161,17 @@ with and without Shift. On macOS the shortcuts use ⌘. `gscore-cli keymap` prin
 action id with its keys and the built-in keymap. A `keymap.txt` from an older version is
 imported once.
 
+### Fingering
+
+**Tools → Fingering…** plays the selection, or the whole track, in other frets at the same
+pitch. Choose the frets on the fretboard; the score shows the new fingering before you apply it.
+
+- Notes that are not in these frets on any string go as near as they can, or stay. No note moves
+  further away, and the hand does not jump for a single chord.
+- Notes joined by a tie, hammer-on or slide stay on one string, and chords stay within a hand's
+  span. Effects are kept.
+- In the command palette, `frets 5-9` does the same for the selection or the cursor's bar.
+
 ### Notation signs
 
 The palette's **Strokes and beat** and **Notation** sections change how the selected notes and

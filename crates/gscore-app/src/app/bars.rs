@@ -553,6 +553,16 @@ impl GuitarScoreApp {
                         self.open_palm_mutes();
                         ui.close();
                     }
+                    if ui
+                        .add_enabled(has_document, egui::Button::new("Fingering…"))
+                        .on_hover_text(
+                            "Play the selection or the track in other frets, at the same pitch",
+                        )
+                        .clicked()
+                    {
+                        self.open_fingering();
+                        ui.close();
+                    }
                     if self.action_button(ui, ActionId::SoundAutomation, has_document) {
                         let track = self.tabs.get(self.active).map_or(0, |tab| tab.track);
                         self.open_sound_automation(track);

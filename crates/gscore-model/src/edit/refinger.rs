@@ -1,0 +1,723 @@
+//! Notes moved to another part of the neck: each to the string where its pitch lies in the
+//! frets asked for, or as near to them as it can be played.
+//!
+//! The strings of a voice's notes are chosen together, beat after beat: notes joined by a
+//! tie, a hammer-on, a pull-off or a slide share a string, a chord's notes each have their
+//! own within a hand's span, and the hand moves no further than it must.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use gscore_gp::{Note as GpNote, NoteType};
+
+use super::Change;
+use super::strings::{Place, joins_next, place_on};
+use crate::duration::Duration;
+use crate::error::ModelError;
+use crate::instrument::InstrumentKind;
+use crate::position::{BeatPosition, MeasureIndex, StaffIndex, StringNumber, TrackIndex};
+use crate::song::Song;
+use crate::views::NoteKind;
+
+/// What a beat costs for each fret its notes are outside the range, on average: a chord
+/// weighs no more than a note.
+const OUTSIDE: f32 = 1.0;
+/// What it costs to leave the note's string, for each string: only to settle a tie, so
+/// notes that lie in the range stay where they are.
+const OTHER_STRING: f32 = 0.1;
+/// The same for a dead note, which sounds alike on every string.
+const DEAD_NOTE: f32 = 0.5;
+/// The widest span of a chord's fretted notes, and what each fret beyond it costs.
+const SPAN: i32 = 4;
+const WIDE: f32 = 4.0;
+/// How far the hand reaches without moving, and what each fret further costs: as much as a
+/// fret outside the range, so the hand does not jump there and back for a single beat.
+const REACH: f32 = 3.0;
+const MOVE: f32 = 1.0;
+/// What a note costs that is played again in the next beat, on another string.
+const REPEATED: f32 = 1.0;
+/// What a note costs on a string that another voice plays at the same time.
+const TAKEN: f32 = 6.0;
+/// The most fingerings of one beat that are tried, and that are kept to choose among.
+const MOST_TRIED: usize = 20_000;
+const MOST_KEPT: usize = 48;
+
+/// New strings and frets for notes, worked out by [`Song::refingering`].
+#[derive(Debug, Clone, Default)]
+pub struct Refingering {
+    beats: Vec<(BeatPosition, Vec<GpNote>)>,
+    moved: Vec<Place>,
+    outside: usize,
+}
+
+impl Refingering {
+    /// The notes that change their string: where they are afterwards.
+    pub fn moved(&self) -> &[(BeatPosition, StringNumber)] {
+        &self.moved
+    }
+
+    /// How many notes are outside the frets asked for afterwards: their pitch is not there.
+    pub fn outside(&self) -> usize {
+        self.outside
+    }
+}
+
+/// A note of a beat, or a string that a tied note still sounds on through it.
+struct Spot {
+    /// Notes of one chain share their string.
+    chain: usize,
+    /// The note, by its index in the beat; `None` for a held string.
+    note: Option<usize>,
+    /// The note's pitch over the capo.
+    pitch: Option<i32>,
+    /// Where it may go, its own string first.
+    options: Vec<Choice>,
+}
+
+#[derive(Clone, Copy)]
+struct Choice {
+    string: i8,
+    /// The fret, of a note that takes a finger.
+    finger: Option<i32>,
+    /// How many frets a note is outside the range; `None` where it has no fret to choose.
+    outside: Option<i32>,
+    cost: f32,
+}
+
+/// One way to play a beat: a choice for each spot.
+struct Fingering {
+    choices: Vec<Choice>,
+    cost: f32,
+    /// Where the hand is; `None` when no finger is down.
+    hand: Option<f32>,
+}
+
+struct Step {
+    at: BeatPosition,
+    notes: Vec<GpNote>,
+    spots: Vec<Spot>,
+}
+
+/// The strings played in a measure outside the voice at work: from, to, string.
+type Sounding = Vec<(Duration, Duration, i8)>;
+
+impl Song {
+    /// Strings and frets for `notes` in the frets `range` (lowest and highest), as near to
+    /// it as each can be. Notes joined to them move along. Notes of drums and of instruments
+    /// without a neck stay out of it.
+    pub fn refingering(&self, notes: &[Place], range: (u8, u8)) -> Refingering {
+        let mut staves: BTreeMap<_, BTreeMap<BeatPosition, BTreeSet<i8>>> = BTreeMap::new();
+        for (at, string) in self.joined_notes(notes) {
+            let voices = staves.entry((at.track, at.staff, at.voice)).or_default();
+            let string = i8::try_from(string.get()).unwrap_or(i8::MAX);
+            voices.entry(at).or_default().insert(string);
+        }
+        let mut found = Refingering::default();
+        // What the voices done already play now, for those after them.
+        let mut done: BTreeMap<BeatPosition, Vec<GpNote>> = BTreeMap::new();
+        let all: BTreeSet<BeatPosition> = staves
+            .values()
+            .flat_map(|beats| beats.keys().copied())
+            .collect();
+        for ((track, staff, _), beats) in &staves {
+            let Some(neck) = self.neck(*track, *staff) else {
+                continue;
+            };
+            let steps = self.steps(beats, &neck, range);
+            let mut others: BTreeMap<MeasureIndex, Sounding> = BTreeMap::new();
+            let ways: Vec<Vec<Fingering>> = steps
+                .iter()
+                .map(|step| {
+                    let others = others
+                        .entry(step.at.measure)
+                        .or_insert_with(|| self.other_voices(step.at, &all, &done));
+                    let taken = self.taken(step.at, others);
+                    step.fingerings(&taken)
+                })
+                .collect();
+            let chosen = best(&steps, &ways);
+            for (step, choices) in steps.into_iter().zip(chosen) {
+                let at = step.at;
+                done.insert(at, step.played(&choices, &neck, range, &mut found));
+            }
+        }
+        found
+    }
+
+    /// Moves `notes` to the strings where they lie in the frets `range`, see
+    /// [`Self::refingering`]. When none of them moves, it fails.
+    pub fn refinger(&mut self, notes: &[Place], range: (u8, u8)) -> Result<Change, ModelError> {
+        let found = self.refingering(notes, range);
+        if found.beats.is_empty() {
+            return Err(ModelError::Invalid(format!(
+                "no note can be moved nearer to frets {} to {}",
+                range.0, range.1
+            )));
+        }
+        self.replace_notes(found.beats)
+    }
+}
+
+/// The open strings of a staff and its number of frets.
+struct Neck {
+    open: Vec<(i8, i32)>,
+    last: i32,
+}
+
+impl Neck {
+    fn open(&self, string: i8) -> Option<i32> {
+        let mut strings = self.open.iter();
+        let open = strings.find(|(number, _)| *number == string);
+        open.map(|(_, pitch)| *pitch)
+    }
+
+    fn pitch(&self, note: &GpNote) -> Option<i32> {
+        let open = self.open(note.string)?;
+        (note.kind != NoteType::Dead).then(|| open.saturating_add(note.value.into()))
+    }
+
+    /// `note` on `string` at the same pitch, if it can be played there.
+    fn moved(&self, note: &GpNote, string: i8) -> Option<GpNote> {
+        let step = self.open(note.string)?.saturating_sub(self.open(string)?);
+        let mut there = note.clone();
+        there.string = string;
+        place_on(&mut there, note.string, step, self.last).ok()?;
+        Some(there)
+    }
+
+    /// Where `note` may go, its own string first: never further from the range than it is.
+    fn choices(&self, note: &GpNote, (low, high): (u8, u8)) -> Vec<Choice> {
+        let own = std::iter::once(note.string);
+        let others = self.open.iter().map(|(string, _)| *string);
+        own.chain(others.filter(|string| *string != note.string))
+            .filter_map(|string| {
+                let there = if string == note.string {
+                    note.clone()
+                } else {
+                    self.moved(note, string)?
+                };
+                let away = f32::from(string.abs_diff(note.string));
+                if note.kind == NoteType::Dead {
+                    return Some(Choice {
+                        string,
+                        finger: None,
+                        outside: None,
+                        cost: away * DEAD_NOTE,
+                    });
+                }
+                let fret = i32::from(there.value);
+                let away_now = outside(note.value.into(), low, high);
+                (outside(fret, low, high) <= away_now).then_some(Choice {
+                    string,
+                    finger: (fret > 0).then_some(fret),
+                    outside: Some(outside(fret, low, high)),
+                    cost: away * OTHER_STRING,
+                })
+            })
+            .collect()
+    }
+
+    /// A string held on through a beat: it follows its note.
+    fn held(&self, own: i8) -> Vec<Choice> {
+        let others = self.open.iter().map(|(string, _)| *string);
+        std::iter::once(own)
+            .chain(others.filter(|string| *string != own))
+            .map(|string| Choice {
+                string,
+                finger: None,
+                outside: None,
+                cost: 0.0,
+            })
+            .collect()
+    }
+}
+
+/// How many frets `fret` is outside `low` to `high`.
+fn outside(fret: i32, low: u8, high: u8) -> i32 {
+    let below = i32::from(low).saturating_sub(fret);
+    let above = fret.saturating_sub(i32::from(high));
+    below.max(above).max(0)
+}
+
+#[allow(clippy::cast_precision_loss)] // frets
+fn as_f32(frets: i32) -> f32 {
+    frets as f32
+}
+
+impl Song {
+    fn neck(&self, track: TrackIndex, staff: StaffIndex) -> Option<Neck> {
+        let staff = self.staff(track, staff)?;
+        if staff.instrument_kind() != InstrumentKind::Strings {
+            return None;
+        }
+        let tuning = staff.tuning().ok()??;
+        let open = tuning.iter().filter_map(|own| {
+            let string = i8::try_from(own.string.get()).ok()?;
+            Some((string, i32::from(own.pitch.get())))
+        });
+        Some(Neck {
+            open: open.collect(),
+            last: i32::from(staff.fret_count()),
+        })
+    }
+
+    /// The beats of one voice with their notes and where these may go; of a beat, only the
+    /// strings named move.
+    fn steps(
+        &self,
+        beats: &BTreeMap<BeatPosition, BTreeSet<i8>>,
+        neck: &Neck,
+        range: (u8, u8),
+    ) -> Vec<Step> {
+        let mut steps: Vec<Step> = Vec::with_capacity(beats.len());
+        // By string: the chain of its last note, and that note's step.
+        let mut last: BTreeMap<i8, (usize, usize)> = BTreeMap::new();
+        let mut chains = 0_usize;
+        for (at, moving) in beats {
+            let Some(beat) = self.beat(*at) else { continue };
+            let index = steps.len();
+            let notes = beat.inner.notes.clone();
+            let before = self.beat_before(*at);
+            let mut spots = Vec::with_capacity(notes.len());
+            for (nth, (note, view)) in notes.iter().zip(beat.notes()).enumerate() {
+                let joined = view.string().ok().is_some_and(|string| {
+                    let leads = before.and_then(|before| self.note_on(before, string));
+                    view.kind() == NoteKind::Tie || leads.is_some_and(|note| joins_next(&note))
+                });
+                let earlier = last.get(&note.string).copied().filter(|_| joined);
+                let chain = match earlier {
+                    Some((chain, step)) => {
+                        for between in steps.iter_mut().skip(step.saturating_add(1)) {
+                            between.spots.push(Spot {
+                                chain,
+                                note: None,
+                                pitch: None,
+                                options: neck.held(note.string),
+                            });
+                        }
+                        chain
+                    }
+                    None => {
+                        chains = chains.saturating_add(1);
+                        chains
+                    }
+                };
+                last.insert(note.string, (chain, index));
+                let mut options = neck.choices(note, range);
+                if !moving.contains(&note.string) {
+                    options.truncate(1);
+                }
+                spots.push(Spot {
+                    chain,
+                    note: Some(nth),
+                    pitch: neck.pitch(note),
+                    options,
+                });
+            }
+            steps.push(Step {
+                at: *at,
+                notes,
+                spots,
+            });
+        }
+        steps
+    }
+
+    /// What the other voices of the measure of `at` play: as they are now, or as `done`
+    /// says. Voices still to be done (in `all`) make room themselves.
+    fn other_voices(
+        &self,
+        at: BeatPosition,
+        all: &BTreeSet<BeatPosition>,
+        done: &BTreeMap<BeatPosition, Vec<GpNote>>,
+    ) -> Sounding {
+        let mut sounding = Vec::new();
+        let Some(measure) = self.measure_at(at) else {
+            return sounding;
+        };
+        for (voice, beats) in measure.voices().enumerate() {
+            if voice == at.voice.get() {
+                continue;
+            }
+            for beat in beats.beats() {
+                let here = BeatPosition {
+                    voice: crate::position::VoiceIndex::new(voice),
+                    beat: beat.index(),
+                    ..at
+                };
+                let notes = match done.get(&here) {
+                    Some(notes) => notes,
+                    None if all.contains(&here) => continue,
+                    None => &beat.inner.notes,
+                };
+                if let Some((from, to)) = self.lasts(here) {
+                    sounding.extend(notes.iter().map(|note| (from, to, note.string)));
+                }
+            }
+        }
+        sounding
+    }
+
+    /// When the beat at `at` starts and ends in its measure.
+    fn lasts(&self, at: BeatPosition) -> Option<(Duration, Duration)> {
+        let from = self.beat_onset(at).ok()??;
+        let length = self.beat(at)?.duration().ok()?;
+        Some((from, from.checked_add(length).ok()?))
+    }
+
+    /// The strings `others` play during the beat at `at`.
+    fn taken(&self, at: BeatPosition, others: &Sounding) -> BTreeSet<i8> {
+        if others.is_empty() {
+            return BTreeSet::new();
+        }
+        let Some((from, to)) = self.lasts(at) else {
+            return BTreeSet::new();
+        };
+        let together = others
+            .iter()
+            .filter(|(start, end, _)| *start < to && from < *end);
+        together.map(|(_, _, string)| *string).collect()
+    }
+}
+
+impl Step {
+    /// The ways to play the beat, the cheapest first; its own is always one of them, so
+    /// there is a way through every chain.
+    fn fingerings(&self, taken: &BTreeSet<i8>) -> Vec<Fingering> {
+        let own: Vec<Choice> = self
+            .spots
+            .iter()
+            .filter_map(|spot| spot.options.first().copied())
+            .collect();
+        let own = fingering(own, taken);
+        let mut strings: Vec<i8> = own.choices.iter().map(|choice| choice.string).collect();
+        strings.sort_unstable();
+        // Two notes on one string, as a faulty file may have them: they stay.
+        if strings.windows(2).any(|pair| pair.first() == pair.last()) {
+            return vec![own];
+        }
+        let mut found = Vec::new();
+        let mut tried = 0_usize;
+        self.search(&mut Vec::new(), taken, &mut tried, &mut found);
+        found.sort_by(|a, b| a.cost.total_cmp(&b.cost));
+        found.truncate(MOST_KEPT);
+        let same = |other: &Fingering| {
+            let mut pairs = other.choices.iter().zip(&own.choices);
+            pairs.all(|(a, b)| a.string == b.string)
+        };
+        if !found.iter().any(same) {
+            found.push(own);
+        }
+        found
+    }
+
+    fn search(
+        &self,
+        chosen: &mut Vec<Choice>,
+        taken: &BTreeSet<i8>,
+        tried: &mut usize,
+        found: &mut Vec<Fingering>,
+    ) {
+        let Some(spot) = self.spots.get(chosen.len()) else {
+            *tried = tried.saturating_add(1);
+            found.push(fingering(chosen.clone(), taken));
+            return;
+        };
+        for choice in &spot.options {
+            if *tried >= MOST_TRIED {
+                return;
+            }
+            if chosen.iter().all(|other| other.string != choice.string) {
+                chosen.push(*choice);
+                self.search(chosen, taken, tried, found);
+                chosen.pop();
+            }
+        }
+    }
+
+    /// The beat's notes played with `choices`; what changes goes into `found`.
+    fn played(
+        self,
+        choices: &[Choice],
+        neck: &Neck,
+        (low, high): (u8, u8),
+        found: &mut Refingering,
+    ) -> Vec<GpNote> {
+        let mut notes = self.notes.clone();
+        let mut changed = false;
+        for (spot, choice) in self.spots.iter().zip(choices) {
+            let Some(note) = spot.note.and_then(|nth| notes.get_mut(nth)) else {
+                continue;
+            };
+            if choice.string != note.string
+                && let Some(there) = neck.moved(note, choice.string)
+            {
+                *note = there;
+                changed = true;
+                let string = u8::try_from(choice.string).ok();
+                let string = string.and_then(|string| StringNumber::new(string).ok());
+                found.moved.extend(string.map(|string| (self.at, string)));
+            }
+            if note.kind != NoteType::Dead && outside(note.value.into(), low, high) > 0 {
+                found.outside = found.outside.saturating_add(1);
+            }
+        }
+        if changed {
+            found.beats.push((self.at, notes.clone()));
+        }
+        notes
+    }
+}
+
+/// A beat played with `choices`: what it costs, and where the hand is.
+fn fingering(choices: Vec<Choice>, taken: &BTreeSet<i8>) -> Fingering {
+    let fingers = || choices.iter().filter_map(|choice| choice.finger);
+    let (low, high) = (fingers().min(), fingers().max());
+    let wide = low.zip(high).map_or(0, |(low, high)| {
+        high.saturating_sub(low).saturating_sub(SPAN).max(0)
+    });
+    let shared = choices
+        .iter()
+        .filter(|choice| taken.contains(&choice.string));
+    let away = || {
+        choices
+            .iter()
+            .filter_map(|choice| choice.outside)
+            .map(as_f32)
+    };
+    let away = away().sum::<f32>() / away().map(|_| 1.0).sum::<f32>().max(1.0);
+    let cost = choices.iter().map(|choice| choice.cost).sum::<f32>()
+        + away * OUTSIDE
+        + as_f32(wide) * WIDE
+        + shared.map(|_| TAKEN).sum::<f32>();
+    let hand = low.zip(high);
+    let hand = hand.map(|(low, high)| as_f32(low.saturating_add(high)) / 2.0);
+    Fingering {
+        choices,
+        cost,
+        hand,
+    }
+}
+
+/// The cheapest way through all beats: one fingering for each of them, each chain on one
+/// string.
+fn best(steps: &[Step], ways: &[Vec<Fingering>]) -> Vec<Vec<Choice>> {
+    // For each beat and way: the cost up to it, and the way before it.
+    let mut paths: Vec<Vec<(f32, usize)>> = Vec::with_capacity(ways.len());
+    for (index, here) in ways.iter().enumerate() {
+        let before = index.checked_sub(1).and_then(|before| {
+            let step = steps.get(before)?;
+            Some((step, ways.get(before)?, paths.get(before)?))
+        });
+        let Some((step, earlier, reached)) = before else {
+            paths.push(here.iter().map(|way| (way.cost, 0)).collect());
+            continue;
+        };
+        // The spots of both beats that share a string, and those that repeat a note.
+        let (mut shared, mut repeated) = (Vec::new(), Vec::new());
+        for (a, before) in step.spots.iter().enumerate() {
+            let own = steps.get(index).into_iter().flat_map(|own| &own.spots);
+            for (b, spot) in own.enumerate() {
+                if before.chain == spot.chain {
+                    shared.push((a, b));
+                } else if before.pitch.is_some() && before.pitch == spot.pitch {
+                    repeated.push((a, b));
+                }
+            }
+        }
+        let on = |way: &Fingering, spot: usize| way.choices.get(spot).map(|choice| choice.string);
+        let costs = here.iter().map(|way| {
+            let mut best = (f32::INFINITY, 0);
+            for (nth, (from, (cost, _))) in earlier.iter().zip(reached).enumerate() {
+                if shared.iter().any(|&(a, b)| on(from, a) != on(way, b)) {
+                    continue;
+                }
+                let moves = from.hand.zip(way.hand).map_or(0.0, |(from, to)| {
+                    ((from - to).abs() - REACH).max(0.0) * MOVE
+                });
+                let elsewhere = repeated
+                    .iter()
+                    .filter(|&&(a, b)| on(from, a) != on(way, b))
+                    .map(|_| REPEATED)
+                    .sum::<f32>();
+                let total = cost + moves + elsewhere + way.cost;
+                if total < best.0 {
+                    best = (total, nth);
+                }
+            }
+            best
+        });
+        let costs = costs.collect();
+        paths.push(costs);
+    }
+    let cheapest = |costs: &Vec<(f32, usize)>| {
+        let mut costs = costs.iter().enumerate();
+        let first = costs.next().map(|(nth, (cost, _))| (nth, *cost));
+        let best = costs.fold(first, |best, (nth, (cost, _))| match best {
+            Some((_, least)) if least <= *cost => best,
+            _ => Some((nth, *cost)),
+        });
+        best.map_or(0, |(nth, _)| nth)
+    };
+    let mut way = paths.last().map_or(0, cheapest);
+    let mut chosen = Vec::with_capacity(ways.len());
+    for (here, costs) in ways.iter().zip(&paths).rev() {
+        chosen.push(
+            here.get(way)
+                .map_or_else(Vec::new, |way| way.choices.clone()),
+        );
+        way = costs.get(way).map_or(0, |(_, before)| *before);
+    }
+    chosen.reverse();
+    chosen
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+
+    use super::*;
+    use crate::effects::NoteEffect;
+    use crate::position::{BeatIndex, VoiceIndex};
+    use crate::testing::{TestNote, song_with_notes};
+
+    fn at(beat: usize) -> BeatPosition {
+        BeatPosition {
+            track: TrackIndex::new(0),
+            staff: StaffIndex::new(0),
+            measure: MeasureIndex::new(0),
+            voice: VoiceIndex::new(0),
+            beat: BeatIndex::new(beat),
+        }
+    }
+
+    fn string(number: u8) -> StringNumber {
+        StringNumber::new(number).unwrap()
+    }
+
+    /// Quarters with `notes` (string and fret), and all of them by place.
+    fn song(notes: &[&[(u8, u8)]]) -> (Song, Vec<Place>) {
+        let made: Vec<Vec<TestNote<'_>>> = notes
+            .iter()
+            .map(|beat| beat.iter().map(|&(s, f)| TestNote::new(s, f)).collect())
+            .collect();
+        let beats: Vec<(u16, &[TestNote<'_>])> =
+            made.iter().map(|beat| (4, beat.as_slice())).collect();
+        let places = notes.iter().enumerate().flat_map(|(beat, notes)| {
+            let places = notes.iter().map(move |(s, _)| (at(beat), string(*s)));
+            places.collect::<Vec<_>>()
+        });
+        (song_with_notes(&beats).unwrap(), places.collect())
+    }
+
+    fn placed(song: &Song, beats: usize) -> Vec<Vec<(u8, u8)>> {
+        let notes = |beat| {
+            let beat = song.beat(at(beat)).unwrap();
+            let place = |note: crate::NoteView<'_>| {
+                (note.string().unwrap().get(), note.fret().unwrap().get())
+            };
+            beat.notes().map(place).collect()
+        };
+        (0..beats).map(notes).collect()
+    }
+
+    #[test]
+    fn a_run_goes_to_the_frets_asked_for_and_back() {
+        let run: [&[(u8, u8)]; 4] = [&[(3, 5)], &[(3, 7)], &[(2, 5)], &[(2, 8)]];
+        let (mut song, notes) = song(&run);
+        let before = song.clone();
+        let found = song.refingering(&notes, (9, 13));
+        assert_eq!((found.moved().len(), found.outside()), (4, 0));
+        let change = song.refinger(&notes, (9, 13)).unwrap();
+        assert_eq!(
+            placed(&song, 4),
+            [[(4, 10)], [(4, 12)], [(3, 9)], [(3, 12)]]
+        );
+        song.revert(&change).unwrap();
+        assert!(crate::differences(&before, &song).is_empty());
+        // Where they are already, nothing is to be done.
+        assert!(song.refinger(&notes, (5, 8)).is_err());
+        assert!(crate::differences(&before, &song).is_empty());
+    }
+
+    #[test]
+    fn joined_notes_share_a_string_even_when_one_leaves_the_frets() {
+        // The 12 would lie on string 2 at 8, but the 5 it is hammered from would not be there.
+        let (mut song, notes) = song(&[&[(3, 5)], &[(3, 12)], &[(3, 12)], &[(1, 5)]]);
+        let hammer = NoteEffect::Hammer(true);
+        let _ = song.set_note_effect(at(0), string(3), hammer).unwrap();
+        let _ = song.set_note_tie(at(2), string(3), true).unwrap();
+        for range in [(0, 4), (5, 8), (7, 10), (10, 14), (15, 19)] {
+            let mut moved = song.clone();
+            let _ = moved.refinger(&notes, range);
+            let now = placed(&moved, 3);
+            assert_eq!(now[0][0].0, now[1][0].0, "{range:?}: {now:?}");
+            assert_eq!(now[1], now[2], "{range:?}");
+        }
+    }
+
+    #[test]
+    fn a_chord_keeps_a_string_for_each_note_and_its_span() {
+        // An A chord at the fifth fret, down to its open shape.
+        let shape: &[(u8, u8)] = &[(6, 5), (5, 7), (4, 7), (3, 6)];
+        let (mut low, notes) = song(&[shape, shape]);
+        let _ = low.refinger(&notes, (0, 3)).unwrap();
+        assert_eq!(placed(&low, 2), [[(5, 0), (4, 2), (3, 2), (2, 2)]; 2]);
+        // Its lowest A is nowhere near the twelfth fret: the shape is not torn apart.
+        let (whole, notes) = song(&[shape]);
+        assert!(whole.refingering(&notes, (11, 14)).moved().is_empty());
+        // Without it, it goes there.
+        let (mut high, notes) = song(&[&shape[1..]]);
+        let _ = high.refinger(&notes, (11, 14)).unwrap();
+        assert_eq!(placed(&high, 1), [[(6, 12), (5, 12), (4, 11)]]);
+    }
+
+    #[test]
+    fn a_long_song_of_full_chords_is_done() {
+        let bars: Vec<&[(u8, u8)]> = vec![&[(6, 5), (5, 7), (4, 7), (3, 6), (2, 5), (1, 5)]; 2_000];
+        let (big, notes) = song(&bars);
+        let found = big.refingering(&notes, (8, 12));
+        // The low A is nowhere else, so the shape stays.
+        assert_eq!((found.moved().len(), found.outside()), (0, 12_000));
+    }
+
+    #[test]
+    fn the_hand_does_not_jump_for_one_chord() {
+        // The low D sharp and its chord have no other place; without it, the chord has one,
+        // but between two of them it is not worth the way.
+        let whole: &[(u8, u8)] = &[(6, 4), (5, 4), (4, 4)];
+        let (song, notes) = song(&[whole, whole, &whole[1..], whole]);
+        assert!(song.refingering(&notes, (7, 11)).moved().is_empty());
+        // The same with a wide chord, which shares a finger with the moved one.
+        let whole: &[(u8, u8)] = &[(6, 4), (5, 4), (4, 4), (3, 7)];
+        let less: &[(u8, u8)] = &[(5, 4), (4, 4), (3, 7)];
+        let (song, notes) = self::song(&[whole, whole, less, whole]);
+        assert!(song.refingering(&notes, (7, 11)).moved().is_empty());
+    }
+
+    #[test]
+    fn a_note_in_the_frets_does_not_leave_them() {
+        // The bend's 10 between low chords would be nearer to them at the sixth fret.
+        let chord: &[(u8, u8)] = &[(6, 5), (5, 5)];
+        let (song, notes) = song(&[chord, &[(3, 10)], chord]);
+        assert!(
+            song.refingering(&notes, (7, 11))
+                .moved()
+                .iter()
+                .all(|(place, _)| *place != at(1))
+        );
+    }
+
+    #[test]
+    fn a_low_note_without_another_place_stays() {
+        let (song, notes) = song(&[&[(6, 0)], &[(5, 2)], &[(4, 2)]]);
+        let mut moved = song.clone();
+        let found = song.refingering(&notes, (7, 9));
+        assert_eq!(found.outside(), 1);
+        let _ = moved.refinger(&notes, (7, 9)).unwrap();
+        assert_eq!(placed(&moved, 3), [[(6, 0)], [(6, 7)], [(5, 7)]]);
+        // Only the notes named move.
+        let mut one = song.clone();
+        let _ = one.refinger(&notes[2..], (7, 9)).unwrap();
+        assert_eq!(placed(&one, 3), [[(6, 0)], [(5, 2)], [(5, 7)]]);
+    }
+}

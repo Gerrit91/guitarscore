@@ -203,12 +203,13 @@ impl GuitarScoreApp {
             }
         };
         let music = self.view.music_font;
-        // The notes Tools › Palm mutes would change, marked while its window is open.
+        // The notes Tools › Palm mutes or Fingering would change, marked while the window is
+        // open.
         let palm_marks: Vec<(gscore_model::BeatPosition, gscore_model::StringNumber)> = self
             .palm_mutes
             .as_ref()
             .map(|window| window.marks().to_vec())
-            .unwrap_or_default();
+            .unwrap_or_else(|| self.fingering_marks());
         // The practice view fits the score to a phone's screen: less paper around it, and
         // fret numbers a little bigger and bold.
         let practice = self.practice.shown;
