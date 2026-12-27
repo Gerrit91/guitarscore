@@ -2,16 +2,27 @@
 //! pitches. The frets are chosen on a fretboard; the score shows the new fingering at once,
 //! and Apply makes it one `refinger` edit, one undo step.
 
-use egui::{Align, Layout, Margin, Pos2, RichText, vec2};
+use std::collections::BTreeSet;
+
+use egui::{Align, Color32, Layout, Margin, Pos2, RichText, Sense, vec2};
 use gscore_edit::{Command, NoteFilter, Selection, matching_notes, refingering};
-use gscore_model::{BeatPosition, NoteKind, Song, StringNumber, TrackIndex};
+use gscore_model::{BeatPosition, NoteKind, Refingering, Song, StringNumber, TrackIndex};
 
 use super::GuitarScoreApp;
 use super::palm_mutes::{
-    Fretboard, Scope, count, fretboard, open_strings, selection_text, track_name, whole_track,
+    Fretboard, Scope, count, fret_field, fretboard, open_strings, selection_text, track_name,
+    whole_track,
 };
 use super::shape_editor::Outcome;
 use super::style;
+
+/// A note marked in the score, in a color of its own or the selection's.
+pub(super) type NoteMark = (BeatPosition, StringNumber, Option<Color32>);
+
+/// Notes nearer to the frets than before, but still outside.
+const NEARER: Color32 = Color32::from_rgb(0xE6, 0x7E, 0x14);
+/// Notes that stay outside the frets, where they are.
+const STUCK: Color32 = Color32::from_rgb(0xD8, 0x2C, 0x3A);
 
 /// The window's content width.
 const WIDTH: f32 = 440.0;
@@ -21,10 +32,13 @@ const WIDTH: f32 = 440.0;
 struct Found {
     /// The song's revision, the range and the frets it was worked out for.
     key: (u64, Selection, (u8, u8)),
-    /// Where the notes are that change their string.
-    moved: Vec<(BeatPosition, StringNumber)>,
-    /// How many notes are outside the frets then.
-    outside: usize,
+    /// The notes that change their string or are outside the frets, where they are then.
+    marks: Vec<NoteMark>,
+    /// How many notes change their string into the frets, change it but are still outside,
+    /// and stay outside.
+    fitting: usize,
+    nearer: usize,
+    stuck: usize,
 }
 
 /// The open fingering window.
@@ -41,12 +55,39 @@ pub(super) struct FingeringWindow {
     found: Option<Found>,
 }
 
+impl Found {
+    fn new(key: (u64, Selection, (u8, u8)), found: &Refingering) -> Self {
+        let moved: BTreeSet<_> = found.moved().iter().copied().collect();
+        let outside: BTreeSet<_> = found.outside().iter().copied().collect();
+        let marks = moved.union(&outside).map(|&(at, string)| {
+            let color = match (
+                moved.contains(&(at, string)),
+                outside.contains(&(at, string)),
+            ) {
+                (true, false) => None,
+                (true, true) => Some(NEARER),
+                (false, _) => Some(STUCK),
+            };
+            (at, string, color)
+        });
+        let nearer = moved.intersection(&outside).count();
+        Found {
+            key,
+            marks: marks.collect(),
+            fitting: moved.len() - nearer,
+            nearer,
+            stuck: outside.len() - nearer,
+        }
+    }
+
+    fn moving(&self) -> usize {
+        self.fitting + self.nearer
+    }
+}
+
 impl FingeringWindow {
     fn command(&self) -> Option<Command> {
-        let found = self
-            .found
-            .as_ref()
-            .filter(|found| !found.moved.is_empty())?;
+        let found = self.found.as_ref().filter(|found| found.moving() > 0)?;
         let (_, range, frets) = found.key;
         Some(Command::Refinger {
             range,
@@ -58,11 +99,7 @@ impl FingeringWindow {
     fn update_found(&mut self, song: &Song, key: (u64, Selection, (u8, u8))) {
         if self.found.as_ref().is_none_or(|found| found.key != key) {
             let found = refingering(song, key.1, &NoteFilter::default(), key.2);
-            self.found = Some(Found {
-                key,
-                moved: found.moved().to_vec(),
-                outside: found.outside(),
-            });
+            self.found = Some(Found::new(key, &found));
         }
     }
 }
@@ -120,16 +157,18 @@ impl GuitarScoreApp {
         command.into_iter().collect()
     }
 
-    /// The notes on other strings than before, to mark in the score that shows them there.
-    pub(super) fn fingering_marks(&self) -> Vec<(BeatPosition, StringNumber)> {
+    /// The notes that move and those left outside the frets, to mark in the score that shows
+    /// them there.
+    pub(super) fn fingering_marks(&self) -> Vec<NoteMark> {
         let shown = self
             .document()
             .is_some_and(crate::document::Document::is_previewing);
         self.refinger
             .as_ref()
             .and_then(|window| window.found.as_ref())
-            .filter(|_| shown)
-            .map(|found| found.moved.clone())
+            // With nothing to move, the score is as it was.
+            .filter(|found| shown || found.moving() == 0)
+            .map(|found| found.marks.clone())
             .unwrap_or_default()
     }
 
@@ -164,10 +203,9 @@ impl GuitarScoreApp {
         if window.frets.is_some() {
             window.update_found(song, (editor.revision(), range, frets));
         }
-        let (moving, outside) = window
-            .found
-            .as_ref()
-            .map_or((0, 0), |found| (found.moved.len(), found.outside));
+        let found = window.found.as_ref();
+        let moving = found.map_or(0, Found::moving);
+        let legend = found.map_or([0; 3], |found| [found.fitting, found.nearer, found.stuck]);
 
         let chosen = (window.scope, frets);
         let title = "Fingering";
@@ -211,12 +249,12 @@ impl GuitarScoreApp {
                         ui.horizontal(|ui| {
                             ui.label("From");
                             let (mut low, mut high) = frets;
-                            let from = ui.add(egui::DragValue::new(&mut low).range(0..=last_fret));
+                            let from = ui.add(fret_field(&mut low, last_fret));
                             ui.ctx().accesskit_node_builder(from.id, |node| {
                                 node.set_label("Lowest fret");
                             });
                             ui.label("to");
-                            let to = ui.add(egui::DragValue::new(&mut high).range(0..=last_fret));
+                            let to = ui.add(fret_field(&mut high, last_fret));
                             ui.ctx().accesskit_node_builder(to.id, |node| {
                                 node.set_label("Highest fret");
                             });
@@ -255,15 +293,26 @@ impl GuitarScoreApp {
                         )
                     };
                     ui.label(RichText::new(summary).strong());
-                    // Always there, so the window keeps its size.
-                    ui.label(weak(if outside > 0 && neck {
-                        format!(
-                            "{} outside these frets.",
-                            count(outside, "note stays", "notes stay")
-                        )
-                    } else {
-                        String::new()
-                    }));
+                    // Always as high, so the window keeps its size.
+                    ui.horizontal(|ui| {
+                        ui.set_min_height(18.0);
+                        let colors = [tokens.accent, NEARER, STUCK];
+                        let texts = [
+                            "now in these frets",
+                            "nearer, still outside",
+                            "stay outside",
+                        ];
+                        for ((number, color), text) in legend.into_iter().zip(colors).zip(texts) {
+                            if number == 0 || !neck {
+                                continue;
+                            }
+                            let (rect, _) =
+                                ui.allocate_exact_size(vec2(10.0, 10.0), Sense::hover());
+                            ui.painter().rect_filled(rect, 3.0, color);
+                            ui.label(weak(format!("{number} {text}")));
+                            ui.add_space(8.0);
+                        }
+                    });
                     if let Some(error) = &window.error {
                         ui.colored_label(ui.visuals().error_fg_color, error);
                     }

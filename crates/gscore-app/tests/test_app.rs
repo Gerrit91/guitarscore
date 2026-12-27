@@ -4935,6 +4935,24 @@ fn the_fingering_window_shows_the_new_frets_and_applies_them_in_one_undo_step() 
     assert!(previewing(&harness));
     assert_eq!(places_of_track_one(&harness), before, "only shown");
     harness.snapshot("fingering_window");
+    // Typed numbers: the 1 of the 15 does not pull the lowest fret down with it.
+    let field = |harness: &Harness<'static, GuitarScoreApp>, name: &str| {
+        harness.get_by_label(name).value().unwrap_or_default()
+    };
+    harness.get_by_label("Lowest fret").click();
+    harness.run();
+    harness.event(egui::Event::Text("11".to_owned()));
+    harness.run();
+    harness.key_press(egui::Key::Tab);
+    harness.run();
+    for digit in ["1", "5"] {
+        harness.event(egui::Event::Text(digit.to_owned()));
+        harness.run();
+    }
+    harness.key_press(egui::Key::Enter);
+    harness.run();
+    assert_eq!(field(&harness, "Lowest fret"), "11");
+    assert_eq!(field(&harness, "Highest fret"), "15");
     // Escape leaves the song as it was.
     harness.key_press(egui::Key::Escape);
     harness.run();

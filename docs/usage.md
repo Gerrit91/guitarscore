@@ -166,6 +166,9 @@ imported once.
 **Tools → Fingering…** plays the selection, or the whole track, in other frets at the same
 pitch. Choose the frets on the fretboard; the score shows the new fingering before you apply it.
 
+In the score, blue notes moved into the frets, orange ones moved nearer but are still outside,
+and red ones stay outside where they are. Notes that were in the frets already have no mark.
+
 - Notes that are not in these frets on any string go as near as they can, or stay. No note moves
   further away, and the hand does not jump for a single chord.
 - Notes joined by a tie, hammer-on or slide stay on one string, and chords stay within a hand's

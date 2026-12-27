@@ -205,10 +205,13 @@ impl GuitarScoreApp {
         let music = self.view.music_font;
         // The notes Tools › Palm mutes or Fingering would change, marked while the window is
         // open.
-        let palm_marks: Vec<(gscore_model::BeatPosition, gscore_model::StringNumber)> = self
+        let note_marks: Vec<super::refinger::NoteMark> = self
             .palm_mutes
             .as_ref()
-            .map(|window| window.marks().to_vec())
+            .map(|window| {
+                let marks = window.marks().iter();
+                marks.map(|(at, string)| (*at, *string, None)).collect()
+            })
             .unwrap_or_else(|| self.fingering_marks());
         // The practice view fits the score to a phone's screen: less paper around it, and
         // fret numbers a little bigger and bold.
@@ -579,7 +582,7 @@ impl GuitarScoreApp {
                     )
                 };
                 // The notes the palm-mute window would change: a ring around each.
-                for (at, string) in &palm_marks {
+                for (at, string, color) in &note_marks {
                     let places = layout.staff_places(at.track, at.staff).or_else(|| {
                         // One track shown: the layout's own places are the shown track's.
                         (layout.tracks.is_empty()
@@ -595,7 +598,7 @@ impl GuitarScoreApp {
                     else {
                         continue;
                     };
-                    let ink = canvas::color(theme.selection);
+                    let ink = color.unwrap_or_else(|| canvas::color(theme.selection));
                     let rect = rect.expand(1.5);
                     painter.rect_filled(rect, 3.0, ink.gamma_multiply(SELECTION_ALPHA));
                     painter.rect_stroke(

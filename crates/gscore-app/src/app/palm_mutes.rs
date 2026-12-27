@@ -274,12 +274,12 @@ impl GuitarScoreApp {
                     ui.horizontal(|ui| {
                         ui.label("From");
                         let (mut lowest, mut highest) = window.frets;
-                        let from = ui.add(egui::DragValue::new(&mut lowest).range(0..=last_fret));
+                        let from = ui.add(fret_field(&mut lowest, last_fret));
                         ui.ctx().accesskit_node_builder(from.id, |node| {
                             node.set_label("Lowest fret");
                         });
                         ui.label("to");
-                        let to = ui.add(egui::DragValue::new(&mut highest).range(0..=last_fret));
+                        let to = ui.add(fret_field(&mut highest, last_fret));
                         ui.ctx().accesskit_node_builder(to.id, |node| {
                             node.set_label("Highest fret");
                         });
@@ -485,6 +485,14 @@ const ROW: f32 = 15.0;
 const NAMES: f32 = 30.0;
 /// The frets with an inlay dot; 12 and 24 have two.
 const INLAYS: [u8; 10] = [3, 5, 7, 9, 12, 15, 17, 19, 21, 24];
+
+/// The field for one end of a fret range. It takes a typed number when it is left: the 1 of
+/// a 15 would pull the other end along.
+pub(super) fn fret_field(fret: &mut u8, last_fret: u8) -> egui::DragValue<'_> {
+    egui::DragValue::new(fret)
+        .range(0..=last_fret)
+        .update_while_editing(false)
+}
 
 /// What is chosen on a [`fretboard`].
 pub(super) struct Fretboard<'a> {

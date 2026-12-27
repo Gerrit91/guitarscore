@@ -46,7 +46,7 @@ const MOST_KEPT: usize = 48;
 pub struct Refingering {
     beats: Vec<(BeatPosition, Vec<GpNote>)>,
     moved: Vec<Place>,
-    outside: usize,
+    outside: Vec<Place>,
 }
 
 impl Refingering {
@@ -55,9 +55,9 @@ impl Refingering {
         &self.moved
     }
 
-    /// How many notes are outside the frets asked for afterwards: their pitch is not there.
-    pub fn outside(&self) -> usize {
-        self.outside
+    /// The notes that are outside the frets asked for afterwards, where they are then.
+    pub fn outside(&self) -> &[(BeatPosition, StringNumber)] {
+        &self.outside
     }
 }
 
@@ -67,6 +67,8 @@ struct Spot {
     chain: usize,
     /// The note, by its index in the beat; `None` for a held string.
     note: Option<usize>,
+    /// Whether it is one of the notes to move.
+    asked: bool,
     /// The note's pitch over the capo.
     pitch: Option<i32>,
     /// Where it may go, its own string first.
@@ -290,6 +292,7 @@ impl Song {
                             between.spots.push(Spot {
                                 chain,
                                 note: None,
+                                asked: false,
                                 pitch: None,
                                 options: neck.held(note.string),
                             });
@@ -309,6 +312,7 @@ impl Song {
                 spots.push(Spot {
                     chain,
                     note: Some(nth),
+                    asked: moving.contains(&note.string),
                     pitch: neck.pitch(note),
                     options,
                 });
@@ -442,6 +446,10 @@ impl Step {
         (low, high): (u8, u8),
         found: &mut Refingering,
     ) -> Vec<GpNote> {
+        let place = |note: &GpNote| {
+            let string = u8::try_from(note.string).ok()?;
+            Some((self.at, StringNumber::new(string).ok()?))
+        };
         let mut notes = self.notes.clone();
         let mut changed = false;
         for (spot, choice) in self.spots.iter().zip(choices) {
@@ -453,12 +461,11 @@ impl Step {
             {
                 *note = there;
                 changed = true;
-                let string = u8::try_from(choice.string).ok();
-                let string = string.and_then(|string| StringNumber::new(string).ok());
-                found.moved.extend(string.map(|string| (self.at, string)));
+                found.moved.extend(place(note));
             }
-            if note.kind != NoteType::Dead && outside(note.value.into(), low, high) > 0 {
-                found.outside = found.outside.saturating_add(1);
+            let away = outside(note.value.into(), low, high);
+            if spot.asked && note.kind != NoteType::Dead && away > 0 {
+                found.outside.extend(place(note));
             }
         }
         if changed {
@@ -626,7 +633,7 @@ mod tests {
         let (mut song, notes) = song(&run);
         let before = song.clone();
         let found = song.refingering(&notes, (9, 13));
-        assert_eq!((found.moved().len(), found.outside()), (4, 0));
+        assert_eq!((found.moved().len(), found.outside().len()), (4, 0));
         let change = song.refinger(&notes, (9, 13)).unwrap();
         assert_eq!(
             placed(&song, 4),
@@ -677,7 +684,7 @@ mod tests {
         let (big, notes) = song(&bars);
         let found = big.refingering(&notes, (8, 12));
         // The low A is nowhere else, so the shape stays.
-        assert_eq!((found.moved().len(), found.outside()), (0, 12_000));
+        assert_eq!((found.moved().len(), found.outside().len()), (0, 12_000));
     }
 
     #[test]
@@ -712,7 +719,7 @@ mod tests {
         let (song, notes) = song(&[&[(6, 0)], &[(5, 2)], &[(4, 2)]]);
         let mut moved = song.clone();
         let found = song.refingering(&notes, (7, 9));
-        assert_eq!(found.outside(), 1);
+        assert_eq!(found.outside(), [(at(0), string(6))]);
         let _ = moved.refinger(&notes, (7, 9)).unwrap();
         assert_eq!(placed(&moved, 3), [[(6, 0)], [(6, 7)], [(5, 7)]]);
         // Only the notes named move.
