@@ -2,7 +2,7 @@
 //! row (× for a string not played, ○ for an open one), the fretboard grid with a dot on
 //! each fretted string, and the starting fret beside a grid that does not begin at the nut.
 
-use gscore_model::ChordDiagram;
+use gscore_model::{ChordDiagram, Hand};
 
 use crate::draw::{ColorToken, DrawOp, Point, TextAnchor, TextFont};
 
@@ -26,6 +26,11 @@ const LINE: f32 = 0.08;
 const NUT: f32 = 0.24;
 /// Room under the grid, down to the row's bottom.
 const BELOW: f32 = 0.6;
+/// The finger numbers under the grid: their size, how far down their baseline is, and what
+/// a row with any takes more.
+const FINGER_SIZE: f32 = 0.85;
+const FINGER_BASELINE: f32 = 0.9;
+pub(super) const FINGERS: f32 = 0.85;
 /// Frets drawn when the diagram has none (an invalid file).
 const MIN_FRETS: usize = 4;
 
@@ -108,16 +113,8 @@ pub(super) fn draw(x: f32, bottom: f32, diagram: &ChordDiagram, ops: &mut Vec<Dr
     }
     let first = i32::from(diagram.base_fret.max(1));
     let row_y = |row: i32| grid_top + (row as f32 + 0.5) * FRET_GAP;
-    let shape: Vec<i8> = (0..strings)
-        .map(|string| {
-            let own = diagram.frets.iter();
-            own.clone()
-                .find(|(number, _)| usize::from(*number) == string)
-                .map_or(-1, |(_, fret)| *fret)
-        })
-        .collect();
     // One finger over several strings is one bar.
-    if let Some((from, to, fret)) = gscore_model::chord_barre(&shape) {
+    for (from, to, fret) in diagram.barres() {
         let row = i32::from(fret).saturating_sub(first);
         if row >= 0 && row < i32::try_from(frets).unwrap_or(i32::MAX) {
             ops.push(line(
@@ -126,6 +123,19 @@ pub(super) fn draw(x: f32, bottom: f32, diagram: &ChordDiagram, ops: &mut Vec<Dr
                 BARRE,
             ));
         }
+    }
+    for (string, finger) in diagram.fingers.iter().filter(|_| diagram.show_fingers) {
+        ops.push(DrawOp::Text {
+            text: finger.sign(Hand::Left).to_uppercase(),
+            at: Point::new(
+                string_x(usize::from(*string)),
+                grid_bottom + FINGER_BASELINE,
+            ),
+            size: FINGER_SIZE,
+            font: TextFont::Regular,
+            anchor: TextAnchor::Middle,
+            color: ColorToken::Notation,
+        });
     }
     for string in 0..strings {
         let sx = string_x(string);

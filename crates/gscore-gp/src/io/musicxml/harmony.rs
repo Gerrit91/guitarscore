@@ -1,7 +1,7 @@
 //! Chord names and diagrams: MusicXML takes a name apart.
 
 use super::tree::Element;
-use crate::model::ChordDiagram;
+use crate::model::{ChordDiagram, Fingering};
 
 /// How the kinds of MusicXML are written behind the root.
 const KINDS: [(&str, &str); 28] = [
@@ -83,7 +83,7 @@ pub(super) fn chord(harmony: &Element) -> Option<ChordDiagram> {
         string_count: 6,
         fret_count: 5,
         base_fret: 1,
-        frets: Vec::new(),
+        ..ChordDiagram::default()
     };
     if let Some(frame) = harmony.child("frame") {
         let strings = frame.number("frame-strings").unwrap_or(6_u8).clamp(1, 12);
@@ -100,6 +100,16 @@ pub(super) fn chord(harmony: &Element) -> Option<ChordDiagram> {
             if let (Some((_, own)), Some(fret)) = (own, fret) {
                 *own = fret;
             }
+            let finger = match note.text("fingering") {
+                "1" => Fingering::Index,
+                "2" => Fingering::Middle,
+                "3" => Fingering::Annular,
+                "4" => Fingering::Little,
+                "T" | "t" => Fingering::Thumb,
+                _ => continue,
+            };
+            chord.fingers.extend(string.map(|string| (string, finger)));
+            chord.show_fingers = true;
         }
     }
     Some(chord)

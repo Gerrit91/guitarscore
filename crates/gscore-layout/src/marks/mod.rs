@@ -111,6 +111,8 @@ pub(crate) struct MeasureMarks {
     pub(crate) beat_text: bool,
     /// Whether a column carries a chord diagram.
     pub(crate) chord_diagram: bool,
+    /// ... and one with its fingers under it.
+    chord_fingers: bool,
     /// The bar's sound switches: where in the bar (0 to 1) and the sound's name, shown in
     /// the beat-text lane.
     pub(crate) sound_switches: Vec<(f32, String)>,
@@ -205,6 +207,7 @@ pub(crate) fn plan(
                 lane_ornaments: measure.has_lane_ornaments(),
                 beat_text: measure.has_beat_text(),
                 chord_diagram: measure.has_chord_diagram(),
+                chord_fingers: measure.has_chord_fingers(),
                 sound_switches,
                 track: track.get(),
                 ..MeasureMarks::default()
@@ -353,6 +356,8 @@ pub(crate) struct Rows {
     section: bool,
     /// Chord diagrams, above every other row.
     chords: bool,
+    /// Any of them has its fingers under it.
+    chord_fingers: bool,
     /// Whether these are the rows over a system's top track: only there go the marks that
     /// belong to the whole system (endings, tempo, sections).
     system: bool,
@@ -388,6 +393,7 @@ impl Rows {
             tempo: system && marks.iter().any(MeasureMarks::has_tempo),
             section: system && marks.iter().any(|m| m.section.is_some()),
             chords: marks.iter().any(|m| m.chord_diagram),
+            chord_fingers: marks.iter().any(|m| m.chord_fingers),
         }
     }
 
@@ -432,7 +438,11 @@ impl Rows {
     /// How much room the rows take above the system (the notes' reach under them too).
     pub(crate) fn height(self) -> f32 {
         let rows = self.text_rows();
-        let chords = if self.chords { chord::ROW } else { 0.0 };
+        let chords = if self.chords {
+            chord::ROW + self.chord_fingers()
+        } else {
+            0.0
+        };
         self.lift
             + rows as f32 * ROW_HEIGHT
             + self.band()
@@ -479,6 +489,15 @@ impl Rows {
         .into_iter()
         .filter(|&row| row)
         .count()
+    }
+
+    /// The room for the fingers under the chord diagrams.
+    fn chord_fingers(self) -> f32 {
+        if self.chord_fingers {
+            chord::FINGERS
+        } else {
+            0.0
+        }
     }
 
     /// Where the chord diagrams' row ends at the bottom: where the next text row's
@@ -686,7 +705,9 @@ pub(crate) fn draw(
             continue;
         };
         let bottom = rows.chord_bottom(top);
-        chord::draw(x, bottom, diagram, ops);
+        // The grids stand in line, whether they have fingers or not.
+        let grid = bottom - rows.chord_fingers();
+        chord::draw(x, grid, diagram, ops);
         let half = chord::half_width(diagram);
         clickable.push(ScoreMark::new(
             ScoreMarkKind::ChordDiagram {
@@ -696,7 +717,7 @@ pub(crate) fn draw(
                 beat: *beat,
             },
             x - half,
-            bottom - chord::height(diagram),
+            grid - chord::height(diagram),
             x + half,
             bottom,
         ));

@@ -191,7 +191,7 @@ pub fn chord_shapes(
 /// The strings one finger lies over at the lowest fret of `frets` (from the lowest string, 0
 /// open, -1 not played): the first and the last of them, and the fret. `None` where every
 /// note has a finger of its own.
-pub fn chord_barre(frets: &[i8]) -> Option<(usize, usize, i8)> {
+pub(crate) fn chord_barre(frets: &[i8]) -> Option<(usize, usize, i8)> {
     let start = frets.iter().copied().filter(|fret| *fret > 0).min()?;
     let (from, to) = barre_over(frets, start)?;
     let down = frets.iter().filter(|fret| **fret > 0).count();

@@ -47,6 +47,21 @@ mod gp6_drums;
 mod staves;
 pub(crate) mod tempo;
 
+/// The names of the fingers on a chord diagram.
+pub(crate) const DIAGRAM_FINGERS: [(&str, Fingering); 5] = [
+    ("Thumb", Fingering::Thumb),
+    ("Index", Fingering::Index),
+    ("Middle", Fingering::Middle),
+    ("Ring", Fingering::Annular),
+    ("Pinky", Fingering::Little),
+];
+
+/// The finger `name` on a chord diagram; `None` for a string without one.
+fn diagram_finger(name: &str) -> Option<Fingering> {
+    let own = DIAGRAM_FINGERS.iter().find(|(own, _)| *own == name);
+    own.map(|(_, finger)| finger.clone())
+}
+
 /// The chord diagrams of a GP7 track's staves, by their id.
 fn extract_diagrams(track: &Track) -> HashMap<i32, ChordDiagram> {
     let mut diagrams = HashMap::new();
@@ -83,6 +98,19 @@ fn extract_diagrams(track: &Track) -> HashMap<i32, ChordDiagram> {
                         ))
                     })
                     .collect();
+                let positions = diagram.fingering.iter().flat_map(|own| &own.positions);
+                let mut fingers: Vec<_> = positions
+                    .filter_map(|own| {
+                        let string = u8::try_from(own.string).ok()?;
+                        Some((string, diagram_finger(&own.finger)?))
+                    })
+                    .collect();
+                // Guitar Pro lists them by finger; by string, as they are written back.
+                fingers.sort_by_key(|(string, _)| *string);
+                let hidden = diagram
+                    .shown
+                    .iter()
+                    .any(|own| own.name == "ShowFingering" && own.value == "false");
                 diagrams.insert(
                     item.id,
                     ChordDiagram {
@@ -91,6 +119,8 @@ fn extract_diagrams(track: &Track) -> HashMap<i32, ChordDiagram> {
                         fret_count: u8::try_from(diagram.fret_count).unwrap_or(0),
                         base_fret: u8::try_from(diagram.base_fret).unwrap_or(0),
                         frets,
+                        show_fingers: !hidden && !fingers.is_empty(),
+                        fingers,
                     },
                 );
             }

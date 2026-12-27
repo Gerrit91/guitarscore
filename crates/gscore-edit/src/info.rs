@@ -1305,6 +1305,19 @@ pub(crate) const SET_CHORD_DIAGRAM: CommandInfo = CommandInfo {
             default: Some("5"),
             help: "How many frets the diagram shows",
         },
+        ParamInfo {
+            name: "fingers",
+            required: false,
+            default: Some("none"),
+            help: "The finger on each string, lowest string first, separated by commas: 1 to 4, \
+                   t for the thumb, x for none",
+        },
+        ParamInfo {
+            name: "show_fingers",
+            required: false,
+            default: Some("true with fingers"),
+            help: "Whether the fingers are written under the diagram",
+        },
     ],
 };
 

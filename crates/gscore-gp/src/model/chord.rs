@@ -52,6 +52,12 @@ pub struct ChordDiagram {
     pub base_fret: u8,
     /// A fret per string: `(string, fret)`; string 0 is the lowest string in the file.
     pub frets: Vec<(u8, i8)>,
+    /// GuitarScore addition: the finger on a string: `(string, finger)`, only those there are.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fingers: Vec<(u8, Fingering)>,
+    /// GuitarScore addition: the fingers are written under the diagram.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub show_fingers: bool,
 }
 
 pub const SHARP_NOTES: [&str; 12] = [

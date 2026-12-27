@@ -1,6 +1,6 @@
 //! Chord names: MusicXML wants a root, a kind and a bass, not the name.
 
-use gscore_model::ChordDiagram;
+use gscore_model::{ChordDiagram, Hand};
 
 use super::xml::Xml;
 
@@ -105,6 +105,7 @@ fn frame(xml: &mut Xml, chord: &ChordDiagram) {
         xml.leaf("first-fret", chord.base_fret);
     }
     for (string, fret) in held {
+        let finger = chord.finger(string).filter(|_| fret > 0);
         // Ours count from the lowest string, MusicXML's from the highest.
         let Some(string) = chord.string_count.checked_sub(string).filter(|s| *s > 0) else {
             continue;
@@ -112,6 +113,9 @@ fn frame(xml: &mut Xml, chord: &ChordDiagram) {
         xml.open("frame-note", &[]);
         xml.leaf("string", string);
         xml.leaf("fret", fret);
+        if let Some(finger) = finger {
+            xml.leaf("fingering", finger.sign(Hand::Left).to_uppercase());
+        }
         xml.close();
     }
     xml.close();
@@ -124,6 +128,7 @@ mod tests {
     fn written(name: &str) -> Option<String> {
         let mut chord = ChordDiagram::new(name);
         chord.frets = vec![(0, -1), (1, 3), (2, 2), (3, 0), (4, 1), (5, 0)];
+        chord.fingers = vec![(1, gscore_model::Finger::Ring)];
         let mut xml = Xml::default();
         write(&mut xml, &chord, 1).then(|| xml.finish().replace('\n', ""))
     }
@@ -155,7 +160,10 @@ mod tests {
     #[test]
     fn a_diagrams_strings_are_counted_from_the_highest() {
         let text = written("C").unwrap_or_default();
-        assert!(text.contains("<string>5</string><fret>3</fret>"), "{text}");
+        assert!(
+            text.contains("<string>5</string><fret>3</fret><fingering>3</fingering>"),
+            "{text}"
+        );
         assert!(!text.contains("<string>6</string>"), "not played: {text}");
     }
 }

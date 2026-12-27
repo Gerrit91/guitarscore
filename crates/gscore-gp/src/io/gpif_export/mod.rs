@@ -977,9 +977,45 @@ fn diagram_collection_xml(diagrams: &[(i32, ChordDiagram)]) -> String {
         for &(string, fret) in &diagram.frets {
             xml.push_str(&format!("<Fret string=\"{string}\" fret=\"{fret}\"/>"));
         }
+        xml.push_str(&diagram_fingers_xml(diagram));
         xml.push_str("</Diagram></Item>");
     }
     xml.push_str("</Items></Property>");
+    xml
+}
+
+/// The fingers of a diagram as Guitar Pro 7 writes them, every string with its position;
+/// nothing for a diagram without fingers.
+fn diagram_fingers_xml(diagram: &ChordDiagram) -> String {
+    if diagram.fingers.is_empty() {
+        return String::new();
+    }
+    let mut xml = String::from("<Fingering>");
+    for string in 0..diagram.string_count {
+        let own = diagram.fingers.iter().find(|(own, _)| *own == string);
+        let name = own.and_then(|(_, finger)| {
+            let names = &gpif_import::DIAGRAM_FINGERS;
+            names.iter().find(|(_, own)| own == finger)
+        });
+        let fret = diagram.frets.iter().find(|(own, _)| *own == string);
+        let fret = fret.map_or(-1, |(_, fret)| *fret);
+        // Guitar Pro writes no fret as -1 in 32 bits without a sign.
+        let fret = u32::try_from(fret).unwrap_or(u32::MAX);
+        let name = name.map_or("None", |(name, _)| name);
+        xml.push_str(&format!(
+            "<Position finger=\"{name}\" fret=\"{fret}\" string=\"{string}\"/>"
+        ));
+    }
+    xml.push_str("</Fingering>");
+    for (name, shown) in [
+        ("ShowName", true),
+        ("ShowDiagram", true),
+        ("ShowFingering", diagram.show_fingers),
+    ] {
+        xml.push_str(&format!(
+            "<Property name=\"{name}\" type=\"bool\" value=\"{shown}\"/>"
+        ));
+    }
     xml
 }
 

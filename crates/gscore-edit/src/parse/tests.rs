@@ -2,8 +2,9 @@
 
 use super::*;
 use gscore_model::{
-    AccentKind, BeatEffect, BeatIndex, BendKind, BendPoint, BendShape, Clef, Dynamic, Grace,
-    GraceSpeed, Harmonic, HarmonicKind, NoteEffect, SimileMark, StrokeDirection, WhammyShape,
+    AccentKind, BeatEffect, BeatIndex, BendKind, BendPoint, BendShape, Clef, Dynamic, Finger,
+    Grace, GraceSpeed, Harmonic, HarmonicKind, NoteEffect, SimileMark, StrokeDirection,
+    WhammyShape,
 };
 
 fn at(track: usize, measure: usize, voice: usize, beat: usize) -> BeatPosition {
@@ -776,6 +777,8 @@ fn every_command_writes_a_line_that_parses_back_to_it() {
                 fret_count: 5,
                 base_fret: 0,
                 frets: vec![(0, -1), (1, 3), (2, 2), (3, 0), (4, 1), (5, 0)],
+                fingers: vec![(1, Finger::Ring), (2, Finger::Middle), (4, Finger::Index)],
+                show_fingers: true,
             }),
         },
         // A seven-string diagram showing six frets, and one with frets on some strings only
@@ -788,6 +791,8 @@ fn every_command_writes_a_line_that_parses_back_to_it() {
                 fret_count: 6,
                 base_fret: 2,
                 frets: vec![(0, 2), (1, 4), (2, 4), (3, -1), (4, -1), (5, -1), (6, -1)],
+                fingers: vec![(0, Finger::Thumb), (2, Finger::Little)],
+                show_fingers: false,
             }),
         },
         Command::SetChordDiagram {
@@ -798,6 +803,8 @@ fn every_command_writes_a_line_that_parses_back_to_it() {
                 fret_count: 5,
                 base_fret: 0,
                 frets: vec![(0, 0), (1, 2), (5, 0)],
+                fingers: Vec::new(),
+                show_fingers: false,
             }),
         },
         Command::SetDeadNote {

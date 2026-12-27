@@ -839,6 +839,25 @@ fn build(info: &'static CommandInfo, args: &mut Args) -> Result<Command, ParseEr
             };
             diagram.string_count = count(args, "strings", diagram.string_count)?;
             diagram.fret_count = count(args, "shown_frets", diagram.fret_count)?;
+            if let Some(text) = args.take("fingers") {
+                let mut hand = Vec::new();
+                for value in text.split(',') {
+                    let sign = value.trim().to_ascii_lowercase();
+                    let mut fingers = gscore_model::Finger::ALL.into_iter().skip(1);
+                    let finger = fingers.find(|own| own.sign(gscore_model::Hand::Left) == sign);
+                    if finger.is_none() && sign != "x" {
+                        return Err(bad(args.command, "fingers", value, "1 to 4, t or x"));
+                    }
+                    hand.push(finger);
+                }
+                diagram.set_fingers(&hand);
+            }
+            diagram.show_fingers = match args.take("show_fingers") {
+                None => !diagram.fingers.is_empty(),
+                Some(text) => text
+                    .parse()
+                    .map_err(|_| bad(args.command, "show_fingers", &text, "true or false"))?,
+            };
             Ok(Command::SetChordDiagram {
                 at,
                 diagram: Some(diagram),

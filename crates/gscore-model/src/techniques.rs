@@ -405,6 +405,10 @@ pub struct ChordDiagram {
     pub base_fret: u8,
     /// A fret per string: `(string, fret)`; string 0 is the lowest string.
     pub frets: Vec<(u8, i8)>,
+    /// The finger on a string: `(string, finger)`, for those that have one.
+    pub fingers: Vec<(u8, Finger)>,
+    /// The fingers are written under the diagram.
+    pub show_fingers: bool,
 }
 
 impl ChordDiagram {
@@ -416,6 +420,12 @@ impl ChordDiagram {
             fret_count: diagram.fret_count,
             base_fret: diagram.base_fret,
             frets: diagram.frets.clone(),
+            fingers: diagram
+                .fingers
+                .iter()
+                .filter_map(|(string, finger)| Some((*string, finger_from_gp(finger)?)))
+                .collect(),
+            show_fingers: diagram.show_fingers,
         }
     }
 
@@ -427,6 +437,12 @@ impl ChordDiagram {
             fret_count: self.fret_count,
             base_fret: self.base_fret,
             frets: self.frets.clone(),
+            fingers: self
+                .fingers
+                .iter()
+                .map(|(string, finger)| (*string, finger_to_gp(Some(*finger))))
+                .collect(),
+            show_fingers: self.show_fingers,
         }
     }
 
@@ -465,11 +481,52 @@ impl ChordDiagram {
                 ));
             }
         }
+        let known =
+            |&(string, finger): &(u8, Finger)| string < self.string_count && finger != Finger::Open;
+        if !self.fingers.iter().all(known) {
+            return Err(ModelError::Invalid(
+                "a chord diagram has a finger outside its grid".to_owned(),
+            ));
+        }
         Ok(())
     }
 
+    /// The fret of each string from the lowest, 0 open, -1 not played.
+    pub fn shape(&self) -> Vec<i8> {
+        let own = |string: u8| self.frets.iter().find(|(own, _)| *own == string);
+        let strings = 0..self.string_count;
+        strings
+            .map(|string| own(string).map_or(-1, |(_, fret)| *fret))
+            .collect()
+    }
+
+    /// The finger on `string` (0 the lowest).
+    pub fn finger(&self, string: u8) -> Option<Finger> {
+        let mut fingers = self.fingers.iter();
+        fingers
+            .find(|(own, _)| *own == string)
+            .map(|(_, finger)| *finger)
+    }
+
+    /// Gives the strings the fingers of `hand`, one for each from the lowest.
+    pub fn set_fingers(&mut self, hand: &[Option<Finger>]) {
+        let strings = (0..self.string_count).zip(hand);
+        self.fingers = strings
+            .filter_map(|(string, finger)| Some((string, (*finger)?)))
+            .collect();
+    }
+
+    /// Where one finger lies over several strings, as [`crate::chord_barres`] finds it.
+    pub fn barres(&self) -> Vec<(usize, usize, i8)> {
+        let fingers: Vec<_> = (0..self.string_count)
+            .map(|string| self.finger(string))
+            .collect();
+        crate::chord_barres(&self.shape(), &fingers)
+    }
+
     /// The diagram of `shape`: a fret for each string from the lowest, 0 open, -1 not played.
-    /// One that goes beyond the first five frets starts at its lowest.
+    /// One that goes beyond the first five frets starts at its lowest. It has the fingers a
+    /// hand would take, and shows them.
     pub fn of_shape(name: impl Into<String>, shape: &[i8]) -> Self {
         let mut diagram = Self::new(name);
         let first = shape.iter().copied().filter(|fret| *fret > 0).min();
@@ -481,6 +538,8 @@ impl ChordDiagram {
             .unwrap_or(0);
         diagram.string_count = u8::try_from(shape.len()).unwrap_or(u8::MAX);
         diagram.frets = (0..).zip(shape.iter().copied()).collect();
+        diagram.set_fingers(&crate::chord_fingers(shape));
+        diagram.show_fingers = !diagram.fingers.is_empty();
         diagram
     }
 
@@ -492,6 +551,8 @@ impl ChordDiagram {
             fret_count: 5,
             base_fret: 0,
             frets: (0..6).map(|string| (string, -1)).collect(),
+            fingers: Vec::new(),
+            show_fingers: false,
         }
     }
 }

@@ -914,6 +914,12 @@ impl MeasureLayout {
         self.columns.iter().any(|column| column.chord.is_some())
     }
 
+    /// Whether a chord diagram has its fingers under it.
+    pub(crate) fn has_chord_fingers(&self) -> bool {
+        self.chord_diagrams()
+            .any(|(_, (.., diagram))| diagram.show_fingers && !diagram.fingers.is_empty())
+    }
+
     /// Whether any column carries beat text.
     pub(crate) fn has_beat_text(&self) -> bool {
         self.columns.iter().any(|column| column.text.is_some())
