@@ -541,6 +541,10 @@ fn every_track_command_edits_and_undoes() {
             string: string(6),
             pitch: Pitch::new(38).unwrap(),
         },
+        Command::SetTrackTuningName {
+            track: TrackIndex::new(0),
+            name: "Low & slow".to_owned(),
+        },
     ] {
         apply_then_undo(&song, &command);
     }
@@ -957,6 +961,10 @@ fn the_new_track_settings_survive_a_save_and_reload() {
             track: TrackIndex::new(0),
             string: string(7),
             pitch: Pitch::new(38).unwrap(),
+        },
+        Command::SetTrackTuningName {
+            track: TrackIndex::new(0),
+            name: "Low & slow".to_owned(),
         },
     ] {
         editor.execute(command).unwrap();

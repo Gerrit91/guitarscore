@@ -957,6 +957,14 @@ pub(crate) const SET_TRACK_STRINGS: CommandInfo = CommandInfo {
     params: &[TRACK, STRINGS],
 };
 
+pub(crate) const SET_TRACK_TUNING_NAME: CommandInfo = CommandInfo {
+    id: "set_track_tuning_name",
+    aliases: &[],
+    label: "Name a tuning",
+    help: "Names the track's tuning, as shown above the score; an empty name leaves it to be \
+           named by its notes.",
+    params: &[TRACK, NAME],
+};
 pub(crate) const SET_TRACK_STRING_PITCH: CommandInfo = CommandInfo {
     id: "set_track_string_pitch",
     aliases: &[],
@@ -1890,6 +1898,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     SET_TRACK_CAPO,
     SET_TRACK_STRINGS,
     SET_TRACK_STRING_PITCH,
+    SET_TRACK_TUNING_NAME,
     SET_SONG_TEXT,
     SET_PAGE_SETUP,
     SET_SYSTEM_BREAK,

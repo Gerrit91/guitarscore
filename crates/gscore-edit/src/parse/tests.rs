@@ -696,6 +696,14 @@ fn every_command_writes_a_line_that_parses_back_to_it() {
         Command::SetTrackDrums { track, drums: true },
         Command::SetTrackCapo { track, capo: 5 },
         Command::SetTrackStrings { track, strings: 8 },
+        Command::SetTrackTuningName {
+            track: TrackIndex::new(1),
+            name: "Low & slow".to_owned(),
+        },
+        Command::SetTrackTuningName {
+            track: TrackIndex::new(0),
+            name: String::new(),
+        },
         Command::SetTrackStringPitch {
             track,
             string,

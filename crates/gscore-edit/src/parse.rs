@@ -696,6 +696,10 @@ fn build(info: &'static CommandInfo, args: &mut Args) -> Result<Command, ParseEr
             string: string_arg(args)?,
             pitch: pitch_arg(args)?,
         }),
+        "set_track_tuning_name" => Ok(Command::SetTrackTuningName {
+            track: TrackIndex::new(optional_position(args, "track")?.unwrap_or(0)),
+            name: text_arg(args, "name")?,
+        }),
         "set_song_text" => Ok(Command::SetSongText {
             field: field_arg(args)?,
             text: text_arg(args, "text")?,

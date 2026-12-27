@@ -810,9 +810,10 @@ pub(super) fn editors(name: &str) -> &'static [(&'static str, Editor)] {
         | "transpose_tunings"
         | "set_transposition"
         | "set_transpose_active" => &[("Open the transpose window…", Open(Window::Transpose))],
-        "set_track_capo" | "set_track_strings" | "set_track_string_pitch" => {
-            &[("Open the tuning window…", Open(Window::Tuning))]
-        }
+        "set_track_capo"
+        | "set_track_strings"
+        | "set_track_string_pitch"
+        | "set_track_tuning_name" => &[("Open the tuning window…", Open(Window::Tuning))],
         "insert_track" => &[("Open the new track window…", Action(ActionId::AddTrack))],
         "set_score_view" | "delete_score_view" => {
             &[("Open the score views…", Open(Window::ScoreViews))]

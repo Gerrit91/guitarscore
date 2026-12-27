@@ -128,7 +128,7 @@ pub use techniques::{
     ChordDiagram, Fade, Finger, Hairpin, Hand, MAX_BEAT_TEXT_CHARS, TremoloSpeed, Trill,
     TrillSpeed, Wah,
 };
-pub use tuning::{COMMON_TUNINGS, CommonTuning, recognize as tuning_name};
+pub use tuning::{COMMON_TUNINGS, CommonTuning, MAX_TUNING_NAME, recognize as tuning_name};
 pub use views::{
     BeatKind, BeatView, MeasureView, NoteKind, NoteView, StringTuning, TrackView, VoiceView,
     track_name_in_binary_formats,

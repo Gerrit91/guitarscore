@@ -156,6 +156,11 @@ view's drawer has the same tuner on its **Tuner** page, with **Play a tone** and
 out the channel and the sample rate, which the tuner window shows.
 The tuning dialog (Track panel → Tuning) also has a play button beside each string.
 
+To keep a tuning of your own, set the strings there, click the save button beside the list and
+give it a name. It is then in the list for every song, above the common ones, and its name is
+shown above the score. Saving under the same name changes it; the trash can deletes it, and songs
+that use it keep it. The capo is not saved with it.
+
 Change any key in Settings → Editor; the changes are kept in the settings (`config.toml`).
 **Change** replaces a command's keys with one new key, **Add key** gives it another besides them.
 Letters and punctuation follow your keyboard layout (`+` is `+` wherever the layout puts

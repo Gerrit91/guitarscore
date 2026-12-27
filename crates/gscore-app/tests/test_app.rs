@@ -5083,6 +5083,61 @@ fn the_transpose_window_changes_the_tunings_by_default() {
     assert!(harness.query_by_label("Change the tunings").is_none());
 }
 
+#[test]
+fn a_tuning_of_ones_own_is_saved_chosen_and_deleted() {
+    let mut harness = wide_app_with(Some(testdata("basic/steel_guitar_dadgad.gp")));
+    let click = |harness: &mut Harness<'static, GuitarScoreApp>, label: &str| {
+        harness.get_by_label(label).click();
+        harness.run();
+    };
+    let tuning = |harness: &Harness<'static, GuitarScoreApp>| {
+        let song = harness.state().document().unwrap().song();
+        let track = song.track(gscore_model::TrackIndex::new(0)).unwrap();
+        let strings = track.tuning().unwrap().unwrap();
+        let pitches: Vec<u8> = strings.iter().map(|string| string.pitch.get()).collect();
+        (track.tuning_name().unwrap(), pitches)
+    };
+    let before = tuning(&harness);
+    click(&mut harness, "Tuning: DADGAD…");
+    click(&mut harness, "String 6 a semitone lower");
+    click(&mut harness, "Save this tuning");
+    let field = harness.get_by_label("Name of the tuning");
+    field.type_text("Low & slow");
+    harness.run();
+    harness.snapshot("tuning_dialog_save");
+    // Enter saves and leaves the window open.
+    harness.key_press(egui::Key::Enter);
+    harness.run();
+    assert!(harness.query_by_label("Name of the tuning").is_none());
+    let saved = harness.state().settings().tunings.clone();
+    assert_eq!(saved.len(), 1);
+    assert_eq!(saved[0].pitches, [37, 45, 50, 55, 57, 62]);
+    click(&mut harness, "Tunings");
+    harness.snapshot("tuning_dialog_own");
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+    // A common one, then back to the saved one.
+    if harness.query_by_label("Tunings").is_none() {
+        click(&mut harness, "Tuning: DADGAD…");
+    }
+    click(&mut harness, "Tunings");
+    click(&mut harness, "Drop D (6 strings)");
+    click(&mut harness, "Tunings");
+    click(&mut harness, "Low & slow");
+    click(&mut harness, "OK");
+    let own = (Some("Low & slow".to_owned()), vec![62, 57, 55, 50, 45, 37]);
+    assert_eq!(tuning(&harness), own);
+    // The song keeps the name when the saved tuning goes.
+    click(&mut harness, "Tuning: Low & slow…");
+    click(&mut harness, "Delete this tuning");
+    assert!(harness.state().settings().tunings.is_empty());
+    click(&mut harness, "OK");
+    assert_eq!(tuning(&harness), own);
+    let editor = harness.state_mut().document_mut().unwrap().editor_mut();
+    editor.undo().unwrap();
+    assert_eq!(tuning(&harness), before, "one undo step");
+}
+
 /// A 4-string bass retuned in the dialog stays a 4-string bass with the new tuning.
 #[test]
 fn retuning_a_four_string_bass_keeps_its_four_strings() {
@@ -5121,12 +5176,7 @@ fn retuning_a_four_string_bass_keeps_its_four_strings() {
     // 6-string, and a bass one keeps its strings.
     harness.get_by_label_contains("Tuning:").click();
     harness.run();
-    // The text before the list carries the same name; the list is the second.
-    harness
-        .get_all_by_label("Common tuning")
-        .last()
-        .expect("the common tuning list")
-        .click();
+    harness.get_by_label("Tunings").click();
     harness.run();
     assert!(harness.query_by_label("Drop D (6 strings)").is_none());
     harness

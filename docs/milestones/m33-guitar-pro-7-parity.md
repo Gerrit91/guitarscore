@@ -38,7 +38,8 @@ All of these since 2026-12-26 (branch `gp7-parity`), in the palette and the comm
 - [x] **Complete or reduce bars with rests** and **check bar durations** (2026-12-27):
   Tools › Fill bars with rests lists the wrong bars, goes to them and fixes them with rests at their
   end. Notes are never cut.
-- [ ] Arrange bars by their notes' lengths: notes past a bar line go on in the next bar.
+- [ ] Arrange bars by their notes' lengths: notes past a bar line go on in the next bar. Not now
+  (2026-12-28): try Guitar Pro's Bar Arranger first; ours may do more.
 - [x] **Move or swap voices**; edit all voices at once (2026-12-27): the chosen voice black,
       the others gray and locked, Guitar Pro's multivoice mode kept in GP7 files.
 - [ ] **Automatic fingering** of notes already written (step entry has it for new ones).
@@ -47,7 +48,11 @@ All of these since 2026-12-26 (branch `gp7-parity`), in the palette and the comm
 - [ ] Let ring per string over a range (palm mutes have their dialog).
 - [ ] Pickup bar (anacrusis) as a switch: kept in the file, not set.
 - [ ] Fretboard: left-handed; the next beat or the bar beside the beat.
-- [ ] Tunings of one's own, saved; a partial capo (kept in the file, not set).
+- [x] **Tunings of one's own**, saved by name in the tuning window (2026-12-28).
+- [ ] A partial capo (kept in the file, not set or heard). Guitar Pro's guide: its fret counts from
+  the nut, whatever the capo's, and one before the capo does nothing. Not known: how the tab's
+  frets count on its strings, and the order of `PartialCapoStringFlags`. Needs a GP7 file with one
+  on some strings and notes on frets 0 and up, saved from Guitar Pro.
 - [ ] New song from a template.
 - [ ] Batch converter.
 

@@ -506,7 +506,9 @@ impl GuitarScoreApp {
             return;
         };
         dialog.output_device = self.playback.output_device().map(str::to_owned);
-        let mut outcome = dialog.show(ctx);
+        let mut tunings = self.settings.tunings.clone();
+        let mut outcome = dialog.show(ctx, &mut tunings);
+        let saved = (tunings != self.settings.tunings).then_some(tunings);
         if outcome == tuning::Outcome::Apply {
             let track = TrackIndex::new(dialog.track());
             let song = &tab.document.song();
@@ -534,6 +536,10 @@ impl GuitarScoreApp {
             tuning::Outcome::Open => {
                 tab.track_panel.tuning = Some(dialog);
             }
+        }
+        if let Some(tunings) = saved {
+            self.settings.tunings = tunings;
+            self.save_settings();
         }
     }
 

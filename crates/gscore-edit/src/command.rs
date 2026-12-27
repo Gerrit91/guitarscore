@@ -25,8 +25,8 @@ use crate::info::{
     SET_SONG_TEXT, SET_TEMPO, SET_TIE, SET_TIME_SIGNATURE, SET_TIME_SIGNATURE_HERE, SET_TRACK_CAPO,
     SET_TRACK_CHORUS, SET_TRACK_COLOR, SET_TRACK_DRUMS, SET_TRACK_MUTE, SET_TRACK_PAN,
     SET_TRACK_PROGRAM, SET_TRACK_REVERB, SET_TRACK_SOLO, SET_TRACK_SOUND, SET_TRACK_STAVES,
-    SET_TRACK_STRING_PITCH, SET_TRACK_STRINGS, SET_TRACK_SYMBOL, SET_TRACK_VOLUME, TRANSPOSE_NOTES,
-    TRANSPOSE_SONG, TRANSPOSE_TRACK, TRANSPOSE_TUNINGS, UNDO,
+    SET_TRACK_STRING_PITCH, SET_TRACK_STRINGS, SET_TRACK_SYMBOL, SET_TRACK_TUNING_NAME,
+    SET_TRACK_VOLUME, TRANSPOSE_NOTES, TRANSPOSE_SONG, TRANSPOSE_TRACK, TRANSPOSE_TUNINGS, UNDO,
 };
 use crate::info::{
     SET_BARS_PER_SYSTEM, SET_BEAT_SPACING, SET_MEASURE_SCALE, SET_PAGE_SETUP, SET_PALM_MUTES,
@@ -444,6 +444,13 @@ pub enum Command {
         string: StringNumber,
         /// The open-string pitch.
         pitch: Pitch,
+    },
+    /// Name the track's tuning (empty: named by its notes).
+    SetTrackTuningName {
+        /// The track.
+        track: TrackIndex,
+        /// The name.
+        name: String,
     },
     /// Set how the song is printed: paper, margins, score size, header and footer.
     SetPageSetup {
@@ -1155,6 +1162,11 @@ impl Command {
                 one(track.get()),
                 string.get()
             ),
+            Command::SetTrackTuningName { track, name } => format!(
+                "{id} track={} name={}",
+                one(track.get()),
+                crate::parse::encode_text(name)
+            ),
             Command::SetSongText { field, text } => {
                 format!(
                     "{id} field={} text={}",
@@ -1617,6 +1629,7 @@ impl Command {
             Command::SetTrackCapo { .. } => &SET_TRACK_CAPO,
             Command::SetTrackStrings { .. } => &SET_TRACK_STRINGS,
             Command::SetTrackStringPitch { .. } => &SET_TRACK_STRING_PITCH,
+            Command::SetTrackTuningName { .. } => &SET_TRACK_TUNING_NAME,
             Command::SetSongText { .. } => &SET_SONG_TEXT,
             Command::SetPageSetup { .. } => &SET_PAGE_SETUP,
             Command::SetSystemBreak { .. } => &SET_SYSTEM_BREAK,
@@ -1822,6 +1835,7 @@ impl Command {
             | Command::SetTrackCapo { .. }
             | Command::SetTrackStrings { .. }
             | Command::SetTrackStringPitch { .. }
+            | Command::SetTrackTuningName { .. }
             | Command::SetPageSetup { .. }
             | Command::SetBarsPerSystem { .. }
             | Command::SetSongText { .. }
@@ -2351,6 +2365,9 @@ impl Command {
             Command::SetTrackStringPitch { track, string, .. } => song
                 .track(*track)
                 .is_some_and(|view| usize::from(string.get()) <= view.string_count()),
+            Command::SetTrackTuningName { track, .. } => {
+                song.track(*track).is_some_and(|view| !view.is_percussion())
+            }
             Command::SetSongText { field, text } => field.check(text).is_ok(),
             Command::SetSongSound { .. } | Command::SetSongMedia { .. } => true,
             Command::SetPageSetup { setup } => setup.check().is_ok(),
@@ -2781,6 +2798,7 @@ impl Command {
                 string,
                 pitch,
             } => song.set_track_string_pitch(*track, *string, *pitch),
+            Command::SetTrackTuningName { track, name } => song.set_track_tuning_name(*track, name),
             Command::SetSongText { field, text } => song.set_text(*field, text),
             Command::SetPageSetup { setup } => song.set_page_setup(*setup),
             Command::SetSystemBreak {
