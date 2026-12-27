@@ -219,6 +219,11 @@ fn note(text: &str) -> Option<(u8, &str)> {
 /// (fewer than two different notes, or no known quality). The lowest note is the bass:
 /// a chord over another bass note is written with a slash ("C/E").
 pub fn chord_name(pitches: &[Pitch]) -> Option<String> {
+    chord_symbol(pitches).map(|symbol| symbol.name())
+}
+
+/// The chord `pitches` sound, as [`chord_name`] finds it.
+pub fn chord_symbol(pitches: &[Pitch]) -> Option<ChordSymbol> {
     let bass = pitches.iter().map(|pitch| pitch.get()).min()? % 12;
     let mut classes: Vec<u8> = pitches.iter().map(|pitch| pitch.get() % 12).collect();
     classes.sort_unstable();
@@ -228,26 +233,16 @@ pub fn chord_name(pitches: &[Pitch]) -> Option<String> {
     }
     // The bass as the root first, then the others: a root position reads before an
     // inversion of another chord.
-    let roots = || std::iter::once(bass).chain(classes.iter().copied().filter(|&c| c != bass));
-    let above = |root: u8| -> Vec<u8> {
-        let from_root = |&class: &u8| class.wrapping_add(12).wrapping_sub(root) % 12;
-        classes.iter().map(from_root).collect()
-    };
-    // How many notes of a kind are missing, if they are ones a guitarist may leave out.
-    let missing = |own: &ChordQuality, played: &[u8]| {
-        let known = played.iter().all(|note| own.intervals.contains(note));
-        let left_out = || own.intervals.iter().filter(|note| !played.contains(note));
-        (known && left_out().all(|note| own.optional.contains(note))).then(|| left_out().count())
-    };
+    let roots = std::iter::once(bass).chain(classes.iter().copied().filter(|&c| c != bass));
     let mut best: Option<(usize, ChordSymbol)> = None;
-    for root in roots() {
-        let played = above(root);
+    for root in roots {
+        let played = above(root, pitches);
         for (quality, own) in CHORD_QUALITIES.iter().enumerate() {
             // A power chord is only one over its own root: a fourth is no chord.
             if own.sign() == "5" && root != bass {
                 continue;
             }
-            let Some(missing) = missing(own, &played) else {
+            let Some(missing) = missing(own, &played, false) else {
                 continue;
             };
             // The most complete one; of those, the first.
@@ -262,7 +257,140 @@ pub fn chord_name(pitches: &[Pitch]) -> Option<String> {
             }
         }
     }
-    best.map(|(_, symbol)| symbol.name())
+    best.map(|(_, symbol)| symbol)
+}
+
+/// The notes of `pitches` in semitones above `root`, each once.
+fn above(root: u8, pitches: &[Pitch]) -> Vec<u8> {
+    let from_root = |pitch: &Pitch| (pitch.get() % 12).wrapping_add(12).wrapping_sub(root) % 12;
+    let mut notes: Vec<u8> = pitches.iter().map(from_root).collect();
+    notes.sort_unstable();
+    notes.dedup();
+    notes
+}
+
+/// How many notes of a kind `played` lacks, if they are ones a guitarist may leave out (the
+/// root too, when it is `given`) and nothing else is played.
+fn missing(own: &ChordQuality, played: &[u8], given: bool) -> Option<usize> {
+    let known = played.iter().all(|note| own.intervals.contains(note));
+    let left_out = || own.intervals.iter().filter(|note| !played.contains(note));
+    let may = |note: &u8| own.optional.contains(note) || given && *note == 0;
+    (known && left_out().all(may)).then(|| left_out().count())
+}
+
+/// A chord read on a root that was chosen for it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RootedChord {
+    /// Its name without the bass: "Am7", or its notes spelled out, "D7(b9,no3)".
+    pub name: String,
+    /// Its kind by its place in [`CHORD_QUALITIES`], if it is one of them.
+    pub quality: Option<usize>,
+}
+
+/// What `pitches` are when `root` (0 for C to 11) is the root, whether it is played or not.
+/// Every set of notes has a name so. `None` without a note.
+pub fn chord_on_root(pitches: &[Pitch], root: u8) -> Option<RootedChord> {
+    if pitches.is_empty() {
+        return None;
+    }
+    let played = above(root, pitches);
+    let kinds = CHORD_QUALITIES.iter().enumerate();
+    let known = kinds
+        .filter_map(|(quality, own)| Some((missing(own, &played, true)?, quality, own)))
+        .min_by_key(|(missing, ..)| *missing);
+    // One note alone is not a chord of its own kind.
+    if let Some((_, quality, own)) = known.filter(|_| played.len() > 1) {
+        return Some(RootedChord {
+            name: format!("{}{}", note_name(root), own.sign()),
+            quality: Some(quality),
+        });
+    }
+    let has = |note: u8| played.contains(&note);
+    let (minor, seventh) = (!has(4) && has(3), has(10) || has(11));
+    let mut name = note_name(root).to_owned();
+    if minor {
+        name.push('m');
+    }
+    name.push_str(match (has(10), has(11)) {
+        (true, _) => "7",
+        (false, true) if minor => "Maj7",
+        (false, true) => "maj7",
+        (false, false) => "",
+    });
+    let third = has(3) || has(4);
+    let suspended = match (third, has(5), has(2)) {
+        (false, true, _) => Some(5),
+        (false, false, true) => Some(2),
+        _ => None,
+    };
+    name.push_str(match suspended {
+        Some(5) => "sus4",
+        Some(_) => "sus2",
+        None => "",
+    });
+    let mut added: Vec<String> = Vec::new();
+    for &note in &played {
+        let plain = matches!(note, 0 | 4 | 7 | 10) || note == 3 && minor;
+        if plain || Some(note) == suspended || note == 11 && !has(10) {
+            continue;
+        }
+        let degree = chord_degree(note, &played);
+        let add = matches!(degree, "9" | "11") && !seventh;
+        added.push(if note == 11 {
+            "maj7".to_owned()
+        } else if add {
+            format!("add{degree}")
+        } else {
+            degree.to_owned()
+        });
+    }
+    if !third && suspended.is_none() {
+        added.push("no3".to_owned());
+    }
+    if !added.is_empty() {
+        name = format!("{name}({})", added.join(","));
+    }
+    Some(RootedChord {
+        name,
+        quality: None,
+    })
+}
+
+/// What a note is in a chord: "R" for the root, "b3", "5", "#11". `note` and the notes of
+/// the chord, `chord`, are in semitones above the root.
+pub fn chord_degree(note: u8, chord: &[u8]) -> &'static str {
+    let has = |note: u8| chord.contains(&note);
+    let third = has(3) || has(4);
+    let seventh = has(10) || has(11);
+    match note % 12 {
+        0 => "R",
+        1 => "b9",
+        2 if third || has(5) => "9",
+        2 => "2",
+        3 if has(4) => "#9",
+        3 => "b3",
+        4 => "3",
+        5 if third => "11",
+        5 => "4",
+        // With the fifth beside it, it is another note than the fifth.
+        6 if has(7) => "#11",
+        6 => "b5",
+        7 => "5",
+        8 if has(7) => "b13",
+        8 => "#5",
+        9 if has(3) && has(6) && !seventh => "bb7",
+        9 if seventh => "13",
+        9 => "6",
+        10 => "b7",
+        _ => "7",
+    }
+}
+
+impl ChordQuality {
+    /// Its notes in semitones above the root.
+    pub fn intervals(&self) -> &'static [u8] {
+        self.intervals
+    }
 }
 
 #[cfg(test)]
@@ -288,6 +416,52 @@ mod tests {
         // C over its third in the bass.
         assert_eq!(name(&[52, 55, 60, 64]).as_deref(), Some("C/E"));
         assert_eq!(name(&[46, 53, 58, 62]).as_deref(), Some("Bb"));
+    }
+
+    #[test]
+    fn any_notes_have_a_name_on_a_chosen_root() {
+        let on = |midi: &[u8], root: u8| {
+            let pitches: Vec<Pitch> = midi.iter().map(|&m| Pitch::new(m).unwrap()).collect();
+            let chord = chord_on_root(&pitches, root).unwrap();
+            (chord.name, chord.quality.is_some())
+        };
+        let known = |name: &str| (name.to_owned(), true);
+        let spelled = |name: &str| (name.to_owned(), false);
+        // A, C, E and G: on A, on C, and on D, which is not played.
+        let am7 = [45, 48, 52, 55];
+        assert_eq!(on(&am7, 9), known("Am7"));
+        assert_eq!(on(&am7, 0), known("C6"));
+        assert_eq!(on(&am7, 2), known("D11"));
+        // Without its root, a dominant seventh keeps its name: C#, E and G.
+        assert_eq!(on(&[49, 52, 55], 9), known("A7"));
+        // Eb, A and D is no known chord.
+        let odd = [39, 45, 50];
+        assert_eq!(name(&odd), None);
+        assert_eq!(on(&odd, 3), spelled("Ebmaj7(b5,no3)"));
+        assert_eq!(on(&odd, 2), spelled("D(b9,no3)"));
+        for root in 0..12 {
+            for note in 40..60 {
+                assert!(!on(&[note, note + 1, note + 5], root).0.is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn notes_have_their_place_in_the_chord() {
+        let degrees = |sign: &str| {
+            let of = |kind: &&ChordQuality| kind.signs.contains(&sign);
+            let own = CHORD_QUALITIES.iter().find(of).unwrap().intervals();
+            let names: Vec<_> = own.iter().map(|&note| chord_degree(note, own)).collect();
+            names.join(" ")
+        };
+        assert_eq!(degrees("m7"), "R b3 5 b7");
+        assert_eq!(degrees("sus2"), "R 2 5");
+        assert_eq!(degrees("7sus4"), "R 4 5 b7");
+        assert_eq!(degrees("dim7"), "R b3 b5 bb7");
+        assert_eq!(degrees("7#5"), "R 3 #5 b7");
+        assert_eq!(degrees("7#9"), "R #9 3 5 b7");
+        assert_eq!(degrees("7#11"), "R 3 #11 5 b7");
+        assert_eq!(degrees("13"), "R 9 3 11 5 13 b7");
     }
 
     #[test]

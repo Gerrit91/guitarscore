@@ -434,7 +434,20 @@ fn selected_single_notes_are_put_together_into_a_chord() {
     harness.run();
     harness.get_by_label("Chord diagram…").click();
     harness.run();
+    // Read as a C chord, then as it was found.
+    harness
+        .get_by_role_and_label(egui::accesskit::Role::ComboBox, "Root")
+        .click();
+    harness.run();
+    harness.get_by_label("C").click();
+    harness.run();
     harness.snapshot("chord_window_arpeggio");
+    for _ in 0..2 {
+        harness
+            .get_by_label("Guess the chord from its notes")
+            .click();
+        harness.run();
+    }
     harness.get_by_label("Apply").click();
     harness.run();
     let editor = harness.state().document().unwrap().editor();

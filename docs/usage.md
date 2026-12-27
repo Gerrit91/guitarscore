@@ -693,6 +693,14 @@ With an arpeggio or a picking pattern selected, the window puts its notes togeth
 the hand holds, and the name of their chord. It suggests nothing when a string plays two
 different frets, or when they are out of a hand's reach. The diagram goes on the first selected note; the notes stay as they are.
 
+*Guess the chord from its notes* keeps the name in step with the frets: it is on when the beat
+has notes and no diagram yet. Choose another root to read the same notes another way (`Am7` is
+`C6/A` on C), and one of the notes played as the bass. The type follows from the notes. Notes
+that are no common chord are spelled out on the root chosen, such as `Ebmaj7(b5,no3)`. Switched
+on for a beat that has a diagram, it starts from the notes the beat or the selection has now.
+Typing a name switches it off. The dots say what each note is in the chord: `R` for the root,
+`b3`, `5`, `#11`.
+
 ## Updates (desktop)
 
 Help → Check for updates asks GitHub for the latest release (or ticks "Check daily" at the

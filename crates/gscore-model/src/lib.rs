@@ -63,7 +63,10 @@ mod test_support;
 #[cfg(test)]
 mod tests;
 
-pub use chord_name::{CHORD_QUALITIES, ChordQuality, ChordSymbol, chord_name, note_name};
+pub use chord_name::{
+    CHORD_QUALITIES, ChordQuality, ChordSymbol, RootedChord, chord_degree, chord_name,
+    chord_on_root, chord_symbol, note_name,
+};
 pub use chord_shapes::chord_shapes;
 pub use compare::{Difference, differences, gp7_format_losses, settings_differences};
 pub use diff::{
