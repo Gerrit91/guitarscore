@@ -1369,7 +1369,7 @@ pub(super) struct VoiceRow<'a> {
 }
 
 /// The voice the cursor writes into, whether every voice can be edited and whether only the
-/// chosen one is heard: the last row of the Notation section.
+/// chosen one is heard: the first row of the Notation section.
 pub(super) fn voice_row(
     ui: &mut egui::Ui,
     snapshot: &PaletteSnapshot,

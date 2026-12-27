@@ -196,7 +196,7 @@ the first voice's. The colors and the gray are not printed.
 another one changes what is heard, also during playback. The other tracks play as usual, so solo
 the track to hear nothing else. It is not saved, and exports have every voice.
 
-The tiles 1→2 and 1⇄2 above them, *Voices* in the score's right-click menu, the command palette
+The tiles 1→2 and 1⇄2 at the end of *Notation*, *Voices* in the score's right-click menu, the command palette
 and the keys above:
 
 - *Move to voice …* takes the note or the selected notes to another voice, at the same time and

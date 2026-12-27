@@ -1311,10 +1311,10 @@ impl EffectsState {
             row(ui, BEAT_ITEMS, commands);
         });
         style::section(ui, "writing", "Notation", |ui| {
+            super::edit_palette::voice_row(ui, snapshot, voices, hint, commands);
             row(ui, WRITING_ITEMS, commands);
             row(ui, ACCIDENTAL_ITEMS, commands);
             super::edit_palette::string_tiles(ui, snapshot, hint, commands);
-            super::edit_palette::voice_row(ui, snapshot, voices, hint, commands);
         });
         match open {
             Some(Fx::Bend) => self.open_bend(snapshot),
