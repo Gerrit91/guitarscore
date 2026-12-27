@@ -1307,6 +1307,7 @@ impl EffectsState {
         style::section(ui, "writing", "Notation", |ui| {
             row(ui, WRITING_ITEMS, commands);
             row(ui, ACCIDENTAL_ITEMS, commands);
+            super::edit_palette::string_tiles(ui, snapshot, hint, commands);
         });
         match open {
             Some(Fx::Bend) => self.open_bend(snapshot),

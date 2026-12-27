@@ -179,6 +179,8 @@ beats are written:
   It is saved with the song.
 - **Change accidental** goes through the ways to write the note (F sharp, G flat); the five
   signs pick one. The pitch never changes, so signs that do not fit it are greyed out.
+- **Move to the higher string** and **Move to the lower string** keep the pitch and the effects;
+  notes joined by a tie, hammer-on or slide come along.
 - **Slash** writes the beat as a slash; its notes still sound.
 - **Timer** writes the time at which the beat is first played. It follows the tempo.
 - The mordents and turns are played too; golpe signs are not.

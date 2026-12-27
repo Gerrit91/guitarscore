@@ -1331,6 +1331,21 @@ fn beat_buttons(
         if tie_beat.clicked() {
             commands.extend(tie_beat_commands(snapshot));
         }
+        // Octave signs change where the notes are written: the last of Note input.
+        super::edit_effects::octave_tiles(ui, snapshot, hint, commands);
+    });
+}
+
+/// The tiles that move notes to the string beside theirs, in the Notation section: the pitch
+/// stays, only where it is written changes.
+pub(super) fn string_tiles(
+    ui: &mut egui::Ui,
+    snapshot: &PaletteSnapshot,
+    hint: &dyn Fn(ActionId) -> String,
+    commands: &mut Vec<Command>,
+) {
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = egui::vec2(2.0, 3.0);
         for (action, higher, name) in [
             (ActionId::NoteToHigherString, true, "higher"),
             (ActionId::NoteToLowerString, false, "lower"),
@@ -1351,8 +1366,6 @@ fn beat_buttons(
                 commands.push(command.clone());
             }
         }
-        // Octave signs change where the notes are written: the last of Note input.
-        super::edit_effects::octave_tiles(ui, snapshot, hint, commands);
     });
 }
 
