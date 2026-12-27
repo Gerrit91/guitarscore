@@ -54,6 +54,9 @@ pub(crate) struct BarContext {
     pub(crate) held_in: HeldIn,
     /// How many eighths its beams join, group by group; empty: beat by beat.
     pub(crate) beam_groups: Vec<u8>,
+    /// The voice whose dynamics and hairpins are written (see
+    /// [`crate::LayoutOptions::dynamics_of`]).
+    pub(crate) dynamics_of: Option<VoiceIndex>,
 }
 
 /// Space before and after a time signature.
@@ -264,10 +267,21 @@ enum Item {
     /// A fret number (or `x`, `x`, ...) on a staff line (0 = top).
     Fret(Fret),
     /// A rest, centered on the staff.
-    Rest { glyph: Glyph, dots: u8 },
+    Rest {
+        glyph: Glyph,
+        dots: u8,
+        voice: usize,
+    },
 }
 
 impl Column {
+    /// The voice all its notes are of; `None` without notes or with those of several.
+    pub(crate) fn only_voice(&self) -> Option<usize> {
+        let mut voices = self.frets().map(|fret| fret.voice);
+        let first = voices.next()?;
+        voices.all(|voice| voice == first).then_some(first)
+    }
+
     /// The top of the column's grace notes on the notation staff (their up stems), below
     /// the staff's top line (negative above it); `None` without grace notes there.
     pub(crate) fn grace_top(&self) -> Option<f32> {
@@ -404,6 +418,7 @@ impl MeasureLayout {
             previous_clef,
             held_in,
             ref beam_groups,
+            dynamics_of,
         } = bar;
         // The staff's items and key signature are laid out in this measure's clef.
         let local;
@@ -540,9 +555,16 @@ impl MeasureLayout {
                 hairpins.insert(*voice, beat.hairpin());
                 barres.insert(*voice, beat.barre());
             }
-            data.hairpin = hairpins.values().find_map(|hairpin| *hairpin);
+            let written = |voice: usize| dynamics_of.is_none_or(|own| own.get() == voice);
+            data.hairpin = hairpins
+                .iter()
+                .filter(|(voice, _)| written(**voice))
+                .find_map(|(_, hairpin)| *hairpin);
             data.barre = barres.values().find_map(|barre| *barre);
-            let dynamic = by_voice.iter().find_map(|(_, beat)| beat.dynamic());
+            let dynamic = by_voice
+                .iter()
+                .filter(|(voice, _)| written(*voice))
+                .find_map(|(_, beat)| beat.dynamic());
             columns.push((data, ctx.options.spacing.after(length), dynamic));
             onsets.push(*onset);
         }
@@ -1097,7 +1119,7 @@ impl Item {
     fn draw(&self, x: f32, top: f32, ctx: &Context<'_>, ops: &mut Vec<DrawOp>) {
         match self {
             Item::Fret(_) => {}
-            Item::Rest { glyph, dots } => {
+            Item::Rest { glyph, dots, .. } => {
                 let font = &ctx.fonts.music;
                 let bbox = font.bbox(*glyph);
                 let middle = top + ctx.staff.middle();
@@ -1128,7 +1150,7 @@ impl Item {
     fn half_width(&self, ctx: &Context<'_>) -> f32 {
         match self {
             Item::Fret(fret) => fret.half_width(),
-            Item::Rest { glyph, dots } => {
+            Item::Rest { glyph, dots, .. } => {
                 let font = &ctx.fonts.music;
                 let dots = f32::from(*dots) * (font.advance(Glyph::AugmentationDot) + DOT_GAP);
                 // The drawn width: some rests (64th, 128th) are wider than their advance.

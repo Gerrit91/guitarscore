@@ -563,6 +563,17 @@ impl GuitarScoreApp {
                         self.open_fingering();
                         ui.close();
                     }
+                    if ui
+                        .add_enabled(has_document, egui::Button::new("Fill bars with rests…"))
+                        .on_hover_text(
+                            "Find the bars with too few or too many beats, and add the \
+                         missing rests or remove extra ones",
+                        )
+                        .clicked()
+                    {
+                        self.open_bar_lengths();
+                        ui.close();
+                    }
                     if self.action_button(ui, ActionId::SoundAutomation, has_document) {
                         let track = self.tabs.get(self.active).map_or(0, |tab| tab.track);
                         self.open_sound_automation(track);
@@ -750,12 +761,16 @@ impl GuitarScoreApp {
                     .filter(|_| self.view.score_view.on_pages())
                     .map(|(page, pages)| format!("Page {page} of {pages}"));
                 let cursor = document.editor().cursor();
-                let at = format!(
+                let mut at = format!(
                     "Measure {}, beat {}, string {}",
                     cursor.measure.get() + 1,
                     cursor.beat.get() + 1,
                     cursor.string
                 );
+                // Its button may be scrolled away in the palette.
+                if cursor.voice.get() > 0 {
+                    at.push_str(&format!(", voice {}", cursor.voice.get() + 1));
+                }
                 (counts, page, at)
             });
             if let Some((counts, page, at)) = texts {

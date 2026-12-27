@@ -911,3 +911,25 @@ fn a_gp5_marker_title_has_no_length_character() {
         Some("Intro")
     );
 }
+
+/// Guitar Pro's multivoice mode is kept, with the text Guitar Pro writes for it.
+#[test]
+fn the_multivoice_mode_is_kept() {
+    let mut song = Song::default();
+    song.read_gp(include_bytes!(
+        "../../../../../testdata/basic/note_lengths.gp"
+    ))
+    .expect("read");
+    assert!(!song.multi_voice, "Guitar Pro wrote 0> into this file");
+    for on in [true, false] {
+        song.multi_voice = on;
+        let text = if on { "1>" } else { "0>" };
+        let xml = song.write_gpif_xml().expect("xml");
+        assert!(xml.contains(&format!("<MultiVoice>{text}</MultiVoice>")));
+        let mut reread = Song::default();
+        reread
+            .read_gp(&song.write_gp().expect("written"))
+            .expect("read back");
+        assert_eq!(reread.multi_voice, on);
+    }
+}

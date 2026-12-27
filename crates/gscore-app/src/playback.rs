@@ -316,6 +316,8 @@ pub struct Playback {
     /// Tracks pinned to one of their sounds (track, sound index): they play only that
     /// sound, ignoring the song's switches (the Sound section's speaker).
     pinned_sounds: Vec<(usize, usize)>,
+    /// The one voice heard of a track ("Hear only this voice"); exports play them all.
+    one_voice: Option<gscore_play::OneVoice>,
     /// The linked media's sync points, its map once built and why it could not be (M27;
     /// see `playback/media.rs`).
     media: media::MediaLink,
@@ -468,6 +470,7 @@ impl Default for Playback {
             track_engines: Vec::new(),
             lane_engines: Vec::new(),
             pinned_sounds: Vec::new(),
+            one_voice: None,
             media: media::MediaLink::default(),
             midi_routes: Vec::new(),
             primary_sequence: None,
@@ -1766,7 +1769,8 @@ impl Playback {
         } else {
             song
         };
-        let sequence = Sequence::with_click(song, None, self.metronome.then(|| self.click()))
+        let click = self.metronome.then(|| self.click());
+        let sequence = Sequence::with_one_voice(song, None, click, self.one_voice)
             .map(|sequence| self.engines(sequence))
             .map(|sequence| {
                 if silent {
@@ -1867,6 +1871,23 @@ impl Playback {
             self.connect_midi_outs();
         }
         self.rebuild_sequence(song)
+    }
+
+    /// Lets a track be heard with one of its voices, or every track with all of them. While
+    /// it plays, it goes on at the same position.
+    pub(crate) fn set_one_voice(
+        &mut self,
+        song: &Song,
+        only: Option<gscore_play::OneVoice>,
+    ) -> Result<(), String> {
+        if self.one_voice == only {
+            return Ok(());
+        }
+        self.one_voice = only;
+        if self.sequence.is_none() {
+            return Ok(());
+        }
+        self.mix_changed(song)
     }
 
     /// Pins tracks to one of their sounds, `(track, sound index)`: each plays only that

@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use gscore_model::{LyricSyllable, Song, StaffIndex, TrackIndex, TrackView};
+use gscore_model::{LyricSyllable, Song, StaffIndex, TrackIndex, TrackView, VoiceIndex};
 
 use super::NAME_SIZE;
 use crate::marks::MeasureMarks;
@@ -116,6 +116,10 @@ impl<'a> Part<'a> {
         // The bends tied notes hold into each measure (see `measure::held_into_next`).
         let mut held: crate::measure::HeldIn = Default::default();
         let all: Vec<_> = view.measures().collect();
+        let dynamics_of = options.dynamics_of.map(|voice| {
+            let used = all.iter().any(|bar| bar.voice(voice).is_some());
+            if used { voice } else { VoiceIndex::new(0) }
+        });
         for (number, &measure) in all.iter().enumerate() {
             let signature = measure.time_signature()?;
             let free_time = song.free_time(measure.index()).unwrap_or(false);
@@ -145,6 +149,7 @@ impl<'a> Part<'a> {
                     previous_clef,
                     held_in: held,
                     beam_groups: song.beam_groups(measure.index()),
+                    dynamics_of,
                 },
                 &ctx,
             )?);

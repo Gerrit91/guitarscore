@@ -284,6 +284,12 @@ impl TabEditor {
         merge: bool,
     ) -> Result<Outcome, EditError> {
         let after = command.cursor_after(self.song(), self.cursor);
+        if matches!(
+            command,
+            Command::MoveToVoice { .. } | Command::SwapVoices { .. }
+        ) {
+            return self.execute_voices(command, merge);
+        }
         self.execute(command, after, merge)
     }
 
@@ -320,6 +326,9 @@ impl TabEditor {
             Action::ChordDigit(_) | Action::Note { .. } => return Ok(Outcome::Nothing),
             Action::Plain(id) => id,
         };
+        if let Some(voice) = id.voice_action() {
+            return self.perform_voice(voice);
+        }
         let song = self.editor.song();
         // A plain cursor move ends the selection.
         let cursor_move = matches!(
@@ -501,6 +510,19 @@ impl TabEditor {
             | ActionId::MakeRest
             | ActionId::ToggleTie
             | ActionId::TieBeat
+            | ActionId::VoiceOne
+            | ActionId::VoiceTwo
+            | ActionId::VoiceThree
+            | ActionId::VoiceFour
+            | ActionId::MoveToVoiceOne
+            | ActionId::MoveToVoiceTwo
+            | ActionId::MoveToVoiceThree
+            | ActionId::MoveToVoiceFour
+            | ActionId::SwapWithVoiceOne
+            | ActionId::SwapWithVoiceTwo
+            | ActionId::SwapWithVoiceThree
+            | ActionId::SwapWithVoiceFour
+            | ActionId::ToggleMultivoice
             | ActionId::NoteToHigherString
             | ActionId::NoteToLowerString
             | ActionId::EditBeatText

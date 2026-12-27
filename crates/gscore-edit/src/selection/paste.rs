@@ -120,6 +120,27 @@ pub(super) fn replace_beats(
     Ok((commands, first, last))
 }
 
+/// The voice of the copied `measures` that has notes (the first when none has); an error
+/// when several have, as they cannot all go into one.
+fn only_voice(measures: &[MeasureClip]) -> Result<usize, EditError> {
+    let has_notes = |voice: &usize| {
+        measures.iter().any(|clip| {
+            let music = clip.voices.get(*voice).and_then(Option::as_ref);
+            music.is_some_and(|music| music.beats.iter().any(|beat| beat.has_notes()))
+        })
+    };
+    let mut used = (0..MAX_VOICES).filter(has_notes);
+    let first = used.next().unwrap_or(0);
+    if used.next().is_some() {
+        return Err(EditError::Unsupported(
+            "the copied bars have notes in several voices, which cannot go into one; paste \
+             all voices, or copy one voice in the score"
+                .to_owned(),
+        ));
+    }
+    Ok(first)
+}
+
 /// Most voices a measure can have edits in (as Guitar Pro 7: four).
 const MAX_VOICES: usize = 4;
 
@@ -161,6 +182,13 @@ pub(super) fn paste_measures(
             )));
         }
     }
+    let sources = match options.into_voice {
+        Some(_) => {
+            let sources = staves.iter().map(|(_, _, measures)| only_voice(measures));
+            sources.collect::<Result<Vec<_>, _>>()?
+        }
+        None => Vec::new(),
+    };
     let mut commands = Vec::new();
     // The header data is the same in every track's and staff's copy: take the first's. The
     // copied bars repeat `copies` times.
@@ -242,7 +270,7 @@ pub(super) fn paste_measures(
             }
         }
     }
-    for (track_at, staff_at, measures) in staves {
+    for (index, (track_at, staff_at, measures)) in staves.iter().enumerate() {
         let Some(staff) = song.staff(*track_at, *staff_at) else {
             continue;
         };
@@ -257,7 +285,13 @@ pub(super) fn paste_measures(
                     "Paste supports up to four voices per staff".into(),
                 ));
             }
-            for voice_index in 0..voice_count {
+            // Each voice from its own, or the one asked for from the only one copied.
+            let voices = match options.into_voice {
+                Some(to) => to.get()..to.get().saturating_add(1),
+                None => 0..voice_count,
+            };
+            for voice_index in voices {
+                let source = sources.get(index).copied().unwrap_or(voice_index);
                 let voice = VoiceIndex::new(voice_index);
                 let position = |beat: usize| BeatPosition {
                     track: *track_at,
@@ -271,7 +305,7 @@ pub(super) fn paste_measures(
                 for _ in 0..existing {
                     commands.push(Command::DeleteBeat { at: position(0) });
                 }
-                let Some(Some(music)) = clip.voices.get(voice_index) else {
+                let Some(Some(music)) = clip.voices.get(source) else {
                     continue;
                 };
                 commands.push(Command::PasteBeats {

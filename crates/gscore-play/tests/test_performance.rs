@@ -900,3 +900,51 @@ fn a_gradual_tempo_change_moves_step_by_step_and_plays_with_its_track_muted() {
         .collect();
     assert_eq!(tempos, [120, 120, 90]);
 }
+
+/// A voice heard alone sounds as if the other was never written, also where both strike the
+/// same string at once; the other tracks keep all of theirs.
+#[test]
+fn one_voice_is_heard_alone() {
+    use gscore_model::{Fret, NoteValue, StaffIndex, StringNumber, VoiceIndex, testing};
+    use gscore_play::OneVoice;
+    let guitar = testing::GUITAR_6;
+    let put = |song: &mut Song, track: usize, voice: usize, string: u8, fret: u8| {
+        let at = BeatPosition {
+            track: TrackIndex::new(track),
+            staff: StaffIndex::new(0),
+            measure: MeasureIndex::new(0),
+            voice: VoiceIndex::new(voice),
+            beat: BeatIndex::new(0),
+        };
+        let string = StringNumber::new(string).unwrap();
+        let _ = song.set_note(at, string, Fret::new(fret).unwrap()).unwrap();
+    };
+    let mut song = testing::song(&[guitar, guitar], 1).unwrap();
+    put(&mut song, 0, 0, 3, 5);
+    put(&mut song, 0, 0, 1, 5);
+    put(&mut song, 1, 0, 2, 1);
+    let alone = Performance::new(&song, None).unwrap();
+    for (track, string, fret) in [(0, 3, 9), (1, 6, 0)] {
+        let first = BeatPosition {
+            track: TrackIndex::new(track),
+            staff: StaffIndex::new(0),
+            measure: MeasureIndex::new(0),
+            voice: VoiceIndex::new(1),
+            beat: BeatIndex::new(0),
+        };
+        let quarter = NoteValue::new(4, 0, None).unwrap();
+        let _ = song.insert_beat(first, quarter).unwrap();
+        put(&mut song, track, 1, string, fret);
+    }
+    let only = OneVoice {
+        track: TrackIndex::new(0),
+        voice: VoiceIndex::new(0),
+    };
+    let heard = Performance::with_one_voice(&song, None, Some(only)).unwrap();
+    let of = |performance: &Performance, track: usize| -> Vec<_> {
+        let notes = performance.notes.iter().filter(|note| note.track == track);
+        notes.cloned().collect()
+    };
+    assert_eq!(of(&heard, 0), of(&alone, 0));
+    assert_eq!(of(&heard, 1).len(), 2);
+}

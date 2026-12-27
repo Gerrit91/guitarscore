@@ -60,6 +60,7 @@ mod timers;
 mod wire;
 mod wire_notes;
 
+pub use build::OneVoice;
 pub use channels::ChannelAllocator;
 pub use click::{
     CLICK_SOUND_CONTROLLER, CLICK_TRACK, Click, ClickSound, MAX_COUNT_IN_BARS, count_in, lead_in,

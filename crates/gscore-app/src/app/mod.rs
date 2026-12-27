@@ -9,6 +9,7 @@ mod about;
 mod alert;
 mod amp_knobs;
 mod autosave;
+mod bar_lengths;
 mod bar_preview;
 mod bars;
 mod beat_text_editor;
@@ -151,6 +152,7 @@ mod tuner;
 mod tuplet_dialog;
 mod updates;
 mod vector_icon;
+mod voices;
 #[cfg(target_arch = "wasm32")]
 mod wake_lock;
 #[cfg(target_arch = "wasm32")]
@@ -334,6 +336,8 @@ pub struct GuitarScoreApp {
     transpose: Option<transpose::TransposeWindow>,
     /// Tools › Palm mutes…, while it is open.
     palm_mutes: Option<palm_mutes::PalmMuteWindow>,
+    /// The Bar lengths window, while it is open.
+    bar_lengths: Option<bar_lengths::BarLengthsWindow>,
     /// The Fingering window, while it is open.
     refinger: Option<refinger::FingeringWindow>,
     /// A drum kit's room window, while it is open.
@@ -673,6 +677,7 @@ impl GuitarScoreApp {
             print_dialogs: 0,
             transpose: None,
             palm_mutes: None,
+            bar_lengths: None,
             refinger: None,
             kit_room: None,
             sound_chain: None,
@@ -1859,6 +1864,8 @@ impl GuitarScoreApp {
         } else {
             self.full_ui(ui, &ctx);
         }
+        self.keep_chosen_voice();
+        self.sync_one_voice();
         title_bar::resize_edges(&ctx);
         self.show_dialog(&ctx);
         self.show_new_song_dialog(&ctx);
@@ -1889,6 +1896,7 @@ impl GuitarScoreApp {
         self.show_transpose(&ctx);
         self.show_print_dialog(&ctx);
         self.show_palm_mutes(&ctx);
+        self.show_bar_lengths(&ctx);
         self.show_fingering(&ctx);
         self.show_kit_room(&ctx);
         self.show_shape_editors(&ctx);

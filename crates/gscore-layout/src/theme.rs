@@ -41,6 +41,9 @@ pub struct Theme {
     pub cursor: Rgb,
     /// A selected range of beats (drawn by the app over the page).
     pub selection: Rgb,
+    /// The ink of each voice's notes; `None` is the usual one. Used where the layout marks
+    /// voices ([`crate::LayoutOptions::mark_voices`]).
+    pub voices: [Option<Rgb>; 4],
 }
 
 impl Theme {
@@ -57,6 +60,7 @@ impl Theme {
         sound_change: Rgb(216, 234, 250),
         cursor: Rgb(0x1e, 0x6f, 0xd9),
         selection: Rgb(0x1e, 0x6f, 0xd9),
+        voices: [None; 4],
     };
 
     /// Light ink on a dark background.
@@ -72,6 +76,7 @@ impl Theme {
         sound_change: Rgb(42, 69, 96),
         cursor: Rgb(0x5a, 0xa9, 0xff),
         selection: Rgb(0x5a, 0xa9, 0xff),
+        voices: [None; 4],
     };
 
     /// Every built-in theme.
@@ -80,6 +85,10 @@ impl Theme {
     /// The built-in theme called `name`.
     pub fn by_name(name: &str) -> Option<&'static Theme> {
         Theme::ALL.into_iter().find(|theme| theme.name == name)
+    }
+
+    fn voice(&self, voice: u8) -> Option<Rgb> {
+        self.voices.get(usize::from(voice)).copied().flatten()
     }
 
     /// The color for `token`.
@@ -94,6 +103,8 @@ impl Theme {
             ColorToken::Annotation => self.annotation,
             ColorToken::SoundChange => self.sound_change,
             ColorToken::Cursor => self.cursor,
+            ColorToken::VoiceFret(voice) => self.voice(voice).unwrap_or(self.fret_number),
+            ColorToken::VoiceNotation(voice) => self.voice(voice).unwrap_or(self.notation),
         }
     }
 }

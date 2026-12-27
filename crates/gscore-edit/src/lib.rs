@@ -17,6 +17,7 @@
 #![warn(clippy::arithmetic_side_effects)]
 
 mod action;
+mod bar_lengths;
 mod command;
 mod cursor;
 mod editor;
@@ -36,8 +37,10 @@ mod tab_editor;
 mod technique_text;
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing;
+mod voices;
 
-pub use action::{ACTIONS, Action, ActionId, ActionInfo, Letter};
+pub use action::{ACTIONS, Action, ActionId, ActionInfo, Letter, VoiceAction};
+pub use bar_lengths::wrong_bars;
 pub use command::{Command, Recorded};
 pub use cursor::Cursor;
 pub use editor::{DEFAULT_HISTORY_BYTES, DEFAULT_HISTORY_LIMIT, EditError, Editor, HistoryEntry};

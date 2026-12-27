@@ -371,6 +371,16 @@ impl GuitarScoreApp {
             ..options
         };
         let shown = score.tracks;
+        // The voices are told apart on the page being edited, never in print.
+        let voices = !practice && super::voices::told_apart(tab, &shown);
+        let one = voices && !tab.document.song().multi_voice();
+        let document = &mut tab.document;
+        let options = gscore_layout::LayoutOptions {
+            mark_voices: voices,
+            // The chosen voice's dynamics alone, as only it is black.
+            dynamics_of: one.then_some(cursor.voice),
+            ..options
+        };
         let layout = match document.layout(&shown, tab.track, &options, fonts) {
             Ok(layout) => layout,
             Err(error) => {
@@ -400,6 +410,9 @@ impl GuitarScoreApp {
             .view
             .theme
             .palette(self.applied_theme.is_some_and(|(_, dark)| dark));
+        let own_theme = voices
+            .then(|| super::voices::theme(theme, cursor.voice, document.song().multi_voice()));
+        let theme = own_theme.as_ref().unwrap_or(theme);
         let mut clicked: Option<Point> = None;
         let mut jumped = false;
         let mut drag_to: Option<Cursor> = None;
@@ -863,9 +876,9 @@ impl GuitarScoreApp {
                         || !design_commands.is_empty();
                 }
                 // What the pointer is on: the beat and string of whichever track's staves.
-                let hit = response
-                    .interact_pointer_pos()
-                    .and_then(|pos| layout.hit(to_layout(pos)));
+                let hit = response.interact_pointer_pos().and_then(|pos| {
+                    super::voices::hit(&layout, document.song(), cursor, to_layout(pos))
+                });
                 // A press on the page gives Shift with the arrows back to the score's beats.
                 if response.is_pointer_button_down_on()
                     || response.clicked()
@@ -950,7 +963,9 @@ impl GuitarScoreApp {
                         // is the next one, and the beat pressed was left out).
                         let press = ui.input(|input| input.pointer.press_origin());
                         let (track, hit) = press
-                            .and_then(|pos| layout.hit(to_layout(pos)))
+                            .and_then(|pos| {
+                                super::voices::hit(&layout, document.song(), cursor, to_layout(pos))
+                            })
                             .unwrap_or((track, hit));
                         tab.track = track.get();
                         let anchor = Cursor {
@@ -1096,7 +1111,7 @@ impl GuitarScoreApp {
             ui.ctx().request_repaint();
         }
         if let Some(point) = clicked
-            && let Some((track, hit)) = layout.hit(point)
+            && let Some((track, hit)) = super::voices::hit(&layout, document.song(), cursor, point)
         {
             // A click on another track's staves moves the cursor (and the track picker)
             // there.

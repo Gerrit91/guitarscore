@@ -113,6 +113,11 @@ pub struct Song {
     /// GP7 only, kept as written.
     pub score_systems_layout: Option<String>,
     pub score_systems_default: Option<String>,
+    /// GuitarScore addition: Guitar Pro's multivoice mode (`<MultiVoice>`): every voice is
+    /// shown black and can be edited; off, the others are gray and locked. A way to look at
+    /// the song, so not in a share link.
+    #[serde(skip)]
+    pub multi_voice: bool,
     /// GuitarScore addition: GP7's style sheet, kept so saving writes back what is not
     /// edited (the page setup is read from it and written into it).
     /// Not in a share link (its own entry of the `.gp` file, not the GPIF).
@@ -177,6 +182,7 @@ impl Default for Song {
             backing_track_audio_path: None,
             score_systems_layout: None,
             score_systems_default: None,
+            multi_voice: false,
 
             triplet_feel: TripletFeel::None,
             current_measure_number: None,

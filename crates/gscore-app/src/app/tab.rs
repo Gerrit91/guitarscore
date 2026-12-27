@@ -87,6 +87,8 @@ pub(super) struct Tab {
     pub(super) lanes: Vec<super::grid::lane::OpenLane>,
     /// The one of them unfolded for editing, if any.
     pub(super) unfolded: Option<super::grid::lane::OpenLane>,
+    /// Only the cursor's voice is heard of its track; not saved, a help for listening.
+    pub(super) one_voice: bool,
     /// The point of a lane being typed, if any.
     pub(super) lane_point: Option<super::grid::lane_point::PointForm>,
     /// How many edits could be redone after the last one: more than before means it was an
@@ -130,6 +132,8 @@ pub(super) struct Tab {
     /// The song's bar count when the page was last drawn (`None` before the first frame):
     /// when it grows, the empty bar the cursor lands on was just added.
     pub(super) seen_bars: Option<usize>,
+    /// Whether the tracks shown have more than one voice, as last looked at.
+    pub(super) voices: super::voices::Seen,
     /// A bar just added (inserted, appended, pasted) that the cursor is still in: it stays
     /// out of a multi-bar rest until the cursor leaves it, so it can be filled. Any other
     /// empty bar stays folded in its rest, also under the cursor.
@@ -327,6 +331,7 @@ impl Tab {
             grid_followed: None,
             lanes: Vec::new(),
             unfolded: None,
+            one_voice: false,
             lane_point: None,
             redo_depth: 0,
             track_panel: TrackPanelState::default(),
@@ -345,6 +350,7 @@ impl Tab {
             previewed: false,
             notes_on_screen: None,
             seen_bars: None,
+            voices: super::voices::Seen::default(),
             fresh_bar: None,
             turn_to_cursor: false,
             grid_keys: false,

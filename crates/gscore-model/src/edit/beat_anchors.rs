@@ -140,6 +140,13 @@ pub(super) fn deleted(song: &mut Song, at: BeatPosition) {
     }
 }
 
+/// The held points after the voice at `at` was written anew: they keep their time in the bar.
+pub(super) fn rewritten(song: &mut Song, at: BeatPosition) {
+    if at == on_first_track(at.measure.get(), at.beat.get()) {
+        renumber(song, |bar, beat| (bar != at.measure.get()).then_some(beat));
+    }
+}
+
 /// The held points after another track became the first.
 pub(super) fn first_track_changed(song: &mut Song) {
     renumber(song, |_, _| None);

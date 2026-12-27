@@ -28,7 +28,7 @@ impl Sequence {
         }
         let (measures, _) = crate::timeline::measure_spans(song)?;
         let none = |_: &crate::sounding::Sounding| false;
-        let collected = build::collect(song, &[track], &measures, Some(&none), None)?;
+        let collected = build::collect(song, &[track], &measures, Some(&none), None, None)?;
         let mut performance = Performance {
             places: Vec::new(),
             soloed: false,
@@ -95,7 +95,8 @@ impl Sequence {
         // and only those of the staff being edited: a piano's bass staff is heard on its
         // own, not with its treble.
         let keep = |note: &crate::sounding::Sounding| note.onset == start;
-        let collected = build::collect(song, &[at.track], &measures, Some(&keep), Some(start))?;
+        let collected =
+            build::collect(song, &[at.track], &measures, Some(&keep), None, Some(start))?;
         // A staff's strings are numbered from `STAFF_STRINGS` times its index: keep the
         // notes of `at`'s staff.
         let first = u8::try_from(at.staff.get())

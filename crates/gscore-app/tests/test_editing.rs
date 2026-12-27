@@ -242,12 +242,17 @@ fn keys_move_the_cursor_enter_frets_and_undo() {
     assert_ne!(fret_at_cursor(harness.state(), 2), Some(7));
     assert_eq!(harness.state().notice(), None);
 
-    // Ctrl+Shift+Z undoes too.
+    // Ctrl+Shift+Z redoes, as Ctrl+Y does.
     type_char(&mut harness, "7", Modifiers::SHIFT);
     assert_eq!(fret_at_cursor(harness.state(), 2), Some(7));
-    harness.key_press_modifiers(Modifiers::CTRL | Modifiers::SHIFT, Key::Z);
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::Z);
     harness.run();
     assert_ne!(fret_at_cursor(harness.state(), 2), Some(7));
+    harness.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z);
+    harness.run();
+    assert_eq!(fret_at_cursor(harness.state(), 2), Some(7));
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    harness.run();
 
     // A character no key is bound to does nothing; neither does a space typed as text.
     type_char(&mut harness, "q", Modifiers::NONE);

@@ -11,7 +11,9 @@
 
 mod common;
 
-use gscore_layout::{DrawOp, Glyph, Layout};
+use gscore_layout::{
+    ColorToken, DrawOp, Fonts, Glyph, Layout, LayoutOptions, Rgb, Theme, layout_track,
+};
 use gscore_model::{
     BeatIndex, BeatPosition, Fret, MeasureIndex, NoteValue, StringNumber, SystemBreak, TrackIndex,
     VoiceIndex, testing,
@@ -286,4 +288,136 @@ fn a_tie_in_the_second_voice_crosses_the_barline() {
         crossing_curves(&laid, boundary) >= 1,
         "the second voice's tie continues across the barline"
     );
+}
+
+/// The ink of every drawing operation, the paper and staff lines left out.
+fn inks(layout: &Layout) -> Vec<ColorToken> {
+    let ink = |op: &DrawOp| match op {
+        DrawOp::Line { color, .. }
+        | DrawOp::Rect { color, .. }
+        | DrawOp::Polygon { color, .. }
+        | DrawOp::Curve { color, .. }
+        | DrawOp::Slur { color, .. }
+        | DrawOp::Glyph { color, .. }
+        | DrawOp::Text { color, .. }
+        | DrawOp::VerticalText { color, .. } => *color,
+    };
+    layout.ops.iter().map(ink).collect()
+}
+
+#[test]
+fn marking_the_voices_changes_their_ink_and_moves_nothing() {
+    let mut song = testing::song(&[testing::GUITAR_6], 2).unwrap();
+    let quarter = NoteValue::new(4, 0, None).unwrap();
+    for measure in 0..2 {
+        let _ = song
+            .set_note(at(measure, 0, 0), string(1), Fret::new(5).unwrap())
+            .unwrap();
+        let _ = song.insert_beat(at(measure, 0, 1), quarter).unwrap();
+        let _ = song
+            .set_note(at(measure, 0, 1), string(6), Fret::new(3).unwrap())
+            .unwrap();
+    }
+    let fonts = Fonts::bundled().unwrap();
+    let plain = LayoutOptions::default();
+    let marked = LayoutOptions {
+        mark_voices: true,
+        ..plain.clone()
+    };
+    let track = TrackIndex::new(0);
+    let before = layout_track(&song, track, &plain, &fonts).unwrap();
+    let after = layout_track(&song, track, &marked, &fonts).unwrap();
+    assert_eq!(before.places, after.places);
+    for theme in Theme::ALL {
+        // The usual inks: the same picture.
+        let colors = |layout: &Layout| -> Vec<_> {
+            inks(layout)
+                .into_iter()
+                .map(|ink| theme.color(ink))
+                .collect()
+        };
+        assert_eq!(colors(&before), colors(&after));
+    }
+    let has = |layout: &Layout, ink| inks(layout).contains(&ink);
+    for voice in 0..2 {
+        assert!(has(&after, ColorToken::VoiceFret(voice)));
+        assert!(has(&after, ColorToken::VoiceNotation(voice)));
+        assert!(!has(&before, ColorToken::VoiceFret(voice)));
+    }
+    assert!(
+        !has(&after, ColorToken::FretNumber),
+        "every fret has a voice"
+    );
+    let gray = Rgb(150, 150, 150);
+    let first_gray = Theme {
+        voices: [Some(gray), None, None, None],
+        ..Theme::LIGHT
+    };
+    assert_eq!(first_gray.color(ColorToken::VoiceFret(0)), gray);
+    assert_eq!(
+        first_gray.color(ColorToken::VoiceFret(1)),
+        Theme::LIGHT.fret_number
+    );
+}
+
+#[test]
+fn the_dynamics_written_are_those_of_the_voice_asked_for() {
+    use gscore_model::{BeatEffect, Dynamic, Hairpin};
+    let mut song = testing::song(&[testing::GUITAR_6, testing::GUITAR_6], 1).unwrap();
+    let quarter = NoteValue::new(4, 0, None).unwrap();
+    for beat in 0..4 {
+        let _ = song.insert_beat(at(0, beat, 1), quarter).unwrap();
+    }
+    for (voice, fret, dynamic) in [(0, 5, Dynamic::F), (1, 3, Dynamic::Pp)] {
+        for beat in 0..4 {
+            let place = at(0, beat, voice);
+            let line = string(if voice == 0 { 1 } else { 6 });
+            let _ = song
+                .set_note(place, line, Fret::new(fret).unwrap())
+                .unwrap();
+            let _ = song.set_dynamic(place, dynamic).unwrap();
+        }
+    }
+    let other = BeatPosition {
+        track: TrackIndex::new(1),
+        ..at(0, 0, 0)
+    };
+    let _ = song
+        .set_note(other, string(1), Fret::new(1).unwrap())
+        .unwrap();
+    let _ = song.set_dynamic(other, Dynamic::Fff).unwrap();
+    let fonts = Fonts::bundled().unwrap();
+    let laid_out = |song: &gscore_model::Song, track: usize, voice: Option<usize>| {
+        let options = LayoutOptions {
+            dynamics_of: voice.map(VoiceIndex::new),
+            ..LayoutOptions::default()
+        };
+        layout_track(song, TrackIndex::new(track), &options, &fonts).unwrap()
+    };
+    let written = |track: usize, voice: Option<usize>| -> Vec<Dynamic> {
+        let layout = laid_out(&song, track, voice);
+        let signs = layout.ops.iter().filter_map(|op| match op {
+            DrawOp::Glyph {
+                glyph: Glyph::Dynamic(dynamic),
+                ..
+            } => Some(*dynamic),
+            _ => None,
+        });
+        signs.collect()
+    };
+    assert_eq!(written(0, None), [Dynamic::F]);
+    assert_eq!(written(0, Some(0)), [Dynamic::F]);
+    assert_eq!(written(0, Some(1)), [Dynamic::Pp]);
+    // Nobody wrote a third voice: the first one's, as in a track with one voice only.
+    assert_eq!(written(0, Some(2)), [Dynamic::F]);
+    assert_eq!(written(1, Some(1)), [Dynamic::Fff]);
+    // A crescendo of the second voice is a wedge there only.
+    let mut louder = song.clone();
+    for beat in 0..3 {
+        let crescendo = BeatEffect::Hairpin(Some(Hairpin::Crescendo));
+        let _ = louder.set_beat_effect(at(0, beat, 1), crescendo).unwrap();
+    }
+    let lines = |song: &gscore_model::Song, voice| laid_out(song, 0, Some(voice)).ops.len();
+    assert_eq!(lines(&louder, 0), lines(&song, 0));
+    assert!(lines(&louder, 1) > lines(&song, 1));
 }

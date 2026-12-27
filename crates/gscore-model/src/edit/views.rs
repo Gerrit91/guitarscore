@@ -134,6 +134,22 @@ impl Song {
         })
     }
 
+    /// Whether every voice is shown black and can be edited (Guitar Pro's multivoice mode);
+    /// otherwise only the voice of the cursor.
+    pub fn multi_voice(&self) -> bool {
+        self.inner().multi_voice
+    }
+
+    /// Switches [`Self::multi_voice`]; saved in GP7 files.
+    pub fn set_multi_voice(&mut self, on: bool) -> Result<Change, ModelError> {
+        let previous = self.edit_metadata(|inner| {
+            Ok::<_, ModelError>(std::mem::replace(&mut inner.multi_voice, on))
+        })?;
+        Ok(Change {
+            kind: ChangeKind::MultiVoice { previous },
+        })
+    }
+
     /// Puts back views replaced by [`Self::set_score_views`] (undo).
     pub(super) fn restore_score_views(&mut self, previous: &[StoredView]) {
         self.score_views = previous.to_vec();

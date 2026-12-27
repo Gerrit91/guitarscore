@@ -114,8 +114,8 @@ Cmd+V = paste
 Cmd+Shift+V = paste_around
 Cmd+Shift+Insert = paste_around
 Cmd+Z = undo
-Ctrl+Shift+Z = undo
 Cmd+Y = redo
+Cmd+Shift+Z = redo
 
 Space = play_pause
 Shift+Space = play_from_start
@@ -160,6 +160,15 @@ R = make_rest
 L = toggle_tie
 Alt+Up = note_to_higher_string
 Alt+Down = note_to_lower_string
+Cmd+Alt+1 = voice_1
+Cmd+Alt+2 = voice_2
+Cmd+Alt+3 = voice_3
+Cmd+Alt+4 = voice_4
+Alt+1 = move_to_voice_1
+Alt+2 = move_to_voice_2
+Alt+3 = move_to_voice_3
+Alt+4 = move_to_voice_4
+Cmd+M = toggle_multivoice
 X = toggle_dead_note
 G = toggle_ghost_note
 Shift+G = grace_note
@@ -933,10 +942,7 @@ mod tests {
         let mut keymap = Keymap::new(Platform::Windows);
         assert!(keymap.bind(ActionId::EnterFret, chord("K")).is_err());
         assert!(keymap.bind(ActionId::Undo, chord("Alt+F4")).is_err());
-        assert_eq!(
-            keymap.keys_for(ActionId::Undo),
-            [chord("Cmd+Z"), chord("Ctrl+Shift+Z")]
-        );
+        assert_eq!(keymap.keys_for(ActionId::Undo), [chord("Cmd+Z")]);
     }
 
     #[test]
@@ -965,7 +971,10 @@ mod tests {
                 chord: true
             })
         );
-        assert_eq!(keymap.action_in(&chord("Alt+3"), false), None);
+        assert_eq!(
+            keymap.action_in(&chord("Alt+3"), false),
+            Some(Action::Plain(ActionId::MoveToVoiceThree))
+        );
         assert_eq!(
             keymap.action_in(&chord("Alt+3"), true),
             Some(Action::ChordDigit(3))
@@ -1021,10 +1030,13 @@ just text
 
     #[test]
     fn labels_follow_the_platform() {
-        assert_eq!(Keymap::new(Platform::Mac).keys_text(ActionId::Redo), "⌘Y");
+        assert_eq!(
+            Keymap::new(Platform::Mac).keys_text(ActionId::Redo),
+            "⌘Y, ⇧⌘Z"
+        );
         assert_eq!(
             Keymap::new(Platform::Windows).keys_text(ActionId::Redo),
-            "Ctrl+Y"
+            "Ctrl+Y, Ctrl+Shift+Z"
         );
     }
 
@@ -1073,10 +1085,7 @@ just text
         assert!(problems.is_empty(), "{problems:?}");
         let keymap = Keymap::default().with_overrides(overrides);
         assert_eq!(keymap.keys_for(ActionId::Copy), [chord("Cmd+K")]);
-        assert_eq!(
-            keymap.keys_for(ActionId::Undo),
-            [chord("Cmd+Z"), chord("Ctrl+Shift+Z")]
-        );
+        assert_eq!(keymap.keys_for(ActionId::Undo), [chord("Cmd+Z")]);
 
         // A keymap file is a whole keymap: an action it leaves out has no key.
         let file = "ctrl+z = undo\nF5 = play_pause\nnonsense\n";

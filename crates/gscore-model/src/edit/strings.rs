@@ -147,13 +147,8 @@ impl Song {
                 }
                 open.extend(before.map(|at| (at, string)));
             }
+            open.extend(self.led_to(at, string).map(|at| (at, string)));
             let mut after = self.beat_after(at);
-            if after.is_some_and(|after| {
-                let next = self.note_on(after, string);
-                next.is_some() && joins_next(&own)
-            }) {
-                open.extend(after.map(|at| (at, string)));
-            }
             while let Some(here) = after {
                 match self.note_on(here, string) {
                     None => after = self.beat_after(here),
@@ -165,15 +160,45 @@ impl Song {
                     }
                 }
             }
-            if let Some(before) = self.beat_before(at)
-                && self
-                    .note_on(before, string)
-                    .is_some_and(|note| joins_next(&note))
-            {
-                open.push((before, string));
-            }
+            open.extend(self.led_from(at, string).map(|at| (at, string)));
         }
         all
+    }
+
+    /// The beat of the note that the one on `string` at `at` leads to: with a hammer-on or a
+    /// pull-off in the next beat, with a slide the next one on the string, also after a rest
+    /// (as it is played), up to the end of the next bar.
+    fn led_to(&self, at: BeatPosition, string: StringNumber) -> Option<BeatPosition> {
+        let own = self.note_on(at, string)?;
+        if !joins_next(&own) {
+            return None;
+        }
+        let last = at.measure.get().saturating_add(1);
+        let mut after = self.beat_after(at);
+        while let Some(here) = after.filter(|here| here.measure.get() <= last) {
+            if self.note_on(here, string).is_some() {
+                return Some(here);
+            }
+            if !slides_on(&own) {
+                return None;
+            }
+            after = self.beat_after(here);
+        }
+        None
+    }
+
+    /// The beat of the note that leads to the one on `string` at `at` (see
+    /// [`Self::led_to`]).
+    pub(super) fn led_from(&self, at: BeatPosition, string: StringNumber) -> Option<BeatPosition> {
+        let first = at.measure.get().saturating_sub(1);
+        let mut before = self.beat_before(at);
+        while let Some(here) = before.filter(|here| here.measure.get() >= first) {
+            if self.note_on(here, string).is_some() {
+                return (self.led_to(here, string) == Some(at)).then_some(here);
+            }
+            before = self.beat_before(here);
+        }
+        None
     }
 
     pub(super) fn note_on(&self, at: BeatPosition, string: StringNumber) -> Option<NoteView<'_>> {
@@ -231,10 +256,14 @@ pub(super) fn place_on(note: &mut GpNote, from: i8, step: i32, last: i32) -> Res
 }
 
 /// Whether `note` leads to the next one on its string: a hammer-on, a pull-off or a slide.
-pub(super) fn joins_next(note: &NoteView<'_>) -> bool {
+fn joins_next(note: &NoteView<'_>) -> bool {
+    note.is_hammer() || slides_on(note)
+}
+
+/// Whether `note` slides to the next one on its string.
+fn slides_on(note: &NoteView<'_>) -> bool {
     let mut slides = note.slides();
-    note.is_hammer()
-        || slides.any(|slide| matches!(slide, SlideKind::ShiftSlideTo | SlideKind::LegatoSlideTo))
+    slides.any(|slide| matches!(slide, SlideKind::ShiftSlideTo | SlideKind::LegatoSlideTo))
 }
 
 fn bar(at: BeatPosition) -> usize {
@@ -328,6 +357,28 @@ mod tests {
         let _ = song.set_note_effect(at(0), string(4), slide).unwrap();
         let _ = song.move_to_string(&[(at(0), string(4))], true).unwrap();
         assert_eq!(placed(&song)[..2], [[(3, 5)], [(3, 7)]]);
+    }
+
+    #[test]
+    fn a_slide_joins_the_next_note_also_after_a_rest() {
+        let mut song = song(&[&[(3, 5)], &[], &[(3, 7)], &[(3, 9)]]);
+        let slide = NoteEffect::Slide(SlideKind::ShiftSlideTo, true);
+        let _ = song.set_note_effect(at(0), string(3), slide).unwrap();
+        let _ = song.move_to_string(&[(at(2), string(3))], false).unwrap();
+        assert_eq!(
+            placed(&song),
+            [vec![(4, 10)], vec![], vec![(4, 12)], vec![(3, 9)]]
+        );
+        // A hammer-on does not reach over the rest.
+        let hammer = NoteEffect::Hammer(true);
+        let _ = song.set_note_effect(at(0), string(4), slide_off()).unwrap();
+        let _ = song.set_note_effect(at(0), string(4), hammer).unwrap();
+        let _ = song.move_to_string(&[(at(0), string(4))], true).unwrap();
+        assert_eq!(placed(&song)[2], [(4, 12)]);
+    }
+
+    fn slide_off() -> NoteEffect {
+        NoteEffect::Slide(SlideKind::ShiftSlideTo, false)
     }
 
     #[test]

@@ -995,6 +995,7 @@ fn every_command_writes_a_line_that_parses_back_to_it() {
             track: TrackIndex::new(4),
             visible: true,
         },
+        Command::SetMultiVoice { on: true },
         Command::SetClef {
             track: TrackIndex::new(1),
             measure: MeasureIndex::new(2),
@@ -1116,6 +1117,15 @@ fn every_command_writes_a_line_that_parses_back_to_it() {
                 range,
                 filter: filter.clone(),
                 on,
+            });
+            commands.push(Command::FixBars { range });
+            let (from, to) = (VoiceIndex::new(1), VoiceIndex::new(3));
+            commands.push(Command::SwapVoices { range, from, to });
+            commands.push(Command::MoveToVoice {
+                range,
+                filter: filter.clone(),
+                from,
+                to,
             });
             commands.push(Command::Refinger {
                 range,

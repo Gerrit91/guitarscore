@@ -93,6 +93,8 @@ pub enum EditError {
 impl fmt::Display for EditError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            // Why an edit was refused: the song itself is fine.
+            EditError::Model(ModelError::Invalid(why)) => f.write_str(why),
             EditError::Model(error) => write!(f, "{error}"),
             EditError::NothingToUndo => f.write_str("there is nothing to undo"),
             EditError::NothingToRedo => f.write_str("there is nothing to redo"),

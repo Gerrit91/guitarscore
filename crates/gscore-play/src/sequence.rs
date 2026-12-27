@@ -15,6 +15,7 @@ use gscore_model::{
     TrackIndex, TrackSound,
 };
 
+use crate::build::OneVoice;
 use crate::click::Click;
 use crate::event::{Channel, MidiEvent, PITCH_BEND_CENTER, controller};
 use crate::performance::{Performance, StringKind};
@@ -127,7 +128,17 @@ impl Sequence {
         tracks: Option<&[TrackIndex]>,
         click: Option<Click>,
     ) -> Result<Self, ModelError> {
-        let performance = Performance::new(song, tracks)?;
+        Self::with_one_voice(song, tracks, click, None)
+    }
+
+    /// Like [`Sequence::with_click`], a track heard with `only` one of its voices.
+    pub fn with_one_voice(
+        song: &Song,
+        tracks: Option<&[TrackIndex]>,
+        click: Option<Click>,
+        only: Option<OneVoice>,
+    ) -> Result<Self, ModelError> {
+        let performance = Performance::with_one_voice(song, tracks, only)?;
         let mut sequence = Sequence::from_performance(Arc::new(performance));
         if let Some(click) = click {
             sequence

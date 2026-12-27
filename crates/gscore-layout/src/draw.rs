@@ -56,6 +56,45 @@ pub enum ColorToken {
     SoundChange,
     /// The edit cursor.
     Cursor,
+    /// Fret numbers of one voice (0 for the first), with
+    /// [`crate::LayoutOptions::mark_voices`].
+    VoiceFret(u8),
+    /// Music symbols of one voice, with [`crate::LayoutOptions::mark_voices`].
+    VoiceNotation(u8),
+}
+
+impl ColorToken {
+    /// The same ink as `voice`'s own; lines, texts and paper belong to no voice.
+    fn of_voice(self, voice: u8) -> Self {
+        match self {
+            ColorToken::FretNumber => ColorToken::VoiceFret(voice),
+            ColorToken::Notation => ColorToken::VoiceNotation(voice),
+            other => other,
+        }
+    }
+
+    /// Whether this is the ink of fret numbers.
+    pub(crate) fn is_fret(self) -> bool {
+        matches!(self, ColorToken::FretNumber | ColorToken::VoiceFret(_))
+    }
+}
+
+/// Gives the operations drawn since `from` to `voice`, where the layout marks voices; with
+/// no voice they stay everyone's.
+pub(crate) fn mark_voice(
+    ops: &mut [DrawOp],
+    from: usize,
+    voice: Option<usize>,
+    ctx: &crate::Context<'_>,
+) {
+    let Some(voice) = voice.filter(|_| ctx.options.mark_voices) else {
+        return;
+    };
+    let voice = u8::try_from(voice).unwrap_or(u8::MAX);
+    for op in ops.iter_mut().skip(from) {
+        let color = op.color_mut();
+        *color = color.of_voice(voice);
+    }
 }
 
 /// Which text font a [`DrawOp::Text`] uses.
@@ -223,6 +262,19 @@ fn slur_samples(
 }
 
 impl DrawOp {
+    fn color_mut(&mut self) -> &mut ColorToken {
+        match self {
+            DrawOp::Line { color, .. }
+            | DrawOp::Rect { color, .. }
+            | DrawOp::Polygon { color, .. }
+            | DrawOp::Curve { color, .. }
+            | DrawOp::Slur { color, .. }
+            | DrawOp::Glyph { color, .. }
+            | DrawOp::Text { color, .. }
+            | DrawOp::VerticalText { color, .. } => color,
+        }
+    }
+
     /// The outline of a [`DrawOp::Slur`] as a closed polygon (one side out, the other
     /// back); empty for any other operation.
     pub fn slur_outline(&self) -> Vec<Point> {

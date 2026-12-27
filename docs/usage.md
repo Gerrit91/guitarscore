@@ -13,12 +13,15 @@ has the overview.
 | `+` / `-` | Shorter / longer note |
 | Insert / Delete | Add a beat; Delete removes the note under the cursor (with the notes tied to it), or the whole beat when that string has none; with Ctrl: a bar |
 | Alt+Up / Alt+Down | Move the note, or the selected ones, to the higher / lower string at the same pitch; effects stay, and notes joined by a tie, hammer-on or slide come along (in note-name entry: a semitone up / down) |
+| Ctrl+Alt+1 to Ctrl+Alt+4 | Write in voice 1 to 4 |
+| Alt+1 to Alt+4 | Move the note, or the selected ones, to voice 1 to 4 (in note-name entry: a fret of a chord) |
+| Ctrl+M | Multi-voice editing: all voices, or only the chosen one |
 | Shift+Insert | Name the section that starts at the bar (Guitar Pro's Edit Section) |
 | Right at the end of a bar | Fill it with rests, then start a new bar |
 | Shift+arrows | Select beats |
 | `b` / `w` | Bend / whammy bar editor |
 | `p`, `h`, `v`, `x`, `g` … | Palm mute, hammer-on, vibrato, dead note, ghost note …; the palette's tooltips show every key |
-| Ctrl+Z or Ctrl+Shift+Z / Ctrl+Y | Undo / redo |
+| Ctrl+Z / Ctrl+Y or Ctrl+Shift+Z | Undo / redo |
 | Ctrl+C / Ctrl+X / Ctrl+V | Copy / cut / paste |
 | Space | Play / pause |
 | Shift+Space | Play from the song's beginning |
@@ -178,6 +181,45 @@ outside, and red ones stay outside where they are. Notes that were there already
   span. Effects are kept.
 - In the command palette, `frets 5-9` or `frets 0-24 strings 1-2` does the same for the
   selection or the cursor's bar.
+
+### Voices
+
+A track can hold up to four independent lines, such as a bass line under a melody. Choose the
+one to write in with the buttons 1 to 4 under *Notation*. Once a track has more than one voice,
+the chosen voice is black, its color is on the cursor and its button, and the others are gray: a
+click does not reach them. *Multi-voice editing* (the button beside them) shows every voice black, and
+a click takes the note it is on; Guitar Pro calls it multivoice, and it is saved with the song.
+The dynamics and crescendos shown are the chosen voice's; with multi-voice editing and in print,
+the first voice's. The colors and the gray are not printed.
+
+*Hear only this voice* (the headphones) plays the chosen voice of the track alone; choosing
+another one changes what is heard, also during playback. The other tracks play as usual, so solo
+the track to hear nothing else. It is not saved, and exports have every voice.
+
+The tiles 1→2 and 1⇄2 at the end of *Notation*, *Voices* in the score's right-click menu, the command palette
+and the keys above:
+
+- *Move to voice …* takes the note or the selected notes to another voice, at the same time and
+  with the same length. Rests take their places. Tied, hammered and slid notes come along. Where
+  the other voice has a beat of the same length at that time, the notes join it as a chord. Where
+  it has another rhythm, other effects or a note on the same string, nothing moves, and a message
+  says why.
+- *Swap with voice …* swaps two voices in the cursor's bar or the selected bars. Where a
+  tie, a hammer-on or a slide reaches into the next bar, that bar is swapped too.
+
+To put a part from another track beside the notes of this one, copy its bars in the song grid,
+select the bars here and choose *Paste before or after…*: with *Into voice* 1 to 4 the notes go
+into that voice of the selected bars and the other voices stay. Ctrl+V replaces the whole bars.
+Beats copied in the score go into the chosen voice.
+
+### Fill bars with rests
+
+After writing, pasting or importing, a bar can have too few or too many beats for its time
+signature: a 4/4 bar with three quarter notes, say. **Tools → Fill bars with rests…** lists such
+bars in the selection, the track or the whole song, and says for each what would be done. Click
+one to go there. The button adds the missing rests at the end of the bars that are too short, and
+removes surplus rests from the end of those that are too long. Notes are never changed: a bar
+whose notes alone are too long (red) is yours to shorten.
 
 ### Notation signs
 

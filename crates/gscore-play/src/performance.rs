@@ -8,7 +8,7 @@ use gscore_model::{
     TrackIndex, TrackSound,
 };
 
-use crate::build;
+use crate::build::{self, OneVoice};
 use crate::pitch::PitchShape;
 use crate::sequence::MeasureSpan;
 use crate::tempo::{PPQ, TempoMap};
@@ -310,6 +310,15 @@ impl Performance {
     /// The performance of `tracks` of `song` (all tracks if `None`). Muted tracks do not
     /// play; with any soloed track, only soloed tracks play.
     pub fn new(song: &Song, tracks: Option<&[TrackIndex]>) -> Result<Self, ModelError> {
+        Self::with_one_voice(song, tracks, None)
+    }
+
+    /// Like [`Performance::new`], a track heard with `only` one of its voices.
+    pub fn with_one_voice(
+        song: &Song,
+        tracks: Option<&[TrackIndex]>,
+        only: Option<OneVoice>,
+    ) -> Result<Self, ModelError> {
         // When each played measure starts, by its time signature.
         let (measures, end) = crate::timeline::measure_spans(song)?;
 
@@ -317,7 +326,7 @@ impl Performance {
             Some(tracks) => tracks.to_vec(),
             None => (0..song.track_count()).map(TrackIndex::new).collect(),
         };
-        let collected = build::collect(song, &selected, &measures, None, None)?;
+        let collected = build::collect(song, &selected, &measures, None, only, None)?;
         let tempo = TempoMap::of_song(song, &measures).with_holds(&measures);
 
         let mut performance = Performance {

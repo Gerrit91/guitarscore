@@ -62,6 +62,14 @@ pub(crate) enum Face<'a> {
         /// To the higher string.
         higher: bool,
     },
+    /// A sign of the toolbar's set.
+    Icon(super::icons::Icon),
+    /// Notes in another voice: the numbers of two voices and an arrow from the first to
+    /// the second, or one each way.
+    ToVoice {
+        /// The two are swapped.
+        swap: bool,
+    },
     /// Text above a beat: a "T" under a line.
     BeatText,
     /// A slur over a short line (a beat-level legato run).
@@ -319,6 +327,28 @@ pub(super) fn paint_face(painter: &Painter, rect: Rect, face: Face<'_>, ink: Col
             );
             let head = vec![at(0.0, -6.0 * up), at(-3.8, -up), at(3.8, -up)];
             painter.add(Shape::convex_polygon(head, ink, Stroke::NONE));
+        }
+        Face::Icon(icon) => {
+            let room = Rect::from_center_size(rect.center(), vec2(18.0, 18.0));
+            super::icons::paint(painter, room, ink, icon);
+        }
+        Face::ToVoice { swap } => {
+            lettering(painter, at(-8.0, 0.0), "1", 12.0, false, ink);
+            lettering(painter, at(8.0, 0.0), "2", 12.0, false, ink);
+            let line = Stroke::new(1.5, ink);
+            let arrow = |dy: f32, right: f32| {
+                painter.line_segment([at(-3.5, dy), at(3.5, dy)], line);
+                for side in [-2.5, 2.5] {
+                    let tip = at(3.5 * right, dy);
+                    painter.line_segment([tip, at(1.0 * right, dy + side)], line);
+                }
+            };
+            if swap {
+                arrow(-3.5, 1.0);
+                arrow(3.5, -1.0);
+            } else {
+                arrow(0.0, 1.0);
+            }
         }
         Face::BeatText => {
             painter.line_segment([at(-8.0, -9.0), at(8.0, -9.0)], Stroke::new(1.5, ink));

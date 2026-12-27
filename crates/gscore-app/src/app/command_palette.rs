@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use egui::text::{LayoutJob, TextFormat};
 use egui::{Align2, Color32, FontFamily, FontId, Key, Modifiers, vec2};
-use gscore_edit::{ACTIONS, Action, ActionId, Command, Cursor, Selection};
+use gscore_edit::{ACTIONS, Action, ActionId, Command, Cursor, Selection, VoiceAction};
 use gscore_model::{Dynamic, MeasureIndex, TrackIndex};
 
 use super::command_search::{Goal, Landmark, Sign, find, landmarks, normalize};
@@ -286,6 +286,9 @@ fn group(id: ActionId) -> &'static str {
             "Beat effect"
         };
     }
+    if id.voice_action().is_some() {
+        return "Voice";
+    }
     match id {
         ActionId::CursorLeft
         | ActionId::CursorRight
@@ -422,6 +425,11 @@ fn sign(id: ActionId) -> Option<Sign> {
         }
         ActionId::SoundAutomation => Sign::Icon(Icon::StompBox),
         ActionId::ToggleStepEntry => Sign::Icon(Icon::StepEntry),
+        id if id.voice_action().is_some() => match id.voice_action() {
+            Some(VoiceAction::Move(_)) => Sign::Face(Face::ToVoice { swap: false }),
+            Some(VoiceAction::Swap(_)) => Sign::Face(Face::ToVoice { swap: true }),
+            _ => Sign::Icon(Icon::Voices),
+        },
         ActionId::TransposeUpSemitone
         | ActionId::TransposeDownSemitone
         | ActionId::TransposeUpOctave
@@ -467,6 +475,8 @@ fn other_names(id: ActionId) -> &'static str {
         ActionId::ToggleTremoloPicking => "fast picking",
         ActionId::MakeRest => "silence, pause",
         ActionId::ToggleTie => "hold, held note",
+        ActionId::ToggleMultivoice => "multivoice, all voices, layers, unlock",
+        id if id.voice_action().is_some() => "voices, layer, bass line, second voice",
         ActionId::NoteToHigherString => "string up, other string, fingering, same pitch",
         ActionId::NoteToLowerString => "string down, other string, fingering, same pitch",
         ActionId::EditSection => "marker, rehearsal mark, verse, chorus",
@@ -786,6 +796,18 @@ impl GuitarScoreApp {
             _ => {}
         }
         let snapshot = snapshot?;
+        match id.voice_action() {
+            Some(VoiceAction::Move(to) | VoiceAction::Swap(to)) if to == snapshot.cursor.voice => {
+                return Some("The cursor is in that voice");
+            }
+            Some(VoiceAction::Swap(to)) if snapshot.swap_problem(to).is_some() => {
+                return Some("Neither voice has notes there");
+            }
+            Some(VoiceAction::Move(_)) if snapshot.note_targets.is_empty() => {
+                return Some(NEEDS_NOTE);
+            }
+            _ => {}
+        }
         if let ActionId::NoteToHigherString | ActionId::NoteToLowerString = id {
             let higher = id == ActionId::NoteToHigherString;
             return match &snapshot.string_move(higher).1 {

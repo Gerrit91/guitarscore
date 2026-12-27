@@ -22,6 +22,7 @@ pub(super) enum Window {
     Transpose,
     PalmMutes,
     Fingering,
+    BarLengths,
     Tool(NoteTool),
     Updates,
     Logs,
@@ -72,6 +73,7 @@ pub(super) enum Window {
     CountIn,
     Loop,
     ReturnOnStop,
+    HearVoice,
     SpeedTrainer,
     Notifications,
     Mute,
@@ -92,6 +94,7 @@ const WINDOWS: &[Window] = &[
     Window::Transpose,
     Window::PalmMutes,
     Window::Fingering,
+    Window::BarLengths,
     Window::Updates,
     Window::Logs,
     Window::About,
@@ -149,6 +152,7 @@ const WINDOWS: &[Window] = &[
     Window::CountIn,
     Window::Loop,
     Window::ReturnOnStop,
+    Window::HearVoice,
     Window::SpeedTrainer,
     Window::Notifications,
     Window::Mute,
@@ -181,6 +185,10 @@ impl Window {
             Window::Transpose => ("Transpose…", "transposition key semitones"),
             Window::PalmMutes => ("Palm mutes…", "pm many notes"),
             Window::Fingering => ("Fingering…", "frets position strings neck region move"),
+            Window::BarLengths => (
+                "Fill bars with rests…",
+                "check bar lengths duration complete reduce short long incomplete",
+            ),
             Window::Tool(tool) => return (tool.title().to_owned(), "note tool piano drums"),
             Window::Updates => ("Check for updates…", "upgrade new version release"),
             Window::Logs => ("Show app logs…", "errors debug"),
@@ -251,6 +259,10 @@ impl Window {
             Window::CountIn => ("Count-in", "toggle on off lead in"),
             Window::Loop => ("Loop selection", "repeat practice toggle on off"),
             Window::ReturnOnStop => ("Return on Stop", "toggle cursor back start"),
+            Window::HearVoice => (
+                "Hear only this voice",
+                "solo mute voices listen playback toggle",
+            ),
             Window::SpeedTrainer => ("Speed trainer", "toggle practice faster tempo on off"),
             Window::Notifications => ("Notifications", "messages bell"),
             Window::Mute => ("Mute track", "silence unmute toggle"),
@@ -289,6 +301,7 @@ impl Window {
             Window::ReverbBus | Window::CompressorBus | Window::ChorusBus => Icon::Mixer,
             Window::ScoreViews => Icon::Eye,
             Window::Harmonic => return Sign::Face(Face::Text("Harm.")),
+            Window::BarLengths => return Sign::Face(Face::TimeSig),
             Window::Staff(dialog) => {
                 return Sign::Face(match dialog {
                     Dialog::Tempo => Face::Tempo,
@@ -325,6 +338,7 @@ impl Window {
             Window::CountIn => Icon::CountIn,
             Window::Loop => Icon::Loop,
             Window::ReturnOnStop => Icon::ReturnOnStop,
+            Window::HearVoice => Icon::Solo,
             Window::SpeedTrainer => Icon::SpeedTrainer,
             Window::Notifications => Icon::Bell,
             Window::Mute => return Sign::Face(Face::Text("M")),
@@ -345,7 +359,7 @@ impl Window {
     pub(super) fn group(self) -> &'static str {
         match self {
             Window::Harmonic | Window::PalmMutes | Window::Fingering => "Note",
-            Window::Staff(_) => "Bar",
+            Window::Staff(_) | Window::BarLengths => "Bar",
             Window::SoundChain
             | Window::Tuning
             | Window::KitRoom
@@ -363,6 +377,7 @@ impl Window {
             | Window::CountIn
             | Window::Loop
             | Window::ReturnOnStop
+            | Window::HearVoice
             | Window::SpeedTrainer => "Play",
             Window::Video
             | Window::Theme(_)
@@ -535,6 +550,7 @@ impl GuitarScoreApp {
             Window::CountIn => Some(self.playback.count_in()),
             Window::Loop => Some(self.playback.loop_selection()),
             Window::ReturnOnStop => Some(self.settings.return_on_stop),
+            Window::HearVoice => tab.map(|tab| tab.one_voice),
             Window::SpeedTrainer => Some(self.playback.trainer().enabled),
             Window::Mute => track(|track| track.is_muted()),
             Window::Solo => track(|track| track.is_soloed()),
@@ -569,6 +585,7 @@ impl GuitarScoreApp {
             Window::Transpose => self.open_transpose(),
             Window::PalmMutes => self.open_palm_mutes(),
             Window::Fingering => self.open_fingering(),
+            Window::BarLengths => self.open_bar_lengths(),
             Window::Tool(tool) => self.toggle_note_tool(tool),
             Window::Updates => self.check_for_updates(ctx),
             Window::Logs => self.open_logs(),
@@ -639,6 +656,11 @@ impl GuitarScoreApp {
             Window::CountIn => self.set_count_in(!on),
             Window::Loop => self.set_loop_selection(!on),
             Window::ReturnOnStop => self.set_return_on_stop(!on),
+            Window::HearVoice => {
+                if let Some(tab) = self.tabs.get_mut(self.active) {
+                    tab.one_voice = !on;
+                }
+            }
             Window::SpeedTrainer => {
                 let trainer = self.playback.trainer();
                 self.set_speed_trainer(crate::playback::SpeedTrainer {
@@ -735,6 +757,7 @@ pub(super) fn editors(name: &str) -> &'static [(&'static str, Editor)] {
             Action(ActionId::ToggleArpeggioDown),
         )],
         "palm_mute" | "set_palm_mutes" => &[("Palm mute many notes…", Open(Window::PalmMutes))],
+        "fix_bars" => &[("Open the window to fill bars…", Open(Window::BarLengths))],
         "frets" | "refinger" => &[("Open the fingering window…", Open(Window::Fingering))],
         "repeat" | "set_repeat" => &[
             (

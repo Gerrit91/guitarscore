@@ -11,6 +11,7 @@
 //! `gscore-edit` only has to keep it in its undo history.
 
 mod anchors;
+mod bar_rests;
 mod beat_anchors;
 mod beat_flags;
 mod beats;
@@ -23,6 +24,7 @@ pub(crate) mod measures;
 mod mix;
 mod notes;
 mod paste;
+pub use bar_rests::WrongBar;
 pub use paste::CopiedBeat;
 pub use refinger::{NeckArea, Refingering};
 mod master_automation;
@@ -37,6 +39,7 @@ mod tempo_automation;
 mod tied_bends;
 mod tracks;
 mod views;
+mod voices;
 
 pub use crate::validate::MAX_STRINGS;
 pub use design::{DESIGN_SCALE_RANGE, DESIGN_SPACING_RANGE, ScaleScope};
@@ -166,7 +169,10 @@ enum ChangeKind {
         created_voice: Option<usize>,
     },
     /// The beat at `at.beat` was removed.
-    BeatRemoved { at: BeatPosition, beat: Box<GpBeat> },
+    BeatRemoved {
+        at: BeatPosition,
+        beat: Box<GpBeat>,
+    },
     /// A measure was inserted at `at` in every track.
     /// `score_layout` is the multitrack line layout as it was (here and below).
     MeasureInserted {
@@ -202,7 +208,10 @@ enum ChangeKind {
         lyrics: Option<Box<gscore_gp::Lyrics>>,
     },
     /// The track at `from` moved to `to`.
-    TrackMoved { from: TrackIndex, to: TrackIndex },
+    TrackMoved {
+        from: TrackIndex,
+        to: TrackIndex,
+    },
     /// `count` measures moved from `from` to start at `to`, in every track.
     MeasuresMoved {
         from: MeasureIndex,
@@ -211,11 +220,20 @@ enum ChangeKind {
         score_layout: Option<String>,
     },
     /// A track's name changed.
-    TrackRenamed { at: TrackIndex, previous: String },
+    TrackRenamed {
+        at: TrackIndex,
+        previous: String,
+    },
     /// A track's short name changed.
-    TrackShortName { at: TrackIndex, previous: String },
+    TrackShortName {
+        at: TrackIndex,
+        previous: String,
+    },
     /// A track's color changed.
-    TrackColor { at: TrackIndex, previous: i32 },
+    TrackColor {
+        at: TrackIndex,
+        previous: i32,
+    },
     /// The instrument symbol drawn for a track changed.
     TrackSymbol {
         at: TrackIndex,
@@ -271,15 +289,25 @@ enum ChangeKind {
     },
     /// The song-wide sound state (GuitarScore's opaque payload: the mixer's buses, ...)
     /// changed.
-    SongSoundState { previous: Option<String> },
+    SongSoundState {
+        previous: Option<String>,
+    },
     /// The recording/video source and its sync points changed.
-    SongMediaState { previous: Option<String> },
+    SongMediaState {
+        previous: Option<String>,
+    },
     /// The score views changed; `previous` is the whole list.
     ScoreViews {
         previous: Vec<crate::score_views::StoredView>,
     },
     /// Whether a track is shown when all are shown together changed.
-    TrackVisible { at: TrackIndex, previous: bool },
+    TrackVisible {
+        at: TrackIndex,
+        previous: bool,
+    },
+    MultiVoice {
+        previous: bool,
+    },
     /// A track's mute or solo flag changed.
     TrackFlag {
         at: TrackIndex,
@@ -308,7 +336,10 @@ enum ChangeKind {
         previous_rse: Option<RseSound>,
     },
     /// A track's capo fret changed.
-    TrackCapo { at: TrackIndex, previous: i32 },
+    TrackCapo {
+        at: TrackIndex,
+        previous: i32,
+    },
     /// The page setup changed.
     PageSetup {
         previous: Box<gscore_gp::page::PageSetup>,
@@ -321,7 +352,9 @@ enum ChangeKind {
     },
     /// The line breaks of all tracks shown together changed; `previous` is the systems
     /// layout before.
-    ScoreLineBreaks { previous: Option<String> },
+    ScoreLineBreaks {
+        previous: Option<String>,
+    },
     /// A track's bars-per-line limit changed.
     BarsPerSystem {
         track: TrackIndex,
@@ -356,7 +389,10 @@ enum ChangeKind {
         previous_first: Option<i32>,
     },
     /// A beat's text changed; `previous` is the text before.
-    BeatText { at: BeatPosition, previous: String },
+    BeatText {
+        at: BeatPosition,
+        previous: String,
+    },
     /// A beat became a grace beat or an ordinary one; `previous` is what it was.
     GraceBeat {
         at: BeatPosition,
@@ -524,15 +560,26 @@ enum ChangeKind {
         previous_active: bool,
     },
     /// The transposition was switched on or off (a listening aid, not part of the file).
-    TransposeActive { previous: bool },
+    TransposeActive {
+        previous: bool,
+    },
     /// Notes were moved on the fretboard; `previous` is the notes each changed beat had.
     NotesTransposed {
         previous: Vec<(BeatPosition, Vec<gscore_gp::Note>)>,
     },
+    /// The voices of one bar were written anew; `previous` are their beats before.
+    BarVoices {
+        at: BeatPosition,
+        previous: Vec<gscore_gp::Voice>,
+    },
     /// The master volume and pan changed (`None`: the song had none).
-    MasterMix { previous: Option<(f32, f32)> },
+    MasterMix {
+        previous: Option<(f32, f32)>,
+    },
     /// Several changes made as one edit, undone in reverse order.
-    Batch { changes: Vec<Change> },
+    Batch {
+        changes: Vec<Change>,
+    },
     /// A track's volume or pan changed. `previous_channel` is the channel the track used
     /// before; `added` is the channel appended for it when it had to stop sharing one.
     TrackMix {
@@ -561,7 +608,8 @@ impl Change {
             ChangeKind::NoteCleared { .. } => size_of::<GpNote>(),
             ChangeKind::DurationSet { .. }
             | ChangeKind::GraceBeat { .. }
-            | ChangeKind::TrackVisible { .. } => 0,
+            | ChangeKind::TrackVisible { .. }
+            | ChangeKind::MultiVoice { .. } => 0,
             ChangeKind::BeatInserted { retained, .. } => *retained,
             ChangeKind::BeatRemoved { beat, .. } => beat_size(beat),
             ChangeKind::WithAnchors { change, before } => {
@@ -582,6 +630,10 @@ impl Change {
                 .iter()
                 .map(|(_, notes)| notes.len().saturating_mul(size_of::<gscore_gp::Note>()))
                 .sum(),
+            ChangeKind::BarVoices { previous, .. } => {
+                let beats = previous.iter().flat_map(|voice| &voice.beats);
+                beats.map(beat_size).fold(0_usize, usize::saturating_add)
+            }
             ChangeKind::TrackRenamed { previous, .. }
             | ChangeKind::TrackShortName { previous, .. } => previous.len(),
             ChangeKind::TrackSymbol { previous, .. } => previous.as_ref().map_or(0, String::len),
@@ -1147,6 +1199,10 @@ impl Song {
                 self.restore_score_views(previous);
                 Ok(())
             }
+            ChangeKind::MultiVoice { previous } => {
+                let _ = self.set_multi_voice(*previous)?;
+                Ok(())
+            }
             ChangeKind::TrackVisible { at, previous } => self.edit_track_settings(|inner| {
                 track_mut(inner, *at)?.visible = *previous;
                 Ok(())
@@ -1191,6 +1247,10 @@ impl Song {
                 if let Some(rse) = previous_rse {
                     rse.restore(track);
                 }
+                Ok(())
+            }),
+            ChangeKind::BarVoices { at, previous } => self.edit_measure_at(*at, |measure| {
+                measure.voices.clone_from(previous);
                 Ok(())
             }),
             ChangeKind::NotesTransposed { previous } => {
