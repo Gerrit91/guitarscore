@@ -24,7 +24,7 @@ mod mix;
 mod notes;
 mod paste;
 pub use paste::CopiedBeat;
-pub use refinger::Refingering;
+pub use refinger::{NeckArea, Refingering};
 mod master_automation;
 mod mix_automation;
 mod page;

@@ -1,12 +1,12 @@
-//! Tools › Fingering…: the selection or the track played in other frets, at the same
-//! pitches. The frets are chosen on a fretboard; the score shows the new fingering at once,
+//! Tools › Fingering…: the selection or the track played in other frets or on other strings,
+//! at the same pitches. They are chosen on a fretboard; the score shows the new fingering at once,
 //! and Apply makes it one `refinger` edit, one undo step.
 
 use std::collections::BTreeSet;
 
 use egui::{Align, Color32, Layout, Margin, Pos2, RichText, Sense, vec2};
 use gscore_edit::{Command, NoteFilter, Selection, matching_notes, refingering};
-use gscore_model::{BeatPosition, NoteKind, Refingering, Song, StringNumber, TrackIndex};
+use gscore_model::{BeatPosition, NeckArea, NoteKind, Refingering, Song, StringNumber, TrackIndex};
 
 use super::GuitarScoreApp;
 use super::palm_mutes::{
@@ -27,11 +27,15 @@ const STUCK: Color32 = Color32::from_rgb(0xD8, 0x2C, 0x3A);
 /// The window's content width.
 const WIDTH: f32 = 440.0;
 
-/// What the frets chosen do, worked out once per change of the song or the window.
+/// What a song, its notes and the part of the neck chosen are told by: the revision, the
+/// range and the area.
+type Key = (u64, Selection, NeckArea);
+
+/// What the area chosen does, worked out once per change of the song or the window.
 #[derive(Debug)]
 struct Found {
-    /// The song's revision, the range and the frets it was worked out for.
-    key: (u64, Selection, (u8, u8)),
+    /// What it was worked out for.
+    key: Key,
     /// The notes that change their string or are outside the frets, where they are then.
     marks: Vec<NoteMark>,
     /// How many notes change their string into the frets, change it but are still outside,
@@ -51,12 +55,14 @@ pub(super) struct FingeringWindow {
     /// The lowest and the highest fret; `None` until they are chosen: then those played now
     /// are shown, and nothing moves.
     frets: Option<(u8, u8)>,
+    /// Which strings to play on, string 1 first.
+    strings: Vec<bool>,
     error: Option<String>,
     found: Option<Found>,
 }
 
 impl Found {
-    fn new(key: (u64, Selection, (u8, u8)), found: &Refingering) -> Self {
+    fn new(key: Key, found: &Refingering) -> Self {
         let moved: BTreeSet<_> = found.moved().iter().copied().collect();
         let outside: BTreeSet<_> = found.outside().iter().copied().collect();
         let marks = moved.union(&outside).map(|&(at, string)| {
@@ -88,17 +94,27 @@ impl Found {
 impl FingeringWindow {
     fn command(&self) -> Option<Command> {
         let found = self.found.as_ref().filter(|found| found.moving() > 0)?;
-        let (_, range, frets) = found.key;
+        let (_, range, area) = found.key.clone();
         Some(Command::Refinger {
             range,
             filter: NoteFilter::default(),
-            frets,
+            area,
         })
     }
 
-    fn update_found(&mut self, song: &Song, key: (u64, Selection, (u8, u8))) {
+    /// The strings ticked; none when all are, which is every string.
+    fn chosen_strings(&self) -> Vec<StringNumber> {
+        if !self.strings.contains(&false) {
+            return Vec::new();
+        }
+        let ticked = (1_u8..).zip(&self.strings).filter(|(_, ticked)| **ticked);
+        let strings = ticked.map(|(number, _)| StringNumber::new(number).ok());
+        strings.flatten().collect()
+    }
+
+    fn update_found(&mut self, song: &Song, key: Key) {
         if self.found.as_ref().is_none_or(|found| found.key != key) {
-            let found = refingering(song, key.1, &NoteFilter::default(), key.2);
+            let found = refingering(song, key.1, &NoteFilter::default(), &key.2);
             self.found = Some(Found::new(key, &found));
         }
     }
@@ -146,6 +162,7 @@ impl GuitarScoreApp {
                 Scope::Track
             },
             frets: None,
+            strings: Vec::new(),
             error: None,
             found: None,
         });
@@ -200,14 +217,24 @@ impl GuitarScoreApp {
         let now = frets_now(song, range);
         let (low, high) = window.frets.or(now).unwrap_or((0, 4));
         let mut frets = (low.min(last_fret), high.min(last_fret));
-        if window.frets.is_some() {
-            window.update_found(song, (editor.revision(), range, frets));
+        if window.strings.len() != open.len() {
+            window.strings = vec![true; open.len()];
+        }
+        if window.frets.is_some() && window.strings.contains(&true) {
+            let area = NeckArea {
+                frets,
+                strings: window.chosen_strings(),
+            };
+            window.update_found(song, (editor.revision(), range, area));
+        } else {
+            window.found = None;
         }
         let found = window.found.as_ref();
         let moving = found.map_or(0, Found::moving);
         let legend = found.map_or([0; 3], |found| [found.fitting, found.nearer, found.stuck]);
 
         let chosen = (window.scope, frets);
+        let strings = window.strings.clone();
         let title = "Fingering";
         let size = vec2(WIDTH + 32.0, 418.0);
         let pos = *window.pos.get_or_insert_with(|| {
@@ -244,7 +271,9 @@ impl GuitarScoreApp {
                     let text = format!("The whole of {track_name}");
                     ui.radio_value(&mut window.scope, Scope::Track, text);
                     ui.add_space(6.0);
-                    ui.label(weak("Play them in the frets".to_owned()));
+                    ui.label(weak(
+                        "Play them in these frets, on the strings ticked".to_owned(),
+                    ));
                     ui.add_enabled_ui(neck, |ui| {
                         ui.horizontal(|ui| {
                             ui.label("From");
@@ -272,18 +301,19 @@ impl GuitarScoreApp {
                         });
                         ui.add_space(8.0);
                         let board = Fretboard {
-                            strings: &mut vec![true; open.len()],
+                            strings: &mut window.strings,
                             frets: &mut frets,
                             drag: &mut window.fret_drag,
-                            ticks: false,
                         };
                         fretboard(ui, board, &open, last_fret);
                     });
                     ui.add_space(8.0);
                     let summary = if !neck {
                         "This track has no strings to choose from.".to_owned()
+                    } else if !window.strings.contains(&true) {
+                        "Tick a string to play on.".to_owned()
                     } else if window.frets.is_none() {
-                        "Choose the frets to play in.".to_owned()
+                        "Choose the frets or the strings to play on.".to_owned()
                     } else if moving == 0 {
                         "No note changes its string.".to_owned()
                     } else {
@@ -297,11 +327,7 @@ impl GuitarScoreApp {
                     ui.horizontal(|ui| {
                         ui.set_min_height(18.0);
                         let colors = [tokens.accent, NEARER, STUCK];
-                        let texts = [
-                            "now in these frets",
-                            "nearer, still outside",
-                            "stay outside",
-                        ];
+                        let texts = ["now inside", "nearer, still outside", "stay outside"];
                         for ((number, color), text) in legend.into_iter().zip(colors).zip(texts) {
                             if number == 0 || !neck {
                                 continue;
@@ -343,9 +369,13 @@ impl GuitarScoreApp {
                     }
                 });
             });
-        if chosen != (window.scope, frets) {
+        let changed = chosen != (window.scope, frets) || strings != window.strings;
+        if changed {
             if chosen.1 != frets {
                 window.frets = Some(frets);
+            } else if strings != window.strings {
+                // Strings alone: along the whole neck.
+                window.frets.get_or_insert((0, last_fret));
             }
             window.error = None;
         }
@@ -353,7 +383,7 @@ impl GuitarScoreApp {
         let shown = self
             .document()
             .is_some_and(crate::document::Document::is_previewing);
-        if chosen != (window.scope, frets) || outcome != Outcome::Open || shown != (moving > 0) {
+        if changed || outcome != Outcome::Open || shown != (moving > 0) {
             ctx.request_repaint();
         }
         if apply && let Some(command) = window.command() {

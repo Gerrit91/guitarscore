@@ -4917,7 +4917,7 @@ fn the_fingering_window_shows_the_new_frets_and_applies_them_in_one_undo_step() 
     assert!(!previewing(&harness));
     // A drag over the frets chooses others, and the score shows them at once.
     let board = harness
-        .get_by_label("Fretboard with the frets chosen")
+        .get_by_label("Fretboard with the strings and frets chosen")
         .rect();
     let fret = |fret: f32| {
         let cell = (board.width() - 30.0) / 25.0;
@@ -4953,6 +4953,17 @@ fn the_fingering_window_shows_the_new_frets_and_applies_them_in_one_undo_step() 
     harness.run();
     assert_eq!(field(&harness, "Lowest fret"), "11");
     assert_eq!(field(&harness, "Highest fret"), "15");
+    // A drag over the strings' names chooses these strings.
+    let name = |row: f32| egui::pos2(board.left() + 8.0, board.top() + 2.0 + 15.0 * (row + 0.5));
+    harness.drag_at(name(2.0));
+    harness.run();
+    harness.hover_at(name(3.0));
+    harness.run();
+    harness.drop_at(name(3.0));
+    harness.run();
+    let window = harness.state().document().unwrap();
+    assert!(window.is_previewing());
+    harness.snapshot("fingering_window_strings");
     // Escape leaves the song as it was.
     harness.key_press(egui::Key::Escape);
     harness.run();

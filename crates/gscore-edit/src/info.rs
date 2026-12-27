@@ -1667,13 +1667,20 @@ const TO_FRETS: ParamInfo = ParamInfo {
     help: "The frets to play in: the lowest and the highest, such as 5-9",
 };
 
+const TO_STRINGS: ParamInfo = ParamInfo {
+    name: "to_strings",
+    required: false,
+    default: Some("every string"),
+    help: "The strings to play on, 1-based (1 the highest), comma-separated such as 1,2",
+};
+
 pub(crate) const REFINGER: CommandInfo = CommandInfo {
     id: "refinger",
     aliases: &[],
     label: "Play notes in other frets",
     help: "Moves the notes of a range that are on the given strings and frets to the strings \
-           where they lie in `to_frets`, or as near to them as they can be played, at the \
-           same pitch and with their effects. Notes joined by a tie, a hammer-on, a pull-off \
+           where they lie in `to_frets`, or as near to them as they can be played, on \
+           `to_strings` when given, at the same pitch and with their effects. Notes joined by a tie, a hammer-on, a pull-off \
            or a slide stay on one string, and a chord stays within a hand's span. One undo \
            step.",
     params: &[
@@ -1688,6 +1695,7 @@ pub(crate) const REFINGER: CommandInfo = CommandInfo {
         FRETS,
         CHORDS,
         TO_FRETS,
+        TO_STRINGS,
     ],
 };
 

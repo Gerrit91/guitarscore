@@ -1,22 +1,22 @@
 //! Moving notes to other strings: the one beside theirs (`Command::MoveToString`), or those
 //! where they lie in certain frets (`Command::Refinger`).
 
-use gscore_model::{Refingering, Song, StringNumber};
+use gscore_model::{NeckArea, Refingering, Song, StringNumber};
 
 use crate::command::Command;
 use crate::cursor::Cursor;
 use crate::palm_mutes::{HIGHEST_FRET, NoteFilter, places};
 use crate::selection::{BeatSpot, Selection};
 
-/// Where the notes of `range` that `filter` takes go when they are played in the frets
-/// `frets` (`Command::Refinger`), and how many of them cannot.
+/// Where the notes of `range` that `filter` takes go when they are played in `area`
+/// (`Command::Refinger`), and which of them cannot.
 pub fn refingering(
     song: &Song,
     range: Selection,
     filter: &NoteFilter,
-    frets: (u8, u8),
+    area: &NeckArea,
 ) -> Refingering {
-    song.refingering(&places(song, range, filter), frets)
+    song.refingering(&places(song, range, filter), area.clone())
 }
 
 impl Command {

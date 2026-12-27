@@ -1062,10 +1062,11 @@ fn build(info: &'static CommandInfo, args: &mut Args) -> Result<Command, ParseEr
             let filter = note_filter_arg(args)?;
             let frets = text_arg(args, "to_frets")?;
             let frets = fret_range(args.command, "to_frets", &frets)?;
+            let strings = strings_arg(args, "to_strings")?;
             Ok(Command::Refinger {
                 range,
                 filter,
-                frets,
+                area: gscore_model::NeckArea { frets, strings },
             })
         }
         "move_to_string" => {
@@ -1175,22 +1176,21 @@ fn fret_range(
         .ok_or_else(|| bad(command, name, text, expected))
 }
 
+/// Comma-separated string numbers; none when left out.
+fn strings_arg(args: &mut Args, name: &'static str) -> Result<Vec<StringNumber>, ParseError> {
+    let Some(text) = args.take(name) else {
+        return Ok(Vec::new());
+    };
+    let expected = "string numbers from 1 up, comma-separated, such as 5,6";
+    let string = |part: &str| StringNumber::new(part.trim().parse::<u8>().ok()?).ok();
+    let strings: Option<Vec<_>> = text.split(',').map(string).collect();
+    strings.ok_or_else(|| bad(args.command, name, &text, expected))
+}
+
 /// The `strings` (comma-separated, every string when left out) and `frets` (`low-high`,
 /// every fret when left out) of a note filter.
 fn note_filter_arg(args: &mut Args) -> Result<NoteFilter, ParseError> {
-    let mut strings = Vec::new();
-    if let Some(text) = args.take("strings") {
-        let expected = "string numbers from 1 up, comma-separated, such as 5,6";
-        for part in text.split(',') {
-            let string = part
-                .trim()
-                .parse::<u8>()
-                .ok()
-                .and_then(|number| StringNumber::new(number).ok())
-                .ok_or_else(|| bad(args.command, "strings", &text, expected))?;
-            strings.push(string);
-        }
-    }
+    let strings = strings_arg(args, "strings")?;
     let (lowest, highest) = match args.take("frets") {
         None => (0, HIGHEST_FRET),
         Some(text) => fret_range(args.command, "frets", &text)?,

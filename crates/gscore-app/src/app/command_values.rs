@@ -148,8 +148,8 @@ const SHORTS: &[Short] = &[
         words: "fingering position strings neck region move",
         sign: Sign::Icon(Icon::Fretboard),
         example: "frets 5-9",
-        ask: "The lowest and the highest fret, such as 5-9; the pitches stay",
-        values: &["0-4", "5-9", "7-11", "12-16"],
+        ask: "The lowest and the highest fret, such as 5-9 or 0-24 strings 1-2; the pitches stay",
+        values: &["0-4", "5-9", "7-11", "12-16", "0-24 strings 1-2"],
         plan: frets,
     },
     Short {
@@ -1643,8 +1643,13 @@ fn is_off(value: &str) -> bool {
     matches!(value.to_lowercase().as_str(), "off" | "none" | "0")
 }
 
-/// Refingers the selection, or the cursor's bar, into the frets given.
+/// Refingers the selection, or the cursor's bar, into the frets given, on the strings given.
 fn frets(value: &str, place: &Place<'_>) -> Planned {
+    let (value, strings) = value.split_once("string").unwrap_or((value, ""));
+    let strings = strings.trim_start_matches('s').trim();
+    let Some(strings) = string_numbers(strings) else {
+        return Err("The strings to play on, such as 1-2 or 3,4".to_owned());
+    };
     let ends = value.split_once(['-', '\u{2013}']);
     let fret = |text: &str| text.trim().parse::<u8>().ok().filter(|fret| *fret <= 36);
     let ends = ends.and_then(|(low, high)| fret(low).zip(fret(high)));
@@ -1659,7 +1664,8 @@ fn frets(value: &str, place: &Place<'_>) -> Planned {
         track: Some(here.track),
     });
     let filter = gscore_edit::NoteFilter::default();
-    let found = gscore_edit::refingering(place.song, range, &filter, frets);
+    let area = gscore_model::NeckArea { frets, strings };
+    let found = gscore_edit::refingering(place.song, range, &filter, &area);
     let bars = place.bars_text();
     if found.moved().is_empty() {
         return Err(format!(
@@ -1672,9 +1678,23 @@ fn frets(value: &str, place: &Place<'_>) -> Planned {
         Run::Edit(vec![Command::Refinger {
             range,
             filter,
-            frets,
+            area,
         }]),
     ))
+}
+
+/// Strings such as `1-2` or `3,4`; none for an empty text.
+fn string_numbers(text: &str) -> Option<Vec<StringNumber>> {
+    let number = |text: &str| text.trim().parse::<u8>().ok().filter(|own| *own <= 12);
+    let mut strings = Vec::new();
+    for part in text.split(',').filter(|_| !text.is_empty()) {
+        let (from, to) = part.split_once(['-', '\u{2013}']).unwrap_or((part, part));
+        let (from, to) = (number(from)?, number(to)?);
+        for string in from.min(to)..=from.max(to) {
+            strings.push(StringNumber::new(string).ok()?);
+        }
+    }
+    Some(strings)
 }
 
 /// Repeat signs around the selected bars (or the cursor's), played `value` times.
@@ -2438,6 +2458,11 @@ mod tests {
         assert_ne!(places(&song), before);
         assert!(problem("frets 9-5").contains("5-9"));
         assert!(problem("frets five").contains("5-9"));
+        assert!(problem("frets 0-9 strings x").contains("strings"));
+        let strings = |text| string_numbers(text).map(|own| own.iter().map(|s| s.get()).collect());
+        assert_eq!(strings("2-1"), Some(vec![1, 2]));
+        assert_eq!(strings("3, 4"), Some(vec![3, 4]));
+        assert_eq!(strings(""), Some(vec![]));
     }
 
     #[test]

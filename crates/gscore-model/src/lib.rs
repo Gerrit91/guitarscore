@@ -25,7 +25,7 @@ mod drums;
 mod duration;
 mod dynamics;
 mod edit;
-pub use edit::{CopiedBeat, Refingering, TempoChange};
+pub use edit::{CopiedBeat, NeckArea, Refingering, TempoChange};
 mod effects;
 mod error;
 mod grace;

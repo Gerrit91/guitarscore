@@ -305,7 +305,6 @@ impl GuitarScoreApp {
                         strings: &mut window.strings,
                         frets: &mut window.frets,
                         drag: &mut window.fret_drag,
-                        ticks: true,
                     };
                     fretboard(ui, board, &open, last_fret);
                     ui.add_space(4.0);
@@ -501,13 +500,11 @@ pub(super) struct Fretboard<'a> {
     pub(super) frets: &'a mut (u8, u8),
     /// The fret a drag started on, while it lasts.
     pub(super) drag: &'a mut Option<u8>,
-    /// Whether a click on a string's name ticks it.
-    pub(super) ticks: bool,
 }
 
 /// The strings and frets chosen, drawn on a fretboard: string 1 on top as in the tab, the
 /// open strings left of the nut, the chosen spots filled. A drag across the frets chooses
-/// them, a click on a string's name ticks it.
+/// them, a drag over the strings' names these; a click on a name ticks it.
 pub(super) fn fretboard(
     ui: &mut egui::Ui,
     window: Fretboard<'_>,
@@ -523,19 +520,14 @@ pub(super) fn fretboard(
     let size = vec2(ui.available_width(), ROW * rows as f32 + numbers + 4.0);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
     ui.ctx().accesskit_node_builder(response.id, |node| {
-        node.set_label(if window.ticks {
-            "Fretboard with the strings and frets chosen"
-        } else {
-            "Fretboard with the frets chosen"
-        });
+        node.set_label("Fretboard with the strings and frets chosen");
     });
     let response = response
         .on_hover_cursor(egui::CursorIcon::PointingHand)
-        .on_hover_text(if window.ticks {
-            "Drag across the frets to choose them, click a string's name to tick it"
-        } else {
-            "Drag across the frets to choose them"
-        });
+        .on_hover_text(
+            "Drag across the frets or over the strings' names to choose them; a click on a name \
+             ticks it",
+        );
     let top = rect.top() + 2.0;
     let board_left = rect.left() + NAMES;
     // The open strings take one column left of the nut, as wide as a fret.
@@ -554,8 +546,24 @@ pub(super) fn fretboard(
         (fret.min(f32::from(last_fret))) as u8
     };
 
-    // Choosing.
-    if let Some(pointer) = response.interact_pointer_pos()
+    // Choosing: what a drag chooses, its start says.
+    let row_at = |y: f32| -> usize {
+        // Within 0..rows, so the cast is exact.
+        ((y - top) / ROW).clamp(0.0, rows as f32 - 1.0) as usize
+    };
+    let start = ui.input(|input| input.pointer.press_origin());
+    let start = start.filter(|start| start.x < board_left);
+    if let Some(start) = start
+        && response.dragged()
+        && let Some(pointer) = response.interact_pointer_pos()
+    {
+        let (from, to) = (row_at(start.y), row_at(pointer.y));
+        for (row, ticked) in window.strings.iter_mut().enumerate() {
+            *ticked = (from.min(to)..=from.max(to)).contains(&row);
+        }
+    }
+    if start.is_none()
+        && let Some(pointer) = response.interact_pointer_pos()
         && pointer.x >= board_left
     {
         let fret = fret_at(pointer.x);
@@ -565,18 +573,14 @@ pub(super) fn fretboard(
     if !response.is_pointer_button_down_on() {
         *window.drag = None;
     }
-    if window.ticks
-        && response.clicked()
+    if response.clicked()
         && let Some(pointer) = response.interact_pointer_pos()
         && pointer.x < board_left
         && pointer.y >= top
         && pointer.y < bottom
+        && let Some(ticked) = window.strings.get_mut(row_at(pointer.y))
     {
-        // Within 0..rows, so the cast is exact.
-        let row = ((pointer.y - top) / ROW) as usize;
-        if let Some(ticked) = window.strings.get_mut(row) {
-            *ticked = !*ticked;
-        }
+        *ticked = !*ticked;
     }
 
     // Drawing.

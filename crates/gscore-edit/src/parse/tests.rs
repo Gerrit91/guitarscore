@@ -1113,7 +1113,14 @@ fn every_command_writes_a_line_that_parses_back_to_it() {
             commands.push(Command::Refinger {
                 range,
                 filter: filter.clone(),
-                frets: if on { (5, 9) } else { (0, 0) },
+                area: gscore_model::NeckArea {
+                    frets: if on { (5, 9) } else { (0, 0) },
+                    strings: [2, 1]
+                        .into_iter()
+                        .filter(|_| on)
+                        .map(|string| StringNumber::new(string).unwrap())
+                        .collect(),
+                },
             });
             commands.push(Command::MoveToString {
                 range,

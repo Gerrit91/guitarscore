@@ -1,5 +1,5 @@
-//! Notes moved to another part of the neck: each to the string where its pitch lies in the
-//! frets asked for, or as near to them as it can be played.
+//! Notes moved to another part of the neck: each to a string asked for where its pitch lies in
+//! the frets asked for, or as near to them as it can be played.
 //!
 //! The strings of a voice's notes are chosen together, beat after beat: notes joined by a
 //! tie, a hammer-on, a pull-off or a slide share a string, a chord's notes each have their
@@ -21,6 +21,8 @@ use crate::views::NoteKind;
 /// What a beat costs for each fret its notes are outside the range, on average: a chord
 /// weighs no more than a note.
 const OUTSIDE: f32 = 1.0;
+/// How many frets a string that was not asked for counts as: more than any way along the neck.
+const OFF_STRING: i32 = 40;
 /// What it costs to leave the note's string, for each string: only to settle a tie, so
 /// notes that lie in the range stay where they are.
 const OTHER_STRING: f32 = 0.1;
@@ -41,6 +43,43 @@ const TAKEN: f32 = 6.0;
 const MOST_TRIED: usize = 20_000;
 const MOST_KEPT: usize = 48;
 
+/// A part of the neck to play in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NeckArea {
+    /// The lowest and the highest fret.
+    pub frets: (u8, u8),
+    /// The strings; every string when empty.
+    pub strings: Vec<StringNumber>,
+}
+
+impl From<(u8, u8)> for NeckArea {
+    /// These frets on every string.
+    fn from(frets: (u8, u8)) -> Self {
+        NeckArea {
+            frets,
+            strings: Vec::new(),
+        }
+    }
+}
+
+impl NeckArea {
+    fn on(&self, string: i8) -> bool {
+        let mut strings = self.strings.iter();
+        self.strings.is_empty() || strings.any(|own| i8::try_from(own.get()).ok() == Some(string))
+    }
+
+    /// How far a note on `string` is outside, in frets. A dead note sounds alike in every
+    /// fret: only its string counts, `None` when every string will do.
+    fn away(&self, string: i8, note: &GpNote) -> Option<i32> {
+        let off = if self.on(string) { 0 } else { OFF_STRING };
+        if note.kind == NoteType::Dead {
+            return (!self.strings.is_empty()).then_some(off);
+        }
+        let (low, high) = self.frets;
+        Some(outside(note.value.into(), low, high).saturating_add(off))
+    }
+}
+
 /// New strings and frets for notes, worked out by [`Song::refingering`].
 #[derive(Debug, Clone, Default)]
 pub struct Refingering {
@@ -55,7 +94,7 @@ impl Refingering {
         &self.moved
     }
 
-    /// The notes that are outside the frets asked for afterwards, where they are then.
+    /// The notes that are outside the area asked for afterwards, where they are then.
     pub fn outside(&self) -> &[(BeatPosition, StringNumber)] {
         &self.outside
     }
@@ -80,7 +119,7 @@ struct Choice {
     string: i8,
     /// The fret, of a note that takes a finger.
     finger: Option<i32>,
-    /// How many frets a note is outside the range; `None` where it has no fret to choose.
+    /// How far a note is outside the area, in frets; `None` where nothing is to choose.
     outside: Option<i32>,
     cost: f32,
 }
@@ -103,10 +142,10 @@ struct Step {
 type Sounding = Vec<(Duration, Duration, i8)>;
 
 impl Song {
-    /// Strings and frets for `notes` in the frets `range` (lowest and highest), as near to
-    /// it as each can be. Notes joined to them move along. Notes of drums and of instruments
+    /// Strings and frets for `notes` in `area`, as near to it as each can be. Notes joined to them move along. Notes of drums and of instruments
     /// without a neck stay out of it.
-    pub fn refingering(&self, notes: &[Place], range: (u8, u8)) -> Refingering {
+    pub fn refingering(&self, notes: &[Place], area: impl Into<NeckArea>) -> Refingering {
+        let area = &area.into();
         let mut staves: BTreeMap<_, BTreeMap<BeatPosition, BTreeSet<i8>>> = BTreeMap::new();
         for (at, string) in self.joined_notes(notes) {
             let voices = staves.entry((at.track, at.staff, at.voice)).or_default();
@@ -124,7 +163,7 @@ impl Song {
             let Some(neck) = self.neck(*track, *staff) else {
                 continue;
             };
-            let steps = self.steps(beats, &neck, range);
+            let steps = self.steps(beats, &neck, area);
             let mut others: BTreeMap<MeasureIndex, Sounding> = BTreeMap::new();
             let ways: Vec<Vec<Fingering>> = steps
                 .iter()
@@ -139,20 +178,25 @@ impl Song {
             let chosen = best(&steps, &ways);
             for (step, choices) in steps.into_iter().zip(chosen) {
                 let at = step.at;
-                done.insert(at, step.played(&choices, &neck, range, &mut found));
+                done.insert(at, step.played(&choices, &neck, area, &mut found));
             }
         }
         found
     }
 
-    /// Moves `notes` to the strings where they lie in the frets `range`, see
+    /// Moves `notes` to the strings where they lie in `area`, see
     /// [`Self::refingering`]. When none of them moves, it fails.
-    pub fn refinger(&mut self, notes: &[Place], range: (u8, u8)) -> Result<Change, ModelError> {
-        let found = self.refingering(notes, range);
+    pub fn refinger(
+        &mut self,
+        notes: &[Place],
+        area: impl Into<NeckArea>,
+    ) -> Result<Change, ModelError> {
+        let area = area.into();
+        let (low, high) = area.frets;
+        let found = self.refingering(notes, area);
         if found.beats.is_empty() {
             return Err(ModelError::Invalid(format!(
-                "no note can be moved nearer to frets {} to {}",
-                range.0, range.1
+                "no note can be moved nearer to frets {low} to {high} on these strings"
             )));
         }
         self.replace_notes(found.beats)
@@ -186,11 +230,13 @@ impl Neck {
         Some(there)
     }
 
-    /// Where `note` may go, its own string first: never further from the range than it is.
-    fn choices(&self, note: &GpNote, (low, high): (u8, u8)) -> Vec<Choice> {
+    /// Where `note` may go, its own string first: never further from the area than it is, and
+    /// to no string that was not asked for.
+    fn choices(&self, note: &GpNote, area: &NeckArea) -> Vec<Choice> {
         let own = std::iter::once(note.string);
         let others = self.open.iter().map(|(string, _)| *string);
-        own.chain(others.filter(|string| *string != note.string))
+        let others = others.filter(|string| *string != note.string && area.on(*string));
+        own.chain(others)
             .filter_map(|string| {
                 let there = if string == note.string {
                     note.clone()
@@ -198,20 +244,23 @@ impl Neck {
                     self.moved(note, string)?
                 };
                 let away = f32::from(string.abs_diff(note.string));
+                let outside = area.away(string, &there);
+                if outside > area.away(note.string, note) {
+                    return None;
+                }
                 if note.kind == NoteType::Dead {
                     return Some(Choice {
                         string,
                         finger: None,
-                        outside: None,
+                        outside,
                         cost: away * DEAD_NOTE,
                     });
                 }
                 let fret = i32::from(there.value);
-                let away_now = outside(note.value.into(), low, high);
-                (outside(fret, low, high) <= away_now).then_some(Choice {
+                Some(Choice {
                     string,
                     finger: (fret > 0).then_some(fret),
-                    outside: Some(outside(fret, low, high)),
+                    outside,
                     cost: away * OTHER_STRING,
                 })
             })
@@ -268,7 +317,7 @@ impl Song {
         &self,
         beats: &BTreeMap<BeatPosition, BTreeSet<i8>>,
         neck: &Neck,
-        range: (u8, u8),
+        area: &NeckArea,
     ) -> Vec<Step> {
         let mut steps: Vec<Step> = Vec::with_capacity(beats.len());
         // By string: the chain of its last note, and that note's step.
@@ -305,7 +354,7 @@ impl Song {
                     }
                 };
                 last.insert(note.string, (chain, index));
-                let mut options = neck.choices(note, range);
+                let mut options = neck.choices(note, area);
                 if !moving.contains(&note.string) {
                     options.truncate(1);
                 }
@@ -443,7 +492,7 @@ impl Step {
         self,
         choices: &[Choice],
         neck: &Neck,
-        (low, high): (u8, u8),
+        area: &NeckArea,
         found: &mut Refingering,
     ) -> Vec<GpNote> {
         let place = |note: &GpNote| {
@@ -463,8 +512,7 @@ impl Step {
                 changed = true;
                 found.moved.extend(place(note));
             }
-            let away = outside(note.value.into(), low, high);
-            if spot.asked && note.kind != NoteType::Dead && away > 0 {
+            if spot.asked && area.away(note.string, note).is_some_and(|away| away > 0) {
                 found.outside.extend(place(note));
             }
         }
@@ -712,6 +760,43 @@ mod tests {
                 .iter()
                 .all(|(place, _)| *place != at(1))
         );
+    }
+
+    #[test]
+    fn a_line_climbs_on_two_strings() {
+        // A scale over the strings of one position, from the G on string 4 up.
+        let scale: [&[(u8, u8)]; 8] = [
+            &[(4, 5)],
+            &[(4, 7)],
+            &[(3, 4)],
+            &[(3, 5)],
+            &[(3, 7)],
+            &[(2, 5)],
+            &[(2, 7)],
+            &[(2, 8)],
+        ];
+        let (mut song, notes) = song(&scale);
+        let area = NeckArea {
+            frets: (0, 24),
+            strings: vec![string(3), string(4)],
+        };
+        assert!(song.refingering(&notes, area.clone()).outside().is_empty());
+        let _ = song.refinger(&notes, area.clone()).unwrap();
+        let now = placed(&song, 8);
+        assert!(
+            now.iter().all(|beat| [3, 4].contains(&beat[0].0)),
+            "{now:?}"
+        );
+        // The highest string alone: what is too low for it stays, and is told.
+        let (song, notes) = self::song(&[&[(1, 3)], &[(2, 5)], &[(3, 2)]]);
+        let area = NeckArea {
+            strings: vec![string(1)],
+            ..area
+        };
+        // Nor does it go to a string that was not asked for, to be nearer to the others.
+        let found = song.refingering(&notes, area);
+        assert_eq!(found.moved(), [(at(1), string(1))]);
+        assert_eq!(found.outside(), [(at(2), string(3))]);
     }
 
     #[test]
