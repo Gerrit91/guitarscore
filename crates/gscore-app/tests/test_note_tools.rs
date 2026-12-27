@@ -500,13 +500,15 @@ fn selected_single_notes_are_put_together_into_a_chord() {
     harness.snapshot("chord_window_arpeggio");
     harness.get_by_label("Jazz symbols").click();
     harness.run();
-    // Any root can be chosen, and says what the chord is on it.
+    // Any root can be chosen.
     harness
         .get_by_role_and_label(egui::accesskit::Role::ComboBox, "Root")
         .click();
     harness.run();
-    harness.snapshot("chord_window_roots");
-    harness.get_by_label("Am").click();
+    harness.get_by_label("Bb").click();
+    harness.run();
+    assert!(harness.query_by_label_contains("Read as Bb").is_some());
+    harness.get_by_label("Read as Am").click();
     harness.run();
     // The other tab has the same chord and diagram.
     harness.get_by_label("Build it").click();

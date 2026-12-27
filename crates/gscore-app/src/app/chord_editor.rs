@@ -927,9 +927,10 @@ impl ChordEditor {
                     .height(400.0)
                     .show_ui(ui, |ui| {
                         for root in 0..12 {
-                            let name = self.read_on(root).map(|chord| self.reading_name(chord));
-                            let text = name.unwrap_or_else(|| note_name(root).to_owned());
-                            if ui.selectable_label(now == Some(root), text).clicked() {
+                            if ui
+                                .selectable_label(now == Some(root), note_name(root))
+                                .clicked()
+                            {
                                 chosen = Some(root);
                             }
                         }
