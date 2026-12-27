@@ -4,7 +4,7 @@
 
 use std::collections::BTreeSet;
 
-use egui::{Align, Color32, Layout, Margin, Pos2, RichText, Sense, vec2};
+use egui::{Align, Color32, Layout, Margin, Pos2, Rect, RichText, Sense, Vec2, vec2};
 use gscore_edit::{Command, NoteFilter, Selection, matching_notes, refingering};
 use gscore_model::{BeatPosition, NeckArea, NoteKind, Refingering, Song, StringNumber, TrackIndex};
 
@@ -50,7 +50,6 @@ struct Found {
 pub(super) struct FingeringWindow {
     /// Where the window is; `None` until its first frame.
     pos: Option<Pos2>,
-    fret_drag: Option<u8>,
     scope: Scope,
     /// The lowest and the highest fret; `None` until they are chosen: then those played now
     /// are shown, and nothing moves.
@@ -136,6 +135,28 @@ fn frets_now(song: &Song, range: Selection) -> Option<(u8, u8)> {
     })
 }
 
+/// Where a window of `size` leaves `notes` in sight on `screen`: under them, else over them,
+/// else beside them; `None` where there is no room.
+fn beside(notes: Rect, screen: Rect, size: Vec2) -> Option<Pos2> {
+    const GAP: f32 = 12.0;
+    // The title bar stays clear of the toolbar.
+    let room = Rect::from_min_max(
+        screen.min + vec2(8.0, 80.0),
+        screen.max - size - vec2(8.0, 4.0),
+    );
+    if room.is_negative() {
+        return None;
+    }
+    let middle = room.clamp(notes.center() - size / 2.0);
+    let places = [
+        Pos2::new(middle.x, notes.bottom() + GAP),
+        Pos2::new(middle.x, notes.top() - GAP - size.y),
+        Pos2::new(notes.right() + GAP, middle.y),
+        Pos2::new(notes.left() - GAP - size.x, middle.y),
+    ];
+    places.into_iter().find(|place| room.contains(*place))
+}
+
 /// Whether `track` has a neck to choose frets on.
 fn has_neck(song: &Song, track: TrackIndex) -> bool {
     song.track(track)
@@ -155,7 +176,6 @@ impl GuitarScoreApp {
             .is_some_and(|document| document.editor().selection().is_some());
         self.refinger = Some(FingeringWindow {
             pos: None,
-            fret_drag: None,
             scope: if selected {
                 Scope::Selection
             } else {
@@ -236,12 +256,13 @@ impl GuitarScoreApp {
         let chosen = (window.scope, frets);
         let strings = window.strings.clone();
         let title = "Fingering";
-        let size = vec2(WIDTH + 32.0, 418.0);
+        let size = vec2(WIDTH + 34.0, 428.0);
+        let notes = self.tabs.get(self.active);
+        let notes = notes.and_then(|tab| tab.notes_on_screen);
         let pos = *window.pos.get_or_insert_with(|| {
-            // Low, so the score it changes stays in sight above it.
-            let centered = style::centered_window_pos(ctx, size);
-            let lowest = ctx.content_rect().bottom() - size.y - 12.0;
-            Pos2::new(centered.x, lowest.max(centered.y))
+            notes
+                .and_then(|notes| beside(notes, ctx.content_rect(), size))
+                .unwrap_or_else(|| style::centered_window_pos(ctx, size))
         });
         let mut outcome = Outcome::Open;
         let mut apply = false;
@@ -303,7 +324,6 @@ impl GuitarScoreApp {
                         let board = Fretboard {
                             strings: &mut window.strings,
                             frets: &mut frets,
-                            drag: &mut window.fret_drag,
                         };
                         fretboard(ui, board, &open, last_fret);
                     });
@@ -399,5 +419,40 @@ impl GuitarScoreApp {
         if outcome == Outcome::Open {
             self.refinger = Some(window);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_window_opens_where_the_notes_stay_in_sight() {
+        let screen = Rect::from_min_size(Pos2::ZERO, vec2(1400.0, 1000.0));
+        let size = vec2(470.0, 430.0);
+        let bar = |left, top| Rect::from_min_size(Pos2::new(left, top), vec2(200.0, 140.0));
+        for (notes, side) in [
+            (bar(600.0, 200.0), "under"),
+            (bar(600.0, 700.0), "over"),
+            (bar(300.0, 450.0), "right"),
+            (bar(1000.0, 450.0), "left"),
+            // At the edge of the screen it moves in.
+            (bar(20.0, 200.0), "under"),
+        ] {
+            let window = Rect::from_min_size(beside(notes, screen, size).unwrap(), size);
+            assert!(screen.contains_rect(window), "{side}: {window:?}");
+            assert!(!window.intersects(notes), "{side}: {window:?}");
+            let is = match side {
+                "under" => window.top() > notes.bottom(),
+                "over" => window.bottom() < notes.top(),
+                "right" => window.left() > notes.right(),
+                _ => window.right() < notes.left(),
+            };
+            assert!(is, "{side}: {window:?}");
+        }
+        // Notes everywhere, or a small screen: the caller centers it.
+        assert_eq!(beside(screen, screen, size), None);
+        let small = Rect::from_min_size(Pos2::ZERO, vec2(400.0, 300.0));
+        assert_eq!(beside(bar(0.0, 0.0), small, size), None);
     }
 }

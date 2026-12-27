@@ -166,8 +166,8 @@ imported once.
 **Tools → Fingering…** plays the selection, or the whole track, in other frets at the same
 pitch. Choose the frets on the fretboard; the score shows the new fingering before you apply it.
 
-To play on certain strings, drag over their names left of the fretboard, or click a name to
-tick it. Two strings along the whole neck turn a scale into a line that climbs on them.
+A drag on the fretboard chooses the frets and the strings it spans; over the strings' names it
+chooses strings alone. A click switches a string on or off. Two strings along the whole neck turn a scale into a line that climbs on them.
 
 In the score, blue notes moved into the part chosen, orange ones moved nearer but are still
 outside, and red ones stay outside where they are. Notes that were there already have no mark.

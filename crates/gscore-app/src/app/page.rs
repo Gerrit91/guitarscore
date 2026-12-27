@@ -539,6 +539,7 @@ impl GuitarScoreApp {
                 );
                 // A position on the screen as a point of the layout.
                 let to_layout = |pos: egui::Pos2| arrangement.layout_point((pos - origin) / scale);
+                let mut notes_area: Option<Rect> = None;
                 // The selection: one solid band per system line it touches.
                 if let Some(selection) = shown_selection {
                     let bands = layout_selection_bands(&layout, document.shown_song(), selection);
@@ -549,6 +550,7 @@ impl GuitarScoreApp {
                             origin + Vec2::new(band.origin.x, band.origin.y) * scale,
                             Vec2::new(band.width, band.height) * scale,
                         );
+                        notes_area = Some(notes_area.map_or(rect, |area| area.union(rect)));
                         // A loop in the practice view is lighter, so the playing beat shows
                         // inside it.
                         let alpha = if practice_loop {
@@ -724,7 +726,11 @@ impl GuitarScoreApp {
                     && let Some(bar) = places.measure_rect(cursor.measure).map(to_screen)
                 {
                     canvas::paint_cursor_bar(&painter, bar, theme);
+                    notes_area = Some(bar);
                 }
+                tab.notes_on_screen = notes_area
+                    .map(|area| area.intersect(ui.clip_rect()))
+                    .filter(Rect::is_positive);
                 if let (Some(column), Some(string)) = (column, string) {
                     // While playing, the moving column is enough; the string box would only
                     // flicker from note to note.

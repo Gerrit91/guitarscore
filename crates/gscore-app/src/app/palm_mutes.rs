@@ -45,7 +45,6 @@ pub(super) struct PalmMuteWindow {
     /// Where the window is; `None` until it is centered on its first frame.
     pos: Option<Pos2>,
     /// The fret a drag across the fretboard started on, while it lasts.
-    fret_drag: Option<u8>,
     scope: Scope,
     /// Which strings are ticked, string 1 (the highest) first; sized to the track's
     /// strings on the first frame, with only the lowest ticked.
@@ -131,7 +130,6 @@ impl GuitarScoreApp {
             .is_some_and(|document| document.editor().selection().is_some());
         self.palm_mutes = Some(PalmMuteWindow {
             pos: None,
-            fret_drag: None,
             scope: if selected {
                 Scope::Selection
             } else {
@@ -304,7 +302,6 @@ impl GuitarScoreApp {
                     let board = Fretboard {
                         strings: &mut window.strings,
                         frets: &mut window.frets,
-                        drag: &mut window.fret_drag,
                     };
                     fretboard(ui, board, &open, last_fret);
                     ui.add_space(4.0);
@@ -498,13 +495,11 @@ pub(super) struct Fretboard<'a> {
     pub(super) strings: &'a mut [bool],
     /// The lowest and the highest fret.
     pub(super) frets: &'a mut (u8, u8),
-    /// The fret a drag started on, while it lasts.
-    pub(super) drag: &'a mut Option<u8>,
 }
 
 /// The strings and frets chosen, drawn on a fretboard: string 1 on top as in the tab, the
-/// open strings left of the nut, the chosen spots filled. A drag across the frets chooses
-/// them, a drag over the strings' names these; a click on a name ticks it.
+/// open strings left of the nut, the chosen spots filled. A drag chooses the frets and
+/// strings it spans (over the strings' names, the strings alone), a click switches a string.
 pub(super) fn fretboard(
     ui: &mut egui::Ui,
     window: Fretboard<'_>,
@@ -525,8 +520,7 @@ pub(super) fn fretboard(
     let response = response
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_text(
-            "Drag across the frets or over the strings' names to choose them; a click on a name \
-             ticks it",
+            "Drag over the frets and strings to choose; click a string to switch it on or off",
         );
     let top = rect.top() + 2.0;
     let board_left = rect.left() + NAMES;
@@ -546,36 +540,26 @@ pub(super) fn fretboard(
         (fret.min(f32::from(last_fret))) as u8
     };
 
-    // Choosing: what a drag chooses, its start says.
+    // Choosing: a drag spans the strings and the frets, one over the names the strings alone.
     let row_at = |y: f32| -> usize {
         // Within 0..rows, so the cast is exact.
         ((y - top) / ROW).clamp(0.0, rows as f32 - 1.0) as usize
     };
-    let start = ui.input(|input| input.pointer.press_origin());
-    let start = start.filter(|start| start.x < board_left);
-    if let Some(start) = start
-        && response.dragged()
+    if response.dragged()
+        && let Some(start) = ui.input(|input| input.pointer.press_origin())
         && let Some(pointer) = response.interact_pointer_pos()
     {
         let (from, to) = (row_at(start.y), row_at(pointer.y));
         for (row, ticked) in window.strings.iter_mut().enumerate() {
             *ticked = (from.min(to)..=from.max(to)).contains(&row);
         }
-    }
-    if start.is_none()
-        && let Some(pointer) = response.interact_pointer_pos()
-        && pointer.x >= board_left
-    {
-        let fret = fret_at(pointer.x);
-        let from = *window.drag.get_or_insert(fret);
-        *window.frets = (from.min(fret), from.max(fret));
-    }
-    if !response.is_pointer_button_down_on() {
-        *window.drag = None;
+        if start.x >= board_left {
+            let (from, to) = (fret_at(start.x), fret_at(pointer.x));
+            *window.frets = (from.min(to), from.max(to));
+        }
     }
     if response.clicked()
         && let Some(pointer) = response.interact_pointer_pos()
-        && pointer.x < board_left
         && pointer.y >= top
         && pointer.y < bottom
         && let Some(ticked) = window.strings.get_mut(row_at(pointer.y))
