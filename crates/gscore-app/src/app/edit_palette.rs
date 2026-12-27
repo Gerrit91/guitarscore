@@ -663,6 +663,7 @@ impl GuitarScoreApp {
         let snapshot = PaletteSnapshot::of(document.song(), cursor, selection);
         let mut commands = Vec::new();
         let mut trial = Vec::new();
+        let jazz_chords = self.settings.jazz_chords;
         tab.edit_palette.effects.show_editors(
             ctx,
             &snapshot,
@@ -671,6 +672,9 @@ impl GuitarScoreApp {
             &mut commands,
             &mut trial,
         );
+        if self.settings.jazz_chords != jazz_chords {
+            self.save_settings();
+        }
         self.apply_commands(commands);
         self.listen_to(&trial);
         self.show_lyrics_preview();
