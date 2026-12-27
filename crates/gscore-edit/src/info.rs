@@ -1712,6 +1712,25 @@ pub(crate) const REFINGER: CommandInfo = CommandInfo {
     ],
 };
 
+pub(crate) const FIX_BARS: CommandInfo = CommandInfo {
+    id: "fix_bars",
+    aliases: &[],
+    label: "Complete or shorten bars with rests",
+    help: "Makes the bars of a range as long as their time signature: a bar that is too short \
+           gets rests at its end, one that is too long loses the rests it ends with. Notes \
+           always stay, so a bar whose notes alone are too long is left as it is. One undo \
+           step.",
+    params: &[
+        RANGE_TRACK,
+        RANGE_STAFF,
+        RANGE_VOICE,
+        RANGE_FROM,
+        FROM_BEAT,
+        RANGE_TO,
+        TO_BEAT,
+    ],
+};
+
 pub(crate) const SET_BEAT_EFFECT: CommandInfo = CommandInfo {
     id: "set_beat_effect",
     aliases: &[],
@@ -1843,6 +1862,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     SET_PALM_MUTES,
     MOVE_TO_STRING,
     REFINGER,
+    FIX_BARS,
     SET_BEAT_EFFECT,
     BATCH,
     UNDO,

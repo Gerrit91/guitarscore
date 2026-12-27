@@ -11,6 +11,7 @@
 //! `gscore-edit` only has to keep it in its undo history.
 
 mod anchors;
+mod bar_rests;
 mod beat_anchors;
 mod beat_flags;
 mod beats;
@@ -23,6 +24,7 @@ pub(crate) mod measures;
 mod mix;
 mod notes;
 mod paste;
+pub use bar_rests::WrongBar;
 pub use paste::CopiedBeat;
 pub use refinger::{NeckArea, Refingering};
 mod master_automation;

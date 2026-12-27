@@ -17,6 +17,7 @@
 #![warn(clippy::arithmetic_side_effects)]
 
 mod action;
+mod bar_lengths;
 mod command;
 mod cursor;
 mod editor;
@@ -38,6 +39,7 @@ mod technique_text;
 pub mod testing;
 
 pub use action::{ACTIONS, Action, ActionId, ActionInfo, Letter};
+pub use bar_lengths::wrong_bars;
 pub use command::{Command, Recorded};
 pub use cursor::Cursor;
 pub use editor::{DEFAULT_HISTORY_BYTES, DEFAULT_HISTORY_LIMIT, EditError, Editor, HistoryEntry};

@@ -1076,6 +1076,9 @@ fn build(info: &'static CommandInfo, args: &mut Args) -> Result<Command, ParseEr
             let on = bool_arg(args, "on")?;
             Ok(Command::SetPalmMutes { range, filter, on })
         }
+        "fix_bars" => Ok(Command::FixBars {
+            range: range_arg(args)?,
+        }),
         "refinger" => {
             let range = range_arg(args)?;
             let filter = note_filter_arg(args)?;

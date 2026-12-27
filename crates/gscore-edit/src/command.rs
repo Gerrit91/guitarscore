@@ -811,6 +811,12 @@ pub enum Command {
         /// The frets and strings to play them on.
         area: gscore_model::NeckArea,
     },
+    /// Bars whose beats do not add up to their time signature made right with rests at their
+    /// end; the notes stay.
+    FixBars {
+        /// The bars: of one track or of every track, or of one voice.
+        range: Selection,
+    },
     /// Set or clear one effect of a whole beat.
     SetBeatEffect {
         /// The beat.
@@ -1432,6 +1438,10 @@ impl Command {
                     crate::palm_mutes::range_text(*range, filter)
                 )
             }
+            Command::FixBars { range } => {
+                let range = crate::palm_mutes::range_text(*range, &NoteFilter::default());
+                format!("{id} {range}")
+            }
             Command::MoveToString {
                 range,
                 filter,
@@ -1608,6 +1618,7 @@ impl Command {
             Command::SetPalmMutes { .. } => &SET_PALM_MUTES,
             Command::MoveToString { .. } => &crate::info::MOVE_TO_STRING,
             Command::Refinger { .. } => &crate::info::REFINGER,
+            Command::FixBars { .. } => &crate::info::FIX_BARS,
             Command::SetBeatEffect { .. } => &SET_BEAT_EFFECT,
             Command::Batch { .. } => &BATCH,
             Command::Undo => &UNDO,
@@ -1859,6 +1870,7 @@ impl Command {
             | Command::SetPalmMutes { .. }
             | Command::MoveToString { .. }
             | Command::Refinger { .. }
+            | Command::FixBars { .. }
             | Command::SetBeatEffect { .. }
             | Command::SetDeadNote { .. }
             | Command::SetBeatTie { .. }
@@ -2485,6 +2497,10 @@ impl Command {
                 let found = crate::strings::refingering(song, *range, filter, area);
                 !found.moved().is_empty()
             }
+            Command::FixBars { range } => {
+                let bars = crate::bar_lengths::wrong_bars(song, *range);
+                bars.iter().any(gscore_model::WrongBar::can_fix)
+            }
             Command::SetBeatEffect { at, effect } => {
                 effect.validate().is_ok() && song.beat(*at).is_some()
             }
@@ -2847,6 +2863,9 @@ impl Command {
             } => {
                 let notes = crate::palm_mutes::places(song, *range, filter);
                 song.refinger(&notes, area.clone())
+            }
+            Command::FixBars { range } => {
+                song.fix_bars(&crate::bar_lengths::wrong_bars(song, *range))
             }
             Command::SetBeatEffect { at, effect } => song.set_beat_effect(*at, effect.clone()),
             Command::Undo | Command::Redo => Err(ModelError::Invalid(

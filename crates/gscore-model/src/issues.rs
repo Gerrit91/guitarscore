@@ -120,6 +120,8 @@ pub(crate) fn find(song: &Song) -> Vec<Issue> {
                     // Validated on creation; an error here would only skip the check.
                     if let Ok(signature) = measure.time_signature()
                         && let Some(kind) = fill_issue(&voice, signature.measure_length())
+                        && !(is_pickup(song, measure.index())
+                            && matches!(kind, IssueKind::Underfull { .. }))
                     {
                         push(None, kind);
                     }
@@ -133,6 +135,11 @@ pub(crate) fn find(song: &Song) -> Vec<Issue> {
         }
     }
     issues
+}
+
+/// Whether `measure` is the song's pickup bar, which is short on purpose.
+fn is_pickup(song: &Song, measure: MeasureIndex) -> bool {
+    song.inner().anacrusis && measure.get() == 0
 }
 
 /// Under- or overfilled voice; empty voices are fine.
