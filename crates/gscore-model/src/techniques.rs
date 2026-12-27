@@ -468,6 +468,22 @@ impl ChordDiagram {
         Ok(())
     }
 
+    /// The diagram of `shape`: a fret for each string from the lowest, 0 open, -1 not played.
+    /// One that goes beyond the first five frets starts at its lowest.
+    pub fn of_shape(name: impl Into<String>, shape: &[i8]) -> Self {
+        let mut diagram = Self::new(name);
+        let first = shape.iter().copied().filter(|fret| *fret > 0).min();
+        let highest = shape.iter().copied().max().unwrap_or(0);
+        let beyond = i8::try_from(diagram.fret_count).is_ok_and(|shown| highest > shown);
+        let first = first.filter(|_| beyond);
+        diagram.base_fret = first
+            .and_then(|first| u8::try_from(first).ok())
+            .unwrap_or(0);
+        diagram.string_count = u8::try_from(shape.len()).unwrap_or(u8::MAX);
+        diagram.frets = (0..).zip(shape.iter().copied()).collect();
+        diagram
+    }
+
     /// A new six-string diagram with no fingerings yet.
     pub fn new(name: impl Into<String>) -> Self {
         ChordDiagram {

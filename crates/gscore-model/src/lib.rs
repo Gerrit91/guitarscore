@@ -19,6 +19,7 @@
 #![warn(clippy::arithmetic_side_effects)]
 
 mod chord_name;
+mod chord_shapes;
 mod compare;
 pub mod diff;
 mod drums;
@@ -62,7 +63,8 @@ mod test_support;
 #[cfg(test)]
 mod tests;
 
-pub use chord_name::chord_name;
+pub use chord_name::{CHORD_QUALITIES, ChordQuality, ChordSymbol, chord_name, note_name};
+pub use chord_shapes::chord_shapes;
 pub use compare::{Difference, differences, gp7_format_losses, settings_differences};
 pub use diff::{
     BarAlignment, BarDiff, BarPair, BeatChange, BeatPos, FieldChange, Fraction, HeaderChange,
