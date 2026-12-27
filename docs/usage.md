@@ -267,6 +267,7 @@ your own. Backspace in the empty field goes back. You can also type it all at on
 | `repeat 10`, `repeat off` | Repeat signs around the bar or the selected bars, played 10 times |
 | `bend full`, `bend 1/4`, `bend 0.25` | Bend the notes; 0.25 is a quarter of a whole step |
 | `fret 12` | Put a note on the cursor's string |
+| `chord Am7`, `chord C/E 2` | A chord's diagram, and its notes on an empty beat; a number takes another of its shapes |
 | `tempo 140`, `time 7/8`, `key Em` | From this bar on |
 | `section Chorus`, `text let it ring` | Name a section, write over the beat |
 | `insert 4` | Empty bars before this one |
@@ -681,9 +682,12 @@ The L.H. and R.H. tiles open a small fingering window that stays open and always
 shows the cursor note's finger: move through the notes with the arrows and press a
 finger's key (`0`-`4` and `t` for the left hand, `p i m a c` for the right; Backspace
 removes it) or click it. While the window is open those keys set fingers, not frets.
-The technique matrix holds the chord diagram (`Ch`): a dialog sets the name, base fret
-and a fret or `x` per string. Both are drawn in the score and can be edited or removed
-again.
+The technique matrix holds the chord diagram. Type a chord (`Am7`, `F#m7b5`, `D/F#`) or choose
+its root, type and bass: the window lists how it can be played on the track's tuning, the
+easiest first. A click takes a shape into the large diagram, where frets can still be
+changed; without a name, the chord is named by its frets. *Listen* plays it. *Write the notes,
+too* puts the notes on the beat with the diagram; it is on for an empty beat, and off for one
+that has notes, which it would replace. A diagram can be edited or removed again.
 
 ## Updates (desktop)
 

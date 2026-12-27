@@ -164,6 +164,10 @@ pub(super) struct PaletteSnapshot {
     /// string first, -1 where it has no note), for the chord diagram dialog.
     pub(super) string_count: usize,
     pub(super) beat_shape: Vec<i8>,
+    /// The pitches of the track's open strings, the lowest first (none for an instrument
+    /// without strings), and its last fret.
+    pub(super) open_strings: Vec<gscore_model::Pitch>,
+    pub(super) last_fret: u8,
     /// The chord the cursor beat's notes make ("Am"), if they make one.
     pub(super) beat_chord: Option<String>,
     /// The lyric lines of the cursor's track (every track has its own), for the lyrics
@@ -263,6 +267,20 @@ impl PaletteSnapshot {
             .as_ref()
             .and_then(gscore_model::BeatView::chord_diagram);
         let string_count = track.map_or(6, |track| track.string_count()).max(1);
+        let last_fret = track.map_or(24, |track| track.fret_count());
+        let open_strings = track
+            .filter(|track| track.instrument_kind() == gscore_model::InstrumentKind::Strings)
+            .map(|track| {
+                let strings = (1..=string_count).rev();
+                let open = strings.filter_map(|string| {
+                    let string =
+                        gscore_model::StringNumber::new(u8::try_from(string).ok()?).ok()?;
+                    let fret = gscore_model::Fret::new(0).ok()?;
+                    track.sounding_pitch_at(string, fret).ok()
+                });
+                open.collect()
+            })
+            .unwrap_or_default();
         let mut beat_shape = vec![-1_i8; string_count];
         if let Some(beat) = &beat {
             for note in beat.notes() {
@@ -408,6 +426,8 @@ impl PaletteSnapshot {
             chord,
             string_count,
             beat_shape,
+            open_strings,
+            last_fret,
             beat_chord,
             lyric_lines,
             lyric_track: cursor.track,

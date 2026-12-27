@@ -4,11 +4,12 @@
 
 use gscore_edit::{COMMANDS, Command, CommandInfo, ParseError, Selection, parse_line_at};
 use gscore_model::{
-    BeatPosition, BendShape, Fret, MAX_TEMPO, MeasureIndex, NoteEffect, Repeat, Song, StringNumber,
-    TrackColor,
+    BeatPosition, BendShape, ChordSymbol, Fret, MAX_TEMPO, MeasureIndex, NoteEffect, Repeat, Song,
+    StringNumber, TrackColor,
 };
 
 use super::GuitarScoreApp;
+use super::chord_editor;
 use super::command_search::Sign;
 use super::command_windows::{Editor, editors};
 use super::edit_palette::{PaletteSnapshot, section_barline};
@@ -151,6 +152,19 @@ const SHORTS: &[Short] = &[
         ask: "The lowest and the highest fret, such as 5-9 or 0-24 strings 1-2; the pitches stay",
         values: &["0-4", "5-9", "7-11", "12-16", "0-24 strings 1-2"],
         plan: frets,
+    },
+    Short {
+        names: &["chord"],
+        group: "Note",
+        label: "Chord by name",
+        words: "diagram shape voicing",
+        sign: Sign::Face(Face::ChordGrid),
+        example: "chord Am7",
+        ask: "A chord, such as Am7 or C/E; a number behind it takes another of its shapes",
+        values: &[
+            "C", "Am", "G", "F", "Dm", "E7", "Am7", "Cmaj7", "Dsus4", "E5",
+        ],
+        plan: chord,
     },
     Short {
         names: &["repeat"],
@@ -1903,6 +1917,46 @@ fn fret(value: &str, place: &Place<'_>) -> Planned {
     ))
 }
 
+/// Puts a chord's diagram over the beat, and its notes on the beat when it has none.
+fn chord(value: &str, place: &Place<'_>) -> Planned {
+    let (name, nth) = match value.trim().rsplit_once(' ') {
+        Some((name, nth)) if nth.parse::<usize>().is_ok() => (name, nth.parse().unwrap_or(1)),
+        _ => (value, 1_usize),
+    };
+    let chord = ChordSymbol::parse(name).ok_or("A chord, such as Am7, F#m7b5 or C/E")?;
+    let snapshot = place.snapshot;
+    if snapshot.open_strings.is_empty() {
+        return Err("This track has no strings".to_owned());
+    }
+    if snapshot.beats.is_empty() {
+        return Err("Put the cursor on a beat first".to_owned());
+    }
+    let shapes = gscore_model::chord_shapes(chord, &snapshot.open_strings, snapshot.last_fret);
+    let Some(shape) = nth.checked_sub(1).and_then(|index| shapes.get(index)) else {
+        return Err(match shapes.len() {
+            0 => format!("No hand can play {} on this tuning", chord.name()),
+            count => format!("{} has {count} shapes here", chord.name()),
+        });
+    };
+    let at = snapshot.cursor.position();
+    let empty = snapshot.beat_shape.iter().all(|fret| *fret < 0);
+    let mut commands = Vec::new();
+    if empty {
+        commands.extend(chord_editor::notes(at, &snapshot.beat_shape, shape));
+    }
+    let diagram = Some(gscore_model::ChordDiagram::of_shape(chord.name(), shape));
+    commands.push(Command::SetChordDiagram { at, diagram });
+    let what = if empty {
+        "with its notes"
+    } else {
+        "over the beat"
+    };
+    Ok((
+        format!("{} as {}, {what}", chord.name(), chord_editor::text(shape)),
+        Run::Edit(commands),
+    ))
+}
+
 fn tempo(value: &str, place: &Place<'_>) -> Planned {
     let tempo = value
         .parse::<u32>()
@@ -2432,6 +2486,31 @@ mod tests {
         assert_eq!(bar("select 3-2"), Ok(Run::Bars(1, 2)));
         assert!(bar("bar 5").is_err());
         assert!(bar("bar 0").is_err());
+    }
+
+    #[test]
+    fn a_chord_is_put_on_the_beat_by_its_name() {
+        let song = tune();
+        let run = |line: &str| {
+            let planned = at_cursor(&song, None, |place| plan(line, place)).unwrap();
+            let (label, Run::Edit(commands)) = planned.unwrap() else {
+                panic!("{line}");
+            };
+            let mut song = song.clone();
+            for command in commands {
+                let _ = command.apply(&mut song).unwrap();
+            }
+            let beat = song.beat(Cursor::start(TrackIndex::new(0)).position());
+            let beat = beat.unwrap();
+            (label, beat.chord_diagram().unwrap(), beat.notes().count())
+        };
+        let (label, diagram, notes) = run("chord Am7");
+        assert!(label.contains("x02010, over the beat"), "{label}");
+        assert_eq!(diagram.name, "Am7");
+        assert_eq!(notes, 1, "the beat keeps its own note");
+        assert_ne!(run("chord Am7 2").1.frets, diagram.frets);
+        assert!(problem("chord Am7 999").contains("shapes"));
+        assert!(problem("chord Hm").contains("Am7"));
     }
 
     #[test]

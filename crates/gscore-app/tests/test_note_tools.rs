@@ -334,3 +334,67 @@ fn the_rasgueado_window_draws_every_pattern() {
     }
     harness.snapshot("rasgueado_window");
 }
+
+#[test]
+fn a_chord_is_named_and_a_shape_chosen() {
+    let _gpu = common::lock_gpu();
+    let mut harness = app_with("basic/note_lengths.gp");
+    // On to a rest.
+    for _ in 0..200 {
+        if beat_notes(&harness).is_empty() {
+            break;
+        }
+        harness.key_press(egui::Key::ArrowRight);
+        harness.run();
+    }
+    assert!(beat_notes(&harness).is_empty());
+    let open = |harness: &mut Harness<'static, GuitarScoreApp>| {
+        harness.get_by_label("Chord diagram…").scroll_to_me();
+        harness.run();
+        harness.get_by_label("Chord diagram…").click();
+        harness.run();
+    };
+    open(&mut harness);
+    // The name has the keyboard, and Enter takes the easiest shape with its notes.
+    harness.get_by_label("Chord name").type_text("Am7");
+    harness.run();
+    harness.get_by_label("Shape 575555").click();
+    harness.run();
+    harness.snapshot("chord_window");
+    harness.get_by_label("Shape x02010").click();
+    harness.run();
+    harness.get_by_label("Apply").click();
+    harness.run();
+    let am7 = vec![(1, 0), (2, 1), (3, 0), (4, 2), (5, 0)];
+    let sorted = |harness: &Harness<'static, GuitarScoreApp>| {
+        let mut notes = beat_notes(harness);
+        notes.sort_unstable();
+        notes
+    };
+    assert_eq!(sorted(&harness), am7);
+    let diagram = |harness: &Harness<'static, GuitarScoreApp>| {
+        let editor = harness.state().document().unwrap().editor();
+        let beat = editor.song().beat(editor.cursor().position()).unwrap();
+        beat.chord_diagram().map(|diagram| diagram.name)
+    };
+    assert_eq!(diagram(&harness).as_deref(), Some("Am7"));
+
+    // A beat with notes keeps them, unless they are to be written.
+    open(&mut harness);
+    harness.get_by_label("Shape 575555").click();
+    harness.run();
+    harness.get_by_label("Apply").click();
+    harness.run();
+    assert_eq!(sorted(&harness), am7);
+    open(&mut harness);
+    harness.get_by_label("Write the notes, too").click();
+    harness.run();
+    harness.get_by_label("Apply").click();
+    harness.run();
+    let barre = vec![(1, 5), (2, 5), (3, 5), (4, 5), (5, 7), (6, 5)];
+    assert_eq!(sorted(&harness), barre);
+    // One step back each.
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+    harness.run();
+    assert_eq!(sorted(&harness), am7);
+}
