@@ -3,10 +3,10 @@
 
 use egui::{Margin, RichText, vec2};
 use gscore_edit::{MAX_PASTE_COPIES, PasteOptions};
-use gscore_model::MeasureIndex;
+use gscore_model::{MeasureIndex, VoiceIndex};
 
 use super::GuitarScoreApp;
-use super::style;
+use super::{style, tiles};
 
 /// Where the copied bars go.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -38,6 +38,8 @@ pub(super) struct PasteAround {
     overwrite: bool,
     /// How many times the copied bars are pasted.
     copies: usize,
+    /// The voice the notes go into, or every voice into its own.
+    into_voice: Option<VoiceIndex>,
     /// Take the copied bars' time signatures.
     time_signatures: bool,
     /// Take their tempo changes.
@@ -50,6 +52,27 @@ pub(super) struct PasteAround {
     texts: bool,
     /// Where the window is, remembered while it is open.
     pos: Option<egui::Pos2>,
+}
+
+impl PasteAround {
+    /// The notes go into `voice`, or every voice into its own. Notes for one voice are put
+    /// beside those of the selected bars, whose tempo, sections and the like stay; all of it
+    /// is shown in the window and can be changed there.
+    fn choose_voice(&mut self, voice: Option<VoiceIndex>) {
+        if voice.is_some() != self.into_voice.is_some() {
+            let beside = voice.is_some();
+            self.overwrite = beside;
+            if beside {
+                self.place = Place::AtBar;
+                self.bar = self.start.saturating_add(1);
+            }
+            self.time_signatures = !beside;
+            self.tempo = !beside;
+            self.automations = !beside;
+            self.sections = !beside;
+        }
+        self.into_voice = voice;
+    }
 }
 
 impl GuitarScoreApp {
@@ -90,6 +113,7 @@ impl GuitarScoreApp {
             bar: end.saturating_add(2).min(measure_count.max(1)),
             overwrite: false,
             copies: 1,
+            into_voice: None,
             time_signatures: true,
             tempo: true,
             automations: true,
@@ -106,7 +130,7 @@ impl GuitarScoreApp {
         };
         let title = "Paste bars";
         let width = 400.0;
-        let size = vec2(width + 32.0, 414.0);
+        let size = vec2(width + 32.0, 446.0);
         let pos = *dialog
             .pos
             .get_or_insert_with(|| style::centered_window_pos(ctx, size));
@@ -181,6 +205,23 @@ impl GuitarScoreApp {
                         );
                     });
                     ui.add_space(4.0);
+                    ui.horizontal(|ui| {
+                        ui.label("Into voice");
+                        let chosen = dialog.into_voice.map_or(0, |to| to.get().saturating_add(1));
+                        let items = [
+                            ("All", "Every voice"),
+                            ("1", "Into voice 1"),
+                            ("2", "Into voice 2"),
+                            ("3", "Into voice 3"),
+                            ("4", "Into voice 4"),
+                        ];
+                        let tip = "All: every voice of the bars there is replaced. 1 to 4: the \
+                                   copied notes go into that voice, and the others there stay";
+                        if let Some(index) = tiles::segments(ui, &items, chosen, tip) {
+                            dialog.choose_voice(index.checked_sub(1).map(VoiceIndex::new));
+                        }
+                    });
+                    ui.add_space(4.0);
                     ui.label(RichText::new("Include").weak());
                     ui.horizontal(|ui| {
                         ui.checkbox(&mut dialog.time_signatures, "Time signatures");
@@ -225,6 +266,7 @@ impl GuitarScoreApp {
                 automations: dialog.automations,
                 sections: dialog.sections,
                 texts: dialog.texts,
+                into_voice: dialog.into_voice,
             };
             let pasted = self.document_mut().map(|document| {
                 let editor = document.editor_mut();

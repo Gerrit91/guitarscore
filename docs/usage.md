@@ -15,7 +15,7 @@ has the overview.
 | Alt+Up / Alt+Down | Move the note, or the selected ones, to the higher / lower string at the same pitch; effects stay, and notes joined by a tie, hammer-on or slide come along (in note-name entry: a semitone up / down) |
 | Ctrl+Alt+1 to Ctrl+Alt+4 | Write in voice 1 to 4 |
 | Alt+1 to Alt+4 | Move the note, or the selected ones, to voice 1 to 4 (in note-name entry: a fret of a chord) |
-| Ctrl+M | Edit all voices, or only the chosen one |
+| Ctrl+M | Multi-voice editing: all voices, or only the chosen one |
 | Shift+Insert | Name the section that starts at the bar (Guitar Pro's Edit Section) |
 | Right at the end of a bar | Fill it with rests, then start a new bar |
 | Shift+arrows | Select beats |
@@ -187,11 +187,12 @@ outside, and red ones stay outside where they are. Notes that were there already
 A track can hold up to four independent lines, such as a bass line under a melody. Choose the
 one to write in with the buttons 1 to 4 under *Note input*. Once a track has more than one voice,
 the chosen voice is black, its color is on the cursor and its button, and the others are gray: a
-click does not reach them. *Edit all voices* (the button beside them) shows every voice black, and
+click does not reach them. *Multi-voice editing* (the button beside them) shows every voice black, and
 a click takes the note it is on; Guitar Pro calls it multivoice, and it is saved with the song.
 None of this is printed.
 
-*Voices* in the score's right-click menu, the command palette and the keys above:
+The last two tiles under *Notation*, *Voices* in the score's right-click menu, the command palette
+and the keys above:
 
 - *Move to voice …* takes the note or the selected notes to another voice, at the same time and
   with the same length. Rests take their places. Tied, hammered and slid notes come along. Where
@@ -200,6 +201,11 @@ None of this is printed.
   says why.
 - *Swap with voice …* swaps two voices in the cursor's bar or the selected bars. A note tied to
   one that stays behind is struck again.
+
+To put a part from another track beside the notes of this one, copy its bars in the song grid,
+select the bars here and choose *Paste before or after…*: with *Into voice* 1 to 4 the notes go
+into that voice of the selected bars and the other voices stay. Ctrl+V replaces the whole bars.
+Beats copied in the score go into the chosen voice.
 
 ### Bar lengths
 

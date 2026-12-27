@@ -318,7 +318,19 @@ impl Song {
         if music {
             return None;
         }
-        problem(format!("{} and {other} have no notes there", at.voice))
+        let (first, last) = (
+            at.measure.get().saturating_add(1),
+            last.get().saturating_add(1),
+        );
+        let bars = if first == last {
+            format!("bar {first}")
+        } else {
+            format!("bars {first} to {last}")
+        };
+        problem(format!(
+            "neither {} nor {other} has notes in {bars}",
+            at.voice
+        ))
     }
 
     /// Moves `notes` to the voice `to`, where they keep their time and their length; rests

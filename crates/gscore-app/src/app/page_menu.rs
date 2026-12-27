@@ -405,7 +405,7 @@ impl Menu<'_> {
             for info in gscore_edit::ACTIONS {
                 let enabled = match info.action.voice_action() {
                     Some(VoiceAction::Move(to)) => notes && to != own,
-                    Some(VoiceAction::Swap(to)) => to != own,
+                    Some(VoiceAction::Swap(to)) => self.snapshot.swap_problem(to).is_none(),
                     Some(_) => true,
                     None => continue,
                 };

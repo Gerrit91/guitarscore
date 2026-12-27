@@ -575,3 +575,52 @@ fn copied_bars_bring_their_sustain_pedal() {
         .unwrap();
     assert_eq!(editor.song().pedal_spans(track).len(), 3);
 }
+
+/// Whole bars go into one voice and leave the other voices, the tempo and the automation
+/// there alone.
+#[test]
+fn bars_are_pasted_into_one_voice_beside_the_others() {
+    let mut song = testing::song(&[GUITAR_6, GUITAR_6], 2).unwrap();
+    let mut put = |pos, string, fret| {
+        let string = StringNumber::new(string).unwrap();
+        let _ = song
+            .set_note(pos, string, Fret::new(fret).unwrap())
+            .unwrap();
+    };
+    put(at(0, 0, 0), 1, 5);
+    put(at(0, 1, 0), 1, 7);
+    put(at(1, 0, 0), 6, 3);
+    put(at(1, 1, 0), 6, 1);
+    let frets = |song: &gscore_model::Song, bar: usize, voice: usize| -> Vec<u8> {
+        let pos = BeatPosition {
+            voice: VoiceIndex::new(voice),
+            ..at(0, bar, 0)
+        };
+        let beat = song.beat(pos);
+        let notes = beat.iter().flat_map(|beat| beat.notes());
+        notes.map(|note| note.fret().unwrap().get()).collect()
+    };
+    for voice in 1..4 {
+        let mut editor = TabEditor::new(song.clone(), TrackIndex::new(0));
+        copy_bars(&mut editor, 0, 1, Some(1));
+        editor.set_selection(None);
+        editor.set_cursor(Cursor::start(TrackIndex::new(0)));
+        let options = gscore_edit::PasteOptions {
+            into_voice: Some(VoiceIndex::new(voice)),
+            ..gscore_edit::PasteOptions::default()
+        };
+        let start = MeasureIndex::new(0);
+        editor
+            .paste_measures_overwriting_with(start, options)
+            .unwrap();
+        let now = editor.song();
+        assert_eq!((frets(now, 0, 0), frets(now, 0, voice)), (vec![5], vec![3]));
+        assert_eq!((frets(now, 1, 0), frets(now, 1, voice)), (vec![7], vec![1]));
+        assert_eq!(editor.cursor().voice.get(), voice);
+        // Now two voices have notes: they cannot go into one.
+        copy_bars(&mut editor, 0, 1, Some(0));
+        let refused = editor.paste_measures_overwriting_with(start, options);
+        assert!(refused.unwrap_err().to_string().contains("several voices"));
+        undo(&mut editor, &song);
+    }
+}

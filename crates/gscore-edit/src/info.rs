@@ -1486,7 +1486,7 @@ const MULTI_VOICE_ON: ParamInfo = ParamInfo {
 pub(crate) const SET_MULTI_VOICE: CommandInfo = CommandInfo {
     id: "set_multi_voice",
     aliases: &["multivoice"],
-    label: "Edit all voices at once",
+    label: "Multi-voice editing",
     help: "Guitar Pro's multivoice mode, saved with the song: every voice is shown black and \
            can be edited. Off, only the cursor's voice can; the others are gray.",
     params: &[MULTI_VOICE_ON],

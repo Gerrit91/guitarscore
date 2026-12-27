@@ -40,6 +40,9 @@ pub struct PasteOptions {
     pub sections: bool,
     /// Take their beat texts.
     pub texts: bool,
+    /// Write the notes into this voice and leave the others there alone; the copied bars
+    /// may then have notes in one voice only. `None`: every voice is replaced by its own.
+    pub into_voice: Option<VoiceIndex>,
 }
 
 /// Most times copied bars are pasted at once (a typed number is capped here).
@@ -54,6 +57,7 @@ impl Default for PasteOptions {
             automations: true,
             sections: true,
             texts: true,
+            into_voice: None,
         }
     }
 }

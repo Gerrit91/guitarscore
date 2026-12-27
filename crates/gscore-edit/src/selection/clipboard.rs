@@ -411,7 +411,10 @@ impl TabEditor {
             }
         }
         commands.extend(paste_measures(&target, at, &staves, options)?);
-        commands.extend(pedals.paste(&target, track, at.get(), (count, options.copies)));
+        // Beside another voice, the pedals there stay.
+        if insert || options.into_voice.is_none() {
+            commands.extend(pedals.paste(&target, track, at.get(), (count, options.copies)));
+        }
         if options.automations {
             let end = at.get().saturating_add(total);
             let place = Place {
@@ -431,6 +434,7 @@ impl TabEditor {
         if let Some(track) = track {
             cursor.track = track;
         }
+        cursor.voice = options.into_voice.unwrap_or(cursor.voice);
         let outcome = self.execute(Command::Batch { commands }, cursor, false)?;
         self.selection = Some(Selection::Measures {
             anchor: at,

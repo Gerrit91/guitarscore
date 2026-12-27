@@ -108,6 +108,7 @@ impl EditPaletteState {
 /// The song data the palette shows, taken before the widgets run.
 pub(super) struct PaletteSnapshot {
     pub(super) cursor: Cursor,
+    pub(super) selection: Option<Selection>,
     pub(super) beats: Vec<BeatPosition>,
     /// Each beat's written note value, in the order of `beats` (`None` for a missing beat).
     /// Dot and tuplet choices change this value instead of the palette's, so toggling a
@@ -185,10 +186,12 @@ pub(super) struct PaletteSnapshot {
     pub(super) beat_state: Option<BeatState>,
     /// Every note in the selected beats: where it is and which string.
     pub(super) note_targets: Vec<(BeatPosition, gscore_model::StringNumber)>,
-    /// What moves the cursor's note, or the selected notes, to the higher and to the lower
-    /// string, each with why it cannot be done, if so.
     /// Whether the song is in the multivoice mode.
     pub(super) multi_voice: bool,
+    /// Why the cursor's voice cannot be swapped with each voice, if so.
+    pub(super) swap_problems: [Option<String>; 4],
+    /// What moves the cursor's note, or the selected notes, to the higher and to the lower
+    /// string, each with why it cannot be done, if so.
     pub(super) string_moves: [(Command, Option<String>); 2],
     /// The effects of each of those notes, in the same order.
     pub(super) target_states: Vec<NoteState>,
@@ -212,6 +215,11 @@ impl PaletteSnapshot {
     pub(super) fn string_move(&self, higher: bool) -> &(Command, Option<String>) {
         let [up, down] = &self.string_moves;
         if higher { up } else { down }
+    }
+
+    /// Why the cursor's voice cannot be swapped with `to`; `None` when it can.
+    pub(super) fn swap_problem(&self, to: VoiceIndex) -> Option<&str> {
+        self.swap_problems.get(to.get())?.as_deref()
     }
 
     pub(super) fn of(song: &Song, cursor: Cursor, selection: Option<Selection>) -> Self {
@@ -412,6 +420,10 @@ impl PaletteSnapshot {
             beat_state,
             note_targets,
             multi_voice: song.multi_voice(),
+            swap_problems: [0, 1, 2, 3].map(|to| {
+                Command::voice_swap(cursor, selection, VoiceIndex::new(to)).voice_problem(song)
+            }),
+            selection,
             string_moves,
             target_states,
             beat_states,
@@ -578,7 +590,7 @@ impl GuitarScoreApp {
                             tab.edit_palette.pending_voice = Some(voice);
                         }
                         let tip = format!(
-                            "Edit all voices{}: every voice is black and a click takes the note \
+                            "Multi-voice editing{}: every voice is black and a click takes the note \
                              it is on. Off, only the chosen voice can be edited and the others \
                              are gray. Saved with the song",
                             hint(ActionId::ToggleMultivoice)
@@ -586,7 +598,7 @@ impl GuitarScoreApp {
                         if icons::toggle_button(
                             ui,
                             icons::Icon::Voices,
-                            "Edit all voices",
+                            "Multi-voice editing",
                             &tip,
                             snapshot.multi_voice,
                         )
@@ -1248,6 +1260,8 @@ pub(super) fn faces() -> (Vec<Face<'static>>, Vec<Face<'static>>) {
         Face::BeatTie,
         Face::ToString { higher: true },
         Face::ToString { higher: false },
+        Face::ToVoice { swap: false },
+        Face::ToVoice { swap: true },
     ]);
     let wide = vec![
         Face::TupletBracket {
@@ -1403,7 +1417,61 @@ pub(super) fn string_tiles(
                 commands.push(command.clone());
             }
         }
+        voice_tiles(ui, snapshot, hint, commands);
     });
+}
+
+/// The tiles that move notes to another voice and swap two voices; each opens the list of
+/// the other voices.
+fn voice_tiles(
+    ui: &mut egui::Ui,
+    snapshot: &PaletteSnapshot,
+    hint: &dyn Fn(ActionId) -> String,
+    commands: &mut Vec<Command>,
+) {
+    let (cursor, selection) = (snapshot.cursor, snapshot.selection);
+    for (swap, label, tip) in [
+        (
+            false,
+            "Move to another voice",
+            "Move the note, or the selected ones, to another voice: same time and length, \
+             joined notes come along",
+        ),
+        (
+            true,
+            "Swap two voices",
+            "Swap this voice with another one, in this bar or in the selected ones",
+        ),
+    ] {
+        let face = Face::ToVoice { swap };
+        let has_notes =
+            !snapshot.note_targets.is_empty() && (selection.is_some() || snapshot.note_exists);
+        let enabled = swap || has_notes;
+        let tile = tiles::dialog_tile(ui, face, false, enabled, label, tip);
+        egui::Popup::menu(&tile).show(|ui| {
+            for info in gscore_edit::ACTIONS {
+                let (command, why) = match info.action.voice_action() {
+                    Some(VoiceAction::Move(to)) if !swap && to != cursor.voice => {
+                        (Command::voice_move(cursor, selection, to), None)
+                    }
+                    Some(VoiceAction::Swap(to)) if swap && to != cursor.voice => {
+                        let command = Command::voice_swap(cursor, selection, to);
+                        (command, snapshot.swap_problem(to))
+                    }
+                    _ => continue,
+                };
+                let keys = hint(info.action);
+                let keys = keys.trim().trim_matches(['(', ')']);
+                let entry = egui::Button::new(info.action.label()).shortcut_text(keys);
+                let row = ui.add_enabled(why.is_none(), entry);
+                let row = row.on_disabled_hover_text(why.unwrap_or_default());
+                if row.clicked() {
+                    commands.push(command);
+                    ui.close();
+                }
+            }
+        });
+    }
 }
 
 /// How a note-length choice changes the selected beats.

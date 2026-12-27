@@ -796,7 +796,7 @@ pub const ACTIONS: &[ActionInfo] = &[
     info(
         ActionId::ToggleMultivoice,
         "toggle_multivoice",
-        "Edit all voices",
+        "Multi-voice editing",
     ),
     info(
         ActionId::NoteToHigherString,

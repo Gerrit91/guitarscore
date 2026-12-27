@@ -271,6 +271,44 @@ mod tests {
     }
 
     #[test]
+    fn the_notation_tiles_move_and_swap_voices() {
+        let mut harness = app();
+        let bass = place(&mut harness, 0, 0, 6);
+        click(&mut harness, bass);
+        let mut choose = |tile: &str, entry: &str, picture: &str| {
+            harness.get_by_label(tile).scroll_to_me();
+            harness.run();
+            harness.get_by_label(tile).click();
+            harness.run();
+            harness.snapshot(picture);
+            harness.get_by_label_contains(entry).click();
+            harness.run();
+            harness.state().document().unwrap().song().clone()
+        };
+        let strings = |song: &Song, voice: usize| -> Vec<u8> {
+            let at = Cursor {
+                voice: VoiceIndex::new(voice),
+                ..Cursor::start(TrackIndex::new(0))
+            };
+            let beat = song.beat(at.position()).unwrap();
+            beat.notes()
+                .map(|note| note.string().unwrap().get())
+                .collect()
+        };
+        let moved = choose(
+            "Move to another voice",
+            "Move to voice 2",
+            "voices_move_menu",
+        );
+        assert_eq!((strings(&moved, 0).len(), strings(&moved, 1)), (2, vec![6]));
+        let swapped = choose("Swap two voices", "Swap with voice 2", "voices_swap_menu");
+        assert_eq!(
+            (strings(&swapped, 0), strings(&swapped, 1).len()),
+            (vec![6], 2)
+        );
+    }
+
+    #[test]
     fn the_keys_choose_a_voice_and_move_a_note() {
         let mut harness = app();
         let bass = place(&mut harness, 0, 0, 6);
@@ -293,5 +331,35 @@ mod tests {
             harness.state().document().unwrap().editor().selection(),
             Some(Selection::Beats { .. })
         ));
+    }
+
+    #[test]
+    fn copied_bars_go_into_one_voice_from_the_paste_window() {
+        let mut harness = app();
+        let track = TrackIndex::new(0);
+        let bar = Selection::Measures {
+            anchor: gscore_model::MeasureIndex::new(0),
+            focus: gscore_model::MeasureIndex::new(0),
+            track: Some(track),
+        };
+        let editor = harness.state_mut().document_mut().unwrap().editor_mut();
+        editor.set_selection(Some(bar));
+        let _ = editor.copy_selection().unwrap();
+        harness.run();
+        harness.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::V);
+        harness.run();
+        harness.get_by_label("Into voice 2").click();
+        harness.run();
+        harness.snapshot("paste_into_voice");
+        harness.get_by_label("Paste").click();
+        harness.run();
+        let song = harness.state().document().unwrap().song();
+        assert_eq!(
+            song.measure_count(),
+            1,
+            "beside the notes there, no new bars"
+        );
+        assert!(uses_voices(song, track));
+        assert_eq!(cursor(&harness).voice.get(), 1);
     }
 }
