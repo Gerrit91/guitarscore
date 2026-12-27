@@ -31,10 +31,10 @@ use gscore_model::{
 
 pub(crate) use beams::BeatSpot;
 pub(crate) use draw::{
-    BeamPlan, KEY_GAPS, KeySigLayout, SLASH_HALF, SLASH_PREFIX, clef_change_width, clef_reach,
-    draw_clef_change, draw_measure, draw_rhythm_slash, draw_round_slur, draw_staff_start,
-    draw_tab_staff_start, draw_tie_curve, key_start_width, ledger_positions, prefix_width,
-    string_number_spots, tab_prefix_width, y_of,
+    BeamPlan, KEY_GAPS, KeySigLayout, SLASH_HALF, SLASH_PREFIX, TIE_REACH, clef_change_width,
+    clef_reach, draw_clef_change, draw_measure, draw_rhythm_slash, draw_round_slur,
+    draw_staff_start, draw_tab_staff_start, draw_tie_curve, key_start_width, ledger_positions,
+    prefix_width, string_number_spots, tab_prefix_width, y_of,
 };
 pub(crate) use marks::{
     BEND_LINE_REACH, BarlineEnd, HAMMER_LETTER_REACH, HAMMER_REACH, draw_arrow, draw_barline_link,

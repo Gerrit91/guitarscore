@@ -1456,7 +1456,7 @@ impl MeasureLayout {
         super::settle::settle(&mut scratch, 0, &[], Some(notation::staff().height()), ctx);
         let drawn = crate::draw::ops_span(&scratch, &ctx.fonts.music)
             .map_or(0.0, |(_, lowest)| lowest - notation::staff().height());
-        drawn.max(self.notation_reach().1).max(0.0)
+        drawn.max(self.notation_reach(true).1).max(0.0)
     }
 
     /// How far this measure's beams, and the tuplet numbers on them, reach above the
@@ -1564,8 +1564,9 @@ impl MeasureLayout {
     }
 
     /// How far the notation reaches above its staff's top line and below its bottom line
-    /// (noteheads, ledger lines and stems), in staff spaces; 0 within the staff.
-    pub(crate) fn notation_reach(&self) -> (f32, f32) {
+    /// (noteheads, ledger lines and stems), in staff spaces; 0 within the staff. Without a
+    /// tab, a whammy line stands over its notes too.
+    pub(crate) fn notation_reach(&self, show_tab: bool) -> (f32, f32) {
         // Staff positions: 0 the bottom line, 8 the top line; a stem is 3.5 spaces long.
         const TOP_LINE: i32 = 8;
         const STEM: f32 = 3.5;
@@ -1590,11 +1591,16 @@ impl MeasureLayout {
             above = above.max(high.saturating_sub(TOP_LINE) as f32 / 2.0);
             below = below.max(-(low as f32) / 2.0);
         }
-        let chords = items().filter_map(|item| match item {
-            NotationItem::Chord(chord) => Some(chord),
-            NotationItem::Rest { .. } => None,
+        let columns = self.columns.iter();
+        let chords = columns.flat_map(|column| {
+            let whammy = !show_tab && column.marks.whammy.is_some();
+            let items = column.notation.iter().flatten();
+            items.filter_map(move |item| match item {
+                NotationItem::Chord(chord) => Some((chord, whammy)),
+                NotationItem::Rest { .. } => None,
+            })
         });
-        for chord in chords {
+        for (chord, whammy) in chords {
             let (Some(low), Some(high)) = (chord.heads.first(), chord.heads.last()) else {
                 continue;
             };
@@ -1653,6 +1659,14 @@ impl MeasureLayout {
             .max(accidentals)
             .max(numbers);
             top = top.max(notation::ornaments_reach(chord, ink));
+            // A tie bows away from the stem (where a whole note's would be), over its notes.
+            if !chord.stem_up() && chord.heads.iter().any(|head| head.tied) {
+                top = top
+                    .max(high.position.saturating_sub(TOP_LINE) as f32 / 2.0 + notation::TIE_REACH);
+            }
+            if whammy {
+                top += (ornaments::WHAMMY_REACH - LANE_CLEARANCE).max(0.0);
+            }
             let bottom = -(low.position as f32) / 2.0 + HEAD + if stem_down { STEM } else { 0.0 };
             let signs = chord.heads.iter().filter(|head| head.accidental.is_some());
             let bottom = signs

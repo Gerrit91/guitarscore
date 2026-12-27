@@ -287,7 +287,7 @@ impl<'a> Part<'a> {
                 } else {
                     0.0
                 };
-                let reach = layout.notation_reach().1.max(dynamics);
+                let reach = layout.notation_reach(true).1.max(dynamics);
                 // Without a tab, the P.M. and let ring rows hang under the notation too.
                 if self.show_tab {
                     reach
@@ -547,7 +547,7 @@ impl<'a> Part<'a> {
             .iter()
             // A tuplet's bracket and number stand beyond the notes too.
             .map(|measure| {
-                let (above, below) = measure.notation_reach();
+                let (above, below) = measure.notation_reach(self.show_tab);
                 let (tuplet_above, tuplet_below) = measure.tuplet_reach();
                 let lifted = measure.settled_reach(self.show_tab, &self.ctx).0;
                 (above.max(tuplet_above).max(lifted), below.max(tuplet_below))
