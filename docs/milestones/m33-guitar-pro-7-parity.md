@@ -30,7 +30,9 @@ All of these since 2026-12-26 (branch `gp7-parity`), in the palette and the comm
 ## 2. Tools
 
 - [x] **Chords by name** (2026-12-27): a chord's shapes on the track's tuning, by difficulty, to
-      choose from, with its notes. Open: fingers in the diagram, leaving out chosen notes.
+      choose from, with its notes. Beyond Guitar Pro: any chord
+      note by note, rootless, shell and drop voicings, naming from the notes, a mark where the
+      diagram and the notes differ. Open: finger numbers in the diagram.
 - [ ] The track's chords in one list, to use one again; diagrams at the top of the score.
 - [ ] **Complete or reduce bars with rests**; arrange bars by their notes' lengths.
 - [ ] **Check bar durations** as a tool that goes through the song (`gscore-cli info` lists them).

@@ -361,6 +361,17 @@ fn a_chord_is_named_and_a_shape_chosen() {
     harness.get_by_label("Shape 575555").click();
     harness.run();
     harness.snapshot("chord_window");
+    // Listen plays the chord and leaves the score alone.
+    harness.get_by_label("Listen").click();
+    harness.run();
+    let state = harness.state();
+    let heard = state.playback().previewing()
+        // Where there is no sound device, it says so.
+        || state.status().is_some_and(|status| {
+            status.starts_with("Loading") || status.starts_with("Cannot listen")
+        });
+    assert!(heard, "{:?} {:?}", state.status(), state.notice());
+    assert!(beat_notes(&harness).is_empty());
     harness.get_by_label("Shape x02010").click();
     harness.run();
     harness.get_by_label("Apply").click();
@@ -387,7 +398,9 @@ fn a_chord_is_named_and_a_shape_chosen() {
     harness.run();
     assert_eq!(sorted(&harness), am7);
     open(&mut harness);
-    harness.get_by_label("Write the notes, too").click();
+    harness
+        .get_by_label("Change the notes in the tab, too")
+        .click();
     harness.run();
     harness.get_by_label("Apply").click();
     harness.run();
@@ -397,6 +410,51 @@ fn a_chord_is_named_and_a_shape_chosen() {
     harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
     harness.run();
     assert_eq!(sorted(&harness), am7);
+
+    // The diagram is a barre chord now, and the notes are not: the window says so, and a click
+    // on the diagram opens it.
+    open(&mut harness);
+    harness.get_by_label("Shape 575555").click();
+    harness.run();
+    harness.get_by_label("Apply").click();
+    harness.run();
+    harness
+        .get_by_label_contains("Edit the chord diagram")
+        .click();
+    harness.run();
+    assert!(
+        harness
+            .query_by_label("The tab plays x02010 here.")
+            .is_some()
+    );
+    harness.snapshot("chord_window_differs");
+    harness.get_by_label("Take the notes of the tab").click();
+    harness.run();
+    assert!(
+        harness
+            .query_by_label("The tab plays x02010 here.")
+            .is_none()
+    );
+
+    // A chord note by note, of which shapes without the root are wanted.
+    harness
+        .get_by_label("Name the chord from its notes")
+        .click();
+    harness.run();
+    harness.get_by_label("Note b9").click();
+    harness.run();
+    harness
+        .get_by_role_and_label(egui::accesskit::Role::ComboBox, "Voicing")
+        .click();
+    harness.run();
+    harness.get_by_label("Rootless").click();
+    harness.run();
+    assert!(
+        harness
+            .query_by_label_contains("shapes for Am7(b9)")
+            .is_some()
+    );
+    harness.snapshot("chord_window_rootless");
 }
 
 #[test]

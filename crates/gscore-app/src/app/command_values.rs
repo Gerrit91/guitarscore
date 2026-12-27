@@ -4,7 +4,7 @@
 
 use gscore_edit::{COMMANDS, Command, CommandInfo, ParseError, Selection, parse_line_at};
 use gscore_model::{
-    BeatPosition, BendShape, ChordSymbol, Fret, MAX_TEMPO, MeasureIndex, NoteEffect, Repeat, Song,
+    BeatPosition, BendShape, ChordNotes, Fret, MAX_TEMPO, MeasureIndex, NoteEffect, Repeat, Song,
     StringNumber, TrackColor,
 };
 
@@ -1925,7 +1925,7 @@ fn chord(value: &str, place: &Place<'_>) -> Planned {
         Some((name, nth)) if nth.parse::<usize>().is_ok() => (name, nth.parse().unwrap_or(1)),
         _ => (value, 1_usize),
     };
-    let chord = ChordSymbol::parse(name).ok_or("A chord, such as Am7, F#m7b5 or C/E")?;
+    let chord = ChordNotes::parse(name).ok_or("A chord, such as Am7, C/E or G7(b9,b13)")?;
     let snapshot = place.snapshot;
     if snapshot.open_strings.is_empty() {
         return Err("This track has no strings".to_owned());
@@ -1933,10 +1933,15 @@ fn chord(value: &str, place: &Place<'_>) -> Planned {
     if snapshot.beats.is_empty() {
         return Err("Put the cursor on a beat first".to_owned());
     }
-    let mut shapes = gscore_model::chord_shapes(chord, &snapshot.open_strings, snapshot.last_fret);
+    let mut shapes = gscore_model::chord_shapes(
+        &chord,
+        &gscore_model::ShapeFilter::default(),
+        &snapshot.open_strings,
+        snapshot.last_fret,
+    );
     // The chord played there, by its own name, is the shape it is played with.
     let held = &snapshot.held;
-    if held.name.as_deref().and_then(ChordSymbol::parse) == Some(chord) {
+    if held.name.as_deref().and_then(ChordNotes::parse) == Some(chord) {
         shapes.retain(|shape| *shape != held.shape);
         shapes.insert(0, held.shape.clone());
     }

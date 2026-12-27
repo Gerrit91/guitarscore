@@ -278,8 +278,7 @@ impl EffectsState {
             }
             Outcome::Apply => {
                 if editor.writes_notes() {
-                    let notes = chord_editor::notes(at, &snapshot.held.beat, editor.frets());
-                    commands.extend(notes);
+                    commands.extend(snapshot.held.changed_to(editor.frets()));
                 }
                 commands.push(Command::SetChordDiagram {
                     at,

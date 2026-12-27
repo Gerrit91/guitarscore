@@ -267,7 +267,7 @@ your own. Backspace in the empty field goes back. You can also type it all at on
 | `repeat 10`, `repeat off` | Repeat signs around the bar or the selected bars, played 10 times |
 | `bend full`, `bend 1/4`, `bend 0.25` | Bend the notes; 0.25 is a quarter of a whole step |
 | `fret 12` | Put a note on the cursor's string |
-| `chord Am7`, `chord C/E 2` | A chord's diagram, and its notes on an empty beat; a number takes another of its shapes |
+| `chord Am7`, `chord G7(b9,b13)`, `chord C/E 2` | A chord's diagram, and its notes on an empty beat; a number takes another of its shapes |
 | `tempo 140`, `time 7/8`, `key Em` | From this bar on |
 | `section Chorus`, `text let it ring` | Name a section, write over the beat |
 | `insert 4` | Empty bars before this one |
@@ -682,12 +682,31 @@ The L.H. and R.H. tiles open a small fingering window that stays open and always
 shows the cursor note's finger: move through the notes with the arrows and press a
 finger's key (`0`-`4` and `t` for the left hand, `p i m a c` for the right; Backspace
 removes it) or click it. While the window is open those keys set fingers, not frets.
-The technique matrix holds the chord diagram. Type a chord (`Am7`, `F#m7b5`, `D/F#`) or choose
-its root, type and bass: the window lists how it can be played on the track's tuning, the
-easiest first. A click takes a shape into the large diagram, where frets can still be
-changed; without a name, the chord is named by its frets. *Listen* plays it. *Write the notes,
-too* puts the notes on the beat with the diagram; it is on for an empty beat, and off for one
-that has notes, which it would replace. A diagram can be edited or removed again.
+The technique matrix holds the chord diagram; a click on a diagram in the score opens it
+again. Type a chord (`Am7`, `D/F#`, `G7(b9,b13)`, `G7alt`) or choose its root, type and bass:
+the window lists how it can be played on the track's tuning, the easiest first. A click takes a
+shape into the large diagram, where frets can still be changed. *Listen* plays it. A line
+joins the dots of one finger over several strings.
+
+*Notes* shows what the chord is made of. A click on a note goes round: played (filled), may be
+missing (outlined), not played. So any chord can be built, also without its root or fifth. The
+lists over the shapes narrow them down:
+
+| List | Shapes |
+|---|---|
+| Rootless | three or four different notes without the root |
+| Shell | root, third and seventh (or sixth) alone |
+| Drop 2, Drop 3 | four close notes, the second or third from the top an octave lower |
+| From string | the lowest string played |
+| On top | the highest note |
+| Inversions | another note than the root as the lowest, too |
+
+*Write the notes into the tab* (on for an empty beat) gives the beat the notes of the diagram.
+On a beat with notes it reads *Change the notes in the tab, too* and is off: switched on, the
+diagram's notes take the place of the beat's, and in a selected arpeggio every note moves to the
+diagram's fret on its string. A diagram that shows other notes than the tab plays has an orange
+dot in the score (never in print), and the window says what the tab plays and can take it over.
+A melody under a chord does not count.
 
 With an arpeggio or a picking pattern selected, the window puts its notes together: the frets
 the hand holds, and the name of their chord. It suggests nothing when a string plays two
@@ -702,7 +721,7 @@ name switches it off. The dots say what each note is in the chord: `1` for the r
 `#11`.
 
 *Jazz symbols* writes the names as lead sheets do: `CΔ` for `Cmaj7`, `C-7` for `Cm7`, `Cø` for
-`Cm7b5`, `C°` for `Cdim`. Both ways can always be typed; `^` stands for the triangle.
+`Cm7b5`, `C°` for `Cdim`. The settings have the same switch. Both ways can always be typed; `^` stands for the triangle.
 
 ## Updates (desktop)
 

@@ -6,9 +6,9 @@
 use egui::{Color32, Pos2, RichText, Sense, Stroke, Ui, vec2};
 use gscore_edit::{Command, Cursor};
 use gscore_model::{
-    BeatPosition, CHORD_QUALITIES, ChordDiagram, ChordSymbol, Fret, NoteKind, NoteView, Pitch,
-    Song, StringNumber, chord_degree, chord_name, chord_on_root, chord_shapes, chord_symbol,
-    jazz_chord_name, note_name,
+    BeatPosition, CHORD_QUALITIES, ChordDiagram, ChordNotes, ChordPart, ChordSymbol, Fret,
+    NoteKind, NoteView, Pitch, ShapeFilter, Song, StringNumber, Voicing, chord_barre, chord_degree,
+    chord_name, chord_on_root, chord_shapes, chord_symbol, jazz_chord_name, note_name,
 };
 
 use super::edit_palette::PaletteSnapshot;
@@ -21,6 +21,8 @@ const FRETS: u8 = 5;
 const MAX_STRINGS: usize = 12;
 /// The room for the list of shapes.
 const LIST: egui::Vec2 = vec2(372.0, 318.0);
+/// How the greyed out fields are had back.
+const SWITCH_OFF: &str = "Switch off \u{201c}Name the chord from its notes\u{201d} to choose it";
 
 /// The measures of a drawn diagram.
 #[derive(Clone, Copy)]
@@ -79,8 +81,6 @@ pub(super) struct ChordEditor {
     root: Option<u8>,
     /// Names are written in jazz symbols.
     jazz: bool,
-    /// How the notes are read: what the lists show, and what the dots are called by.
-    reading: Option<Reading>,
     /// The fret at the top of the grid (0 and 1: the nut).
     base_fret: u8,
     /// One fret per string, from the lowest; -1 is x (not played), 0 an open string.
@@ -90,7 +90,10 @@ pub(super) struct ChordEditor {
     /// The frets the window opened with.
     first_frets: Vec<i8>,
     /// The chord whose shapes are listed.
-    chord: Option<ChordSymbol>,
+    chord: Option<ChordNotes>,
+    filter: ShapeFilter,
+    /// The chord and the filter `shapes` are for.
+    listed: Option<(ChordNotes, ShapeFilter)>,
     shapes: Vec<Vec<i8>>,
     /// The open strings, the lowest first, and the last fret.
     open: Vec<Pitch>,
@@ -118,9 +121,42 @@ pub(super) struct Held {
     pub(super) name: Option<String>,
     /// Why several notes suggest no chord.
     why_not: Option<&'static str>,
+    /// Every note played: its beat, its string from the lowest (0) and its fret.
+    places: Vec<(BeatPosition, usize, i8)>,
 }
 
 impl Held {
+    /// Whether the notes are spread over several beats.
+    fn several(&self) -> bool {
+        self.places.iter().any(|(at, ..)| *at != self.at)
+    }
+
+    /// Whether any note is played on another fret than `shape` has on its string.
+    fn differs(&self, shape: &[i8]) -> bool {
+        self.places
+            .iter()
+            .any(|(_, string, fret)| shape.get(*string) != Some(fret))
+    }
+
+    /// What makes the notes those of `shape`: the beat's chord, or for notes one after the
+    /// other the fret each one's string has in it.
+    pub(super) fn changed_to(&self, shape: &[i8]) -> Vec<Command> {
+        if !self.several() {
+            return notes(self.at, &self.beat, shape);
+        }
+        let strings = self.beat.len();
+        let moved = self.places.iter().filter_map(|(at, index, own)| {
+            let fret = shape.get(*index).filter(|fret| *fret != own)?;
+            let string = u8::try_from(strings.checked_sub(*index)?).ok()?;
+            Some(Command::SetFret {
+                at: *at,
+                string: StringNumber::new(string).ok()?,
+                fret: Fret::new(u8::try_from(*fret).ok()?).ok()?,
+            })
+        });
+        moved.collect()
+    }
+
     /// What `beats` hold on the cursor's staff.
     pub(super) fn of(song: &Song, cursor: Cursor, beats: &[BeatPosition]) -> Self {
         let track = song.track(cursor.track);
@@ -141,6 +177,7 @@ impl Held {
         let mut shape = beat.clone();
         let (mut own, mut all) = (Vec::new(), Vec::new());
         let mut one_shape = true;
+        let mut places = Vec::new();
         for (position, view) in played {
             // A dead note sounds no pitch.
             for note in view.notes().filter(|note| note.kind() != NoteKind::Dead) {
@@ -154,6 +191,7 @@ impl Held {
                 let Some((string, fret)) = place(&note) else {
                     continue;
                 };
+                places.push((position, string, fret));
                 if first && let Some(slot) = beat.get_mut(string) {
                     *slot = fret;
                 }
@@ -187,6 +225,7 @@ impl Held {
             shape,
             name,
             why_not,
+            places,
         }
     }
 }
@@ -201,25 +240,6 @@ fn in_reach(shape: &[i8]) -> bool {
 /// What a string sounds at a fret, if it is played.
 fn sound((open, fret): (&Pitch, &i8)) -> Option<Pitch> {
     Pitch::new(open.get().checked_add(u8::try_from(*fret).ok()?)?).ok()
-}
-
-/// A chord by its parts.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Reading {
-    root: u8,
-    /// Its place in [`CHORD_QUALITIES`], if it is a chord with a common name.
-    quality: Option<usize>,
-    bass: Option<u8>,
-}
-
-impl From<ChordSymbol> for Reading {
-    fn from(chord: ChordSymbol) -> Self {
-        Reading {
-            root: chord.root,
-            quality: Some(chord.quality),
-            bass: chord.bass,
-        }
-    }
 }
 
 /// Where a click on the diagram lands.
@@ -260,13 +280,14 @@ impl ChordEditor {
             naming: snapshot.chord.is_none() && !empty,
             root: None,
             jazz: false,
-            reading: None,
             name,
             base_fret,
             own_frets: frets.iter().any(|fret| *fret >= 0),
             first_frets: frets.clone(),
             frets,
             chord: None,
+            filter: ShapeFilter::default(),
+            listed: None,
             shapes: Vec::new(),
             open: snapshot.open_strings.clone(),
             last_fret: snapshot.last_fret,
@@ -294,7 +315,7 @@ impl ChordEditor {
         if self.naming {
             self.name_notes();
         } else {
-            self.reading = ChordSymbol::parse(&self.name).map(Reading::from);
+            self.chord = ChordNotes::parse(&self.name);
         }
         self.look_up();
     }
@@ -323,34 +344,34 @@ impl ChordEditor {
     fn name_notes(&mut self) {
         let sounds = self.sounds();
         let played = self.notes_played();
-        let found = match self.root {
-            Some(root) => {
-                chord_on_root(&sounds, root).map(|chord| (root, chord.quality, chord.name))
-            }
-            None => chord_symbol(&sounds).map(|chord| {
-                let on_root = ChordSymbol {
+        let found = self
+            .root
+            .or_else(|| chord_symbol(&sounds).map(|chord| chord.root));
+        let read = found.and_then(|root| Some((root, chord_on_root(&sounds, root)?.quality)));
+        self.chord = read.map(|(root, quality)| {
+            let above = |class: &u8| class.wrapping_add(12).wrapping_sub(root) % 12;
+            let mut chord = match quality {
+                Some(quality) => ChordNotes::from(ChordSymbol {
+                    root,
+                    quality,
                     bass: None,
-                    ..chord
-                };
-                (chord.root, Some(chord.quality), on_root.name())
-            }),
-        };
-        let Some((root, quality, mut name)) = found else {
-            self.reading = None;
-            self.name.clear();
-            return;
-        };
-        // The lowest note is the bass.
-        let bass = played.first().copied().filter(|bass| *bass != root);
-        if let Some(bass) = bass {
-            name = format!("{name}/{}", note_name(bass));
-        }
-        self.reading = Some(Reading {
-            root,
-            quality,
-            bass,
+                }),
+                None => {
+                    let notes: Vec<u8> = played.iter().map(above).collect();
+                    ChordNotes::of_notes(root, &notes)
+                }
+            };
+            if !played.contains(&root) {
+                chord.set_part(0, ChordPart::Out);
+            }
+            // The lowest note is the bass.
+            chord.bass = played.first().copied().filter(|bass| *bass != root);
+            chord
         });
-        self.name = self.written(name);
+        self.name = self
+            .chord
+            .map(|chord| self.written(chord.name()))
+            .unwrap_or_default();
     }
 
     /// `name` in the symbols chosen.
@@ -390,24 +411,30 @@ impl ChordEditor {
         self.read();
     }
 
-    /// Lists the shapes of the chord, and takes the easiest unless the frets are the user's
-    /// own.
+    /// Lists the shapes of the chord, and takes the easiest of a new chord unless the frets are
+    /// the user's own.
     fn look_up(&mut self) {
-        let chord = self.reading.and_then(|reading| {
-            Some(ChordSymbol {
-                root: reading.root,
-                quality: reading.quality?,
-                bass: reading.bass,
-            })
-        });
-        if chord == self.chord {
+        let Some(chord) = self.chord else {
+            self.listed = None;
+            self.shapes.clear();
+            return;
+        };
+        if self
+            .filter
+            .top
+            .is_some_and(|top| !chord.notes().contains(&top))
+        {
+            self.filter.top = None;
+        }
+        let wanted = Some((chord, self.filter));
+        if self.listed == wanted {
             return;
         }
-        self.chord = chord;
-        self.shapes = chord
-            .map(|chord| chord_shapes(chord, &self.open, self.last_fret))
-            .unwrap_or_default();
-        if !self.own_frets
+        let new = self.listed.is_none_or(|(listed, _)| listed != chord);
+        self.listed = wanted;
+        self.shapes = chord_shapes(&chord, &self.filter, &self.open, self.last_fret);
+        if new
+            && !self.own_frets
             && !self.naming
             && let Some(first) = self.shapes.first().cloned()
         {
@@ -415,20 +442,36 @@ impl ChordEditor {
         }
     }
 
+    /// Makes the note `note` semitones above the root the next thing it can be to the chord:
+    /// played, played or not, left out.
+    fn turn_note(&mut self, note: u8) {
+        let Some(mut chord) = self.chord else {
+            return;
+        };
+        chord.set_part(
+            note,
+            match chord.part(note) {
+                ChordPart::Out => ChordPart::Must,
+                ChordPart::Must => ChordPart::May,
+                ChordPart::May => ChordPart::Out,
+            },
+        );
+        self.set_chord(chord);
+    }
+
     /// What each string's note is in the chord ("1", "b3"), if the chord is known.
     fn degrees(&self) -> Vec<Option<&'static str>> {
-        let Some(reading) = self.reading else {
+        let Some(chord) = self.chord else {
             return vec![None; self.frets.len()];
         };
-        let above = |class: u8| (class % 12).wrapping_add(12).wrapping_sub(reading.root) % 12;
-        let kind = reading.quality.and_then(|kind| CHORD_QUALITIES.get(kind));
-        let chord = kind.map_or_else(
-            || self.notes_played().into_iter().map(above).collect(),
-            |kind| kind.intervals().to_vec(),
-        );
+        let notes = chord.notes();
         let strings = self.open.iter().zip(&self.frets);
         strings
-            .map(|string| Some(chord_degree(above(sound(string)?.get()), &chord)))
+            .map(|string| {
+                let class = sound(string)?.get() % 12;
+                let above = class.wrapping_add(12).wrapping_sub(chord.root) % 12;
+                Some(chord_degree(above, &notes))
+            })
             .collect()
     }
 
@@ -439,11 +482,12 @@ impl ChordEditor {
         self.own_frets = false;
     }
 
-    /// Names the chord by root, type and bass.
-    fn set_chord(&mut self, chord: ChordSymbol) {
+    /// Takes `chord` as the one to find shapes for, and names it.
+    fn set_chord(&mut self, chord: ChordNotes) {
         self.name = self.written(chord.name());
         self.naming = false;
-        self.read();
+        self.chord = Some(chord);
+        self.look_up();
     }
 
     /// The diagram as chosen.
@@ -504,8 +548,10 @@ impl ChordEditor {
             if self.naming {
                 self.read();
             }
+        } else if self.jazz != *jazz {
+            self.set_jazz(*jazz);
         }
-        let size = vec2(660.0, 556.0);
+        let size = vec2(660.0, 616.0);
         let pos = *self
             .pos
             .get_or_insert_with(|| style::centered_window_pos(ctx, size));
@@ -559,6 +605,8 @@ impl ChordEditor {
                 self.set_jazz(*jazz);
             }
         });
+        ui.add_space(4.0);
+        ui.horizontal(|ui| self.note_row(ui));
         ui.add_space(8.0);
         ui.horizontal_top(|ui| {
             ui.vertical(|ui| {
@@ -568,6 +616,7 @@ impl ChordEditor {
                 }
                 self.first_fret_row(ui);
                 ui.add_space(4.0);
+                self.difference(ui, &snapshot.held);
                 ui.label(
                     RichText::new(
                         "Click the grid to put a finger on a fret (again to take it off); \
@@ -610,11 +659,31 @@ impl ChordEditor {
                 *outcome = Outcome::Cancel;
             }
             ui.add_space(8.0);
+            let held = &snapshot.held;
+            let (text, hint) = if held.beat.iter().all(|fret| *fret < 0) {
+                (
+                    "Write the notes into the tab",
+                    "On: the empty beat gets the notes of the diagram. Off: only the diagram is \
+                     put over it",
+                )
+            } else if held.several() {
+                (
+                    "Change the notes in the tab, too",
+                    "On: every selected note moves to the fret the diagram has on its string. \
+                     Off: the notes stay as they are",
+                )
+            } else {
+                (
+                    "Change the notes in the tab, too",
+                    "On: the beat plays the notes of the diagram instead of its own. Off: its \
+                     notes stay as they are",
+                )
+            };
             ui.add_enabled(
                 !self.open.is_empty(),
-                egui::Checkbox::new(&mut self.write_notes, "Write the notes, too"),
+                style::switch(&mut self.write_notes, text),
             )
-            .on_hover_text("The beat gets the notes of the diagram instead of its own");
+            .on_hover_text(hint);
         });
         if ui.input(|input| input.key_pressed(egui::Key::Escape)) {
             *outcome = Outcome::Cancel;
@@ -650,12 +719,15 @@ impl ChordEditor {
             *outcome = Outcome::Apply;
         }
         ui.add_space(8.0);
-        let now = self.reading;
-        let mut next = ChordSymbol {
-            root: now.map_or(0, |now| now.root),
-            quality: now.and_then(|now| now.quality).unwrap_or(0),
-            bass: now.and_then(|now| now.bass),
-        };
+        let now = self.chord;
+        let mut next = now.unwrap_or_else(|| {
+            ChordNotes::from(ChordSymbol {
+                root: 0,
+                quality: 0,
+                bass: None,
+            })
+        });
+        let quality = now.and_then(|now| now.quality());
         let list = |id: &str, text: &str, width: f32| {
             egui::ComboBox::from_id_salt(id.to_owned())
                 .selected_text(text.to_owned())
@@ -684,19 +756,23 @@ impl ChordEditor {
         });
         label(ui, &root.response, "Root");
         ui.label("Type");
-        let kind = now.and_then(|now| CHORD_QUALITIES.get(now.quality?));
+        let kind = quality.and_then(|quality| CHORD_QUALITIES.get(quality));
         let kind = kind.map_or("\u{2013}", |kind| kind.label);
         let kind = ui
             .add_enabled_ui(!self.naming, |ui| {
                 list("chord_type", kind, 170.0).show_ui(ui, |ui| {
                     for (index, kind) in CHORD_QUALITIES.iter().enumerate() {
-                        let same = now.is_some_and(|now| now.quality == Some(index));
+                        let same = quality == Some(index);
                         let text = match kind.sign() {
                             "" => kind.label.to_owned(),
                             sign => format!("{} ({})", kind.label, self.sign(sign)),
                         };
                         if ui.selectable_label(same, text).clicked() {
-                            next.quality = index;
+                            next = ChordNotes::from(ChordSymbol {
+                                root: next.root,
+                                quality: index,
+                                bass: next.bass,
+                            });
                             chosen = true;
                         }
                     }
@@ -704,6 +780,11 @@ impl ChordEditor {
             })
             .inner;
         label(ui, &kind.response, "Chord type");
+        kind.response
+            .on_hover_text("What kind of chord it is")
+            .on_disabled_hover_text(format!(
+                "The notes say what kind of chord it is. {SWITCH_OFF}"
+            ));
         ui.label("Bass");
         let bass = shown(next.bass.map_or("Root", note_name));
         let bass = ui
@@ -722,10 +803,143 @@ impl ChordEditor {
             })
             .inner;
         label(ui, &bass.response, "Bass note");
+        bass.response
+            .on_hover_text("The lowest note of the chord")
+            .on_disabled_hover_text(format!("The lowest note played is the bass. {SWITCH_OFF}"));
         if chosen && self.naming {
             self.read();
         } else if chosen {
             self.set_chord(next);
+        }
+    }
+
+    /// The twelve notes above the root: which of them the chord has.
+    fn note_row(&mut self, ui: &mut Ui) {
+        ui.label("Notes");
+        ui.spacing_mut().item_spacing.x = 4.0;
+        let tokens = style::tokens(ui);
+        let mut turned = None;
+        for note in 0..12 {
+            let part = self.chord.map_or(ChordPart::Out, |chord| chord.part(note));
+            let mut notes = self.chord.map(|chord| chord.notes()).unwrap_or_default();
+            notes.push(note);
+            let name = chord_degree(note, &notes);
+            let (fill, stroke, color) = match part {
+                ChordPart::Must => (tokens.accent, tokens.accent, tokens.on_accent),
+                ChordPart::May => (Color32::TRANSPARENT, tokens.accent, tokens.text),
+                ChordPart::Out => (tokens.control, tokens.control, tokens.text_weak),
+            };
+            let button = egui::Button::new(RichText::new(name).color(color))
+                .fill(fill)
+                .stroke(Stroke::new(1.0, stroke))
+                .min_size(vec2(42.0, 24.0));
+            let response = ui.add_enabled(self.chord.is_some() && !self.naming, button);
+            ui.ctx().accesskit_node_builder(response.id, |node| {
+                node.set_label(format!("Note {name}"));
+            });
+            let now = match part {
+                ChordPart::Must => "is played. Click: it may be missing",
+                ChordPart::May => "may be missing. Click: leave it out",
+                ChordPart::Out => "is not played. Click: add it",
+            };
+            let why = if self.naming {
+                format!("The frets say which notes are played. {SWITCH_OFF}")
+            } else {
+                "Type a chord or choose its root first".to_owned()
+            };
+            if response
+                .on_hover_text(format!("{name} {now}"))
+                .on_disabled_hover_text(why)
+                .clicked()
+            {
+                turned = Some(note);
+            }
+        }
+        if let Some(note) = turned {
+            self.turn_note(note);
+        }
+    }
+
+    /// Says that the tab plays something else than the diagram shows, and takes it over.
+    fn difference(&mut self, ui: &mut Ui, held: &Held) {
+        if self.write_notes || held.places.len() < 2 || !held.differs(&self.frets) {
+            return;
+        }
+        let warn = style::tokens(ui).solo;
+        ui.label(
+            RichText::new(format!("The tab plays {} here.", text(&held.shape)))
+                .color(warn)
+                .small(),
+        );
+        if ui
+            .small_button("Take the notes of the tab")
+            .on_hover_text("The diagram shows what is played, and is named after it")
+            .clicked()
+        {
+            self.take(&held.shape);
+            self.own_frets = true;
+            self.naming = true;
+            self.root = None;
+            self.read();
+        }
+        ui.add_space(4.0);
+    }
+
+    /// Which shapes are listed.
+    fn filter_row(&mut self, ui: &mut Ui) {
+        let mut filter = self.filter;
+        ui.spacing_mut().item_spacing.x = 6.0;
+        let list = |id: &str, text: String, width: f32| {
+            egui::ComboBox::from_id_salt(id.to_owned())
+                .selected_text(text)
+                .width(width)
+                .height(320.0)
+        };
+        let label = |ui: &Ui, response: &egui::Response, text: &'static str| {
+            ui.ctx()
+                .accesskit_node_builder(response.id, |node| node.set_label(text));
+        };
+        let (shown, _) = voicing_text(filter.voicing);
+        let voicings = list("chord_voicing", shown.to_owned(), 92.0).show_ui(ui, |ui| {
+            for voicing in [
+                Voicing::All,
+                Voicing::Rootless,
+                Voicing::Shell,
+                Voicing::Drop2,
+                Voicing::Drop3,
+            ] {
+                let (name, hint) = voicing_text(voicing);
+                ui.selectable_value(&mut filter.voicing, voicing, name)
+                    .on_hover_text(hint);
+            }
+        });
+        label(ui, &voicings.response, "Voicing");
+        let from = |string: Option<usize>| match string {
+            Some(string) => format!("From string {string}"),
+            None => "Any strings".to_owned(),
+        };
+        let strings = list("chord_from", from(filter.from_string), 100.0).show_ui(ui, |ui| {
+            ui.selectable_value(&mut filter.from_string, None, from(None));
+            for string in (2..=self.frets.len()).rev() {
+                ui.selectable_value(&mut filter.from_string, Some(string), from(Some(string)));
+            }
+        });
+        label(ui, &strings.response, "Lowest string");
+        let notes = self.chord.map(|chord| chord.notes()).unwrap_or_default();
+        let top = |note: Option<u8>| match note {
+            Some(note) => format!("{} on top", chord_degree(note, &notes)),
+            None => "Any top".to_owned(),
+        };
+        let tops = list("chord_top", top(filter.top), 76.0).show_ui(ui, |ui| {
+            ui.selectable_value(&mut filter.top, None, top(None));
+            for &note in &notes {
+                ui.selectable_value(&mut filter.top, Some(note), top(Some(note)));
+            }
+        });
+        label(ui, &tops.response, "Highest note");
+        if filter != self.filter {
+            self.filter = filter;
+            self.look_up();
         }
     }
 
@@ -750,14 +964,25 @@ impl ChordEditor {
             (None, _) => "Shapes".to_owned(),
             (Some(chord), 1) => format!("1 shape for {}", self.written(chord.name())),
             (Some(chord), count) => {
-                format!(
-                    "{count} shapes for {}, the easiest first",
-                    self.written(chord.name())
-                )
+                format!("{count} shapes for {}", self.written(chord.name()))
             }
         };
-        ui.label(title);
-        ui.add_space(2.0);
+        ui.horizontal(|ui| {
+            ui.label(title);
+            let named = self.chord.is_some_and(|chord| chord.bass.is_some());
+            let mut inversions = self.filter.inversions;
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.add_enabled(!named, egui::Checkbox::new(&mut inversions, "Inversions"))
+                    .on_hover_text("Shapes with another note than the root as the lowest, too")
+                    .on_disabled_hover_text("The chord names its bass");
+            });
+            if inversions != self.filter.inversions {
+                self.filter.inversions = inversions;
+                self.look_up();
+            }
+        });
+        ui.horizontal(|ui| self.filter_row(ui));
+        ui.add_space(4.0);
         let mut chosen = None;
         egui::ScrollArea::vertical()
             .id_salt("chord_shapes")
@@ -770,7 +995,12 @@ impl ChordEditor {
                     let text = if self.open.is_empty() {
                         "This track has no strings to play a chord on."
                     } else if self.chord.is_some() {
-                        "No hand can play this chord on the track\u{2019}s tuning."
+                        if self.filter == ShapeFilter::default() {
+                            "No hand can play this chord on the track\u{2019}s tuning."
+                        } else {
+                            "No shape of this chord is like that. A shell needs a seventh or a \
+                             sixth, a dropped voicing four different notes."
+                        }
                     } else {
                         let why_not = self.why_not.filter(|_| self.name.is_empty());
                         why_not.unwrap_or(
@@ -867,6 +1097,75 @@ impl ChordEditor {
     }
 }
 
+/// A voicing's name and what it is.
+fn voicing_text(voicing: Voicing) -> (&'static str, &'static str) {
+    match voicing {
+        Voicing::All => (
+            "All voicings",
+            "Every shape a hand can play, the easiest first",
+        ),
+        Voicing::Rootless => (
+            "Rootless",
+            "Three or four different notes without the root, which the bass plays",
+        ),
+        Voicing::Shell => ("Shell", "Root, third and seventh (or sixth) alone"),
+        Voicing::Drop2 => (
+            "Drop 2",
+            "Four notes close together, the second from the top an octave lower",
+        ),
+        Voicing::Drop3 => (
+            "Drop 3",
+            "Four notes close together, the third from the top an octave lower",
+        ),
+    }
+}
+
+/// Whether the diagram over the beat `at` shows other notes than are played there: a chord
+/// with another fret, or the first note of an arpeggio that keeps to the diagram otherwise. A
+/// melody under a chord is no mistake.
+pub(super) fn diagram_differs(song: &Song, at: BeatPosition) -> bool {
+    let Some(diagram) = song.beat(at).and_then(|beat| beat.chord_diagram()) else {
+        return false;
+    };
+    let strings = usize::from(diagram.string_count);
+    // Whether each note of a beat is on the diagram.
+    let on_diagram = |beat: &gscore_model::BeatView<'_>| -> Vec<bool> {
+        let notes = beat.notes().filter(|note| note.kind() != NoteKind::Dead);
+        notes
+            .filter_map(|note| {
+                let string = strings.checked_sub(usize::from(note.string().ok()?.get()))?;
+                let fret = i8::try_from(note.fret().ok()?.get()).ok()?;
+                let mut own = diagram.frets.iter();
+                Some(own.any(|(number, own)| usize::from(*number) == string && *own == fret))
+            })
+            .collect()
+    };
+    let Some(voice) = song
+        .measure_at(at)
+        .and_then(|measure| measure.voice(at.voice))
+    else {
+        return false;
+    };
+    let mut beats = voice.beats().skip(at.beat.get());
+    let own = beats
+        .next()
+        .map(|beat| on_diagram(&beat))
+        .unwrap_or_default();
+    match own.as_slice() {
+        [] | [true] => false,
+        [false] => {
+            let rest: Vec<bool> = beats
+                .take_while(|beat| beat.chord_diagram().is_none())
+                .flat_map(|beat| on_diagram(&beat))
+                .collect();
+            let kept = rest.iter().filter(|on| **on).count();
+            // An arpeggio of this shape: nearly all that follows is on it.
+            kept >= 2 && kept.saturating_mul(4) >= rest.len().saturating_mul(3)
+        }
+        notes => notes.contains(&false),
+    }
+}
+
 /// One shape of the list.
 fn tile(ui: &mut Ui, shape: &[i8], chosen: bool) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(SMALL.size(shape.len()), Sense::click());
@@ -952,6 +1251,15 @@ fn draw(
     let first = i8::try_from(base_fret.max(1)).unwrap_or(1);
     let marker_y = at.y + scale.marker_row / 2.0 - scale.line;
     let stroke = Stroke::new(scale.line, ink);
+    // One finger over several strings joins its dots.
+    if let Some((from, to, fret)) = chord_barre(frets) {
+        let row = fret.saturating_sub(first);
+        if (0..i8::try_from(FRETS).unwrap_or(5)).contains(&row) {
+            let y = top + (f32::from(row) + 0.5) * scale.fret_gap;
+            let ends = [egui::pos2(string_x(from), y), egui::pos2(string_x(to), y)];
+            painter.line_segment(ends, Stroke::new(scale.dot, ink));
+        }
+    }
     for (string, &fret) in frets.iter().enumerate() {
         let center = egui::pos2(string_x(string), marker_y);
         if fret < 0 {
@@ -1069,7 +1377,7 @@ mod tests {
         let barre = editor.shapes.iter().find(|shape| text(shape) == "577555");
         editor.take(&barre.unwrap().clone());
         assert_eq!(editor.diagram().base_fret, 5);
-        editor.set_chord(ChordSymbol::parse("D/A").unwrap());
+        editor.set_chord(ChordNotes::parse("D/A").unwrap());
         assert_eq!(editor.name, "D/A");
         assert_eq!(text(editor.frets()), "x00232");
         // No chord: the frets stay, the list is empty.
@@ -1089,7 +1397,7 @@ mod tests {
         assert_eq!(high.name, "C", "named from the beat's notes");
         assert!(!high.writes_notes(), "the beat keeps its notes");
         assert!(!high.shapes.is_empty());
-        high.set_chord(ChordSymbol::parse("D").unwrap());
+        high.set_chord(ChordNotes::parse("D").unwrap());
         assert_eq!(
             high.frets, shape,
             "the beat's own frets stay until a shape is chosen"
@@ -1204,7 +1512,7 @@ mod tests {
         editor.read();
         assert_eq!(editor.name, "A-9/C");
         // A name given is written anew, too, and still brings its shapes.
-        editor.set_chord(ChordSymbol::parse("Bm7b5").unwrap());
+        editor.set_chord(ChordNotes::parse("Bm7b5").unwrap());
         assert_eq!(editor.name, "B\u{f8}");
         assert!(!editor.shapes.is_empty());
         editor.set_jazz(false);
@@ -1232,6 +1540,7 @@ mod tests {
             shape: shape.to_vec(),
             name: None,
             why_not: None,
+            places: Vec::new(),
         };
         window.set_naming(true, &held);
         assert_eq!(
@@ -1249,6 +1558,108 @@ mod tests {
             (window.name.as_str(), &*text(window.frets())),
             ("Am", "x02210")
         );
+    }
+
+    #[test]
+    fn a_chord_is_changed_note_by_note() {
+        let mut editor = editor(&[-1; 6], None, None);
+        editor.turn_note(1);
+        assert_eq!(editor.name, "", "there is no chord to change yet");
+        editor.name = "G7".to_owned();
+        editor.read();
+        editor.turn_note(1);
+        editor.turn_note(8);
+        assert_eq!(editor.name, "G7(b9,b13)");
+        let notes: Vec<_> = editor.degrees().into_iter().flatten().collect();
+        assert!(notes.contains(&"b9") && notes.contains(&"b13"), "{notes:?}");
+        // Played, maybe, left out.
+        editor.turn_note(0);
+        editor.turn_note(0);
+        assert_eq!(editor.name, "G7(b9,b13)");
+        assert!(!editor.degrees().contains(&Some("1")));
+        // The filter lets go of a note the chord has no more.
+        editor.filter.top = Some(1);
+        editor.look_up();
+        assert!(!editor.shapes.is_empty());
+        editor.name = "G7".to_owned();
+        editor.read();
+        assert_eq!(editor.filter.top, None);
+        editor.name = "G7alt".to_owned();
+        editor.read();
+        assert!(!editor.shapes.is_empty());
+    }
+
+    #[test]
+    fn the_notes_of_an_arpeggio_move_to_the_diagram() {
+        let (snapshot, _) = broken(&[(5, 0), (4, 2), (3, 2), (2, 1), (3, 2)]);
+        let moved = snapshot.held.changed_to(&[-1, 3, 2, 0, 1, 0]);
+        let moved: Vec<_> = moved
+            .iter()
+            .map(|command| match command {
+                Command::SetFret { at, string, fret } => (at.beat.get(), string.get(), fret.get()),
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(moved, [(0, 5, 3), (2, 3, 0), (4, 3, 0)]);
+        assert!(snapshot.held.changed_to(&[-1, 0, 2, 2, 1, 0]).is_empty());
+    }
+
+    #[test]
+    fn a_diagram_that_says_something_else_is_found() {
+        use gscore_model::testing::{TestNote, song_with_notes};
+        let differs = |beats: &[&[(u8, u8)]]| {
+            let beats: Vec<Vec<TestNote<'_>>> = beats
+                .iter()
+                .map(|notes| notes.iter().map(|(s, f)| TestNote::new(*s, *f)).collect())
+                .collect();
+            let beats: Vec<_> = beats
+                .iter()
+                .map(|notes| (8_u16, notes.as_slice()))
+                .collect();
+            let mut song = song_with_notes(&beats).unwrap();
+            let at = Cursor::start(gscore_model::TrackIndex::new(0)).position();
+            assert!(!diagram_differs(&song, at), "no diagram");
+            let diagram = Some(ChordDiagram::of_shape("C", &[-1, 3, 2, 0, 1, 0]));
+            let _ = Command::SetChordDiagram { at, diagram }
+                .apply(&mut song)
+                .unwrap();
+            diagram_differs(&song, at)
+        };
+        // Strummed whole or in part, and with another bass.
+        assert!(!differs(&[&[(5, 3), (4, 2), (3, 0), (2, 1), (1, 0)]]));
+        assert!(!differs(&[&[(3, 0), (2, 1), (1, 0)]]));
+        assert!(differs(&[&[(6, 3), (4, 2), (3, 0), (2, 1)]]));
+        // An arpeggio, and the same with another root.
+        assert!(!differs(&[&[(5, 3)], &[(4, 2)], &[(3, 0)], &[(2, 1)]]));
+        assert!(differs(&[&[(5, 0)], &[(4, 2)], &[(3, 0)], &[(2, 1)]]));
+        // A melody under the chord is no mistake.
+        assert!(!differs(&[&[(1, 3)], &[(1, 5)], &[(1, 3)], &[(2, 1)]]));
+        assert!(!differs(&[&[(1, 3)]]));
+    }
+
+    #[test]
+    fn listening_plays_the_whole_chord() {
+        let mut song = gscore_model::testing::song(&[gscore_model::testing::GUITAR_6], 1).unwrap();
+        let at = Cursor::start(gscore_model::TrackIndex::new(0)).position();
+        let draft = notes(at, &[-1; 6], &[5, 7, 5, 5, 5, 5]);
+        let target = draft.iter().find_map(crate::app::editing::listen_target);
+        assert_eq!(target, Some(at));
+        for command in &draft {
+            let _ = command.apply(&mut song).unwrap();
+        }
+        let excerpt = gscore_play::Sequence::beat_excerpt(&song, at)
+            .unwrap()
+            .unwrap();
+        let mut struck: Vec<u8> = excerpt
+            .events
+            .iter()
+            .filter_map(|event| match event.event {
+                gscore_play::MidiEvent::NoteOn { key, .. } => Some(key),
+                _ => None,
+            })
+            .collect();
+        struck.sort_unstable();
+        assert_eq!(struck, [45, 52, 55, 60, 64, 69]);
     }
 
     #[test]

@@ -6,7 +6,8 @@ use gscore_edit::Command;
 use gscore_edit::{BeatSpot, Cursor, Selection};
 use gscore_layout::{Places, Point, ScoreMarkKind};
 use gscore_model::{
-    BeatIndex, MAX_SONG_TEXT_CHARS, MeasureIndex, Song, SongTextField, TrackIndex, VoiceIndex,
+    BeatIndex, BeatPosition, MAX_SONG_TEXT_CHARS, MeasureIndex, Song, SongTextField, TrackIndex,
+    VoiceIndex,
 };
 use gscore_play::PlayState;
 
@@ -82,7 +83,36 @@ fn mark_name(kind: ScoreMarkKind) -> String {
             track.get().saturating_add(1),
             bar(measure)
         ),
+        ScoreMarkKind::ChordDiagram { measure, beat, .. } => format!(
+            "chord diagram of bar {}, beat {}",
+            bar(measure),
+            beat.get().saturating_add(1)
+        ),
     }
+}
+
+/// Whether `kind` is a chord diagram that shows other notes than its beat plays.
+fn diagram_differs(song: &Song, kind: ScoreMarkKind) -> bool {
+    let ScoreMarkKind::ChordDiagram {
+        track,
+        measure,
+        voice,
+        beat,
+    } = kind
+    else {
+        return false;
+    };
+    let staff = gscore_model::StaffIndex::new(0);
+    super::chord_editor::diagram_differs(
+        song,
+        BeatPosition {
+            staff,
+            track,
+            measure,
+            voice,
+            beat,
+        },
+    )
 }
 
 /// How the view scrolls to the cursor's column `column` when `visible` is shown. When it
@@ -659,6 +689,20 @@ impl GuitarScoreApp {
                             )
                             .on_hover_cursor(egui::CursorIcon::PointingHand)
                             .on_hover_text(format!("Click to edit the {what}"));
+                        // A diagram that shows other notes than the tab plays (never printed).
+                        // Below, where no long name runs over it.
+                        if diagram_differs(document.song(), mark.kind) {
+                            let response = response
+                                .clone()
+                                .on_hover_text("The tab plays other notes than this diagram shows");
+                            let center =
+                                response.rect.right_bottom() + egui::vec2(0.5, -0.9) * scale;
+                            painter.circle_filled(
+                                center,
+                                (0.35 * scale).max(2.5),
+                                super::style::tokens(ui).solo,
+                            );
+                        }
                         ui.ctx().accesskit_node_builder(response.id, |node| {
                             node.set_role(egui::Role::Button);
                             node.set_label(format!("Edit the {what}"));
@@ -1121,6 +1165,29 @@ impl GuitarScoreApp {
         self.run_menu_choices(choices, &ctx);
     }
 
+    /// Opens the chord window on the diagram of the beat `at`.
+    fn open_chord_at(&mut self, at: BeatPosition) {
+        let Some(tab) = self.tabs.get_mut(self.active) else {
+            return;
+        };
+        let mut cursor = tab.document.editor().cursor();
+        if cursor.position() != at {
+            cursor.track = at.track;
+            cursor.staff = at.staff;
+            cursor.measure = at.measure;
+            cursor.voice = at.voice;
+            cursor.beat = at.beat;
+            tab.document.editor_mut().set_cursor(cursor);
+            tab.document.editor_mut().set_selection(None);
+            tab.selection = None;
+            tab.track = at.track.get();
+            cursor = tab.document.editor().cursor();
+        }
+        let selection = tab.document.editor().selection();
+        let snapshot = PaletteSnapshot::of(tab.document.song(), cursor, selection);
+        tab.edit_palette.effects.open_chord(&snapshot);
+    }
+
     /// Opens the editor of a mark that was clicked on the page: the bar's staff dialog
     /// (tempo, section, time or key signature) with the cursor moved to that bar, since the
     /// dialog edits the cursor's bar, or the track's tuning dialog.
@@ -1135,6 +1202,21 @@ impl GuitarScoreApp {
                     tab.track = track.get();
                 }
                 self.open_sound_automation(track.get());
+                return;
+            }
+            ScoreMarkKind::ChordDiagram {
+                track,
+                measure,
+                voice,
+                beat,
+            } => {
+                self.open_chord_at(BeatPosition {
+                    staff: gscore_model::StaffIndex::new(0),
+                    track,
+                    measure,
+                    voice,
+                    beat,
+                });
                 return;
             }
             ScoreMarkKind::Tempo { measure } => (Dialog::Tempo, measure),
