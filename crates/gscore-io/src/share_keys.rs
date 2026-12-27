@@ -507,4 +507,8 @@ pub(crate) const KNOWN_KEYS: &[&str] = &[
     "PageSetup.tab_rhythm",
     "MeasureHeader.mid_tempo_signs",
     "MeasureHeader.mid_tempo_signs#",
+    "ChordDiagram.fingers#",
+    "ChordDiagram.fingers[].0",
+    "ChordDiagram.fingers[].1",
+    "ChordDiagram.show_fingers",
 ];

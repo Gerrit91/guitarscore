@@ -411,6 +411,7 @@ fn unusual_songs() -> Vec<(String, Song)> {
             fret_count: 5,
             base_fret: 1,
             frets: vec![(1, 0), (2, 1), (3, 0), (4, 2), (5, 3), (6, -1)],
+            ..gscore_model::ChordDiagram::new("")
         };
         let _ = b.song.set_chord_diagram(at_on(0, 1, beat), Some(&diagram));
     }

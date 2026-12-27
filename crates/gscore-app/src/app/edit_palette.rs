@@ -5,6 +5,7 @@
 //! Changes are ordinary commands (or one `batch` command for several beats), so every
 //! palette click is undoable and recorded in the recovery journal.
 
+use super::chord_editor::Held;
 use super::shape_editor::Outcome;
 use super::tuplet_dialog::TupletDialog;
 use gscore_edit::{ActionId, Command, Cursor, Selection};
@@ -158,14 +159,15 @@ pub(super) struct PaletteSnapshot {
     pub(super) beat_tie: Option<bool>,
     /// The cursor beat's text, if it has one.
     pub(super) beat_text: String,
-    /// The cursor beat's chord diagram, if it has one.
+    /// The chord diagram of the beat a diagram goes to (`held.at`), if it has one.
     pub(super) chord: Option<gscore_model::ChordDiagram>,
-    /// The track's string count, and the cursor beat's frets as a chord shape (lowest
-    /// string first, -1 where it has no note), for the chord diagram dialog.
+    /// The track's string count, and the chord the hand holds, for the chord window.
     pub(super) string_count: usize,
-    pub(super) beat_shape: Vec<i8>,
-    /// The chord the cursor beat's notes make ("Am"), if they make one.
-    pub(super) beat_chord: Option<String>,
+    pub(super) held: Held,
+    /// The pitches of the track's open strings, the lowest first (none for an instrument
+    /// without strings), and its last fret.
+    pub(super) open_strings: Vec<gscore_model::Pitch>,
+    pub(super) last_fret: u8,
     /// The lyric lines of the cursor's track (every track has its own), for the lyrics
     /// dialog.
     pub(super) lyric_lines: Vec<gscore_model::LyricLine>,
@@ -259,33 +261,22 @@ impl PaletteSnapshot {
             .as_ref()
             .map(|beat| beat.text().to_owned())
             .unwrap_or_default();
-        let chord = beat
-            .as_ref()
-            .and_then(gscore_model::BeatView::chord_diagram);
         let string_count = track.map_or(6, |track| track.string_count()).max(1);
-        let mut beat_shape = vec![-1_i8; string_count];
-        if let Some(beat) = &beat {
-            for note in beat.notes() {
-                let (Ok(string), Ok(fret)) = (note.string(), note.fret()) else {
-                    continue;
-                };
-                // String 1 is the highest; a diagram starts at the lowest.
-                let index = string_count.checked_sub(usize::from(string.get()));
-                if let (Some(slot), Ok(fret)) = (
-                    index.and_then(|index| beat_shape.get_mut(index)),
-                    i8::try_from(fret.get()),
-                ) {
-                    *slot = fret;
-                }
-            }
-        }
-        let beat_chord = beat.as_ref().zip(track).and_then(|(beat, track)| {
-            let pitches: Vec<_> = beat
-                .notes()
-                .filter_map(|note| track.sounding_pitch(&note).ok())
-                .collect();
-            gscore_model::chord_name(&pitches)
-        });
+        let last_fret = track.map_or(24, |track| track.fret_count());
+        let open_strings: Vec<_> = track
+            .filter(|track| track.instrument_kind() == gscore_model::InstrumentKind::Strings)
+            .map(|track| {
+                let strings = (1..=string_count).rev();
+                let open = strings.filter_map(|string| {
+                    let string =
+                        gscore_model::StringNumber::new(u8::try_from(string).ok()?).ok()?;
+                    let fret = gscore_model::Fret::new(0).ok()?;
+                    track.sounding_pitch_at(string, fret).ok()
+                });
+                open.collect()
+            })
+            .unwrap_or_default();
+        let held = Held::of(song, cursor, &beats);
         let lyric_lines = song.lyric_lines(cursor.track);
         let measure_count = song.measure_count();
         let mut note_targets = Vec::new();
@@ -405,10 +396,11 @@ impl PaletteSnapshot {
             can_tie_note: note_tie_state.is_some(),
             beat_tie,
             beat_text,
-            chord,
+            chord: song.beat(held.at).and_then(|beat| beat.chord_diagram()),
             string_count,
-            beat_shape,
-            beat_chord,
+            held,
+            open_strings,
+            last_fret,
             lyric_lines,
             lyric_track: cursor.track,
             lyric_track_name: track.map_or_else(String::new, |track| track.name().to_owned()),
@@ -671,6 +663,7 @@ impl GuitarScoreApp {
         let snapshot = PaletteSnapshot::of(document.song(), cursor, selection);
         let mut commands = Vec::new();
         let mut trial = Vec::new();
+        let jazz_chords = self.settings.jazz_chords;
         tab.edit_palette.effects.show_editors(
             ctx,
             &snapshot,
@@ -679,6 +672,9 @@ impl GuitarScoreApp {
             &mut commands,
             &mut trial,
         );
+        if self.settings.jazz_chords != jazz_chords {
+            self.save_settings();
+        }
         self.apply_commands(commands);
         self.listen_to(&trial);
         self.show_lyrics_preview();

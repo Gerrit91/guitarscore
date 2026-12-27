@@ -216,7 +216,7 @@ struct Column {
     /// The octave sign written at this column, if any.
     octave: Option<gscore_model::OctaveSign>,
     /// The chord diagram written at this column, if any.
-    chord: Option<gscore_model::ChordDiagram>,
+    chord: Option<OwnDiagram>,
     /// The model beats that start here, as `(voice, beat)`.
     beats: Vec<(VoiceIndex, BeatIndex)>,
     /// Guitar Pro's beat text, written above the staff at this column.
@@ -233,6 +233,9 @@ struct Column {
     barre: Option<gscore_model::Barre>,
 }
 
+/// A chord diagram and the voice and beat it is written on.
+pub(crate) type OwnDiagram = (VoiceIndex, BeatIndex, gscore_model::ChordDiagram);
+
 /// The notes of one column and the effects that belong to its beat.
 #[derive(Debug, Clone, PartialEq)]
 struct ColumnData {
@@ -245,7 +248,7 @@ struct ColumnData {
     beat: notation::BeatSpot,
     tuplet: Option<(u8, u8)>,
     octave: Option<gscore_model::OctaveSign>,
-    chord: Option<gscore_model::ChordDiagram>,
+    chord: Option<OwnDiagram>,
     beats: Vec<(VoiceIndex, BeatIndex)>,
     hairpin: Option<gscore_model::Hairpin>,
     barre: Option<gscore_model::Barre>,
@@ -486,7 +489,9 @@ impl MeasureLayout {
                 .filter(|beat| beat.kind() != gscore_model::BeatKind::Empty)
                 .find_map(|beat| beat.note_value().ok()?.tuplet());
             data.octave = plain.iter().find_map(BeatView::octave);
-            data.chord = plain.iter().find_map(BeatView::chord_diagram);
+            data.chord = beats.iter().find_map(|&(voice, beat)| {
+                Some((VoiceIndex::new(voice), beat.index(), beat.chord_diagram()?))
+            });
             if let Some(notation) = &ctx.notation {
                 data.notation = notation::column_items(beats, &held, notation, key)?;
             }
@@ -896,10 +901,8 @@ impl MeasureLayout {
             .filter_map(|(index, column)| column.text.as_deref().map(|text| (index, text)))
     }
 
-    /// The chord diagrams written over columns: column index and diagram.
-    pub(crate) fn chord_diagrams(
-        &self,
-    ) -> impl Iterator<Item = (usize, &gscore_model::ChordDiagram)> {
+    /// The chord diagrams written over columns: column index and diagram with its beat.
+    pub(crate) fn chord_diagrams(&self) -> impl Iterator<Item = (usize, &OwnDiagram)> {
         self.columns
             .iter()
             .enumerate()
@@ -909,6 +912,12 @@ impl MeasureLayout {
     /// Whether any column carries a chord diagram.
     pub(crate) fn has_chord_diagram(&self) -> bool {
         self.columns.iter().any(|column| column.chord.is_some())
+    }
+
+    /// Whether a chord diagram has its fingers under it.
+    pub(crate) fn has_chord_fingers(&self) -> bool {
+        self.chord_diagrams()
+            .any(|(_, (.., diagram))| diagram.show_fingers && !diagram.fingers.is_empty())
     }
 
     /// Whether any column carries beat text.

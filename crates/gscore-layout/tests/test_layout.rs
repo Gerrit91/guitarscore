@@ -717,6 +717,11 @@ fn chord_diagrams_are_read_and_drawn() {
         })
         .collect();
     assert!(texts.contains(&"Gb7/#11"), "{texts:?}");
+    // Its fingers stand under it, from the lowest string: 2, 3, 4 and 1.
+    assert_eq!(diagram.finger(4), Some(gscore_model::Finger::Index));
+    for finger in ["1", "2", "3", "4"] {
+        assert!(texts.contains(&finger), "{texts:?}");
+    }
     // The diagram has its own row: its grid ends above the beat text of the same system
     // ("Octaves"), instead of running into it.
     let baseline = |wanted: &str| {

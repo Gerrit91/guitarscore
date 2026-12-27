@@ -1262,6 +1262,19 @@ impl Command {
                     if diagram.fret_count != default.fret_count {
                         line.push_str(&format!(" shown_frets={}", diagram.fret_count));
                     }
+                    let any = !diagram.fingers.is_empty();
+                    if any {
+                        let hand: Vec<&str> = (0..diagram.string_count)
+                            .map(|string| {
+                                let finger = diagram.finger(string);
+                                finger.map_or("x", |own| own.sign(gscore_model::Hand::Left))
+                            })
+                            .collect();
+                        line.push_str(&format!(" fingers={}", hand.join(",")));
+                    }
+                    if diagram.show_fingers != any {
+                        line.push_str(&format!(" show_fingers={}", diagram.show_fingers));
+                    }
                     line
                 }
                 None => format!("{id} {}", at(p)),

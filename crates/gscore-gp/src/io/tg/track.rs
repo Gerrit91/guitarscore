@@ -312,6 +312,7 @@ fn chord_diagram(source: &TgChord) -> ChordDiagram {
                 ))
             })
             .collect(),
+        ..ChordDiagram::default()
     }
 }
 

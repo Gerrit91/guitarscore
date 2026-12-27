@@ -8,7 +8,7 @@ use gscore_model::{
 };
 
 use super::super::beat_text_editor::BeatTextEditor;
-use super::super::chord_editor::ChordEditor;
+use super::super::chord_editor::{self, ChordEditor};
 use super::super::edit_palette::PaletteSnapshot;
 use super::super::grace_editor::GraceEditor;
 use super::super::harmonic_editor::HarmonicEditor;
@@ -119,7 +119,7 @@ impl EffectsState {
         self.show_barre(ctx, snapshot, commands);
         self.show_rasgueado(ctx, snapshot, commands, trial);
         self.show_beat_text(ctx, snapshot, commands);
-        self.show_chord(ctx, snapshot, commands);
+        self.show_chord(ctx, snapshot, &mut settings.jazz_chords, commands, trial);
         self.show_lyrics(ctx, snapshot, commands);
         self.show_finger(ctx, snapshot, commands, Hand::Left);
         self.show_finger(ctx, snapshot, commands, Hand::Right);
@@ -248,40 +248,45 @@ impl EffectsState {
         }
     }
 
-    /// Opens the chord diagram dialog on the cursor beat's diagram, or on an empty one.
+    /// Opens the chord diagram dialog on the cursor beat's diagram, or on what the hand holds
+    /// there or in the selected beats.
     pub(in crate::app) fn open_chord(&mut self, snapshot: &PaletteSnapshot) {
         if snapshot.beats.is_empty() {
             return;
         }
-        self.chord = Some(ChordEditor::new(
-            snapshot.chord.as_ref(),
-            snapshot.string_count,
-            &snapshot.beat_shape,
-            snapshot.beat_chord.as_deref(),
-        ));
+        self.chord = Some(ChordEditor::new(snapshot));
     }
 
     fn show_chord(
         &mut self,
         ctx: &egui::Context,
         snapshot: &PaletteSnapshot,
+        jazz: &mut bool,
         commands: &mut Vec<Command>,
+        trial: &mut Vec<Command>,
     ) {
         let Some(editor) = &mut self.chord else {
             return;
         };
-        let outcome = editor.show(ctx, snapshot.chord.is_some());
+        let outcome = editor.show(ctx, snapshot, jazz);
+        let at = snapshot.held.at;
         match outcome {
             Outcome::Open => return,
-            Outcome::Apply => commands.push(Command::SetChordDiagram {
-                at: snapshot.cursor.position(),
-                diagram: Some(editor.diagram()),
-            }),
-            Outcome::Remove => commands.push(Command::SetChordDiagram {
-                at: snapshot.cursor.position(),
-                diagram: None,
-            }),
-            Outcome::Cancel | Outcome::Listen => {}
+            Outcome::Listen => {
+                trial.extend(chord_editor::notes(at, &snapshot.held.beat, editor.frets()));
+                return;
+            }
+            Outcome::Apply => {
+                if editor.writes_notes() {
+                    commands.extend(snapshot.held.changed_to(editor.frets()));
+                }
+                commands.push(Command::SetChordDiagram {
+                    at,
+                    diagram: Some(editor.diagram()),
+                });
+            }
+            Outcome::Remove => commands.push(Command::SetChordDiagram { at, diagram: None }),
+            Outcome::Cancel => {}
         }
         self.chord = None;
     }
@@ -469,7 +474,7 @@ impl EffectsState {
             .as_ref()
             .or(snapshot.beat_states.first())
             .and_then(|beat| beat.barre);
-        let frets = snapshot.beat_shape.iter();
+        let frets = snapshot.held.shape.iter();
         let lowest = frets
             .filter_map(|&fret| u8::try_from(fret).ok().filter(|&fret| fret > 0))
             .min();

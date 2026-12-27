@@ -1,7 +1,7 @@
 //! The marks of the page that a click can open an editor for: tempo marks, section
-//! names, time and key signatures and the header's tuning.
+//! names, time and key signatures, sounds, chord diagrams and the header's tuning.
 
-use gscore_model::{MeasureIndex, TrackIndex};
+use gscore_model::{BeatIndex, MeasureIndex, TrackIndex, VoiceIndex};
 
 use crate::draw::{Point, Rect};
 
@@ -46,6 +46,17 @@ pub enum ScoreMarkKind {
         measure: MeasureIndex,
         /// The place in the bar, in thousandths.
         position: u16,
+    },
+    /// A chord diagram over a beat.
+    ChordDiagram {
+        /// The track.
+        track: TrackIndex,
+        /// The bar, voice and beat it is written on.
+        measure: MeasureIndex,
+        /// See `measure`.
+        voice: VoiceIndex,
+        /// See `measure`.
+        beat: BeatIndex,
     },
 }
 

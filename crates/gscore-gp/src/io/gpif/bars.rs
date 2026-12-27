@@ -541,6 +541,33 @@ pub(crate) struct Diagram {
     pub base_fret: i32,
     #[serde(rename = "Fret", default)]
     pub frets: Vec<DiagramFret>,
+    #[serde(rename = "Fingering", default)]
+    pub fingering: Option<DiagramFingering>,
+    /// What of the diagram is shown (`ShowFingering`).
+    #[serde(rename = "Property", default)]
+    pub shown: Vec<DiagramProperty>,
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct DiagramFingering {
+    #[serde(rename = "Position", default)]
+    pub positions: Vec<DiagramPosition>,
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct DiagramPosition {
+    #[serde(rename = "@finger", default)]
+    pub finger: String,
+    #[serde(rename = "@string", default)]
+    pub string: i32,
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct DiagramProperty {
+    #[serde(rename = "@name", default)]
+    pub name: String,
+    #[serde(rename = "@value", default)]
+    pub value: String,
 }
 
 #[derive(Debug, Deserialize)]

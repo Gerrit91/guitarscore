@@ -535,6 +535,8 @@ pub struct Settings {
     pub midi_monitor: bool,
     /// Bend shapes saved as presets in the bend editor.
     pub bend_presets: Vec<ShapePreset>,
+    /// The chord window writes names in jazz symbols (CΔ, C-7).
+    pub jazz_chords: bool,
     /// Whammy shapes saved as presets in the whammy editor.
     pub whammy_presets: Vec<ShapePreset>,
     /// Whether the app looks for a new version once a day; `None` until the user was
@@ -648,6 +650,7 @@ impl Default for Settings {
             midi_guitar_first_channel: 1,
             midi_monitor: true,
             bend_presets: Vec::new(),
+            jazz_chords: false,
             whammy_presets: Vec::new(),
             check_for_updates: None,
             update_checked_at: None,

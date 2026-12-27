@@ -703,6 +703,55 @@ fn a_grace_beat_with_a_variation_is_not_folded() {
     assert_eq!(beats[0].kept.variation.as_deref(), Some("2"));
 }
 
+/// The fingers Guitar Pro 7 wrote on a diagram are read, and are still there when a new
+/// diagram makes the collection be written anew.
+#[test]
+fn a_diagrams_fingers_are_kept() {
+    use crate::model::{ChordDiagram, enums::Fingering};
+    let mut song = Song::default();
+    song.read_gp(include_bytes!("../../../../../testdata/basic/staff.gp"))
+        .expect("read");
+    let with_fingers = |song: &Song| -> Vec<ChordDiagram> {
+        let diagrams = song.tracks.iter().flat_map(|track| &track.gpif_diagram_ids);
+        diagrams
+            .map(|(_, diagram)| diagram.clone())
+            .filter(|diagram| diagram.show_fingers)
+            .collect()
+    };
+    let before = with_fingers(&song);
+    let first = before.first().expect("a diagram with fingers");
+    let fingers = first.fingers.clone();
+    assert_eq!(
+        fingers,
+        [
+            (0, Fingering::Middle),
+            (2, Fingering::Annular),
+            (3, Fingering::Little),
+            (4, Fingering::Index)
+        ]
+    );
+    let hidden = ChordDiagram {
+        name: "New".to_owned(),
+        string_count: 6,
+        fret_count: 5,
+        frets: vec![(0, 3)],
+        fingers: vec![(0, Fingering::Thumb)],
+        ..ChordDiagram::default()
+    };
+    for track in &mut song.tracks {
+        track.measures[0].voices[0].beats[0].chord_diagram = Some(hidden.clone());
+    }
+    let bytes = song.write_gp().expect("written");
+    let mut reread = Song::default();
+    reread.read_gp(&bytes).expect("read back");
+    let after = with_fingers(&reread);
+    assert_eq!(after.len(), before.len());
+    assert_eq!(after[0].name, first.name);
+    assert_eq!(after[0].fingers, fingers);
+    let beat = &reread.tracks[0].measures[0].voices[0].beats[0];
+    assert_eq!(beat.chord_diagram.as_ref(), Some(&hidden));
+}
+
 /// The beats' chord diagrams are numbered as the file numbered them, so the staff's kept
 /// libraries (which refer to those ids) stay right; a diagram the file did not have gets
 /// the next id, and the staff's diagram collection is then written anew with it.
@@ -715,8 +764,15 @@ fn chord_diagrams_keep_the_files_ids_and_a_new_one_is_added() {
         fret_count: 5,
         base_fret: 0,
         frets: vec![(0, fret)],
+        ..ChordDiagram::default()
     };
-    let (a, b, c) = (diagram("A", 0), diagram("B", 2), diagram("C", 3));
+    let (a, b) = (diagram("A", 0), diagram("B", 2));
+    // Its fingers are kept, too.
+    let c = ChordDiagram {
+        fingers: vec![(0, crate::model::enums::Fingering::Annular)],
+        show_fingers: true,
+        ..diagram("C", 3)
+    };
     let mut song = Song::default();
     song.read_gp(include_bytes!(
         "../../../../../testdata/basic/note_lengths.gp"

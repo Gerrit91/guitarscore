@@ -334,3 +334,211 @@ fn the_rasgueado_window_draws_every_pattern() {
     }
     harness.snapshot("rasgueado_window");
 }
+
+#[test]
+fn a_chord_is_named_and_a_shape_chosen() {
+    let _gpu = common::lock_gpu();
+    let mut harness = app_with("basic/note_lengths.gp");
+    // On to a rest.
+    for _ in 0..200 {
+        if beat_notes(&harness).is_empty() {
+            break;
+        }
+        harness.key_press(egui::Key::ArrowRight);
+        harness.run();
+    }
+    assert!(beat_notes(&harness).is_empty());
+    let open = |harness: &mut Harness<'static, GuitarScoreApp>| {
+        harness.get_by_label("Chord diagram…").scroll_to_me();
+        harness.run();
+        harness.get_by_label("Chord diagram…").click();
+        harness.run();
+    };
+    open(&mut harness);
+    // The name has the keyboard, and Enter takes the easiest shape with its notes.
+    harness.get_by_label("Chord name").type_text("Am7");
+    harness.run();
+    harness.get_by_label("Shape 575555").click();
+    harness.run();
+    harness.snapshot("chord_window");
+    // Listen plays the chord and leaves the score alone.
+    harness.get_by_label("Listen").click();
+    harness.run();
+    let state = harness.state();
+    let heard = state.playback().previewing()
+        // Where there is no sound device, it says so.
+        || state.status().is_some_and(|status| {
+            status.starts_with("Loading") || status.starts_with("Cannot listen")
+        });
+    assert!(heard, "{:?} {:?}", state.status(), state.notice());
+    assert!(beat_notes(&harness).is_empty());
+    harness.get_by_label("Shape x02010").click();
+    harness.run();
+    harness.get_by_label("Apply").click();
+    harness.run();
+    let am7 = vec![(1, 0), (2, 1), (3, 0), (4, 2), (5, 0)];
+    let sorted = |harness: &Harness<'static, GuitarScoreApp>| {
+        let mut notes = beat_notes(harness);
+        notes.sort_unstable();
+        notes
+    };
+    assert_eq!(sorted(&harness), am7);
+    let diagram = |harness: &Harness<'static, GuitarScoreApp>| {
+        let editor = harness.state().document().unwrap().editor();
+        let beat = editor.song().beat(editor.cursor().position()).unwrap();
+        beat.chord_diagram().map(|diagram| diagram.name)
+    };
+    assert_eq!(diagram(&harness).as_deref(), Some("Am7"));
+
+    // A beat with notes keeps them, unless they are to be written.
+    open(&mut harness);
+    harness.get_by_label("Shape 575555").click();
+    harness.run();
+    harness.get_by_label("Apply").click();
+    harness.run();
+    assert_eq!(sorted(&harness), am7);
+    open(&mut harness);
+    harness
+        .get_by_label("Change the notes in the tab, too")
+        .click();
+    harness.run();
+    harness.get_by_label("Apply").click();
+    harness.run();
+    let barre = vec![(1, 5), (2, 5), (3, 5), (4, 5), (5, 7), (6, 5)];
+    assert_eq!(sorted(&harness), barre);
+    // One step back each.
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+    harness.run();
+    assert_eq!(sorted(&harness), am7);
+
+    // The diagram is a barre chord now, and the notes are not: the window says so, and a click
+    // on the diagram opens it.
+    open(&mut harness);
+    harness.get_by_label("Shape 575555").click();
+    harness.run();
+    harness.get_by_label("Apply").click();
+    harness.run();
+    harness
+        .get_by_label_contains("Edit the chord diagram")
+        .click();
+    harness.run();
+    assert!(
+        harness
+            .query_by_label("The tab plays x02010 here.")
+            .is_some()
+    );
+    harness.snapshot("chord_window_differs");
+    harness.get_by_label("Take the notes of the tab").click();
+    harness.run();
+    // The fingers in the dots, one of them changed.
+    harness.get_by_label("Fingers").click();
+    harness.run();
+    let grid = harness.get_by_label("Chord diagram grid").rect();
+    let dot = grid.min + egui::vec2(34.0 + 2.0 * 30.0, 26.0 + 1.5 * 34.0);
+    harness.hover_at(dot);
+    for pressed in [true, false] {
+        harness.event(egui::Event::PointerButton {
+            pos: dot,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+    }
+    harness.run();
+    harness.snapshot("chord_window_fingers");
+    harness.get_by_label("Functions").click();
+    harness.run();
+    assert!(
+        harness
+            .query_by_label("The tab plays x02010 here.")
+            .is_none()
+    );
+
+    // A chord note by note, of which shapes without the root are wanted.
+    harness.get_by_label("Note b9").click();
+    harness.run();
+    harness
+        .get_by_role_and_label(egui::accesskit::Role::ComboBox, "Voicing")
+        .click();
+    harness.run();
+    harness.get_by_label("Rootless").click();
+    harness.run();
+    assert!(
+        harness
+            .query_by_label_contains("shapes for Am7(b9)")
+            .is_some()
+    );
+    harness.snapshot("chord_window_rootless");
+}
+
+#[test]
+fn selected_single_notes_are_put_together_into_a_chord() {
+    let _gpu = common::lock_gpu();
+    let mut harness = app_with("basic/note_lengths.gp");
+    let press = |harness: &mut Harness<'static, GuitarScoreApp>, key: egui::Key, times: usize| {
+        for _ in 0..times {
+            harness.key_press(key);
+            harness.run();
+        }
+    };
+    for _ in 0..200 {
+        if beat_notes(&harness).is_empty() {
+            break;
+        }
+        press(&mut harness, egui::Key::ArrowRight, 1);
+    }
+    // A, E and C on three strings, one after the other, in three empty bars.
+    let first = harness.state().document().unwrap().editor().cursor();
+    press(&mut harness, egui::Key::ArrowDown, 4);
+    press(&mut harness, egui::Key::Num0, 1);
+    press(&mut harness, egui::Key::ArrowRight, 1);
+    press(&mut harness, egui::Key::ArrowUp, 1);
+    press(&mut harness, egui::Key::Num2, 1);
+    press(&mut harness, egui::Key::ArrowRight, 1);
+    press(&mut harness, egui::Key::ArrowUp, 2);
+    press(&mut harness, egui::Key::Num1, 1);
+    assert_eq!(beat_notes(&harness), [(2, 1)]);
+    for _ in 0..2 {
+        harness.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::ArrowLeft);
+        harness.run();
+    }
+    harness.get_by_label("Chord diagram…").scroll_to_me();
+    harness.run();
+    harness.get_by_label("Chord diagram…").click();
+    harness.run();
+    // Read as a C chord, then as it was found.
+    harness.get_by_label("Read as C6/A").click();
+    harness.run();
+    harness.get_by_label("Jazz symbols").click();
+    harness.run();
+    // Over the open string's circle.
+    let grid = harness.get_by_label("Chord diagram grid").rect();
+    harness.hover_at(grid.min + egui::vec2(64.0, 11.0));
+    harness.run();
+    harness.snapshot("chord_window_arpeggio");
+    harness.get_by_label("Jazz symbols").click();
+    harness.run();
+    // Any root can be chosen.
+    harness
+        .get_by_role_and_label(egui::accesskit::Role::ComboBox, "Root")
+        .click();
+    harness.run();
+    harness.get_by_label("Bb").click();
+    harness.run();
+    assert!(harness.query_by_label_contains("Read as Bb").is_some());
+    harness.get_by_label("Read as Am").click();
+    harness.run();
+    // The other tab has the same chord and diagram.
+    harness.get_by_label("Build it").click();
+    harness.run();
+    assert!(harness.query_by_label_contains("shapes for Am").is_some());
+    harness.get_by_label("Apply").click();
+    harness.run();
+    let editor = harness.state().document().unwrap().editor();
+    let beat = editor.song().beat(first.position()).unwrap();
+    let diagram = beat.chord_diagram().unwrap();
+    assert_eq!(diagram.name, "Am");
+    let frets: Vec<i8> = diagram.frets.iter().map(|(_, fret)| *fret).collect();
+    assert_eq!(frets, [-1, 0, 2, -1, 1, -1]);
+    assert_eq!(beat.notes().count(), 1, "the arpeggio stays as it is");
+}

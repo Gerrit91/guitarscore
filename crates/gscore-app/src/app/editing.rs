@@ -958,7 +958,7 @@ impl GuitarScoreApp {
     /// undo step, nothing journaled) and their beat is played from the copy. Asked for with
     /// a Listen button, so it plays even with "Play notes as they are entered" off.
     pub(super) fn listen_to(&mut self, commands: &[Command]) {
-        let Some(at) = commands.iter().find_map(preview_target) else {
+        let Some(at) = commands.iter().find_map(listen_target) else {
             return;
         };
         let Some(tab) = self.tabs.get(self.active) else {
@@ -1816,6 +1816,15 @@ impl GuitarScoreApp {
                 played: false,
             });
         }
+    }
+}
+
+/// The beat a draft is heard at: the one it changes, also where it only changes frets (which
+/// typing them plays in its own way).
+pub(super) fn listen_target(command: &Command) -> Option<BeatPosition> {
+    match command {
+        Command::SetFret { at, .. } | Command::ClearNote { at, .. } => Some(*at),
+        command => preview_target(command),
     }
 }
 

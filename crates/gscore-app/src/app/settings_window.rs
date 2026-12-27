@@ -1192,6 +1192,15 @@ impl GuitarScoreApp {
             );
         });
 
+        ui.add(style::switch(
+            &mut self.settings.jazz_chords,
+            "Jazz symbols for chords",
+        ))
+        .on_hover_text(
+            "The chord window writes C\u{394} for Cmaj7, C-7 for Cm7 and C\u{f8} for Cm7b5. \
+             Names already in the score stay",
+        );
+
         ui.separator();
         ui.heading("Song grid");
         ui.add(style::switch(
