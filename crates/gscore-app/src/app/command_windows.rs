@@ -186,8 +186,8 @@ impl Window {
             Window::PalmMutes => ("Palm mutes…", "pm many notes"),
             Window::Fingering => ("Fingering…", "frets position strings neck region move"),
             Window::BarLengths => (
-                "Bar lengths…",
-                "check duration complete reduce fill rests short long incomplete",
+                "Fill bars with rests…",
+                "check bar lengths duration complete reduce short long incomplete",
             ),
             Window::Tool(tool) => return (tool.title().to_owned(), "note tool piano drums"),
             Window::Updates => ("Check for updates…", "upgrade new version release"),
@@ -757,7 +757,7 @@ pub(super) fn editors(name: &str) -> &'static [(&'static str, Editor)] {
             Action(ActionId::ToggleArpeggioDown),
         )],
         "palm_mute" | "set_palm_mutes" => &[("Palm mute many notes…", Open(Window::PalmMutes))],
-        "fix_bars" => &[("Open the bar lengths window…", Open(Window::BarLengths))],
+        "fix_bars" => &[("Open the window to fill bars…", Open(Window::BarLengths))],
         "frets" | "refinger" => &[("Open the fingering window…", Open(Window::Fingering))],
         "repeat" | "set_repeat" => &[
             (

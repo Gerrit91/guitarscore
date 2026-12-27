@@ -564,10 +564,10 @@ impl GuitarScoreApp {
                         ui.close();
                     }
                     if ui
-                        .add_enabled(has_document, egui::Button::new("Bar lengths…"))
+                        .add_enabled(has_document, egui::Button::new("Fill bars with rests…"))
                         .on_hover_text(
-                            "Find the bars that are too short or too long for their time \
-                         signature, and make them right with rests",
+                            "Find the bars with too few or too many beats, and add the \
+                         missing rests or remove extra ones",
                         )
                         .clicked()
                     {

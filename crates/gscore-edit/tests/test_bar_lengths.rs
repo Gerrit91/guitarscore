@@ -1,4 +1,4 @@
-//! Bars made as long as their time signature with rests (Tools › Bar lengths, `fix_bars`).
+//! Bars made as long as their time signature with rests (Tools › Fill bars with rests, `fix_bars`).
 
 #![allow(clippy::panic, clippy::unwrap_used, clippy::expect_used)]
 #![allow(clippy::indexing_slicing, clippy::arithmetic_side_effects)]

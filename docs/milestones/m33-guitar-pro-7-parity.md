@@ -36,7 +36,7 @@ All of these since 2026-12-26 (branch `gp7-parity`), in the palette and the comm
       changed by a click, kept in Guitar Pro 7 files.
 - [ ] The track's chords in one list, to use one again; diagrams at the top of the score.
 - [x] **Complete or reduce bars with rests** and **check bar durations** (2026-12-27):
-  Tools › Bar lengths lists the wrong bars, goes to them and fixes them with rests at their
+  Tools › Fill bars with rests lists the wrong bars, goes to them and fixes them with rests at their
   end. Notes are never cut.
 - [ ] Arrange bars by their notes' lengths: notes past a bar line go on in the next bar.
 - [x] **Move or swap voices**; edit all voices at once (2026-12-27): the chosen voice black,

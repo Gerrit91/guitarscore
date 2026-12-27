@@ -6369,7 +6369,7 @@ fn the_bar_lengths_window_goes_to_wrong_bars_and_fixes_them_in_one_undo_step() {
     assert_eq!(wrong(&harness), before + 2);
     harness.get_by_label("Tools").click();
     harness.run();
-    harness.get_by_label("Bar lengths…").click();
+    harness.get_by_label("Fill bars with rests…").click();
     harness.run();
     let row = harness
         .get_all_by_role(egui::accesskit::Role::Button)
@@ -6386,7 +6386,7 @@ fn the_bar_lengths_window_goes_to_wrong_bars_and_fixes_them_in_one_undo_step() {
         .get_all_by_role(egui::accesskit::Role::Button)
         .find(|node| {
             let label = node.accesskit_node().label().unwrap_or_default();
-            label.starts_with("Fix ")
+            label == "Fill 1 bar" || label.starts_with("Fix ")
         });
     fix.unwrap().click();
     harness.run();

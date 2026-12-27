@@ -1,6 +1,6 @@
-//! Tools › Bar lengths…: the bars that are too short or too long for their time signature. A
-//! click on one goes there; one button makes those right that rests can make right (one
-//! `fix_bars` edit, one undo step).
+//! Tools › Fill bars with rests…: the bars that are too short or too long for their time
+//! signature, and what would be done to each. A click on one goes there; one button makes those
+//! right that rests can make right (one `fix_bars` edit, one undo step).
 
 use egui::{Align, Color32, Layout, Margin, Pos2, Rect, RichText, Sense, Vec2, vec2};
 use gscore_edit::{Command, Selection, wrong_bars};
@@ -13,7 +13,7 @@ use super::style;
 use super::toolbar::beats_text;
 
 /// The window's content width and the height of the list and of one row.
-const WIDTH: f32 = 440.0;
+const WIDTH: f32 = 520.0;
 const LIST: f32 = 184.0;
 const ROW: f32 = 26.0;
 
@@ -56,19 +56,29 @@ fn at_the_side(ctx: &egui::Context, size: Vec2) -> Pos2 {
     Pos2::new(left, screen.top() + 80.0)
 }
 
-/// "Too short: 3.5 of 4 beats".
-fn length_text(bar: &WrongBar) -> String {
-    let lower = u128::from(bar.signature.denominator());
-    let beats = beats_text(
-        u128::from(bar.actual.numerator()) * lower,
-        u128::from(bar.actual.denominator()).max(1),
-    );
-    let what = match (bar.is_too_long(), bar.can_fix()) {
-        (true, true) => "Too long",
-        (true, false) => "Notes too long",
-        (false, _) => "Too short",
+/// What is wrong with a bar: "0.5 beats missing", "1 beat too many".
+fn problem_text(bar: &WrongBar) -> String {
+    let parts = u128::from(bar.actual.denominator()).max(1);
+    let has = u128::from(bar.actual.numerator()) * u128::from(bar.signature.denominator());
+    let wants = u128::from(bar.signature.numerator()) * parts;
+    let beats = beats_text(has.abs_diff(wants), parts);
+    let noun = if beats == "1" { "beat" } else { "beats" };
+    let what = if bar.is_too_long() {
+        "too many"
+    } else {
+        "missing"
     };
-    format!("{what}: {beats} of {} beats", bar.signature.numerator())
+    format!("{beats} {noun} {what}")
+}
+
+/// What the button does to a bar, or what is left to do by hand.
+fn remedy_text(bar: &WrongBar) -> &'static str {
+    match (bar.is_too_long(), bar.can_fix()) {
+        (false, true) => "adds rests",
+        (true, true) => "removes rests",
+        (true, false) => "shorten the notes yourself",
+        (false, false) => "fill it yourself",
+    }
 }
 
 /// "Lead guitar, voice 2", as far as it takes to tell where the bar is.
@@ -90,10 +100,10 @@ fn row(ui: &mut egui::Ui, song: &Song, bar: &WrongBar, here: bool) -> bool {
     let size = Vec2::new(ui.available_width(), ROW);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     let place = place_text(song, bar.at);
-    let length = length_text(bar);
+    let (problem, remedy) = (problem_text(bar), remedy_text(bar));
     let number = format!("Bar {}", bar.at.measure.get() + 1);
     response.widget_info(|| {
-        let text = format!("{number}, {place}. {length}");
+        let text = format!("{number}, {place}. {problem}: {remedy}");
         egui::WidgetInfo::selected(egui::Role::Button, true, here, text)
     });
     if here || response.hovered() {
@@ -117,15 +127,17 @@ fn row(ui: &mut egui::Ui, song: &Song, bar: &WrongBar, here: bool) -> bool {
                 ink,
             );
     };
-    let middle = rect.right() - 178.0;
+    let remedies = rect.right() - 168.0;
+    let problems = remedies - 128.0;
     text(rect.left() + 24.0, rect.left() + 84.0, number, tokens.text);
-    text(rect.left() + 84.0, middle - 8.0, place, tokens.text);
-    text(middle, rect.right(), length, tokens.text_weak);
+    text(rect.left() + 84.0, problems - 8.0, place, tokens.text);
+    text(problems, remedies - 8.0, problem, tokens.text);
+    text(remedies, rect.right(), remedy.to_owned(), tokens.text_weak);
     response.clicked()
 }
 
 impl GuitarScoreApp {
-    /// Opens the bar lengths window (or brings it up again).
+    /// Opens the window to fill bars with rests (or brings it up again).
     pub(super) fn open_bar_lengths(&mut self) {
         if self.bar_lengths.is_some() {
             return;
@@ -159,7 +171,7 @@ impl GuitarScoreApp {
         }
     }
 
-    /// The bar lengths window, while it is open.
+    /// The window to fill bars with rests, while it is open.
     pub(super) fn show_bar_lengths(&mut self, ctx: &egui::Context) {
         let Some(mut window) = self.bar_lengths.take() else {
             return;
@@ -188,8 +200,10 @@ impl GuitarScoreApp {
         let fixable = bars.iter().filter(|bar| bar.can_fix()).count();
         let track = track_name(song, cursor.track);
 
-        let title = "Bar lengths";
-        let size = vec2(WIDTH + 34.0, 418.0);
+        // Bars are only filled, or also lose rests.
+        let shortens = bars.iter().any(|bar| bar.can_fix() && bar.is_too_long());
+        let title = "Fill bars with rests";
+        let size = vec2(WIDTH + 34.0, 446.0);
         let pos = *window.pos.get_or_insert_with(|| at_the_side(ctx, size));
         let mut scope = window.scope;
         let mut outcome = Outcome::Open;
@@ -210,6 +224,12 @@ impl GuitarScoreApp {
                     let tokens = style::tokens(ui);
                     let weak =
                         |text: String| RichText::new(text).color(tokens.text_weak).size(12.0);
+                    ui.label(
+                        "Finds bars with too few or too many beats for their time signature. \
+                         Missing rests are added at the end of the bar, extra ones there are \
+                         removed. Your notes are not changed.",
+                    );
+                    ui.add_space(8.0);
                     ui.label(weak("Bars in".to_owned()));
                     ui.add_enabled_ui(selection.is_some(), |ui| {
                         let text = selection.map_or_else(
@@ -222,9 +242,13 @@ impl GuitarScoreApp {
                     ui.radio_value(&mut scope, Scope::Song, "The whole song");
                     ui.add_space(8.0);
                     let summary = if bars.is_empty() {
-                        "Every bar is as long as its time signature.".to_owned()
+                        "Every bar has the beats its time signature asks for.".to_owned()
                     } else {
-                        let wrong = count(bars.len(), "bar does not add up", "bars do not add up");
+                        let wrong = count(
+                            bars.len(),
+                            "bar has too few or too many beats",
+                            "bars have too few or too many beats",
+                        );
                         format!("{wrong}. Click one to go there.")
                     };
                     ui.label(RichText::new(summary).strong());
@@ -244,11 +268,6 @@ impl GuitarScoreApp {
                                 }
                             }
                         });
-                    ui.add_space(6.0);
-                    ui.label(weak(
-                        "Rests are added or taken away at the end of a bar; notes always stay."
-                            .to_owned(),
-                    ));
                     if let Some(error) = &window.error {
                         ui.colored_label(ui.visuals().error_fg_color, error);
                     }
@@ -261,10 +280,11 @@ impl GuitarScoreApp {
                             if ui.add(close).clicked() {
                                 outcome = Outcome::Cancel;
                             }
+                            let verb = if shortens { "Fix" } else { "Fill" };
                             let text = if fixable == 0 {
-                                "Fix with rests".to_owned()
+                                "Fill with rests".to_owned()
                             } else {
-                                format!("Fix {} with rests", count(fixable, "bar", "bars"))
+                                format!("{verb} {}", count(fixable, "bar", "bars"))
                             };
                             let button =
                                 egui::Button::new(RichText::new(text).color(tokens.on_accent))
@@ -294,8 +314,9 @@ impl GuitarScoreApp {
             match self.run_command_from_window(Command::FixBars { range }) {
                 Ok(()) => {
                     window.error = None;
+                    let done = if shortens { "Fixed" } else { "Filled" };
                     self.status = Some(format!(
-                        "Fixed {} with rests",
+                        "{done} {} with rests",
                         count(fixable, "bar", "bars")
                     ));
                 }

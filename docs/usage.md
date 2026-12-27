@@ -212,13 +212,14 @@ select the bars here and choose *Paste before or after…*: with *Into voice* 1 
 into that voice of the selected bars and the other voices stay. Ctrl+V replaces the whole bars.
 Beats copied in the score go into the chosen voice.
 
-### Bar lengths
+### Fill bars with rests
 
-**Tools → Bar lengths…** lists the bars whose notes and rests do not add up to their time
-signature, in the selection, the track or the whole song. Click one to go there. **Fix with
-rests** completes bars that are too short (orange) and takes surplus rests off the end of bars
-that are too long. Notes always stay: a bar whose notes alone are too long (red) is yours to
-change.
+After writing, pasting or importing, a bar can have too few or too many beats for its time
+signature: a 4/4 bar with three quarter notes, say. **Tools → Fill bars with rests…** lists such
+bars in the selection, the track or the whole song, and says for each what would be done. Click
+one to go there. The button adds the missing rests at the end of the bars that are too short, and
+removes surplus rests from the end of those that are too long. Notes are never changed: a bar
+whose notes alone are too long (red) is yours to shorten.
 
 ### Notation signs
 

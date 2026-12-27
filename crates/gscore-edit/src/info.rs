@@ -1789,7 +1789,7 @@ pub(crate) const SWAP_VOICES: CommandInfo = CommandInfo {
 pub(crate) const FIX_BARS: CommandInfo = CommandInfo {
     id: "fix_bars",
     aliases: &[],
-    label: "Complete or shorten bars with rests",
+    label: "Fill bars with rests",
     help: "Makes the bars of a range as long as their time signature: a bar that is too short \
            gets rests at its end, one that is too long loses the rests it ends with. Notes \
            always stay, so a bar whose notes alone are too long is left as it is. One undo \
