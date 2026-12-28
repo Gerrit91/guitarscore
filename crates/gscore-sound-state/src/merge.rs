@@ -13,6 +13,7 @@ use gscore_model::diff::{split_tempo_switch, with_tempo_switch};
 use crate::chain_settings::{BlockChoice, BlockSetting};
 use crate::describe::{Unit, block_label, block_summary, string_sound_changes, with_unit};
 use crate::diff::{compare_block, compare_track_fields};
+use crate::moved::merge_moved;
 use crate::settings::PresetTone;
 use crate::state::{
     Buses, SongState, TrackIdentity, TrackSound, TrackState, ViewState, ViewTrackState, encode,
@@ -468,7 +469,13 @@ fn sound_merge_with(
         .find(|side| split_tempo_switch(side.as_deref()) == (media.clone(), tempo_off))
         .cloned()
         .unwrap_or_else(|| with_tempo_switch(media.as_deref(), tempo_off));
-    let state = SongState::new(tracks, merged_buses, views, media);
+    let moved = merge_moved(
+        merged_song,
+        origins,
+        (&base_state.moved, &mine_state.moved, &theirs_state.moved),
+        two_way,
+    );
+    let state = SongState::with_moved(SongState::new(tracks, merged_buses, views, media), moved);
     SoundMerge {
         state,
         conflicts: resolver.conflicts,

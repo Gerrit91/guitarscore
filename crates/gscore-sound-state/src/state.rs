@@ -26,6 +26,7 @@ use gscore_play::{Humanize, RecordedKit, StringKind, TrackEngine};
 use serde::{Deserialize, Serialize};
 
 use crate::chain_settings::{BlockChoice, BlockSetting, ChainSetting, DrumPart, default_drum_room};
+use crate::moved::{MovedState, PutBack, apply_moved, clear_moved};
 use crate::playback::{MidiOutRoute, TrackDrumPart};
 use crate::settings::{ChorusBus, CompressorBus, PresetTone, ReverbBus};
 
@@ -67,6 +68,9 @@ pub struct SongState {
     /// The linked recording/video and its sync points, serialized by `app::media`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub media: Option<String>,
+    /// The marks moved by hand in the design mode.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub moved: Vec<MovedState>,
 }
 
 /// One score view in the block: its name, whether empty staves are hidden, and its tracks
@@ -783,7 +787,19 @@ impl SongState {
             buses: self.buses.sanitized(),
             views: self.views,
             media: self.media,
+            moved: self.moved,
         }
+    }
+
+    /// `state` with the marks moved by hand, or `None` when there is nothing at all.
+    pub fn with_moved(state: Option<Self>, moved: Vec<MovedState>) -> Option<Self> {
+        if state.is_none() && moved.is_empty() {
+            return None;
+        }
+        Some(SongState {
+            moved,
+            ..state.unwrap_or_default()
+        })
     }
 
     /// The state of `tracks`, `buses`, `views` and linked `media`, or `None` when empty.
@@ -803,13 +819,14 @@ impl SongState {
                 buses,
                 views,
                 media,
+                moved: Vec::new(),
             })
     }
 
     /// Writes the state into `song`: each track's entry on the track it belongs to (see
     /// [`Self::resolve`]) and the buses on the song. Called once when a song opens, before
-    /// it can be edited.
-    pub fn apply_to_song(&self, song: &mut Song) {
+    /// it can be edited. Returns the moved marks that could not keep their place.
+    pub fn apply_to_song(&self, song: &mut Song) -> PutBack {
         for (track, state) in self.resolve(song) {
             let at = TrackIndex::new(track);
             let _ = song.set_track_sound_state(at, state.sound.json());
@@ -826,6 +843,7 @@ impl SongState {
             let _ = song.set_media_state(Some(media.clone()));
         }
         self.apply_views(song);
+        apply_moved(&self.moved, song)
     }
 
     /// The block's score views with each track on the one of `song` it belongs to (as
@@ -956,12 +974,13 @@ fn state_from_document(song: &Song) -> Result<Option<SongState>, UnreadableSound
             .sanitized(),
         None => Buses::default(),
     };
-    Ok(SongState::new(
+    let state = SongState::new(
         tracks,
         buses,
         ViewState::of_song(song),
         song.media_state().map(str::to_owned),
-    ))
+    );
+    Ok(SongState::with_moved(state, MovedState::of_song(song)))
 }
 
 /// The track of the song (as `tracks`, their identities now) each entry belongs to: an
@@ -969,7 +988,7 @@ fn state_from_document(song: &Song) -> Result<Option<SongState>, UnreadableSound
 /// track; otherwise to the one remaining track with the same name and instrument; otherwise
 /// to none rather than to the wrong track. An entry without an identity (a block from
 /// before identities existed) can only rely on the number. Each track takes one entry.
-fn match_tracks(
+pub(crate) fn match_tracks(
     entries: &[(usize, Option<&TrackIdentity>)],
     tracks: &[TrackIdentity],
 ) -> Vec<Option<usize>> {
@@ -1097,6 +1116,7 @@ pub fn with_state_applied(mut song: Song) -> Song {
     let _ = song.set_sound_state(None);
     let _ = song.set_media_state(None);
     let _ = song.set_score_views(&[]);
+    clear_moved(&mut song);
     if let Ok(Some(state)) = SongState::of_song(&song) {
         state.apply_to_song(&mut song);
     }
@@ -1186,6 +1206,7 @@ impl SongState {
             && self.buses.is_default()
             && self.views.is_empty()
             && self.media.is_none()
+            && self.moved.is_empty()
     }
 }
 
@@ -2340,6 +2361,7 @@ mod tests {
             },
             views: Vec::new(),
             media: None,
+            moved: Vec::new(),
         };
         let notes = encode(["A note".to_owned()], Some(&state));
         assert_eq!(notes[0], "A note");
@@ -2395,6 +2417,7 @@ mod tests {
             },
             views: Vec::new(),
             media: None,
+            moved: Vec::new(),
         }
     }
 
