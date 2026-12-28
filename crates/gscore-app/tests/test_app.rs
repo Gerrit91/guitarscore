@@ -5084,6 +5084,27 @@ fn the_transpose_window_changes_the_tunings_by_default() {
 }
 
 #[test]
+fn the_bar_menu_makes_the_first_bar_a_pickup() {
+    let mut harness = wide_app_with(Some(testdata("basic/ornaments.gp5")));
+    let pickup = |harness: &Harness<'static, GuitarScoreApp>| {
+        let document = harness.state().document().unwrap();
+        document.song().pickup()
+    };
+    for on in [true, false] {
+        harness.get_by_label("Bar").click();
+        harness.run();
+        if !on {
+            harness.snapshot("bar_menu_pickup");
+        }
+        harness
+            .get_by_label("First bar is a pickup (upbeat)")
+            .click();
+        harness.run();
+        assert_eq!(pickup(&harness), on);
+    }
+}
+
+#[test]
 fn a_tuning_of_ones_own_is_saved_chosen_and_deleted() {
     let mut harness = wide_app_with(Some(testdata("basic/steel_guitar_dadgad.gp")));
     let click = |harness: &mut Harness<'static, GuitarScoreApp>, label: &str| {

@@ -4,7 +4,6 @@ use gscore_model::Song;
 
 use crate::line::Line;
 use crate::sequence::MeasureSpan;
-use crate::swing::swing_offset;
 
 /// Ticks per quarter note. 960 divides evenly by 2, 3, 4, 5, 6, 8, ... so most tuplets land
 /// on exact ticks.
@@ -64,11 +63,10 @@ impl TempoMap {
                 continue;
             };
             let feel = song.feel(span.measure).unwrap_or_default();
-            let played = span.end.saturating_sub(span.start);
             for tick in line.ticks_between(bar, bar.saturating_add(length)) {
-                let offset = swing_offset(tick.saturating_sub(bar), played, feel);
+                let played = span.swung(tick.saturating_sub(bar), feel).min(span.end);
                 let bpm = line.at(tick).round().clamp(1.0, 65_535.0) as u32;
-                tempo.set(span.start.saturating_add(offset), bpm);
+                tempo.set(played, bpm);
             }
         }
         tempo

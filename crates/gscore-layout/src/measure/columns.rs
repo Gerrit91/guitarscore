@@ -19,17 +19,17 @@ pub(super) struct BeatStarts<'a> {
     pub(super) onsets: BTreeMap<Duration, Vec<(usize, BeatView<'a>)>>,
     /// Grace-note beats waiting before the regular beat at a voice's onset.
     pub(super) graces: BTreeMap<(usize, Duration), Vec<BeatView<'a>>>,
-    /// The time signature's length, or the longest voice if one is overfull.
+    /// The bar's length, or the longest voice if one is overfull.
     pub(super) end: Duration,
 }
 
 pub(super) fn beat_starts<'a>(
     measure: MeasureView<'a>,
-    signature: TimeSignature,
+    length: Duration,
 ) -> Result<BeatStarts<'a>, LayoutError> {
     let mut onsets: BTreeMap<Duration, Vec<(usize, BeatView<'a>)>> = BTreeMap::new();
     let mut graces: BTreeMap<(usize, Duration), Vec<BeatView<'a>>> = BTreeMap::new();
-    let mut end = signature.measure_length();
+    let mut end = length;
     for voice in measure.voices() {
         let voice_index = voice.index().get();
         let mut at = Duration::new(0, 1)?;

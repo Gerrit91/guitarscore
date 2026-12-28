@@ -530,6 +530,10 @@ enum ChangeKind {
         measure: MeasureIndex,
         previous: Vec<(String, String, String)>,
     },
+    /// Whether the first bar is a pickup bar changed.
+    Pickup {
+        previous: bool,
+    },
     /// A measure's free-time (no metronome) switch changed.
     FreeTime {
         measure: MeasureIndex,
@@ -795,6 +799,7 @@ impl Change {
             ChangeKind::Repeat { .. }
             | ChangeKind::DoubleBar { .. }
             | ChangeKind::Feel { .. }
+            | ChangeKind::Pickup { .. }
             | ChangeKind::FreeTime { .. }
             | ChangeKind::Clef { .. }
             | ChangeKind::SimileMark { .. } => 0,
@@ -1674,6 +1679,10 @@ impl Song {
                     .get_mut(measure.get())
                     .ok_or_else(|| ModelError::Invalid(format!("{measure}: no such measure")))?;
                 header.fermatas.clone_from(previous);
+                Ok(())
+            }),
+            ChangeKind::Pickup { previous } => self.edit_headers(|inner| {
+                inner.anacrusis = *previous;
                 Ok(())
             }),
             ChangeKind::FreeTime { measure, previous } => {

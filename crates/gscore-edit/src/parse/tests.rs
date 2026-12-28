@@ -1009,6 +1009,7 @@ fn every_command_writes_a_line_that_parses_back_to_it() {
             measure: MeasureIndex::new(2),
             clef: Clef::Tenor,
         },
+        Command::SetPickup { pickup: true },
         Command::SetFreeTime {
             measure: MeasureIndex::new(2),
             free_time: true,

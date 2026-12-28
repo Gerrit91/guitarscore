@@ -1033,6 +1033,9 @@ fn build(info: &'static CommandInfo, args: &mut Args) -> Result<Command, ParseEr
                 clef,
             })
         }
+        "set_pickup" => Ok(Command::SetPickup {
+            pickup: bool_arg(args, "pickup")?,
+        }),
         "set_free_time" => Ok(Command::SetFreeTime {
             measure: MeasureIndex::new(required_position(args, "measure")?),
             free_time: bool_arg(args, "free_time")?,

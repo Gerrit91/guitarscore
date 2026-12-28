@@ -1391,3 +1391,111 @@ fn a_fermata_takes_its_time_in_the_midi_file() {
         assert!(micros(span.start).abs_diff(wanted) <= 5, "{}", span.start);
     }
 }
+
+/// Three eighth notes in the first bar, and a note on the next one's first beat.
+fn upbeat() -> Song {
+    let mut song = testing::song(&[GUITAR_6, GUITAR_6], 2).unwrap();
+    let at = |measure: usize, beat: usize| BeatPosition {
+        track: TrackIndex::new(0),
+        staff: gscore_model::StaffIndex::new(0),
+        measure: MeasureIndex::new(measure),
+        voice: VoiceIndex::new(0),
+        beat: BeatIndex::new(beat),
+    };
+    let string = StringNumber::new(1).unwrap();
+    let eighth = NoteValue::new(8, 0, None).unwrap();
+    for beat in 0..3 {
+        let _ = song.insert_beat(at(0, beat), eighth).unwrap();
+        let fret = Fret::new(u8::try_from(beat).unwrap()).unwrap();
+        let _ = song.set_note(at(0, beat), string, fret).unwrap();
+    }
+    // The rests the bar had.
+    for _ in 0..4 {
+        let _ = song.delete_beat(at(0, 3)).unwrap();
+    }
+    let _ = song
+        .set_note(at(1, 0), string, Fret::new(5).unwrap())
+        .unwrap();
+    song
+}
+
+#[test]
+fn the_bar_after_a_pickup_follows_at_once() {
+    // What `our_note_starts` counts in.
+    let quarter = 480;
+    let mut song = upbeat();
+    let starts = |song: &Song| -> Vec<u64> {
+        let sequence = Sequence::new(song, None).unwrap();
+        let starts = our_note_starts(&sequence);
+        starts.into_iter().map(|(tick, _)| tick).collect()
+    };
+    let eighth = quarter / 2;
+    let whole = [0, eighth, 2 * eighth, 4 * quarter];
+    assert_eq!(starts(&song), whole);
+    let change = song.set_pickup(true).unwrap();
+    assert_eq!(starts(&song), [0, eighth, 2 * eighth, 3 * eighth]);
+    let sequence = Sequence::new(&song, None).unwrap();
+    assert_eq!(sequence.end, u64::from(PPQ) * 11 / 2);
+
+    // The pairs of swing are the whole bar's: the off-beat comes first.
+    let _ = song.set_feel(MeasureIndex::new(0), Feel::Eighth).unwrap();
+    let swung = starts(&song);
+    assert_eq!(swung[1], quarter / 3);
+    assert_eq!(swung[2], quarter / 3 + quarter * 2 / 3);
+    assert_eq!(swung[3], quarter / 3 + quarter);
+
+    song.revert(&change).unwrap();
+    assert!(!song.pickup());
+    assert_eq!(starts(&song)[3], 4 * quarter);
+}
+
+#[test]
+fn the_metronome_counts_a_pickup_to_the_next_bar() {
+    let quarter = u64::from(PPQ);
+    let mut song = upbeat();
+    let _ = song.set_pickup(true).unwrap();
+    let click = gscore_play::Click::default();
+    let sequence = Sequence::with_click(&song, None, Some(click)).unwrap();
+    let clicks: Vec<(u64, u8)> = sequence
+        .events
+        .iter()
+        .filter_map(|event| match event.event {
+            MidiEvent::NoteOn {
+                channel: Channel::PERCUSSION,
+                key,
+                ..
+            } => Some((event.tick, key)),
+            _ => None,
+        })
+        .collect();
+    // Beat 4 on the second eighth, then the accent on the next bar's first beat.
+    let bar = quarter * 3 / 2;
+    assert_eq!(clicks[0].0, quarter / 2);
+    assert_eq!(clicks[1].0, bar);
+    assert_ne!(clicks[0].1, clicks[1].1, "only the bar's start is accented");
+    assert_eq!(clicks.len(), 5);
+}
+
+#[test]
+fn a_midi_file_gives_a_pickup_its_own_time_signature() {
+    let mut song = upbeat();
+    let _ = song.set_pickup(true).unwrap();
+    let bytes = to_smf(&Sequence::new(&song, None).unwrap(), &song)
+        .unwrap()
+        .bytes;
+    let signatures: Vec<[u8; 2]> = bytes
+        .windows(5)
+        .filter(|meta| meta[..3] == [0xFF, 0x58, 0x04])
+        .map(|meta| [meta[3], meta[4]])
+        .collect();
+    // 3/8, then 4/4 (the lower number as a power of two).
+    assert_eq!(signatures, [[3, 3], [4, 2]]);
+}
+
+#[test]
+fn a_pickup_without_notes_is_a_whole_bar() {
+    let mut song = testing::song(&[GUITAR_6], 2).unwrap();
+    let _ = song.set_pickup(true).unwrap();
+    let sequence = Sequence::new(&song, None).unwrap();
+    assert_eq!(sequence.measures[0].end, 4 * u64::from(PPQ));
+}

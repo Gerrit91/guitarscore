@@ -421,3 +421,36 @@ fn the_dynamics_written_are_those_of_the_voice_asked_for() {
     assert_eq!(lines(&louder, 0), lines(&song, 0));
     assert!(lines(&louder, 1) > lines(&song, 1));
 }
+
+#[test]
+fn a_pickup_bar_is_as_wide_as_its_notes() {
+    let mut song = testing::song(&[testing::GUITAR_6], 2).unwrap();
+    // One quarter in the first bar, without the rests after it.
+    for _ in 0..3 {
+        let _ = song.delete_beat(at(0, 1, 0)).unwrap();
+    }
+    for measure in 0..2 {
+        let _ = song
+            .set_note(at(measure, 0, 0), string(1), Fret::new(5).unwrap())
+            .unwrap();
+    }
+    let fonts = Fonts::bundled().unwrap();
+    let options = LayoutOptions {
+        single_line: true,
+        ..LayoutOptions::default()
+    };
+    // Where the second bar starts, with the cached bars of the page before.
+    let mut cache = gscore_layout::LayoutCache::default();
+    let mut second = |song: &gscore_model::Song| {
+        let layout = cache
+            .layout(song, TrackIndex::new(0), &options, &fonts)
+            .unwrap();
+        layout.places.measures[1].left
+    };
+    let whole = second(&song);
+    let _ = song.set_pickup(true).unwrap();
+    let short = second(&song);
+    assert!(short < whole - 1.0, "{short} {whole}");
+    let _ = song.set_pickup(false).unwrap();
+    assert!((second(&song) - whole).abs() < 0.001);
+}

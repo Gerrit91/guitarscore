@@ -316,6 +316,13 @@ const SIMILE_MARK: ParamInfo = ParamInfo {
     help: "none, simple, first_of_double or second_of_double",
 };
 
+const PICKUP: ParamInfo = ParamInfo {
+    name: "pickup",
+    required: true,
+    default: None,
+    help: "true for a pickup bar, false for a whole bar",
+};
+
 const FREE_TIME: ParamInfo = ParamInfo {
     name: "free_time",
     required: true,
@@ -1525,6 +1532,15 @@ pub(crate) const SET_CLEF: CommandInfo = CommandInfo {
     params: &[TRACK, MEASURE, CLEF],
 };
 
+pub(crate) const SET_PICKUP: CommandInfo = CommandInfo {
+    id: "set_pickup",
+    aliases: &["pickup", "upbeat", "anacrusis"],
+    label: "Set the pickup bar",
+    help: "Makes the song's first bar a pickup bar (an upbeat): it lasts only as long as its \
+           notes, and the next bar follows at once.",
+    params: &[PICKUP],
+};
+
 pub(crate) const SET_FREE_TIME: CommandInfo = CommandInfo {
     id: "set_free_time",
     aliases: &["set_free"],
@@ -1939,6 +1955,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     SET_TRACK_VISIBLE,
     SET_MULTI_VOICE,
     SET_CLEF,
+    SET_PICKUP,
     SET_FREE_TIME,
     SET_SIMILE_MARK,
     SET_NOTE_EFFECT,

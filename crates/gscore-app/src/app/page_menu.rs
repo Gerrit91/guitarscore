@@ -55,6 +55,8 @@ pub(super) struct MenuTarget<'a> {
     /// The cursor's bar and how many there are.
     pub(super) measure: usize,
     pub(super) measures: usize,
+    /// Whether the song starts with a pickup bar.
+    pub(super) pickup: bool,
     /// Whether the cursor's bar starts a new line or page.
     pub(super) system_break: SystemBreak,
     /// The shown track's bars-per-line limit.
@@ -156,6 +158,7 @@ pub(super) fn with_target<R>(
         tracks: document.song().track_count(),
         measure: at.measure.get(),
         measures: document.song().measure_count(),
+        pickup: document.song().pickup(),
         // With several tracks shown, the line breaks are the multitrack layout's.
         system_break: super::score_view::shown_break(
             document.song(),
@@ -458,6 +461,15 @@ impl Menu<'_> {
                 },
             );
         }
+        self.toggle(
+            ui,
+            "First bar is a pickup (upbeat)",
+            target.pickup,
+            target.measures > 0,
+            Command::SetPickup {
+                pickup: !target.pickup,
+            },
+        );
         ui.separator();
         // The section marker of the bar: its title and colour are edited in the staff
         // dialog, so a new or edited one is one undo step, as from the palette.

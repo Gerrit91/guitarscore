@@ -139,7 +139,7 @@ pub(crate) fn find(song: &Song) -> Vec<Issue> {
 
 /// Whether `measure` is the song's pickup bar, which is short on purpose.
 fn is_pickup(song: &Song, measure: MeasureIndex) -> bool {
-    song.inner().anacrusis && measure.get() == 0
+    song.pickup() && measure.get() == 0
 }
 
 /// Under- or overfilled voice; empty voices are fine.

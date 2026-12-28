@@ -46,7 +46,8 @@ All of these since 2026-12-26 (branch `gp7-parity`), in the palette and the comm
 - [x] **Move to another place on the neck** (2026-12-27): Tools › Fingering, by frets and strings.
   The imports of MIDI and of MusicXML without tab choose their strings with the same search.
 - [ ] Let ring per string over a range (palm mutes have their dialog).
-- [ ] Pickup bar (anacrusis) as a switch: kept in the file, not set.
+- [x] **Pickup bar** (anacrusis) as a switch, played as short as its notes (2026-12-28). Check in
+  Guitar Pro 7: whether its number stays 1, and what the metronome clicks.
 - [ ] Fretboard: left-handed; the next beat or the bar beside the beat.
 - [x] **Tunings of one's own**, saved by name in the tuning window (2026-12-28).
 - [ ] A partial capo (kept in the file, not set or heard). Guitar Pro's guide: its fret counts from

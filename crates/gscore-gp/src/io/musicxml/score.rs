@@ -21,6 +21,8 @@ const MAX_PART_BARS: usize = 400_000;
 pub(super) struct Score {
     pub(super) song: Titles,
     pub(super) bars: Vec<Bar>,
+    /// The first bar is a pickup.
+    pub(super) pickup: bool,
     /// The tempos, in order.
     pub(super) tempos: Vec<Tempo>,
     pub(super) parts: Vec<Part>,
@@ -42,7 +44,10 @@ pub(super) struct Titles {
 #[derive(Debug, Clone, Default)]
 pub(super) struct Bar {
     pub(super) header: MeasureHeader,
+    /// How long it lasts.
     pub(super) length: i64,
+    /// How long its time signature says: more for a pickup.
+    pub(super) whole: i64,
     pub(super) line_break: Option<LineBreak>,
     /// It is not counted: a pickup, or the rest of a bar that is split.
     implicit: bool,
@@ -223,14 +228,17 @@ impl Score {
             let written = bar_length(time);
             let short = filled > 0 && filled < written.saturating_sub(SLACK);
             let long = least > written.saturating_add(SLACK);
-            // A pickup, a bar split in two, or one with more notes than its time says.
-            let own = if long || (short && (bar.implicit || index == 0)) {
+            let pickup = short && index == 0;
+            self.pickup |= pickup;
+            // A bar split in two, or one with more notes than its time says.
+            let own = if long || (short && bar.implicit && !pickup) {
                 signature_of(filled, time.1)
             } else {
                 None
             };
             let own = own.unwrap_or(time);
-            bar.length = bar_length(own);
+            bar.whole = bar_length(own);
+            bar.length = if pickup { filled } else { bar.whole };
             let header = &mut bar.header;
             header.number = u16::try_from(index.saturating_add(1)).unwrap_or(u16::MAX);
             header.start = start;

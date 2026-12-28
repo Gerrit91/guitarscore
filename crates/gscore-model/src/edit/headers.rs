@@ -108,6 +108,17 @@ impl Song {
         })
     }
 
+    /// Makes the first bar a pickup bar (an upbeat), or a whole bar again.
+    pub fn set_pickup(&mut self, pickup: bool) -> Result<Change, ModelError> {
+        self.edit_headers(|inner| {
+            header_mut(inner, MeasureIndex::new(0))?;
+            let previous = std::mem::replace(&mut inner.anacrusis, pickup);
+            Ok(Change {
+                kind: ChangeKind::Pickup { previous },
+            })
+        })
+    }
+
     /// Sets whether a measure is in free time (no metronome), the same for every track.
     pub fn set_free_time(
         &mut self,

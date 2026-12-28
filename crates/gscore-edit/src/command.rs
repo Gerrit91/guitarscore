@@ -21,12 +21,13 @@ use crate::info::{
     SET_BEAT_TIE, SET_CHORD_DIAGRAM, SET_CLEF, SET_DEAD_NOTE, SET_DIRECTIONS, SET_DOUBLE_BAR,
     SET_DURATION, SET_DYNAMIC, SET_FEEL, SET_FERMATA, SET_FREE_TIME, SET_FRET, SET_GRACE_BEAT,
     SET_KEY_SIGNATURE, SET_LYRIC_LINE, SET_MASTER_PAN, SET_MASTER_VOLUME, SET_MEASURE_TEMPO,
-    SET_NOTE_EFFECT, SET_REPEAT, SET_SECTION, SET_SIMILE_MARK, SET_SONG_MEDIA, SET_SONG_SOUND,
-    SET_SONG_TEXT, SET_TEMPO, SET_TIE, SET_TIME_SIGNATURE, SET_TIME_SIGNATURE_HERE, SET_TRACK_CAPO,
-    SET_TRACK_CHORUS, SET_TRACK_COLOR, SET_TRACK_DRUMS, SET_TRACK_MUTE, SET_TRACK_PAN,
-    SET_TRACK_PROGRAM, SET_TRACK_REVERB, SET_TRACK_SOLO, SET_TRACK_SOUND, SET_TRACK_STAVES,
-    SET_TRACK_STRING_PITCH, SET_TRACK_STRINGS, SET_TRACK_SYMBOL, SET_TRACK_TUNING_NAME,
-    SET_TRACK_VOLUME, TRANSPOSE_NOTES, TRANSPOSE_SONG, TRANSPOSE_TRACK, TRANSPOSE_TUNINGS, UNDO,
+    SET_NOTE_EFFECT, SET_PICKUP, SET_REPEAT, SET_SECTION, SET_SIMILE_MARK, SET_SONG_MEDIA,
+    SET_SONG_SOUND, SET_SONG_TEXT, SET_TEMPO, SET_TIE, SET_TIME_SIGNATURE, SET_TIME_SIGNATURE_HERE,
+    SET_TRACK_CAPO, SET_TRACK_CHORUS, SET_TRACK_COLOR, SET_TRACK_DRUMS, SET_TRACK_MUTE,
+    SET_TRACK_PAN, SET_TRACK_PROGRAM, SET_TRACK_REVERB, SET_TRACK_SOLO, SET_TRACK_SOUND,
+    SET_TRACK_STAVES, SET_TRACK_STRING_PITCH, SET_TRACK_STRINGS, SET_TRACK_SYMBOL,
+    SET_TRACK_TUNING_NAME, SET_TRACK_VOLUME, TRANSPOSE_NOTES, TRANSPOSE_SONG, TRANSPOSE_TRACK,
+    TRANSPOSE_TUNINGS, UNDO,
 };
 use crate::info::{
     SET_BARS_PER_SYSTEM, SET_BEAT_SPACING, SET_MEASURE_SCALE, SET_PAGE_SETUP, SET_PALM_MUTES,
@@ -758,6 +759,11 @@ pub enum Command {
         /// The clef.
         clef: Clef,
     },
+    /// Make the song's first bar a pickup bar (an upbeat), or a whole bar again.
+    SetPickup {
+        /// Whether it is only as long as its notes.
+        pickup: bool,
+    },
     /// Set or clear a measure's free time (no metronome).
     SetFreeTime {
         /// The measure.
@@ -1438,6 +1444,7 @@ impl Command {
                 one(measure.get()),
                 clef.id()
             ),
+            Command::SetPickup { pickup } => format!("{id} pickup={pickup}"),
             Command::SetFreeTime { measure, free_time } => {
                 format!("{id} measure={} free_time={free_time}", one(measure.get()))
             }
@@ -1670,6 +1677,7 @@ impl Command {
             Command::SetMultiVoice { .. } => &crate::info::SET_MULTI_VOICE,
             Command::SetFermata { .. } => &SET_FERMATA,
             Command::SetClef { .. } => &SET_CLEF,
+            Command::SetPickup { .. } => &SET_PICKUP,
             Command::SetFreeTime { .. } => &SET_FREE_TIME,
             Command::SetSimileMark { .. } => &SET_SIMILE_MARK,
             Command::SetNoteEffect { .. } => &SET_NOTE_EFFECT,
@@ -1782,6 +1790,7 @@ impl Command {
             | Command::SetFermata { .. }
             | Command::SetDirections { .. }
             | Command::SetClef { .. }
+            | Command::SetPickup { .. }
             | Command::SetFreeTime { .. }
             | Command::SetSimileMark { .. }
             | Command::SetLyricLine { .. }
@@ -1945,6 +1954,7 @@ impl Command {
             | Command::SetFeel { .. }
             | Command::SetFermata { .. }
             | Command::SetDirections { .. }
+            | Command::SetPickup { .. }
             | Command::SetFreeTime { .. }
             // A bar with a repeat sign plays the bar before it.
             | Command::SetSimileMark { .. } => true,
@@ -2368,6 +2378,7 @@ impl Command {
             Command::SetTrackTuningName { track, .. } => {
                 song.track(*track).is_some_and(|view| !view.is_percussion())
             }
+            Command::SetPickup { .. } => song.measure_count() > 0,
             Command::SetSongText { field, text } => field.check(text).is_ok(),
             Command::SetSongSound { .. } | Command::SetSongMedia { .. } => true,
             Command::SetPageSetup { setup } => setup.check().is_ok(),
@@ -2907,6 +2918,7 @@ impl Command {
                 measure,
                 clef,
             } => song.set_clef(*track, *measure, *clef),
+            Command::SetPickup { pickup } => song.set_pickup(*pickup),
             Command::SetFreeTime { measure, free_time } => song.set_free_time(*measure, *free_time),
             Command::SetSimileMark {
                 track,

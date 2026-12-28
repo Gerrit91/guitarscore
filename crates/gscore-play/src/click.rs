@@ -140,8 +140,13 @@ pub(crate) fn click_events_at(span: &MeasureSpan, volume: f32) -> Vec<TimedEvent
         .unwrap_or(0);
     let count = u64::from(span.signature.numerator());
     let mut events = Vec::with_capacity(usize::try_from(count.saturating_mul(2)).unwrap_or(0));
+    // A pickup bar has the last beats of its bar.
+    let lead = span.played_lead();
     for index in 0..count {
-        let tick = span.start.saturating_add(beat.saturating_mul(index));
+        let Some(offset) = beat.saturating_mul(index).checked_sub(lead) else {
+            continue;
+        };
+        let tick = span.start.saturating_add(offset);
         let (key, velocity) = if index == 0 {
             (ACCENT_KEY, velocity(ACCENT_VELOCITY))
         } else {
@@ -196,6 +201,7 @@ pub fn count_in(
             end: start.saturating_add(bar),
             pause: 0,
             holds: Vec::new(),
+            lead: 0,
             signature,
         };
         events.extend(click_events_at(&span, click.volume));
