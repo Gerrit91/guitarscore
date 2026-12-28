@@ -69,7 +69,7 @@ All of these since 2026-12-26 (branch `gp7-parity`), in the palette and the comm
 - [x] **MusicXML** import (2026-12-27).
 - [x] **PNG** export (2026-12-28), an image per page. Not yet: a selection; a transparent
   page in the app (the command line's `render --transparent` has it).
-- [ ] Guitar Pro 1 and 2 (`.gtp`) and TablEdit: rare, last or not at all.
+- [ ] TablEdit: rare, last or not at all.
 
 ## 4. Score look (Guitar Pro's stylesheet)
 
@@ -112,5 +112,5 @@ All of these since 2026-12-26 (branch `gp7-parity`), in the palette and the comm
 
 ## Not wanted
 
-PowerTab import (maintainer, 2026-12-26), ASCII tab import (maintainer, 2026-12-27), the scale tool and Fretlight guitars
+PowerTab import (maintainer, 2026-12-26), Guitar Pro 1 and 2 files (maintainer, 2026-12-28), ASCII tab import (maintainer, 2026-12-27), the scale tool and Fretlight guitars
 (2026-12-26). File protection: unsure. An app in several languages: not decided.
