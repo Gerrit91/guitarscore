@@ -412,6 +412,14 @@ start (`duration 1/8`, `capo 2`). Values go in order or by name, and
 `track=all` transposes or palm mutes every track. The id alone shows what
 the command takes; `command:` lists them all.
 
+## Track properties
+
+A new track (Ctrl+Alt+N, or **+** in the song grid) and a track of the song have the same window:
+name, short name, performer, symbol, color and written pitch. **Track properties** opens it with
+the pencil beside the track name, a double-click on the name in the song grid, the right-click
+menu or the command palette. A new track also chooses its sound there; later the sounds are in the
+track panel. OK applies everything as one undo step.
+
 ## Who plays a track
 
 Click the pencil beside the track name and fill in **Played by**. For a cover

@@ -315,7 +315,7 @@ impl Window {
             Window::Solo => ("Solo track", "unsolo toggle alone"),
             Window::RenameTrack => (
                 "Track properties…",
-                "rename track name short name played by written pitch transposing instrument \
+                "rename track name short name played by symbol color written pitch transposing instrument \
                  trumpet saxophone clarinet reads in",
             ),
             Window::MoveTrackUp => ("Move track up", "order reorder sort"),
@@ -786,7 +786,7 @@ impl GuitarScoreApp {
                 },
                 false,
             ),
-            Window::RenameTrack => self.apply_grid_action(GridAction::Rename { track }),
+            Window::RenameTrack => self.apply_grid_action(GridAction::TrackProperties { track }),
             Window::MoveTrackUp | Window::MoveTrackDown => {
                 let to = if window == Window::MoveTrackUp {
                     track.saturating_sub(1)

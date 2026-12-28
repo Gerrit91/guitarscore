@@ -849,14 +849,14 @@ fn track_header(
             measure,
         });
     }
-    // A double click on the name opens the rename window, as Guitar Pro's track headers
+    // A double click on the name opens the track's properties, as Guitar Pro's track headers
     // do; a single click still shows the track (and moves the cursor to its bar).
     if response.double_clicked()
         && response
             .interact_pointer_pos()
             .is_some_and(|pos| name_rect.contains(pos))
     {
-        actions.push(GridAction::Rename { track: index });
+        actions.push(GridAction::TrackProperties { track: index });
     }
     response.context_menu(|ui| {
         if ui.button("Edit track…").clicked() {
@@ -866,7 +866,7 @@ fn track_header(
         ui.separator();
         let key = crate::app::toolbar::menu_shortcut(keymap, ActionId::AddTrack);
         if ui
-            .add(egui::Button::new("Add track below").shortcut_text(key))
+            .add(egui::Button::new("Add track below…").shortcut_text(key))
             .clicked()
         {
             actions.push(GridAction::NewTrack {
@@ -895,8 +895,8 @@ fn track_header(
             });
             ui.close();
         }
-        if ui.button("Rename…").clicked() {
-            actions.push(GridAction::Rename { track: index });
+        if ui.button("Track properties…").clicked() {
+            actions.push(GridAction::TrackProperties { track: index });
             ui.close();
         }
         ui.separator();

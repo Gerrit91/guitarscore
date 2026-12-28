@@ -31,6 +31,12 @@ pub(super) struct WrittenPitch {
 }
 
 impl WrittenPitch {
+    /// A guitar's: an octave above where it sounds.
+    pub(super) const GUITAR: WrittenPitch = WrittenPitch {
+        semitones: 0,
+        octave: -1,
+    };
+
     /// How `track` is written; `None` for a drum kit and for a track without pitches.
     pub(super) fn of(track: &TrackView<'_>) -> Option<WrittenPitch> {
         if track.is_percussion() || track.tuning().ok().flatten().is_none() {
@@ -95,7 +101,7 @@ impl WrittenPitch {
             });
             combo.response.on_hover_text(
                 "Written pitch\nThe key the instrument reads in, as a trumpet in Bb: its staff \
-                 shows its own notes and key signature.",
+                 shows its own notes and key signature. Tablature and sound do not change.",
             );
             ui.add_space(12.0);
             ui.label("Octave");

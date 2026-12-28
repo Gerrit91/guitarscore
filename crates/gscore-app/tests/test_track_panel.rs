@@ -3738,7 +3738,7 @@ fn a_transposing_instrument_is_chosen_by_its_c_and_concert_tone_with_the_key() {
     let (_, octave) = written(&harness).0;
     // A guitar's panel has nothing about it; the track's properties do.
     assert!(harness.query_by_label("Written pitch").is_none());
-    harness.get_by_label("Rename track").click();
+    harness.get_by_label("Track properties").click();
     harness.run();
     harness.get_by_label("Written pitch").click();
     harness.run();
@@ -3766,7 +3766,7 @@ fn a_transposing_instrument_is_chosen_by_its_c_and_concert_tone_with_the_key() {
     // The panel's button opens the properties too.
     harness.get_by_label("Written pitch").click();
     harness.run();
-    harness.get_by_label("Track properties");
+    harness.get_by_label("Close Track properties");
     harness.get_by_label("Cancel").click();
     harness.run();
     undo(&mut harness);

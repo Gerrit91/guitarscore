@@ -6,16 +6,13 @@
 //! go through `gscore-edit`, so every change can be undone.
 
 use super::media_strip::MasterWave;
-use egui::{Align, Color32, Layout, Margin, RichText, vec2};
+use egui::Color32;
 use gscore_edit::Command;
 use gscore_model::TrackIndex;
 
 use super::GuitarScoreApp;
 use super::media::{Heard, MediaState, heard_playable};
 use super::page_menu::MenuChoice;
-use super::shape_editor::Outcome;
-use super::style;
-use super::written_pitch::WrittenPitch;
 use crate::chain_settings::{BlockSetting, DrumPart};
 use crate::document::GridData;
 use crate::plugins::Owner;
@@ -142,8 +139,8 @@ pub(super) enum GridAction {
         count: usize,
         to: usize,
     },
-    /// Open the rename window for a track.
-    Rename { track: usize },
+    /// Open the properties of a track.
+    TrackProperties { track: usize },
     /// Show the track in the score's current view, or leave it out (the row's eye).
     ToggleShown { track: usize },
     /// Hear the input through this track's chain, or stop (the row's loudspeaker).
@@ -246,25 +243,6 @@ impl GridAction {
             _ => false,
         }
     }
-}
-
-/// The rename window's state.
-#[derive(Debug)]
-pub(super) struct RenameTrack {
-    /// The track being renamed.
-    pub track: usize,
-    /// The text typed so far.
-    pub name: String,
-    /// The short name typed so far (written before the track's staves).
-    pub short_name: String,
-    /// The musician assigned to this part.
-    pub performer: String,
-    /// How the instrument is written, for a track with pitches.
-    pub written: Option<WrittenPitch>,
-    /// Whether the text field has been focused yet.
-    pub focused: bool,
-    /// Where the window sits (remembered while it is open).
-    pub pos: Option<egui::Pos2>,
 }
 
 impl GuitarScoreApp {
@@ -815,7 +793,7 @@ impl GuitarScoreApp {
             | GridAction::InputMute(_)
             | GridAction::InputTrim(_)
             | GridAction::MonitorLevel(_) => {}
-            GridAction::Rename { track } => self.open_track_properties(track),
+            GridAction::TrackProperties { track } => self.open_track_properties(track),
             GridAction::ShowTrack { track } => {
                 if let Some(tab) = self.tabs.get_mut(self.active) {
                     tab.track = track;
@@ -1073,207 +1051,6 @@ impl GuitarScoreApp {
             self.notice = Some(error);
         }
         self.move_play_origin_to_cursor();
-    }
-
-    /// Opens the window with the names, performer and written pitch of `track`.
-    pub(super) fn open_track_properties(&mut self, track: usize) {
-        let Some(tab) = self.tabs.get_mut(self.active) else {
-            return;
-        };
-        let Some(view) = tab.document.song().track(TrackIndex::new(track)) else {
-            return;
-        };
-        tab.renaming = Some(RenameTrack {
-            track,
-            name: view.name().to_owned(),
-            short_name: view.short_name().to_owned(),
-            performer: tab.sound().performer(track).to_owned(),
-            written: WrittenPitch::of(&view),
-            focused: false,
-            pos: None,
-        });
-    }
-
-    /// The rename window, in the same layout as the other dialogs: a title bar, a hint, the
-    /// name field (focused at once) and Cancel/Rename.
-    pub(super) fn show_rename_window(&mut self, ctx: &egui::Context) {
-        let Some(mut rename) = self
-            .tabs
-            .get_mut(self.active)
-            .and_then(|tab| tab.renaming.take())
-        else {
-            return;
-        };
-        let title = "Track properties";
-        let width = 420.0;
-        let size = vec2(width + 32.0, 440.0);
-        let pos = *rename
-            .pos
-            .get_or_insert_with(|| style::centered_window_pos(ctx, size));
-        let mut outcome = Outcome::Open;
-        egui::Window::new(title)
-            .title_bar(false)
-            .collapsible(false)
-            .resizable(false)
-            .current_pos(pos)
-            .frame(style::window_frame(ctx))
-            .show(ctx, |ui| {
-                if style::window_title_bar(ui, title, &mut rename.pos) {
-                    outcome = Outcome::Cancel;
-                }
-                egui::Frame::new()
-                    .inner_margin(Margin::symmetric(16, 12))
-                    .show(ui, |ui| {
-                        ui.set_width(width);
-                        ui.label(
-                            RichText::new(
-                                "The name shown in the track panel, the song grid and the score.",
-                            )
-                            .weak(),
-                        );
-                        ui.add_space(6.0);
-                        let response = ui.add(
-                            egui::TextEdit::singleline(&mut rename.name)
-                                .hint_text("Track name")
-                                .desired_width(width),
-                        );
-                        ui.ctx().accesskit_node_builder(response.id, |node| {
-                            node.set_label("Track name");
-                        });
-                        if !rename.focused {
-                            response.request_focus();
-                            rename.focused = true;
-                        }
-                        ui.add_space(10.0);
-                        ui.label(
-                            RichText::new(
-                                "The short name, written before the track's staves when \
-                                 several tracks are shown (empty: the name).",
-                            )
-                            .weak(),
-                        );
-                        ui.add_space(6.0);
-                        let short = ui.add(
-                            egui::TextEdit::singleline(&mut rename.short_name)
-                                .hint_text("Short name, such as el.guit.")
-                                .char_limit(gscore_model::MAX_SHORT_NAME_CHARS)
-                                .desired_width(width),
-                        );
-                        ui.ctx().accesskit_node_builder(short.id, |node| {
-                            node.set_label("Short name");
-                        });
-                        ui.add_space(6.0);
-                        ui.label("Played by (optional)");
-                        let player = ui.add(
-                            egui::TextEdit::singleline(&mut rename.performer)
-                                .hint_text("Optional performer name")
-                                .char_limit(
-                                    gscore_sound_state::state::TrackSound::MAX_PERFORMER_CHARS,
-                                )
-                                .desired_width(width),
-                        );
-                        ui.ctx()
-                            .accesskit_node_builder(player.id, |node| node.set_label("Played by"));
-                        if let Some(written) = &mut rename.written {
-                            ui.add_space(10.0);
-                            ui.label(
-                                RichText::new(
-                                    "The notes on the staff, for an instrument that reads in \
-                                     another key. Tablature and sound do not change.",
-                                )
-                                .weak(),
-                            );
-                            ui.add_space(6.0);
-                            written.line(ui);
-                        }
-                        ui.add_space(6.0);
-                        ui.separator();
-                        ui.add_space(4.0);
-                        ui.allocate_ui_with_layout(
-                            vec2(ui.available_width(), 30.0),
-                            Layout::right_to_left(Align::Center),
-                            |ui| {
-                                let button =
-                                    |text: &str| egui::Button::new(text).min_size(vec2(84.0, 28.0));
-                                if ui.add(button("Cancel")).clicked() {
-                                    outcome = Outcome::Cancel;
-                                }
-                                let tokens = style::tokens(ui);
-                                let ok =
-                                    egui::Button::new(RichText::new("OK").color(tokens.on_accent))
-                                        .fill(tokens.accent)
-                                        .min_size(vec2(84.0, 28.0));
-                                if ui.add_enabled(!rename.name.trim().is_empty(), ok).clicked() {
-                                    outcome = Outcome::Apply;
-                                }
-                            },
-                        );
-                        if outcome == Outcome::Open {
-                            ui.input(|input| {
-                                if input.key_pressed(egui::Key::Escape) {
-                                    outcome = Outcome::Cancel;
-                                } else if input.key_pressed(egui::Key::Enter)
-                                    && !rename.name.trim().is_empty()
-                                {
-                                    outcome = Outcome::Apply;
-                                }
-                            });
-                        }
-                    });
-            });
-        match outcome {
-            Outcome::Apply => {
-                let track = TrackIndex::new(rename.track);
-                let (name, short_name) = (rename.name.trim(), rename.short_name.trim());
-                let (old_name, old_short) = self
-                    .tabs
-                    .get(self.active)
-                    .and_then(|tab| tab.document.song().track(track))
-                    .map_or_else(Default::default, |view| {
-                        (view.name().to_owned(), view.short_name().to_owned())
-                    });
-                // What changed, as one undo step.
-                let mut commands = Vec::new();
-                if name != old_name {
-                    commands.push(Command::RenameTrack {
-                        track,
-                        name: name.to_owned(),
-                    });
-                }
-                if short_name != old_short {
-                    commands.push(Command::SetTrackShortName {
-                        track,
-                        short_name: short_name.to_owned(),
-                    });
-                }
-                if let Some(tab) = self.tabs.get(self.active) {
-                    let mut state = tab.track_sounds(rename.track);
-                    if rename.performer.trim() != state.performer {
-                        state.performer = rename.performer.trim().to_owned();
-                        commands.push(Command::SetTrackSound {
-                            track,
-                            state: state.json(),
-                        });
-                    }
-                }
-                let view = self
-                    .tabs
-                    .get(self.active)
-                    .and_then(|tab| tab.document.song().track(track));
-                if let Some(written) = rename.written
-                    && view.is_some_and(|view| WrittenPitch::of(&view) != Some(written))
-                {
-                    commands.push(written.command(track));
-                }
-                self.apply_commands(commands);
-            }
-            Outcome::Cancel => {}
-            Outcome::Open | Outcome::Remove | Outcome::Listen => {
-                if let Some(tab) = self.tabs.get_mut(self.active) {
-                    tab.renaming = Some(rename);
-                }
-            }
-        }
     }
 }
 

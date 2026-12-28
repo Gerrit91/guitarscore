@@ -12994,3 +12994,13 @@ batch so one undo restores the selection's marks.
   a tab, and of the marks over the next staff. The random printing test found them.
 - The panel shows only tracks that transpose; a control for every track would have changed 116
   snapshot pictures.
+
+## 2026-12-28 — One window for a new track and a track's properties
+
+- `track_window.rs` (was `new_track.rs`) replaces the New track popup and the rename window: the
+  same fields for both, one undo step. A new track has its sound in it as well; the sounds of a
+  track that exists stay in the track panel, where a track can have several.
+- The menus say "Track properties…" instead of "Rename…". The panel's symbol picker and the window
+  share `symbol_grid`, so a new track can have any of the 15 symbols (8 before).
+- A new track no longer takes the written pitch of the track beside it (a guitar added after a
+  trumpet read in B flat), and beside a drum track the sound list offers the drum kits.

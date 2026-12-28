@@ -15,9 +15,8 @@ use crate::state::MeasureSelection;
 
 use super::diff::DiffTab;
 use super::edit_palette::EditPaletteState;
-use super::grid::{MixerState, RenameTrack};
+use super::grid::MixerState;
 use super::merge::MergeTab;
-use super::new_track::NewTrackDialog;
 use super::song_state::{Buses, TrackSound};
 use super::track_panel::TrackPanelState;
 
@@ -154,8 +153,6 @@ pub(super) struct Tab {
     pub(super) grid_rows: Option<(usize, isize)>,
     /// In the page view: the cursor's page and the page count (1-based), for the status bar.
     pub(super) page_info: Option<(usize, usize)>,
-    /// The track being renamed, while the rename window is open.
-    pub(super) renaming: Option<RenameTrack>,
     /// The place last handed to the recovery journal, so an unchanged one is not sent
     /// again ([`Tab::record_place`]).
     pub(super) recorded_place: Option<crate::settings::FilePosition>,
@@ -166,8 +163,8 @@ pub(super) struct Tab {
     pub(super) mixer: MixerState,
     /// Wall-clock time when each history entry was first seen, by the entry's stable id.
     pub(super) history_stamps: HashMap<u64, SystemTime>,
-    /// The new-track popup, while it is open.
-    pub(super) new_track: Option<NewTrackDialog>,
+    /// The window of a new track or of a track's properties, while it is open.
+    pub(super) track_window: Option<super::track_window::TrackWindow>,
     /// Which tracks the score shows besides the cursor's.
     pub(super) score: super::score_view::ScoreTracks,
     /// Whether the last frame had a selection of more than one beat: a new one turns
@@ -362,12 +359,11 @@ impl Tab {
             grid_keys: false,
             grid_rows: None,
             page_info: None,
-            renaming: None,
             recorded_place: None,
             song_text: None,
             mixer: MixerState::default(),
             history_stamps: HashMap::new(),
-            new_track: None,
+            track_window: None,
             score: super::score_view::ScoreTracks::default(),
             had_loop_selection: false,
             sound: RefCell::new(None),

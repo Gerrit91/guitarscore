@@ -651,7 +651,9 @@ impl GuitarScoreApp {
                         .on_hover_cursor(egui::CursorIcon::PointingHand);
                     let mut chosen = None;
                     egui::Popup::menu(&icon_response).show(|ui| {
-                        chosen = symbol_picker(ui, snapshot.instrument);
+                        ui.set_min_width(230.0);
+                        ui.set_max_width(230.0);
+                        chosen = symbol_grid(ui, Some(snapshot.instrument), egui::vec2(32.0, 30.0));
                         if chosen.is_some() {
                             ui.close();
                         }
@@ -708,8 +710,8 @@ impl GuitarScoreApp {
                             if icons::toolbar_button(
                                 ui,
                                 Icon::Rename,
-                                "Rename track",
-                                "Track properties: names, performer, written pitch",
+                                "Track properties",
+                                "Track properties: names, symbol, color, written pitch",
                             )
                             .clicked()
                             {
@@ -768,33 +770,36 @@ impl GuitarScoreApp {
     }
 }
 
-/// The grid of instrument symbols, for the picker under the header's instrument icon.
-fn symbol_picker(ui: &mut egui::Ui, current: InstrumentSymbol) -> Option<InstrumentSymbol> {
+/// The instrument symbols in cells of the size `cell`, for the picker under the header's
+/// instrument icon and for the track window. Returns the one clicked.
+pub(super) fn symbol_grid(
+    ui: &mut egui::Ui,
+    current: Option<InstrumentSymbol>,
+    cell: egui::Vec2,
+) -> Option<InstrumentSymbol> {
     let mut chosen = None;
-    ui.set_min_width(230.0);
-    ui.set_max_width(230.0);
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = egui::vec2(2.0, 3.0);
         for candidate in InstrumentSymbol::ALL {
-            let (rect, response) =
-                ui.allocate_exact_size(egui::vec2(32.0, 30.0), egui::Sense::click());
+            let (rect, response) = ui.allocate_exact_size(cell, egui::Sense::click());
             response.widget_info(|| {
                 egui::WidgetInfo::selected(
                     egui::Role::Button,
                     true,
-                    candidate == current,
+                    Some(candidate) == current,
                     candidate.name(),
                 )
             });
             let tokens = style::tokens(ui);
-            let on = candidate == current;
+            let on = Some(candidate) == current;
             if on {
                 ui.painter().rect_filled(rect, 4.0, tokens.accent);
             } else if response.hovered() {
                 ui.painter().rect_filled(rect, 4.0, tokens.control_hover);
             }
             let ink = if on { tokens.on_accent } else { tokens.text };
-            instrument::paint(ui.painter(), rect.shrink(4.0), candidate, ink);
+            let picture = egui::Rect::from_center_size(rect.center(), egui::vec2(24.0, 22.0));
+            instrument::paint(ui.painter(), picture, candidate, ink);
             if response.on_hover_text(candidate.name()).clicked() {
                 chosen = Some(candidate);
             }
