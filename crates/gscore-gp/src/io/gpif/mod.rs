@@ -690,7 +690,8 @@ pub(crate) struct Automation {
     #[serde(rename = "Bar", default)]
     pub bar: i32,
     // GP7 stores this as a fractional position within the bar in `[0.0, 1.0)`
-    // (e.g. `0.75`), not an integer tick offset.
+    // (e.g. `0.75`), not an integer tick offset. GuitarScore: a `Sound` automation counts
+    // quarter notes instead (`3.5`), see `io/sound_places.rs`.
     #[serde(rename = "Position", default)]
     pub position: f32,
     /// GuitarScore addition: `true` when the automation is interpolated between points.

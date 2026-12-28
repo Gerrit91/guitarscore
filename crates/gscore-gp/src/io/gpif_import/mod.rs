@@ -837,7 +837,7 @@ impl SongGpifOps for Song {
             // their bar. Those that name one of the track's sounds become switches, the
             // edited form the app shows, the score labels and a save writes; the rest stay
             // as raw changes, written back as read.
-            for (bar, changes) in track_sound_changes(g_track) {
+            for (bar, changes) in track_sound_changes(g_track, &self.measure_headers) {
                 let (switches, raw): (Vec<_>, Vec<_>) = changes
                     .into_iter()
                     .map(|change| {
@@ -956,7 +956,7 @@ pub(crate) const MASTER_VOLUME_PAN: &str = "I01_VolumeAndPan";
 /// GuitarScore addition: a track's sound changes, by bar, from its `Sound` automations:
 /// the RSE sound it switches to and where in the bar. A hostile bar index or position is
 /// dropped rather than written back somewhere else.
-fn track_sound_changes(track: &Track) -> Vec<(usize, Vec<SoundChange>)> {
+fn track_sound_changes(track: &Track, headers: &[MeasureHeader]) -> Vec<(usize, Vec<SoundChange>)> {
     let mut by_bar: Vec<(usize, Vec<SoundChange>)> = Vec::new();
     for wrapper in &track.automations {
         for automation in &wrapper.automations {
@@ -978,7 +978,7 @@ fn track_sound_changes(track: &Track) -> Vec<(usize, Vec<SoundChange>)> {
                 continue;
             }
             let change = SoundChange {
-                position: automation.position.clamp(0.0, 1.0),
+                position: crate::io::sound_places::fraction(automation.position, headers.get(bar)),
                 value: value.to_owned(),
             };
             match by_bar.iter_mut().find(|(known, _)| *known == bar) {

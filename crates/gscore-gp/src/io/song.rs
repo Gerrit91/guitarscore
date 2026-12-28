@@ -153,7 +153,11 @@ impl Song {
     /// Read Guitar Pro 7+ file (.gp)
     pub fn read_gp(&mut self, data: &[u8]) -> GpResult<()> {
         use crate::io::gpx::read_gp_with_audio;
-        let (gpif, audio) = read_gp_with_audio(data)?;
+        let (mut gpif, audio) = read_gp_with_audio(data)?;
+        // GuitarScore addition: an older save of ours wrote sound changes as fractions.
+        if gpx::writer_mark::has_sound_fractions(data) {
+            sound_places::fractions_to_quarters(&mut gpif);
+        }
         if let Some((path, bytes)) = audio {
             self.backing_track_audio = Some(bytes);
             self.backing_track_audio_path = Some(path);
@@ -230,10 +234,12 @@ impl Song {
         }
     }
 
-    /// Read GPIF XML on its own (the `Content/score.gpif` text of a Guitar Pro 7+ file).
+    /// Read GPIF XML on its own, as the first share links of ours hold it (sound changes at
+    /// fractions of their bars, see `sound_places.rs`).
     /// The version in the document decides what the song reports.
     pub fn read_gpif_xml(&mut self, xml: &str) -> GpResult<()> {
-        let gpif = gpif::Gpif::parse(xml)?;
+        let mut gpif = gpif::Gpif::parse(xml)?;
+        sound_places::fractions_to_quarters(&mut gpif);
         self.version = match gpif.version.as_deref().map(parse_gpif_version) {
             Some(number) => Version {
                 data: gpif.version.clone().unwrap_or_default(),

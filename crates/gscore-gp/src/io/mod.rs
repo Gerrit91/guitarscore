@@ -46,6 +46,7 @@ mod smf;
 mod smf_choices;
 mod smf_pitch;
 mod song;
+pub(crate) mod sound_places;
 pub(crate) mod strip_points;
 mod tempo_edit;
 mod tempo_points;

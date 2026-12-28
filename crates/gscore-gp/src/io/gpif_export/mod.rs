@@ -561,11 +561,12 @@ impl WriteGpifInGpifStringOrder for Song {
                 ));
             }
             for (bar, measure) in track.measures.iter().enumerate() {
+                let header = self.measure_headers.get(bar);
                 for change in &measure.sound_changes {
                     sound_automations.push_str(&format!(
                         "<Automation><Type>Sound</Type><Linear>false</Linear><Bar>{bar}</Bar>\
                          <Position>{}</Position><Visible>true</Visible><Value>{}</Value></Automation>",
-                        change.position,
+                        sound_places::quarters(change.position, header),
                         cdata(&change.value)
                     ));
                 }
@@ -588,7 +589,7 @@ impl WriteGpifInGpifStringOrder for Song {
                     sound_automations.push_str(&format!(
                         "<Automation><Type>Sound</Type><Linear>false</Linear><Bar>{bar}</Bar>\
                          <Position>{}</Position><Visible>true</Visible><Value>{}</Value></Automation>",
-                        switch.position,
+                        sound_places::quarters(switch.position, header),
                         cdata(&value)
                     ));
                 }

@@ -12898,3 +12898,13 @@ batch so one undo restores the selection's marks.
   belong to the track, and the sound edited last used to win for the whole song.
 - The level behind the tone follows the dynamics by 1 dB a step, not 2: 2 was too noticeable.
 - Browser: the worklet decodes a kit a few packets per block, as its thread also makes the sound.
+
+## 2026-12-28 — Where in a bar a sound changes
+
+- Guitar Pro 7 writes a `Sound` automation's position in quarter notes (`3.5`), not as a fraction
+  of the bar as its tempo and mixer automations. Read as a fraction and clamped, a change on beat 2
+  and one on beat 3 both landed at the end of the bar, and a save wrote that place to the file.
+- Now converted on reading and writing (`gscore-gp/src/io/sound_places.rs`). Our older saves wrote
+  fractions: the mark in the archive (`writer_mark.rs`) got a second line, and a save without it
+  is read the old way. A place an older save lost cannot be found again.
+- All the Guitar Pro files looked at are in 4/4. That 6/8 counts quarter notes too is assumed.
