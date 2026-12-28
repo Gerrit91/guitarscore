@@ -730,61 +730,8 @@ pub(super) fn add_sound_commands(tab: &super::tab::Tab, track: usize, name: &str
     ]
 }
 
-/// The commands that delete sound `index` and its settings, as one undo step: none for a
-/// track's only sound. When sound 0 goes, the next one becomes the track's own.
-pub(super) fn delete_sound_commands(
-    tab: &super::tab::Tab,
-    track: usize,
-    index: usize,
-) -> Vec<Command> {
-    let all = tab.track_sounds(track);
-    let count = all.sound_count();
-    if count < 2 || index >= count {
-        return Vec::new();
-    }
-    let order: Vec<usize> = (0..count).filter(|&sound| sound != index).collect();
-    vec![
-        Command::DeleteTrackSound {
-            track: TrackIndex::new(track),
-            sound: index.saturating_add(1),
-        },
-        Command::SetTrackSound {
-            track: TrackIndex::new(track),
-            state: all.reordered(&order).json(),
-        },
-    ]
-}
-
-/// The commands that move sound `from` to place `to` with its settings, as one undo step.
-pub(super) fn move_sound_commands(
-    tab: &super::tab::Tab,
-    track: usize,
-    from: usize,
-    to: usize,
-) -> Vec<Command> {
-    let all = tab.track_sounds(track);
-    let count = all.sound_count();
-    if from == to || from >= count || to >= count {
-        return Vec::new();
-    }
-    let mut order: Vec<usize> = (0..count).collect();
-    let moved = order.remove(from);
-    order.insert(to, moved);
-    vec![
-        Command::MoveTrackSound {
-            track: TrackIndex::new(track),
-            sound: from.saturating_add(1),
-            to: to.saturating_add(1),
-        },
-        Command::SetTrackSound {
-            track: TrackIndex::new(track),
-            state: all.reordered(&order).json(),
-        },
-    ]
-}
-
 /// Where sound `old` is after sound `from` moved to place `to`.
-pub(super) fn moved_sound(old: usize, from: usize, to: usize) -> usize {
+fn moved_sound(old: usize, from: usize, to: usize) -> usize {
     if old == from {
         to
     } else if from < to && old > from && old <= to {
@@ -793,6 +740,46 @@ pub(super) fn moved_sound(old: usize, from: usize, to: usize) -> usize {
         old.saturating_add(1)
     } else {
         old
+    }
+}
+
+impl super::tab::Tab {
+    /// Keeps the selected, pinned and shown sounds of a track on the same sounds after
+    /// `command` ran, which may have deleted or moved some.
+    pub(super) fn follow_sound_list(&mut self, command: &Command) {
+        let (track, place): (usize, Box<dyn Fn(usize) -> Option<usize>>) = match *command {
+            Command::Batch { ref commands } => {
+                for command in commands {
+                    self.follow_sound_list(command);
+                }
+                return;
+            }
+            Command::DeleteTrackSound { track, sound } => {
+                let gone = sound.saturating_sub(1);
+                let place = move |old: usize| match old.cmp(&gone) {
+                    std::cmp::Ordering::Less => Some(old),
+                    std::cmp::Ordering::Equal => None,
+                    std::cmp::Ordering::Greater => Some(old.saturating_sub(1)),
+                };
+                (track.get(), Box::new(place))
+            }
+            Command::MoveTrackSound { track, sound, to } => {
+                let (from, to) = (sound.saturating_sub(1), to.saturating_sub(1));
+                (
+                    track.get(),
+                    Box::new(move |old| Some(moved_sound(old, from, to))),
+                )
+            }
+            _ => return,
+        };
+        // With the selected sound gone, the one in its place is selected.
+        if let Some(selected) = self.sound_selection.get_mut(&track) {
+            *selected = place(*selected).unwrap_or(*selected);
+        }
+        if let Some(pin) = self.sound_pins.remove(&track).and_then(&place) {
+            let _ = self.sound_pins.insert(track, pin);
+        }
+        self.track_panel.follow_sound_list(track, &place);
     }
 }
 

@@ -351,3 +351,80 @@ fn a_switch_on_a_third_of_a_bar_is_found_by_its_thousandths() {
         assert_eq!(song.sound_switches(track, bar).len(), count);
     }
 }
+
+/// Every way to place up to four changes between three sounds, and each sound deleted.
+#[test]
+fn a_deleted_sound_leaves_no_change_without_effect() {
+    let at = TrackIndex::new(0);
+    let places = [(0, 0.0), (0, 0.5), (1, 0.0), (2, 0.25)];
+    let points = |song: &crate::Song| -> Vec<(usize, f32, usize)> {
+        (0..song.measure_count())
+            .flat_map(|bar| {
+                let switches = song.sound_switches(at, MeasureIndex::new(bar)).into_iter();
+                switches.map(move |switch| (bar, switch.position, switch.sound))
+            })
+            .collect()
+    };
+    for case in 0..4_usize.pow(4) {
+        let mut song = song();
+        for name in ["B", "C"] {
+            let sound = SoundEntry {
+                name: name.to_owned(),
+                ..clean()
+            };
+            let _ = song.add_track_sound(at, sound).expect("added");
+        }
+        for (index, (bar, position)) in (0..).zip(places) {
+            let choice = case / 4_usize.pow(index) % 4;
+            if let Some(sound) = choice.checked_sub(1) {
+                let switch = SoundSwitch::new(position, sound, None);
+                let _ = song
+                    .set_sound_switch(at, MeasureIndex::new(bar), switch)
+                    .expect("set");
+            }
+        }
+        let before = points(&song);
+        for gone in 0..3 {
+            let mut edited = song.clone();
+            let change = edited.delete_track_sound(at, gone).expect("deleted");
+            let after = points(&edited);
+            let place = |sound: usize| sound - usize::from(sound > gone);
+
+            // Each place plays what it did; one that played the deleted sound goes on with
+            // the sound before it, or the track's own.
+            let mut playing = 0;
+            for (bar, position) in places {
+                if let Some(point) = before.iter().find(|p| (p.0, p.1) == (bar, position))
+                    && point.2 != gone
+                {
+                    playing = place(point.2);
+                }
+                let heard = edited.sound_at(at, MeasureIndex::new(bar), position);
+                assert_eq!(heard, playing, "{before:?} without {gone}: {after:?}");
+            }
+
+            // What is left without effect had none before.
+            let mut playing = 0;
+            for (bar, position, sound) in &after {
+                if *sound == playing {
+                    let index = before
+                        .iter()
+                        .position(|p| (p.0, p.1) == (*bar, *position))
+                        .expect("no new points");
+                    let earlier = index.checked_sub(1).map_or(0, |index| before[index].2);
+                    assert_eq!(
+                        earlier, before[index].2,
+                        "{before:?} without {gone}: {after:?}"
+                    );
+                }
+                playing = *sound;
+            }
+            edited.revert(&change).expect("undone");
+            assert_eq!(points(&edited), before);
+        }
+        // Down to one sound, only the opening point may be left.
+        let _ = song.delete_track_sound(at, 2).expect("deleted");
+        let _ = song.delete_track_sound(at, 1).expect("deleted");
+        assert!(points(&song).iter().all(|p| (p.0, p.1) == (0, 0.0)));
+    }
+}

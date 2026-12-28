@@ -66,6 +66,20 @@ impl TrackPanelState {
     pub(super) fn tuning_open(&self) -> bool {
         self.tuning.is_some()
     }
+
+    /// Keeps the sound known to be in force at the cursor after the sounds of `track`
+    /// changed places (`None`: deleted).
+    pub(super) fn follow_sound_list(
+        &mut self,
+        track: usize,
+        place: &dyn Fn(usize) -> Option<usize>,
+    ) {
+        if let Some((at, sound)) = self.cursor_sound
+            && at == track
+        {
+            self.cursor_sound = place(sound).map(|sound| (at, sound));
+        }
+    }
 }
 
 /// A snapshot of the shown track, taken before drawing so the song is not borrowed while
@@ -1449,59 +1463,24 @@ impl GuitarScoreApp {
                         None => self.open_sound_chain(track),
                     }
                 }
-                CardAction::Delete(sound) => {
-                    let commands = self.tabs.get(self.active).map(|tab| {
-                        super::sound_automation::delete_sound_commands(tab, track, sound)
-                    });
-                    let Some(commands) = commands.filter(|commands| !commands.is_empty()) else {
-                        continue;
-                    };
-                    self.apply_commands(commands);
-                    // The edited and pinned sounds keep pointing at the same sounds.
-                    let shift = |old: usize| {
-                        if old > sound {
-                            old.saturating_sub(1)
-                        } else {
-                            old
-                        }
-                    };
-                    if let Some(tab) = self.tabs.get_mut(self.active) {
-                        let selected = tab.selected_sound(track);
-                        tab.set_selected_sound(track, shift(selected));
-                        if tab.sound_pins.get(&track) == Some(&sound) {
-                            let _ = tab.sound_pins.remove(&track);
-                        } else if let Some(pin) = tab.sound_pins.get_mut(&track) {
-                            *pin = shift(*pin);
-                        }
-                        tab.track_panel.cursor_sound = tab
-                            .track_panel
-                            .cursor_sound
-                            .filter(|&(at, old)| at != track || old != sound)
-                            .map(|(at, old)| (at, if at == track { shift(old) } else { old }));
-                    }
-                    self.sync_sound_pins();
-                }
+                CardAction::Delete(sound) => self.apply_command(
+                    Command::DeleteTrackSound {
+                        track: TrackIndex::new(track),
+                        sound: sound.saturating_add(1),
+                    },
+                    false,
+                ),
                 CardAction::Move(from, to) => {
-                    let commands = self.tabs.get(self.active).map(|tab| {
-                        super::sound_automation::move_sound_commands(tab, track, from, to)
-                    });
-                    let Some(commands) = commands.filter(|commands| !commands.is_empty()) else {
-                        continue;
-                    };
-                    self.apply_commands(commands);
-                    let moved = |old| super::sound_automation::moved_sound(old, from, to);
-                    if let Some(tab) = self.tabs.get_mut(self.active) {
-                        let selected = tab.selected_sound(track);
-                        tab.set_selected_sound(track, moved(selected));
-                        if let Some(pin) = tab.sound_pins.get_mut(&track) {
-                            *pin = moved(*pin);
-                        }
-                        tab.track_panel.cursor_sound = tab
-                            .track_panel
-                            .cursor_sound
-                            .map(|(at, old)| (at, if at == track { moved(old) } else { old }));
+                    if from != to {
+                        self.apply_command(
+                            Command::MoveTrackSound {
+                                track: TrackIndex::new(track),
+                                sound: from.saturating_add(1),
+                                to: to.saturating_add(1),
+                            },
+                            false,
+                        );
                     }
-                    self.sync_sound_pins();
                 }
                 CardAction::StartRename(sound) => {
                     if let Some(tab) = self.tabs.get_mut(self.active) {

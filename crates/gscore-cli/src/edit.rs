@@ -84,6 +84,7 @@ pub(crate) fn run(
 fn apply_line(editor: &mut Editor, at: &str, line: &str) -> Result<usize, CliError> {
     match parse_line(line) {
         Ok(Some(command)) => {
+            let command = gscore_session::with_sound_settings(editor.song(), command);
             editor
                 .execute(command)
                 .map_err(|error| CliError::Failed(format!("{at}: {error}")))?;
