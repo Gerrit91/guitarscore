@@ -283,6 +283,31 @@ enum Command {
         #[command(flatten)]
         midi: midi_import::MidiArgs,
     },
+    /// Convert every readable file in a folder, in one format, into another folder
+    ///
+    /// Takes every file that `convert` can read (Guitar Pro, TuxGuitar, MIDI and
+    /// MusicXML), writes `name.<extension>` in <OUTPUT>, and calls the same conversion as
+    /// `convert`, so losses are refused unless --allow-losses. Existing output files and a
+    /// second input with the same output name are skipped and reported. One bad file does
+    /// not stop the others; the exit code is an error if any failed.
+    ConvertAll {
+        /// The folder with the files to convert
+        folder: PathBuf,
+        /// The folder to write the converted files into
+        #[arg(short, long)]
+        output: PathBuf,
+        /// Write in this format
+        #[arg(long, value_enum)]
+        to: format_arg::FormatArg,
+        /// Search subfolders too, keeping the same subfolders in the output
+        #[arg(long)]
+        recursive: bool,
+        /// Save even if the format cannot keep everything (the losses are listed)
+        #[arg(long)]
+        allow_losses: bool,
+        #[command(flatten)]
+        midi: midi_import::MidiArgs,
+    },
     /// List the tracks of a MIDI or MusicXML file and how they are imported
     ///
     /// Each track with its notes, range, instrument, sound and tuning as the import guesses
@@ -693,6 +718,14 @@ where
             allow_losses,
             midi,
         } => convert::run(&file, &output, to, allow_losses, &midi),
+        Command::ConvertAll {
+            folder,
+            output,
+            to,
+            recursive,
+            allow_losses,
+            midi,
+        } => convert::run_all(&folder, &output, to, recursive, allow_losses, &midi),
         Command::MidiTracks { file, midi } => midi_import::list(&file, &midi),
         Command::Edit {
             file,

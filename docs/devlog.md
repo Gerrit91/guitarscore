@@ -12978,3 +12978,10 @@ batch so one undo restores the selection's marks.
 - PNG: `page_to_png` draws the layout's operations with `vello_cpu`, which egui already builds. A
   score of several pages becomes numbered files; existing ones are never overwritten, since the
   save dialog could not ask about them.
+
+## 2026-12-28 — Batch converter on the command line
+
+- `gscore-cli convert-all FOLDER --to FORMAT -o OUTPUT_FOLDER [--recursive] [--allow-losses]`
+  converts every readable file through the same `convert` code. Subfolders keep their names
+  (folder links are not followed); existing outputs and duplicate output names are skipped and
+  reported; one bad file does not stop the rest, and any failure gives exit code 1.
