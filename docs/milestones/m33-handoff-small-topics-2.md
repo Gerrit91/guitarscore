@@ -9,8 +9,8 @@ first.
 - Do not push, open pull requests or merge. Do not change versions.
 - **Build into a target folder of your own worktree.** Do not set `CARGO_TARGET_DIR` to the main
   folder's: the two builds then use each other's libraries.
-- Another branch, `multi-cursor`, is being worked on. Stay out of `crates/gscore-edit`,
-  `app/page.rs`, `app/editing.rs`, `app/edit_palette.rs` and `app/edit_effects*`.
+- Copy and paste with several cursors is being worked on, on the branch `multi-cursor-paste`.
+  Stay out of `crates/gscore-edit`, `app/page.rs`, `app/editing.rs`, `app/edit_palette.rs` and `app/edit_effects*`.
 - Code outside tests may not index, unwrap or do unchecked integer arithmetic (clippy denies it).
 - Use the widgets and wording the app has already (`app/style.rs`, `app/icons.rs`); no new look.
 - New windows and commands go into the command palette too (`app/command_windows.rs`).
