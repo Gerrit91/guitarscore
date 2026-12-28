@@ -18,7 +18,7 @@ mod chains;
 mod click;
 mod compensation;
 mod drum_kit;
-pub use drum_kit::{DrumKit, load_drum_kit, load_drum_kit_bytes};
+pub use drum_kit::{DrumKit, DrumKitLoading, load_drum_kit};
 #[cfg(not(target_arch = "wasm32"))]
 mod cores;
 mod guitars;

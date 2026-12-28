@@ -23,6 +23,9 @@ const CACHE = `${PREFIX}__VERSION__`;
 const SOUNDFONT_CACHE = `guitarscore-soundfonts-${SCOPE}`;
 const PREVIEW = `${SCOPE}preview/`;
 const SOUNDFONT_DIR = "./assets/soundfonts/";
+const KIT_CACHE = `guitarscore-drum-kits-${SCOPE}`;
+const KIT_DIR = "./assets/drum-kits/";
+const KIT_MANIFEST = "./assets/drum-kits/drum-kits.json";
 const SOUNDFONT_MANIFEST = "./assets/soundfonts/soundfont.json";
 // What the app cannot start without: the install fails when any of these cannot be
 // fetched (a transient error, a deploy missing a file), so the previous build's worker and
@@ -41,6 +44,8 @@ const SHELL = [
   // The SoundFont manifest belongs to the build: an older app must not be pointed at a
   // newer font it may not read (a cached app got the compressed SF3, 2026-11-20).
   "./assets/soundfonts/soundfont.json",
+  // Likewise the drum kits' (a kit itself is fetched when a song plays with it).
+  "./assets/drum-kits/drum-kits.json",
 ];
 // Nice to have offline, but the app runs without them: their failure does not stop the
 // install.
@@ -95,12 +100,14 @@ self.addEventListener("activate", (event) => {
             (key) =>
               key !== CACHE &&
               key !== SOUNDFONT_CACHE &&
+              key !== KIT_CACHE &&
               (key.startsWith(PREFIX) ||
                 (SCOPE !== PREVIEW_ROOT && isUnscoped(key))),
           )
           .map((key) => caches.delete(key)),
       );
       await pruneSoundfonts();
+      await pruneDrumKits();
       await self.clients.claim();
     })(),
   );
@@ -138,6 +145,25 @@ async function pruneSoundfonts() {
   );
 }
 
+/// Keeps only the drum kits the current manifest names (`{"file": "versioned file"}`).
+async function pruneDrumKits() {
+  let current = null;
+  try {
+    const response = await fetch(KIT_MANIFEST, { cache: "no-cache" });
+    if (!response.ok) return;
+    const folder = new URL(KIT_DIR, self.registration.scope);
+    const files = Object.values(await response.json());
+    current = files.map((file) => new URL(file, folder).href);
+  } catch {
+    return;
+  }
+  const cache = await caches.open(KIT_CACHE);
+  const keys = await cache.keys();
+  await Promise.all(
+    keys.map((request) => (current.includes(request.url) ? null : cache.delete(request))),
+  );
+}
+
 self.addEventListener("fetch", (event) => {
   const request = event.request;
   if (request.method !== "GET") return;
@@ -168,7 +194,10 @@ self.addEventListener("fetch", (event) => {
   // The manifest comes from this worker's own build cache, never another build's: the app
   // this worker serves and the font it names must match. A new deploy's font arrives with
   // the new worker (its install caches the new manifest), which reloads the page.
-  if (url.pathname.endsWith("/assets/soundfonts/soundfont.json")) {
+  if (
+    url.pathname.endsWith("/assets/soundfonts/soundfont.json") ||
+    url.pathname.endsWith("/assets/drum-kits/drum-kits.json")
+  ) {
     event.respondWith(
       (async () => {
         const cache = await caches.open(CACHE);
@@ -184,12 +213,13 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // A SoundFont is cache-first in its own cache. `cache.put` rejects partial (206)
+  // A SoundFont and a drum kit are cache-first in caches of their own. `cache.put` rejects partial (206)
   // responses, so only a full 200 is stored.
-  if (url.pathname.endsWith(".sf2") || url.pathname.endsWith(".sf3")) {
+  const isKit = url.pathname.endsWith(".gsdk");
+  if (isKit || url.pathname.endsWith(".sf2") || url.pathname.endsWith(".sf3")) {
     event.respondWith(
       (async () => {
-        const cache = await caches.open(SOUNDFONT_CACHE);
+        const cache = await caches.open(isKit ? KIT_CACHE : SOUNDFONT_CACHE);
         const cached = await cache.match(request);
         if (cached) return cached;
         const response = await fetch(request);

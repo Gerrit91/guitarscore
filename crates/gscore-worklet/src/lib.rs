@@ -25,8 +25,8 @@ use std::sync::Arc;
 
 use wasm_bindgen::prelude::*;
 
-use gscore_audio::decode_sound;
-use gscore_play::{MidiEvent, PlayState, Sequence, decode_sequence, encode_sequence};
+use gscore_audio::{DrumKitLoading, decode_sound};
+use gscore_play::{MidiEvent, PlayState, RecordedKit, Sequence, decode_sequence, encode_sequence};
 
 use late_engine::{LateEngine, Request};
 
@@ -35,7 +35,14 @@ use late_engine::{LateEngine, Request};
 #[derive(Debug)]
 pub struct Synth {
     engine: LateEngine,
+    /// The recorded drum kits being read, the first one first.
+    kits: Vec<DrumKitLoading>,
 }
+
+/// How much of a drum kit is read in one block (128 frames, under 3 ms) while the song
+/// plays, and while nothing does.
+const KIT_PACKETS_PLAYING: usize = 8;
+const KIT_PACKETS: usize = 64;
 
 #[wasm_bindgen]
 extern "C" {
@@ -68,6 +75,7 @@ impl Synth {
     pub fn new(sample_rate: f32) -> Result<Synth, JsValue> {
         Ok(Synth {
             engine: LateEngine::new(sample_rate),
+            kits: Vec::new(),
         })
     }
 
@@ -87,6 +95,34 @@ impl Synth {
                 }
             })
             .map_err(|error| JsValue::from_str(&error))
+    }
+
+    /// Takes the file of the recorded drum kit `id`, which [`Synth::read_drum_kits`] reads
+    /// between the blocks of sound.
+    pub fn load_drum_kit(&mut self, id: &str, bytes: Vec<u8>) -> Result<(), JsValue> {
+        let kit = RecordedKit::from_id(id).ok_or_else(|| JsValue::from_str("no such drum kit"))?;
+        self.kits
+            .push(DrumKitLoading::new(kit, bytes).map_err(|e| JsValue::from_str(&e))?);
+        Ok(())
+    }
+
+    /// Reads on in the drum kits handed over; called before each block. The id of the one
+    /// read to its end by it.
+    pub fn read_drum_kits(&mut self) -> Result<Option<String>, JsValue> {
+        let packets = match self.engine.state() {
+            PlayState::Playing => KIT_PACKETS_PLAYING,
+            _ => KIT_PACKETS,
+        };
+        let Some(loading) = self.kits.first_mut() else {
+            return Ok(None);
+        };
+        let kit = loading.kit();
+        let step = loading.step(packets);
+        if !matches!(step, Ok(false)) {
+            self.kits.remove(0);
+        }
+        let done = step.map_err(|error| JsValue::from_str(&error))?;
+        Ok(done.then(|| kit.id().to_owned()))
     }
 
     /// Loads a song encoded by `gscore_play::encode_sequence`.

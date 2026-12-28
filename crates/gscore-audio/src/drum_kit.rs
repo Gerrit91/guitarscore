@@ -16,7 +16,9 @@
 //! same 43 41 1.12      key 43 is the drum of key 41, tuned 1.12 times as high
 //! ```
 
+use std::collections::VecDeque;
 use std::io::Cursor;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
@@ -70,10 +72,40 @@ pub fn load_drum_kit(kit: RecordedKit) -> Result<(), PlayError> {
     Ok(())
 }
 
-/// Reads `kit` from its file's `bytes` (a browser fetched it).
-pub fn load_drum_kit_bytes(kit: RecordedKit, bytes: &[u8]) -> Result<(), String> {
-    keep(kit, DrumKit::read(bytes)?);
-    Ok(())
+/// Reads `kit` from its file's bytes a little at a time, where the reading shares a thread
+/// with the sound (a browser's audio thread).
+#[derive(Debug)]
+pub struct DrumKitLoading {
+    kit: RecordedKit,
+    reading: Option<Reading>,
+}
+
+impl DrumKitLoading {
+    /// Starts reading `kit` from its file's `bytes`.
+    pub fn new(kit: RecordedKit, bytes: Vec<u8>) -> Result<Self, String> {
+        let reading = Some(Reading::new(bytes)?);
+        Ok(DrumKitLoading { kit, reading })
+    }
+
+    /// Which kit it reads.
+    pub fn kit(&self) -> RecordedKit {
+        self.kit
+    }
+
+    /// Reads on for up to `packets` packets, of about 20 ms of a drum's sound each. True
+    /// once the kit is read: its tracks play with it from their next hit.
+    pub fn step(&mut self, packets: usize) -> Result<bool, String> {
+        let Some(reading) = &mut self.reading else {
+            return Ok(true);
+        };
+        if !reading.step(packets)? {
+            return Ok(false);
+        }
+        if let Some(reading) = self.reading.take() {
+            keep(self.kit, reading.finish());
+        }
+        Ok(true)
+    }
 }
 
 fn keep(kit: RecordedKit, read: DrumKit) {
@@ -166,75 +198,14 @@ impl DrumKit {
     pub fn open(path: &Path) -> Result<Self, PlayError> {
         let failed = |e: String| PlayError::Device(format!("drum kit {}: {e}", path.display()));
         let bytes = std::fs::read(path).map_err(|e| failed(e.to_string()))?;
-        DrumKit::read(&bytes).map_err(failed)
+        DrumKit::read(bytes).map_err(failed)
     }
 
     /// Reads a kit from its file's `bytes`.
-    pub fn read(bytes: &[u8]) -> Result<Self, String> {
-        let damaged = || "the file is damaged".to_owned();
-        let rest = bytes.strip_prefix(MAGIC).ok_or("not a drum kit file")?;
-        let (length, rest) = rest.split_first_chunk::<4>().ok_or_else(damaged)?;
-        let length = usize::try_from(u32::from_le_bytes(*length)).map_err(|_| damaged())?;
-        if length > MAX_TEXT {
-            return Err(damaged());
-        }
-        let (text, mut streams) = rest.split_at_checked(length).ok_or_else(damaged)?;
-        let text = std::str::from_utf8(text).map_err(|_| damaged())?;
-        let mut kit = DrumKit {
-            name: String::new(),
-            credit: String::new(),
-            drums: (0..128).map(|_| Vec::new()).collect(),
-            same: (0..128).map(|key| (key, 1.0)).collect(),
-            chokes: Vec::new(),
-        };
-        for line in text.lines() {
-            let (word, value) = line.split_once(' ').unwrap_or((line, ""));
-            let mut values = value.split_whitespace();
-            match word {
-                "name" => value.clone_into(&mut kit.name),
-                "credit" => value.clone_into(&mut kit.credit),
-                "choke" => {
-                    let mut key = || values.next()?.parse::<u8>().ok();
-                    let pair = key().zip(key()).ok_or_else(damaged)?;
-                    kit.chokes.push(pair);
-                }
-                "same" => {
-                    let key: usize = parsed(values.next()).ok_or_else(damaged)?;
-                    let drum: u8 = parsed(values.next()).ok_or_else(damaged)?;
-                    let tuned: f32 = parsed(values.next()).ok_or_else(damaged)?;
-                    if !(0.25..=4.0).contains(&tuned) {
-                        return Err(damaged());
-                    }
-                    *kit.same.get_mut(key).ok_or_else(damaged)? = (drum, tuned);
-                }
-                "take" => {
-                    let key: usize = parsed(values.next()).ok_or_else(damaged)?;
-                    let top: u8 = parsed(values.next()).ok_or_else(damaged)?;
-                    let size: usize = parsed(values.next()).ok_or_else(damaged)?;
-                    let gain: f32 = parsed(values.next()).ok_or_else(damaged)?;
-                    if !gain.is_finite() {
-                        return Err(damaged());
-                    }
-                    let (stream, after) = streams.split_at_checked(size).ok_or_else(damaged)?;
-                    streams = after;
-                    let take = decode(stream, gain)?;
-                    let levels = kit.drums.get_mut(key).ok_or_else(damaged)?;
-                    match levels.iter_mut().find(|level| level.top == top) {
-                        Some(level) => level.takes.push(take),
-                        None => levels.push(Level {
-                            top,
-                            takes: vec![take],
-                        }),
-                    }
-                }
-                // A newer file may say more.
-                _ => {}
-            }
-        }
-        for levels in &mut kit.drums {
-            levels.sort_by_key(|level| level.top);
-        }
-        Ok(kit)
+    pub fn read(bytes: Vec<u8>) -> Result<Self, String> {
+        let mut reading = Reading::new(bytes)?;
+        while !reading.step(usize::MAX)? {}
+        Ok(reading.finish())
     }
 
     /// Its name.
@@ -272,28 +243,178 @@ fn parsed<T: std::str::FromStr>(value: Option<&str>) -> Option<T> {
     value?.parse().ok()
 }
 
-fn decode(stream: &[u8], gain: f32) -> Result<Take, String> {
-    let bad = |e: lewton::VorbisError| format!("a drum cannot be read: {e}");
-    let mut reader = lewton::inside_ogg::OggStreamReader::new(Cursor::new(stream)).map_err(bad)?;
-    let stereo = match reader.ident_hdr.audio_channels {
-        1 => false,
-        2 => true,
-        _ => return Err("a drum has too many channels".to_owned()),
-    };
-    let rate = reader.ident_hdr.audio_sample_rate as f32;
-    let mut samples = Vec::new();
-    while let Some(packet) = reader.read_dec_packet_itl().map_err(bad)? {
-        samples.extend_from_slice(&packet);
+/// A take not read yet.
+#[derive(Debug)]
+struct Waiting {
+    key: usize,
+    top: u8,
+    /// Its stream's place in the file.
+    stream: Range<usize>,
+    gain: f32,
+}
+
+/// The take being read.
+struct Decoding {
+    key: usize,
+    top: u8,
+    reader: lewton::inside_ogg::OggStreamReader<Cursor<Vec<u8>>>,
+    take: Take,
+}
+
+/// A kit file being read.
+struct Reading {
+    bytes: Vec<u8>,
+    kit: DrumKit,
+    takes: VecDeque<Waiting>,
+    stream: Option<Decoding>,
+}
+
+impl std::fmt::Debug for Reading {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Reading({}, {} left)", self.kit.name, self.takes.len())
     }
-    if samples.is_empty() || rate < 1.0 {
-        return Err("a drum has no sound".to_owned());
+}
+
+impl Reading {
+    /// Checks the file and reads its text.
+    fn new(bytes: Vec<u8>) -> Result<Self, String> {
+        let damaged = || "the file is damaged".to_owned();
+        let rest = bytes.strip_prefix(MAGIC).ok_or("not a drum kit file")?;
+        let (length, rest) = rest.split_first_chunk::<4>().ok_or_else(damaged)?;
+        let length = usize::try_from(u32::from_le_bytes(*length)).map_err(|_| damaged())?;
+        if length > MAX_TEXT {
+            return Err(damaged());
+        }
+        let (text, streams) = rest.split_at_checked(length).ok_or_else(damaged)?;
+        let text = std::str::from_utf8(text).map_err(|_| damaged())?;
+        let mut kit = DrumKit {
+            name: String::new(),
+            credit: String::new(),
+            drums: (0..128).map(|_| Vec::new()).collect(),
+            same: (0..128).map(|key| (key, 1.0)).collect(),
+            chokes: Vec::new(),
+        };
+        let mut at = bytes.len().saturating_sub(streams.len());
+        let mut takes = VecDeque::new();
+        for line in text.lines() {
+            let (word, value) = line.split_once(' ').unwrap_or((line, ""));
+            let mut values = value.split_whitespace();
+            match word {
+                "name" => value.clone_into(&mut kit.name),
+                "credit" => value.clone_into(&mut kit.credit),
+                "choke" => {
+                    let mut key = || values.next()?.parse::<u8>().ok();
+                    let pair = key().zip(key()).ok_or_else(damaged)?;
+                    kit.chokes.push(pair);
+                }
+                "same" => {
+                    let key: usize = parsed(values.next()).ok_or_else(damaged)?;
+                    let drum: u8 = parsed(values.next()).ok_or_else(damaged)?;
+                    let tuned: f32 = parsed(values.next()).ok_or_else(damaged)?;
+                    if !(0.25..=4.0).contains(&tuned) {
+                        return Err(damaged());
+                    }
+                    *kit.same.get_mut(key).ok_or_else(damaged)? = (drum, tuned);
+                }
+                "take" => {
+                    let key: usize = parsed(values.next()).ok_or_else(damaged)?;
+                    let top: u8 = parsed(values.next()).ok_or_else(damaged)?;
+                    let size: usize = parsed(values.next()).ok_or_else(damaged)?;
+                    let gain: f32 = parsed(values.next()).ok_or_else(damaged)?;
+                    if !gain.is_finite() {
+                        return Err(damaged());
+                    }
+                    let end = at.checked_add(size).ok_or_else(damaged)?;
+                    if end > bytes.len() || key >= kit.drums.len() {
+                        return Err(damaged());
+                    }
+                    takes.push_back(Waiting {
+                        key,
+                        top,
+                        stream: at..end,
+                        gain,
+                    });
+                    at = end;
+                }
+                // A newer file may say more.
+                _ => {}
+            }
+        }
+        Ok(Reading {
+            bytes,
+            kit,
+            takes,
+            stream: None,
+        })
     }
-    Ok(Take {
-        samples,
-        stereo,
-        rate,
-        gain: gain / 32768.0,
-    })
+
+    /// Decodes up to `packets` packets of the drums. True when nothing is left.
+    fn step(&mut self, packets: usize) -> Result<bool, String> {
+        let bad = |e: lewton::VorbisError| format!("a drum cannot be read: {e}");
+        for _ in 0..packets {
+            let Some(stream) = &mut self.stream else {
+                let Some(next) = self.takes.pop_front() else {
+                    return Ok(true);
+                };
+                self.stream = Some(self.open(next)?);
+                continue;
+            };
+            if let Some(packet) = stream.reader.read_dec_packet_itl().map_err(bad)? {
+                stream.take.samples.extend_from_slice(&packet);
+                continue;
+            }
+            let Some(Decoding { key, top, take, .. }) = self.stream.take() else {
+                continue;
+            };
+            if take.samples.is_empty() {
+                return Err("a drum has no sound".to_owned());
+            }
+            if let Some(levels) = self.kit.drums.get_mut(key) {
+                match levels.iter_mut().find(|level| level.top == top) {
+                    Some(level) => level.takes.push(take),
+                    None => levels.push(Level {
+                        top,
+                        takes: vec![take],
+                    }),
+                }
+            }
+        }
+        Ok(self.stream.is_none() && self.takes.is_empty())
+    }
+
+    fn open(&self, next: Waiting) -> Result<Decoding, String> {
+        let stream = self.bytes.get(next.stream).unwrap_or_default().to_vec();
+        let reader = lewton::inside_ogg::OggStreamReader::new(Cursor::new(stream))
+            .map_err(|e| format!("a drum cannot be read: {e}"))?;
+        let stereo = match reader.ident_hdr.audio_channels {
+            1 => false,
+            2 => true,
+            _ => return Err("a drum has too many channels".to_owned()),
+        };
+        let rate = reader.ident_hdr.audio_sample_rate as f32;
+        if rate < 1.0 {
+            return Err("a drum has no sound".to_owned());
+        }
+        Ok(Decoding {
+            key: next.key,
+            top: next.top,
+            reader,
+            take: Take {
+                samples: Vec::new(),
+                stereo,
+                rate,
+                gain: next.gain / 32768.0,
+            },
+        })
+    }
+
+    /// The kit, once every drum is read.
+    fn finish(mut self) -> DrumKit {
+        for levels in &mut self.kit.drums {
+            levels.sort_by_key(|level| level.top);
+        }
+        self.kit
+    }
 }
 
 /// A hit that sounds.
@@ -705,7 +826,7 @@ mod tests {
         ] {
             text.push_str(&format!("take {key} {top} {size} 0.5\n"));
         }
-        DrumKit::read(&file(&text, 7)).unwrap()
+        DrumKit::read(file(&text, 7)).unwrap()
     }
 
     fn player() -> KitPlayer {
@@ -735,9 +856,9 @@ mod tests {
     #[test]
     fn a_damaged_kit_is_an_error_not_a_panic() {
         let good = file(&format!("take 38 127 {} 1\n", TONE.len()), 1);
-        assert!(DrumKit::read(&good).is_ok());
+        assert!(DrumKit::read(good.clone()).is_ok());
         for length in 0..good.len() {
-            let _ = DrumKit::read(&good[..length]);
+            let _ = DrumKit::read(good[..length].to_vec());
         }
         for text in [
             "take 38",
@@ -746,7 +867,7 @@ mod tests {
             "choke 1",
             "same 40 38 0",
         ] {
-            assert!(DrumKit::read(&file(text, 1)).is_err(), "{text}");
+            assert!(DrumKit::read(file(text, 1)).is_err(), "{text}");
         }
     }
 
@@ -858,5 +979,23 @@ mod tests {
         player.render(&Silent, &mut channels, BLOCK);
         assert!(channels[9][0][..10].iter().all(|sample| *sample == 0.0));
         assert!(channels[9][0][10..].iter().any(|sample| *sample != 0.0));
+    }
+
+    #[test]
+    fn a_kit_read_in_small_steps_is_the_same_kit() {
+        let text = format!("take 38 60 {0} 1\ntake 38 127 {0} 1\n", TONE.len());
+        let whole = DrumKit::read(file(&text, 2)).unwrap();
+        let mut reading = Reading::new(file(&text, 2)).unwrap();
+        let mut steps = 0;
+        while !reading.step(3).unwrap() {
+            steps += 1;
+        }
+        assert!(steps > 3, "{steps} steps");
+        let kit = reading.finish();
+        for (read, all) in kit.levels(38).0.iter().zip(whole.levels(38).0) {
+            assert_eq!(read.top, all.top);
+            assert_eq!(read.takes[0].samples, all.takes[0].samples);
+        }
+        assert_eq!(kit.levels(38).0.len(), 2);
     }
 }

@@ -16,6 +16,8 @@ use web_sys::{ReadableStreamDefaultReader, Response};
 
 /// The manifest written by the build.
 pub(crate) const MANIFEST_URL: &str = "assets/soundfonts/soundfont.json";
+/// Each recorded drum kit's file on the site, written by the build.
+const DRUM_KITS_URL: &str = "assets/drum-kits/drum-kits.json";
 /// A SoundFont a hand-assembled site may provide instead.
 pub(crate) const FALLBACK_URL: &str = "assets/soundfonts/default.sf2";
 /// A damaged manifest cannot make the browser allocate without bound.
@@ -40,24 +42,51 @@ pub(crate) async fn download(mut progress: impl FnMut(u64, u64)) -> Result<Loade
     } else {
         format!("assets/soundfonts/{url}")
     };
-    let response = fetch(&url).await?;
+    let bytes = download_file(&url, announced, &mut progress).await?;
+    Ok(Loaded { bytes, name })
+}
+
+/// Downloads the recorded drum kit `file` (`MuldjordKit.gsdk`), whose name on the site
+/// (`drum-kits.json`) carries its version.
+pub(crate) async fn download_drum_kit(file: &str) -> Result<js_sys::Uint8Array, String> {
+    let kits = json(DRUM_KITS_URL)
+        .await
+        .ok_or("the site has no drum kits")?;
+    let url = kits
+        .dyn_ref::<js_sys::Object>()
+        .and_then(|kits| field(kits, file)?.as_string())
+        .ok_or_else(|| format!("the site does not have {file}"))?;
+    download_file(&format!("assets/drum-kits/{url}"), 0, &mut |_, _| {}).await
+}
+
+/// Downloads `url`, of `announced` bytes (0: unknown).
+async fn download_file(
+    url: &str,
+    announced: u64,
+    progress: &mut impl FnMut(u64, u64),
+) -> Result<js_sys::Uint8Array, String> {
+    let response = fetch(url).await?;
     let total = if announced > 0 {
         announced
     } else {
         content_length(&response).unwrap_or(0)
     };
     if total > MAX_SOUNDFONT_BYTES {
-        return Err(format!("the SoundFont is too large ({total} bytes)"));
+        return Err(format!("the file is too large ({total} bytes)"));
     }
     progress(0, total);
-    let bytes = read_body(&response, total, &mut progress).await?;
-    Ok(Loaded { bytes, name })
+    read_body(&response, total, progress).await
+}
+
+/// The JSON at `url`.
+async fn json(url: &str) -> Option<JsValue> {
+    let response = fetch(url).await.ok()?;
+    JsFuture::from(response.json().ok()?).await.ok()
 }
 
 /// The manifest's URL, name and size, if the site has a valid one.
 async fn manifest() -> Option<(String, String, u64)> {
-    let response = fetch(MANIFEST_URL).await.ok()?;
-    let value = JsFuture::from(response.json().ok()?).await.ok()?;
+    let value = json(MANIFEST_URL).await?;
     let object = value.dyn_ref::<js_sys::Object>()?;
     let url = field(object, "url")?.as_string()?;
     let name = field(object, "name")
@@ -78,7 +107,7 @@ async fn fetch(url: &str) -> Result<Response, String> {
         .map_err(|_| format!("cannot fetch {url}"))?;
     let response: Response = fetched.unchecked_into();
     if !response.ok() {
-        return Err(format!("the site has no SoundFont ({url})"));
+        return Err(format!("the site does not have {url}"));
     }
     Ok(response)
 }
@@ -100,41 +129,40 @@ async fn read_body(
     progress: &mut impl FnMut(u64, u64),
 ) -> Result<js_sys::Uint8Array, String> {
     let Some(body) = response.body() else {
-        return Err("the SoundFont response has no body".to_owned());
+        return Err("the download has no body".to_owned());
     };
     let reader: ReadableStreamDefaultReader = body
         .get_reader()
         .dyn_into()
-        .map_err(|_| "cannot read the SoundFont stream".to_owned())?;
+        .map_err(|_| "cannot read the download".to_owned())?;
     let chunks = js_sys::Array::new();
     let mut length: u32 = 0;
     loop {
         let chunk = JsFuture::from(reader.read())
             .await
-            .map_err(|_| "the SoundFont download failed".to_owned())?;
+            .map_err(|_| "the download failed".to_owned())?;
         let object = chunk
             .dyn_ref::<js_sys::Object>()
-            .ok_or_else(|| "the SoundFont download sent nonsense".to_owned())?;
+            .ok_or_else(|| "the download sent nonsense".to_owned())?;
         if field(object, "done")
             .and_then(|done| done.as_bool())
             .unwrap_or(false)
         {
             break;
         }
-        let value = field(object, "value")
-            .ok_or_else(|| "the SoundFont download sent no data".to_owned())?;
+        let value = field(object, "value").ok_or_else(|| "the download sent no data".to_owned())?;
         let array: js_sys::Uint8Array = value
             .dyn_into()
-            .map_err(|_| "the SoundFont download sent nonsense".to_owned())?;
+            .map_err(|_| "the download sent nonsense".to_owned())?;
         length = length.saturating_add(array.length());
         if u64::from(length) > MAX_SOUNDFONT_BYTES {
-            return Err("the SoundFont is too large".to_owned());
+            return Err("the file is too large".to_owned());
         }
         chunks.push(&array);
         progress(u64::from(length), total);
     }
     if length == 0 {
-        return Err("the SoundFont is empty".to_owned());
+        return Err("the file is empty".to_owned());
     }
     // One array of the whole file, joined on the JavaScript side.
     let bytes = js_sys::Uint8Array::new_with_length(length);
