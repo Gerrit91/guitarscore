@@ -105,7 +105,7 @@ impl MixPoint {
 /// (`Stringed/Electric Guitars/Overdrive Guitar;Blues;Factory`).
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq)]
 pub struct SoundChange {
-    /// Where in the bar it happens: Guitar Pro's fraction of the bar (`0.0` to `1.0`).
+    /// Where in the bar it happens: a fraction of the bar (`0.0` to `1.0`).
     pub position: f32,
     /// The sound, exactly as the file wrote it.
     pub value: String,
@@ -116,7 +116,7 @@ pub struct SoundChange {
 /// [`crate::Track::sound_entries`], so renaming a sound keeps its switches.
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq)]
 pub struct SoundSwitch {
-    /// Where in the bar it happens: Guitar Pro's fraction of the bar (`0.0` to `1.0`).
+    /// Where in the bar it happens: a fraction of the bar (`0.0` to `1.0`).
     pub position: f32,
     /// The sound's index in the track's sounds (0 is the track's own sound).
     pub sound: usize,

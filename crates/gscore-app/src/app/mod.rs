@@ -49,7 +49,6 @@ mod icons;
 mod input_level;
 mod instrument;
 mod key_order;
-mod kit_room;
 mod logs;
 mod lyrics_editor;
 mod master_chain_window;
@@ -341,7 +340,6 @@ pub struct GuitarScoreApp {
     /// The Fingering window, while it is open.
     refinger: Option<refinger::FingeringWindow>,
     /// A drum kit's room window, while it is open.
-    kit_room: Option<kit_room::KitRoomWindow>,
     /// The Sound chain window, while it is open.
     sound_chain: Option<sound_chain::SoundChainWindow>,
     /// The Sound automation window (key A), if it is open.
@@ -679,7 +677,6 @@ impl GuitarScoreApp {
             palm_mutes: None,
             bar_lengths: None,
             refinger: None,
-            kit_room: None,
             sound_chain: None,
             sound_automation: None,
             plugin_list: false,
@@ -1898,7 +1895,6 @@ impl GuitarScoreApp {
         self.show_palm_mutes(&ctx);
         self.show_bar_lengths(&ctx);
         self.show_fingering(&ctx);
-        self.show_kit_room(&ctx);
         self.show_shape_editors(&ctx);
         self.show_staff_dialogs(&ctx);
         self.show_tuplet_dialog(&ctx);

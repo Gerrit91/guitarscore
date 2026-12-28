@@ -48,6 +48,7 @@ mod performance;
 mod pitch;
 mod player;
 mod rasgueado;
+mod recorded_kit;
 mod sequence;
 mod smf;
 mod sounding;
@@ -83,6 +84,7 @@ pub use performance::{
 };
 pub use pitch::PitchShape;
 pub use player::{LiveNote, PlayError, PlayState, Player, Replaced, Scheduler, TEMPO_SCALE_RANGE};
+pub use recorded_kit::{DrumPlaying, Humanize, RecordedKit};
 pub use sequence::{BeatSpan, MeasureSpan, Sequence, SequenceTrack, TimedEvent, sound_events};
 pub use smf::{MidiFile, SmfError, to_smf};
 pub use sync::{

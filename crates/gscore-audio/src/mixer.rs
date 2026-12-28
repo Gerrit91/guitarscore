@@ -28,7 +28,9 @@
 //!   them together); their notes still come and go with their own mute and solo.
 //! - **A drum track** stays one strip: its channel's sound is split into the kit's parts
 //!   by the fork (kick, snare, hi-hat, toms, cymbals, the rest), each part through its own
-//!   chain, then the parts summed and through the track's own chain (the drum bus).
+//!   chain, then the parts summed and through the track's own chain (the drum bus). One with
+//!   several sounds has a mix (parts, room, chain) for each, by the engine key of the
+//!   sound's lane; what it plays goes through the one in force, and the others ring out.
 //! - **Meters** measure each strip after its fader, the reverb bus and the master
 //!   ([`crate::Meters`]).
 //!
@@ -97,6 +99,20 @@ pub(crate) fn pan_gains(pan: u8) -> (f32, f32) {
     (angle.cos() * boost, angle.sin() * boost)
 }
 
+/// Gives a drum part's stereo sound its `level` (127 unity) and `pan` (64 leaves it as it is).
+fn place_part(left: &mut [f32], right: &mut [f32], level: u8, pan: u8) {
+    if level >= 127 && pan == 64 {
+        return;
+    }
+    let (ll, lr, rr, rl) = part_pan(pan);
+    let gain = f32::from(level) / 127.0;
+    for (l, r) in left.iter_mut().zip(right.iter_mut()) {
+        let (from_l, from_r) = (*l, *r);
+        *l = (from_l * ll + from_r * lr) * gain;
+        *r = (from_r * rr + from_l * rl) * gain;
+    }
+}
+
 /// How a drum part's stereo image moves for `pan` (0 left, 64 centre, 127 right): the
 /// weights `(left from left, left from right, right from right, right from left)`. Towards
 /// a side the far channel fades out and folds into the near one (scaled by about 0.7, so a
@@ -121,6 +137,8 @@ struct Strip {
     channel: usize,
     /// Whether it is a drum track, its sound split into the kit's parts.
     drums: bool,
+    /// Which kit mix it plays: the engine key of its sound's lane (its first: the track).
+    mix: usize,
     volume: u8,
     pan: u8,
     reverb: u8,
@@ -143,6 +161,7 @@ impl Default for Strip {
             song_track: usize::MAX,
             channel: 0,
             drums: false,
+            mix: usize::MAX,
             volume: 100,
             pan: 64,
             reverb: 0,
@@ -310,6 +329,8 @@ pub(crate) struct Mixer {
     /// Each drum track's room (one short shared room for its parts), by the song's track
     /// index.
     rooms: [Option<Box<Chain>>; MAX_TONES],
+    /// The strip each kit mix belongs to, of the drum tracks with several sounds.
+    kit_mixes: [Option<usize>; MAX_TONES],
     /// What the parts sent into each drum track's room this block, by the song's index.
     room_input: [[[f32; BLOCK]; 2]; MAX_TONES],
     /// Each drum part's send into its kit's room (0-127), by the song's track index.
@@ -410,6 +431,7 @@ impl Mixer {
             comp_sends: [0; MAX_TONES],
             trim_db: [0.0; MAX_TONES],
             rooms: std::array::from_fn(|_| None),
+            kit_mixes: [None; MAX_TONES],
             room_input: [[[0.0; BLOCK]; 2]; MAX_TONES],
             part_rooms: [[0; PARTS]; MAX_TONES],
             room_sends: [0; MAX_TONES],
@@ -455,10 +477,7 @@ impl Mixer {
     /// How late the song's track at `position` comes out of its chains: its lanes'
     /// sources and chains, its parts' (a kit) and its chain's.
     fn track_latency(&self, position: usize, strings: &impl Strings) -> u32 {
-        let track = self
-            .strips
-            .get(position)
-            .map_or(0, |strip| strip.song_track);
+        let track = self.strips.get(position).map_or(0, |strip| strip.mix);
         let mut lane_latency = 0_u32;
         for &(_, lane) in strings.slots_of(position) {
             lane_latency = lane_latency.max(
@@ -553,6 +572,12 @@ impl Mixer {
         Arc::clone(&self.meters)
     }
 
+    /// The kit mix that what is struck on `channel` goes through, if it is a track's own.
+    pub(crate) fn kit_mix(&self, channel: usize) -> Option<usize> {
+        let strip = self.channel_strip.get(channel).copied().flatten()?;
+        Some(self.strips.get(strip)?.mix)
+    }
+
     /// The synthesizer's output buffers, channel by channel, to render into.
     pub(crate) fn channel_buffers(&mut self) -> &mut [[[f32; BLOCK]; 2]; CHANNELS] {
         &mut self.channels
@@ -592,6 +617,7 @@ impl Mixer {
                 Some(kept) => Strip {
                     channel,
                     drums: track.sound.percussion,
+                    mix: song_track,
                     // The setup sent after this brings it back, if the track still has one.
                     level: NEUTRAL_LEVEL,
                     wah: None,
@@ -601,6 +627,7 @@ impl Mixer {
                     song_track,
                     channel,
                     drums: track.sound.percussion,
+                    mix: song_track,
                     volume: track.sound.volume,
                     pan: track.sound.pan,
                     reverb: track.sound.reverb,
@@ -620,6 +647,18 @@ impl Mixer {
             }
             if let Some(home) = self.home.get_mut(channel) {
                 *home = true;
+            }
+        }
+        self.kit_mixes = [None; MAX_TONES];
+        let performed = sequence.performance.tracks.iter().take(self.count);
+        for (position, track) in performed.enumerate() {
+            if !track.sound.percussion || track.lanes.len() < 2 {
+                continue;
+            }
+            for lane in &track.lanes {
+                if let Some(owner) = self.kit_mixes.get_mut(lane.id) {
+                    *owner = Some(position);
+                }
             }
         }
         let old = old.get(..old_count).unwrap_or_default();
@@ -757,16 +796,20 @@ impl Mixer {
             }
             MidiEvent::Control {
                 channel,
-                controller: controller @ (controller::DYNAMICS | controller::WAH),
+                controller:
+                    controller @ (controller::DYNAMICS | controller::WAH | controller::DRUM_SOUND),
                 value,
             } => {
                 let owner = self.channel_strip.get(usize::from(channel.get())).copied();
-                if let Some(strip) = track
-                    .or(owner.flatten())
-                    .filter(|&position| position < self.count)
-                    .and_then(|position| self.strips.get_mut(position))
-                {
-                    if controller == controller::WAH {
+                let position = track.or(owner.flatten());
+                let position = position.filter(|&position| position < self.count);
+                if let Some(strip) = position.and_then(|position| self.strips.get_mut(position)) {
+                    if controller == controller::DRUM_SOUND {
+                        // Too many sounds for one each: the track's own mix.
+                        let owner = self.kit_mixes.get(usize::from(value)).copied();
+                        let has = owner.flatten().is_some() && owner.flatten() == position;
+                        strip.mix = if has { value.into() } else { strip.song_track };
+                    } else if controller == controller::WAH {
                         strip.wah = gscore_play::wah_sign(value);
                     } else {
                         strip.level = value.min(127);
@@ -1116,7 +1159,18 @@ impl Mixer {
             .iter()
             .take(self.count)
             .enumerate()
-            .map(|(position, _)| self.track_latency(position, strings))
+            .map(|(position, _)| {
+                // Of all its mixes, so the song does not shift when a kit changes.
+                let mixes = self.kit_mixes.iter().enumerate();
+                let mixes = mixes.filter(|(_, owner)| **owner == Some(position));
+                mixes
+                    .map(|(mix, _)| {
+                        self.tones
+                            .latency(mix)
+                            .saturating_add(self.part_latency(mix))
+                    })
+                    .fold(self.track_latency(position, strings), u32::max)
+            })
             .max()
             .unwrap_or(0);
         self.latency = crate::compensation::limited(usize::try_from(latency).unwrap_or(usize::MAX));
@@ -1363,7 +1417,7 @@ impl Mixer {
             return false;
         };
         // Every sound of the track follows its wah signs.
-        self.tones.set_wah_sign(strip.song_track, strip.wah);
+        self.tones.set_wah_sign(strip.mix, strip.wah);
         let modelled = strings.slots_of(position).iter().map(|&(_, lane)| lane);
         for lane in modelled.chain(strings.instrument_lanes(position).iter().copied()) {
             self.tones.set_wah_sign(lane, strip.wah);
@@ -1374,7 +1428,7 @@ impl Mixer {
             usize::try_from(self.track_latency(position, strings)).unwrap_or(usize::MAX);
         let kit_latency = if strip.drums {
             crate::compensation::limited(
-                usize::try_from(self.part_latency(strip.song_track)).unwrap_or(usize::MAX),
+                usize::try_from(self.part_latency(strip.mix)).unwrap_or(usize::MAX),
             )
         } else {
             0
@@ -1384,6 +1438,9 @@ impl Mixer {
         } else {
             None
         };
+        // The kits it played before ring out through their own mixes.
+        let mut leaving = [[0.0_f32; BLOCK]; 2];
+        let left_behind = strip.drums && self.ring_out(position, frames, &mut leaving);
         let [work_left, work_right] = &mut self.work;
         let (Some(work_left), Some(work_right)) =
             (work_left.get_mut(..frames), work_right.get_mut(..frames))
@@ -1417,7 +1474,8 @@ impl Mixer {
         // A plugin instrument's sound first, a drum kit's too: the plugin is the whole kit
         // (its own parts and mixer), then the track's chain and fader (2026-12-02: a drum
         // track's SoundFont parts came first, and Groove Agent there was never heard).
-        let plugin_drums = strip.drums && !strings.instrument_lanes(position).is_empty();
+        // With several sounds, only while the one with the plugin plays.
+        let plugin_drums = strip.drums && strings.instrument_lanes(position).contains(&strip.mix);
         let lanes = strings.separate_lanes(position) && (!strip.drums || plugin_drums);
         let level_gain = glide_level(strip.level_gain, strip.level);
         if let Some(strip) = self.strips.get_mut(position) {
@@ -1476,25 +1534,25 @@ impl Mixer {
             // A soloed part silences the kit's other parts.
             let any_solo = self
                 .part_solos
-                .get(strip.song_track)
+                .get(strip.mix)
                 .is_some_and(|solos| solos.iter().any(|solo| *solo));
             for part in 0..PARTS {
                 let level = self
                     .part_levels
-                    .get(strip.song_track)
+                    .get(strip.mix)
                     .and_then(|levels| levels.get(part))
                     .copied()
                     .unwrap_or(127)
                     .min(127);
                 let muted = self
                     .part_mutes
-                    .get(strip.song_track)
+                    .get(strip.mix)
                     .and_then(|mutes| mutes.get(part))
                     .copied()
                     .unwrap_or(false);
                 let soloed = self
                     .part_solos
-                    .get(strip.song_track)
+                    .get(strip.mix)
                     .and_then(|solos| solos.get(part))
                     .copied()
                     .unwrap_or(false);
@@ -1521,7 +1579,7 @@ impl Mixer {
                 let selected = spectrum_part == Some(part);
                 let chain = self
                     .part_chains
-                    .get_mut(strip.song_track)
+                    .get_mut(strip.mix)
                     .and_then(|parts| parts.get_mut(part))
                     .and_then(Option::as_mut);
                 let run = chain.as_ref().is_some_and(|chain| hit || chain.ringing());
@@ -1561,7 +1619,7 @@ impl Mixer {
                 {
                     let own = self
                         .part_chains
-                        .get(strip.song_track)
+                        .get(strip.mix)
                         .and_then(|parts| parts.get(part))
                         .and_then(Option::as_deref)
                         .map_or(0, |chain| chain.latency() as usize);
@@ -1571,30 +1629,22 @@ impl Mixer {
                 // it is).
                 let pan = self
                     .part_pans
-                    .get(strip.song_track)
+                    .get(strip.mix)
                     .and_then(|pans| pans.get(part))
                     .copied()
                     .unwrap_or(64);
-                let (ll, lr, rr, rl) = part_pan(pan);
-                let gain = f32::from(level) / 127.0;
-                if level < 127 || pan != 64 {
-                    for (l, r) in work_left.iter_mut().zip(work_right.iter_mut()) {
-                        let (from_l, from_r) = (*l, *r);
-                        *l = (from_l * ll + from_r * lr) * gain;
-                        *r = (from_r * rr + from_l * rl) * gain;
-                    }
-                }
+                place_part(work_left, work_right, level, pan);
                 // Its Room send, after the level and pan: into the kit's one shared room.
                 let room_send = self
                     .part_rooms
-                    .get(strip.song_track)
+                    .get(strip.mix)
                     .and_then(|rooms| rooms.get(part))
                     .copied()
                     .unwrap_or(0)
                     .min(127);
                 if audible
                     && room_send > 0
-                    && let Some([room_left, room_right]) = self.room_input.get_mut(strip.song_track)
+                    && let Some([room_left, room_right]) = self.room_input.get_mut(strip.mix)
                 {
                     let send = f32::from(room_send) / 127.0;
                     for (index, (l, r)) in work_left.iter().zip(work_right.iter()).enumerate() {
@@ -1637,12 +1687,12 @@ impl Mixer {
             // track's chain) into the same room.
             let kit_send = self
                 .room_sends
-                .get(strip.song_track)
+                .get(strip.mix)
                 .copied()
                 .unwrap_or(0)
                 .min(127);
             if kit_send > 0
-                && let Some([room_left, room_right]) = self.room_input.get_mut(strip.song_track)
+                && let Some([room_left, room_right]) = self.room_input.get_mut(strip.mix)
             {
                 let send = f32::from(kit_send) / 127.0;
                 for (index, (l, r)) in work_left.iter().zip(work_right.iter()).enumerate() {
@@ -1657,23 +1707,20 @@ impl Mixer {
             // The kit's room: the parts' sends through one short shared room, its return
             // part of the kit (before the track's own chain and fader, so the kit's
             // processing and its sends hear it; a bus stem leaves only the dry sound out).
-            if let Some(input) = self.room_input.get_mut(strip.song_track) {
+            if let Some(input) = self.room_input.get_mut(strip.mix) {
                 let sent = {
                     let [left, right] = &*input;
                     left.iter().chain(right.iter()).any(|sample| *sample != 0.0)
                 };
                 let ringing = self
                     .rooms
-                    .get(strip.song_track)
+                    .get(strip.mix)
                     .and_then(Option::as_ref)
                     .is_some_and(|chain| chain.ringing());
                 if sent || ringing {
                     let mut room_left = *input.first().unwrap_or(&[0.0; BLOCK]);
                     let mut room_right = *input.get(1).unwrap_or(&[0.0; BLOCK]);
-                    if let Some(chain) = self
-                        .rooms
-                        .get_mut(strip.song_track)
-                        .and_then(Option::as_mut)
+                    if let Some(chain) = self.rooms.get_mut(strip.mix).and_then(Option::as_mut)
                         && let (Some(left), Some(right)) =
                             (room_left.get_mut(..frames), room_right.get_mut(..frames))
                     {
@@ -1716,7 +1763,7 @@ impl Mixer {
         let trim = if lanes {
             0.0
         } else {
-            self.trim_db.get(strip.song_track).copied().unwrap_or(0.0)
+            self.trim_db.get(strip.mix).copied().unwrap_or(0.0)
         };
         let trim_gain = if trim.abs() > 1e-3 {
             10.0_f32.powf(trim / 20.0)
@@ -1756,10 +1803,14 @@ impl Mixer {
         let chain = if lanes {
             None
         } else {
-            self.tones.chain(strip.song_track)
+            self.tones.chain(strip.mix)
         };
         let ringing = chain.as_ref().is_some_and(|chain| chain.ringing());
-        if !sounding && !ringing && !held && (lanes || !sends.holds(strip.song_track, self.latency))
+        if !sounding
+            && !ringing
+            && !held
+            && !left_behind
+            && (lanes || !sends.holds(strip.song_track, self.latency))
         {
             // A resting track feeds silence, so its spectrum falls like its meters.
             if spectrum_target && !part_fed {
@@ -1812,6 +1863,11 @@ impl Mixer {
                 part_reduction
             }
         };
+        if left_behind {
+            let [left, right] = &leaving;
+            add(work_left, left);
+            add(work_right, right);
+        }
         if let Some(delay) = self.compensation.get_mut(position)
             && (wait > 0 || held)
         {
@@ -1835,7 +1891,7 @@ impl Mixer {
             sends.feed(
                 work_left,
                 work_right,
-                self.tones.chain(strip.song_track),
+                self.tones.chain(strip.mix),
                 strip.song_track,
                 wait,
             );
@@ -1855,6 +1911,99 @@ impl Mixer {
         }
         self.settle_meter(position, peak_left, peak_right, reduction);
         fed
+    }
+
+    /// The tails of the kit mixes strip `position` played before the one in force: their
+    /// parts, rooms and chains go on with silence until they are over, and are added to
+    /// `into`. Whether there was one.
+    fn ring_out(&mut self, position: usize, frames: usize, into: &mut [[f32; BLOCK]; 2]) -> bool {
+        let Some(playing) = self.strips.get(position).map(|strip| strip.mix) else {
+            return false;
+        };
+        let mut rang = false;
+        for mix in 0..MAX_TONES {
+            if mix == playing || self.kit_mixes.get(mix).copied().flatten() != Some(position) {
+                continue;
+            }
+            let mut sum = [[0.0_f32; BLOCK]; 2];
+            let mut sounds = false;
+            let [sum_left, sum_right] = &mut sum;
+            let chains = self.part_chains.get_mut(mix).into_iter().flatten();
+            for (part, chain) in chains.enumerate() {
+                let Some(chain) = chain.as_mut().filter(|chain| chain.ringing()) else {
+                    continue;
+                };
+                let setting = |of: &[[u8; PARTS]; MAX_TONES], other: u8| {
+                    let own = of.get(mix).and_then(|parts| parts.get(part));
+                    own.copied().unwrap_or(other).min(127)
+                };
+                let mut tail = [[0.0_f32; BLOCK]; 2];
+                let [left, right] = &mut tail;
+                let (Some(left), Some(right)) = (left.get_mut(..frames), right.get_mut(..frames))
+                else {
+                    continue;
+                };
+                chain.process_in_place(left, right, true);
+                let muted = self.part_mutes.get(mix).and_then(|mutes| mutes.get(part));
+                if muted == Some(&true) {
+                    continue;
+                }
+                let level = setting(&self.part_levels, 127);
+                place_part(left, right, level, setting(&self.part_pans, 64));
+                let send = f32::from(setting(&self.part_rooms, 0)) / 127.0;
+                if send > 0.0
+                    && let Some(input) = self.room_input.get_mut(mix)
+                {
+                    for (input, tail) in input.iter_mut().zip([&*left, &*right]) {
+                        for (into, sample) in input.iter_mut().zip(tail) {
+                            *into += sample * send;
+                        }
+                    }
+                }
+                add(sum_left, left);
+                add(sum_right, right);
+                sounds = true;
+            }
+            let (Some(sum_left), Some(sum_right)) =
+                (sum_left.get_mut(..frames), sum_right.get_mut(..frames))
+            else {
+                continue;
+            };
+            if let Some(input) = self.room_input.get_mut(mix) {
+                let [left, right] = input;
+                let room = self.rooms.get_mut(mix).and_then(Option::as_mut);
+                if let Some(room) = room.filter(|room| sounds || room.ringing())
+                    && let (Some(left), Some(right)) =
+                        (left.get_mut(..frames), right.get_mut(..frames))
+                {
+                    room.process_in_place(left, right, true);
+                    add(sum_left, left);
+                    add(sum_right, right);
+                    sounds = true;
+                }
+                input.fill([0.0; BLOCK]);
+            }
+            let trim = self.trim_db.get(mix).copied().unwrap_or(0.0);
+            let gain = 10.0_f32.powf(trim / 20.0);
+            if sounds && trim.abs() > 1e-3 {
+                for sample in sum_left.iter_mut().chain(sum_right.iter_mut()) {
+                    *sample *= gain;
+                }
+            }
+            if let Some(chain) = self.tones.chain(mix)
+                && (sounds || chain.ringing())
+            {
+                chain.process_in_place(sum_left, sum_right, true);
+                sounds = true;
+            }
+            if sounds {
+                let [left, right] = &mut *into;
+                add(left, sum_left);
+                add(right, sum_right);
+                rang = true;
+            }
+        }
+        rang
     }
 
     /// Silences the chain-output meter of strip `position` (its chain is not running).

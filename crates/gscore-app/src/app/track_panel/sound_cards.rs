@@ -6,18 +6,10 @@
 use egui::{Color32, Margin, Rect, RichText, Sense, Stroke, vec2};
 
 use super::super::icons::{self, Icon};
+use super::super::sound_chain::SourceSymbol;
 use super::super::style;
 use super::super::tone_picker::{PickerChoice, PickerRow};
 use crate::chain_settings::BlockChoice;
-
-/// What plays a sound, drawn at the start of its chain.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(super) enum Source {
-    /// Modelled strings of this kind.
-    Strings(gscore_play::StringKind),
-    /// The MIDI synth, a MIDI output or a plugin instrument.
-    Synth,
-}
 
 /// What one card shows.
 #[derive(Debug, Clone)]
@@ -25,7 +17,7 @@ pub(super) struct SoundCard {
     /// The sound's name ("Clean").
     pub(super) name: String,
     /// What plays it, and how it is called ("Electric strings", "Distortion Guitar").
-    pub(super) source: (Source, String),
+    pub(super) source: (SourceSymbol, String),
     /// The blocks of its chain, in order: each one's place in the chain, what it is and
     /// whether it is bypassed.
     pub(super) blocks: Vec<(usize, BlockChoice, bool)>,
@@ -403,25 +395,9 @@ fn chain_row(
                     rect
                 };
                 let source = card.source.0;
-                row = symbol(
-                    ui,
-                    None,
-                    card.source.1.clone(),
-                    &|painter, rect, color| match source {
-                        Source::Strings(kind) => {
-                            super::super::string_kinds::paint(
-                                painter,
-                                rect,
-                                kind,
-                                color,
-                                tokens.panel,
-                            );
-                        }
-                        Source::Synth => {
-                            icons::paint(painter, rect.shrink(1.0), color, Icon::PianoKeys);
-                        }
-                    },
-                );
+                row = symbol(ui, None, card.source.1.clone(), &|painter, rect, color| {
+                    source.paint(painter, rect, color, tokens.panel)
+                });
                 for &(place, block, bypassed) in &card.blocks {
                     if ui.available_width() < SYMBOL * 2.0 {
                         break;

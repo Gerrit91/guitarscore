@@ -38,10 +38,13 @@ pub mod controller {
     /// Our own (undefined in MIDI): the wah sign in force, see [`crate::wah_sign`]. Only the
     /// mixer hears it, for a wah block that follows the signs.
     pub const WAH: u8 = 86;
+    /// Our own (undefined in MIDI): which of its sounds a drum track plays now, by the engine
+    /// key of the sound's lane. Only the mixer hears it, which has a kit and mix for each.
+    pub const DRUM_SOUND: u8 = 87;
 
     /// Whether `controller` is one of our own, which no MIDI file or device gets.
     pub fn is_our_own(controller: u8) -> bool {
-        matches!(controller, DYNAMICS | WAH)
+        matches!(controller, DYNAMICS | WAH | DRUM_SOUND)
     }
     /// Reverb send (effects 1 depth).
     pub const REVERB: u8 = 91;

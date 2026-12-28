@@ -47,8 +47,8 @@ open-string tunings. Separate guitar presets are unavailable.
 
 1. **Modelled guitars and basses** (M22, done 2026-12-15: good enough to compose with, the
    maintainer's verdict). Guitar and bass tracks play by default through physically
-   modelled strings and an effect chain; every other instrument, the drums, and every track
-   set to the MIDI synth still play through a SoundFont (`rustysynth`; release archives
+   modelled strings and an effect chain, drums through recorded kits (since 2026-12-28); every
+   other instrument and every track set to the MIDI synth still play through a SoundFont (`rustysynth`; release archives
    bundle FluidR3 GM, the browser GeneralUser GS 2.0.3). Design:
    `docs/milestones/m22-design-guitar-modelling.md`.
    - The built-in tones: one per guitar and bass program, under fixed names, 16 in all,
@@ -385,6 +385,8 @@ testing the built site in headless Chromium; what could only be judged by ear is
     keeps the last sound message per track, bus and part, the song, the position and the
     tempo, and gives them to the engine once the SoundFont arrives. A MIDI event sent
     live in that time (a fader or pan moved) is dropped.
+    A recorded drum kit (7 or 11 MB) is fetched when a song first plays with it; until it is
+    read, some seconds, the SoundFont plays its drums.
 22. **No SoundFont picker.** The site's bundled GeneralUser GS is the only one ("choosing
     a SoundFont is not available in the browser build yet"); `.sf3` is not supported
     anywhere. The 31 MB download is cached by the service worker after the first visit.

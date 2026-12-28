@@ -770,6 +770,8 @@ pub(super) fn space_plays_the_song(browser: &mut Browser) -> Result<String, Stri
 
 /// Two guitars: the first plays in bar 1, the second in bar 2 (`testdata/web/README.md`).
 const ALTERNATING: &[u8] = include_bytes!("../../../testdata/web/alternating_tracks.gp");
+/// A song with a drum track.
+const WITH_DRUMS: &[u8] = include_bytes!("../../../testdata/basic/multi_staff.gp");
 
 /// The mute buttons of the two tracks in the smoke test's window.
 const MUTE_FIRST: (i32, i32) = (248, 650);
@@ -868,6 +870,21 @@ pub(super) fn a_muted_track_goes_quiet_alone(
         second_only.first,
         second_only.second
     ))
+}
+
+/// Opens a song with a drum track and waits until the worklet has read its recorded kit.
+pub(super) fn a_drum_track_gets_its_recorded_kit(browser: &mut Browser) -> Result<String, String> {
+    let drop = drop_file("multi_staff.gp", WITH_DRUMS);
+    let result = browser.eval(&format!(
+        "new Promise((resolve) => {{ {drop} const started = Date.now(); \
+           const poll = () => {{ const kit = globalThis.guitarscoreDrumKit; \
+             const took = Date.now() - started; \
+             if (kit) return resolve('ok ' + kit + ' after ' + took + ' ms'); \
+             if (took > 30000) return resolve('no recorded kit was read'); \
+             setTimeout(poll, 100); }}; poll(); }})"
+    ))?;
+    let kit = result.strip_prefix("ok ").ok_or(result.clone())?;
+    Ok(kit.to_owned())
 }
 
 /// Saves the edited song (Ctrl+S) and returns the bytes of the download, and the song the

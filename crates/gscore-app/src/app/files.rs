@@ -701,12 +701,14 @@ impl GuitarScoreApp {
             modelled: self.playback.modelled_guitars(),
             sample_rate: self.playback.sample_rate(),
             models: self.playback.string_models(),
-            engines: self.playback.track_engines(),
+            engines: self.playback.lane_engines(),
             tones: self.playback.export_tones(),
             trims: self.playback.trims().to_vec(),
             rooms: self.playback.export_rooms(),
+            kits: self.playback.export_kits(),
             parts: self.playback.export_parts(),
             buses: self.playback.export_buses(),
+            playing: self.playback.further_lanes(),
             // Last: the lines above make them.
             plugins: self.playback.plugins().take_exported(),
         }

@@ -319,7 +319,18 @@ impl Sequence {
                 track: number,
                 event: crate::midi::wah_event(track.channel, performed.wah_at(tick)),
             });
-        start.chain(changed).chain(levels).chain(signs)
+        let kits = self
+            .tracks
+            .iter()
+            .zip(&self.performance.tracks)
+            .enumerate()
+            .filter(|(_, (_, performed))| performed.has_drum_sounds())
+            .map(move |(number, (track, performed))| TimedEvent {
+                tick: 0,
+                track: number,
+                event: crate::midi::drum_sound_event(track.channel, performed.drum_sound_at(tick)),
+            });
+        start.chain(changed).chain(levels).chain(signs).chain(kits)
     }
 
     /// The length of the whole sequence in microseconds.

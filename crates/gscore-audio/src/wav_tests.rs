@@ -295,6 +295,7 @@ fn a_render_spread_over_cores_has_the_samples_of_one_engine() {
         chains: &chains,
         trims: &[(1, -3.0), (3, 2.0)],
         rooms: &rooms,
+        kits: &[],
         parts: &parts,
         buses: &whole,
     };

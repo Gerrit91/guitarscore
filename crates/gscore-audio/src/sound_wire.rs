@@ -15,7 +15,7 @@ use gscore_guitar::{
     ImpulseResponse, PhaserKnobs, Pickup, PitchKnobs, PluckStyle, ReverbKnobs, RoomKnobs,
     StringModel, TremoloKnobs, WahKnobs, WahMode,
 };
-use gscore_play::StringKind;
+use gscore_play::{DrumPlaying, Humanize, RecordedKit, StringKind};
 
 #[cfg(test)]
 use crate::SoundBank;
@@ -64,6 +64,8 @@ pub enum SoundMessage {
     DrumRoomSettings(usize, ChainKnobs),
     /// A drum kit's own send into its room (0-127).
     TrackRoomSend(usize, u8),
+    /// The recorded kit of a drum track (`None`: the SoundFont's drums).
+    DrumKit(usize, Option<DrumPlaying>),
     /// A drum part's send into its kit's room (0-127).
     PartRoom(usize, usize, u8),
 }
@@ -115,6 +117,7 @@ impl SynthEngine {
                 self.set_track_room_settings(track, knobs);
             }
             SoundMessage::TrackRoomSend(track, value) => self.set_track_room_send(track, value),
+            SoundMessage::DrumKit(track, kit) => self.set_drum_kit(track, kit),
             SoundMessage::PartRoom(track, part, value) => self.set_part_room(track, part, value),
         }
     }
@@ -236,6 +239,24 @@ pub fn encode_sound(message: &SoundMessage) -> Vec<u8> {
             out.index(*track);
             out.knobs(knobs);
         }
+        SoundMessage::DrumKit(track, drums) => {
+            out.u8(20);
+            out.index(*track);
+            out.u8(u8::from(drums.is_some()));
+            if let Some(drums) = drums {
+                // 0: the SoundFont, else the kit's place and one.
+                let place = drums.kit.map_or(0, |kit| kit.index().saturating_add(1));
+                out.u8(u8::try_from(place).unwrap_or(0));
+                let Humanize {
+                    timing,
+                    strength,
+                    hands,
+                } = drums.humanize;
+                for value in [timing, strength, hands] {
+                    out.u8(value);
+                }
+            }
+        }
         SoundMessage::TrackRoomSend(track, value) => {
             out.u8(19);
             out.index(*track);
@@ -296,6 +317,24 @@ pub fn decode_sound(bytes: &[u8]) -> Result<SoundMessage, String> {
         17 => SoundMessage::PartRoom(input.index()?, input.index()?, input.u8()?),
         18 => SoundMessage::DrumRoomSettings(input.index()?, input.knobs()?),
         19 => SoundMessage::TrackRoomSend(input.index()?, input.u8()?),
+        20 => SoundMessage::DrumKit(input.index()?, {
+            match input.u8()? {
+                0 => None,
+                _ => Some(DrumPlaying {
+                    kit: match usize::from(input.u8()?).checked_sub(1) {
+                        Some(place) => {
+                            Some(*RecordedKit::ALL.get(place).ok_or("an unknown drum kit")?)
+                        }
+                        None => None,
+                    },
+                    humanize: Humanize {
+                        timing: input.u8()?,
+                        strength: input.u8()?,
+                        hands: input.u8()?,
+                    },
+                }),
+            }
+        }),
         other => return Err(format!("unknown sound message {other}")),
     };
     if input.at != bytes.len() {
@@ -1230,6 +1269,25 @@ mod tests {
             ),
             SoundMessage::DrumRoomSettings(2, crate::chains::drum_room_knobs()),
             SoundMessage::TrackRoomSend(2, 42),
+            SoundMessage::DrumKit(
+                2,
+                Some(DrumPlaying {
+                    kit: Some(RecordedKit::Virtuosity),
+                    humanize: Humanize {
+                        timing: 12,
+                        strength: 40,
+                        hands: 70,
+                    },
+                }),
+            ),
+            SoundMessage::DrumKit(
+                2,
+                Some(DrumPlaying {
+                    kit: None,
+                    humanize: Humanize::default(),
+                }),
+            ),
+            SoundMessage::DrumKit(3, None),
             SoundMessage::PartRoom(2, 1, 64),
         ]
     }

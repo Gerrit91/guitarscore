@@ -22,7 +22,7 @@
 use gscore_model::{Song, TrackIndex};
 
 use crate::codec;
-use gscore_play::{StringKind, TrackEngine};
+use gscore_play::{Humanize, RecordedKit, StringKind, TrackEngine};
 use serde::{Deserialize, Serialize};
 
 use crate::chain_settings::{BlockChoice, BlockSetting, ChainSetting, DrumPart, default_drum_room};
@@ -218,6 +218,18 @@ pub struct TrackSound {
     /// an amp or a compressor is driven.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trim_db: Option<f32>,
+    /// What a drum track is struck with, when it is not its General MIDI kit's own choice
+    /// ([`RecordedKit::for_program`]): a recorded kit's id, or [`SOUNDFONT_KIT`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drum_kit: Option<String>,
+    /// How the hits of a recorded kit differ from the written ones.
+    #[serde(
+        rename = "drum_feel",
+        default,
+        skip_serializing_if = "is_as_written",
+        with = "HumanizeState"
+    )]
+    pub humanize: Humanize,
     /// A drum kit's one shared room, when it is not the built-in short one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drum_room: Option<BlockSetting>,
@@ -229,6 +241,50 @@ pub struct TrackSound {
     /// document; this is what plays them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sounds: Vec<SoundSettings>,
+}
+
+/// How a [`Humanize`] is written.
+#[derive(Serialize, Deserialize)]
+#[serde(remote = "Humanize")]
+struct HumanizeState {
+    #[serde(default)]
+    timing: u8,
+    #[serde(default)]
+    strength: u8,
+    #[serde(default)]
+    hands: u8,
+}
+
+/// Whether the drums are played exactly as written.
+pub(crate) fn is_as_written(humanize: &Humanize) -> bool {
+    *humanize == Humanize::default()
+}
+
+/// What a [`Humanize`] is called.
+pub(crate) fn humanize_label(humanize: Humanize) -> String {
+    if is_as_written(&humanize) {
+        return "off".to_owned();
+    }
+    let Humanize {
+        timing,
+        strength,
+        hands,
+    } = humanize;
+    format!("timing {timing} ms, strength {strength} %, hands {hands} %")
+}
+
+/// [`TrackSound::drum_kit`] of a track whose drums the SoundFont plays.
+pub(crate) const SOUNDFONT_KIT: &str = "soundfont";
+
+/// What a [`TrackSound::drum_kit`] is called.
+pub(crate) fn drum_kit_label(id: Option<&str>) -> String {
+    match id {
+        None => "default".to_owned(),
+        Some(SOUNDFONT_KIT) => "SoundFont".to_owned(),
+        Some(id) => {
+            RecordedKit::from_id(id).map_or_else(|| id.to_owned(), |kit| kit.name().to_owned())
+        }
+    }
 }
 
 /// Everything that plays one of a track's further sounds. The same fields as
@@ -251,6 +307,16 @@ pub struct SoundSettings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trim_db: Option<f32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drum_kit: Option<String>,
+    /// How the hits of a recorded kit differ from the written ones.
+    #[serde(
+        rename = "drum_feel",
+        default,
+        skip_serializing_if = "is_as_written",
+        with = "HumanizeState"
+    )]
+    pub humanize: Humanize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drum_room: Option<BlockSetting>,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub drum_room_send: u8,
@@ -267,6 +333,8 @@ impl SoundSettings {
             tone: sound.tone.clone(),
             drum_parts: sound.drum_parts.clone(),
             trim_db: sound.trim_db,
+            drum_kit: sound.drum_kit.clone(),
+            humanize: sound.humanize,
             drum_room: sound.drum_room.clone(),
             drum_room_send: sound.drum_room_send,
         }
@@ -285,6 +353,8 @@ impl SoundSettings {
             drum_parts: self.drum_parts.clone(),
             transpose: 0,
             trim_db: self.trim_db,
+            drum_kit: self.drum_kit.clone(),
+            humanize: self.humanize,
             drum_room: self.drum_room.clone(),
             drum_room_send: self.drum_room_send,
             sounds: Vec::new(),
@@ -306,6 +376,7 @@ impl SoundSettings {
             room.mix = 1.0;
         }
         self.drum_room_send = self.drum_room_send.min(127);
+        self.humanize = self.humanize.sanitized();
         for part in &mut self.drum_parts {
             part.level = part.level.min(127);
         }
@@ -536,6 +607,8 @@ impl TrackSound {
             self.drum_parts.clone_from(&sound.drum_parts);
             self.transpose = sound.transpose;
             self.trim_db = sound.trim_db;
+            self.drum_kit.clone_from(&sound.drum_kit);
+            self.humanize = sound.humanize;
             self.drum_room.clone_from(&sound.drum_room);
             self.drum_room_send = sound.drum_room_send;
             return;
@@ -581,6 +654,7 @@ impl TrackSound {
             room.mix = 1.0;
         }
         self.drum_room_send = self.drum_room_send.min(127);
+        self.humanize = self.humanize.sanitized();
         for part in &mut self.drum_parts {
             part.level = part.level.min(127);
         }
@@ -596,6 +670,19 @@ impl TrackSound {
             return None;
         }
         serde_json::to_string(self).ok()
+    }
+
+    /// The recorded kit a drum track with this sound plays, `program` being its General
+    /// MIDI kit; `None`: the SoundFont's drums. A kit only a newer version knows is not
+    /// played, but kept. A song with a mix of its own and no kit named was mixed on the
+    /// SoundFont, before there were recorded kits.
+    pub fn recorded_kit(&self, program: u8) -> Option<RecordedKit> {
+        match self.drum_kit.as_deref() {
+            Some(SOUNDFONT_KIT) => None,
+            Some(id) if RecordedKit::from_id(id).is_some() => RecordedKit::from_id(id),
+            None if self.has_drum_mix() => None,
+            _ => RecordedKit::for_program(program),
+        }
     }
 
     /// Whether every setting is at its default (nothing to keep).
@@ -1205,6 +1292,16 @@ fn push_sound_settings_lines(prefix: &str, sound: &SoundSettings, lines: &mut Ve
             crate::describe::with_unit(trim, crate::describe::Unit::Db)
         ));
     }
+    if sound.drum_kit.is_some() {
+        let kit = drum_kit_label(sound.drum_kit.as_deref());
+        lines.push(format!("{prefix} recorded drums = {kit}"));
+    }
+    if !is_as_written(&sound.humanize) {
+        lines.push(format!(
+            "{prefix} humanize = {}",
+            humanize_label(sound.humanize)
+        ));
+    }
     if let Some(room) = &sound.drum_room {
         crate::describe::block_lines(&format!("{prefix} drum room"), room, lines);
     }
@@ -1239,6 +1336,16 @@ fn push_track_sound_lines(prefix: &str, sound: &TrackSound, lines: &mut Vec<Stri
         lines.push(format!(
             "{prefix} input trim = {}",
             crate::describe::with_unit(trim, crate::describe::Unit::Db)
+        ));
+    }
+    if sound.drum_kit.is_some() {
+        let kit = drum_kit_label(sound.drum_kit.as_deref());
+        lines.push(format!("{prefix} recorded drums = {kit}"));
+    }
+    if !is_as_written(&sound.humanize) {
+        lines.push(format!(
+            "{prefix} humanize = {}",
+            humanize_label(sound.humanize)
         ));
     }
     if let Some(room) = &sound.drum_room {
@@ -1598,6 +1705,30 @@ mod tests {
         let mut song = Song::default();
         back.apply_to_song(&mut song);
         assert_eq!(song.media_state(), Some(payload));
+    }
+
+    #[test]
+    fn a_drum_track_keeps_its_kit_only_when_it_is_not_its_programs_own() {
+        let mut sound = TrackSound::default();
+        assert_eq!(sound.recorded_kit(0), Some(RecordedKit::Muldjord));
+        assert_eq!(sound.recorded_kit(32), Some(RecordedKit::Virtuosity));
+        assert_eq!(sound.recorded_kit(25), None, "a TR-808 stays one");
+        for program in [0, 25, 32] {
+            for kit in [
+                None,
+                Some(RecordedKit::Muldjord),
+                Some(RecordedKit::Virtuosity),
+            ] {
+                sound.drum_kit = Some(kit.map_or(SOUNDFONT_KIT, RecordedKit::id).to_owned());
+                assert_eq!(sound.recorded_kit(program), kit);
+                let further = SoundSettings::of(&sound).to_track_sound();
+                assert_eq!(further.recorded_kit(program), kit);
+            }
+        }
+        sound.drum_kit = Some("a newer kit".to_owned());
+        assert_eq!(sound.recorded_kit(0), Some(RecordedKit::Muldjord));
+        let json = sound.json().unwrap();
+        assert_eq!(serde_json::from_str::<TrackSound>(&json).unwrap(), sound);
     }
 
     #[test]

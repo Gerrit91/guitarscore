@@ -130,7 +130,11 @@ impl GuitarScoreApp {
                         ui.add_space(6.0);
                         let shown = board(
                             ui,
-                            ("Master", "After the tracks and buses"),
+                            super::sound_chain::BoardSource {
+                                symbol: None,
+                                title: "Master",
+                                detail: "After the tracks and buses",
+                            },
                             &chain,
                             window.selected,
                             MASTER_BOARD,

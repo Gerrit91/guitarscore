@@ -274,6 +274,14 @@ impl GuitarScoreApp {
                 .collect(),
             _ => Vec::new(),
         };
+        // The drum tracks' parts and room, as they are mixed.
+        let mut drum_mixes: std::collections::BTreeMap<usize, _> = match self.tabs.get(self.active)
+        {
+            Some(tab) if self.view.grid_mixer => (0..tab.document.song().track_count())
+                .filter_map(|track| Some((track, self.track_drum_parts(track)?)))
+                .collect(),
+            _ => std::collections::BTreeMap::new(),
+        };
         let sync_strip_available = self.document().is_some();
         let sync_mode = self.sync_mode_active();
         let silent_video = self.follows_silent_video();
@@ -388,25 +396,21 @@ impl GuitarScoreApp {
                         .iter()
                         .any(|part| part.soloed && part.part().is_some())
                 });
-                let parts = DrumPart::ALL
+                let (parts, room_send) = drum_mixes.remove(&index).unwrap_or_default();
+                let parts = parts
                     .into_iter()
-                    .map(|part| {
-                        let entry = own.and_then(|track| {
-                            track.drum_parts.iter().find(|own| own.part() == Some(part))
-                        });
-                        strips::PartRow {
-                            part,
-                            level: entry.map_or(127, |entry| entry.level.min(127)),
-                            pan: entry.map_or(64, |entry| entry.pan.min(127)),
-                            room: entry.map_or(0, |entry| entry.room.min(127)),
-                            muted: entry.is_some_and(|entry| entry.muted),
-                            soloed: entry.is_some_and(|entry| entry.soloed),
-                            any_soloed,
-                        }
+                    .map(|mix| strips::PartRow {
+                        part: mix.part,
+                        level: mix.level,
+                        pan: mix.pan,
+                        room: mix.room,
+                        muted: mix.muted,
+                        soloed: mix.soloed,
+                        any_soloed,
                     })
                     .collect();
                 strips::StripExtras {
-                    room_send: Some(own.map_or(0, |track| track.drum_room_send)),
+                    room_send: Some(room_send),
                     parts,
                     ..extras
                 }

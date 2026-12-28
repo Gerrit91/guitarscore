@@ -166,6 +166,8 @@ pub struct RenderChoices<'a> {
     pub trims: &'a [(usize, f32)],
     /// The drum kits' rooms.
     pub rooms: &'a [RoomChoice],
+    /// The drum tracks' recorded kits.
+    pub kits: &'a [(usize, gscore_play::DrumPlaying)],
     /// The drum parts' chains.
     pub parts: &'a [PartChoice],
     /// The mixer's buses and the master.
@@ -182,6 +184,7 @@ impl<'a> RenderChoices<'a> {
             chains: &[],
             trims: &[],
             rooms: &[],
+            kits: &[],
             parts: &[],
             buses,
         }
@@ -304,6 +307,7 @@ mod tests {
             chains: &[],
             trims: &[],
             rooms: &[],
+            kits: &[],
             parts: &[],
             buses: &buses,
         };

@@ -147,6 +147,13 @@ fn about_text(ui: &mut egui::Ui, soundfont: Option<&str>) {
     }
     #[cfg(not(target_arch = "wasm32"))]
     let _ = soundfont;
+    // DrumGizmo asks for this sentence wherever others are credited.
+    ui.label(
+        RichText::new("Drum samples provided by DrumGizmo.org (MuldjordKit, CC BY 4.0)").weak(),
+    );
+    ui.label(
+        RichText::new("Virtuosity Drums by Versilian Studios and Karoryfer Samples (CC0)").weak(),
+    );
     ui.add_space(10.0);
     ui.hyperlink_to(
         "Third-party licenses",

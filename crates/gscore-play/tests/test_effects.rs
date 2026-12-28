@@ -1122,14 +1122,14 @@ fn dynamics_set_the_level_behind_the_tone_of_modelled_strings_only() {
     let modelled = sequence.with_modelled_guitars();
     assert_eq!(
         levels(&modelled),
-        [(0, 0.0), (960, 2.0), (1920, -4.0), (2880, 0.0)]
+        [(0, 0.0), (960, 1.0), (1920, -2.0), (2880, 0.0)]
     );
     // Starting in the middle, and back at the start, the level there is sent first.
     let setup = |tick| {
         let events = modelled.setup_at(tick).map(|event| (tick, event.event));
         events.filter_map(level_of).last()
     };
-    assert_eq!(setup(2000), Some((2000, -4.0)));
+    assert_eq!(setup(2000), Some((2000, -2.0)));
     assert_eq!(setup(0), Some((0, 0.0)));
     // The web player's copy has them too, a MIDI file none.
     let copy = gscore_play::decode_sequence(&gscore_play::encode_sequence(&modelled)).unwrap();

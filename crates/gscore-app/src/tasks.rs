@@ -18,6 +18,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Mutex, PoisonError};
 
+use crate::playback::SoundOf;
 pub(crate) use audio_progress::AudioProgress;
 use gscore_model::Song;
 use gscore_play::{Sequence, to_smf};
@@ -1925,18 +1926,23 @@ pub(crate) struct AudioExport {
     pub(crate) sample_rate: Option<u32>,
     /// Each kind's default string model.
     pub(crate) models: Vec<(gscore_play::StringKind, gscore_guitar::StringModel)>,
-    /// What the user chose to play each track (by track index), as in playback.
-    pub(crate) engines: Vec<(usize, gscore_play::TrackEngine)>,
+    /// What plays each sound (track, sound index), as in playback.
+    pub(crate) engines: Vec<(usize, usize, gscore_play::TrackEngine)>,
     /// The tracks' own tones, the programs' built-in ones and each kind's plain strings.
     pub(crate) tones: crate::playback::ExportTones,
-    /// Each track's input trim before its chain, in dB (only the tracks that have one).
-    pub(crate) trims: Vec<(usize, f32)>,
+    /// The input trim before each sound's chain, in dB (only those that have one).
+    pub(crate) trims: Vec<(SoundOf, f32)>,
     /// Each drum kit's room, its knobs and the kit's own send.
-    pub(crate) rooms: Vec<gscore_audio::RoomChoice>,
+    pub(crate) rooms: Vec<(SoundOf, gscore_audio::RoomChoice)>,
+    /// The drum tracks' recorded kits.
+    pub(crate) kits: Vec<(SoundOf, gscore_play::DrumPlaying)>,
     /// The drum parts' chains (the built-in part tones).
-    pub(crate) parts: Vec<gscore_audio::PartChoice>,
-    /// The mixer's buses (reverb and compressor), rendered as they are set.
+    pub(crate) parts: Vec<(SoundOf, gscore_audio::PartChoice)>,
+    /// The mixer's buses (reverb and compressor), rendered as they are set, and the plugin
+    /// instruments by their engine keys in playback.
     pub(crate) buses: gscore_audio::BusChoices,
+    /// The engine keys of the further sounds in playback.
+    pub(crate) playing: Vec<(usize, SoundOf)>,
     /// The plugins all these play, to tell which did not.
     pub(crate) plugins: crate::plugins::ExportPlugins,
 }
@@ -1989,19 +1995,81 @@ fn export_stems(
 
 #[cfg(not(target_arch = "wasm32"))]
 impl AudioExport {
-    /// What to render with, for tracks with these models and chains, through `buses`.
-    fn choices<'a>(
+    /// What the sounds of `sequence`, which is about to be rendered, play with. The engine
+    /// keys are looked up in it: they need not be those of live playback.
+    pub(crate) fn sounds(&self, sequence: &Sequence) -> RenderedSounds {
+        let lane = |(track, sound): SoundOf| {
+            let performed = &sequence.performance;
+            let mut tracks = performed.tracks.iter().chain(&performed.silent);
+            let track = tracks.find(|entry| entry.track.get() == track)?;
+            let mut lanes = track.lanes.iter();
+            Some(lanes.find(|lane| lane.sound_index == sound)?.id)
+        };
+        let (track_models, chains) = self.tones.resolve(sequence);
+        let trims = self.trims.iter();
+        let kits = self.kits.iter();
+        let rooms = self.rooms.iter().filter_map(|(sound, room)| {
+            let mut room = room.clone();
+            room.0 = lane(*sound)?;
+            Some(room)
+        });
+        let parts = self.parts.iter().filter_map(|(sound, part)| {
+            let mut part = part.clone();
+            part.0 = lane(*sound)?;
+            Some(part)
+        });
+        let mut buses = self.buses.clone();
+        buses.instruments.retain_mut(|own| {
+            let playing = self.playing.iter().find(|(key, _)| *key == own.track);
+            let found = lane(playing.map_or((own.track, 0), |&(_, sound)| sound));
+            own.track = found.unwrap_or(own.track);
+            found.is_some()
+        });
+        RenderedSounds {
+            models: self.models.clone(),
+            track_models,
+            chains,
+            trims: trims
+                .filter_map(|&(of, db)| Some((lane(of)?, db)))
+                .collect(),
+            kits: kits
+                .filter_map(|&(of, kit)| Some((lane(of)?, kit)))
+                .collect(),
+            rooms: rooms.collect(),
+            parts: parts.collect(),
+            buses,
+        }
+    }
+}
+
+/// What the sounds of a sequence are rendered with, by its engine keys.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) struct RenderedSounds {
+    models: Vec<(gscore_play::StringKind, gscore_guitar::StringModel)>,
+    track_models: Vec<(usize, gscore_guitar::StringModel)>,
+    chains: Vec<gscore_audio::ChainChoice>,
+    trims: Vec<(usize, f32)>,
+    rooms: Vec<gscore_audio::RoomChoice>,
+    kits: Vec<(usize, gscore_play::DrumPlaying)>,
+    parts: Vec<gscore_audio::PartChoice>,
+    /// The mixer's buses, with the plugin instruments.
+    pub(crate) buses: gscore_audio::BusChoices,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl RenderedSounds {
+    /// The same for the renderer, through `buses`.
+    pub(crate) fn choices<'a>(
         &'a self,
-        track_models: &'a [(usize, gscore_guitar::StringModel)],
-        chains: &'a [gscore_audio::ChainChoice],
         buses: &'a gscore_audio::BusChoices,
     ) -> gscore_audio::RenderChoices<'a> {
         gscore_audio::RenderChoices {
             models: &self.models,
-            track_models,
-            chains,
+            track_models: &self.track_models,
+            chains: &self.chains,
             trims: &self.trims,
             rooms: &self.rooms,
+            kits: &self.kits,
             parts: &self.parts,
             buses,
         }
@@ -2065,8 +2133,8 @@ fn write_stems(
     // Renders with plugins take turns: each starts its own copies of them, and several copies
     // of a sampled instrument at once could fill the memory.
     let plugins = Mutex::new(());
-    let turn = |chains: &[gscore_audio::ChainChoice], own: &gscore_audio::BusChoices| {
-        uses_plugins(chains, &audio.parts, own)
+    let turn = |sounds: &RenderedSounds, own: &gscore_audio::BusChoices| {
+        uses_plugins(&sounds.chains, &sounds.parts, own)
             .then(|| plugins.lock().unwrap_or_else(PoisonError::into_inner))
     };
     // The next render starts the plugins again: what went wrong is noted after each.
@@ -2084,16 +2152,13 @@ fn write_stems(
     let first = usize::from(!buses.is_empty());
     gscore_audio::side_by_side(names.len().saturating_add(first), |job| {
         let Some(track) = job.checked_sub(first) else {
-            let (track_models, chains) = audio.tones.resolve(&whole);
-            let _turn = turn(&chains, &audio.buses);
+            let sounds = audio.sounds(&whole);
+            let _turn = turn(&sounds, &sounds.buses);
             let own: Vec<_> = buses
                 .iter()
-                .map(|name| stem_buses(&audio.buses, Stem::Bus(name)))
+                .map(|name| stem_buses(&sounds.buses, Stem::Bus(name)))
                 .collect();
-            let choices: Vec<_> = own
-                .iter()
-                .map(|own| audio.choices(&track_models, &chains, own))
-                .collect();
+            let choices: Vec<_> = own.iter().map(|own| sounds.choices(own)).collect();
             let paths: Vec<PathBuf> = buses.iter().map(|name| path(name)).collect();
             write_whole_files(&paths, |writers| {
                 gscore_audio::write_wav_bus_stems(
@@ -2133,9 +2198,9 @@ fn write_stems(
             audio.modelled,
             &audio.engines,
         );
-        let (track_models, chains) = audio.tones.resolve(&sequence);
-        let own = stem_buses(&audio.buses, Stem::Track);
-        let _turn = turn(&chains, &own);
+        let sounds = audio.sounds(&sequence);
+        let own = stem_buses(&sounds.buses, Stem::Track);
+        let _turn = turn(&sounds, &own);
         let file = buses.len().saturating_add(track);
         write_whole_files(&[path(name)], |writers| {
             let Some(writer) = writers.first_mut() else {
@@ -2147,7 +2212,7 @@ fn write_stems(
                 &sequence,
                 &bank,
                 rate,
-                &audio.choices(&track_models, &chains, &own),
+                &sounds.choices(&own),
                 gscore_audio::StemPart::Tracks,
                 &mut |step| progress.step(file, step),
             )
@@ -2319,9 +2384,9 @@ pub(crate) fn render_audio_to(
         audio.modelled,
         &audio.engines,
     );
-    let (track_models, chains) = audio.tones.resolve(&sequence);
+    let sounds = audio.sounds(&sequence);
     let rate = audio.sample_rate.unwrap_or(gscore_audio::WAV_SAMPLE_RATE);
-    let choices = audio.choices(&track_models, &chains, &audio.buses);
+    let choices = sounds.choices(&sounds.buses);
     progress.start(1);
     let info = gscore_audio::write_audio_file(
         format,

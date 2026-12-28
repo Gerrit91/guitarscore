@@ -310,22 +310,14 @@ fn measure(
             }
         }
     };
-    let (track_models, chains) = audio.tones.resolve(&sequence);
+    let sounds = audio.sounds(&sequence);
     // The mix as the loudness gain hears it: without the master's chain, without a gain.
     let buses = gscore_audio::BusChoices {
         master: None,
         loudness_db: 0.0,
-        ..audio.buses.clone()
+        ..sounds.buses.clone()
     };
-    let choices = gscore_audio::RenderChoices {
-        models: &audio.models,
-        track_models: &track_models,
-        chains: &chains,
-        trims: &audio.trims,
-        rooms: &audio.rooms,
-        parts: &audio.parts,
-        buses: &buses,
-    };
+    let choices = sounds.choices(&buses);
     let found = gscore_audio::measure_loudness(&sequence, &bank, MEASURE_RATE, &choices, &|| {
         !cancel.load(Ordering::Acquire)
     })

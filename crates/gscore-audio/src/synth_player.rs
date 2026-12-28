@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 
 use cpal::traits::{DeviceTrait, StreamTrait};
 use cpal::{FromSample, Sample, SampleFormat, SizedSample, Stream, StreamConfig};
-use gscore_play::{MidiEvent, PlayError, PlayState, Player, Sequence};
+use gscore_play::{DrumPlaying, MidiEvent, PlayError, PlayState, Player, RecordedKit, Sequence};
 
 use gscore_guitar::ChainSpec;
 use gscore_play::StringKind;
@@ -54,6 +54,8 @@ struct Shared {
     loading: AtomicBool,
     /// The device failed; the callback stops playback.
     failed: AtomicBool,
+    /// The recorded drum kits asked for, by their place, until they are read.
+    wanted_kits: [AtomicBool; RecordedKit::ALL.len()],
     error: Mutex<Option<String>>,
     device: Mutex<Option<String>>,
     bank: Mutex<Option<String>>,
@@ -646,9 +648,31 @@ impl SynthPlayer {
         self.send(Command::TrackRoomSend(track, value))
     }
 
+    /// The drum track `track` is played as `drums` says (`None`: by the SoundFont, as
+    /// written). The synth's own thread reads a recorded kit first if it was not yet.
+    pub fn set_drum_kit(&self, track: usize, drums: Option<DrumPlaying>) -> Result<(), PlayError> {
+        let kit = drums.and_then(|drums| drums.kit);
+        if let Some(wanted) = kit.and_then(|kit| self.shared.wanted_kits.get(kit.index())) {
+            wanted.store(true, Ordering::Release);
+        }
+        self.send(Command::DrumKit(track, drums))
+    }
+
     /// A drum part's send into its kit's room (0-127).
     pub fn set_part_room(&self, track: usize, part: usize, value: u8) -> Result<(), PlayError> {
         self.send(Command::PartRoom(track, part, value))
+    }
+}
+
+/// Reads the recorded drum kits asked for. One that cannot be read leaves its drums to the
+/// SoundFont and is not tried again until it is asked for again.
+fn read_wanted_kits(shared: &Shared) {
+    for (kit, wanted) in RecordedKit::ALL.into_iter().zip(&shared.wanted_kits) {
+        if wanted.swap(false, Ordering::AcqRel)
+            && let Err(error) = crate::load_drum_kit(kit)
+        {
+            log::warn!(target: "gscore_audio::drum_kit", "{error}");
+        }
     }
 }
 
@@ -806,6 +830,8 @@ fn run(
     let (retired_sender, retired) = mpsc::sync_channel::<Retired>(RETIRED);
     let stream = SoundBank::open(path).and_then(|bank| {
         *lock(&shared.bank) = Some(bank.name().to_owned());
+        // Before the first note, so the song does not start with other drums.
+        read_wanted_kits(shared);
         open_stream(&bank, opening, commands, retired_sender, shared)
     });
     // The error first: whoever sees loading end must also see why it failed.
@@ -854,6 +880,7 @@ fn run(
                 }
             }
         }
+        read_wanted_kits(shared);
         // The buses, prepared the same way (one instance each, shared by the tracks).
         while let Ok(request) = house.bus.try_recv() {
             let chain = prepare_chain(&request.spec, &request.knobs, rate);

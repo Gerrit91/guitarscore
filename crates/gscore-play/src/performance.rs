@@ -571,6 +571,18 @@ impl PerformanceTrack {
         last.map(|change| change.wah)
     }
 
+    /// Whether it is a drum track with more than one sound, each with a kit and mix.
+    pub(crate) fn has_drum_sounds(&self) -> bool {
+        self.sound.percussion && self.lanes.len() > 1
+    }
+
+    /// The engine key of the lane in force at `tick`, as a controller's value (127: none).
+    pub(crate) fn drum_sound_at(&self, tick: u64) -> u8 {
+        let lane = self.lanes.get(self.lane_at(tick));
+        let key = lane.and_then(|lane| u8::try_from(lane.id).ok());
+        key.unwrap_or(127).min(127)
+    }
+
     /// Only the wah sign in force at `tick`, from the start on.
     pub(crate) fn hold_wah(&mut self, tick: u64) {
         let held = self.wah_at(tick);

@@ -12,6 +12,7 @@ use egui::{Align, Align2, FontId, Rect, RichText, Sense, Stroke, pos2, vec2};
 use super::style;
 use crate::settings::ChainPreset;
 use crate::tone_library::{self, ToneFamily};
+use gscore_sound_state::drum_preset::{DRUMS_KIND, DrumPreset};
 
 /// What a row chooses.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -20,9 +21,10 @@ pub(super) enum PickerChoice {
     Program(u8),
     /// A drum kit: its program in the SoundFont's percussion bank.
     DrumKit(u8),
-    /// One of our built-in tones, by name.
+    /// One of our built-in tones (a drum track's: one of our drum presets), by name.
     BuiltIn(String),
-    /// One of the user's saved tones: its kind id and its name.
+    /// One of the user's saved tones: its kind id ([`DRUMS_KIND`] for a drum preset) and
+    /// its name.
     Saved { kind: String, name: String },
 }
 
@@ -477,6 +479,7 @@ const FAMILIES: [(&str, u8, u8); 16] = [
 pub(super) fn tone_display_name(current: Option<&PickerChoice>, basis: Option<&str>) -> String {
     match (current, basis) {
         (Some(PickerChoice::BuiltIn(name) | PickerChoice::Saved { name, .. }), _) => name.clone(),
+        (Some(PickerChoice::DrumKit(program)), _) => drum_kit_name(*program).to_owned(),
         (_, Some(name)) => format!("{name} (changed)"),
         _ => "Unsaved tone".to_owned(),
     }
@@ -546,22 +549,29 @@ fn current_tone_choice_of(
         })
 }
 
+/// What the source switch chooses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum SoundSource {
+    Engine(gscore_play::TrackEngine),
+    /// A drum track's recorded kits.
+    Samples,
+}
+
 /// The sound source switch the track panel and the Sound chain window share (MIDI synth,
-/// PM synthesis, or a hardware synthesizer). `pm` is the PM engine to choose (the track's
-/// kind, or the one its preset stands for). Returns the engine clicked.
+/// PM synthesis - for a drum track the recorded kits -, a hardware synthesizer or a
+/// plugin). Returns the source clicked.
 pub(super) fn source_switch(
     ui: &mut egui::Ui,
-    engine: gscore_play::TrackEngine,
-    pm: gscore_play::TrackEngine,
-    strings: bool,
-) -> Option<gscore_play::TrackEngine> {
+    player: &super::track_engine::TrackPlayer,
+) -> Option<SoundSource> {
     use gscore_play::TrackEngine;
     const MIDI_TIP: &str = "The internal synth plays the track with the SoundFont (General MIDI)";
     const PM_TIP: &str =
         "Physical modelling: the strings are synthesized and played through the chain";
     const PM_DISABLED_TIP: &str = "Physical modelling: the strings are synthesized and played \
-         through the chain\nOnly string instruments that are not drum kits can be played by \
-         modelled strings";
+         through the chain\nOnly string instruments can be played by modelled strings";
+    const SAMPLES_TIP: &str =
+        "A recorded drum kit plays the track, every part through its own chain";
     const PLUGIN_TIP: &str =
         "A plugin instrument (CLAP or VST3) plays the track, through its chain";
     const MIDI_OUT_TIP: &str = "A hardware synthesizer on a MIDI output port plays the track; its sound does not come \
@@ -577,21 +587,20 @@ pub(super) fn source_switch(
         PLUGIN_TIP,
         true,
     ));
-    let items: Vec<_> = [
-        ("MIDI", "MIDI synth", MIDI_TIP, true),
-        (
-            "PM",
-            "PM Synthesis",
-            if strings { PM_TIP } else { PM_DISABLED_TIP },
-            strings,
-        ),
-    ]
-    .into_iter()
-    .chain(midi_out)
-    .chain(plugin)
-    .collect();
-    let chosen = match engine {
-        TrackEngine::SoundFont => 0,
+    let second = if player.drums {
+        ("Samples", "Recorded drum kits", SAMPLES_TIP, true)
+    } else if player.strings {
+        ("PM", "PM Synthesis", PM_TIP, true)
+    } else {
+        ("PM", "PM Synthesis", PM_DISABLED_TIP, false)
+    };
+    let items: Vec<_> = [("MIDI", "MIDI synth", MIDI_TIP, true), second]
+        .into_iter()
+        .chain(midi_out)
+        .chain(plugin)
+        .collect();
+    let chosen = match player.engine {
+        TrackEngine::SoundFont => usize::from(player.kit.is_some()),
         TrackEngine::Modelled(_) => 1,
         #[cfg(not(target_arch = "wasm32"))]
         TrackEngine::MidiOut => 2,
@@ -600,12 +609,24 @@ pub(super) fn source_switch(
         #[cfg(target_arch = "wasm32")]
         TrackEngine::MidiOut | TrackEngine::Plugin => 0,
     };
-    let clicked = super::tiles::segments_with_tips_enabled(ui, &items, chosen)?;
+    // "Samples" is longer than "PM", and the track panel's row has an icon after the switch.
+    let clicked = if player.drums {
+        super::tiles::segments_with_tips_tight(ui, &items, chosen)
+    } else {
+        super::tiles::segments_with_tips_enabled(ui, &items, chosen)
+    }?;
     Some(match clicked {
-        0 => TrackEngine::SoundFont,
-        1 => pm,
-        2 => TrackEngine::MidiOut,
-        _ => TrackEngine::Plugin,
+        0 => SoundSource::Engine(TrackEngine::SoundFont),
+        1 if player.drums => SoundSource::Samples,
+        // The track's own kind of string, or the one its preset stands for.
+        1 => SoundSource::Engine(match player.engine {
+            TrackEngine::Modelled(kind) => TrackEngine::Modelled(kind),
+            _ => {
+                TrackEngine::Modelled(player.preset_kind.unwrap_or(gscore_play::StringKind::Steel))
+            }
+        }),
+        2 => SoundSource::Engine(TrackEngine::MidiOut),
+        _ => SoundSource::Engine(TrackEngine::Plugin),
     })
 }
 
@@ -632,6 +653,118 @@ pub(super) fn general_midi_rows(program: u8, drums: bool) -> Vec<PickerRow> {
         }
     }
     rows
+}
+
+/// What `player`'s track can be played with besides modelled strings: the General MIDI
+/// programs, or a drum track's presets ([`drum_rows`]).
+pub(super) fn program_rows(
+    player: &super::track_engine::TrackPlayer,
+    current: Option<&PickerChoice>,
+    saved: &[DrumPreset],
+) -> Vec<PickerRow> {
+    // A hardware synthesizer has its own drums, without a mix of ours.
+    if player.drums && player.engine == gscore_play::TrackEngine::SoundFont {
+        drum_rows(player, current, saved)
+    } else {
+        general_midi_rows(player.program, player.drums)
+    }
+}
+
+/// A drum track's presets for what plays it: the recorded kits' built-in ones under each
+/// kit, or the SoundFont's General MIDI kits; the user's own for the same source first.
+fn drum_rows(
+    player: &super::track_engine::TrackPlayer,
+    current: Option<&PickerChoice>,
+    saved: &[DrumPreset],
+) -> Vec<PickerRow> {
+    let samples = player.kit.is_some();
+    let of_saved = |preset: &DrumPreset| {
+        let choice = PickerChoice::Saved {
+            kind: DRUMS_KIND.to_owned(),
+            name: preset.name.clone(),
+        };
+        PickerRow {
+            group: Some("Saved"),
+            label: preset.name.clone(),
+            hint: preset.recorded().map_or_else(
+                || format!("Your mix of the {} kit", drum_kit_name(preset.program)),
+                |kit| format!("Your mix of {}", kit.name()),
+            ),
+            selected: current == Some(&choice),
+            choice,
+            default: false,
+        }
+    };
+    let own = saved
+        .iter()
+        .filter(|preset| preset.recorded().is_some() == samples)
+        .map(of_saved);
+    if !samples {
+        let saved_plays = matches!(current, Some(PickerChoice::Saved { .. }));
+        let kits = drum_kit_rows(player.program).into_iter();
+        return own
+            .chain(kits.map(|row| PickerRow {
+                selected: row.selected && !saved_plays,
+                ..row
+            }))
+            .collect();
+    }
+    let default = gscore_play::RecordedKit::for_program(player.program)
+        .and_then(DrumPreset::default_of)
+        .map(|preset| preset.name.as_str());
+    let built_in = DrumPreset::built_in().iter().filter_map(|preset| {
+        let choice = PickerChoice::BuiltIn(preset.name.clone());
+        Some(PickerRow {
+            group: Some(preset.recorded()?.title()),
+            label: preset.name.clone(),
+            hint: preset.description.clone(),
+            selected: current == Some(&choice),
+            choice,
+            default: default == Some(preset.name.as_str()),
+        })
+    });
+    own.chain(built_in).collect()
+}
+
+/// The drum preset `mix` is, if one is just that: `chosen` (the row last clicked) while it
+/// still is, else a built-in one, else a saved one.
+pub(super) fn current_drum_choice(
+    mix: &DrumPreset,
+    chosen: Option<&PickerChoice>,
+    saved: &[DrumPreset],
+) -> Option<PickerChoice> {
+    if let Some(chosen) = chosen
+        && drum_preset_of(chosen, saved).is_some_and(|preset| preset.same_mix(mix))
+    {
+        return Some(chosen.clone());
+    }
+    let built_in = DrumPreset::built_in()
+        .iter()
+        .find(|preset| preset.same_mix(mix));
+    if let Some(preset) = built_in {
+        return Some(PickerChoice::BuiltIn(preset.name.clone()));
+    }
+    let own = saved.iter().find(|preset| preset.same_mix(mix))?;
+    Some(PickerChoice::Saved {
+        kind: DRUMS_KIND.to_owned(),
+        name: own.name.clone(),
+    })
+}
+
+/// The drum preset a row chooses.
+pub(super) fn drum_preset_of<'a>(
+    choice: &PickerChoice,
+    saved: &'a [DrumPreset],
+) -> Option<&'a DrumPreset> {
+    match choice {
+        PickerChoice::BuiltIn(name) => DrumPreset::built_in()
+            .iter()
+            .find(|preset| preset.name == *name),
+        PickerChoice::Saved { kind, name } if kind == DRUMS_KIND => {
+            saved.iter().find(|preset| preset.name == *name)
+        }
+        _ => None,
+    }
 }
 
 /// The General MIDI family `program` belongs to ("Guitar", "Bass", ...).

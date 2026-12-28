@@ -10,11 +10,12 @@
 //! that preset, in every song, plays it, and Built-in forgets it (the kind's default
 //! plays). Saved tones (the list at the bottom) can be given to any preset.
 
+use gscore_sound_state::drum_preset::{DRUMS_KIND, DrumPreset};
 use std::path::PathBuf;
 
 use egui::{Align2, Color32, FontId, Margin, Pos2, Rect, RichText, Sense, Stroke, pos2, vec2};
 use gscore_guitar::{BLOCKS, knob_ranges};
-use gscore_play::{StringKind, TrackEngine};
+use gscore_play::{Humanize, StringKind, TrackEngine};
 
 use super::GuitarScoreApp;
 use super::grid::strips;
@@ -111,6 +112,10 @@ pub(super) struct SoundChainWindow {
     /// Which part of a drum kit the board edits (`None`: the track's own chain, the drum
     /// bus).
     part: Option<DrumPart>,
+    /// The kit's shared room is shown instead of a chain.
+    room: bool,
+    /// How tall the board and its knobs were drawn, which the room's page keeps.
+    page_height: f32,
     /// The string sound's tab shown in the strings' box.
     strings_tab: super::string_sound::StringsTab,
     /// The track's tone as the window found it: what A/B switches to.
@@ -201,9 +206,9 @@ struct Actions {
     /// Read the interface's channels again.
     search_interface: bool,
     /// What plays the track was chosen in the first box.
-    engine: Option<TrackEngine>,
-    /// The instrument (General MIDI program or drum kit) chosen in the first box.
-    program: Option<u8>,
+    source: Option<super::tone_picker::SoundSource>,
+    /// The instrument (General MIDI program or drum preset) chosen in the first box.
+    program: Option<super::tone_picker::PickerChoice>,
     /// A MIDI-out track's port or channel changed in the first box.
     midi_out: Option<MidiOutRoute>,
     /// The plugin instrument chosen or turned in the first box (M24).
@@ -227,8 +232,12 @@ struct Actions {
     part_level: Option<u8>,
     /// A drum part's send into the kit's room (0-127), while its slider moves.
     part_room: Option<u8>,
-    /// Open the kit's room window.
-    open_room: bool,
+    /// The kit's room, while its knobs turn.
+    room: Option<BlockSetting>,
+    /// Back to the room the kit starts with.
+    reset_room: bool,
+    /// How the drum hits differ from the written ones, while the knobs turn.
+    humanize: Option<Humanize>,
     /// The track's input trim before its chain, in dB, while its knob turns.
     trim: Option<f32>,
     /// Save the sound and the chain under this name, or delete that preset (its kind of
@@ -550,23 +559,19 @@ fn strings_editor(
     sound: &mut StringSound,
     ports: &[String],
     tab: &mut super::string_sound::StringsTab,
-    programs: &mut super::tone_picker::TonePickerState,
+    programs: (
+        &[super::tone_picker::PickerRow],
+        &mut super::tone_picker::TonePickerState,
+    ),
     instrument: Option<(&ChainSetting, &super::plugin_view::PluginPanel, &mut String)>,
     actions: &mut Actions,
 ) -> bool {
     let mut changed = false;
     // PM keeps the kind it had (or the one the track's preset stands for).
-    let modelled_kind = match player.engine {
-        TrackEngine::Modelled(kind) => Some(kind),
-        TrackEngine::SoundFont | TrackEngine::MidiOut | TrackEngine::Plugin => player.preset_kind,
-    };
-    let pm = TrackEngine::Modelled(modelled_kind.unwrap_or(StringKind::Steel));
     let source = |ui: &mut egui::Ui, actions: &mut Actions| {
         ui.label(RichText::new("Played by").strong());
-        if let Some(engine) =
-            super::tone_picker::source_switch(ui, player.engine, pm, player.strings)
-        {
-            actions.engine = Some(engine);
+        if let Some(source) = super::tone_picker::source_switch(ui, player) {
+            actions.source = Some(source);
         }
     };
     let Some(kind) = (match player.engine {
@@ -602,12 +607,20 @@ fn strings_editor(
                     ui.label(
                         RichText::new(if player.strings {
                             "The blocks to the right shape the instrument's sound."
+                        } else if player.drums {
+                            "Every part of the kit has a chain of its own (Kick, Snare, …); \
+                             the blocks to the right shape the whole kit after them."
                         } else {
                             "The blocks to the right shape the instrument's sound. Only \
                              string instruments can be played by modelled strings."
                         })
                         .weak(),
                     );
+                    if player.can_humanize() {
+                        ui.add_space(6.0);
+                        ui.label(RichText::new("Humanize").strong());
+                        actions.humanize = humanize_knobs(ui, player.humanize);
+                    }
                 }
             });
             ui.separator();
@@ -645,22 +658,21 @@ fn strings_editor(
                     })
                     .strong(),
                 );
-                let rows = super::tone_picker::general_midi_rows(player.program, player.drums);
+                let (rows, programs) = programs;
                 let picked = super::tone_picker::picker_rows(
                     ui,
                     "chain_program_picker",
                     "programs",
-                    &rows,
+                    rows,
                     programs,
                     6,
                     None,
                 );
-                if let Some(
-                    super::tone_picker::PickerChoice::Program(program)
-                    | super::tone_picker::PickerChoice::DrumKit(program),
-                ) = picked.choice
-                {
-                    actions.program = Some(program);
+                if let Some(delete) = picked.delete {
+                    actions.delete_preset = Some(delete);
+                }
+                if picked.choice.is_some() {
+                    actions.program = picked.choice;
                 }
             });
         });
@@ -679,12 +691,23 @@ fn strings_editor(
         // The kinds, and under them the chosen kind's variants: how its notes are struck
         // (only the strikes that kind of string has).
         if let Some(picked) = super::string_kinds::kind_tiles(ui, kind) {
-            actions.engine = Some(TrackEngine::Modelled(picked));
+            actions.source = Some(super::tone_picker::SoundSource::Engine(
+                TrackEngine::Modelled(picked),
+            ));
         }
         ui.add_space(6.0);
         changed |= super::string_sound::strike_table(ui, kind, sound);
     }
     changed
+}
+
+/// A drum track's presets, as its table lists them, and the one it plays.
+#[derive(Debug, Clone)]
+struct ShownDrums {
+    rows: Vec<super::tone_picker::PickerRow>,
+    current: Option<super::tone_picker::PickerChoice>,
+    /// The preset the kit starts on (`None`: the SoundFont plays it).
+    start: Option<String>,
 }
 
 /// The track's preset (its General MIDI program, whose tone the window edits) and the kind
@@ -693,9 +716,8 @@ fn strings_editor(
 struct ShownPreset {
     program: u8,
     kind: StringKind,
-    /// Whether the track is a drum kit: its program then names a kit, not a melodic
-    /// program.
-    drums: bool,
+    /// A drum track's presets: its program names a kit, not a melodic program.
+    drums: Option<ShownDrums>,
     /// What the header's copy and paste buttons can do.
     clip: ClipState,
     /// Whether the tone differs from the one the window found (A/B has something to
@@ -719,15 +741,19 @@ fn working_tone(
     presets: &[ChainPreset],
 ) -> Option<String> {
     let kind = kind_id(shown.kind);
-    let saved = |name: &str| {
-        presets
+    let saved = |name: &str| match &shown.drums {
+        Some(drums) => drums.rows.iter().any(|row| {
+            matches!(&row.choice, super::tone_picker::PickerChoice::Saved { name: saved, .. }
+                if saved == name)
+        }),
+        None => presets
             .iter()
-            .any(|preset| preset.kind == kind && preset.name == name)
+            .any(|preset| preset.kind == kind && preset.name == name),
     };
     if let Some((_, name)) = window
         .preset
         .as_ref()
-        .filter(|(program, _)| *program == shown.program)
+        .filter(|(program, name)| *program == shown.program && saved(name))
     {
         return Some(name.clone());
     }
@@ -748,7 +774,7 @@ fn working_tone(
 fn tone_buttons(
     ui: &mut egui::Ui,
     program: u8,
-    kind: StringKind,
+    kind: &'static str,
     changed: bool,
     built_in: bool,
     working: Option<String>,
@@ -820,7 +846,7 @@ fn tone_buttons(
         .clicked()
         {
             window.rename_text = name.clone();
-            window.renaming_preset = Some((kind_id(kind).to_owned(), name.clone()));
+            window.renaming_preset = Some((kind.to_owned(), name.clone()));
             window.rename_focus = true;
         }
         if icons::toolbar_button(
@@ -831,7 +857,7 @@ fn tone_buttons(
         )
         .clicked()
         {
-            window.deleting_preset = Some((kind_id(kind).to_owned(), name.clone()));
+            window.deleting_preset = Some((kind.to_owned(), name.clone()));
         }
     }
     let revert = ui
@@ -859,6 +885,8 @@ struct ToneRowButtons<'a> {
     comparing: bool,
     /// The tone's name, which an exported file is named after.
     name: &'a str,
+    /// It can be written to a file and read from one (a drum preset cannot yet).
+    files: bool,
 }
 
 /// What the header's copy and paste buttons can do: what the clipboard holds, and whether
@@ -946,6 +974,9 @@ fn clip_buttons(
         };
         ui.add_space(8.0);
         ui.add_enabled_ui(!comparing, |ui| {
+            if !tone.files {
+                return;
+            }
             if icons::toolbar_button(
                 ui,
                 Icon::Import,
@@ -1012,21 +1043,26 @@ fn preset_row(
     actions: &mut Actions,
 ) {
     let (program, kind, clip) = (shown.program, shown.kind, shown.clip);
-    let current =
-        super::tone_picker::current_tone_choice(tone, shown.chosen.as_ref(), default_tone, presets);
+    let current = match &shown.drums {
+        Some(drums) => drums.current.clone(),
+        None => super::tone_picker::current_tone_choice(
+            tone,
+            shown.chosen.as_ref(),
+            default_tone,
+            presets,
+        ),
+    };
+    let default_tone = match &shown.drums {
+        Some(drums) => drums.start.as_deref(),
+        None => default_tone,
+    };
     // The saved tone being worked on: one chosen or saved in this window for this preset,
     // else the saved tone the track plays or was dialed in from (chosen in the track
     // panel, or before the window opened), so its rename and delete are always at hand.
     let working = working_tone(window, &shown, current.as_ref(), presets);
     // Changed: the tone is neither a built-in one nor a saved one as it was saved.
-    let changed = current.is_none()
-        || matches!(
-            current,
-            Some(
-                super::tone_picker::PickerChoice::Program(_)
-                    | super::tone_picker::PickerChoice::DrumKit(_)
-            )
-        );
+    let changed =
+        current.is_none() || matches!(current, Some(super::tone_picker::PickerChoice::Program(_)));
     let shown_name = super::tone_picker::tone_display_name(
         current.as_ref(),
         working.as_deref().or(shown.basis.as_deref()),
@@ -1035,7 +1071,7 @@ fn preset_row(
         (&current, default_tone),
         (Some(super::tone_picker::PickerChoice::BuiltIn(name)), Some(default))
             if name == default
-    );
+    ) || matches!(current, Some(super::tone_picker::PickerChoice::DrumKit(_)));
     // Built-in tones by family, then the user's saved ones; compact here so the window
     // keeps its height (the track panel shows the full table).
     let mut chosen: Option<super::tone_picker::PickerChoice> = None;
@@ -1055,6 +1091,23 @@ fn preset_row(
                     .width(combo_width)
                     .selected_text(shown_name.clone())
                     .show_ui(ui, |ui| {
+                        if let Some(drums) = &shown.drums {
+                            let mut group = None;
+                            for row in &drums.rows {
+                                if row.group != group {
+                                    group = row.group;
+                                    ui.label(RichText::new(group.unwrap_or_default()).weak());
+                                }
+                                let response = ui
+                                    .selectable_label(row.selected, &row.label)
+                                    .on_hover_text(&row.hint);
+                                if response.clicked() {
+                                    window.preset = None;
+                                    actions.program = Some(row.choice.clone());
+                                }
+                            }
+                            return;
+                        }
                         if ui.selectable_label(false, "Built-in").clicked() {
                             window.preset = None;
                             actions.reset_tone = true;
@@ -1092,7 +1145,7 @@ fn preset_row(
                     })
             })
             .inner;
-        let preset = if shown.drums {
+        let preset = if shown.drums.is_some() {
             format!(
                 "{}: {}",
                 program,
@@ -1115,7 +1168,18 @@ fn preset_row(
         });
         ui.add_enabled_ui(!shown.comparing, |ui| {
             tone_buttons(
-                ui, program, kind, changed, built_in, working, window, actions,
+                ui,
+                program,
+                if shown.drums.is_some() {
+                    DRUMS_KIND
+                } else {
+                    kind_id(kind)
+                },
+                changed,
+                built_in,
+                working,
+                window,
+                actions,
             );
         });
         if narrow {
@@ -1128,6 +1192,7 @@ fn preset_row(
                 compare: shown.compare,
                 comparing: shown.comparing,
                 name: &shown_name,
+                files: shown.drums.is_none(),
             }),
             actions,
         );
@@ -1319,23 +1384,26 @@ pub(super) fn move_block(blocks: &mut [BlockSetting], from: usize, to: usize) ->
 fn parts_row(
     ui: &mut egui::Ui,
     part: &mut Option<DrumPart>,
+    room: &mut bool,
     selected: &mut usize,
     dialed_in: &[DrumPart],
     actions: &mut Actions,
 ) {
     ui.horizontal_wrapped(|ui| {
         ui.label(RichText::new("Part").color(style::tokens(ui).text_weak));
-        let kit = part.is_none();
+        let kit = part.is_none() && !*room;
         let kit_button = ui
             .add(egui::Button::selectable(kit, "Kit"))
             .on_hover_text("The drum bus: the whole kit's chain, after the parts");
         if let Some(drag) = kit_button.dnd_release_payload::<DraggedBlock>() {
             *part = None;
+            *room = false;
             *selected = 1;
             actions.pasted_part = Some((None, drag.block.clone()));
         }
         if kit_button.clicked() && !kit {
             *part = None;
+            *room = false;
             *selected = 1;
         }
         for candidate in DrumPart::ALL {
@@ -1348,11 +1416,13 @@ fn parts_row(
                 ));
             if let Some(drag) = button.dnd_release_payload::<DraggedBlock>() {
                 *part = Some(candidate);
+                *room = false;
                 *selected = 1;
                 actions.pasted_part = Some((Some(candidate), drag.block.clone()));
             }
             if button.clicked() && !chosen {
                 *part = Some(candidate);
+                *room = false;
                 *selected = 1;
             }
         }
@@ -1372,19 +1442,110 @@ fn parts_row(
                 actions.reset_part = true;
             }
         }
-        // The one room the whole kit shares (the parts' and the kit's Room knobs send into
-        // it), with its own knobs.
-        ui.add_space(8.0);
-        if ui
-            .button("Kit room…")
+        // The one room the whole kit shares, after the chains that send into it.
+        let button = ui
+            .add(egui::Button::selectable(*room, "Room"))
             .on_hover_text(
                 "The one short room behind the whole kit: its size, decay and tone. The \
                  parts' and the kit's Room knobs decide how much reaches it",
-            )
+            );
+        ui.ctx()
+            .accesskit_node_builder(button.id, |node| node.set_label("Kit room"));
+        if button.clicked() {
+            *part = None;
+            *room = true;
+        }
+    });
+}
+
+/// The page of the room a whole kit shares. It is a send: the parts' Room knobs and the
+/// kit's own decide how much reaches it, so it has no mix knob.
+fn room_page(ui: &mut egui::Ui, mut room: BlockSetting, actions: &mut Actions) {
+    ui.horizontal(|ui| {
+        ui.label(RichText::new("Kit room").strong());
+        if super::icons::button(
+            ui,
+            super::icons::Icon::Revert,
+            "Built-in room",
+            "Back to the room this kit starts with",
+        )
+        .clicked()
+        {
+            actions.reset_room = true;
+        }
+    });
+    ui.label(
+        RichText::new(
+            "One short room behind the whole kit, as a room's overheads glue a kit together: \
+             every part's Room and the kit's own Room send in the mixer decide how much of them \
+             reaches it. It is heard through the kit's chain and fader.",
+        )
+        .weak(),
+    );
+    ui.add_space(6.0);
+    if block_knobs(ui, &mut room, true, 0.0, None).changed {
+        actions.room = Some(room);
+    }
+}
+
+/// The knobs of how freely a drum track is played.
+pub(super) fn humanize_knobs(ui: &mut egui::Ui, mut humanize: Humanize) -> Option<Humanize> {
+    let mut changed = false;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing = vec2(2.0, 2.0);
+        for (value, most, label, unit, tip) in [
+            (
+                &mut humanize.timing,
+                Humanize::LATEST,
+                "Timing",
+                " ms",
+                "How late a hit can land: each one by a little of its own, at most this much",
+            ),
+            (
+                &mut humanize.strength,
+                100,
+                "Strength",
+                " %",
+                "How much harder or softer than written a hit can be",
+            ),
+            (
+                &mut humanize.hands,
+                100,
+                "Hands",
+                " %",
+                "How much weaker the other hand is: every second hit of a fast repeat, as in a \
+                 roll, a fast hi-hat or a double kick",
+            ),
+        ] {
+            let mut turned = f32::from(*value);
+            let limits = (0.0, f32::from(most));
+            round_knob(ui, &mut turned, limits, label, unit, 0.0, false, tip);
+            // Whole steps: a knob held between two of them changes nothing.
+            let turned = turned.round() as u8;
+            changed |= turned != *value;
+            *value = turned;
+        }
+    });
+    changed.then_some(humanize)
+}
+
+/// The window's last row.
+fn footer(ui: &mut egui::Ui, actions: &mut Actions) {
+    ui.add_space(6.0);
+    ui.separator();
+    ui.horizontal(|ui| {
+        if ui
+            .button("Listen")
+            .on_hover_text("Play a short phrase through this chain")
             .clicked()
         {
-            actions.open_room = true;
+            actions.listen = true;
         }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if ui.button("Close").clicked() {
+                actions.close = true;
+            }
+        });
     });
 }
 
@@ -1556,12 +1717,61 @@ pub(super) fn block_choices(
     )))
 }
 
+/// The symbol of what plays a track, in its box on the board and on its sound's card.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum SourceSymbol {
+    Strings(StringKind),
+    /// The MIDI synth, a hardware one or a plugin instrument.
+    Keys,
+    /// Recorded sounds.
+    Samples,
+}
+
+impl SourceSymbol {
+    pub(super) fn of(player: &TrackPlayer) -> Self {
+        match player.engine {
+            TrackEngine::Modelled(kind) => SourceSymbol::Strings(kind),
+            TrackEngine::SoundFont if player.kit.is_some() => SourceSymbol::Samples,
+            TrackEngine::SoundFont | TrackEngine::MidiOut | TrackEngine::Plugin => {
+                SourceSymbol::Keys
+            }
+        }
+    }
+
+    /// Draws it in `ink` on a ground of the colour `paper`.
+    pub(super) fn paint(self, painter: &egui::Painter, rect: Rect, ink: Color32, paper: Color32) {
+        use super::icons::{self, Icon};
+        match self {
+            SourceSymbol::Strings(kind) => {
+                super::string_kinds::paint(painter, rect, kind, ink, paper);
+            }
+            SourceSymbol::Keys => icons::paint(painter, rect.shrink(1.0), ink, Icon::PianoKeys),
+            SourceSymbol::Samples => icons::paint(painter, rect.shrink(1.0), ink, Icon::Samples),
+        }
+    }
+}
+
+/// The first box of a board: what its sound comes from.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct BoardSource<'a> {
+    pub(super) symbol: Option<SourceSymbol>,
+    pub(super) title: &'a str,
+    pub(super) detail: &'a str,
+}
+
+/// The symbol in a box.
+#[derive(Debug, Clone, Copy)]
+enum BoxSymbol {
+    Block(BlockChoice),
+    Source(SourceSymbol),
+}
+
 /// What a box on the board shows.
 struct BoxFace<'a> {
     /// An empty place: just its "+".
     empty: bool,
-    /// The block's symbol, drawn above its name.
-    icon: Option<BlockChoice>,
+    /// Its symbol, drawn above its name.
+    icon: Option<BoxSymbol>,
     /// The block passes the sound unchanged: weak text and "off" in the corner.
     bypassed: bool,
     title: &'a str,
@@ -1600,10 +1810,15 @@ fn paint_box(
     // The symbol at the top, then the name, then what it is set to.
     let narrow = rect.width() < BOX.x;
     let (title_y, detail_y) = match face.icon {
-        Some(choice) => {
+        Some(symbol) => {
             let icon =
                 Rect::from_center_size(pos2(rect.center().x, rect.top() + 18.0), vec2(22.0, 22.0));
-            super::block_icons::paint(&inside, icon, choice, text);
+            match symbol {
+                BoxSymbol::Block(choice) => {
+                    super::block_icons::paint(&inside, icon, choice, text);
+                }
+                BoxSymbol::Source(source) => source.paint(&inside, icon, text, fill),
+            }
             (rect.top() + 41.0, rect.top() + 57.0)
         }
         None => (rect.center().y - 8.0, rect.center().y + 12.0),
@@ -1701,7 +1916,7 @@ fn small_icon_button(
 /// (narrower than the window's usual width), the board folds into two rows.
 pub(super) fn board(
     ui: &mut egui::Ui,
-    source: (&str, &str),
+    source: BoardSource<'_>,
     chain: &ChainSetting,
     selected: usize,
     origin: usize,
@@ -1879,7 +2094,7 @@ pub(super) fn board(
             });
         }
         let (title, detail) = match block {
-            None => (source.0.to_owned(), source.1.to_owned()),
+            None => (source.title.to_owned(), source.detail.to_owned()),
             Some(block) => box_text(block),
         };
         ui.ctx().accesskit_node_builder(response.id, |node| {
@@ -1927,7 +2142,10 @@ pub(super) fn board(
             rect,
             &BoxFace {
                 empty,
-                icon: block.map(|block| block.choice),
+                icon: match block {
+                    Some(block) => Some(BoxSymbol::Block(block.choice)),
+                    None => source.symbol.map(BoxSymbol::Source),
+                },
                 bypassed,
                 title: &title,
                 detail: &detail,
@@ -2185,7 +2403,7 @@ pub(super) fn board(
             Rect::from_center_size(pointer, BOX),
             &BoxFace {
                 empty: false,
-                icon: Some(drag.block.choice),
+                icon: Some(BoxSymbol::Block(drag.block.choice)),
                 bypassed: drag.block.bypass,
                 title: &title,
                 detail: &detail,
@@ -2887,16 +3105,57 @@ impl GuitarScoreApp {
         }
     }
 
+    /// Whether there is a saved tone (or drum preset) `name` of `kind`.
+    fn has_saved_tone(&self, kind: &str, name: &str) -> bool {
+        if kind == DRUMS_KIND {
+            let mut presets = self.settings.drum_presets.iter();
+            return presets.any(|preset| preset.name == name);
+        }
+        let mut presets = self.settings.string_presets.iter();
+        presets.any(|preset| preset.kind == kind && preset.name == name)
+    }
+
+    /// Saves the kit and the whole mix drum track `track` plays as the preset `name`.
+    fn save_drum_preset(&mut self, track: usize, name: &str) {
+        let Some(mix) = self.drum_mix(track) else {
+            return;
+        };
+        let preset = DrumPreset {
+            name: name.to_owned(),
+            ..mix
+        };
+        let presets = &mut self.settings.drum_presets;
+        if let Some(old) = presets.iter_mut().find(|old| old.name == name) {
+            *old = preset;
+        } else if presets.len() < MAX_STRING_PRESETS {
+            presets.push(preset);
+        } else {
+            self.notice = Some(format!(
+                "Not saved: there are {MAX_STRING_PRESETS} saved drum presets already; delete \
+                 one first"
+            ));
+            return;
+        }
+        self.remember_tone_choice(
+            track,
+            super::tone_picker::PickerChoice::Saved {
+                kind: DRUMS_KIND.to_owned(),
+                name: name.to_owned(),
+            },
+        );
+        self.save_settings();
+    }
+
     /// Deletes the saved tone `name` of `kind` (from the tone picker or Settings ›
     /// Audio I/O). Tracks keep the knobs they have; they no longer name it.
     pub(super) fn delete_saved_tone(&mut self, preset_kind: &str, name: &str) {
-        if !self
-            .settings
-            .string_presets
-            .iter()
-            .any(|preset| preset.kind == preset_kind && preset.name == name)
-        {
+        if !self.has_saved_tone(preset_kind, name) {
             return;
+        }
+        if preset_kind == DRUMS_KIND {
+            self.settings
+                .drum_presets
+                .retain(|preset| preset.name != name);
         }
         self.settings
             .string_presets
@@ -2920,24 +3179,25 @@ impl GuitarScoreApp {
             self.notice = Some("A saved tone needs a name.".into());
             return false;
         }
-        if self
-            .settings
-            .string_presets
-            .iter()
-            .any(|preset| preset.kind == preset_kind && preset.name == new && preset.name != old)
-        {
+        if new != old && self.has_saved_tone(preset_kind, new) {
             self.notice = Some(format!("There is already a saved tone named \"{new}\"."));
             return false;
         }
-        let Some(preset) = self
-            .settings
-            .string_presets
-            .iter_mut()
-            .find(|preset| preset.kind == preset_kind && preset.name == old)
-        else {
+        let mut tones = self.settings.string_presets.iter_mut();
+        let mut drums = self.settings.drum_presets.iter_mut();
+        let saved = if preset_kind == DRUMS_KIND {
+            drums
+                .find(|preset| preset.name == old)
+                .map(|preset| &mut preset.name)
+        } else {
+            tones
+                .find(|preset| preset.kind == preset_kind && preset.name == old)
+                .map(|preset| &mut preset.name)
+        };
+        let Some(name) = saved else {
             return false;
         };
-        preset.name = new.to_owned();
+        new.clone_into(name);
         self.playback
             .store_string_presets(self.settings.string_presets.clone());
         self.save_settings();
@@ -2968,6 +3228,7 @@ impl GuitarScoreApp {
             Some(window) => {
                 if window.track != track {
                     window.part = None;
+                    window.room = false;
                     window.reference = None;
                     window.comparing = false;
                 }
@@ -2983,6 +3244,8 @@ impl GuitarScoreApp {
                     saving: None,
                     preset: None,
                     part: None,
+                    room: false,
+                    page_height: HEADER_HEIGHT + BOARD_HEIGHT + EDITOR_HEIGHT,
                     strings_tab: super::string_sound::StringsTab::default(),
                     reference: None,
                     reference_own: false,
@@ -3188,6 +3451,7 @@ impl GuitarScoreApp {
         self.open_sound_chain(track);
         if let Some(window) = &mut self.sound_chain {
             window.part = None;
+            window.room = false;
             window.selected = place.saturating_add(1).min(BLOCKS);
         }
     }
@@ -3198,7 +3462,17 @@ impl GuitarScoreApp {
         self.open_sound_chain(track);
         if let Some(window) = &mut self.sound_chain {
             window.part = Some(part);
+            window.room = false;
             window.selected = 1;
+        }
+    }
+
+    /// Opens the Sound chain window for the drum track `track`, showing its kit's room.
+    pub(super) fn open_sound_chain_room(&mut self, track: usize) {
+        self.open_sound_chain(track);
+        if let Some(window) = &mut self.sound_chain {
+            window.part = None;
+            window.room = true;
         }
     }
 
@@ -3421,18 +3695,25 @@ impl GuitarScoreApp {
         }
         let part_level = part_chain.as_ref().map(|own| own.level);
         let part_room = part_chain.as_ref().map(|own| own.room);
-        let dialed_in: Vec<DrumPart> = self
-            .tabs
-            .get(self.active)
-            .map(|tab| tab.track_sound(window.track))
-            .map(|sound| {
-                sound
-                    .drum_parts
-                    .iter()
-                    .filter_map(super::song_state::DrumPartSound::part)
-                    .collect()
-            })
-            .unwrap_or_default();
+        let dialed_in = self.dialed_in_parts(window.track);
+        let room = self.drum_room(window.track);
+        let drum_choice = player
+            .drums
+            .then(|| self.drum_choice(window.track))
+            .flatten();
+        let program_rows = super::tone_picker::program_rows(
+            &player,
+            drum_choice.as_ref(),
+            &self.settings.drum_presets,
+        );
+        let shown_drums = player.drums.then(|| ShownDrums {
+            rows: program_rows.clone(),
+            current: drum_choice,
+            start: player
+                .kit
+                .and_then(DrumPreset::default_of)
+                .map(|preset| preset.name.clone()),
+        });
         let clipboard = self.sound_clipboard.clone();
         // What the header's copy and paste can do: the board shows the drum part's chain or
         // the tone's, and a selected place may hold a block to copy.
@@ -3581,11 +3862,23 @@ impl GuitarScoreApp {
                                 parts_row(
                                     ui,
                                     &mut window.part,
+                                    &mut window.room,
                                     &mut window.selected,
                                     &dialed_in,
                                     &mut actions,
                                 );
                                 ui.separator();
+                            }
+                            let top = ui.cursor().top();
+                            if player.drums && window.room {
+                                window.board_keys = false;
+                                window.pending_keys.clear();
+                                ui.vertical(|ui| {
+                                    ui.set_min_height(window.page_height);
+                                    room_page(ui, room.clone(), &mut actions);
+                                });
+                                footer(ui, &mut actions);
+                                return;
                             }
                             // A drum part's level, or the tone: which one this preset plays,
                             // another one, and saving it. Above the board so it stays in reach,
@@ -3642,7 +3935,7 @@ impl GuitarScoreApp {
                                         ShownPreset {
                                             program: player.program,
                                             kind,
-                                            drums: player.drums,
+                                            drums: shown_drums.clone(),
                                             clip,
                                             compare: can_compare,
                                             comparing,
@@ -3684,10 +3977,13 @@ impl GuitarScoreApp {
                                     // program: the box says which kit plays it.
                                     TrackEngine::SoundFont if player.drums => (
                                         "Drum kit".to_owned(),
-                                        format!(
-                                            "{}: {}",
-                                            player.program,
-                                            super::tone_picker::drum_kit_name(player.program)
+                                        player.kit.map_or_else(
+                                            || {
+                                                let kit = player.program;
+                                                let name = super::tone_picker::drum_kit_name(kit);
+                                                format!("{kit}: {name}")
+                                            },
+                                            |kit| kit.name().to_owned(),
                                         ),
                                     ),
                                     TrackEngine::SoundFont => (
@@ -3727,7 +4023,11 @@ impl GuitarScoreApp {
                                 }
                                 let board = board(
                                     ui,
-                                    (source.0.as_str(), source.1.as_str()),
+                                    BoardSource {
+                                        symbol: Some(SourceSymbol::of(&player)),
+                                        title: &source.0,
+                                        detail: &source.1,
+                                    },
                                     &chain,
                                     window.selected,
                                     board_origin(window.track, window.part),
@@ -3997,7 +4297,7 @@ impl GuitarScoreApp {
                                                     &mut sound,
                                                     &ports,
                                                     &mut window.strings_tab,
-                                                    &mut window.programs,
+                                                    (&program_rows, &mut window.programs),
                                                     instrument,
                                                     &mut actions,
                                                 ) {
@@ -4061,25 +4361,9 @@ impl GuitarScoreApp {
                                         }
                                     });
                             });
-                            ui.add_space(6.0);
-                            ui.separator();
-                            ui.horizontal(|ui| {
-                                if ui
-                                    .button("Listen")
-                                    .on_hover_text("Play a short phrase through this chain")
-                                    .clicked()
-                                {
-                                    actions.listen = true;
-                                }
-                                ui.with_layout(
-                                    egui::Layout::right_to_left(egui::Align::Center),
-                                    |ui| {
-                                        if ui.button("Close").clicked() {
-                                            actions.close = true;
-                                        }
-                                    },
-                                );
-                            });
+                            window.page_height =
+                                ui.cursor().top() - top - ui.spacing().item_spacing.y;
+                            footer(ui, &mut actions);
                         };
                         // On a narrow screen the body scrolls under the title bar; at its
                         // usual width it is drawn as it is (a scroll area would clip it to
@@ -4164,11 +4448,14 @@ impl GuitarScoreApp {
         }
         // What plays the track first: the sound and chain edits below belong to the kind
         // of string chosen here (switching to steel while adding a block must store steel).
-        if let Some(engine) = actions.engine {
-            self.set_track_engine(track, engine);
+        if let Some(source) = actions.source {
+            self.choose_sound_source(track, source);
         }
         // Another instrument: the track's program, an edit like the track panel's choice.
-        if let Some(program) = actions.program {
+        if let Some(choice) = actions.program
+            && !self.choose_drum_preset(track, &choice)
+            && let Some(program) = super::tone_picker::choice_program(&choice)
+        {
             self.set_selected_sound_program(track, program);
         }
         // A saved tone: it carries both a string sound and a chain (and what plays them).
@@ -4250,9 +4537,15 @@ impl GuitarScoreApp {
         if let Some(db) = actions.trim.take() {
             self.set_track_trim(track, db);
         }
-        // The kit's room window (its own setting, unlike the parts' chains).
-        if actions.open_room {
-            self.open_kit_room(track);
+        // The kit's room (its own setting, unlike the parts' chains).
+        if actions.reset_room {
+            let room = self.built_in_drum_room(track);
+            self.set_track_drum_room(track, room, false);
+        } else if let Some(room) = actions.room.take() {
+            self.set_track_drum_room(track, room, true);
+        }
+        if let Some(humanize) = actions.humanize.take() {
+            self.set_humanize(track, humanize);
         }
         // A room's length changes its prepared response, so the chain is built again now
         // that the knob has been let go (after the new value is stored).
@@ -4262,7 +4555,11 @@ impl GuitarScoreApp {
                 None => self.playback.rebuild_chain(track),
             }
         }
-        if let Some(name) = actions.save_preset {
+        if let Some(name) = &actions.save_preset
+            && player.drums
+        {
+            self.save_drum_preset(track, name);
+        } else if let Some(name) = actions.save_preset {
             let tone = self.track_tone(track, active_kind);
             let engine = self
                 .track_player(track)
@@ -4475,6 +4772,13 @@ fn track_tone_kinds(tab: &super::tab::Tab) -> std::collections::BTreeMap<usize, 
     tab.tone_basis
         .keys()
         .filter_map(|&track| {
+            let view = tab
+                .document
+                .song()
+                .track(gscore_model::TrackIndex::new(track))?;
+            if view.is_percussion() {
+                return Some((track, DRUMS_KIND));
+            }
             let tone = tab.track_sound(track).tone?.tone()?;
             Some((track, kind_id(tone.kind)))
         })

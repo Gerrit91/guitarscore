@@ -12875,3 +12875,50 @@ batch so one undo restores the selection's marks.
   drawing it with Verovio. The tests compare every note's time and pitch with the song.
 - Dead slaps have no notes: a rest with the words. Rhythm slashes, fades and timers are left out.
 - Drum staff places, names and articulations moved to `gscore-model/src/drums.rs`.
+
+## 2026-12-28 — Recorded drum kits
+
+- `gscore-audio/src/drum_kit.rs`: a kit file holds each drum in up to four loudness levels with
+  several takes. A drum never plays the same take twice in a row. The dice start the same every
+  time, so an export repeats.
+- The kit is a choice of each drum track and saved with the song (`TrackSound::drum_kit`). A song
+  with a drum mix of its own but no kit was mixed on the SoundFont and stays there.
+- The recorded kits were 4 to 7 dB quieter than the SoundFont's drums and got the machine's
+  tones for the SoundFont's parts. Now a preset (`gscore-sound-state/data/drum_presets.json`) holds
+  the kit and its whole mix, set to the SoundFont's loudness; the machine's tones apply to the
+  SoundFont only.
+- The first change to a built-in mix writes the whole mix into the song, so a later release
+  with better presets does not change it.
+- Humanize never plays a hit early: it is struck when it is due and then waits. Its three knobs
+  (timing, strength, hands) are on the drum kit box's page of the Sound chain window, and the
+  kit's room is a page of that window too.
+- Humanize works on the SoundFont's drums as well: `KitPlayer` keeps a late hit back, and the end
+  of its note as long, so no note is ended before it began.
+- Each sound of a drum track has its own kit, mix, room and Humanize, by the engine key of its
+  lane. The track stays one strip on one channel: a private controller (`DRUM_SOUND`) names the
+  sound in force, and the mixes left behind ring out. MIDI files and devices never get it.
+- Audio exports keep tones, trims, engines, kits and plugins by track and sound and look the engine
+  keys up in the sequence they render. A further sound's tone and engine used to be left out.
+- The level behind the tone follows the dynamics by 1 dB a step, not 2: 2 was too noticeable.
+- Browser: the worklet decodes a kit a few packets per block, as its thread also makes the sound.
+
+## 2026-12-28 — Recorded sounds in a repository of their own
+
+- The drum kits (18 MB) are layers of the OCI artifact `ghcr.io/gerrit91/guitarscore-sounds`, so
+  new kits do not grow this repository's history, and a version stores only its new files again.
+  `assets/sounds.txt` pins them by size and SHA-256, which is a layer's address too;
+  `cargo xtask sounds` and the web and release builds download them with `curl` and check them.
+- The SoundFonts come from there as well: FluidR3 GM (byte for byte the one of Ubuntu's package
+  that the releases took) and GeneralUser GS (before, from its author's repository).
+- The plucks are there too, but still built in: the string model needs them in tests and in the
+  browser, and they are cut for one version of it.
+
+## 2026-12-28 — Where in a bar a sound changes
+
+- Guitar Pro 7 writes a `Sound` automation's position in quarter notes (`3.5`), not as a fraction
+  of the bar as its tempo and mixer automations. Read as a fraction and clamped, a change on beat 2
+  and one on beat 3 both landed at the end of the bar, and a save wrote that place to the file.
+- Now converted on reading and writing (`gscore-gp/src/io/sound_places.rs`). Our older saves wrote
+  fractions: the mark in the archive (`writer_mark.rs`) got a second line, and a save without it
+  is read the old way. A place an older save lost cannot be found again.
+- All the Guitar Pro files looked at are in 4/4. That 6/8 counts quarter notes too is assumed.

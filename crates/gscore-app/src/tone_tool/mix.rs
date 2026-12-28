@@ -15,6 +15,8 @@ use gscore_model::{Song, TrackIndex};
 use gscore_play::Sequence;
 
 use crate::playback::Playback;
+use gscore_play::StringKind;
+use gscore_sound_state::drum_preset::DrumPreset;
 
 use super::*;
 
@@ -46,6 +48,13 @@ pub(super) struct MixArgs {
     /// instead of a fresh machine
     #[arg(long)]
     machine: bool,
+    /// Play every drum track with this built-in drum preset, or `soundfont` for the
+    /// SoundFont's kits (default: what a new song plays)
+    #[arg(long, value_name = "NAME")]
+    drums: Option<String>,
+    /// Look for --drums in this file of drum presets instead of the built-in ones
+    #[arg(long, value_name = "FILE", requires = "drums")]
+    drum_presets: Option<PathBuf>,
 }
 
 fn parse_seconds(text: &str) -> Result<f32, String> {
@@ -77,6 +86,17 @@ pub(super) fn run_mix(args: MixArgs) -> Result<(), String> {
     } else {
         None
     };
+    let choice = DrumChoice {
+        name: args.drums.clone(),
+        presets: match &args.drum_presets {
+            Some(path) => {
+                let text = std::fs::read_to_string(path)
+                    .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+                serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?
+            }
+            None => DrumPreset::built_in().to_vec(),
+        },
+    };
     for path in &args.files {
         let imported = gscore_session::open(path)
             .map_err(|error| format!("cannot read {}: {error}", path.display()))?;
@@ -104,6 +124,7 @@ pub(super) fn run_mix(args: MixArgs) -> Result<(), String> {
                 &only,
                 &bank,
                 machine.as_ref(),
+                &choice,
                 args.seconds,
                 Some(track),
                 &|buses| buses,
@@ -120,6 +141,7 @@ pub(super) fn run_mix(args: MixArgs) -> Result<(), String> {
             &song,
             &bank,
             machine.as_ref(),
+            &choice,
             args.seconds,
             None,
             &|buses| buses,
@@ -134,6 +156,7 @@ pub(super) fn run_mix(args: MixArgs) -> Result<(), String> {
             &song,
             &bank,
             machine.as_ref(),
+            &choice,
             args.seconds,
             None,
             &|buses| gscore_audio::BusChoices {
@@ -148,6 +171,7 @@ pub(super) fn run_mix(args: MixArgs) -> Result<(), String> {
             &song,
             &bank,
             machine.as_ref(),
+            &choice,
             args.seconds,
             None,
             &|buses| gscore_audio::BusChoices {
@@ -191,11 +215,45 @@ fn prepare(song: &mut Song, own_volumes: bool) -> Result<(), String> {
     Ok(())
 }
 
+/// Which drum preset to play, and the presets to find it in.
+struct DrumChoice {
+    name: Option<String>,
+    presets: Vec<DrumPreset>,
+}
+
+/// Each drum track of `song` and the preset it plays (`None`: the SoundFont's kit).
+fn drum_presets(
+    song: &Song,
+    name: Option<&str>,
+    presets: &[DrumPreset],
+) -> Result<Vec<(usize, Option<DrumPreset>)>, String> {
+    let named = match name {
+        None | Some("soundfont") => None,
+        Some(name) => Some(
+            presets
+                .iter()
+                .find(|preset| preset.name == name)
+                .ok_or_else(|| format!("there is no drum preset `{name}`"))?,
+        ),
+    };
+    let tracks = (0..song.track_count()).filter_map(|track| {
+        let sound = song.track_sound(TrackIndex::new(track))?;
+        let preset = match (name, named) {
+            (None, _) => gscore_play::RecordedKit::for_program(sound.program)
+                .and_then(DrumPreset::default_of),
+            (_, named) => named,
+        };
+        sound.percussion.then(|| (track, preset.cloned()))
+    });
+    Ok(tracks.collect())
+}
+
 /// `song` rendered as a fresh machine plays it, and what plays `track`.
 fn render(
     song: &Song,
     bank: &gscore_audio::SoundBank,
     machine: Option<&Settings>,
+    drums: &DrumChoice,
     seconds: Option<f32>,
     track: Option<usize>,
     buses: &dyn Fn(gscore_audio::BusChoices) -> gscore_audio::BusChoices,
@@ -228,22 +286,36 @@ fn render(
         .unwrap_or_default();
     playback.set_track_rse_tones(rse_tones);
     playback.follow_for_export(&sequence);
-    let rooms: BTreeMap<usize, crate::playback::DrumRoomChoice> = (0..song.track_count())
-        .filter(|&track| {
-            song.track(TrackIndex::new(track))
-                .is_some_and(|view| view.is_percussion())
-        })
-        .map(|track| {
-            (
-                track,
-                crate::playback::DrumRoomChoice {
-                    room: crate::chain_settings::default_drum_room(),
-                    send: 0,
-                },
-            )
-        })
-        .collect();
+    let presets = drum_presets(song, drums.name.as_deref(), &drums.presets)?;
+    let mut rooms = BTreeMap::new();
+    let mut parts = BTreeMap::new();
+    let mut tones = BTreeMap::new();
+    let mut kits = Vec::new();
+    for (track, preset) in &presets {
+        let (track, start) = (*track, preset.as_ref());
+        let room = crate::playback::DrumRoomChoice {
+            room: start.map_or_else(crate::chain_settings::default_drum_room, |p| p.room.clone()),
+            send: start.map_or(0, |p| p.room_send),
+        };
+        let _ = rooms.insert((track, 0), room);
+        let Some(preset) = start else { continue };
+        let all = crate::chain_settings::DrumPart::ALL.into_iter();
+        let _ = parts.insert(
+            (track, 0),
+            all.map(|part| preset.part(part)).collect::<Vec<_>>(),
+        );
+        let mut tone = playback.tone(track, 0, StringKind::Steel);
+        tone.chain = preset.bus.clone();
+        let _ = tones.insert(track, tone);
+        kits.extend(preset.recorded().map(|kit| {
+            let humanize = gscore_play::Humanize::default();
+            let kit = Some(kit);
+            (track, gscore_play::DrumPlaying { kit, humanize })
+        }));
+    }
     playback.set_drum_rooms(rooms);
+    playback.set_track_drum_parts(parts);
+    playback.set_track_tones(&tones);
     let trims: Vec<(usize, f32)> = sequence
         .performance
         .tracks
@@ -257,6 +329,14 @@ fn render(
         .collect();
     let tones = playback.export_tones();
     let (track_models, chains) = tones.resolve(&sequence);
+    // Each track's own sound only, whose engine key is the track.
+    let rooms = playback.export_rooms().into_iter().map(|(_, room)| room);
+    let rooms: Vec<_> = rooms.collect();
+    let parts = playback.export_parts().into_iter();
+    let parts: Vec<_> = parts
+        .filter(|((_, sound), _)| *sound == 0)
+        .map(|(_, part)| part)
+        .collect();
     let mut wav = Vec::new();
     gscore_audio::write_wav_with(
         &mut wav,
@@ -268,8 +348,9 @@ fn render(
             track_models: &track_models,
             chains: &chains,
             trims: &trims,
-            rooms: &playback.export_rooms(),
-            parts: &playback.export_parts(),
+            rooms: &rooms,
+            kits: &kits,
+            parts: &parts,
             buses: &buses(playback.export_buses()),
         },
     )

@@ -21,11 +21,12 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+mod drum_kits;
 mod page_checks;
 mod sf3;
 mod soundfont;
 
-use crate::{TaskResult, cmd};
+use crate::{TaskResult, cmd, sounds};
 
 /// Where the build goes unless `--out` says otherwise.
 const DEFAULT_OUT: &str = "dist/web";
@@ -35,6 +36,16 @@ pub(crate) fn run(root: &Path, options: Options) -> TaskResult {
         return Err("--out needs a directory".to_owned());
     }
     let out = root.join(&options.out);
+    // First, as it can fail: the builds take minutes.
+    if options.drum_kits.is_none() {
+        sounds::install(root, &[sounds::DRUM_KITS], None).map_err(|e| {
+            format!("{e}\n--drum-kits DIR takes the kits of a folder; an empty one builds without")
+        })?;
+    }
+    if matches!(options.soundfont_source(), soundfont::Source::Bundled) {
+        sounds::install(root, &[soundfont::LISTED], None)
+            .map_err(|e| format!("{e}\n--soundfont PATH ships another one, --no-soundfont none"))?;
+    }
     println!(
         "web: building for wasm32-unknown-unknown ({})",
         options.profile()
@@ -50,6 +61,8 @@ pub(crate) fn run(root: &Path, options: Options) -> TaskResult {
     bindgen(&worklet, &out, "worklet_synth")?;
     copy_shell(root, &out)?;
     soundfont::install(root, &out, &options.soundfont_source())?;
+    let kits = options.drum_kits.clone();
+    drum_kits::install(&kits.unwrap_or_else(|| root.join(drum_kits::FOLDER)), &out)?;
     stamp_build(&out)?;
     if !options.no_wasm_opt {
         optimise(&out.join("guitarscore_bg.wasm"))?;
@@ -82,6 +95,9 @@ pub(crate) struct Options {
     /// Ship this .sf2 as it is instead of the bundled GeneralUser GS
     #[arg(long, value_name = "PATH", conflicts_with = "no_soundfont")]
     soundfont: Option<PathBuf>,
+    /// The folder of the recorded drum kits (default: assets/drum-kits, downloaded if missing)
+    #[arg(long, value_name = "DIR")]
+    drum_kits: Option<PathBuf>,
     /// Ship no SoundFont
     #[arg(long)]
     no_soundfont: bool,
@@ -596,6 +612,13 @@ fn run_headless(browser: &std::ffi::OsString, out: &Path, port: u16) -> TaskResu
         )
     })?;
     println!("web: a muted track goes quiet alone ({muted})");
+
+    // A song's drums ask for their recorded kit, which the worklet reads.
+    if drum_kits::installed(out) {
+        let kit = page_checks::a_drum_track_gets_its_recorded_kit(&mut browser)
+            .map_err(|e| format!("{e}{}", console_log(browser.events())))?;
+        println!("web: a drum track plays with its recorded kit ({kit})");
+    }
 
     // The audio worklet page: its module and second wasm instance must load, the
     // SoundFont must play a note, and the analyser must see samples (not silence).

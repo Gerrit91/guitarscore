@@ -11,7 +11,7 @@ pub const NEUTRAL_LEVEL: u8 = 64;
 /// How many levels are one decibel.
 const LEVELS_PER_DB: f64 = 4.0;
 /// How much louder each dynamic is than the one below it, behind the tone.
-const DB_PER_DYNAMIC: f64 = 2.0;
+const DB_PER_DYNAMIC: f64 = 1.0;
 /// The MIDI velocity of mezzo-forte, and the velocities from one dynamic to the next.
 const NEUTRAL_VELOCITY: f64 = 79.0;
 const VELOCITIES_PER_DYNAMIC: f64 = 16.0;
@@ -105,7 +105,7 @@ mod tests {
     }
 
     #[test]
-    fn each_dynamic_is_two_decibels_and_mezzo_forte_changes_nothing() {
+    fn each_dynamic_is_one_decibel_and_mezzo_forte_changes_nothing() {
         assert_eq!(changes(vec![stretch(0, 960, 79, 79)]), []);
         let written = vec![
             stretch(0, 960, 79, 79),
@@ -113,15 +113,15 @@ mod tests {
             // A rest keeps the forte.
             stretch(2880, 3840, 47, 47),
         ];
-        assert_eq!(changes(written), [(960, 2.0), (2880, -4.0)]);
+        assert_eq!(changes(written), [(960, 1.0), (2880, -2.0)]);
     }
 
     #[test]
     fn the_loudest_voice_decides_and_a_held_note_grows() {
         let voices = vec![stretch(0, 1920, 95, 95), stretch(960, 2880, 63, 63)];
-        assert_eq!(changes(voices), [(0, 2.0), (1920, -2.0)]);
+        assert_eq!(changes(voices), [(0, 1.0), (1920, -1.0)]);
         let held = changes(vec![stretch(0, 960, 79, 95)]);
-        assert!(held.len() > 4, "{held:?}");
+        assert!(held.len() >= 4, "{held:?}");
         assert!(held.is_sorted_by(|a, b| a.0 < b.0 && a.1 < b.1), "{held:?}");
     }
 }

@@ -445,7 +445,8 @@ the monitor; its level stays where you set it.
 
 Guitar and bass tracks (General MIDI programs 24 to 39) are played by modelled strings
 instead of the SoundFont (Settings → Audio I/O, "Modelled guitars and basses (PM
-synthesis)", on by default). Every other instrument, and the drums, stay on the SoundFont.
+synthesis)", on by default). Every other instrument stays on the SoundFont; drums
+have recorded kits (below).
 
 - **Tone.** A tone is the whole sound of a track: the kind of string (nylon, steel,
   electric, bass), the strings' own knobs and the effect chain after them. Each guitar and
@@ -489,6 +490,29 @@ synthesis)", on by default). Every other instrument, and the drums, stay on the 
 - **Guitar Pro's sounds.** A Guitar Pro 7 file names the RSE sound of each track. Where the
   tone library maps that name to a built-in tone, the track starts on it.
 
+### Drums
+
+A drum track is played by recorded kits ("Samples") or by the SoundFont's kits ("MIDI"): the
+switch is in the track panel and in the Sound chain window, each with its own table. A drum the
+recorded kit does not have comes from the SoundFont.
+
+- **Kits.** MuldjordKit by DrumGizmo is a rock and metal kit and the usual choice; a track on the
+  Jazz program starts on Virtuosity Drums by Versilian Studios and Karoryfer Samples. The drum
+  samples of the MuldjordKit are provided by DrumGizmo.org under CC BY 4.0.
+- **Presets.** Each kit has a few mixes: every part's effects, level, pan and room, and the
+  effects and room of the whole kit. Change them in the Sound chain window (Kit, Kick, Snare, …)
+  and keep your own with "Save as…". The "Untreated" ones are the recordings without a mix. A
+  changed mix is saved in the song.
+- **Humanize.** Three knobs in the track panel and on the page of the drum kit's own box in the
+  Sound chain window, for the recorded kits and the SoundFont's. Timing lets each hit land up to so
+  many milliseconds late (at most 30), Strength lets hits be harder or softer than written, and
+  Hands makes every second hit of a fast repeat weaker, as the other hand's. They start at 0: the
+  kit plays exactly as written. A hardware synthesizer always does.
+- **Several drum sounds.** A drum track can have several sounds and switch between them, like any
+  other track. Each has its own kit, mix, room and Humanize; choose its card in the track panel to
+  edit it. After a switch, what still rings of the kit before fades out through its own mix.
+- A song whose drums were already mixed on the SoundFont stays there until you choose Samples.
+
 ### Mixer
 
 The grid's "Mixer view" shows one strip per track: fader and pan after the track's chain,
@@ -496,8 +520,8 @@ sends into the reverb, compressor and chorus buses, mute and solo, and a level m
 measured in the engine. Each drum track can be split into its kit parts with a chain and
 a level of their own; the "Room" knob on every part sends it into one short room the whole
 kit shares (as a room's overheads glue a kit together), the drum strip's own "Room" knob
-sends the whole kit, and the Sound chain window's "Kit room…" button opens that room's
-size, decay, damping and tone. The kit's own strip is the drum bus. The buses have their
+sends the whole kit, and "Room" at the end of the Sound chain window's parts
+holds that room's size, decay, damping and tone. The kit's own strip is the drum bus. The buses have their
 own windows; the master strip has a chain too. There is no limiter yet: a mix that is too
 loud clips. Click a strip's decibel readout to type a level (the click selects the number,
 so typing replaces it); the readout uses half-decibel steps down to −36 dB, below which it

@@ -157,6 +157,8 @@ pub(crate) enum Icon {
     WholeTimeline,
     /// A recording's waveform (the sync strip).
     Waveform,
+    /// A recorded sound (a strike that dies away, in a frame like the keys').
+    Samples,
     /// A CD: the linked recording.
     Disc,
     /// A camera: the linked video.
@@ -1489,6 +1491,25 @@ pub(crate) fn paint(painter: &Painter, rect: Rect, color: Color32, icon: Icon) {
                     ),
                     0.0,
                     stroke.color,
+                );
+            }
+        }
+        Icon::Samples => {
+            // Bars about a middle line, falling off as a struck sound does, in a frame.
+            let half = vec2(size * 0.42, size * 0.36);
+            let frame = Rect::from_center_size(center, 2.0 * half);
+            painter.rect_stroke(frame, 1.5, stroke, egui::StrokeKind::Inside);
+            for (across, tall) in [
+                (-0.57_f32, 0.62_f32),
+                (-0.19, 0.42),
+                (0.19, 0.24),
+                (0.57, 0.1),
+            ] {
+                let x = center.x + half.x * across;
+                let reach = half.y * tall;
+                painter.line_segment(
+                    [pos2(x, center.y - reach), pos2(x, center.y + reach)],
+                    stroke,
                 );
             }
         }

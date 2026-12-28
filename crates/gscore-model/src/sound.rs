@@ -42,7 +42,7 @@ impl SoundEntry {
 /// A point in a bar where the track switches to another of its sounds.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SoundSwitch {
-    /// Where in the bar it happens: Guitar Pro's fraction of the bar (`0.0` to `1.0`).
+    /// Where in the bar it happens: a fraction of the bar (`0.0` to `1.0`).
     pub position: f32,
     /// The sound's index in the track's sounds (0 is the track's own).
     pub sound: usize,

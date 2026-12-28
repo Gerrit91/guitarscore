@@ -1,34 +1,26 @@
-//! The browser build's bundled SoundFont: download a pinned, checked GeneralUser GS at
-//! build time (never commit the 30 MB file), compress its samples (SF3, see `sf3.rs`; about
-//! 5.5 MB instead of 30.8), put that into the site with the license, and write the manifest
-//! the page uses to find it.
+//! The browser build's bundled SoundFont: takes GeneralUser GS as `crate::sounds` downloaded
+//! and checked it, compresses its samples (SF3, see `sf3.rs`; about 5.5 MB instead of 30.8),
+//! puts that into the site with the license, and writes the manifest the page uses to find
+//! it.
 //!
-//! Source: <https://github.com/mrbumpy409/GeneralUser-GS> at commit
-//! `9704918` (v2.0.3). The author asks that visitors never download from GitHub, so the
-//! site serves its own copy; downloading once at build time is fine.
+//! Source: <https://github.com/mrbumpy409/GeneralUser-GS> v2.0.3 (2026-02-23), at commit
+//! `97049183643d5fc5a9322a69c5b09efb667c6c3a`. The author asks for a copy of one's own instead
+//! of links to those files, so the site and guitarscore-sounds each have one.
 
 use std::path::{Path, PathBuf};
 
 use craft_xtask::fetch::sha256_hex;
 
-use crate::{TaskResult, cmd};
+use crate::TaskResult;
 
-/// The pinned commit of the GeneralUser GS repository (v2.0.3, 2026-02-23).
-pub(crate) const COMMIT: &str = "97049183643d5fc5a9322a69c5b09efb667c6c3a";
-/// The downloaded file's name in the cache.
-pub(crate) const FILE: &str = "GeneralUser-GS-2.0.3.sf2";
+/// The file in `assets/sounds.txt`.
+pub(crate) const LISTED: &str = "soundfonts/GeneralUser-GS-2.0.3.sf2";
 /// The site's file name before its content hash: `GeneralUser-GS-2.0.3-1a2b3c4d.sf3`. The
 /// hash makes a differently encoded file (another ffmpeg) a new URL, so no browser keeps a
 /// cached copy that does not match the manifest.
 const SITE_STEM: &str = "GeneralUser-GS-2.0.3";
-/// The file's name in the upstream repository.
-const UPSTREAM_FILE: &str = "GeneralUser-GS.sf2";
 /// The display name in the manifest and the app.
 pub(crate) const NAME: &str = "GeneralUser GS 2.0.3";
-/// The exact size of v2.0.3 at [`COMMIT`].
-pub(crate) const BYTES: u64 = 32_319_396;
-/// The exact SHA-256 of v2.0.3 at [`COMMIT`].
-pub(crate) const SHA256: &str = "9575028c7a1f589f5770fccc8cff2734566af40cd26ed836944e9a5152688cfe";
 /// The license in the upstream repository at the same commit.
 pub(crate) const LICENSE_FILE: &str = "GeneralUser-GS-LICENSE.txt";
 /// The smallest file accepted from `--soundfont` (a real GM SoundFont is far larger).
@@ -37,7 +29,7 @@ const MIN_LOCAL_BYTES: u64 = 1_000_000;
 /// Which SoundFont the site gets.
 #[derive(Debug, Clone)]
 pub(crate) enum Source {
-    /// Download (or reuse the cached) GeneralUser GS at the pinned commit.
+    /// GeneralUser GS from `assets/`, where `crate::sounds` put it.
     Bundled,
     /// Use a local file; its size and RIFF header are checked, not its hash.
     Local(PathBuf),
@@ -114,7 +106,7 @@ fn local(path: &Path, dir: &Path) -> Result<(String, String, Vec<u8>), String> {
     let name = path
         .file_name()
         .map(|name| sanitize(&name.to_string_lossy()))
-        .unwrap_or_else(|| FILE.to_owned());
+        .unwrap_or_else(|| "SoundFont.sf2".to_owned());
     let display = path
         .file_stem()
         .map(|stem| stem.to_string_lossy().into_owned())
@@ -129,27 +121,14 @@ fn local(path: &Path, dir: &Path) -> Result<(String, String, Vec<u8>), String> {
     Ok((name, display, bytes))
 }
 
-/// The pinned GeneralUser GS, from the cache or downloaded once.
+/// GeneralUser GS, compressed.
 fn bundled(root: &Path, dir: &Path) -> Result<(String, String, Vec<u8>), String> {
     let cache_dir = root.join("target").join("web-soundfont");
     std::fs::create_dir_all(&cache_dir)
         .map_err(|e| format!("cannot create {}: {e}", cache_dir.display()))?;
-    let cached = cache_dir.join(FILE);
-    if !cached.is_file() {
-        download(&cached)?;
-    }
-    let bytes = std::fs::read(&cached)
-        .map_err(|e| format!("cannot read the SoundFont cache {}: {e}", cached.display()))?;
-    let size = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
-    let hash = sha256_hex(&bytes);
-    if size != BYTES || hash != SHA256 {
-        return Err(format!(
-            "the cached SoundFont {} does not match the pinned GeneralUser GS 2.0.3:\n  \
-             size {size}, sha256 {hash}\n  expected size {BYTES}, sha256 {SHA256}\n\
-             Delete it and rebuild to download it again.",
-            cached.display()
-        ));
-    }
+    let from = root.join("assets").join(LISTED);
+    let bytes = std::fs::read(&from)
+        .map_err(|e| format!("cannot read the SoundFont {}: {e}", from.display()))?;
     let compressed = compressed(&cache_dir, &bytes)?;
     let name = format!("{SITE_STEM}-{}.sf3", &sha256_hex(&compressed)[..8]);
     std::fs::write(dir.join(&name), &compressed)
@@ -173,30 +152,6 @@ fn compressed(cache_dir: &Path, sf2: &[u8]) -> Result<Vec<u8>, String> {
             .map_err(|e| format!("cannot keep the compressed SoundFont: {e}"))?;
     }
     std::fs::read(&cached).map_err(|e| format!("cannot read {}: {e}", cached.display()))
-}
-
-/// Downloads the pinned file into the cache through `curl`.
-fn download(destination: &Path) -> TaskResult {
-    let curl = which(&["curl"]).ok_or_else(|| {
-        "`curl` is needed to download the SoundFont; install it, or pass --soundfont PATH, \
-         or build with --no-soundfont"
-            .to_owned()
-    })?;
-    let temporary = destination.with_extension("part");
-    let destination_text = temporary.to_string_lossy().into_owned();
-    println!("web: downloading GeneralUser GS 2.0.3 ({BYTES} bytes)");
-    let url = format!(
-        "https://raw.githubusercontent.com/mrbumpy409/GeneralUser-GS/{COMMIT}/{UPSTREAM_FILE}"
-    );
-    cmd::run_status(
-        &curl,
-        &["-fL", "--retry", "3", "-o", &destination_text, &url],
-        Path::new("."),
-    )?;
-    std::fs::rename(&temporary, destination).map_err(|e| {
-        let _ = std::fs::remove_file(&temporary);
-        format!("cannot keep the downloaded SoundFont: {e}")
-    })
 }
 
 /// Copies the license committed next to the other SoundFont licenses.

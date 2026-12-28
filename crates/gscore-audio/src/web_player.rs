@@ -58,6 +58,8 @@ struct Shared {
     preparing: RefCell<Option<(f32, String)>>,
     /// The manifest's name for the loaded font.
     soundfont_name: RefCell<Option<String>>,
+    /// The recorded drum kits asked for: each is fetched once.
+    kits: RefCell<Vec<gscore_play::RecordedKit>>,
     /// The node must stay alive, or the browser disconnects it.
     node: RefCell<Option<AudioWorkletNode>>,
     port: RefCell<Option<MessagePort>>,
@@ -78,6 +80,7 @@ impl Default for Shared {
             progress: Cell::new(None),
             preparing: RefCell::new(None),
             soundfont_name: RefCell::new(None),
+            kits: RefCell::new(Vec::new()),
             node: RefCell::new(None),
             port: RefCell::new(None),
             queue: RefCell::new(Vec::new()),
@@ -337,6 +340,31 @@ async fn fetch_soundfont(shared: &Shared) -> Result<(), String> {
     Ok(())
 }
 
+/// Fetches `kit` unless that was done, and hands it to the worklet.
+fn fetch_drum_kit(shared: &Rc<Shared>, kit: gscore_play::RecordedKit) {
+    if shared.kits.borrow().contains(&kit) {
+        return;
+    }
+    shared.kits.borrow_mut().push(kit);
+    let shared = Rc::clone(shared);
+    wasm_bindgen_futures::spawn_local(async move {
+        match web_soundfont::download_drum_kit(kit.file_name()).await {
+            Ok(bytes) => {
+                let buffer = bytes.buffer();
+                let message = object("drum-kit");
+                set(&message, "kit", &JsValue::from_str(kit.id()));
+                set(&message, "bytes", &buffer);
+                shared.post_with_transfer(message.into(), Some(js_sys::Array::of1(&buffer)));
+            }
+            Err(error) => {
+                log::warn!(target: "gscore_audio::drum_kit", "{}: {error}", kit.name());
+                // Asked again (another track, another song), it is tried again.
+                shared.kits.borrow_mut().retain(|asked| *asked != kit);
+            }
+        }
+    });
+}
+
 fn handle_message(shared: &Shared, data: JsValue) {
     let Some(object) = data.dyn_ref::<js_sys::Object>() else {
         return;
@@ -394,6 +422,12 @@ fn handle_message(shared: &Shared, data: JsValue) {
                     .and_then(|value| value.as_string())
                     .unwrap_or_default();
                 *shared.preparing.borrow_mut() = Some((fraction.clamp(0.0, 1.0) as f32, step));
+            }
+        }
+        Some("drum-kit") => {
+            // For the page's own checks (`cargo xtask web --smoke`).
+            if let Some(kit) = get(object, "kit") {
+                let _ = js_sys::Reflect::set(&js_sys::global(), &"guitarscoreDrumKit".into(), &kit);
             }
         }
         Some("loaded") => {
@@ -759,6 +793,20 @@ impl WebPlayer {
         knobs: ChainKnobs,
     ) -> Result<(), PlayError> {
         self.sound(&SoundMessage::DrumRoomSettings(track, knobs))
+    }
+
+    /// The drum track `track` is played as `drums` says (`None`: by the SoundFont, as
+    /// written). A recorded kit is fetched when a track first asks for it; until it is read
+    /// the SoundFont plays.
+    pub fn set_drum_kit(
+        &self,
+        track: usize,
+        drums: Option<gscore_play::DrumPlaying>,
+    ) -> Result<(), PlayError> {
+        if let Some(kit) = drums.and_then(|drums| drums.kit) {
+            fetch_drum_kit(&self.shared, kit);
+        }
+        self.sound(&SoundMessage::DrumKit(track, drums))
     }
 
     /// The drum kit `track`'s own send into its room (0-127).
