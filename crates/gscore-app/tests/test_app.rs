@@ -54,9 +54,26 @@ fn app_with(file: Option<PathBuf>) -> Harness<'static, GuitarScoreApp> {
 /// A window wide enough for the whole toolbar readout (a narrow one drops the position,
 /// measure and tempo before it drops its own buttons).
 fn wide_app_with(file: Option<PathBuf>) -> Harness<'static, GuitarScoreApp> {
+    wide_app_with_settings(file, Settings::default())
+}
+
+/// [`wide_app_with`], with the app's settings set before it starts.
+fn wide_app_with_settings(
+    file: Option<PathBuf>,
+    settings: Settings,
+) -> Harness<'static, GuitarScoreApp> {
     let mut harness = Harness::builder()
         .with_size(egui::vec2(1400.0, 800.0))
-        .build_eframe(|cc| GuitarScoreApp::new(&cc.egui_ctx, file));
+        .build_eframe(|cc| {
+            GuitarScoreApp::with_settings(
+                &cc.egui_ctx,
+                file,
+                Keymap::default(),
+                None,
+                settings,
+                None,
+            )
+        });
     let started = Instant::now();
     while harness.state().is_busy() {
         assert!(
@@ -5090,6 +5107,51 @@ fn the_fingering_window_shows_the_new_frets_and_applies_them_in_one_undo_step() 
     harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
     harness.run();
     assert_eq!(places_of_track_one(&harness), before);
+}
+
+#[test]
+fn the_palm_mute_and_fingering_fretboards_turn_with_the_left_handed_setting() {
+    let mut harness = wide_app_with_settings(
+        Some(testdata("basic/ornaments.gp5")),
+        Settings {
+            fretboard_left_handed: true,
+            ..Settings::default()
+        },
+    );
+    let field = |harness: &Harness<'static, GuitarScoreApp>, name: &str| {
+        harness.get_by_label(name).value().unwrap_or_default()
+    };
+    let open = |harness: &mut Harness<'static, GuitarScoreApp>, entry: &str| {
+        harness.get_by_label("Tools").click();
+        harness.run();
+        harness.get_by_label(entry).click();
+        harness.run();
+    };
+    for entry in ["Palm mutes and let ring…", "Fingering…"] {
+        open(&mut harness, entry);
+        let board = harness
+            .get_by_label("Fretboard with the strings and frets chosen")
+            .rect();
+        // The open strings and this track's 30 frets, mirrored: fret 0 at the right.
+        let cell = (board.width() - 30.0) / 31.0;
+        let spot = |row: f32, fret: f32| {
+            egui::pos2(
+                board.right() - cell * (fret + 0.5),
+                board.top() + 2.0 + 15.0 * (row + 0.5),
+            )
+        };
+        let (start, end) = (spot(0.0, 9.0), spot(5.0, 13.0));
+        harness.drag_at(start);
+        harness.run();
+        harness.hover_at(end);
+        harness.run();
+        harness.drop_at(end);
+        harness.run();
+        assert_eq!(field(&harness, "Lowest fret"), "9", "{entry}");
+        assert_eq!(field(&harness, "Highest fret"), "13", "{entry}");
+        harness.key_press(egui::Key::Escape);
+        harness.run();
+    }
 }
 
 #[test]

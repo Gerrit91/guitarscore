@@ -12993,3 +12993,10 @@ batch so one undo restores the selection's marks.
 - `page_to_png` takes `transparent`. The `ColorToken::Paper` masks behind fret numbers and
   grace fret numbers are still drawn on a transparent page (paper-coloured patches), left as
   they were to decide how they should look.
+
+## 2026-12-28 — Left-handed necks in the other two windows
+
+- The fretboards in Tools › Palm mutes and let ring and Tools › Fingering follow
+  `Settings::fretboard_left_handed`: string 1 stays on top and the names at the left, while
+  the nut and the open-string column move to the right. Clicks and drags use the same
+  `Columns` geometry as the drawing, tested for every fret and both hands.
