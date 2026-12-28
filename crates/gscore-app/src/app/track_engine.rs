@@ -22,7 +22,7 @@ use super::tone_picker::{
 use crate::chain_settings::{BlockChoice, ChainSetting, DrumPart, Tone};
 use crate::playback::{Heard, MidiOutRoute, TrackDrumPart};
 use crate::settings::{ChainPreset, CompressorBus, ReverbBus};
-use gscore_play::{RecordedDrums, RecordedKit};
+use gscore_play::{Humanize, RecordedDrums, RecordedKit};
 use gscore_sound_state::drum_preset::{DrumPreset, plain_part};
 
 /// Egui's double-click window: two presses by then are one double click (the faders use
@@ -54,8 +54,8 @@ pub(super) struct TrackPlayer {
     pub(super) drums: bool,
     /// The recorded kit its drums are played with (`None`: the SoundFont's).
     pub(super) kit: Option<RecordedKit>,
-    /// How much that kit's hits stray from the written ones (0-100).
-    pub(super) humanize: u8,
+    /// How that kit's hits differ from the written ones.
+    pub(super) humanize: Humanize,
     /// The kind of string its preset stands for, if it is a guitar or bass preset.
     pub(super) preset_kind: Option<StringKind>,
     /// Its General MIDI program and name, for the SoundFont line.
@@ -698,6 +698,16 @@ impl GuitarScoreApp {
             .map_or_else(crate::chain_settings::default_drum_room, |mix| mix.room)
     }
 
+    /// The room the kit of `track` starts with.
+    pub(super) fn built_in_drum_room(&self, track: usize) -> crate::chain_settings::BlockSetting {
+        self.track_player(track)
+            .and_then(|player| player.kit)
+            .and_then(DrumPreset::default_of)
+            .map_or_else(crate::chain_settings::default_drum_room, |start| {
+                start.room.clone()
+            })
+    }
+
     /// Gives the kit `track` its room (a reverb, always all wet), heard at once and kept
     /// with the song.
     pub(super) fn set_track_drum_room(
@@ -880,12 +890,12 @@ impl GuitarScoreApp {
         Some(sound)
     }
 
-    /// Sets how much the hits of the recorded kit `track` plays stray from the written ones
-    /// (0-100), heard at once.
-    pub(super) fn set_humanize(&mut self, track: usize, percent: u8) {
+    /// Sets how the hits of the recorded kit `track` plays differ from the written ones,
+    /// heard at once.
+    pub(super) fn set_humanize(&mut self, track: usize, humanize: Humanize) {
         if let Some(mut sound) = self.open_track_sound(track) {
-            sound.humanize = percent.min(100);
-            // One slider drag is one undo step.
+            sound.humanize = humanize.sanitized();
+            // One knob's drag is one undo step.
             self.set_track_sound(track, sound, true);
         }
     }

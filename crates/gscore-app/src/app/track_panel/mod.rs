@@ -258,11 +258,15 @@ impl GuitarScoreApp {
                             } else {
                                 entry.name
                             },
-                            source: player
-                                .as_ref()
-                                .map_or((sound_cards::Source::Synth, String::new()), |player| {
-                                    (source_of(player), source_label(player))
-                                }),
+                            source: player.as_ref().map_or(
+                                (super::sound_chain::SourceSymbol::Keys, String::new()),
+                                |player| {
+                                    (
+                                        super::sound_chain::SourceSymbol::of(player),
+                                        source_label(player),
+                                    )
+                                },
+                            ),
                             blocks: chain
                                 .filter(|_| {
                                     player.as_ref().is_some_and(|player| {
@@ -400,9 +404,6 @@ impl GuitarScoreApp {
         }
         if let Some(route) = sound_actions.midi_out {
             self.set_midi_out(index, route);
-        }
-        if let Some(percent) = sound_actions.humanize {
-            self.set_humanize(index, percent);
         }
         if let Some(kit) = sound_actions.kit {
             self.choose_drum_preset(index, &kit);
@@ -822,8 +823,6 @@ struct SoundActions {
     tone: Option<(super::tone_picker::PickerChoice, Tone)>,
     /// A drum kit chosen in the list.
     kit: Option<super::tone_picker::PickerChoice>,
-    /// A drum track's Humanize slider moved (0-100).
-    humanize: Option<u8>,
     /// A block row's mute: flip that block's bypass (its place).
     bypass: Option<usize>,
     /// A block row's trash can: empty that block's place.
@@ -902,7 +901,6 @@ fn sound(
             if player.drums {
                 if player.kit.is_some() {
                     tone_name_row(ui, &panel.tone_name);
-                    humanize_row(ui, player.humanize, actions);
                 }
             } else {
                 if matches!(player.engine, gscore_play::TrackEngine::Modelled(_)) {
@@ -947,26 +945,6 @@ fn tone_name_row(ui: &mut egui::Ui, name: &str) {
             node.set_label("Track tone");
             node.set_value(name.to_owned());
         });
-    });
-}
-
-/// How much a recorded kit's hits stray from the written ones.
-fn humanize_row(ui: &mut egui::Ui, percent: u8, actions: &mut SoundActions) {
-    ui.horizontal(|ui| {
-        ui.label(RichText::new("Humanize").color(style::tokens(ui).text_weak));
-        let mut value = percent;
-        let slider = ui
-            .add(egui::Slider::new(&mut value, 0..=100).suffix(" %"))
-            .on_hover_text(
-                "How freely the drummer plays: hits land a little late and vary in strength, \
-                 and fast repeats alternate a stronger and a weaker hand (0 % plays exactly \
-                 as written)",
-            );
-        ui.ctx()
-            .accesskit_node_builder(slider.id, |node| node.set_label("Humanize"));
-        if slider.changed() {
-            actions.humanize = Some(value);
-        }
     });
 }
 
@@ -1316,14 +1294,6 @@ fn tone_of_choice(
             .find(|preset| preset.kind == *kind && preset.name == *name)
             .and_then(super::tone_picker::saved_tone),
         PickerChoice::Program(_) | PickerChoice::DrumKit(_) => None,
-    }
-}
-
-/// What a sound's card draws at the start of its chain.
-fn source_of(player: &super::track_engine::TrackPlayer) -> sound_cards::Source {
-    match player.engine {
-        gscore_play::TrackEngine::Modelled(kind) => sound_cards::Source::Strings(kind),
-        _ => sound_cards::Source::Synth,
     }
 }
 

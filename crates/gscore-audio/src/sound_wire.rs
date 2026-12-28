@@ -15,7 +15,7 @@ use gscore_guitar::{
     ImpulseResponse, PhaserKnobs, Pickup, PitchKnobs, PluckStyle, ReverbKnobs, RoomKnobs,
     StringModel, TremoloKnobs, WahKnobs, WahMode,
 };
-use gscore_play::{RecordedDrums, RecordedKit, StringKind};
+use gscore_play::{Humanize, RecordedDrums, RecordedKit, StringKind};
 
 #[cfg(test)]
 use crate::SoundBank;
@@ -246,7 +246,14 @@ pub fn encode_sound(message: &SoundMessage) -> Vec<u8> {
             let place = kit.map_or(0, |drums| drums.kit.index().saturating_add(1));
             out.u8(u8::try_from(place).unwrap_or(0));
             if let Some(drums) = kit {
-                out.u8(drums.humanize);
+                let Humanize {
+                    timing,
+                    strength,
+                    hands,
+                } = drums.humanize;
+                for value in [timing, strength, hands] {
+                    out.u8(value);
+                }
             }
         }
         SoundMessage::TrackRoomSend(track, value) => {
@@ -313,7 +320,11 @@ pub fn decode_sound(bytes: &[u8]) -> Result<SoundMessage, String> {
             match usize::from(input.u8()?).checked_sub(1) {
                 Some(place) => Some(RecordedDrums {
                     kit: *RecordedKit::ALL.get(place).ok_or("an unknown drum kit")?,
-                    humanize: input.u8()?,
+                    humanize: Humanize {
+                        timing: input.u8()?,
+                        strength: input.u8()?,
+                        hands: input.u8()?,
+                    },
                 }),
                 None => None,
             }
@@ -1256,7 +1267,11 @@ mod tests {
                 2,
                 Some(RecordedDrums {
                     kit: RecordedKit::Virtuosity,
-                    humanize: 40,
+                    humanize: Humanize {
+                        timing: 12,
+                        strength: 40,
+                        hands: 70,
+                    },
                 }),
             ),
             SoundMessage::DrumKit(3, None),

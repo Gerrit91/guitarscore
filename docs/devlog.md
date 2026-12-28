@@ -12889,5 +12889,8 @@ batch so one undo restores the selection's marks.
   SoundFont only.
 - The first change to a built-in mix writes the whole mix into the song, so a later release
   with better presets does not change it.
-- Humanize never plays a hit early: it is struck when it is due and then waits.
+- Humanize never plays a hit early: it is struck when it is due and then waits. Its three knobs
+  (timing, strength, hands) are on the drum kit box's page of the Sound chain window, and the
+  kit's room is a page of that window too.
+- The level behind the tone follows the dynamics by 1 dB a step, not 2: 2 was too noticeable.
 - Browser: the worklet decodes a kit a few packets per block, as its thread also makes the sound.

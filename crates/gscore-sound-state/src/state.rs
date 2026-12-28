@@ -22,7 +22,7 @@
 use gscore_model::{Song, TrackIndex};
 
 use crate::codec;
-use gscore_play::{RecordedKit, StringKind, TrackEngine};
+use gscore_play::{Humanize, RecordedKit, StringKind, TrackEngine};
 use serde::{Deserialize, Serialize};
 
 use crate::chain_settings::{BlockChoice, BlockSetting, ChainSetting, DrumPart, default_drum_room};
@@ -222,9 +222,14 @@ pub struct TrackSound {
     /// ([`RecordedKit::for_program`]): a recorded kit's id, or [`SOUNDFONT_KIT`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drum_kit: Option<String>,
-    /// How much the hits of a recorded kit stray from the written ones (0-100).
-    #[serde(default, skip_serializing_if = "is_zero")]
-    pub humanize: u8,
+    /// How the hits of a recorded kit differ from the written ones.
+    #[serde(
+        rename = "drum_feel",
+        default,
+        skip_serializing_if = "is_as_written",
+        with = "HumanizeState"
+    )]
+    pub humanize: Humanize,
     /// A drum kit's one shared room, when it is not the built-in short one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drum_room: Option<BlockSetting>,
@@ -236,6 +241,36 @@ pub struct TrackSound {
     /// document; this is what plays them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sounds: Vec<SoundSettings>,
+}
+
+/// How a [`Humanize`] is written.
+#[derive(Serialize, Deserialize)]
+#[serde(remote = "Humanize")]
+struct HumanizeState {
+    #[serde(default)]
+    timing: u8,
+    #[serde(default)]
+    strength: u8,
+    #[serde(default)]
+    hands: u8,
+}
+
+/// Whether the drums are played exactly as written.
+pub(crate) fn is_as_written(humanize: &Humanize) -> bool {
+    *humanize == Humanize::default()
+}
+
+/// What a [`Humanize`] is called.
+pub(crate) fn humanize_label(humanize: Humanize) -> String {
+    if is_as_written(&humanize) {
+        return "off".to_owned();
+    }
+    let Humanize {
+        timing,
+        strength,
+        hands,
+    } = humanize;
+    format!("timing {timing} ms, strength {strength} %, hands {hands} %")
 }
 
 /// [`TrackSound::drum_kit`] of a track whose drums the SoundFont plays.
@@ -273,9 +308,14 @@ pub struct SoundSettings {
     pub trim_db: Option<f32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drum_kit: Option<String>,
-    /// How much the hits of a recorded kit stray from the written ones (0-100).
-    #[serde(default, skip_serializing_if = "is_zero")]
-    pub humanize: u8,
+    /// How the hits of a recorded kit differ from the written ones.
+    #[serde(
+        rename = "drum_feel",
+        default,
+        skip_serializing_if = "is_as_written",
+        with = "HumanizeState"
+    )]
+    pub humanize: Humanize,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drum_room: Option<BlockSetting>,
     #[serde(default, skip_serializing_if = "is_zero")]
@@ -336,7 +376,7 @@ impl SoundSettings {
             room.mix = 1.0;
         }
         self.drum_room_send = self.drum_room_send.min(127);
-        self.humanize = self.humanize.min(100);
+        self.humanize = self.humanize.sanitized();
         for part in &mut self.drum_parts {
             part.level = part.level.min(127);
         }
@@ -614,7 +654,7 @@ impl TrackSound {
             room.mix = 1.0;
         }
         self.drum_room_send = self.drum_room_send.min(127);
-        self.humanize = self.humanize.min(100);
+        self.humanize = self.humanize.sanitized();
         for part in &mut self.drum_parts {
             part.level = part.level.min(127);
         }
@@ -1256,8 +1296,11 @@ fn push_sound_settings_lines(prefix: &str, sound: &SoundSettings, lines: &mut Ve
         let kit = drum_kit_label(sound.drum_kit.as_deref());
         lines.push(format!("{prefix} recorded drums = {kit}"));
     }
-    if sound.humanize != 0 {
-        lines.push(format!("{prefix} humanize = {} %", sound.humanize));
+    if !is_as_written(&sound.humanize) {
+        lines.push(format!(
+            "{prefix} humanize = {}",
+            humanize_label(sound.humanize)
+        ));
     }
     if let Some(room) = &sound.drum_room {
         crate::describe::block_lines(&format!("{prefix} drum room"), room, lines);
@@ -1299,8 +1342,11 @@ fn push_track_sound_lines(prefix: &str, sound: &TrackSound, lines: &mut Vec<Stri
         let kit = drum_kit_label(sound.drum_kit.as_deref());
         lines.push(format!("{prefix} recorded drums = {kit}"));
     }
-    if sound.humanize != 0 {
-        lines.push(format!("{prefix} humanize = {} %", sound.humanize));
+    if !is_as_written(&sound.humanize) {
+        lines.push(format!(
+            "{prefix} humanize = {}",
+            humanize_label(sound.humanize)
+        ));
     }
     if let Some(room) = &sound.drum_room {
         crate::describe::block_lines(&format!("{prefix} drum room"), room, lines);

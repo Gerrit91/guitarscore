@@ -802,7 +802,11 @@ pub(in crate::app) fn read_only_board(
     let drawn = ui.scope(|ui| {
         let _ = board(
             ui,
-            source,
+            super::super::sound_chain::BoardSource {
+                symbol: None,
+                title: source.0,
+                detail: source.1,
+            },
             chain,
             usize::MAX,
             usize::MAX - 1,

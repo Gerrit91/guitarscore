@@ -22,7 +22,7 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
-use gscore_play::{PlayError, RecordedDrums, RecordedKit};
+use gscore_play::{Humanize, PlayError, RecordedDrums, RecordedKit};
 use rustysynth::{PARTS, drum_part};
 
 use crate::BLOCK;
@@ -469,11 +469,10 @@ struct Hand {
 }
 
 /// Fully humanized hits: how far their velocity strays, how much weaker the second of two
-/// quick hits is, how close together those are, and how late a hit can be.
-const STRENGTH: f32 = 16.0;
-const WEAK_HAND: f32 = 14.0;
+/// quick hits is, and how close together those are.
+const STRENGTH: f32 = 24.0;
+const WEAK_HAND: f32 = 24.0;
 const HANDS_SECONDS: f32 = 0.18;
-const LATE_SECONDS: f32 = 0.014;
 
 /// Where the dice start.
 const DICE: u32 = 0x9E37_79B9;
@@ -524,15 +523,15 @@ impl KitPlayer {
             return false;
         };
         let drums = track.and_then(|track| self.tracks.get(track).copied().flatten());
-        let amount = drums.map_or(0.0, |drums| f32::from(drums.humanize.min(100)) / 100.0);
-        let (velocity, wait) = self.humanized(key, velocity, amount);
+        let humanize = drums.map_or_else(Humanize::default, |drums| drums.humanize);
+        let (velocity, wait) = self.humanized(key, velocity, humanize.sanitized());
         self.hit(kit, channel, key, velocity, wait);
         true
     }
 
     /// How a drummer's hit of `key` comes out: its strength, and how many frames late it is.
     /// Never early, as it is struck when it is due; a few milliseconds are not heard as late.
-    fn humanized(&mut self, key: u8, velocity: u8, amount: f32) -> (u8, usize) {
+    fn humanized(&mut self, key: u8, velocity: u8, humanize: Humanize) -> (u8, usize) {
         let place = usize::from(key);
         let before = self.hands.get(place).copied().unwrap_or_default();
         let since = self.clock.saturating_sub(before.at) as f32 / self.rate.max(1.0);
@@ -544,13 +543,15 @@ impl KitPlayer {
                 weak,
             };
         }
-        if amount <= 0.0 {
+        if humanize == Humanize::default() {
             return (velocity, 0);
         }
+        let share = |percent: u8| f32::from(percent) / 100.0;
         let weaker = if weak { WEAK_HAND } else { 0.0 };
-        let change = (self.near_middle() * STRENGTH - weaker) * amount;
+        let change = self.near_middle() * STRENGTH * share(humanize.strength)
+            - weaker * share(humanize.hands);
         let strength = (f32::from(velocity) + change).round().clamp(1.0, 127.0) as u8;
-        let late = (self.near_middle() + 1.0) * 0.5 * LATE_SECONDS * amount;
+        let late = (self.near_middle() + 1.0) * 0.5 * f32::from(humanize.timing) / 1000.0;
         (strength, (late * self.rate).max(0.0) as usize)
     }
 
@@ -934,39 +935,54 @@ mod tests {
 
     #[test]
     fn humanized_hits_stray_a_little_in_strength_and_time() {
-        let hits = |amount: f32| {
+        let hits = |timing, strength| {
+            let humanize = Humanize {
+                timing,
+                strength,
+                hands: 100,
+            };
             let mut player = player();
             let mut hits = Vec::new();
             for _ in 0..200 {
-                hits.push(player.humanized(38, 90, amount));
+                hits.push(player.humanized(38, 90, humanize));
                 // Half a second apart: one hand is enough.
                 player.clock += u64::from(RATE / 2);
             }
             hits
         };
-        assert!(hits(0.0).iter().all(|hit| *hit == (90, 0)), "as written");
-        let spread = |amount| {
-            let hits = hits(amount);
+        assert!(hits(0, 0).iter().all(|hit| *hit == (90, 0)), "as written");
+        let spread = |timing, strength| {
+            let hits = hits(timing, strength);
             let far = hits.iter().map(|hit| hit.0.abs_diff(90)).max().unwrap();
             let late = hits.iter().map(|hit| hit.1).max().unwrap();
             (far, late)
         };
-        let (full, half) = (spread(1.0), spread(0.5));
-        assert!(full.0 <= 16 && full.0 > half.0 && half.0 > 2, "{full:?}");
+        let (full, half) = (spread(30, 100), spread(15, 50));
+        assert!(full.0 <= 24 && full.0 > half.0 && half.0 > 2, "{full:?}");
         assert!(full.1 > half.1 && half.1 > 0);
-        assert!(full.1 as f32 <= LATE_SECONDS * RATE as f32);
-        assert_eq!(hits(1.0), hits(1.0), "an export sounds like the last one");
+        assert!(full.1 <= RATE as usize * 30 / 1000);
+        // Each knob does only its own.
+        assert_eq!(spread(30, 0).0, 0);
+        assert_eq!(spread(0, 100).1, 0);
+        assert_eq!(
+            hits(30, 100),
+            hits(30, 100),
+            "an export sounds like the last one"
+        );
     }
 
     #[test]
     fn quick_repeats_alternate_the_hands() {
         let mut player = player();
-        let mut strengths = [0_u32; 2];
-        for hit in 0..200 {
-            strengths[hit % 2] += u32::from(player.humanized(38, 90, 1.0).0);
+        let hands = Humanize {
+            hands: 50,
+            ..Humanize::default()
+        };
+        for hit in 0..20 {
+            let strength = if hit % 2 == 0 { 90 } else { 78 };
+            assert_eq!(player.humanized(38, 90, hands), (strength, 0));
             player.clock += u64::from(RATE / 10);
         }
-        assert!(strengths[0] > strengths[1] + 100 * 8, "{strengths:?}");
     }
 
     #[test]

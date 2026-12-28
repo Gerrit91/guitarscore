@@ -6114,7 +6114,7 @@ fn song_room(
 }
 
 #[test]
-fn the_kits_room_window_edits_the_room_and_the_default_brings_it_back() {
+fn the_kits_room_is_edited_in_the_sound_chain_window_and_brought_back() {
     // A tall window: the track panel's Sound section (the stomp box) is below the mixer.
     let mut harness = Harness::builder()
         .with_size(egui::vec2(1400.0, 1100.0))
@@ -6136,10 +6136,17 @@ fn the_kits_room_window_edits_the_room_and_the_default_brings_it_back() {
     harness.get_by_label("Sound chain").click();
     harness.run();
     harness.run();
-    // The kit's room has its own window, opened from the part row.
-    harness.get_by_label("Kit room…").click();
+    // The kit's room is the last of the parts row, in the same window.
+    let height =
+        |harness: &Harness<'static, GuitarScoreApp>| harness.get_by_label("Close").rect().bottom();
+    let chain = height(&harness);
+    harness.get_by_label("Kit room").click();
     harness.run();
-    harness.get_by_label("Default");
+    assert!(harness.query_by_label("Block 1: +").is_none(), "no board");
+    assert!(
+        (height(&harness) - chain).abs() < 1.0,
+        "the window keeps its size"
+    );
     let before = song_room(&harness);
     assert!(before.is_none(), "the kit room starts as the built-in one");
     let from = harness.get_by_label("Size").rect().center();
@@ -6157,18 +6164,14 @@ fn the_kits_room_window_edits_the_room_and_the_default_brings_it_back() {
         (edited.size - 0.25).abs() > 1e-3,
         "the Size knob turned: {edited:?}"
     );
-    // Default puts the built-in short room back.
-    harness.get_by_label("Default").click();
+    harness.get_by_label("Built-in room").click();
     harness.run();
     let default = song_room(&harness).expect("the room is kept");
     assert!((default.size - 0.25).abs() < 1e-6, "{default:?}");
     assert!((default.decay - 0.6).abs() < 1e-6, "{default:?}");
-    // Escape closes the window, leaving the chain window open.
-    harness.key_press(egui::Key::Escape);
+    harness.get_by_label("Kick").click();
     harness.run();
-    assert!(harness.query_by_label("Default").is_none());
-    harness.get_by_label("Close").click();
-    harness.run();
+    assert!(harness.query_by_label("Built-in room").is_none());
 }
 
 /// Snapshot options for a picture with anti-aliased curves, whose edge pixels vary a

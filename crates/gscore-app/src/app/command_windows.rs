@@ -616,7 +616,7 @@ impl GuitarScoreApp {
             Window::CompressorBus => self.open_compressor_bus_window(),
             Window::ChorusBus => self.open_chorus_bus_window(),
             Window::Tuning => self.open_tuning_dialog(track),
-            Window::KitRoom => self.open_kit_room(track),
+            Window::KitRoom => self.open_sound_chain_room(track),
             Window::ScoreViews => self.open_score_views(),
             Window::Harmonic => {
                 if let (Some(tab), Some(snapshot)) = (self.tabs.get_mut(self.active), snapshot) {

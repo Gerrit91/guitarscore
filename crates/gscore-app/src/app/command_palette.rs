@@ -150,7 +150,7 @@ pub(super) enum Choice {
     AskTone,
     Tone(PickerChoice),
     /// How much a recorded drum kit's hits stray from the written ones.
-    Humanize(u8),
+    Humanize(gscore_play::Humanize),
     Tab(TabId),
     Open(PathBuf),
     Goal(Goal),
@@ -947,30 +947,42 @@ impl GuitarScoreApp {
         self.sound_rows(tab.track).into_iter().map(row).collect()
     }
 
-    /// The Humanize slider's marks, for a drum track a recorded kit plays.
+    /// The Humanize knobs' marks, for a drum track a recorded kit plays.
     fn humanize_rows(&self) -> Vec<Row> {
+        use gscore_play::Humanize;
         let Some(tab) = self.tabs.get(self.active) else {
             return Vec::new();
         };
         let player = self.track_player(tab.track);
-        let Some(player) = player.filter(|player| player.kit.is_some()) else {
+        let Some(now) = player.filter(|player| player.kit.is_some()) else {
             return Vec::new();
         };
-        let row = |percent: u8| Row {
-            detail: if player.humanize == percent {
+        let now = now.humanize;
+        let row = |humanize: Humanize, label: String| Row {
+            detail: if humanize == now {
                 "in use".to_owned()
             } else {
                 "drum kit".to_owned()
             },
-            words: "drums, kit, samples, human, timing, strength".to_owned(),
+            words: "drums, kit, samples, human, late, velocity".to_owned(),
             tier: 5,
-            ..Row::new(
-                Choice::Humanize(percent),
-                "Track",
-                format!("Humanize {percent} %"),
-            )
+            ..Row::new(Choice::Humanize(humanize), "Track", label)
         };
-        [0, 25, 50, 75, 100].map(row).into()
+        let mut rows = vec![row(Humanize::default(), "Humanize off".to_owned())];
+        rows.extend([0, 5, 10, 15, 20, 30].map(|timing| {
+            let label = format!("Humanize timing {timing} ms");
+            row(Humanize { timing, ..now }, label)
+        }));
+        let marks = [0, 25, 50, 75, 100];
+        rows.extend(marks.map(|strength| {
+            let label = format!("Humanize strength {strength} %");
+            row(Humanize { strength, ..now }, label)
+        }));
+        rows.extend(marks.map(|hands| {
+            let label = format!("Humanize hands {hands} %");
+            row(Humanize { hands, ..now }, label)
+        }));
+        rows
     }
 
     /// The open tabs, and the recent songs that are not open. A tab is found by its title
@@ -1522,9 +1534,9 @@ impl GuitarScoreApp {
                     self.choose_sound(track, choice);
                 }
             }
-            Choice::Humanize(percent) => {
+            Choice::Humanize(humanize) => {
                 if let Some(track) = self.tabs.get(self.active).map(|tab| tab.track) {
-                    self.set_humanize(track, percent);
+                    self.set_humanize(track, humanize);
                 }
             }
             Choice::Start(_)

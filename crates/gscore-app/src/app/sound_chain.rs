@@ -15,7 +15,7 @@ use std::path::PathBuf;
 
 use egui::{Align2, Color32, FontId, Margin, Pos2, Rect, RichText, Sense, Stroke, pos2, vec2};
 use gscore_guitar::{BLOCKS, knob_ranges};
-use gscore_play::{StringKind, TrackEngine};
+use gscore_play::{Humanize, StringKind, TrackEngine};
 
 use super::GuitarScoreApp;
 use super::grid::strips;
@@ -112,6 +112,10 @@ pub(super) struct SoundChainWindow {
     /// Which part of a drum kit the board edits (`None`: the track's own chain, the drum
     /// bus).
     part: Option<DrumPart>,
+    /// The kit's shared room is shown instead of a chain.
+    room: bool,
+    /// How tall the board and its knobs were drawn, which the room's page keeps.
+    page_height: f32,
     /// The string sound's tab shown in the strings' box.
     strings_tab: super::string_sound::StringsTab,
     /// The track's tone as the window found it: what A/B switches to.
@@ -228,8 +232,12 @@ struct Actions {
     part_level: Option<u8>,
     /// A drum part's send into the kit's room (0-127), while its slider moves.
     part_room: Option<u8>,
-    /// Open the kit's room window.
-    open_room: bool,
+    /// The kit's room, while its knobs turn.
+    room: Option<BlockSetting>,
+    /// Back to the room the kit starts with.
+    reset_room: bool,
+    /// How a recorded kit's hits differ from the written ones, while its knobs turn.
+    humanize: Option<Humanize>,
     /// The track's input trim before its chain, in dB, while its knob turns.
     trim: Option<f32>,
     /// Save the sound and the chain under this name, or delete that preset (its kind of
@@ -608,6 +616,10 @@ fn strings_editor(
                         })
                         .weak(),
                     );
+                    if player.kit.is_some() {
+                        ui.add_space(6.0);
+                        actions.humanize = humanize_knobs(ui, player.humanize);
+                    }
                 }
             });
             ui.separator();
@@ -1371,23 +1383,26 @@ pub(super) fn move_block(blocks: &mut [BlockSetting], from: usize, to: usize) ->
 fn parts_row(
     ui: &mut egui::Ui,
     part: &mut Option<DrumPart>,
+    room: &mut bool,
     selected: &mut usize,
     dialed_in: &[DrumPart],
     actions: &mut Actions,
 ) {
     ui.horizontal_wrapped(|ui| {
         ui.label(RichText::new("Part").color(style::tokens(ui).text_weak));
-        let kit = part.is_none();
+        let kit = part.is_none() && !*room;
         let kit_button = ui
             .add(egui::Button::selectable(kit, "Kit"))
             .on_hover_text("The drum bus: the whole kit's chain, after the parts");
         if let Some(drag) = kit_button.dnd_release_payload::<DraggedBlock>() {
             *part = None;
+            *room = false;
             *selected = 1;
             actions.pasted_part = Some((None, drag.block.clone()));
         }
         if kit_button.clicked() && !kit {
             *part = None;
+            *room = false;
             *selected = 1;
         }
         for candidate in DrumPart::ALL {
@@ -1400,11 +1415,13 @@ fn parts_row(
                 ));
             if let Some(drag) = button.dnd_release_payload::<DraggedBlock>() {
                 *part = Some(candidate);
+                *room = false;
                 *selected = 1;
                 actions.pasted_part = Some((Some(candidate), drag.block.clone()));
             }
             if button.clicked() && !chosen {
                 *part = Some(candidate);
+                *room = false;
                 *selected = 1;
             }
         }
@@ -1424,19 +1441,111 @@ fn parts_row(
                 actions.reset_part = true;
             }
         }
-        // The one room the whole kit shares (the parts' and the kit's Room knobs send into
-        // it), with its own knobs.
-        ui.add_space(8.0);
-        if ui
-            .button("Kit room…")
+        // The one room the whole kit shares, after the chains that send into it.
+        let button = ui
+            .add(egui::Button::selectable(*room, "Room"))
             .on_hover_text(
                 "The one short room behind the whole kit: its size, decay and tone. The \
                  parts' and the kit's Room knobs decide how much reaches it",
-            )
+            );
+        ui.ctx()
+            .accesskit_node_builder(button.id, |node| node.set_label("Kit room"));
+        if button.clicked() {
+            *part = None;
+            *room = true;
+        }
+    });
+}
+
+/// The page of the room a whole kit shares. It is a send: the parts' Room knobs and the
+/// kit's own decide how much reaches it, so it has no mix knob.
+fn room_page(ui: &mut egui::Ui, mut room: BlockSetting, actions: &mut Actions) {
+    ui.horizontal(|ui| {
+        ui.label(RichText::new("Kit room").strong());
+        if super::icons::button(
+            ui,
+            super::icons::Icon::Revert,
+            "Built-in room",
+            "Back to the room this kit starts with",
+        )
+        .clicked()
+        {
+            actions.reset_room = true;
+        }
+    });
+    ui.label(
+        RichText::new(
+            "One short room behind the whole kit, as a room's overheads glue a kit together: \
+             every part's Room and the kit's own Room send in the mixer decide how much of them \
+             reaches it. It is heard through the kit's chain and fader.",
+        )
+        .weak(),
+    );
+    ui.add_space(6.0);
+    if block_knobs(ui, &mut room, true, 0.0, None).changed {
+        actions.room = Some(room);
+    }
+}
+
+/// The knobs of how freely a recorded kit is played.
+fn humanize_knobs(ui: &mut egui::Ui, mut humanize: Humanize) -> Option<Humanize> {
+    ui.label(RichText::new("Humanize").strong());
+    let mut changed = false;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing = vec2(2.0, 2.0);
+        for (value, most, label, unit, tip) in [
+            (
+                &mut humanize.timing,
+                Humanize::LATEST,
+                "Timing",
+                " ms",
+                "How late a hit can land: each one by a little of its own, at most this much",
+            ),
+            (
+                &mut humanize.strength,
+                100,
+                "Strength",
+                " %",
+                "How much harder or softer than written a hit can be",
+            ),
+            (
+                &mut humanize.hands,
+                100,
+                "Hands",
+                " %",
+                "How much weaker the other hand is: every second hit of a fast repeat, as in a \
+                 roll, a fast hi-hat or a double kick",
+            ),
+        ] {
+            let mut turned = f32::from(*value);
+            let limits = (0.0, f32::from(most));
+            round_knob(ui, &mut turned, limits, label, unit, 0.0, false, tip);
+            // Whole steps: a knob held between two of them changes nothing.
+            let turned = turned.round() as u8;
+            changed |= turned != *value;
+            *value = turned;
+        }
+    });
+    changed.then_some(humanize)
+}
+
+/// The window's last row.
+fn footer(ui: &mut egui::Ui, actions: &mut Actions) {
+    ui.add_space(6.0);
+    ui.separator();
+    ui.horizontal(|ui| {
+        if ui
+            .button("Listen")
+            .on_hover_text("Play a short phrase through this chain")
             .clicked()
         {
-            actions.open_room = true;
+            actions.listen = true;
         }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if ui.button("Close").clicked() {
+                actions.close = true;
+            }
+        });
     });
 }
 
@@ -1608,12 +1717,63 @@ pub(super) fn block_choices(
     )))
 }
 
+/// The symbol of what plays a track, in its box on the board and on its sound's card.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum SourceSymbol {
+    Strings(StringKind),
+    /// The MIDI synth or a hardware one.
+    Keys,
+    Drums,
+    Plugin,
+}
+
+impl SourceSymbol {
+    pub(super) fn of(player: &TrackPlayer) -> Self {
+        match player.engine {
+            TrackEngine::Modelled(kind) => SourceSymbol::Strings(kind),
+            TrackEngine::Plugin => SourceSymbol::Plugin,
+            _ if player.drums => SourceSymbol::Drums,
+            TrackEngine::SoundFont | TrackEngine::MidiOut => SourceSymbol::Keys,
+        }
+    }
+
+    /// Draws it in `ink` on a ground of the colour `paper`.
+    pub(super) fn paint(self, painter: &egui::Painter, rect: Rect, ink: Color32, paper: Color32) {
+        use super::icons::{self, Icon};
+        match self {
+            SourceSymbol::Strings(kind) => {
+                super::string_kinds::paint(painter, rect, kind, ink, paper);
+            }
+            SourceSymbol::Keys => icons::paint(painter, rect.shrink(1.0), ink, Icon::PianoKeys),
+            SourceSymbol::Drums => icons::paint(painter, rect.shrink(1.0), ink, Icon::DrumMap),
+            SourceSymbol::Plugin => {
+                super::block_icons::paint(painter, rect, BlockChoice::Plugin, ink);
+            }
+        }
+    }
+}
+
+/// The first box of a board: what its sound comes from.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct BoardSource<'a> {
+    pub(super) symbol: Option<SourceSymbol>,
+    pub(super) title: &'a str,
+    pub(super) detail: &'a str,
+}
+
+/// The symbol in a box.
+#[derive(Debug, Clone, Copy)]
+enum BoxSymbol {
+    Block(BlockChoice),
+    Source(SourceSymbol),
+}
+
 /// What a box on the board shows.
 struct BoxFace<'a> {
     /// An empty place: just its "+".
     empty: bool,
-    /// The block's symbol, drawn above its name.
-    icon: Option<BlockChoice>,
+    /// Its symbol, drawn above its name.
+    icon: Option<BoxSymbol>,
     /// The block passes the sound unchanged: weak text and "off" in the corner.
     bypassed: bool,
     title: &'a str,
@@ -1652,10 +1812,15 @@ fn paint_box(
     // The symbol at the top, then the name, then what it is set to.
     let narrow = rect.width() < BOX.x;
     let (title_y, detail_y) = match face.icon {
-        Some(choice) => {
+        Some(symbol) => {
             let icon =
                 Rect::from_center_size(pos2(rect.center().x, rect.top() + 18.0), vec2(22.0, 22.0));
-            super::block_icons::paint(&inside, icon, choice, text);
+            match symbol {
+                BoxSymbol::Block(choice) => {
+                    super::block_icons::paint(&inside, icon, choice, text);
+                }
+                BoxSymbol::Source(source) => source.paint(&inside, icon, text, fill),
+            }
             (rect.top() + 41.0, rect.top() + 57.0)
         }
         None => (rect.center().y - 8.0, rect.center().y + 12.0),
@@ -1753,7 +1918,7 @@ fn small_icon_button(
 /// (narrower than the window's usual width), the board folds into two rows.
 pub(super) fn board(
     ui: &mut egui::Ui,
-    source: (&str, &str),
+    source: BoardSource<'_>,
     chain: &ChainSetting,
     selected: usize,
     origin: usize,
@@ -1931,7 +2096,7 @@ pub(super) fn board(
             });
         }
         let (title, detail) = match block {
-            None => (source.0.to_owned(), source.1.to_owned()),
+            None => (source.title.to_owned(), source.detail.to_owned()),
             Some(block) => box_text(block),
         };
         ui.ctx().accesskit_node_builder(response.id, |node| {
@@ -1979,7 +2144,10 @@ pub(super) fn board(
             rect,
             &BoxFace {
                 empty,
-                icon: block.map(|block| block.choice),
+                icon: match block {
+                    Some(block) => Some(BoxSymbol::Block(block.choice)),
+                    None => source.symbol.map(BoxSymbol::Source),
+                },
                 bypassed,
                 title: &title,
                 detail: &detail,
@@ -2237,7 +2405,7 @@ pub(super) fn board(
             Rect::from_center_size(pointer, BOX),
             &BoxFace {
                 empty: false,
-                icon: Some(drag.block.choice),
+                icon: Some(BoxSymbol::Block(drag.block.choice)),
                 bypassed: drag.block.bypass,
                 title: &title,
                 detail: &detail,
@@ -3062,6 +3230,7 @@ impl GuitarScoreApp {
             Some(window) => {
                 if window.track != track {
                     window.part = None;
+                    window.room = false;
                     window.reference = None;
                     window.comparing = false;
                 }
@@ -3077,6 +3246,8 @@ impl GuitarScoreApp {
                     saving: None,
                     preset: None,
                     part: None,
+                    room: false,
+                    page_height: HEADER_HEIGHT + BOARD_HEIGHT + EDITOR_HEIGHT,
                     strings_tab: super::string_sound::StringsTab::default(),
                     reference: None,
                     reference_own: false,
@@ -3282,6 +3453,7 @@ impl GuitarScoreApp {
         self.open_sound_chain(track);
         if let Some(window) = &mut self.sound_chain {
             window.part = None;
+            window.room = false;
             window.selected = place.saturating_add(1).min(BLOCKS);
         }
     }
@@ -3292,7 +3464,17 @@ impl GuitarScoreApp {
         self.open_sound_chain(track);
         if let Some(window) = &mut self.sound_chain {
             window.part = Some(part);
+            window.room = false;
             window.selected = 1;
+        }
+    }
+
+    /// Opens the Sound chain window for the drum track `track`, showing its kit's room.
+    pub(super) fn open_sound_chain_room(&mut self, track: usize) {
+        self.open_sound_chain(track);
+        if let Some(window) = &mut self.sound_chain {
+            window.part = None;
+            window.room = true;
         }
     }
 
@@ -3516,6 +3698,7 @@ impl GuitarScoreApp {
         let part_level = part_chain.as_ref().map(|own| own.level);
         let part_room = part_chain.as_ref().map(|own| own.room);
         let dialed_in = self.dialed_in_parts(window.track);
+        let room = self.drum_room(window.track);
         let drum_choice = player
             .drums
             .then(|| self.drum_choice(window.track))
@@ -3681,11 +3864,23 @@ impl GuitarScoreApp {
                                 parts_row(
                                     ui,
                                     &mut window.part,
+                                    &mut window.room,
                                     &mut window.selected,
                                     &dialed_in,
                                     &mut actions,
                                 );
                                 ui.separator();
+                            }
+                            let top = ui.cursor().top();
+                            if player.drums && window.room {
+                                window.board_keys = false;
+                                window.pending_keys.clear();
+                                ui.vertical(|ui| {
+                                    ui.set_min_height(window.page_height);
+                                    room_page(ui, room.clone(), &mut actions);
+                                });
+                                footer(ui, &mut actions);
+                                return;
                             }
                             // A drum part's level, or the tone: which one this preset plays,
                             // another one, and saving it. Above the board so it stays in reach,
@@ -3830,7 +4025,11 @@ impl GuitarScoreApp {
                                 }
                                 let board = board(
                                     ui,
-                                    (source.0.as_str(), source.1.as_str()),
+                                    BoardSource {
+                                        symbol: Some(SourceSymbol::of(&player)),
+                                        title: &source.0,
+                                        detail: &source.1,
+                                    },
                                     &chain,
                                     window.selected,
                                     board_origin(window.track, window.part),
@@ -4164,25 +4363,9 @@ impl GuitarScoreApp {
                                         }
                                     });
                             });
-                            ui.add_space(6.0);
-                            ui.separator();
-                            ui.horizontal(|ui| {
-                                if ui
-                                    .button("Listen")
-                                    .on_hover_text("Play a short phrase through this chain")
-                                    .clicked()
-                                {
-                                    actions.listen = true;
-                                }
-                                ui.with_layout(
-                                    egui::Layout::right_to_left(egui::Align::Center),
-                                    |ui| {
-                                        if ui.button("Close").clicked() {
-                                            actions.close = true;
-                                        }
-                                    },
-                                );
-                            });
+                            window.page_height =
+                                ui.cursor().top() - top - ui.spacing().item_spacing.y;
+                            footer(ui, &mut actions);
                         };
                         // On a narrow screen the body scrolls under the title bar; at its
                         // usual width it is drawn as it is (a scroll area would clip it to
@@ -4356,9 +4539,15 @@ impl GuitarScoreApp {
         if let Some(db) = actions.trim.take() {
             self.set_track_trim(track, db);
         }
-        // The kit's room window (its own setting, unlike the parts' chains).
-        if actions.open_room {
-            self.open_kit_room(track);
+        // The kit's room (its own setting, unlike the parts' chains).
+        if actions.reset_room {
+            let room = self.built_in_drum_room(track);
+            self.set_track_drum_room(track, room, false);
+        } else if let Some(room) = actions.room.take() {
+            self.set_track_drum_room(track, room, true);
+        }
+        if let Some(humanize) = actions.humanize.take() {
+            self.set_humanize(track, humanize);
         }
         // A room's length changes its prepared response, so the chain is built again now
         // that the knob has been let go (after the new value is stored).

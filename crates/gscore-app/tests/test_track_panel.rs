@@ -3207,7 +3207,8 @@ fn a_drum_track_is_played_by_samples_or_the_midi_kits_each_with_its_own_table() 
 }
 
 #[test]
-fn the_humanize_slider_belongs_to_the_samples_and_leaves_their_mix_alone() {
+fn the_humanize_knobs_belong_to_the_samples_and_leave_their_mix_alone() {
+    use gscore_play::Humanize;
     let mut harness = app_with("basic/multi_staff.gp");
     harness.state_mut().set_shown_track(5);
     harness.run();
@@ -3215,41 +3216,44 @@ fn the_humanize_slider_belongs_to_the_samples_and_leaves_their_mix_alone() {
         let kits = harness.state().playback().export_kits();
         kits.first().map(|(_, drums)| drums.humanize)
     };
-    assert_eq!(humanized(&harness), Some(0), "played as written");
-    let slider = |harness: &Harness<'static, GuitarScoreApp>| {
-        let sliders = harness.query_all_by_role(egui::accesskit::Role::Slider);
-        sliders
-            .filter(|node| node.accesskit_node().label().as_deref() == Some("Humanize"))
-            .map(|node| {
-                node.scroll_to_me();
-                node.rect()
-            })
-            .next()
-    };
-    slider(&harness).expect("the slider under the preset's name");
+    let as_written = Humanize::default();
+    assert_eq!(humanized(&harness), Some(as_written));
+    harness.get_by_label("Sound chain").click();
     harness.run();
-    let rect = slider(&harness).unwrap();
-    harness.hover_at(rect.center());
-    harness.drag_at(rect.center());
     harness.run();
-    harness.drop_at(rect.center());
-    harness.run();
-    assert!(humanized(&harness) > Some(20), "{:?}", humanized(&harness));
+    for knob in ["Timing", "Hands"] {
+        let from = harness.get_by_label(knob).rect().center();
+        harness.hover_at(from);
+        harness.drag_at(from);
+        harness.run();
+        for step in 1..=4 {
+            harness.hover_at(from + egui::vec2(0.0, -8.0 * step as f32));
+            harness.run();
+        }
+        harness.drop_at(from + egui::vec2(0.0, -32.0));
+        harness.run();
+    }
+    let turned = humanized(&harness).unwrap();
+    assert!(turned.timing > 0 && turned.hands > 0, "{turned:?}");
+    assert_eq!(turned.strength, 0);
     // Still the preset, as the hits are no part of the mix.
     assert!(harness.query_by_label_contains("Kit (changed)").is_none());
     assert!(drum_part_chain(&harness, "kick").is_none());
-    // The command palette sets it too.
+    // The command palette sets each too, and leaves the others.
     let command_shift = egui::Modifiers::COMMAND | egui::Modifiers::SHIFT;
     harness.key_press_modifiers(command_shift, egui::Key::P);
     harness.run();
-    harness.event(egui::Event::Text("humanize 75".into()));
+    harness.event(egui::Event::Text("humanize strength 75".into()));
     harness.run();
     harness.key_press(egui::Key::Enter);
     harness.run();
-    assert_eq!(humanized(&harness), Some(75));
-    harness.get_by_label("MIDI synth").click();
+    let strength = 75;
+    assert_eq!(humanized(&harness), Some(Humanize { strength, ..turned }));
+    // The SoundFont's drums have none.
+    let switches: Vec<_> = harness.query_all_by_label("MIDI synth").collect();
+    switches.last().unwrap().click();
     harness.run();
-    assert!(slider(&harness).is_none());
+    assert!(harness.query_by_label("Timing").is_none());
 }
 
 #[test]

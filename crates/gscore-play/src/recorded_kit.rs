@@ -76,9 +76,33 @@ impl RecordedKit {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct RecordedDrums {
     pub kit: RecordedKit,
-    /// How much a drummer's hits differ from the written ones, in time and strength (0-100;
-    /// 0: played exactly as written).
-    pub humanize: u8,
+    pub humanize: Humanize,
+}
+
+/// How a drummer's hits differ from the written ones. The default plays them exactly as
+/// written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct Humanize {
+    /// How late a hit can land, in milliseconds (0 to [`Humanize::LATEST`]).
+    pub timing: u8,
+    /// How far the hits vary in strength (0-100).
+    pub strength: u8,
+    /// How much weaker the second of two quick hits is, as the other hand's (0-100).
+    pub hands: u8,
+}
+
+impl Humanize {
+    /// The most `timing`, in milliseconds.
+    pub const LATEST: u8 = 30;
+
+    /// Every value in its range.
+    pub fn sanitized(self) -> Self {
+        Humanize {
+            timing: self.timing.min(Humanize::LATEST),
+            strength: self.strength.min(100),
+            hands: self.hands.min(100),
+        }
+    }
 }
 
 #[cfg(test)]

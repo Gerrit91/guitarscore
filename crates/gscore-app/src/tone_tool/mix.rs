@@ -305,7 +305,7 @@ fn render(
         tone.chain = preset.bus.clone();
         let _ = tones.insert(track, tone);
         kits.extend(preset.recorded().map(|kit| {
-            let humanize = 0;
+            let humanize = gscore_play::Humanize::default();
             (track, gscore_play::RecordedDrums { kit, humanize })
         }));
     }

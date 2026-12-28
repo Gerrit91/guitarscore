@@ -503,9 +503,11 @@ recorded kit does not have comes from the SoundFont.
   effects and room of the whole kit. Change them in the Sound chain window (Kit, Kick, Snare, …)
   and keep your own with "Save as…". The "Untreated" ones are the recordings without a mix. A
   changed mix is saved in the song.
-- **Humanize.** The slider under the preset's name lets hits vary in strength, land up to 14 ms
-  late, and alternate a stronger and a weaker hand in fast repeats. At 0 % the kit plays exactly as
-  written, though never the same recording twice in a row.
+- **Humanize.** Three knobs in the Sound chain window, on the page of the drum kit's own box.
+  Timing lets each hit land up to so many milliseconds late (at most 30), Strength lets hits be
+  harder or softer than written, and Hands makes every second hit of a fast repeat weaker, as the
+  other hand's. At 0 the kit plays exactly as written, though never the same recording twice in a
+  row. The SoundFont's drums have no Humanize.
 - A song whose drums were already mixed on the SoundFont stays there until you choose Samples.
 
 ### Mixer
@@ -515,8 +517,8 @@ sends into the reverb, compressor and chorus buses, mute and solo, and a level m
 measured in the engine. Each drum track can be split into its kit parts with a chain and
 a level of their own; the "Room" knob on every part sends it into one short room the whole
 kit shares (as a room's overheads glue a kit together), the drum strip's own "Room" knob
-sends the whole kit, and the Sound chain window's "Kit room…" button opens that room's
-size, decay, damping and tone. The kit's own strip is the drum bus. The buses have their
+sends the whole kit, and "Room" at the end of the Sound chain window's parts
+holds that room's size, decay, damping and tone. The kit's own strip is the drum bus. The buses have their
 own windows; the master strip has a chain too. There is no limiter yet: a mix that is too
 loud clips. Click a strip's decibel readout to type a level (the click selects the number,
 so typing replaces it); the readout uses half-decibel steps down to −36 dB, below which it
