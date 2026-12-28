@@ -13061,3 +13061,9 @@ batch so one undo restores the selection's marks.
   the other files; the input folder itself still fails at once.
 - A link to a readable file is converted like a file. Links to folders are still not followed,
   and a broken link is a failure with its reason.
+
+## 2026-12-28 — Transparent PNGs without paper patches
+
+- On a transparent page, the `ColorToken::Paper` masks behind fret numbers and grace fret numbers
+  now clear what was drawn under them in `png.rs` (the string line disappears there), so the
+  background shows through. SVG, PDF, the screen and PNGs with paper are unchanged.
