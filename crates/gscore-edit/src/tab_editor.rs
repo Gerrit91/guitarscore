@@ -6,13 +6,15 @@
 //! so this stays usable on every target and testable without waiting.
 
 use gscore_model::{
-    BeatIndex, BeatKind, Fret, MeasureIndex, ModelError, NoteKind, NoteValue, Song, TrackIndex,
+    BeatIndex, BeatKind, BeatPosition, Fret, MeasureIndex, ModelError, NoteKind, NoteValue, Song,
+    TrackIndex,
 };
 
 use crate::action::{Action, ActionId};
 use crate::command::{Command, Recorded};
 use crate::cursor::Cursor;
 use crate::editor::{EditError, Editor};
+use crate::multi_cursor::Places;
 use crate::selection::{Clip, Selection};
 
 /// How long after a fret digit a second digit still joins it (`1` then `2` is fret 12).
@@ -77,15 +79,19 @@ pub(crate) struct PendingDigit {
 pub struct TabEditor {
     pub(crate) editor: Editor,
     pub(crate) cursor: Cursor,
+    /// The other cursors, while there are several (see [`crate::multi_cursor`]).
+    pub(crate) others: Vec<Cursor>,
+    /// Whether the several cursors take their whole beats.
+    pub(crate) whole_beats: bool,
     pub(crate) pending: Option<PendingDigit>,
     /// Whether step entry is on: entering a note moves the cursor on (M23).
     pub(crate) step_entry: bool,
     /// The beat step entry entered last, which a chord note or a correction still changes.
     pub(crate) step: Option<crate::step_entry::Step>,
-    /// Where the cursor was before each undoable edit, parallel to the editor's history.
-    undo_cursors: Vec<Cursor>,
-    /// Where the cursor goes when each undone edit is redone.
-    redo_cursors: Vec<Cursor>,
+    /// Where the cursors were before each undoable edit, parallel to the editor's history.
+    undo_cursors: Vec<Places>,
+    /// Where the cursors go when each undone edit is redone.
+    redo_cursors: Vec<Places>,
     /// Counts changes to the song; a new value means layouts and sequences are stale.
     pub(crate) revision: u64,
     /// The note value new beats get when there is no beat to take it from.
@@ -112,6 +118,8 @@ impl TabEditor {
         TabEditor {
             editor: Editor::new(song),
             cursor,
+            others: Vec::new(),
+            whole_beats: false,
             pending: None,
             step_entry: false,
             step: None,
@@ -152,6 +160,7 @@ impl TabEditor {
                     cursor.beat = BeatIndex::new(0);
                 }
                 cursor.clamp(self.editor.song());
+                self.keep_one_cursor();
                 self.cursor = cursor;
                 self.execute(command, cursor, merged)
             }
@@ -184,8 +193,10 @@ impl TabEditor {
         self.editor.undo_depth()
     }
 
-    /// Moves the cursor (for example to a clicked note); it is kept inside the song.
+    /// Moves the cursor (for example to a clicked note); it is kept inside the song. Several
+    /// cursors become this one.
     pub fn set_cursor(&mut self, cursor: Cursor) {
+        self.keep_one_cursor();
         self.pending = None;
         self.step = None;
         self.cursor = cursor;
@@ -305,6 +316,11 @@ impl TabEditor {
                 crate::step_entry::Handled::Done(outcome) => return Ok(outcome),
                 crate::step_entry::Handled::Continue { moved } => closed = moved,
             }
+        }
+        if self.has_several_cursors()
+            && let Some(outcome) = self.perform_at_cursors(action, now_ms, pending)?
+        {
+            return Ok(outcome);
         }
         let outcome = self.perform_plain(action, now_ms, pending)?;
         Ok(match outcome {
@@ -622,8 +638,8 @@ impl TabEditor {
         self.applied.push(Command::Undo.into());
         self.revision = self.revision.wrapping_add(1);
         if let Some(cursor) = self.undo_cursors.pop() {
-            self.redo_cursors.push(cursor);
-            self.cursor = cursor;
+            self.redo_cursors.push(cursor.clone());
+            self.go_to(cursor);
         }
         self.cursor.clamp(self.editor.song());
         Ok(Outcome::Edited)
@@ -635,8 +651,8 @@ impl TabEditor {
         self.applied.push(Command::Redo.into());
         self.revision = self.revision.wrapping_add(1);
         if let Some(cursor) = self.redo_cursors.pop() {
-            self.undo_cursors.push(cursor);
-            self.cursor = cursor;
+            self.undo_cursors.push(cursor.clone());
+            self.go_to(cursor);
         }
         self.drop_trimmed_cursors();
         self.cursor.clamp(self.editor.song());
@@ -659,7 +675,8 @@ impl TabEditor {
         after: Cursor,
         merge: bool,
     ) -> Result<Outcome, EditError> {
-        let before = self.cursor;
+        let before = self.places();
+        let shape = self.shape();
         let merged = self.editor.execute_with_merge(command.clone(), merge)?;
         self.applied.push(Recorded {
             command: command.clone(),
@@ -674,6 +691,10 @@ impl TabEditor {
         }
         self.redo_cursors.clear();
         self.drop_trimmed_cursors();
+        // Beats or bars came or went: the other cursors would point at something else.
+        if shape != self.shape() {
+            self.keep_one_cursor();
+        }
         self.cursor = after;
         self.cursor.clamp(self.editor.song());
         Ok(Outcome::Edited)
@@ -737,17 +758,22 @@ impl TabEditor {
     /// Where [`ActionId::CursorRight`] goes from the cursor, and the edit it needs to get
     /// there (a rest beat or a measure added), without doing it.
     pub(crate) fn advance(&self) -> Result<Advance, EditError> {
+        self.advance_from(self.cursor)
+    }
+
+    /// The same from any `cursor`.
+    pub(crate) fn advance_from(&self, cursor: Cursor) -> Result<Advance, EditError> {
         let song = self.editor.song();
-        let mut next = self.cursor;
-        if !self.cursor.at_measure_end(song) {
+        let mut next = cursor;
+        if !cursor.at_measure_end(song) {
             next.right(song);
             return Ok(Advance::Move(next));
         }
-        let beats = self.cursor.beats_in(song, self.cursor.measure);
+        let beats = cursor.beats_in(song, cursor.measure);
         if beats > 0
-            && let Some(remaining) = self.remaining_in_measure()?
+            && let Some(remaining) = self.remaining_in_measure(cursor)?
         {
-            let current = self.current_value();
+            let current = self.value_at(cursor.position());
             let duration = if current.duration()? <= remaining {
                 current
             } else {
@@ -756,22 +782,22 @@ impl TabEditor {
                     .copied()
                     .unwrap_or(current)
             };
-            let at = gscore_model::BeatPosition {
+            let at = BeatPosition {
                 beat: BeatIndex::new(beats),
-                ..self.cursor.position()
+                ..cursor.position()
             };
             let after = Cursor {
                 beat: BeatIndex::new(beats),
-                ..self.cursor
+                ..cursor
             };
             return Ok(Advance::Edit(Command::InsertBeat { at, duration }, after));
         }
-        if self.cursor.in_last_measure(song) {
+        if cursor.in_last_measure(song) {
             let measure = MeasureIndex::new(song.measure_count());
             let after = Cursor {
                 measure,
                 beat: BeatIndex::new(0),
-                ..self.cursor
+                ..cursor
             };
             return Ok(Advance::Edit(Command::InsertMeasure { measure }, after));
         }
@@ -834,16 +860,19 @@ impl TabEditor {
         self.execute(Command::SetTransposeActive { active }, self.cursor, false)
     }
 
-    /// What is missing from the cursor's voice to fill its measure, if anything.
-    fn remaining_in_measure(&self) -> Result<Option<gscore_model::Duration>, ModelError> {
+    /// What is missing from `cursor`'s voice to fill its measure, if anything.
+    fn remaining_in_measure(
+        &self,
+        cursor: Cursor,
+    ) -> Result<Option<gscore_model::Duration>, ModelError> {
         let song = self.editor.song();
         let Some(measure) = song
-            .staff(self.cursor.track, self.cursor.staff)
-            .and_then(|t| t.measure(self.cursor.measure))
+            .staff(cursor.track, cursor.staff)
+            .and_then(|t| t.measure(cursor.measure))
         else {
             return Ok(None);
         };
-        let Some(voice) = measure.voice(self.cursor.voice) else {
+        let Some(voice) = measure.voice(cursor.voice) else {
             return Ok(None);
         };
         let length = measure.time_signature()?.measure_length();
@@ -856,9 +885,14 @@ impl TabEditor {
 
     /// The note value of the beat at the cursor, or the entry value.
     pub(crate) fn current_value(&self) -> NoteValue {
+        self.value_at(self.cursor.position())
+    }
+
+    /// The note value of the beat at `at`, or the entry value.
+    pub(crate) fn value_at(&self, at: BeatPosition) -> NoteValue {
         self.editor
             .song()
-            .beat(self.cursor.position())
+            .beat(at)
             .filter(|beat| beat.kind() != BeatKind::Empty && !beat.is_grace())
             .and_then(|beat| beat.note_value().ok())
             .unwrap_or(self.entry_value)
@@ -867,11 +901,25 @@ impl TabEditor {
     /// Halves (`shorter`) or doubles the beat's note value, keeping dots and tuplet.
     fn change_duration(&mut self, shorter: bool) -> Result<Outcome, EditError> {
         let at = self.cursor.position();
-        let Some(beat) = self.editor.song().beat(at) else {
+        let Some(duration) = self.changed_duration(at, shorter)? else {
             return Ok(Outcome::Nothing);
         };
+        let outcome = self.execute(Command::SetDuration { at, duration }, self.cursor, false)?;
+        self.entry_value = duration;
+        Ok(outcome)
+    }
+
+    /// The beat's note value halved or doubled; `None` where there is none to change to.
+    pub(crate) fn changed_duration(
+        &self,
+        at: BeatPosition,
+        shorter: bool,
+    ) -> Result<Option<NoteValue>, EditError> {
+        let Some(beat) = self.editor.song().beat(at) else {
+            return Ok(None);
+        };
         if beat.kind() == BeatKind::Empty || beat.is_grace() {
-            return Ok(Outcome::Nothing);
+            return Ok(None);
         }
         let current = beat.note_value()?;
         let value = if shorter {
@@ -879,14 +927,7 @@ impl TabEditor {
         } else {
             (current.value() > 1).then(|| current.value() / 2)
         };
-        let Some(duration) =
-            value.and_then(|v| NoteValue::new(v, current.dots(), current.tuplet()).ok())
-        else {
-            return Ok(Outcome::Nothing);
-        };
-        let outcome = self.execute(Command::SetDuration { at, duration }, self.cursor, false)?;
-        self.entry_value = duration;
-        Ok(outcome)
+        Ok(value.and_then(|v| NoteValue::new(v, current.dots(), current.tuplet()).ok()))
     }
 }
 
