@@ -25,6 +25,7 @@ use rustysynth::{SoundFont, Synthesizer, SynthesizerSettings};
 
 use crate::chains::ChainKnobs;
 use crate::click::ClickVoice;
+use crate::drum_kit::{DrumKit, KitPlayer};
 use crate::guitars::Guitars;
 use crate::hardware_loop::LoopOutput;
 use crate::instruments::{Instruments, Player};
@@ -73,6 +74,8 @@ const BEND_CENTER: (i32, i32) = (0, 64);
 pub struct SoundBank {
     font: Arc<SoundFont>,
     name: String,
+    /// The recorded kit that plays the drums it has.
+    kit: Option<Arc<DrumKit>>,
 }
 
 impl std::fmt::Debug for SoundBank {
@@ -89,10 +92,12 @@ impl SoundBank {
     pub fn open(path: &Path) -> Result<Self, PlayError> {
         let file = File::open(path)
             .map_err(|e| PlayError::Device(format!("cannot open {}: {e}", path.display())))?;
-        SoundBank::read(&mut BufReader::new(file)).map_err(|e| match e {
+        let mut bank = SoundBank::read(&mut BufReader::new(file)).map_err(|e| match e {
             PlayError::Device(e) => PlayError::Device(format!("{}: {e}", path.display())),
             other => other,
-        })
+        })?;
+        bank.kit = crate::drum_kit::chosen();
+        Ok(bank)
     }
 
     /// Reads a SoundFont from bytes (a browser fetch or the file a user picked).
@@ -132,12 +137,20 @@ impl SoundBank {
         Ok(SoundBank {
             font: Arc::new(font),
             name,
+            kit: None,
         })
     }
 
     /// The name stored in the SoundFont (may be empty).
     pub fn name(&self) -> &str {
         &self.name
+    }
+
+    /// The same SoundFont with its drums played by `kit` (`None`: by itself).
+    #[must_use]
+    pub fn with_kit(mut self, kit: Option<Arc<DrumKit>>) -> Self {
+        self.kit = kit;
+        self
     }
 
     /// How many presets (instruments) it has.
@@ -150,6 +163,8 @@ impl SoundBank {
 /// does not allocate, so it may run in an audio callback.
 pub struct SynthEngine {
     synth: Synthesizer,
+    /// The recorded drum kit, in place of the SoundFont's drums.
+    kit: KitPlayer,
     transport: Transport,
     sample_rate: u32,
     /// Frames rendered so far: the engine's clock.
@@ -206,6 +221,7 @@ impl SynthEngine {
         neutral_channels(&mut synth);
         Ok(SynthEngine {
             synth,
+            kit: KitPlayer::new(bank.kit.clone(), sample_rate),
             transport: Transport::default(),
             sample_rate,
             frames: 0,
@@ -748,6 +764,7 @@ impl SynthEngine {
                     &mut self.instruments,
                     &mut self.mixer,
                     &[],
+                    &mut self.kit,
                 ),
             )
             .map(Retired::Sequence)
@@ -763,6 +780,7 @@ impl SynthEngine {
             &mut self.instruments,
             &mut self.mixer,
             &[],
+            &mut self.kit,
         ));
     }
 
@@ -841,6 +859,7 @@ impl SynthEngine {
                 &mut self.instruments,
                 &mut self.mixer,
                 &[],
+                &mut self.kit,
             ),
         );
     }
@@ -870,6 +889,7 @@ impl SynthEngine {
                 &mut self.instruments,
                 &mut self.mixer,
                 engine_notes,
+                &mut self.kit,
             ),
         );
         // Synced delays and plugins follow the song as played (kept when nothing is
@@ -895,6 +915,8 @@ impl SynthEngine {
             *right = channel_right.get_mut(..frames).unwrap_or_default();
         }
         self.synth.render_channels(&mut lefts, &mut rights);
+        self.kit
+            .render(&self.synth, self.mixer.channel_buffers(), frames);
     }
 
     /// Renders `frames` of the modelled strings, for the strips.
@@ -921,11 +943,13 @@ impl SynthEngine {
                 guitars: &self.guitars,
                 instruments: &self.instruments,
             };
-            self.mixer.mix(frames, &sources, &self.synth, l, r);
+            let drums = self.kit.parts(&self.synth);
+            self.mixer.mix(frames, &sources, &drums, l, r);
         }
         // The notes of a track just muted have faded out: end them.
         for channel in 0..MIXER_CHANNELS {
             if self.mixer.take_faded(channel) {
+                self.kit.silence_channel(channel);
                 let channel = i32::try_from(channel).unwrap_or(0);
                 self.synth.note_off_all_channel(channel, true);
             }
@@ -1004,6 +1028,7 @@ struct SynthSink<'a>(
     &'a mut Instruments,
     &'a mut Mixer,
     &'a [(usize, u64, u8)],
+    &'a mut KitPlayer,
 );
 
 /// What plays a track besides the SoundFont: the modelled strings and the plugin
@@ -1098,12 +1123,14 @@ impl Sink for SynthSink<'_> {
         self.2.silence();
         self.3.silence();
         end_notes(self.0);
+        self.6.silence();
     }
 
     fn wrap(&mut self, _: &Sequence, looped: (u64, u64)) {
         self.2.wrap(looped);
         self.3.wrap(looped.0);
         end_notes(self.0);
+        self.6.silence();
     }
 
     fn unloop(&mut self, looped: (u64, u64)) {
@@ -1150,6 +1177,17 @@ impl SynthSink<'_> {
                 value,
             } if ClickVoice::chooses(controller) => {
                 self.1.choose(value);
+                return;
+            }
+            MidiEvent::NoteOn {
+                channel,
+                key,
+                velocity,
+            } if velocity > 0
+                && self.6.plays(key)
+                && self.0.is_percussion_channel(usize::from(channel.get())) =>
+            {
+                self.6.strike(usize::from(channel.get()), key, velocity);
                 return;
             }
             _ => {}

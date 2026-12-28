@@ -1,0 +1,695 @@
+//! A recorded drum kit, played in place of the SoundFont's drums.
+//!
+//! Each drum has a few loudness levels and several takes of each: a drum struck again never
+//! plays the take it played last, so fast hits do not sound like a machine. The kit is
+//! mixed to stereo from its microphones when its file is made. A drum the kit does not
+//! have stays with the SoundFont.
+//!
+//! The file: [`MAGIC`], the length of the text (u32, little-endian), the text, then the
+//! takes as Ogg Vorbis streams one after the other. The text has a line for each fact:
+//!
+//! ```text
+//! name Example Kit
+//! credit Who recorded it
+//! choke 46 42          key 46 (open hi-hat) is stopped by key 42
+//! take 38 100 5120 0.8 key, loudest velocity of its level, bytes, gain
+//! same 43 41 1.12      key 43 is the drum of key 41, tuned 1.12 times as high
+//! ```
+
+use std::io::Cursor;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
+
+use gscore_play::PlayError;
+use rustysynth::{PARTS, drum_part};
+
+use crate::BLOCK;
+use crate::mixer::{CHANNELS, DrumParts};
+
+/// How a kit file starts.
+const MAGIC: &[u8; 4] = b"GSDK";
+/// The longest text a kit file may have, in bytes.
+const MAX_TEXT: usize = 1 << 20;
+/// How many hits ring at once; the oldest gives way.
+const VOICES: usize = 96;
+/// How many hits of one drum ring at once.
+const SAME_DRUM: usize = 4;
+/// How fast a stopped hit fades (a hi-hat closed, a hit given up), in seconds.
+const CHOKE_SECONDS: f32 = 0.06;
+/// How strongly the loudness follows the velocity inside one level.
+const VELOCITY_POWER: f32 = 1.4;
+
+/// The kit every SoundFont opened from now on plays its drums with.
+static CHOSEN: Mutex<Option<Chosen>> = Mutex::new(None);
+
+/// The file of the chosen kit, and the kit once a SoundFont was opened with it.
+#[derive(Debug)]
+struct Chosen {
+    path: PathBuf,
+    kit: Option<Arc<DrumKit>>,
+}
+
+/// Plays the drums with the kit file at `path` (`None`: the SoundFont's own) in every
+/// SoundFont opened from a file from now on: playback, exports and loudness then all sound
+/// alike. The kit is read when the first of them is opened.
+pub fn choose_drum_kit(path: Option<PathBuf>) {
+    *CHOSEN.lock().unwrap_or_else(PoisonError::into_inner) =
+        path.map(|path| Chosen { path, kit: None });
+}
+
+/// The kit files there are: in `drum-kits` beside the executable, and in the user's own
+/// folder for them.
+pub fn available_drum_kits() -> Vec<PathBuf> {
+    let exe = std::env::current_exe().ok();
+    let beside = exe.as_deref().and_then(Path::parent);
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let folders = [
+        beside.map(|folder| folder.join("drum-kits")),
+        home.map(|home| home.join(".local/share/guitarscore/drum-kits")),
+    ];
+    let mut found: Vec<PathBuf> = folders
+        .into_iter()
+        .flatten()
+        .filter_map(|folder| std::fs::read_dir(folder).ok())
+        .flat_map(|entries| entries.flatten().map(|entry| entry.path()))
+        .filter(|path| path.extension().is_some_and(|end| end == "gsdk"))
+        .collect();
+    found.sort();
+    found
+}
+
+/// The kit chosen with [`choose_drum_kit`], read now if it was not yet. One that cannot be
+/// read leaves the drums to the SoundFont.
+pub(crate) fn chosen() -> Option<Arc<DrumKit>> {
+    let lock = || CHOSEN.lock().unwrap_or_else(PoisonError::into_inner);
+    let path = match &*lock() {
+        Some(chosen) if chosen.kit.is_none() => chosen.path.clone(),
+        Some(chosen) => return chosen.kit.clone(),
+        None => return None,
+    };
+    let kit = match DrumKit::open(&path) {
+        Ok(kit) => Arc::new(kit),
+        Err(error) => {
+            log::warn!(target: "gscore_audio::drum_kit", "{error}");
+            return None;
+        }
+    };
+    if let Some(chosen) = lock().as_mut().filter(|chosen| chosen.path == path) {
+        chosen.kit = Some(Arc::clone(&kit));
+    }
+    Some(kit)
+}
+
+/// One recorded hit.
+#[derive(Debug)]
+struct Take {
+    /// Left and right by turns, or one side only (`stereo` false).
+    samples: Vec<i16>,
+    stereo: bool,
+    rate: f32,
+    /// What a sample is multiplied with, the format's full scale taken in.
+    gain: f32,
+}
+
+impl Take {
+    fn frame(&self, at: usize) -> Option<[f32; 2]> {
+        let (left, right) = if self.stereo {
+            let left = at.checked_mul(2)?;
+            (*self.samples.get(left)?, *self.samples.get(left | 1)?)
+        } else {
+            let both = *self.samples.get(at)?;
+            (both, both)
+        };
+        Some([f32::from(left), f32::from(right)])
+    }
+}
+
+/// The takes of one drum at one loudness.
+#[derive(Debug)]
+struct Level {
+    /// The loudest velocity it is for.
+    top: u8,
+    takes: Vec<Take>,
+}
+
+/// A recorded kit.
+#[derive(Debug)]
+pub struct DrumKit {
+    name: String,
+    credit: String,
+    /// By MIDI key, the softest level first.
+    drums: Vec<Vec<Level>>,
+    /// The drum each key plays, and how much higher it is tuned (1: as recorded).
+    same: Vec<(u8, f32)>,
+    /// Which key stops which: (the one stopped, the one struck).
+    chokes: Vec<(u8, u8)>,
+}
+
+impl DrumKit {
+    /// Reads the kit file at `path`.
+    pub fn open(path: &Path) -> Result<Self, PlayError> {
+        let failed = |e: String| PlayError::Device(format!("drum kit {}: {e}", path.display()));
+        let bytes = std::fs::read(path).map_err(|e| failed(e.to_string()))?;
+        DrumKit::read(&bytes).map_err(failed)
+    }
+
+    /// Reads a kit from its file's `bytes`.
+    pub fn read(bytes: &[u8]) -> Result<Self, String> {
+        let damaged = || "the file is damaged".to_owned();
+        let rest = bytes.strip_prefix(MAGIC).ok_or("not a drum kit file")?;
+        let (length, rest) = rest.split_first_chunk::<4>().ok_or_else(damaged)?;
+        let length = usize::try_from(u32::from_le_bytes(*length)).map_err(|_| damaged())?;
+        if length > MAX_TEXT {
+            return Err(damaged());
+        }
+        let (text, mut streams) = rest.split_at_checked(length).ok_or_else(damaged)?;
+        let text = std::str::from_utf8(text).map_err(|_| damaged())?;
+        let mut kit = DrumKit {
+            name: String::new(),
+            credit: String::new(),
+            drums: (0..128).map(|_| Vec::new()).collect(),
+            same: (0..128).map(|key| (key, 1.0)).collect(),
+            chokes: Vec::new(),
+        };
+        for line in text.lines() {
+            let (word, value) = line.split_once(' ').unwrap_or((line, ""));
+            let mut values = value.split_whitespace();
+            match word {
+                "name" => value.clone_into(&mut kit.name),
+                "credit" => value.clone_into(&mut kit.credit),
+                "choke" => {
+                    let mut key = || values.next()?.parse::<u8>().ok();
+                    let pair = key().zip(key()).ok_or_else(damaged)?;
+                    kit.chokes.push(pair);
+                }
+                "same" => {
+                    let key: usize = parsed(values.next()).ok_or_else(damaged)?;
+                    let drum: u8 = parsed(values.next()).ok_or_else(damaged)?;
+                    let tuned: f32 = parsed(values.next()).ok_or_else(damaged)?;
+                    if !(0.25..=4.0).contains(&tuned) {
+                        return Err(damaged());
+                    }
+                    *kit.same.get_mut(key).ok_or_else(damaged)? = (drum, tuned);
+                }
+                "take" => {
+                    let key: usize = parsed(values.next()).ok_or_else(damaged)?;
+                    let top: u8 = parsed(values.next()).ok_or_else(damaged)?;
+                    let size: usize = parsed(values.next()).ok_or_else(damaged)?;
+                    let gain: f32 = parsed(values.next()).ok_or_else(damaged)?;
+                    if !gain.is_finite() {
+                        return Err(damaged());
+                    }
+                    let (stream, after) = streams.split_at_checked(size).ok_or_else(damaged)?;
+                    streams = after;
+                    let take = decode(stream, gain)?;
+                    let levels = kit.drums.get_mut(key).ok_or_else(damaged)?;
+                    match levels.iter_mut().find(|level| level.top == top) {
+                        Some(level) => level.takes.push(take),
+                        None => levels.push(Level {
+                            top,
+                            takes: vec![take],
+                        }),
+                    }
+                }
+                // A newer file may say more.
+                _ => {}
+            }
+        }
+        for levels in &mut kit.drums {
+            levels.sort_by_key(|level| level.top);
+        }
+        Ok(kit)
+    }
+
+    /// Its name.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// Who recorded it, as its licence asks to be named (may be empty).
+    pub fn credit(&self) -> &str {
+        &self.credit
+    }
+
+    /// Whether it has the drum of MIDI `key`.
+    pub fn has(&self, key: u8) -> bool {
+        !self.levels(key).0.is_empty()
+    }
+
+    /// The levels of the drum `key` plays, and how much higher it is tuned.
+    fn levels(&self, key: u8) -> (&[Level], f32) {
+        let same = self.same.get(usize::from(key));
+        let (drum, tuned) = same.copied().unwrap_or((key, 1.0));
+        let levels = self.drums.get(usize::from(drum));
+        (levels.map_or(&[][..], Vec::as_slice), tuned)
+    }
+
+    /// The level of `key` for `velocity`, by its place: the softest that reaches it.
+    fn level(&self, key: u8, velocity: u8) -> Option<(usize, &Level)> {
+        let mut levels = self.levels(key).0.iter().enumerate();
+        let last = levels.clone().next_back();
+        levels.find(|(_, level)| level.top >= velocity).or(last)
+    }
+}
+
+fn parsed<T: std::str::FromStr>(value: Option<&str>) -> Option<T> {
+    value?.parse().ok()
+}
+
+fn decode(stream: &[u8], gain: f32) -> Result<Take, String> {
+    let bad = |e: lewton::VorbisError| format!("a drum cannot be read: {e}");
+    let mut reader = lewton::inside_ogg::OggStreamReader::new(Cursor::new(stream)).map_err(bad)?;
+    let stereo = match reader.ident_hdr.audio_channels {
+        1 => false,
+        2 => true,
+        _ => return Err("a drum has too many channels".to_owned()),
+    };
+    let rate = reader.ident_hdr.audio_sample_rate as f32;
+    let mut samples = Vec::new();
+    while let Some(packet) = reader.read_dec_packet_itl().map_err(bad)? {
+        samples.extend_from_slice(&packet);
+    }
+    if samples.is_empty() || rate < 1.0 {
+        return Err("a drum has no sound".to_owned());
+    }
+    Ok(Take {
+        samples,
+        stereo,
+        rate,
+        gain: gain / 32768.0,
+    })
+}
+
+/// A hit that sounds.
+#[derive(Debug, Clone, Copy)]
+struct Voice {
+    channel: usize,
+    key: u8,
+    velocity_level: usize,
+    take: usize,
+    /// Where it is in the take, in the take's frames.
+    at: f64,
+    gain: f32,
+    /// Fading out: what is left (1 to 0).
+    fade: Option<f32>,
+    /// When it was struck, counted in hits.
+    struck: u64,
+}
+
+/// Plays a kit, for every drum channel. Rendering allocates nothing.
+pub(crate) struct KitPlayer {
+    kit: Option<Arc<DrumKit>>,
+    rate: f32,
+    voices: [Option<Voice>; VOICES],
+    struck: u64,
+    /// The take last played, by key.
+    last: [usize; 128],
+    /// The state of the dice that choose the next take: the same for every run, so an
+    /// export sounds like the last one.
+    dice: u32,
+    /// Each channel's parts, left and right: the SoundFont's own added in.
+    parts: Vec<[[[f32; BLOCK]; 2]; PARTS]>,
+}
+
+/// Where the dice start.
+const DICE: u32 = 0x9E37_79B9;
+
+impl KitPlayer {
+    pub(crate) fn new(kit: Option<Arc<DrumKit>>, sample_rate: u32) -> Self {
+        KitPlayer {
+            kit,
+            rate: sample_rate as f32,
+            voices: [None; VOICES],
+            struck: 0,
+            last: [usize::MAX; 128],
+            dice: DICE,
+            parts: vec![[[[0.0; BLOCK]; 2]; PARTS]; CHANNELS],
+        }
+    }
+
+    /// Whether the kit plays `key` (else the SoundFont does).
+    pub(crate) fn plays(&self, key: u8) -> bool {
+        self.kit.as_ref().is_some_and(|kit| kit.has(key))
+    }
+
+    /// Strikes the drum of `key` on `channel`.
+    pub(crate) fn strike(&mut self, channel: usize, key: u8, velocity: u8) {
+        let Some(kit) = self.kit.clone() else {
+            return;
+        };
+        let velocity = velocity.clamp(1, 127);
+        let Some((velocity_level, level)) = kit.level(key, velocity) else {
+            return;
+        };
+        let count = level.takes.len();
+        let last = self.last.get(usize::from(key)).copied();
+        let take = self.next_take(count, last.unwrap_or(usize::MAX));
+        let Some(gain) = level.takes.get(take).map(|take| take.gain) else {
+            return;
+        };
+        if let Some(last) = self.last.get_mut(usize::from(key)) {
+            *last = take;
+        }
+        // What this drum stops, and its own hits beyond a few.
+        let own =
+            |voice: &Voice| voice.channel == channel && voice.key == key && voice.fade.is_none();
+        let ringing = self.voices.iter().flatten().filter(|v| own(v)).count();
+        let oldest = self.voices.iter().flatten().filter(|v| own(v));
+        let oldest = oldest.map(|v| v.struck).min();
+        for voice in self.voices.iter_mut().flatten() {
+            let stopped = voice.channel == channel && kit.chokes.contains(&(voice.key, key));
+            let crowded = ringing >= SAME_DRUM && own(voice) && Some(voice.struck) == oldest;
+            if (stopped || crowded) && voice.fade.is_none() {
+                voice.fade = Some(1.0);
+            }
+        }
+        self.struck = self.struck.saturating_add(1);
+        let softer = f32::from(velocity) / f32::from(level.top.max(1));
+        let voice = Voice {
+            channel,
+            key,
+            velocity_level,
+            take,
+            at: 0.0,
+            gain: gain * softer.min(1.0).powf(VELOCITY_POWER),
+            fade: None,
+            struck: self.struck,
+        };
+        // A free place, else the oldest hit's.
+        let place = self
+            .voices
+            .iter_mut()
+            .min_by_key(|place| place.map_or(0, |voice| voice.struck));
+        if let Some(place) = place {
+            *place = Some(voice);
+        }
+    }
+
+    /// Another take than `last` of `count`.
+    fn next_take(&mut self, count: usize, last: usize) -> usize {
+        if count < 2 {
+            return 0;
+        }
+        self.dice ^= self.dice << 13;
+        self.dice ^= self.dice >> 17;
+        self.dice ^= self.dice << 5;
+        let dice = usize::try_from(self.dice >> 8).unwrap_or(0);
+        if last >= count {
+            return dice.checked_rem(count).unwrap_or(0);
+        }
+        // One of the others: a step of 1 to count - 1 from the last.
+        let step = dice.checked_rem(count.saturating_sub(1)).unwrap_or(0);
+        let next = last.saturating_add(step).saturating_add(1);
+        next.checked_rem(count).unwrap_or(0)
+    }
+
+    /// Fades out all that rings (playback stopped, a loop starts over).
+    pub(crate) fn silence(&mut self) {
+        for voice in self.voices.iter_mut().flatten() {
+            voice.fade.get_or_insert(1.0);
+        }
+    }
+
+    /// Fades out what rings on `channel`.
+    pub(crate) fn silence_channel(&mut self, channel: usize) {
+        for voice in self.voices.iter_mut().flatten() {
+            if voice.channel == channel {
+                voice.fade.get_or_insert(1.0);
+            }
+        }
+    }
+
+    /// Renders `frames` (at most [`BLOCK`]) into `channels`, which hold the SoundFont's,
+    /// and keeps each drum channel's parts with `soundfont`'s own added.
+    pub(crate) fn render(
+        &mut self,
+        soundfont: &impl DrumParts,
+        channels: &mut [[[f32; BLOCK]; 2]; CHANNELS],
+        frames: usize,
+    ) {
+        let Some(kit) = self.kit.clone() else {
+            return;
+        };
+        for (channel, parts) in self.parts.iter_mut().enumerate() {
+            for (part, sides) in parts.iter_mut().enumerate() {
+                for (side, block) in sides.iter_mut().enumerate() {
+                    block.fill(0.0);
+                    let own = soundfont.part(channel, part, side);
+                    for (out, sample) in block.iter_mut().zip(own) {
+                        *out = *sample;
+                    }
+                }
+            }
+        }
+        let falling = 1.0 / (CHOKE_SECONDS * self.rate).max(1.0);
+        for place in &mut self.voices {
+            let Some(voice) = place else { continue };
+            let (levels, tuned) = kit.levels(voice.key);
+            let take = levels
+                .get(voice.velocity_level)
+                .and_then(|level| level.takes.get(voice.take));
+            let channel = channels.get_mut(voice.channel);
+            let part = drum_part(i32::from(voice.key));
+            let part = self
+                .parts
+                .get_mut(voice.channel)
+                .and_then(|parts| parts.get_mut(part));
+            let (Some(take), Some([left, right]), Some([part_left, part_right])) =
+                (take, channel, part)
+            else {
+                *place = None;
+                continue;
+            };
+            let step = f64::from(tuned * take.rate / self.rate.max(1.0));
+            let mut over = false;
+            let sums = left.iter_mut().zip(right.iter_mut());
+            let parts = part_left.iter_mut().zip(part_right.iter_mut());
+            for ((l, r), (pl, pr)) in sums.zip(parts).take(frames) {
+                let Some(sample) = between(take, voice.at) else {
+                    over = true;
+                    break;
+                };
+                let fade = voice.fade.unwrap_or(1.0);
+                let gain = voice.gain * fade * fade;
+                let [sample_left, sample_right] = sample.map(|sample| sample * gain);
+                *l += sample_left;
+                *r += sample_right;
+                *pl += sample_left;
+                *pr += sample_right;
+                voice.at += step;
+                if let Some(fade) = &mut voice.fade {
+                    *fade -= falling;
+                    if *fade <= 0.0 {
+                        over = true;
+                        break;
+                    }
+                }
+            }
+            if over {
+                *place = None;
+            }
+        }
+    }
+
+    /// The parts, for the mixer: `soundfont`'s own while there is no kit.
+    pub(crate) fn parts<'a, P: DrumParts>(&'a self, soundfont: &'a P) -> KitParts<'a, P> {
+        KitParts {
+            soundfont,
+            kit: self.kit.is_some().then_some(self),
+        }
+    }
+}
+
+/// The take between its frames at `at` (a cubic through the four around it).
+fn between(take: &Take, at: f64) -> Option<[f32; 2]> {
+    let whole = at as usize;
+    let part = (at - whole as f64) as f32;
+    let here = take.frame(whole)?;
+    if part == 0.0 {
+        return Some(here);
+    }
+    let before = whole.checked_sub(1).and_then(|at| take.frame(at));
+    let before = before.unwrap_or(here);
+    let next = take.frame(whole.saturating_add(1)).unwrap_or([0.0; 2]);
+    let after = take.frame(whole.saturating_add(2)).unwrap_or(next);
+    let mut out = [0.0; 2];
+    let sides = before.into_iter().zip(here).zip(next).zip(after);
+    for (out, (((p0, p1), p2), p3)) in out.iter_mut().zip(sides) {
+        let a = 0.5 * (3.0 * (p1 - p2) + p3 - p0);
+        let b = p0 - 2.5 * p1 + 2.0 * p2 - 0.5 * p3;
+        let c = 0.5 * (p2 - p0);
+        *out = ((a * part + b) * part + c) * part + p1;
+    }
+    Some(out)
+}
+
+/// A drum channel's parts as the mixer reads them.
+pub(crate) struct KitParts<'a, P> {
+    soundfont: &'a P,
+    kit: Option<&'a KitPlayer>,
+}
+
+impl<P: DrumParts> DrumParts for KitParts<'_, P> {
+    fn part(&self, channel: usize, part: usize, side: usize) -> &[f32] {
+        match self.kit {
+            Some(kit) => kit
+                .parts
+                .get(channel)
+                .and_then(|parts| parts.get(part))
+                .and_then(|sides| sides.get(side))
+                .map_or(&[][..], |block| &block[..]),
+            None => self.soundfont.part(channel, part, side),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const RATE: u32 = 48_000;
+    /// A quarter second of a tone, as Ogg Vorbis.
+    const TONE: &[u8] = include_bytes!("../../../testdata/audio/sine-a4.ogg");
+
+    /// A SoundFont's drums that are silent.
+    struct Silent;
+
+    impl DrumParts for Silent {
+        fn part(&self, _: usize, _: usize, _: usize) -> &[f32] {
+            &[]
+        }
+    }
+
+    fn file(text: &str, takes: usize) -> Vec<u8> {
+        let mut bytes = MAGIC.to_vec();
+        bytes.extend(u32::try_from(text.len()).unwrap().to_le_bytes());
+        bytes.extend(text.as_bytes());
+        for _ in 0..takes {
+            bytes.extend(TONE);
+        }
+        bytes
+    }
+
+    /// A kit with two takes of a soft snare, three of a loud one and an open hi-hat that
+    /// the closed one stops.
+    fn kit() -> DrumKit {
+        let size = TONE.len();
+        let mut text =
+            "name Test Kit\ncredit Somebody\nchoke 46 42\nsame 40 38 2\nlater words\n".to_owned();
+        for (key, top) in [
+            (38, 60),
+            (38, 60),
+            (38, 127),
+            (38, 127),
+            (38, 127),
+            (46, 127),
+            (42, 127),
+        ] {
+            text.push_str(&format!("take {key} {top} {size} 0.5\n"));
+        }
+        DrumKit::read(&file(&text, 7)).unwrap()
+    }
+
+    fn player() -> KitPlayer {
+        KitPlayer::new(Some(Arc::new(kit())), RATE)
+    }
+
+    /// The loudest sample of `channel` in the next block.
+    fn block(player: &mut KitPlayer, channel: usize) -> f32 {
+        let mut channels = [[[0.0; BLOCK]; 2]; CHANNELS];
+        player.render(&Silent, &mut channels, BLOCK);
+        channels[channel][0]
+            .iter()
+            .fold(0.0, |most: f32, sample| most.max(sample.abs()))
+    }
+
+    #[test]
+    fn a_kit_says_what_it_is_and_which_drums_it_has() {
+        let kit = kit();
+        assert_eq!((kit.name(), kit.credit()), ("Test Kit", "Somebody"));
+        assert!(kit.has(38) && kit.has(42) && !kit.has(56));
+        assert!(kit.has(40), "the other snare is the same drum");
+        assert_eq!(kit.level(38, 1).unwrap().0, 0);
+        assert_eq!(kit.level(38, 60).unwrap().0, 0);
+        assert_eq!(kit.level(38, 61).unwrap().0, 1);
+    }
+
+    #[test]
+    fn a_damaged_kit_is_an_error_not_a_panic() {
+        let good = file(&format!("take 38 127 {} 1\n", TONE.len()), 1);
+        assert!(DrumKit::read(&good).is_ok());
+        for length in 0..good.len() {
+            let _ = DrumKit::read(&good[..length]);
+        }
+        for text in [
+            "take 38",
+            "take 200 1 0 1",
+            "take 38 127 9 NaN",
+            "choke 1",
+            "same 40 38 0",
+        ] {
+            assert!(DrumKit::read(&file(text, 1)).is_err(), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_drum_never_plays_the_same_take_twice_in_a_row() {
+        let mut player = player();
+        let mut seen = std::collections::HashSet::new();
+        let mut last = None;
+        for _ in 0..200 {
+            player.strike(9, 38, 120);
+            let take = player.last[38];
+            assert_ne!(Some(take), last);
+            last = Some(take);
+            seen.insert(take);
+        }
+        assert_eq!(seen.len(), 3, "every take comes up");
+    }
+
+    #[test]
+    fn a_harder_hit_is_louder_and_an_equal_one_sounds_the_same_every_time() {
+        let hit = |velocity| {
+            let mut player = player();
+            player.strike(9, 38, velocity);
+            (0..8).map(|_| block(&mut player, 9)).fold(0.0, f32::max)
+        };
+        assert!(hit(127) > hit(100) && hit(100) > hit(70), "one level");
+        assert!(hit(70) > 0.0);
+        assert_eq!(hit(100).to_bits(), hit(100).to_bits());
+    }
+
+    #[test]
+    fn a_closed_hi_hat_stops_the_open_one_on_its_own_channel_only() {
+        let mut player = player();
+        player.strike(9, 46, 120);
+        player.strike(5, 46, 120);
+        block(&mut player, 9);
+        player.strike(9, 42, 1);
+        let fading = |player: &KitPlayer, channel| {
+            let voices = player.voices.iter().flatten();
+            let open = voices.filter(|v| v.key == 46 && v.channel == channel);
+            open.map(|v| v.fade.is_some()).collect::<Vec<_>>()
+        };
+        assert_eq!(fading(&player, 9), [true]);
+        assert_eq!(fading(&player, 5), [false]);
+    }
+
+    #[test]
+    fn hits_end_and_a_part_holds_what_its_channel_does() {
+        let mut player = player();
+        for _ in 0..300 {
+            player.strike(9, 38, 120);
+        }
+        let mut channels = [[[0.0; BLOCK]; 2]; CHANNELS];
+        player.render(&Silent, &mut channels, BLOCK);
+        let snare = drum_part(38);
+        let parts = player.parts(&Silent);
+        assert_eq!(parts.part(9, snare, 0), &channels[9][0][..]);
+        assert!(parts.part(9, drum_part(36), 0).iter().all(|s| *s == 0.0));
+        for _ in 0..RATE as usize / BLOCK {
+            block(&mut player, 9);
+        }
+        assert!(player.voices.iter().all(Option::is_none));
+    }
+}

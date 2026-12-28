@@ -17,6 +17,8 @@ pub mod capture;
 mod chains;
 mod click;
 mod compensation;
+mod drum_kit;
+pub use drum_kit::{DrumKit, available_drum_kits, choose_drum_kit};
 #[cfg(not(target_arch = "wasm32"))]
 mod cores;
 mod guitars;

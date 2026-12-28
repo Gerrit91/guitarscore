@@ -3980,6 +3980,25 @@ fn the_audio_tab_is_last_and_named_audio_io() {
     harness.get_by_label("SoundFont file");
 }
 
+/// The drums come from the SoundFont until a recorded kit is chosen, and the choice is kept.
+#[test]
+fn the_drums_can_be_played_by_a_recorded_kit() {
+    let mut harness = app_with(Some(testdata("basic/note_lengths.gp")));
+    let playback = harness.state_mut().playback_mut();
+    playback.use_soundfont(PathBuf::from("/fonts/Test.sf2"));
+    assert_eq!(playback.drum_kit(), None);
+    playback.use_drum_kit(Some(PathBuf::from("/kits/Test Kit.gsdk")));
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Comma);
+    harness.run();
+    harness.get_by_label("Audio I/O").click();
+    harness.run();
+    harness.get_by_label("Drum sounds").click();
+    harness.run();
+    harness.get_by_label("From the SoundFont").click();
+    harness.run();
+    assert_eq!(harness.state().playback().drum_kit(), None);
+}
+
 #[test]
 fn the_found_plugins_window_opens_from_the_settings() {
     let mut harness = app_with(Some(testdata("basic/note_lengths.gp")));

@@ -729,6 +729,8 @@ impl GuitarScoreApp {
         app.playback.set_sample_rate(app.settings.sample_rate);
         app.playback
             .set_output_device(app.settings.output_device.clone());
+        app.playback
+            .use_drum_kit(app.settings.drum_kit_path.clone());
         #[cfg(not(target_arch = "wasm32"))]
         app.playback
             .set_hardware_loops(&app.settings.hardware_loops);
@@ -876,6 +878,7 @@ impl GuitarScoreApp {
         settings.speed_trainer_step = trainer.step;
         settings.speed_trainer_target = trainer.target;
         settings.soundfont_path = self.playback.soundfont().map(std::path::Path::to_path_buf);
+        settings.drum_kit_path = self.playback.drum_kit().map(std::path::Path::to_path_buf);
         settings.prefer_synth = matches!(self.playback.output(), Output::Synth(_));
         settings.modelled_guitars = self.playback.modelled_guitars();
         settings.plugins = self.playback.plugins_enabled();
@@ -943,6 +946,7 @@ impl GuitarScoreApp {
             });
             settings.window = None;
             settings.soundfont_path = None;
+            settings.drum_kit_path = None;
         }
         settings
     }

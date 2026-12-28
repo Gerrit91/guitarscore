@@ -505,6 +505,46 @@ impl GuitarScoreApp {
         }
     }
 
+    /// What plays the drums: the SoundFont, or one of the recorded kits found.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn drum_kit_row(&mut self, ui: &mut Ui) {
+        const OWN: &str = "From the SoundFont";
+        let name = |path: &std::path::Path| {
+            path.file_stem().map_or_else(
+                || path.display().to_string(),
+                |name| name.to_string_lossy().into_owned(),
+            )
+        };
+        let current = self.playback.drum_kit().map(std::path::Path::to_path_buf);
+        ui.horizontal(|ui| {
+            ui.label("Drums");
+            let mut pick = None;
+            let response = egui::ComboBox::from_id_salt("settings_drum_kit")
+                .selected_text(current.as_deref().map_or_else(|| OWN.to_owned(), name))
+                .width(280.0)
+                .show_ui(ui, |ui| {
+                    if ui.selectable_label(current.is_none(), OWN).clicked() {
+                        pick = Some(None);
+                    }
+                    // Looked for while the list is open.
+                    for path in gscore_audio::available_drum_kits() {
+                        let is_current = current.as_ref() == Some(&path);
+                        if ui.selectable_label(is_current, name(&path)).clicked() {
+                            pick = Some(Some(path));
+                        }
+                    }
+                });
+            ui.ctx()
+                .accesskit_node_builder(response.response.id, |node| {
+                    node.set_label("Drum sounds");
+                });
+            if let Some(kit) = pick {
+                self.playback.use_drum_kit(kit);
+                self.save_settings();
+            }
+        });
+    }
+
     /// The audio I/O tab: the output, a SoundFont for the synthesizer, and MIDI ports.
     #[cfg(not(target_arch = "wasm32"))]
     fn audio_tab(&mut self, ui: &mut Ui, window: &mut SettingsWindow) {
@@ -617,6 +657,7 @@ impl GuitarScoreApp {
             } else {
                 ui.label(RichText::new("No SoundFont chosen").weak());
             }
+            self.drum_kit_row(ui);
         } else {
             if chosen.is_none()
                 && ui.button("Choose SoundFont…").clicked()
