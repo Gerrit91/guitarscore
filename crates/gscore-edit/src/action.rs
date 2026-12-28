@@ -369,6 +369,8 @@ pub enum ActionId {
     SoundAutomation,
     /// Guitar Pro's design mode: dashed guides and drag handles over the page's layout.
     ToggleDesignMode,
+    /// Clear the bar widths, moved beats and moved marks the design mode made in the song.
+    ResetDesign,
     /// Add a track below the cursor's (opens the new track dialog).
     AddTrack,
     /// Switch between the practice view (phones and tablets) and the full interface.
@@ -1136,6 +1138,11 @@ pub const ACTIONS: &[ActionInfo] = &[
         ActionId::ToggleDesignMode,
         "toggle_design_mode",
         "Design mode",
+    ),
+    info(
+        ActionId::ResetDesign,
+        "reset_design",
+        "Reset the layout made by hand",
     ),
     info(ActionId::AddTrack, "add_track", "Add track…"),
     info(

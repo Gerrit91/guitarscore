@@ -985,6 +985,96 @@ fn the_design_mode_buttons_take_and_give_back_a_bar() {
     assert_eq!(breaks(&harness), before);
 }
 
+/// Marks are dragged to a place of their own in design mode: one undo step, a double-click
+/// puts one back, and so do the line's reset and the whole song's.
+#[test]
+fn the_design_mode_moves_marks_by_hand() {
+    // Short frames: the two clicks must land within egui's double-click window.
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1400.0, 800.0))
+        .with_step_dt(1.0 / 60.0)
+        .build_eframe(|cc| {
+            GuitarScoreApp::new(&cc.egui_ctx, Some(testdata("basic/ornaments.gp5")))
+        });
+    let started = Instant::now();
+    while harness.state().is_busy() {
+        assert!(
+            started.elapsed() < Duration::from_secs(30),
+            "opening timed out"
+        );
+        harness.step();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    harness.run();
+    let moved = |harness: &Harness<'_, GuitarScoreApp>| {
+        let song = harness
+            .state()
+            .document()
+            .expect("a document")
+            .song()
+            .clone();
+        song.staff_moved_marks(
+            gscore_model::TrackIndex::new(0),
+            gscore_model::StaffIndex::new(0),
+        )
+    };
+    let label = "H or P of beat";
+    assert!(harness.query_all_by_label_contains(label).next().is_none());
+    harness.state_mut().view_mut().design_mode = true;
+    harness.run();
+    let center = |harness: &Harness<'_, GuitarScoreApp>| {
+        let mark = harness.get_all_by_label_contains(label).next();
+        mark.expect("a letter").rect().center()
+    };
+    let drag = |harness: &mut Harness<'_, GuitarScoreApp>, by: egui::Vec2| {
+        let from = center(harness);
+        harness.drag_at(from);
+        harness.step();
+        for part in [0.5, 1.0, 1.0] {
+            harness.hover_at(from + by * part);
+            harness.step();
+        }
+        harness.drop_at(from + by);
+        harness.run();
+        // It is where it was dropped.
+        let off = center(harness) - (from + by);
+        assert!(off.length() < 1.5, "{off:?}");
+    };
+    let start = center(&harness);
+    drag(&mut harness, egui::vec2(30.0, -25.0));
+    assert_eq!(moved(&harness).len(), 1);
+    // Dragged on from there, then both drags undone, each one step.
+    drag(&mut harness, egui::vec2(-10.0, 5.0));
+    let twice = moved(&harness);
+    for left in [1, 0] {
+        harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+        harness.run();
+        assert_eq!(moved(&harness).len(), left);
+    }
+    assert!((center(&harness) - start).length() < 0.5);
+    drag(&mut harness, egui::vec2(30.0, -25.0));
+    assert_ne!(moved(&harness), twice);
+    // A double-click puts it back.
+    let at = center(&harness);
+    for _ in 0..2 {
+        harness.drag_at(at);
+        harness.drop_at(at);
+    }
+    harness.run();
+    assert!(moved(&harness).is_empty());
+    assert!((center(&harness) - start).length() < 0.5);
+    // The line's reset button puts it back too.
+    drag(&mut harness, egui::vec2(20.0, -25.0));
+    let resets = harness.get_all_by_label("Reset the line's layout");
+    let above = resets
+        .filter(|button| button.rect().center().y < start.y)
+        .last();
+    let above = above.expect("the line's reset");
+    above.click();
+    harness.run();
+    assert!(moved(&harness).is_empty());
+}
+
 #[test]
 fn the_design_mode_reset_puts_a_lines_layout_back() {
     let mut harness = wide_app_with(Some(testdata("basic/note_lengths.gp")));

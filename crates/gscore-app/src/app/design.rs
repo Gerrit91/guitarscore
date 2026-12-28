@@ -2,13 +2,17 @@
 //! column and every barline, and the buttons that make a line hold more or fewer bars.
 //!
 //! The mode edits layout only: a barline drag sets a bar's width (`set_measure_scale`), a
-//! column drag sets a beat's offset (`set_beat_spacing`). Both are ordinary commands, so the
+//! column drag sets a beat's offset (`set_beat_spacing`), and a letter, text, dynamic or chord
+//! diagram is dragged to a place of its own (`move_mark`). All are ordinary commands, so the
 //! whole drag is one undo step and a recovery snapshot holds it like any other edit.
 
 use egui::{Color32, Pos2, Rect, Sense, Stroke, Vec2};
 use gscore_edit::Command;
-use gscore_layout::{ColorToken, MeasurePlace, Places, Point, Theme};
-use gscore_model::{BeatPosition, DESIGN_SCALE_RANGE, MeasureIndex, Song, StaffIndex, TrackIndex};
+use gscore_layout::{ColorToken, MeasurePlace, MovableMark, Places, Point, Theme};
+use gscore_model::{
+    BeatMark, BeatPosition, DESIGN_SCALE_RANGE, MARK_PLACE_RANGE, MarkPlace, MeasureIndex, Song,
+    StaffIndex, TrackIndex,
+};
 
 use crate::canvas::POINTS_PER_SPACE;
 
@@ -23,12 +27,25 @@ const WIDTH_STEP: f32 = 0.1;
 #[derive(Debug, Default)]
 pub(super) struct DesignState {
     drag: Option<Drag>,
+    mark: Option<MarkDrag>,
+}
+
+/// A mark being dragged.
+#[derive(Debug)]
+struct MarkDrag {
+    at: BeatPosition,
+    mark: BeatMark,
+    /// Its left bottom corner when the drag started, from where its place is measured (staff
+    /// spaces).
+    from: Vec2,
+    /// As [`Drag::sent`].
+    sent: bool,
 }
 
 impl DesignState {
     /// Whether a drag is in progress (the page must not select beats then).
     pub(super) fn dragging(&self) -> bool {
-        self.drag.is_some()
+        self.drag.is_some() || self.mark.is_some()
     }
 }
 
@@ -73,6 +90,8 @@ pub(super) struct Overlay<'a> {
     /// The track whose bar width changes; `None` when several tracks are shown, where the
     /// bars are the song's and every track follows them.
     pub(super) scope: Option<TrackIndex>,
+    /// The marks on the page that can be moved, of every track shown.
+    pub(super) movable: &'a [MovableMark],
 }
 
 impl Overlay<'_> {
@@ -125,6 +144,11 @@ pub(super) fn overlay(
     let handle_color = canvas_color(theme.color(ColorToken::Cursor));
     // Guitar Pro's alignment guide is yellow; it is an editing aid, not part of the score.
     let align = Color32::from_rgb(224, 190, 60);
+
+    // Under the handles, which are taken first where the two meet.
+    marks(
+        ui, painter, to_screen, visible, scale, theme, design, state, dragged, commands,
+    );
 
     // Every barline and column in sight, for the alignment guide to snap to.
     let mut candidates: Vec<f32> = Vec::new();
@@ -330,10 +354,152 @@ pub(super) fn overlay(
                         }
                     }
                 }
-                _ => commands.extend(reset_commands(design, &list)),
+                _ => {
+                    commands.extend(reset_commands(design, &list));
+                    let own = |mark: &&MovableMark| mark.moved && list.contains(&mark.at.measure);
+                    let moved = design.movable.iter().filter(own);
+                    commands.extend(moved.map(|mark| put_back(mark.at, mark.mark)));
+                }
             }
         }
     }
+}
+
+/// How far around a mark the pointer still takes it, and its frame is drawn, in points.
+const MARK_PAD: f32 = 3.0;
+
+/// The marks that can be moved: a thin frame around the one under the pointer, dragging moves
+/// it and a double-click puts it back. One with a place of its own is always tinted.
+#[allow(clippy::too_many_arguments)]
+fn marks(
+    ui: &mut egui::Ui,
+    painter: &egui::Painter,
+    to_screen: &dyn Fn(Point) -> Pos2,
+    visible: Rect,
+    scale: f32,
+    theme: &Theme,
+    design: &Overlay<'_>,
+    state: &mut DesignState,
+    dragged: &mut Option<(Command, bool)>,
+    commands: &mut Vec<Command>,
+) {
+    let ink = canvas_color(theme.color(ColorToken::Cursor));
+    // The smallest last, which is taken first: a letter put onto a long text stays in reach.
+    let size = |mark: &MovableMark| mark.rect.width * mark.rect.height;
+    let mut movable: Vec<&MovableMark> = design.movable.iter().collect();
+    movable.sort_by(|a, b| size(b).total_cmp(&size(a)));
+    for movable in movable {
+        let (at, mark) = (movable.at, movable.mark);
+        let active = state
+            .mark
+            .as_ref()
+            .is_some_and(|drag| drag.at == at && drag.mark == mark);
+        let size = Vec2::new(movable.rect.width, movable.rect.height) * scale;
+        let rect = Rect::from_min_size(to_screen(movable.rect.origin), size).expand(MARK_PAD);
+        // One being dragged stays there although it left the view.
+        if !active && !visible.intersects(rect) {
+            continue;
+        }
+        let id = ui.scope_id().with(("design_mark", at, mark));
+        let response = ui.interact(rect, id, Sense::click_and_drag());
+        let label = format!(
+            "{} of beat {} of measure {}",
+            mark.name(),
+            at.beat.get().saturating_add(1),
+            at.measure.get().saturating_add(1)
+        );
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &label));
+        if movable.moved {
+            painter.rect_filled(rect, 2.0, ink.gamma_multiply(0.14));
+        }
+        if active || response.hovered() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Move);
+            painter.rect_stroke(rect, 2.0, Stroke::new(1.0, ink), egui::StrokeKind::Outside);
+        }
+        if response.drag_started() {
+            state.mark = Some(MarkDrag {
+                at,
+                mark,
+                from: Vec2::new(
+                    movable.rect.origin.x - movable.origin.x,
+                    movable.rect.origin.y + movable.rect.height - movable.origin.y,
+                ),
+                sent: false,
+            });
+        }
+        if response.dragged()
+            && let Some(by) = response.total_drag_delta()
+            && let Some(drag) = state.mark.as_mut()
+            && (drag.at, drag.mark) == (at, mark)
+        {
+            let place = Some(place_at(drag.from + by / scale));
+            // Held still, nothing changes.
+            if design.song.mark_place(at, mark) != place {
+                let merge = std::mem::replace(&mut drag.sent, true);
+                *dragged = Some((Command::MoveMark { at, mark, place }, merge));
+            }
+        }
+        if response.drag_stopped() {
+            state.mark = None;
+        }
+        if response.double_clicked() && movable.moved {
+            commands.push(put_back(at, mark));
+        } else if movable.moved && !active {
+            response.on_hover_text("Double-click to put it back");
+        }
+    }
+}
+
+/// A place `offset` (staff spaces) from where places are measured, as the song keeps it.
+fn place_at(offset: Vec2) -> MarkPlace {
+    let hundredths = |value: f32| {
+        let range = f32::from(MARK_PLACE_RANGE);
+        #[allow(clippy::cast_possible_truncation)]
+        let value = (value * 100.0).round().clamp(-range, range) as i16;
+        value
+    };
+    MarkPlace {
+        x: hundredths(offset.x),
+        y: hundredths(offset.y),
+    }
+}
+
+/// The command that puts a moved mark back where the layout has it.
+fn put_back(at: BeatPosition, mark: BeatMark) -> Command {
+    Command::MoveMark {
+        at,
+        mark,
+        place: None,
+    }
+}
+
+/// The commands that clear everything the design mode made in the whole song: bar widths,
+/// moved beats and moved marks, on every staff of every track.
+pub(super) fn reset_all_commands(song: &Song) -> Vec<Command> {
+    let mut commands = Vec::new();
+    for measure in (0..song.measure_count()).map(MeasureIndex::new) {
+        if song.song_measure_scale(measure).is_some() {
+            commands.push(Command::SetMeasureScale {
+                track: None,
+                staff: StaffIndex::new(0),
+                measure,
+                percent: None,
+            });
+        }
+    }
+    for track in (0..song.track_count()).map(TrackIndex::new) {
+        for staff in (0..).map(StaffIndex::new) {
+            let Some(view) = song.staff(track, staff) else {
+                break;
+            };
+            for measure in view.measures() {
+                staff_reset(track, staff, &measure, &mut commands);
+            }
+            let moved = song.staff_moved_marks(track, staff).into_iter();
+            commands.extend(moved.map(|(at, mark, _)| put_back(at, mark)));
+        }
+    }
+    commands
 }
 
 /// The column handles of a measure: one per column, addressed by the first beat that starts
@@ -493,32 +659,41 @@ fn reset_commands(design: &Overlay<'_>, measures: &[MeasureIndex]) -> Vec<Comman
         else {
             continue;
         };
-        if view.display_scale().is_some() {
-            commands.push(Command::SetMeasureScale {
-                track: Some(design.track),
-                staff: design.staff,
-                measure,
-                percent: None,
-            });
-        }
-        for voice in view.voices() {
-            for beat in voice.beats() {
-                if beat.spacing().is_some() {
-                    commands.push(Command::SetBeatSpacing {
-                        at: BeatPosition {
-                            track: design.track,
-                            staff: design.staff,
-                            measure,
-                            voice: voice.index(),
-                            beat: beat.index(),
-                        },
-                        offset: None,
-                    });
-                }
-            }
-        }
+        staff_reset(design.track, design.staff, &view, &mut commands);
     }
     commands
+}
+
+/// Clears the staff's own width and moved beats in one bar.
+fn staff_reset(
+    track: TrackIndex,
+    staff: StaffIndex,
+    view: &gscore_model::MeasureView<'_>,
+    commands: &mut Vec<Command>,
+) {
+    let measure = view.index();
+    if view.display_scale().is_some() {
+        commands.push(Command::SetMeasureScale {
+            track: Some(track),
+            staff,
+            measure,
+            percent: None,
+        });
+    }
+    for voice in view.voices() {
+        for beat in voice.beats().filter(|beat| beat.spacing().is_some()) {
+            commands.push(Command::SetBeatSpacing {
+                at: BeatPosition {
+                    track,
+                    staff,
+                    measure,
+                    voice: voice.index(),
+                    beat: beat.index(),
+                },
+                offset: None,
+            });
+        }
+    }
 }
 
 /// A layout color as an egui color.
@@ -529,7 +704,7 @@ fn canvas_color(rgb: gscore_layout::Rgb) -> Color32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gscore_model::testing;
+    use gscore_model::{ScaleScope, testing};
 
     fn test_song() -> Song {
         testing::song(&[testing::GUITAR_6], 2).unwrap()
@@ -551,6 +726,7 @@ mod tests {
             track: TrackIndex::new(0),
             staff: StaffIndex::new(0),
             scope: Some(TrackIndex::new(0)),
+            movable: &[],
         }
     }
 
@@ -567,6 +743,7 @@ mod tests {
                 moved: 0.0,
                 sent: false,
             }),
+            mark: None,
         };
         let command = drag_command(&design, &state, Handle::Column(column(1)), 10.234).unwrap();
         assert_eq!(
@@ -614,6 +791,7 @@ mod tests {
                 moved: 0.0,
                 sent: false,
             }),
+            mark: None,
         };
         let command = drag_command(&design, &state, Handle::Barline(measure), 22.0).unwrap();
         assert_eq!(
@@ -677,7 +855,7 @@ mod tests {
         // The track's own bar is wider; the song's is unset.
         let _ = song
             .set_measure_scale(
-                gscore_model::ScaleScope::Staff {
+                ScaleScope::Staff {
                     track: TrackIndex::new(0),
                     staff: StaffIndex::new(0),
                 },
@@ -701,7 +879,7 @@ mod tests {
         let bass = StaffIndex::new(1);
         let _ = song
             .set_measure_scale(
-                gscore_model::ScaleScope::Staff {
+                ScaleScope::Staff {
                     track: TrackIndex::new(0),
                     staff: bass,
                 },
@@ -738,6 +916,34 @@ mod tests {
     }
 
     #[test]
+    fn resetting_the_song_clears_every_staff_and_mark() {
+        let mut song = testing::song_with_two_staves().unwrap();
+        let bass = ScaleScope::Staff {
+            track: TrackIndex::new(0),
+            staff: StaffIndex::new(1),
+        };
+        let measure = MeasureIndex::new(0);
+        let _ = song.set_measure_scale(bass, measure, Some(1.25)).unwrap();
+        let _ = song
+            .set_measure_scale(ScaleScope::Song, measure, Some(1.5))
+            .unwrap();
+        let at = column(0);
+        let _ = song.set_beat_text(at, "Slowly").unwrap();
+        let _ = song.set_beat_spacing(at, Some(0.5)).unwrap();
+        let mark = BeatMark {
+            kind: gscore_model::MarkKind::Text,
+            string: None,
+        };
+        let place = Some(MarkPlace { x: 10, y: -400 });
+        let _ = song.set_mark_place(at, mark, place).unwrap();
+        let commands = reset_all_commands(&song);
+        assert_eq!(commands.len(), 4, "{commands:?}");
+        let mut editor = gscore_edit::TabEditor::new(song, TrackIndex::new(0));
+        editor.execute_command(Command::Batch { commands }).unwrap();
+        assert!(reset_all_commands(editor.song()).is_empty());
+    }
+
+    #[test]
     fn the_guide_snaps_to_a_nearby_line_only() {
         let candidates = [0.0, 10.0, 10.5];
         // Half a staff space at 7 points per space is 3.5 points: within the snap distance.
@@ -753,11 +959,11 @@ mod tests {
         let mut song = test_song();
         let measure = MeasureIndex::new(0);
         let _ = song
-            .set_measure_scale(gscore_model::ScaleScope::Song, measure, Some(1.5))
+            .set_measure_scale(ScaleScope::Song, measure, Some(1.5))
             .unwrap();
         let _ = song
             .set_measure_scale(
-                gscore_model::ScaleScope::Staff {
+                ScaleScope::Staff {
                     track: TrackIndex::new(0),
                     staff: StaffIndex::new(0),
                 },

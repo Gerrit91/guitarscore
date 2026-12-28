@@ -568,6 +568,14 @@ impl GuitarScoreApp {
                     ctx.request_repaint();
                     return;
                 }
+                ActionId::ResetDesign => {
+                    let commands = self.tabs.get(self.active).map_or_else(Vec::new, |tab| {
+                        super::design::reset_all_commands(tab.document.song())
+                    });
+                    self.apply_commands(commands);
+                    ctx.request_repaint();
+                    return;
+                }
                 // The previous/next track of the song (or of the tracks on screen).
                 ActionId::PreviousTrack => {
                     self.previous_or_next_track(-1);

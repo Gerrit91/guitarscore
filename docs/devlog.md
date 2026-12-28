@@ -13089,3 +13089,21 @@ batch so one undo restores the selection's marks.
 - One batch of `move_to_voice`, made on a running copy from the last beat to the first
   (`voice_move_at_cursors`), so numbers stay right where rests come and go and a tied note moves once.
   The cursors stay in their voice at their time, as one cursor does.
+
+## 2026-12-28 — Marks moved by hand in design mode
+
+- `Beat::moved` keeps a mark's place with a checksum of the notes it was made for: the voice, length
+  and strings of its own beat, for H, P and "sl." also the second note's. While they differ the place
+  is not used, so an undo brings it back. Frets, other beats, bar widths and bars put in before do
+  not matter, and copied bars bring their marks along.
+- A place is measured from the note's column and the staff's edge, not from where the layout would
+  put the mark: that may change with the next collision rule, and the mark must not jump.
+- Drawing: whoever draws such a mark leaves a tag behind it (`DrawOp::Mark`). `movable::place` is
+  the last step of a layout: it takes the tags out, moves the marks, and lists them all with their
+  boxes (`Layout::movable`) for the design mode. A chord's letters on one spot are one mark.
+- Saving: in the block in the song's notes (`moved.rs`), with a checksum per bar of the staff. When
+  opened, bars that read the same keep their marks, also after bars were put in elsewhere; others
+  lose them and a notice names the bars. A share link leaves the checksums out: nobody changes the
+  song on the way. A merge puts both sides' marks on the merged song the same way.
+- "Reset the layout made by hand" (Track menu on the page, command palette) clears widths, moved
+  beats and marks of the whole song in one undo step.

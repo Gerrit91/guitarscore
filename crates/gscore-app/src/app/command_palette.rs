@@ -358,6 +358,7 @@ fn group(id: ActionId) -> &'static str {
         | ActionId::ToggleFullscreen
         | ActionId::ToggleMixer
         | ActionId::ToggleDesignMode
+        | ActionId::ResetDesign
         | ActionId::TogglePracticeView
         | ActionId::ToggleMultitrack => "View",
         ActionId::OpenSettings | ActionId::CommandPalette => "Tool",
@@ -395,7 +396,7 @@ fn sign(id: ActionId) -> Option<Sign> {
         ActionId::KeySignature => Sign::Face(Face::KeySig),
         ActionId::TimeSignature => Sign::Face(Face::TimeSig),
         ActionId::Fermata => Sign::Face(Face::Fermata),
-        ActionId::ToggleDesignMode => Sign::Face(Face::Design),
+        ActionId::ToggleDesignMode | ActionId::ResetDesign => Sign::Face(Face::Design),
         ActionId::TrillOther => return sign(ActionId::ToggleTrill),
         ActionId::TremoloOther => return sign(ActionId::ToggleTremoloPicking),
         ActionId::PlayPause => Sign::Icon(Icon::Play),

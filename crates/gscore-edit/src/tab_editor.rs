@@ -477,6 +477,7 @@ impl TabEditor {
             | ActionId::ToggleMixer
             | ActionId::SoundAutomation
             | ActionId::ToggleDesignMode
+            | ActionId::ResetDesign
             | ActionId::AddTrack
             | ActionId::TogglePracticeView
             | ActionId::ToggleMultitrack

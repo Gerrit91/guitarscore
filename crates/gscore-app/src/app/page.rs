@@ -895,6 +895,7 @@ impl GuitarScoreApp {
                         } else {
                             Some(cursor.track)
                         },
+                        movable: &layout.movable,
                     };
                     super::design::overlay(
                         ui,
