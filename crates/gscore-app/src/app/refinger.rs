@@ -320,6 +320,14 @@ impl GuitarScoreApp {
                             if let Some((low, high)) = now {
                                 ui.label(weak(format!("now {low} to {high}")));
                             }
+                            let whole = ui.button("Whole neck").on_hover_text(
+                                "Finds the easiest fingering on the strings ticked, wherever on \
+                                 the neck it is",
+                            );
+                            if whole.clicked() {
+                                frets = (0, last_fret);
+                                window.frets = Some(frets);
+                            }
                         });
                         ui.add_space(8.0);
                         let board = Fretboard {
