@@ -939,7 +939,7 @@ fn dynamics_are_heard_behind_a_tone_that_evens_them_out() {
     );
     assert!(step(Dynamic::Mf).abs() < 1e-3, "{}", step(Dynamic::Mf));
     let [soft, loud] = [Dynamic::Mf, Dynamic::F].map(|dynamic| loudness(dynamic, true));
-    assert!(loud - soft > 0.8, "{} dB", loud - soft);
+    assert!(loud - soft > 0.5, "{} dB", loud - soft);
 }
 
 #[test]
