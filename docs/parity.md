@@ -99,8 +99,8 @@ needed for v1: that is Guitar Pro 7's list (`docs/milestones/m33-guitar-pro-7-pa
 | Focus | The shown track louder or softer against the others, on one control | Unsure: helpful, but the mix changes without the faders showing it |
 | Selection edges to drag | Make a selection longer or shorter by its ends | Small |
 | Pinned recent files | Keep a file at the top of the list | Small |
-| PNG and SVG from the app | PNG also of a selection, transparent | PNG of whole pages; `gscore-cli render` writes SVG |
-| Batch converter | A folder of old files to `.gp` | Small: `gscore-cli convert` does one file |
+| PNG and SVG from the app | PNG also of a selection, transparent | PNG of whole pages; `gscore-cli render --transparent --dpi N` writes transparent PNG pages too |
+| Batch converter | A folder of old files to `.gp` | Command line: `gscore-cli convert-all`; the app does not have it yet |
 | Scale diagrams | A scale drawn on a neck above the staff | Undecided. The scale tool itself is not wanted |
 | Piano fingerings | 1 to 5 on keyboard tracks | Small, for keyboards |
 | Numbered notation (jianpu) | Numbers instead of notes (8.1) | Large, for few |

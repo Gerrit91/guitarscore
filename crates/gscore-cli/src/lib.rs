@@ -234,6 +234,12 @@ enum Command {
         /// The page a PNG shows. Default: the first
         #[arg(long, value_name = "N")]
         page: Option<usize>,
+        /// Dots per inch of a PNG image (36 to 1200). Default: 300
+        #[arg(long, value_name = "N", value_parser = clap::value_parser!(u16).range(36..=1200))]
+        dpi: Option<u16>,
+        /// Leave out the paper behind a PNG image (transparent background)
+        #[arg(long)]
+        transparent: bool,
         /// A track to draw (1-based, as `info` numbers them); repeat it for several tracks,
         /// drawn in the order given. Default: track 1
         #[arg(long = "track", value_name = "N")]
@@ -277,6 +283,31 @@ enum Command {
         /// Write in this format instead of the one the output's extension names
         #[arg(long, value_enum)]
         to: Option<format_arg::FormatArg>,
+        /// Save even if the format cannot keep everything (the losses are listed)
+        #[arg(long)]
+        allow_losses: bool,
+        #[command(flatten)]
+        midi: midi_import::MidiArgs,
+    },
+    /// Convert every readable file in a folder, in one format, into another folder
+    ///
+    /// Takes every file that `convert` can read (Guitar Pro, TuxGuitar, MIDI and
+    /// MusicXML), writes `name.<extension>` in <OUTPUT>, and calls the same conversion as
+    /// `convert`, so losses are refused unless --allow-losses. Existing output files and a
+    /// second input with the same output name are skipped and reported. One bad file does
+    /// not stop the others; the exit code is an error if any failed.
+    ConvertAll {
+        /// The folder with the files to convert
+        folder: PathBuf,
+        /// The folder to write the converted files into
+        #[arg(short, long)]
+        output: PathBuf,
+        /// Write in this format
+        #[arg(long, value_enum)]
+        to: format_arg::FormatArg,
+        /// Search subfolders too, keeping the same subfolders in the output
+        #[arg(long)]
+        recursive: bool,
         /// Save even if the format cannot keep everything (the losses are listed)
         #[arg(long)]
         allow_losses: bool,
@@ -665,6 +696,8 @@ where
             file,
             output,
             page,
+            dpi,
+            transparent,
             tracks,
             all_tracks,
             hide_empty_staves,
@@ -676,6 +709,8 @@ where
             render::Output {
                 path: &output,
                 page,
+                dpi,
+                transparent,
             },
             &tracks,
             all_tracks,
@@ -693,6 +728,14 @@ where
             allow_losses,
             midi,
         } => convert::run(&file, &output, to, allow_losses, &midi),
+        Command::ConvertAll {
+            folder,
+            output,
+            to,
+            recursive,
+            allow_losses,
+            midi,
+        } => convert::run_all(&folder, &output, to, recursive, allow_losses, &midi),
         Command::MidiTracks { file, midi } => midi_import::list(&file, &midi),
         Command::Edit {
             file,

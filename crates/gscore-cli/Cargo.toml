@@ -34,6 +34,8 @@ diffy = "0.5.2"
 gscore-model = { path = "../gscore-model", features = ["test-support"] }
 # A SoundFont built in code, for the playback test.
 gscore-audio = { path = "../gscore-audio", features = ["test-support"] }
+# Decoding PNG images in the render tests (already used by gscore-layout).
+vello_cpu = { version = "0.2.0", default-features = false, features = ["std", "u8_pipeline", "text", "png"] }
 
 [lints]
 workspace = true

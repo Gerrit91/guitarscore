@@ -214,6 +214,7 @@ impl GuitarScoreApp {
         let Some(mut window) = self.refinger.take() else {
             return;
         };
+        let left_handed = self.settings.fretboard_left_handed;
         let Some(document) = self.document() else {
             // The song was closed: the window goes with it.
             return;
@@ -325,7 +326,7 @@ impl GuitarScoreApp {
                             strings: &mut window.strings,
                             frets: &mut frets,
                         };
-                        fretboard(ui, board, &open, last_fret);
+                        fretboard(ui, board, &open, last_fret, left_handed);
                     });
                     ui.add_space(8.0);
                     let summary = if !neck {

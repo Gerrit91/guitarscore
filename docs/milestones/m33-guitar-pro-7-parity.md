@@ -59,13 +59,15 @@ All of these since 2026-12-26 (branch `gp7-parity`), in the palette and the comm
   on some strings and notes on frets 0 and up, saved from Guitar Pro.
 - [x] **New song from a template** (2026-12-28): any song saved as one, without its music. Not in
   the browser.
-- [ ] Batch converter.
+- [ ] Batch converter: the command line has it (`gscore-cli convert-all FOLDER --to FORMAT
+  -o OUTPUT_FOLDER`, 2026-12-28); the app does not yet.
 
 ## 3. Files
 
 - [x] **MusicXML** export (2026-12-26).
 - [x] **MusicXML** import (2026-12-27).
-- [x] **PNG** export (2026-12-28), an image per page. Not yet: a selection, a transparent page.
+- [x] **PNG** export (2026-12-28), an image per page. Not yet: a selection; a transparent
+  page in the app (the command line's `render --transparent` has it).
 - [ ] Guitar Pro 1 and 2 (`.gtp`) and TablEdit: rare, last or not at all.
 
 ## 4. Score look (Guitar Pro's stylesheet)
