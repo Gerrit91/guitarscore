@@ -1010,7 +1010,8 @@ track).
   score, or `--all-tracks`, with `--hide-empty-staves`; `--theme dark`), using the bundled
   Bravura and Noto Sans fonts by name (see `docs/development.md` for viewing it), or as a
   PDF on pages with the song's page setup and the fonts embedded when the output ends in
-  `.pdf`, or one of those pages (`--page N`) as an image when it ends in `.png`.
+  `.pdf`, or one of those pages (`--page N`) as an image when it ends in `.png` (`--dpi N`,
+  36 to 1200, 300 by default; `--transparent` leaves out the paper).
 - **`diff` / `diff-text`:** a readable music-and-sound diff of two `.gp` files (aligned
   bars, changed bars in ASCII tab, Guitar Pro sound fields, GuitarScore's decoded sound
   chain, layout/media summaries; non-songs fall back to a unified line diff; `--tab-only`

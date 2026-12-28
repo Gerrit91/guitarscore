@@ -1889,6 +1889,7 @@ fn export_png(song: &Song, score: &PrintedScore, path: &std::path::Path) -> Resu
             &gscore_layout::Theme::LIGHT,
             score.options.staff_space_mm,
             gscore_layout::PNG_DPI,
+            false,
             &fonts,
         )
         .map_err(|e| e.to_string())?;

@@ -234,6 +234,12 @@ enum Command {
         /// The page a PNG shows. Default: the first
         #[arg(long, value_name = "N")]
         page: Option<usize>,
+        /// Dots per inch of a PNG image (36 to 1200). Default: 300
+        #[arg(long, value_name = "N", value_parser = clap::value_parser!(u16).range(36..=1200))]
+        dpi: Option<u16>,
+        /// Leave out the paper behind a PNG image (transparent background)
+        #[arg(long)]
+        transparent: bool,
         /// A track to draw (1-based, as `info` numbers them); repeat it for several tracks,
         /// drawn in the order given. Default: track 1
         #[arg(long = "track", value_name = "N")]
@@ -690,6 +696,8 @@ where
             file,
             output,
             page,
+            dpi,
+            transparent,
             tracks,
             all_tracks,
             hide_empty_staves,
@@ -701,6 +709,8 @@ where
             render::Output {
                 path: &output,
                 page,
+                dpi,
+                transparent,
             },
             &tracks,
             all_tracks,

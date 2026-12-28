@@ -12985,3 +12985,11 @@ batch so one undo restores the selection's marks.
   converts every readable file through the same `convert` code. Subfolders keep their names
   (folder links are not followed); existing outputs and duplicate output names are skipped and
   reported; one bad file does not stop the rest, and any failure gives exit code 1.
+
+## 2026-12-28 — PNG options on the command line
+
+- `gscore-cli render --page N` takes `--dpi N` (36 to 1200, 300 by default) and
+  `--transparent` (no paper behind the drawing); both are refused for SVG and PDF.
+- `page_to_png` takes `transparent`. The `ColorToken::Paper` masks behind fret numbers and
+  grace fret numbers are still drawn on a transparent page (paper-coloured patches), left as
+  they were to decide how they should look.

@@ -60,12 +60,16 @@ pub(crate) struct Staves {
     pub(crate) multi_bar_rests: bool,
 }
 
-/// Where a rendered score goes.
+/// Where and how a rendered score goes.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Output<'a> {
     pub(crate) path: &'a Path,
     /// The page an image shows (1-based).
     pub(crate) page: Option<usize>,
+    /// Dots per inch of a PNG image; `None` uses [`PNG_DPI`].
+    pub(crate) dpi: Option<u16>,
+    /// Whether a PNG image has no paper behind the drawing.
+    pub(crate) transparent: bool,
 }
 
 /// Reads `input`, lays out `tracks` (1-based; every track with `all`, track 1 when none is
@@ -79,7 +83,12 @@ pub(crate) fn run(
     theme: ThemeArg,
     music: MusicFontArg,
 ) -> Result<String, CliError> {
-    let Output { path: output, page } = output;
+    let Output {
+        path: output,
+        page,
+        dpi,
+        transparent,
+    } = output;
     // Only ever write an .svg, a .pdf or a .png, so a typo cannot overwrite the song itself.
     let extension = output
         .extension()
@@ -121,6 +130,12 @@ pub(crate) fn run(
     if page.is_some() && !png {
         return Err(CliError::Usage("--page is for a .png\n".to_owned()));
     }
+    if dpi.is_some() && !png {
+        return Err(CliError::Usage("--dpi is for a .png\n".to_owned()));
+    }
+    if transparent && !png {
+        return Err(CliError::Usage("--transparent is for a .png\n".to_owned()));
+    }
     let options = if pdf || png {
         LayoutOptions::default()
             .with_page_setup(&imported.song.page_setup())
@@ -160,12 +175,14 @@ pub(crate) fn run(
                 layout.pages.len()
             )));
         };
+        let dpi = dpi.map_or(PNG_DPI, f32::from);
         page_to_png(
             &layout,
             index,
             theme.theme(),
             options.staff_space_mm,
-            PNG_DPI,
+            dpi,
+            transparent,
             &PdfFonts::with_music(music),
         )
         .map_err(|e| CliError::Failed(format!("{}: {e}", input.display())))?

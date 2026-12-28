@@ -97,6 +97,68 @@ fn render_with(
 }
 
 #[test]
+fn a_png_page_takes_a_dpi_and_a_transparent_background() {
+    let dir = temp_dir();
+    let file = testdata("basic/steel_guitar_dadgad.gp");
+    let image = |path: &PathBuf| {
+        let bytes = std::fs::read(path).unwrap();
+        vello_cpu::Pixmap::from_png(std::io::Cursor::new(bytes)).unwrap()
+    };
+    let png = dir.join("page.png");
+    render_with(&file, &png, &["--page", "1", "--dpi", "72"]).unwrap();
+    let page = image(&png);
+    // A4 at 72 dpi is 595 by 842 pixels.
+    assert!((594..=597).contains(&page.width()), "{}", page.width());
+    assert!((841..=844).contains(&page.height()), "{}", page.height());
+    assert_eq!(page.sample(1, 1).a, 255, "paper behind the notes");
+
+    let clear = dir.join("clear.png");
+    render_with(
+        &file,
+        &clear,
+        &["--page", "1", "--dpi", "72", "--transparent"],
+    )
+    .unwrap();
+    let page = image(&clear);
+    assert_eq!(page.sample(1, 1).a, 0, "no paper behind the notes");
+    assert!(
+        page.data().iter().filter(|dot| dot.a > 0).count() > 500,
+        "the notes are still drawn"
+    );
+
+    for dpi in ["35", "1201"] {
+        let bad = dir.join("bad.png");
+        assert!(
+            render_with(&file, &bad, &["--dpi", dpi]).is_err(),
+            "--dpi {dpi}"
+        );
+        assert!(!bad.exists());
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn dpi_and_transparent_are_refused_for_svg_and_pdf() {
+    let dir = temp_dir();
+    let file = testdata("basic/ornaments.gp");
+    for ext in ["svg", "pdf"] {
+        let output = dir.join(format!("out.{ext}"));
+        for (flags, message) in [
+            (&["--dpi", "72"][..], "--dpi is for a .png"),
+            (&["--transparent"][..], "--transparent is for a .png"),
+        ] {
+            let error = render_with(&file, &output, flags).unwrap_err();
+            assert!(
+                error.to_string().contains(message),
+                "{ext} {flags:?}: {error}"
+            );
+            assert!(!output.exists(), "{ext} {flags:?}");
+        }
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn several_tracks_render_together() {
     let dir = temp_dir();
     let file = testdata("basic/multi_staff.gp");

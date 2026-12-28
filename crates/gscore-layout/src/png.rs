@@ -107,13 +107,15 @@ impl Canvas {
 }
 
 /// Page `index` (0-based) of `layout` as a PNG image at `dpi` dots per inch (see
-/// [`PNG_DPI`]). `staff_space_mm` sets the physical size, as in the PDF.
+/// [`PNG_DPI`]). `staff_space_mm` sets the physical size, as in the PDF. With
+/// `transparent`, there is no paper behind the drawing.
 pub fn page_to_png(
     layout: &Layout,
     index: usize,
     theme: &Theme,
     staff_space_mm: f32,
     dpi: f32,
+    transparent: bool,
     fonts: &PdfFonts<'_>,
 ) -> Result<Vec<u8>, LayoutError> {
     let page = layout
@@ -150,10 +152,12 @@ pub fn page_to_png(
         context: RenderContext::new(width, height),
         resources: Resources::new(),
     };
-    canvas.color(theme.paper);
-    canvas
-        .context
-        .fill_rect(&Box::new(0.0, 0.0, f64::from(width), f64::from(height)));
+    if !transparent {
+        canvas.color(theme.paper);
+        canvas
+            .context
+            .fill_rect(&Box::new(0.0, 0.0, f64::from(width), f64::from(height)));
+    }
     for op in &layout.ops {
         if page_of(&layout.pages, op) != index {
             continue;
@@ -276,24 +280,32 @@ mod tests {
         let track = gscore_model::TrackIndex::new(0);
         let fonts = Fonts::bundled().unwrap();
         let layout = layout_tracks(&song, &[track], track, &options, &fonts).unwrap();
-        let png = |page, dpi| {
+        let png = |page, dpi, transparent| {
             page_to_png(
                 &layout,
                 page,
                 &Theme::LIGHT,
                 options.staff_space_mm,
                 dpi,
+                transparent,
                 &PdfFonts::bundled(),
             )
         };
-        let image = Pixmap::from_png(std::io::Cursor::new(png(0, 72.0).unwrap())).unwrap();
+        let image = Pixmap::from_png(std::io::Cursor::new(png(0, 72.0, false).unwrap())).unwrap();
         // A4 is 595 by 842 points.
         assert!((594..=597).contains(&image.width()), "{}", image.width());
         assert!((841..=844).contains(&image.height()), "{}", image.height());
         let dark = image.data().iter().filter(|dot| dot.r < 100).count();
         assert!(dark > 500, "{dark} dark dots");
         assert_eq!(image.sample(1, 1).r, 255, "the paper's corner");
-        assert!(png(9, 72.0).is_err(), "no such page");
-        assert!(png(0, 1.0e6).is_err(), "too large");
+        assert_eq!(image.sample(1, 1).a, 255, "the paper is opaque");
+        let clear = Pixmap::from_png(std::io::Cursor::new(png(0, 72.0, true).unwrap())).unwrap();
+        assert_eq!(clear.sample(1, 1).a, 0, "no paper behind the drawing");
+        assert!(
+            clear.data().iter().filter(|dot| dot.a > 0).count() > 500,
+            "the ink is still drawn"
+        );
+        assert!(png(9, 72.0, false).is_err(), "no such page");
+        assert!(png(0, 1.0e6, false).is_err(), "too large");
     }
 }
