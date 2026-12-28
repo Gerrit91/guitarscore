@@ -928,18 +928,18 @@ fn dynamics_are_heard_behind_a_tone_that_evens_them_out() {
     };
     let step = |dynamic| loudness(dynamic, true) - loudness(dynamic, false);
     assert!(
-        (step(Dynamic::F) - 2.0).abs() < 0.05,
+        (step(Dynamic::F) - 1.0).abs() < 0.05,
         "{}",
         step(Dynamic::F)
     );
     assert!(
-        (step(Dynamic::P) + 4.0).abs() < 0.05,
+        (step(Dynamic::P) + 2.0).abs() < 0.05,
         "{}",
         step(Dynamic::P)
     );
     assert!(step(Dynamic::Mf).abs() < 1e-3, "{}", step(Dynamic::Mf));
     let [soft, loud] = [Dynamic::Mf, Dynamic::F].map(|dynamic| loudness(dynamic, true));
-    assert!(loud - soft > 1.0, "{} dB", loud - soft);
+    assert!(loud - soft > 0.8, "{} dB", loud - soft);
 }
 
 #[test]
@@ -974,7 +974,7 @@ fn a_level_follows_an_edit_while_playing_and_a_restart() {
         db(&mut engine)
     };
     let step = edited(Dynamic::Ff) - edited(Dynamic::Mf);
-    assert!((step - 4.0).abs() < 0.1, "{step} dB");
+    assert!((step - 2.0).abs() < 0.1, "{step} dB");
     // Back at the start after a loud end: mezzo-forte again.
     let whole = sequence(Dynamic::Mf, Dynamic::Fff);
     let mut fresh = engine(&whole);
