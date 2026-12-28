@@ -627,12 +627,18 @@ pub(crate) struct TempoRow {
     end: f32,
     /// Where the page's text ends (infinite on the screen).
     limit: f32,
+    /// Where the last beat text of each row ends.
+    text_ends: [f32; 2],
 }
 
 impl TempoRow {
     pub(crate) fn up_to(limit: f32) -> Self {
         let end = f32::NEG_INFINITY;
-        TempoRow { end, limit }
+        TempoRow {
+            end,
+            limit,
+            text_ends: NO_TEXT,
+        }
     }
 
     /// Writes a mark at `x` with `draw`, which returns its width; returns its left and
@@ -679,7 +685,7 @@ pub(crate) fn draw(
         .column_positions(placed.content, placed.stretch);
     // Guitar Pro's beat text, left-aligned at its column; one that would run into the
     // text before it goes into the second row, when the system has one.
-    let text_rows = beat_text_rows(placed.layout, &xs, ctx);
+    let text_rows = beat_text_rows(placed.layout, &xs, &mut tempo_row.text_ends, ctx);
     for ((column, text), row) in placed.layout.beat_texts().zip(text_rows) {
         let Some(&x) = xs.get(column) else {
             continue;
@@ -1098,17 +1104,22 @@ pub(crate) fn below_tab_depth(
 /// The row (0, or 1 above it) of each beat text of `layout` with its columns at `xs`, in
 /// the order of [`MeasureLayout::beat_texts`]: a text that would run into the one before
 /// it in the first row goes into the second; when both are taken, it stays in the row
-/// whose text ends first (two rows at most).
-pub(crate) fn beat_text_rows(layout: &MeasureLayout, xs: &[f32], ctx: &Context<'_>) -> Vec<usize> {
+/// whose text ends first (two rows at most). `ends` is where the texts of the bars before it
+/// on the line end ([`NO_TEXT`] at its start).
+fn beat_text_rows(
+    layout: &MeasureLayout,
+    xs: &[f32],
+    ends: &mut [f32; 2],
+    ctx: &Context<'_>,
+) -> Vec<usize> {
     /// Room between two beat texts in one row.
     const GAP: f32 = 0.5;
-    let mut ends = [f32::MIN; 2];
     layout
         .beat_texts()
         .map(|(column, text)| {
             let left = xs.get(column).copied().unwrap_or(f32::MIN);
             let fits = |end: f32| end + GAP <= left;
-            let row = match ends {
+            let row = match *ends {
                 [first, _] if fits(first) => 0,
                 [_, second] if fits(second) => 1,
                 [first, second] => usize::from(second < first),
@@ -1121,11 +1132,27 @@ pub(crate) fn beat_text_rows(layout: &MeasureLayout, xs: &[f32], ctx: &Context<'
         .collect()
 }
 
-/// Whether a beat text of `layout` needs the second row at the measure's natural spacing
-/// (a system stretched wider only moves its columns apart).
-pub(crate) fn needs_second_beat_text_row(layout: &MeasureLayout, ctx: &Context<'_>) -> bool {
-    let (xs, _) = layout.column_positions(0.0, 1.0);
-    beat_text_rows(layout, &xs, ctx).contains(&1)
+/// The ends of [`beat_text_rows`] where no text is written yet.
+const NO_TEXT: [f32; 2] = [f32::MIN; 2];
+
+/// Whether a beat text of a line of bars, stretched by `stretch`, needs the second row: it
+/// would run into the one before it, in its own bar or the one before.
+pub(crate) fn needs_second_beat_text_row(
+    line: &[Arc<MeasureLayout>],
+    marks: &[MeasureMarks],
+    stretch: f32,
+    ctx: &Context<'_>,
+) -> bool {
+    if !line.iter().any(|layout| layout.has_beat_text()) {
+        return false;
+    }
+    let (mut x, mut ends) = (0.0, NO_TEXT);
+    line.iter().zip(marks).any(|(layout, marks)| {
+        let (before, after) = marks.extra_width(ctx);
+        let (xs, _) = layout.column_positions(x + before, stretch);
+        x += before + layout.width(stretch) + after;
+        beat_text_rows(layout, &xs, &mut ends, ctx).contains(&1)
+    })
 }
 
 /// The text over an end repeat that is played more than twice ("x3").

@@ -1192,11 +1192,16 @@ fn every_command_writes_a_line_that_parses_back_to_it() {
                         .collect(),
                 },
             });
-            commands.push(Command::MoveToString {
-                range,
-                filter: filter.clone(),
-                higher: on,
-            });
+            for keep_fret in [false, true] {
+                commands.push(Command::MoveToString {
+                    range,
+                    filter: filter.clone(),
+                    step: gscore_model::StringStep {
+                        higher: on,
+                        keep_fret,
+                    },
+                });
+            }
         }
     }
     // Transposing: the song, a track, the notes (whole song and one track) and the switch.

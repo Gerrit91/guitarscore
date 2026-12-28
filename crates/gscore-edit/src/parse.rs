@@ -1158,10 +1158,15 @@ fn build(info: &'static CommandInfo, args: &mut Args) -> Result<Command, ParseEr
                     ));
                 }
             };
+            let keep_fret = match args.take("keep").as_deref() {
+                None | Some("pitch") => false,
+                Some("fret") => true,
+                Some(other) => return Err(bad(args.command, "keep", other, "pitch or fret")),
+            };
             Ok(Command::MoveToString {
                 range,
                 filter,
-                higher,
+                step: gscore_model::StringStep { higher, keep_fret },
             })
         }
         "set_beat_effect" => {

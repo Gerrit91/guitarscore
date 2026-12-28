@@ -239,6 +239,9 @@ impl TabEditor {
 
     /// Replaces the selection; `None` clears it.
     pub fn set_selection(&mut self, selection: Option<Selection>) {
+        if selection.is_some() {
+            self.keep_one_cursor();
+        }
         self.selection = selection;
     }
 

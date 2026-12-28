@@ -1080,6 +1080,25 @@ fn crowded_beat_texts_take_a_second_row() {
     );
 }
 
+/// A text wider than what is left of its bar, and one at the start of the next bar: they take
+/// two rows as within a bar.
+#[test]
+fn beat_texts_of_neighbouring_bars_take_two_rows() {
+    let mut b = Build::new(&[gscore_model::testing::GUITAR_6], 2);
+    for m in 0..2 {
+        b.even(m, 4, 4);
+        for beat in 0..4 {
+            b.note(m, beat, 1, 5);
+        }
+    }
+    let long = "a text that is much longer than its bar";
+    for (at, text) in [(at_on(0, 0, 3), long), (at_on(0, 1, 0), "next")] {
+        let _ = b.song.set_beat_text(at, text).unwrap();
+    }
+    check(&b.song, &LayoutOptions::default(), "texts of two bars");
+    check(&b.song, &tab_only(), "texts of two bars over a tab alone");
+}
+
 /// How many texts `text` and how many curves a layout of `song` over a tab alone draws.
 fn texts_and_curves(song: &Song, text: &str) -> (usize, usize) {
     let fonts = Fonts::bundled().unwrap();

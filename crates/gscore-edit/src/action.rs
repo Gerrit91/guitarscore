@@ -148,6 +148,10 @@ pub enum ActionId {
     NoteToHigherString,
     /// The same to the lower string.
     NoteToLowerString,
+    /// The cursor's note, or the selected ones, to the higher string on the same fret.
+    FretToHigherString,
+    /// The same to the lower string.
+    FretToLowerString,
     /// Write in voice 1: the cursor goes to it.
     VoiceOne,
     /// Write in voice 2: the cursor goes to it.
@@ -447,6 +451,18 @@ pub enum VoiceAction {
 }
 
 impl ActionId {
+    /// How this action moves notes to the string beside theirs, if it does.
+    pub fn string_step(self) -> Option<gscore_model::StringStep> {
+        use gscore_model::StringStep;
+        Some(match self {
+            ActionId::NoteToHigherString => StringStep::HIGHER,
+            ActionId::NoteToLowerString => StringStep::LOWER,
+            ActionId::FretToHigherString => StringStep::HIGHER.on_same_fret(),
+            ActionId::FretToLowerString => StringStep::LOWER.on_same_fret(),
+            _ => return None,
+        })
+    }
+
     /// What this action does with the voices, if it is about them.
     pub fn voice_action(self) -> Option<VoiceAction> {
         Some(match self {
@@ -523,6 +539,8 @@ impl ActionId {
                 | ActionId::TieBeat
                 | ActionId::NoteToHigherString
                 | ActionId::NoteToLowerString
+                | ActionId::FretToHigherString
+                | ActionId::FretToLowerString
                 | ActionId::EditBeatText
                 | ActionId::EditSection
                 | ActionId::KeySignature
@@ -807,6 +825,16 @@ pub const ACTIONS: &[ActionInfo] = &[
         ActionId::NoteToLowerString,
         "note_to_lower_string",
         "Move to the lower string",
+    ),
+    info(
+        ActionId::FretToHigherString,
+        "fret_to_higher_string",
+        "Move to the higher string, same fret",
+    ),
+    info(
+        ActionId::FretToLowerString,
+        "fret_to_lower_string",
+        "Move to the lower string, same fret",
     ),
     info(ActionId::EditBeatText, "edit_beat_text", "Beat text…"),
     info(ActionId::EditSection, "edit_section", "Section…"),
@@ -1354,6 +1382,6 @@ mod tests {
             );
         }
         assert_eq!(ActionId::from_id("no_such_action"), None);
-        assert_eq!(ACTIONS.len(), 204, "one entry per ActionId variant");
+        assert_eq!(ACTIONS.len(), 206, "one entry per ActionId variant");
     }
 }

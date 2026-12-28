@@ -1826,14 +1826,21 @@ const DIRECTION: ParamInfo = ParamInfo {
     help: "higher (the string that sounds higher) or lower",
 };
 
+const KEEP: ParamInfo = ParamInfo {
+    name: "keep",
+    required: false,
+    default: Some("pitch"),
+    help: "What stays: pitch (on another fret) or fret (at another pitch)",
+};
+
 pub(crate) const MOVE_TO_STRING: CommandInfo = CommandInfo {
     id: "move_to_string",
     aliases: &[],
     label: "Move notes to the next string",
     help: "Moves the notes of a range that are on the given strings to the string beside \
-           theirs, at the same pitch and with their effects. Notes joined by a tie, a \
-           hammer-on, a pull-off or a slide move along. If one of them cannot be played \
-           there, nothing moves. One undo step.",
+           theirs, at the same pitch or with `keep=fret` on the same fret, with their \
+           effects. Notes joined by a tie, a hammer-on, a pull-off or a slide move along. Those that \
+           cannot be played there stay. One undo step.",
     params: &[
         RANGE_TRACK,
         RANGE_STAFF,
@@ -1846,6 +1853,7 @@ pub(crate) const MOVE_TO_STRING: CommandInfo = CommandInfo {
         FRETS,
         CHORDS,
         DIRECTION,
+        KEEP,
     ],
 };
 

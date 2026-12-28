@@ -13031,3 +13031,26 @@ batch so one undo restores the selection's marks.
 
 - In the tuner's "Play a tone" view, clicking the sounding open string's button again stops
   its reference tone, as the tuning dialog's string buttons already do.
+
+## 2026-12-28 — Several cursors
+
+- Ctrl+click adds a cursor; frets, Delete, lengths, effects and moves happen at all of them as one
+  undo step. `gscore-edit/src/multi_cursor.rs` keeps the others beside the editor's own cursor, not
+  as a kind of `Selection`: what works on a range stays as it was. Undo stores all places.
+- `set_cursor`, a selection and any edit that changes the number of beats or bars at a cursor go
+  back to one, so the others never point at something else.
+- The palette's snapshot has the picked notes as its targets. They are no run: hammer-ons and
+  slides start at each of them, where a selection leaves out its last note.
+
+## 2026-12-28 — To the next string on the same fret
+
+- `move_to_string` has `keep=fret`: the fret stays and the pitch changes. It has
+  Alt+Up/Down, as editors move lines; the move at the same pitch went to Ctrl+Shift+Up/Down. At the
+  same pitch the low frets of a string have no place on the one above, so a riff with open strings
+  could not move at all. `StringStep` says which way and what stays; joined notes, chords and
+  several cursors work as before. The note's stored spelling is dropped, as its pitch is new.
+- A move that cannot go any further (a string, a semitone or an octave) does nothing and shows no
+  message. Each note goes as far as it can; `Song::notes_to_move` says which do.
+- A beat text wider than its bar ran into the next bar's: the second row was chosen within a bar.
+  The rows are now chosen along the line, at the width the bars have there (found by the random
+  print test, whose edits changed with the new command).

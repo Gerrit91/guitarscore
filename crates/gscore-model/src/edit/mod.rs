@@ -35,6 +35,7 @@ mod refinger;
 mod song;
 mod sound_automation;
 mod strings;
+pub use strings::StringStep;
 mod tempo_automation;
 mod tied_bends;
 mod tracks;
