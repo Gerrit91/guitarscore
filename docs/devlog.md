@@ -12933,3 +12933,14 @@ batch so one undo restores the selection's marks.
   Only the panel did, so after a typed deletion the sounds behind it had each other's settings.
 - The selected, pinned and shown sound follow in one place too (`Tab::follow_sound_list`); the
   panel corrected a selected last sound twice.
+
+## 2026-12-28 — The plucks come from a crate
+
+- `gscore-guitar` takes its recorded plucks and pick noise from `guitarscore-plucks`, a crate of
+  data only in `guitarscore-sounds`, pinned by commit; its own copies (2.7 MB) are gone. Cargo
+  fetches it, so tests, the browser build and a fresh checkout need no extra step, and nothing
+  has to be decided for missing files. The bytes are the same, so nothing sounds different.
+- The `plucks` and `recode_samples` examples take the folder of a `guitarscore-sounds` checkout.
+  New plucks: commit them there, then name that commit here.
+- A build from source finds the SoundFont that `cargo xtask sounds` put into `assets/soundfonts`,
+  as it does the drum kits, when none is installed.

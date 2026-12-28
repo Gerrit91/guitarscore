@@ -3191,6 +3191,7 @@ name = "gscore-guitar"
 version = "0.4.0"
 dependencies = [
  "craft-audio-dsp",
+ "guitarscore-plucks",
  "stats_alloc",
 ]
 
@@ -3468,6 +3469,11 @@ checksum = "6b17e70c989c36bad147b27a58d148c0741c51448aa5653436547323e524d0ab"
 dependencies = [
  "euclid",
 ]
+
+[[package]]
+name = "guitarscore-plucks"
+version = "0.1.0"
+source = "git+https://github.com/Gerrit91/guitarscore-sounds?rev=f468640c2c7e50da117020136d8259a63d2b1d2b#f468640c2c7e50da117020136d8259a63d2b1d2b"
 
 [[package]]
 name = "h2"

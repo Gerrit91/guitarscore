@@ -519,7 +519,7 @@ non-metallic decay. The fitted decays and spectra were close; the strike was the
 the strike is now taken from the maintainer's DI recordings (commuted synthesis: the string is
 a fixed linear filter, so a real note divided by the model's response leaves the pluck
 that set the real string going). Module `gscore-guitar::plucks`, sets made by the `plucks`
-example from `data/plucks/manifest.txt`, played by `gscore-audio`'s `guitars::recorded`.
+example from `plucks/data/manifest.txt` in `guitarscore-sounds`, played by `gscore-audio`'s `guitars::recorded`.
 
 - **Extraction.** The note from 40 ms before its onset; the model's response measured with
   a strong click on the very voice that will play it (a weak lone click lets the voice

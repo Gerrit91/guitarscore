@@ -399,7 +399,7 @@ SoundFont (`.sf2`; `.sf3` files are not supported) and finds one in this order: 
 `GSCORE_SOUNDFONT` variable, `~/.local/share/soundfonts/`, the SoundFont shipped next to
 the binary (release archives include FluidR3 GM, so a downloaded build has sound out of the
 box), the well-known files in `/usr/share/soundfonts/` and `/usr/share/sounds/sf2/`, then
-any `.sf2` there. In the app,
+any `.sf2` there, then `assets/soundfonts/` of the checkout a source build runs from. In the app,
 the toolbar's "Output" menu switches between the synthesizer, "Choose SoundFont…" and the
 MIDI ports. Play starts at the cursor's note; after a pause it resumes, unless the cursor
 was moved meanwhile.

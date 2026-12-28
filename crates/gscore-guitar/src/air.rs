@@ -175,7 +175,7 @@ impl StrokeAir {
         type Cache = Vec<(u32, Option<Arc<StrokeAir>>)>;
         static CACHE: Mutex<Cache> = Mutex::new(Vec::new());
         static FILE: LazyLock<Option<AirFile>> =
-            LazyLock::new(|| AirFile::decode(include_bytes!("../data/air/steel-air.gsar")));
+            LazyLock::new(|| AirFile::decode(guitarscore_plucks::STEEL_AIR));
         let mut cache = CACHE
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);

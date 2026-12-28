@@ -90,7 +90,7 @@ impl PluckSet {
         PluckSet::ElectricPalmHeavy,
     ];
 
-    /// The file it is made into and embedded from (in `data/plucks`).
+    /// The file it is made into (in the crate `guitarscore-plucks`).
     pub fn file_name(self) -> &'static str {
         match self {
             PluckSet::BassFinger => "bass-finger.gspk",
@@ -140,19 +140,15 @@ impl PluckSet {
 
     fn bytes(self) -> &'static [u8] {
         match self {
-            PluckSet::BassFinger => include_bytes!("../data/plucks/bass-finger.gspk"),
-            PluckSet::BassPick => include_bytes!("../data/plucks/bass-pick.gspk"),
-            PluckSet::ElectricPick => include_bytes!("../data/plucks/electric-pick.gspk"),
-            PluckSet::SteelFinger => include_bytes!("../data/plucks/steel-finger.gspk"),
-            PluckSet::SteelPick => include_bytes!("../data/plucks/steel-pick.gspk"),
-            PluckSet::NylonFinger => include_bytes!("../data/plucks/nylon-finger.gspk"),
-            PluckSet::NylonPick => include_bytes!("../data/plucks/nylon-pick.gspk"),
-            PluckSet::ElectricPalmLight => {
-                include_bytes!("../data/plucks/electric-palm-light.gspk")
-            }
-            PluckSet::ElectricPalmHeavy => {
-                include_bytes!("../data/plucks/electric-palm-heavy.gspk")
-            }
+            PluckSet::BassFinger => guitarscore_plucks::BASS_FINGER,
+            PluckSet::BassPick => guitarscore_plucks::BASS_PICK,
+            PluckSet::ElectricPick => guitarscore_plucks::ELECTRIC_PICK,
+            PluckSet::SteelFinger => guitarscore_plucks::STEEL_FINGER,
+            PluckSet::SteelPick => guitarscore_plucks::STEEL_PICK,
+            PluckSet::NylonFinger => guitarscore_plucks::NYLON_FINGER,
+            PluckSet::NylonPick => guitarscore_plucks::NYLON_PICK,
+            PluckSet::ElectricPalmLight => guitarscore_plucks::ELECTRIC_PALM_LIGHT,
+            PluckSet::ElectricPalmHeavy => guitarscore_plucks::ELECTRIC_PALM_HEAVY,
         }
     }
 }
@@ -580,7 +576,7 @@ impl PluckBank {
     /// Each take of the set as it plays on strings of `model` at its own note: its string's
     /// open pitch, its fret, its strength and the levels of its first [`PLAYED_PARTIALS`]
     /// partials ([`partial_levels`]). The pluck tool writes them as it cuts a set
-    /// (`data/plucks/played.txt`); a test holds playback to them, so a set left cut on an
+    /// (`guitarscore_plucks::PLAYED`); a test holds playback to them, so a set left cut on an
     /// older string model is found. (2026-12-18: the steel's takes, cut before five
     /// changes of the string model, played up to 29 dB off their recordings in the 7th and
     /// 8th partials: the A string sounded broken from fret 9 up.) Renders every take.
@@ -2011,7 +2007,7 @@ mod dynamics_tests {
     };
 
     /// Each acoustic take plays at its own note as it did when its set was cut
-    /// (`data/plucks/played.txt`, see [`PluckBank::played_partials`]): a take is cut by
+    /// (`guitarscore_plucks::PLAYED`, see [`PluckBank::played_partials`]): a take is cut by
     /// dividing its recording by the string model's response, so a change of the string
     /// model leaves the takes off their recordings until they are cut again. (2026-12-18:
     /// cut before five changes of the model, the steel's fret-12 takes rang their 7th and 8th
@@ -2019,7 +2015,7 @@ mod dynamics_tests {
     /// up.) The partials far down (below -40 dB) may move further.
     #[test]
     fn the_acoustic_takes_play_as_they_were_cut() {
-        let listed = include_str!("../data/plucks/played.txt");
+        let listed = guitarscore_plucks::PLAYED;
         let mut sets = 0;
         for set in PluckSet::ALL {
             let name = set.file_name().trim_end_matches(".gspk");

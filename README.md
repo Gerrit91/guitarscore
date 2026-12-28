@@ -81,8 +81,8 @@ low qualities. On Windows and macOS the video uses the system web view (WebView2
 current Windows 10/11 ship, and the system WKWebView); nothing extra is bundled, and a
 machine without WebView2 keeps the recording with a notice.
 
-For sound, the app needs a General MIDI SoundFont (release builds include one), for
-example `pacman -S soundfont-fluid`. Keys, sound and the `gscore-cli` command-line tool
+For sound, the app needs a General MIDI SoundFont (release builds include one):
+`cargo xtask sounds soundfonts/FluidR3_GM.sf2` downloads one, or install your system's. Keys, sound and the `gscore-cli` command-line tool
 are described in [`docs/usage.md`](docs/usage.md); the browser build in
 [`docs/web.md`](docs/web.md).
 
