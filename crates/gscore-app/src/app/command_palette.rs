@@ -11,7 +11,7 @@ use gscore_model::{Dynamic, MeasureIndex, TrackIndex};
 use super::command_search::{Goal, Landmark, Sign, find, landmarks, normalize};
 use super::command_values::{self, Offer};
 use super::command_windows::{Editor, NEEDS_NOTE, Window};
-use super::edit_palette::{PaletteSnapshot, dot_face, note_face, palette_position};
+use super::edit_palette::{ONE_PLACE, PaletteSnapshot, dot_face, note_face, palette_position};
 use super::icons::{self, Icon};
 use super::tab::TabId;
 use super::tiles::Face;
@@ -806,12 +806,16 @@ impl GuitarScoreApp {
             Some(VoiceAction::Swap(to)) if snapshot.swap_problem(to).is_some() => {
                 return Some("Neither voice has notes there");
             }
+            Some(VoiceAction::Move(_)) if snapshot.several => return Some(ONE_PLACE),
             Some(VoiceAction::Move(_)) if snapshot.note_targets.is_empty() => {
                 return Some(NEEDS_NOTE);
             }
             _ => {}
         }
         if let ActionId::NoteToHigherString | ActionId::NoteToLowerString = id {
+            if snapshot.several {
+                return Some(ONE_PLACE);
+            }
             let higher = id == ActionId::NoteToHigherString;
             return match &snapshot.string_move(higher).1 {
                 Some(why) if why == NEEDS_NOTE => Some(NEEDS_NOTE),
@@ -1263,10 +1267,7 @@ impl GuitarScoreApp {
             .tabs
             .get(self.active)
             .filter(|tab| !tab.is_diff() && !tab.is_merge())
-            .map(|tab| {
-                let (cursor, selection) = palette_position(&self.playback, tab);
-                PaletteSnapshot::of(tab.document.song(), cursor, selection).in_score_of(tab)
-            });
+            .map(|tab| PaletteSnapshot::of_tab(&self.playback, tab).in_score_of(tab));
         let field = egui::Id::unique("command-search");
         let (up, down, complete, enter, cancel) = ctx.input_mut(|input| {
             let mut take = |key| input.consume_key(Modifiers::NONE, key);

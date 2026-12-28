@@ -109,6 +109,10 @@ impl EditPaletteState {
 pub(super) struct PaletteSnapshot {
     pub(super) cursor: Cursor,
     pub(super) selection: Option<Selection>,
+    /// Every cursor, the main one first, and whether there are several: then the notes
+    /// under them are meant (or their whole beats), each by itself and not as a run.
+    pub(super) cursors: Vec<Cursor>,
+    pub(super) several: bool,
     pub(super) beats: Vec<BeatPosition>,
     /// Each beat's written note value, in the order of `beats` (`None` for a missing beat).
     /// Dot and tuplet choices change this value instead of the palette's, so toggling a
@@ -154,6 +158,8 @@ pub(super) struct PaletteSnapshot {
     /// The note on the cursor's string: whether it exists and whether it is a tie.
     pub(super) note_exists: bool,
     pub(super) note_tie: bool,
+    /// The places the tie tile changes: the cursor's string, or each of several cursors'.
+    pub(super) tie_targets: Vec<(BeatPosition, gscore_model::StringNumber)>,
     /// The note is absent here but an earlier beat plays its string, so a tie can create it
     /// (also across rests and bars).
     pub(super) can_tie_note: bool,
@@ -209,6 +215,9 @@ pub(super) struct PaletteSnapshot {
     pub(super) dynamics: DynamicsSnapshot,
 }
 
+/// Why some edits are off while there are several cursors.
+pub(super) const ONE_PLACE: &str = "Works with one cursor or a selection";
+
 /// A selection of more notes is only checked when it is moved: this runs with every frame.
 const CHECKED_NOTES: usize = 64;
 
@@ -224,8 +233,56 @@ impl PaletteSnapshot {
         self.swap_problems.get(to.get())?.as_deref()
     }
 
+    /// What `editor`'s cursors or its selection are on.
+    pub(super) fn of_editor(editor: &gscore_edit::TabEditor) -> Self {
+        Self::build(
+            editor.song(),
+            editor.cursor(),
+            editor.selection(),
+            Some(editor).filter(|editor| editor.has_several_cursors()),
+        )
+    }
+
+    /// What the palette acts on in `tab` (see [`palette_position`]).
+    pub(super) fn of_tab(playback: &crate::playback::Playback, tab: &super::tab::Tab) -> Self {
+        let editor = tab.document.editor();
+        let (cursor, selection) = palette_position(playback, tab);
+        if cursor == editor.cursor() && selection == editor.selection() {
+            Self::of_editor(editor)
+        } else {
+            Self::of(tab.document.song(), cursor, selection)
+        }
+    }
+
     pub(super) fn of(song: &Song, cursor: Cursor, selection: Option<Selection>) -> Self {
-        let beats = selected_beats(song, cursor, selection);
+        Self::build(song, cursor, selection, None)
+    }
+
+    /// The snapshot at `cursor` or `selection`, or at the cursors of `several`.
+    fn build(
+        song: &Song,
+        cursor: Cursor,
+        selection: Option<Selection>,
+        several: Option<&gscore_edit::TabEditor>,
+    ) -> Self {
+        let cursors = several.map_or_else(|| vec![cursor], |editor| editor.cursors());
+        let beats = match several {
+            Some(editor) => {
+                let mut beats = editor.cursor_beats();
+                beats.retain(|at| song.beat(*at).is_some());
+                beats
+            }
+            None => selected_beats(song, cursor, selection),
+        };
+        // Of the beats, only the notes on the cursors' strings.
+        let only_strings = several.is_some_and(|editor| !editor.cursors_take_beats());
+        let several = several.is_some();
+        let meant = |at: BeatPosition, string: gscore_model::StringNumber| {
+            !only_strings
+                || cursors
+                    .iter()
+                    .any(|own| own.position() == at && own.string == string.get())
+        };
         let measure = cursor.measure;
         let track = song.track(cursor.track);
         let time_signature = track
@@ -265,10 +322,19 @@ impl PaletteSnapshot {
                 Some((song.held_bend(cursor.position(), string), divisions))
             });
         let beat_state = beat.as_ref().map(BeatState::of);
-        let note_tie_state = gscore_model::StringNumber::new(cursor.string)
-            .ok()
-            .and_then(|string| song.note_tie_state(cursor.position(), string));
-        let beat_tie = song.beat_tie_state(cursor.position());
+        let tie_state = |cursor: &Cursor| {
+            let string = gscore_model::StringNumber::new(cursor.string).ok()?;
+            let tied = song.note_tie_state(cursor.position(), string)?;
+            Some(((cursor.position(), string), tied))
+        };
+        let ties: Vec<_> = cursors.iter().filter_map(tie_state).collect();
+        let beat_tie = if several {
+            let mut ties = beats.iter().filter_map(|at| song.beat_tie_state(*at));
+            let first = ties.next();
+            first.map(|first| first && ties.all(|tied| tied))
+        } else {
+            song.beat_tie_state(cursor.position())
+        };
         let beat_text = beat
             .as_ref()
             .map(|beat| beat.text().to_owned())
@@ -298,7 +364,9 @@ impl PaletteSnapshot {
             if let Some(beat) = song.beat(*at) {
                 beat_states.push(BeatState::of(&beat));
                 for note in beat.notes() {
-                    if let Ok(string) = note.string() {
+                    if let Ok(string) = note.string()
+                        && meant(*at, string)
+                    {
                         note_targets.push((*at, string));
                         target_states.push(state_of(*at, &note));
                     }
@@ -306,7 +374,7 @@ impl PaletteSnapshot {
             }
         }
         let mut pedals: Vec<(TrackIndex, PedalSpan, bool)> = Vec::new();
-        for of_track in beats.chunk_by(|a, b| a.track == b.track) {
+        for of_track in beats.chunk_by(|a, b| a.track == b.track && !several) {
             if let Some((at, span)) = of_track
                 .first()
                 .zip(gscore_edit::pedal_span_of(song, of_track))
@@ -316,7 +384,9 @@ impl PaletteSnapshot {
         }
         let string_moves = [true, false].map(|higher| {
             let command = Command::string_move(cursor, selection, higher);
-            let why = if note_targets.is_empty() || selection.is_none() && note.is_none() {
+            let why = if several {
+                Some(ONE_PLACE.to_owned())
+            } else if note_targets.is_empty() || selection.is_none() && note.is_none() {
                 Some(super::command_windows::NEEDS_NOTE.to_owned())
             } else if note_targets.len() > CHECKED_NOTES {
                 None
@@ -370,6 +440,8 @@ impl PaletteSnapshot {
             .map(|value| (cursor.position(), value));
         PaletteSnapshot {
             cursor,
+            cursors,
+            several,
             beats,
             beat_values,
             cursor_value,
@@ -404,9 +476,18 @@ impl PaletteSnapshot {
             fermata_at,
             directions: song.directions(measure),
             directions_elsewhere: directions_elsewhere(song, measure),
-            note_exists: note.is_some(),
-            note_tie: note_tie_state == Some(true),
-            can_tie_note: note_tie_state.is_some(),
+            note_exists: note.is_some() && !several,
+            note_tie: !ties.is_empty() && ties.iter().all(|(_, tied)| *tied),
+            can_tie_note: !ties.is_empty(),
+            tie_targets: if several {
+                ties.into_iter().map(|(target, _)| target).collect()
+            } else {
+                let string = gscore_model::StringNumber::new(cursor.string).ok();
+                string
+                    .map(|string| (cursor.position(), string))
+                    .into_iter()
+                    .collect()
+            },
             beat_tie,
             beat_text,
             chord: song.beat(held.at).and_then(|beat| beat.chord_diagram()),
@@ -505,8 +586,8 @@ impl GuitarScoreApp {
         // The chosen voice's button in the cursor's color, where the page has it too.
         let told_apart = super::voices::told_apart(tab, &shown_tracks);
         let document = &tab.document;
-        let (cursor, selection) = palette_position(&self.playback, tab);
-        let mut snapshot = PaletteSnapshot::of(document.song(), cursor, selection).in_score_of(tab);
+        let mut snapshot = PaletteSnapshot::of_tab(&self.playback, tab).in_score_of(tab);
+        let cursor = snapshot.cursor;
         snapshot.rest_was_last = rest_was_last(&snapshot, document.editor().last_command());
         // With several tracks shown, the line breaks are the multitrack layout's.
         snapshot.system_break =
@@ -591,6 +672,15 @@ impl GuitarScoreApp {
         let Some(tab) = self.tabs.get_mut(self.active) else {
             return;
         };
+        if snapshot.several
+            && matches!(
+                action,
+                ActionId::NoteToHigherString | ActionId::NoteToLowerString
+            )
+        {
+            self.notice = Some(format!("{}: {ONE_PLACE}", action.label()));
+            return;
+        }
         let commands = run_key(&mut tab.edit_palette, &snapshot, action);
         let duration = tab.edit_palette.duration();
         self.apply_commands(commands);
@@ -621,8 +711,7 @@ impl GuitarScoreApp {
     fn key_snapshot(&self) -> Option<PaletteSnapshot> {
         let tab = self.tabs.get(self.active)?;
         let document = &tab.document;
-        let (cursor, selection) = palette_position(&self.playback, tab);
-        let mut snapshot = PaletteSnapshot::of(document.song(), cursor, selection).in_score_of(tab);
+        let mut snapshot = PaletteSnapshot::of_tab(&self.playback, tab).in_score_of(tab);
         snapshot.rest_was_last = rest_was_last(&snapshot, document.editor().last_command());
         Some(snapshot)
     }
@@ -641,8 +730,7 @@ impl GuitarScoreApp {
             return;
         };
         let document = &tab.document;
-        let (cursor, selection) = palette_position(&self.playback, tab);
-        let snapshot = PaletteSnapshot::of(document.song(), cursor, selection);
+        let snapshot = PaletteSnapshot::of_tab(&self.playback, tab);
         let mut commands = Vec::new();
         let mut trial = Vec::new();
         let chord_window =
@@ -708,7 +796,10 @@ impl GuitarScoreApp {
         let Some(tab) = self.tabs.get_mut(self.active) else {
             return;
         };
-        let (cursor, selection) = palette_position(&self.playback, tab);
+        if tab.edit_palette.tuplet_dialog.is_none() {
+            return;
+        }
+        let snapshot = PaletteSnapshot::of_tab(&self.playback, tab);
         let state = &mut tab.edit_palette;
         let Some(dialog) = &mut state.tuplet_dialog else {
             return;
@@ -724,8 +815,6 @@ impl GuitarScoreApp {
         };
         state.tuplet_dialog = None;
         state.tuplet = tuplet;
-        let document = &tab.document;
-        let snapshot = PaletteSnapshot::of(document.song(), cursor, selection);
         let mut commands = Vec::new();
         apply_tuplet(state, &snapshot, &mut commands);
         let duration = state.duration();
@@ -1124,22 +1213,24 @@ fn tie_beat_commands(snapshot: &PaletteSnapshot) -> Vec<Command> {
     let Some(all_tied) = snapshot.beat_tie else {
         return Vec::new();
     };
-    vec![Command::SetBeatTie {
-        at: snapshot.cursor.position(),
-        tie: !all_tied,
-    }]
+    let tie = |at| Command::SetBeatTie { at, tie: !all_tied };
+    if snapshot.several {
+        return snapshot.beats.iter().copied().map(tie).collect();
+    }
+    vec![tie(snapshot.cursor.position())]
 }
 
-/// The commands of the tie tile: the cursor's note is tied, or untied.
+/// The commands of the tie tile: the note of the cursor, or of each, is tied or untied.
 fn tie_commands(snapshot: &PaletteSnapshot) -> Vec<Command> {
-    match gscore_model::StringNumber::new(snapshot.cursor.string) {
-        Ok(string) if snapshot.note_exists || snapshot.can_tie_note => vec![Command::SetTie {
-            at: snapshot.cursor.position(),
-            string,
-            tie: !snapshot.note_tie,
-        }],
-        _ => Vec::new(),
+    if !snapshot.note_exists && !snapshot.can_tie_note {
+        return Vec::new();
     }
+    let tie = |&(at, string)| Command::SetTie {
+        at,
+        string,
+        tie: !snapshot.note_tie,
+    };
+    snapshot.tie_targets.iter().map(tie).collect()
 }
 
 /// The tile face of one or two augmentation dots.
@@ -1479,8 +1570,13 @@ fn voice_tiles(
         let face = Face::ToVoice { swap };
         let has_notes =
             !snapshot.note_targets.is_empty() && (selection.is_some() || snapshot.note_exists);
+        let tip = if snapshot.several && !swap {
+            format!("{tip}\n{ONE_PLACE}")
+        } else {
+            tip.to_owned()
+        };
         let enabled = swap || has_notes;
-        let tile = tiles::dialog_tile(ui, face, false, enabled, label, tip);
+        let tile = tiles::dialog_tile(ui, face, false, enabled, label, &tip);
         egui::Popup::menu(&tile).show(|ui| {
             for info in gscore_edit::ACTIONS {
                 let (command, why) = match info.action.voice_action() {

@@ -938,8 +938,17 @@ fn same_line(a: &(BeatPosition, StringNumber), b: &(BeatPosition, StringNumber))
 
 /// The indices of `targets` that a link effect applies to (see [`Fx::links_to_next`]): every
 /// selected note except the last on its line, unless it is the only note on that line, which
-/// then links on to the next note after the selection.
-fn link_origins(targets: &[(BeatPosition, StringNumber)]) -> Vec<usize> {
+/// then links on to the next note after the selection. Notes picked with several cursors are no
+/// run: each links on.
+fn link_origins(snapshot: &PaletteSnapshot) -> Vec<usize> {
+    let targets = &snapshot.note_targets;
+    if snapshot.several {
+        return (0..targets.len()).collect();
+    }
+    run_origins(targets)
+}
+
+fn run_origins(targets: &[(BeatPosition, StringNumber)]) -> Vec<usize> {
     (0..targets.len())
         .filter(|&index| {
             let Some(target) = targets.get(index) else {
@@ -992,7 +1001,7 @@ fn is_on_for_targets(fx: Fx, snapshot: &PaletteSnapshot) -> bool {
     }
     let none = no_beat();
     if fx.links_to_next() {
-        let origins = link_origins(&snapshot.note_targets);
+        let origins = link_origins(snapshot);
         return !origins.is_empty()
             && origins.iter().all(|&index| {
                 snapshot
@@ -1089,7 +1098,7 @@ pub(super) fn fx_commands(fx: Fx, snapshot: &PaletteSnapshot) -> Vec<Command> {
         if fx.links_to_next() && !on {
             // A run of selected notes makes a link between each pair; the last note on a
             // line is the target of the one before it, not another slide's start.
-            let linked: Vec<(BeatPosition, StringNumber)> = link_origins(targets)
+            let linked: Vec<(BeatPosition, StringNumber)> = link_origins(snapshot)
                 .into_iter()
                 .filter_map(|index| targets.get(index).copied())
                 .collect();
@@ -1105,8 +1114,8 @@ pub(super) fn fx_commands(fx: Fx, snapshot: &PaletteSnapshot) -> Vec<Command> {
             let last = beats.len().saturating_sub(1);
             for (index, at) in beats.iter().enumerate() {
                 let legato = (!on).then_some(Legato {
-                    origin: index < last || beats.len() == 1,
-                    destination: index > 0,
+                    origin: index < last || beats.len() == 1 || snapshot.several,
+                    destination: index > 0 && !snapshot.several,
                 });
                 commands.push(Command::SetBeatEffect {
                     at: *at,

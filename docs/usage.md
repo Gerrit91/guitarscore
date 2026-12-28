@@ -212,6 +212,22 @@ notes it would change.
 A drag over the score selects beats. A double-click selects the bar in its track, a triple-click
 the whole track.
 
+### Several cursors
+
+Ctrl+click (⌘+click on a Mac) on a string of another beat adds a cursor there; the same click on a
+cursor takes it away. All are in one track, and may be in different bars and lines. Then:
+
+- A fret typed goes in at every cursor, on its own string.
+- Delete takes the notes under the cursors and leaves the rest of their chords.
+- Effects, note lengths, ties and dynamics go to every note or beat with a cursor.
+- The arrow keys move all of them together.
+- Shift+Up or Shift+Down takes the whole beats: Delete then clears them, and the next fret goes in
+  at every cursor.
+
+Each of these is one undo step, and undoing it brings the cursors back. Escape or a plain click
+goes back to one cursor; so do starting playback and selecting. Copying, pasting and moving notes
+to another string or voice work with one cursor or a selection.
+
 ### Fretboard
 
 The fretboard (**Tools → Fretboard**) shows the notes of the cursor's beat, and enters a note with

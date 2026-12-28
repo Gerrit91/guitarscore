@@ -13031,3 +13031,13 @@ batch so one undo restores the selection's marks.
 
 - In the tuner's "Play a tone" view, clicking the sounding open string's button again stops
   its reference tone, as the tuning dialog's string buttons already do.
+
+## 2026-12-28 — Several cursors
+
+- Ctrl+click adds a cursor; frets, Delete, lengths, effects and moves happen at all of them as one
+  undo step. `gscore-edit/src/multi_cursor.rs` keeps the others beside the editor's own cursor, not
+  as a kind of `Selection`: what works on a range stays as it was. Undo stores all places.
+- `set_cursor`, a selection and any edit that changes the number of beats or bars at a cursor go
+  back to one, so the others never point at something else.
+- The palette's snapshot has the picked notes as its targets. They are no run: hammer-ons and
+  slides start at each of them, where a selection leaves out its last note.

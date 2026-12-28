@@ -56,6 +56,8 @@ mod media;
 #[cfg(test)]
 mod media_workflow;
 #[cfg(test)]
+mod multi_cursor_tests;
+#[cfg(test)]
 mod random_use;
 mod save_close;
 #[cfg(all(test, not(target_arch = "wasm32")))]

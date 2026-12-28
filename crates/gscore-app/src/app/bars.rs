@@ -783,6 +783,10 @@ impl GuitarScoreApp {
                 if cursor.voice.get() > 0 {
                     at.push_str(&format!(", voice {}", cursor.voice.get() + 1));
                 }
+                let cursors = document.editor().cursors().len();
+                if cursors > 1 {
+                    at = format!("{cursors} cursors");
+                }
                 (counts, page, at)
             });
             if let Some((counts, page, at)) = texts {

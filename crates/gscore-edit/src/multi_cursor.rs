@@ -199,7 +199,7 @@ impl TabEditor {
     }
 
     /// The beats the cursors are on, each once, in the order of the score.
-    fn cursor_beats(&self) -> Vec<BeatPosition> {
+    pub fn cursor_beats(&self) -> Vec<BeatPosition> {
         let mut cursors = self.cursors();
         cursors.sort_by_key(order);
         let mut beats: Vec<_> = cursors.iter().map(Cursor::position).collect();

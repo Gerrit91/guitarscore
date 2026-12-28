@@ -150,7 +150,7 @@ pub(super) fn with_target<R>(
 ) -> R {
     let editor = document.editor();
     let at = editor.cursor();
-    let snapshot = PaletteSnapshot::of(document.song(), at, editor.selection());
+    let snapshot = PaletteSnapshot::of_editor(editor);
     let track = document.song().track(at.track);
     show(&MenuTarget {
         snapshot: &snapshot,
