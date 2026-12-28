@@ -5401,6 +5401,28 @@ fn retuning_a_four_string_bass_keeps_its_four_strings() {
 }
 
 #[test]
+fn a_tuner_string_button_stops_the_tone_when_clicked_again() {
+    let mut harness = app_with(Some(testdata("basic/steel_guitar_dadgad.gp")));
+    harness.get_by_label("Tuner").click();
+    harness.run();
+    harness.get_by_label("Play a tone").click();
+    harness.run();
+    let stops =
+        |harness: &Harness<'static, GuitarScoreApp>| harness.query_all_by_label("Stop").count();
+    let quiet = stops(&harness);
+    // The open-string button starts the string's reference tone, whose wave animates.
+    harness.get_by_label("6: D2").click();
+    harness.run_steps(4);
+    assert_eq!(stops(&harness), quiet + 1, "the tuner offers Stop");
+    // Clicking the same string again stops it instead of retuning it.
+    harness.get_by_label("6: D2").click();
+    harness.run();
+    assert_eq!(stops(&harness), quiet, "the tuner offers Play again");
+    harness.get_by_label("Close").click();
+    harness.run();
+}
+
+#[test]
 fn the_tuning_dialog_plays_a_string_and_stops_it_again() {
     let mut harness = app_with(Some(testdata("basic/steel_guitar_dadgad.gp")));
     harness.get_by_label_contains("Tuning:").click();

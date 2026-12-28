@@ -13000,3 +13000,8 @@ batch so one undo restores the selection's marks.
   `Settings::fretboard_left_handed`: string 1 stays on top and the names at the left, while
   the nut and the open-string column move to the right. Clicks and drags use the same
   `Columns` geometry as the drawing, tested for every fret and both hands.
+
+## 2026-12-28 — Tuner string buttons toggle the tone
+
+- In the tuner's "Play a tone" view, clicking the sounding open string's button again stops
+  its reference tone, as the tuning dialog's string buttons already do.
