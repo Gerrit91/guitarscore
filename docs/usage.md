@@ -230,7 +230,7 @@ whose notes alone are too long (red) is yours to shorten.
 
 A song often starts with a few notes before its first full bar: a pickup, also called an upbeat
 or anacrusis. Write them in bar 1, without rests before them, and choose **Bar → First bar is a
-pickup (upbeat)**, also in the score's right-click menu. The bar then lasts only as long as its
+pickup (upbeat)**, also in the score's right-click menu and in **File → Settings → Song**. The bar then lasts only as long as its
 notes, the next bar follows at once, and the metronome counts up to it. Its length follows the
 notes when you change them. Guitar Pro 7 files keep the switch.
 

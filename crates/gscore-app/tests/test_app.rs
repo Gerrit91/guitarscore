@@ -5105,6 +5105,57 @@ fn the_bar_menu_makes_the_first_bar_a_pickup() {
 }
 
 #[test]
+fn the_song_settings_have_the_pickup_bar() {
+    let mut harness = app_with(Some(testdata("basic/note_lengths.gp")));
+    let pickup = |harness: &Harness<'static, GuitarScoreApp>| {
+        let document = harness.state().document().unwrap();
+        document.song().pickup()
+    };
+    harness.get_by_label("File").click();
+    harness.run();
+    harness.get_by_label("Settings… Ctrl+,").click();
+    harness.run();
+    harness.get_by_label("Song").click();
+    harness.run();
+    let switch = "First bar is a pickup (upbeat)";
+    harness.get_by_label(switch).click();
+    harness.run();
+    assert!(pickup(&harness));
+    harness.snapshot("settings_song_pickup");
+    harness.get_by_label(switch).click();
+    harness.run();
+    assert!(!pickup(&harness));
+}
+
+#[test]
+fn the_tuning_window_names_a_tuning_as_the_track_does() {
+    use gscore_edit::Command;
+    use gscore_model::{Pitch, StringNumber, TrackIndex};
+    let mut harness = wide_app_with(Some(testdata("basic/note_lengths.gp")));
+    let track = TrackIndex::new(0);
+    // Drop A is a common tuning; Drop G only has its name from its notes.
+    for (lowest, name) in [(33, "Drop A"), (31, "Drop G")] {
+        let top = [26, 21, 17, 12, 7, 0].map(|above| lowest + above);
+        for (string, pitch) in (1..).zip(top) {
+            let command = Command::SetTrackStringPitch {
+                track,
+                string: StringNumber::new(string).unwrap(),
+                pitch: Pitch::new(pitch).unwrap(),
+            };
+            let document = harness.state_mut().document_mut().unwrap();
+            document.editor_mut().execute_command(command).unwrap();
+        }
+        harness.run();
+        harness.get_by_label(&format!("Tuning: {name}…")).click();
+        harness.run();
+        let list = harness.get_by_label("Tunings");
+        assert_eq!(list.value().as_deref(), Some(name));
+        harness.get_by_label("Cancel").click();
+        harness.run();
+    }
+}
+
+#[test]
 fn a_tuning_of_ones_own_is_saved_chosen_and_deleted() {
     let mut harness = wide_app_with(Some(testdata("basic/steel_guitar_dadgad.gp")));
     let click = |harness: &mut Harness<'static, GuitarScoreApp>, label: &str| {
