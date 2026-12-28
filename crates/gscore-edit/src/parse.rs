@@ -1544,6 +1544,7 @@ fn page_setup_arg(args: &mut Args) -> Result<PageSetup, ParseError> {
         copyright: bool_or(args, "copyright", d.copyright)?,
         running_header: bool_or(args, "header", d.running_header)?,
         tab_rhythm: bool_or(args, "tab_rhythm", d.tab_rhythm)?,
+        chord_list: bool_or(args, "chord_list", d.chord_list)?,
     };
     setup.check().map_err(|_| {
         bad(

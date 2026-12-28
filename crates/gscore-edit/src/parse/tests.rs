@@ -729,6 +729,7 @@ fn every_command_writes_a_line_that_parses_back_to_it() {
                 copyright: true,
                 running_header: true,
                 tab_rhythm: true,
+                chord_list: true,
             },
         },
         Command::SetSystemBreak {

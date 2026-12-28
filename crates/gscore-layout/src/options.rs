@@ -31,6 +31,8 @@ pub struct LayoutOptions {
     /// The tab carries the rhythm (stems, beams) under it although standard notation shows
     /// it too; without standard or slash notation it always does.
     pub tab_rhythm: bool,
+    /// The header lists the chords of the shown tracks, each once.
+    pub chord_list: bool,
     /// Distance between two lines of the tab staff.
     pub tab_line_spacing: f32,
     /// Font size of fret numbers.
@@ -196,6 +198,7 @@ impl LayoutOptions {
             copyright: setup.copyright,
             running_header: setup.running_header,
             tab_rhythm: setup.tab_rhythm,
+            chord_list: setup.chord_list,
             ..self
         }
     }
@@ -270,6 +273,7 @@ impl Default for LayoutOptions {
             copyright: true,
             running_header: false,
             tab_rhythm: false,
+            chord_list: false,
             tab_line_spacing: 1.5,
             fret_size: 1.5,
             fret_bold: false,

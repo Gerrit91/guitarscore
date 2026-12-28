@@ -1029,6 +1029,11 @@ const PAGE_PARAMS: &[ParamInfo] = &[
         "false",
         "Stems and beams under the tab with standard notation too: true or false",
     ),
+    page_mm(
+        "chord_list",
+        "false",
+        "The track's chords at the top of the score: true or false",
+    ),
 ];
 
 pub(crate) const SET_PAGE_SETUP: CommandInfo = CommandInfo {

@@ -768,6 +768,15 @@ beat that has a diagram, it starts from the notes the beat or the selection has 
 name switches it off. The dots say what each note is in the chord: `1` for the root, `b3`, `5`,
 `#11`.
 
+The chords the track has already stand in a row at the top of the window, each once. A click puts
+one on the beat and closes the window. When the beat's chord is at several places, *Apply* changes
+it here only and *Change all … places* changes its diagram everywhere in the track; the notes at
+the other places stay.
+
+**File → Settings → Page layout → Chords at the top of the score** lists the chords of the shown
+track once each under its tuning, at most four rows; the command palette has the switch, too. It
+belongs to the song. Guitar Pro 7 files keep it, and have it on unless it was turned off there.
+
 **Build it** opens for an empty beat and for a diagram that is there. Type a chord (`Am7`,
 `D/F#`, `G7(b9,b13)`, `G7alt`) or choose its root, type and bass: the window lists how it can be
 played on the track's tuning, the easiest first. A click takes a shape. When the chord changes,

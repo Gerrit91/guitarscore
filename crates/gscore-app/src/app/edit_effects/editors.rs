@@ -119,7 +119,14 @@ impl EffectsState {
         self.show_barre(ctx, snapshot, commands);
         self.show_rasgueado(ctx, snapshot, commands, trial);
         self.show_beat_text(ctx, snapshot, commands);
-        self.show_chord(ctx, snapshot, &mut settings.jazz_chords, commands, trial);
+        self.show_chord(
+            ctx,
+            snapshot,
+            song,
+            &mut settings.jazz_chords,
+            commands,
+            trial,
+        );
         self.show_lyrics(ctx, snapshot, commands);
         self.show_finger(ctx, snapshot, commands, Hand::Left);
         self.show_finger(ctx, snapshot, commands, Hand::Right);
@@ -261,6 +268,7 @@ impl EffectsState {
         &mut self,
         ctx: &egui::Context,
         snapshot: &PaletteSnapshot,
+        song: &gscore_model::Song,
         jazz: &mut bool,
         commands: &mut Vec<Command>,
         trial: &mut Vec<Command>,
@@ -268,8 +276,9 @@ impl EffectsState {
         let Some(editor) = &mut self.chord else {
             return;
         };
-        let outcome = editor.show(ctx, snapshot, jazz);
         let at = snapshot.held.at;
+        let used = song.chords_used(at.track);
+        let outcome = editor.show(ctx, snapshot, &used, jazz);
         match outcome {
             Outcome::Open => return,
             Outcome::Listen => {
@@ -280,10 +289,15 @@ impl EffectsState {
                 if editor.writes_notes() {
                     commands.extend(snapshot.held.changed_to(editor.frets()));
                 }
-                commands.push(Command::SetChordDiagram {
+                let places = if editor.everywhere() {
+                    chord_editor::places(&used, snapshot.chord.as_ref())
+                } else {
+                    vec![at]
+                };
+                commands.extend(places.into_iter().map(|at| Command::SetChordDiagram {
                     at,
                     diagram: Some(editor.diagram()),
-                });
+                }));
             }
             Outcome::Remove => commands.push(Command::SetChordDiagram { at, diagram: None }),
             Outcome::Cancel => {}

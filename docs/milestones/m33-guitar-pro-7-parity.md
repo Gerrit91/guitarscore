@@ -34,7 +34,9 @@ All of these since 2026-12-26 (branch `gp7-parity`), in the palette and the comm
       note by note, rootless, shell and drop voicings, naming from the notes, a mark where the
       diagram and the notes differ. Finger numbers, suggested and
       changed by a click, kept in Guitar Pro 7 files.
-- [ ] The track's chords in one list, to use one again; diagrams at the top of the score.
+- [x] **The track's chords in one list**, to use one again or change it everywhere; the diagrams at
+  the top of the score (2026-12-28), Guitar Pro's `Global/DrawChords`. Check in Guitar Pro 7: a
+  file saved with it on and with it off.
 - [x] **Complete or reduce bars with rests** and **check bar durations** (2026-12-27):
   Tools › Fill bars with rests lists the wrong bars, goes to them and fixes them with rests at their
   end. Notes are never cut.

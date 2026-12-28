@@ -1,12 +1,14 @@
 //! The top of the first page: title block, credits, tuning and tempo.
 
-use gscore_model::{MeasureIndex, PageAlign, PageLineKind, Song, SongTextField, TrackView};
+use gscore_model::{
+    ChordDiagram, MeasureIndex, PageAlign, PageLineKind, Song, SongTextField, TrackView,
+};
 
 use crate::Context;
 use crate::draw::{ColorToken, DrawOp, Point, Rect, TextAnchor, TextFont};
 use crate::error::LayoutError;
 use crate::glyph::Glyph;
-use crate::marks::TempoSign;
+use crate::marks::{self, TempoSign};
 use crate::score_mark::{ScoreMark, ScoreMarkKind};
 
 /// A text of the score's header that can be clicked to edit it in place: which song field
@@ -210,6 +212,9 @@ pub(crate) fn draw(
         }
         _ => track_blocks(tracks, &mut lines, left, right, ctx)?,
     }
+    if options.chord_list {
+        chord_list(song, tracks, &mut lines, (left, right), ctx);
+    }
 
     // A tempo Guitar Pro hides is played and not written.
     if song.tempo_is_hidden(MeasureIndex::new(0)) {
@@ -240,6 +245,58 @@ pub(crate) fn draw(
         y + 0.3,
     ));
     Ok((y, texts, marks))
+}
+
+/// The gap between two diagrams of the chord list, and above each of its rows.
+const CHORD_GAP: f32 = 1.6;
+const CHORD_ROW_GAP: f32 = 1.0;
+/// The most rows of the chord list: the music starts on the first page.
+const CHORD_ROWS: usize = 4;
+
+/// The chords of `tracks`, each once in the order they appear, side by side from the left.
+fn chord_list(
+    song: &Song,
+    tracks: &[TrackView<'_>],
+    lines: &mut Lines<'_>,
+    (left, right): (f32, f32),
+    ctx: &Context<'_>,
+) {
+    let mut chords: Vec<ChordDiagram> = Vec::new();
+    for used in tracks.iter().flat_map(|t| song.chords_used(t.index())) {
+        if !chords.iter().any(|chord| chord.same_chord(&used.diagram)) {
+            chords.push(used.diagram);
+        }
+    }
+    let mut rows: Vec<Vec<(f32, ChordDiagram)>> = Vec::new();
+    let mut x = right;
+    for diagram in chords {
+        // Beside the grid stands the first fret of one up the neck, over it the name.
+        let grid = marks::chord::half_width(&diagram);
+        let fret = if diagram.base_fret > 1 { 2.0 } else { 0.0 };
+        let name = ctx.fonts.text.width(&diagram.name, marks::chord::NAME_SIZE) * 1.08;
+        let half = grid.max(name / 2.0);
+        let width = half + half.max(grid + fret);
+        let fits = x + width <= right;
+        match rows.last_mut() {
+            Some(row) if fits => row.push((x + half, diagram)),
+            _ => {
+                x = left;
+                rows.push(vec![(x + half, diagram)]);
+            }
+        }
+        x += width + CHORD_GAP;
+    }
+    for row in rows.iter().take(CHORD_ROWS) {
+        let tallest = row.iter().map(|(_, diagram)| marks::chord::height(diagram));
+        let fingers = row.iter().any(|(_, diagram)| diagram.show_fingers);
+        lines.y += CHORD_ROW_GAP + tallest.fold(0.0, f32::max);
+        for (x, diagram) in row {
+            marks::chord::draw(*x, lines.y, diagram, lines.ops);
+        }
+        if fingers {
+            lines.y += marks::chord::FINGERS;
+        }
+    }
 }
 
 /// Each track's name with its tuning below, in blocks from left to right that wrap onto

@@ -22,6 +22,7 @@ mod chord_fingers;
 mod chord_name;
 mod chord_notes;
 mod chord_shapes;
+mod chords_used;
 mod compare;
 pub mod diff;
 mod drums;
@@ -72,6 +73,7 @@ pub use chord_name::{
 };
 pub use chord_notes::{ChordNotes, ChordPart};
 pub use chord_shapes::{ShapeFilter, Voicing, chord_shapes};
+pub use chords_used::UsedChord;
 pub use compare::{Difference, differences, gp7_format_losses, settings_differences};
 pub use diff::{
     BarAlignment, BarDiff, BarPair, BeatChange, BeatPos, FieldChange, Fraction, HeaderChange,

@@ -9,9 +9,9 @@ use egui::{Color32, Pos2, RichText, Sense, Stroke, Ui, vec2};
 use gscore_edit::{Command, Cursor};
 use gscore_model::{
     BeatPosition, CHORD_QUALITIES, ChordDiagram, ChordNotes, ChordPart, ChordSymbol, Finger, Fret,
-    Hand, NoteKind, NoteView, Pitch, ShapeFilter, Song, StringNumber, Voicing, chord_barres,
-    chord_degree, chord_fingers, chord_name, chord_on_root, chord_shapes, chord_symbol,
-    jazz_chord_name, note_name,
+    Hand, NoteKind, NoteView, Pitch, ShapeFilter, Song, StringNumber, UsedChord, Voicing,
+    chord_barres, chord_degree, chord_fingers, chord_name, chord_on_root, chord_shapes,
+    chord_symbol, jazz_chord_name, note_name,
 };
 
 use super::edit_palette::PaletteSnapshot;
@@ -26,6 +26,11 @@ const MAX_STRINGS: usize = 12;
 const LIST: egui::Vec2 = vec2(372.0, 318.0);
 /// The room for what is over the buttons, the same in both tabs.
 const TAB_HEIGHT: f32 = 470.0;
+/// The room for the name over a chord of the track, and what their row takes in all.
+const USED_NAME: f32 = 21.0;
+const USED_ROW: f32 = 142.0;
+/// How much lower the lists can be on a small screen.
+const MOST_SHORT: f32 = 90.0;
 /// The room for the list of names.
 const READINGS: f32 = 370.0;
 
@@ -150,6 +155,10 @@ pub(super) struct ChordEditor {
     last_fret: u8,
     /// Put the notes on the beat, too.
     write_notes: bool,
+    /// What the lists give up of their height on a small screen.
+    short: f32,
+    /// Apply changes every beat that shows the chord the window opened with.
+    everywhere: bool,
     /// The window was shown before: the name has had the keyboard.
     shown: bool,
     /// Why the notes there suggest no chord.
@@ -359,6 +368,8 @@ impl ChordEditor {
             last_fret: snapshot.last_fret,
             // As in Guitar Pro: notes the beat has stay.
             write_notes: empty,
+            short: 0.0,
+            everywhere: false,
             shown: false,
             why_not: snapshot.held.why_not.filter(|_| snapshot.chord.is_none()),
         };
@@ -375,6 +386,24 @@ impl ChordEditor {
     /// Whether the notes go on the beat with the diagram.
     pub(super) fn writes_notes(&self) -> bool {
         self.write_notes && !self.open.is_empty()
+    }
+
+    /// Whether the chord changes wherever the track shows it.
+    pub(super) fn everywhere(&self) -> bool {
+        self.everywhere
+    }
+
+    /// Takes a chord of the track as it is there.
+    fn use_again(&mut self, diagram: &ChordDiagram) {
+        self.naming = false;
+        self.name = diagram.name.clone();
+        self.base_fret = diagram.base_fret;
+        self.show_fingers = diagram.show_fingers;
+        for ((string, fret), finger) in (0..).zip(&mut self.frets).zip(&mut self.fingers) {
+            let own = diagram.frets.iter().find(|(own, _)| *own == string);
+            *fret = own.map_or(-1, |(_, fret)| *fret);
+            *finger = diagram.finger(string);
+        }
     }
 
     /// Reads the chord anew: from the frets while naming, from the name otherwise.
@@ -760,6 +789,7 @@ impl ChordEditor {
         &mut self,
         ctx: &egui::Context,
         snapshot: &PaletteSnapshot,
+        used: &[UsedChord],
         jazz: &mut bool,
     ) -> Outcome {
         if !self.shown {
@@ -770,7 +800,10 @@ impl ChordEditor {
         } else if self.jazz != *jazz {
             self.set_jazz(*jazz);
         }
-        let size = vec2(660.0, 632.0);
+        let row = if used.is_empty() { 0.0 } else { USED_ROW };
+        let whole = 632.0 + row;
+        self.short = (whole - ctx.content_rect().height()).clamp(0.0, MOST_SHORT);
+        let size = vec2(660.0, whole - self.short);
         let pos = *self
             .pos
             .get_or_insert_with(|| style::centered_window_pos(ctx, size));
@@ -788,7 +821,7 @@ impl ChordEditor {
                 egui::Frame::new()
                     .inner_margin(egui::Margin::symmetric(16, 12))
                     .show(ui, |ui| {
-                        self.body(ui, snapshot, jazz, &mut outcome);
+                        self.body(ui, snapshot, used, jazz, &mut outcome);
                     });
             });
         outcome
@@ -798,9 +831,13 @@ impl ChordEditor {
         &mut self,
         ui: &mut Ui,
         snapshot: &PaletteSnapshot,
+        used: &[UsedChord],
         jazz: &mut bool,
         outcome: &mut Outcome,
     ) {
+        if !used.is_empty() {
+            self.used_row(ui, used, snapshot.chord.as_ref(), outcome);
+        }
         ui.horizontal(|ui| {
             let tabs = [
                 (
@@ -830,7 +867,7 @@ impl ChordEditor {
         ui.add_space(8.0);
         ui.scope(|ui| {
             // The window keeps its size from tab to tab.
-            ui.set_min_height(TAB_HEIGHT);
+            ui.set_min_height(TAB_HEIGHT - self.short);
             ui.horizontal(|ui| {
                 self.name_field(ui, outcome);
                 match self.tab {
@@ -881,6 +918,19 @@ impl ChordEditor {
                 .on_hover_text("Put this chord on the beat")
                 .clicked()
             {
+                *outcome = Outcome::Apply;
+            }
+            let count = places(used, snapshot.chord.as_ref()).len();
+            if count > 1
+                && ui
+                    .button(format!("Change all {count} places"))
+                    .on_hover_text(
+                        "Change this chord's diagram everywhere in the track, not only on this \
+                         beat. The notes at the other places stay",
+                    )
+                    .clicked()
+            {
+                self.everywhere = true;
                 *outcome = Outcome::Apply;
             }
             let played = self.frets.iter().any(|fret| *fret >= 0) && !self.open.is_empty();
@@ -934,6 +984,35 @@ impl ChordEditor {
         if ui.input(|input| input.key_pressed(egui::Key::Enter) && input.modifiers.command) {
             *outcome = Outcome::Apply;
         }
+    }
+
+    /// The chords the track has already, to use one again.
+    fn used_row(
+        &mut self,
+        ui: &mut Ui,
+        used: &[UsedChord],
+        current: Option<&ChordDiagram>,
+        outcome: &mut Outcome,
+    ) {
+        ui.label(RichText::new("In this track: click a chord to put it on the beat").weak());
+        egui::ScrollArea::horizontal()
+            .id_salt("chords_used")
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    for chord in used {
+                        let here = current.is_some_and(|now| now.same_chord(&chord.diagram));
+                        if used_tile(ui, chord, here).clicked() {
+                            self.use_again(&chord.diagram);
+                            *outcome = Outcome::Apply;
+                        }
+                    }
+                });
+            });
+        ui.add_space(4.0);
+        ui.separator();
+        ui.add_space(4.0);
     }
 
     /// The chord's name, to type.
@@ -1183,7 +1262,7 @@ impl ChordEditor {
             .id_salt("chord_readings")
             .auto_shrink([false, false])
             .max_width(LIST.x)
-            .max_height(READINGS)
+            .max_height(READINGS - self.short)
             .show(ui, |ui| {
                 ui.set_width(LIST.x - 12.0);
                 ui.spacing_mut().item_spacing.y = 4.0;
@@ -1370,7 +1449,7 @@ impl ChordEditor {
             .id_salt("chord_shapes")
             .auto_shrink([false, false])
             .max_width(LIST.x)
-            .max_height(LIST.y)
+            .max_height(LIST.y - self.short)
             .show(ui, |ui| {
                 ui.set_width(LIST.x - 12.0);
                 if self.shapes.is_empty() {
@@ -1661,6 +1740,57 @@ fn tile(ui: &mut Ui, shape: &[i8], chosen: bool) -> egui::Response {
         tokens,
     );
     response.on_hover_text(text(shape))
+}
+
+/// Where the track shows `current`, the chord of the beat.
+pub(super) fn places(used: &[UsedChord], current: Option<&ChordDiagram>) -> Vec<BeatPosition> {
+    let same = |chord: &&UsedChord| current.is_some_and(|now| now.same_chord(&chord.diagram));
+    let chord = used.iter().find(same);
+    chord.map_or_else(Vec::new, |chord| chord.places.clone())
+}
+
+/// A small diagram of a chord of the track with its name; `here` is the beat's own.
+fn used_tile(ui: &mut Ui, chord: &UsedChord, here: bool) -> egui::Response {
+    let diagram = &chord.diagram;
+    let shape = diagram.shape();
+    let tokens = style::tokens(ui);
+    let font = egui::FontId::proportional(13.0);
+    let name = ui
+        .painter()
+        .layout_no_wrap(diagram.name.clone(), font, tokens.text);
+    let grid = SMALL.size(shape.len());
+    let width = grid.x.max(name.size().x + 12.0);
+    let (rect, response) = ui.allocate_exact_size(vec2(width, grid.y + USED_NAME), Sense::click());
+    ui.ctx().accesskit_node_builder(response.id, |node| {
+        node.set_role(egui::accesskit::Role::Button);
+        node.set_label(format!("Use {} {}", diagram.name, text(&shape)));
+    });
+    if ui.is_rect_visible(rect) {
+        if here {
+            let selection = ui.visuals().selection;
+            let stroke = Stroke::new(1.5, selection.stroke.color);
+            let fill = selection.bg_fill.gamma_multiply(0.5);
+            ui.painter()
+                .rect(rect, 4.0, fill, stroke, egui::StrokeKind::Inside);
+        } else if response.hovered() || response.has_focus() {
+            ui.painter().rect_filled(rect, 4.0, tokens.control_hover);
+        }
+        let at = egui::pos2(rect.center().x - name.size().x / 2.0, rect.top() + 3.0);
+        ui.painter().galley(at, name, tokens.text);
+        let fingers: Vec<_> = (0..diagram.string_count)
+            .map(|string| diagram.finger(string))
+            .collect();
+        let at = egui::pos2(rect.center().x - grid.x / 2.0, rect.top() + USED_NAME);
+        let frets = (&*shape, &*fingers, &[][..]);
+        draw(ui.painter(), at, SMALL, frets, diagram.base_fret, tokens);
+    }
+    let count = chord.places.len();
+    let places = if count == 1 { "place" } else { "places" };
+    response.on_hover_text(format!(
+        "{} {}, in {count} {places}",
+        diagram.name,
+        text(&shape)
+    ))
 }
 
 /// Draws `frets` as a diagram that starts at `base_fret`, as the score draws it. A string

@@ -44,6 +44,8 @@ pub struct PageSetup {
     pub running_header: bool,
     /// The rhythm (stems, beams) under the tab although standard notation shows it too.
     pub tab_rhythm: bool,
+    /// The chords of the shown tracks are listed at the top of the score.
+    pub chord_list: bool,
 }
 
 /// Paper sizes offered by name.
@@ -114,6 +116,7 @@ impl Default for PageSetup {
             copyright: true,
             running_header: false,
             tab_rhythm: false,
+            chord_list: false,
         }
     }
 }

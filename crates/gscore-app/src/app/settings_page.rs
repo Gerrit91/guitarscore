@@ -138,6 +138,14 @@ fn fields(ui: &mut Ui, setup: &mut PageSetup) {
         "Draws stems and beams under the tablature although standard notation shows the \
          rhythm too. Without standard or slash notation they are always there.",
     );
+    ui.add(super::style::switch(
+        &mut setup.chord_list,
+        "Chords at the top of the score",
+    ))
+    .on_hover_text(
+        "Lists the diagrams of the shown track once each, under its tuning. The ones over the \
+         beats stay.",
+    );
 }
 
 /// Width of the preview of the first page, in points.
