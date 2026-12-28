@@ -123,7 +123,7 @@ impl EffectsState {
             ctx,
             snapshot,
             song,
-            &mut settings.jazz_chords,
+            (&mut settings.jazz_chords, &mut settings.chords_folded),
             commands,
             trial,
         );
@@ -269,7 +269,7 @@ impl EffectsState {
         ctx: &egui::Context,
         snapshot: &PaletteSnapshot,
         song: &gscore_model::Song,
-        jazz: &mut bool,
+        (jazz, folded): (&mut bool, &mut bool),
         commands: &mut Vec<Command>,
         trial: &mut Vec<Command>,
     ) {
@@ -278,7 +278,7 @@ impl EffectsState {
         };
         let at = snapshot.held.at;
         let used = song.chords_used(at.track);
-        let outcome = editor.show(ctx, snapshot, &used, jazz);
+        let outcome = editor.show(ctx, snapshot, &used, (jazz, folded));
         match outcome {
             Outcome::Open => return,
             Outcome::Listen => {

@@ -373,6 +373,14 @@ fn a_chord_of_the_track_is_used_again_and_changed_everywhere() {
     // One click puts a chord on the beat.
     open(&mut harness);
     harness.snapshot("chord_window_used");
+    // Folded away, also the next time.
+    harness.get_by_label("Fold the track's chords away").click();
+    harness.run();
+    assert!(harness.query_by_label("Use Am x02210").is_none());
+    assert!(harness.state().settings().chords_folded);
+    harness.snapshot("chord_window_folded");
+    harness.get_by_label("Show the track's chords").click();
+    harness.run();
     harness.get_by_label("Use Am x02210").click();
     harness.run();
     assert!(

@@ -768,8 +768,8 @@ beat that has a diagram, it starts from the notes the beat or the selection has 
 name switches it off. The dots say what each note is in the chord: `1` for the root, `b3`, `5`,
 `#11`.
 
-The chords the track has already stand in a row at the top of the window, each once. A click puts
-one on the beat and closes the window. When the beat's chord is at several places, *Apply* changes
+The chords the track has already stand at the right of the window, each once. A click puts one on
+the beat and closes the window. The arrow over them folds them away. When the beat's chord is at several places, *Apply* changes
 it here only and *Change all … places* changes its diagram everywhere in the track; the notes at
 the other places stay.
 

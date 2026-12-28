@@ -563,6 +563,8 @@ pub struct Settings {
     pub bend_presets: Vec<ShapePreset>,
     /// The chord window writes names in jazz symbols (CΔ, C-7).
     pub jazz_chords: bool,
+    /// The track's chords beside the chord window are folded away.
+    pub chords_folded: bool,
     /// Whammy shapes saved as presets in the whammy editor.
     pub whammy_presets: Vec<ShapePreset>,
     /// Whether the app looks for a new version once a day; `None` until the user was
@@ -678,6 +680,7 @@ impl Default for Settings {
             midi_monitor: true,
             bend_presets: Vec::new(),
             jazz_chords: false,
+            chords_folded: false,
             whammy_presets: Vec::new(),
             check_for_updates: None,
             update_checked_at: None,

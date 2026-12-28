@@ -26,11 +26,15 @@ const MAX_STRINGS: usize = 12;
 const LIST: egui::Vec2 = vec2(372.0, 318.0);
 /// The room for what is over the buttons, the same in both tabs.
 const TAB_HEIGHT: f32 = 470.0;
-/// The room for the name over a chord of the track, and what their row takes in all.
+/// The room for the name over a chord of the track, and the width of their column.
 const USED_NAME: f32 = 21.0;
-const USED_ROW: f32 = 142.0;
-/// How much lower the lists can be on a small screen.
-const MOST_SHORT: f32 = 90.0;
+const USED: f32 = 196.0;
+/// The strip that is left of them folded.
+const FOLDED: f32 = 24.0;
+/// The room between them and the chord, with the line there.
+const BESIDE: f32 = 24.0;
+/// The room for the chord itself.
+const MAIN: f32 = 606.0;
 /// The room for the list of names.
 const READINGS: f32 = 370.0;
 
@@ -155,8 +159,6 @@ pub(super) struct ChordEditor {
     last_fret: u8,
     /// Put the notes on the beat, too.
     write_notes: bool,
-    /// What the lists give up of their height on a small screen.
-    short: f32,
     /// Apply changes every beat that shows the chord the window opened with.
     everywhere: bool,
     /// The window was shown before: the name has had the keyboard.
@@ -368,7 +370,6 @@ impl ChordEditor {
             last_fret: snapshot.last_fret,
             // As in Guitar Pro: notes the beat has stay.
             write_notes: empty,
-            short: 0.0,
             everywhere: false,
             shown: false,
             why_not: snapshot.held.why_not.filter(|_| snapshot.chord.is_none()),
@@ -790,7 +791,7 @@ impl ChordEditor {
         ctx: &egui::Context,
         snapshot: &PaletteSnapshot,
         used: &[UsedChord],
-        jazz: &mut bool,
+        (jazz, folded): (&mut bool, &mut bool),
     ) -> Outcome {
         if !self.shown {
             self.jazz = *jazz;
@@ -800,15 +801,19 @@ impl ChordEditor {
         } else if self.jazz != *jazz {
             self.set_jazz(*jazz);
         }
-        let row = if used.is_empty() { 0.0 } else { USED_ROW };
-        let whole = 632.0 + row;
-        self.short = (whole - ctx.content_rect().height()).clamp(0.0, MOST_SHORT);
-        let size = vec2(660.0, whole - self.short);
+        let beside = match (used.is_empty(), *folded) {
+            (true, _) => 0.0,
+            (false, true) => FOLDED + BESIDE,
+            (false, false) => USED + BESIDE,
+        };
+        let size = vec2(660.0 + beside, 632.0);
         let pos = *self
             .pos
             .get_or_insert_with(|| style::centered_window_pos(ctx, size));
         let mut outcome = Outcome::Open;
         egui::Window::new("Chord diagram")
+            // A window keeps its width: each of its widths is a window of its own.
+            .id(egui::Id::unique(("chord_window", beside.to_bits())))
             .title_bar(false)
             .collapsible(false)
             .resizable(false)
@@ -821,7 +826,36 @@ impl ChordEditor {
                 egui::Frame::new()
                     .inner_margin(egui::Margin::symmetric(16, 12))
                     .show(ui, |ui| {
-                        self.body(ui, snapshot, used, jazz, &mut outcome);
+                        ui.horizontal_top(|ui| {
+                            ui.spacing_mut().item_spacing.x = 0.0;
+                            let main = ui.vertical(|ui| {
+                                ui.spacing_mut().item_spacing.x = 8.0;
+                                ui.set_width(MAIN);
+                                self.body(ui, snapshot, used, jazz, &mut outcome);
+                            });
+                            if used.is_empty() {
+                                return;
+                            }
+                            let main = main.response.rect;
+                            ui.painter().vline(
+                                main.right() + BESIDE / 2.0,
+                                main.y_range(),
+                                ui.visuals().widgets.noninteractive.bg_stroke,
+                            );
+                            ui.add_space(BESIDE);
+                            if *folded {
+                                if folded_strip(ui, main.height()).clicked() {
+                                    *folded = false;
+                                }
+                                return;
+                            }
+                            let current = snapshot.chord.as_ref();
+                            ui.vertical(|ui| {
+                                ui.set_width(USED);
+                                ui.set_max_height(main.height());
+                                self.used_column(ui, used, current, folded, &mut outcome);
+                            });
+                        });
                     });
             });
         outcome
@@ -835,9 +869,6 @@ impl ChordEditor {
         jazz: &mut bool,
         outcome: &mut Outcome,
     ) {
-        if !used.is_empty() {
-            self.used_row(ui, used, snapshot.chord.as_ref(), outcome);
-        }
         ui.horizontal(|ui| {
             let tabs = [
                 (
@@ -867,7 +898,7 @@ impl ChordEditor {
         ui.add_space(8.0);
         ui.scope(|ui| {
             // The window keeps its size from tab to tab.
-            ui.set_min_height(TAB_HEIGHT - self.short);
+            ui.set_min_height(TAB_HEIGHT);
             ui.horizontal(|ui| {
                 self.name_field(ui, outcome);
                 match self.tab {
@@ -987,20 +1018,36 @@ impl ChordEditor {
     }
 
     /// The chords the track has already, to use one again.
-    fn used_row(
+    fn used_column(
         &mut self,
         ui: &mut Ui,
         used: &[UsedChord],
         current: Option<&ChordDiagram>,
+        folded: &mut bool,
         outcome: &mut Outcome,
     ) {
-        ui.label(RichText::new("In this track: click a chord to put it on the beat").weak());
-        egui::ScrollArea::horizontal()
+        ui.horizontal(|ui| {
+            ui.label("In this track")
+                .on_hover_text("The chords this track has: a click puts one on the beat");
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let (rect, response) = ui.allocate_exact_size(vec2(24.0, 24.0), Sense::click());
+                fold_mark(ui, &response, rect.center(), true);
+                if response
+                    .on_hover_text("Fold the track\u{2019}s chords away")
+                    .clicked()
+                {
+                    *folded = true;
+                }
+            });
+        });
+        ui.add_space(6.0);
+        egui::ScrollArea::vertical()
             .id_salt("chords_used")
             .auto_shrink([false, true])
             .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 6.0;
+                ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+                ui.set_width(USED - 12.0);
+                ui.horizontal_wrapped(|ui| {
                     for chord in used {
                         let here = current.is_some_and(|now| now.same_chord(&chord.diagram));
                         if used_tile(ui, chord, here).clicked() {
@@ -1010,9 +1057,6 @@ impl ChordEditor {
                     }
                 });
             });
-        ui.add_space(4.0);
-        ui.separator();
-        ui.add_space(4.0);
     }
 
     /// The chord's name, to type.
@@ -1262,7 +1306,7 @@ impl ChordEditor {
             .id_salt("chord_readings")
             .auto_shrink([false, false])
             .max_width(LIST.x)
-            .max_height(READINGS - self.short)
+            .max_height(READINGS)
             .show(ui, |ui| {
                 ui.set_width(LIST.x - 12.0);
                 ui.spacing_mut().item_spacing.y = 4.0;
@@ -1449,7 +1493,7 @@ impl ChordEditor {
             .id_salt("chord_shapes")
             .auto_shrink([false, false])
             .max_width(LIST.x)
-            .max_height(LIST.y - self.short)
+            .max_height(LIST.y)
             .show(ui, |ui| {
                 ui.set_width(LIST.x - 12.0);
                 if self.shapes.is_empty() {
@@ -1740,6 +1784,48 @@ fn tile(ui: &mut Ui, shape: &[i8], chosen: bool) -> egui::Response {
         tokens,
     );
     response.on_hover_text(text(shape))
+}
+
+/// The mark that folds the track's chords away (`away`, to the right) or brings them back, with
+/// its name for `response`.
+fn fold_mark(ui: &Ui, response: &egui::Response, center: Pos2, away: bool) {
+    let name = if away {
+        "Fold the track's chords away"
+    } else {
+        "Show the track's chords"
+    };
+    ui.ctx().accesskit_node_builder(response.id, |node| {
+        node.set_role(egui::accesskit::Role::Button);
+        node.set_label(name);
+    });
+    let tokens = style::tokens(ui);
+    if response.hovered() || response.has_focus() {
+        ui.painter()
+            .rect_filled(response.rect, 4.0, tokens.control_hover);
+    }
+    let side = if away { 1.0 } else { -1.0 };
+    let points = [-4.0_f32, 0.0, 4.0]
+        .map(|y| center + vec2(side * (2.0 - y.abs()), y))
+        .to_vec();
+    let line = egui::Shape::line(points, Stroke::new(1.6, tokens.text));
+    ui.painter().add(line);
+}
+
+/// What is left of the track's chords folded: a strip to click, `height` high.
+fn folded_strip(ui: &mut Ui, height: f32) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(vec2(FOLDED, height), Sense::click());
+    let top = rect.center_top();
+    fold_mark(ui, &response, top + vec2(0.0, 12.0), false);
+    let ink = ui.visuals().weak_text_color();
+    let font = egui::FontId::proportional(13.0);
+    let text = ui
+        .painter()
+        .layout_no_wrap("In this track".to_owned(), font, ink);
+    // Read from the top down.
+    let at = top + vec2(text.size().y / 2.0, 30.0);
+    let text = egui::epaint::TextShape::new(at, text, ink).with_angle(std::f32::consts::FRAC_PI_2);
+    ui.painter().add(text);
+    response.on_hover_text("Show the track\u{2019}s chords")
 }
 
 /// Where the track shows `current`, the chord of the beat.
