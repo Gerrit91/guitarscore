@@ -330,6 +330,34 @@ fn soundfonts_are_found_in_the_usual_places() {
 }
 
 #[test]
+fn a_source_build_uses_the_checkouts_soundfont_when_none_is_installed() {
+    let root = temp_dir("checkout-root");
+    let checkout = temp_dir("checkout");
+    let fonts = checkout.join("assets/soundfonts");
+    std::fs::create_dir_all(&fonts).unwrap();
+    std::fs::write(fonts.join("GeneralUser-GS.sf2"), "").unwrap();
+    std::fs::write(fonts.join("FluidR3_GM.sf2"), "").unwrap();
+    let find = |exe: &str| find_soundfont_in(None, None, &root, Some(&checkout.join(exe)));
+    for exe in [
+        "target/release/guitarscore",
+        "target/debug/deps/test_app-1a2b",
+        "target/x86_64-unknown-linux-gnu/debug/guitarscore",
+    ] {
+        assert_eq!(find(exe), Some(fonts.join("FluidR3_GM.sf2")), "{exe}");
+    }
+    // An installed one wins.
+    let system = root.join("usr/share/soundfonts");
+    std::fs::create_dir_all(&system).unwrap();
+    std::fs::write(system.join("default.sf2"), "").unwrap();
+    assert_eq!(
+        find("target/release/guitarscore"),
+        Some(system.join("default.sf2"))
+    );
+    let _ = std::fs::remove_dir_all(root);
+    let _ = std::fs::remove_dir_all(checkout);
+}
+
+#[test]
 fn a_soundfont_bundled_next_to_the_executable_is_used() {
     let root = temp_dir("bundled-root");
     let home = temp_dir("bundled-home");

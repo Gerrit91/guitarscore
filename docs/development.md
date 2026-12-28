@@ -12,21 +12,17 @@ local build on another one may pass where CI fails (lints change between version
 target yourself (Arch: `pacman -S rust-wasm`). Building the Guitar Pro reader for wasm also
 needs `clang`.
 
-A source build has no SoundFont of its own; only release packages bundle one (maintainer,
-2026-12-15: developers install it). For sound while developing, install a General MIDI
-SoundFont, for example FluidR3 GM (Arch: `pacman -S soundfont-fluid`, Debian/Ubuntu:
-`apt install fluid-soundfont-gm`); the app finds it in the system's soundfonts folder. The
-tests do not need one.
-
-The recorded drum kits (`.gsdk`) are not in this repository: `cargo xtask sounds` downloads them
-into `assets/drum-kits` from the OCI artifact `ghcr.io/gerrit91/guitarscore-sounds`, made in
-[guitarscore-sounds](https://github.com/Gerrit91/guitarscore-sounds).
+The sounds are not in this repository but in
+[guitarscore-sounds](https://github.com/Gerrit91/guitarscore-sounds). `cargo xtask sounds`
+downloads them into `assets/` from its OCI artifact `ghcr.io/gerrit91/guitarscore-sounds`: the
+recorded drum kits (`.gsdk`, 18 MB) and, with `cargo xtask sounds soundfonts/FluidR3_GM.sf2`, the
+SoundFont of the release packages (148 MB). A build from source plays that one unless a General
+MIDI SoundFont is installed (Arch: `pacman -S soundfont-fluid`, Debian/Ubuntu:
+`apt install fluid-soundfont-gm`). The tests need neither.
 `assets/sounds.txt` names each file with its size and checksum; `--from DIR` takes local ones.
 The recorded guitar and bass plucks are the crate `guitarscore-plucks` of that repository, which
 cargo fetches at the commit named in `crates/gscore-guitar/Cargo.toml`.
-`cargo xtask sounds soundfonts/FluidR3_GM.sf2` gets the SoundFont of the release packages
-(148 MB); a build from source still uses the system's.
-The app looks for them in `GSCORE_DRUM_KITS`, in `drum-kits` beside the
+The app looks for the drum kits in `GSCORE_DRUM_KITS`, in `drum-kits` beside the
 program, in the checkout's `assets/drum-kits` and in `~/.local/share/guitarscore/drum-kits`; without
 them the SoundFont plays the drums. `gscore-audio/src/drum_kit.rs` describes the file.
 

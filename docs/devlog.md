@@ -12942,3 +12942,5 @@ batch so one undo restores the selection's marks.
   has to be decided for missing files. The bytes are the same, so nothing sounds different.
 - The `plucks` and `recode_samples` examples take the folder of a `guitarscore-sounds` checkout.
   New plucks: commit them there, then name that commit here.
+- A build from source finds the SoundFont that `cargo xtask sounds` put into `assets/soundfonts`,
+  as it does the drum kits, when none is installed.

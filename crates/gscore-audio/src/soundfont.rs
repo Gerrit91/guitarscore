@@ -1,7 +1,7 @@
 //! Finding a SoundFont for the internal synth: the `GSCORE_SOUNDFONT` variable, the user's
 //! own SoundFont folders, the SoundFont shipped next to the executable (a release archive
-//! puts `FluidR3_GM.sf2` beside the binary), and the places where Linux distributions and
-//! macOS install General MIDI SoundFonts.
+//! puts `FluidR3_GM.sf2` beside the binary), the places where Linux distributions and
+//! macOS install General MIDI SoundFonts, and the source checkout a build runs from.
 
 use std::path::{Path, PathBuf};
 
@@ -39,7 +39,8 @@ pub fn find_soundfont() -> Option<PathBuf> {
 /// [`find_soundfont`] with the variable, the home folder, the system root and the
 /// executable given (for tests). Order: the variable (even if its file is missing, so the
 /// user hears about it), the user's SoundFont folders, the SoundFont bundled next to the
-/// executable, the well-known system files, any `.sf2` in the system folders.
+/// executable, the well-known system files, any `.sf2` in the system folders, the one
+/// `cargo xtask sounds` put into the checkout a source build runs from.
 pub fn find_soundfont_in(
     env: Option<PathBuf>,
     home: Option<&Path>,
@@ -69,6 +70,7 @@ pub fn find_soundfont_in(
                     .find(|f| f.is_file())
             })
             .or_else(|| SYSTEM_DIRS.iter().find_map(|d| first_sf2(&under_root(d))))
+            .or_else(|| exe.and_then(|exe| checkout_soundfonts(exe).into_iter().next()))
     };
     match &found {
         Some(path) => log::info!(
@@ -105,6 +107,16 @@ fn bundled_soundfonts(exe: &Path) -> Vec<PathBuf> {
     found.sort();
     found.dedup();
     found
+}
+
+/// The SoundFonts in `assets/soundfonts` of the source checkout `exe` was built in
+/// (`target/debug/guitarscore`, a test in `target/debug/deps`), FluidR3 GM first.
+fn checkout_soundfonts(exe: &Path) -> Vec<PathBuf> {
+    exe.ancestors()
+        .skip(2)
+        .take(4)
+        .flat_map(|folder| all_sf2(&folder.join("assets/soundfonts")))
+        .collect()
 }
 
 /// The SoundFont to play with, given the one saved in the settings.
@@ -253,7 +265,7 @@ fn all_sf2(dir: &Path) -> Vec<PathBuf> {
 
 /// SoundFonts the settings window can offer: the one named by [`SOUNDFONT_ENV`], every
 /// `.sf2` in the user's SoundFont folders, the one bundled next to the executable, and the
-/// usual system folders and well-known system files. Unique and sorted, with the
+/// usual system folders and well-known system files, and those of the source checkout. Unique and sorted, with the
 /// [`SOUNDFONT_ENV`] one first. This reads directories: call it off the UI thread.
 pub fn available_soundfonts() -> Vec<PathBuf> {
     let env = std::env::var_os(SOUNDFONT_ENV)
@@ -287,6 +299,7 @@ pub fn available_soundfonts_in(
     }
     if let Some(exe) = exe {
         found.extend(bundled_soundfonts(exe));
+        found.extend(checkout_soundfonts(exe));
     }
     for file in SYSTEM_FILES {
         let path = under_root(file);
