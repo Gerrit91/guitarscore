@@ -12,7 +12,8 @@ has the overview.
 | `0`–`9` | Type a fret; two digits typed quickly make one number (`1` `2` is fret 12) |
 | `+` / `-` | Shorter / longer note |
 | Insert / Delete | Add a beat; Delete removes the note under the cursor (with the notes tied to it), or the whole beat when that string has none; with Ctrl: a bar |
-| Alt+Up / Alt+Down | Move the note, or the selected ones, to the higher / lower string at the same pitch; effects stay, and notes joined by a tie, hammer-on or slide come along (in note-name entry: a semitone up / down) |
+| Alt+Up / Alt+Down | Move the note, or the selected ones, to the higher / lower string on the same fret, for a riff or a power chord in the same shape; effects stay, and notes joined by a tie, hammer-on or slide come along (in note-name entry: a semitone up / down) |
+| Ctrl+Shift+Up / Ctrl+Shift+Down | The same at the same pitch, on another fret (in note-name entry: a string up / down) |
 | Ctrl+Alt+1 to Ctrl+Alt+4 | Write in voice 1 to 4 |
 | Alt+1 to Alt+4 | Move the note, or the selected ones, to voice 1 to 4 (in note-name entry: a fret of a chord) |
 | Ctrl+M | Multi-voice editing: all voices, or only the chosen one |
@@ -222,7 +223,8 @@ cursor takes it away. All are in one track, and may be in different bars and lin
 - Effects, note lengths, ties and dynamics go to every note or beat with a cursor.
 - The arrow keys move all of them together. Up and Down go on until every cursor is on the highest
   or lowest string; two that meet in a beat become one.
-- Alt+Up and Alt+Down move their notes to the string beside; if one cannot go there, none does.
+- Alt+Up and Alt+Down move their notes to the string beside on the same fret, Ctrl+Shift+Up and
+  Ctrl+Shift+Down at the same pitch; if one cannot go there, none does.
 - Shift+Up or Shift+Down takes the whole beats: Delete then clears them, and the next fret goes in
   at every cursor.
 

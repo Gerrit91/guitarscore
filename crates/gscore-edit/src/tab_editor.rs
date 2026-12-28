@@ -546,6 +546,8 @@ impl TabEditor {
             | ActionId::ToggleMultivoice
             | ActionId::NoteToHigherString
             | ActionId::NoteToLowerString
+            | ActionId::FretToHigherString
+            | ActionId::FretToLowerString
             | ActionId::EditBeatText
             | ActionId::EditSection
             | ActionId::KeySignature

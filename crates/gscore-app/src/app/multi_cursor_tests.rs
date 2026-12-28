@@ -235,12 +235,12 @@ fn click_steps(harness: &mut App, at: Pos2) {
 }
 
 #[test]
-fn alt_and_the_arrows_move_every_note_to_another_string() {
+fn ctrl_shift_and_the_arrows_move_every_note_at_its_pitch() {
     // String 3 is free; string 6 is the lowest.
     let mut harness = at(&[(0, 2), (2, 2)]);
     let before = editor(&harness).song().clone();
     let depth = editor(&harness).undo_depth();
-    harness.key_press_modifiers(Modifiers::ALT, Key::ArrowDown);
+    harness.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::ArrowDown);
     harness.run();
     assert_eq!(
         cursors(&harness),
@@ -248,15 +248,47 @@ fn alt_and_the_arrows_move_every_note_to_another_string() {
         "along with their notes"
     );
     assert_eq!(editor(&harness).undo_depth(), depth + 1);
-    harness.key_press_modifiers(Modifiers::ALT, Key::ArrowUp);
+    harness.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::ArrowUp);
     harness.run();
     assert_eq!(cursors(&harness), [(0, 2), (2, 2)]);
     assert!(gscore_model::differences(&before, editor(&harness).song()).is_empty());
     // One of them cannot: none moves, and the reason is shown.
     let mut harness = at(&[(0, 2), (3, 6)]);
-    harness.key_press_modifiers(Modifiers::ALT, Key::ArrowDown);
+    harness.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::ArrowDown);
     harness.run();
     assert!(harness.state().notice().is_some());
     assert_eq!(cursors(&harness), [(0, 2), (3, 6)]);
     assert!(gscore_model::differences(&before, editor(&harness).song()).is_empty());
+}
+
+#[test]
+fn alt_and_the_arrows_move_the_notes_on_their_fret() {
+    // The bass (fret 3 of string 6) is too low to be played on string 5.
+    let mut harness = at(&[(0, 6), (3, 6)]);
+    let before = editor(&harness).song().clone();
+    harness.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::ArrowUp);
+    harness.run();
+    assert_eq!(cursors(&harness), [(0, 6), (3, 6)]);
+    let keys = Modifiers::ALT;
+    harness.key_press_modifiers(keys, Key::ArrowUp);
+    harness.run();
+    assert_eq!(cursors(&harness), [(0, 5), (3, 5)]);
+    for cursor in editor(&harness).cursors() {
+        let beat = editor(&harness).song().beat(cursor.position()).unwrap();
+        let mut notes = beat.notes();
+        assert!(
+            notes.any(|note| {
+                (note.string().unwrap().get(), note.fret().unwrap().get()) == (5, 3)
+            })
+        );
+    }
+    harness.key_press_modifiers(keys, Key::ArrowDown);
+    harness.run();
+    assert_eq!(cursors(&harness), [(0, 6), (3, 6)]);
+    assert!(gscore_model::differences(&before, editor(&harness).song()).is_empty());
+    // With one cursor it is the same key.
+    harness.key_press(Key::Escape);
+    harness.key_press_modifiers(keys, Key::ArrowUp);
+    harness.run();
+    assert_eq!(cursors(&harness), [(3, 5)]);
 }

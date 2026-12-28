@@ -383,8 +383,12 @@ fn sign(id: ActionId) -> Option<Sign> {
         ActionId::MakeRest | ActionId::StepRest => Sign::Face(super::edit_palette::REST_FACE),
         ActionId::ToggleTie => Sign::Face(Face::Tie),
         ActionId::TieBeat => Sign::Face(Face::BeatTie),
-        ActionId::NoteToHigherString => Sign::Face(Face::ToString { higher: true }),
-        ActionId::NoteToLowerString => Sign::Face(Face::ToString { higher: false }),
+        ActionId::NoteToHigherString | ActionId::FretToHigherString => {
+            Sign::Face(Face::ToString { higher: true })
+        }
+        ActionId::NoteToLowerString | ActionId::FretToLowerString => {
+            Sign::Face(Face::ToString { higher: false })
+        }
         ActionId::EditBeatText => Sign::Face(Face::BeatText),
         ActionId::EditLyrics => Sign::Face(Face::Text("Ly")),
         ActionId::EditSection => Sign::Face(Face::Section),
@@ -481,6 +485,8 @@ fn other_names(id: ActionId) -> &'static str {
         id if id.voice_action().is_some() => "voices, layer, bass line, second voice",
         ActionId::NoteToHigherString => "string up, other string, fingering, same pitch",
         ActionId::NoteToLowerString => "string down, other string, fingering, same pitch",
+        ActionId::FretToHigherString => "string up, other string, same shape, shift riff",
+        ActionId::FretToLowerString => "string down, other string, same shape, shift riff",
         ActionId::EditSection => "marker, rehearsal mark, verse, chorus",
         ActionId::OpenSettings => "preferences, options, configuration",
         ActionId::PlayPause => "start",
@@ -812,9 +818,8 @@ impl GuitarScoreApp {
             }
             _ => {}
         }
-        if let ActionId::NoteToHigherString | ActionId::NoteToLowerString = id {
-            let higher = id == ActionId::NoteToHigherString;
-            return match &snapshot.string_move(higher).1 {
+        if let Some(step) = id.string_step() {
+            return match &snapshot.string_move(step).1 {
                 Some(why) if why == NEEDS_NOTE => Some(NEEDS_NOTE),
                 Some(_) => Some("Cannot be played there"),
                 None => None,

@@ -1,7 +1,7 @@
 //! Moving notes to other strings: the one beside theirs (`Command::MoveToString`), or those
 //! where they lie in certain frets (`Command::Refinger`).
 
-use gscore_model::{BeatPosition, NeckArea, Refingering, Song, StringNumber};
+use gscore_model::{BeatPosition, NeckArea, Refingering, Song, StringNumber, StringStep};
 
 use crate::command::Command;
 use crate::cursor::Cursor;
@@ -22,7 +22,7 @@ pub fn refingering(
 impl Command {
     /// The edit that moves the note at `cursor`, or every note of `selection`, to the
     /// string beside theirs.
-    pub fn string_move(cursor: Cursor, selection: Option<Selection>, higher: bool) -> Self {
+    pub fn string_move(cursor: Cursor, selection: Option<Selection>, step: StringStep) -> Self {
         let spot = BeatSpot {
             measure: cursor.measure,
             beat: cursor.beat,
@@ -43,17 +43,21 @@ impl Command {
         Command::MoveToString {
             range,
             filter,
-            higher,
+            step,
         }
     }
 
     /// The edit that moves `notes`, picked one by one, to the string beside theirs. Notes that
     /// a tie, a hammer-on or a slide joins move once, however many of them were picked.
-    pub fn string_moves(song: &Song, notes: &[(BeatPosition, StringNumber)], higher: bool) -> Self {
+    pub fn string_moves(
+        song: &Song,
+        notes: &[(BeatPosition, StringNumber)],
+        step: StringStep,
+    ) -> Self {
         let mut notes = notes.to_vec();
         // The string in front moves first and makes room for the one behind it.
         notes.sort_by_key(|(_, string)| string.get());
-        if !higher {
+        if !step.higher {
             notes.reverse();
         }
         let mut moved = Vec::new();
@@ -69,7 +73,7 @@ impl Command {
                     beat: at.beat,
                     string: string.get(),
                 };
-                commands.push(Command::string_move(cursor, None, higher));
+                commands.push(Command::string_move(cursor, None, step));
             }
         }
         Command::Batch { commands }
@@ -81,13 +85,13 @@ impl Command {
         let Command::MoveToString {
             range,
             filter,
-            higher,
+            step,
         } = self
         else {
             return None;
         };
         let notes = places(song, *range, filter);
-        let problem = song.string_move_problem(&notes, *higher)?;
+        let problem = song.string_move_problem(&notes, *step)?;
         Some(problem.to_string())
     }
 
@@ -101,7 +105,7 @@ impl Command {
             let Command::MoveToString {
                 range,
                 filter,
-                higher,
+                step,
             } = command
             else {
                 return cursor;
@@ -111,7 +115,7 @@ impl Command {
                 .iter()
                 .any(|(at, string)| *at == cursor.position() && string.get() == cursor.string);
             if own {
-                cursor.string = if *higher {
+                cursor.string = if step.higher {
                     cursor.string.saturating_sub(1)
                 } else {
                     cursor.string.saturating_add(1)

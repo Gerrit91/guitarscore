@@ -383,11 +383,14 @@ impl Menu<'_> {
         ui.separator();
         self.action(ui, ActionId::ToggleTie, None, notes);
         self.action(ui, ActionId::TieBeat, Some("Tie beat"), beats);
-        for (action, higher) in [
-            (ActionId::NoteToHigherString, true),
-            (ActionId::NoteToLowerString, false),
+        for action in [
+            ActionId::NoteToHigherString,
+            ActionId::NoteToLowerString,
+            ActionId::FretToHigherString,
+            ActionId::FretToLowerString,
         ] {
-            let movable = self.snapshot.string_move(higher).1.is_none();
+            let step = action.string_step();
+            let movable = step.is_some_and(|step| self.snapshot.string_move(step).1.is_none());
             self.action(ui, action, None, movable);
         }
         self.voices(ui, notes);

@@ -11,7 +11,7 @@ use super::tuplet_dialog::TupletDialog;
 use gscore_edit::{ActionId, Command, Cursor, Selection, VoiceAction};
 use gscore_model::{
     BeatIndex, BeatPosition, Feel, Fermata, Finger, Hand, MeasureIndex, NoteValue, PedalSpan,
-    Repeat, Song, SystemBreak, TrackIndex, TrackStaves, TrackView, VoiceIndex,
+    Repeat, Song, StringStep, SystemBreak, TrackIndex, TrackStaves, TrackView, VoiceIndex,
 };
 
 use super::GuitarScoreApp;
@@ -199,8 +199,9 @@ pub(super) struct PaletteSnapshot {
     /// Why the cursor's voice cannot be swapped with each voice, if so.
     pub(super) swap_problems: [Option<String>; 4],
     /// What moves the cursor's note, or the selected notes, to the higher and to the lower
-    /// string, each with why it cannot be done, if so.
-    pub(super) string_moves: [(Command, Option<String>); 2],
+    /// string, at the same pitch and then on the same fret, each with why it cannot be done,
+    /// if so.
+    pub(super) string_moves: [(Command, Option<String>); 4],
     /// The effects of each of those notes, in the same order.
     pub(super) target_states: Vec<NoteState>,
     /// The effects of each selected beat, in the order of `beats`.
@@ -223,9 +224,14 @@ const CHECKED_NOTES: usize = 64;
 
 impl PaletteSnapshot {
     /// The move to the higher or to the lower string, and why it cannot be done.
-    pub(super) fn string_move(&self, higher: bool) -> &(Command, Option<String>) {
-        let [up, down] = &self.string_moves;
-        if higher { up } else { down }
+    pub(super) fn string_move(&self, step: StringStep) -> &(Command, Option<String>) {
+        let [up, down, up_on_fret, down_on_fret] = &self.string_moves;
+        match (step.higher, step.keep_fret) {
+            (true, false) => up,
+            (false, false) => down,
+            (true, true) => up_on_fret,
+            (false, true) => down_on_fret,
+        }
     }
 
     /// Why the cursor's voice cannot be swapped with `to`; `None` when it can.
@@ -382,11 +388,17 @@ impl PaletteSnapshot {
                 pedals.push((at.track, span, song.pedal_is_held(at.track, span)));
             }
         }
-        let string_moves = [true, false].map(|higher| {
+        let string_moves = [
+            StringStep::HIGHER,
+            StringStep::LOWER,
+            StringStep::HIGHER.on_same_fret(),
+            StringStep::LOWER.on_same_fret(),
+        ]
+        .map(|step| {
             let command = if several && !note_targets.is_empty() {
-                Command::string_moves(song, &note_targets, higher)
+                Command::string_moves(song, &note_targets, step)
             } else {
-                Command::string_move(cursor, selection, higher)
+                Command::string_move(cursor, selection, step)
             };
             let one = selection.is_none() && !several;
             let why = if note_targets.is_empty() || one && note.is_none() {
@@ -394,7 +406,7 @@ impl PaletteSnapshot {
             } else if note_targets.len() > CHECKED_NOTES {
                 None
             } else if several {
-                let problem = song.string_move_problem(&note_targets, higher);
+                let problem = song.string_move_problem(&note_targets, step);
                 problem.map(|error| error.to_string())
             } else {
                 command.string_move_problem(song)
@@ -966,12 +978,9 @@ fn run_key(
         commands = tie_commands(snapshot);
     } else if action == ActionId::TieBeat {
         commands = tie_beat_commands(snapshot);
-    } else if matches!(
-        action,
-        ActionId::NoteToHigherString | ActionId::NoteToLowerString
-    ) {
+    } else if let Some(step) = action.string_step() {
         // Also when it cannot be done: the edit then says why.
-        let (command, _) = snapshot.string_move(action == ActionId::NoteToHigherString);
+        let (command, _) = snapshot.string_move(step);
         commands = vec![command.clone()];
     } else if action == ActionId::EditBeatText {
         state.effects.open_beat_text(snapshot);
@@ -1427,21 +1436,37 @@ pub(super) fn string_tiles(
 ) {
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = egui::vec2(2.0, 3.0);
-        for (action, higher, name) in [
-            (ActionId::NoteToHigherString, true, "higher"),
-            (ActionId::NoteToLowerString, false, "lower"),
+        for (action, on_fret, step, name) in [
+            (
+                ActionId::NoteToHigherString,
+                ActionId::FretToHigherString,
+                StringStep::HIGHER,
+                "higher",
+            ),
+            (
+                ActionId::NoteToLowerString,
+                ActionId::FretToLowerString,
+                StringStep::LOWER,
+                "lower",
+            ),
         ] {
-            let (command, why) = snapshot.string_move(higher);
+            let (command, why) = snapshot.string_move(step);
             let mut tip = format!(
                 "Move the note, the selected ones or those with a cursor to the {name} string: same pitch, \
                  effects kept, joined notes come along{}",
                 hint(action)
             );
+            let keys = hint(on_fret);
+            if !keys.is_empty() {
+                tip.push_str(&format!("\nOn the same fret, at another pitch:{keys}"));
+            }
             if let Some(why) = why {
                 tip.push('\n');
                 tip.push_str(why);
             }
-            let face = Face::ToString { higher };
+            let face = Face::ToString {
+                higher: step.higher,
+            };
             let label = format!("Move to the {name} string");
             if tiles::tile(ui, face, false, why.is_none(), &label, &tip).clicked() {
                 commands.push(command.clone());

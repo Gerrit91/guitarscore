@@ -3800,14 +3800,14 @@ fn a_note_moves_to_the_string_beside_it_and_the_cursor_follows() {
     assert_eq!(cursor(&harness).string, 2);
 
     // Its third fret is too low for the string above: the key says so and changes nothing.
-    harness.key_press_modifiers(Modifiers::ALT, Key::ArrowUp);
+    harness.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::ArrowUp);
     harness.run();
     assert!(placed(&harness).contains(&(2, 3)));
     assert_eq!(cursor(&harness).string, 2);
 
     // Twice down by the key goes over the first string to the next one.
     for _ in 0..2 {
-        harness.key_press_modifiers(Modifiers::ALT, Key::ArrowDown);
+        harness.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::ArrowDown);
         harness.run();
     }
     assert!(

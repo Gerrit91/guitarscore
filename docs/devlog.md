@@ -13041,3 +13041,11 @@ batch so one undo restores the selection's marks.
   back to one, so the others never point at something else.
 - The palette's snapshot has the picked notes as its targets. They are no run: hammer-ons and
   slides start at each of them, where a selection leaves out its last note.
+
+## 2026-12-28 — To the next string on the same fret
+
+- `move_to_string` has `keep=fret`: the fret stays and the pitch changes. It has
+  Alt+Up/Down, as editors move lines; the move at the same pitch went to Ctrl+Shift+Up/Down. At the
+  same pitch the low frets of a string have no place on the one above, so a riff with open strings
+  could not move at all. `StringStep` says which way and what stays; joined notes, chords and
+  several cursors work as before. The note's stored spelling is dropped, as its pitch is new.

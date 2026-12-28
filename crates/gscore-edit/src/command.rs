@@ -843,15 +843,15 @@ pub enum Command {
         /// On or off.
         on: bool,
     },
-    /// The chosen notes of a range to the string beside theirs, at the same pitch and with
-    /// their effects; the notes a tie, hammer-on or slide joins them to move along.
+    /// The chosen notes of a range to the string beside theirs, at the same pitch or on the
+    /// same fret, with their effects; the notes a tie, hammer-on or slide joins them to move along.
     MoveToString {
         /// The notes' range: a beat selection, or bars of one track or of every track.
         range: Selection,
         /// Which notes of it.
         filter: NoteFilter,
-        /// To the higher-sounding string, or to the lower one.
-        higher: bool,
+        /// Which way, and what stays.
+        step: gscore_model::StringStep,
     },
     /// The chosen notes of a range to the strings where they lie in a part of the neck, or as
     /// near to it as they can be played.
@@ -1575,11 +1575,12 @@ impl Command {
             Command::MoveToString {
                 range,
                 filter,
-                higher,
+                step,
             } => format!(
-                "{id} {} direction={}",
+                "{id} {} direction={}{}",
                 crate::palm_mutes::range_text(*range, filter),
-                if *higher { "higher" } else { "lower" }
+                if step.higher { "higher" } else { "lower" },
+                if step.keep_fret { " keep=fret" } else { "" }
             ),
             Command::SetNoteEffect {
                 at: p,
@@ -3049,10 +3050,10 @@ impl Command {
             Command::MoveToString {
                 range,
                 filter,
-                higher,
+                step,
             } => {
                 let notes = crate::palm_mutes::places(song, *range, filter);
-                song.move_to_string(&notes, *higher)
+                song.move_to_string(&notes, *step)
             }
             Command::Refinger {
                 range,

@@ -8,7 +8,8 @@
 use gscore_edit::{Action, ActionId, BeatSpot, Command, Cursor, Outcome, Selection, TabEditor};
 use gscore_model::testing::{self, GUITAR_6};
 use gscore_model::{
-    BeatIndex, BeatPosition, Fret, MeasureIndex, NoteValue, StringNumber, TrackIndex, differences,
+    BeatIndex, BeatPosition, Fret, MeasureIndex, NoteValue, StringNumber, StringStep, TrackIndex,
+    differences,
 };
 
 fn spot(measure: usize, beat: usize, string: u8) -> Cursor {
@@ -338,8 +339,13 @@ fn notes_move_to_another_string_with_their_cursors() {
         .iter()
         .map(|place| (place.position(), string(place.string)))
         .collect();
-    for (higher, moved) in [(false, 1_i8), (true, -1)] {
-        let command = Command::string_moves(editor.song(), &notes, higher);
+    for (step, moved) in [
+        (StringStep::LOWER, 1_i8),
+        (StringStep::HIGHER, -1),
+        (StringStep::LOWER.on_same_fret(), 1),
+        (StringStep::HIGHER.on_same_fret(), -1),
+    ] {
+        let command = Command::string_moves(editor.song(), &notes, step);
         editor.execute_command(command).unwrap();
         let mut wanted: Vec<_> = places
             .iter()
