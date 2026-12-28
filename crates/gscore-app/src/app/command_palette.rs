@@ -149,6 +149,8 @@ pub(super) enum Choice {
     /// Asks which tone plays the track.
     AskTone,
     Tone(PickerChoice),
+    /// How much a recorded drum kit's hits stray from the written ones.
+    Humanize(u8),
     Tab(TabId),
     Open(PathBuf),
     Goal(Goal),
@@ -709,6 +711,7 @@ impl GuitarScoreApp {
                 detail: format!("tone preset, {}", row.detail),
                 ..row
             }));
+            rows.extend(self.humanize_rows());
         }
         if group.is_some_and(|group| "go".starts_with(group)) {
             rows.extend(self.landmarks(palette).iter().map(Row::landmark));
@@ -942,6 +945,32 @@ impl GuitarScoreApp {
             ..Row::new(Choice::Tone(row.choice), "Track", row.label)
         };
         self.sound_rows(tab.track).into_iter().map(row).collect()
+    }
+
+    /// The Humanize slider's marks, for a drum track a recorded kit plays.
+    fn humanize_rows(&self) -> Vec<Row> {
+        let Some(tab) = self.tabs.get(self.active) else {
+            return Vec::new();
+        };
+        let player = self.track_player(tab.track);
+        let Some(player) = player.filter(|player| player.kit.is_some()) else {
+            return Vec::new();
+        };
+        let row = |percent: u8| Row {
+            detail: if player.humanize == percent {
+                "in use".to_owned()
+            } else {
+                "drum kit".to_owned()
+            },
+            words: "drums, kit, samples, human, timing, strength".to_owned(),
+            tier: 5,
+            ..Row::new(
+                Choice::Humanize(percent),
+                "Track",
+                format!("Humanize {percent} %"),
+            )
+        };
+        [0, 25, 50, 75, 100].map(row).into()
     }
 
     /// The open tabs, and the recent songs that are not open. A tab is found by its title
@@ -1491,6 +1520,11 @@ impl GuitarScoreApp {
             Choice::Tone(choice) => {
                 if let Some(track) = self.tabs.get(self.active).map(|tab| tab.track) {
                     self.choose_sound(track, choice);
+                }
+            }
+            Choice::Humanize(percent) => {
+                if let Some(track) = self.tabs.get(self.active).map(|tab| tab.track) {
+                    self.set_humanize(track, percent);
                 }
             }
             Choice::Start(_)

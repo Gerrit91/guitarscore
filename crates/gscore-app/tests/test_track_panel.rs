@@ -3238,6 +3238,15 @@ fn the_humanize_slider_belongs_to_the_samples_and_leaves_their_mix_alone() {
     // Still the preset, as the hits are no part of the mix.
     assert!(harness.query_by_label_contains("Kit (changed)").is_none());
     assert!(drum_part_chain(&harness, "kick").is_none());
+    // The command palette sets it too.
+    let command_shift = egui::Modifiers::COMMAND | egui::Modifiers::SHIFT;
+    harness.key_press_modifiers(command_shift, egui::Key::P);
+    harness.run();
+    harness.event(egui::Event::Text("humanize 75".into()));
+    harness.run();
+    harness.key_press(egui::Key::Enter);
+    harness.run();
+    assert_eq!(humanized(&harness), Some(75));
     harness.get_by_label("MIDI synth").click();
     harness.run();
     assert!(slider(&harness).is_none());
