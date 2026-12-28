@@ -2,6 +2,7 @@
 //! the ways back to one cursor.
 
 use egui::{Key, Modifiers, PointerButton, Pos2, vec2};
+use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use gscore_edit::{Cursor, Selection};
 use gscore_model::testing::{self, TestNote};
 use gscore_model::{BeatIndex, TrackIndex, TrackStaves, VoiceIndex};
@@ -163,11 +164,48 @@ fn keys_and_tiles_change_the_notes_picked_alone() {
     assert_eq!(cursors(&harness).len(), 3, "an effect keeps the cursors");
     run(&mut harness, gscore_edit::ActionId::TogglePalmMute);
     assert_eq!(muted(&harness), []);
-    // What works in one place only changes nothing.
+    // The palette's tile moves the notes of all cursors to another voice, as the key does.
     let before = editor(&harness).song().clone();
-    run(&mut harness, gscore_edit::ActionId::MoveToVoiceTwo);
-    assert!(harness.state().notice().is_some());
+    let depth = editor(&harness).undo_depth();
+    let tile = harness.get_by_label("Move to another voice");
+    tile.scroll_to_me();
+    harness.run();
+    harness.get_by_label("Move to another voice").click();
+    harness.run();
+    let entry = harness
+        .get_all_by_role(egui::accesskit::Role::Button)
+        .find(|node| {
+            let label = node.accesskit_node().label().unwrap_or_default();
+            label.contains("voice 2") && label.starts_with("Move")
+        });
+    entry.unwrap().click();
+    harness.run();
+    assert_eq!(editor(&harness).undo_depth(), depth + 1);
+    let second = |song: &gscore_model::Song| {
+        let track = song.track(TrackIndex::new(0)).unwrap();
+        let voice = VoiceIndex::new(1);
+        let bars: Vec<_> = track.measures().collect();
+        let voices = bars.iter().filter_map(|bar| bar.voice(voice));
+        voices
+            .flat_map(|voice| {
+                voice
+                    .beats()
+                    .map(|beat| beat.notes().len())
+                    .collect::<Vec<_>>()
+            })
+            .sum::<usize>()
+    };
+    assert_eq!(second(editor(&harness).song()), 3);
+    harness
+        .state_mut()
+        .document_mut()
+        .unwrap()
+        .editor_mut()
+        .undo()
+        .unwrap();
+    harness.run();
     assert!(gscore_model::differences(&before, editor(&harness).song()).is_empty());
+    assert_eq!(cursors(&harness).len(), 3);
 
     // Shift+Up takes the whole beats: the effect goes on all their notes.
     harness.key_press_modifiers(Modifiers::SHIFT, Key::ArrowUp);

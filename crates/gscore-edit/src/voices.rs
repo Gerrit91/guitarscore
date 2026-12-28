@@ -186,6 +186,12 @@ impl TabEditor {
         };
         let time = |at| (at, onset(self.song(), at));
         let own = time(cursor.position());
+        let mut places = self.places();
+        let others: Vec<_> = self
+            .cursors()
+            .iter()
+            .map(|at| time(at.position()))
+            .collect();
         let ends = match selection {
             Some(Selection::Beats {
                 voice,
@@ -197,6 +203,18 @@ impl TabEditor {
         };
         let outcome = self.execute(command, cursor, merge)?;
         let now = |(at, time): (BeatPosition, Duration)| beat_at(self.song(), at, time);
+        if self.has_several_cursors() {
+            places.map(|cursor| {
+                let at = cursor.position();
+                let time = others.iter().find(|(other, _)| *other == at);
+                Cursor {
+                    beat: time.map_or(cursor.beat, |time| now(*time)),
+                    ..*cursor
+                }
+            });
+            self.go_to(places);
+            return Ok(outcome);
+        }
         let cursor = Cursor {
             beat: now(own),
             ..cursor
@@ -277,6 +295,15 @@ impl Command {
             Selection::Measures { .. } => cursor.voice,
         };
         Command::SwapVoices { range, from, to }
+    }
+
+    /// Whether it moves notes between voices, whose rests come and go with that.
+    pub(crate) fn changes_voices(&self) -> bool {
+        match self {
+            Command::MoveToVoice { .. } | Command::SwapVoices { .. } => true,
+            Command::Batch { commands } => commands.iter().any(Command::changes_voices),
+            _ => false,
+        }
     }
 
     /// Why this change of voice cannot be done on `song`; `None` when it can, and for any

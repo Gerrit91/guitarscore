@@ -11,7 +11,7 @@ use gscore_model::{Dynamic, MeasureIndex, TrackIndex};
 use super::command_search::{Goal, Landmark, Sign, find, landmarks, normalize};
 use super::command_values::{self, Offer};
 use super::command_windows::{Editor, NEEDS_NOTE, Window};
-use super::edit_palette::{ONE_PLACE, PaletteSnapshot, dot_face, note_face, palette_position};
+use super::edit_palette::{PaletteSnapshot, dot_face, note_face, palette_position};
 use super::icons::{self, Icon};
 use super::tab::TabId;
 use super::tiles::Face;
@@ -812,7 +812,6 @@ impl GuitarScoreApp {
             Some(VoiceAction::Swap(to)) if snapshot.swap_problem(to).is_some() => {
                 return Some("Neither voice has notes there");
             }
-            Some(VoiceAction::Move(_)) if snapshot.several => return Some(ONE_PLACE),
             Some(VoiceAction::Move(_)) if snapshot.note_targets.is_empty() => {
                 return Some(NEEDS_NOTE);
             }

@@ -216,9 +216,6 @@ pub(super) struct PaletteSnapshot {
     pub(super) dynamics: DynamicsSnapshot,
 }
 
-/// Why some edits are off while there are several cursors.
-pub(super) const ONE_PLACE: &str = "Works with one cursor or a selection";
-
 /// A selection of more notes is only checked when it is moved: this runs with every frame.
 const CHECKED_NOTES: usize = 64;
 
@@ -662,7 +659,21 @@ impl GuitarScoreApp {
         // move, which no command expresses. Both are read before the commands run.
         let duration = tab.edit_palette.duration();
         let pending_voice = tab.edit_palette.pending_voice.take();
-        self.apply_commands(commands);
+        // The tile that moves notes to another voice knows one place: at several cursors the
+        // editor does it, as for the key.
+        let moved = commands.iter().find_map(|command| match command {
+            Command::MoveToVoice { to, .. } if snapshot.several => Some(VoiceAction::Move(*to)),
+            _ => None,
+        });
+        let moved = gscore_edit::ACTIONS
+            .iter()
+            .find(|info| moved.is_some() && info.action.voice_action() == moved);
+        if let Some(info) = moved {
+            let ctx = ui.ctx().clone();
+            self.perform_action(gscore_edit::Action::Plain(info.action), &ctx);
+        } else {
+            self.apply_commands(commands);
+        }
         if toggle_step_entry {
             let ctx = ui.ctx().clone();
             self.perform_action(gscore_edit::Action::Plain(ActionId::ToggleStepEntry), &ctx);
@@ -1592,7 +1603,7 @@ fn voice_tiles(
         (
             false,
             "Move to another voice",
-            "Move the note, or the selected ones, to another voice: same time and length, \
+            "Move the note, the selected ones or those with a cursor to another voice: same time and length, \
              joined notes come along",
         ),
         (
@@ -1603,15 +1614,10 @@ fn voice_tiles(
         ),
     ] {
         let face = Face::ToVoice { swap };
-        let has_notes =
-            !snapshot.note_targets.is_empty() && (selection.is_some() || snapshot.note_exists);
-        let tip = if snapshot.several && !swap {
-            format!("{tip}\n{ONE_PLACE}")
-        } else {
-            tip.to_owned()
-        };
+        let has_notes = !snapshot.note_targets.is_empty()
+            && (selection.is_some() || snapshot.note_exists || snapshot.several);
         let enabled = swap || has_notes;
-        let tile = tiles::dialog_tile(ui, face, false, enabled, label, &tip);
+        let tile = tiles::dialog_tile(ui, face, false, enabled, label, tip);
         egui::Popup::menu(&tile).show(|ui| {
             for info in gscore_edit::ACTIONS {
                 let (command, why) = match info.action.voice_action() {

@@ -13083,3 +13083,9 @@ batch so one undo restores the selection's marks.
   The collision tests draw every test file and every pair of effects that way too.
 - With two voices on one side only the first that plays in the bar is written; before, a bar with
   notes in the second voice alone had no stems.
+
+## 2026-12-28 — Notes at several cursors to another voice
+
+- One batch of `move_to_voice`, made on a running copy from the last beat to the first
+  (`voice_move_at_cursors`), so numbers stay right where rests come and go and a tied note moves once.
+  The cursors stay in their voice at their time, as one cursor does.

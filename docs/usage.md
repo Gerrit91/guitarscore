@@ -230,12 +230,13 @@ cursor takes it away. All are in one track, and may be in different bars and lin
   or lowest string; two that meet in a beat become one.
 - Alt+Up and Alt+Down move their notes to the string beside on the same fret, Ctrl+Shift+Up and
   Ctrl+Shift+Down at the same pitch. One that cannot go further waits while the others go on.
+- Copy, cut and paste take the notes under the cursors, with their lengths. *Move to voice …* takes
+  them to another voice: pick the bass notes of a riff and move them together.
 - Shift+Up or Shift+Down takes the whole beats: Delete then clears them, and the next fret goes in
   at every cursor.
 
 Each of these is one undo step, and undoing it brings the cursors back. Escape or a plain click
-goes back to one cursor; so do starting playback and selecting. Copying, pasting and moving notes
-to another voice work with one cursor or a selection.
+goes back to one cursor; so do starting playback and selecting.
 
 ### Fretboard
 
@@ -314,8 +315,8 @@ beats are written:
   **Listen** plays the beat with the chosen one. The strokes share the beat's length. In the
   command palette: `rasgueado amii`.
 - **Stem up**, **Stem down**, **Join beam** and **Break beam** replace the automatic ones; click
-  the lit tile to go back to automatic. Stems turn in standard notation only: a tab's always hang
-  below it.
+  the lit tile to go back to automatic. Stems turn in standard notation only; a tab's are placed by voice
+  (see below).
 - A tab shows stems and beams only where no standard or slash notation does. To have them beside
   standard notation too, switch on **Tablature stems with standard notation** in the page settings.
 - **Tablature stems** in the page settings places each voice's stems above the tablature, below it or

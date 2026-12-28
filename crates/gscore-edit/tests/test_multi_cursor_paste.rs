@@ -363,3 +363,89 @@ fn random_copies_undo_and_replay() {
     }
     assert!(pasted > 500, "{pasted}");
 }
+
+/// A bar's `voice` as [`read`] gives the first one.
+fn read_voice(song: &Song, measure: usize, voice: usize) -> Vec<(String, usize)> {
+    let staff = song.track(TrackIndex::new(0)).unwrap();
+    let bar = staff.measure(MeasureIndex::new(measure)).unwrap();
+    let Some(voice) = bar.voice(VoiceIndex::new(voice)) else {
+        return Vec::new();
+    };
+    let beats = voice.beats().map(|beat| {
+        let value = beat.note_value().unwrap().value();
+        (format!("1/{value}"), beat.notes().len())
+    });
+    beats.collect()
+}
+
+#[test]
+fn the_notes_at_the_cursors_move_to_another_voice_in_one_undo_step() {
+    let bars = ["1:5+6:3/4 1:7/8 1:8/8 1:5+6:0/4 1:3/4", "6:1/2 1:5/2"];
+    let mut editor = editor(&bars);
+    let before = editor.song().clone();
+    // The bass notes, picked in any order.
+    go(&mut editor, &[spot(1, 0, 6), spot(0, 0, 6), spot(0, 3, 6)]);
+    assert_eq!(
+        plain(&mut editor, ActionId::MoveToVoiceTwo),
+        Outcome::Edited
+    );
+    let song = editor.song();
+    assert_eq!(read(song, 0), "1:5/4 1:7/8 1:8/8 1:5/4 1:3/4");
+    let notes = |measure| -> usize {
+        read_voice(song, measure, 1)
+            .iter()
+            .map(|(_, notes)| notes)
+            .sum()
+    };
+    assert_eq!((notes(0), notes(1)), (2, 1));
+    assert_eq!(read_voice(song, 0, 1)[0], ("1/4".to_owned(), 1));
+    assert_eq!(editor.cursors().len(), 3);
+    editor.undo().unwrap();
+    assert!(differences(&before, editor.song()).is_empty());
+
+    // Whole beats: all their notes go.
+    go(&mut editor, &[spot(0, 0, 1), spot(0, 3, 6)]);
+    plain(&mut editor, ActionId::SelectLineUp);
+    plain(&mut editor, ActionId::MoveToVoiceTwo);
+    let own: usize = read_voice(editor.song(), 0, 0)
+        .iter()
+        .map(|beat| beat.1)
+        .sum();
+    let other: usize = read_voice(editor.song(), 0, 1)
+        .iter()
+        .map(|beat| beat.1)
+        .sum();
+    assert_eq!((own, other), (3, 4));
+    editor.undo().unwrap();
+
+    // A cursor on a note and one on its tie: they go together, once.
+    let string = string(1);
+    let tied = spot(0, 2, 1).position();
+    let command = Command::SetFret {
+        at: tied,
+        string,
+        fret: Fret::new(7).unwrap(),
+    };
+    editor.execute_command(command).unwrap();
+    let tie = Command::SetTie {
+        at: tied,
+        string,
+        tie: true,
+    };
+    editor.execute_command(tie).unwrap();
+    go(&mut editor, &[spot(0, 1, 1), spot(0, 2, 1)]);
+    plain(&mut editor, ActionId::MoveToVoiceTwo);
+    let other: usize = read_voice(editor.song(), 0, 1)
+        .iter()
+        .map(|beat| beat.1)
+        .sum();
+    assert_eq!(other, 2);
+
+    // Nothing there to move: it says so, and nothing changes.
+    let mut empty = self::editor(&["1:5/2 -/2"]);
+    let before = empty.song().clone();
+    go(&mut empty, &[spot(0, 0, 4), spot(0, 1, 1)]);
+    let to_voice = Action::Plain(ActionId::MoveToVoiceTwo);
+    assert!(empty.perform(to_voice, 0).is_err());
+    assert!(differences(&before, empty.song()).is_empty());
+}
