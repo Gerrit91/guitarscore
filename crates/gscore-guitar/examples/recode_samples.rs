@@ -1,9 +1,9 @@
-//! Rewrites the embedded pluck sets and air in the current format, without the
-//! recordings: each file is read, written anew and read back, and must give exactly the
-//! samples it had.
+//! Rewrites the recorded pluck sets and air (`plucks/data` in a checkout of
+//! `guitarscore-sounds`) in the current format, without the recordings: each file is read,
+//! written anew and read back, and must give exactly the samples it had.
 //!
 //! ```text
-//! cargo run --release -p gscore-guitar --example recode_samples
+//! cargo run --release -p gscore-guitar --example recode_samples -- FOLDER
 //! ```
 
 #![allow(
@@ -19,7 +19,7 @@
 // no-allocation test, this marks it for the example's unused-dependency check.
 use stats_alloc as _;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use gscore_guitar::{AirFile, PluckFile};
 
@@ -40,8 +40,8 @@ fn recode<T: PartialEq>(path: &Path, decode: fn(&[u8]) -> Option<T>, encode: fn(
 }
 
 fn main() {
-    let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("data");
-    let mut plucks: Vec<_> = std::fs::read_dir(data.join("plucks"))
+    let data = PathBuf::from(std::env::args().nth(1).expect("the plucks' folder"));
+    let mut plucks: Vec<_> = std::fs::read_dir(&data)
         .unwrap()
         .map(|entry| entry.unwrap().path())
         .filter(|path| path.extension().is_some_and(|e| e == "gspk"))
@@ -51,7 +51,7 @@ fn main() {
         recode(&path, PluckFile::decode, PluckFile::encode);
     }
     recode(
-        &data.join("air/steel-air.gsar"),
+        &data.join("steel-air.gsar"),
         AirFile::decode,
         AirFile::encode,
     );

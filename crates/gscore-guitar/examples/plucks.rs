@@ -1,14 +1,21 @@
-//! Makes the recorded pluck sets (`data/plucks/*.gspk`) from reference DI recordings,
-//! which stay outside the repo:
+//! Makes the recorded pluck sets (`*.gspk`) from reference DI recordings, which
+//! are not public. The sets are the crate `guitarscore-plucks` in the repository
+//! `guitarscore-sounds`:
 //!
 //! ```text
-//! cargo run --release -p gscore-guitar --example plucks -- RECORDINGS [OUT] [SETS]
+//! cargo run --release -p gscore-guitar --example plucks -- RECORDINGS OUT [SETS]
 //! ```
 //!
 //! `RECORDINGS` is the folder the manifest's paths start from (a folder of
-//! reference recordings); `OUT` defaults to `crates/gscore-guitar/data/plucks`. `SETS`, a
+//! reference recordings); `OUT` is `plucks/data` in a checkout of `guitarscore-sounds`. `SETS`, a
 //! comma-separated list of set names (`electric-palm-light,electric-palm-heavy`), writes
-//! only those; the others stay as they are.
+//! only those; the others stay as they are. To try new sets here before they are committed
+//! there, add to the workspace's `Cargo.toml`:
+//!
+//! ```toml
+//! [patch."https://github.com/Gerrit91/guitarscore-sounds"]
+//! guitarscore-plucks = { path = "../guitarscore-sounds/plucks" }
+//! ```
 //!
 //! With `--brightness` first, the acoustic sets in `OUT` are not cut again: each take only gets
 //! the brightness its note rang with in the recording
@@ -31,7 +38,7 @@
 //! takes were and keeps [`PALM_DIRECT_KEEP`] of its real attack: a chug is mostly over
 //! by then, so it plays as recorded. It is scaled as its ringing set
 //! ([`PluckSet::palm`]), keeping the recording's balance between the two.
-//! The notes are listed in `data/plucks/manifest.txt`.
+//! The notes are listed in `manifest.txt` in `OUT`.
 //!
 //! For each note: its onset (the first sample above 5 % of its peak and above the noise
 //! before it) and its pitch are
@@ -934,13 +941,15 @@ fn main() {
         args.remove(1);
     }
     let recordings = PathBuf::from(args.get(1).expect("the recordings folder"));
-    let here = Path::new(env!("CARGO_MANIFEST_DIR")).join("data/plucks");
-    let out = args.get(2).map_or_else(|| here.clone(), PathBuf::from);
+    let out = PathBuf::from(
+        args.get(2)
+            .expect("the plucks' folder (plucks/data in guitarscore-sounds)"),
+    );
     let only: Option<Vec<PluckSet>> = args
         .get(3)
         .map(|list| list.split(',').map(|name| set_of(name.trim())).collect());
     let wanted = |set: PluckSet| only.as_ref().is_none_or(|only| only.contains(&set));
-    let notes = manifest(&here.join("manifest.txt"), &recordings);
+    let notes = manifest(&out.join("manifest.txt"), &recordings);
     if brightness_only {
         measure_brightness(&notes, &out, wanted);
         return;

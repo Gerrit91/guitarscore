@@ -21,7 +21,9 @@ tests do not need one.
 The recorded drum kits (`.gsdk`) are not in this repository: `cargo xtask sounds` downloads them
 into `assets/drum-kits` from the OCI artifact `ghcr.io/gerrit91/guitarscore-sounds`, made in
 [guitarscore-sounds](https://github.com/Gerrit91/guitarscore-sounds).
-`assets/sounds.txt` names each file with its release and checksum; `--from DIR` takes local ones.
+`assets/sounds.txt` names each file with its size and checksum; `--from DIR` takes local ones.
+The recorded guitar and bass plucks are the crate `guitarscore-plucks` of that repository, which
+cargo fetches at the commit named in `crates/gscore-guitar/Cargo.toml`.
 `cargo xtask sounds soundfonts/FluidR3_GM.sf2` gets the SoundFont of the release packages
 (148 MB); a build from source still uses the system's.
 The app looks for them in `GSCORE_DRUM_KITS`, in `drum-kits` beside the
