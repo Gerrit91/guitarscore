@@ -2,7 +2,7 @@
 # ghcr.io/gerrit91/guitarscore-sounds, made in https://github.com/Gerrit91/guitarscore-sounds.
 # `cargo xtask sounds` puts them into assets/.
 # file | bytes | sha256
-drum-kits/MuldjordKit.gsdk | 7401599 | 04b71ef13f66506bfd0b81b168c18b112486f8d5b3665f4cc14b650d0b61dab2
-drum-kits/VirtuosityDrums.gsdk | 11191379 | 8cbe02a73b1b51e172bee75e2f8fc9bc5eaf4f0adb28846c6e179b64c2d0a33d
+drum-kits/MuldjordKit.gsdk | 7401584 | 1d033785463916eca44a80af1d95409e86a7920949f529e062a3e3fc1c5a3a58
+drum-kits/VirtuosityDrums.gsdk | 11191398 | 4de69785f98795aa517e77225c1720683bd732fc015d3f6255ebeb9e07dd772a
 soundfonts/FluidR3_GM.sf2 | 148398306 | 74594e8f4250680adf590507a306655a299935343583256f3b722c48a1bc1cb0
 soundfonts/GeneralUser-GS-2.0.3.sf2 | 32319396 | 9575028c7a1f589f5770fccc8cff2734566af40cd26ed836944e9a5152688cfe
