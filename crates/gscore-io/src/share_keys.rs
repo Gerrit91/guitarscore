@@ -525,4 +525,6 @@ pub(crate) const KNOWN_KEYS: &[&str] = &[
     "SharedPageLine.bold",
     "SharedPageLine.bold?",
     "SharedPageLine.shown",
+    "Track.transpose_set",
+    "PageSetup.concert_tone",
 ];

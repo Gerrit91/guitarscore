@@ -2,8 +2,9 @@
 //!
 //! Every track is a part. A track shown as notation and tablature becomes two staves with the
 //! same notes, as MusicXML's own guitar examples and other programs write it; strings and
-//! frets are on the tab staff. Pitches are the ones the song is written at; a guitar's clef
-//! says that it is written an octave higher.
+//! frets are on the tab staff. A guitar's pitches are the ones that sound; its clef says that it
+//! is written an octave higher. A transposing instrument's are the ones written for it, with
+//! `<transpose>` beside them.
 //!
 //! What MusicXML has no sign for is left out: rhythm slashes, page layout, tones, automation
 //! of volume and pan, and media.
@@ -18,7 +19,9 @@ mod xml;
 
 use std::collections::BTreeSet;
 
-use gscore_model::{InstrumentKind, ModelError, Song, TrackIndex, TrackView, drum_key, drum_name};
+use gscore_model::{
+    InstrumentKind, ModelError, PageSetup, Song, TrackIndex, TrackView, drum_key, drum_name,
+};
 
 use crate::error::IoError;
 use bar::{Bars, Staff};
@@ -40,6 +43,12 @@ pub fn export_musicxml(song: &Song) -> Result<Vec<u8>, IoError> {
     let mut song = song.clone();
     // Older files keep the words by bar; they are written by beat.
     song.synchronize_lyrics();
+    // Each part as its instrument reads it, whatever the page shows: that says both.
+    let written = PageSetup {
+        concert_tone: false,
+        ..song.page_setup()
+    };
+    let _ = song.set_page_setup(written).map_err(IoError::InvalidSong)?;
     write(&song).map_err(IoError::InvalidSong)
 }
 
@@ -67,6 +76,19 @@ fn write(song: &Song) -> Result<Vec<u8>, ModelError> {
         xml.close();
     }
     Ok(xml.finish().into_bytes())
+}
+
+/// How far a part's instrument sounds from the notes in the file: semitones and octaves. A
+/// guitar's octave is in its clef.
+fn transposition(view: &TrackView<'_>) -> (i32, i32) {
+    let (chromatic, octave) = view.notation_transposition();
+    if view.is_percussion() {
+        (0, 0)
+    } else if view.instrument_kind() == InstrumentKind::Strings {
+        (chromatic, octave.saturating_add(1))
+    } else {
+        (chromatic, octave)
+    }
 }
 
 /// The staves a part is written on: each staff's notation, its tab below.
