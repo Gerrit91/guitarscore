@@ -266,12 +266,20 @@ impl TuningDialog {
                 .copied()
                 .eq(self.pitches.iter().copied())
         });
-        let shown = mine
-            .and_then(|index| own.get(index))
-            .map(|saved| saved.name.as_str())
-            .or(matching.map(|preset| preset.name))
-            .unwrap_or("Custom")
-            .to_owned();
+        // As the track's button names it: by the song's own name while nothing changed, and by
+        // its notes where neither list has it.
+        let untouched = self.picked.is_none() && self.pitches == self.original_pitches;
+        let label = self.original_name.as_ref().filter(|_| untouched);
+        let by_song = label.filter(|name| Some(*name) != by_notes(&self.pitches).as_ref());
+        let shown = by_song
+            .cloned()
+            .or_else(|| {
+                let saved = mine.and_then(|index| own.get(index));
+                saved.map(|saved| saved.name.clone())
+            })
+            .or_else(|| matching.map(|preset| preset.name.to_owned()))
+            .or_else(|| by_notes(&self.pitches))
+            .unwrap_or_else(|| "Custom".to_owned());
         let mut picked: Option<(Vec<u8>, Option<String>)> = None;
         let mut delete = false;
         ui.horizontal(|ui| {

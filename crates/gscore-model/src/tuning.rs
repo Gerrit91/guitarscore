@@ -61,6 +61,14 @@ pub const COMMON_TUNINGS: &[CommonTuning] = &[
         pitches: &[35, 42, 47, 52, 56, 61],
     },
     CommonTuning {
+        name: "Drop A#",
+        pitches: &[34, 41, 46, 51, 55, 60],
+    },
+    CommonTuning {
+        name: "Drop A",
+        pitches: &[33, 40, 45, 50, 54, 59],
+    },
+    CommonTuning {
         name: "Double drop D",
         pitches: &[38, 45, 50, 55, 59, 62],
     },
