@@ -297,10 +297,13 @@ fn render(
             room: start.map_or_else(crate::chain_settings::default_drum_room, |p| p.room.clone()),
             send: start.map_or(0, |p| p.room_send),
         };
-        let _ = rooms.insert(track, room);
+        let _ = rooms.insert((track, 0), room);
         let Some(preset) = start else { continue };
         let all = crate::chain_settings::DrumPart::ALL.into_iter();
-        let _ = parts.insert(track, all.map(|part| preset.part(part)).collect::<Vec<_>>());
+        let _ = parts.insert(
+            (track, 0),
+            all.map(|part| preset.part(part)).collect::<Vec<_>>(),
+        );
         let mut tone = playback.tone(track, 0, StringKind::Steel);
         tone.chain = preset.bus.clone();
         let _ = tones.insert(track, tone);
@@ -326,6 +329,14 @@ fn render(
         .collect();
     let tones = playback.export_tones();
     let (track_models, chains) = tones.resolve(&sequence);
+    // Each track's own sound only, whose engine key is the track.
+    let rooms = playback.export_rooms().into_iter().map(|(_, room)| room);
+    let rooms: Vec<_> = rooms.collect();
+    let parts = playback.export_parts().into_iter();
+    let parts: Vec<_> = parts
+        .filter(|((_, sound), _)| *sound == 0)
+        .map(|(_, part)| part)
+        .collect();
     let mut wav = Vec::new();
     gscore_audio::write_wav_with(
         &mut wav,
@@ -337,9 +348,9 @@ fn render(
             track_models: &track_models,
             chains: &chains,
             trims: &trims,
-            rooms: &playback.export_rooms(),
+            rooms: &rooms,
             kits: &kits,
-            parts: &playback.export_parts(),
+            parts: &parts,
             buses: &buses(playback.export_buses()),
         },
     )

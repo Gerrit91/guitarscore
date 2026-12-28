@@ -66,6 +66,19 @@ pub(super) struct TrackPlayer {
     pub(super) instrument: Option<crate::chain_settings::PluginBlock>,
 }
 
+/// Every part of a kit as `mix` has it, with the mutes and solos of `sound`.
+fn mixed_parts(mix: &DrumPreset, sound: &TrackSound) -> Vec<TrackDrumPart> {
+    let parts = DrumPart::ALL.into_iter().map(|part| {
+        let own = sound.drum_parts.iter().find(|own| own.part() == Some(part));
+        TrackDrumPart {
+            muted: own.is_some_and(|own| own.muted),
+            soloed: own.is_some_and(|own| own.soloed),
+            ..mix.part(part)
+        }
+    });
+    parts.collect()
+}
+
 impl TrackPlayer {
     /// Whether its hits can stray from the written ones: drums played here.
     pub(super) fn can_humanize(&self) -> bool {
@@ -141,7 +154,7 @@ impl GuitarScoreApp {
         Some(TrackPlayer {
             can_send: match engine {
                 TrackEngine::Modelled(_) | TrackEngine::Plugin => true,
-                // A drum track plays one of its sounds only.
+                // Each sound of a drum track has a chain of its own.
                 TrackEngine::SoundFont => {
                     sound.percussion || song.sound_count(TrackIndex::new(track)) == 1
                 }
@@ -534,7 +547,8 @@ impl GuitarScoreApp {
             return tone.chain;
         }
         if player.drums {
-            return self.drum_mix_in(tab, track, player).bus;
+            let own = tab.track_sounds(track).sound(index).unwrap_or_default();
+            return self.drum_mix_of(&own, player).bus;
         }
         if !matches!(player.engine, TrackEngine::Modelled(_)) {
             return crate::chain_settings::default_soundfont_chain(player.program);
@@ -558,7 +572,7 @@ impl GuitarScoreApp {
         // A drum track with no tone of its own runs the drum bus, as playback does; one the
         // song gives a chain runs that (a tone picked on the kit).
         if !has_own && let Some(player) = player.filter(|player| player.drums) {
-            tone.chain = self.drum_mix_in(tab, track, &player).bus;
+            tone.chain = self.drum_mix_of(&tab.track_sound(track), &player).bus;
         }
         tone
     }
@@ -826,33 +840,44 @@ impl GuitarScoreApp {
         crate::settings::PresetTone::of(player.program, &tone)
     }
 
-    /// The kit and the mix drum track `track` of `tab` plays.
-    fn drum_mix_in(&self, tab: &Tab, track: usize, player: &TrackPlayer) -> DrumPreset {
-        tab.track_sound(track)
-            .drum_mix(player.kit, player.program, |part| {
-                self.playback.kit_drum_part_chain(part)
-            })
+    /// The kit and the mix that `sound` of a drum track plays.
+    fn drum_mix_of(&self, sound: &TrackSound, player: &TrackPlayer) -> DrumPreset {
+        sound.drum_mix(player.kit, player.program, |part| {
+            self.playback.kit_drum_part_chain(part)
+        })
+    }
+
+    /// Every sound of the drum tracks of `tab`'s song, by its track and place there.
+    fn drum_sounds(&self, tab: &Tab) -> Vec<((usize, usize), TrackPlayer, TrackSound)> {
+        let song = tab.sound_song();
+        let drums = (0..song.track_count()).filter(|&track| {
+            let view = song.track(TrackIndex::new(track));
+            view.is_some_and(|view| view.is_percussion())
+        });
+        let mut sounds = Vec::new();
+        for track in drums {
+            let all = tab.track_sounds(track);
+            for sound in 0..song.sound_count(TrackIndex::new(track)).max(1) {
+                if let Some(player) = self.track_player_for(tab, track, sound) {
+                    let own = all.sound(sound).unwrap_or_default();
+                    sounds.push(((track, sound), player, own));
+                }
+            }
+        }
+        sounds
     }
 
     /// The kit and the mix drum track `track` of the open document plays.
     pub(super) fn drum_mix(&self, track: usize) -> Option<DrumPreset> {
         let player = self.track_player(track).filter(|player| player.drums)?;
-        Some(self.drum_mix_in(self.tabs.get(self.active)?, track, &player))
+        Some(self.drum_mix_of(&self.open_track_sound(track)?, &player))
     }
 
     /// Every part of drum track `track` as it is mixed, and the kit's send into its room.
     pub(super) fn track_drum_parts(&self, track: usize) -> Option<(Vec<TrackDrumPart>, u8)> {
         let mix = self.drum_mix(track)?;
         let sound = self.open_track_sound(track)?;
-        let parts = DrumPart::ALL.into_iter().map(|part| {
-            let own = sound.drum_parts.iter().find(|own| own.part() == Some(part));
-            TrackDrumPart {
-                muted: own.is_some_and(|own| own.muted),
-                soloed: own.is_some_and(|own| own.soloed),
-                ..mix.part(part)
-            }
-        });
-        Some((parts.collect(), mix.room_send))
+        Some((mixed_parts(&mix, &sound), mix.room_send))
     }
 
     /// The preset drum track `track` plays, while its mix is just that.
@@ -912,20 +937,20 @@ impl GuitarScoreApp {
 
     /// Hands how the open document's drum tracks are played to playback.
     fn sync_drum_kits(&mut self) {
-        let count = self
-            .tabs
-            .get(self.active)
-            .map_or(0, |tab| tab.sound_song().track_count());
-        let kits = (0..count)
-            .filter_map(|track| {
-                let player = self.track_player(track)?;
+        let Some(tab) = self.tabs.get(self.active) else {
+            return;
+        };
+        let kits = self
+            .drum_sounds(tab)
+            .into_iter()
+            .filter_map(|(sound, player, _)| {
                 let drums = DrumPlaying {
                     kit: player.kit,
                     humanize: player.humanize,
                 };
                 // Else the SoundFont plays them as they are written.
                 let own = drums.kit.is_some() || drums.humanize != Humanize::default();
-                (player.can_humanize() && own).then_some((track, drums))
+                (player.can_humanize() && own).then_some((sound, drums))
             })
             .collect();
         self.playback.set_drum_kits(kits);
@@ -936,20 +961,16 @@ impl GuitarScoreApp {
         let Some(tab) = self.tabs.get(self.active) else {
             return;
         };
-        let song = tab.sound_song();
-        let rooms: std::collections::BTreeMap<usize, crate::playback::DrumRoomChoice> = (0..song
-            .track_count())
-            .filter(|&track| {
-                song.track(TrackIndex::new(track))
-                    .is_some_and(|view| view.is_percussion())
-            })
-            .filter_map(|track| {
-                let mix = self.drum_mix(track)?;
+        let rooms = self
+            .drum_sounds(tab)
+            .into_iter()
+            .map(|(sound, player, own)| {
+                let mix = self.drum_mix_of(&own, &player);
                 let room = crate::playback::DrumRoomChoice {
                     room: mix.room,
                     send: mix.room_send,
                 };
-                Some((track, room))
+                (sound, room)
             })
             .collect();
         self.playback.set_drum_rooms(rooms);
@@ -1007,15 +1028,10 @@ impl GuitarScoreApp {
             return;
         };
         let song = tab.sound_song();
-        let mut trims: Vec<(usize, f32)> = (0..tab.sound().tracks.len())
-            .map(|track| (track, self.track_trim_db_in(tab, track)))
-            .collect();
+        let mut trims: Vec<((usize, usize), f32)> = Vec::new();
         for track in 0..song.track_count() {
             let count = tab.track_sounds(track).sound_count();
-            for sound in 1..count {
-                let Some(lane) = self.playback.lane_id(track, sound) else {
-                    continue;
-                };
+            for sound in 0..count {
                 let own = tab
                     .track_sounds(track)
                     .sound(sound)
@@ -1025,7 +1041,7 @@ impl GuitarScoreApp {
                     .map_or(0.0, |player| {
                         crate::chain_settings::default_trim_db(player.engine)
                     });
-                trims.push((lane, own.unwrap_or(default)));
+                trims.push(((track, sound), own.unwrap_or(default)));
             }
         }
         self.playback.set_trims(trims);
@@ -1098,29 +1114,32 @@ impl GuitarScoreApp {
                 }
             }
         }
-        self.playback.set_lane_tones(lane_tones);
         // A recorded kit on its built-in mix: the chain of its own that belongs to it.
-        for track in 0..song.track_count() {
-            if let Some(player) = self.track_player_in(tab, track)
-                && player.kit.is_some()
-                && let std::collections::btree_map::Entry::Vacant(place) = tones.entry(track)
-                && let Some(mut tone) = self.drum_tone(track, &player).tone()
-            {
-                tone.chain = self.drum_mix_in(tab, track, &player).bus;
-                place.insert(tone);
+        for ((track, sound), player, own) in self.drum_sounds(tab) {
+            if player.kit.is_none() || own.tone.is_some() {
+                continue;
+            }
+            if let Some(mut tone) = self.drum_tone(track, &player).tone() {
+                tone.chain = self.drum_mix_of(&own, &player).bus;
+                if sound == 0 {
+                    tones.insert(track, tone);
+                } else {
+                    lane_tones.insert((track, sound), tone);
+                }
             }
         }
         // A/B on: the track plays the tone it is compared with (its built-in one when it had
         // no tone of its own, through playback's own default, levelled as it was heard).
-        match &self.compare_tone {
-            Some((track, Some(tone))) => {
-                tones.insert(*track, tone.clone());
-            }
-            Some((track, None)) => {
-                tones.remove(track);
-            }
-            None => {}
+        if let Some((track, compared)) = &self.compare_tone {
+            let sound = tab.selected_sound(*track);
+            match compared.clone() {
+                Some(tone) if sound == 0 => tones.insert(*track, tone),
+                Some(tone) => lane_tones.insert((*track, sound), tone),
+                None if sound == 0 => tones.remove(track),
+                None => lane_tones.remove(&(*track, sound)),
+            };
         }
+        self.playback.set_lane_tones(lane_tones);
         // A track made with a Guitar Pro sound the tone library maps to a tone starts on
         // that tone instead of its program's.
         let rse_tones: std::collections::BTreeMap<usize, String> = (0..song.track_count())
@@ -1201,14 +1220,7 @@ impl GuitarScoreApp {
         };
         let song = tab.sound_song();
         let pins: Vec<(usize, usize)> = (0..song.track_count())
-            .filter_map(|track| {
-                let index = TrackIndex::new(track);
-                if song.track(index)?.is_percussion() {
-                    // One kit plays a whole drum track, whatever sounds its file names.
-                    return (song.sound_count(index) > 1).then_some((track, 0));
-                }
-                Some((track, tab.pinned_sound(track)?))
-            })
+            .filter_map(|track| Some((track, tab.pinned_sound(track)?)))
             .collect();
         if let Err(error) = self.playback.set_pinned_sounds(song, pins) {
             self.notice = Some(error);
@@ -1388,22 +1400,20 @@ impl GuitarScoreApp {
         let Some(tab) = self.tabs.get(self.active) else {
             return;
         };
-        let parts: std::collections::BTreeMap<usize, Vec<TrackDrumPart>> =
-            (0..tab.sound_song().track_count())
-                .filter_map(|track| {
-                    let recorded = self.track_player(track)?.kit.is_some();
-                    let parts: Vec<TrackDrumPart> = if recorded {
-                        // This machine's tones are for the SoundFont's drums, not for these.
-                        self.track_drum_parts(track)?.0
-                    } else {
-                        let sounds = tab.sound();
-                        let own = sounds.tracks.get(track).map(|sound| &sound.drum_parts);
-                        let own = own.into_iter().flatten();
-                        own.filter_map(DrumPartSound::track_part).collect()
-                    };
-                    (!parts.is_empty()).then_some((track, parts))
-                })
-                .collect();
+        let parts = self
+            .drum_sounds(tab)
+            .into_iter()
+            .filter_map(|(sound, player, own)| {
+                let parts: Vec<TrackDrumPart> = if player.kit.is_some() {
+                    // This machine's tones are for the SoundFont's drums, not for these.
+                    mixed_parts(&self.drum_mix_of(&own, &player), &own)
+                } else {
+                    let own = own.drum_parts.iter();
+                    own.filter_map(DrumPartSound::track_part).collect()
+                };
+                (!parts.is_empty()).then_some((sound, parts))
+            })
+            .collect();
         self.playback.set_track_drum_parts(parts);
     }
 

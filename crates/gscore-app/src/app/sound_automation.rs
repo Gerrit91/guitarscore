@@ -143,7 +143,6 @@ impl GuitarScoreApp {
         }
         let at = TrackIndex::new(track);
         let names = sound_names(song, at);
-        let drums = tab.is_drums(track);
         let beats_in = |measure: usize| -> f32 {
             song.staff(at, gscore_model::StaffIndex::new(0))
                 .and_then(|staff| staff.measure(MeasureIndex::new(measure)))
@@ -226,19 +225,13 @@ impl GuitarScoreApp {
                     .show(ui, |ui| {
                         ui.set_width(WIDTH);
                         ui.label(
-                            RichText::new(if drums {
-                                "A drum track plays one kit and mix in the whole song. The \
-                                 changes its file has are kept for Guitar Pro, but not played."
-                            } else {
+                            RichText::new(
                                 "Switch this track to another of its sounds during the \
                                  song: a clean verse and a distorted chorus, say. Each change \
-                                 plays from its bar and beat until the next one."
-                            })
+                                 plays from its bar and beat until the next one.",
+                            )
                             .weak(),
                         );
-                        if drums {
-                            ui.disable();
-                        }
                         ui.add_space(8.0);
                         let tokens = style::tokens(ui);
                         let row_height = table::row_height(ui);

@@ -1194,8 +1194,8 @@ impl SynthSink<'_> {
                 key,
                 velocity,
             } if velocity > 0 && self.0.is_percussion_channel(usize::from(channel.get())) => {
-                let track = self.4.song_track(usize::from(channel.get()));
-                if let Some(event) = self.6.strike(track, channel, key, velocity) {
+                let mix = self.4.kit_mix(usize::from(channel.get()));
+                if let Some(event) = self.6.strike(mix, channel, key, velocity) {
                     play_soundfont(self.0, event);
                 }
             }

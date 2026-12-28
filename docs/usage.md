@@ -508,8 +508,9 @@ recorded kit does not have comes from the SoundFont.
   many milliseconds late (at most 30), Strength lets hits be harder or softer than written, and
   Hands makes every second hit of a fast repeat weaker, as the other hand's. They start at 0: the
   kit plays exactly as written. A hardware synthesizer always does.
-- **One kit per track.** A Guitar Pro file can name several sounds for a drum track and switch
-  between them. GuitarScore plays the first in the whole song and keeps the others in the file.
+- **Several drum sounds.** A drum track can have several sounds and switch between them, like any
+  other track. Each has its own kit, mix, room and Humanize; choose its card in the track panel to
+  edit it. After a switch, what still rings of the kit before fades out through its own mix.
 - A song whose drums were already mixed on the SoundFont stays there until you choose Samples.
 
 ### Mixer

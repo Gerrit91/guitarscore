@@ -11,7 +11,7 @@ use std::sync::Arc;
 use gscore_guitar::{BLOCKS, BlockKind, BlockSettings, ChainSpec, ImpulseResponse, StringModel};
 use gscore_play::{Sequence, StringKind, TrackEngine};
 
-use super::Playback;
+use super::{Playback, SoundOf};
 use crate::chain_settings::{BlockChoice, BlockSetting, ChainSetting, StringChains, Tone};
 use crate::plugins::Owner;
 use crate::settings::StringSound;
@@ -106,8 +106,9 @@ fn targets_of<'a>(
                     TrackEngine::SoundFont | TrackEngine::MidiOut | TrackEngine::Plugin => None,
                 };
                 // A SoundFont lane past the track's own has no chain of its own: the
-                // track's strip runs its chain.
-                if lane.engine == TrackEngine::SoundFont && lane.sound_index != 0 {
+                // track's strip runs its chain. A drum track has a mix for each sound.
+                let shared = lane.engine == TrackEngine::SoundFont && lane.sound_index != 0;
+                if shared && !track.sound.percussion {
                     return None;
                 }
                 Some(ToneTarget {
@@ -153,9 +154,9 @@ fn drum_room_chain(room: &BlockSetting) -> (ChainSpec, gscore_audio::ChainKnobs)
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 #[derive(Debug, Clone, Default)]
 pub(crate) struct ExportTones {
-    /// The tones that came with the song, by track.
+    /// The tones that came with the song, by track and sound.
     own: Vec<(
-        usize,
+        SoundOf,
         StringKind,
         StringModel,
         ChainSpec,
@@ -198,13 +199,14 @@ impl ExportTones {
         let mut models = Vec::new();
         let mut chains = Vec::new();
         for target in targets(sequence) {
+            let sound = (target.song_track, target.sound_index);
             let chain = match target.kind {
                 // The SoundFont plays it: only the chain the song gave it (the defaults
                 // are the modelled strings').
                 None => self
                     .own
                     .iter()
-                    .find(|(track, ..)| *track == target.track)
+                    .find(|(of, ..)| *of == sound)
                     .map(|(_, _, _, spec, knobs)| (spec.clone(), *knobs))
                     // A drum track without one runs the drum bus, any other track its
                     // program's built-in chain, as playback does.
@@ -215,7 +217,7 @@ impl ExportTones {
                     let own = self
                         .own
                         .iter()
-                        .find(|(track, own, ..)| *track == target.track && *own == kind)
+                        .find(|(of, own, ..)| *of == sound && *own == kind)
                         .map(|(_, _, model, spec, knobs)| (*model, spec.clone(), *knobs));
                     match own {
                         Some((model, spec, knobs)) => {
@@ -226,7 +228,7 @@ impl ExportTones {
                             .rse_defaults
                             .iter()
                             .find(|(track, default_kind, ..)| {
-                                *track == target.track && *default_kind == kind
+                                *track == target.song_track && *default_kind == kind
                             })
                             .map(|(_, _, model, spec, knobs)| (*model, spec.clone(), *knobs))
                             .or_else(|| {
@@ -252,8 +254,9 @@ impl ExportTones {
                     }
                 }
             };
+            // Without a block it can still have an output level, as in playback.
             if let Some((spec, knobs)) = chain
-                && !gscore_audio::chain_is_empty(&spec)
+                && (!gscore_audio::chain_is_empty(&spec) || knobs.output_db.abs() > 1e-4)
             {
                 let lowest = target
                     .lowest
@@ -399,7 +402,7 @@ impl Playback {
     }
 
     /// The tracks' input trims (0 dB where none is given), heard at once.
-    pub fn set_trims(&mut self, trims: Vec<(usize, f32)>) {
+    pub fn set_trims(&mut self, trims: Vec<(SoundOf, f32)>) {
         if self.trims == trims {
             return;
         }
@@ -407,17 +410,21 @@ impl Playback {
         self.send_trims();
     }
 
-    /// The tracks' input trims before their chains, by the song's track index (only the
-    /// tracks that have one).
-    pub fn trims(&self) -> &[(usize, f32)] {
+    /// The input trims before the sounds' chains (only those that have one).
+    pub fn trims(&self) -> &[(SoundOf, f32)] {
         &self.trims
     }
 
     /// Gives the running synthesizer every track's input trim (a new one starts at 0 dB).
     pub(super) fn send_trims(&mut self) {
+        let trims: Vec<(usize, f32)> = self
+            .trims
+            .iter()
+            .filter_map(|&(sound, db)| Some((self.target_lane(sound)?, db)))
+            .collect();
         if let Some(player) = sound_player!(self) {
-            for &(track, db) in &self.trims {
-                let _ = player.set_trim(track, db);
+            for (lane, db) in trims {
+                let _ = player.set_trim(lane, db);
             }
         }
     }
@@ -548,7 +555,10 @@ impl Playback {
         if self.master_sent.is_none() {
             self.send_master_chain();
         }
-        self.tone_targets = targets(sequence);
+        let before = std::mem::replace(&mut self.tone_targets, targets(sequence));
+        if before != self.tone_targets {
+            self.send_trims();
+        }
         self.send_tones();
         self.send_drum_parts();
         self.send_drum_rooms();
@@ -653,9 +663,9 @@ impl Playback {
                 continue;
             }
             for part in crate::chain_settings::DrumPart::ALL {
-                let chain = self.track_drum_part_chain(target.track, part);
+                let chain = self.track_drum_part_chain(target.song_track, target.sound_index, part);
                 let (level, pan, muted, soloed, room) =
-                    self.track_drum_part_mix(target.track, part);
+                    self.track_drum_part_mix(target.song_track, target.sound_index, part);
                 let key = (target.track, part.index());
                 let sent = self.sent_parts.get(&key).cloned();
                 let chain_same = sent.as_ref().is_some_and(|(sent, ..)| *sent == chain);
@@ -804,7 +814,7 @@ impl Playback {
     /// The recorded kits of the song's drum tracks, heard from their next hits.
     pub(crate) fn set_drum_kits(
         &mut self,
-        kits: std::collections::BTreeMap<usize, gscore_play::DrumPlaying>,
+        kits: std::collections::BTreeMap<(usize, usize), gscore_play::DrumPlaying>,
     ) {
         if self.drum_kits != kits {
             self.drum_kits = kits;
@@ -814,38 +824,50 @@ impl Playback {
 
     /// Gives the running synthesizer the kits it does not have yet.
     pub(super) fn send_drum_kits(&mut self) {
-        if !self.synth_running() || self.sent_kits == self.drum_kits {
+        if !self.synth_running() {
             return;
         }
-        let tracks: std::collections::BTreeSet<usize> = self
-            .sent_kits
-            .keys()
-            .chain(self.drum_kits.keys())
-            .copied()
+        let kits: std::collections::BTreeMap<usize, gscore_play::DrumPlaying> = self
+            .drum_kits
+            .iter()
+            .filter_map(|(&sound, &kit)| Some((self.target_lane(sound)?, kit)))
             .collect();
+        let tracks: std::collections::BTreeSet<usize> =
+            self.sent_kits.keys().chain(kits.keys()).copied().collect();
         for track in tracks {
-            let kit = self.drum_kits.get(&track).copied();
+            let kit = kits.get(&track).copied();
             if self.sent_kits.get(&track).copied() != kit
                 && let Some(player) = sound_player!(self)
             {
                 let _ = player.set_drum_kit(track, kit);
             }
         }
-        self.sent_kits.clone_from(&self.drum_kits);
+        self.sent_kits = kits;
+    }
+
+    /// The engine key of a track's sound in the sequence the synthesizer has.
+    fn target_lane(&self, (track, sound): (usize, usize)) -> Option<usize> {
+        if sound == 0 {
+            return Some(track);
+        }
+        let mut targets = self.tone_targets.iter();
+        targets
+            .find(|target| (target.song_track, target.sound_index) == (track, sound))
+            .map(|target| target.track)
     }
 
     /// The recorded kits to render audio export with.
-    pub fn export_kits(&self) -> Vec<(usize, gscore_play::DrumPlaying)> {
+    pub fn export_kits(&self) -> Vec<(SoundOf, gscore_play::DrumPlaying)> {
         self.drum_kits
             .iter()
-            .map(|(&track, &kit)| (track, kit))
+            .map(|(&sound, &kit)| (sound, kit))
             .collect()
     }
 
     /// The drum kits' rooms and their own sends, heard at once.
     pub(crate) fn set_drum_rooms(
         &mut self,
-        rooms: std::collections::BTreeMap<usize, super::DrumRoomChoice>,
+        rooms: std::collections::BTreeMap<(usize, usize), super::DrumRoomChoice>,
     ) {
         if self.drum_rooms == rooms {
             return;
@@ -864,7 +886,7 @@ impl Playback {
         let rooms: Vec<(usize, super::DrumRoomChoice)> = self
             .drum_rooms
             .iter()
-            .map(|(&track, choice)| (track, choice.clone()))
+            .filter_map(|(&sound, choice)| Some((self.target_lane(sound)?, choice.clone())))
             .collect();
         for (track, choice) in rooms {
             let (spec, knobs) = drum_room_chain(&choice.room);
@@ -929,12 +951,12 @@ impl Playback {
     }
 
     /// The drum kits' rooms to render audio export with.
-    pub fn export_rooms(&self) -> Vec<gscore_audio::RoomChoice> {
+    pub fn export_rooms(&self) -> Vec<(SoundOf, gscore_audio::RoomChoice)> {
         self.drum_rooms
             .iter()
-            .map(|(&track, choice)| {
+            .map(|(&sound, choice)| {
                 let (spec, knobs) = drum_room_chain(&choice.room);
-                (track, spec, knobs, choice.send)
+                (sound, (sound.0, spec, knobs, choice.send))
             })
             .collect()
     }
@@ -1115,17 +1137,18 @@ impl Playback {
 
     /// The tones to render audio export with.
     pub(crate) fn export_tones(&mut self) -> ExportTones {
-        let track_tones: Vec<(usize, Tone)> = self
-            .tones
-            .iter()
-            .map(|(&track, tone)| (track, tone.clone()))
+        let first = self.tones.iter();
+        let first = first.map(|(&track, tone)| ((track, 0), tone.clone()));
+        let further = self.lane_tones.iter();
+        let track_tones: Vec<(SoundOf, Tone)> = first
+            .chain(further.map(|(&sound, tone)| (sound, tone.clone())))
             .collect();
         let own = track_tones
             .into_iter()
-            .map(|(track, tone)| {
+            .map(|(sound, tone)| {
                 let spec = self.chain_spec(None, &tone.chain);
                 (
-                    track,
+                    sound,
                     tone.kind,
                     tone.sound.model(),
                     spec,
@@ -1470,26 +1493,34 @@ impl Playback {
             .unwrap_or_else(|| crate::chain_settings::default_drum_part_chain(part))
     }
 
-    /// The drum parts the open song gives `track` of its own, if any.
-    pub fn track_drum_parts(&self, track: usize) -> Option<&[super::TrackDrumPart]> {
-        self.track_drum_parts.get(&track).map(Vec::as_slice)
+    /// The drum parts the open song gives sound `sound` of `track` of its own, if any.
+    pub fn track_drum_parts(&self, track: usize, sound: usize) -> Option<&[super::TrackDrumPart]> {
+        self.track_drum_parts
+            .get(&(track, sound))
+            .map(Vec::as_slice)
     }
 
     /// The chain `part` of `track` plays: the song's own, else this machine's kit's.
     pub fn track_drum_part_chain(
         &self,
         track: usize,
+        sound: usize,
         part: crate::chain_settings::DrumPart,
     ) -> ChainSetting {
-        self.track_drum_parts(track)
+        self.track_drum_parts(track, sound)
             .and_then(|parts| parts.iter().find(|own| own.part == part))
             .map(|own| own.chain.clone())
             .unwrap_or_else(|| self.kit_drum_part_chain(part))
     }
 
     /// The mixing level `part` of `track` plays (0-127, 127 unity).
-    pub fn track_drum_part_level(&self, track: usize, part: crate::chain_settings::DrumPart) -> u8 {
-        self.track_drum_part(track, part).level
+    pub fn track_drum_part_level(
+        &self,
+        track: usize,
+        sound: usize,
+        part: crate::chain_settings::DrumPart,
+    ) -> u8 {
+        self.track_drum_part(track, sound, part).level
     }
 
     /// `part` of a drum track as it is mixed: its level (0-127, 127 unity), its mute and
@@ -1497,9 +1528,10 @@ impl Playback {
     pub fn track_drum_part(
         &self,
         track: usize,
+        sound: usize,
         part: crate::chain_settings::DrumPart,
     ) -> super::TrackDrumPart {
-        self.track_drum_parts(track)
+        self.track_drum_parts(track, sound)
             .and_then(|parts| parts.iter().find(|own| own.part == part))
             .cloned()
             .unwrap_or(super::TrackDrumPart {
@@ -1517,9 +1549,10 @@ impl Playback {
     pub fn track_drum_part_mix(
         &self,
         track: usize,
+        sound: usize,
         part: crate::chain_settings::DrumPart,
     ) -> (u8, u8, bool, bool, u8) {
-        let own = self.track_drum_part(track, part);
+        let own = self.track_drum_part(track, sound, part);
         (
             own.level.min(127),
             own.pan.min(127),
@@ -1532,7 +1565,7 @@ impl Playback {
     /// Hands the open song's per-track drum parts to playback, heard at once.
     pub fn set_track_drum_parts(
         &mut self,
-        parts: std::collections::BTreeMap<usize, Vec<super::TrackDrumPart>>,
+        parts: std::collections::BTreeMap<(usize, usize), Vec<super::TrackDrumPart>>,
     ) {
         if self.track_drum_parts == parts {
             return;
@@ -1557,27 +1590,29 @@ impl Playback {
     }
 
     /// The drum parts' chains and levels to render audio export with.
-    pub fn export_parts(&mut self) -> Vec<gscore_audio::PartChoice> {
+    pub fn export_parts(&mut self) -> Vec<(SoundOf, gscore_audio::PartChoice)> {
         let mut parts = Vec::new();
-        let tracks: Vec<usize> = self
-            .tone_targets
-            .iter()
-            .filter(|target| target.drums)
-            .map(|target| target.track)
-            .collect();
-        for track in tracks {
+        // The song's, also when nothing was played yet, and those of the tone tool.
+        let targets = self.tone_targets.iter().filter(|target| target.drums);
+        let targets = targets.map(|target| (target.song_track, target.sound_index));
+        let sounds: std::collections::BTreeSet<SoundOf> =
+            targets.chain(self.drum_rooms.keys().copied()).collect();
+        for (track, sound) in sounds {
             for part in crate::chain_settings::DrumPart::ALL {
-                let chain = self.track_drum_part_chain(track, part);
-                let (level, pan, _, _, room) = self.track_drum_part_mix(track, part);
+                let chain = self.track_drum_part_chain(track, sound, part);
+                let (level, pan, _, _, room) = self.track_drum_part_mix(track, sound, part);
                 let spec = self.chain_spec(None, &chain);
                 parts.push((
-                    track,
-                    part.index(),
-                    level,
-                    pan,
-                    room,
-                    spec,
-                    chain.chain_knobs(),
+                    (track, sound),
+                    (
+                        track,
+                        part.index(),
+                        level,
+                        pan,
+                        room,
+                        spec,
+                        chain.chain_knobs(),
+                    ),
                 ));
             }
         }
@@ -2193,7 +2228,7 @@ mod tests {
         let sequence = super::super::with_engines(
             sequence,
             false,
-            &[0, 1, 2].map(|track| (track, TrackEngine::Modelled(StringKind::Steel))),
+            &[0, 1, 2].map(|track| (track, 0, TrackEngine::Modelled(StringKind::Steel))),
         );
         let (models, choices) = playback.export_tones().resolve(&sequence);
         assert_eq!(models.len(), 3, "{models:?}");
@@ -2228,5 +2263,50 @@ mod tests {
         assert_eq!(spec.blocks[4], Some(BlockKind::Drive));
         assert!(playback.chain_notice().unwrap().contains("broken.wav"));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A further sound's tone, trim and engine used to be left out of every export.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn an_export_plays_every_sound_with_its_own_settings() {
+        use gscore_model::testing::{GUITAR_6, song};
+        use gscore_model::{SoundEntry, TrackIndex};
+        let mut song = song(&[GUITAR_6, GUITAR_6, GUITAR_6], 2).unwrap();
+        let track = TrackIndex::new(1);
+        let lead = SoundEntry {
+            name: "Lead".to_owned(),
+            program: Some(30),
+            ..SoundEntry::default()
+        };
+        // The first track's further sound has the key before it.
+        let first = TrackIndex::new(0);
+        let _ = song.add_track_sound(first, lead.clone()).unwrap();
+        let _ = song.add_track_sound(track, lead).unwrap();
+        let mut playback = Playback::default();
+        let mut tone = playback.default_tone(StringKind::Electric);
+        tone.chain.output_db = -7.5;
+        playback.set_lane_tones([((1, 1), tone)].into_iter().collect());
+        playback.set_trims(vec![((1, 0), -1.0), ((1, 1), -2.0), ((2, 0), -3.0)]);
+        let audio = crate::tasks::AudioExport {
+            tones: playback.export_tones(),
+            trims: playback.trims().to_vec(),
+            ..Default::default()
+        };
+        let mut stem = song.clone();
+        for other in [0, 2] {
+            let _ = stem.set_track_mute(TrackIndex::new(other), true).unwrap();
+        }
+        for song in [&song, &stem] {
+            let sequence = Sequence::new(song, None).unwrap().with_modelled_guitars();
+            let tracks = &sequence.performance.tracks;
+            let own = tracks.iter().find(|entry| entry.track == track).unwrap();
+            let key = own.lanes[1].id;
+            let sounds = audio.sounds(&sequence);
+            let choices = sounds.choices(&sounds.buses);
+            let chain = choices.chains.iter().find(|(lane, ..)| *lane == key);
+            assert_eq!(chain.map(|(.., knobs)| knobs.output_db), Some(-7.5));
+            assert!(choices.trims.contains(&(1, -1.0)));
+            assert!(choices.trims.contains(&(key, -2.0)));
+        }
     }
 }

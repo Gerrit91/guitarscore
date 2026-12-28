@@ -12894,8 +12894,11 @@ batch so one undo restores the selection's marks.
   kit's room is a page of that window too.
 - Humanize works on the SoundFont's drums as well: `KitPlayer` keeps a late hit back, and the end
   of its note as long, so no note is ended before it began.
-- A drum track plays its first sound only (pinned in `sync_sound_pins`): the kit and the mix
-  belong to the track, and the sound edited last used to win for the whole song.
+- Each sound of a drum track has its own kit, mix, room and Humanize, by the engine key of its
+  lane. The track stays one strip on one channel: a private controller (`DRUM_SOUND`) names the
+  sound in force, and the mixes left behind ring out. MIDI files and devices never get it.
+- Audio exports keep tones, trims, engines, kits and plugins by track and sound and look the engine
+  keys up in the sequence they render. A further sound's tone and engine used to be left out.
 - The level behind the tone follows the dynamics by 1 dB a step, not 2: 2 was too noticeable.
 - Browser: the worklet decodes a kit a few packets per block, as its thread also makes the sound.
 

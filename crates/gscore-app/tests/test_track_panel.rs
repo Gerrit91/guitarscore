@@ -3154,7 +3154,7 @@ fn switching_the_source_keeps_the_program_and_the_tone() {
 fn drums_played(harness: &Harness<'static, GuitarScoreApp>) -> Option<gscore_play::RecordedKit> {
     let kits = harness.state().playback().export_kits();
     kits.into_iter()
-        .find(|(track, _)| *track == 5)
+        .find(|(sound, _)| *sound == (5, 0))
         .and_then(|(_, drums)| drums.kit)
 }
 
@@ -3167,7 +3167,7 @@ fn a_drum_track_is_played_by_samples_or_the_midi_kits_each_with_its_own_table() 
     harness.run();
     let kick = |harness: &Harness<'static, GuitarScoreApp>| {
         let playback = harness.state().playback();
-        playback.track_drum_part_chain(5, DrumPart::Kick)
+        playback.track_drum_part_chain(5, 0, DrumPart::Kick)
     };
     // The standard kit is a recorded one from the start, with its own mix, and the song is
     // not changed by it.
@@ -3271,8 +3271,9 @@ fn the_humanize_knobs_are_for_every_drum_kit_and_leave_its_mix_alone() {
 }
 
 #[test]
-fn a_drum_track_has_one_sound_whatever_its_file_names() {
+fn each_sound_of_a_drum_track_has_a_kit_and_a_mix() {
     use gscore_edit::Command;
+    use gscore_play::RecordedKit;
     let mut harness = app_with("basic/multi_staff.gp");
     let track = TrackIndex::new(5);
     let editor = harness.state_mut().document_mut().unwrap().editor_mut();
@@ -3284,7 +3285,7 @@ fn a_drum_track_has_one_sound_whatever_its_file_names() {
     };
     let switch = Command::SetSoundSwitch {
         track,
-        measure: gscore_model::MeasureIndex::new(0),
+        measure: gscore_model::MeasureIndex::new(1),
         position: 0,
         sound: 2,
         value: None,
@@ -3295,15 +3296,33 @@ fn a_drum_track_has_one_sound_whatever_its_file_names() {
     harness.state_mut().set_shown_track(5);
     harness.run();
     harness.get_by_label("Rename sound 1");
-    assert!(harness.query_by_label("Rename sound 2").is_none());
-    assert!(harness.query_by_label("Add a sound").is_none());
-    assert_eq!(
-        drums_played(&harness),
-        Some(gscore_play::RecordedKit::Muldjord)
-    );
-    // The song keeps both.
-    let song = harness.state().document().unwrap().song();
-    assert_eq!(song.sound_count(track), 2);
+    harness.get_by_label("Add a sound");
+    let kits = |harness: &Harness<'static, GuitarScoreApp>| {
+        let kits = harness.state().playback().export_kits().into_iter();
+        kits.map(|(sound, drums)| (sound, drums.kit))
+            .collect::<Vec<_>>()
+    };
+    let both = [
+        ((5, 0), Some(RecordedKit::Muldjord)),
+        ((5, 1), Some(RecordedKit::Virtuosity)),
+    ];
+    assert_eq!(kits(&harness), both);
+    let kick = |harness: &Harness<'static, GuitarScoreApp>, sound: usize| {
+        let playback = harness.state().playback();
+        playback.track_drum_part_chain(5, sound, gscore_app::chain_settings::DrumPart::Kick)
+    };
+    assert_ne!(kick(&harness, 0), kick(&harness, 1), "each its own mix");
+    // The second one chosen: the first keeps playing what it did.
+    let first = kick(&harness, 0);
+    harness.get_by_label("Rename sound 2").scroll_to_me();
+    harness.run();
+    let card = harness.get_by_label("Rename sound 2").rect().left_center();
+    harness.hover_at(card - egui::vec2(8.0, 0.0));
+    harness.drag_at(card - egui::vec2(8.0, 0.0));
+    harness.drop_at(card - egui::vec2(8.0, 0.0));
+    harness.run();
+    assert_eq!(kits(&harness), both);
+    assert_eq!(kick(&harness, 0), first);
 }
 
 #[test]
@@ -3315,7 +3334,7 @@ fn a_drum_mix_is_saved_as_a_preset_and_played_again() {
     harness.run();
     let snare = |harness: &Harness<'static, GuitarScoreApp>| {
         let playback = harness.state().playback();
-        playback.track_drum_part(5, DrumPart::Snare)
+        playback.track_drum_part(5, 0, DrumPart::Snare)
     };
     let started = snare(&harness);
     open_sound_chain(&mut harness);

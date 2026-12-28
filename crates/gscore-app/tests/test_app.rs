@@ -6070,7 +6070,7 @@ fn a_drum_tracks_window_edits_the_kits_parts() {
         harness
             .state()
             .playback()
-            .track_drum_part_chain(5, DrumPart::Kick),
+            .track_drum_part_chain(5, 0, DrumPart::Kick),
         harness
             .state()
             .playback()
@@ -6085,7 +6085,7 @@ fn a_drum_tracks_window_edits_the_kits_parts() {
         harness
             .state()
             .playback()
-            .track_drum_part_chain(5, DrumPart::Kick),
+            .track_drum_part_chain(5, 0, DrumPart::Kick),
         harness
             .state()
             .playback()

@@ -357,6 +357,88 @@ impl DrumParts for Silence {
     }
 }
 
+/// A drum track with two sounds: what is struck goes through the mix in force, and the one
+/// before rings out through its own.
+#[test]
+fn a_drum_track_changes_its_mix_and_the_old_one_rings_out() {
+    use gscore_model::{SoundEntry, TrackIndex};
+    struct Hit([f32; BLOCK]);
+    impl DrumParts for Hit {
+        fn part(&self, _channel: usize, part: usize, _side: usize) -> &[f32] {
+            if part == 0 { &self.0 } else { &[] }
+        }
+    }
+    let mut song = testing::song(&[testing::GUITAR_6], 2).unwrap();
+    let track = TrackIndex::new(0);
+    let _ = song.set_track_drums(track, true).unwrap();
+    let second = SoundEntry {
+        name: "Jazz".to_owned(),
+        program: Some(32),
+        ..SoundEntry::default()
+    };
+    let _ = song.add_track_sound(track, second).unwrap();
+    let sequence = Arc::new(Sequence::new(&song, None).unwrap());
+    let lane = sequence.performance.tracks[0].lanes[1].id;
+    let channel = sequence.tracks[0].channel;
+    let mut mixer = Mixer::new(48_000);
+    mixer.follow(&sequence);
+    mixer.set_part_level(lane, 0, 64);
+    let room = crate::chains::prepare_drum_room(48_000);
+    let _ = mixer.set_track_room(0, room);
+    mixer.set_part_room(0, 0, 127);
+
+    // Low enough for the room, which damps the highs.
+    let hit = Hit(std::array::from_fn(
+        |at| if at % 32 < 16 { 0.5 } else { -0.5 },
+    ));
+    let rest = Hit([0.0; BLOCK]);
+    let peak = |mixer: &mut Mixer, drums: &Hit| {
+        let mut left = [0.0; BLOCK];
+        mixer.mix(BLOCK, &NoStrings, drums, &mut left, &mut [0.0; BLOCK]);
+        crate::meters::peak_of(&left)
+    };
+    let to = |value: usize| MidiEvent::Control {
+        channel,
+        controller: controller::DRUM_SOUND,
+        value: u8::try_from(value).unwrap(),
+    };
+    assert_eq!(mixer.kit_mix(channel.get().into()), Some(0));
+    let loud = peak(&mut mixer, &hit);
+    // As long as a real hit: the room answers after some milliseconds.
+    for _ in 0..75 {
+        let _ = peak(&mut mixer, &hit);
+    }
+    assert!(!mixer.take(&to(lane), Some(0)), "not the synthesizer's");
+    assert_eq!(mixer.kit_mix(channel.get().into()), Some(lane));
+    let rings = (0..200).any(|_| peak(&mut mixer, &rest) > 1e-4);
+    assert!(rings, "the first kit's room goes on");
+    let mut blocks = 0;
+    while peak(&mut mixer, &rest) > 0.0 {
+        blocks += 1;
+        assert!(blocks < 20_000, "it ends");
+    }
+    let soft = peak(&mut mixer, &hit);
+    assert!((soft / loud - 64.0 / 127.0).abs() < 0.02, "{soft} {loud}");
+    // Back, and a key that is no sound of this track is the track's own.
+    for value in [0, 40] {
+        let _ = mixer.take(&to(value), Some(0));
+        assert_eq!(mixer.kit_mix(channel.get().into()), Some(0));
+    }
+}
+
+/// No modelled strings.
+struct NoStrings;
+
+impl Strings for NoStrings {
+    fn slots_of(&self, _: usize) -> &[(usize, usize)] {
+        &[]
+    }
+
+    fn output(&self, _: usize) -> &[f32] {
+        &[]
+    }
+}
+
 /// The live spectrum analyses the one track the interface asked for and leaves the graph
 /// dark otherwise; a new target starts from silence.
 #[test]

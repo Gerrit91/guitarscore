@@ -425,7 +425,7 @@ fn a_drum_parts_pan_knob_moves_it_in_the_kit_as_one_undo_step() {
         harness
             .state()
             .playback()
-            .track_drum_part_mix(5, DrumPart::HiHat)
+            .track_drum_part_mix(5, 0, DrumPart::HiHat)
             .1
     };
     assert_eq!(pan(&harness), 64, "in the middle");
@@ -448,7 +448,7 @@ fn a_drum_parts_pan_knob_moves_it_in_the_kit_as_one_undo_step() {
         harness
             .state()
             .playback()
-            .track_drum_part_mix(5, DrumPart::Snare)
+            .track_drum_part_mix(5, 0, DrumPart::Snare)
             .1,
         64
     );
@@ -466,14 +466,14 @@ fn a_drum_parts_room_knob_sends_it_into_the_kits_room_as_one_undo_step() {
         harness
             .state()
             .playback()
-            .track_drum_part_mix(5, DrumPart::HiHat)
+            .track_drum_part_mix(5, 0, DrumPart::HiHat)
             .4
     };
     assert_eq!(room(&harness), 0, "dry to begin with");
     let snare = harness
         .state()
         .playback()
-        .track_drum_part_mix(5, DrumPart::Snare)
+        .track_drum_part_mix(5, 0, DrumPart::Snare)
         .4;
     let depth = harness.state().document().unwrap().editor().undo_depth();
     let start = harness.get_by_label("Room Hi-hat").rect().center();
@@ -494,7 +494,7 @@ fn a_drum_parts_room_knob_sends_it_into_the_kits_room_as_one_undo_step() {
         harness
             .state()
             .playback()
-            .track_drum_part_mix(5, DrumPart::Snare)
+            .track_drum_part_mix(5, 0, DrumPart::Snare)
             .4,
         snare
     );
@@ -662,7 +662,7 @@ fn only_a_track_the_modelled_strings_play_starts_with_a_lower_trim() {
             .playback()
             .trims()
             .iter()
-            .find(|(index, _)| *index == track)
+            .find(|(sound, _)| *sound == (track, 0))
             .map(|&(_, db)| db)
             .unwrap()
     };

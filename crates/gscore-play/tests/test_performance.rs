@@ -101,6 +101,51 @@ fn a_sound_switch_puts_its_notes_in_their_own_lane() {
     );
 }
 
+/// The mixer is told which of a drum track's sounds plays, wherever playback starts.
+#[test]
+fn a_drum_tracks_change_of_sound_reaches_the_mixer() {
+    use gscore_play::{MidiEvent, Sequence, controller};
+    let mut song = testing::song(&[testing::GUITAR_6, testing::GUITAR_6], 3).unwrap();
+    let track = TrackIndex::new(1);
+    let _ = song.set_track_drums(track, true).unwrap();
+    let second = SoundEntry {
+        name: "Jazz".to_owned(),
+        path: String::new(),
+        role: None,
+        program: Some(32),
+    };
+    let told = |sequence: &Sequence, from: u64| {
+        let setup = sequence.setup_at(from);
+        let value = setup.filter_map(|timed| match timed.event {
+            MidiEvent::Control {
+                controller: controller::DRUM_SOUND,
+                value,
+                ..
+            } => Some(value),
+            _ => None,
+        });
+        value.last()
+    };
+    let one = Sequence::new(&song, None).unwrap();
+    assert_eq!(told(&one, 0), None, "one sound needs no telling");
+    let _ = song.add_track_sound(track, second).unwrap();
+    let switch = SoundSwitch::new(0.5, 1, None);
+    let _ = song
+        .set_sound_switch(track, MeasureIndex::new(1), switch)
+        .unwrap();
+    let sequence = Sequence::new(&song, None).unwrap();
+    let lane = u8::try_from(sequence.performance.tracks[1].lanes[1].id).unwrap();
+    let change = sequence.measures[1].start + u64::from(PPQ) * 2;
+    assert_eq!(told(&sequence, 0), Some(1), "its own is on the track's key");
+    assert_eq!(told(&sequence, change - 1), Some(1));
+    assert_eq!(told(&sequence, change), Some(lane));
+    let playing = sequence.events.iter().any(|timed| {
+        timed.tick == change
+            && matches!(timed.event, MidiEvent::Control { controller: controller::DRUM_SOUND, value, .. } if value == lane)
+    });
+    assert!(playing);
+}
+
 #[test]
 fn notes_carry_their_string_fret_and_pitch() {
     let performance = Performance::new(&two_notes(), None).unwrap();

@@ -323,6 +323,11 @@ impl Scheduler {
                 let wah = performed.wah_at(self.position);
                 send(crate::midi::wah_event(track.channel, wah));
             }
+            // And which kit and mix a drum track plays.
+            if performed.has_drum_sounds() {
+                let lane = performed.drum_sound_at(self.position);
+                send(crate::midi::drum_sound_event(track.channel, lane));
+            }
         }
     }
 

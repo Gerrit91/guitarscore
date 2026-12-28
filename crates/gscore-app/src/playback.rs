@@ -54,6 +54,9 @@ use gscore_play::{
 
 /// How long an entered note sounds.
 const AUDITION_LENGTH: Duration = Duration::from_millis(450);
+/// A track's sound: the track, and the sound's place among its sounds.
+pub(crate) type SoundOf = (usize, usize);
+
 /// The channel entered notes sound on (drums use the percussion channel). Playback is
 /// stopped while a note is auditioned, and playing sends every channel's setup first.
 const AUDITION_CHANNEL: u8 = 15;
@@ -347,9 +350,9 @@ pub struct Playback {
     string_presets: Vec<crate::settings::ChainPreset>,
     /// The tones set for the parts of a drum kit (kick, snare, ...), local to this machine.
     drum_parts: Vec<crate::settings::DrumPartTone>,
-    /// The drum parts a song gives a drum track of its own (by the song's track index):
-    /// each part's chain and mixing level, over this machine's kit.
-    track_drum_parts: std::collections::BTreeMap<usize, Vec<TrackDrumPart>>,
+    /// The drum parts a song gives a drum track of its own, by (track, sound index): each
+    /// part's chain and mixing level, over this machine's kit.
+    track_drum_parts: std::collections::BTreeMap<(usize, usize), Vec<TrackDrumPart>>,
     /// The tones that came with the open song, by its track index (they win over the
     /// preset's: a shared song keeps its sound).
     tones: std::collections::BTreeMap<usize, crate::chain_settings::Tone>,
@@ -361,15 +364,15 @@ pub struct Playback {
     rse_tones: std::collections::BTreeMap<usize, String>,
     /// Each track's send into the compressor bus (0-127), by the song's track index.
     comp_sends: Vec<(usize, u8)>,
-    /// Each track's input trim before its chain, in dB, by the song's track index (only
-    /// the tracks that have one).
-    trims: Vec<(usize, f32)>,
-    /// Each drum kit's room and the kit's own send into it, by the song's track index.
-    drum_rooms: std::collections::BTreeMap<usize, DrumRoomChoice>,
-    /// What the synthesizer was given of each kit's room, by the song's track index.
+    /// The input trim before each sound's chain, in dB (only those that have one).
+    trims: Vec<(SoundOf, f32)>,
+    /// Each drum kit's room and the kit's own send into it, by (track, sound index).
+    drum_rooms: std::collections::BTreeMap<(usize, usize), DrumRoomChoice>,
+    /// What the synthesizer was given of each kit's room, by its engine key.
     sent_rooms: std::collections::BTreeMap<usize, DrumRoomChoice>,
-    /// The recorded kits of the open song's drum tracks, and those the player has.
-    drum_kits: std::collections::BTreeMap<usize, gscore_play::DrumPlaying>,
+    /// How the open song's drum tracks are played, by (track, sound index), and what the
+    /// player has, by engine key.
+    drum_kits: std::collections::BTreeMap<(usize, usize), gscore_play::DrumPlaying>,
     sent_kits: std::collections::BTreeMap<usize, gscore_play::DrumPlaying>,
     /// The modelled tracks of the sequence the synthesizer has, and what each place of it
     /// was given (see `chains`).
@@ -1173,7 +1176,11 @@ impl Playback {
                 .performance
                 .tracks
                 .first()
-                .is_some_and(|entry| matches!(entry.engine, gscore_play::TrackEngine::Modelled(_)))
+                .is_some_and(|entry| {
+                    // A drum track with several sounds: on the kit in force there.
+                    matches!(entry.engine, gscore_play::TrackEngine::Modelled(_))
+                        || (entry.sound.percussion && entry.lanes.len() > 1)
+                })
         {
             self.hear(excerpt)?;
             // Shown as sounding for as long as an entered note is (its note-off on the
@@ -1812,9 +1819,23 @@ impl Playback {
         )
     }
 
-    /// The tracks' own engine choices (by track index).
-    pub(crate) fn track_engines(&self) -> Vec<(usize, gscore_play::TrackEngine)> {
-        self.track_engines.clone()
+    /// What plays each sound: (track, sound index, engine).
+    pub(crate) fn lane_engines(&self) -> Vec<(usize, usize, gscore_play::TrackEngine)> {
+        self.lane_engines.clone()
+    }
+
+    /// The engine keys of the tracks' further sounds in the loaded sequence.
+    pub(crate) fn further_lanes(&self) -> Vec<(usize, SoundOf)> {
+        let Some(sequence) = &self.primary_sequence else {
+            return Vec::new();
+        };
+        let tracks = sequence.performance.tracks.iter();
+        let lanes = tracks.flat_map(|track| {
+            let own = track.track.get();
+            let lanes = track.lanes.iter().filter(|lane| lane.sound_index > 0);
+            lanes.map(move |lane| (lane.id, (own, lane.sound_index)))
+        });
+        lanes.collect()
     }
 
     /// Each track's MIDI-out route (by the song's track index).
@@ -2694,15 +2715,15 @@ pub(crate) fn with_heard_tempo(song: &Song) -> Cow<'_, Song> {
 }
 
 /// `sequence` with its engines: modelled strings for guitar and bass tracks when
-/// `modelled`, then each track's own choice in `engines` (by track index; modelled strings
-/// only for string tracks).
+/// `modelled`, then each sound's own choice in `engines` (track, sound index, engine;
+/// modelled strings only for string tracks).
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))] // audio export is desktop only
 pub(crate) fn with_engines(
     sequence: Sequence,
     modelled: bool,
-    engines: &[(usize, gscore_play::TrackEngine)],
+    engines: &[(usize, usize, gscore_play::TrackEngine)],
 ) -> Sequence {
-    with_lane_engines(sequence, modelled, engines, &[])
+    with_lane_engines(sequence, modelled, &[], engines)
 }
 
 /// [`with_engines`] with the per-sound engine choices `(track, sound index, engine)`.

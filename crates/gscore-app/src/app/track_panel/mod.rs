@@ -207,8 +207,6 @@ impl GuitarScoreApp {
                     .sound_entries(TrackIndex::new(index))
                     .into_iter()
                     .enumerate()
-                    // One kit plays a whole drum track, whatever sounds its file names.
-                    .take(if tab.is_drums(index) { 1 } else { usize::MAX })
                     .map(|(number, entry)| {
                         let player = self.track_player_for(tab, index, number);
                         // The edited sound's chain is the one its rows show; the others'
@@ -359,9 +357,6 @@ impl GuitarScoreApp {
                     "track_sound",
                     "Sounds",
                     |ui| {
-                        if snapshot.percussion {
-                            return;
-                        }
                         // A new sound starts on a tone of the kind the edited one plays.
                         let tones = sound_cards
                             .get(selected_sound)

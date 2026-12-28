@@ -69,9 +69,11 @@ pub(crate) fn derive(performance: &Performance) -> Midi {
     };
     let levels = level_events(performance, &assigned.own);
     let signs = wah_events(performance, &assigned.own);
+    let kits = drum_sound_events(performance, &assigned.own);
     let mut midi = messages(performance, &notes, assigned);
     midi.events.extend(levels);
     midi.events.extend(signs);
+    midi.events.extend(kits);
     midi
 }
 
@@ -121,6 +123,34 @@ fn wah_events(performance: &Performance, own: &[Channel]) -> Vec<TimedEvent> {
         }));
     }
     events
+}
+
+/// Which of its sounds each drum track with several plays. A MIDI file has none.
+fn drum_sound_events(performance: &Performance, own: &[Channel]) -> Vec<TimedEvent> {
+    let mut events = Vec::new();
+    for (number, (track, &channel)) in performance.tracks.iter().zip(own).enumerate() {
+        if !track.has_drum_sounds() {
+            continue;
+        }
+        // One at the start always, for a loop or a restart that comes back to it.
+        let later = track.sound_changes.iter().map(|change| change.tick);
+        let ticks = std::iter::once(0).chain(later.filter(|&tick| tick > 0));
+        events.extend(ticks.map(|tick| TimedEvent {
+            tick,
+            track: number,
+            event: drum_sound_event(channel, track.drum_sound_at(tick)),
+        }));
+    }
+    events
+}
+
+/// The message that says which lane's kit and mix a drum track on `channel` plays.
+pub(crate) fn drum_sound_event(channel: Channel, lane: u8) -> MidiEvent {
+    MidiEvent::Control {
+        channel,
+        controller: controller::DRUM_SOUND,
+        value: lane,
+    }
 }
 
 /// The message that gives `channel` the wah sign in force.
