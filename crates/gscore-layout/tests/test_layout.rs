@@ -879,6 +879,79 @@ fn the_tab_carries_its_rhythm_beside_notation_only_when_asked() {
     check(TrackStaves::NOTATION_ONLY, false);
 }
 
+/// Each voice's rhythm goes to its own side of the tab, and one voice's at most to a side; a
+/// voice the track never uses takes no room.
+#[test]
+fn the_tab_writes_each_voices_rhythm_where_the_song_says() {
+    use gscore_layout::{ColorToken, DrawOp};
+    use gscore_model::TabRhythm::{self, Above, Below, Hidden};
+    use gscore_model::{BeatIndex, BeatPosition, Fret, StaffIndex, StringNumber, VoiceIndex};
+    let fonts = Fonts::bundled().unwrap();
+    // The stems over and under the tab, and the height.
+    let look = |song: &Song, tab_voices: [TabRhythm; 4]| {
+        let options = LayoutOptions {
+            notation: false,
+            tab_voices,
+            ..LayoutOptions::default()
+        };
+        let layout = layout_track(song, TrackIndex::new(0), &options, &fonts).unwrap();
+        let place = &layout.places.systems[0];
+        let bottom = place.tab_top + 5.0 * place.string_spacing;
+        let (mut over, mut under) = (0, 0);
+        for op in &layout.ops {
+            if let DrawOp::Line {
+                from,
+                to,
+                color: ColorToken::Notation,
+                ..
+            } = op
+                && (from.x - to.x).abs() < 1e-3
+            {
+                over += usize::from(to.y < place.tab_top - 1.0);
+                under += usize::from(to.y > bottom + 1.0);
+            }
+        }
+        (over, under, layout.height)
+    };
+    let mut song = testing::song(&[GUITAR_6], 1).unwrap();
+    let put = |song: &mut Song, voice: usize, beat: usize, string: u8| {
+        let at = BeatPosition {
+            track: TrackIndex::new(0),
+            staff: StaffIndex::new(0),
+            measure: MeasureIndex::new(0),
+            voice: VoiceIndex::new(voice),
+            beat: BeatIndex::new(beat),
+        };
+        let quarter = gscore_model::NoteValue::new(4, 0, None).unwrap();
+        let _ = song.insert_beat(at, quarter).unwrap();
+        let string = StringNumber::new(string).unwrap();
+        let _ = song.set_note(at, string, Fret::new(3).unwrap()).unwrap();
+    };
+    for beat in 0..4 {
+        put(&mut song, 0, beat, 1);
+    }
+    let one = look(&song, TabRhythm::USUAL);
+    assert_eq!((one.0, one.1), (0, 4));
+    // The second voice, never used, reserves nothing.
+    let above = look(&song, [Above, Below, Hidden, Hidden]);
+    assert_eq!((above.0, above.1), (4, 0));
+    let hidden = look(&song, [Hidden, Above, Hidden, Hidden]);
+    assert_eq!((hidden.0, hidden.1), (0, 0));
+    assert!(hidden.2 < one.2 && hidden.2 < above.2);
+
+    for beat in 0..2 {
+        put(&mut song, 1, beat, 6);
+    }
+    let both = look(&song, [Above, Below, Hidden, Hidden]);
+    assert_eq!((both.0, both.1), (4, 2));
+    assert!(both.2 > above.2);
+    // On one side only the first voice's: two would run into each other.
+    let same = look(&song, TabRhythm::USUAL);
+    assert_eq!((same.0, same.1), (0, 4));
+    let second = look(&song, [Hidden, Above, Hidden, Hidden]);
+    assert_eq!((second.0, second.1), (2, 0));
+}
+
 #[test]
 fn the_heading_lists_each_chord_once_when_asked() {
     use gscore_model::{BeatIndex, BeatPosition, ChordDiagram, StaffIndex, VoiceIndex};

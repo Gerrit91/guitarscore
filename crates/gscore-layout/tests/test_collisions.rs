@@ -40,6 +40,8 @@ fn the_test_files_draw_nothing_on_top_of_each_other() {
                     },
                 ),
                 ("pages", LayoutOptions::default().on_pages()),
+                ("rhythm above", rhythm_above(true)),
+                ("tab only, rhythm above", rhythm_above(false)),
             ] {
                 variants.push((
                     format!("track {} {name}", track.get()),
@@ -83,8 +85,8 @@ use common::build::{Build, at_on, value};
 use gscore_model::{
     AccentKind, Barre, BeatEffect, BendKind, BendPoint, BendShape, Direction, Dynamic, Fermata,
     Finger, Fret, Golpe, Grace, GraceSpeed, Hand, Harmonic, HarmonicKind, MeasureIndex, NoteEffect,
-    OctaveSign, Ornament, Repeat, SlapKind, SlideKind, Song, Stroke, StrokeDirection, TrackColor,
-    TremoloSpeed, Trill, TrillSpeed, Vibrato, Wah, WhammyShape,
+    OctaveSign, Ornament, Repeat, SlapKind, SlideKind, Song, Stroke, StrokeDirection, TabRhythm,
+    TrackColor, TremoloSpeed, Trill, TrillSpeed, Vibrato, Wah, WhammyShape,
 };
 
 /// Every note effect alone, each with its arguments.
@@ -557,6 +559,8 @@ fn unusual_songs_draw_nothing_on_top_of_each_other() {
                     ..LayoutOptions::default()
                 },
             ),
+            ("rhythm above", rhythm_above(true)),
+            ("tab only, rhythm above", rhythm_above(false)),
         ] {
             let layout = layout_tracks(&song, &tracks, tracks[0], &options, &fonts).unwrap();
             for c in collisions(&layout, &fonts) {
@@ -595,6 +599,18 @@ fn check(song: &Song, options: &LayoutOptions, what: &str) {
     let tracks: Vec<TrackIndex> = (0..song.track_count()).map(TrackIndex::new).collect();
     let layout = layout_tracks(song, &tracks, tracks[0], options, &fonts).unwrap();
     common::collide::assert_no_collisions(&layout, what);
+}
+
+/// The first voice's rhythm over the tab, the second's under it.
+fn rhythm_above(notation: bool) -> LayoutOptions {
+    let mut tab_voices = TabRhythm::USUAL;
+    tab_voices[0] = TabRhythm::Above;
+    LayoutOptions {
+        notation,
+        tab_rhythm: true,
+        tab_voices,
+        ..LayoutOptions::default()
+    }
 }
 
 fn tab_only() -> LayoutOptions {

@@ -25,17 +25,20 @@ const DOT_OFFSET: (f32, f32) = (0.55, 0.9);
 /// Gap between two dots.
 const DOT_GAP: f32 = 0.45;
 
-/// The stems of `placed` under a tab whose bottom line is at `bottom`, and whether each
+/// The stems of `placed` under a tab whose bottom line is at `edge` (or, going `up`, over
+/// one whose top line is there), and whether each
 /// item is beamed (an unbeamed eighth or shorter has a flag). `reach` is where each
 /// item's stem starts at the top (under its lowest fret number), if it reaches into the
 /// tab.
 fn stems(
     placed: &[BeamPlan<'_>],
     reach: &[Option<f32>],
-    bottom: f32,
+    edge: f32,
+    up: bool,
     ctx: &Context<'_>,
 ) -> (Vec<Option<Stem>>, Vec<bool>, Vec<Vec<usize>>) {
-    let from = bottom + STEM_GAP;
+    let away = if up { -1.0 } else { 1.0 };
+    let from = edge + away * STEM_GAP;
     let groups = beam_groups(placed);
     let beamed: Vec<bool> = (0..placed.len())
         .map(|i| groups.iter().any(|group| group.contains(&i)))
@@ -65,9 +68,10 @@ fn stems(
         .enumerate()
         .map(|(i, (p, &beamed))| match p.item {
             NotationItem::Chord(chord) if chord.value >= 2 => {
-                let flag = Flag::new(chord.beams(), false).filter(|_| !beamed);
+                let flag = Flag::new(chord.beams(), up).filter(|_| !beamed);
                 let length = flag.map_or(STEM_LENGTH, |flag| {
-                    let rise = ctx.fonts.music.bbox(Glyph::Flag(flag)).y_max;
+                    let ink = ctx.fonts.music.bbox(Glyph::Flag(flag));
+                    let rise = if up { -ink.y_min } else { ink.y_max };
                     STEM_LENGTH.max(rise + FLAG_CLEARANCE)
                 });
                 let length = if beamed {
@@ -76,20 +80,20 @@ fn stems(
                     length
                 };
                 Some(Stem {
-                    up: false,
+                    up,
                     x: p.x,
                     // A half note's stem is half as long, below the tab and ending with
                     // the others; the others reach up to their lowest fret number.
                     from: if chord.value == 2 {
-                        from + STEM_LENGTH / 2.0
+                        from + away * STEM_LENGTH / 2.0
                     } else {
                         reach
                             .get(i)
                             .copied()
                             .flatten()
-                            .map_or(from, |y| y.min(from))
+                            .map_or(from, |y| if up { y.max(from) } else { y.min(from) })
                     },
-                    to: from + length,
+                    to: from + away * length,
                 })
             }
             _ => None,
@@ -98,30 +102,33 @@ fn stems(
     (stems, beamed, groups)
 }
 
-/// How far the rhythm of `placed` reaches below the tab's bottom line: what the rows
+/// How far the rhythm of `placed` reaches below the tab's bottom line, or `up` over its top
+/// line: what the rows
 /// under the tab (tuplets, P.M., let ring, dynamics) move down by. The same for every
 /// measure unless a long flag needs more, so the rows line up.
-pub(crate) fn rhythm_depth(placed: &[BeamPlan<'_>], ctx: &Context<'_>) -> f32 {
-    let (stems, _, _) = stems(placed, &[], 0.0, ctx);
+pub(crate) fn rhythm_depth(placed: &[BeamPlan<'_>], up: bool, ctx: &Context<'_>) -> f32 {
+    let (stems, _, _) = stems(placed, &[], 0.0, up, ctx);
     stems
         .iter()
         .flatten()
-        .map(|stem| stem.to)
+        .map(|stem| stem.to.abs())
         .fold(STEM_GAP + STEM_LENGTH, f32::max)
         + BELOW
 }
 
 /// Draws the rhythm of `placed` (one voice's items at their columns' x) under the tab
-/// staff whose bottom line is at `bottom`; `reach` is where each stem starts (just under
-/// its lowest fret number), if anywhere above the plain stem's top.
+/// staff whose bottom line is at `edge`, or `up` over the one whose top line is there; `reach`
+/// is where each stem starts (just under its lowest fret number, or over its highest), if
+/// anywhere inside the tab.
 pub(crate) fn draw_tab_rhythm(
     placed: &[BeamPlan<'_>],
     reach: &[Option<f32>],
-    bottom: f32,
+    edge: f32,
+    up: bool,
     ctx: &Context<'_>,
     ops: &mut Vec<DrawOp>,
 ) {
-    let (stems, beamed, groups) = stems(placed, reach, bottom, ctx);
+    let (stems, beamed, groups) = stems(placed, reach, edge, up, ctx);
     let engraving = ctx.fonts.music.engraving();
     let half = engraving.stem_thickness / 2.0;
     for (i, stem) in stems.iter().enumerate() {
@@ -140,7 +147,7 @@ pub(crate) fn draw_tab_rhythm(
         // A dot goes right of the stem, past a flag.
         let mut dot_x = stem.x + DOT_OFFSET.0;
         if !beamed.get(i).copied().unwrap_or(false)
-            && let Some(flag) = Flag::new(chord.beams(), false)
+            && let Some(flag) = Flag::new(chord.beams(), up)
         {
             let glyph = Glyph::Flag(flag);
             ops.push(DrawOp::Glyph {
@@ -152,7 +159,8 @@ pub(crate) fn draw_tab_rhythm(
             dot_x += ctx.fonts.music.advance(glyph);
         }
         let dot = Glyph::AugmentationDot;
-        let dot_y = stem.to - DOT_OFFSET.1 + ctx.fonts.music.bbox(dot).middle_above_origin();
+        let inwards = if up { DOT_OFFSET.1 } else { -DOT_OFFSET.1 };
+        let dot_y = stem.to + inwards + ctx.fonts.music.bbox(dot).middle_above_origin();
         for n in 0..chord.dots {
             ops.push(DrawOp::Glyph {
                 glyph: dot,

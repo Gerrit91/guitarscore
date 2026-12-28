@@ -44,7 +44,8 @@ All of these since 2026-12-26 (branch `gp7-parity`), in the palette and the comm
   (2026-12-28): try Guitar Pro's Bar Arranger first; ours may do more.
 - [x] **Move or swap voices**; edit all voices at once (2026-12-27): the chosen voice black,
       the others gray and locked, Guitar Pro's multivoice mode kept in GP7 files.
-- [ ] **Automatic fingering** of notes already written (step entry has it for new ones).
+- [x] **Automatic fingering** of notes already written (2026-12-28): "Whole neck" in Tools ›
+  Fingering finds the easiest strings, as Guitar Pro's Automatic Finger Positioning.
 - [x] **Move to another place on the neck** (2026-12-27): Tools › Fingering, by frets and strings.
   The imports of MIDI and of MusicXML without tab choose their strings with the same search.
 - [x] **Let ring per string** over a range (2026-12-28), in the palm mutes' window.
@@ -75,7 +76,11 @@ All of these since 2026-12-26 (branch `gp7-parity`), in the palette and the comm
 - [x] **Transposing instruments and concert tone** (2026-12-28): the key an instrument reads in and
   its octave in the track's properties; concert tone in the key window, the page settings and the
   palette; read from Guitar Pro 6 and 7 files, written to Guitar Pro 7, in MusicXML both ways.
-  - [ ] A guitar tuned down, read as in standard: a button in the Tuning window.
+  - [x] **A guitar tuned down, or with a capo, read as in standard** (2026-12-28): a song setting, as
+    Guitar Pro's "Capo and shifted tunings impact standard notation"
+    (`StandardNotation/translatedTuningImpactNotation`, off = ours on). Check in Guitar Pro 7: what
+    a drop tuning and an open one do there, and an instrument that has a key of its own too (ours
+    reads only in that key).
   - [ ] Check in Guitar Pro 7, with one small B flat song saved twice: where it saves concert tone
     (ours is an attribute of our own, `gsConcertTone`) and what a new song has; whether chord names
     follow (ours do not); accidentals and `TransposeAs`; whether a guitar from a GP5 file saved here
@@ -83,7 +88,10 @@ All of these since 2026-12-26 (branch `gp7-parity`), in the palette and the comm
 - [x] The tab's rhythm shown beside standard notation (page settings, 2026-12-26). The stylesheet
       key `TablatureNotation/forceRhythmicBand` was found by elimination: check in Guitar Pro.
       The stem buttons do not turn a tab's stems.
-- [ ] The tab's rhythm per voice: above, below or hidden (ours: below, first voice).
+- [x] **The tab's rhythm per voice**: above, below or hidden (2026-12-28), in the page settings and
+  the command palette, `TablatureNotation/tabRhythmPlacementVoice1` to `4`. Two voices on one side: the first
+  that plays in the bar is written. Check in Guitar Pro 7: that 0, 1 and 2 are above, below and
+  hidden (read from the defaults 1, 1, 2, 2), and how two voices on one side look.
 - [x] Bar numbers on all bars, each line or none; hiding dynamics and the "sl." on slides, as Guitar
   Pro's style sheet has it. Hammer-on and pull-off signs always show (decided 2026-12-28).
   In the page settings and the command palette; a song keeps its file's choice.

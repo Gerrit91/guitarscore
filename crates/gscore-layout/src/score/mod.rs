@@ -384,10 +384,11 @@ pub(crate) fn layout_with(
                     // Above the notes that reach over the staff (high notes, their ledger
                     // lines and stems), not through them.
                     .lifted(
-                        part.reach(plan.measures.clone())
-                            .0
-                            .max(number_reach(system, index)),
+                        (part.reach(plan.measures.clone()).0
+                            - part.top_rise(plan.measures.clone()))
+                        .max(number_reach(system, index)),
                     )
+                    .raised(part.top_rise(plan.measures.clone()))
                 })
                 .collect()
         })

@@ -3,7 +3,7 @@
 
 use gscore_edit::{ActionId, Command};
 
-use gscore_model::BarNumbers;
+use gscore_model::{BarNumbers, TabRhythm};
 
 use super::GuitarScoreApp;
 use super::command_search::Sign;
@@ -80,6 +80,8 @@ pub(super) enum Window {
     ReturnOnStop,
     ChordList,
     BarNumbers(BarNumbers),
+    /// Where the tab has the stems of the cursor's voice.
+    TabStems(TabRhythm),
     Dynamics,
     SlideText,
     ConcertTone,
@@ -170,6 +172,9 @@ const WINDOWS: &[Window] = &[
     Window::BarNumbers(BarNumbers::All),
     Window::BarNumbers(BarNumbers::EachLine),
     Window::BarNumbers(BarNumbers::None),
+    Window::TabStems(TabRhythm::Above),
+    Window::TabStems(TabRhythm::Below),
+    Window::TabStems(TabRhythm::Hidden),
     Window::Dynamics,
     Window::SlideText,
     Window::ConcertTone,
@@ -298,6 +303,20 @@ impl Window {
                 ),
                 BarNumbers::None => ("No bar numbers", "hide measure numbers"),
             },
+            Window::TabStems(place) => match place {
+                TabRhythm::Above => (
+                    "This voice's stems above the tablature",
+                    "tab rhythm beams voice up over",
+                ),
+                TabRhythm::Below => (
+                    "This voice's stems below the tablature",
+                    "tab rhythm beams voice down under",
+                ),
+                TabRhythm::Hidden => (
+                    "Hide this voice's tablature stems",
+                    "tab rhythm beams voice no",
+                ),
+            },
             Window::Dynamics => (
                 "Dynamics in the score",
                 "show hide toggle mf forte piano loudness",
@@ -403,6 +422,7 @@ impl Window {
             Window::ReturnOnStop => Icon::ReturnOnStop,
             Window::ChordList
             | Window::BarNumbers(_)
+            | Window::TabStems(_)
             | Window::Dynamics
             | Window::SlideText
             | Window::ConcertTone
@@ -482,6 +502,7 @@ impl Window {
             | Window::SongInfo
             | Window::ChordList
             | Window::BarNumbers(_)
+            | Window::TabStems(_)
             | Window::Dynamics
             | Window::SlideText
             | Window::ConcertTone
@@ -639,6 +660,10 @@ impl GuitarScoreApp {
             Window::ReturnOnStop => Some(self.settings.return_on_stop),
             Window::ChordList => page(&|setup| setup.chord_list),
             Window::BarNumbers(numbers) => page(&|setup| setup.bar_numbers == numbers),
+            Window::TabStems(place) => {
+                let voice = self.document()?.editor().cursor().voice;
+                page(&|setup| setup.tab_voices.get(voice.get()) == Some(&place))
+            }
             Window::Dynamics => page(&|setup| setup.dynamics),
             Window::SlideText => page(&|setup| setup.slide_text),
             Window::ConcertTone => page(&|setup| setup.concert_tone),
@@ -753,6 +778,7 @@ impl GuitarScoreApp {
             Window::ReturnOnStop => self.set_return_on_stop(!on),
             Window::ChordList
             | Window::BarNumbers(_)
+            | Window::TabStems(_)
             | Window::Dynamics
             | Window::SlideText
             | Window::ConcertTone
@@ -762,6 +788,13 @@ impl GuitarScoreApp {
                     match window {
                         Window::ChordList => setup.chord_list = !on,
                         Window::BarNumbers(numbers) => setup.bar_numbers = numbers,
+                        Window::TabStems(place) => {
+                            let cursor = self.document().map(|document| document.editor().cursor());
+                            let voice = cursor.map_or(0, |cursor| cursor.voice.get());
+                            if let Some(own) = setup.tab_voices.get_mut(voice) {
+                                *own = place;
+                            }
+                        }
                         Window::Dynamics => setup.dynamics = !on,
                         Window::ConcertTone => setup.concert_tone = !on,
                         Window::StandardReading => setup.standard_reading = !on,

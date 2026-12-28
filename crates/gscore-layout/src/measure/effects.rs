@@ -315,7 +315,7 @@ impl MeasureLayout {
     }
 
     /// Whether a beat of this measure is in a tuplet.
-    fn has_tuplets(&self) -> bool {
+    pub(super) fn has_tuplets(&self) -> bool {
         self.columns.iter().any(|column| column.tuplet.is_some())
     }
 

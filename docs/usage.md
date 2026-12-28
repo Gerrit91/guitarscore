@@ -85,6 +85,10 @@ track. A note entered by its letter, and a chosen accidental, mean the note on t
 always. The switch is in the key signature window, in the page settings and in the command
 palette, and it is saved with the song. The key signature you choose is always the one that sounds.
 
+**Read other tunings and capos as standard** (Settings › Page layout) writes a guitar or bass that is
+tuned up or down as a whole, or has a capo, as if it were in standard tuning: you read the frets
+you know. The tablature and the sound do not change.
+
 Commands: `set_track_written_pitch track=2 semitones=-2 octave=0` and `set_concert_tone on=true`.
 
 Open **Tools → Tuner** to play a reference tone or tune from an audio input (in a
@@ -188,6 +192,7 @@ imported once.
 
 **Tools → Fingering…** plays the selection, or the whole track, in other frets at the same
 pitch. Choose the frets on the fretboard; the score shows the new fingering before you apply it.
+**Whole neck** finds the easiest fingering by itself.
 
 A drag on the fretboard chooses the frets and the strings it spans; over the strings' names it
 chooses strings alone. A click switches a string on or off. Two strings along the whole neck turn a scale into a line that climbs on them.
@@ -313,6 +318,9 @@ beats are written:
   below it.
 - A tab shows stems and beams only where no standard or slash notation does. To have them beside
   standard notation too, switch on **Tablature stems with standard notation** in the page settings.
+- **Tablature stems** in the page settings places each voice's stems above the tablature, below it or
+  nowhere: voice 1 above and voice 2 below shows both. The command palette does it for the voice you
+  are in.
   It is saved with the song.
 - The page settings also say which bars are numbered (every bar, the first of each line, or none) and
   whether dynamics and the "sl." of slides are written. Songs from Guitar Pro keep their own choice;

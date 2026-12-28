@@ -5058,6 +5058,46 @@ fn places_in(song: &gscore_model::Song) -> Vec<(u8, u8)> {
     places
 }
 
+/// "Whole neck" alone finds the easiest fingering: a note far from the others at the same pitch
+/// comes back to them.
+#[test]
+fn the_whole_neck_is_one_click_in_the_fingering_window() {
+    let mut harness = wide_app_with(Some(testdata("basic/ornaments.gp")));
+    let easy = places_of_track_one(&harness);
+    let editor = harness.state_mut().document_mut().unwrap().editor_mut();
+    for line in [
+        "clear_note measure=10 beat=4 string=1",
+        "set_fret measure=10 beat=4 string=2 fret=10",
+    ] {
+        let command = gscore_edit::parse_line(line).unwrap().unwrap();
+        editor.execute_command(command).unwrap();
+    }
+    harness.run();
+    let jumping = places_of_track_one(&harness);
+    assert_ne!(jumping, easy);
+    harness.get_by_label("Tools").click();
+    harness.run();
+    harness.get_by_label("Fingering…").click();
+    harness.run();
+    harness.get_by_label("Whole neck").click();
+    harness.run();
+    harness.get_by_label("Apply the fingering").click();
+    harness.run();
+    // The seven legato notes are on one string again.
+    let legato = |places: &[(u8, u8)]| {
+        let from = easy.windows(7).position(|run| {
+            let frets: Vec<u8> = run.iter().map(|place| place.1).collect();
+            frets == [2, 3, 4, 5, 4, 3, 2]
+        });
+        let from = from.unwrap();
+        places[from..from + 7].to_vec()
+    };
+    let one_string = |run: &[(u8, u8)]| run.iter().all(|place| place.0 == run[0].0);
+    assert!(!one_string(&legato(&jumping)));
+    let found = legato(&places_of_track_one(&harness));
+    assert!(one_string(&found), "{found:?}");
+}
+
 #[test]
 fn the_fingering_window_shows_the_new_frets_and_applies_them_in_one_undo_step() {
     let mut harness = wide_app_with(Some(testdata("basic/ornaments.gp5")));
@@ -6771,6 +6811,9 @@ fn the_page_layout_says_what_the_score_shows() {
         "Each line",
         "Dynamics in the score",
         "“sl.” at legato slides",
+        "Voice 1 above",
+        "Voice 3 below",
+        "Read other tunings and capos as standard",
     ] {
         harness.get_by_label(label).scroll_to_me();
         harness.run();
@@ -6781,6 +6824,13 @@ fn the_page_layout_says_what_the_score_shows() {
         bar_numbers: gscore_model::BarNumbers::EachLine,
         dynamics: true,
         slide_text: false,
+        standard_reading: true,
+        tab_voices: [
+            gscore_model::TabRhythm::Above,
+            gscore_model::TabRhythm::Below,
+            gscore_model::TabRhythm::Below,
+            gscore_model::TabRhythm::Hidden,
+        ],
         ..before
     };
     assert_eq!(setup(&harness), wanted);

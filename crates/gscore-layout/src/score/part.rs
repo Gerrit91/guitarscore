@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use gscore_model::{LyricSyllable, Song, StaffIndex, TrackIndex, TrackView, VoiceIndex};
+use gscore_model::{LyricSyllable, Song, StaffIndex, TabRhythm, TrackIndex, TrackView, VoiceIndex};
 
 use super::NAME_SIZE;
 use crate::marks::MeasureMarks;
@@ -127,6 +127,19 @@ impl<'a> Part<'a> {
             let used = all.iter().any(|bar| bar.voice(voice).is_some());
             if used { voice } else { VoiceIndex::new(0) }
         });
+        let mut tab_voices = options.tab_voices;
+        // The usual places write the first voice's rhythm in every bar.
+        if tab_voices != TabRhythm::USUAL {
+            for (voice, place) in tab_voices.iter_mut().enumerate() {
+                let plays = |bar: &gscore_model::MeasureView<'_>| {
+                    let voice = bar.voice(VoiceIndex::new(voice));
+                    voice.is_some_and(|voice| voice.beats().any(|beat| beat.notes().len() > 0))
+                };
+                if !all.iter().any(plays) {
+                    *place = TabRhythm::Hidden;
+                }
+            }
+        }
         for (number, &measure) in all.iter().enumerate() {
             let signature = measure.time_signature()?;
             let free_time = song.free_time(measure.index()).unwrap_or(false);
@@ -162,6 +175,7 @@ impl<'a> Part<'a> {
                         .unwrap_or(signature.measure_length()),
                     beam_groups: song.beam_groups(measure.index()),
                     dynamics_of,
+                    tab_voices,
                 },
                 &ctx,
             )?);
@@ -224,6 +238,7 @@ impl<'a> Part<'a> {
         let gap = self.tab_offset - notation_height;
         let layouts = self.measures.get(measures.clone()).unwrap_or_default();
         let marks = self.marks.get(measures.clone()).unwrap_or_default();
+        let rise = self.rhythm_rise(measures.clone());
         let needed = layouts
             .iter()
             .enumerate()
@@ -239,6 +254,12 @@ impl<'a> Part<'a> {
                     } else {
                         0.0
                     });
+                // Over a rhythm above the tab its bends use up the usual gap's slack.
+                let tab_marks = if rise > 0.0 {
+                    tab_marks.max(layout.tab_lane_reach(&self.ctx))
+                } else {
+                    tab_marks
+                };
                 let above_tab = NOTES_ABOVE_TAB.max(tab_marks + VIBRATO_CLEARANCE);
                 // The notes as drawn: a beam may hang lower than its stems' own length.
                 let notes = layout.notation_ink_depth(true, &self.ctx) + above_tab;
@@ -248,7 +269,7 @@ impl<'a> Part<'a> {
                     crate::marks::dynamics_depth(layout, marks, &self.ctx)
                         + crate::marks::DYNAMIC_ABOVE_TAB.max(tab_marks + DYNAMIC_OVER_TAB_MARKS)
                 });
-                notes.max(dynamics)
+                notes.max(dynamics) + rise
             })
             .fold(gap, f32::max);
         // Lyrics sit between the notation and the tab, below the notes and dynamics.
@@ -529,6 +550,7 @@ impl<'a> Part<'a> {
             (SLASH_REACH, below)
         } else if self.ctx.notation.is_none() && self.show_tab {
             // A tab on top: its lanes' marks (vibrato, trill, bends) stand above it.
+            let rise = self.rhythm_rise(measures.clone());
             let lanes = self
                 .measures
                 .get(measures)
@@ -539,10 +561,29 @@ impl<'a> Part<'a> {
                     measure.tab_lane_reach(&self.ctx).max(lifted)
                 })
                 .fold(0.0_f32, f32::max);
-            (above.max(lanes), below)
+            (above.max(lanes + rise), below)
         } else {
             (above, below)
         }
+    }
+
+    /// How far the rhythm over the tab reaches above it in a system of `measures` (0 where
+    /// none goes there): the tab's own marks start above it.
+    pub(super) fn rhythm_rise(&self, measures: std::ops::Range<usize>) -> f32 {
+        if !self.show_tab {
+            return 0.0;
+        }
+        let measures = self.measures.get(measures).unwrap_or_default();
+        let rises = measures.iter().map(|measure| measure.rhythm_rise());
+        rises.fold(0.0, f32::max)
+    }
+
+    /// [`Self::rhythm_rise`] where the tab is the top staff, whose rows go above it.
+    pub(super) fn top_rise(&self, measures: std::ops::Range<usize>) -> f32 {
+        if self.show_slash || self.ctx.notation.is_some() {
+            return 0.0;
+        }
+        self.rhythm_rise(measures)
     }
 
     /// How far the measure numbers over the top staff reach where high notes lift them.

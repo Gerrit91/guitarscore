@@ -31,6 +31,8 @@ pub struct LayoutOptions {
     /// The tab carries the rhythm (stems, beams) under it although standard notation shows
     /// it too; without standard or slash notation it always does.
     pub tab_rhythm: bool,
+    /// Where the tab writes the rhythm of voices 1 to 4, when it carries it.
+    pub tab_voices: [gscore_model::TabRhythm; 4],
     /// The header lists the chords of the shown tracks, each once.
     pub chord_list: bool,
     /// Which bars are numbered.
@@ -204,6 +206,7 @@ impl LayoutOptions {
             copyright: setup.copyright,
             running_header: setup.running_header,
             tab_rhythm: setup.tab_rhythm,
+            tab_voices: setup.tab_voices,
             chord_list: setup.chord_list,
             bar_numbers: setup.bar_numbers,
             dynamics: setup.dynamics,
@@ -282,6 +285,7 @@ impl Default for LayoutOptions {
             copyright: true,
             running_header: false,
             tab_rhythm: false,
+            tab_voices: gscore_model::TabRhythm::USUAL,
             chord_list: false,
             bar_numbers: gscore_model::BarNumbers::All,
             dynamics: true,

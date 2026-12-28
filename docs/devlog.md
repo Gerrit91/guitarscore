@@ -13066,3 +13066,20 @@ batch so one undo restores the selection's marks.
 - `paste_note` puts one note with its effects on a string; the rest of a paste is made of the
   commands there were, in one batch.
 - Deleting a note and the one tied to it with a cursor on each failed: the first deletion took both.
+
+## 2026-12-28 — Tunings read as standard, and the tab's rhythm per voice
+
+- `PageSetup::standard_reading`: `TrackView::key_shift` takes back what the staff's tuning and capo
+  add to standard tuning, so the staff, the key, clicked notes and the layout cache follow from that
+  one place. All strings but the lowest must be moved alike (`tuning_shift`): Drop C counts as a
+  whole tone down, Drop D and open tunings as standard. An instrument with a key of its own is
+  read in that key alone; concert tone wins over both. MusicXML is written as heard.
+- `PageSetup::tab_voices`: the rhythm of each voice above the tab, below or not at all. A bar's
+  context carries the places with the voices the staff never uses hidden, so they take no room, and
+  the layout cache needs no key of its own.
+- Rhythm above needs room over the tab. The tab's marks (bends, vibrato, letters, lanes) are drawn as
+  over a plain tab and then moved up by the system's `Tops::rise` (`measure/raise.rs`): what
+  stands free moves as a whole, a bend's arrow stretches, ties and slides stay at their numbers.
+  The collision tests draw every test file and every pair of effects that way too.
+- With two voices on one side only the first that plays in the bar is written; before, a bar with
+  notes in the second voice alone had no stems.

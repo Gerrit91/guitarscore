@@ -398,4 +398,34 @@ mod tests {
         let written = for_saving(None, &landscape).unwrap();
         assert_eq!(written.get(ORIENTATION), Some(&StyleValue::Int(1)));
     }
+
+    #[test]
+    fn tunings_and_the_tabs_voices_are_read_and_written_as_guitar_pro_names_them() {
+        let mut sheet = sheet();
+        let mut setup = PageSetup::default();
+        apply_page_setup(&sheet, &mut setup);
+        assert!(!setup.standard_reading, "a sheet that says nothing");
+        assert_eq!(setup.tab_voices, [1, 1, 2, 2]);
+        // Nothing is added to a file that says nothing.
+        store_page_setup(&setup, &mut sheet);
+        assert_eq!(sheet.get(HEARD_TUNINGS), None);
+        assert!(TAB_VOICES.iter().all(|name| sheet.get(name).is_none()));
+
+        setup.standard_reading = true;
+        setup.tab_voices = [0, 1, 2, 1];
+        store_page_setup(&setup, &mut sheet);
+        assert_eq!(sheet.get(HEARD_TUNINGS), Some(&StyleValue::Bool(false)));
+        assert_eq!(sheet.get(TAB_VOICES[0]), Some(&StyleValue::Int(0)));
+        assert_eq!(sheet.get(TAB_VOICES[1]), None, "as usual");
+        let mut read = PageSetup::default();
+        apply_page_setup(&sheet, &mut read);
+        assert!(read.standard_reading);
+        assert_eq!(read.tab_voices, setup.tab_voices);
+
+        // A place that is not known is left as it was.
+        sheet.set(TAB_VOICES[0], StyleValue::Int(7));
+        let mut read = PageSetup::default();
+        apply_page_setup(&sheet, &mut read);
+        assert_eq!(read.tab_voices[0], 1);
+    }
 }
