@@ -1,7 +1,7 @@
 //! Moving notes to other strings: the one beside theirs (`Command::MoveToString`), or those
 //! where they lie in certain frets (`Command::Refinger`).
 
-use gscore_model::{NeckArea, Refingering, Song, StringNumber};
+use gscore_model::{BeatPosition, NeckArea, Refingering, Song, StringNumber, StringStep};
 
 use crate::command::Command;
 use crate::cursor::Cursor;
@@ -22,7 +22,7 @@ pub fn refingering(
 impl Command {
     /// The edit that moves the note at `cursor`, or every note of `selection`, to the
     /// string beside theirs.
-    pub fn string_move(cursor: Cursor, selection: Option<Selection>, higher: bool) -> Self {
+    pub fn string_move(cursor: Cursor, selection: Option<Selection>, step: StringStep) -> Self {
         let spot = BeatSpot {
             measure: cursor.measure,
             beat: cursor.beat,
@@ -43,8 +43,44 @@ impl Command {
         Command::MoveToString {
             range,
             filter,
-            higher,
+            step,
         }
+    }
+
+    /// The edit that moves `notes`, picked one by one, to the string beside theirs. Notes that
+    /// a tie, a hammer-on or a slide joins move once, however many of them were picked; those that cannot go are left out.
+    pub fn string_moves(
+        song: &Song,
+        notes: &[(BeatPosition, StringNumber)],
+        step: StringStep,
+    ) -> Self {
+        let going = song.notes_to_move(notes, step);
+        let mut notes = notes.to_vec();
+        if !going.is_empty() {
+            notes.retain(|note| going.contains(note));
+        }
+        // The string in front moves first and makes room for the one behind it.
+        notes.sort_by_key(|(_, string)| string.get());
+        if !step.higher {
+            notes.reverse();
+        }
+        let mut moved = Vec::new();
+        let mut commands = Vec::new();
+        for (at, string) in notes {
+            if !moved.contains(&(at, string)) {
+                moved.extend(song.joined_notes(&[(at, string)]));
+                let cursor = Cursor {
+                    track: at.track,
+                    staff: at.staff,
+                    measure: at.measure,
+                    voice: at.voice,
+                    beat: at.beat,
+                    string: string.get(),
+                };
+                commands.push(Command::string_move(cursor, None, step));
+            }
+        }
+        Command::Batch { commands }
     }
 
     /// Why this move to another string cannot be done on `song`; `None` when it can, and
@@ -53,36 +89,51 @@ impl Command {
         let Command::MoveToString {
             range,
             filter,
-            higher,
+            step,
         } = self
         else {
             return None;
         };
         let notes = places(song, *range, filter);
-        let problem = song.string_move_problem(&notes, *higher)?;
+        let problem = song.string_move_problem(&notes, *step)?;
         Some(problem.to_string())
     }
 
-    /// Where `cursor` goes with this edit: along with its note to another string.
-    pub(crate) fn cursor_after(&self, song: &Song, mut cursor: Cursor) -> Cursor {
-        let Command::MoveToString {
-            range,
-            filter,
-            higher,
-        } = self
-        else {
-            return cursor;
+    /// Where `cursors` go with this edit: along with their notes to another string.
+    pub(crate) fn cursors_after(&self, song: &Song, cursors: &mut [Cursor]) {
+        let moves = match self {
+            Command::Batch { commands } => commands.as_slice(),
+            command => std::slice::from_ref(command),
         };
-        let own = places(song, *range, filter)
-            .iter()
-            .any(|(at, string)| *at == cursor.position() && string.get() == cursor.string);
-        if own {
-            cursor.string = if *higher {
-                cursor.string.saturating_sub(1)
-            } else {
-                cursor.string.saturating_add(1)
+        let mut notes = Vec::new();
+        let mut way = None;
+        for command in moves {
+            let Command::MoveToString {
+                range,
+                filter,
+                step,
+            } = command
+            else {
+                return;
             };
+            notes.extend(places(song, *range, filter));
+            way = Some(*step);
         }
-        cursor
+        let Some(step) = way else {
+            return;
+        };
+        let going = song.notes_to_move(&notes, step);
+        for cursor in cursors {
+            let own = |(at, string): &(BeatPosition, StringNumber)| {
+                *at == cursor.position() && string.get() == cursor.string
+            };
+            if going.iter().any(own) {
+                cursor.string = if step.higher {
+                    cursor.string.saturating_sub(1)
+                } else {
+                    cursor.string.saturating_add(1)
+                };
+            }
+        }
     }
 }

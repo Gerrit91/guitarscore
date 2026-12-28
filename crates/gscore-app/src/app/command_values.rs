@@ -731,7 +731,7 @@ impl Pattern {
 /// the cursor's bar.
 fn pattern_beats(place: &Place<'_>) -> Vec<Vec<BeatPosition>> {
     let cursor = place.snapshot.cursor;
-    let beats = if place.selection.is_some() {
+    let beats = if place.selection.is_some() || place.snapshot.several {
         place.snapshot.beats.clone()
     } else {
         let bar = Selection::Measures {
@@ -925,7 +925,7 @@ fn edits_at_places(
         .any(|word| word.split_once('=').is_some_and(|(key, _)| is_place(key)));
     let sets = info.id.starts_with("set_") || info.id == "clear_note";
     let mut cursors = Vec::new();
-    if place.selection.is_some() && !placed && sets && has("beat") {
+    if (place.selection.is_some() || place.snapshot.several) && !placed && sets && has("beat") {
         let on = |at: &BeatPosition, string: u8| gscore_edit::Cursor {
             track: at.track,
             staff: at.staff,
@@ -1907,16 +1907,23 @@ fn fret(value: &str, place: &Place<'_>) -> Planned {
         .ok()
         .and_then(|fret| Fret::new(fret).ok())
         .ok_or("A fret from 0 up")?;
-    let cursor = place.snapshot.cursor;
-    let string = StringNumber::new(cursor.string).map_err(|error| error.to_string())?;
-    Ok((
-        format!("Fret {} on string {}", fret.get(), cursor.string),
-        Run::Edit(vec![Command::SetFret {
-            at: cursor.position(),
-            string,
-            fret,
-        }]),
-    ))
+    let cursors = &place.snapshot.cursors;
+    let commands: Result<Vec<_>, String> = cursors
+        .iter()
+        .map(|cursor| {
+            Ok(Command::SetFret {
+                at: cursor.position(),
+                string: StringNumber::new(cursor.string).map_err(|error| error.to_string())?,
+                fret,
+            })
+        })
+        .collect();
+    let on = if place.snapshot.several {
+        format!("at {} cursors", cursors.len())
+    } else {
+        format!("on string {}", place.snapshot.cursor.string)
+    };
+    Ok((format!("Fret {} {on}", fret.get()), Run::Edit(commands?)))
 }
 
 /// Puts a chord's diagram over the beat, and its notes on the beat when it has none.

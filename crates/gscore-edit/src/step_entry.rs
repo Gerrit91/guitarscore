@@ -146,6 +146,7 @@ impl TabEditor {
         chord: bool,
         now_ms: u64,
     ) -> Result<Outcome, EditError> {
+        self.keep_one_cursor();
         self.pending = None;
         self.last_command = None;
         self.close_due(now_ms);

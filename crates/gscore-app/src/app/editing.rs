@@ -107,6 +107,15 @@ impl GuitarScoreApp {
         {
             return;
         }
+        // Escape goes back to one cursor.
+        if let Some(tab) = self.tabs.get_mut(self.active)
+            && tab.document.editor().has_several_cursors()
+            && ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+        {
+            tab.document.editor_mut().keep_one_cursor();
+            ctx.request_repaint();
+        }
+        let tab = self.tabs.get(self.active);
         // Changes in the settings window are edits of the song: undo and redo work there, and
         // nothing else reaches the score behind it.
         let in_settings = self.settings_window.is_some();
@@ -715,6 +724,12 @@ impl GuitarScoreApp {
                     (Action::Digit(_), Some(Command::SetFret { at, string, .. })) => {
                         Some((*at, *string))
                     }
+                    // Typed at several cursors: the main one's is heard.
+                    (Action::Digit(_), Some(Command::Batch { .. })) => {
+                        let cursor = document.editor().cursor();
+                        let string = gscore_model::StringNumber::new(cursor.string).ok();
+                        string.map(|string| (cursor.position(), string))
+                    }
                     _ => None,
                 };
                 // A note or chord entered in step entry is heard as its whole beat.
@@ -805,6 +820,17 @@ impl GuitarScoreApp {
             Ok(Outcome::Request(request)) => self.request(request, ctx),
             // Undo with nothing left to undo (or redo) just does nothing: no notice.
             Err(gscore_edit::EditError::NothingToUndo | gscore_edit::EditError::NothingToRedo) => {}
+            // Notes that cannot go any higher or lower just stay.
+            Err(_)
+                if matches!(
+                    action,
+                    Action::Plain(
+                        ActionId::TransposeUpSemitone
+                            | ActionId::TransposeDownSemitone
+                            | ActionId::TransposeUpOctave
+                            | ActionId::TransposeDownOctave
+                    )
+                ) => {}
             Err(error) => self.notice = Some(error.to_string()),
         }
     }
@@ -1796,6 +1822,8 @@ impl GuitarScoreApp {
             } else {
                 // Starting (or continuing after a count-in): remember what the palette
                 // showed so its tiles stay on the note chosen before playback.
+                // The playing cursor is one: the others would be changed unseen.
+                tab.document.editor_mut().keep_one_cursor();
                 tab.palette_anchor = Some((
                     tab.document.editor().cursor(),
                     tab.document.editor().selection(),

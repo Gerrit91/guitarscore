@@ -424,6 +424,8 @@ impl GuitarScoreApp {
         let theme = own_theme.as_ref().unwrap_or(theme);
         let mut clicked: Option<Point> = None;
         let mut select_around: Option<Around> = None;
+        // The click adds a cursor there, or takes it away.
+        let mut add_cursor = false;
         let mut jumped = false;
         let mut drag_to: Option<Cursor> = None;
         let mut choices: Vec<MenuChoice> = Vec::new();
@@ -798,6 +800,32 @@ impl GuitarScoreApp {
                 tab.notes_on_screen = notes_area
                     .map(|area| area.intersect(ui.clip_rect()))
                     .filter(Rect::is_positive);
+                if !playing {
+                    for added in document.editor().cursors().into_iter().skip(1) {
+                        let places = layout
+                            .staff_places(added.track, added.staff)
+                            .unwrap_or(&layout.places);
+                        let frame = places.cursor_rect(
+                            added.measure,
+                            added.voice,
+                            added.beat,
+                            added.string,
+                        );
+                        let Some(frame) = frame.map(to_screen) else {
+                            continue;
+                        };
+                        // The main cursor always marks its column; the others when they
+                        // take their whole beats, each beat once.
+                        let column = places
+                            .column_rect(added.measure, added.voice, added.beat)
+                            .filter(|_| {
+                                document.editor().cursors_take_beats()
+                                    && added.position() != cursor.position()
+                            })
+                            .map(to_screen);
+                        canvas::paint_added_cursor(&painter, column, frame, theme);
+                    }
+                }
                 if let (Some(column), Some(string)) = (column, string) {
                     // While playing, the moving column is enough; the string box would only
                     // flicker from note to note.
@@ -918,7 +946,7 @@ impl GuitarScoreApp {
                     let selected = document.editor().selection().is_some_and(|selection| {
                         selection_contains(selection, document.song(), target)
                     });
-                    if !selected {
+                    if !selected && !document.editor().is_at_a_cursor(target) {
                         document.editor_mut().set_selection(None);
                         tab.selection = None;
                         tab.track = track.get();
@@ -966,6 +994,12 @@ impl GuitarScoreApp {
                         {
                             tab.selection = selection;
                         }
+                        tab.drag_anchor = None;
+                    } else if !playing && ui.input(|input| input.modifiers.command) {
+                        // As with Shift: a Ctrl+click that moved a little is one.
+                        let press = ui.input(|input| input.pointer.press_origin());
+                        clicked = press.map(to_layout);
+                        add_cursor = true;
                         tab.drag_anchor = None;
                     } else {
                         // The beat pressed, not the one under the pointer once it moved far
@@ -1104,6 +1138,10 @@ impl GuitarScoreApp {
                         {
                             tab.selection = selection;
                         }
+                    } else if !playing && ui.input(|input| input.modifiers.command) {
+                        // Ctrl+click (Cmd on a Mac) adds a cursor, or takes it away.
+                        clicked = point;
+                        add_cursor = true;
                     } else {
                         // A click clears a selection and moves the cursor.
                         document.editor_mut().set_selection(None);
@@ -1134,14 +1172,20 @@ impl GuitarScoreApp {
             // A click on another track's staves moves the cursor (and the track picker)
             // there.
             tab.track = track.get();
-            document.editor_mut().set_cursor(Cursor {
+            let place = Cursor {
                 staff: hit.staff,
                 track,
                 measure: hit.measure,
                 voice: hit.voice,
                 beat: hit.beat,
                 string: hit.string,
-            });
+            };
+            if add_cursor {
+                document.editor_mut().toggle_cursor(place);
+                tab.selection = None;
+            } else {
+                document.editor_mut().set_cursor(place);
+            }
             // While playing, a click moves playback there too, and Stop goes back there.
             // In the alternative sync mode the audio cursor stays where it is.
             // The first click of several has done so already.

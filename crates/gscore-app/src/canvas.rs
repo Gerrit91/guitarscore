@@ -449,6 +449,22 @@ pub(crate) fn paint_cursor(
     }
 }
 
+/// One of the cursors added to the main one: the same frame, a little lighter; with `column`
+/// when it takes its whole beat.
+pub(crate) fn paint_added_cursor(
+    painter: &Painter,
+    column: Option<Rect>,
+    string: Rect,
+    theme: &Theme,
+) {
+    let ink = color(theme.cursor);
+    if let Some(column) = column {
+        painter.rect_filled(column, 2.0, ink.gamma_multiply(0.12));
+    }
+    let frame = Stroke::new(1.5, ink.gamma_multiply(0.7));
+    painter.rect_stroke(string, 2.0, frame, egui::StrokeKind::Outside);
+}
+
 /// A very light tint over the cursor's bar, to see at a glance where the cursor (or the
 /// playback) is.
 pub(crate) fn paint_cursor_bar(painter: &Painter, bar: Rect, theme: &Theme) {

@@ -11,7 +11,7 @@ use gscore_model::{Dynamic, MeasureIndex, TrackIndex};
 use super::command_search::{Goal, Landmark, Sign, find, landmarks, normalize};
 use super::command_values::{self, Offer};
 use super::command_windows::{Editor, NEEDS_NOTE, Window};
-use super::edit_palette::{PaletteSnapshot, dot_face, note_face, palette_position};
+use super::edit_palette::{ONE_PLACE, PaletteSnapshot, dot_face, note_face, palette_position};
 use super::icons::{self, Icon};
 use super::tab::TabId;
 use super::tiles::Face;
@@ -383,8 +383,12 @@ fn sign(id: ActionId) -> Option<Sign> {
         ActionId::MakeRest | ActionId::StepRest => Sign::Face(super::edit_palette::REST_FACE),
         ActionId::ToggleTie => Sign::Face(Face::Tie),
         ActionId::TieBeat => Sign::Face(Face::BeatTie),
-        ActionId::NoteToHigherString => Sign::Face(Face::ToString { higher: true }),
-        ActionId::NoteToLowerString => Sign::Face(Face::ToString { higher: false }),
+        ActionId::NoteToHigherString | ActionId::FretToHigherString => {
+            Sign::Face(Face::ToString { higher: true })
+        }
+        ActionId::NoteToLowerString | ActionId::FretToLowerString => {
+            Sign::Face(Face::ToString { higher: false })
+        }
         ActionId::EditBeatText => Sign::Face(Face::BeatText),
         ActionId::EditLyrics => Sign::Face(Face::Text("Ly")),
         ActionId::EditSection => Sign::Face(Face::Section),
@@ -481,6 +485,8 @@ fn other_names(id: ActionId) -> &'static str {
         id if id.voice_action().is_some() => "voices, layer, bass line, second voice",
         ActionId::NoteToHigherString => "string up, other string, fingering, same pitch",
         ActionId::NoteToLowerString => "string down, other string, fingering, same pitch",
+        ActionId::FretToHigherString => "string up, other string, same shape, shift riff",
+        ActionId::FretToLowerString => "string down, other string, same shape, shift riff",
         ActionId::EditSection => "marker, rehearsal mark, verse, chorus",
         ActionId::OpenSettings => "preferences, options, configuration",
         ActionId::PlayPause => "start",
@@ -806,14 +812,14 @@ impl GuitarScoreApp {
             Some(VoiceAction::Swap(to)) if snapshot.swap_problem(to).is_some() => {
                 return Some("Neither voice has notes there");
             }
+            Some(VoiceAction::Move(_)) if snapshot.several => return Some(ONE_PLACE),
             Some(VoiceAction::Move(_)) if snapshot.note_targets.is_empty() => {
                 return Some(NEEDS_NOTE);
             }
             _ => {}
         }
-        if let ActionId::NoteToHigherString | ActionId::NoteToLowerString = id {
-            let higher = id == ActionId::NoteToHigherString;
-            return match &snapshot.string_move(higher).1 {
+        if let Some(step) = id.string_step() {
+            return match &snapshot.string_move(step).1 {
                 Some(why) if why == NEEDS_NOTE => Some(NEEDS_NOTE),
                 Some(_) => Some("Cannot be played there"),
                 None => None,
@@ -1263,10 +1269,7 @@ impl GuitarScoreApp {
             .tabs
             .get(self.active)
             .filter(|tab| !tab.is_diff() && !tab.is_merge())
-            .map(|tab| {
-                let (cursor, selection) = palette_position(&self.playback, tab);
-                PaletteSnapshot::of(tab.document.song(), cursor, selection).in_score_of(tab)
-            });
+            .map(|tab| PaletteSnapshot::of_tab(&self.playback, tab).in_score_of(tab));
         let field = egui::Id::unique("command-search");
         let (up, down, complete, enter, cancel) = ctx.input_mut(|input| {
             let mut take = |key| input.consume_key(Modifiers::NONE, key);

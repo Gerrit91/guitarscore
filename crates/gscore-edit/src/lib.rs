@@ -25,6 +25,7 @@ mod effect_text;
 mod fingering;
 mod info;
 mod keymap;
+mod multi_cursor;
 mod palm_mutes;
 mod parse;
 mod pasted_beats;
