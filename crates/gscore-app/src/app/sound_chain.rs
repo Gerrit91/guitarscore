@@ -1721,19 +1721,20 @@ pub(super) fn block_choices(
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) enum SourceSymbol {
     Strings(StringKind),
-    /// The MIDI synth or a hardware one.
+    /// The MIDI synth, a hardware one or a plugin instrument.
     Keys,
-    Drums,
-    Plugin,
+    /// Recorded sounds.
+    Samples,
 }
 
 impl SourceSymbol {
     pub(super) fn of(player: &TrackPlayer) -> Self {
         match player.engine {
             TrackEngine::Modelled(kind) => SourceSymbol::Strings(kind),
-            TrackEngine::Plugin => SourceSymbol::Plugin,
-            _ if player.drums => SourceSymbol::Drums,
-            TrackEngine::SoundFont | TrackEngine::MidiOut => SourceSymbol::Keys,
+            TrackEngine::SoundFont if player.kit.is_some() => SourceSymbol::Samples,
+            TrackEngine::SoundFont | TrackEngine::MidiOut | TrackEngine::Plugin => {
+                SourceSymbol::Keys
+            }
         }
     }
 
@@ -1745,10 +1746,7 @@ impl SourceSymbol {
                 super::string_kinds::paint(painter, rect, kind, ink, paper);
             }
             SourceSymbol::Keys => icons::paint(painter, rect.shrink(1.0), ink, Icon::PianoKeys),
-            SourceSymbol::Drums => icons::paint(painter, rect.shrink(1.0), ink, Icon::DrumMap),
-            SourceSymbol::Plugin => {
-                super::block_icons::paint(painter, rect, BlockChoice::Plugin, ink);
-            }
+            SourceSymbol::Samples => icons::paint(painter, rect.shrink(1.0), ink, Icon::Samples),
         }
     }
 }
