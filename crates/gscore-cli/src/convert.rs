@@ -120,7 +120,6 @@ pub(crate) fn run_all(
             );
             continue;
         }
-        reserved.insert(output.clone(), input.path.clone());
         if output.exists() {
             skipped = skipped.saturating_add(1);
             push_result(
@@ -142,13 +141,17 @@ pub(crate) fn run_all(
             continue;
         }
         match run(&input.path, &output, Some(to), allow_losses, midi) {
-            Ok(_) => {
+            Ok(report) => {
                 converted = converted.saturating_add(1);
-                push_result(
-                    &mut details,
-                    &format!("Converted {source}"),
-                    &format!("wrote {target}"),
-                );
+                // After its first line, `convert` lists what the format did not keep.
+                let mut text = format!("wrote {target}\n");
+                for line in report.lines().skip(1) {
+                    let _ = writeln!(text, "{line}");
+                }
+                push_result(&mut details, &format!("Converted {source}"), &text);
+                // Only a file that was written takes the name: after a broken `a.gp4`, `a.gp5`
+                // still gets its turn.
+                reserved.insert(output, input.path);
             }
             Err(error) => {
                 failed = failed.saturating_add(1);

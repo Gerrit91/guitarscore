@@ -121,6 +121,57 @@ fn a_second_input_with_the_same_output_name_is_skipped() {
 }
 
 #[test]
+fn a_broken_file_does_not_take_the_name_of_a_good_one() {
+    let dir = temp_dir("broken-clash");
+    let folder = dir.join("in");
+    let output = dir.join("out");
+    std::fs::create_dir_all(&folder).unwrap();
+    copy("corrupt/example.gp5", &folder.join("a.gp4"));
+    copy("basic/steel_guitar_dadgad.gp5", &folder.join("a.gp5"));
+
+    let report = convert_all(&folder, &output, &[]).unwrap_err().to_string();
+    assert!(
+        report.contains("Converted 1, skipped 0, failed 1."),
+        "{report}"
+    );
+    assert!(output.join("a.gp").is_file());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn what_a_format_does_not_keep_is_listed_for_each_file() {
+    let dir = temp_dir("losses");
+    let folder = dir.join("in");
+    std::fs::create_dir_all(&folder).unwrap();
+    let song = folder.join("song.gp");
+    copy("basic/ornaments.gp", &song);
+    let to_gp3 = |command: &str, input: &Path, output: &Path, extra: &[&str]| {
+        let mut args: Vec<OsString> = vec![
+            command.into(),
+            input.into(),
+            "--to".into(),
+            "gp3".into(),
+            "-o".into(),
+            output.into(),
+        ];
+        args.extend(extra.iter().map(OsString::from));
+        gscore_cli::run_cli(args)
+    };
+    let refused = to_gp3("convert-all", &folder, &dir.join("no"), &[]).unwrap_err();
+    assert!(refused.to_string().contains("failed 1."), "{refused}");
+
+    // The same lines as `convert` has for the one file.
+    let losses = ["--allow-losses"];
+    let one = to_gp3("convert", &song, &dir.join("one.gp3"), &losses).unwrap();
+    let all = to_gp3("convert-all", &folder, &dir.join("all"), &losses).unwrap();
+    assert!(one.contains("could not keep"), "{one}");
+    for line in one.lines().skip(1) {
+        assert!(all.contains(line.trim_end()), "{line}\nis not in\n{all}");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn an_existing_output_is_skipped_and_left_as_it_was() {
     let dir = temp_dir("existing");
     let folder = dir.join("in");
