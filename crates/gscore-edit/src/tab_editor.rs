@@ -294,18 +294,17 @@ impl TabEditor {
         command: Command,
         merge: bool,
     ) -> Result<Outcome, EditError> {
-        let after = command.cursor_after(self.song(), self.cursor);
+        let mut after = self.cursors();
+        command.cursors_after(self.song(), &mut after);
         if matches!(
             command,
             Command::MoveToVoice { .. } | Command::SwapVoices { .. }
         ) {
             return self.execute_voices(command, merge);
         }
-        let others = self.others.iter();
-        let others = others.map(|own| command.cursor_after(self.song(), *own));
-        let others = others.collect();
-        let outcome = self.execute(command, after, merge)?;
-        self.move_others(others);
+        let own = after.first().copied().unwrap_or(self.cursor);
+        let outcome = self.execute(command, own, merge)?;
+        self.move_others(after.into_iter().skip(1).collect());
         Ok(outcome)
     }
 

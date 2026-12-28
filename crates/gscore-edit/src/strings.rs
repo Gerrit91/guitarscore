@@ -48,13 +48,17 @@ impl Command {
     }
 
     /// The edit that moves `notes`, picked one by one, to the string beside theirs. Notes that
-    /// a tie, a hammer-on or a slide joins move once, however many of them were picked.
+    /// a tie, a hammer-on or a slide joins move once, however many of them were picked; those that cannot go are left out.
     pub fn string_moves(
         song: &Song,
         notes: &[(BeatPosition, StringNumber)],
         step: StringStep,
     ) -> Self {
+        let going = song.notes_to_move(notes, step);
         let mut notes = notes.to_vec();
+        if !going.is_empty() {
+            notes.retain(|note| going.contains(note));
+        }
         // The string in front moves first and makes room for the one behind it.
         notes.sort_by_key(|(_, string)| string.get());
         if !step.higher {
@@ -95,12 +99,14 @@ impl Command {
         Some(problem.to_string())
     }
 
-    /// Where `cursor` goes with this edit: along with its note to another string.
-    pub(crate) fn cursor_after(&self, song: &Song, mut cursor: Cursor) -> Cursor {
+    /// Where `cursors` go with this edit: along with their notes to another string.
+    pub(crate) fn cursors_after(&self, song: &Song, cursors: &mut [Cursor]) {
         let moves = match self {
             Command::Batch { commands } => commands.as_slice(),
             command => std::slice::from_ref(command),
         };
+        let mut notes = Vec::new();
+        let mut way = None;
         for command in moves {
             let Command::MoveToString {
                 range,
@@ -108,21 +114,26 @@ impl Command {
                 step,
             } = command
             else {
-                return cursor;
+                return;
             };
-            let own = song
-                .joined_notes(&places(song, *range, filter))
-                .iter()
-                .any(|(at, string)| *at == cursor.position() && string.get() == cursor.string);
-            if own {
+            notes.extend(places(song, *range, filter));
+            way = Some(*step);
+        }
+        let Some(step) = way else {
+            return;
+        };
+        let going = song.notes_to_move(&notes, step);
+        for cursor in cursors {
+            let own = |(at, string): &(BeatPosition, StringNumber)| {
+                *at == cursor.position() && string.get() == cursor.string
+            };
+            if going.iter().any(own) {
                 cursor.string = if step.higher {
                     cursor.string.saturating_sub(1)
                 } else {
                     cursor.string.saturating_add(1)
                 };
-                return cursor;
             }
         }
-        cursor
     }
 }

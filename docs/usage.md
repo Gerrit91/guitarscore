@@ -224,7 +224,7 @@ cursor takes it away. All are in one track, and may be in different bars and lin
 - The arrow keys move all of them together. Up and Down go on until every cursor is on the highest
   or lowest string; two that meet in a beat become one.
 - Alt+Up and Alt+Down move their notes to the string beside on the same fret, Ctrl+Shift+Up and
-  Ctrl+Shift+Down at the same pitch; if one cannot go there, none does.
+  Ctrl+Shift+Down at the same pitch. One that cannot go further waits while the others go on.
 - Shift+Up or Shift+Down takes the whole beats: Delete then clears them, and the next fret goes in
   at every cursor.
 

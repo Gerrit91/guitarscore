@@ -1839,8 +1839,8 @@ pub(crate) const MOVE_TO_STRING: CommandInfo = CommandInfo {
     label: "Move notes to the next string",
     help: "Moves the notes of a range that are on the given strings to the string beside \
            theirs, at the same pitch or with `keep=fret` on the same fret, with their \
-           effects. Notes joined by a tie, a hammer-on, a pull-off or a slide move along. If one of them cannot be played \
-           there, nothing moves. One undo step.",
+           effects. Notes joined by a tie, a hammer-on, a pull-off or a slide move along. Those that \
+           cannot be played there stay. One undo step.",
     params: &[
         RANGE_TRACK,
         RANGE_STAFF,

@@ -252,13 +252,12 @@ fn ctrl_shift_and_the_arrows_move_every_note_at_its_pitch() {
     harness.run();
     assert_eq!(cursors(&harness), [(0, 2), (2, 2)]);
     assert!(gscore_model::differences(&before, editor(&harness).song()).is_empty());
-    // One of them cannot: none moves, and the reason is shown.
+    // One is on the last string: it waits there while the other goes on.
     let mut harness = at(&[(0, 2), (3, 6)]);
     harness.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::ArrowDown);
     harness.run();
-    assert!(harness.state().notice().is_some());
-    assert_eq!(cursors(&harness), [(0, 2), (3, 6)]);
-    assert!(gscore_model::differences(&before, editor(&harness).song()).is_empty());
+    assert!(harness.state().notice().is_none());
+    assert_eq!(cursors(&harness), [(0, 3), (3, 6)]);
 }
 
 #[test]
@@ -286,9 +285,26 @@ fn alt_and_the_arrows_move_the_notes_on_their_fret() {
     harness.run();
     assert_eq!(cursors(&harness), [(0, 6), (3, 6)]);
     assert!(gscore_model::differences(&before, editor(&harness).song()).is_empty());
-    // With one cursor it is the same key.
+    // With one cursor it is the same key; on the last string it does nothing.
     harness.key_press(Key::Escape);
+    harness.key_press_modifiers(keys, Key::ArrowDown);
+    harness.run();
+    assert_eq!(cursors(&harness), [(3, 6)]);
+    assert!(gscore_model::differences(&before, editor(&harness).song()).is_empty());
     harness.key_press_modifiers(keys, Key::ArrowUp);
     harness.run();
     assert_eq!(cursors(&harness), [(3, 5)]);
+}
+
+#[test]
+fn a_note_on_the_last_string_stays_without_a_message() {
+    for (string, key) in [(1, Key::ArrowUp), (6, Key::ArrowDown)] {
+        for keys in [Modifiers::ALT, Modifiers::COMMAND | Modifiers::SHIFT] {
+            let mut harness = at(&[(1, string)]);
+            harness.key_press_modifiers(keys, key);
+            harness.run();
+            assert!(harness.state().notice().is_none(), "{key:?} {keys:?}");
+            assert_eq!(cursors(&harness), [(1, string)]);
+        }
+    }
 }

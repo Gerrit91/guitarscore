@@ -234,6 +234,18 @@ impl PaletteSnapshot {
         }
     }
 
+    /// Whether one of the notes to move is on the last string that way already.
+    fn is_at_last_string(&self, step: StringStep) -> bool {
+        let last = if step.higher { 1 } else { self.string_count };
+        let at_last = |string: u8| usize::from(string) == last;
+        if self.selection.is_some() || self.several {
+            let mut notes = self.note_targets.iter();
+            notes.any(|(_, string)| at_last(string.get()))
+        } else {
+            self.note_exists && at_last(self.cursor.string)
+        }
+    }
+
     /// Why the cursor's voice cannot be swapped with `to`; `None` when it can.
     pub(super) fn swap_problem(&self, to: VoiceIndex) -> Option<&str> {
         self.swap_problems.get(to.get())?.as_deref()
@@ -979,9 +991,12 @@ fn run_key(
     } else if action == ActionId::TieBeat {
         commands = tie_beat_commands(snapshot);
     } else if let Some(step) = action.string_step() {
-        // Also when it cannot be done: the edit then says why.
-        let (command, _) = snapshot.string_move(step);
-        commands = vec![command.clone()];
+        // Each note goes as far as it can. When none can, and one is on the last string,
+        // that is no fault and nothing happens; for any other reason the edit says why.
+        let (command, why) = snapshot.string_move(step);
+        if why.is_none() || !snapshot.is_at_last_string(step) {
+            commands = vec![command.clone()];
+        }
     } else if action == ActionId::EditBeatText {
         state.effects.open_beat_text(snapshot);
     } else if action == ActionId::EditSection {

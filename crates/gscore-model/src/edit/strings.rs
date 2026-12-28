@@ -52,8 +52,9 @@ impl Song {
     /// Moves `notes` to the string beside theirs, to the fret with the same pitch or, as
     /// `step` says, to the same fret. Notes that belong together stay together: those a note
     /// is tied to, and those a hammer-on, pull-off or slide joins it with, move along, so
-    /// nothing is lost. A chord moves as a whole. A dead note keeps its fret. When one of
-    /// them cannot be played there, or another note has the string, nothing moves.
+    /// nothing is lost. A dead note keeps its fret. Every note goes that can: one that cannot
+    /// be played there stays with those joined to it, and so does one whose string another
+    /// note keeps. When none can go, the error says why.
     pub fn move_to_string(
         &mut self,
         notes: &[Place],
@@ -100,7 +101,12 @@ impl Song {
         step: StringStep,
     ) -> Result<Vec<(BeatPosition, Vec<GpNote>)>, ModelError> {
         let mut beats: BTreeMap<BeatPosition, BTreeSet<i8>> = BTreeMap::new();
-        for (at, string) in self.joined_notes(notes) {
+        let mut going = self.notes_to_move(notes, step);
+        if going.is_empty() {
+            // All of them, to learn what is in the way.
+            going = self.joined_notes(notes);
+        }
+        for (at, string) in going {
             let own = beats.entry(at).or_default();
             own.insert(i8::try_from(string.get()).unwrap_or(i8::MAX));
         }
@@ -117,8 +123,66 @@ impl Song {
             .collect()
     }
 
-    /// The notes of the beat at `at` with those on `strings` moved one string over.
+    /// Those of `notes` that a string move takes along, with the ones joined to them.
+    pub fn notes_to_move(&self, notes: &[Place], step: StringStep) -> Vec<Place> {
+        let mut known: BTreeSet<Place> = BTreeSet::new();
+        let mut groups: Vec<Vec<Place>> = Vec::new();
+        for &place in notes {
+            if !known.contains(&place) {
+                let group = self.joined_notes(&[place]);
+                known.extend(&group);
+                groups.push(group);
+            }
+        }
+        // By itself each could go, if the string is free by then.
+        groups.retain(|group| {
+            group.iter().all(|&(at, string)| {
+                let own = i8::try_from(string.get()).unwrap_or(i8::MAX);
+                self.notes_on_other_strings(at, &BTreeSet::from([own]), step)
+                    .is_ok()
+            })
+        });
+        // A note that stays keeps the one behind it, and that one the next.
+        loop {
+            let going: BTreeSet<Place> = groups.iter().flatten().copied().collect();
+            let before = groups.len();
+            groups.retain(|group| {
+                group.iter().all(|&(at, string)| {
+                    let next = if step.higher {
+                        string.get().checked_sub(1)
+                    } else {
+                        string.get().checked_add(1)
+                    };
+                    let next = next.and_then(|next| StringNumber::new(next).ok());
+                    next.is_some_and(|next| {
+                        self.note_on(at, next).is_none() || going.contains(&(at, next))
+                    })
+                })
+            });
+            if groups.len() == before {
+                return groups.concat();
+            }
+        }
+    }
+
+    /// The notes of the beat at `at` with those on `strings` moved one string over, which must
+    /// be free.
     fn beat_on_other_strings(
+        &self,
+        at: BeatPosition,
+        strings: &BTreeSet<i8>,
+        step: StringStep,
+    ) -> Result<Vec<GpNote>, String> {
+        let notes = self.notes_on_other_strings(at, strings, step)?;
+        let mut taken = BTreeSet::new();
+        match notes.iter().find(|note| !taken.insert(note.string)) {
+            Some(note) => Err(format!("string {} has another note there", note.string)),
+            None => Ok(notes),
+        }
+    }
+
+    /// The same, whether or not the strings are free.
+    fn notes_on_other_strings(
         &self,
         at: BeatPosition,
         strings: &BTreeSet<i8>,
@@ -158,11 +222,7 @@ impl Song {
                 place_on(note, from, old.saturating_sub(new), last)?;
             }
         }
-        let mut taken = BTreeSet::new();
-        match notes.iter().find(|note| !taken.insert(note.string)) {
-            Some(note) => Err(format!("string {} has another note there", note.string)),
-            None => Ok(notes),
-        }
+        Ok(notes)
     }
 
     /// `notes` with every note a tie, a hammer-on, a pull-off or a slide joins them to.
@@ -519,5 +579,36 @@ mod tests {
         assert!(song.string_move_problem(&riff, down).is_some());
         let one = [(at(0), string(6))];
         assert!(song.string_move_problem(&one, step).is_some());
+    }
+
+    #[test]
+    fn each_note_goes_as_far_as_it_can() {
+        let up = StringStep::HIGHER.on_same_fret();
+        // Two strings of a chord and a bass: the top note is there already and keeps the
+        // one behind it; the bass and the next beat go on.
+        let mut song = song(&[&[(1, 1), (2, 2), (4, 4)], &[(2, 5)], &[(3, 0)], &[(3, 7)]]);
+        let all = [(0, 1), (0, 2), (0, 4), (1, 2)].map(|(beat, s)| (at(beat), string(s)));
+        let _ = song.move_to_string(&all, up).unwrap();
+        assert_eq!(
+            placed(&song)[..2],
+            [vec![(1, 1), (2, 2), (3, 4)], vec![(1, 5)]]
+        );
+        let all = [(0, 1), (0, 2), (0, 3), (1, 1)].map(|(beat, s)| (at(beat), string(s)));
+        assert!(
+            song.string_move_problem(&all, up).is_some(),
+            "all are there"
+        );
+        // At the same pitch the open string stays, unless a slide joins it with one.
+        let both = [(at(2), string(3)), (at(3), string(3))];
+        let mut joined = song.clone();
+        let _ = song.move_to_string(&both, StringStep::HIGHER).unwrap();
+        assert_eq!(placed(&song)[2..], [[(3, 0)], [(2, 3)]]);
+        let slide = NoteEffect::Slide(SlideKind::LegatoSlideTo, true);
+        let _ = joined.set_note_effect(at(2), string(3), slide).unwrap();
+        assert!(
+            joined
+                .string_move_problem(&both, StringStep::HIGHER)
+                .is_some()
+        );
     }
 }

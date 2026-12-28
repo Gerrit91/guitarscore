@@ -1385,4 +1385,3 @@ mod tests {
         assert_eq!(ACTIONS.len(), 206, "one entry per ActionId variant");
     }
 }
-
