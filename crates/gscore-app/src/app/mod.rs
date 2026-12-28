@@ -87,6 +87,7 @@ mod new_song;
 mod new_track;
 mod note_tools;
 mod page;
+mod page_lines;
 mod page_menu;
 mod paged_menu;
 mod palm_mutes;
@@ -138,6 +139,7 @@ mod swatches;
 mod tab;
 mod tab_bar;
 mod table;
+mod templates;
 mod tile_faces;
 mod tiles;
 mod title_bar;
@@ -299,6 +301,10 @@ pub struct GuitarScoreApp {
     score_views: Option<score_views_dialog::ScoreViewsDialog>,
     /// The new-song dialog, while it is open.
     new_song_dialog: Option<new_song::NewSongDialog>,
+    /// Where the templates for new songs are; `None`: none are kept (browser, tests).
+    templates_folder: Option<PathBuf>,
+    /// The open "Save as template" window.
+    save_template: Option<templates::SaveTemplate>,
     /// The MIDI files to ask about, the first one's import window shown.
     midi_imports: VecDeque<midi_import::MidiImportWindow>,
     /// The tabs from last time that are still to open: a MIDI file among them comes back
@@ -657,6 +663,8 @@ impl GuitarScoreApp {
             history: None,
             score_views: None,
             new_song_dialog: None,
+            templates_folder: None,
+            save_template: None,
             midi_imports: VecDeque::new(),
             restoring: Vec::new(),
             share_dialog: None,
@@ -1866,6 +1874,7 @@ impl GuitarScoreApp {
         title_bar::resize_edges(&ctx);
         self.show_dialog(&ctx);
         self.show_new_song_dialog(&ctx);
+        self.show_save_template(&ctx);
         self.show_midi_import(&ctx);
         self.show_rename_window(&ctx);
         self.show_lane_point_window(&ctx);

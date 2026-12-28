@@ -14,6 +14,7 @@ use gscore_model::{
     BarNumbers, MAX_MARGIN_MM, PAGE_SIZE_MM, PageSetup, PaperSize, SCALE_RANGE, Song, TrackIndex,
 };
 
+use super::page_lines::PageLines;
 use crate::canvas::{self, Arrangement, POINTS_PER_SPACE};
 
 /// The page setup being edited, and the song's when it was last synced.
@@ -58,7 +59,7 @@ fn millimetres(ui: &mut Ui, label: &str, value: &mut u16, range: (u16, u16)) {
     ui.end_row();
 }
 
-/// The fields: paper, orientation, size, margins, score size, header and footer.
+/// The fields: paper, orientation, size, margins, score size, what the score shows.
 fn fields(ui: &mut Ui, setup: &mut PageSetup) {
     egui::Grid::new("page_fields")
         .num_columns(2)
@@ -135,18 +136,6 @@ fn fields(ui: &mut Ui, setup: &mut PageSetup) {
         });
     ui.add_space(6.0);
     ui.add(super::style::switch(
-        &mut setup.page_numbers,
-        "Page numbers",
-    ));
-    ui.add(super::style::switch(
-        &mut setup.copyright,
-        "Copyright on the first page",
-    ));
-    ui.add(super::style::switch(
-        &mut setup.running_header,
-        "Title and artist atop later pages",
-    ));
-    ui.add(super::style::switch(
         &mut setup.tab_rhythm,
         "Tablature stems with standard notation",
     ))
@@ -178,6 +167,8 @@ fn fields(ui: &mut Ui, setup: &mut PageSetup) {
 
 /// Width of the preview of the first page, in points.
 const PREVIEW_WIDTH: f32 = 230.0;
+/// The least width of the fields for the preview to stand beside them.
+const FIELDS_WIDTH: f32 = 470.0;
 
 /// The first page as the draft would print it, scaled to fit the preview's width.
 fn preview_panel(ui: &mut Ui, layout: Option<&Layout>, valid: bool, music: MusicFontChoice) {
@@ -366,12 +357,13 @@ impl PagePreview {
     }
 }
 
-/// The tab: the page fields beside the preview, the music font under them, all in one
-/// scrolling part. Not `editable`: the fields only show. Returns the music font when
+/// The tab: the page fields, the header's and footer's lines and the music font scroll beside
+/// the preview, which stays in view; where there is no room beside it, it stands under them. Not `editable`: the fields only show. Returns the music font when
 /// another one was chosen.
 pub(super) fn page_tab(
     ui: &mut Ui,
     page: &mut PageDraft,
+    lines: &mut PageLines,
     preview: Option<&Layout>,
     has_song: bool,
     editable: bool,
@@ -380,46 +372,71 @@ pub(super) fn page_tab(
     let mut other_font = None;
     let setup = &mut page.draft;
     let problem = setup.check().err();
-    egui::ScrollArea::vertical()
-        .id_salt("page_tab")
-        .auto_shrink([false, false])
-        .show(ui, |ui| {
-            if !has_song {
-                ui.label(RichText::new("Open a song to set up its pages.").weak());
-            }
-            ui.horizontal_top(|ui| {
-                ui.vertical(|ui| {
-                    ui.add_enabled_ui(editable, |ui| {
-                        fields(ui, setup);
-                        ui.add_space(6.0);
-                        if ui.button("Guitar Pro defaults").clicked() {
-                            *setup = PageSetup::default();
-                        }
-                    });
-                });
-                ui.add_space(16.0);
-                ui.vertical(|ui| preview_panel(ui, preview, setup.check().is_ok(), music));
-            });
-            if let Some(problem) = &problem {
-                ui.colored_label(ui.visuals().error_fg_color, problem.to_string());
-            }
-            // The music font, where its effect shows in the preview above. It is the
-            // app's, not the song's: it applies to every song.
-            if MusicFontChoice::available().len() > 1 {
-                ui.add_space(6.0);
-                ui.label(RichText::new("Music font").strong());
-                ui.label(
-                    RichText::new(
-                        "How notation and tablature look, on screen and in PDFs, for every song.",
-                    )
-                    .weak(),
-                );
-                let mut chosen = music;
-                if super::music_font_picker::picker(ui, &mut chosen) {
-                    other_font = Some(chosen);
+    let room = ui.available_size();
+    let beside = room.x >= FIELDS_WIDTH + PREVIEW_WIDTH + 24.0;
+    let left = if beside {
+        room.x - PREVIEW_WIDTH - 24.0
+    } else {
+        room.x
+    };
+    let valid = problem.is_none();
+    let mut contents = |ui: &mut Ui| {
+        egui::ScrollArea::vertical()
+            .id_salt("page_tab")
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                if !has_song {
+                    ui.label(RichText::new("Open a song to set up its pages.").weak());
                 }
-            }
+                ui.add_enabled_ui(editable, |ui| {
+                    fields(ui, setup);
+                    ui.add_space(8.0);
+                    lines.show(ui);
+                    ui.add_space(8.0);
+                    if ui.button("Guitar Pro defaults").clicked() {
+                        *setup = PageSetup::default();
+                        lines.reset();
+                    }
+                });
+                if let Some(problem) = &problem {
+                    ui.colored_label(ui.visuals().error_fg_color, problem.to_string());
+                }
+                if !beside {
+                    ui.add_space(8.0);
+                    preview_panel(ui, preview, valid, music);
+                }
+                // The music font, where its effect shows in the preview. It is the app's, not
+                // the song's: it applies to every song.
+                if MusicFontChoice::available().len() > 1 {
+                    ui.add_space(8.0);
+                    ui.label(RichText::new("Music font").strong());
+                    ui.label(
+                        RichText::new(
+                            "How notation and tablature look, on screen and in PDFs, for every \
+                             song.",
+                        )
+                        .weak(),
+                    );
+                    let mut chosen = music;
+                    if super::music_font_picker::picker(ui, &mut chosen) {
+                        other_font = Some(chosen);
+                    }
+                }
+            });
+    };
+    if beside {
+        ui.horizontal_top(|ui| {
+            ui.allocate_ui_with_layout(
+                egui::vec2(left, room.y),
+                egui::Layout::top_down(egui::Align::Min),
+                &mut contents,
+            );
+            ui.add_space(8.0);
+            ui.vertical(|ui| preview_panel(ui, preview, valid, music));
         });
+    } else {
+        contents(ui);
+    }
     other_font
 }
 

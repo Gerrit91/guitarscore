@@ -1375,6 +1375,20 @@ impl Tasks {
         })
     }
 
+    /// Like [`Self::export_pdf`], the pages as PNG images: `path` for a single page, else
+    /// numbered files beside it (`song-1.png`, `song-2.png`, ...).
+    pub(crate) fn export_png(
+        &mut self,
+        song: Song,
+        score: PrintedScore,
+        path: PathBuf,
+        ctx: &egui::Context,
+    ) -> Result<(), String> {
+        self.spawn("PNG export", ctx, move || {
+            Event::Exported(export_png(&song, &score, &path))
+        })
+    }
+
     /// Asks `system` for its printers in the background, for the print window `dialog`.
     pub(crate) fn find_printers(
         &mut self,
@@ -1835,6 +1849,63 @@ fn export_pdf(song: &Song, score: &PrintedScore, path: &std::path::Path) -> Resu
         "Exported {name} ({pages} page{})",
         if pages == 1 { "" } else { "s" }
     ))
+}
+
+/// The file page `page` (0-based) of `pages` goes to: `path` itself for the only one, else
+/// its name with the page's number, all numbers equally long so they sort.
+fn page_file(path: &std::path::Path, page: usize, pages: usize) -> PathBuf {
+    if pages <= 1 {
+        return path.to_path_buf();
+    }
+    let stem = path
+        .file_stem()
+        .map_or_else(|| "page".into(), |stem| stem.to_string_lossy());
+    let digits = pages.to_string().len();
+    let number = page.saturating_add(1);
+    path.with_file_name(format!("{stem}-{number:0digits$}.png"))
+}
+
+/// The work of [`Tasks::export_png`]: the status message, or why it failed.
+fn export_png(song: &Song, score: &PrintedScore, path: &std::path::Path) -> Result<String, String> {
+    let layout = printed_layout(song, score)?;
+    let pages = layout.pages.len();
+    // Only the first file was asked about in the save dialog: never overwrite the others.
+    #[cfg(not(target_arch = "wasm32"))]
+    if pages > 1
+        && let Some(taken) = (0..pages)
+            .map(|page| page_file(path, page, pages))
+            .find(|file| file.exists())
+    {
+        return Err(format!(
+            "{} exists already; choose another name",
+            file_name(&taken, "the file")
+        ));
+    }
+    let fonts = gscore_layout::PdfFonts::with_music(score.music);
+    for page in 0..pages {
+        let png = gscore_layout::page_to_png(
+            &layout,
+            page,
+            &gscore_layout::Theme::LIGHT,
+            score.options.staff_space_mm,
+            gscore_layout::PNG_DPI,
+            &fonts,
+        )
+        .map_err(|e| e.to_string())?;
+        write_export(&page_file(path, page, pages), &png)?;
+    }
+    let first = file_name(&page_file(path, 0, pages), "export.png");
+    Ok(match pages {
+        0 => return Err("the score has no pages".to_owned()),
+        1 => format!("Exported {first}"),
+        _ => format!(
+            "Exported {pages} pages, {first} to {}",
+            file_name(
+                &page_file(path, pages.saturating_sub(1), pages),
+                "export.png"
+            )
+        ),
+    })
 }
 
 /// The work of [`Tasks::export_score`]: the status message, or why it failed.
@@ -2491,6 +2562,41 @@ mod tests {
         let left: Vec<_> = std::fs::read_dir(&dir).unwrap().collect();
         assert_eq!(left.len(), 1, "only the exported file, no temporary one");
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_png_export_writes_a_file_per_page_and_never_over_another() {
+        let dir = std::env::temp_dir().join(format!("gscore-png-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let score = |song: &Song| PrintedScore {
+            tracks: vec![0],
+            options: gscore_layout::LayoutOptions::default()
+                .with_page_setup(&song.page_setup())
+                .on_pages(),
+            music: gscore_layout::MusicFontChoice::Bravura,
+        };
+        let short = gscore_model::testing::song(&[gscore_model::testing::GUITAR_6], 1).unwrap();
+        let _ = export_png(&short, &score(&short), &dir.join("short.png")).unwrap();
+        let bytes = std::fs::read(dir.join("short.png")).unwrap();
+        assert!(bytes.starts_with(b"\x89PNG"));
+
+        let long = gscore_model::testing::song(&[gscore_model::testing::GUITAR_6], 80).unwrap();
+        let path = dir.join("long.png");
+        let _ = export_png(&long, &score(&long), &path).unwrap();
+        assert!(dir.join("long-1.png").exists() && dir.join("long-2.png").exists());
+        assert!(!path.exists());
+        // The save dialog could not ask about these files.
+        let error = export_png(&long, &score(&long), &path).unwrap_err();
+        assert!(error.contains("long-1.png exists already"), "{error}");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn page_files_sort_by_their_number() {
+        let file = |page, pages| page_file(std::path::Path::new("a/song.png"), page, pages);
+        assert_eq!(file(0, 1), PathBuf::from("a/song.png"));
+        assert_eq!(file(0, 12), PathBuf::from("a/song-01.png"));
+        assert_eq!(file(11, 12), PathBuf::from("a/song-12.png"));
     }
 
     #[test]

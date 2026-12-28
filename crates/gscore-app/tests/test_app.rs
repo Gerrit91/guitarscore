@@ -4835,7 +4835,7 @@ fn the_palm_mute_window_mutes_the_strings_ticked_in_one_undo_step() {
     let lowest = before.iter().map(|(string, _)| *string).max().unwrap();
     harness.get_by_label("Tools").click();
     harness.run();
-    harness.get_by_label("Palm mutes…").click();
+    harness.get_by_label("Palm mutes and let ring…").click();
     harness.run();
     // Nothing selected: the whole track, the lowest string alone, the open strings.
     harness.get_by_label("Every fret").click();
@@ -4859,7 +4859,7 @@ fn the_palm_mute_window_mutes_the_strings_ticked_in_one_undo_step() {
     // With no string ticked, no note matches; the button stays, only disabled.
     harness.get_by_label("Tools").click();
     harness.run();
-    harness.get_by_label("Palm mutes…").click();
+    harness.get_by_label("Palm mutes and let ring…").click();
     harness.run();
     harness.get_by_label("None").click();
     harness.run();
@@ -4880,6 +4880,80 @@ fn the_palm_mute_window_mutes_the_strings_ticked_in_one_undo_step() {
             .next()
             .is_none()
     );
+}
+
+#[test]
+fn the_same_window_lets_the_strings_ticked_ring() {
+    let rings = |harness: &Harness<'static, GuitarScoreApp>| -> Vec<bool> {
+        let song = harness.state().document().unwrap().song();
+        let track = song.track(gscore_model::TrackIndex::new(0)).unwrap();
+        let mut rings = Vec::new();
+        for measure in track.measures() {
+            for beat in measure.voices().flat_map(|voice| voice.beats()) {
+                rings.extend(beat.notes().map(|note| note.is_let_ring()));
+            }
+        }
+        rings
+    };
+    let mut harness = wide_app_with(Some(testdata("basic/note_lengths.gp")));
+    let before = rings(&harness);
+    assert!(before.iter().any(|on| !on));
+    let muted = palm_mutes_of_track_one(&harness);
+    harness.get_by_label("Tools").click();
+    harness.run();
+    harness.get_by_label("Palm mutes and let ring…").click();
+    harness.run();
+    // The window's, drawn after the edit palette's own.
+    harness
+        .query_all_by_label("Let ring")
+        .last()
+        .unwrap()
+        .click();
+    harness.run();
+    harness.get_by_label("All").click();
+    harness.get_by_label("Every fret").click();
+    harness.run();
+    harness.get_by_label("Apply let ring").click();
+    harness.run();
+    assert!(rings(&harness).iter().all(|on| *on));
+    assert_eq!(palm_mutes_of_track_one(&harness), muted);
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+    harness.run();
+    assert_eq!(rings(&harness), before);
+}
+
+#[test]
+fn a_header_lines_text_and_place_change_as_they_are_set() {
+    use gscore_model::{PageAlign, PageLineKind};
+    let mut harness = wide_app_with(Some(testdata("basic/note_lengths.gp")));
+    let line = |harness: &Harness<'static, GuitarScoreApp>| {
+        let song = harness.state().document().unwrap().song();
+        song.page_line(PageLineKind::Title)
+    };
+    let before = line(&harness);
+    harness.state_mut().open_settings();
+    harness.run();
+    harness.get_by_label("Page layout").click();
+    harness.run();
+    harness.get_by_label("Title: text").focus();
+    harness.run();
+    // Typed letter by letter, a space at the end of a word included.
+    for letter in "My %TITLE%".chars() {
+        harness.event(egui::Event::Text(letter.to_string()));
+        harness.run();
+    }
+    assert_eq!(line(&harness).text_as_gp7().as_deref(), Some("My %TITLE%"));
+    harness.get_by_label("Title: right").click();
+    harness.run();
+    assert_eq!(line(&harness).align, Some(PageAlign::Right));
+    // The place is one step, the whole typing another.
+    harness.get_by_label("Close Settings").click();
+    harness.run();
+    for _ in 0..2 {
+        harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+        harness.run();
+    }
+    assert_eq!(line(&harness), before);
 }
 
 /// String and fret of every note of track one.
@@ -6561,4 +6635,50 @@ fn the_page_layout_says_what_the_score_shows() {
         ..before
     };
     assert_eq!(setup(&harness), wanted);
+}
+
+#[test]
+fn a_song_saved_as_a_template_starts_new_songs() {
+    let folder = std::env::temp_dir().join(format!("gscore-templates-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    let mut harness = wide_app_with(Some(testdata("basic/steel_guitar_dadgad.gp")));
+    harness
+        .state_mut()
+        .set_templates_folder(Some(folder.clone()));
+    let tuning = |harness: &Harness<'static, GuitarScoreApp>| {
+        let song = harness.state().document().unwrap().song();
+        let track = song.track(gscore_model::TrackIndex::new(0)).unwrap();
+        track.tuning().unwrap()
+    };
+    let before = tuning(&harness);
+    harness.get_by_label("File").click();
+    harness.run();
+    harness.get_by_label("Save as template…").click();
+    harness.run();
+    harness.get_by_label("Save template").click();
+    harness.run();
+    assert!(folder.join("Steel Guitar DADGAD.gp").is_file());
+
+    // A new song from it: the tuning is there, the notes and the title are not.
+    let ctx = harness.ctx.clone();
+    harness.state_mut().new_song(&ctx);
+    harness.run();
+    harness.get_by_label("Steel Guitar DADGAD").click();
+    harness.run();
+    harness.get_by_label("Create").click();
+    harness.run();
+    assert_eq!(tuning(&harness), before);
+    let song = harness.state().document().unwrap().song();
+    assert_eq!((song.title(), song.measure_count()), ("New Song", 1));
+    assert!(places_in(song).is_empty());
+
+    // And deleted again.
+    harness.state_mut().new_song(&ctx);
+    harness.run();
+    harness
+        .get_by_label("Delete template Steel Guitar DADGAD")
+        .click();
+    harness.run();
+    assert!(!folder.join("Steel Guitar DADGAD.gp").exists());
+    let _ = std::fs::remove_dir_all(&folder);
 }

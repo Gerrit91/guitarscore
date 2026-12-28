@@ -23,6 +23,7 @@ pub(super) enum Window {
     Tuner,
     Transpose,
     PalmMutes,
+    LetRing,
     Fingering,
     BarLengths,
     Tool(NoteTool),
@@ -54,6 +55,8 @@ pub(super) enum Window {
     ShareLink,
     Export(ExportFormat),
     Stems,
+    /// "Save as template…".
+    SaveTemplate,
     Compare,
     LinkAudio,
     LinkVideo,
@@ -100,6 +103,7 @@ const WINDOWS: &[Window] = &[
     Window::Tuner,
     Window::Transpose,
     Window::PalmMutes,
+    Window::LetRing,
     Window::Fingering,
     Window::BarLengths,
     Window::Updates,
@@ -137,6 +141,7 @@ const WINDOWS: &[Window] = &[
     Window::OpenLink,
     Window::ShareLink,
     Window::Stems,
+    Window::SaveTemplate,
     Window::Compare,
     Window::LinkAudio,
     Window::LinkVideo,
@@ -200,6 +205,7 @@ impl Window {
             Window::Tuner => ("Tuner…", "tune pitch reference tone"),
             Window::Transpose => ("Transpose…", "transposition key semitones"),
             Window::PalmMutes => ("Palm mutes…", "pm many notes"),
+            Window::LetRing => ("Let ring…", "sustain many notes strings"),
             Window::Fingering => ("Fingering…", "frets position strings neck region move"),
             Window::BarLengths => (
                 "Fill bars with rests…",
@@ -249,6 +255,7 @@ impl Window {
             Window::Export(format) => {
                 return (format!("Export {}…", format.label()), "save as render file");
             }
+            Window::SaveTemplate => ("Save as template…", "new song tracks sounds"),
             Window::Stems => ("Export stems (WAV)…", "tracks audio"),
             Window::Compare => ("Compare with…", "diff merge differences"),
             Window::LinkAudio => ("Link audio…", "recording sync backing track"),
@@ -322,6 +329,7 @@ impl Window {
             Window::Tuner => Icon::Tuner,
             Window::Transpose | Window::Tuning => Icon::TuningFork,
             Window::PalmMutes => return Sign::Face(Face::Text("P.M.")),
+            Window::LetRing => return Sign::Face(Face::Text("l.r.")),
             Window::Tool(NoteTool::Fretboard) | Window::Fingering => Icon::Fretboard,
             Window::Tool(NoteTool::Keyboard) => Icon::PianoKeys,
             Window::Tool(NoteTool::Drums) | Window::KitRoom => Icon::DrumMap,
@@ -361,6 +369,7 @@ impl Window {
             | Window::ImportMusicXml
             | Window::ImportTuxGuitar
             | Window::OpenLink => Icon::Import,
+            Window::SaveTemplate => Icon::Save,
             Window::ShareLink | Window::Stems | Window::Export(_) => Icon::Export,
             Window::Compare => Icon::Swap,
             Window::LinkAudio | Window::SyncStrip => Icon::Waveform,
@@ -403,7 +412,7 @@ impl Window {
     /// The group it is in.
     pub(super) fn group(self) -> &'static str {
         match self {
-            Window::Harmonic | Window::PalmMutes | Window::Fingering => "Note",
+            Window::Harmonic | Window::PalmMutes | Window::LetRing | Window::Fingering => "Note",
             Window::Staff(_) | Window::BarLengths => "Bar",
             Window::SoundChain
             | Window::Tuning
@@ -444,6 +453,7 @@ impl Window {
             | Window::ShareLink
             | Window::Export(_)
             | Window::Stems
+            | Window::SaveTemplate
             | Window::Compare
             | Window::LinkAudio
             | Window::LinkVideo
@@ -471,6 +481,7 @@ impl GuitarScoreApp {
         match window {
             Window::Plugins | Window::Compare | Window::Monitor => desktop,
             Window::Export(format) => format.available(),
+            Window::SaveTemplate => self.can_save_template(),
             Window::Stems => ExportFormat::Audio(gscore_audio::AudioFileFormat::Wav).available(),
             Window::LinkVideo | Window::Video => self.video.available(),
             _ => true,
@@ -642,7 +653,8 @@ impl GuitarScoreApp {
         match window {
             Window::Tuner => self.open_tuner(),
             Window::Transpose => self.open_transpose(),
-            Window::PalmMutes => self.open_palm_mutes(),
+            Window::PalmMutes => self.open_note_marks(gscore_edit::NoteMark::PalmMute),
+            Window::LetRing => self.open_note_marks(gscore_edit::NoteMark::LetRing),
             Window::Fingering => self.open_fingering(),
             Window::BarLengths => self.open_bar_lengths(),
             Window::Tool(tool) => self.toggle_note_tool(tool),
@@ -684,6 +696,7 @@ impl GuitarScoreApp {
             Window::OpenLink => self.ask_open_share_link(),
             Window::ShareLink => self.share_link_active(ctx),
             Window::Export(format) => self.ask_export(format, ctx),
+            Window::SaveTemplate => self.ask_save_template(),
             Window::Stems => self.ask_export_stems(ctx),
             #[cfg(not(target_arch = "wasm32"))]
             Window::Compare => self.pick_song_to_compare(ctx),
@@ -833,6 +846,7 @@ pub(super) fn editors(name: &str) -> &'static [(&'static str, Editor)] {
             Action(ActionId::ToggleArpeggioDown),
         )],
         "palm_mute" | "set_palm_mutes" => &[("Palm mute many notes…", Open(Window::PalmMutes))],
+        "let_ring" | "set_let_rings" => &[("Let many notes ring…", Open(Window::LetRing))],
         "fix_bars" => &[("Open the window to fill bars…", Open(Window::BarLengths))],
         "frets" | "refinger" => &[("Open the fingering window…", Open(Window::Fingering))],
         "repeat" | "set_repeat" => &[
@@ -873,7 +887,9 @@ pub(super) fn editors(name: &str) -> &'static [(&'static str, Editor)] {
             "Open the bars per line window…",
             Open(Window::Staff(Dialog::Bars)),
         )],
-        "set_page_setup" => &[("Open the page layout…", Open(Window::PageLayout))],
+        "set_page_setup" | "set_page_line" => {
+            &[("Open the page layout…", Open(Window::PageLayout))]
+        }
         "set_lyric_line" => &[("Open the lyrics window…", Action(ActionId::EditLyrics))],
         "set_chord_diagram" => &[(
             "Open the chord diagram window…",

@@ -49,6 +49,19 @@ pub struct NoteToolState {
     pub y: Option<f32>,
 }
 
+/// Which notes the fretboard shows besides the cursor's beat (fainter).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FretboardNotes {
+    /// None.
+    #[default]
+    Beat,
+    /// The next beat with notes.
+    Next,
+    /// The rest of the bar.
+    Bar,
+}
+
 /// The window's size, position and mode, so it opens the way it was closed.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct WindowState {
@@ -434,6 +447,10 @@ pub struct Settings {
     pub midi_imports: Vec<MidiImported>,
     /// The note tools (fretboard, keyboard, drum map) open when the app closed, and where.
     pub note_tools: Vec<NoteToolState>,
+    /// The fretboard is drawn for a left-handed player (the nut at the right).
+    pub fretboard_left_handed: bool,
+    /// Which notes the fretboard shows besides the cursor's beat.
+    pub fretboard_notes: FretboardNotes,
     /// The file to reopen at startup (written for older versions; see `open_files`).
     pub last_file: Option<PathBuf>,
     /// The shortcuts changed in the shortcut editor: each changed action with all of its
@@ -628,6 +645,8 @@ impl Default for Settings {
             tunings: Vec::new(),
             midi_imports: Vec::new(),
             note_tools: Vec::new(),
+            fretboard_left_handed: false,
+            fretboard_notes: FretboardNotes::Beat,
             last_file: None,
             shortcuts: Overrides::default(),
             audition_notes: true,

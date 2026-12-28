@@ -1,4 +1,4 @@
-//! The formats the File › Export menu offers: a printed score (PDF), a Standard MIDI File,
+//! The formats the File › Export menu offers: a printed score (PDF, PNG), a Standard MIDI File,
 //! MusicXML for other notation programs, the song rendered to audio (WAV, FLAC, MP3, Ogg Vorbis, M4A), and the Guitar Pro formats
 //! an existing song can be converted to.
 
@@ -10,6 +10,8 @@ use gscore_session::FileFormat;
 pub(crate) enum ExportFormat {
     /// The score as the page view shows it, on pages.
     Pdf,
+    /// The same pages as images, one file per page.
+    Png,
     /// A Standard MIDI File of every track.
     Midi,
     /// The score as MusicXML, for other notation programs.
@@ -32,8 +34,9 @@ pub(crate) enum ExportFormat {
 
 impl ExportFormat {
     /// Every entry, in menu order (the audio formats form a submenu where the first is).
-    pub(crate) const ALL: [ExportFormat; 14] = [
+    pub(crate) const ALL: [ExportFormat; 15] = [
         ExportFormat::Pdf,
+        ExportFormat::Png,
         ExportFormat::Midi,
         ExportFormat::MusicXml,
         ExportFormat::Ascii,
@@ -60,6 +63,7 @@ impl ExportFormat {
     pub(crate) fn label(self) -> &'static str {
         match self {
             ExportFormat::Pdf => "PDF",
+            ExportFormat::Png => "Images (PNG)",
             ExportFormat::Midi => "MIDI (.mid)",
             ExportFormat::MusicXml => "MusicXML (.musicxml)",
             ExportFormat::Ascii => "ASCII tab (.txt)",
@@ -92,6 +96,7 @@ impl ExportFormat {
     pub(crate) fn extension(self) -> &'static str {
         match self {
             ExportFormat::Pdf => "pdf",
+            ExportFormat::Png => "png",
             ExportFormat::Midi => "mid",
             ExportFormat::MusicXml => "musicxml",
             ExportFormat::Ascii => "txt",
@@ -108,6 +113,7 @@ impl ExportFormat {
     pub(crate) fn score_format(self) -> Option<FileFormat> {
         match self {
             ExportFormat::Pdf
+            | ExportFormat::Png
             | ExportFormat::Midi
             | ExportFormat::MusicXml
             | ExportFormat::Ascii
@@ -125,6 +131,7 @@ impl ExportFormat {
     pub(crate) fn loses_details(self) -> Option<&'static str> {
         match self {
             ExportFormat::Pdf
+            | ExportFormat::Png
             | ExportFormat::Midi
             | ExportFormat::MusicXml
             | ExportFormat::Ascii
@@ -176,6 +183,7 @@ mod tests {
                 !matches!(
                     format,
                     ExportFormat::Pdf
+                        | ExportFormat::Png
                         | ExportFormat::Midi
                         | ExportFormat::MusicXml
                         | ExportFormat::Ascii

@@ -246,8 +246,11 @@ impl Tasks {
                 bytes: Vec::new(),
             })
         };
-        let Some(promise) = crate::browser_save::ask(&name, format.extension(), format.label())
-        else {
+        // A page an image: several files, which the dialog cannot name. They download.
+        let asked = (format != crate::export::ExportFormat::Png)
+            .then(|| crate::browser_save::ask(&name, format.extension(), format.label()))
+            .flatten();
+        let Some(promise) = asked else {
             self.deliver(
                 Event::PickedExport {
                     format,

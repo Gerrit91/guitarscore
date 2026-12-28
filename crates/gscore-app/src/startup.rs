@@ -523,6 +523,9 @@ impl Startup {
             settings,
             Some(settings_store),
         );
+        app.set_templates_folder(
+            gscore_session::default_config_dir().map(|folder| folder.join("templates")),
+        );
         // Asks once whether to look for updates daily (nothing is sent before a yes).
         app.enable_automatic_update_check();
         // A release build or AppImage on Linux offers (once) to add itself to the

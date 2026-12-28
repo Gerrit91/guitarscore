@@ -5,12 +5,12 @@
 
 use egui::{Align2, Color32, FontId, Margin, Pos2, Rect, RichText, Sense, Stroke, pos2, vec2};
 use gscore_edit::{Command, Neck, Place, StepInput};
-use gscore_model::{BeatPosition, Fret, NoteValue, StringNumber};
+use gscore_model::{BeatPosition, BeatView, Fret, MeasureIndex, NoteValue, StringNumber};
 
 use super::GuitarScoreApp;
 use super::style;
 use crate::chain_settings::DrumPart;
-use crate::settings::NoteToolState;
+use crate::settings::{FretboardNotes, NoteToolState};
 
 /// One of the note tools.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -121,6 +121,8 @@ impl NoteTools {
 
 /// Height of the line of fret numbers below the fretboard.
 const NUMBERS: f32 = 16.0;
+/// How many bars ahead the next beat is looked for.
+const NEXT_BARS: usize = 4;
 /// How many frets the fretboard shows.
 const FRETS: u8 = 24;
 /// The keyboard's lowest and highest key (C1 to C7).
@@ -154,6 +156,8 @@ struct BeatNotes {
     /// empty Guitar Pro 7 bar): a note entered there needs its beat, as a typed fret does.
     new_beat: Option<NoteValue>,
     notes: Vec<ShownNote>,
+    /// The notes the fretboard shows besides, fainter: the next beat's or the bar's.
+    beside: Vec<ShownNote>,
 }
 
 impl BeatNotes {
@@ -193,19 +197,36 @@ fn fret_share(fret: u8) -> f32 {
 struct Board {
     rect: Rect,
     strings: usize,
+    /// Mirrored for a left-handed player: the nut at the right, string 1 still on top.
+    left_handed: bool,
 }
 
 impl Board {
     /// Width of the area left of the nut, where open strings are marked.
     const OPEN: f32 = 34.0;
 
-    fn nut(self) -> f32 {
-        self.rect.left() + Self::OPEN
+    /// `x` of a right-handed neck on this one.
+    fn turned(self, x: f32) -> f32 {
+        if self.left_handed {
+            self.rect.left() + self.rect.right() - x
+        } else {
+            x
+        }
     }
 
     /// The x of fret `fret`'s wire (the nut for 0).
     fn wire(self, fret: u8) -> f32 {
-        self.nut() + (self.rect.right() - 8.0 - self.nut()) * fret_share(fret)
+        let nut = self.rect.left() + Self::OPEN;
+        self.turned(nut + (self.rect.right() - 8.0 - nut) * fret_share(fret))
+    }
+
+    /// The part with the frets, from the nut on.
+    fn neck(self) -> Rect {
+        let far = self.turned(self.rect.right());
+        Rect::from_two_pos(
+            pos2(self.wire(0), self.rect.top()),
+            pos2(far, self.rect.bottom()),
+        )
     }
 
     /// The y of the string at `index` (0 is string 1, at the top).
@@ -218,7 +239,7 @@ impl Board {
     /// or left of the nut for an open string.
     fn marker(self, index: usize, fret: u8) -> Pos2 {
         let x = match fret.checked_sub(1) {
-            None => self.rect.left() + Self::OPEN / 2.0,
+            None => self.turned(self.rect.left() + Self::OPEN / 2.0),
             Some(before) => (self.wire(before) + self.wire(fret.min(FRETS))) / 2.0,
         };
         pos2(x, self.string_y(index))
@@ -232,10 +253,11 @@ impl Board {
         let gap = self.rect.height() / self.strings as f32;
         let index = (((pos.y - self.rect.top()) / gap).floor().max(0.0) as usize)
             .min(self.strings.saturating_sub(1));
-        let fret = (1..=FRETS)
-            .find(|fret| pos.x <= self.wire(*fret))
-            .filter(|_| pos.x > self.nut())
-            .unwrap_or(if pos.x <= self.nut() { 0 } else { FRETS });
+        // Measured as on a right-handed neck.
+        let x = self.turned(pos.x);
+        let fret = (0..=FRETS)
+            .find(|fret| x <= self.turned(self.wire(*fret)))
+            .unwrap_or(FRETS);
         Some((index, fret))
     }
 }
@@ -328,28 +350,56 @@ impl GuitarScoreApp {
             .collect();
         strings.sort_by_key(|(string, _)| string.get());
         let at = cursor.position();
+        let shown = |beat: &BeatView<'_>| -> Vec<ShownNote> {
+            beat.notes()
+                .filter_map(|note| {
+                    let pitch = if percussion {
+                        None
+                    } else {
+                        let pitch = track.sounding_pitch(&note).ok()?;
+                        Some((pitch.get(), pitch.note_name().to_owned()))
+                    };
+                    Some(ShownNote {
+                        string: note.string().ok()?,
+                        fret: note.fret().ok()?.get(),
+                        pitch,
+                    })
+                })
+                .collect()
+        };
         let notes = song
             .measure_at(at)
             .and_then(|measure| measure.voice(cursor.voice))
             .and_then(|voice| voice.beat(cursor.beat))
-            .map(|beat| {
-                beat.notes()
-                    .filter_map(|note| {
-                        let pitch = if percussion {
-                            None
-                        } else {
-                            let pitch = track.sounding_pitch(&note).ok()?;
-                            Some((pitch.get(), pitch.note_name().to_owned()))
-                        };
-                        Some(ShownNote {
-                            string: note.string().ok()?,
-                            fret: note.fret().ok()?.get(),
-                            pitch,
-                        })
-                    })
-                    .collect()
-            })
+            .map(|beat| shown(&beat))
             .unwrap_or_default();
+        let beside = match self.settings.fretboard_notes {
+            FretboardNotes::Beat => Vec::new(),
+            // The voice's next beat with notes, not far off (long rests: nothing to reach for).
+            FretboardNotes::Next => (cursor.measure.get()..song.measure_count())
+                .take(NEXT_BARS)
+                .filter_map(|bar| track.measure(MeasureIndex::new(bar)))
+                .enumerate()
+                .filter_map(|(bar, measure)| Some((bar, measure.voice(cursor.voice)?)))
+                .flat_map(|(bar, voice)| {
+                    let from = if bar == 0 {
+                        cursor.beat.get().saturating_add(1)
+                    } else {
+                        0
+                    };
+                    voice.beats().skip(from).collect::<Vec<_>>()
+                })
+                .find(|beat| beat.notes().len() > 0)
+                .map(|beat| shown(&beat))
+                .unwrap_or_default(),
+            FretboardNotes::Bar => song
+                .measure_at(at)
+                .into_iter()
+                .flat_map(|measure| measure.voices().collect::<Vec<_>>())
+                .flat_map(|voice| voice.beats().collect::<Vec<_>>())
+                .flat_map(|beat| shown(&beat))
+                .collect(),
+        };
         Some(BeatNotes {
             at,
             percussion,
@@ -359,6 +409,7 @@ impl GuitarScoreApp {
             new_beat: (song.beat(at).is_none() && cursor.beat.get() == 0)
                 .then(|| tab.document.editor().new_beat_value()),
             notes,
+            beside,
         })
     }
 
@@ -369,13 +420,15 @@ impl GuitarScoreApp {
         }
         let beat = self.beat_notes();
         let mut click = None;
+        let mut left_handed = self.settings.fretboard_left_handed;
+        let mut beside = self.settings.fretboard_notes;
         for tool in NoteTool::ALL {
             if !self.note_tools.is_open(tool) {
                 continue;
             }
             let index = tool.index();
             let size = match tool {
-                NoteTool::Fretboard => vec2(820.0, 190.0),
+                NoteTool::Fretboard => vec2(820.0, 226.0),
                 NoteTool::Keyboard => vec2(820.0, 150.0),
                 NoteTool::Drums => vec2(380.0, 440.0),
             };
@@ -393,8 +446,8 @@ impl GuitarScoreApp {
                 let centered = (screen.center().x - size.x / 2.0).max(screen.left() + 8.0);
                 let bottom = screen.bottom() - 130.0;
                 let (x, y) = match tool {
-                    NoteTool::Fretboard => (centered, bottom - 190.0),
-                    NoteTool::Keyboard => (centered, bottom - 190.0 - 160.0),
+                    NoteTool::Fretboard => (centered, bottom - 226.0),
+                    NoteTool::Keyboard => (centered, bottom - 226.0 - 160.0),
                     NoteTool::Drums => (screen.right() - size.x - 24.0, screen.top() + 90.0),
                 };
                 pos2(x.max(screen.left() + 8.0), y.max(screen.top() + 80.0))
@@ -420,7 +473,8 @@ impl GuitarScoreApp {
                                     ui.label(RichText::new("Open a song to use this.").weak());
                                 }
                                 (NoteTool::Fretboard, Some(beat)) => {
-                                    click = fretboard(ui, beat).or(click.take());
+                                    fretboard_options(ui, &mut left_handed, &mut beside);
+                                    click = fretboard(ui, beat, left_handed).or(click.take());
                                 }
                                 (NoteTool::Keyboard, Some(beat)) => {
                                     click = keyboard(ui, beat).or(click.take());
@@ -439,6 +493,14 @@ impl GuitarScoreApp {
             if close && let Some(open) = self.note_tools.open.get_mut(index) {
                 *open = false;
             }
+        }
+        if left_handed != self.settings.fretboard_left_handed
+            || beside != self.settings.fretboard_notes
+        {
+            self.settings.fretboard_left_handed = left_handed;
+            self.settings.fretboard_notes = beside;
+            self.save_settings();
+            ctx.request_repaint();
         }
         let (Some(click), Some(beat)) = (click, beat) else {
             return;
@@ -557,9 +619,42 @@ fn not_for(ui: &mut egui::Ui, text: &str) {
     ui.label(RichText::new(text).color(style::tokens(ui).text_weak));
 }
 
+/// The row above the fretboard: which notes it shows, and which hand frets.
+fn fretboard_options(ui: &mut egui::Ui, left_handed: &mut bool, beside: &mut FretboardNotes) {
+    let tokens = style::tokens(ui);
+    ui.horizontal(|ui| {
+        for (notes, name, tip) in [
+            (
+                FretboardNotes::Beat,
+                "Beat",
+                "The notes of the cursor's beat",
+            ),
+            (
+                FretboardNotes::Next,
+                "Next beat",
+                "The next beat's notes too, fainter",
+            ),
+            (
+                FretboardNotes::Bar,
+                "Whole bar",
+                "The other notes of the bar too, fainter",
+            ),
+        ] {
+            let button = style::choice_button(*beside == notes, name, tokens);
+            if ui.add(button).on_hover_text(tip).clicked() {
+                *beside = notes;
+            }
+        }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.add(style::switch(left_handed, "Left-handed"));
+        });
+    });
+    ui.add_space(6.0);
+}
+
 /// The fretboard: the strings from string 1 at the top, the frets, and a circle with the
 /// note's name on every note of the beat. Returns the place that was clicked.
-fn fretboard(ui: &mut egui::Ui, beat: &BeatNotes) -> Option<Click> {
+fn fretboard(ui: &mut egui::Ui, beat: &BeatNotes, left_handed: bool) -> Option<Click> {
     if beat.percussion || beat.strings.is_empty() {
         not_for(
             ui,
@@ -576,14 +671,11 @@ fn fretboard(ui: &mut egui::Ui, beat: &BeatNotes) -> Option<Click> {
     let board = Board {
         rect,
         strings: beat.strings.len(),
+        left_handed,
     };
     let painter = ui.painter_at(whole);
     let wood = tokens.control;
-    painter.rect_filled(
-        Rect::from_min_max(pos2(board.nut(), rect.top()), rect.max),
-        3.0,
-        wood,
-    );
+    painter.rect_filled(board.neck(), 3.0, wood);
     // Position marks, as on a neck: one dot, two at the octaves.
     for fret in [3_u8, 5, 7, 9, 12, 15, 17, 19, 21, 24] {
         let x = (board.wire(fret.saturating_sub(1)) + board.wire(fret)) / 2.0;
@@ -618,13 +710,42 @@ fn fretboard(ui: &mut egui::Ui, beat: &BeatNotes) -> Option<Click> {
             Stroke::new(1.0 + index as f32 * 0.25, tokens.text),
         );
     }
+    let row = |note: &ShownNote| {
+        let mut strings = beat.strings.iter();
+        strings.position(|(string, _)| *string == note.string)
+    };
+    // The notes beside the beat first, so the beat's lie on top; each place once.
+    let mut drawn: Vec<(usize, u8)> = Vec::new();
+    for note in &beat.beside {
+        let Some(index) = row(note) else {
+            continue;
+        };
+        let taken = beat
+            .notes
+            .iter()
+            .any(|own| own.string == note.string && own.fret == note.fret);
+        if taken || drawn.contains(&(index, note.fret)) {
+            continue;
+        }
+        drawn.push((index, note.fret));
+        let center = board.marker(index, note.fret);
+        painter.circle(
+            center,
+            8.5,
+            wood,
+            Stroke::new(1.5, tokens.accent.gamma_multiply(0.6)),
+        );
+        painter.text(
+            center,
+            Align2::CENTER_CENTER,
+            note.pitch.as_ref().map_or("", |(_, name)| name.as_str()),
+            FontId::proportional(10.0),
+            tokens.text_weak,
+        );
+    }
     let mut summary = Vec::new();
     for note in &beat.notes {
-        let Some(index) = beat
-            .strings
-            .iter()
-            .position(|(string, _)| *string == note.string)
-        else {
+        let Some(index) = row(note) else {
             continue;
         };
         let name = note.pitch.as_ref().map_or("", |(_, name)| name.as_str());
@@ -795,18 +916,36 @@ mod tests {
         Board {
             rect: Rect::from_min_size(pos2(10.0, 20.0), vec2(800.0, 120.0)),
             strings: 6,
+            left_handed: false,
         }
     }
 
     #[test]
     fn a_marker_is_found_again_by_a_click_on_it() {
-        let board = board();
-        for index in 0..6 {
-            for fret in 0..=FRETS {
-                assert_eq!(board.hit(board.marker(index, fret)), Some((index, fret)));
+        for left_handed in [false, true] {
+            let board = Board {
+                left_handed,
+                ..board()
+            };
+            for index in 0..6 {
+                for fret in 0..=FRETS {
+                    assert_eq!(board.hit(board.marker(index, fret)), Some((index, fret)));
+                }
             }
+            assert_eq!(board.hit(pos2(0.0, 0.0)), None);
         }
-        assert_eq!(board.hit(pos2(0.0, 0.0)), None);
+    }
+
+    #[test]
+    fn a_left_handed_neck_has_its_nut_at_the_right() {
+        let right = board();
+        let left = Board {
+            left_handed: true,
+            ..right
+        };
+        assert!(right.wire(0) < right.wire(12) && left.wire(0) > left.wire(12));
+        assert_eq!(left.string_y(0), right.string_y(0), "string 1 stays on top");
+        assert!(left.neck().right() < left.marker(0, 0).x);
     }
 
     #[test]
@@ -847,7 +986,7 @@ mod tests {
             at: BeatPosition {
                 track: gscore_model::TrackIndex::new(0),
                 staff: gscore_model::StaffIndex::new(0),
-                measure: gscore_model::MeasureIndex::new(0),
+                measure: MeasureIndex::new(0),
                 voice: gscore_model::VoiceIndex::new(0),
                 beat: gscore_model::BeatIndex::new(0),
             },
@@ -864,6 +1003,7 @@ mod tests {
                 (string(5), 45),
                 (string(6), 40),
             ],
+            beside: Vec::new(),
             notes: vec![ShownNote {
                 string: string(1),
                 fret: 0,

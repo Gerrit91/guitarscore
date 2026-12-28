@@ -91,6 +91,7 @@ impl GuitarScoreApp {
             || self.history.is_some()
             || self.score_views.is_some()
             || self.new_song_dialog.is_some()
+            || self.save_template.is_some()
             || !self.midi_imports.is_empty()
             || tab.is_some_and(|tab| tab.new_track.is_some())
             || tab.is_some_and(|tab| tab.renaming.is_some())

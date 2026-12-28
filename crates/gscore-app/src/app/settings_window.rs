@@ -63,6 +63,8 @@ pub(super) struct SettingsWindow {
     base: SongInfo,
     /// The page setup being edited.
     page: PageDraft,
+    /// The lines of its header and footer.
+    lines: super::page_lines::PageLines,
     /// Its preview's layout.
     preview: PagePreview,
     /// Where the window is; `None` until it is centered on its first frame.
@@ -90,6 +92,7 @@ impl SettingsWindow {
             draft: info,
             pickup: None,
             page: PageDraft::new(page),
+            lines: super::page_lines::PageLines::default(),
             preview: PagePreview::default(),
             pos: None,
             soundfonts: SoundFontScan::default(),
@@ -299,6 +302,7 @@ impl GuitarScoreApp {
             window.base = info.clone();
             window.draft = info;
             window.page = PageDraft::new(page);
+            window.lines = super::page_lines::PageLines::default();
         }
         if let Some(document) = self.document() {
             let current = document.song().info();
@@ -308,6 +312,9 @@ impl GuitarScoreApp {
             }
             window.page.sync(document.song().page_setup());
         }
+        window
+            .lines
+            .sync(self.document().map(|document| document.song()));
         window.pickup = self
             .document()
             .map(|document| document.song())
@@ -400,6 +407,7 @@ impl GuitarScoreApp {
                     chosen_music = page_tab(
                         ui,
                         &mut window.page,
+                        &mut window.lines,
                         preview.as_deref(),
                         has_song,
                         editable,
@@ -487,11 +495,16 @@ impl GuitarScoreApp {
             }
             commands.extend(window.page.command(page));
         }
+        // The texts at once, as the song's; the page setup first, which has their switches too.
+        commands.extend(window.lines.commands());
         if commands.is_empty() {
             return;
         }
         for command in commands {
-            let typing = matches!(command, Command::SetSongText { .. });
+            let typing = matches!(
+                command,
+                Command::SetSongText { .. } | Command::SetPageLine { .. }
+            );
             self.apply_command(command, typing);
         }
         // The fields show what the song says now, also where a command failed.
