@@ -12902,6 +12902,17 @@ batch so one undo restores the selection's marks.
 - The level behind the tone follows the dynamics by 1 dB a step, not 2: 2 was too noticeable.
 - Browser: the worklet decodes a kit a few packets per block, as its thread also makes the sound.
 
+## 2026-12-28 — Recorded sounds in a repository of their own
+
+- The drum kits (18 MB) are layers of the OCI artifact `ghcr.io/gerrit91/guitarscore-sounds`, so
+  new kits do not grow this repository's history, and a version stores only its new files again.
+  `assets/sounds.txt` pins them by size and SHA-256, which is a layer's address too;
+  `cargo xtask sounds` and the web and release builds download them with `curl` and check them.
+- The SoundFonts come from there as well: FluidR3 GM (byte for byte the one of Ubuntu's package
+  that the releases took) and GeneralUser GS (before, from its author's repository).
+- The plucks are there too, but still built in: the string model needs them in tests and in the
+  browser, and they are cut for one version of it.
+
 ## 2026-12-28 — Where in a bar a sound changes
 
 - Guitar Pro 7 writes a `Sound` automation's position in quarter notes (`3.5`), not as a fraction

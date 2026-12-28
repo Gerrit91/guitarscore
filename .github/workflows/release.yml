@@ -21,8 +21,9 @@
 # file lists the checksum of every asset.
 #
 # The fonts (Bravura, Noto Sans) are compiled into the binaries (see crates/gscore-app/src/
-# fonts.rs). The SoundFont is fetched once from the distro (MIT, ~140 MB) and shared with
-# every platform, so the app has sound out of the box; it is never committed to git.
+# fonts.rs). The SoundFont (MIT, ~140 MB) and the drum kits come from the OCI
+# artifact ghcr.io/gerrit91/guitarscore-sounds (`cargo xtask sounds`, checked against assets/sounds.txt), so the app
+# has sound out of the box; they are never committed to git.
 #
 # Notes for later:
 # The browser build is also deployed to GitHub Pages (https://gerrit91.github.io/guitarscore/)
@@ -84,8 +85,8 @@ jobs:
             exit 1
           fi
 
-  soundfont:
-    name: Fetch the bundled SoundFont
+  build-linux:
+    name: Build Linux (x86_64)
     needs: check
     runs-on: ubuntu-latest
     steps:
@@ -93,48 +94,6 @@ jobs:
         with:
           # The tag's commit now (the same as the release's own for a published one).
           ref: refs/tags/${{ env.TAG }}
-
-      # FluidR3 GM (MIT) from the distro, so the app has sound out of the box. The same
-      # file is bundled into every archive; a raw .sf2 download would need a third-party
-      # host, while the distro package is a trusted, signed source.
-      - name: Install FluidR3 GM
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends fluid-soundfont-gm
-
-      - name: Collect the SoundFont and its license
-        run: |
-          set -euo pipefail
-          mkdir -p soundfont
-          sf2=$(find /usr/share -name 'FluidR3_GM.sf2' -print -quit)
-          test -n "$sf2"
-          cp "$sf2" soundfont/FluidR3_GM.sf2
-          cp assets/soundfonts/FluidR3-LICENSE.txt soundfont/
-          # A sanity check: the SoundFont is tens of megabytes, not a stub.
-          test "$(stat -c %s soundfont/FluidR3_GM.sf2)" -gt 50000000
-
-      - name: Upload the SoundFont
-        uses: actions/upload-artifact@v7
-        with:
-          name: soundfont
-          path: soundfont/
-          compression-level: 0   # already-compressed samples; zipping again wastes time
-
-  build-linux:
-    name: Build Linux (x86_64)
-    needs: soundfont
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          # The tag's commit now (the same as the release's own for a published one).
-          ref: refs/tags/${{ env.TAG }}
-
-      - name: Download the bundled SoundFont
-        uses: actions/download-artifact@v8
-        with:
-          name: soundfont
-          path: soundfont
 
       # cpal and midir link against ALSA on Linux (alsa-sys); without the development
       # files the build fails (same as ci.yml). The GTK 4 host needs the GTK 4 and
@@ -163,6 +122,10 @@ jobs:
           # The GTK 4 host, a cdylib the loader finds beside the binary.
           cargo build --release --package gscore-gtk
 
+      # From ghcr.io/gerrit91/guitarscore-sounds, checked (assets/sounds.txt).
+      - name: Fetch the SoundFont and the drum kits
+        run: cargo xtask sounds drum-kits soundfonts/FluidR3_GM.sf2
+
       - name: Package
         id: package
         run: |
@@ -174,7 +137,7 @@ jobs:
           # runs in its eframe window as before.
           cp target/release/libgscore_gtk.so "$stage/"
           # Beside the binary, where gscore-audio looks for the bundled SoundFont.
-          cp soundfont/FluidR3_GM.sf2 "$stage/"
+          cp assets/soundfonts/FluidR3_GM.sf2 "$stage/"
           # The recorded drum kits, each with its license.
           cp -r assets/drum-kits "$stage/"
           strip "$stage/guitarscore" "$stage/gscore-cli" "$stage/libgscore_gtk.so"
@@ -184,7 +147,7 @@ jobs:
           cp packaging/guitarscore.desktop packaging/guitarscore.svg packaging/guitarscore.png "$stage/"
           cp assets/fonts/bravura/OFL.txt "$stage/licenses/Bravura-OFL.txt"
           cp assets/fonts/noto-sans/OFL.txt "$stage/licenses/NotoSans-OFL.txt"
-          cp soundfont/FluidR3-LICENSE.txt "$stage/licenses/FluidR3-LICENSE.txt"
+          cp assets/soundfonts/FluidR3-LICENSE.txt "$stage/licenses/FluidR3-LICENSE.txt"
           tar -czf "$stage.tar.gz" "$stage"
           echo "archive=$stage.tar.gz" >> "$GITHUB_OUTPUT"
 
@@ -206,7 +169,7 @@ jobs:
           cp target/release/guitarscore target/release/gscore-cli "$appdir/usr/bin/"
           # The GTK 4 host; its GTK/WebKit libraries stay the host's (see the excludes).
           cp target/release/libgscore_gtk.so "$appdir/usr/bin/"
-          cp soundfont/FluidR3_GM.sf2 "$appdir/usr/bin/"
+          cp assets/soundfonts/FluidR3_GM.sf2 "$appdir/usr/bin/"
           cp -r assets/drum-kits "$appdir/usr/bin/"
           cp packaging/guitarscore.desktop "$appdir/usr/share/applications/"
           cp packaging/guitarscore.png "$appdir/usr/share/icons/hicolor/256x256/apps/"
@@ -277,19 +240,13 @@ jobs:
 
   build-windows:
     name: Build Windows (x86_64)
-    needs: soundfont
+    needs: check
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
         with:
           # The tag's commit now (the same as the release's own for a published one).
           ref: refs/tags/${{ env.TAG }}
-
-      - name: Download the bundled SoundFont
-        uses: actions/download-artifact@v8
-        with:
-          name: soundfont
-          path: soundfont
 
       # cpal (WASAPI) and midir (WinMM) use Windows' own audio stack: no extra system
       # dependencies, unlike Linux.
@@ -309,6 +266,10 @@ jobs:
           cargo build --release --package gscore-app --bin guitarscore
           cargo build --release --package gscore-cli
 
+      # From ghcr.io/gerrit91/guitarscore-sounds, checked (assets/sounds.txt).
+      - name: Fetch the SoundFont and the drum kits
+        run: cargo xtask sounds drum-kits soundfonts/FluidR3_GM.sf2
+
       - name: Package
         id: package
         shell: pwsh
@@ -316,12 +277,12 @@ jobs:
           $stage = "guitarscore-${{ env.TAG }}-x86_64-pc-windows-msvc"
           New-Item -ItemType Directory -Force -Path "$stage\licenses" | Out-Null
           Copy-Item target\release\guitarscore.exe, target\release\gscore-cli.exe $stage
-          Copy-Item soundfont\FluidR3_GM.sf2 $stage
+          Copy-Item assets\soundfonts\FluidR3_GM.sf2 $stage
           Copy-Item assets\drum-kits $stage -Recurse
           Copy-Item LICENSE, README.md, THIRD_PARTY.md $stage
           Copy-Item assets\fonts\bravura\OFL.txt "$stage\licenses\Bravura-OFL.txt"
           Copy-Item assets\fonts\noto-sans\OFL.txt "$stage\licenses\NotoSans-OFL.txt"
-          Copy-Item soundfont\FluidR3-LICENSE.txt "$stage\licenses\FluidR3-LICENSE.txt"
+          Copy-Item assets\soundfonts\FluidR3-LICENSE.txt "$stage\licenses\FluidR3-LICENSE.txt"
           Compress-Archive -Path $stage -DestinationPath "$stage.zip"
           echo "archive=$stage.zip" >> $env:GITHUB_OUTPUT
 
@@ -333,19 +294,13 @@ jobs:
 
   build-macos:
     name: Build macOS (universal)
-    needs: soundfont
+    needs: check
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v7
         with:
           # The tag's commit now (the same as the release's own for a published one).
           ref: refs/tags/${{ env.TAG }}
-
-      - name: Download the bundled SoundFont
-        uses: actions/download-artifact@v8
-        with:
-          name: soundfont
-          path: soundfont
 
       # One archive for both Apple Silicon and Intel, combined with `lipo`. cpal, midir
       # and wgpu use the system frameworks (CoreAudio, CoreMIDI, Metal), which the macOS
@@ -361,10 +316,14 @@ jobs:
         with:
           key: release-macos
 
+      # From ghcr.io/gerrit91/guitarscore-sounds, checked (assets/sounds.txt).
+      - name: Fetch the SoundFont and the drum kits
+        run: cargo xtask sounds drum-kits soundfonts/FluidR3_GM.sf2
+
       # GuitarScore.app for both architectures: the programs joined with `lipo`, the icon
       # and the SoundFont and the drum kits inside.
       - name: Build GuitarScore.app
-        run: cargo xtask mac-app dist/macos --version "${{ env.TAG }}" --soundfont soundfont/FluidR3_GM.sf2
+        run: cargo xtask mac-app dist/macos --version "${{ env.TAG }}" --soundfont assets/soundfonts/FluidR3_GM.sf2
 
       - name: Package
         id: package
@@ -376,7 +335,7 @@ jobs:
           cp LICENSE README.md THIRD_PARTY.md "$stage/"
           cp assets/fonts/bravura/OFL.txt "$stage/licenses/Bravura-OFL.txt"
           cp assets/fonts/noto-sans/OFL.txt "$stage/licenses/NotoSans-OFL.txt"
-          cp soundfont/FluidR3-LICENSE.txt "$stage/licenses/FluidR3-LICENSE.txt"
+          cp assets/soundfonts/FluidR3-LICENSE.txt "$stage/licenses/FluidR3-LICENSE.txt"
           # ditto keeps the bundle's signature, which zip may not.
           ditto -c -k --keepParent "$stage" "$stage.zip"
           echo "archive=$stage.zip" >> "$GITHUB_OUTPUT"

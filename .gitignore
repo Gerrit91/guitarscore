@@ -23,6 +23,10 @@ opencode.jsonc
 
 # Build artifacts
 dist/
+# Recorded sounds (`cargo xtask sounds`): in ghcr.io/gerrit91/guitarscore-sounds.
+/assets/drum-kits/*.gsdk
+/assets/soundfonts/*.sf2
+/assets/*/*.part
 
 # Snapshot test leftovers (egui_kittest writes these next to a mismatching golden)
 crates/gscore-app/tests/snapshots/*.diff.png

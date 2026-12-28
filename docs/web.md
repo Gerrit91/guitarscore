@@ -33,10 +33,10 @@ save 0.3 MiB more but may slow layout and drawing), the
 AudioWorklet's synthesizer with `release`, so audio keeps its speed. `--debug` builds without optimisations, `--out DIR` writes elsewhere.
 
 The site ships GeneralUser GS 2.0.3 (GeneralUser GS License v2.0, which allows modifying
-it). The first build downloads it from the upstream repository at a pinned commit into
-`target/web-soundfont/` and verifies its size and SHA-256 every time; later builds reuse the
-cache. Then its samples are compressed to Ogg Vorbis (q6, ffmpeg's libvorbis, one process
-per sample, in parallel; cached as well): an SF3, 5.6 MiB instead of 30.8. Every Vorbis
+it). Every build takes it from `assets/soundfonts/`, downloading it once with the drum kits from
+`ghcr.io/gerrit91/guitarscore-sounds` and verifying its size and SHA-256 (`cargo xtask sounds`,
+`assets/sounds.txt`). Then its samples are compressed to Ogg Vorbis (q6, ffmpeg's libvorbis, one process
+per sample, in parallel; cached in `target/web-soundfont/`): an SF3, 5.6 MiB instead of 30.8. Every Vorbis
 stream repeats the same header pages (3.4 MiB over 920 samples), so they are stored once
 in a `vhdr` chunk; `crates/gscore-audio/src/sf3.rs` describes the layout. The encoding is
 reproducible, and the file name carries a hash of the content. In the browser the worklet
@@ -46,8 +46,7 @@ every sample has its exact length and loop points, and its level within 4 %.
 `SoundBank` reads SF3 everywhere, so a desktop user may pick one too.
 `--soundfont PATH` ships another `.sf2` or `.sf3` as it is (its size and RIFF header are checked; its
 license is yours to add to the site, GeneralUser GS's is not copied for it), and
-`--no-soundfont` builds a silent site and says so. Nothing from the upstream repository is
-committed except the license text.
+`--no-soundfont` builds a silent site and says so. Only its license text is committed.
 
 ## How the platform split works
 

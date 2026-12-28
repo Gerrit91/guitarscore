@@ -12,6 +12,7 @@ mod layers;
 mod mac_app;
 mod release_key;
 mod runner;
+mod sounds;
 mod source_scan;
 mod suites;
 mod tones;
@@ -102,6 +103,18 @@ enum Task {
         /// Arguments for the `tones` example (`cargo xtask tones help` for the commands)
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<String>,
+    },
+    /// Put the recorded drum kits or SoundFonts into assets/ (not in this repository)
+    ///
+    /// Downloads the files `assets/sounds.txt` names from ghcr.io/gerrit91/guitarscore-sounds,
+    /// unless they are there already, and checks them.
+    Sounds {
+        /// Which: a file or a folder of the list, such as soundfonts/FluidR3_GM.sf2
+        #[arg(value_name = "NAME", default_value = sounds::DRUM_KITS)]
+        names: Vec<String>,
+        /// Take them from this folder instead of downloading them
+        #[arg(long, value_name = "DIR")]
+        from: Option<PathBuf>,
     },
     /// Build the browser app (WebAssembly) and assemble the static site
     ///
@@ -225,6 +238,10 @@ fn run(cli: Cli) -> TaskResult {
         Task::RecordTest { folder, program } => suites::record(&folder, &program),
         Task::Bench { files } => bench(&root, &files),
         Task::Tones { args } => tones::run(&root, &args),
+        Task::Sounds { names, from } => {
+            let names: Vec<&str> = names.iter().map(String::as_str).collect();
+            sounds::install(&root, &names, from.as_deref())
+        }
         Task::Web { options } => web::run(&root, options),
         Task::Corpus { paths } => corpus(&root, &paths),
         Task::ReleaseKey { out } => release_key::release_key(&out),
