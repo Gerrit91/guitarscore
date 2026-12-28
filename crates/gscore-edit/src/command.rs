@@ -3,9 +3,9 @@
 use gscore_model::{
     BeatEffect, BeatKind, BeatPosition, BeatView, BendShape, Change, ChordDiagram, Clef, Direction,
     Dynamic, Feel, Fermata, Fret, InstrumentSymbol, MAX_BARS_PER_SYSTEM, MAX_SECTION_TITLE_CHARS,
-    MAX_TEMPO, MeasureIndex, ModelError, NoteEffect, NoteValue, PageSetup, Pitch, Repeat,
-    ScaleScope, SimileMark, Song, SongTextField, StaffIndex, StringNumber, SystemBreak,
-    TimeSignature, TrackColor, TrackIndex, TrackStaves, ViewTrack, VoiceIndex,
+    MAX_TEMPO, MeasureIndex, ModelError, NoteEffect, NoteValue, PageLine, PageLineKind, PageSetup,
+    Pitch, Repeat, ScaleScope, SimileMark, Song, SongTextField, StaffIndex, StringNumber,
+    SystemBreak, TimeSignature, TrackColor, TrackIndex, TrackStaves, ViewTrack, VoiceIndex,
 };
 
 use crate::info::{
@@ -30,11 +30,12 @@ use crate::info::{
     TRANSPOSE_TUNINGS, UNDO,
 };
 use crate::info::{
-    SET_BARS_PER_SYSTEM, SET_BEAT_SPACING, SET_MEASURE_SCALE, SET_PAGE_SETUP, SET_PALM_MUTES,
-    SET_PEDAL, SET_SCORE_LINE_BREAK, SET_SCORE_VIEW, SET_SYSTEM_BREAK, SET_TRACK_SHORT_NAME,
-    SET_TRACK_VISIBLE, SET_TRANSPOSE_ACTIVE, SET_TRANSPOSITION,
+    SET_BARS_PER_SYSTEM, SET_BEAT_SPACING, SET_LET_RINGS, SET_MEASURE_SCALE, SET_PAGE_LINE,
+    SET_PAGE_SETUP, SET_PALM_MUTES, SET_PEDAL, SET_SCORE_LINE_BREAK, SET_SCORE_VIEW,
+    SET_SYSTEM_BREAK, SET_TRACK_SHORT_NAME, SET_TRACK_VISIBLE, SET_TRANSPOSE_ACTIVE,
+    SET_TRANSPOSITION,
 };
-use crate::palm_mutes::NoteFilter;
+use crate::palm_mutes::{NoteFilter, NoteMark};
 use crate::selection::Selection;
 
 /// One edit, with every parameter already checked for syntax and range.
@@ -453,6 +454,14 @@ pub enum Command {
         /// The name.
         name: String,
     },
+    /// Write a line around the music (title block, copyright, page number, later pages'
+    /// header) as `line` has it.
+    SetPageLine {
+        /// Which line.
+        kind: PageLineKind,
+        /// How it is written.
+        line: PageLine,
+    },
     /// Set how the song is printed: paper, margins, score size, header and footer.
     SetPageSetup {
         /// The new page setup.
@@ -803,6 +812,15 @@ pub enum Command {
     /// Palm mutes on or off for every note of a range that is on the chosen strings and
     /// within the fret range (Tools › Palm mutes), as one edit.
     SetPalmMutes {
+        /// The notes' range: a beat selection, or bars of one track or of every track.
+        range: Selection,
+        /// Which notes of it.
+        filter: NoteFilter,
+        /// On or off.
+        on: bool,
+    },
+    /// Let ring on or off for the notes [`Command::SetPalmMutes`] would take, as one edit.
+    SetLetRings {
         /// The notes' range: a beat selection, or bars of one track or of every track.
         range: Selection,
         /// Which notes of it.
@@ -1180,6 +1198,23 @@ impl Command {
                     crate::parse::encode_text(text)
                 )
             }
+            Command::SetPageLine { kind, line } => {
+                let mut said = format!("{id} line={}", kind.id());
+                if let Some(text) = &line.text {
+                    said.push_str(&format!(" text={}", crate::parse::encode_text(text)));
+                }
+                if let Some(align) = line.align {
+                    said.push_str(&format!(" align={}", align.id()));
+                }
+                if let Some(size) = line.size {
+                    said.push_str(&format!(" size={}", f32::from(size) / 10.0));
+                }
+                if let Some(bold) = line.bold {
+                    said.push_str(&format!(" bold={bold}"));
+                }
+                said.push_str(&format!(" shown={}", line.shown));
+                said
+            }
             Command::SetPageSetup { setup } => format!(
                 "{id} width={} height={} top={} right={} bottom={} left={} scale={} \
                  page_numbers={} copyright={} header={} tab_rhythm={} chord_list={} \
@@ -1463,7 +1498,8 @@ impl Command {
                 one(measure.get()),
                 mark.map_or("none", SimileMark::id)
             ),
-            Command::SetPalmMutes { range, filter, on } => {
+            Command::SetPalmMutes { range, filter, on }
+            | Command::SetLetRings { range, filter, on } => {
                 format!(
                     "{id} {} on={on}",
                     crate::palm_mutes::range_text(*range, filter)
@@ -1644,6 +1680,7 @@ impl Command {
             Command::SetTrackTuningName { .. } => &SET_TRACK_TUNING_NAME,
             Command::SetSongText { .. } => &SET_SONG_TEXT,
             Command::SetPageSetup { .. } => &SET_PAGE_SETUP,
+            Command::SetPageLine { .. } => &SET_PAGE_LINE,
             Command::SetSystemBreak { .. } => &SET_SYSTEM_BREAK,
             Command::SetBarsPerSystem { .. } => &SET_BARS_PER_SYSTEM,
             Command::SetMeasureScale { .. } => &SET_MEASURE_SCALE,
@@ -1688,6 +1725,7 @@ impl Command {
             Command::SetNoteEffect { .. } => &SET_NOTE_EFFECT,
             Command::SetHeldBend { .. } => &crate::info::SET_HELD_BEND,
             Command::SetPalmMutes { .. } => &SET_PALM_MUTES,
+            Command::SetLetRings { .. } => &SET_LET_RINGS,
             Command::MoveToString { .. } => &crate::info::MOVE_TO_STRING,
             Command::Refinger { .. } => &crate::info::REFINGER,
             Command::FixBars { .. } => &crate::info::FIX_BARS,
@@ -1851,6 +1889,7 @@ impl Command {
             | Command::SetTrackStringPitch { .. }
             | Command::SetTrackTuningName { .. }
             | Command::SetPageSetup { .. }
+            | Command::SetPageLine { .. }
             | Command::SetBarsPerSystem { .. }
             | Command::SetSongText { .. }
             | Command::SetTempo { .. }
@@ -1945,6 +1984,7 @@ impl Command {
             | Command::SetHeldBend { .. }
             | Command::SetPedal { .. }
             | Command::SetPalmMutes { .. }
+            | Command::SetLetRings { .. }
             | Command::MoveToString { .. }
             | Command::Refinger { .. }
             | Command::FixBars { .. }
@@ -1982,6 +2022,7 @@ impl Command {
             | Command::SetTrackSymbol { .. }
             | Command::SetSongText { .. }
             | Command::SetPageSetup { .. }
+            | Command::SetPageLine { .. }
             | Command::SetSystemBreak { .. }
             | Command::SetBarsPerSystem { .. }
             | Command::SetMeasureScale { .. }
@@ -2137,6 +2178,11 @@ impl Command {
             (
                 Command::SetSongText { field: first, .. },
                 Command::SetSongText { field: second, .. },
+            ) => first == second,
+            // So is typing in one line of the page's header or footer.
+            (
+                Command::SetPageLine { kind: first, .. },
+                Command::SetPageLine { kind: second, .. },
             ) => first == second,
             // Typing in the lyrics dialog (shown in the score as it is typed) is one step
             // per line.
@@ -2387,6 +2433,7 @@ impl Command {
             Command::SetSongText { field, text } => field.check(text).is_ok(),
             Command::SetSongSound { .. } | Command::SetSongMedia { .. } => true,
             Command::SetPageSetup { setup } => setup.check().is_ok(),
+            Command::SetPageLine { kind, line } => Song::check_page_line(*kind, line).is_ok(),
             Command::SetSystemBreak {
                 track,
                 measure,
@@ -2571,7 +2618,12 @@ impl Command {
                     && !song.held_note(*at, *string).is_empty()
             }
             Command::SetPalmMutes { range, filter, on } => {
-                crate::palm_mutes::changed_count(song, *range, filter, *on) > 0
+                let mark = NoteMark::PalmMute;
+                crate::palm_mutes::changed_count(song, *range, filter, mark, *on) > 0
+            }
+            Command::SetLetRings { range, filter, on } => {
+                let mark = NoteMark::LetRing;
+                crate::palm_mutes::changed_count(song, *range, filter, mark, *on) > 0
             }
             Command::MoveToString { .. } => self.string_move_problem(song).is_none(),
             Command::Refinger {
@@ -2817,6 +2869,7 @@ impl Command {
             Command::SetTrackTuningName { track, name } => song.set_track_tuning_name(*track, name),
             Command::SetSongText { field, text } => song.set_text(*field, text),
             Command::SetPageSetup { setup } => song.set_page_setup(*setup),
+            Command::SetPageLine { kind, line } => song.set_page_line(*kind, line),
             Command::SetSystemBreak {
                 track,
                 measure,
@@ -2937,7 +2990,10 @@ impl Command {
                 song.set_held_bend(*at, *string, shape.as_ref())
             }
             Command::SetPalmMutes { range, filter, on } => {
-                crate::palm_mutes::set_palm_mutes(song, *range, filter, *on)
+                crate::palm_mutes::set_marks(song, *range, filter, NoteMark::PalmMute, *on)
+            }
+            Command::SetLetRings { range, filter, on } => {
+                crate::palm_mutes::set_marks(song, *range, filter, NoteMark::LetRing, *on)
             }
             Command::MoveToString {
                 range,

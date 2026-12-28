@@ -4,7 +4,7 @@
 use gscore_model::{PageLine, PageLineKind, Song};
 
 use crate::draw::{ColorToken, DrawOp, Point, Rect, TextAnchor, TextFont};
-use crate::header::{anchor, line_x};
+use crate::header::{anchor, font, line_x};
 use crate::{HEADER_GAP, LayoutOptions, PAGE_GAP};
 
 /// Room kept free at the bottom of a page (above the bottom margin), so the last system
@@ -154,6 +154,9 @@ impl PageRoom {
 struct EdgeLine {
     text: String,
     anchor: TextAnchor,
+    font: TextFont,
+    /// How much larger than usual it is.
+    scale: f32,
 }
 
 /// What the pages carry besides the music: page numbers, the copyright on the first page,
@@ -176,6 +179,8 @@ impl PageDecor {
             Some(EdgeLine {
                 text: text.filter(|_| line.shown)?,
                 anchor: line.align.map_or(own_anchor, anchor),
+                font: font(line.bold, TextFont::Regular),
+                scale: line.scale(kind),
             })
         };
         let numbers = [PageLineKind::PageNumber, PageLineKind::LaterPageNumber].map(|kind| {
@@ -203,7 +208,10 @@ impl PageDecor {
     /// Room kept above page `page`'s bottom margin.
     fn footer_room(&self, page: usize) -> f32 {
         let copyright = if page == 0 {
-            self.copyright.len() as f32 * FOOTER_LINE
+            self.copyright
+                .iter()
+                .map(|line| FOOTER_LINE * line.scale)
+                .sum()
         } else {
             0.0
         };
@@ -212,10 +220,9 @@ impl PageDecor {
 
     /// Room kept below page `page`'s top margin (the first page has the title block).
     fn header_room(&self, page: usize) -> f32 {
-        if page > 0 && self.header.is_some() {
-            RUNNING_HEADER_ROOM
-        } else {
-            0.0
+        match &self.header {
+            Some(header) if page > 0 => RUNNING_HEADER_ROOM * header.scale.max(1.0),
+            _ => 0.0,
         }
     }
 
@@ -233,12 +240,15 @@ impl PageDecor {
         let mut write = |line: &EdgeLine, index: usize, y: f32| {
             let number = index.saturating_add(1);
             let text = PageLine::fill_page_number(&line.text, number, count);
-            let (size, _) = crate::fitted(&text, options.measure_number_size, options, fonts);
+            let (size, _) = {
+                let size = options.measure_number_size * line.scale;
+                crate::fitted(&text, size, options, fonts)
+            };
             ops.push(DrawOp::Text {
                 text,
                 at: Point::new(line_x(line.anchor, options.margin_left, right), y),
                 size,
-                font: TextFont::Regular,
+                font: line.font,
                 anchor: line.anchor,
                 color: ColorToken::Annotation,
             });
@@ -254,11 +264,15 @@ impl PageDecor {
                 let lines = self.copyright.len();
                 for (line, copyright) in self.copyright.iter().enumerate() {
                     let up = lines.saturating_sub(line).saturating_sub(1) as f32;
-                    let y = bottom - options.margin_bottom - up * FOOTER_LINE;
+                    let y = bottom - options.margin_bottom - up * FOOTER_LINE * copyright.scale;
                     write(copyright, index, y);
                 }
             } else if let Some(header) = &self.header {
-                write(header, index, page.origin.y + options.margin_top + 1.0);
+                write(
+                    header,
+                    index,
+                    page.origin.y + options.margin_top + header.scale.max(1.0),
+                );
             }
         }
     }
@@ -286,6 +300,8 @@ fn copyright(song: &Song) -> Vec<EdgeLine> {
         .map(|text| EdgeLine {
             text: text.to_owned(),
             anchor,
+            font: font(line.bold, TextFont::Regular),
+            scale: line.scale(PageLineKind::Copyright),
         })
         .collect()
 }

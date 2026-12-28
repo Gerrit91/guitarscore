@@ -93,6 +93,8 @@ fn a_style_sheets_own_lines_are_read_and_its_switches_reach_every_page() {
         PageLine {
             text: Some("%TITLE% (live)".to_owned()),
             align: Some(PageAlign::Left),
+            size: None,
+            bold: None,
             shown: true,
         }
     );
@@ -133,4 +135,62 @@ fn names_are_filled_and_empty_lines_left_out() {
     song.album = "Live 100%".to_owned();
     let text = filled(&song, "%ALBUM% - %page%/%P%").expect("a text");
     assert_eq!(PageLine::fill_page_number(&text, 2, 5), "Live 100% - 2/5");
+}
+
+/// Every line, set in a Guitar Pro 7 song and in one without a style sheet, reads as set, also
+/// from the saved file; taken back, the song is as before.
+#[test]
+fn a_line_set_here_is_in_the_file_and_can_be_taken_back() {
+    let old = read(include_bytes!(
+        "../../../../testdata/basic/note_lengths.gp5"
+    ));
+    let new = read_gp(include_bytes!("../../../../testdata/basic/staff.gp"));
+    assert!(old.stylesheet.is_none() && new.stylesheet.is_some());
+    for start in [old, new] {
+        for kind in PageLineKind::ALL {
+            for shown in [true, false] {
+                let line = PageLine {
+                    text: Some("Live: %TITLE%".to_owned()),
+                    align: PageAlign::ALL
+                        .into_iter()
+                        .find(|align| *align != kind.usual_align()),
+                    size: Some(155),
+                    bold: Some(!kind.usual_bold()),
+                    shown,
+                };
+                let mut song = start.clone();
+                let before = song.set_page_line(kind, &line);
+                assert_eq!(song.page_line(kind), line, "{kind:?}");
+                let saved = read_gp(&song.write_gp().expect("written"));
+                assert_eq!(saved.page_line(kind), line, "saved {kind:?}");
+                for other in PageLineKind::ALL {
+                    let follows =
+                        kind == PageLineKind::PageNumber && other == PageLineKind::LaterPageNumber;
+                    // The two page numbers share a switch and a text.
+                    let numbers = [PageLineKind::PageNumber, PageLineKind::LaterPageNumber];
+                    if other != kind && !(numbers.contains(&kind) && numbers.contains(&other)) {
+                        assert_eq!(song.page_line(other), start.page_line(other), "{kind:?}");
+                    }
+                    if follows {
+                        assert_eq!(saved.page_line(other).text, line.text);
+                        assert_eq!(saved.page_line(other).shown, shown);
+                    }
+                }
+                song.restore_page_line(&before);
+                assert_eq!(song.page_setup, start.page_setup, "{kind:?}");
+                assert_eq!(song.stylesheet, start.stylesheet, "{kind:?}");
+                // Back to Guitar Pro's own: nothing special is left.
+                song.set_page_line(kind, &line);
+                let usual = PageLine {
+                    text: None,
+                    align: None,
+                    size: None,
+                    bold: None,
+                    shown: true,
+                };
+                song.set_page_line(kind, &usual);
+                assert_eq!(song.page_line(kind), usual, "{kind:?}");
+            }
+        }
+    }
 }

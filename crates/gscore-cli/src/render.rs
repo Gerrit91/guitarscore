@@ -5,8 +5,8 @@ use std::path::Path;
 
 use clap::ValueEnum;
 use gscore_layout::{
-    EmptyStaves, Fonts, LayoutOptions, MusicFontChoice, PdfFonts, Theme, layout_tracks, to_pdf,
-    to_svg_with_music,
+    EmptyStaves, Fonts, LayoutOptions, MusicFontChoice, PNG_DPI, PdfFonts, Theme, layout_tracks,
+    page_to_png, to_pdf, to_svg_with_music,
 };
 use gscore_model::TrackIndex;
 
@@ -60,27 +60,37 @@ pub(crate) struct Staves {
     pub(crate) multi_bar_rests: bool,
 }
 
+/// Where a rendered score goes.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Output<'a> {
+    pub(crate) path: &'a Path,
+    /// The page an image shows (1-based).
+    pub(crate) page: Option<usize>,
+}
+
 /// Reads `input`, lays out `tracks` (1-based; every track with `all`, track 1 when none is
-/// given) and writes them to `output`, as SVG or PDF by the extension.
+/// given) and writes them to `output`, as SVG, PDF or PNG (one page) by the extension.
 pub(crate) fn run(
     input: &Path,
-    output: &Path,
+    output: Output<'_>,
     tracks: &[usize],
     all: bool,
     staves: Staves,
     theme: ThemeArg,
     music: MusicFontArg,
 ) -> Result<String, CliError> {
-    // Only ever write an .svg or a .pdf, so a typo cannot overwrite the song itself.
+    let Output { path: output, page } = output;
+    // Only ever write an .svg, a .pdf or a .png, so a typo cannot overwrite the song itself.
     let extension = output
         .extension()
         .map(|ext| ext.to_string_lossy().to_ascii_lowercase());
-    let pdf = match extension.as_deref() {
-        Some("svg") => false,
-        Some("pdf") => true,
+    let (pdf, png) = match extension.as_deref() {
+        Some("svg") => (false, false),
+        Some("pdf") => (true, false),
+        Some("png") => (false, true),
         _ => {
             return Err(CliError::Usage(format!(
-                "{} must end in .svg or .pdf\n",
+                "{} must end in .svg, .pdf or .png\n",
                 output.display()
             )));
         }
@@ -108,7 +118,10 @@ pub(crate) fn run(
         .ok_or_else(|| CliError::Failed(format!("{}: the song has no tracks", input.display())))?;
     let music = music.choice();
     let fonts = Fonts::with_music(music).map_err(|e| CliError::Failed(e.to_string()))?;
-    let options = if pdf {
+    if page.is_some() && !png {
+        return Err(CliError::Usage("--page is for a .png\n".to_owned()));
+    }
+    let options = if pdf || png {
         LayoutOptions::default()
             .with_page_setup(&imported.song.page_setup())
             .on_pages()
@@ -134,6 +147,26 @@ pub(crate) fn run(
             options.staff_space_mm,
             &PdfFonts::with_music(music),
             imported.song.title(),
+        )
+        .map_err(|e| CliError::Failed(format!("{}: {e}", input.display())))?
+    } else if png {
+        let page = page.unwrap_or(1);
+        let index = page
+            .checked_sub(1)
+            .filter(|page| *page < layout.pages.len());
+        let Some(index) = index else {
+            return Err(CliError::Usage(format!(
+                "there is no page {page}; the score has {}\n",
+                layout.pages.len()
+            )));
+        };
+        page_to_png(
+            &layout,
+            index,
+            theme.theme(),
+            options.staff_space_mm,
+            PNG_DPI,
+            &PdfFonts::with_music(music),
         )
         .map_err(|e| CliError::Failed(format!("{}: {e}", input.display())))?
     } else {

@@ -2,8 +2,8 @@
 
 use gscore_gp::LineBreak;
 use gscore_gp::page::{
-    HEADER_FOOTER_COPYRIGHT, HEADER_FOOTER_PAGE_NUMBER, HEADER_FOOTER_RUNNING_HEADER, PageAlign,
-    PageLine, PageLineKind,
+    HEADER_FOOTER_COPYRIGHT, HEADER_FOOTER_PAGE_NUMBER, HEADER_FOOTER_RUNNING_HEADER,
+    PAGE_LINE_SIZES, PageAlign, PageLine, PageLineKind,
 };
 
 use super::{Change, ChangeKind, track_mut};
@@ -246,6 +246,14 @@ impl Song {
                 Some(PageAlign::Right) => said.push("right".to_owned()),
                 None => {}
             }
+            if let Some(size) = line.size {
+                said.push(format!("{} pt", f32::from(size) / 10.0));
+            }
+            match line.bold {
+                Some(true) => said.push("bold".to_owned()),
+                Some(false) => said.push("not bold".to_owned()),
+                None => {}
+            }
             if kind == PageLineKind::TabAuthor && line.shown {
                 said.push("shown".to_owned());
             } else if switched && !line.shown && kind != PageLineKind::TabAuthor {
@@ -266,6 +274,57 @@ impl Song {
                 kind: ChangeKind::PageSetup {
                     previous: Box::new(previous),
                 },
+            })
+        })
+    }
+
+    /// Whether `line` can be line `kind` of a page.
+    pub fn check_page_line(kind: PageLineKind, line: &PageLine) -> Result<(), ModelError> {
+        let (low, high) = PAGE_LINE_SIZES;
+        if let Some(size) = line.size
+            && !(low..=high).contains(&size)
+        {
+            let point = |tenths: u16| f32::from(tenths) / 10.0;
+            return Err(ModelError::Invalid(format!(
+                "a font of {} points (supported: {} to {})",
+                point(size),
+                point(low),
+                point(high)
+            )));
+        }
+        let text = line.text.as_deref().unwrap_or_default();
+        if text.chars().count() > crate::MAX_SONG_TEXT_CHARS {
+            let max = crate::MAX_SONG_TEXT_CHARS;
+            return Err(ModelError::Invalid(format!(
+                "a page's line is longer than {max} characters"
+            )));
+        }
+        let lines = if kind == PageLineKind::Copyright {
+            2
+        } else {
+            1
+        };
+        if text.trim().lines().count() > lines {
+            return Err(ModelError::Invalid(format!(
+                "more than {lines} line{} of text",
+                if lines == 1 { "" } else { "s" }
+            )));
+        }
+        Ok(())
+    }
+
+    /// Writes a line around the music as `line` has it; the page number's stands for every
+    /// page's.
+    pub fn set_page_line(
+        &mut self,
+        kind: PageLineKind,
+        line: &PageLine,
+    ) -> Result<Change, ModelError> {
+        Self::check_page_line(kind, line)?;
+        self.edit_metadata(|inner| {
+            let previous = Box::new(inner.set_page_line(kind, line));
+            Ok(Change {
+                kind: ChangeKind::PageLine { previous },
             })
         })
     }

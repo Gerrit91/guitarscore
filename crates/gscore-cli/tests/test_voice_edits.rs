@@ -25,10 +25,14 @@ use sessions::{Rng, random_edit, run, songs};
 fn heard(song: &Song) -> Vec<String> {
     let sequence = Sequence::new(song, None).unwrap();
     let mut struck: BTreeMap<_, usize> = BTreeMap::new();
+    // When the notes of a strum are heard, and the beat they belong to.
+    let mut strummed = BTreeMap::new();
     for note in &sequence.performance.notes {
-        *struck
-            .entry((note.track, note.string, note.start))
-            .or_default() += 1;
+        let string = (note.track, note.string);
+        *struck.entry((string, note.onset)).or_default() += 1;
+        if note.stroke.is_some() {
+            let _ = strummed.insert((string, note.start), note.onset);
+        }
     }
     let notes = sequence.performance.notes.iter();
     let mut notes: Vec<_> = notes
@@ -39,9 +43,13 @@ fn heard(song: &Song) -> Vec<String> {
             if note.stroke.is_some() {
                 (note.start, note.end) = (note.onset, note.onset);
             }
+            // So does the end of the note before on that string.
+            if let Some(onset) = strummed.get(&((note.track, note.string), note.end)) {
+                note.end = *onset;
+            }
             // One string struck by two voices at once cannot be played; which of the two notes
             // rings on is up to their order.
-            if struck.get(&(note.track, note.string, note.start)) != Some(&1) {
+            if struck.get(&((note.track, note.string), note.onset)) != Some(&1) {
                 note.end = note.start;
             }
             format!("{:06} {:06} {note:?}", note.start, note.end)

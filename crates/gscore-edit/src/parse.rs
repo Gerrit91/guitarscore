@@ -10,9 +10,9 @@ use std::fmt;
 
 use gscore_model::{
     BeatEffect, BeatIndex, BeatPosition, Clef, Direction, Dynamic, Feel, Fermata, Fret,
-    MAX_BARS_PER_SYSTEM, MAX_STRINGS, MAX_TEMPO, MeasureIndex, NoteEffect, NoteValue, PageSetup,
-    Pitch, Repeat, SimileMark, SongTextField, StringNumber, SystemBreak, TrackIndex, TrackStaves,
-    ViewTrack, VoiceIndex,
+    MAX_BARS_PER_SYSTEM, MAX_STRINGS, MAX_TEMPO, MeasureIndex, NoteEffect, NoteValue, PageAlign,
+    PageLine, PageLineKind, PageSetup, Pitch, Repeat, SimileMark, Song, SongTextField,
+    StringNumber, SystemBreak, TrackIndex, TrackStaves, ViewTrack, VoiceIndex,
 };
 
 use crate::command::Command;
@@ -302,7 +302,12 @@ fn fill_places(info: &CommandInfo, args: &mut Args, cursor: Cursor, selection: O
     }
     let every_track = matches!(
         info.id,
-        "transpose_notes" | "transpose_tunings" | "set_palm_mutes" | "move_to_string" | "refinger"
+        "transpose_notes"
+            | "transpose_tunings"
+            | "set_palm_mutes"
+            | "set_let_rings"
+            | "move_to_string"
+            | "refinger"
     );
     if every_track && args.values.get("track").is_some_and(|track| track == "all") {
         args.values.remove("track");
@@ -707,6 +712,7 @@ fn build(info: &'static CommandInfo, args: &mut Args) -> Result<Command, ParseEr
         "set_page_setup" => Ok(Command::SetPageSetup {
             setup: page_setup_arg(args)?,
         }),
+        "set_page_line" => page_line_arg(args),
         "set_system_break" => Ok(Command::SetSystemBreak {
             track: TrackIndex::new(optional_position(args, "track")?.unwrap_or(0)),
             measure: MeasureIndex::new(required_position(args, "measure")?),
@@ -1085,6 +1091,12 @@ fn build(info: &'static CommandInfo, args: &mut Args) -> Result<Command, ParseEr
             let filter = note_filter_arg(args)?;
             let on = bool_arg(args, "on")?;
             Ok(Command::SetPalmMutes { range, filter, on })
+        }
+        "set_let_rings" => {
+            let range = range_arg(args)?;
+            let filter = note_filter_arg(args)?;
+            let on = bool_arg(args, "on")?;
+            Ok(Command::SetLetRings { range, filter, on })
         }
         "move_to_voice" => {
             let range = range_arg(args)?;
@@ -1565,6 +1577,51 @@ fn page_setup_arg(args: &mut Args) -> Result<PageSetup, ParseError> {
         )
     })?;
     Ok(setup)
+}
+
+/// A line of the page's header or footer; what is not given is as Guitar Pro has it.
+fn page_line_arg(args: &mut Args) -> Result<Command, ParseError> {
+    let id = args.required("line")?;
+    let kind = PageLineKind::from_id(&id).ok_or_else(|| {
+        let ids = "title, subtitle, artist, album, words, music, words_and_music, tab_author, \
+                   copyright, page_number, later_page_number or running_header";
+        bad(args.command, "line", &id, ids)
+    })?;
+    let text = match args.values.contains_key("text") {
+        true => Some(text_arg(args, "text")?),
+        false => None,
+    };
+    let align = args
+        .take("align")
+        .map(|align| {
+            PageAlign::from_id(&align)
+                .ok_or_else(|| bad(args.command, "align", &align, "left, center or right"))
+        })
+        .transpose()?;
+    let size = args
+        .take("size")
+        .map(|size| {
+            PageLine::size_from(&size)
+                .ok_or_else(|| bad(args.command, "size", &size, "points from 4 to 72"))
+        })
+        .transpose()?;
+    let bold = match args.values.contains_key("bold") {
+        true => Some(bool_arg(args, "bold")?),
+        false => None,
+    };
+    let line = PageLine {
+        text,
+        align,
+        size,
+        bold,
+        shown: bool_or(args, "shown", true)?,
+    };
+    Song::check_page_line(kind, &line).map_err(|_| {
+        let text = line.text.clone().unwrap_or_default();
+        let short = "one line of at most 4096 characters (two for the copyright)";
+        bad(args.command, "text", &text, short)
+    })?;
+    Ok(Command::SetPageLine { kind, line })
 }
 
 /// A `true`/`false` parameter.

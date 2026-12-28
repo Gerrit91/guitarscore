@@ -344,6 +344,10 @@ enum ChangeKind {
     PageSetup {
         previous: Box<gscore_gp::page::PageSetup>,
     },
+    /// A line around the music changed.
+    PageLine {
+        previous: Box<gscore_gp::page::PageLineBefore>,
+    },
     /// A measure's line or page break changed.
     SystemBreak {
         track: TrackIndex,
@@ -842,6 +846,7 @@ impl Change {
             | ChangeKind::TrackMix { .. } => 0,
             ChangeKind::ScoreLineBreaks { previous } => previous.as_ref().map_or(0, String::len),
             ChangeKind::PageSetup { .. } => size_of::<gscore_gp::page::PageSetup>(),
+            ChangeKind::PageLine { .. } => size_of::<gscore_gp::page::PageLineBefore>(),
         };
         base.saturating_add(extra)
     }
@@ -1305,6 +1310,10 @@ impl Song {
             }
             ChangeKind::PageSetup { previous } => self.edit_metadata(|inner| {
                 inner.page_setup.clone_from(previous);
+                Ok(())
+            }),
+            ChangeKind::PageLine { previous } => self.edit_metadata(|inner| {
+                inner.restore_page_line(previous);
                 Ok(())
             }),
             ChangeKind::ScoreLineBreaks { previous } => self.edit_metadata(|inner| {

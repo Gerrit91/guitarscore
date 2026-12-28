@@ -156,6 +156,7 @@ pub fn import_shared_bytes(bytes: &[u8]) -> Result<Imported, IoError> {
         let file = contain(FileFormat::Gp, "shared-song writer", move || {
             let mut gp_song = gp_song;
             gp_song.import_mix_tables();
+            gp_song.take_shared_page_lines();
             gp_song.write_gp()
         })?;
         contain(FileFormat::Gp, "shared-song parser", || {

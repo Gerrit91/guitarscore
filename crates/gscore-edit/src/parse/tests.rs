@@ -554,6 +554,13 @@ fn bad_lines_are_errors_with_useful_messages() {
         ("set_page_setup scale=500", "50 to 200"),
         ("set_page_setup left=150 right=150", "40 mm"),
         ("set_page_setup width=a4", "millimetres"),
+        ("set_page_line line=footer", "running_header"),
+        ("set_page_line line=title size=3.9", "4 to 72"),
+        ("set_page_line line=title size=big", "4 to 72"),
+        (
+            "set_page_line line=title align=middle",
+            "left, center or right",
+        ),
         ("set_page_setup header=perhaps", "true or false"),
         (
             "set_system_break measure=3 break=column",
@@ -733,6 +740,26 @@ fn every_command_writes_a_line_that_parses_back_to_it() {
                 bar_numbers: gscore_model::BarNumbers::EachLine,
                 dynamics: false,
                 slide_text: false,
+            },
+        },
+        Command::SetPageLine {
+            kind: PageLineKind::Copyright,
+            line: PageLine {
+                text: Some("%COPYRIGHT% & more\nAll rights".to_owned()),
+                align: Some(PageAlign::Left),
+                size: Some(75),
+                bold: Some(true),
+                shown: false,
+            },
+        },
+        Command::SetPageLine {
+            kind: PageLineKind::LaterPageNumber,
+            line: PageLine {
+                text: None,
+                align: None,
+                size: None,
+                bold: None,
+                shown: true,
             },
         },
         Command::SetSystemBreak {
@@ -1127,6 +1154,11 @@ fn every_command_writes_a_line_that_parses_back_to_it() {
     ] {
         for on in [true, false] {
             commands.push(Command::SetPalmMutes {
+                range,
+                filter: filter.clone(),
+                on,
+            });
+            commands.push(Command::SetLetRings {
                 range,
                 filter: filter.clone(),
                 on,

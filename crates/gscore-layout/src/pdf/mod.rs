@@ -250,7 +250,7 @@ impl Ids {
 }
 
 /// The page an operation belongs to: the one its anchor lies on (or the nearest).
-fn page_of(pages: &[Rect], op: &DrawOp) -> usize {
+pub(crate) fn page_of(pages: &[Rect], op: &DrawOp) -> usize {
     let y = match op {
         DrawOp::Line { from, .. } | DrawOp::Curve { from, .. } | DrawOp::Slur { from, .. } => {
             from.y

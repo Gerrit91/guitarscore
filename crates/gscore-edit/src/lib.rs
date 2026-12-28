@@ -50,7 +50,7 @@ pub use keymap::{
     Chord, ChordKey, DEFAULT_KEYMAP, KeyInput, Keymap, KeymapError, Layout, Matcher, Mods,
     Overrides, Platform, STEP_ENTRY, import_legacy, legacy_chords, overrides_list,
 };
-pub use palm_mutes::{HIGHEST_FRET, MatchedNote, NoteFilter, matching_notes};
+pub use palm_mutes::{HIGHEST_FRET, MatchedNote, NoteFilter, NoteMark, matching_notes};
 pub use parse::{ParseError, parse_line, parse_line_at};
 pub use pedal::{pedal_command, pedal_span_of};
 pub use selection::{BeatSpot, Clipboard, MAX_PASTE_COPIES, PasteOptions, Selection};

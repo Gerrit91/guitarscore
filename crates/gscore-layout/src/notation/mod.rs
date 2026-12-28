@@ -571,11 +571,19 @@ fn clear_rests(items: &mut [Option<NotationItem>]) {
                     (true, false) => (STEM, 1),
                 };
                 let (mut low, mut high) = (low.saturating_sub(down), high.saturating_add(up));
-                // An accent stands outside the staff on the heads' side, behind a staccato
-                // dot (see `marks::draw_articulations`).
+                // On the heads' side: a staccato dot right beside them, an accent outside
+                // the staff behind it (see `marks::draw_articulations`).
+                let below = chord.value >= 2 && chord.stem_up();
+                if chord.marks.accent.is_none() && chord.marks.staccato {
+                    if below {
+                        low = low.saturating_sub(2);
+                    } else {
+                        high = high.saturating_add(2);
+                    }
+                }
                 if chord.marks.accent.is_some() {
                     let room = if chord.marks.staccato { 6 } else { 4 };
-                    if chord.value >= 2 && chord.stem_up() {
+                    if below {
                         low = low.min(0).saturating_sub(room);
                     } else {
                         high = high.max(8).saturating_add(room);

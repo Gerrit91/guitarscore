@@ -1055,6 +1055,55 @@ pub(crate) const SET_PAGE_SETUP: CommandInfo = CommandInfo {
     params: PAGE_PARAMS,
 };
 
+pub(crate) const SET_PAGE_LINE: CommandInfo = CommandInfo {
+    id: "set_page_line",
+    aliases: &[],
+    label: "Set a line of the header or footer",
+    help: "Writes a line around the music: its text, where it stands, its font's size and \
+           whether it is shown. Names between percent signs are filled in: TITLE, SUBTITLE, \
+           ARTIST, ALBUM, WORDS, MUSIC, COPYRIGHT, TABBER, PAGE and PAGES. What is left out is \
+           as Guitar Pro has it.",
+    params: &[
+        ParamInfo {
+            name: "line",
+            required: true,
+            default: None,
+            help: "title, subtitle, artist, album, words, music, words_and_music, tab_author, \
+                   copyright, page_number (of every page), later_page_number or running_header",
+        },
+        ParamInfo {
+            name: "text",
+            required: false,
+            default: Some("Guitar Pro's own"),
+            help: "The text, such as \"%TITLE% (live)\"",
+        },
+        ParamInfo {
+            name: "align",
+            required: false,
+            default: Some("Guitar Pro's own"),
+            help: "left, center or right",
+        },
+        ParamInfo {
+            name: "size",
+            required: false,
+            default: Some("Guitar Pro's own"),
+            help: "The font's size in points, 4 to 72",
+        },
+        ParamInfo {
+            name: "bold",
+            required: false,
+            default: Some("Guitar Pro's own"),
+            help: "true or false",
+        },
+        ParamInfo {
+            name: "shown",
+            required: false,
+            default: Some("true"),
+            help: "true or false",
+        },
+    ],
+};
+
 const BREAK: ParamInfo = ParamInfo {
     name: "break",
     required: true,
@@ -1699,6 +1748,35 @@ pub(crate) const SET_PALM_MUTES: CommandInfo = CommandInfo {
     ],
 };
 
+const LET_RING_ON: ParamInfo = ParamInfo {
+    name: "on",
+    required: true,
+    default: None,
+    help: "true to let the notes ring, false to take that off them",
+};
+
+pub(crate) const SET_LET_RINGS: CommandInfo = CommandInfo {
+    id: "set_let_rings",
+    aliases: &[],
+    label: "Set let ring on many notes",
+    help: "Lets every note of a range ring that is on the given strings and within the fret \
+           range, or takes that off them: strings 1 to 3 in bars 5 to 12, say. Drum tracks \
+           are left alone. One undo step.",
+    params: &[
+        RANGE_TRACK,
+        RANGE_STAFF,
+        RANGE_VOICE,
+        RANGE_FROM,
+        FROM_BEAT,
+        RANGE_TO,
+        TO_BEAT,
+        FILTER_STRINGS,
+        FRETS,
+        CHORDS,
+        LET_RING_ON,
+    ],
+};
+
 const DIRECTION: ParamInfo = ParamInfo {
     name: "direction",
     required: true,
@@ -1933,6 +2011,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     SET_TRACK_TUNING_NAME,
     SET_SONG_TEXT,
     SET_PAGE_SETUP,
+    SET_PAGE_LINE,
     SET_SYSTEM_BREAK,
     SET_BARS_PER_SYSTEM,
     SET_MEASURE_SCALE,
@@ -1977,6 +2056,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     SET_NOTE_EFFECT,
     SET_HELD_BEND,
     SET_PALM_MUTES,
+    SET_LET_RINGS,
     MOVE_TO_STRING,
     REFINGER,
     FIX_BARS,
