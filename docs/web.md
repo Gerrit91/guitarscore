@@ -19,6 +19,8 @@ cargo xtask web --smoke    # also start it in headless Chromium and save screens
 | `assets/soundfonts/GeneralUser-GS-2.0.3-<hash>.sf3` | the bundled General MIDI SoundFont, samples compressed (5.6 MiB; 30.8 MiB as SF2) |
 | `assets/soundfonts/soundfont.json` | which SoundFont to load, its size and SHA-256 |
 | `assets/soundfonts/GeneralUser-GS-LICENSE.txt` | the font's license |
+| `assets/drum-kits/<kit>-<hash>.gsdk` | the recorded drum kits, fetched when a song first plays with one |
+| `assets/drum-kits/drum-kits.json` | each kit's file name on this site |
 | `manifest.json` | installable app metadata |
 | `sw.js` | service worker: cached app shell, offline start |
 | `worklet.js`, `worklet-polyfills.js`, `worklet_synth.js`, `worklet_synth_bg.wasm` | the AudioWorklet synthesizer |

@@ -80,8 +80,8 @@ All of these since 2026-12-26 (branch `gp7-parity`), in the palette and the comm
 
 ## 5. Sound
 
-- [ ] **Drums**: ours are a General MIDI SoundFont, Guitar Pro has sampled kits. Needs free
-      samples and a decision of its own.
+- [x] **Drums** (2026-12-28): two recorded kits beside the SoundFont's, each with presets of a
+      whole mix, and Humanize.
 - [ ] Automatic let ring and brush on a whole track.
 
 ## Not wanted

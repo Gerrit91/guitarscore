@@ -18,6 +18,10 @@ SoundFont, for example FluidR3 GM (Arch: `pacman -S soundfont-fluid`, Debian/Ubu
 `apt install fluid-soundfont-gm`); the app finds it in the system's soundfonts folder. The
 tests do not need one.
 
+The recorded drum kits (`.gsdk`) are looked for in `GSCORE_DRUM_KITS`, in `drum-kits` beside the
+program, in the checkout's `assets/drum-kits` and in `~/.local/share/guitarscore/drum-kits`; without
+them the SoundFont plays the drums. `gscore-audio/src/drum_kit.rs` describes the file.
+
 ```bash
 cargo build
 cargo xtask ci   # everything a change must pass: fmt, clippy, tests, layer and wasm checks

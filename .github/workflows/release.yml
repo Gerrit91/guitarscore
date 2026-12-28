@@ -175,6 +175,8 @@ jobs:
           cp target/release/libgscore_gtk.so "$stage/"
           # Beside the binary, where gscore-audio looks for the bundled SoundFont.
           cp soundfont/FluidR3_GM.sf2 "$stage/"
+          # The recorded drum kits, each with its license.
+          cp -r assets/drum-kits "$stage/"
           strip "$stage/guitarscore" "$stage/gscore-cli" "$stage/libgscore_gtk.so"
           cp LICENSE README.md THIRD_PARTY.md "$stage/"
           # For a menu entry by hand or a distribution package (the app also offers to
@@ -205,6 +207,7 @@ jobs:
           # The GTK 4 host; its GTK/WebKit libraries stay the host's (see the excludes).
           cp target/release/libgscore_gtk.so "$appdir/usr/bin/"
           cp soundfont/FluidR3_GM.sf2 "$appdir/usr/bin/"
+          cp -r assets/drum-kits "$appdir/usr/bin/"
           cp packaging/guitarscore.desktop "$appdir/usr/share/applications/"
           cp packaging/guitarscore.png "$appdir/usr/share/icons/hicolor/256x256/apps/"
           cp packaging/guitarscore.png "$appdir/guitarscore.png"
@@ -314,6 +317,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path "$stage\licenses" | Out-Null
           Copy-Item target\release\guitarscore.exe, target\release\gscore-cli.exe $stage
           Copy-Item soundfont\FluidR3_GM.sf2 $stage
+          Copy-Item assets\drum-kits $stage -Recurse
           Copy-Item LICENSE, README.md, THIRD_PARTY.md $stage
           Copy-Item assets\fonts\bravura\OFL.txt "$stage\licenses\Bravura-OFL.txt"
           Copy-Item assets\fonts\noto-sans\OFL.txt "$stage\licenses\NotoSans-OFL.txt"
@@ -358,7 +362,7 @@ jobs:
           key: release-macos
 
       # GuitarScore.app for both architectures: the programs joined with `lipo`, the icon
-      # and the SoundFont inside.
+      # and the SoundFont and the drum kits inside.
       - name: Build GuitarScore.app
         run: cargo xtask mac-app dist/macos --version "${{ env.TAG }}" --soundfont soundfont/FluidR3_GM.sf2
 

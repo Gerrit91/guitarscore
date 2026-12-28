@@ -65,6 +65,15 @@ pub(crate) fn run(root: &Path, args: &[String]) -> TaskResult {
             &contents.join("Resources").join("FluidR3_GM.sf2"),
         )?;
     }
+    // The recorded drum kits, each with its license.
+    let kits = contents.join("Resources").join("drum-kits");
+    mkdir(&kits)?;
+    for file in std::fs::read_dir(root.join("assets/drum-kits"))
+        .map_err(|e| format!("cannot read the drum kits: {e}"))?
+        .filter_map(Result::ok)
+    {
+        copy(&file.path(), &kits.join(file.file_name()))?;
+    }
     write(
         &contents.join("Info.plist"),
         &info_plist("guitarscore", IDENTIFIER, APP, &options.version),

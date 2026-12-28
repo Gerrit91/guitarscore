@@ -12875,3 +12875,19 @@ batch so one undo restores the selection's marks.
   drawing it with Verovio. The tests compare every note's time and pitch with the song.
 - Dead slaps have no notes: a rest with the words. Rhythm slashes, fades and timers are left out.
 - Drum staff places, names and articulations moved to `gscore-model/src/drums.rs`.
+
+## 2026-12-28 — Recorded drum kits
+
+- `gscore-audio/src/drum_kit.rs`: a kit file holds each drum in up to four loudness levels with
+  several takes. A drum never plays the same take twice in a row. The dice start the same every
+  time, so an export repeats.
+- The kit is a choice of each drum track and saved with the song (`TrackSound::drum_kit`). A song
+  with a drum mix of its own but no kit was mixed on the SoundFont and stays there.
+- The recorded kits were 4 to 7 dB quieter than the SoundFont's drums and got the machine's
+  tones for the SoundFont's parts. Now a preset (`gscore-sound-state/data/drum_presets.json`) holds
+  the kit and its whole mix, set to the SoundFont's loudness; the machine's tones apply to the
+  SoundFont only.
+- The first change to a built-in mix writes the whole mix into the song, so a later release
+  with better presets does not change it.
+- Humanize never plays a hit early: it is struck when it is due and then waits.
+- Browser: the worklet decodes a kit a few packets per block, as its thread also makes the sound.

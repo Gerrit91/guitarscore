@@ -445,7 +445,8 @@ the monitor; its level stays where you set it.
 
 Guitar and bass tracks (General MIDI programs 24 to 39) are played by modelled strings
 instead of the SoundFont (Settings → Audio I/O, "Modelled guitars and basses (PM
-synthesis)", on by default). Every other instrument, and the drums, stay on the SoundFont.
+synthesis)", on by default). Every other instrument stays on the SoundFont; drums
+have recorded kits (below).
 
 - **Tone.** A tone is the whole sound of a track: the kind of string (nylon, steel,
   electric, bass), the strings' own knobs and the effect chain after them. Each guitar and
@@ -488,6 +489,24 @@ synthesis)", on by default). Every other instrument, and the drums, stay on the 
   way.
 - **Guitar Pro's sounds.** A Guitar Pro 7 file names the RSE sound of each track. Where the
   tone library maps that name to a built-in tone, the track starts on it.
+
+### Drums
+
+A drum track is played by recorded kits ("Samples") or by the SoundFont's kits ("MIDI"): the
+switch is in the track panel and in the Sound chain window, each with its own table. A drum the
+recorded kit does not have comes from the SoundFont.
+
+- **Kits.** MuldjordKit by DrumGizmo is a rock and metal kit and the usual choice; a track on the
+  Jazz program starts on Virtuosity Drums by Versilian Studios and Karoryfer Samples. The drum
+  samples of the MuldjordKit are provided by DrumGizmo.org under CC BY 4.0.
+- **Presets.** Each kit has a few mixes: every part's effects, level, pan and room, and the
+  effects and room of the whole kit. Change them in the Sound chain window (Kit, Kick, Snare, …)
+  and keep your own with "Save as…". The "Untreated" ones are the recordings without a mix. A
+  changed mix is saved in the song.
+- **Humanize.** The slider under the preset's name lets hits vary in strength, land up to 14 ms
+  late, and alternate a stronger and a weaker hand in fast repeats. At 0 % the kit plays exactly as
+  written, though never the same recording twice in a row.
+- A song whose drums were already mixed on the SoundFont stays there until you choose Samples.
 
 ### Mixer
 
