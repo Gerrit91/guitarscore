@@ -1287,11 +1287,11 @@ fn every_command_writes_a_line_that_parses_back_to_it() {
     ] {
         commands.push(Command::MoveMark {
             at: at(1, 3, 0, 2),
-            mark: gscore_model::BeatMark {
-                kind: gscore_model::BeatMark::kind_of(id).unwrap(),
+            mark: BeatMark {
+                kind: BeatMark::kind_of(id).unwrap(),
                 string: string.map(|string| StringNumber::new(string).unwrap()),
             },
-            place: place.map(|(x, y)| gscore_model::MarkPlace { x, y }),
+            place: place.map(|(x, y)| MarkPlace { x, y }),
         });
     }
     // Every command id is covered.

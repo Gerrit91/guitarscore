@@ -1065,12 +1065,11 @@ fn the_design_mode_moves_marks_by_hand() {
     assert!((center(&harness) - start).length() < 0.5);
     // The line's reset button puts it back too.
     drag(&mut harness, egui::vec2(20.0, -25.0));
-    let resets = harness.get_all_by_label("Reset the line's layout");
-    let above = resets
-        .filter(|button| button.rect().center().y < start.y)
-        .last();
-    let above = above.expect("the line's reset");
-    above.click();
+    harness
+        .get_all_by_label("Reset the line's layout")
+        .rfind(|button| button.rect().center().y < start.y)
+        .expect("the line's reset")
+        .click();
     harness.run();
     assert!(moved(&harness).is_empty());
 }

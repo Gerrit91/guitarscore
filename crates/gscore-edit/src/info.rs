@@ -1257,7 +1257,7 @@ text, dynamic or chord",
 const MARK_STRING: ParamInfo = ParamInfo {
     name: "string",
     required: false,
-    default: None,
+    default: Some("needed for a note's mark"),
     help: "String of the mark's note, 1-based (not for text, dynamic and chord)",
 };
 
@@ -1271,7 +1271,7 @@ const MARK_X: ParamInfo = ParamInfo {
 const MARK_Y: ParamInfo = ParamInfo {
     name: "y",
     required: false,
-    default: None,
+    default: Some("needed unless x is none"),
     help: "How far under its staff's edge (negative: over it), in hundredths of a staff space",
 };
 

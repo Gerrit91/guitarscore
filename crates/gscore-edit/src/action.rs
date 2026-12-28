@@ -1389,6 +1389,6 @@ mod tests {
             );
         }
         assert_eq!(ActionId::from_id("no_such_action"), None);
-        assert_eq!(ACTIONS.len(), 206, "one entry per ActionId variant");
+        assert_eq!(ACTIONS.len(), 207, "one entry per ActionId variant");
     }
 }
