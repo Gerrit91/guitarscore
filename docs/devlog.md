@@ -13083,3 +13083,16 @@ batch so one undo restores the selection's marks.
   the message, and a taken name gets a number as for tones.
 - The drum track's preset list has the same "Import tone" and "Export tone" entries as a
   guitar tone. Its Snapshot picture was updated for the two buttons.
+
+## 2026-12-28 — Batch converter window
+
+- Moved the folder walk and per-file loop of `convert-all` into `gscore-session` (`run_batch`,
+  `convert_all`): a callback for each finished path, progress counts, and a stop check between
+  files so the file being written finishes first. `gscore-cli convert-all` now calls it and
+  prints the same output as before.
+- Desktop Tools › Convert files… converts a folder to Guitar Pro 7, 6, 5, 4 or 3 with folder
+  dialogs, Include subfolders (default on), Convert even when the format cannot keep everything
+  (default off), and a Convert button that is off until both folders are chosen. It runs in the
+  background with "N of M" progress and Cancel, then shows the counts and a scrolling list of
+  skipped or failed paths with reasons; existing files are never overwritten. Escape closes it
+  (cancelling a running conversion). In the command palette too; not in the browser.

@@ -30,6 +30,7 @@ pub(super) enum Window {
     Updates,
     Logs,
     About,
+    BatchConvert,
     Shortcuts,
     Plugins,
     SongInfo,
@@ -110,6 +111,7 @@ const WINDOWS: &[Window] = &[
     Window::Updates,
     Window::Logs,
     Window::About,
+    Window::BatchConvert,
     Window::Shortcuts,
     Window::Plugins,
     Window::SongInfo,
@@ -217,6 +219,7 @@ impl Window {
             Window::Updates => ("Check for updates…", "upgrade new version release"),
             Window::Logs => ("Show app logs…", "errors debug"),
             Window::About => ("About GuitarScore", "version license"),
+            Window::BatchConvert => ("Convert files…", "batch converter folder files convert-all"),
             Window::Shortcuts => ("Keyboard shortcuts…", "keymap keys bindings"),
             Window::Plugins => ("Plugins…", "vst clap lv2"),
             Window::SongInfo => ("Song information…", "title artist album notes settings"),
@@ -346,6 +349,7 @@ impl Window {
             Window::Updates => Icon::Revert,
             Window::Logs => Icon::Sections,
             Window::About => Icon::FullInterface,
+            Window::BatchConvert => Icon::Export,
             Window::Shortcuts
             | Window::EditorSettings
             | Window::AudioSettings
@@ -492,7 +496,7 @@ impl GuitarScoreApp {
     pub(super) fn has_window(&self, window: Window) -> bool {
         let desktop = cfg!(not(target_arch = "wasm32"));
         match window {
-            Window::Plugins | Window::Compare | Window::Monitor => desktop,
+            Window::Plugins | Window::Compare | Window::Monitor | Window::BatchConvert => desktop,
             Window::Export(format) => format.available(),
             Window::SaveTemplate => self.can_save_template(),
             Window::Stems => ExportFormat::Audio(gscore_audio::AudioFileFormat::Wav).available(),
@@ -525,6 +529,7 @@ impl GuitarScoreApp {
             | Window::NormalInterface
             | Window::Logs
             | Window::About
+            | Window::BatchConvert
             | Window::Shortcuts
             | Window::Plugins
             | Window::EditorSettings
@@ -675,6 +680,7 @@ impl GuitarScoreApp {
             Window::Updates => self.check_for_updates(ctx),
             Window::Logs => self.open_logs(),
             Window::About => self.open_about(),
+            Window::BatchConvert => self.open_batch_convert(),
             Window::Shortcuts => self.open_shortcut_editor(),
             #[cfg(not(target_arch = "wasm32"))]
             Window::Plugins => self.open_plugin_list(),

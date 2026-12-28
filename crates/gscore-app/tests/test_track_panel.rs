@@ -2120,6 +2120,68 @@ fn an_imported_tone_file_is_saved_and_plays_on_the_track() {
     );
 }
 
+#[test]
+fn the_batch_converter_window_converts_a_folder_from_its_labels() {
+    let dir = std::env::temp_dir().join(format!("gscore-batch-window-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let input = dir.join("in");
+    let output = dir.join("out");
+    std::fs::create_dir_all(&input).unwrap();
+    std::fs::copy(testdata("basic/note_lengths.gp5"), input.join("a.gp5")).unwrap();
+    std::fs::copy(testdata("corrupt/example.gp5"), input.join("broken.gp5")).unwrap();
+    let mut harness = app_with("basic/note_lengths.gp");
+    harness.state_mut().open_batch_convert();
+    harness.run();
+    assert!(
+        harness
+            .get_by_label("Convert")
+            .accesskit_node()
+            .is_disabled(),
+        "Convert is off until both folders are chosen"
+    );
+    harness
+        .state_mut()
+        .set_batch_convert_folders(input.clone(), output.clone());
+    harness.run();
+    harness.get_by_label("Include subfolders");
+    harness.get_by_label("Convert even when the format cannot keep everything");
+    assert!(
+        !harness
+            .get_by_label("Convert")
+            .accesskit_node()
+            .is_disabled(),
+        "both folders are chosen"
+    );
+    harness.get_by_label("Convert").click();
+    harness.run_steps(2);
+    let started = Instant::now();
+    while harness
+        .query_by_label("Converted 1, skipped 0, failed 1.")
+        .is_none()
+    {
+        assert!(started.elapsed() < Duration::from_secs(30), "timed out");
+        std::thread::sleep(Duration::from_millis(5));
+        harness.step();
+    }
+    assert!(output.join("a.gp").is_file());
+    assert!(!output.join("broken.gp").exists());
+    assert!(
+        harness.query_by_label_contains("broken.gp5").is_some(),
+        "the failed file and its reason are in the list"
+    );
+    assert!(
+        harness.query_by_label_contains("Failed ").is_some(),
+        "the reason is shown"
+    );
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(2);
+    assert!(
+        harness.query_by_label("Folder to read…").is_none(),
+        "Escape closed the window"
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// An empty place's "+" menu lists the blocks with their symbols, as the board shows them.
 #[test]
 fn the_add_menu_shows_each_blocks_symbol() {

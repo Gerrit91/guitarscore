@@ -59,8 +59,10 @@ All of these since 2026-12-26 (branch `gp7-parity`), in the palette and the comm
   on some strings and notes on frets 0 and up, saved from Guitar Pro.
 - [x] **New song from a template** (2026-12-28): any song saved as one, without its music. Not in
   the browser.
-- [ ] Batch converter: the command line has it (`gscore-cli convert-all FOLDER --to FORMAT
-  -o OUTPUT_FOLDER`, 2026-12-28); the app does not yet.
+- [x] **Batch converter** (2026-12-28): Tools › Convert files… in the desktop app and
+  `gscore-cli convert-all FOLDER --to FORMAT -o OUTPUT_FOLDER` share the walk and conversion
+  in `gscore-session`; the window runs in the background with progress and Cancel, and lists
+  what was skipped or failed. Not in the browser.
 
 ## 3. Files
 
