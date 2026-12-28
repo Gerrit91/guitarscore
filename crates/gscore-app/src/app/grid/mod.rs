@@ -15,6 +15,7 @@ use super::media::{Heard, MediaState, heard_playable};
 use super::page_menu::MenuChoice;
 use super::shape_editor::Outcome;
 use super::style;
+use super::written_pitch::WrittenPitch;
 use crate::chain_settings::{BlockSetting, DrumPart};
 use crate::document::GridData;
 use crate::plugins::Owner;
@@ -258,6 +259,8 @@ pub(super) struct RenameTrack {
     pub short_name: String,
     /// The musician assigned to this part.
     pub performer: String,
+    /// How the instrument is written, for a track with pitches.
+    pub written: Option<WrittenPitch>,
     /// Whether the text field has been focused yet.
     pub focused: bool,
     /// Where the window sits (remembered while it is open).
@@ -812,25 +815,7 @@ impl GuitarScoreApp {
             | GridAction::InputMute(_)
             | GridAction::InputTrim(_)
             | GridAction::MonitorLevel(_) => {}
-            GridAction::Rename { track } => {
-                let (name, short_name) = self
-                    .tabs
-                    .get(self.active)
-                    .and_then(|tab| tab.document.song().tracks().nth(track))
-                    .map_or_else(Default::default, |row| {
-                        (row.name().to_owned(), row.short_name().to_owned())
-                    });
-                if let Some(tab) = self.tabs.get_mut(self.active) {
-                    tab.renaming = Some(RenameTrack {
-                        track,
-                        name,
-                        short_name,
-                        performer: tab.sound().performer(track).to_owned(),
-                        focused: false,
-                        pos: None,
-                    });
-                }
-            }
+            GridAction::Rename { track } => self.open_track_properties(track),
             GridAction::ShowTrack { track } => {
                 if let Some(tab) = self.tabs.get_mut(self.active) {
                     tab.track = track;
@@ -1090,6 +1075,25 @@ impl GuitarScoreApp {
         self.move_play_origin_to_cursor();
     }
 
+    /// Opens the window with the names, performer and written pitch of `track`.
+    pub(super) fn open_track_properties(&mut self, track: usize) {
+        let Some(tab) = self.tabs.get_mut(self.active) else {
+            return;
+        };
+        let Some(view) = tab.document.song().track(TrackIndex::new(track)) else {
+            return;
+        };
+        tab.renaming = Some(RenameTrack {
+            track,
+            name: view.name().to_owned(),
+            short_name: view.short_name().to_owned(),
+            performer: tab.sound().performer(track).to_owned(),
+            written: WrittenPitch::of(&view),
+            focused: false,
+            pos: None,
+        });
+    }
+
     /// The rename window, in the same layout as the other dialogs: a title bar, a hint, the
     /// name field (focused at once) and Cancel/Rename.
     pub(super) fn show_rename_window(&mut self, ctx: &egui::Context) {
@@ -1100,9 +1104,9 @@ impl GuitarScoreApp {
         else {
             return;
         };
-        let title = "Rename track";
+        let title = "Track properties";
         let width = 420.0;
-        let size = vec2(width + 32.0, 355.0);
+        let size = vec2(width + 32.0, 440.0);
         let pos = *rename
             .pos
             .get_or_insert_with(|| style::centered_window_pos(ctx, size));
@@ -1170,6 +1174,18 @@ impl GuitarScoreApp {
                         );
                         ui.ctx()
                             .accesskit_node_builder(player.id, |node| node.set_label("Played by"));
+                        if let Some(written) = &mut rename.written {
+                            ui.add_space(10.0);
+                            ui.label(
+                                RichText::new(
+                                    "The notes on the staff, for an instrument that reads in \
+                                     another key. Tablature and sound do not change.",
+                                )
+                                .weak(),
+                            );
+                            ui.add_space(6.0);
+                            written.line(ui);
+                        }
                         ui.add_space(6.0);
                         ui.separator();
                         ui.add_space(4.0);
@@ -1183,11 +1199,10 @@ impl GuitarScoreApp {
                                     outcome = Outcome::Cancel;
                                 }
                                 let tokens = style::tokens(ui);
-                                let ok = egui::Button::new(
-                                    RichText::new("Rename").color(tokens.on_accent),
-                                )
-                                .fill(tokens.accent)
-                                .min_size(vec2(84.0, 28.0));
+                                let ok =
+                                    egui::Button::new(RichText::new("OK").color(tokens.on_accent))
+                                        .fill(tokens.accent)
+                                        .min_size(vec2(84.0, 28.0));
                                 if ui.add_enabled(!rename.name.trim().is_empty(), ok).clicked() {
                                     outcome = Outcome::Apply;
                                 }
@@ -1240,6 +1255,15 @@ impl GuitarScoreApp {
                             state: state.json(),
                         });
                     }
+                }
+                let view = self
+                    .tabs
+                    .get(self.active)
+                    .and_then(|tab| tab.document.song().track(track));
+                if let Some(written) = rename.written
+                    && view.is_some_and(|view| WrittenPitch::of(&view) != Some(written))
+                {
+                    commands.push(written.command(track));
                 }
                 self.apply_commands(commands);
             }

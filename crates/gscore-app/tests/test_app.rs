@@ -2261,7 +2261,7 @@ fn performer_and_name_are_edited_and_undone_together() {
     harness.run();
     harness.get_by_label("Played by").type_text("Denis");
     harness.run();
-    harness.get_by_label("Rename").click();
+    harness.get_by_label("OK").click();
     harness.run();
     assert_eq!(first_track(&harness).name(), "Steel Guitar Lead");
     harness.get_by_label("Denis");
@@ -3359,7 +3359,7 @@ fn a_track_row_offers_add_delete_duplicate_and_rename_with_undo() {
     harness.get_by_label("Track name").click();
     harness.get_by_label("Track name").type_text(" 2");
     harness.run();
-    harness.get_by_label("Rename").click();
+    harness.get_by_label("OK").click();
     harness.run();
     assert_eq!(first_track(&harness).name(), "Steel Guitar 2");
 
@@ -4943,6 +4943,8 @@ fn a_header_lines_text_and_place_change_as_they_are_set() {
         harness.run();
     }
     assert_eq!(line(&harness).text_as_gp7().as_deref(), Some("My %TITLE%"));
+    harness.get_by_label("Title: right").scroll_to_me();
+    harness.run();
     harness.get_by_label("Title: right").click();
     harness.run();
     assert_eq!(line(&harness).align, Some(PageAlign::Right));

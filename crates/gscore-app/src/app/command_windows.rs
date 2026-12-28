@@ -82,6 +82,7 @@ pub(super) enum Window {
     BarNumbers(BarNumbers),
     Dynamics,
     SlideText,
+    ConcertTone,
     HearVoice,
     SpeedTrainer,
     Notifications,
@@ -170,6 +171,7 @@ const WINDOWS: &[Window] = &[
     Window::BarNumbers(BarNumbers::None),
     Window::Dynamics,
     Window::SlideText,
+    Window::ConcertTone,
     Window::HearVoice,
     Window::SpeedTrainer,
     Window::Notifications,
@@ -299,6 +301,10 @@ impl Window {
                 "show hide toggle mf forte piano loudness",
             ),
             Window::SlideText => ("“sl.” at slides", "show hide toggle legato slide text sl."),
+            Window::ConcertTone => (
+                "Concert tone",
+                "concert pitch transposing instruments sounding written notes toggle",
+            ),
             Window::HearVoice => (
                 "Hear only this voice",
                 "solo mute voices listen playback toggle",
@@ -307,7 +313,11 @@ impl Window {
             Window::Notifications => ("Notifications", "messages bell"),
             Window::Mute => ("Mute track", "silence unmute toggle"),
             Window::Solo => ("Solo track", "unsolo toggle alone"),
-            Window::RenameTrack => ("Rename track…", "name short name played by"),
+            Window::RenameTrack => (
+                "Track properties…",
+                "rename track name short name played by written pitch transposing instrument \
+                 trumpet saxophone clarinet reads in",
+            ),
             Window::MoveTrackUp => ("Move track up", "order reorder sort"),
             Window::MoveTrackDown => ("Move track down", "order reorder sort"),
             Window::Monitor => ("Hear input through track", "monitor guitar live toggle"),
@@ -385,9 +395,11 @@ impl Window {
             Window::CountIn => Icon::CountIn,
             Window::Loop => Icon::Loop,
             Window::ReturnOnStop => Icon::ReturnOnStop,
-            Window::ChordList | Window::BarNumbers(_) | Window::Dynamics | Window::SlideText => {
-                Icon::Print
-            }
+            Window::ChordList
+            | Window::BarNumbers(_)
+            | Window::Dynamics
+            | Window::SlideText
+            | Window::ConcertTone => Icon::Print,
             Window::HearVoice => Icon::Solo,
             Window::SpeedTrainer => Icon::SpeedTrainer,
             Window::Notifications => Icon::Bell,
@@ -465,6 +477,7 @@ impl Window {
             | Window::BarNumbers(_)
             | Window::Dynamics
             | Window::SlideText
+            | Window::ConcertTone
             | Window::PageLayout => "File",
             _ => "Tool",
         }
@@ -620,6 +633,7 @@ impl GuitarScoreApp {
             Window::BarNumbers(numbers) => page(&|setup| setup.bar_numbers == numbers),
             Window::Dynamics => page(&|setup| setup.dynamics),
             Window::SlideText => page(&|setup| setup.slide_text),
+            Window::ConcertTone => page(&|setup| setup.concert_tone),
             Window::HearVoice => tab.map(|tab| tab.one_voice),
             Window::SpeedTrainer => Some(self.playback.trainer().enabled),
             Window::Mute => track(|track| track.is_muted()),
@@ -728,13 +742,18 @@ impl GuitarScoreApp {
             Window::CountIn => self.set_count_in(!on),
             Window::Loop => self.set_loop_selection(!on),
             Window::ReturnOnStop => self.set_return_on_stop(!on),
-            Window::ChordList | Window::BarNumbers(_) | Window::Dynamics | Window::SlideText => {
+            Window::ChordList
+            | Window::BarNumbers(_)
+            | Window::Dynamics
+            | Window::SlideText
+            | Window::ConcertTone => {
                 let song = self.document().map(|document| document.song());
                 if let Some(mut setup) = song.map(|song| song.page_setup()) {
                     match window {
                         Window::ChordList => setup.chord_list = !on,
                         Window::BarNumbers(numbers) => setup.bar_numbers = numbers,
                         Window::Dynamics => setup.dynamics = !on,
+                        Window::ConcertTone => setup.concert_tone = !on,
                         _ => setup.slide_text = !on,
                     }
                     self.apply_command(Command::SetPageSetup { setup }, false);
@@ -865,7 +884,7 @@ pub(super) fn editors(name: &str) -> &'static [(&'static str, Editor)] {
             "Open the time signature window…",
             Action(ActionId::TimeSignature),
         )],
-        "key" | "set_key_signature" => &[(
+        "key" | "set_key_signature" | "set_concert_tone" => &[(
             "Open the key signature window…",
             Action(ActionId::KeySignature),
         )],
@@ -906,6 +925,7 @@ pub(super) fn editors(name: &str) -> &'static [(&'static str, Editor)] {
         | "set_track_strings"
         | "set_track_string_pitch"
         | "set_track_tuning_name" => &[("Open the tuning window…", Open(Window::Tuning))],
+        "set_track_written_pitch" => &[("Open the track's properties", Open(Window::RenameTrack))],
         "insert_track" => &[("Open the new track window…", Action(ActionId::AddTrack))],
         "set_score_view" | "delete_score_view" => {
             &[("Open the score views…", Open(Window::ScoreViews))]

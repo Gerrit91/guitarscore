@@ -3724,3 +3724,64 @@ fn a_sound_change_goes_at_the_selected_bar_and_its_number_shows_its_bar() {
         4
     );
 }
+
+#[test]
+fn a_transposing_instrument_is_chosen_by_its_c_and_concert_tone_with_the_key() {
+    let mut harness = app_with("basic/multi_staff.gp");
+    let track = TrackIndex::new(0);
+    let written = |harness: &Harness<'static, GuitarScoreApp>| {
+        let song = song(harness);
+        let concert = song.page_setup().concert_tone;
+        (song.track(track).unwrap().notation_transposition(), concert)
+    };
+    let before = song(&harness);
+    let (_, octave) = written(&harness).0;
+    // A guitar's panel has nothing about it; the track's properties do.
+    assert!(harness.query_by_label("Written pitch").is_none());
+    harness.get_by_label("Rename track").click();
+    harness.run();
+    harness.get_by_label("Written pitch").click();
+    harness.run();
+    let trumpet = |label: &str| label.contains("trumpet");
+    harness
+        .get_by(|node| node.label().is_some_and(|label| trumpet(&label)))
+        .click();
+    harness.run();
+    harness.get_by_label("Sounds an octave higher").click();
+    harness.run();
+    harness.get_by_label("OK").click();
+    harness.run();
+    assert_eq!(written(&harness), ((-2, octave + 1), false));
+
+    // The key window's switch goes with its key as one step.
+    harness.get_by_label("Key signature").click();
+    harness.run();
+    harness.get_by_label("Concert tone").click();
+    harness.run();
+    harness.get_by_label("OK").click();
+    harness.run();
+    assert_eq!(written(&harness), ((-2, octave + 1), true));
+    undo(&mut harness);
+    assert_eq!(written(&harness), ((-2, octave + 1), false));
+    // The panel's button opens the properties too.
+    harness.get_by_label("Written pitch").click();
+    harness.run();
+    harness.get_by_label("Track properties");
+    harness.get_by_label("Cancel").click();
+    harness.run();
+    undo(&mut harness);
+    assert!(gscore_model::differences(&before, &song(&harness)).is_empty());
+
+    // A tab alone says where to play: nothing to choose.
+    harness.get_by_label("Standard notation").scroll_to_me();
+    harness.run();
+    let staves = song(&harness).track(track).unwrap().staves();
+    assert!(staves.notation());
+    if !staves.tablature() {
+        harness.get_by_label("Tablature").click();
+        harness.run();
+    }
+    harness.get_by_label("Standard notation").click();
+    harness.run();
+    assert!(harness.query_by_label("Written pitch").is_none());
+}

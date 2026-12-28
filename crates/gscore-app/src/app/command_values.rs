@@ -675,10 +675,10 @@ fn can_be_written(command: &Command, song: &Song) -> bool {
         let note = beat
             .notes()
             .find(|note| note.string().ok() == Some(*string))?;
-        track.written_pitch(&note).ok()
+        track.shown_pitch(&note).ok()
     });
     pitch.is_some_and(|pitch| {
-        gscore_model::Accidental::choices(pitch.get()).any(|fits| fits == *accidental)
+        gscore_model::Accidental::choices(pitch).any(|fits| fits == *accidental)
     })
 }
 

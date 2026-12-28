@@ -128,6 +128,8 @@ pub(super) struct PaletteSnapshot {
     pub(super) tempo: Option<u32>,
     pub(super) time_signature: Option<gscore_model::TimeSignature>,
     pub(super) key: Option<gscore_model::KeySignature>,
+    /// The score shows the sounding notes (the page setup's).
+    pub(super) concert_tone: bool,
     /// The clef of the cursor's measure (treble when the file stores none).
     pub(super) clef: gscore_model::Clef,
     /// Whether the cursor's measure is in free time.
@@ -380,6 +382,7 @@ impl PaletteSnapshot {
                 .or_else(|| (measure.get() == 0).then(|| song.tempo())),
             time_signature,
             key: song.key_signature(measure),
+            concert_tone: song.page_setup().concert_tone,
             clef: track
                 .and_then(|track| track.measure(measure))
                 .and_then(|measure| measure.clef())

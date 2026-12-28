@@ -52,7 +52,7 @@ pub(super) struct NoteState {
     grace: Option<Grace>,
     ornament: Option<Ornament>,
     /// How it is written, and the pitch written; `None` for a drum.
-    spelling: Option<(gscore_model::Spelling, u8)>,
+    spelling: Option<(gscore_model::Spelling, i32)>,
     /// The note's fret (0 when it has none), for the harmonic and grace note editors.
     fret: u8,
 }
@@ -83,7 +83,7 @@ impl NoteState {
             grace: note.grace(),
             ornament: note.ornament(),
             spelling: staff.and_then(|(staff, key)| {
-                let pitch = staff.written_pitch(note).ok()?.get();
+                let pitch = staff.shown_pitch(note).ok()?;
                 Some((staff.spelling(note, key)?, pitch))
             }),
             fret: note.fret().map_or(0, |fret| fret.get()),

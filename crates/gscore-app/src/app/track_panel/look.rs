@@ -69,13 +69,14 @@ pub(in crate::app) const SLASH_FACE: Face<'static> = Face::Glyph {
 };
 
 /// Three independent switches — standard notation, tablature and slash notation — with at
-/// least one always on.
+/// least one always on. Returns whether the track's properties are asked for.
 pub(super) fn staves(
     ui: &mut egui::Ui,
     index: usize,
     snapshot: &TrackPanel,
     commands: &mut Vec<(Command, bool)>,
-) {
+) -> bool {
+    let mut properties = false;
     ui.add_space(4.0);
     // A drum kit is always written on a percussion staff (its tile is on and fixed); its
     // one choice is the drum tab below it, which shows each hit's MIDI drum note.
@@ -121,7 +122,7 @@ pub(super) fn staves(
                 }
             }
         });
-        return;
+        return false;
     }
     // Notation needs pitches (a tuning, or a voice's stand-in strings); slash notation
     // does not.
@@ -184,7 +185,23 @@ pub(super) fn staves(
                 }
             }
         }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            // Only where the staff shows other notes than the ones that sound.
+            if let Some(written) = snapshot.written.filter(|_| staves.notation())
+                && written.transposes()
+            {
+                let button = ui.button(written.name()).on_hover_text(
+                    "Written pitch\nThe instrument reads other notes than the ones that sound. \
+                     Click to change it.",
+                );
+                ui.ctx().accesskit_node_builder(button.id, |node| {
+                    node.set_label("Written pitch");
+                });
+                properties = button.clicked();
+            }
+        });
     });
+    properties
 }
 
 /// The three staves a track can show.

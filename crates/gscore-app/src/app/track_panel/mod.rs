@@ -20,6 +20,7 @@ use super::GuitarScoreApp;
 use super::icons::{self, Icon};
 use super::instrument;
 use super::style;
+use super::written_pitch::WrittenPitch;
 use crate::chain_settings::{BlockChoice, BlockSetting, Tone};
 use crate::plugins::Owner;
 
@@ -100,6 +101,7 @@ struct TrackPanel {
     string_count: usize,
     percussion: bool,
     staves: TrackStaves,
+    written: Option<WrittenPitch>,
     instrument: InstrumentSymbol,
 }
 
@@ -125,6 +127,7 @@ impl TrackPanel {
             string_count: track.string_count(),
             percussion: track.is_percussion(),
             staves: track.staves(),
+            written: WrittenPitch::of(track),
             instrument: instrument::derived(track, song.track_sound(track.index())),
         }
     }
@@ -326,6 +329,7 @@ impl GuitarScoreApp {
 
         let mut commands: Vec<(Command, bool)> = Vec::new();
         let mut open_tuning = false;
+        let mut properties = false;
         let mut open_sound = false;
         let mut sound_actions = SoundActions::default();
         // Every track with sound settings has a Tone presets table: the modelled tones,
@@ -350,7 +354,7 @@ impl GuitarScoreApp {
                     }
                 });
                 style::section(ui, "track_look", "Appearance", |ui| {
-                    look::staves(ui, index, &snapshot, &mut commands);
+                    properties |= look::staves(ui, index, &snapshot, &mut commands);
                 });
                 if tone_picker_section {
                     style::section(ui, "track_tone_presets", "Tone presets", |ui| {
@@ -508,6 +512,9 @@ impl GuitarScoreApp {
         self.sound_card_actions(index, card_actions);
         if open_sound {
             self.open_sound_chain(index);
+        }
+        if properties {
+            self.open_track_properties(index);
         }
         if open_tuning && let Some(tab) = self.tabs.get_mut(self.active) {
             tab.track_panel.tuning = Some(tuning::TuningDialog::of(index, &snapshot));
@@ -702,7 +709,7 @@ impl GuitarScoreApp {
                                 ui,
                                 Icon::Rename,
                                 "Rename track",
-                                "Edit track names and performer",
+                                "Track properties: names, performer, written pitch",
                             )
                             .clicked()
                             {
@@ -749,20 +756,8 @@ impl GuitarScoreApp {
                     }
                 });
             });
-        if rename_requested && let Some(tab) = self.tabs.get_mut(self.active) {
-            tab.renaming = Some(super::grid::RenameTrack {
-                track: index,
-                name: snapshot.name.clone(),
-                performer: performer.to_owned(),
-                short_name: tab
-                    .document
-                    .song()
-                    .track(TrackIndex::new(index))
-                    .map(|view| view.short_name().to_owned())
-                    .unwrap_or_default(),
-                focused: false,
-                pos: None,
-            });
+        if rename_requested {
+            self.open_track_properties(index);
         }
         let rect = ui.max_rect();
         ui.painter().hline(

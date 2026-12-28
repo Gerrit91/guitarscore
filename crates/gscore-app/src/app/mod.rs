@@ -158,6 +158,7 @@ mod voices;
 mod wake_lock;
 #[cfg(target_arch = "wasm32")]
 mod web_rescue;
+mod written_pitch;
 
 use std::collections::VecDeque;
 use std::panic::{AssertUnwindSafe, catch_unwind};
