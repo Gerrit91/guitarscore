@@ -13,7 +13,7 @@
 mod common;
 
 use gscore_layout::{DrawOp, Glyph, Layout};
-use gscore_model::{MeasureIndex, testing};
+use gscore_model::{MeasureIndex, TrackIndex, TrackStaves, testing};
 
 /// Where the layout draws `glyph`.
 fn glyphs(layout: &Layout, glyph: Glyph) -> Vec<(f32, f32)> {
@@ -122,9 +122,7 @@ fn a_tab_only_score_shows_the_key_signature_on_the_tab_staff() {
 #[test]
 fn a_drum_track_has_no_key_signature() {
     let mut song = testing::song(&[testing::GUITAR_6], 1).unwrap();
-    let _ = song
-        .set_track_drums(gscore_model::TrackIndex::new(0), true)
-        .unwrap();
+    let _ = song.set_track_drums(TrackIndex::new(0), true).unwrap();
     let _ = song
         .set_key_signature(MeasureIndex::new(0), 3, false)
         .unwrap();
@@ -150,7 +148,7 @@ fn a_chosen_accidental_moves_the_note_to_its_own_line() {
         (Accidental::DoubleSharp, Glyph::DoubleSharp, 0.5),
     ] {
         let at = gscore_model::BeatPosition {
-            track: gscore_model::TrackIndex::new(0),
+            track: TrackIndex::new(0),
             staff: gscore_model::StaffIndex::new(0),
             measure: MeasureIndex::new(0),
             voice: gscore_model::VoiceIndex::new(0),
@@ -166,4 +164,94 @@ fn a_chosen_accidental_moves_the_note_to_its_own_line() {
             head(&song)
         );
     }
+}
+
+/// One track in B flat major with a B flat (string 3, fret 3) and an F sharp (string 1, fret
+/// 2), read by an instrument `semitones` and `octave` below what it reads.
+fn read_by(semitones: i32, octave: i32, tab: bool) -> gscore_model::Song {
+    let mut song = common::with_notes(
+        testing::song(&[testing::GUITAR_6], 1).unwrap(),
+        &[(0, 0, 3, 3), (0, 1, 1, 2)],
+    );
+    let _ = song
+        .set_key_signature(MeasureIndex::new(0), -2, false)
+        .unwrap();
+    let track = TrackIndex::new(0);
+    let staves = if tab {
+        TrackStaves::NOTATION_AND_TAB
+    } else {
+        TrackStaves::NOTATION_ONLY
+    };
+    let _ = song.set_track_staves(track, staves);
+    let _ = song
+        .set_notation_transposition(track, semitones, octave)
+        .unwrap();
+    song
+}
+
+/// The heights of the note heads, from left to right, below the clef.
+fn heads(layout: &Layout) -> Vec<f32> {
+    let clef = glyphs(layout, Glyph::GClef)[0].1;
+    let mut heads: Vec<_> = [
+        Glyph::NoteheadBlack,
+        Glyph::NoteheadHalf,
+        Glyph::NoteheadWhole,
+    ]
+    .into_iter()
+    .flat_map(|glyph| glyphs(layout, glyph))
+    .collect();
+    heads.sort_by(|a, b| a.0.total_cmp(&b.0));
+    heads.into_iter().map(|(_, y)| y - clef).collect()
+}
+
+#[test]
+fn a_transposing_instrument_reads_its_own_key_and_notes() {
+    let guitar = common::layout(&read_by(0, -1, false), 0);
+    // Two flats of B flat major, and the F sharp is written G flat in it.
+    assert_eq!(glyphs(&guitar, Glyph::Flat).len(), 3);
+    assert_eq!(glyphs(&guitar, Glyph::Sharp).len(), 0);
+
+    // A B flat instrument reads C major: C, and an F sharp as G sharp.
+    let clarinet = common::layout(&read_by(-2, -1, false), 0);
+    assert_eq!(glyphs(&clarinet, Glyph::Flat).len(), 0);
+    assert_eq!(glyphs(&clarinet, Glyph::Sharp).len(), 1);
+    // B flat up to C is half a space.
+    let up = heads(&guitar)[0] - heads(&clarinet)[0];
+    assert!((up - 0.5).abs() < 0.01, "{up}");
+
+    // Written at pitch it stands an octave (seven steps) lower.
+    let low = common::layout(&read_by(0, 0, false), 0);
+    let down = heads(&low)[0] - heads(&guitar)[0];
+    assert!((down - 3.5).abs() < 0.01, "{down}");
+}
+
+#[test]
+fn concert_tone_shows_every_instrument_alike_and_a_cache_follows() {
+    let fonts = gscore_layout::Fonts::bundled().unwrap();
+    let options = gscore_layout::LayoutOptions::default();
+    let track = TrackIndex::new(0);
+    let mut cache = gscore_layout::LayoutCache::default();
+    let guitar = common::layout(&read_by(0, -1, true), 0);
+    let mut song = read_by(-2, -1, true);
+    let written = cache.layout(&song, track, &options, &fonts).unwrap();
+    assert_eq!(written.ops, common::layout(&song, 0).ops);
+    assert_ne!(written.ops, guitar.ops);
+    let setup = gscore_model::PageSetup {
+        concert_tone: true,
+        ..song.page_setup()
+    };
+    let _ = song.set_page_setup(setup).unwrap();
+    let concert = cache.layout(&song, track, &options, &fonts).unwrap();
+    assert_eq!(concert.ops, guitar.ops, "also the octave of a guitar stays");
+}
+
+#[test]
+fn a_tab_is_the_same_whatever_the_instrument_reads() {
+    let tab = |semitones| {
+        let mut song = read_by(semitones, -1, true);
+        let only = TrackStaves::TAB_ONLY;
+        let _ = song.set_track_staves(TrackIndex::new(0), only).unwrap();
+        common::layout(&song, 0).ops
+    };
+    assert_eq!(tab(-2), tab(0));
 }

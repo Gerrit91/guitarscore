@@ -31,7 +31,7 @@ pub(super) struct System {
     pub(super) rows: Rows,
     /// Whether the measure numbers are written (the system's top track).
     pub(super) numbers: bool,
-    /// The key at the system's start.
+    /// The song's key at the system's start.
     pub(super) key: i8,
     /// The clef of the notation staff at the system's start.
     pub(super) clef: notation::Clef,
@@ -372,7 +372,7 @@ pub(super) fn draw_part(
     marks::hairpins::draw(&wedges, &mut content);
     // Staff lines first, so masks and fret numbers paint over them.
     let left = system.left;
-    let key = system.key;
+    let key = super::part::shown_key(ctx, system.key);
     let key_drawn_by_measure = line
         .first()
         .is_some_and(|measure| measure.has_key_signature());

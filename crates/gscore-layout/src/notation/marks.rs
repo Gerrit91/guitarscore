@@ -18,6 +18,8 @@ const HEAD_CLEARANCE: f32 = 0.9;
 const MARK_GAP: f32 = 0.25;
 /// How far accents keep off the staff.
 const STAFF_CLEARANCE: f32 = 0.5;
+/// How far an accent under the staff reaches below its bottom line: it is one space high.
+pub(crate) const ACCENT_BELOW_STAFF: f32 = STAFF_CLEARANCE + 1.02;
 /// Thickness of slide lines and the brush arrow.
 const LINE_THICKNESS: f32 = 0.13;
 /// Brush arrow: gap to the chord, how far it reaches past the outer heads, its shortest

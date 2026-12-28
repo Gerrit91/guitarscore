@@ -529,3 +529,31 @@ fn a_typed_fret_is_complete_once_no_second_digit_can_change_it() {
     act(&mut e, Action::Plain(ActionId::CursorRight), 100_000);
     assert_eq!(e.fret_complete_at(100_000), None);
 }
+
+#[test]
+fn a_note_by_name_is_the_one_the_instrument_reads() {
+    let entered = |semitones: i32, concert: bool| {
+        let mut song = testing::song(&[GUITAR_6], 1).unwrap();
+        for line in [
+            "set_key_signature measure=1 key=-2 minor=false".to_owned(),
+            format!("set_track_written_pitch semitones={semitones}"),
+            format!("set_concert_tone on={concert}"),
+        ] {
+            let command = gscore_edit::parse_line(&line).unwrap().unwrap();
+            let _ = command.apply(&mut song).unwrap();
+        }
+        let mut editor = TabEditor::new(song, TrackIndex::new(0));
+        editor.set_step_entry(true);
+        let _ = letter(&mut editor, Letter::C, false);
+        let song = editor.song();
+        let view = song.track(TrackIndex::new(0)).unwrap();
+        let beat = song.beat(common::pos(0, 0, 0)).unwrap();
+        let note = beat.notes().next().unwrap();
+        view.written_pitch(&note).unwrap().get() % 12
+    };
+    assert_eq!(entered(0, false), 0);
+    // A trumpet's C is a B flat, an alto saxophone's an E flat.
+    assert_eq!(entered(-2, false), 10);
+    assert_eq!(entered(-9, false), 3);
+    assert_eq!(entered(-2, true), 0);
+}

@@ -12,8 +12,9 @@ const SHARP_ORDER: [usize; 7] = [3, 0, 4, 1, 5, 2, 6];
 const FLAT_ORDER: [usize; 7] = [6, 2, 5, 1, 4, 0, 3];
 
 impl TabEditor {
-    /// A note by its name: the pitch with that letter (and the key signature's
-    /// accidental) nearest the note before it.
+    /// A note by its name as the staff shows it: the pitch with that letter (and the shown
+    /// key signature's accidental) nearest the note before it. A C on a B flat trumpet's
+    /// staff is a sounding B flat.
     pub(super) fn step_letter(
         &mut self,
         letter: Letter,
@@ -24,8 +25,13 @@ impl TabEditor {
         let key = song
             .key_signature(self.cursor.measure)
             .map_or(0, |signature| signature.key);
+        let track = song.track(self.cursor.track);
+        let (key, shift) = track.map_or((key, 0), |track| {
+            (track.shown_key(key), track.key_shift().rem_euclid(12))
+        });
         let class = i16::from(letter.pitch_class())
             .saturating_add(i16::from(key_alter(letter, key)))
+            .saturating_sub(i16::try_from(shift).unwrap_or(0))
             .rem_euclid(12);
         let reference = self.reference_pitch(&neck);
         let pitch = nearest_pitch(class, reference, &neck).ok_or(FingeringError::NoStrings)?;

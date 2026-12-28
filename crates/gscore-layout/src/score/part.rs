@@ -57,6 +57,13 @@ const SLASH_GAP: f32 = 3.0;
 /// How far the slash staff's stems and beams reach above its room.
 const SLASH_REACH: f32 = 1.5;
 
+/// The key signature a part shows where the song has `song_key`: its instrument's on the
+/// notation staff, the song's on a tab alone (a tab says where to play, not what is read).
+pub(super) fn shown_key(ctx: &Context<'_>, song_key: i8) -> i8 {
+    ctx.notation
+        .map_or(song_key, |notation| notation.track.shown_key(song_key))
+}
+
 impl<'a> Part<'a> {
     pub(super) fn new(
         song: &'a Song,
@@ -128,7 +135,8 @@ impl<'a> Part<'a> {
             // the run does not either (as Guitar Pro prints it).
             let show = previous_signature != Some(signature) || (free_time && !previous_free);
             previous_free = free_time;
-            let key = song.key_signature(measure.index()).map_or(0, |key| key.key);
+            let song_key = song.key_signature(measure.index()).map_or(0, |key| key.key);
+            let key = shown_key(&ctx, song_key);
             let clef = match ctx.notation {
                 Some(notation) if notation.clef != Clef::Percussion => {
                     measure.clef().map_or(notation.clef, notation::clef_of)
@@ -145,6 +153,7 @@ impl<'a> Part<'a> {
                     free_time,
                     key,
                     previous_key,
+                    song_key,
                     clef,
                     previous_clef,
                     held_in: held,
@@ -288,7 +297,12 @@ impl<'a> Part<'a> {
                 // The depth is a dynamic's baseline: its letters hang below it.
                 const DYNAMIC_DESCENT: f32 = 1.0;
                 let dynamics = marks.get(index).map_or(0.0, |marks| {
-                    crate::marks::dynamics_depth(layout, marks, &self.ctx)
+                    let depth = crate::marks::dynamics_depth(layout, marks, &self.ctx);
+                    if self.show_tab || depth <= 0.0 {
+                        depth
+                    } else {
+                        crate::marks::depth_past_lanes(layout, depth, drop)
+                    }
                 });
                 let dynamics = if dynamics > 0.0 {
                     dynamics + DYNAMIC_DESCENT
@@ -459,8 +473,9 @@ impl<'a> Part<'a> {
 
     /// The room a system starting with measure `index` needs before its first measure:
     /// the clef, and the key signature when the measure does not draw one of its own.
-    pub(super) fn prefix(&self, index: usize, key: i8) -> f32 {
+    pub(super) fn prefix(&self, index: usize, song_key: i8) -> f32 {
         let ctx = &self.ctx;
+        let key = shown_key(ctx, song_key);
         let drawn_by_measure = self
             .measures
             .get(index)

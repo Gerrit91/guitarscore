@@ -37,8 +37,8 @@ pub(crate) use draw::{
     paren_room, prefix_width, string_number_spots, tab_prefix_width, y_of,
 };
 pub(crate) use marks::{
-    BEND_LINE_REACH, BarlineEnd, HAMMER_LETTER_REACH, HAMMER_REACH, draw_arrow, draw_barline_link,
-    draw_bend_over_barline, ornaments_reach,
+    ACCENT_BELOW_STAFF, BEND_LINE_REACH, BarlineEnd, HAMMER_LETTER_REACH, HAMMER_REACH, draw_arrow,
+    draw_barline_link, draw_bend_over_barline, ornaments_reach,
 };
 pub(crate) use pitch::{Alter, Clef};
 pub(crate) use rhythm::{draw_tab_rhythm, rhythm_depth};
@@ -83,13 +83,17 @@ pub(crate) fn clef_of(clef: gscore_model::Clef) -> Clef {
     }
 }
 
-/// Notation settings of a track: its clef, whether its notes are written an octave above
-/// where they sound (a string instrument), and where its pitches come from.
+/// Notation settings of a track: its clef, how far its notes are written above where they
+/// sound, and where its pitches come from.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Notation<'a> {
     pub(crate) clef: Clef,
-    /// Guitar and bass music is written an octave up; a keyboard's and a voice's is not.
-    pub(crate) octave_up: bool,
+    /// How far the notes are written above their pitch, in semitones: 12 for a guitar or a
+    /// bass, 2 for a B flat trumpet unless the score is in concert tone.
+    pub(crate) shift: i32,
+    /// The song's key in the bar laid out; the staff's own can be another (see
+    /// [`TrackView::shown_key`]).
+    pub(crate) song_key: i8,
     pub(crate) track: TrackView<'a>,
 }
 
@@ -101,7 +105,8 @@ impl<'a> Notation<'a> {
         if track.is_percussion() {
             return Ok(Some(Notation {
                 clef: Clef::Percussion,
-                octave_up: false,
+                shift: 0,
+                song_key: 0,
                 track,
             }));
         }
@@ -113,9 +118,8 @@ impl<'a> Notation<'a> {
         let lowest = tuning.iter().map(|s| s.pitch.get()).min().unwrap_or(40);
         Ok(Some(Notation {
             clef: Clef::for_lowest_string(lowest),
-            // A guitar or a bass is written an octave up; a keyboard, a voice or another
-            // instrument at pitch.
-            octave_up: track.instrument_kind() == gscore_model::InstrumentKind::Strings,
+            shift: track.staff_shift(),
+            song_key: 0,
             track,
         }))
     }
@@ -792,16 +796,15 @@ fn beat_item(
                     // The file, or the user, can have it on another line than the key.
                     let chosen = notation
                         .track
-                        .spelling(&note, key)
+                        .spelling(&note, notation.song_key)
                         .filter(|spelling| spelling.chosen)
                         .and_then(|spelling| {
                             let alter = spelling.accidental.into();
-                            let up = notation.octave_up;
+                            let up = notation.shift;
                             notation.clef.place_with(pitch.get(), alter, up)
                         });
-                    let (spelled, position) = chosen.unwrap_or_else(|| {
-                        notation.clef.place(pitch.get(), key, notation.octave_up)
-                    });
+                    let (spelled, position) = chosen
+                        .unwrap_or_else(|| notation.clef.place(pitch.get(), key, notation.shift));
                     Head {
                         position,
                         step: spelled.step,
@@ -831,7 +834,7 @@ fn beat_item(
                             Some(moved) => {
                                 if pitched {
                                     let (spelled, position) =
-                                        notation.clef.place(moved.get(), key, notation.octave_up);
+                                        notation.clef.place(moved.get(), key, notation.shift);
                                     head.position = position;
                                     head.step = spelled.step;
                                     head.alter = spelled.alter;
@@ -975,7 +978,7 @@ pub(crate) fn beamed_columns<'i>(
 
 /// Writes a tied note that starts bent at the pitch it sounds (`start`), in parentheses.
 fn bend_tie(head: &mut Head, start: u8, notation: &Notation<'_>, key: i8) {
-    let (spelled, position) = notation.clef.place(start, key, notation.octave_up);
+    let (spelled, position) = notation.clef.place(start, key, notation.shift);
     head.position = position;
     head.step = spelled.step;
     head.alter = spelled.alter;
@@ -1011,12 +1014,12 @@ fn head_bend(
         return None;
     }
     let bent = |value: i8| bent_pitch(midi, value);
-    let place = |pitch: u8| notation.clef.place(pitch, key, notation.octave_up).1;
+    let place = |pitch: u8| notation.clef.place(pitch, key, notation.shift).1;
     let start = bent(first)?;
     let (peak_pitch, end_pitch) = (bent(peak)?, bent(last)?);
-    let (from_spelled, from_place) = notation.clef.place(start, key, notation.octave_up);
+    let (from_spelled, from_place) = notation.clef.place(start, key, notation.shift);
     let accidental = |pitch: u8| {
-        let (spelled, position) = notation.clef.place(pitch, key, notation.octave_up);
+        let (spelled, position) = notation.clef.place(pitch, key, notation.shift);
         (position == from_place && spelled.alter != from_spelled.alter)
             .then(|| spelled.alter.glyph())
     };
@@ -1029,11 +1032,7 @@ fn head_bend(
             end_pitch,
             peak_accidental: accidental(peak_pitch),
             end_accidental: accidental(end_pitch),
-            end_alter: notation
-                .clef
-                .place(end_pitch, key, notation.octave_up)
-                .0
-                .alter,
+            end_alter: notation.clef.place(end_pitch, key, notation.shift).0.alter,
             from_own: first == 0,
             ends_own: last == 0,
         },

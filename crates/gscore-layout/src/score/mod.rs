@@ -401,10 +401,10 @@ pub(crate) fn layout_with(
         .iter()
         .zip(&rows)
         .enumerate()
-        .map(|(system, (plan, rows))| {
+        .map(|(system, (plan, all_rows))| {
             parts
                 .iter()
-                .zip(rows)
+                .zip(all_rows)
                 .enumerate()
                 .map(|(index, (part, rows))| {
                     let on = shown
@@ -434,8 +434,17 @@ pub(crate) fn layout_with(
                         } else {
                             gap + reach_below
                         };
-                        // What hangs lowest (dynamics, P.M.) is clear of the next staff.
-                        usual.max(part.ink_below_lowest(plan.measures.clone()) + INK_GAP)
+                        // What hangs lowest (dynamics, P.M.) is clear of the next staff that
+                        // is shown, and of the marks over it.
+                        let next = (index.saturating_add(1)..parts.len()).find(|next| {
+                            let shown = shown.get(system).and_then(|shown| shown.get(*next));
+                            shown.copied().unwrap_or(true)
+                        });
+                        let marks = next
+                            .and_then(|next| all_rows.get(next))
+                            .map_or(0.0, |rows| rows.overhang());
+                        let ink = part.ink_below_lowest(plan.measures.clone());
+                        usual.max(ink + marks + INK_GAP)
                     };
                     Some((above, below))
                 })

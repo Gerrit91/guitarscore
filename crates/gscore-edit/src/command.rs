@@ -30,10 +30,10 @@ use crate::info::{
     TRANSPOSE_TUNINGS, UNDO,
 };
 use crate::info::{
-    SET_BARS_PER_SYSTEM, SET_BEAT_SPACING, SET_LET_RINGS, SET_MEASURE_SCALE, SET_PAGE_LINE,
-    SET_PAGE_SETUP, SET_PALM_MUTES, SET_PEDAL, SET_SCORE_LINE_BREAK, SET_SCORE_VIEW,
-    SET_SYSTEM_BREAK, SET_TRACK_SHORT_NAME, SET_TRACK_VISIBLE, SET_TRANSPOSE_ACTIVE,
-    SET_TRANSPOSITION,
+    SET_BARS_PER_SYSTEM, SET_BEAT_SPACING, SET_CONCERT_TONE, SET_LET_RINGS, SET_MEASURE_SCALE,
+    SET_PAGE_LINE, SET_PAGE_SETUP, SET_PALM_MUTES, SET_PEDAL, SET_SCORE_LINE_BREAK, SET_SCORE_VIEW,
+    SET_SYSTEM_BREAK, SET_TRACK_SHORT_NAME, SET_TRACK_VISIBLE, SET_TRACK_WRITTEN_PITCH,
+    SET_TRANSPOSE_ACTIVE, SET_TRANSPOSITION,
 };
 use crate::palm_mutes::{NoteFilter, NoteMark};
 use crate::selection::Selection;
@@ -430,6 +430,21 @@ pub enum Command {
         track: TrackIndex,
         /// The capo fret.
         capo: u8,
+    },
+    /// Set how the track's instrument is written: how far it sounds above the notes on its
+    /// staff. The tab and the sound stay.
+    SetTrackWrittenPitch {
+        /// The track.
+        track: TrackIndex,
+        /// Semitones (-2 for a B flat trumpet).
+        semitones: i32,
+        /// Octaves (-1 for a guitar).
+        octave: i32,
+    },
+    /// Show the notes that sound on every staff, not the ones written for the instrument.
+    SetConcertTone {
+        /// Whether the score is in concert tone.
+        on: bool,
     },
     /// Change how many strings the track has.
     SetTrackStrings {
@@ -1174,6 +1189,15 @@ impl Command {
             Command::SetTrackCapo { track, capo } => {
                 format!("{id} track={} capo={capo}", one(track.get()))
             }
+            Command::SetTrackWrittenPitch {
+                track,
+                semitones,
+                octave,
+            } => format!(
+                "{id} track={} semitones={semitones} octave={octave}",
+                one(track.get())
+            ),
+            Command::SetConcertTone { on } => format!("{id} on={on}"),
             Command::SetTrackStrings { track, strings } => {
                 format!("{id} track={} strings={strings}", one(track.get()))
             }
@@ -1218,7 +1242,7 @@ impl Command {
             Command::SetPageSetup { setup } => format!(
                 "{id} width={} height={} top={} right={} bottom={} left={} scale={} \
                  page_numbers={} copyright={} header={} tab_rhythm={} chord_list={} \
-                 bar_numbers={} dynamics={} slide_text={}",
+                 bar_numbers={} dynamics={} slide_text={} concert_tone={}",
                 setup.width_mm,
                 setup.height_mm,
                 setup.margins.top,
@@ -1233,7 +1257,8 @@ impl Command {
                 setup.chord_list,
                 setup.bar_numbers.id(),
                 setup.dynamics,
-                setup.slide_text
+                setup.slide_text,
+                setup.concert_tone
             ),
             Command::SetSystemBreak {
                 track,
@@ -1675,6 +1700,8 @@ impl Command {
             Command::SetTrackProgram { .. } => &SET_TRACK_PROGRAM,
             Command::SetTrackDrums { .. } => &SET_TRACK_DRUMS,
             Command::SetTrackCapo { .. } => &SET_TRACK_CAPO,
+            Command::SetTrackWrittenPitch { .. } => &SET_TRACK_WRITTEN_PITCH,
+            Command::SetConcertTone { .. } => &SET_CONCERT_TONE,
             Command::SetTrackStrings { .. } => &SET_TRACK_STRINGS,
             Command::SetTrackStringPitch { .. } => &SET_TRACK_STRING_PITCH,
             Command::SetTrackTuningName { .. } => &SET_TRACK_TUNING_NAME,
@@ -1885,6 +1912,8 @@ impl Command {
             | Command::SetTrackProgram { .. }
             | Command::SetTrackDrums { .. }
             | Command::SetTrackCapo { .. }
+            | Command::SetTrackWrittenPitch { .. }
+            | Command::SetConcertTone { .. }
             | Command::SetTrackStrings { .. }
             | Command::SetTrackStringPitch { .. }
             | Command::SetTrackTuningName { .. }
@@ -2020,6 +2049,8 @@ impl Command {
             | Command::SetTrackShortName { .. }
             | Command::SetTrackColor { .. }
             | Command::SetTrackSymbol { .. }
+            | Command::SetTrackWrittenPitch { .. }
+            | Command::SetConcertTone { .. }
             | Command::SetSongText { .. }
             | Command::SetPageSetup { .. }
             | Command::SetPageLine { .. }
@@ -2420,6 +2451,14 @@ impl Command {
             Command::SetTrackCapo { track, capo } => {
                 *capo <= 127 && track.get() < song.track_count()
             }
+            Command::SetTrackWrittenPitch {
+                track,
+                semitones,
+                octave,
+            } => song
+                .check_notation_transposition(*track, *semitones, *octave)
+                .is_ok(),
+            Command::SetConcertTone { .. } => true,
             Command::SetTrackStrings { track, strings } => {
                 song.check_track_strings(*track, *strings).is_ok()
             }
@@ -2860,6 +2899,18 @@ impl Command {
             Command::SetTrackProgram { track, program } => song.set_track_program(*track, *program),
             Command::SetTrackDrums { track, drums } => song.set_track_drums(*track, *drums),
             Command::SetTrackCapo { track, capo } => song.set_track_capo(*track, *capo),
+            Command::SetTrackWrittenPitch {
+                track,
+                semitones,
+                octave,
+            } => song.set_notation_transposition(*track, *semitones, *octave),
+            Command::SetConcertTone { on } => {
+                let setup = PageSetup {
+                    concert_tone: *on,
+                    ..song.page_setup()
+                };
+                song.set_page_setup(setup)
+            }
             Command::SetTrackStrings { track, strings } => song.set_track_strings(*track, *strings),
             Command::SetTrackStringPitch {
                 track,

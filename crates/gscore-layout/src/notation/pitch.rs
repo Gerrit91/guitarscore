@@ -171,8 +171,11 @@ pub(crate) enum Clef {
     Percussion,
 }
 
-/// Semitones between the sounding and the written pitch.
-const WRITTEN_OCTAVE_UP: u8 = 12;
+/// The note `shift` semitones above `midi`, within MIDI's range.
+fn moved(midi: u8, shift: i32) -> u8 {
+    let written = i32::from(midi).saturating_add(shift).clamp(0, 127);
+    u8::try_from(written).unwrap_or(midi)
+}
 
 /// Where the accidentals of a key signature sit, per clef: staff position (0 = bottom line)
 /// in the order they are written. Treble starts on F5, bass on F3.
@@ -218,16 +221,10 @@ impl Clef {
 
     /// Where a note sounding at `midi` is written in `key`: its spelling and its staff
     /// position (0 = bottom line, 1 = first space, 8 = top line; negative below the staff).
-    /// A string instrument (`octave_up`: guitar and bass music) is written an octave above
-    /// where it sounds, as Guitar Pro and most guitar notation do; a keyboard, a voice or
-    /// another instrument is written at pitch.
-    pub(crate) fn place(self, midi: u8, key: i8, octave_up: bool) -> (Spelled, i32) {
-        let written = if octave_up {
-            midi.saturating_add(WRITTEN_OCTAVE_UP)
-        } else {
-            midi
-        };
-        let spelled = spell_in_key(written, key);
+    /// It is written `shift` semitones above where it sounds: an octave for guitar and bass
+    /// music, as Guitar Pro and most guitar notation do.
+    pub(crate) fn place(self, midi: u8, key: i8, shift: i32) -> (Spelled, i32) {
+        let spelled = spell_in_key(moved(midi, shift), key);
         (
             spelled,
             spelled.step.saturating_sub(self.bottom_line_step()),
@@ -236,18 +233,12 @@ impl Clef {
 
     /// Where a note sounding at `midi` is written with `alter` instead of the accidental its
     /// key takes, as [`Self::place`]; `None` where no letter gives it.
-    pub(crate) fn place_with(
-        self,
-        midi: u8,
-        alter: Alter,
-        octave_up: bool,
-    ) -> Option<(Spelled, i32)> {
-        let raised = if octave_up { WRITTEN_OCTAVE_UP } else { 0 };
-        let moved = match alter.semitones() {
+    pub(crate) fn place_with(self, midi: u8, alter: Alter, shift: i32) -> Option<(Spelled, i32)> {
+        let raised = match alter.semitones() {
             down @ 6.. => down.saturating_sub(12),
             up => up,
         };
-        let natural = i32::from(midi.saturating_add(raised)).saturating_sub(moved);
+        let natural = i32::from(moved(midi, shift)).saturating_sub(raised);
         let letter = NATURAL_PITCH_CLASSES
             .iter()
             .position(|&class| class == natural.rem_euclid(12))?;
@@ -264,8 +255,8 @@ impl Clef {
     /// Where a grace note sounding at `midi` is written in `key`: its staff position and
     /// the accidental it shows (when its letter differs from the key signature). Grace
     /// notes do not take part in the measure's accidental bookkeeping.
-    pub(crate) fn place_grace(self, midi: u8, key: i8, octave_up: bool) -> (i32, Option<Glyph>) {
-        let (spelled, position) = self.place(midi, key, octave_up);
+    pub(crate) fn place_grace(self, midi: u8, key: i8, shift: i32) -> (i32, Option<Glyph>) {
+        let (spelled, position) = self.place(midi, key, shift);
         let letter = usize::try_from(spelled.step.rem_euclid(7)).unwrap_or(0);
         let in_key = key_alters(key)
             .get(letter)
@@ -363,14 +354,14 @@ mod tests {
     #[test]
     fn guitar_notes_are_written_an_octave_up_on_the_treble_staff() {
         // Low E (E2, 40) is written E3: three ledger lines below the staff.
-        assert_eq!(Clef::Treble.place(40, 0, true).1, -7);
+        assert_eq!(Clef::Treble.place(40, 0, 12).1, -7);
         // Open B string (B3, 59) is written B4: the middle line.
-        assert_eq!(Clef::Treble.place(59, 0, true).1, 4);
+        assert_eq!(Clef::Treble.place(59, 0, 12).1, 4);
         // Bass low E (E1, 28) is written E2 in the bass clef: below the bottom line G2.
-        assert_eq!(Clef::Bass.place(28, 0, true).1, -2);
+        assert_eq!(Clef::Bass.place(28, 0, 12).1, -2);
         // A piano's bass staff is written at pitch: G2 is the bottom line of the bass clef.
-        assert_eq!(Clef::Bass.place(43, 0, false).1, 0);
-        assert_eq!(Clef::Treble.place(64, 0, false).1, 0);
+        assert_eq!(Clef::Bass.place(43, 0, 0).1, 0);
+        assert_eq!(Clef::Treble.place(64, 0, 0).1, 0);
         assert_eq!(Clef::for_lowest_string(28), Clef::Bass);
         assert_eq!(Clef::for_lowest_string(23), Clef::Bass); // 5-string bass, B0
         assert_eq!(Clef::for_lowest_string(30), Clef::Treble); // 8-string guitar, F#1

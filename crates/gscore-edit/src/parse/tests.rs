@@ -544,6 +544,7 @@ fn bad_lines_are_errors_with_useful_messages() {
         ("set_track_color color=1000000", "rrggbb"),
         ("set_track_program program=128", "0 to 127"),
         ("set_track_capo capo=-1", "0 to 127"),
+        ("set_track_written_pitch semitones=-2 octave=x", "-3 to 3"),
         ("set_track_strings strings=13", "1 to 12"),
         ("set_track_strings strings=0", "1 to 12"),
         ("set_track_string_pitch string=1 pitch=H2", "note name"),
@@ -740,8 +741,15 @@ fn every_command_writes_a_line_that_parses_back_to_it() {
                 bar_numbers: gscore_model::BarNumbers::EachLine,
                 dynamics: false,
                 slide_text: false,
+                concert_tone: true,
             },
         },
+        Command::SetTrackWrittenPitch {
+            track,
+            semitones: -9,
+            octave: 1,
+        },
+        Command::SetConcertTone { on: true },
         Command::SetPageLine {
             kind: PageLineKind::Copyright,
             line: PageLine {
@@ -1406,6 +1414,11 @@ fn a_line_typed_at_the_cursor_needs_no_places_and_no_names() {
         ("delete_measure", "delete_measure measure=5"),
         ("delete_measure 7", "delete_measure measure=7"),
         ("set_track_capo 2", "set_track_capo track=2 capo=2"),
+        (
+            "set_track_written_pitch -2",
+            "set_track_written_pitch track=2 semitones=-2 octave=0",
+        ),
+        ("concert_tone true", "set_concert_tone on=true"),
         ("transpose_notes 2 track=all", "transpose_notes semitones=2"),
         (
             "set_double_bar off",
