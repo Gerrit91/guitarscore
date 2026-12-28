@@ -1545,6 +1545,15 @@ fn page_setup_arg(args: &mut Args) -> Result<PageSetup, ParseError> {
         running_header: bool_or(args, "header", d.running_header)?,
         tab_rhythm: bool_or(args, "tab_rhythm", d.tab_rhythm)?,
         chord_list: bool_or(args, "chord_list", d.chord_list)?,
+        bar_numbers: match args.take("bar_numbers") {
+            Some(text) => gscore_model::BarNumbers::ALL
+                .into_iter()
+                .find(|numbers| numbers.id() == text)
+                .ok_or_else(|| bad(args.command, "bar_numbers", &text, "all, line or none"))?,
+            None => d.bar_numbers,
+        },
+        dynamics: bool_or(args, "dynamics", d.dynamics)?,
+        slide_text: bool_or(args, "slide_text", d.slide_text)?,
     };
     setup.check().map_err(|_| {
         bad(

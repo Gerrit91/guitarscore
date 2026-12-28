@@ -250,6 +250,9 @@ beats are written:
 - A tab shows stems and beams only where no standard or slash notation does. To have them beside
   standard notation too, switch on **Tablature stems with standard notation** in the page settings.
   It is saved with the song.
+- The page settings also say which bars are numbered (every bar, the first of each line, or none) and
+  whether dynamics and the "sl." of slides are written. Songs from Guitar Pro keep their own choice;
+  its Rock and Jazz styles hide dynamics, which are played all the same.
 - **Change accidental** goes through the ways to write the note (F sharp, G flat); the five
   signs pick one. The pitch never changes, so signs that do not fit it are greyed out.
 - **Move to the higher string** and **Move to the lower string** keep the pitch and the effects;
@@ -387,8 +390,11 @@ bar start. Hover over the row to check the destination before clicking.
 
 Volume, pan and tempo changes have lanes in the track grid. Right-click a track (or the Master
 row, which has the tempo) and choose **Add volume automation**; double-click the lane to unfold
-it, click to add a point and drag it. Points go to the beats, or anywhere with Ctrl (⌘ on macOS)
-held; **Enter a point…** in the lane's right-click menu takes typed values. The lane's icons
+it, then right-click and choose **Add a point here**, and drag points where they belong. Points go
+to the beats, or anywhere with Ctrl (⌘ on macOS) held. A double click on a point opens its values.
+Two points on one beat make a jump: the value arrives at the first and goes on from the second.
+**Edit the points in a table…** lists them all, to type bars, beats and values; Tab goes to the next
+cell. A click on the lane goes to its bar. The lane's icons
 switch it off, unfold, hide or delete it. The tempo lane is grey while the audio or video sync
 is on, whose sync points set the tempo while it plays along. A tempo point can have a label, such
 as "rit.", which the score writes before the tempo, or be hidden in the score. Guitar Pro has no switch for the

@@ -3,6 +3,8 @@
 
 use gscore_edit::{ActionId, Command};
 
+use gscore_model::BarNumbers;
+
 use super::GuitarScoreApp;
 use super::command_search::Sign;
 use super::edit_palette::PaletteSnapshot;
@@ -74,6 +76,9 @@ pub(super) enum Window {
     Loop,
     ReturnOnStop,
     ChordList,
+    BarNumbers(BarNumbers),
+    Dynamics,
+    SlideText,
     HearVoice,
     SpeedTrainer,
     Notifications,
@@ -86,6 +91,7 @@ pub(super) enum Window {
     VolumeLane,
     PanLane,
     TempoLane,
+    PointTable(LaneKind),
     HideLanes,
 }
 
@@ -154,6 +160,11 @@ const WINDOWS: &[Window] = &[
     Window::Loop,
     Window::ReturnOnStop,
     Window::ChordList,
+    Window::BarNumbers(BarNumbers::All),
+    Window::BarNumbers(BarNumbers::EachLine),
+    Window::BarNumbers(BarNumbers::None),
+    Window::Dynamics,
+    Window::SlideText,
     Window::HearVoice,
     Window::SpeedTrainer,
     Window::Notifications,
@@ -166,6 +177,9 @@ const WINDOWS: &[Window] = &[
     Window::VolumeLane,
     Window::PanLane,
     Window::TempoLane,
+    Window::PointTable(LaneKind::Volume),
+    Window::PointTable(LaneKind::Pan),
+    Window::PointTable(LaneKind::Tempo),
     Window::HideLanes,
 ];
 
@@ -265,6 +279,19 @@ impl Window {
                 "Chords at the top of the score",
                 "list diagrams header show toggle",
             ),
+            Window::BarNumbers(numbers) => match numbers {
+                BarNumbers::All => ("Number every bar", "bar numbers measure show all"),
+                BarNumbers::EachLine => (
+                    "Number the first bar of each line",
+                    "bar numbers measure show system",
+                ),
+                BarNumbers::None => ("No bar numbers", "hide measure numbers"),
+            },
+            Window::Dynamics => (
+                "Dynamics in the score",
+                "show hide toggle mf forte piano loudness",
+            ),
+            Window::SlideText => ("“sl.” at slides", "show hide toggle legato slide text sl."),
             Window::HearVoice => (
                 "Hear only this voice",
                 "solo mute voices listen playback toggle",
@@ -280,6 +307,11 @@ impl Window {
             Window::VolumeLane => ("Volume automation", "show hide lane fader"),
             Window::PanLane => ("Pan automation", "show hide lane balance"),
             Window::TempoLane => ("Tempo automation", "show hide lane"),
+            Window::PointTable(kind) => match kind {
+                LaneKind::Volume => ("Volume points…", "automation table list edit type"),
+                LaneKind::Pan => ("Pan points…", "automation table list edit type balance"),
+                LaneKind::Tempo => ("Tempo points…", "automation table list edit type bpm"),
+            },
             Window::HideLanes => ("Hide all automations", "lanes close"),
         };
         (label.to_owned(), words)
@@ -344,7 +376,9 @@ impl Window {
             Window::CountIn => Icon::CountIn,
             Window::Loop => Icon::Loop,
             Window::ReturnOnStop => Icon::ReturnOnStop,
-            Window::ChordList => Icon::Print,
+            Window::ChordList | Window::BarNumbers(_) | Window::Dynamics | Window::SlideText => {
+                Icon::Print
+            }
             Window::HearVoice => Icon::Solo,
             Window::SpeedTrainer => Icon::SpeedTrainer,
             Window::Notifications => Icon::Bell,
@@ -354,8 +388,12 @@ impl Window {
             Window::MoveTrackUp => Icon::MoveUp,
             Window::MoveTrackDown => Icon::MoveDown,
             Window::Monitor => Icon::Speaker,
-            Window::VolumeLane | Window::PanLane => Icon::Mixer,
-            Window::TempoLane => return Sign::Face(Face::Tempo),
+            Window::VolumeLane
+            | Window::PanLane
+            | Window::PointTable(LaneKind::Volume | LaneKind::Pan) => Icon::Mixer,
+            Window::TempoLane | Window::PointTable(LaneKind::Tempo) => {
+                return Sign::Face(Face::Tempo);
+            }
             Window::HideLanes => Icon::Grid,
             Window::EditPanel | Window::PanelSizes => Icon::PanelLeft,
         };
@@ -379,6 +417,7 @@ impl Window {
             | Window::VolumeLane
             | Window::PanLane
             | Window::TempoLane
+            | Window::PointTable(_)
             | Window::HideLanes => "Track",
             Window::Metronome
             | Window::CountIn
@@ -413,6 +452,9 @@ impl Window {
             | Window::ClearRecent
             | Window::SongInfo
             | Window::ChordList
+            | Window::BarNumbers(_)
+            | Window::Dynamics
+            | Window::SlideText
             | Window::PageLayout => "File",
             _ => "Tool",
         }
@@ -523,6 +565,8 @@ impl GuitarScoreApp {
             Window::VolumeLane => Some(OpenLane::of_track(track, LaneKind::Volume)),
             Window::PanLane => Some(OpenLane::of_track(track, LaneKind::Pan)),
             Window::TempoLane => Some(OpenLane::TEMPO),
+            Window::PointTable(LaneKind::Tempo) => Some(OpenLane::TEMPO),
+            Window::PointTable(kind) => Some(OpenLane::of_track(track, kind)),
             _ => None,
         }
     }
@@ -545,6 +589,9 @@ impl GuitarScoreApp {
             let index = gscore_model::TrackIndex::new(tab.track);
             tab.document.song().track(index).map(|track| on(&track))
         };
+        let page = |on: &dyn Fn(&gscore_model::PageSetup) -> bool| {
+            tab.map(|tab| on(&tab.document.song().page_setup()))
+        };
         match window {
             Window::Theme(theme) => Some(self.view.theme == theme),
             Window::Pages(view) => Some(self.view.score_view == view),
@@ -558,7 +605,10 @@ impl GuitarScoreApp {
             Window::CountIn => Some(self.playback.count_in()),
             Window::Loop => Some(self.playback.loop_selection()),
             Window::ReturnOnStop => Some(self.settings.return_on_stop),
-            Window::ChordList => tab.map(|tab| tab.document.song().page_setup().chord_list),
+            Window::ChordList => page(&|setup| setup.chord_list),
+            Window::BarNumbers(numbers) => page(&|setup| setup.bar_numbers == numbers),
+            Window::Dynamics => page(&|setup| setup.dynamics),
+            Window::SlideText => page(&|setup| setup.slide_text),
             Window::HearVoice => tab.map(|tab| tab.one_voice),
             Window::SpeedTrainer => Some(self.playback.trainer().enabled),
             Window::Mute => track(|track| track.is_muted()),
@@ -665,10 +715,15 @@ impl GuitarScoreApp {
             Window::CountIn => self.set_count_in(!on),
             Window::Loop => self.set_loop_selection(!on),
             Window::ReturnOnStop => self.set_return_on_stop(!on),
-            Window::ChordList => {
+            Window::ChordList | Window::BarNumbers(_) | Window::Dynamics | Window::SlideText => {
                 let song = self.document().map(|document| document.song());
                 if let Some(mut setup) = song.map(|song| song.page_setup()) {
-                    setup.chord_list = !on;
+                    match window {
+                        Window::ChordList => setup.chord_list = !on,
+                        Window::BarNumbers(numbers) => setup.bar_numbers = numbers,
+                        Window::Dynamics => setup.dynamics = !on,
+                        _ => setup.slide_text = !on,
+                    }
                     self.apply_command(Command::SetPageSetup { setup }, false);
                 }
             }
@@ -715,6 +770,11 @@ impl GuitarScoreApp {
                 });
             }
             Window::Monitor => self.apply_grid_action(GridAction::ToggleMonitor { track }),
+            Window::PointTable(_) => {
+                if let Some(lane) = self.lane_of(window) {
+                    self.apply_grid_action(GridAction::PointTable(lane));
+                }
+            }
             Window::VolumeLane | Window::PanLane | Window::TempoLane => {
                 if let Some(lane) = self.lane_of(window) {
                     self.apply_grid_action(GridAction::ToggleLane(lane));
@@ -846,6 +906,20 @@ pub(super) fn editors(name: &str) -> &'static [(&'static str, Editor)] {
         "set_track_sound" | "set_track_program" | "set_track_sound_program" => {
             &[("Open the sound chain…", Open(Window::SoundChain))]
         }
+        "set_mix_point" | "remove_mix_point" => &[
+            (
+                "Open the volume points…",
+                Open(Window::PointTable(LaneKind::Volume)),
+            ),
+            (
+                "Open the pan points…",
+                Open(Window::PointTable(LaneKind::Pan)),
+            ),
+        ],
+        "set_tempo_point" | "remove_tempo_point" | "set_tempo_label" => &[(
+            "Open the tempo points…",
+            Open(Window::PointTable(LaneKind::Tempo)),
+        )],
         "set_track_volume" | "set_track_pan" | "set_track_reverb" | "set_track_chorus"
         | "set_master_volume" | "set_master_pan" => {
             &[("Show or hide the mixer", Action(ActionId::ToggleMixer))]

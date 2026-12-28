@@ -837,6 +837,10 @@ pub(in crate::app) fn range_layout(
         running_header: false,
         tab_rhythm: false,
         chord_list: false,
+        // What the bar holds is what is looked at.
+        bar_numbers: gscore_model::BarNumbers::All,
+        dynamics: true,
+        slide_text: true,
         measure_number_offset: start,
         multi_bar_rests: false,
         header: false,

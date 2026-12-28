@@ -25,6 +25,7 @@ use rows::TrackRow;
 mod bar;
 pub(super) mod lane;
 pub(super) mod lane_point;
+pub(super) mod lane_table;
 mod matrix;
 pub(super) mod mixer;
 mod rows;
@@ -103,6 +104,8 @@ pub(super) enum GridAction {
     UnfoldLane(lane::OpenLane),
     /// Open the window a point of a lane is typed into.
     EnterPoint(Box<lane_point::PointForm>),
+    /// Open the table of a lane's points.
+    PointTable(lane::OpenLane),
     /// Show or hide the sync strip above the grid (only while a recording is linked).
     ToggleSyncStrip,
     /// Show or hide the video pane (or window, when the grid is hidden).
@@ -701,6 +704,11 @@ impl GuitarScoreApp {
             GridAction::EnterPoint(form) => {
                 if let Some(tab) = self.tabs.get_mut(self.active) {
                     tab.lane_point = Some(*form);
+                }
+            }
+            GridAction::PointTable(lane) => {
+                if let Some(tab) = self.tabs.get_mut(self.active) {
+                    tab.point_table = Some(lane_table::PointTable::new(lane));
                 }
             }
             GridAction::ToggleLane(lane) => {

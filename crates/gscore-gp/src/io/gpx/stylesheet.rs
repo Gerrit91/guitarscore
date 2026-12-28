@@ -30,6 +30,10 @@ const RUNNING_HEADER: &str = "Odd/drawOddHeader";
 /// Pro's stylesheet window has a key of its own; not checked in Guitar Pro.
 const TAB_RHYTHM: &str = "TablatureNotation/forceRhythmicBand";
 const CHORD_LIST: &str = "Global/DrawChords";
+const BAR_NUMBERS: &str = "System/barIndexDrawType";
+const HIDE_DYNAMICS: &str = "StandardNotation/hideDynamics";
+/// On writes "sl." at slides.
+const SLIDE_TEXT: &str = "Staff/drawSlOnSlides";
 
 /// The style sheet in `data`, or `None` if it is not one (an unknown value type, a
 /// truncated entry or bytes left over).
@@ -180,6 +184,15 @@ pub(crate) fn apply_page_setup(sheet: &Stylesheet, setup: &mut PageSetup) {
     if let Some(on) = flag(sheet, CHORD_LIST) {
         setup.chord_list = on;
     }
+    if let Some(StyleValue::Int(numbers @ 0..=2)) = sheet.get(BAR_NUMBERS) {
+        setup.bar_numbers = *numbers;
+    }
+    if let Some(on) = flag(sheet, HIDE_DYNAMICS) {
+        setup.hide_dynamics = on;
+    }
+    if let Some(on) = flag(sheet, SLIDE_TEXT) {
+        setup.hide_slide_text = !on;
+    }
     page_texts::load(sheet, setup);
 }
 
@@ -207,6 +220,15 @@ pub(crate) fn store_page_setup(setup: &PageSetup, sheet: &mut Stylesheet) {
     }
     if setup.chord_list || sheet.get(CHORD_LIST).is_some() {
         sheet.set(CHORD_LIST, StyleValue::Bool(setup.chord_list));
+    }
+    if setup.bar_numbers != 0 || sheet.get(BAR_NUMBERS).is_some() {
+        sheet.set(BAR_NUMBERS, StyleValue::Int(setup.bar_numbers));
+    }
+    if setup.hide_dynamics || sheet.get(HIDE_DYNAMICS).is_some() {
+        sheet.set(HIDE_DYNAMICS, StyleValue::Bool(setup.hide_dynamics));
+    }
+    if setup.hide_slide_text || sheet.get(SLIDE_TEXT).is_some() {
+        sheet.set(SLIDE_TEXT, StyleValue::Bool(!setup.hide_slide_text));
     }
     page_texts::store(setup, sheet);
 }
@@ -293,6 +315,9 @@ mod tests {
         setup.header_and_footer &= !HEADER_FOOTER_PAGE_NUMBER;
         setup.tab_rhythm = true;
         setup.chord_list = true;
+        setup.bar_numbers = 1;
+        setup.hide_dynamics = true;
+        setup.hide_slide_text = true;
         let mut stored = sheet();
         store_page_setup(&setup, &mut stored);
         assert_eq!(stored.get(ORIENTATION), Some(&StyleValue::Int(1)));
@@ -308,9 +333,12 @@ mod tests {
         assert!(back.same_layout(&setup), "{back:?}");
         setup.tab_rhythm = false;
         setup.chord_list = false;
+        setup.bar_numbers = 0;
+        setup.hide_dynamics = false;
+        setup.hide_slide_text = false;
         store_page_setup(&setup, &mut stored);
         apply_page_setup(&stored, &mut back);
-        assert!(!back.tab_rhythm && !back.chord_list, "switched off again");
+        assert!(back.same_layout(&setup), "switched back: {back:?}");
     }
 
     #[test]

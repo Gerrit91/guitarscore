@@ -452,3 +452,60 @@ fn authors_are_named_once_or_each() {
     assert_eq!(named("", "B"), ["Music by B"]);
     assert!(named("", "").is_empty());
 }
+
+/// Which bars are numbered, whether dynamics are written and "sl." at slides: as the page setup
+/// says, on the screen and on pages.
+#[test]
+fn bar_numbers_dynamics_and_slide_texts_follow_the_page_setup() {
+    use gscore_model::{BarNumbers, BeatPosition, Dynamic, MeasureIndex};
+
+    let bytes = include_bytes!("../../../testdata/basic/ornaments.gp");
+    let mut song = gscore_io::import_guitar_pro_from_bytes(bytes).unwrap().song;
+    let mut setup = song.page_setup();
+    let at = BeatPosition {
+        track: TrackIndex::new(0),
+        staff: gscore_model::StaffIndex::new(0),
+        measure: MeasureIndex::new(2),
+        voice: gscore_model::VoiceIndex::new(0),
+        beat: gscore_model::BeatIndex::new(0),
+    };
+    let fonts = Fonts::bundled().unwrap();
+    let _ = song.set_dynamic(at, Dynamic::Pp).unwrap();
+
+    for base in [LayoutOptions::default(), paged()] {
+        let mut look = |numbers, dynamics, slide_text| {
+            setup.bar_numbers = numbers;
+            setup.dynamics = dynamics;
+            setup.slide_text = slide_text;
+            let _ = song.set_page_setup(setup).unwrap();
+            assert_eq!(song.page_setup(), setup);
+            let options = base.clone().with_page_setup(&setup);
+            layout_track(&song, TrackIndex::new(0), &options, &fonts).unwrap()
+        };
+        let texts = |layout: &gscore_layout::Layout, wanted: &dyn Fn(&str) -> bool| {
+            let texts = layout.ops.iter().filter(|op| {
+                matches!(op, DrawOp::Text { text, color: gscore_layout::ColorToken::Annotation, .. }
+                    if wanted(text))
+            });
+            texts.count()
+        };
+        let number = |text: &str| text.parse::<usize>().is_ok();
+        let slide = |text: &str| text == "sl.";
+        let all = look(BarNumbers::All, true, true);
+        let each = look(BarNumbers::EachLine, true, true);
+        let none = look(BarNumbers::None, true, true);
+        assert_eq!(texts(&all, &number), all.places.measures.len());
+        assert_eq!(texts(&each, &number), each.places.systems.len());
+        assert_eq!(texts(&none, &number), 0);
+        assert!(texts(&all, &slide) > 0);
+
+        let plain = look(BarNumbers::All, true, false);
+        assert_eq!(texts(&plain, &slide), 0);
+        let quiet = look(BarNumbers::All, false, true);
+        let glyphs = |layout: &gscore_layout::Layout| {
+            let ops = layout.ops.iter();
+            ops.filter(|op| matches!(op, DrawOp::Glyph { .. })).count()
+        };
+        assert!(glyphs(&quiet) < glyphs(&all), "the pp is not written");
+    }
+}

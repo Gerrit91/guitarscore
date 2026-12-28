@@ -7,7 +7,8 @@
 
 use gscore_layout::ascii_tab;
 use gscore_model::{
-    BeatKind, Duration, Fraction, MeasureIndex, MixTarget, Song, TimeSignature, TrackIndex,
+    BarNumbers, BeatKind, Duration, Fraction, MeasureIndex, MixTarget, Song, TimeSignature,
+    TrackIndex,
 };
 
 use super::beat::{beat_position_words, describe_beat};
@@ -335,7 +336,7 @@ fn push_summaries(out: &mut String, song: &Song) {
     out.push_str(&format!("  tracks = {}\n", song.track_count()));
     let page = song.page_setup();
     out.push_str(&format!(
-        "  page = {} x {} mm; margins {}/{}/{}/{} mm; scale {}%; page numbers {}; copyright {}; running header {}{}{}\n",
+        "  page = {} x {} mm; margins {}/{}/{}/{} mm; scale {}%; page numbers {}; copyright {}; running header {}{}{}{}{}{}\n",
         page.width_mm,
         page.height_mm,
         page.margins.top,
@@ -356,6 +357,13 @@ fn push_summaries(out: &mut String, song: &Song) {
         } else {
             ""
         },
+        match page.bar_numbers {
+            BarNumbers::All => "",
+            BarNumbers::EachLine => "; bar numbers on each line",
+            BarNumbers::None => "; no bar numbers",
+        },
+        if page.dynamics { "" } else { "; no dynamics" },
+        if page.slide_text { "" } else { "; slides without sl." },
     ));
     if let Some(audio) = song.embedded_audio() {
         let sync = song.embedded_sync_points().count();

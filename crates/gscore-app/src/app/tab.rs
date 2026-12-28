@@ -91,9 +91,13 @@ pub(super) struct Tab {
     pub(super) one_voice: bool,
     /// The point of a lane being typed, if any.
     pub(super) lane_point: Option<super::grid::lane_point::PointForm>,
+    /// The open table of a lane's points.
+    pub(super) point_table: Option<super::grid::lane_table::PointTable>,
     /// How many edits could be redone after the last one: more than before means it was an
     /// undo, and the lanes follow their tracks back.
     pub(super) redo_depth: usize,
+    /// The user was told that this song's score hides the dynamics they enter.
+    pub(super) told_dynamics_hidden: bool,
     /// The right panel's state: the shown track, and the name being typed.
     pub(super) track_panel: TrackPanelState,
     /// The left panel's state: the chosen note length and header fields.
@@ -333,7 +337,9 @@ impl Tab {
             unfolded: None,
             one_voice: false,
             lane_point: None,
+            point_table: None,
             redo_depth: 0,
+            told_dynamics_hidden: false,
             track_panel: TrackPanelState::default(),
             edit_palette: EditPaletteState::default(),
             drag_anchor: None,

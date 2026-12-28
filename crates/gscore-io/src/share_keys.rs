@@ -512,4 +512,7 @@ pub(crate) const KNOWN_KEYS: &[&str] = &[
     "ChordDiagram.fingers[].1",
     "ChordDiagram.show_fingers",
     "PageSetup.chord_list",
+    "PageSetup.bar_numbers",
+    "PageSetup.hide_dynamics",
+    "PageSetup.hide_slide_text",
 ];

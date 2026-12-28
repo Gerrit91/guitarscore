@@ -12944,3 +12944,22 @@ batch so one undo restores the selection's marks.
   New plucks: commit them there, then name that commit here.
 - A build from source finds the SoundFont that `cargo xtask sounds` put into `assets/soundfonts`,
   as it does the drum kits, when none is installed.
+
+## 2026-12-28 — What the score shows
+
+- Bar numbers (every bar, the first of each line, none), dynamics and the "sl." of slides are page
+  settings, read from and written to Guitar Pro 7's style sheet (`System/barIndexDrawType`,
+  `StandardNotation/hideDynamics`, `Staff/drawSlOnSlides`), in commands, diffs and share links.
+- Guitar Pro's Rock and Jazz styles hide dynamics, so most of its files do. They follow the file
+  now; entering a dynamic in such a song says once where to show them. Crescendos stay: whether
+  Guitar Pro hides them too is open.
+
+## 2026-12-28 — Automation: jumps and a table
+
+- A click on a lane goes to its bar; points are added from the right-click menu, and a double
+  click on one opens its values.
+- Two points on one beat are a jump. The first is kept two thousandths of a bar before the beat:
+  files and the player then need no order of points at one place, and a tempo change nearer than
+  one thousandth is taken for the one on the beat. `LaneData::arranged` decides for the menu,
+  dragging, typing and deleting alike which of them is the first.
+- `PointTable` lists a lane's points; bars, beats, values and labels are typed cell by cell.

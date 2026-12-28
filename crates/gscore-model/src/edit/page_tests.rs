@@ -48,6 +48,9 @@ fn the_page_setup_is_set_checked_and_undone() {
         running_header: true,
         tab_rhythm: true,
         chord_list: true,
+        bar_numbers: crate::BarNumbers::EachLine,
+        dynamics: false,
+        slide_text: false,
     };
     let change = song.set_page_setup(letter).unwrap();
     assert_eq!(song.page_setup(), letter);

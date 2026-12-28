@@ -92,6 +92,9 @@ pub(crate) fn draw_link(
                 -SLUR_CURVE,
                 ops,
             );
+            if !ctx.options.slide_text {
+                return;
+            }
             ops.push(DrawOp::Text {
                 text: "sl.".to_owned(),
                 at: Point::new((from_x + to_x.min(next_x)) / 2.0, y - SLUR_CURVE - 0.3),

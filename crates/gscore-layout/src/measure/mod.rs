@@ -763,8 +763,11 @@ impl MeasureLayout {
             && key_signature.is_none()
             && !previous_clef.is_some_and(|previous| previous != clef);
         let number_digit = fret_text_width("0", ctx.options.measure_number_size, ctx);
+        let numbers = ctx.options.bar_numbers != gscore_model::BarNumbers::None;
         let number_room = match extents.first() {
-            Some(&(_, left, _)) if high_first && plain_start => Some((number_digit, left)),
+            Some(&(_, left, _)) if high_first && plain_start && numbers => {
+                Some((number_digit, left))
+            }
             _ => None,
         };
         let rooms = gaps::rooms(&gaps, min_gap);
@@ -847,7 +850,11 @@ impl MeasureLayout {
             clef_width,
             key_signature,
             number_digit,
-            number_height: ctx.fonts.text.cap_height * ctx.options.measure_number_size,
+            number_height: if numbers {
+                ctx.fonts.text.cap_height * ctx.options.measure_number_size
+            } else {
+                0.0
+            },
             time_signature,
             free_time,
             simile: measure.simile_mark(),

@@ -11,7 +11,7 @@ use egui::{RichText, Sense, Ui};
 use gscore_edit::Command;
 use gscore_layout::{Fonts, Layout, LayoutCache, LayoutOptions, MusicFontChoice, Theme};
 use gscore_model::{
-    MAX_MARGIN_MM, PAGE_SIZE_MM, PageSetup, PaperSize, SCALE_RANGE, Song, TrackIndex,
+    BarNumbers, MAX_MARGIN_MM, PAGE_SIZE_MM, PageSetup, PaperSize, SCALE_RANGE, Song, TrackIndex,
 };
 
 use crate::canvas::{self, Arrangement, POINTS_PER_SPACE};
@@ -116,6 +116,22 @@ fn fields(ui: &mut Ui, setup: &mut PageSetup) {
             ui.ctx()
                 .accesskit_node_builder(response.id, |node| node.set_label("Score size"));
             ui.end_row();
+            ui.label("Bar numbers");
+            ui.horizontal(|ui| {
+                let tokens = super::style::tokens(ui);
+                for (numbers, label) in [
+                    (BarNumbers::All, "Every bar"),
+                    (BarNumbers::EachLine, "Each line"),
+                    (BarNumbers::None, "None"),
+                ] {
+                    let chosen = setup.bar_numbers == numbers;
+                    let button = super::style::choice_button(chosen, label, tokens);
+                    if ui.add(button).clicked() {
+                        setup.bar_numbers = numbers;
+                    }
+                }
+            });
+            ui.end_row();
         });
     ui.add_space(6.0);
     ui.add(super::style::switch(
@@ -146,6 +162,18 @@ fn fields(ui: &mut Ui, setup: &mut PageSetup) {
         "Lists the diagrams of the shown track once each, under its tuning. The ones over the \
          beats stay.",
     );
+    ui.add(super::style::switch(
+        &mut setup.dynamics,
+        "Dynamics in the score",
+    ))
+    .on_hover_text(
+        "Writes ppp to fff where the loudness changes. They are played either way. Guitar Pro \
+         hides them in its Rock and Jazz styles.",
+    );
+    ui.add(super::style::switch(
+        &mut setup.slide_text,
+        "“sl.” at legato slides",
+    ));
 }
 
 /// Width of the preview of the first page, in points.

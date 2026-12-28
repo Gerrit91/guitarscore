@@ -74,8 +74,9 @@ All of these since 2026-12-26 (branch `gp7-parity`), in the palette and the comm
       key `TablatureNotation/forceRhythmicBand` was found by elimination: check in Guitar Pro.
       The stem buttons do not turn a tab's stems.
 - [ ] The tab's rhythm per voice: above, below or hidden (ours: below, first voice).
-- [ ] Bar numbers on all bars, each line or none; hiding dynamics and the "sl." on slides, as Guitar
+- [x] Bar numbers on all bars, each line or none; hiding dynamics and the "sl." on slides, as Guitar
   Pro's style sheet has it. Hammer-on and pull-off signs always show (decided 2026-12-28).
+  In the page settings and the command palette; a song keeps its file's choice.
 - [ ] Fonts and texts of the header and footer, edited (read and drawn since 2026-12-25).
 
 ## 5. Sound

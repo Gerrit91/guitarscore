@@ -1034,6 +1034,17 @@ const PAGE_PARAMS: &[ParamInfo] = &[
         "false",
         "The track's chords at the top of the score: true or false",
     ),
+    page_mm(
+        "bar_numbers",
+        "all",
+        "The bars with a number: all, line (the first of each line) or none",
+    ),
+    page_mm("dynamics", "true", "Dynamics in the score: true or false"),
+    page_mm(
+        "slide_text",
+        "true",
+        "\"sl.\" at legato slides: true or false",
+    ),
 ];
 
 pub(crate) const SET_PAGE_SETUP: CommandInfo = CommandInfo {

@@ -1869,6 +1869,7 @@ impl GuitarScoreApp {
         self.show_midi_import(&ctx);
         self.show_rename_window(&ctx);
         self.show_lane_point_window(&ctx);
+        self.show_point_table(&ctx);
         self.show_paste_around(&ctx);
         self.show_tuning_dialog(&ctx);
         self.show_sound_chain(&ctx);

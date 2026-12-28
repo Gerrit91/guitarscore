@@ -6527,3 +6527,38 @@ fn the_bar_lengths_window_goes_to_wrong_bars_and_fixes_them_in_one_undo_step() {
     harness.run();
     assert!(harness.query_by_label("Bars in").is_none());
 }
+
+/// Bar numbers, dynamics and "sl." are switched in the page layout, for this song.
+#[test]
+fn the_page_layout_says_what_the_score_shows() {
+    let mut harness = app_with(Some(testdata("basic/ornaments.gp")));
+    let setup = |harness: &Harness<'static, GuitarScoreApp>| {
+        harness.state().document().unwrap().song().page_setup()
+    };
+    let before = setup(&harness);
+    // The file has Guitar Pro's switch to hide dynamics on.
+    assert!(!before.dynamics && before.slide_text);
+    harness.get_by_label("File").click();
+    harness.run();
+    harness.get_by_label("Settings… Ctrl+,").click();
+    harness.run();
+    harness.get_by_label("Page layout").click();
+    harness.run();
+    for label in [
+        "Each line",
+        "Dynamics in the score",
+        "“sl.” at legato slides",
+    ] {
+        harness.get_by_label(label).scroll_to_me();
+        harness.run();
+        harness.get_by_label(label).click();
+        harness.run();
+    }
+    let wanted = gscore_model::PageSetup {
+        bar_numbers: gscore_model::BarNumbers::EachLine,
+        dynamics: true,
+        slide_text: false,
+        ..before
+    };
+    assert_eq!(setup(&harness), wanted);
+}

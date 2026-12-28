@@ -799,7 +799,12 @@ impl MeasureLayout {
         }
         let top = tops.tab;
         // The measure number goes above the topmost staff, as in Guitar Pro.
-        if tops.numbers {
+        let numbered = match ctx.options.bar_numbers {
+            gscore_model::BarNumbers::All => true,
+            gscore_model::BarNumbers::EachLine => first_in_system,
+            gscore_model::BarNumbers::None => false,
+        };
+        if tops.numbers && numbered {
             ops.push(DrawOp::Text {
                 text: ctx
                     .options

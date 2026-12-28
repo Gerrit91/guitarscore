@@ -24,6 +24,32 @@ pub struct Margins {
     pub left: u16,
 }
 
+/// Which bars the score numbers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum BarNumbers {
+    /// Every bar.
+    #[default]
+    All,
+    /// The first bar of each line.
+    EachLine,
+    /// No bar.
+    None,
+}
+
+impl BarNumbers {
+    /// All of them, in the order Guitar Pro counts them.
+    pub const ALL: [BarNumbers; 3] = [BarNumbers::All, BarNumbers::EachLine, BarNumbers::None];
+
+    /// The name commands use.
+    pub fn id(self) -> &'static str {
+        match self {
+            BarNumbers::All => "all",
+            BarNumbers::EachLine => "line",
+            BarNumbers::None => "none",
+        }
+    }
+}
+
 /// How the song is printed. Lengths in millimetres; a page wider than tall is landscape.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PageSetup {
@@ -46,6 +72,12 @@ pub struct PageSetup {
     pub tab_rhythm: bool,
     /// The chords of the shown tracks are listed at the top of the score.
     pub chord_list: bool,
+    /// Which bars are numbered.
+    pub bar_numbers: BarNumbers,
+    /// Dynamics (*mf*, *f*, ...) are written. Crescendos stay either way.
+    pub dynamics: bool,
+    /// "sl." is written at legato slides.
+    pub slide_text: bool,
 }
 
 /// Paper sizes offered by name.
@@ -117,6 +149,9 @@ impl Default for PageSetup {
             running_header: false,
             tab_rhythm: false,
             chord_list: false,
+            bar_numbers: BarNumbers::All,
+            dynamics: true,
+            slide_text: true,
         }
     }
 }
