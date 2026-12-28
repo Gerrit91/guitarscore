@@ -220,7 +220,8 @@ cursor takes it away. All are in one track, and may be in different bars and lin
 - A fret typed goes in at every cursor, on its own string.
 - Delete takes the notes under the cursors and leaves the rest of their chords.
 - Effects, note lengths, ties and dynamics go to every note or beat with a cursor.
-- The arrow keys move all of them together.
+- The arrow keys move all of them together. Up and Down go on until every cursor is on the highest
+  or lowest string; two that meet in a beat become one.
 - Alt+Up and Alt+Down move their notes to the string beside; if one cannot go there, none does.
 - Shift+Up or Shift+Down takes the whole beats: Delete then clears them, and the next fret goes in
   at every cursor.

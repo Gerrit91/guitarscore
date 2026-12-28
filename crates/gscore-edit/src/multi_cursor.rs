@@ -234,8 +234,8 @@ impl TabEditor {
         }
         let outcome = match id {
             ActionId::CursorLeft => self.move_all(Cursor::left),
-            ActionId::CursorUpString => self.move_all(Cursor::up),
-            ActionId::CursorDownString => self.move_all(Cursor::down),
+            ActionId::CursorUpString => self.change_strings(Cursor::up),
+            ActionId::CursorDownString => self.change_strings(Cursor::down),
             ActionId::PreviousMeasure => self.move_all(|at, song| at.to_measure(song, false)),
             ActionId::NextMeasure => self.move_all(|at, song| at.to_measure(song, true)),
             ActionId::CursorRight => self.all_right()?,
@@ -298,6 +298,19 @@ impl TabEditor {
             self.put(moved);
         }
         // Not "nothing", also where they stay: one cursor would leave for the next track.
+        Outcome::Moved
+    }
+
+    /// Moves every cursor a string up or down; those at the edge wait there for the others.
+    /// Cursors that meet on a string of one beat become one.
+    fn change_strings(&mut self, step: impl Fn(&mut Cursor, &Song) -> bool) -> Outcome {
+        self.whole_beats = false;
+        let song = self.editor.song();
+        let mut moved = self.cursors();
+        for cursor in &mut moved {
+            step(cursor, song);
+        }
+        self.put(moved);
         Outcome::Moved
     }
 

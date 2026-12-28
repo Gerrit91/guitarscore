@@ -234,9 +234,7 @@ fn the_cursors_move_together_and_keep_their_places() {
     assert_eq!(sorted(&editor), [(0, 1, 2), (0, 2, 3), (2, 0, 3)]);
     plain(&mut editor, ActionId::CursorUpString);
     assert_eq!(sorted(&editor), [(0, 1, 1), (0, 2, 2), (2, 0, 2)]);
-    // One is on the top string: all stay.
-    plain(&mut editor, ActionId::CursorUpString);
-    assert_eq!(sorted(&editor), [(0, 1, 1), (0, 2, 2), (2, 0, 2)]);
+    // One is at the song's start: all stay.
     plain(&mut editor, ActionId::CursorLeft);
     plain(&mut editor, ActionId::CursorLeft);
     assert_eq!(sorted(&editor), [(0, 0, 1), (0, 1, 2), (1, 3, 2)]);
@@ -360,4 +358,23 @@ fn notes_move_to_another_string_with_their_cursors() {
         assert!(differences(&before, editor.song()).is_empty());
         assert_eq!(editor.cursors(), places);
     }
+}
+
+#[test]
+fn up_and_down_go_on_until_every_cursor_is_at_the_edge() {
+    let mut editor = at(&[spot(0, 0, 1), spot(0, 1, 3), spot(1, 0, 5)]);
+    plain(&mut editor, ActionId::CursorUpString);
+    assert_eq!(sorted(&editor), [(0, 0, 1), (0, 1, 2), (1, 0, 4)]);
+    for _ in 0..5 {
+        assert_eq!(plain(&mut editor, ActionId::CursorUpString), Outcome::Moved);
+    }
+    assert_eq!(sorted(&editor), [(0, 0, 1), (0, 1, 1), (1, 0, 1)]);
+    for _ in 0..7 {
+        plain(&mut editor, ActionId::CursorDownString);
+    }
+    assert_eq!(sorted(&editor), [(0, 0, 6), (0, 1, 6), (1, 0, 6)]);
+    // Two in one beat meet and are one from then on.
+    let mut editor = at(&[spot(0, 0, 1), spot(0, 0, 2), spot(0, 1, 2)]);
+    plain(&mut editor, ActionId::CursorUpString);
+    assert_eq!(sorted(&editor), [(0, 0, 1), (0, 1, 1)]);
 }
