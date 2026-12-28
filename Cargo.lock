@@ -3134,6 +3134,7 @@ dependencies = [
  "gscore-update",
  "gscore-version",
  "serde_json",
+ "vello_cpu",
 ]
 
 [[package]]

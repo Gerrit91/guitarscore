@@ -1016,6 +1016,14 @@ track).
   checked before anything is written: what the format cannot keep is listed, and nothing is
   written without `--allow-losses`. A save keeps the previous file as `.bak`; the new file
   replaces it atomically.
+- **`convert-all`:** `gscore-cli convert-all FOLDER --to FORMAT -o OUTPUT_FOLDER` converts
+  every readable file in `FOLDER` (Guitar Pro, TuxGuitar, MIDI and MusicXML) with the same
+  conversion as `convert`, writing `name.<extension>` in the output folder. Subfolders are
+  searched with `--recursive` and kept in the output; links to folders are not followed.
+  Nothing is overwritten: an existing output or a second input with the same output name
+  is skipped and reported. A bad file does not stop the others; the summary gives how many
+  were converted, skipped and failed, with each reason, and the exit code is an error if
+  any failed.
 - **`edit`:** headless editing with every command the app uses (notes, durations,
   effects, bars, tracks, signatures, page setup, ...), from `-c` commands or a script.
   `gscore-cli commands` lists them. Every successful edit still round-trips through the
@@ -1024,7 +1032,8 @@ track).
   score, or `--all-tracks`, with `--hide-empty-staves`; `--theme dark`), using the bundled
   Bravura and Noto Sans fonts by name (see `docs/development.md` for viewing it), or as a
   PDF on pages with the song's page setup and the fonts embedded when the output ends in
-  `.pdf`, or one of those pages (`--page N`) as an image when it ends in `.png`.
+  `.pdf`, or one of those pages (`--page N`) as an image when it ends in `.png` (`--dpi N`,
+  36 to 1200, 300 by default; `--transparent` leaves out the paper).
 - **`diff` / `diff-text`:** a readable music-and-sound diff of two `.gp` files (aligned
   bars, changed bars in ASCII tab, Guitar Pro sound fields, GuitarScore's decoded sound
   chain, layout/media summaries; non-songs fall back to a unified line diff; `--tab-only`
@@ -1057,6 +1066,7 @@ cargo run -p gscore-cli -- edit testdata/basic/steel_guitar_dadgad.gp -o edited.
   -c "set_fret track=1 measure=1 beat=1 string=6 fret=7" \
   -c "set_duration measure=1 beat=1 duration=1/8"
 cargo run -p gscore-cli -- edit song.gp -o edited.gp --script edits.txt
+cargo run -p gscore-cli -- convert-all old-songs --to gp -o converted --recursive
 cargo run -p gscore-cli -- render testdata/basic/note_lengths.gp -o note_lengths.svg
 cargo run -p gscore-cli -- render testdata/basic/ornaments.gp -o ornaments.pdf
 cargo run -p gscore-cli -- diff old.gp new.gp

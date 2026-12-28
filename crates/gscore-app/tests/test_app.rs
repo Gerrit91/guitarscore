@@ -54,9 +54,26 @@ fn app_with(file: Option<PathBuf>) -> Harness<'static, GuitarScoreApp> {
 /// A window wide enough for the whole toolbar readout (a narrow one drops the position,
 /// measure and tempo before it drops its own buttons).
 fn wide_app_with(file: Option<PathBuf>) -> Harness<'static, GuitarScoreApp> {
+    wide_app_with_settings(file, Settings::default())
+}
+
+/// [`wide_app_with`], with the app's settings set before it starts.
+fn wide_app_with_settings(
+    file: Option<PathBuf>,
+    settings: Settings,
+) -> Harness<'static, GuitarScoreApp> {
     let mut harness = Harness::builder()
         .with_size(egui::vec2(1400.0, 800.0))
-        .build_eframe(|cc| GuitarScoreApp::new(&cc.egui_ctx, file));
+        .build_eframe(|cc| {
+            GuitarScoreApp::with_settings(
+                &cc.egui_ctx,
+                file,
+                Keymap::default(),
+                None,
+                settings,
+                None,
+            )
+        });
     let started = Instant::now();
     while harness.state().is_busy() {
         assert!(
@@ -5158,6 +5175,51 @@ fn the_fingering_window_shows_the_new_frets_and_applies_them_in_one_undo_step() 
 }
 
 #[test]
+fn the_palm_mute_and_fingering_fretboards_turn_with_the_left_handed_setting() {
+    let mut harness = wide_app_with_settings(
+        Some(testdata("basic/ornaments.gp5")),
+        Settings {
+            fretboard_left_handed: true,
+            ..Settings::default()
+        },
+    );
+    let field = |harness: &Harness<'static, GuitarScoreApp>, name: &str| {
+        harness.get_by_label(name).value().unwrap_or_default()
+    };
+    let open = |harness: &mut Harness<'static, GuitarScoreApp>, entry: &str| {
+        harness.get_by_label("Tools").click();
+        harness.run();
+        harness.get_by_label(entry).click();
+        harness.run();
+    };
+    for entry in ["Palm mutes and let ring…", "Fingering…"] {
+        open(&mut harness, entry);
+        let board = harness
+            .get_by_label("Fretboard with the strings and frets chosen")
+            .rect();
+        // The open strings and this track's 30 frets, mirrored: fret 0 at the right.
+        let cell = (board.width() - 30.0) / 31.0;
+        let spot = |row: f32, fret: f32| {
+            egui::pos2(
+                board.right() - cell * (fret + 0.5),
+                board.top() + 2.0 + 15.0 * (row + 0.5),
+            )
+        };
+        let (start, end) = (spot(0.0, 9.0), spot(5.0, 13.0));
+        harness.drag_at(start);
+        harness.run();
+        harness.hover_at(end);
+        harness.run();
+        harness.drop_at(end);
+        harness.run();
+        assert_eq!(field(&harness, "Lowest fret"), "9", "{entry}");
+        assert_eq!(field(&harness, "Highest fret"), "13", "{entry}");
+        harness.key_press(egui::Key::Escape);
+        harness.run();
+    }
+}
+
+#[test]
 fn the_transpose_window_changes_the_tunings_by_default() {
     let mut harness = wide_app_with(Some(testdata("basic/note_lengths.gp")));
     let tuning = |harness: &Harness<'static, GuitarScoreApp>| -> Vec<u8> {
@@ -5401,6 +5463,28 @@ fn retuning_a_four_string_bass_keeps_its_four_strings() {
     harness.run();
     assert_eq!(strings(&harness), (4, vec![42, 37, 32, 27]));
     std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn a_tuner_string_button_stops_the_tone_when_clicked_again() {
+    let mut harness = app_with(Some(testdata("basic/steel_guitar_dadgad.gp")));
+    harness.get_by_label("Tuner").click();
+    harness.run();
+    harness.get_by_label("Play a tone").click();
+    harness.run();
+    let stops =
+        |harness: &Harness<'static, GuitarScoreApp>| harness.query_all_by_label("Stop").count();
+    let quiet = stops(&harness);
+    // The open-string button starts the string's reference tone, whose wave animates.
+    harness.get_by_label("6: D2").click();
+    harness.run_steps(4);
+    assert_eq!(stops(&harness), quiet + 1, "the tuner offers Stop");
+    // Clicking the same string again stops it instead of retuning it.
+    harness.get_by_label("6: D2").click();
+    harness.run();
+    assert_eq!(stops(&harness), quiet, "the tuner offers Play again");
+    harness.get_by_label("Close").click();
+    harness.run();
 }
 
 #[test]

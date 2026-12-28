@@ -409,6 +409,7 @@ fn body(
             for (i, &(number, pitch)) in strings.iter().enumerate() {
                 let cents = corrections.get(i).copied().unwrap_or_default();
                 let label = offsets::label(number, pitch, cents);
+                let sounding = active == Some(i) && playing;
                 if ui
                     .add(egui::Button::new(label).selected(active == Some(i)))
                     .on_hover_text(format!(
@@ -418,10 +419,14 @@ fn body(
                     ))
                     .clicked()
                 {
-                    tuner.note = pitch;
-                    tuner.string = Some(number);
-                    tuner.tone.cents = cents;
-                    request = Some(ToneRequest::Play(pitch));
+                    if sounding {
+                        request = Some(ToneRequest::Stop);
+                    } else {
+                        tuner.note = pitch;
+                        tuner.string = Some(number);
+                        tuner.tone.cents = cents;
+                        request = Some(ToneRequest::Play(pitch));
+                    }
                 }
             }
         });

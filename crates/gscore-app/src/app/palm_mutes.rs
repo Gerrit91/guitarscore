@@ -223,6 +223,7 @@ impl GuitarScoreApp {
         let Some(mut window) = self.palm_mutes.take() else {
             return;
         };
+        let left_handed = self.settings.fretboard_left_handed;
         let Some(document) = self.document() else {
             // The song was closed: the window goes with it.
             return;
@@ -386,7 +387,7 @@ impl GuitarScoreApp {
                         strings: &mut window.strings,
                         frets: &mut window.frets,
                     };
-                    fretboard(ui, board, &open, last_fret);
+                    fretboard(ui, board, &open, last_fret, left_handed);
                     ui.add_space(4.0);
                     ui.checkbox(&mut window.skip_chords, "Skip chords")
                         .on_hover_text("Leave out beats with two or more notes, so only notes played alone get the change");
@@ -570,6 +571,59 @@ const NAMES: f32 = 30.0;
 /// The frets with an inlay dot; 12 and 24 have two.
 const INLAYS: [u8; 10] = [3, 5, 7, 9, 12, 15, 17, 19, 21, 24];
 
+/// The fretboard's columns inside the area right of the string names: the open-string
+/// column and one per fret, mirrored for a left-handed player (nut at the right, open
+/// strings at the right, string names still at the left).
+#[derive(Debug, Clone, Copy)]
+struct Columns {
+    /// The board's left edge, right of the string names.
+    left: f32,
+    /// The board's right edge.
+    right: f32,
+    last_fret: u8,
+    /// Mirrored for a left-handed player.
+    left_handed: bool,
+}
+
+impl Columns {
+    /// The width of one fret column.
+    fn cell(self) -> f32 {
+        (self.right - self.left) / (f32::from(self.last_fret) + 1.0)
+    }
+
+    /// `x` seen as on a right-handed neck.
+    fn turned(self, x: f32) -> f32 {
+        if self.left_handed {
+            self.left + self.right - x
+        } else {
+            x
+        }
+    }
+
+    /// The x of fret `fret`'s wire (the nut for 0).
+    fn wire(self, fret: u8) -> f32 {
+        self.turned(self.left + self.cell() * (f32::from(fret) + 1.0))
+    }
+
+    /// The column of `fret` (0: open strings) as `(left, right)` on screen.
+    fn column(self, fret: u8) -> (f32, f32) {
+        let cell = self.cell();
+        let from = self.left + cell * f32::from(fret);
+        let to = from + cell;
+        let a = self.turned(from);
+        let b = self.turned(to);
+        (a.min(b), a.max(b))
+    }
+
+    /// The fret whose column contains screen `x`.
+    fn fret_at(self, x: f32) -> u8 {
+        let x = self.turned(x);
+        let fret = ((x - self.left) / self.cell()).floor().max(0.0);
+        // Within 0..=last_fret, so the cast is exact.
+        (fret.min(f32::from(self.last_fret))) as u8
+    }
+}
+
 /// The field for one end of a fret range. It takes a typed number when it is left: the 1 of
 /// a 15 would pull the other end along.
 pub(super) fn fret_field(fret: &mut u8, last_fret: u8) -> egui::DragValue<'_> {
@@ -586,13 +640,15 @@ pub(super) struct Fretboard<'a> {
 }
 
 /// The strings and frets chosen, drawn on a fretboard: string 1 on top as in the tab, the
-/// open strings left of the nut, the chosen spots filled. A drag chooses the frets and
-/// strings it spans (over the strings' names, the strings alone), a click switches a string.
+/// open strings before the nut (left of it, or at the right for a left-handed player), the
+/// chosen spots filled. A drag chooses the frets and strings it spans (over the strings'
+/// names, the strings alone), a click switches a string.
 pub(super) fn fretboard(
     ui: &mut egui::Ui,
     window: Fretboard<'_>,
     open: &[Option<u8>],
     last_fret: u8,
+    left_handed: bool,
 ) {
     let tokens = style::tokens(ui);
     let rows = window.strings.len();
@@ -612,21 +668,15 @@ pub(super) fn fretboard(
         );
     let top = rect.top() + 2.0;
     let board_left = rect.left() + NAMES;
-    // The open strings take one column left of the nut, as wide as a fret.
-    let cell = (rect.right() - board_left) / (f32::from(last_fret) + 1.0);
-    let nut = board_left + cell;
+    let columns = Columns {
+        left: board_left,
+        right: rect.right(),
+        last_fret,
+        left_handed,
+    };
+    let nut = columns.wire(0);
     let bottom = top + ROW * rows as f32;
     let row_y = |row: usize| top + ROW * (row as f32 + 0.5);
-    // Fret 0 is the open column; fret n the space before fret wire n.
-    let column = |fret: u8| {
-        let left = board_left + cell * f32::from(fret);
-        (left, left + cell)
-    };
-    let fret_at = |x: f32| -> u8 {
-        let fret = ((x - board_left) / cell).floor().max(0.0);
-        // Within 0..=last_fret, so the cast is exact.
-        (fret.min(f32::from(last_fret))) as u8
-    };
 
     // Choosing: a drag spans the strings and the frets, one over the names the strings alone.
     let row_at = |y: f32| -> usize {
@@ -642,7 +692,7 @@ pub(super) fn fretboard(
             *ticked = (from.min(to)..=from.max(to)).contains(&row);
         }
         if start.x >= board_left {
-            let (from, to) = (fret_at(start.x), fret_at(pointer.x));
+            let (from, to) = (columns.fret_at(start.x), columns.fret_at(pointer.x));
             *window.frets = (from.min(to), from.max(to));
         }
     }
@@ -658,12 +708,12 @@ pub(super) fn fretboard(
     // Drawing.
     let painter = ui.painter_at(rect);
     painter.rect_filled(
-        Rect::from_min_max(pos2(nut, top), pos2(rect.right(), bottom)),
+        Rect::from_two_pos(pos2(nut, top), pos2(columns.wire(last_fret), bottom)),
         CornerRadius::same(2),
         tokens.control_hover,
     );
     for fret in INLAYS.iter().copied().filter(|fret| *fret <= last_fret) {
-        let (left, right) = column(fret);
+        let (left, right) = columns.column(fret);
         let x = (left + right) / 2.0;
         let middle = (top + bottom) / 2.0;
         let dots: &[f32] = if fret % 12 == 0 {
@@ -683,8 +733,10 @@ pub(super) fn fretboard(
             continue;
         }
         let y = row_y(row);
-        let left = column(lowest).0 + 1.5;
-        let right = column(highest.min(last_fret)).1 - 1.5;
+        let (low_left, low_right) = columns.column(lowest.min(last_fret));
+        let (high_left, high_right) = columns.column(highest.min(last_fret));
+        let left = low_left.min(high_left) + 1.5;
+        let right = low_right.max(high_right) - 1.5;
         let spot = Rect::from_min_max(
             pos2(left, y - ROW / 2.0 + 2.0),
             pos2(right, y + ROW / 2.0 - 2.0),
@@ -698,7 +750,7 @@ pub(super) fn fretboard(
         );
     }
     for fret in 1..=last_fret {
-        let x = column(fret).1;
+        let x = columns.wire(fret);
         painter.line_segment(
             [pos2(x, top), pos2(x, bottom)],
             Stroke::new(1.0, tokens.line),
@@ -736,7 +788,7 @@ pub(super) fn fretboard(
     }
     // The fret numbers under the inlays, and under the open strings.
     for fret in std::iter::once(0).chain(INLAYS.iter().copied().filter(|fret| *fret <= last_fret)) {
-        let (left, right) = column(fret);
+        let (left, right) = columns.column(fret);
         let chosen = (lowest..=highest).contains(&fret);
         painter.text(
             pos2((left + right) / 2.0, bottom + 3.0),
@@ -748,6 +800,56 @@ pub(super) fn fretboard(
             } else {
                 tokens.text_weak
             },
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    #[test]
+    fn every_fret_is_found_again_by_a_click_for_both_hands() {
+        for left_handed in [false, true] {
+            let columns = Columns {
+                left: 30.0,
+                right: 470.0,
+                last_fret: 24,
+                left_handed,
+            };
+            for fret in 0..=24 {
+                let (left, right) = columns.column(fret);
+                assert_eq!(
+                    columns.fret_at((left + right) / 2.0),
+                    fret,
+                    "left-handed {left_handed}, fret {fret}"
+                );
+            }
+            assert_eq!(
+                columns.fret_at(columns.left - 50.0),
+                if left_handed { 24 } else { 0 },
+                "past the board's left edge"
+            );
+        }
+        let right = Columns {
+            left: 30.0,
+            right: 470.0,
+            last_fret: 24,
+            left_handed: false,
+        };
+        let left = Columns {
+            left_handed: true,
+            ..right
+        };
+        assert!(right.wire(0) < right.wire(12));
+        assert!(left.wire(0) > left.wire(12), "the nut is at the right");
+        let (open_left, _) = left.column(0);
+        let (_, fret_12_right) = left.column(12);
+        assert!(
+            open_left > fret_12_right,
+            "the open strings' column is at the right"
         );
     }
 }

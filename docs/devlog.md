@@ -13004,3 +13004,30 @@ batch so one undo restores the selection's marks.
   share `symbol_grid`, so a new track can have any of the 15 symbols (8 before).
 - A new track no longer takes the written pitch of the track beside it (a guitar added after a
   trumpet read in B flat), and beside a drum track the sound list offers the drum kits.
+
+## 2026-12-28 — Batch converter on the command line
+
+- `gscore-cli convert-all FOLDER --to FORMAT -o OUTPUT_FOLDER [--recursive] [--allow-losses]`
+  converts every readable file through the same `convert` code. Subfolders keep their names
+  (folder links are not followed); existing outputs and duplicate output names are skipped and
+  reported; one bad file does not stop the rest, and any failure gives exit code 1.
+
+## 2026-12-28 — PNG options on the command line
+
+- `gscore-cli render --page N` takes `--dpi N` (36 to 1200, 300 by default) and
+  `--transparent` (no paper behind the drawing); both are refused for SVG and PDF.
+- `page_to_png` takes `transparent`. The `ColorToken::Paper` masks behind fret numbers and
+  grace fret numbers are still drawn on a transparent page (paper-coloured patches), left as
+  they were to decide how they should look.
+
+## 2026-12-28 — Left-handed necks in the other two windows
+
+- The fretboards in Tools › Palm mutes and let ring and Tools › Fingering follow
+  `Settings::fretboard_left_handed`: string 1 stays on top and the names at the left, while
+  the nut and the open-string column move to the right. Clicks and drags use the same
+  `Columns` geometry as the drawing, tested for every fret and both hands.
+
+## 2026-12-28 — Tuner string buttons toggle the tone
+
+- In the tuner's "Play a tone" view, clicking the sounding open string's button again stops
+  its reference tone, as the tuning dialog's string buttons already do.
