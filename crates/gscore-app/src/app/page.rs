@@ -184,6 +184,15 @@ fn screen_turn(column: Rect, visible: Rect, room: f32) -> Option<(Rect, Option<A
     Some((target, Some(Align::Min)))
 }
 
+/// What several clicks on a beat select.
+#[derive(Debug, Clone, Copy)]
+enum Around {
+    /// Two: its bar, in its track.
+    Bar,
+    /// Three: its whole track.
+    Track,
+}
+
 /// The selection drawn on the page: none while playing, as it would cover the playing
 /// note. It stays selected (a loop plays it) and shows again once playback pauses or stops.
 fn shown_selection(selection: Option<Selection>, playing: bool) -> Option<Selection> {
@@ -414,6 +423,7 @@ impl GuitarScoreApp {
             .then(|| super::voices::theme(theme, cursor.voice, document.song().multi_voice()));
         let theme = own_theme.as_ref().unwrap_or(theme);
         let mut clicked: Option<Point> = None;
+        let mut select_around: Option<Around> = None;
         let mut jumped = false;
         let mut drag_to: Option<Cursor> = None;
         let mut choices: Vec<MenuChoice> = Vec::new();
@@ -1101,6 +1111,14 @@ impl GuitarScoreApp {
                         if let Some(pos) = response.interact_pointer_pos() {
                             clicked = Some(to_layout(pos));
                         }
+                        // A second click takes the whole bar, a third the whole track.
+                        select_around = if response.triple_clicked() {
+                            Some(Around::Track)
+                        } else if response.double_clicked() {
+                            Some(Around::Bar)
+                        } else {
+                            None
+                        };
                     }
                 }
             });
@@ -1126,7 +1144,19 @@ impl GuitarScoreApp {
             });
             // While playing, a click moves playback there too, and Stop goes back there.
             // In the alternative sync mode the audio cursor stays where it is.
-            if !sync_mode {
+            // The first click of several has done so already.
+            if let Some(around) = select_around {
+                let range = match around {
+                    Around::Bar => Selection::Measures {
+                        anchor: hit.measure,
+                        focus: hit.measure,
+                        track: Some(track),
+                    },
+                    Around::Track => super::palm_mutes::whole_track(document.song(), track),
+                };
+                document.editor_mut().set_selection(Some(range));
+                tab.selection = measure_selection(range);
+            } else if !sync_mode {
                 let at = document.editor().cursor().position();
                 if let Err(error) = self.playback.jump_to(document.song(), at) {
                     self.notice = Some(error);

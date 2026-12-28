@@ -125,13 +125,21 @@ const STATE_TOO_LARGE: &str = "GuitarScore's own settings for this song (tones, 
 impl GuitarScoreApp {
     /// Opens the new-song dialog (its fields start as "New Song", 120 BPM).
     pub fn new_song(&mut self, ctx: &egui::Context) {
-        self.new_song_dialog = Some(super::new_song::NewSongDialog::default());
+        let templates = self.templates_folder.as_deref();
+        let templates = templates.map(super::templates::names).unwrap_or_default();
+        self.new_song_dialog = Some(super::new_song::NewSongDialog::new(templates));
         ctx.request_repaint();
     }
 
-    /// Makes a new, unsaved one-track score with `title` and `tempo`, in a new tab.
-    pub(super) fn create_new_song(&mut self, title: String, tempo: u32) {
-        match gscore_model::Song::new_score() {
+    /// Makes a new, unsaved score with `title` and `tempo` in a new tab: a copy of
+    /// `template`, or one guitar track.
+    pub(super) fn create_new_song(
+        &mut self,
+        title: String,
+        tempo: u32,
+        template: Option<gscore_model::Song>,
+    ) {
+        match template.map_or_else(gscore_model::Song::new_score, Ok) {
             Ok(mut song) => {
                 if !title.is_empty() {
                     let _ = song.set_text(SongTextField::Title, &title);
@@ -724,6 +732,7 @@ impl GuitarScoreApp {
         use crate::export::ExportFormat;
         match format {
             ExportFormat::Pdf => self.start_pdf_export(path, ctx),
+            ExportFormat::Png => self.start_png_export(path, ctx),
             ExportFormat::Ascii => {
                 let Some(tab) = self.tabs.get(self.active) else {
                     return;
@@ -791,6 +800,18 @@ impl GuitarScoreApp {
         let song = tab.document.song().clone();
         let score = self.printed_score(tab, &song.page_setup());
         if let Err(error) = self.tasks.export_pdf(song, score, path, ctx) {
+            self.notice = Some(error);
+        }
+    }
+
+    /// Exports the pages the PDF would have as images, one file each.
+    fn start_png_export(&mut self, path: PathBuf, ctx: &egui::Context) {
+        let Some(tab) = self.tabs.get(self.active) else {
+            return;
+        };
+        let song = tab.document.song().clone();
+        let score = self.printed_score(tab, &song.page_setup());
+        if let Err(error) = self.tasks.export_png(song, score, path, ctx) {
             self.notice = Some(error);
         }
     }

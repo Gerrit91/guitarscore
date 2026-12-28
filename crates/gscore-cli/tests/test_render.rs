@@ -1,4 +1,4 @@
-//! `gscore-cli render`: SVG of the endless page, PDF on pages for every test file, several
+//! `gscore-cli render`: SVG of the endless page, PDF on pages for every test file, one page as PNG, several
 //! tracks together; other outputs are refused so a typo cannot overwrite a song.
 
 #![allow(clippy::panic, clippy::unwrap_used, clippy::expect_used)]
@@ -54,12 +54,34 @@ fn every_test_file_renders_as_svg_and_as_pdf() {
 }
 
 #[test]
+fn a_page_renders_as_png_and_a_missing_one_is_an_error() {
+    let dir = temp_dir();
+    let png = dir.join("out.png");
+    let page = |page: &str| {
+        let file = testdata("basic/steel_guitar_dadgad.gp");
+        let args: Vec<OsString> = vec![
+            "render".into(),
+            file.into(),
+            "-o".into(),
+            png.clone().into(),
+            "--page".into(),
+            page.into(),
+        ];
+        gscore_cli::run_cli(args)
+    };
+    assert!(page("2").is_err() && page("0").is_err() && !png.exists());
+    let _ = page("1").unwrap();
+    assert!(std::fs::read(&png).unwrap().starts_with(b"\x89PNG"));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn other_outputs_are_refused() {
     let dir = temp_dir();
     let song = dir.join("song.gp");
     std::fs::write(&song, b"keep me").unwrap();
     let error = render(&testdata("basic/ornaments.gp"), &song).unwrap_err();
-    assert!(error.to_string().contains(".svg or .pdf"), "{error}");
+    assert!(error.to_string().contains(".svg, .pdf or .png"), "{error}");
     assert_eq!(std::fs::read(&song).unwrap(), b"keep me");
     std::fs::remove_dir_all(dir).unwrap();
 }

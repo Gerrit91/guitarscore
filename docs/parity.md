@@ -65,7 +65,7 @@ practice drawer's tuner page.
 | Lyrics, chord diagrams, fingering | Live (2026-11-06): five lyric lines under the tab, edited per line in a dialog and kept in GP3-5 and GP6/GP7; chord diagrams created, edited, drawn above their beat and removed (name, grid, dots, base fret); left- and right-hand fingerings edited from the technique tiles and drawn with the notes |
 | Keymap configuration | Live: a table in Settings → Editor for every action (`craft-keymap`: keys as the layout types them, digits also by position, ⌘ on macOS, system chords refused), key capture with conflict replacement, per-row revert and reset-all, stored in the settings; `gscore-cli keymap` still lists ids |
 | Step entry and MIDI input (M23) | Live (2026-11-20): a step-entry mode in which each note, chord or rest moves the cursor on (typed frets, notes by name a-g with the key's accidentals, the note tools, a MIDI keyboard or a MIDI guitar in mono mode), each step one undo step; a fingering that places pitches near the hand on any tuning, capo and string count; incoming MIDI heard at once through the track's own sound. Guitar Pro has no such mode. Not yet: real-time recording, Web MIDI |
-| Fretboard, keyboard and drum views | Partial: three floating windows (toolbar buttons at the top right in a wide window, Tools menu): a fretboard with the cursor beat's notes as named circles, a piano keyboard with the beat's keys in blue, and a drum map (MIDI note, drum, kit part) with the beat's drums marked; a click enters or removes a note, in step entry a step (Shift: into the chord) (2026-11-14, 2026-11-20). No left-handed fretboard, no scale display, no keyboard range choice, no custom drum maps, no hearing a note on click |
+| Fretboard, keyboard and drum views | Partial: three floating windows (toolbar buttons at the top right in a wide window, Tools menu): a fretboard with the cursor beat's notes as named circles, a piano keyboard with the beat's keys in blue, and a drum map (MIDI note, drum, kit part) with the beat's drums marked; a click enters or removes a note, in step entry a step (Shift: into the chord) (2026-11-14, 2026-11-20). The next beat's or the bar's notes beside, and a left-handed neck (2026-12-28). No scale display, no keyboard range choice, no custom drum maps, no hearing a note on click |
 | Desktop app | Partial (`guitarscore`): new song, open file (dialog, recent files, drag and drop or command line), keyboard editing with undo/redo and the History window, entered notes heard at once, save/save as `.gp` (with the unsaved-changes question) and Save All, track picker, zoom keys, light/dark theme, settings window, play/pause/stop/navigation with the built-in synthesizer or to a MIDI port, the cursor following playback, and the track and song grid with live mixing, plus the track panel (with a rename button and a tuning dialog) and a tuner with a reference tone (overtones on low notes); right-click menus on the score and Track/Bar/Note menus in the menu bar (insert/delete bars, add/duplicate/move/delete tracks, techniques with their keys); opens maximized (full screen if closed so), F11 full screen (2026-11-03). Tabs: right-click for Save, Save As, Save All, Close, Close Others, Close to the Right or Close All; drag them into another order; the empty strip offers New song, Open, Save All and Close All (2026-12-07). A double click on a track's fader resets it to 0 dB, and its decibel readout accepts a typed level (2026-12-07). Self-update (2026-12-09): a newer release offers download and replace for an AppImage, an extracted folder or a macOS bundle the user owns (SHA-256, staging, journalled swap, one probation start, rollback); Never install / Skip / release page otherwise; package-managed and read-only copies only link to the release page |
 | Playback | Partial: built-in SoundFont synthesizer (desktop, and an AudioWorklet in the browser), MIDI output (whole-song, and per track to a hardware synthesizer with its own port and channel) and `.mid` export, and WAV export (16-bit stereo, desktop and `gscore-cli wav`), and stems (a WAV per track and per bus): all tracks with their instruments, volume, pan, reverb and chorus, tempo changes, repeats and alternative endings, D.C./D.S./coda and fine, fermatas, swing/triplet, dotted and Scottish feel, ties, dead notes, harmonics, bends, whammy and slides (on borrowed channels, so the rest of the chord keeps its pitch), vibrato, trills, tremolo picking, ghost notes, accents, staccato, palm mute, let ring, fades, brush strokes and arpeggios (each with its speed and timing), grace notes, bar repeats (played as the bars they repeat), mute and solo; a palette effect or dynamic plays its beat. Metronome with its own click (wood block, beep or cowbell; volume on its mixer fader and in Settings › Metronome; silent in free-time bars) and a count-in of 1 to 4 bars that leads straight into the song, also before each loop pass; rewind/forward one bar (during a count-in too), jump to the top/end, play from a selection and loop its bars (a beat selection that is not whole bars loops just those beats, 2026-12-03); playback speed 25-150 % (presets or typed) with a speed trainer that raises it every few loop passes up to a typed target; a cursor that glides between the notes and a light tint on the cursor's bar; optionally back to where playback started on Stop (2026-11-11); position and total length ("00:00 / 03:45"). Not yet: Guitar Pro-like guitar sound on every passage (M22, in progress: PM synthesis is the default for string tracks with a built-in tone library and a GP7 RSE match) |
 | Tablature display | Partial: standard notation above tab per track (or either alone, plus slash notation), in the app, as SVG and as PDF (`gscore-cli render`): clef changes per measure (treble, bass, alto and tenor), key signatures (at every system start and at key changes, on the notation staff or on the tab staff when notation is hidden), time signatures (parenthesized in free time, which is labelled), notes with key-aware accidentals, stems, flags, beams (in the bar's own groups, across short rests; 2026-12-25), dots, rests, ties (also across barlines; a continuation its curve cannot reach shows its fret in parentheses, 2026-12-03), tuplet numbers, grace notes (cue-sized with their own accidentals and a slashed flag, smaller fret numbers on the tab, kept clear of the main note) and two or more voices per staff (stems up/down); tab fret numbers with ornaments (slurs, bends, slides, vibrato, harmonics, accents, palm mute, let ring, whammy; a slide or hammer into the next bar is drawn across the barline too, 2026-12-08) and tuplet brackets in their own row under the tab when no notation staff carries them (2026-11-11); section names (framed), tempo changes, repeat signs with counts, bar-repetition (simile) marks, alternative-ending brackets, fermatas and dynamics; octave signs (8va, 8vb, 15ma, 15mb) and chord diagrams; a separate slash-notation staff per track (with its ties, within a measure and across barlines); drum tracks on a percussion staff. Five views (View menu): page vertical, page horizontal, page grid, screen vertical and screen horizontal (the whole score on one line), with the song's page setup (paper, orientation, margins, score size; Settings › Page layout, read from and saved to GP7's style sheet), page numbers, copyright and an optional running header, lines spread down full pages, line and page breaks per bar and a bars-per-line limit (Bar and Track menus; GP7 line breaks kept), and PDF export with embedded fonts (File › Export › PDF, `gscore-cli render -o x.pdf`) (2026-11-03). In the vertical screen view the file's line layout (its bars-per-line limit and the line breaks that store its lines) is ignored so a wide screen shows as many bars as fit, and the line uses the whole visible width (no paper margin around it) at the same note size as the page view, so a 1920-wide window fits about twice the page's bars and a laptop-sized one about the same (fewer on a phone, where that helps the practice view) (2026-12-08). The score can be drawn with Bravura, Petaluma or Leland (Settings › Editor, `gscore-cli render --music-font`); Leland's few missing marks fall back to Bravura (2026-11-24). Several tracks in one score (View › All tracks, or a score view; `gscore-cli render --all-tracks`) with their beats lined up, GP7's multitrack line breaks kept (2026-11-05). Guitar Pro's hidden tracks (its eye; GP5 track flag and GP7 `LayoutConfiguration`) are read, kept and left out of all tracks; GuitarScore's own named score views (a dialog: tracks in any order, staves per view, hide empty staves per view; saved in the song's notes, printed and exported to PDF as built) go further than Guitar Pro's one selection (2026-11-15). Multi-bar rests (a thick bar with the count; on by default, also in `gscore-cli render --multi-bar-rests`), track short names upright before the staves and editable, empty staves hidden by default with several tracks (2026-11-16). A track's several staves (a keyboard's treble and bass) stack in their own clefs with a brace and one barline, notation only, named once, with beats lined up across the staves (2026-11-13). Segno and coda signs at a bar's start, Fine and D.C./D.S./To Coda at its end (2026-11-15). No native printing yet |
@@ -77,25 +77,54 @@ What Guitar Pro 7 has and we do not, from its user guide: `docs/milestones/m33-g
 Milestones and their status: `docs/milestones/README.md`; each milestone's open items are in
 its file in `docs/milestones/`, ideas without a milestone in `docs/milestones/backlog.md`.
 
-## Guitar Pro 8 features we do not have
+## What Guitar Pro 8 adds, and what of it we have
 
-Looked through 2026-12-26 with the maintainer. Nothing here is started or scheduled; the most
-useful first.
+Checked 2026-12-28 against Guitar Pro's own ["what's new" page](https://www.guitar-pro.com/docs/gp8/basics/intro/whats-new),
+[feature list and release notes](https://www.guitar-pro.com/c/10-guitar-pro-new-features) (8.0.2 to
+8.1.5; none found for 8.0.0 and 8.0.1) and our code, not against the program. Nothing missing here is
+needed for v1: that is Guitar Pro 7's list (`docs/milestones/m33-guitar-pro-7-parity.md`).
 
-| Feature | Verdict |
+### Missing
+
+| Feature | What it is | Size and verdict |
+|--------|--------|--------|
+| Nested tuplets | A tuplet inside a tuplet | Medium to large (durations, beams, brackets, playback). We read one tuplet per note, so a file with nested ones probably opens with wrong lengths; not tested, no such file here |
+| Fine tuning of a note's playback | Start, length and loudness of single notes, in ticks | Medium. Our Humanize varies whole tracks, not chosen notes |
+| Decimal tempo | 120.5 BPM | Medium: our tempo is a whole number everywhere |
+| Transposing by interval or scale degree | A third up within the key; chord names move too | Medium. We transpose by semitones |
+| Fixed tempo | The song at one tempo, whatever its tempo changes say | Small. We have speed in percent |
+| Visual metronome and countdown | The beat flashes, also with the click muted | Small |
+| Cautionary accidentals | A reminder sign in parentheses | Small |
+| Sounds previewed on hover while playing | Hear a preset before choosing it | Small to medium |
+| Focus | The shown track louder or softer against the others, on one control | Unsure: helpful, but the mix changes without the faders showing it |
+| Selection edges to drag | Make a selection longer or shorter by its ends | Small |
+| Pinned recent files | Keep a file at the top of the list | Small |
+| PNG and SVG from the app | PNG also of a selection, transparent | PNG of whole pages; `gscore-cli render` writes SVG |
+| Batch converter | A folder of old files to `.gp` | Small: `gscore-cli convert` does one file |
+| Scale diagrams | A scale drawn on a neck above the staff | Undecided. The scale tool itself is not wanted |
+| Piano fingerings | 1 to 5 on keyboard tracks | Small, for keyboards |
+| Numbered notation (jianpu) | Numbers instead of notes (8.1) | Large, for few |
+| Polyphonic tuner | All strings of one strum | Hard to make reliable |
+| File protection | A password to open or edit | Unsure: a forgotten password locks the owner out |
+
+### Here already
+
+| Feature | Ours |
 |--------|--------|
-| Command palette | 2026-12-26. Tools menu, forgiving search over actions, windows, open and recent songs, groups (`note effect:`), places in the score (`@chorus`, `:45`), Tab completion, a silent preview of values in the score; commands with values (`bar 12`, `bend 1/4`, `repeat 10`) and every `gscore-cli edit` command, at the cursor or selection. See [usage](usage.md#command-palette). |
-| Wah-wah marks (open, closed) | 2026-12-26. Drawn above the staff or tab, set with tiles or the command palette (`wah oc-c`), saved. Guitar Pro never plays them; here a Wah block set to Signs does. |
-| Sustain pedal marks | 2026-12-26. Read, saved, drawn under the lowest staff, set over the selected beats, played (notes ring until the pedal comes up; on guitars and basses until the string's next note), in diffs, merges and copied bars. |
-| Barre, golpe, rasgueado patterns, mordents and turns, timers, slashed beats, stems, beams, accidentals | 2026-12-26. Drawn, set with tiles or the command palette, saved as Guitar Pro 7 does. Mordents, turns and rasgueados are played. |
-| Batch converter (a folder of old files to `.gp`) | Consider; small: `gscore-cli convert` does one file |
-| Transposing the synced audio track by semitones and cents | 2026-12-26: the tuning fork in the audio strip, 12 semitones and 50 cents either way, apart from the score's transposition. Not for YouTube videos: the player offers no pitch and its sound is out of reach. |
-| MusicXML export and import | Export live (File › Export, `gscore-cli musicxml`, 2026-12-26): MusicXML 4.0, notation and tab staves with strings, frets, bends, slides, hammer-ons, tuplets, beams, drums, chords, lyrics, tempo, repeats and jumps. Import live (2026-12-27): `.musicxml`, `.xml` and `.mxl`, with the tablature a part has; for a part without, the import window asks for its instrument and tuning |
-| Polyphonic tuner (all strings of one strum) | Consider; hard to make reliable |
-| Focus knob on the master track (the current track forward or back) | Unsure: helpful, but the mix changes without the faders showing it |
-| File protection (a password to open or edit) | Unsure: little use, and a forgotten password locks the owner out |
-| Scale tool (scales that fit the selected bars) | Not wanted |
-| Fretlight guitars (LEDs on the fretboard) | Not wanted |
+| Audio track with sync points | Yes, and points found by listening to the recording; video beside it, YouTube in the browser |
+| Transposing the audio track | 12 semitones and 50 cents either way (2026-12-26); not for YouTube |
+| Pedalboard | The sound chain, with plugins, impulse responses and sends |
+| Drum mix | A level and chain per kit part, two recorded kits, presets |
+| Command palette | Also values, places in the score, commands with a silent preview (2026-12-26) |
+| Moving beats and bars by hand (design mode) | Yes; how Guitar Pro 8 stores a moved beat is not known |
+| Slash notation, sustain pedal, wah marks | Yes; pedal and wah are also heard, Guitar Pro never plays the wah marks |
+| Automations in special paste | Yes |
+| Music font | Bravura, Petaluma or Leland |
+
+### Not wanted
+
+The scale tool and Fretlight guitars (2026-12-26). mySongBook, Guitar Pro's score shop, has no
+counterpart here.
 
 ## Testing Policy
 

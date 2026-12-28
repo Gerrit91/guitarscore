@@ -129,6 +129,10 @@ pub struct Song {
     #[serde(skip)]
     pub layout_configuration: Option<LayoutConfiguration>,
 
+    /// GuitarScore addition: the page's lines that are not as Guitar Pro has them. Only in a
+    /// share link; everywhere else they are in the style sheet.
+    pub page_lines: Vec<SharedPageLine>,
+
     //Used to read the file
     #[serde(skip)]
     pub current_measure_number: Option<usize>,
@@ -188,6 +192,7 @@ impl Default for Song {
             current_measure_number: None,
             current_track: None,
             current_voice_number: None,
+            page_lines: Vec::new(),
             current_beat_number: None,
 
             page_setup: PageSetup::default(),

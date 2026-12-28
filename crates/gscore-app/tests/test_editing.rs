@@ -3823,3 +3823,44 @@ fn a_note_moves_to_the_string_beside_it_and_the_cursor_follows() {
     assert_eq!(placed(&harness), before);
     assert_eq!(cursor(&harness).string, 3);
 }
+
+/// Clicks `times` times quickly at `at`, all in one frame (a test's frames are too far apart).
+fn click_times(harness: &mut Harness<'static, GuitarScoreApp>, at: egui::Pos2, times: usize) {
+    harness.hover_at(at);
+    harness.run();
+    for _ in 0..times {
+        for pressed in [true, false] {
+            harness.input_mut().events.push(Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            });
+        }
+    }
+    harness.run();
+}
+
+#[test]
+fn a_double_click_selects_the_bar_and_a_triple_click_the_track() {
+    let bars = |times: usize| {
+        let mut harness = app_with(&testdata("basic/note_lengths.gp"));
+        let page = harness.get_by_label("Score page").rect();
+        click_times(&mut harness, page.min + egui::vec2(250.0, 300.0), times);
+        let count = harness.state().document().unwrap().song().measure_count();
+        let selection = harness.state().selection();
+        (
+            selection.map(|it| (it.track, it.anchor.abs_diff(it.focus) + 1)),
+            count,
+        )
+    };
+    assert_eq!(bars(1).0, None);
+    let (Some((track, one)), _) = bars(2) else {
+        panic!("a double click selects");
+    };
+    assert_eq!((track, one), (Some(0), 1));
+    let (Some((track, all)), count) = bars(3) else {
+        panic!("a triple click selects");
+    };
+    assert_eq!((track, all), (Some(0), count));
+}

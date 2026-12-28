@@ -26,6 +26,8 @@ impl Song {
     /// - a beat's stem directions when Guitar Pro chose them (not the user): Guitar Pro and
     ///   the editor place automatic stems again;
     /// - lyrics whose track is not in the song (a save writes lyrics only on their track).
+    ///
+    /// What the style sheet says of the page's lines is added in the link's form.
     pub fn for_sharing(&self) -> Song {
         let mut song = self.clone();
         if usize::from(song.lyrics.track_choice) >= song.tracks.len() {
@@ -85,6 +87,7 @@ impl Song {
             }
         }
         gpif_import::flip_note_strings(&mut song.tracks);
+        song.page_lines = self.page_lines_to_share();
         song
     }
 }

@@ -55,6 +55,7 @@ mod spelling;
 mod staff_view;
 mod style;
 mod techniques;
+mod template;
 #[cfg(feature = "test-support")]
 pub mod testing;
 mod tuning;
@@ -94,7 +95,7 @@ pub use effects::{
 };
 pub use error::ModelError;
 pub use grace::{Grace, GraceSpeed};
-pub use gscore_gp::page::{PageAlign, PageLine, PageLineKind};
+pub use gscore_gp::page::{PAGE_LINE_SIZES, PageAlign, PageLine, PageLineKind};
 pub use gscore_gp::{BeamJoin, TempoMark};
 pub use instrument::{DRUM_KITS, InstrumentKind, InstrumentSymbol, drum_kit_name, program_name};
 pub use issues::{Issue, IssueKind};

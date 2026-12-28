@@ -100,6 +100,10 @@ pub(crate) enum Icon {
     PanelRight,
     /// Rename (a pencil).
     Rename,
+    /// Text at the left, in the middle or at the right (four lines of it).
+    AlignLeft,
+    AlignCenter,
+    AlignRight,
     /// What the score shows (an eye).
     Eye,
     /// Hidden (an eye with a slash through it).
@@ -1230,6 +1234,19 @@ pub(crate) fn paint(painter: &Painter, rect: Rect, color: Color32, icon: Icon) {
                 stroke.color,
                 Stroke::NONE,
             ));
+        }
+        Icon::AlignLeft | Icon::AlignCenter | Icon::AlignRight => {
+            let whole = size * 0.8;
+            for (row, share) in [1.0, 0.55, 0.85, 0.4].into_iter().enumerate() {
+                let y = center.y + (row as f32 - 1.5) * size * 0.22;
+                let width = whole * share;
+                let left = match icon {
+                    Icon::AlignLeft => center.x - whole / 2.0,
+                    Icon::AlignRight => center.x + whole / 2.0 - width,
+                    _ => center.x - width / 2.0,
+                };
+                painter.hline(left..=(left + width), y, stroke);
+            }
         }
         Icon::Eye => {
             // An almond outline of two lids meeting at the corners, and a round pupil.

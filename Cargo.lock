@@ -2894,6 +2894,7 @@ dependencies = [
  "hashbrown 0.17.1",
  "log",
  "peniko",
+ "png",
  "skrifa",
  "smallvec",
  "vello_common",
@@ -3217,7 +3218,9 @@ dependencies = [
  "pdf-writer",
  "serde",
  "serde_json",
+ "skrifa",
  "subsetter",
+ "vello_cpu",
 ]
 
 [[package]]
@@ -7698,6 +7701,7 @@ dependencies = [
  "guillotiere",
  "log",
  "peniko",
+ "png",
  "smallvec",
  "thiserror 2.0.21",
 ]
@@ -7711,6 +7715,7 @@ dependencies = [
  "bytemuck",
  "glifo",
  "hashbrown 0.17.1",
+ "png",
  "vello_common",
 ]
 

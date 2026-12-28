@@ -216,21 +216,24 @@ enum Command {
         #[arg(long)]
         modelled: bool,
     },
-    /// Draw a score of one or more tracks as an SVG image or a PDF
+    /// Draw a score of one or more tracks as an SVG image, a PDF or a PNG image
     ///
     /// Lays out one track, or several together (title, tuning, tempo, then the measures
     /// broken into lines on an A4-wide page: standard notation and tab as each track shows
     /// them, a percussion staff for drums; several tracks are stacked in every system with
-    /// their beats lined up) and writes it as SVG, or as PDF when <OUTPUT> ends in .pdf. The SVG uses
+    /// their beats lined up) and writes it as SVG, or as PDF when <OUTPUT> ends in .pdf, or one page as an image when it ends in .png. The SVG uses
     /// the chosen music font and Noto Sans by name (bundled in assets/fonts/); install them
     /// to view it correctly. The PDF lays the track out on pages with the song's page setup
     /// (paper, margins, score size, header and footer) and embeds the fonts.
     Render {
         /// The Guitar Pro file to read
         file: PathBuf,
-        /// The SVG or PDF file to write
+        /// The SVG, PDF or PNG file to write
         #[arg(short, long)]
         output: PathBuf,
+        /// The page a PNG shows. Default: the first
+        #[arg(long, value_name = "N")]
+        page: Option<usize>,
         /// A track to draw (1-based, as `info` numbers them); repeat it for several tracks,
         /// drawn in the order given. Default: track 1
         #[arg(long = "track", value_name = "N")]
@@ -661,6 +664,7 @@ where
         Command::Render {
             file,
             output,
+            page,
             tracks,
             all_tracks,
             hide_empty_staves,
@@ -669,7 +673,10 @@ where
             theme,
         } => render::run(
             &file,
-            &output,
+            render::Output {
+                path: &output,
+                page,
+            },
             &tracks,
             all_tracks,
             render::Staves {

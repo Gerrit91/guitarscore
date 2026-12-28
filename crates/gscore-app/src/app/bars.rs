@@ -110,6 +110,18 @@ impl GuitarScoreApp {
                     if self.action_button(ui, ActionId::SaveAs, has_document) {
                         self.save_as_active(ui.ctx());
                     }
+                    if self.templates_folder.is_some()
+                        && ui
+                            .add_enabled(has_document, egui::Button::new("Save as template…"))
+                            .on_hover_text(
+                                "Keep this song's tracks, sounds and page for new songs",
+                            )
+                            .on_disabled_hover_text("Open a song first")
+                            .clicked()
+                    {
+                        self.ask_save_template();
+                        ui.close();
+                    }
                     let any_dirty = self.tabs.iter().any(|tab| tab.document.is_dirty());
                     if self.action_button(ui, ActionId::SaveAll, any_dirty) {
                         self.save_all(ui.ctx());
@@ -543,14 +555,14 @@ impl GuitarScoreApp {
                         ui.close();
                     }
                     if ui
-                        .add_enabled(has_document, egui::Button::new("Palm mutes…"))
+                        .add_enabled(has_document, egui::Button::new("Palm mutes and let ring…"))
                         .on_hover_text(
-                            "Palm mute many notes at once, or take their palm mutes off: those of \
+                            "Palm mute many notes at once or let them ring, or take that off: those of \
                          the selection or the track on the strings and frets you choose",
                         )
                         .clicked()
                     {
-                        self.open_palm_mutes();
+                        self.open_note_marks(gscore_edit::NoteMark::PalmMute);
                         ui.close();
                     }
                     if ui

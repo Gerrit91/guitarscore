@@ -22,6 +22,10 @@ serde_json = "1.0.149"
 # fonts) pulls in more crates and is not needed for the bundled fonts.
 pdf-writer = "0.15.0"
 subsetter = { version = "0.2.6", default-features = false }
+# PNG export: the 2D renderer and the font reader egui draws text with (MIT OR Apache-2.0,
+# pure Rust), so the app builds them once.
+vello_cpu = { version = "0.2.0", default-features = false, features = ["std", "u8_pipeline", "text", "png"] }
+skrifa = { version = "0.44.0", default-features = false, features = ["std"] }
 
 [dev-dependencies]
 # Golden tests lay out the files in testdata/.

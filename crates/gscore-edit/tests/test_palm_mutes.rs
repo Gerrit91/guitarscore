@@ -258,3 +258,47 @@ fn the_command_line_reads_strings_and_frets() {
         assert!(parse_line(bad).is_err(), "{bad}");
     }
 }
+
+#[test]
+fn let_ring_goes_on_the_chosen_strings_and_leaves_palm_mutes_alone() {
+    let ringing = |song: &Song| {
+        let mut found = Vec::new();
+        for beat in 0..8 {
+            for note in song.beat(pos(0, 0, beat)).unwrap().notes() {
+                if note.is_let_ring() {
+                    found.push((beat, note.string().unwrap().get()));
+                }
+            }
+        }
+        found
+    };
+    let mut editor = Editor::new(riff());
+    let all = |on| Command::SetPalmMutes {
+        range: bar(),
+        filter: NoteFilter::default(),
+        on,
+    };
+    editor.execute(all(true)).unwrap();
+    let palm_muted = editor.song().clone();
+    let command = parse_line("set_let_rings track=1 from=1 to=1 strings=5,1 on=true")
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        parse_line(&command.to_line()).unwrap(),
+        Some(command.clone())
+    );
+    assert!(command.enabled(editor.song()));
+    editor.execute(command.clone()).unwrap();
+    assert_eq!(ringing(editor.song()), vec![(0, 5), (4, 5), (5, 1)]);
+    assert_eq!(muted(editor.song()).len(), 9);
+    assert!(!command.enabled(editor.song()));
+    // One step takes it back.
+    editor.undo().unwrap();
+    assert!(differences(&palm_muted, editor.song()).is_empty());
+    // Nothing rings: there is nothing to take off.
+    let off = parse_line("set_let_rings from=1 to=1 on=false")
+        .unwrap()
+        .unwrap();
+    assert!(!off.enabled(editor.song()));
+    assert!(editor.execute(off).is_err());
+}

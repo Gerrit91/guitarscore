@@ -18,7 +18,7 @@ fn new_songs_recover_edits_before_and_after_first_save() {
         ));
         let mut app = app_with_tabs(0);
         app.recovery_dir = Some(root.clone());
-        app.create_new_song("First draft".to_owned(), 137);
+        app.create_new_song("First draft".to_owned(), 137, None);
         let document = &mut app.tabs[0].document;
         assert!(document.is_journaled());
         assert!(!document.saves_in_place());
@@ -75,7 +75,7 @@ fn every_song_open_in_a_crash_comes_back_in_its_own_tab() {
     let mut app = app_with_tabs(0);
     app.recovery_dir = Some(root.clone());
     for (title, tempo) in [("First", 101), ("Second", 102), ("Third", 103)] {
-        app.create_new_song(title.to_owned(), tempo);
+        app.create_new_song(title.to_owned(), tempo, None);
         let document = &mut app.tabs.last_mut().unwrap().document;
         let _ = document
             .editor_mut()

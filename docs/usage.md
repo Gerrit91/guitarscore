@@ -187,6 +187,36 @@ outside, and red ones stay outside where they are. Notes that were there already
 - In the command palette, `frets 5-9` or `frets 0-24 strings 1-2` does the same for the
   selection or the cursor's bar.
 
+### Palm mutes and let ring
+
+**Tools → Palm mutes and let ring…** puts one of the two on many notes at once: in the selection,
+or in the whole track. Choose which at the top, then the strings and frets; the score marks the
+notes it would change.
+
+### Selecting with the mouse
+
+A drag over the score selects beats. A double-click selects the bar in its track, a triple-click
+the whole track.
+
+### Fretboard
+
+The fretboard (**Tools → Fretboard**) shows the notes of the cursor's beat, and enters a note with
+a click. *Next beat* and *Whole bar* show those notes too, as outlines. *Left-handed* turns the
+neck round; string 1 stays on top.
+
+### Templates
+
+**File → Save as template…** keeps a song's tracks, tunings, sounds, mix and page without its
+notes. **New song** then lists it under *Start with*. The templates are `.gp` files in the folder
+`templates` beside the settings, so they can be copied to another computer. (Desktop only.)
+
+### Header and footer
+
+**File → Settings → Page layout → Header and footer** sets each line around the music: its text,
+left, centered or right, its size and bold. Names between percent signs are filled in, such as
+`%TITLE%`, `%ARTIST%`, `%PAGE%` and `%PAGES%`; an empty field is Guitar Pro's own text. Guitar
+Pro 5 and 7 files keep the texts, only Guitar Pro 7 files the rest.
+
 ### Voices
 
 A track can hold up to four independent lines, such as a bass line under a melody. Choose the
@@ -715,6 +745,9 @@ PDF opens in the default PDF viewer, to print from there; in the browser the bro
 print dialog opens, and on a phone or tablet the share sheet, where Print is one of the
 choices.
 
+File › Export › Images (PNG) writes the same pages as images with 300 dots per inch, numbered
+when there are several (`song-1.png`, `song-2.png`).
+
 File › Export › Audio renders the song with the chosen SoundFont as WAV (16-bit stereo,
 44.1 kHz), FLAC (lossless, 24-bit), MP3, Ogg Vorbis or M4A (AAC; the lossy formats at
 256 kbit/s, 44.1 or 48 kHz); `gscore-cli wav song.gp -o song.mp3 --soundfont FluidR3_GM.sf2`
@@ -969,7 +1002,7 @@ track).
   score, or `--all-tracks`, with `--hide-empty-staves`; `--theme dark`), using the bundled
   Bravura and Noto Sans fonts by name (see `docs/development.md` for viewing it), or as a
   PDF on pages with the song's page setup and the fonts embedded when the output ends in
-  `.pdf`.
+  `.pdf`, or one of those pages (`--page N`) as an image when it ends in `.png`.
 - **`diff` / `diff-text`:** a readable music-and-sound diff of two `.gp` files (aligned
   bars, changed bars in ASCII tab, Guitar Pro sound fields, GuitarScore's decoded sound
   chain, layout/media summaries; non-songs fall back to a unified line diff; `--tab-only`

@@ -12963,3 +12963,18 @@ batch so one undo restores the selection's marks.
   one thousandth is taken for the one on the beat. `LaneData::arranged` decides for the menu,
   dragging, typing and deleting alike which of them is the first.
 - `PointTable` lists a lane's points; bars, beats, values and labels are typed cell by cell.
+
+## 2026-12-28 — Small Guitar Pro 7 gaps
+
+- The palm mutes' window does let ring too (`set_let_rings`); one `NoteMark` runs through the
+  matching, the command and the window.
+- Double and triple clicks on the score select the bar and the track.
+- Header and footer: `SetPageLine` changes one line's text, place, size, bold and switch. All lines
+  but the page setup's are in Guitar Pro 7's style sheet (`Header/...`, `Footer/...`,
+  `Global/Font/...`); a value equal to Guitar Pro's usual one is taken out again.
+- The fretboard shows the next beat's or the bar's notes too, and turns for left-handed players.
+- `Song::template` leaves one bar of rests and everything set up before writing. Artist, copyright
+  and tab author stay.
+- PNG: `page_to_png` draws the layout's operations with `vello_cpu`, which egui already builds. A
+  score of several pages becomes numbered files; existing ones are never overwritten, since the
+  save dialog could not ask about them.

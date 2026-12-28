@@ -1,14 +1,14 @@
-//! Tools › Palm mutes…: palm mutes set on (or taken off) many notes at once. The notes are
-//! those of the selection (or the whole track) on the strings ticked and within a fret
+//! Tools › Palm mutes and let ring…: either set on (or taken off) many notes at once. The
+//! notes are those of the selection (or the whole track) on the strings ticked and within a fret
 //! range, say "the low E and A strings up to fret 3". While the window is open the score
 //! marks the notes it would change, and a line says how many; Apply makes it one
-//! `set_palm_mutes` edit, one undo step.
+//! `set_palm_mutes` or `set_let_rings` edit, one undo step.
 
 use egui::{
     Align, CornerRadius, FontId, Layout, Margin, Pos2, Rect, RichText, Sense, Stroke, StrokeKind,
     pos2, vec2,
 };
-use gscore_edit::{Command, NoteFilter, Selection, matching_notes, pitch_name};
+use gscore_edit::{Command, NoteFilter, NoteMark, Selection, matching_notes, pitch_name};
 use gscore_model::{BeatPosition, MeasureIndex, Song, StringNumber, TrackIndex, TrackView};
 
 use super::GuitarScoreApp;
@@ -27,12 +27,66 @@ pub(super) enum Scope {
     Track,
 }
 
+/// The window's words for `mark`.
+struct Words {
+    /// Its choice, and the button that sets it.
+    name: &'static str,
+    /// "18 notes ...": what they get, and what they lose.
+    get: &'static str,
+    lose: &'static str,
+    /// "12 matching notes are ..." and "none is ...".
+    have: &'static str,
+    /// After Apply: "... 18 notes".
+    set: &'static str,
+    taken: &'static str,
+    /// The Apply button for screen readers.
+    apply: &'static str,
+}
+
+fn words(mark: NoteMark) -> Words {
+    match mark {
+        NoteMark::PalmMute => Words {
+            name: "Palm mute",
+            get: "get a palm mute",
+            lose: "lose their palm mute",
+            have: "palm muted",
+            set: "Palm muted",
+            taken: "Took the palm mute off",
+            apply: "Apply the palm mutes",
+        },
+        NoteMark::LetRing => Words {
+            name: "Let ring",
+            get: "ring on",
+            lose: "no longer ring on",
+            have: "let ring",
+            set: "Let ring",
+            taken: "Took let ring off",
+            apply: "Apply let ring",
+        },
+    }
+}
+
+/// The strings ticked and the frets a window for `mark` starts with: the lowest string open,
+/// as most palm mutes go; every note for let ring.
+fn usual(mark: NoteMark, strings: usize, last_fret: u8) -> (Vec<bool>, (u8, u8)) {
+    match mark {
+        NoteMark::PalmMute => {
+            let mut ticked = vec![false; strings];
+            if let Some(lowest) = ticked.last_mut() {
+                *lowest = true;
+            }
+            (ticked, (0, 0))
+        }
+        NoteMark::LetRing => (vec![true; strings], (0, last_fret)),
+    }
+}
+
 /// What the filter takes now, worked out once per change of the song or the window.
 #[derive(Debug, Clone)]
 struct Found {
     /// What it was worked out for: the song's revision, the range, the filter (`None`
-    /// with no string ticked), on or off.
-    key: (u64, Selection, Option<NoteFilter>, bool),
+    /// with no string ticked), what is set, on or off.
+    key: (u64, Selection, Option<NoteFilter>, NoteMark, bool),
     /// The notes the filter takes.
     matched: usize,
     /// The ones of them the edit changes, for the score to mark.
@@ -44,17 +98,19 @@ struct Found {
 pub(super) struct PalmMuteWindow {
     /// Where the window is; `None` until it is centered on its first frame.
     pos: Option<Pos2>,
-    /// The fret a drag across the fretboard started on, while it lasts.
+    /// Palm mutes or let ring.
+    mark: NoteMark,
     scope: Scope,
     /// Which strings are ticked, string 1 (the highest) first; sized to the track's
-    /// strings on the first frame, with only the lowest ticked.
+    /// strings on the first frame ([`usual`]).
     strings: Vec<bool>,
-    /// The lowest and the highest fret, both included: the open strings at first, the
-    /// palm-muted chug.
+    /// The lowest and the highest fret, both included.
     frets: (u8, u8),
+    /// The track's highest fret.
+    last_fret: u8,
     /// Whether chords (beats with two or more notes) are left out.
     skip_chords: bool,
-    /// Palm mutes on (`true`) or off.
+    /// On (`true`) or off.
     on: bool,
     /// Why the last Apply did nothing, if it did nothing.
     error: Option<String>,
@@ -65,6 +121,21 @@ impl PalmMuteWindow {
     /// The notes the window would change, for the score to mark while it is open.
     pub(super) fn marks(&self) -> &[(BeatPosition, StringNumber)] {
         self.found.as_ref().map_or(&[], |found| &found.changed)
+    }
+
+    /// Works on `mark` from now on. Strings and frets nobody changed yet become what is
+    /// usual for it.
+    fn turn_to(&mut self, mark: NoteMark) {
+        if self.mark == mark {
+            return;
+        }
+        let strings = self.strings.len();
+        let untouched = usual(self.mark, strings, self.last_fret);
+        if (&self.strings, self.frets) == (&untouched.0, untouched.1) {
+            (self.strings, self.frets) = usual(mark, strings, self.last_fret);
+        }
+        self.mark = mark;
+        self.error = None;
     }
 
     /// The filter as ticked: every string ticked is every string (on any track); `None`
@@ -93,7 +164,7 @@ impl PalmMuteWindow {
     /// What the filter takes in `range` of `song` (at `revision`), worked out again only
     /// when something changed.
     fn update_found(&mut self, song: &Song, revision: u64, range: Selection) -> &Found {
-        let key = (revision, range, self.filter(), self.on);
+        let key = (revision, range, self.filter(), self.mark, self.on);
         if self.found.as_ref().is_none_or(|found| found.key != key) {
             let notes = key
                 .2
@@ -102,7 +173,7 @@ impl PalmMuteWindow {
                 .unwrap_or_default();
             let changed = notes
                 .iter()
-                .filter(|note| note.palm_muted != self.on)
+                .filter(|note| note.has(self.mark) != self.on)
                 .map(|note| (note.at, note.string))
                 .collect();
             self.found = Some(Found {
@@ -120,9 +191,10 @@ impl PalmMuteWindow {
 }
 
 impl GuitarScoreApp {
-    /// Opens the palm-mute window (or brings it up again).
-    pub(super) fn open_palm_mutes(&mut self) {
-        if self.palm_mutes.is_some() {
+    /// Opens the window for `mark` (or turns the open one to it).
+    pub(super) fn open_note_marks(&mut self, mark: NoteMark) {
+        if let Some(window) = &mut self.palm_mutes {
+            window.turn_to(mark);
             return;
         }
         let selected = self
@@ -130,6 +202,7 @@ impl GuitarScoreApp {
             .is_some_and(|document| document.editor().selection().is_some());
         self.palm_mutes = Some(PalmMuteWindow {
             pos: None,
+            mark,
             scope: if selected {
                 Scope::Selection
             } else {
@@ -137,6 +210,7 @@ impl GuitarScoreApp {
             },
             strings: Vec::new(),
             frets: (0, 0),
+            last_fret: 24,
             skip_chords: false,
             on: true,
             error: None,
@@ -160,14 +234,11 @@ impl GuitarScoreApp {
         let view = song.track(track);
         let track_name = track_name(song, track);
         let open = view.map(open_strings).unwrap_or_default();
-        if window.strings.len() != open.len() {
-            // The lowest string alone, as most palm mutes go.
-            window.strings = vec![false; open.len()];
-            if let Some(lowest) = window.strings.last_mut() {
-                *lowest = true;
-            }
-        }
         let last_fret = view.map_or(24, |view| view.fret_count());
+        if window.strings.len() != open.len() {
+            (window.strings, window.frets) = usual(window.mark, open.len(), last_fret);
+        }
+        window.last_fret = last_fret;
         if window.frets.1 > last_fret {
             window.frets.1 = last_fret;
             window.frets.0 = window.frets.0.min(last_fret);
@@ -188,14 +259,15 @@ impl GuitarScoreApp {
 
         // What was chosen before this frame: a change is counted (and marked) again at once.
         let chosen = (
+            window.mark,
             window.scope,
             window.strings.clone(),
             window.frets,
             window.skip_chords,
             window.on,
         );
-        let title = "Palm mutes";
-        let size = vec2(WIDTH + 32.0, 500.0);
+        let title = "Palm mutes and let ring";
+        let size = vec2(WIDTH + 32.0, 540.0);
         let pos = *window
             .pos
             .get_or_insert_with(|| style::centered_window_pos(ctx, size));
@@ -217,6 +289,17 @@ impl GuitarScoreApp {
                     let heading = |ui: &mut egui::Ui, text: &str| {
                         ui.label(RichText::new(text).color(tokens.text_weak).size(12.0));
                     };
+                    ui.horizontal(|ui| {
+                        for mark in [NoteMark::PalmMute, NoteMark::LetRing] {
+                            let button =
+                                style::choice_button(window.mark == mark, words(mark).name, tokens);
+                            if ui.add(button).clicked() {
+                                window.turn_to(mark);
+                            }
+                        }
+                    });
+                    let words = words(window.mark);
+                    ui.add_space(8.0);
                     heading(ui, "Notes in");
                     ui.add_enabled_ui(selection.is_some(), |ui| {
                         ui.radio_value(
@@ -308,7 +391,6 @@ impl GuitarScoreApp {
                     ui.checkbox(&mut window.skip_chords, "Skip chords")
                         .on_hover_text("Leave out beats with two or more notes, so only notes played alone get the change");
                     ui.add_space(6.0);
-                    heading(ui, "Palm mutes");
                     ui.horizontal(|ui| {
                         ui.radio_value(&mut window.on, true, "Add");
                         ui.radio_value(&mut window.on, false, "Remove");
@@ -319,27 +401,31 @@ impl GuitarScoreApp {
                         (_, 0, _) => "No notes match.".to_owned(),
                         (true, _, 0) => {
                             format!(
-                                "{} palm muted already.",
-                                count(matched, "matching note is", "matching notes are")
+                                "{} {} already.",
+                                count(matched, "matching note is", "matching notes are"),
+                                words.have
                             )
                         }
                         (false, _, 0) => format!(
-                            "None of the {} is palm muted.",
-                            count(matched, "matching note", "matching notes")
+                            "None of the {} is {}.",
+                            count(matched, "matching note", "matching notes"),
+                            words.have
                         ),
                         (true, _, _) if already > 0 => format!(
-                            "{} get a palm mute ({already} {} one already). They are \
-                             marked in the score.",
+                            "{} {} ({already} {} already). They are marked in the score.",
                             count(changing, "note", "notes"),
-                            if already == 1 { "has" } else { "have" }
+                            words.get,
+                            if already == 1 { "does" } else { "do" }
                         ),
                         (true, _, _) => format!(
-                            "{} get a palm mute. They are marked in the score.",
-                            count(changing, "note", "notes")
+                            "{} {}. They are marked in the score.",
+                            count(changing, "note", "notes"),
+                            words.get
                         ),
                         (false, _, _) => format!(
-                            "{} lose their palm mute. They are marked in the score.",
-                            count(changing, "note", "notes")
+                            "{} {}. They are marked in the score.",
+                            count(changing, "note", "notes"),
+                            words.lose
                         ),
                     };
                     ui.label(RichText::new(summary).strong());
@@ -359,7 +445,7 @@ impl GuitarScoreApp {
                                 outcome = Outcome::Cancel;
                             }
                             let tokens = style::tokens(ui);
-                            let label = if window.on { "Palm mute" } else { "Remove" };
+                            let label = if window.on { words.name } else { "Remove" };
                             let button =
                                 egui::Button::new(RichText::new(label).color(tokens.on_accent))
                                     .fill(tokens.accent)
@@ -368,7 +454,7 @@ impl GuitarScoreApp {
                                 .add_enabled(changing > 0, button)
                                 .on_disabled_hover_text("No note would change");
                             ui.ctx().accesskit_node_builder(button.id, |node| {
-                                node.set_label("Apply the palm mutes");
+                                node.set_label(words.apply);
                             });
                             if button.clicked() {
                                 apply = true;
@@ -386,6 +472,7 @@ impl GuitarScoreApp {
             });
         if chosen
             != (
+                window.mark,
                 window.scope,
                 window.strings.clone(),
                 window.frets,
@@ -396,18 +483,19 @@ impl GuitarScoreApp {
             ctx.request_repaint();
         }
         if apply && let Some(filter) = window.filter() {
-            let command = Command::SetPalmMutes {
-                range,
-                filter,
-                on: window.on,
+            let on = window.on;
+            let command = match window.mark {
+                NoteMark::PalmMute => Command::SetPalmMutes { range, filter, on },
+                NoteMark::LetRing => Command::SetLetRings { range, filter, on },
             };
+            let words = words(window.mark);
             match self.run_command_from_window(command) {
                 Ok(()) => {
                     let notes = count(changing, "note", "notes");
                     self.status = Some(if window.on {
-                        format!("Palm muted {notes}")
+                        format!("{} {notes}", words.set)
                     } else {
-                        format!("Took the palm mute off {notes}")
+                        format!("{} {notes}", words.taken)
                     });
                     outcome = Outcome::Apply;
                 }

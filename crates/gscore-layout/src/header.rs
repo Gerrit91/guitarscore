@@ -125,6 +125,8 @@ impl Lines<'_> {
         };
         let style = &Style {
             anchor: line.align.map_or(style.anchor, anchor),
+            size: style.size * line.scale(kind),
+            font: font(line.bold, style.font),
             ..*style
         };
         let left = ctx.options.margin_left;
@@ -137,6 +139,15 @@ impl Lines<'_> {
         if kind == PageLineKind::Title {
             self.y += TITLE_GAP;
         }
+    }
+}
+
+/// The face of a line that is `bold` or not, or as it usually is.
+pub(crate) fn font(bold: Option<bool>, usual: TextFont) -> TextFont {
+    match bold {
+        Some(true) => TextFont::Bold,
+        Some(false) => TextFont::Regular,
+        None => usual,
     }
 }
 

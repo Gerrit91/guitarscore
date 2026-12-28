@@ -82,7 +82,14 @@ impl Stylesheet {
             None => self.entries.push((name.to_owned(), value)),
         }
     }
+
+    /// Takes the value called `name` out.
+    pub fn remove(&mut self, name: &str) {
+        self.entries.retain(|(entry, _)| entry != name);
+    }
 }
+
+pub use crate::io::page_texts::PageLineBefore;
 
 /// GuitarScore addition: a line around the music on a page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -121,6 +128,29 @@ impl PageLineKind {
         PageLineKind::LaterPageNumber,
         PageLineKind::RunningHeader,
     ];
+
+    /// The name commands use.
+    pub fn id(self) -> &'static str {
+        match self {
+            PageLineKind::Title => "title",
+            PageLineKind::Subtitle => "subtitle",
+            PageLineKind::Artist => "artist",
+            PageLineKind::Album => "album",
+            PageLineKind::Words => "words",
+            PageLineKind::Music => "music",
+            PageLineKind::WordsAndMusic => "words_and_music",
+            PageLineKind::TabAuthor => "tab_author",
+            PageLineKind::Copyright => "copyright",
+            PageLineKind::PageNumber => "page_number",
+            PageLineKind::LaterPageNumber => "later_page_number",
+            PageLineKind::RunningHeader => "running_header",
+        }
+    }
+
+    /// The line called `id`.
+    pub fn from_id(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|kind| kind.id() == id)
+    }
 }
 
 /// GuitarScore addition: where a line of the page is written.
@@ -131,6 +161,24 @@ pub enum PageAlign {
     Right,
 }
 
+impl PageAlign {
+    pub const ALL: [PageAlign; 3] = [PageAlign::Left, PageAlign::Center, PageAlign::Right];
+
+    /// The name commands use.
+    pub fn id(self) -> &'static str {
+        match self {
+            PageAlign::Left => "left",
+            PageAlign::Center => "center",
+            PageAlign::Right => "right",
+        }
+    }
+
+    /// The place called `id`.
+    pub fn from_id(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|align| align.id() == id)
+    }
+}
+
 /// GuitarScore addition: how a line of the page is written.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PageLine {
@@ -138,8 +186,31 @@ pub struct PageLine {
     pub text: Option<String>,
     /// `None` where Guitar Pro has it.
     pub align: Option<PageAlign>,
+    /// The font's size in tenths of a point; `None` for Guitar Pro's own.
+    pub size: Option<u16>,
+    /// `None` where it is as Guitar Pro has it.
+    pub bold: Option<bool>,
     pub shown: bool,
 }
+
+/// GuitarScore addition: a line of the page in a share link, which has no style sheet: what
+/// the page setup does not say of it (see [`crate::Song::for_sharing`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct SharedPageLine {
+    /// Its [`PageLineKind::id`].
+    pub line: String,
+    /// Its text, for a line Guitar Pro 5 does not have.
+    pub text: Option<String>,
+    /// Its [`PageAlign::id`]; empty where Guitar Pro has it.
+    pub align: String,
+    /// The font's size in tenths of a point; 0 for Guitar Pro's own.
+    pub size: u16,
+    pub bold: Option<bool>,
+    pub shown: bool,
+}
+
+/// The sizes a line's font can have, in tenths of a point.
+pub const PAGE_LINE_SIZES: (u16, u16) = (40, 720);
 
 /// The page setup describes how the document is rendered.
 ///

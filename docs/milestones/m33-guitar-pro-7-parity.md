@@ -47,23 +47,25 @@ All of these since 2026-12-26 (branch `gp7-parity`), in the palette and the comm
 - [ ] **Automatic fingering** of notes already written (step entry has it for new ones).
 - [x] **Move to another place on the neck** (2026-12-27): Tools › Fingering, by frets and strings.
   The imports of MIDI and of MusicXML without tab choose their strings with the same search.
-- [ ] Let ring per string over a range (palm mutes have their dialog).
+- [x] **Let ring per string** over a range (2026-12-28), in the palm mutes' window.
 - [x] **Pickup bar** (anacrusis) as a switch, played as short as its notes (2026-12-28). Check in
   Guitar Pro 7: whether its number stays 1, and what the metronome clicks.
-- [ ] Fretboard: left-handed; the next beat or the bar beside the beat.
+- [x] **Fretboard** for left-handed players, with the next beat or the bar beside the beat
+  (2026-12-28).
 - [x] **Tunings of one's own**, saved by name in the tuning window (2026-12-28).
 - [ ] A partial capo (kept in the file, not set or heard). Guitar Pro's guide: its fret counts from
   the nut, whatever the capo's, and one before the capo does nothing. Not known: how the tab's
   frets count on its strings, and the order of `PartialCapoStringFlags`. Needs a GP7 file with one
   on some strings and notes on frets 0 and up, saved from Guitar Pro.
-- [ ] New song from a template.
+- [x] **New song from a template** (2026-12-28): any song saved as one, without its music. Not in
+  the browser.
 - [ ] Batch converter.
 
 ## 3. Files
 
 - [x] **MusicXML** export (2026-12-26).
 - [x] **MusicXML** import (2026-12-27).
-- [ ] PNG export.
+- [x] **PNG** export (2026-12-28), an image per page. Not yet: a selection, a transparent page.
 - [ ] Guitar Pro 1 and 2 (`.gtp`) and TablEdit: rare, last or not at all.
 
 ## 4. Score look (Guitar Pro's stylesheet)
@@ -77,13 +79,17 @@ All of these since 2026-12-26 (branch `gp7-parity`), in the palette and the comm
 - [x] Bar numbers on all bars, each line or none; hiding dynamics and the "sl." on slides, as Guitar
   Pro's style sheet has it. Hammer-on and pull-off signs always show (decided 2026-12-28).
   In the page settings and the command palette; a song keeps its file's choice.
-- [ ] Fonts and texts of the header and footer, edited (read and drawn since 2026-12-25).
+- [x] **Header and footer** (2026-12-28): each line's text, place, size and bold. The typeface and
+  italic of a file are kept, not shown or set: the app draws with its own font. Check in Guitar
+  Pro 7: a file with lines changed here.
 
 ## 5. Sound
 
 - [x] **Drums** (2026-12-28): two recorded kits beside the SoundFont's, each with presets of a
       whole mix, and Humanize.
-- [ ] Automatic let ring and brush on a whole track.
+- [ ] Automatic let ring and brush on a whole track. Guitar Pro 7 writes `<AutoBrush />` on nearly
+  every track, so following it would change how nearly every song sounds: listen to Guitar Pro
+  first.
 
 ## Not wanted
 
