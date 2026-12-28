@@ -70,8 +70,14 @@ All of these since 2026-12-26 (branch `gp7-parity`), in the palette and the comm
 
 ## 4. Score look (Guitar Pro's stylesheet)
 
-- [ ] Transposing instruments and concert tone (a B flat clarinet, a guitar tuned down read
-      as in standard).
+- [x] **Transposing instruments and concert tone** (2026-12-28): the key an instrument reads in and
+  its octave in the track's properties; concert tone in the key window, the page settings and the
+  palette; read from Guitar Pro 6 and 7 files, written to Guitar Pro 7, in MusicXML both ways.
+  - [ ] A guitar tuned down, read as in standard: a button in the Tuning window.
+  - [ ] Check in Guitar Pro 7, with one small B flat song saved twice: where it saves concert tone
+    (ours is an attribute of our own, `gsConcertTone`) and what a new song has; whether chord names
+    follow (ours do not); accidentals and `TransposeAs`; whether a guitar from a GP5 file saved here
+    stands in the right octave.
 - [x] The tab's rhythm shown beside standard notation (page settings, 2026-12-26). The stylesheet
       key `TablatureNotation/forceRhythmicBand` was found by elimination: check in Guitar Pro.
       The stem buttons do not turn a tab's stems.

@@ -592,9 +592,7 @@ fn move_notes(
         }
         // A keyboard's or a voice's notes are written on stand-in strings: their fret moves
         // with the pitch, but they are not re-fingered like a guitar's.
-        let fingerings =
-            crate::instrument::classify(track.instrument_type.as_deref(), track.percussion_track)
-                == InstrumentKind::Strings;
+        let fingerings = crate::instrument::classify(track) == InstrumentKind::Strings;
         move_measures(
             &mut previous,
             track_at,

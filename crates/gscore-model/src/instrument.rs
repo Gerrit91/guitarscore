@@ -134,10 +134,6 @@ impl InstrumentSymbol {
     }
 }
 
-/// Last words of GP7 instrument type ids that mean a string instrument
-/// (`electricGuitar`, `acousticBass`, `banjo`, ...).
-const STRING_INSTRUMENTS: &[&str] = &["guitar", "bass", "banjo", "ukulele", "mandolin"];
-
 /// The standard General MIDI name of a program (0 is Acoustic Grand Piano, 25 Steel
 /// String Guitar), as shown to the user. Values above 127 have no name.
 pub fn program_name(program: u8) -> &'static str {
@@ -170,24 +166,12 @@ pub fn drum_kit_name(program: u8) -> &'static str {
         .map_or("Drum kit", |(_, name)| *name)
 }
 
-/// Classifies a track from its GP7 instrument type id (if the format stores one) and its
-/// percussion flag.
-pub(crate) fn classify(instrument_type: Option<&str>, percussion: bool) -> InstrumentKind {
-    if percussion {
-        return InstrumentKind::Drums;
-    }
-    let Some(type_id) = instrument_type else {
-        // GP3-GP5 store no instrument type; their non-percussion tracks are tab tracks.
-        return InstrumentKind::Strings;
-    };
-    // The instrument is the last camelCase word: `electricBass` is a bass, but
-    // `bassClarinet` is a clarinet.
-    let last_word_start = type_id.rfind(char::is_uppercase).unwrap_or(0);
-    let last_word = type_id
-        .get(last_word_start..)
-        .unwrap_or(type_id)
-        .to_lowercase();
-    if STRING_INSTRUMENTS.contains(&last_word.as_str()) {
+/// The kind of a track's instrument, from its GP7 instrument type id (if the format stores
+/// one) and its percussion flag.
+pub(crate) fn classify(track: &gscore_gp::Track) -> InstrumentKind {
+    if track.percussion_track {
+        InstrumentKind::Drums
+    } else if track.is_string_instrument() {
         InstrumentKind::Strings
     } else {
         InstrumentKind::Other
@@ -197,6 +181,14 @@ pub(crate) fn classify(instrument_type: Option<&str>, percussion: bool) -> Instr
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn classify(instrument_type: Option<&str>, percussion_track: bool) -> InstrumentKind {
+        super::classify(&gscore_gp::Track {
+            instrument_type: instrument_type.map(str::to_owned),
+            percussion_track,
+            ..Default::default()
+        })
+    }
 
     #[test]
     fn classifies_gp7_instrument_types() {

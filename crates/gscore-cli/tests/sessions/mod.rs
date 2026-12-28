@@ -99,6 +99,7 @@ pub const EDITS: &[&str] = &[
     "set_track_pan track=T pan=0..127",
     "set_track_program track=T program=0..100",
     "set_track_capo track=T capo=0..5",
+    "set_track_written_pitch track=T semitones=-9..3 octave=-1..1",
     "set_track_strings track=T strings=4..8",
     "set_track_string_pitch track=T string=6 pitch=D2|E2",
     "set_track_staves track=T staves=both|tab|notation",

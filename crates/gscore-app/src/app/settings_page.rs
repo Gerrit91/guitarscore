@@ -163,7 +163,17 @@ fn fields(ui: &mut Ui, setup: &mut PageSetup) {
         &mut setup.slide_text,
         "“sl.” at legato slides",
     ));
+    ui.add(super::style::switch(
+        &mut setup.concert_tone,
+        "Concert tone",
+    ))
+    .on_hover_text(CONCERT_TONE_TIP);
 }
+
+/// What concert tone does, wherever its switch stands.
+pub(super) const CONCERT_TONE_TIP: &str = "Every staff shows the notes that sound, not the \
+     ones written for a transposing instrument such as a Bb trumpet. A guitar stays an octave \
+     up. Tablature and sound do not change.";
 
 /// Width of the preview of the first page, in points.
 const PREVIEW_WIDTH: f32 = 230.0;

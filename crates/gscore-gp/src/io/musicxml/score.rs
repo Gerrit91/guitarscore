@@ -19,6 +19,9 @@ const MAX_PART_BARS: usize = 400_000;
 /// A score as it is read, before its parts become tracks.
 #[derive(Debug, Clone, Default)]
 pub(super) struct Score {
+    /// The part the key signatures are from, if it is a transposing instrument's: they are
+    /// the ones it reads.
+    pub(super) key_part: Option<usize>,
     pub(super) song: Titles,
     pub(super) bars: Vec<Bar>,
     /// The first bar is a pickup.
@@ -96,6 +99,8 @@ pub(super) struct Part {
     pub(super) percussion: bool,
     /// The semitones it sounds above what is written.
     pub(super) transpose: i16,
+    /// The octaves its first clef moves the notes (−1 for the G clef with an 8 below it).
+    pub(super) clef_octave: Option<i16>,
     pub(super) staves: Vec<Staff>,
     /// Where the pedal goes down, or up.
     pub(super) pedals: Vec<(At, bool)>,
@@ -552,12 +557,14 @@ impl<'a> Reader<'a> {
         });
         let own_key = first && !self.part.percussion;
         let sounding = self.part.transpose.checked_rem(12) == Some(0);
+        let own_index = self.score.parts.len();
         let Some(bar) = self.score.bars.get_mut(index) else {
             return;
         };
         if let Some(key) = attributes.child("key").filter(|_| own_key)
             && (sounding || bar.key.is_none())
         {
+            self.score.key_part = (!sounding).then_some(own_index);
             bar.key = Some(KeySignature {
                 key: key.number::<i8>("fifths").unwrap_or(0).clamp(-7, 7),
                 is_minor: key.text("mode") == "minor",
@@ -573,6 +580,10 @@ impl<'a> Reader<'a> {
 
     fn clef(&mut self, index: usize, at: i64, clef: &Element) {
         let number = clef.attribute("number").parse().unwrap_or(1);
+        if clef.text("sign") != "TAB" && self.part.clef_octave.is_none() {
+            let octaves = clef.number::<i16>("clef-octave-change").unwrap_or(0);
+            self.part.clef_octave = Some(octaves.clamp(-3, 3));
+        }
         let kind = match (clef.text("sign"), clef.text("line")) {
             ("F", _) => MeasureClef::Bass,
             ("C", "4") => MeasureClef::Tenor,

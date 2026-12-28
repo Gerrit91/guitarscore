@@ -232,3 +232,44 @@ fn track_settings_of_a_missing_track_are_errors() {
     );
     assert_unchanged(&before, &song);
 }
+
+#[test]
+fn how_an_instrument_is_written_is_set_checked_and_undone() {
+    let track = TrackIndex::new(0);
+    let mut song = from_gp(one_measure(vec![])).unwrap();
+    let before = song.clone();
+    let written = |song: &Song| song.track(track).unwrap().notation_transposition();
+    // A file that says nothing: a guitar sounds an octave lower.
+    assert_eq!(written(&song), (0, -1));
+    assert_eq!(song.track(track).unwrap().staff_shift(), 12);
+
+    let change = song.set_notation_transposition(track, -2, 0).unwrap();
+    let view = song.track(track).unwrap();
+    assert_eq!((view.key_shift(), view.staff_shift()), (2, 2));
+    assert_eq!(view.shown_key(-2), 0);
+    assert!(!differences(&before, &song).is_empty());
+    let sounds = |song: &Song| song.inner().tracks[0].transpose_sound;
+    assert_eq!(sounds(&song), sounds(&before));
+    song.revert(&change).unwrap();
+    assert_unchanged(&before, &song);
+
+    // At pitch is a choice of its own, not "nothing said".
+    let _ = song.set_notation_transposition(track, 0, 0).unwrap();
+    assert_eq!(written(&song), (0, 0));
+
+    // A kit has no written pitch, and back as an instrument it is a guitar again.
+    let drums = song.set_track_drums(track, true).unwrap();
+    assert!(song.set_notation_transposition(track, -2, 0).is_err());
+    let _ = song.set_track_drums(track, false).unwrap();
+    assert_eq!(written(&song), (0, -1));
+    let _ = song.set_track_drums(track, true).unwrap();
+    song.revert(&drums).unwrap();
+    assert_eq!(written(&song), (0, 0));
+
+    for (semitones, octave) in [(12, 0), (-12, 0), (0, 4), (0, -4)] {
+        assert!(
+            song.set_notation_transposition(track, semitones, octave)
+                .is_err()
+        );
+    }
+}

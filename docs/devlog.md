@@ -12978,3 +12978,29 @@ batch so one undo restores the selection's marks.
 - PNG: `page_to_png` draws the layout's operations with `vello_cpu`, which egui already builds. A
   score of several pages becomes numbered files; existing ones are never overwritten, since the
   save dialog could not ask about them.
+
+## 2026-12-28 — Transposing instruments and concert tone
+
+- `Track.transpose_chromatic/octave` say how far an instrument sounds from its written notes. They
+  were read but only the octave was used; `transpose_set` tells "at pitch" from "nothing said",
+  where a string instrument sounds an octave lower.
+- `TrackView` answers for the layout, note entry and accidentals alike: `shown_key`, `shown_pitch`,
+  `staff_shift`. In concert tone only the semitones are left out, not the octave.
+- `key_shifted` moves a key to the one with the fewest accidentals.
+- Writing Guitar Pro 7 now always writes `<Transpose>`; a note's kept spelling follows a changed one.
+- MusicXML exports the written notes with `<transpose>`, and the import reads it, a clef's octave
+  and a song key that only transposing parts tell.
+- Layout: dynamics keep clear of an accent below a high note, of the P.M. and let ring rows without
+  a tab, and of the marks over the next staff. The random printing test found them.
+- The panel shows only tracks that transpose; a control for every track would have changed 116
+  snapshot pictures.
+
+## 2026-12-28 — One window for a new track and a track's properties
+
+- `track_window.rs` (was `new_track.rs`) replaces the New track popup and the rename window: the
+  same fields for both, one undo step. A new track has its sound in it as well; the sounds of a
+  track that exists stay in the track panel, where a track can have several.
+- The menus say "Track properties…" instead of "Rename…". The panel's symbol picker and the window
+  share `symbol_grid`, so a new track can have any of the 15 symbols (8 before).
+- A new track no longer takes the written pitch of the track beside it (a guitar added after a
+  trumpet read in B flat), and beside a drum track the sound list offers the drum kits.

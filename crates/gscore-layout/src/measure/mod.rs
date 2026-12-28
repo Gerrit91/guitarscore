@@ -44,9 +44,11 @@ pub(crate) struct BarContext {
     /// It starts the piece or changes the time signature.
     pub(crate) show_time_signature: bool,
     pub(crate) free_time: bool,
-    /// The key here, and before: a change is written at the measure's start.
+    /// The staff's key here, and before: a change is written at the measure's start.
     pub(crate) key: i8,
     pub(crate) previous_key: Option<i8>,
+    /// The song's key here (the staff of a transposing instrument has another).
+    pub(crate) song_key: i8,
     /// The clef here, and before.
     pub(crate) clef: notation::Clef,
     pub(crate) previous_clef: Option<notation::Clef>,
@@ -416,6 +418,7 @@ impl MeasureLayout {
             free_time,
             key,
             previous_key,
+            song_key,
             clef,
             previous_clef,
             held_in,
@@ -428,7 +431,11 @@ impl MeasureLayout {
         let ctx = match ctx.notation {
             Some(notation) => {
                 local = Context {
-                    notation: Some(Notation { clef, ..notation }),
+                    notation: Some(Notation {
+                        clef,
+                        song_key,
+                        ..notation
+                    }),
                     ..*ctx
                 };
                 &local

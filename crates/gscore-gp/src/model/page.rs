@@ -262,6 +262,11 @@ pub struct PageSetup {
     /// GuitarScore addition: slides are drawn without "sl." (GP7's style sheet).
     #[serde(default)]
     pub hide_slide_text: bool,
+    /// GuitarScore addition: a transposing instrument shows the notes that sound, not the ones
+    /// written for it. Where Guitar Pro keeps it is not known, so it is an attribute of ours
+    /// (`gsConcertTone`).
+    #[serde(default)]
+    pub concert_tone: bool,
 }
 
 impl Default for PageSetup {
@@ -294,6 +299,7 @@ impl Default for PageSetup {
             bar_numbers: 0,
             hide_dynamics: false,
             hide_slide_text: false,
+            concert_tone: false,
         }
     }
 }
@@ -311,5 +317,6 @@ impl PageSetup {
             && self.bar_numbers == other.bar_numbers
             && self.hide_dynamics == other.hide_dynamics
             && self.hide_slide_text == other.hide_slide_text
+            && self.concert_tone == other.concert_tone
     }
 }

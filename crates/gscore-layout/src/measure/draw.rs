@@ -1863,12 +1863,20 @@ impl MeasureLayout {
                 NotationItem::Rest { .. } => None,
             })
             .reduce(f32::max);
+        // An accent below a note goes outside the staff, however high the note is.
+        let mut accent = self.columns.get(index)?.notation.iter().flatten();
+        let accent = accent
+            .any(|item| {
+                matches!(item, NotationItem::Chord(chord)
+                    if chord.stem_up() && chord.marks.accent.is_some())
+            })
+            .then_some(notation::ACCENT_BELOW_STAFF);
         let rest = self.columns.get(index)?.notation.iter().flatten();
         let rest = rest
             .filter_map(moved_rest)
             .map(|(low, _)| -(low as f32) / 2.0)
             .reduce(f32::max);
-        [head, stem, accidental, numbers, rest]
+        [head, stem, accidental, numbers, accent, rest]
             .into_iter()
             .flatten()
             .reduce(f32::max)

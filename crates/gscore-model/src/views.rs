@@ -31,8 +31,17 @@ pub struct TrackView<'a> {
     pub(crate) inner: &'a gscore_gp::Track,
     /// The staff seen; always one the track has.
     staff: usize,
+    /// The song's settings it is seen with.
+    shown_as: ShownAs,
+}
+
+/// The song's settings that change how its tracks sound and look.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ShownAs {
     /// Whether the song's transposition is switched on (the toolbar's A/B switch).
-    transpose_active: bool,
+    pub(crate) transpose_active: bool,
+    /// Transposing instruments show the sounding notes (the page setup's).
+    pub(crate) concert_tone: bool,
 }
 
 /// How far a file may transpose a track: four octaves either way. GuitarScore's own
@@ -56,16 +65,12 @@ pub fn track_name_in_binary_formats(name: &str) -> String {
 }
 
 impl<'a> TrackView<'a> {
-    pub(crate) fn new(
-        index: TrackIndex,
-        inner: &'a gscore_gp::Track,
-        transpose_active: bool,
-    ) -> Self {
+    pub(crate) fn new(index: TrackIndex, inner: &'a gscore_gp::Track, shown_as: ShownAs) -> Self {
         TrackView {
             index,
             inner,
             staff: 0,
-            transpose_active,
+            shown_as,
         }
     }
 
@@ -81,7 +86,42 @@ impl<'a> TrackView<'a> {
 
     /// Whether the song's transposition is switched on (see [`crate::Song::transpose_active`]).
     pub fn transpose_active(&self) -> bool {
-        self.transpose_active
+        self.shown_as.transpose_active
+    }
+
+    /// How the instrument is written, as Guitar Pro has it: how far it sounds above the
+    /// written notes, in semitones and octaves (0 and -1 for a guitar, -2 and 0 for a B flat
+    /// trumpet). Only what the staff shows depends on it, never the tab or the sound.
+    pub fn notation_transposition(&self) -> (i32, i32) {
+        let (chromatic, octave) = self.inner.notation_transposition();
+        // A damaged file could store anything.
+        (chromatic.clamp(-48, 48), octave.clamp(-4, 4))
+    }
+
+    /// How far the key and the letters on the staff are above the notes that sound, in
+    /// semitones: 0 for a guitar, in concert tone and for a drum kit.
+    pub fn key_shift(&self) -> i32 {
+        if self.shown_as.concert_tone || self.is_percussion() {
+            return 0;
+        }
+        self.notation_transposition().0.saturating_neg()
+    }
+
+    /// How far the notes on the staff are above [`Self::written_pitch`], in semitones:
+    /// [`Self::key_shift`] and the instrument's octaves, which stay in concert tone (12 for a
+    /// guitar).
+    pub fn staff_shift(&self) -> i32 {
+        if self.is_percussion() {
+            return 0;
+        }
+        let octaves = self.notation_transposition().1.saturating_neg();
+        self.key_shift().saturating_add(octaves.saturating_mul(12))
+    }
+
+    /// The key signature on the staff in a bar where the song has `key` (sharps, flats below
+    /// 0).
+    pub fn shown_key(&self, key: i8) -> i8 {
+        gscore_gp::key_shifted(key, self.key_shift())
     }
 
     /// The same track seen through staff `staff` (its measures, strings, tuning and capo),
@@ -154,10 +194,7 @@ impl<'a> TrackView<'a> {
 
     /// The broad kind of instrument: string instrument, drums, or other.
     pub fn instrument_kind(&self) -> InstrumentKind {
-        instrument::classify(
-            self.inner.instrument_type.as_deref(),
-            self.inner.percussion_track,
-        )
+        instrument::classify(self.inner)
     }
 
     /// The instrument's display name ("Electric Guitar", "Voice"), if the file stores one

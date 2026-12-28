@@ -453,6 +453,18 @@ impl Rows {
             + self.tempo_extra()
     }
 
+    /// How far the ink of the topmost row stands above [`Rows::height`]: the room between two
+    /// staves usually takes it, unless something hangs low under the upper one.
+    pub(crate) fn overhang(self) -> f32 {
+        /// The tallest of the marks: a fermata.
+        const INK: f32 = 1.7;
+        if self.text_rows() == 0 || self.chords {
+            0.0
+        } else {
+            FIRST_ROW + INK - ROW_HEIGHT
+        }
+    }
+
     /// The tempo row is taller than a text row where its quarter note's stem reaches
     /// higher than the ink of the row above starts (a section frame's bottom edge, a
     /// chord diagram).
@@ -1020,6 +1032,14 @@ pub(crate) fn dynamics_depth(
         .fold(0.0, f32::max)
 }
 
+/// How far below a notation staff without a tab the dynamics' baseline is when its notes ask
+/// for `depth`: the P.M. and let ring rows are there too (`drop` further down past low notes),
+/// and the dynamics go under them.
+pub(crate) fn depth_past_lanes(layout: &MeasureLayout, depth: f32, drop: f32) -> f32 {
+    let lanes = layout.under_staff_lanes(false) as f32 * TAB_LANE_GAP;
+    (depth + lanes).max(drop + lanes + DYNAMIC_BELOW_STAFF)
+}
+
 /// The baseline of the dynamics' row: `depth` below the notation staff, clear of every note
 /// over it (the system leaves room for it above the tab), or below the tab and its P.M./let
 /// ring rows when there is no notation.
@@ -1027,15 +1047,10 @@ fn dynamic_baseline(layout: &MeasureLayout, depth: f32, tops: Tops, ctx: &Contex
     match tops.notation {
         Some(notation_top) => {
             let bottom = notation_top + crate::notation::staff().height();
-            let y = bottom + depth;
             if tops.show_tab {
-                y
+                bottom + depth
             } else {
-                // Without a tab, the P.M. and let ring rows are under the notation staff
-                // (moved down past low notes): the dynamic goes under them.
-                let lanes = layout.under_staff_lanes(false) as f32 * TAB_LANE_GAP;
-                let past_lanes = bottom + tops.under_drop + lanes + DYNAMIC_BELOW_STAFF;
-                (y + lanes).max(past_lanes)
+                bottom + depth_past_lanes(layout, depth, tops.under_drop)
             }
         }
         None => {

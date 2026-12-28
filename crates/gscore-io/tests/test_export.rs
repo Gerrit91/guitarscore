@@ -189,7 +189,7 @@ fn a_chosen_accidental_reads_back() {
         let string = first(&song).0;
         let _ = song.set_note(at, string, Fret::new(fret).unwrap()).unwrap();
         let (_, pitch, usual) = first(&song);
-        for accidental in Accidental::choices(pitch) {
+        for accidental in Accidental::choices(i32::from(pitch)) {
             let effect = NoteEffect::Accidental(Some(accidental));
             let _ = song.set_note_effect(at, string, effect).unwrap();
             let expected = (string, pitch, accidental);

@@ -56,6 +56,9 @@ pub(super) struct StaffState {
     pub(super) denominator: u16,
     pub(super) key: i8,
     pub(super) minor: bool,
+    /// Concert tone, as the key dialog's switch has it and as the song had it.
+    pub(super) concert_tone: bool,
+    had_concert_tone: bool,
     pub(super) clef: Clef,
     pub(super) section_title: String,
     /// The section dialog has just opened: its title takes the keyboard.
@@ -94,6 +97,8 @@ impl Default for StaffState {
             denominator: 4,
             key: 0,
             minor: false,
+            concert_tone: false,
+            had_concert_tone: false,
             clef: Clef::Treble,
             section_title: String::new(),
             focus_title: false,
@@ -150,6 +155,8 @@ impl StaffState {
             .map_or((0, false), |signature| (signature.key, signature.minor));
         self.key = key;
         self.minor = minor;
+        self.concert_tone = snapshot.concert_tone;
+        self.had_concert_tone = snapshot.concert_tone;
         self.clef = snapshot.clef;
         self.section_title = snapshot
             .section
@@ -276,11 +283,21 @@ impl StaffState {
                 numerator: self.numerator,
                 denominator: self.denominator,
             },
-            Dialog::Key => Command::SetKeySignature {
-                measure: target.measure,
-                key: self.key,
-                minor: self.minor,
-            },
+            Dialog::Key => {
+                let key = Command::SetKeySignature {
+                    measure: target.measure,
+                    key: self.key,
+                    minor: self.minor,
+                };
+                if self.concert_tone == self.had_concert_tone {
+                    key
+                } else {
+                    let on = self.concert_tone;
+                    Command::Batch {
+                        commands: vec![key, Command::SetConcertTone { on }],
+                    }
+                }
+            }
             Dialog::Clef => Command::SetClef {
                 track: target.track,
                 measure: target.measure,

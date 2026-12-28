@@ -103,6 +103,10 @@ fn push_track_headers(out: &mut String, song: &Song) {
                 .map_or_else(|_| "?".to_owned(), |c| c.to_string())
         ));
         out.push_str(&format!("  transpose = {}\n", track.transposition()));
+        let (chromatic, octave) = track.notation_transposition();
+        out.push_str(&format!(
+            "  written notes sound = {chromatic:+} semitones, {octave:+} octaves\n"
+        ));
         if let Some(sound) = song.track_sound(TrackIndex::new(index)) {
             out.push_str(&format!(
                 "  program = {}\n  volume = {}\n  pan = {}\n  reverb = {}\n  chorus = {}\n",
@@ -336,7 +340,7 @@ fn push_summaries(out: &mut String, song: &Song) {
     out.push_str(&format!("  tracks = {}\n", song.track_count()));
     let page = song.page_setup();
     out.push_str(&format!(
-        "  page = {} x {} mm; margins {}/{}/{}/{} mm; scale {}%; page numbers {}; copyright {}; running header {}{}{}{}{}{}\n",
+        "  page = {} x {} mm; margins {}/{}/{}/{} mm; scale {}%; page numbers {}; copyright {}; running header {}{}{}{}{}{}{}\n",
         page.width_mm,
         page.height_mm,
         page.margins.top,
@@ -364,6 +368,7 @@ fn push_summaries(out: &mut String, song: &Song) {
         },
         if page.dynamics { "" } else { "; no dynamics" },
         if page.slide_text { "" } else { "; slides without sl." },
+        if page.concert_tone { "; concert tone" } else { "" },
     ));
     if let Some(audio) = song.embedded_audio() {
         let sync = song.embedded_sync_points().count();

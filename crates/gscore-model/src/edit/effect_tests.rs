@@ -840,3 +840,44 @@ fn a_chosen_accidental_goes_over_the_tied_notes_and_a_new_key_drops_it() {
     let error = song.set_note_effect(at(0), string(1), effect).unwrap_err();
     assert!(error.to_string().contains("sharp, flat, double_sharp"));
 }
+
+#[test]
+fn an_accidental_is_the_one_on_the_instruments_staff() {
+    use crate::testing::{TestNote, song_with_notes};
+    use crate::{Accidental, MeasureIndex, PageSetup};
+    let track = TrackIndex::new(0);
+    // A sounding E, which a B flat trumpet reads as an F sharp.
+    let struck = [TestNote::new(1, 0)];
+    let mut song = song_with_notes(&[(4, &struck[..]); 4]).unwrap();
+    let _ = song.set_notation_transposition(track, -2, 0).unwrap();
+    let written = |song: &Song| {
+        let view = song.track(track).unwrap();
+        let key = song.key_signature(MeasureIndex::new(0)).unwrap().key;
+        let beat = song.beat(at(0)).unwrap();
+        let note = beat.notes().next().unwrap();
+        view.spelling(&note, key).unwrap()
+    };
+    assert_eq!(written(&song).accidental, Accidental::Sharp);
+    let flat = NoteEffect::Accidental(Some(Accidental::Flat));
+    let _ = song.set_note_effect(at(0), string(1), flat).unwrap();
+    assert_eq!(written(&song).accidental, Accidental::Flat);
+    assert!(written(&song).chosen);
+    // It is kept in the file.
+    let gp = song.inner().write_gp().unwrap();
+    let mut back = gscore_gp::Song::default();
+    back.read_gp(&gp).unwrap();
+    let back = from_gp(back).unwrap();
+    assert_eq!(written(&back).accidental, Accidental::Flat);
+    assert_eq!(back.track(track).unwrap().notation_transposition(), (-2, 0));
+
+    // In concert tone the trumpet's G flat is an F flat, and an E cannot be a sharp note.
+    let setup = PageSetup {
+        concert_tone: true,
+        ..song.page_setup()
+    };
+    let _ = song.set_page_setup(setup).unwrap();
+    assert_eq!(written(&song).accidental, Accidental::Flat);
+    let sharp = NoteEffect::Accidental(Some(Accidental::Sharp));
+    let error = song.set_note_effect(at(1), string(1), sharp).unwrap_err();
+    assert!(error.to_string().contains("natural"), "{error}");
+}

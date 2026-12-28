@@ -104,10 +104,10 @@ impl Accidental {
     }
 
     /// The accidentals `pitch` (a MIDI note) can be written with.
-    pub fn choices(pitch: u8) -> impl Iterator<Item = Accidental> {
+    pub fn choices(pitch: i32) -> impl Iterator<Item = Accidental> {
         Self::ALL
             .into_iter()
-            .filter(move |accidental| accidental.write(i32::from(pitch)).is_some())
+            .filter(move |accidental| accidental.write(pitch).is_some())
     }
 }
 
@@ -120,14 +120,22 @@ pub struct Spelling {
 }
 
 impl TrackView<'_> {
-    /// How `note` is written in a bar whose key signature has `key` sharps (flats below 0);
-    /// `None` for a drum and for a note without a pitch.
+    /// The MIDI note whose letter the staff shows for `note`: [`Self::written_pitch`] in the
+    /// instrument's key, without its octaves.
+    pub fn shown_pitch(&self, note: &NoteView<'_>) -> Result<i32, ModelError> {
+        let written = i32::from(self.written_pitch(note)?.get());
+        Ok(written.saturating_add(self.key_shift()))
+    }
+
+    /// How `note` is written on the staff in a bar where the song has `key` sharps (flats
+    /// below 0); `None` for a drum and for a note without a pitch.
     pub fn spelling(&self, note: &NoteView<'_>, key: i8) -> Option<Spelling> {
         if self.is_percussion() {
             return None;
         }
-        let written = i32::from(self.written_pitch(note).ok()?.get());
-        let usual = SpelledPitch::in_key(written, key, false);
+        let written = self.shown_pitch(note).ok()?;
+        let shown_key = self.shown_key(key);
+        let usual = SpelledPitch::in_key(written, shown_key, false);
         let same =
             |spelled: &&SpelledPitch| spelled.midi().rem_euclid(12) == written.rem_euclid(12);
         let kept = note.inner.gpif_pitch.as_deref().filter(|kept| {
@@ -141,7 +149,7 @@ impl TrackView<'_> {
             .or_else(|| {
                 note.inner
                     .swaps_accidental(key)
-                    .then(|| SpelledPitch::in_key(written, key, true))
+                    .then(|| SpelledPitch::in_key(written, shown_key, true))
             })
             .and_then(|spelled| Accidental::from_stored(&spelled.accidental))
             .filter(|accidental| accidental.stored() != usual.accidental);
@@ -166,10 +174,14 @@ impl NoteView<'_> {
         if kept.fret != self.inner.value {
             return None;
         }
-        let usual = SpelledPitch::in_key(kept.concert.midi(), kept.key?, false);
-        (usual.accidental != kept.concert.accidental)
-            .then(|| Accidental::from_stored(&kept.concert.accidental))
-            .flatten()
+        let key = kept.key?;
+        let read_key = gscore_gp::key_shifted(key, kept.transpose.saturating_neg());
+        [(&kept.concert, key), (&kept.transposed, read_key)]
+            .into_iter()
+            .find(|(pitch, key)| {
+                SpelledPitch::in_key(pitch.midi(), *key, false).accidental != pitch.accidental
+            })
+            .and_then(|(pitch, _)| Accidental::from_stored(&pitch.accidental))
             .map(Accidental::id)
     }
 }
@@ -263,21 +275,23 @@ impl Song {
             .find(|note| note.string().ok() == Some(string))
             .ok_or_else(missing)?;
         let key = self.key_signature(at.measure).map_or(0, |key| key.key);
-        let written = i32::from(track.written_pitch(&note)?.get());
+        let shown_key = track.shown_key(key);
+        let sounding = i32::from(track.written_pitch(&note)?.get());
+        // The accidental is the one on the staff.
+        let written = track.shown_pitch(&note)?;
         if accidental.write(written).is_none() {
-            let choices: Vec<_> = Accidental::choices(track.written_pitch(&note)?.get())
-                .map(Accidental::id)
-                .collect();
+            let choices: Vec<_> = Accidental::choices(written).map(Accidental::id).collect();
             return Err(ModelError::Invalid(format!(
                 "{at}, {string}: this pitch can be written with {}",
                 choices.join(", ")
             )));
         }
-        let usual = SpelledPitch::in_key(written, key, false);
+        let usual = SpelledPitch::in_key(written, shown_key, false);
         if usual.accidental == accidental.stored() {
             return Ok((false, None));
         }
-        let swapped = SpelledPitch::in_key(written, key, true).accidental == accidental.stored();
+        let swapped =
+            SpelledPitch::in_key(written, shown_key, true).accidental == accidental.stored();
         // GP7 stores the open string's pitch and the fret; with a capo, or for a harmonic,
         // the written pitch is another one and only the swap can be kept.
         let transpose = track.inner.notation_transpose();
@@ -287,22 +301,25 @@ impl Song {
             .map(|open| i32::from(open.get()))
             .filter(|open| {
                 track.capo().ok() == Some(0)
-                    && open.saturating_add(i32::from(note.inner.value)) == written
+                    && open.saturating_add(i32::from(note.inner.value)) == sounding
             });
         let kept = open.and_then(|open| {
-            let concert = accidental.write(written)?;
-            let transposed = written.saturating_sub(transpose);
+            // The same accidental where the other pitch has it: an instrument in another key
+            // reads another note there.
+            let spelled = |pitch: i32, key: i8| {
+                accidental
+                    .write(pitch)
+                    .unwrap_or_else(|| SpelledPitch::in_key(pitch, key, false))
+            };
+            let read_key = gscore_gp::key_shifted(key, transpose.saturating_neg());
             Some(Box::new(KeptPitch {
                 string: gp_string(track.string_count(), note.inner.string)?,
                 fret: note.inner.value,
                 open: i16::try_from(open).ok(),
                 transpose,
                 key: Some(key),
-                concert,
-                // An instrument in another key reads another note there.
-                transposed: accidental
-                    .write(transposed)
-                    .unwrap_or_else(|| SpelledPitch::in_key(transposed, key, false)),
+                concert: spelled(sounding, key),
+                transposed: spelled(sounding.saturating_sub(transpose), read_key),
             }))
         });
         if kept.is_none() && !swapped {

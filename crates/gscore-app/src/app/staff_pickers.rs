@@ -250,6 +250,14 @@ pub(super) fn key(ui: &mut egui::Ui, state: &mut StaffState) {
         ui,
         "Outer ring: major keys, inner ring: relative minors. Holds up to the next key change.",
     );
+    ui.add_space(6.0);
+    ui.add(style::switch(&mut state.concert_tone, "Concert tone"))
+        .on_hover_text(super::settings_page::CONCERT_TONE_TIP);
+    hint(
+        ui,
+        "The key is the one that sounds. Without concert tone, a transposing instrument's staff \
+         shows its own.",
+    );
 }
 
 /// The section marker: its title, color and a preview of the framed mark.

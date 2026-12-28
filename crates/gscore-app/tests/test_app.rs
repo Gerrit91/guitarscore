@@ -1178,7 +1178,7 @@ fn the_track_dialogs_match_their_snapshots() {
     harness.snapshot("tuning_dialog");
     harness.get_by_label("Cancel").click();
     harness.run();
-    harness.get_by_label("Rename track").click();
+    harness.get_by_label("Track properties").click();
     harness.run();
     harness.snapshot("rename_track_dialog");
     harness.get_by_label("Cancel").click();
@@ -2252,7 +2252,7 @@ fn song_drum_part(harness: &Harness<'static, GuitarScoreApp>, id: &str) -> Optio
 #[test]
 fn performer_and_name_are_edited_and_undone_together() {
     let mut harness = app_with(Some(testdata("basic/steel_guitar_dadgad.gp")));
-    harness.get_by_label("Rename track").click();
+    harness.get_by_label("Track properties").click();
     harness.run();
     harness.get_by_label("Track name").click();
     harness.get_by_label("Track name").type_text(" Lead");
@@ -2261,7 +2261,7 @@ fn performer_and_name_are_edited_and_undone_together() {
     harness.run();
     harness.get_by_label("Played by").type_text("Denis");
     harness.run();
-    harness.get_by_label("Rename").click();
+    harness.get_by_label("OK").click();
     harness.run();
     assert_eq!(first_track(&harness).name(), "Steel Guitar Lead");
     harness.get_by_label("Denis");
@@ -2378,7 +2378,7 @@ fn the_track_panel_edits_the_shown_track() {
     assert_eq!(first_track(&harness).name(), "Steel Guitar Lead");
 
     // The rename button is another way in, with the same window.
-    harness.get_by_label("Rename track").click();
+    harness.get_by_label("Track properties").click();
     harness.run();
     harness.get_by_label("Track name").click();
     harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
@@ -2389,7 +2389,7 @@ fn the_track_panel_edits_the_shown_track() {
     harness.run();
     assert_eq!(first_track(&harness).name(), "Renamed");
     // The same window sets the short name written before the staves; the name stays.
-    harness.get_by_label("Rename track").click();
+    harness.get_by_label("Track properties").click();
     harness.run();
     // It shows the file's own short name; typed over, it gets a new one.
     harness.get_by_label("Short name").click();
@@ -3354,12 +3354,12 @@ fn a_track_row_offers_add_delete_duplicate_and_rename_with_undo() {
     harness.get_by_label("Track 2: Steel Guitar 2");
 
     right_click_track(&mut harness, "Track 1: Steel Guitar");
-    harness.get_by_label("Rename…").click();
+    harness.get_by_label("Track properties…").click();
     harness.run();
     harness.get_by_label("Track name").click();
     harness.get_by_label("Track name").type_text(" 2");
     harness.run();
-    harness.get_by_label("Rename").click();
+    harness.get_by_label("OK").click();
     harness.run();
     assert_eq!(first_track(&harness).name(), "Steel Guitar 2");
 
@@ -4521,6 +4521,69 @@ fn a_new_track_asks_for_name_color_and_symbol() {
 }
 
 #[test]
+fn a_new_track_and_its_properties_have_the_same_fields() {
+    let mut harness = app_with(Some(testdata("basic/steel_guitar_dadgad.gp")));
+    let last_button = |harness: &mut Harness<'static, GuitarScoreApp>, label: &str| {
+        harness
+            .get_all_by_role_and_label(egui::Role::Button, label)
+            .last()
+            .expect("the button")
+            .click();
+        harness.run();
+    };
+    let type_into = |harness: &mut Harness<'static, GuitarScoreApp>, label: &str, text: &str| {
+        harness.get_by_label(label).click();
+        harness.run();
+        harness.get_by_label(label).type_text(text);
+        harness.run();
+    };
+    let track = gscore_model::TrackIndex::new(1);
+    harness.get_by_label("New track").click();
+    harness.run();
+    // Drums have no written pitch; a trumpet does.
+    last_button(&mut harness, "Drums");
+    assert!(harness.query_by_label("Written pitch").is_none());
+    last_button(&mut harness, "Trumpet");
+    type_into(&mut harness, "Short name", "tpt.");
+    type_into(&mut harness, "Played by", "Ada");
+    harness.get_by_label("Written pitch").click();
+    harness.run();
+    harness
+        .get_by(|node| node.label().is_some_and(|label| label.contains("trumpet")))
+        .click();
+    harness.run();
+    harness.get_by_label("Create track").click();
+    harness.run();
+    let song = harness.state().document().unwrap().song();
+    let view = song.track(track).expect("the new track");
+    assert_eq!((view.name(), view.short_name()), ("Trumpet", "tpt."));
+    assert_eq!(view.notation_transposition(), (-2, -1));
+    assert_eq!(song.track_sound(track).expect("a sound").program, 56);
+    harness.get_by_label("Ada");
+
+    // The same window changes them later, as one undo step; the name stays.
+    harness.get_by_label("Track properties").click();
+    harness.run();
+    assert!(harness.query_by_label("Create track").is_none());
+    last_button(&mut harness, "Flute");
+    last_button(&mut harness, "Color Teal");
+    harness.get_by_label("OK").click();
+    harness.run();
+    let look = |harness: &Harness<'static, GuitarScoreApp>| {
+        let song = harness.state().document().unwrap().song();
+        let view = song.track(track).expect("the track");
+        (view.name().to_owned(), view.symbol(), view.color().rgb())
+    };
+    let flute = Some(gscore_model::InstrumentSymbol::Flute);
+    assert_eq!(look(&harness), ("Trumpet".to_owned(), flute, 0x00_897B));
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+    harness.run();
+    let before = look(&harness);
+    assert_eq!(before.1, Some(gscore_model::InstrumentSymbol::Trumpet));
+    assert_ne!(before.2, 0x00_897B);
+}
+
+#[test]
 fn a_new_tracks_symbol_and_sound_name_it_until_a_name_is_typed() {
     let mut harness = app_with(Some(testdata("basic/steel_guitar_dadgad.gp")));
     harness.get_by_label("New track").click();
@@ -4943,6 +5006,8 @@ fn a_header_lines_text_and_place_change_as_they_are_set() {
         harness.run();
     }
     assert_eq!(line(&harness).text_as_gp7().as_deref(), Some("My %TITLE%"));
+    harness.get_by_label("Title: right").scroll_to_me();
+    harness.run();
     harness.get_by_label("Title: right").click();
     harness.run();
     assert_eq!(line(&harness).align, Some(PageAlign::Right));

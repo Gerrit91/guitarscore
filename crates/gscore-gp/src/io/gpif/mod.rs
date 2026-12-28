@@ -770,6 +770,10 @@ pub(crate) struct Track {
     /// attribute (Guitar Pro has no page breaks).
     #[serde(rename = "@gsPageBreaks", default)]
     pub page_breaks: Option<String>,
+    /// GuitarScore addition: the song is shown in concert tone, a GuitarScore attribute of
+    /// its first track.
+    #[serde(rename = "@gsConcertTone", default)]
+    pub concert_tone: Option<bool>,
     /// GuitarScore addition: at most this many bars per line, a GuitarScore attribute.
     #[serde(rename = "@gsBarsPerSystem", default)]
     pub bars_per_system: Option<u8>,
@@ -795,6 +799,9 @@ pub(crate) struct Track {
     pub rse: Option<TrackRse>,
     #[serde(rename = "Transpose", default)]
     pub transpose: Option<Transpose>,
+    /// GuitarScore addition: GP6's form of `<Transpose>`.
+    #[serde(rename = "PartSounding", default)]
+    pub part_sounding: Option<PartSounding>,
     /// GuitarScore addition: the instrument (GP7), e.g. type `electricGuitar`, `drumKit`.
     #[serde(rename = "InstrumentSet", default)]
     pub instrument_set: Option<InstrumentSet>,
@@ -990,6 +997,14 @@ pub(crate) struct ChannelStrip {
     /// GuitarScore addition: the automation types Guitar Pro has switched off.
     #[serde(rename = "ByPassedAutomations", default)]
     pub bypassed_automations: Option<String>,
+}
+
+/// GP6: how the instrument sounds against what is written for it.
+#[derive(Debug, Deserialize)]
+pub(crate) struct PartSounding {
+    /// In semitones, octaves included (-12 for a guitar).
+    #[serde(rename = "TranspositionPitch", default)]
+    pub transposition: Option<i32>,
 }
 
 #[derive(Debug, Deserialize)]

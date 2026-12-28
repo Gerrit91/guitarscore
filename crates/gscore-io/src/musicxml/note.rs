@@ -171,6 +171,15 @@ pub(super) fn spelled(pitch: u8, spelling: Option<Spelling>) -> (char, i32, i32)
         .unwrap_or(('C', 0, 4))
 }
 
+/// The note the file has for one that sounds at `midi`: what the instrument reads.
+fn in_file(view: &TrackView<'_>, midi: u8) -> u8 {
+    let (chromatic, octave) = super::transposition(view);
+    let written = i32::from(midi)
+        .saturating_sub(chromatic)
+        .saturating_sub(octave.saturating_mul(12));
+    u8::try_from(written.clamp(0, 127)).unwrap_or(midi)
+}
+
 fn pitch(xml: &mut Xml, midi: u8, spelling: Option<Spelling>) {
     let (step, alter, octave) = spelled(midi, spelling);
     xml.open("pitch", &[]);
@@ -223,7 +232,7 @@ fn attached_grace(xml: &mut Xml, note: &Written<'_>, first: bool, place: Place<'
         xml.empty("instrument", &[("id", &drum_id(place.part, key))]);
     } else {
         let spelling = Spelling {
-            accidental: if place.sharps < 0 {
+            accidental: if place.view.shown_key(place.sharps) < 0 {
                 Accidental::Flat
             } else {
                 Accidental::Sharp
@@ -231,8 +240,9 @@ fn attached_grace(xml: &mut Xml, note: &Written<'_>, first: bool, place: Place<'
             chosen: false,
         };
         // A white key needs no accidental.
-        let natural = spelled(sounding.get(), None).1 == 0;
-        pitch(xml, sounding.get(), (!natural).then_some(spelling));
+        let written = in_file(place.view, sounding.get());
+        let natural = spelled(written, None).1 == 0;
+        pitch(xml, written, (!natural).then_some(spelling));
     }
     xml.leaf("voice", place.voice);
     xml.leaf("type", type_name(u16::from(grace.speed.value())));
@@ -306,7 +316,7 @@ impl<'a> Written<'a> {
         }
         match drum {
             Some(key) => unpitched(xml, key),
-            None => pitch(xml, self.pitch, spelling),
+            None => pitch(xml, in_file(place.view, self.pitch), spelling),
         }
         if !beat.is_grace() {
             xml.leaf("duration", length.ticks);

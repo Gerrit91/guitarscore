@@ -229,6 +229,14 @@ pub(crate) fn track_fields(
             new_track.string_count().to_string(),
         );
     }
+    let old_pitch = old_track.notation_transposition();
+    let new_pitch = new_track.notation_transposition();
+    if old_pitch != new_pitch {
+        let text = |(chromatic, octave): (i32, i32)| {
+            format!("sound {chromatic:+} semitones, {octave:+} octaves")
+        };
+        describe::push(&mut out, "written notes", text(old_pitch), text(new_pitch));
+    }
     let old_capo = old_track.capo();
     let new_capo = new_track.capo();
     if old_capo != new_capo {

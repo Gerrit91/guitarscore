@@ -51,6 +51,7 @@ fn the_page_setup_is_set_checked_and_undone() {
         bar_numbers: crate::BarNumbers::EachLine,
         dynamics: false,
         slide_text: false,
+        concert_tone: true,
     };
     let change = song.set_page_setup(letter).unwrap();
     assert_eq!(song.page_setup(), letter);

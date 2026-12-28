@@ -785,7 +785,18 @@ impl SongGpifOps for Song {
             if let Some(tr) = &g_track.transpose {
                 track.transpose_chromatic = tr.chromatic.unwrap_or(0);
                 track.transpose_octave = tr.octave.unwrap_or(0);
+                track.transpose_set = true;
+            } else if let Some(semitones) = g_track
+                .part_sounding
+                .as_ref()
+                .and_then(|sounding| sounding.transposition)
+            {
+                // GP6 has both in one number.
+                track.transpose_chromatic = semitones % 12;
+                track.transpose_octave = semitones / 12;
+                track.transpose_set = true;
             }
+            self.page_setup.concert_tone |= g_track.concert_tone == Some(true);
 
             // GP7: the mixer volume and pan are parameters of the RSE channel strip.
             let (volume, pan) = g_track
@@ -1137,6 +1148,9 @@ fn apply_breaks(measures: &mut [Measure], systems: Option<&str>, pages: Option<&
 fn keep_read_against(tracks: &mut [SongTrack], headers: &[MeasureHeader]) {
     for track in tracks {
         let transpose = track.notation_transpose();
+        // Our older saves did not say how a string instrument is written, and
+        // wrote its notes at pitch.
+        let at_pitch = !track.transpose_set && transpose != 0;
         let drums = track.percussion_track;
         for staff in track.staves_mut() {
             for (index, measure) in staff.measures.iter_mut().enumerate() {
@@ -1149,7 +1163,8 @@ fn keep_read_against(tracks: &mut [SongTrack], headers: &[MeasureHeader]) {
                 {
                     if let Some(kept) = note.gpif_pitch.as_deref_mut() {
                         kept.open = gpif_open_pitch(staff.strings, kept.string);
-                        kept.transpose = transpose;
+                        let own = at_pitch && kept.transposed == kept.concert;
+                        kept.transpose = if own { 0 } else { transpose };
                         kept.key = key;
                         // The older formats' way to say it, for a save to one of them.
                         let spelled = |swapped| {

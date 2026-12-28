@@ -23,6 +23,8 @@ struct StaffKey {
     strings: usize,
     tuning: Option<Vec<StringTuning>>,
     capo: Option<u8>,
+    /// How far its notes and its key are written above the sounding ones.
+    shift: (i32, i32),
     /// Drum kits are written on a percussion staff.
     percussion: bool,
     /// A track with several staves shows them in notation only.
@@ -100,6 +102,7 @@ impl LayoutCache {
                     strings: staff_view.string_count(),
                     tuning: staff_view.tuning().ok().flatten(),
                     capo: staff_view.capo().ok(),
+                    shift: (staff_view.staff_shift(), staff_view.key_shift()),
                     percussion: staff_view.is_percussion(),
                     keyboard,
                     staves: options.staves_of(&view),

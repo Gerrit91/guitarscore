@@ -419,24 +419,37 @@ fn finished(
             },
         });
     }
-    if let Some(spelled) = read.spelled.as_ref().filter(|_| strings.shift == 0) {
+    if let Some(spelled) = &read.spelled {
         let written = i32::from(read.pitch);
-        let as_usual =
-            |swapped| SpelledPitch::in_key(written, key, swapped).accidental == spelled.accidental;
+        // The file spells the note the instrument reads, in the key it reads.
+        let shift = i32::from(strings.shift);
+        let read_key = key_shifted(key, shift.saturating_neg());
+        let as_usual = |swapped| {
+            SpelledPitch::in_key(written, read_key, swapped).accidental == spelled.accidental
+        };
         if !as_usual(false) {
             note.swap_accidentals = as_usual(true);
             let open = strings.tuning.iter().find(|(own, _)| *own == string);
             let open = open.map(|(_, pitch)| i16::from(*pitch));
             let count = i8::try_from(strings.tuning.len()).unwrap_or(0);
             // Only where the string and the fret make the pitch: not a harmonic.
-            if open.is_some_and(|open| open.saturating_add(value) == read.pitch) {
+            let sounding = read.pitch.saturating_add(strings.shift);
+            if open.is_some_and(|open| open.saturating_add(value) == sounding) {
+                let concert = if shift % 12 == 0 {
+                    SpelledPitch {
+                        octave: spelled.octave.saturating_add(shift / 12),
+                        ..spelled.clone()
+                    }
+                } else {
+                    SpelledPitch::in_key(i32::from(sounding), key, false)
+                };
                 note.gpif_pitch = Some(Box::new(KeptPitch {
                     string: count.saturating_add(1).saturating_sub(string),
                     fret: value,
                     open,
-                    transpose: 0,
+                    transpose: shift,
                     key: Some(key),
-                    concert: spelled.clone(),
+                    concert,
                     transposed: spelled.clone(),
                 }));
             }
@@ -473,12 +486,11 @@ fn shift_of(part: &Part, plan: &Plan, tuning: &[(i8, i8)], capo: u8) -> i16 {
     if votes > 0 { 0 } else { part.transpose }
 }
 
-/// The voices of every staff of `part`, on their strings.
-fn staves(part: &Part, plan: &Plan, bars: &[Bar], misfits: &mut MidiFit) -> Made {
-    let placement = plan.choice.instrument.placement();
+/// The open strings of `part`, the highest first, and its capo.
+fn strings_of(part: &Part, plan: &Plan) -> (Vec<(i8, i8)>, u8) {
     let own = part.staves.iter().find(|staff| staff.tab);
     let capo = own.filter(|_| plan.fixed).map_or(0, |staff| staff.capo);
-    let tuning = match placement {
+    let tuning = match plan.choice.instrument.placement() {
         Placement::Strings => plan.choice.strings(),
         placement => {
             let pitches = part.pitches();
@@ -486,6 +498,34 @@ fn staves(part: &Part, plan: &Plan, bars: &[Bar], misfits: &mut MidiFit) -> Made
             smf::tuning_for(bass, placement, &pitches)
         }
     };
+    (tuning, capo)
+}
+
+/// Turns key signatures a transposing instrument reads into the ones that sound.
+fn sound_keys(score: &mut Score, plans: &[Option<Plan>]) {
+    let Some(index) = score.key_part else {
+        return;
+    };
+    let Some(part) = score.parts.get(index) else {
+        return;
+    };
+    let shift = match plans.get(index).and_then(Option::as_ref) {
+        Some(plan) => {
+            let (tuning, capo) = strings_of(part, plan);
+            shift_of(part, plan, &tuning, capo)
+        }
+        None => part.transpose,
+    };
+    for bar in &mut score.bars {
+        let key = &mut bar.header.key_signature.key;
+        *key = key_shifted(*key, i32::from(shift));
+    }
+}
+
+/// The voices of every staff of `part`, on their strings.
+fn staves(part: &Part, plan: &Plan, bars: &[Bar], misfits: &mut MidiFit) -> Made {
+    let placement = plan.choice.instrument.placement();
+    let (tuning, capo) = strings_of(part, plan);
     let shift = shift_of(part, plan, &tuning, capo);
     let raised = tuning.iter();
     let raised: Vec<(i8, i8)> = raised
@@ -539,6 +579,9 @@ pub(super) fn fit(part: &Part, plan: &Plan, bars: &[Bar]) -> MidiFit {
 
 /// The song `score` describes, its parts made as `plans` say; one without a plan is left out.
 pub(super) fn song(score: &Score, plans: &[Option<Plan>]) -> Song {
+    let mut score = score.clone();
+    sound_keys(&mut score, plans);
+    let score = &score;
     let headers = score.bars.iter().map(|bar| bar.header.clone());
     let titles = score.song.clone();
     let mut song = Song {
@@ -599,6 +642,21 @@ fn add_track(song: &mut Song, score: &Score, part: &Part, plan: &Plan, misfits: 
         track.instrument_name = Some(part.instrument.clone());
     }
     track.offset = i32::from(made.capo);
+    // How the instrument is written. A guitar's octave is often left out, or said by its clef.
+    let strings = placement == Placement::Strings;
+    let shift = i32::from(made.shift);
+    let (chromatic, octaves) = (shift % 12, shift / 12);
+    let usual = if strings { -1 } else { 0 };
+    let octaves = match (strings, i32::from(part.clef_octave.unwrap_or(0))) {
+        (true, 0) if octaves == 0 => usual,
+        (true, clef) => octaves.saturating_add(clef).clamp(-3, 3),
+        (false, _) => octaves,
+    };
+    if placement != Placement::Drums && (chromatic != 0 || octaves != usual) {
+        track.transpose_chromatic = chromatic;
+        track.transpose_octave = octaves;
+        track.transpose_set = true;
+    }
     if plan.fixed {
         track.settings.tablature = true;
         track.settings.notation = part.staves.iter().any(|staff| staff.notation);

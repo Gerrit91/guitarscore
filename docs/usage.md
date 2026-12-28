@@ -72,6 +72,20 @@ the strings (below the lowest open string, above the highest fret) stops that ed
 with the reason in the window. **Only the sound** does what the toolbar's fork does: the song
 plays higher or lower while everything written stays as it is.
 
+### Transposing instruments and concert tone
+
+Some instruments read other notes than the ones that sound: a trumpet in Bb plays a written C
+and a Bb sounds. Click the pencil beside the track name and choose **Reads: in Bb** (Eb for an
+alto saxophone, F for a horn) and the octave. The staff then shows the instrument's own notes and
+key signature, while the tablature and the sound stay. The track panel says "in Bb" for such a
+track. A note entered by its letter, and a chosen accidental, mean the note on the staff.
+
+**Concert tone** shows every staff as it sounds, in the song's key; a guitar stays an octave up as
+always. The switch is in the key signature window, in the page settings and in the command
+palette, and it is saved with the song. The key signature you choose is always the one that sounds.
+
+Commands: `set_track_written_pitch track=2 semitones=-2 octave=0` and `set_concert_tone on=true`.
+
 Open **Tools → Tuner** to play a reference tone or tune from an audio input (in a
 browser: the microphone, see below). Choose the device in **Settings → Audio I/O → Audio & MIDI input**.
 The desktop tuner starts listening to that input when you open it or select **Listen**.
@@ -397,6 +411,14 @@ You can type spaces for the underscores and drop `set` and `track` at the
 start (`duration 1/8`, `capo 2`). Values go in order or by name, and
 `track=all` transposes or palm mutes every track. The id alone shows what
 the command takes; `command:` lists them all.
+
+## Track properties
+
+A new track (Ctrl+Alt+N, or **+** in the song grid) and a track of the song have the same window:
+name, short name, performer, symbol, color and written pitch. **Track properties** opens it with
+the pencil beside the track name, a double-click on the name in the song grid, the right-click
+menu or the command palette. A new track also chooses its sound there; later the sounds are in the
+track panel. OK applies everything as one undo step.
 
 ## Who plays a track
 

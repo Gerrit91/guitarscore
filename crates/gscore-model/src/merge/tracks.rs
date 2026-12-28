@@ -710,6 +710,7 @@ pub(super) fn merge_track(
         });
         merge_track_attr!(transpose_chromatic);
         merge_track_attr!(transpose_octave);
+        merge_track_attr!(transpose_set);
         merge_track_attr!(transpose_sound);
         merge_track_attr!(has_tuning);
         merge_track_attr!(instrument_type);

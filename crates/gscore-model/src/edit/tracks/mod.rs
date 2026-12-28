@@ -22,9 +22,11 @@ use crate::style::TrackColor;
 mod new_track;
 mod sound;
 mod tuning;
+mod written_pitch;
 
 pub(super) use new_track::free_name;
 use new_track::{append_channel, fresh_track, unique_name};
+pub(crate) use written_pitch::NotationTranspose;
 
 /// Most tracks a song may have. Files with more are left unedited instead of allocating
 /// without bound.

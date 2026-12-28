@@ -224,6 +224,10 @@ impl WriteGpifInGpifStringOrder for Song {
             if !page_breaks.is_empty() {
                 xml.push_str(&format!(" gsPageBreaks=\"{}\"", page_breaks.join(" ")));
             }
+            // GuitarScore addition: concert tone, on the first track for the song.
+            if t_idx == 0 && self.page_setup.concert_tone {
+                xml.push_str(" gsConcertTone=\"true\"");
+            }
             // GuitarScore addition: the most bars per line.
             if let Some(bars) = track.bars_per_system {
                 xml.push_str(&format!(" gsBarsPerSystem=\"{bars}\""));
@@ -410,15 +414,12 @@ impl WriteGpifInGpifStringOrder for Song {
             xml.push_str(&format!("<PrimaryChannel>{primary}</PrimaryChannel>"));
             xml.push_str(&format!("<SecondaryChannel>{secondary}</SecondaryChannel>"));
             xml.push_str("</GeneralMidi>");
-            if track.transpose_chromatic != 0 || track.transpose_octave != 0 {
-                xml.push_str("<Transpose>");
-                xml.push_str(&format!(
-                    "<Chromatic>{}</Chromatic>",
-                    track.transpose_chromatic
-                ));
-                xml.push_str(&format!("<Octave>{}</Octave>", track.transpose_octave));
-                xml.push_str("</Transpose>");
-            }
+            // Always, as Guitar Pro does: a guitar without it would be read as written at
+            // pitch.
+            let (chromatic, octave) = track.notation_transposition();
+            xml.push_str(&format!(
+                "<Transpose><Chromatic>{chromatic}</Chromatic><Octave>{octave}</Octave></Transpose>"
+            ));
             // GuitarScore addition: the track's mixer and playback state in the places
             // Guitar Pro 7 reads them (volume and pan are RSE channel-strip parameters).
             // A GP7 file's whole strip is kept (its other 14 parameters and automation

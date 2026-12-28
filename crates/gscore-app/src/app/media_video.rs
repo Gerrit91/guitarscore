@@ -720,8 +720,7 @@ impl GuitarScoreApp {
             || self.master_chain_window.is_some()
             || self.inbox.open
             || tab.is_some_and(|tab| {
-                tab.new_track.is_some()
-                    || tab.renaming.is_some()
+                tab.track_window.is_some()
                     || tab.lane_point.is_some()
                     || tab.song_text.is_some()
                     || tab.track_panel.tuning_open()

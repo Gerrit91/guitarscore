@@ -62,11 +62,7 @@ pub(super) fn from_note(note: NoteView<'_>, ctx: &Context<'_>, key: i8) -> Optio
             return None;
         }
         let pitch = notation.track.written_pitch(&note).ok()?;
-        Some(
-            notation
-                .clef
-                .place_grace(pitch.get(), key, notation.octave_up),
-        )
+        Some(notation.clef.place_grace(pitch.get(), key, notation.shift))
     });
     let fret = note.fret().ok().map(|fret| fret.get());
     let text = if dead {
@@ -103,11 +99,7 @@ pub(super) fn from_effect(
             .written_pitch_at(string, effect.fret)
             .or_else(|_| notation.track.written_pitch(&note))
             .ok()?;
-        Some(
-            notation
-                .clef
-                .place_grace(pitch.get(), key, notation.octave_up),
-        )
+        Some(notation.clef.place_grace(pitch.get(), key, notation.shift))
     });
     let text = if effect.dead {
         "x".to_owned()

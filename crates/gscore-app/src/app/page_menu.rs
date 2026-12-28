@@ -512,7 +512,12 @@ impl Menu<'_> {
         let track = target.track;
         let index = TrackIndex::new(track);
         self.grid(ui, "Edit track…", true, GridAction::ShowTrack { track });
-        self.grid(ui, "Rename…", true, GridAction::Rename { track });
+        self.grid(
+            ui,
+            "Track properties…",
+            true,
+            GridAction::TrackProperties { track },
+        );
         ui.separator();
         self.grid(
             ui,

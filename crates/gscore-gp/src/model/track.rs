@@ -93,6 +93,11 @@ pub struct Track {
     pub transpose_chromatic: i32,
     /// Octave transposition (GP6/GP7)
     pub transpose_octave: i32,
+    /// GuitarScore addition: the file, or the user, gave the two above. Without them a string
+    /// instrument is written an octave above where it sounds, anything else at pitch (GP3-5
+    /// have no field for it): see [`Track::notation_transposition`].
+    #[serde(default)]
+    pub transpose_set: bool,
     /// GuitarScore addition: what the track sounds like relative to what is written, in
     /// semitones (positive is higher); 0 when it is not transposed. It changes playback
     /// only: the fret numbers, the tablature and the notation stay as they are. Guitar Pro
@@ -310,8 +315,35 @@ impl Track {
     /// GuitarScore addition: how far the instrument sounds from the notes GP7 writes for it,
     /// in semitones (an octave down for a guitar: −12).
     pub fn notation_transpose(&self) -> i32 {
-        self.transpose_chromatic
-            .saturating_add(self.transpose_octave.saturating_mul(12))
+        let (chromatic, octave) = self.notation_transposition();
+        chromatic.saturating_add(octave.saturating_mul(12))
+    }
+
+    /// GuitarScore addition: [`Self::notation_transpose`] as Guitar Pro stores it, in
+    /// semitones and octaves.
+    pub fn notation_transposition(&self) -> (i32, i32) {
+        if self.transpose_set || self.transpose_chromatic != 0 || self.transpose_octave != 0 {
+            return (self.transpose_chromatic, self.transpose_octave);
+        }
+        (0, if self.is_string_instrument() { -1 } else { 0 })
+    }
+
+    /// GuitarScore addition: whether the track is a string instrument written as tablature
+    /// (guitar, bass, banjo, ukulele, mandolin), by its GP7 instrument type.
+    pub fn is_string_instrument(&self) -> bool {
+        const LAST_WORDS: &[&str] = &["guitar", "bass", "banjo", "ukulele", "mandolin"];
+        if self.percussion_track {
+            return false;
+        }
+        // GP3-GP5 store no instrument type; their other tracks are tab tracks.
+        let Some(type_id) = self.instrument_type.as_deref() else {
+            return true;
+        };
+        // The instrument is the last camelCase word: `electricBass` is a bass, but
+        // `bassClarinet` is a clarinet.
+        let start = type_id.rfind(char::is_uppercase).unwrap_or(0);
+        let last = type_id.get(start..).unwrap_or(type_id).to_lowercase();
+        LAST_WORDS.contains(&last.as_str())
     }
 
     /// GuitarScore addition: every staff with its strings and capo, the first staff's
@@ -434,6 +466,7 @@ impl Default for Track {
             midi_program_gpif: None,
             transpose_chromatic: 0,
             transpose_octave: 0,
+            transpose_set: false,
             transpose_sound: 0,
             has_tuning: true,
             instrument_type: None,

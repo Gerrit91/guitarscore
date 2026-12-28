@@ -20,6 +20,7 @@ use super::GuitarScoreApp;
 use super::icons::{self, Icon};
 use super::instrument;
 use super::style;
+use super::written_pitch::WrittenPitch;
 use crate::chain_settings::{BlockChoice, BlockSetting, Tone};
 use crate::plugins::Owner;
 
@@ -100,6 +101,7 @@ struct TrackPanel {
     string_count: usize,
     percussion: bool,
     staves: TrackStaves,
+    written: Option<WrittenPitch>,
     instrument: InstrumentSymbol,
 }
 
@@ -125,6 +127,7 @@ impl TrackPanel {
             string_count: track.string_count(),
             percussion: track.is_percussion(),
             staves: track.staves(),
+            written: WrittenPitch::of(track),
             instrument: instrument::derived(track, song.track_sound(track.index())),
         }
     }
@@ -326,6 +329,7 @@ impl GuitarScoreApp {
 
         let mut commands: Vec<(Command, bool)> = Vec::new();
         let mut open_tuning = false;
+        let mut properties = false;
         let mut open_sound = false;
         let mut sound_actions = SoundActions::default();
         // Every track with sound settings has a Tone presets table: the modelled tones,
@@ -350,7 +354,7 @@ impl GuitarScoreApp {
                     }
                 });
                 style::section(ui, "track_look", "Appearance", |ui| {
-                    look::staves(ui, index, &snapshot, &mut commands);
+                    properties |= look::staves(ui, index, &snapshot, &mut commands);
                 });
                 if tone_picker_section {
                     style::section(ui, "track_tone_presets", "Tone presets", |ui| {
@@ -509,6 +513,9 @@ impl GuitarScoreApp {
         if open_sound {
             self.open_sound_chain(index);
         }
+        if properties {
+            self.open_track_properties(index);
+        }
         if open_tuning && let Some(tab) = self.tabs.get_mut(self.active) {
             tab.track_panel.tuning = Some(tuning::TuningDialog::of(index, &snapshot));
         }
@@ -644,7 +651,9 @@ impl GuitarScoreApp {
                         .on_hover_cursor(egui::CursorIcon::PointingHand);
                     let mut chosen = None;
                     egui::Popup::menu(&icon_response).show(|ui| {
-                        chosen = symbol_picker(ui, snapshot.instrument);
+                        ui.set_min_width(230.0);
+                        ui.set_max_width(230.0);
+                        chosen = symbol_grid(ui, Some(snapshot.instrument), egui::vec2(32.0, 30.0));
                         if chosen.is_some() {
                             ui.close();
                         }
@@ -701,8 +710,8 @@ impl GuitarScoreApp {
                             if icons::toolbar_button(
                                 ui,
                                 Icon::Rename,
-                                "Rename track",
-                                "Edit track names and performer",
+                                "Track properties",
+                                "Track properties: names, symbol, color, written pitch",
                             )
                             .clicked()
                             {
@@ -749,20 +758,8 @@ impl GuitarScoreApp {
                     }
                 });
             });
-        if rename_requested && let Some(tab) = self.tabs.get_mut(self.active) {
-            tab.renaming = Some(super::grid::RenameTrack {
-                track: index,
-                name: snapshot.name.clone(),
-                performer: performer.to_owned(),
-                short_name: tab
-                    .document
-                    .song()
-                    .track(TrackIndex::new(index))
-                    .map(|view| view.short_name().to_owned())
-                    .unwrap_or_default(),
-                focused: false,
-                pos: None,
-            });
+        if rename_requested {
+            self.open_track_properties(index);
         }
         let rect = ui.max_rect();
         ui.painter().hline(
@@ -773,33 +770,36 @@ impl GuitarScoreApp {
     }
 }
 
-/// The grid of instrument symbols, for the picker under the header's instrument icon.
-fn symbol_picker(ui: &mut egui::Ui, current: InstrumentSymbol) -> Option<InstrumentSymbol> {
+/// The instrument symbols in cells of the size `cell`, for the picker under the header's
+/// instrument icon and for the track window. Returns the one clicked.
+pub(super) fn symbol_grid(
+    ui: &mut egui::Ui,
+    current: Option<InstrumentSymbol>,
+    cell: egui::Vec2,
+) -> Option<InstrumentSymbol> {
     let mut chosen = None;
-    ui.set_min_width(230.0);
-    ui.set_max_width(230.0);
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = egui::vec2(2.0, 3.0);
         for candidate in InstrumentSymbol::ALL {
-            let (rect, response) =
-                ui.allocate_exact_size(egui::vec2(32.0, 30.0), egui::Sense::click());
+            let (rect, response) = ui.allocate_exact_size(cell, egui::Sense::click());
             response.widget_info(|| {
                 egui::WidgetInfo::selected(
                     egui::Role::Button,
                     true,
-                    candidate == current,
+                    Some(candidate) == current,
                     candidate.name(),
                 )
             });
             let tokens = style::tokens(ui);
-            let on = candidate == current;
+            let on = Some(candidate) == current;
             if on {
                 ui.painter().rect_filled(rect, 4.0, tokens.accent);
             } else if response.hovered() {
                 ui.painter().rect_filled(rect, 4.0, tokens.control_hover);
             }
             let ink = if on { tokens.on_accent } else { tokens.text };
-            instrument::paint(ui.painter(), rect.shrink(4.0), candidate, ink);
+            let picture = egui::Rect::from_center_size(rect.center(), egui::vec2(24.0, 22.0));
+            instrument::paint(ui.painter(), picture, candidate, ink);
             if response.on_hover_text(candidate.name()).clicked() {
                 chosen = Some(candidate);
             }

@@ -692,6 +692,19 @@ fn build(info: &'static CommandInfo, args: &mut Args) -> Result<Command, ParseEr
             track: TrackIndex::new(optional_position(args, "track")?.unwrap_or(0)),
             capo: midi_value_arg(args, "capo")?,
         }),
+        "set_track_written_pitch" => Ok(Command::SetTrackWrittenPitch {
+            track: TrackIndex::new(optional_position(args, "track")?.unwrap_or(0)),
+            semitones: semitones_arg(args)?,
+            octave: match args.take("octave") {
+                Some(text) => text
+                    .parse()
+                    .map_err(|_| bad(args.command, "octave", &text, "octaves from -3 to 3"))?,
+                None => 0,
+            },
+        }),
+        "set_concert_tone" => Ok(Command::SetConcertTone {
+            on: bool_arg(args, "on")?,
+        }),
         "set_track_strings" => Ok(Command::SetTrackStrings {
             track: TrackIndex::new(optional_position(args, "track")?.unwrap_or(0)),
             strings: string_count_arg(args)?,
@@ -1566,6 +1579,7 @@ fn page_setup_arg(args: &mut Args) -> Result<PageSetup, ParseError> {
         },
         dynamics: bool_or(args, "dynamics", d.dynamics)?,
         slide_text: bool_or(args, "slide_text", d.slide_text)?,
+        concert_tone: bool_or(args, "concert_tone", d.concert_tone)?,
     };
     setup.check().map_err(|_| {
         bad(

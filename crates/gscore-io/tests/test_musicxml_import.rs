@@ -287,3 +287,69 @@ fn a_pickup_comes_in_and_goes_out_as_one() {
     assert_eq!(text.matches("implicit=\"yes\"").count(), 1);
     check(&import(&written));
 }
+
+/// The key of bar 1, how the first track is written, and its first note with its accidental.
+fn read_as(song: &Song) -> (i8, (i32, i32), u8, gscore_model::Accidental) {
+    let track = song.track(TrackIndex::new(0)).unwrap();
+    let key = song.key_signature(MeasureIndex::new(0)).unwrap().key;
+    let bar = track.measure(MeasureIndex::new(0)).unwrap();
+    let voice = bar.voices().next().unwrap();
+    let beat = voice.beats().next().unwrap();
+    let note = beat.notes().next().unwrap();
+    let pitch = track.written_pitch(&note).unwrap().get();
+    let spelling = track.spelling(&note, key).unwrap();
+    (
+        key,
+        track.notation_transposition(),
+        pitch,
+        spelling.accidental,
+    )
+}
+
+#[test]
+fn a_transposing_part_keeps_what_its_instrument_reads() {
+    // A trumpet reads F sharp in D major: a sounding E in C major.
+    let trumpet = "<attributes><divisions>1</divisions><key><fifths>2</fifths></key>\
+        <time><beats>4</beats><beat-type>4</beat-type></time>\
+        <transpose><diatonic>-1</diatonic><chromatic>-2</chromatic></transpose></attributes>";
+    let note = "<note><pitch><step>F</step><alter>1</alter><octave>5</octave></pitch>\
+        <duration>4</duration><type>whole</type></note>";
+    let measure = format!("<measure number=\"1\">{trumpet}{note}</measure>");
+    let song = import(&score(&[("<part-name>Trumpet</part-name>", &measure)]));
+    let expected = (0, (-2, 0), 76, gscore_model::Accidental::Sharp);
+    let mut read = read_as(&song);
+    // Without a program the import takes a guitar, whose octave is in its strings.
+    read.1.1 = 0;
+    assert_eq!(read, expected);
+}
+
+#[test]
+fn what_an_instrument_reads_goes_out_and_comes_back() {
+    let testdata = std::fs::read(testdata("basic/note_lengths.gp")).unwrap();
+    let mut song = import_guitar_pro_from_bytes(&testdata).unwrap().song;
+    let track = TrackIndex::new(0);
+    let _ = song
+        .set_key_signature(MeasureIndex::new(0), -2, false)
+        .unwrap();
+    for (semitones, octave) in [(-2, -1), (-9, -1), (3, -1), (-7, -2), (0, 0), (0, -1)] {
+        let _ = song
+            .set_notation_transposition(track, semitones, octave)
+            .unwrap();
+        for concert_tone in [false, true] {
+            let setup = gscore_model::PageSetup {
+                concert_tone,
+                ..song.page_setup()
+            };
+            let _ = song.set_page_setup(setup).unwrap();
+            let bytes = export_musicxml(&song).unwrap();
+            let text = String::from_utf8(bytes.clone()).unwrap();
+            assert_eq!(text.contains("<transpose>"), semitones != 0 || octave != -1);
+            let back = import(&bytes);
+            assert_eq!(read_as(&back).0, -2, "{semitones} {octave}");
+            assert_eq!(read_as(&back).1, (semitones, octave));
+            let count = song.measure_count();
+            let bars = |song: &Song| bars(&song.track(track).unwrap(), count);
+            assert_eq!(bars(&back), bars(&song), "{semitones} {octave}");
+        }
+    }
+}

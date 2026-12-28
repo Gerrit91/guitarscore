@@ -955,6 +955,43 @@ pub(crate) const SET_TRACK_CAPO: CommandInfo = CommandInfo {
     params: &[TRACK, CAPO],
 };
 
+pub(crate) const SET_TRACK_WRITTEN_PITCH: CommandInfo = CommandInfo {
+    id: "set_track_written_pitch",
+    aliases: &[],
+    label: "Set how the instrument is written",
+    help: "Sets how far the track sounds from the notes on its staff: -2 semitones for a B flat \
+           trumpet, -9 for an alto saxophone, octave -1 for a guitar. The tab and the sound stay.",
+    params: &[
+        TRACK,
+        ParamInfo {
+            name: "semitones",
+            required: true,
+            default: None,
+            help: "Semitones from the written to the sounding note, -11 to 11",
+        },
+        ParamInfo {
+            name: "octave",
+            required: false,
+            default: Some("0"),
+            help: "Octaves from the written to the sounding note, -3 to 3",
+        },
+    ],
+};
+
+pub(crate) const SET_CONCERT_TONE: CommandInfo = CommandInfo {
+    id: "set_concert_tone",
+    aliases: &["concert_tone"],
+    label: "Set concert tone",
+    help: "Shows the notes that sound on every staff instead of the ones written for \
+           transposing instruments. A guitar stays an octave up.",
+    params: &[ParamInfo {
+        name: "on",
+        required: true,
+        default: None,
+        help: "true or false",
+    }],
+};
+
 pub(crate) const SET_TRACK_STRINGS: CommandInfo = CommandInfo {
     id: "set_track_strings",
     aliases: &[],
@@ -1044,6 +1081,11 @@ const PAGE_PARAMS: &[ParamInfo] = &[
         "slide_text",
         "true",
         "\"sl.\" at legato slides: true or false",
+    ),
+    page_mm(
+        "concert_tone",
+        "false",
+        "The notes that sound, not those written for the instrument: true or false",
     ),
 ];
 
@@ -2006,6 +2048,8 @@ pub const COMMANDS: &[CommandInfo] = &[
     SET_TRACK_PROGRAM,
     SET_TRACK_DRUMS,
     SET_TRACK_CAPO,
+    SET_TRACK_WRITTEN_PITCH,
+    SET_CONCERT_TONE,
     SET_TRACK_STRINGS,
     SET_TRACK_STRING_PITCH,
     SET_TRACK_TUNING_NAME,

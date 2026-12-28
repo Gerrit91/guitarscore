@@ -232,7 +232,12 @@ impl<'a> Bars<'a> {
         if key != self.key || start {
             let key = key.filter(|_| !percussion);
             own.open("key", &[]);
-            own.leaf("fifths", key.map_or(0, |key| key.key));
+            let fifths = key.map_or(0, |key| key.key);
+            let first = self.staves.first();
+            own.leaf(
+                "fifths",
+                first.map_or(fifths, |staff| staff.view.shown_key(fifths)),
+            );
             let minor = key.is_some_and(|key| key.minor);
             own.leaf("mode", if minor { "minor" } else { "major" });
             own.close();
@@ -275,9 +280,18 @@ impl<'a> Bars<'a> {
                 .staves
                 .first()
                 .map_or(0, |staff| staff.view.transpose());
-            if transpose != 0 {
+            let instrument = self.staves.first().map(|staff| &staff.view);
+            let (chromatic, octave) = instrument.map_or((0, 0), |view| super::transposition(view));
+            let semitones = transpose.saturating_add(chromatic);
+            if semitones != 0 || octave != 0 {
                 own.open("transpose", &[]);
-                own.leaf("chromatic", transpose);
+                if chromatic != 0 {
+                    own.leaf("diatonic", letters(semitones));
+                }
+                own.leaf("chromatic", semitones);
+                if octave != 0 {
+                    own.leaf("octave-change", octave);
+                }
                 own.close();
             }
         }
@@ -536,6 +550,18 @@ fn clef(view: &TrackView<'_>, bar: MeasureIndex) -> Result<Clef, ModelError> {
     let lowest = strings.iter().map(|string| string.pitch.get()).min();
     let lowest = lowest.and_then(|pitch| i8::try_from(pitch).ok());
     Ok(lowest.map_or(Clef::Treble, Clef::for_lowest_string))
+}
+
+/// How many letters apart two notes are that are `semitones` apart, as intervals are usually
+/// written: two semitones a second, nine a sixth.
+fn letters(semitones: i32) -> i32 {
+    const LETTERS: [i32; 12] = [0, 1, 1, 2, 2, 3, 4, 4, 5, 5, 6, 6];
+    let within = usize::try_from(semitones.saturating_abs() % 12).unwrap_or(0);
+    let octaves = semitones.saturating_abs() / 12;
+    let letters = LETTERS.get(within).copied().unwrap_or(0);
+    letters
+        .saturating_add(octaves.saturating_mul(7))
+        .saturating_mul(semitones.signum())
 }
 
 fn write_clef(xml: &mut Xml, view: &TrackView<'_>, clef: Clef, number: usize) {
