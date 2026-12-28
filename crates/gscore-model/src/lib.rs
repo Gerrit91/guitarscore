@@ -109,8 +109,8 @@ pub use metadata::{
     MAX_SONG_NOTES_CHARS, MAX_SONG_TEXT_CHARS, MAX_TEMPO, SONG_TEXT_FIELDS, SongInfo, SongTextField,
 };
 pub use page::{
-    MAX_BARS_PER_SYSTEM, MAX_MARGIN_MM, Margins, PAGE_SIZE_MM, PageSetup, PaperSize, SCALE_RANGE,
-    SystemBreak,
+    BarNumbers, MAX_BARS_PER_SYSTEM, MAX_MARGIN_MM, Margins, PAGE_SIZE_MM, PageSetup, PaperSize,
+    SCALE_RANGE, SystemBreak,
 };
 pub use pedal::{PedalSpan, PedalSpot};
 pub use playback::{MASTER_UNITY, MasterMix, Repeat, RepeatGroup, TrackSound};

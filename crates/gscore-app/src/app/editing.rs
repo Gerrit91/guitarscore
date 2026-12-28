@@ -37,6 +37,15 @@ enum EditEffect {
     Other,
 }
 
+/// Whether `command` sets a dynamic somewhere.
+fn enters_dynamic(command: &Command) -> bool {
+    match command {
+        Command::SetDynamic { .. } => true,
+        Command::Batch { commands } => commands.iter().any(enters_dynamic),
+        _ => false,
+    }
+}
+
 impl EditEffect {
     /// The effect of `command`.
     fn of(command: &Command) -> Self {
@@ -1036,6 +1045,17 @@ impl GuitarScoreApp {
             tab.lanes = tab.lanes.iter().copied().filter_map(after).collect();
             tab.lanes.sort();
             tab.unfolded = tab.unfolded.and_then(after);
+            // Said once, or an entered dynamic seems lost.
+            if !undone
+                && !tab.told_dynamics_hidden
+                && enters_dynamic(command)
+                && !tab.document.song().page_setup().dynamics
+            {
+                tab.told_dynamics_hidden = true;
+                self.notice = Some(
+                    "This song hides its dynamics. Settings › Page layout shows them.".to_owned(),
+                );
+            }
         }
         // What a point window was opened for may have moved or gone.
         tab.lane_point = None;

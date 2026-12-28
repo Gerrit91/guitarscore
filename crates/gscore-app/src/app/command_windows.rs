@@ -3,6 +3,8 @@
 
 use gscore_edit::{ActionId, Command};
 
+use gscore_model::BarNumbers;
+
 use super::GuitarScoreApp;
 use super::command_search::Sign;
 use super::edit_palette::PaletteSnapshot;
@@ -74,6 +76,9 @@ pub(super) enum Window {
     Loop,
     ReturnOnStop,
     ChordList,
+    BarNumbers(BarNumbers),
+    Dynamics,
+    SlideText,
     HearVoice,
     SpeedTrainer,
     Notifications,
@@ -154,6 +159,11 @@ const WINDOWS: &[Window] = &[
     Window::Loop,
     Window::ReturnOnStop,
     Window::ChordList,
+    Window::BarNumbers(BarNumbers::All),
+    Window::BarNumbers(BarNumbers::EachLine),
+    Window::BarNumbers(BarNumbers::None),
+    Window::Dynamics,
+    Window::SlideText,
     Window::HearVoice,
     Window::SpeedTrainer,
     Window::Notifications,
@@ -265,6 +275,19 @@ impl Window {
                 "Chords at the top of the score",
                 "list diagrams header show toggle",
             ),
+            Window::BarNumbers(numbers) => match numbers {
+                BarNumbers::All => ("Number every bar", "bar numbers measure show all"),
+                BarNumbers::EachLine => (
+                    "Number the first bar of each line",
+                    "bar numbers measure show system",
+                ),
+                BarNumbers::None => ("No bar numbers", "hide measure numbers"),
+            },
+            Window::Dynamics => (
+                "Dynamics in the score",
+                "show hide toggle mf forte piano loudness",
+            ),
+            Window::SlideText => ("“sl.” at slides", "show hide toggle legato slide text sl."),
             Window::HearVoice => (
                 "Hear only this voice",
                 "solo mute voices listen playback toggle",
@@ -344,7 +367,9 @@ impl Window {
             Window::CountIn => Icon::CountIn,
             Window::Loop => Icon::Loop,
             Window::ReturnOnStop => Icon::ReturnOnStop,
-            Window::ChordList => Icon::Print,
+            Window::ChordList | Window::BarNumbers(_) | Window::Dynamics | Window::SlideText => {
+                Icon::Print
+            }
             Window::HearVoice => Icon::Solo,
             Window::SpeedTrainer => Icon::SpeedTrainer,
             Window::Notifications => Icon::Bell,
@@ -413,6 +438,9 @@ impl Window {
             | Window::ClearRecent
             | Window::SongInfo
             | Window::ChordList
+            | Window::BarNumbers(_)
+            | Window::Dynamics
+            | Window::SlideText
             | Window::PageLayout => "File",
             _ => "Tool",
         }
@@ -545,6 +573,9 @@ impl GuitarScoreApp {
             let index = gscore_model::TrackIndex::new(tab.track);
             tab.document.song().track(index).map(|track| on(&track))
         };
+        let page = |on: &dyn Fn(&gscore_model::PageSetup) -> bool| {
+            tab.map(|tab| on(&tab.document.song().page_setup()))
+        };
         match window {
             Window::Theme(theme) => Some(self.view.theme == theme),
             Window::Pages(view) => Some(self.view.score_view == view),
@@ -558,7 +589,10 @@ impl GuitarScoreApp {
             Window::CountIn => Some(self.playback.count_in()),
             Window::Loop => Some(self.playback.loop_selection()),
             Window::ReturnOnStop => Some(self.settings.return_on_stop),
-            Window::ChordList => tab.map(|tab| tab.document.song().page_setup().chord_list),
+            Window::ChordList => page(&|setup| setup.chord_list),
+            Window::BarNumbers(numbers) => page(&|setup| setup.bar_numbers == numbers),
+            Window::Dynamics => page(&|setup| setup.dynamics),
+            Window::SlideText => page(&|setup| setup.slide_text),
             Window::HearVoice => tab.map(|tab| tab.one_voice),
             Window::SpeedTrainer => Some(self.playback.trainer().enabled),
             Window::Mute => track(|track| track.is_muted()),
@@ -665,10 +699,15 @@ impl GuitarScoreApp {
             Window::CountIn => self.set_count_in(!on),
             Window::Loop => self.set_loop_selection(!on),
             Window::ReturnOnStop => self.set_return_on_stop(!on),
-            Window::ChordList => {
+            Window::ChordList | Window::BarNumbers(_) | Window::Dynamics | Window::SlideText => {
                 let song = self.document().map(|document| document.song());
                 if let Some(mut setup) = song.map(|song| song.page_setup()) {
-                    setup.chord_list = !on;
+                    match window {
+                        Window::ChordList => setup.chord_list = !on,
+                        Window::BarNumbers(numbers) => setup.bar_numbers = numbers,
+                        Window::Dynamics => setup.dynamics = !on,
+                        _ => setup.slide_text = !on,
+                    }
                     self.apply_command(Command::SetPageSetup { setup }, false);
                 }
             }

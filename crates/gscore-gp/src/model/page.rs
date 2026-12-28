@@ -180,6 +180,17 @@ pub struct PageSetup {
     /// GP7 keeps it in its style sheet.
     #[serde(default)]
     pub chord_list: bool,
+    /// GuitarScore addition: which bars are numbered, as GP7's style sheet counts: 0 every
+    /// bar, 1 the first of each line, 2 none.
+    #[serde(default)]
+    pub bar_numbers: i32,
+    /// GuitarScore addition: the score shows no dynamics (GP7's style sheet; on in its Rock and
+    /// Jazz styles).
+    #[serde(default)]
+    pub hide_dynamics: bool,
+    /// GuitarScore addition: slides are drawn without "sl." (GP7's style sheet).
+    #[serde(default)]
+    pub hide_slide_text: bool,
 }
 
 impl Default for PageSetup {
@@ -209,6 +220,9 @@ impl Default for PageSetup {
             page_number: String::from("Page %N%/%P%"),
             tab_rhythm: false,
             chord_list: false,
+            bar_numbers: 0,
+            hide_dynamics: false,
+            hide_slide_text: false,
         }
     }
 }
@@ -223,5 +237,8 @@ impl PageSetup {
             && self.header_and_footer == other.header_and_footer
             && self.tab_rhythm == other.tab_rhythm
             && self.chord_list == other.chord_list
+            && self.bar_numbers == other.bar_numbers
+            && self.hide_dynamics == other.hide_dynamics
+            && self.hide_slide_text == other.hide_slide_text
     }
 }

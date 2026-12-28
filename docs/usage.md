@@ -250,6 +250,9 @@ beats are written:
 - A tab shows stems and beams only where no standard or slash notation does. To have them beside
   standard notation too, switch on **Tablature stems with standard notation** in the page settings.
   It is saved with the song.
+- The page settings also say which bars are numbered (every bar, the first of each line, or none) and
+  whether dynamics and the "sl." of slides are written. Songs from Guitar Pro keep their own choice;
+  its Rock and Jazz styles hide dynamics, which are played all the same.
 - **Change accidental** goes through the ways to write the note (F sharp, G flat); the five
   signs pick one. The pitch never changes, so signs that do not fit it are greyed out.
 - **Move to the higher string** and **Move to the lower string** keep the pitch and the effects;

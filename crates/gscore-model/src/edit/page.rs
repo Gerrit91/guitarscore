@@ -8,7 +8,7 @@ use gscore_gp::page::{
 
 use super::{Change, ChangeKind, track_mut};
 use crate::error::ModelError;
-use crate::page::{MAX_BARS_PER_SYSTEM, Margins, PageSetup, SystemBreak};
+use crate::page::{BarNumbers, MAX_BARS_PER_SYSTEM, Margins, PageSetup, SystemBreak};
 use crate::position::{MeasureIndex, TrackIndex};
 use crate::song::Song;
 
@@ -23,6 +23,13 @@ pub(crate) fn store(setup: &PageSetup, gp: &mut gscore_gp::page::PageSetup) {
     gp.score_size_proportion = f32::from(setup.scale_percent) / 100.0;
     gp.tab_rhythm = setup.tab_rhythm;
     gp.chord_list = setup.chord_list;
+    gp.bar_numbers = match setup.bar_numbers {
+        BarNumbers::All => 0,
+        BarNumbers::EachLine => 1,
+        BarNumbers::None => 2,
+    };
+    gp.hide_dynamics = !setup.dynamics;
+    gp.hide_slide_text = !setup.slide_text;
     for (on, bit) in [
         (setup.page_numbers, HEADER_FOOTER_PAGE_NUMBER),
         (setup.copyright, HEADER_FOOTER_COPYRIGHT),
@@ -53,6 +60,13 @@ pub(crate) fn load(gp: &gscore_gp::page::PageSetup) -> PageSetup {
         running_header: gp.header_and_footer & HEADER_FOOTER_RUNNING_HEADER != 0,
         tab_rhythm: gp.tab_rhythm,
         chord_list: gp.chord_list,
+        bar_numbers: match gp.bar_numbers {
+            1 => BarNumbers::EachLine,
+            2 => BarNumbers::None,
+            _ => BarNumbers::All,
+        },
+        dynamics: !gp.hide_dynamics,
+        slide_text: !gp.hide_slide_text,
     }
 }
 

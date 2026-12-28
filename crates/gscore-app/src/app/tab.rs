@@ -94,6 +94,8 @@ pub(super) struct Tab {
     /// How many edits could be redone after the last one: more than before means it was an
     /// undo, and the lanes follow their tracks back.
     pub(super) redo_depth: usize,
+    /// The user was told that this song's score hides the dynamics they enter.
+    pub(super) told_dynamics_hidden: bool,
     /// The right panel's state: the shown track, and the name being typed.
     pub(super) track_panel: TrackPanelState,
     /// The left panel's state: the chosen note length and header fields.
@@ -334,6 +336,7 @@ impl Tab {
             one_voice: false,
             lane_point: None,
             redo_depth: 0,
+            told_dynamics_hidden: false,
             track_panel: TrackPanelState::default(),
             edit_palette: EditPaletteState::default(),
             drag_anchor: None,

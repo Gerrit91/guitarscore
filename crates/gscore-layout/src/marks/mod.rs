@@ -161,13 +161,13 @@ pub(crate) fn plan(
     measures: &[Arc<MeasureLayout>],
     track: gscore_model::TrackIndex,
     staff: gscore_model::StaffIndex,
-    tempo_before: Option<u32>,
+    options: &crate::LayoutOptions,
 ) -> Vec<MeasureMarks> {
     let brackets = ending_brackets(song);
     let sounds = song.sound_entries(track);
     // The sound in force: the track's own at the start.
     let mut sound = 0_usize;
-    let mut tempo = tempo_before.unwrap_or_else(|| song.tempo());
+    let mut tempo = options.tempo_before.unwrap_or_else(|| song.tempo());
     let changes = song.tempo_changes();
     let mut dynamic = Dynamic::DEFAULT;
     let mut previous_feel = Feel::None;
@@ -244,7 +244,9 @@ pub(crate) fn plan(
                 if let Some(change) = change
                     && change != dynamic
                 {
-                    marks.dynamics.push((column, change));
+                    if options.dynamics {
+                        marks.dynamics.push((column, change));
+                    }
                     dynamic = change;
                 }
             }

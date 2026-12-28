@@ -33,6 +33,12 @@ pub struct LayoutOptions {
     pub tab_rhythm: bool,
     /// The header lists the chords of the shown tracks, each once.
     pub chord_list: bool,
+    /// Which bars are numbered.
+    pub bar_numbers: gscore_model::BarNumbers,
+    /// Dynamics are written (crescendos stay either way).
+    pub dynamics: bool,
+    /// "sl." is written at legato slides.
+    pub slide_text: bool,
     /// Distance between two lines of the tab staff.
     pub tab_line_spacing: f32,
     /// Font size of fret numbers.
@@ -199,6 +205,9 @@ impl LayoutOptions {
             running_header: setup.running_header,
             tab_rhythm: setup.tab_rhythm,
             chord_list: setup.chord_list,
+            bar_numbers: setup.bar_numbers,
+            dynamics: setup.dynamics,
+            slide_text: setup.slide_text,
             ..self
         }
     }
@@ -274,6 +283,9 @@ impl Default for LayoutOptions {
             running_header: false,
             tab_rhythm: false,
             chord_list: false,
+            bar_numbers: gscore_model::BarNumbers::All,
+            dynamics: true,
+            slide_text: true,
             tab_line_spacing: 1.5,
             fret_size: 1.5,
             fret_bold: false,
