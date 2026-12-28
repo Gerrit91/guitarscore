@@ -374,13 +374,19 @@ fn a_chord_of_the_track_is_used_again_and_changed_everywhere() {
     open(&mut harness);
     harness.snapshot("chord_window_used");
     // Folded away, also the next time.
-    harness.get_by_label("Fold the track's chords away").click();
+    harness.get_by_label("Chords of this track").click();
     harness.run();
     assert!(harness.query_by_label("Use Am x02210").is_none());
     assert!(harness.state().settings().chords_folded);
+    // The same window, only narrower: another one would fade in anew.
+    let field = |harness: &Harness<'static, GuitarScoreApp>| {
+        harness.get_by_label("Chord name").rect().left()
+    };
+    let before = field(&harness);
     harness.snapshot("chord_window_folded");
-    harness.get_by_label("Show the track's chords").click();
+    harness.get_by_label("Chords of this track").click();
     harness.run();
+    assert!((field(&harness) - before).abs() < 0.5);
     harness.get_by_label("Use Am x02210").click();
     harness.run();
     assert!(

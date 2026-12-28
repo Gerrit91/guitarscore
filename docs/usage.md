@@ -769,7 +769,8 @@ name switches it off. The dots say what each note is in the chord: `1` for the r
 `#11`.
 
 The chords the track has already stand at the right of the window, each once. A click puts one on
-the beat and closes the window. The arrow over them folds them away. When the beat's chord is at several places, *Apply* changes
+the beat and closes the window. The panel button at the top hides and
+shows them. When the beat's chord is at several places, *Apply* changes
 it here only and *Change all … places* changes its diagram everywhere in the track; the notes at
 the other places stay.
 

@@ -15,6 +15,7 @@ use gscore_model::{
 };
 
 use super::edit_palette::PaletteSnapshot;
+use super::icons::{self, Icon};
 use super::shape_editor::Outcome;
 use super::style;
 
@@ -29,12 +30,12 @@ const TAB_HEIGHT: f32 = 470.0;
 /// The room for the name over a chord of the track, and the width of their column.
 const USED_NAME: f32 = 21.0;
 const USED: f32 = 196.0;
-/// The strip that is left of them folded.
-const FOLDED: f32 = 24.0;
 /// The room between them and the chord, with the line there.
 const BESIDE: f32 = 24.0;
 /// The room for the chord itself.
 const MAIN: f32 = 606.0;
+/// The window's margin at either side.
+const SIDE: f32 = 16.0;
 /// The room for the list of names.
 const READINGS: f32 = 370.0;
 
@@ -801,39 +802,36 @@ impl ChordEditor {
         } else if self.jazz != *jazz {
             self.set_jazz(*jazz);
         }
-        let beside = match (used.is_empty(), *folded) {
-            (true, _) => 0.0,
-            (false, true) => FOLDED + BESIDE,
-            (false, false) => USED + BESIDE,
-        };
-        let size = vec2(660.0 + beside, 632.0);
+        let beside = !used.is_empty() && !*folded;
+        let width = 2.0 * SIDE + MAIN + if beside { BESIDE + USED } else { 0.0 };
+        let size = vec2(width, 632.0);
         let pos = *self
             .pos
             .get_or_insert_with(|| style::centered_window_pos(ctx, size));
         let mut outcome = Outcome::Open;
         egui::Window::new("Chord diagram")
-            // A window keeps its width: each of its widths is a window of its own.
-            .id(egui::Id::unique(("chord_window", beside.to_bits())))
             .title_bar(false)
             .collapsible(false)
             .resizable(false)
             .current_pos(pos)
             .frame(style::window_frame(ctx))
             .show(ctx, |ui| {
+                // The window follows its contents, and the title bar would keep it wide.
+                ui.set_width(width);
                 if style::window_title_bar(ui, "Chord", &mut self.pos) {
                     outcome = Outcome::Cancel;
                 }
                 egui::Frame::new()
-                    .inner_margin(egui::Margin::symmetric(16, 12))
+                    .inner_margin(egui::Margin::symmetric(SIDE as i8, 12))
                     .show(ui, |ui| {
                         ui.horizontal_top(|ui| {
                             ui.spacing_mut().item_spacing.x = 0.0;
                             let main = ui.vertical(|ui| {
                                 ui.spacing_mut().item_spacing.x = 8.0;
                                 ui.set_width(MAIN);
-                                self.body(ui, snapshot, used, jazz, &mut outcome);
+                                self.body(ui, snapshot, used, (jazz, folded), &mut outcome);
                             });
-                            if used.is_empty() {
+                            if !beside {
                                 return;
                             }
                             let main = main.response.rect;
@@ -843,17 +841,11 @@ impl ChordEditor {
                                 ui.visuals().widgets.noninteractive.bg_stroke,
                             );
                             ui.add_space(BESIDE);
-                            if *folded {
-                                if folded_strip(ui, main.height()).clicked() {
-                                    *folded = false;
-                                }
-                                return;
-                            }
                             let current = snapshot.chord.as_ref();
                             ui.vertical(|ui| {
                                 ui.set_width(USED);
                                 ui.set_max_height(main.height());
-                                self.used_column(ui, used, current, folded, &mut outcome);
+                                self.used_column(ui, used, current, &mut outcome);
                             });
                         });
                     });
@@ -866,7 +858,7 @@ impl ChordEditor {
         ui: &mut Ui,
         snapshot: &PaletteSnapshot,
         used: &[UsedChord],
-        jazz: &mut bool,
+        (jazz, folded): (&mut bool, &mut bool),
         outcome: &mut Outcome,
     ) {
         ui.horizontal(|ui| {
@@ -887,6 +879,13 @@ impl ChordEditor {
                 self.set_tab(if index == 0 { Tab::Name } else { Tab::Build });
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if !used.is_empty() {
+                    let label = "Chords of this track";
+                    let tip = "Show or hide the chords of this track, to use one again";
+                    if icons::toggle_button(ui, Icon::PanelRight, label, tip, !*folded).clicked() {
+                        *folded = !*folded;
+                    }
+                }
                 let symbols = ui
                     .add(style::switch(jazz, "Jazz symbols"))
                     .on_hover_text("C\u{394} for Cmaj7, C-7 for Cm7, C\u{f8} for Cm7b5");
@@ -1023,23 +1022,10 @@ impl ChordEditor {
         ui: &mut Ui,
         used: &[UsedChord],
         current: Option<&ChordDiagram>,
-        folded: &mut bool,
         outcome: &mut Outcome,
     ) {
-        ui.horizontal(|ui| {
-            ui.label("In this track")
-                .on_hover_text("The chords this track has: a click puts one on the beat");
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let (rect, response) = ui.allocate_exact_size(vec2(24.0, 24.0), Sense::click());
-                fold_mark(ui, &response, rect.center(), true);
-                if response
-                    .on_hover_text("Fold the track\u{2019}s chords away")
-                    .clicked()
-                {
-                    *folded = true;
-                }
-            });
-        });
+        ui.label("In this track")
+            .on_hover_text("The chords this track has: a click puts one on the beat");
         ui.add_space(6.0);
         egui::ScrollArea::vertical()
             .id_salt("chords_used")
@@ -1784,48 +1770,6 @@ fn tile(ui: &mut Ui, shape: &[i8], chosen: bool) -> egui::Response {
         tokens,
     );
     response.on_hover_text(text(shape))
-}
-
-/// The mark that folds the track's chords away (`away`, to the right) or brings them back, with
-/// its name for `response`.
-fn fold_mark(ui: &Ui, response: &egui::Response, center: Pos2, away: bool) {
-    let name = if away {
-        "Fold the track's chords away"
-    } else {
-        "Show the track's chords"
-    };
-    ui.ctx().accesskit_node_builder(response.id, |node| {
-        node.set_role(egui::accesskit::Role::Button);
-        node.set_label(name);
-    });
-    let tokens = style::tokens(ui);
-    if response.hovered() || response.has_focus() {
-        ui.painter()
-            .rect_filled(response.rect, 4.0, tokens.control_hover);
-    }
-    let side = if away { 1.0 } else { -1.0 };
-    let points = [-4.0_f32, 0.0, 4.0]
-        .map(|y| center + vec2(side * (2.0 - y.abs()), y))
-        .to_vec();
-    let line = egui::Shape::line(points, Stroke::new(1.6, tokens.text));
-    ui.painter().add(line);
-}
-
-/// What is left of the track's chords folded: a strip to click, `height` high.
-fn folded_strip(ui: &mut Ui, height: f32) -> egui::Response {
-    let (rect, response) = ui.allocate_exact_size(vec2(FOLDED, height), Sense::click());
-    let top = rect.center_top();
-    fold_mark(ui, &response, top + vec2(0.0, 12.0), false);
-    let ink = ui.visuals().weak_text_color();
-    let font = egui::FontId::proportional(13.0);
-    let text = ui
-        .painter()
-        .layout_no_wrap("In this track".to_owned(), font, ink);
-    // Read from the top down.
-    let at = top + vec2(text.size().y / 2.0, 30.0);
-    let text = egui::epaint::TextShape::new(at, text, ink).with_angle(std::f32::consts::FRAC_PI_2);
-    ui.painter().add(text);
-    response.on_hover_text("Show the track\u{2019}s chords")
 }
 
 /// Where the track shows `current`, the chord of the beat.
