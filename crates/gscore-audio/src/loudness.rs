@@ -167,7 +167,7 @@ pub struct RenderChoices<'a> {
     /// The drum kits' rooms.
     pub rooms: &'a [RoomChoice],
     /// The drum tracks' recorded kits.
-    pub kits: &'a [(usize, gscore_play::RecordedKit)],
+    pub kits: &'a [(usize, gscore_play::RecordedDrums)],
     /// The drum parts' chains.
     pub parts: &'a [PartChoice],
     /// The mixer's buses and the master.

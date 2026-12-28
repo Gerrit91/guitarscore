@@ -447,6 +447,9 @@ fn sound_settings_summary(sound: &crate::state::SoundSettings) -> String {
     if sound.trim_db.is_some() {
         parts.push(format!("input trim {}", optional_db(sound.trim_db)));
     }
+    if sound.humanize != 0 {
+        parts.push(format!("humanize {} %", sound.humanize));
+    }
     if sound.drum_kit.is_some() {
         let kit = crate::state::drum_kit_label(sound.drum_kit.as_deref());
         parts.push(format!("drums {kit}"));
@@ -541,6 +544,13 @@ pub(crate) fn compare_track_fields(old: &TrackSound, new: &TrackSound) -> Vec<Fi
             what: labels::INPUT_TRIM,
             before: optional_db(old.trim_db),
             after: optional_db(new.trim_db),
+        });
+    }
+    if old.humanize != new.humanize {
+        fields.push(FieldChange {
+            what: "humanize",
+            before: format!("{} %", old.humanize),
+            after: format!("{} %", new.humanize),
         });
     }
     if old.drum_kit != new.drum_kit {

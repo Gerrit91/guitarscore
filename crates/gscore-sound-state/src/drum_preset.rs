@@ -239,6 +239,13 @@ mod tests {
         }
     }
 
+    fn loud() -> ChainSetting {
+        ChainSetting {
+            output_db: 9.0,
+            ..ChainSetting::default()
+        }
+    }
+
     fn no_machine_tones(_: DrumPart) -> ChainSetting {
         ChainSetting::default()
     }
@@ -268,18 +275,10 @@ mod tests {
         let sound = TrackSound::default();
         let kit = sound.recorded_kit(0);
         assert_eq!(kit, Some(RecordedKit::Muldjord));
-        let mix = sound.drum_mix(kit, 0, |_| {
-            let mut machine = ChainSetting::default();
-            machine.output_db = 9.0;
-            machine
-        });
+        let mix = sound.drum_mix(kit, 0, |_| loud());
         assert!(mix.same_mix(DrumPreset::default_of(RecordedKit::Muldjord).unwrap()));
         // The SoundFont's kit does play them.
-        let mix = sound.drum_mix(None, 25, |_| {
-            let mut machine = ChainSetting::default();
-            machine.output_db = 9.0;
-            machine
-        });
+        let mix = sound.drum_mix(None, 25, |_| loud());
         assert_eq!(mix.part(DrumPart::Kick).chain.output_db, 9.0);
     }
 
@@ -291,8 +290,10 @@ mod tests {
             ChainSetting::default(),
         )));
         assert_eq!(sound.recorded_kit(0), None);
-        let mut room = TrackSound::default();
-        room.drum_room_send = 20;
+        let room = TrackSound {
+            drum_room_send: 20,
+            ..TrackSound::default()
+        };
         assert_eq!(room.recorded_kit(0), None);
     }
 

@@ -765,7 +765,7 @@ impl WebPlayer {
     pub fn set_drum_kit(
         &self,
         track: usize,
-        kit: Option<gscore_play::RecordedKit>,
+        kit: Option<gscore_play::RecordedDrums>,
     ) -> Result<(), PlayError> {
         self.sound(&SoundMessage::DrumKit(track, kit))
     }

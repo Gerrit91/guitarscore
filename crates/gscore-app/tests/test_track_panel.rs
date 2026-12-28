@@ -3155,7 +3155,7 @@ fn drums_played(harness: &Harness<'static, GuitarScoreApp>) -> Option<gscore_pla
     let kits = harness.state().playback().export_kits();
     kits.into_iter()
         .find(|(track, _)| *track == 5)
-        .map(|(_, kit)| kit)
+        .map(|(_, drums)| drums.kit)
 }
 
 #[test]
@@ -3204,6 +3204,43 @@ fn a_drum_track_is_played_by_samples_or_the_midi_kits_each_with_its_own_table() 
         harness.run();
     }
     assert_eq!(kick(&harness), rock);
+}
+
+#[test]
+fn the_humanize_slider_belongs_to_the_samples_and_leaves_their_mix_alone() {
+    let mut harness = app_with("basic/multi_staff.gp");
+    harness.state_mut().set_shown_track(5);
+    harness.run();
+    let humanized = |harness: &Harness<'static, GuitarScoreApp>| {
+        let kits = harness.state().playback().export_kits();
+        kits.first().map(|(_, drums)| drums.humanize)
+    };
+    assert_eq!(humanized(&harness), Some(0), "played as written");
+    let slider = |harness: &Harness<'static, GuitarScoreApp>| {
+        let sliders = harness.query_all_by_role(egui::accesskit::Role::Slider);
+        sliders
+            .filter(|node| node.accesskit_node().label().as_deref() == Some("Humanize"))
+            .map(|node| {
+                node.scroll_to_me();
+                node.rect()
+            })
+            .next()
+    };
+    slider(&harness).expect("the slider under the preset's name");
+    harness.run();
+    let rect = slider(&harness).unwrap();
+    harness.hover_at(rect.center());
+    harness.drag_at(rect.center());
+    harness.run();
+    harness.drop_at(rect.center());
+    harness.run();
+    assert!(humanized(&harness) > Some(20), "{:?}", humanized(&harness));
+    // Still the preset, as the hits are no part of the mix.
+    assert!(harness.query_by_label_contains("Kit (changed)").is_none());
+    assert!(drum_part_chain(&harness, "kick").is_none());
+    harness.get_by_label("MIDI synth").click();
+    harness.run();
+    assert!(slider(&harness).is_none());
 }
 
 #[test]

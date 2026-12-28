@@ -72,6 +72,15 @@ impl RecordedKit {
     }
 }
 
+/// How a drum track is played with a recorded kit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct RecordedDrums {
+    pub kit: RecordedKit,
+    /// How much a drummer's hits differ from the written ones, in time and strength (0-100;
+    /// 0: played exactly as written).
+    pub humanize: u8,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

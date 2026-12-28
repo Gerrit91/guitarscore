@@ -22,7 +22,7 @@ use super::tone_picker::{
 use crate::chain_settings::{BlockChoice, ChainSetting, DrumPart, Tone};
 use crate::playback::{Heard, MidiOutRoute, TrackDrumPart};
 use crate::settings::{ChainPreset, CompressorBus, ReverbBus};
-use gscore_play::RecordedKit;
+use gscore_play::{RecordedDrums, RecordedKit};
 use gscore_sound_state::drum_preset::{DrumPreset, plain_part};
 
 /// Egui's double-click window: two presses by then are one double click (the faders use
@@ -54,6 +54,8 @@ pub(super) struct TrackPlayer {
     pub(super) drums: bool,
     /// The recorded kit its drums are played with (`None`: the SoundFont's).
     pub(super) kit: Option<RecordedKit>,
+    /// How much that kit's hits stray from the written ones (0-100).
+    pub(super) humanize: u8,
     /// The kind of string its preset stands for, if it is a guitar or bass preset.
     pub(super) preset_kind: Option<StringKind>,
     /// Its General MIDI program and name, for the SoundFont line.
@@ -142,6 +144,7 @@ impl GuitarScoreApp {
             kit: (sound.percussion && engine == TrackEngine::SoundFont)
                 .then(|| own.recorded_kit(sound.program))
                 .flatten(),
+            humanize: own.humanize,
             preset_kind,
             program: sound.program,
             midi_out: own.midi_out.unwrap_or_default(),
@@ -877,6 +880,16 @@ impl GuitarScoreApp {
         Some(sound)
     }
 
+    /// Sets how much the hits of the recorded kit `track` plays stray from the written ones
+    /// (0-100), heard at once.
+    pub(super) fn set_humanize(&mut self, track: usize, percent: u8) {
+        if let Some(mut sound) = self.open_track_sound(track) {
+            sound.humanize = percent.min(100);
+            // One slider drag is one undo step.
+            self.set_track_sound(track, sound, true);
+        }
+    }
+
     /// Hands the recorded kits of the open document's drum tracks to playback.
     fn sync_drum_kits(&mut self) {
         let count = self
@@ -884,7 +897,14 @@ impl GuitarScoreApp {
             .get(self.active)
             .map_or(0, |tab| tab.sound_song().track_count());
         let kits = (0..count)
-            .filter_map(|track| Some((track, self.track_player(track)?.kit?)))
+            .filter_map(|track| {
+                let player = self.track_player(track)?;
+                let drums = RecordedDrums {
+                    kit: player.kit?,
+                    humanize: player.humanize,
+                };
+                Some((track, drums))
+            })
             .collect();
         self.playback.set_drum_kits(kits);
     }

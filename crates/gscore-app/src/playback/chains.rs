@@ -804,7 +804,7 @@ impl Playback {
     /// The recorded kits of the song's drum tracks, heard from their next hits.
     pub(crate) fn set_drum_kits(
         &mut self,
-        kits: std::collections::BTreeMap<usize, gscore_play::RecordedKit>,
+        kits: std::collections::BTreeMap<usize, gscore_play::RecordedDrums>,
     ) {
         if self.drum_kits != kits {
             self.drum_kits = kits;
@@ -835,7 +835,7 @@ impl Playback {
     }
 
     /// The recorded kits to render audio export with.
-    pub fn export_kits(&self) -> Vec<(usize, gscore_play::RecordedKit)> {
+    pub fn export_kits(&self) -> Vec<(usize, gscore_play::RecordedDrums)> {
         self.drum_kits
             .iter()
             .map(|(&track, &kit)| (track, kit))

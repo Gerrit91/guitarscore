@@ -304,7 +304,10 @@ fn render(
         let mut tone = playback.tone(track, 0, StringKind::Steel);
         tone.chain = preset.bus.clone();
         let _ = tones.insert(track, tone);
-        kits.extend(preset.recorded().map(|kit| (track, kit)));
+        kits.extend(preset.recorded().map(|kit| {
+            let humanize = 0;
+            (track, gscore_play::RecordedDrums { kit, humanize })
+        }));
     }
     playback.set_drum_rooms(rooms);
     playback.set_track_drum_parts(parts);

@@ -20,7 +20,7 @@ use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
-use gscore_play::{PlayError, RecordedKit};
+use gscore_play::{PlayError, RecordedDrums, RecordedKit};
 use rustysynth::{PARTS, drum_part};
 
 use crate::BLOCK;
@@ -304,6 +304,8 @@ struct Voice {
     key: u8,
     velocity_level: usize,
     take: usize,
+    /// The frames until it starts.
+    wait: usize,
     /// Where it is in the take, in the take's frames.
     at: f64,
     gain: f32,
@@ -318,7 +320,7 @@ pub(crate) struct KitPlayer {
     /// The kit every track plays with, whatever its own is (one the SoundFont was given).
     every: Option<Arc<DrumKit>>,
     /// Each song track's kit.
-    tracks: [Option<RecordedKit>; MAX_TONES],
+    tracks: [Option<RecordedDrums>; MAX_TONES],
     /// Whether anything rang in the last block: else the parts are the SoundFont's alone.
     sounding: bool,
     rate: f32,
@@ -329,9 +331,28 @@ pub(crate) struct KitPlayer {
     /// The state of the dice that choose the next take: the same for every run, so an
     /// export sounds like the last one.
     dice: u32,
+    /// The dice of the humanized hits, apart from the takes'.
+    humanizing: u32,
+    /// The frames rendered so far, and each drum's last hit.
+    clock: u64,
+    hands: [Hand; 128],
     /// Each channel's parts, left and right: the SoundFont's own added in.
     parts: Vec<[[[f32; BLOCK]; 2]; PARTS]>,
 }
+
+/// When a drum was last struck, and whether with the weaker hand.
+#[derive(Debug, Clone, Copy, Default)]
+struct Hand {
+    at: u64,
+    weak: bool,
+}
+
+/// Fully humanized hits: how far their velocity strays, how much weaker the second of two
+/// quick hits is, how close together those are, and how late a hit can be.
+const STRENGTH: f32 = 16.0;
+const WEAK_HAND: f32 = 14.0;
+const HANDS_SECONDS: f32 = 0.18;
+const LATE_SECONDS: f32 = 0.014;
 
 /// Where the dice start.
 const DICE: u32 = 0x9E37_79B9;
@@ -347,12 +368,16 @@ impl KitPlayer {
             struck: 0,
             last: [usize::MAX; 128],
             dice: DICE,
+            humanizing: DICE,
+            // Not 0, which is a drum not struck yet.
+            clock: 1,
+            hands: [Hand::default(); 128],
             parts: vec![[[[0.0; BLOCK]; 2]; PARTS]; CHANNELS],
         }
     }
 
     /// The song's drum track `track` plays with `kit` (`None`: the SoundFont's drums).
-    pub(crate) fn set_kit(&mut self, track: usize, kit: Option<RecordedKit>) {
+    pub(crate) fn set_kit(&mut self, track: usize, kit: Option<RecordedDrums>) {
         if let Some(own) = self.tracks.get_mut(track) {
             *own = kit;
         }
@@ -360,7 +385,7 @@ impl KitPlayer {
 
     /// The kit that plays `key` on the song's drum track `track`; `None`: the SoundFont.
     fn kit(&self, track: Option<usize>, key: u8) -> Option<Arc<DrumKit>> {
-        let own = || loaded(self.tracks.get(track?).copied().flatten()?);
+        let own = || loaded(self.tracks.get(track?).copied().flatten()?.kit);
         let kit = self.every.as_ref().or_else(own)?;
         kit.has(key).then(|| Arc::clone(kit))
     }
@@ -377,11 +402,51 @@ impl KitPlayer {
         let Some(kit) = self.kit(track, key) else {
             return false;
         };
-        self.hit(kit, channel, key, velocity);
+        let drums = track.and_then(|track| self.tracks.get(track).copied().flatten());
+        let amount = drums.map_or(0.0, |drums| f32::from(drums.humanize.min(100)) / 100.0);
+        let (velocity, wait) = self.humanized(key, velocity, amount);
+        self.hit(kit, channel, key, velocity, wait);
         true
     }
 
-    fn hit(&mut self, kit: Arc<DrumKit>, channel: usize, key: u8, velocity: u8) {
+    /// How a drummer's hit of `key` comes out: its strength, and how many frames late it is.
+    /// Never early, as it is struck when it is due; a few milliseconds are not heard as late.
+    fn humanized(&mut self, key: u8, velocity: u8, amount: f32) -> (u8, usize) {
+        let place = usize::from(key);
+        let before = self.hands.get(place).copied().unwrap_or_default();
+        let since = self.clock.saturating_sub(before.at) as f32 / self.rate.max(1.0);
+        // A quick repeat is the other hand's, the weaker one after the stronger.
+        let weak = before.at > 0 && since < HANDS_SECONDS && !before.weak;
+        if let Some(hand) = self.hands.get_mut(place) {
+            *hand = Hand {
+                at: self.clock,
+                weak,
+            };
+        }
+        if amount <= 0.0 {
+            return (velocity, 0);
+        }
+        let weaker = if weak { WEAK_HAND } else { 0.0 };
+        let change = (self.near_middle() * STRENGTH - weaker) * amount;
+        let strength = (f32::from(velocity) + change).round().clamp(1.0, 127.0) as u8;
+        let late = (self.near_middle() + 1.0) * 0.5 * LATE_SECONDS * amount;
+        (strength, (late * self.rate).max(0.0) as usize)
+    }
+
+    /// A throw of the dice from -1 to 1, the middle more often than the ends.
+    fn near_middle(&mut self) -> f32 {
+        let mut sum = 0.0;
+        for _ in 0..2 {
+            self.humanizing ^= self.humanizing << 13;
+            self.humanizing ^= self.humanizing >> 17;
+            self.humanizing ^= self.humanizing << 5;
+            sum += (self.humanizing >> 8) as f32 / 16_777_216.0;
+        }
+        sum - 1.0
+    }
+
+    /// `wait`: the frames until it is heard.
+    fn hit(&mut self, kit: Arc<DrumKit>, channel: usize, key: u8, velocity: u8, wait: usize) {
         let velocity = velocity.clamp(1, 127);
         let Some((velocity_level, level)) = kit.level(key, velocity) else {
             return;
@@ -416,6 +481,7 @@ impl KitPlayer {
             key,
             velocity_level,
             take,
+            wait,
             at: 0.0,
             gain: gain * softer.min(1.0).powf(VELOCITY_POWER),
             fade: None,
@@ -473,6 +539,9 @@ impl KitPlayer {
         channels: &mut [[[f32; BLOCK]; 2]; CHANNELS],
         frames: usize,
     ) {
+        self.clock = self
+            .clock
+            .saturating_add(u64::try_from(frames).unwrap_or(0));
         self.sounding = self.voices.iter().any(Option::is_some);
         if !self.sounding {
             return;
@@ -511,7 +580,9 @@ impl KitPlayer {
             let mut over = false;
             let sums = left.iter_mut().zip(right.iter_mut());
             let parts = part_left.iter_mut().zip(part_right.iter_mut());
-            for ((l, r), (pl, pr)) in sums.zip(parts).take(frames) {
+            let quiet = voice.wait.min(frames);
+            voice.wait = voice.wait.saturating_sub(quiet);
+            for ((l, r), (pl, pr)) in sums.zip(parts).take(frames).skip(quiet) {
                 let Some(sample) = between(take, voice.at) else {
                     over = true;
                     break;
@@ -738,5 +809,54 @@ mod tests {
             block(&mut player, 9);
         }
         assert!(player.voices.iter().all(Option::is_none));
+    }
+
+    #[test]
+    fn humanized_hits_stray_a_little_in_strength_and_time() {
+        let hits = |amount: f32| {
+            let mut player = player();
+            let mut hits = Vec::new();
+            for _ in 0..200 {
+                hits.push(player.humanized(38, 90, amount));
+                // Half a second apart: one hand is enough.
+                player.clock += u64::from(RATE / 2);
+            }
+            hits
+        };
+        assert!(hits(0.0).iter().all(|hit| *hit == (90, 0)), "as written");
+        let spread = |amount| {
+            let hits = hits(amount);
+            let far = hits.iter().map(|hit| hit.0.abs_diff(90)).max().unwrap();
+            let late = hits.iter().map(|hit| hit.1).max().unwrap();
+            (far, late)
+        };
+        let (full, half) = (spread(1.0), spread(0.5));
+        assert!(full.0 <= 16 && full.0 > half.0 && half.0 > 2, "{full:?}");
+        assert!(full.1 > half.1 && half.1 > 0);
+        assert!(full.1 as f32 <= LATE_SECONDS * RATE as f32);
+        assert_eq!(hits(1.0), hits(1.0), "an export sounds like the last one");
+    }
+
+    #[test]
+    fn quick_repeats_alternate_the_hands() {
+        let mut player = player();
+        let mut strengths = [0_u32; 2];
+        for hit in 0..200 {
+            strengths[hit % 2] += u32::from(player.humanized(38, 90, 1.0).0);
+            player.clock += u64::from(RATE / 10);
+        }
+        assert!(strengths[0] > strengths[1] + 100 * 8, "{strengths:?}");
+    }
+
+    #[test]
+    fn a_late_hit_starts_where_it_should() {
+        let mut player = player();
+        let snare = Arc::new(kit());
+        player.hit(snare, 9, 38, 120, BLOCK + 10);
+        assert_eq!(block(&mut player, 9), 0.0);
+        let mut channels = [[[0.0; BLOCK]; 2]; CHANNELS];
+        player.render(&Silent, &mut channels, BLOCK);
+        assert!(channels[9][0][..10].iter().all(|sample| *sample == 0.0));
+        assert!(channels[9][0][10..].iter().any(|sample| *sample != 0.0));
     }
 }

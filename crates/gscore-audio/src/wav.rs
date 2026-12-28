@@ -437,12 +437,12 @@ fn engine_for(
     for &(track, db) in trims {
         engine.set_trim(track, db);
     }
-    for &(track, kit) in kits.iter().filter(|(track, _)| wanted(*track)) {
+    for &(track, drums) in kits.iter().filter(|(track, _)| wanted(*track)) {
         // As in playback: one that is missing leaves its drums to the SoundFont.
-        if let Err(error) = crate::load_drum_kit(kit) {
+        if let Err(error) = crate::load_drum_kit(drums.kit) {
             log::warn!(target: "gscore_audio::drum_kit", "{error}");
         }
-        engine.set_drum_kit(track, Some(kit));
+        engine.set_drum_kit(track, Some(drums));
     }
     // Each kit's one short shared room, and the kit's own send into it.
     for (track, spec, knobs, send) in rooms.iter().filter(|(track, ..)| wanted(*track)) {

@@ -222,6 +222,9 @@ pub struct TrackSound {
     /// ([`RecordedKit::for_program`]): a recorded kit's id, or [`SOUNDFONT_KIT`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drum_kit: Option<String>,
+    /// How much the hits of a recorded kit stray from the written ones (0-100).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub humanize: u8,
     /// A drum kit's one shared room, when it is not the built-in short one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drum_room: Option<BlockSetting>,
@@ -270,6 +273,9 @@ pub struct SoundSettings {
     pub trim_db: Option<f32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drum_kit: Option<String>,
+    /// How much the hits of a recorded kit stray from the written ones (0-100).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub humanize: u8,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drum_room: Option<BlockSetting>,
     #[serde(default, skip_serializing_if = "is_zero")]
@@ -288,6 +294,7 @@ impl SoundSettings {
             drum_parts: sound.drum_parts.clone(),
             trim_db: sound.trim_db,
             drum_kit: sound.drum_kit.clone(),
+            humanize: sound.humanize,
             drum_room: sound.drum_room.clone(),
             drum_room_send: sound.drum_room_send,
         }
@@ -307,6 +314,7 @@ impl SoundSettings {
             transpose: 0,
             trim_db: self.trim_db,
             drum_kit: self.drum_kit.clone(),
+            humanize: self.humanize,
             drum_room: self.drum_room.clone(),
             drum_room_send: self.drum_room_send,
             sounds: Vec::new(),
@@ -328,6 +336,7 @@ impl SoundSettings {
             room.mix = 1.0;
         }
         self.drum_room_send = self.drum_room_send.min(127);
+        self.humanize = self.humanize.min(100);
         for part in &mut self.drum_parts {
             part.level = part.level.min(127);
         }
@@ -559,6 +568,7 @@ impl TrackSound {
             self.transpose = sound.transpose;
             self.trim_db = sound.trim_db;
             self.drum_kit.clone_from(&sound.drum_kit);
+            self.humanize = sound.humanize;
             self.drum_room.clone_from(&sound.drum_room);
             self.drum_room_send = sound.drum_room_send;
             return;
@@ -604,6 +614,7 @@ impl TrackSound {
             room.mix = 1.0;
         }
         self.drum_room_send = self.drum_room_send.min(127);
+        self.humanize = self.humanize.min(100);
         for part in &mut self.drum_parts {
             part.level = part.level.min(127);
         }
@@ -1245,6 +1256,9 @@ fn push_sound_settings_lines(prefix: &str, sound: &SoundSettings, lines: &mut Ve
         let kit = drum_kit_label(sound.drum_kit.as_deref());
         lines.push(format!("{prefix} recorded drums = {kit}"));
     }
+    if sound.humanize != 0 {
+        lines.push(format!("{prefix} humanize = {} %", sound.humanize));
+    }
     if let Some(room) = &sound.drum_room {
         crate::describe::block_lines(&format!("{prefix} drum room"), room, lines);
     }
@@ -1284,6 +1298,9 @@ fn push_track_sound_lines(prefix: &str, sound: &TrackSound, lines: &mut Vec<Stri
     if sound.drum_kit.is_some() {
         let kit = drum_kit_label(sound.drum_kit.as_deref());
         lines.push(format!("{prefix} recorded drums = {kit}"));
+    }
+    if sound.humanize != 0 {
+        lines.push(format!("{prefix} humanize = {} %", sound.humanize));
     }
     if let Some(room) = &sound.drum_room {
         crate::describe::block_lines(&format!("{prefix} drum room"), room, lines);

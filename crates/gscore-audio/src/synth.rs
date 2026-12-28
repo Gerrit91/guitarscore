@@ -593,7 +593,7 @@ impl SynthEngine {
     /// The song's drum track `track` plays with the recorded `kit` (`None`: the
     /// SoundFont's drums) from its next hit, once the kit is read
     /// ([`crate::load_drum_kit`]).
-    pub fn set_drum_kit(&mut self, track: usize, kit: Option<gscore_play::RecordedKit>) {
+    pub fn set_drum_kit(&mut self, track: usize, kit: Option<gscore_play::RecordedDrums>) {
         self.kit.set_kit(track, kit);
     }
 
