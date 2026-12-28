@@ -289,3 +289,58 @@ fn a_tempos_label_reads_back_wherever_it_stands() {
     let labels = labels.filter(|change| !change.label.is_empty());
     assert!(labels.count() >= places.len() - 1);
 }
+
+/// Two points right beside each other are a jump on one beat: a Guitar Pro 7 file keeps both,
+/// before a bar line as well as inside a bar.
+#[test]
+fn both_points_of_a_jump_are_kept() {
+    use gscore_model::{MeasureIndex, MixPoint, MixTarget, TrackIndex};
+
+    let bytes = include_bytes!("../../../testdata/basic/note_lengths.gp");
+    let mut song = import_guitar_pro_from_bytes(bytes).unwrap().song;
+    let places = [(2, 0.998), (3, 0.0), (5, 0.498), (5, 0.5)];
+    for (number, (bar, position)) in (0_u8..).zip(places) {
+        let bar = MeasureIndex::new(bar);
+        let point = MixPoint {
+            position,
+            target: MixTarget::Volume,
+            value: 40 + number * 20,
+            gradual: true,
+        };
+        let _ = song.set_mix_point(TrackIndex::new(0), bar, point).unwrap();
+        let _ = song.set_master_point(bar, point).unwrap();
+        let tempo = 100 + u32::from(number) * 20;
+        let _ = song.set_tempo_point(bar, position, tempo, true).unwrap();
+    }
+    let read = |song: &gscore_model::Song| {
+        let place = |position: f32| (position * 1000.0).round();
+        let track: Vec<_> = (0..8)
+            .flat_map(|bar| {
+                let points = song.mix_points(TrackIndex::new(0), MeasureIndex::new(bar));
+                points.into_iter().map(move |p| (bar, p))
+            })
+            .map(|(bar, p)| (bar, place(p.position), p.value, p.gradual))
+            .collect();
+        let master: Vec<_> = song
+            .master_points(MixTarget::Volume)
+            .iter()
+            .map(|(bar, p)| (bar.get(), place(p.position), p.value, p.gradual))
+            .collect();
+        let tempos: Vec<_> = song
+            .tempo_changes()
+            .iter()
+            .filter(|c| (1..8).contains(&c.measure.get()))
+            .map(|c| (c.measure.get(), c.place, c.tempo, c.gradual))
+            .collect();
+        (track, master, tempos)
+    };
+    let before = read(&song);
+    assert_eq!(
+        [before.0.len(), before.1.len(), before.2.len()],
+        [4; 3],
+        "{before:?}"
+    );
+    let saved = export_to_bytes(&song, FileFormat::Gp).unwrap();
+    let back = import_guitar_pro_from_bytes(&saved).unwrap().song;
+    assert_eq!(read(&back), before);
+}

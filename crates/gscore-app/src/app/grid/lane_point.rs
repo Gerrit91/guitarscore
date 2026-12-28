@@ -8,6 +8,16 @@ use super::lane::{LaneData, LaneKind, OpenLane, Point, TempoText};
 use super::mixer;
 use crate::app::{GuitarScoreApp, style};
 
+/// What is typed of a point.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Field {
+    Bar,
+    Beat,
+    Value,
+    /// What the score writes at a tempo.
+    Label,
+}
+
 /// A point being typed.
 #[derive(Debug, Clone)]
 pub(in crate::app) struct PointForm {
@@ -30,17 +40,51 @@ pub(in crate::app) struct PointForm {
 impl PointForm {
     /// The window for the point `from` of `lane`, or for a new one with the values of `at`.
     pub(super) fn new(lane: &LaneData, from: Option<Point>, at: Point) -> Self {
+        // The first point of a jump is on the jump's beat, and only there not written.
+        let jump = from.and_then(|from| lane.jumps_to(from));
+        let on = jump.unwrap_or(at);
+        let mut text = lane.text(from.unwrap_or(at));
+        text.hidden &= jump.is_none();
         PointForm {
             lane: lane.open,
             from,
-            bar: at.measure.saturating_add(1).to_string(),
-            beat: lane.beat_text(at),
+            bar: on.measure.saturating_add(1).to_string(),
+            beat: lane.beat_text(on),
             value: value_field(lane.open, at.value),
             known: at.value,
             gradual: at.gradual,
-            text: from.map(|from| lane.text(from)).unwrap_or_default(),
+            text,
             focused: false,
             pos: None,
+        }
+    }
+
+    /// What typing `text` into one cell of the table's row for `from` makes of the point.
+    pub(super) fn typed(
+        lane: &LaneData,
+        from: Point,
+        field: Field,
+        text: &str,
+    ) -> Result<(Point, TempoText), String> {
+        let mut form = PointForm::new(lane, Some(from), from);
+        let cell = match field {
+            Field::Bar => &mut form.bar,
+            Field::Beat => &mut form.beat,
+            Field::Value => &mut form.value,
+            Field::Label => &mut form.text.label,
+        };
+        text.trim().clone_into(cell);
+        Ok((form.point(lane)?, form.text))
+    }
+
+    /// What the cells of the table's row for `point` hold.
+    pub(super) fn cell(lane: &LaneData, point: Point, field: Field) -> String {
+        let form = PointForm::new(lane, Some(point), point);
+        match field {
+            Field::Bar => form.bar,
+            Field::Beat => form.beat,
+            Field::Value => form.value,
+            Field::Label => form.text.label,
         }
     }
 
@@ -218,12 +262,19 @@ impl GuitarScoreApp {
                             ui.checkbox(&mut form.text.hidden, "Hidden in the score");
                         }
                         ui.add_space(4.0);
-                        let problem = typed.as_ref().err().map_or("", String::as_str);
-                        ui.label(
-                            RichText::new(problem)
-                                .small()
-                                .color(ui.visuals().warn_fg_color),
-                        );
+                        let problem = typed.as_ref().err().map(String::as_str);
+                        let new = typed.as_ref().ok().filter(|_| form.from.is_none());
+                        let known = new.and_then(|new| Some((new, lane.known_at(*new)?)));
+                        let jumps = known.is_some_and(|(new, known)| new.value != known.value);
+                        let note = RichText::new(match problem {
+                            Some(problem) => problem,
+                            None if jumps => "Jumps here from the point on this beat",
+                            None => "",
+                        });
+                        ui.label(match problem {
+                            Some(_) => note.small().color(ui.visuals().warn_fg_color),
+                            None => note.small().weak(),
+                        });
                         ui.separator();
                         ui.add_space(4.0);
                         ui.allocate_ui_with_layout(

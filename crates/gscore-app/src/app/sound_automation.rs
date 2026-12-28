@@ -114,7 +114,7 @@ impl GuitarScoreApp {
     }
 
     /// The bar and place (in thousandths) of the cursor, when it is in `track`.
-    fn cursor_switch(&self, track: usize) -> Option<(usize, u16)> {
+    pub(super) fn cursor_switch(&self, track: usize) -> Option<(usize, u16)> {
         let tab = self.tabs.get(self.active)?;
         let cursor = tab.document.editor().cursor().position();
         if cursor.track.get() != track {

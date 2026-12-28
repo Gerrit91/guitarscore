@@ -566,9 +566,9 @@ fn volume_points(harness: &Harness<'static, GuitarScoreApp>) -> Vec<(usize, f32,
         .collect()
 }
 
-/// The lane below a track's row: the rows below make room, a click adds a point on a beat, a
-/// drag moves it as one undo step, its menu makes it gradual and deletes it, and the grid
-/// keeps its cursor and selection meanwhile.
+/// The lane below a track's row: the rows below make room, a click goes to the bar, the
+/// menu adds a point on a beat, a drag moves it as one undo step and puts it beside another
+/// one, a double click opens its values, and its menu makes it gradual and deletes it.
 #[test]
 fn volume_changes_are_set_in_the_lane_below_a_track() {
     let _gpu = common::lock_gpu();
@@ -578,7 +578,6 @@ fn volume_changes_are_set_in_the_lane_below_a_track() {
         harness.get_by_label_contains(&name(track)).rect().top()
     };
     let gap = top(&harness, 2) - top(&harness, 1);
-    let cursor = harness.state().document().unwrap().editor().cursor();
     let menu = |harness: &mut Harness<'static, GuitarScoreApp>, entry: &str| {
         // On the name: the row's buttons and slider take their own clicks.
         let row = harness.get_by_label_contains(&name(1)).rect();
@@ -609,8 +608,13 @@ fn volume_changes_are_set_in_the_lane_below_a_track() {
             lane.bottom() - 6.0 - height * (lane.height() - 12.0),
         )
     };
-    click_at(&mut harness, at(3.54, 0.3), 1);
+    click_at(&mut harness, at(5.2, 0.3), 1);
     harness.run();
+    assert!(volume_points(&harness).is_empty(), "a click adds nothing");
+    let now = harness.state().document().unwrap().editor().cursor();
+    assert_eq!((now.track.get(), now.measure.get()), (1, 5));
+    let cursor = now;
+    right_click(&mut harness, at(3.54, 0.3), "Add a point here");
     let set = volume_points(&harness);
     assert_eq!(set.len(), 1);
     assert_eq!((set[0].0, set[0].1, set[0].3), (3, 0.5, false));
@@ -643,9 +647,24 @@ fn volume_changes_are_set_in_the_lane_below_a_track() {
         .click();
     harness.run();
     assert!(volume_points(&harness)[0].3);
-    click_at(&mut harness, at(14.0, 0.2), 1);
-    click_at(&mut harness, at(20.0, 0.95), 1);
+    // A second point on its beat: the volume jumps there, and one undo takes it back.
+    right_click(&mut harness, at(8.0, 0.2), "Add a point here");
+    let jump = volume_points(&harness);
+    assert_eq!(jump.len(), 2, "{jump:?}");
+    assert_eq!((jump[0].0, jump[1].0, jump[1].1), (7, 8, 0.0));
+    assert!(jump[0].1 > 0.99 && jump[0].2 > jump[1].2 + 50 && jump[1].3);
+    let _ = harness.get_by_label_contains("Bar 9, beat 1, before the jump:");
+    press(&mut harness, egui::Key::Z);
+    assert_eq!(volume_points(&harness).len(), 1);
+    // A double click opens its values (a while after the last click, or it is a triple one).
+    harness.run_steps(40);
+    click_at(&mut harness, point, 2);
     harness.run();
+    let _ = harness.get_by_label("Point volume");
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+    right_click(&mut harness, at(14.0, 0.2), "Add a point here");
+    right_click(&mut harness, at(20.0, 0.95), "Add a point here");
     // The pan has a lane of its own below; a bar of the next track is still under its row.
     menu(&mut harness, "Add pan automation");
     // The one edited before folds to a row.
@@ -916,6 +935,29 @@ fn the_tempo_and_master_volume_are_set_in_lanes_below_the_master_row() {
     assert_eq!(tempos(&harness), [(7, 0, 150, true)]);
     assert_eq!(written(&harness, 7), ("rit.".to_owned(), true));
 
+    // Two tempos on one bar line: the song slows down to the first and goes on in the second,
+    // which alone is written.
+    let point = harness.get_by_label("Bar 8, beat 1: 150 BPM").rect();
+    right_click(
+        &mut harness,
+        point.center(),
+        "Jump to another value here\u{2026}",
+    );
+    type_point(&mut harness, [("bar", "8"), ("beat", "1"), ("tempo", "90")]);
+    let _ = harness.get_by_label("Jumps here from the point on this beat");
+    harness.key_press(egui::Key::Enter);
+    harness.run();
+    assert_eq!(tempos(&harness), [(6, 998, 150, true), (7, 0, 90, true)]);
+    assert!(written(&harness, 6).1);
+    let point = harness.get_by_label("Bar 8, beat 1: 90 BPM").rect();
+    right_click(&mut harness, point.center(), "Delete the point");
+    assert_eq!(tempos(&harness), [(7, 0, 150, true)]);
+    for _ in 0..2 {
+        press(&mut harness, egui::Key::Z);
+    }
+    assert_eq!(tempos(&harness), [(7, 0, 150, true)]);
+    assert_eq!(written(&harness, 7), ("rit.".to_owned(), true));
+
     let volume = |harness: &Harness<'static, GuitarScoreApp>| {
         let song = harness.state().document().unwrap().song();
         let points = song.master_points(gscore_model::MixTarget::Volume);
@@ -927,12 +969,8 @@ fn the_tempo_and_master_volume_are_set_in_lanes_below_the_master_row() {
     let master = harness.get_by_label("Master row").rect().left_center() + egui::vec2(20.0, 0.0);
     right_click(&mut harness, master, "Add volume automation");
     let lane = harness.get_by_label("Volume automation of Master").rect();
-    click_at(
-        &mut harness,
-        lane.left_center() + egui::vec2(24.0 * 9.0, 0.0),
-        1,
-    );
-    harness.run();
+    let at = lane.left_center() + egui::vec2(24.0 * 9.0, 0.0);
+    right_click(&mut harness, at, "Add a point here");
     assert_eq!(volume(&harness).len(), 1);
     assert_eq!(volume(&harness)[0].0, 9);
     if let Ok(path) = std::env::var("GSCORE_LANE_PICTURE") {
@@ -1263,4 +1301,79 @@ fn drag_between(harness: &mut Harness<'static, GuitarScoreApp>, from: egui::Pos2
     harness.run();
     harness.drop_at(to);
     harness.run();
+}
+
+/// The table of a lane's points: a point is added at the cursor and typed cell by cell, a
+/// second one on its beat makes a jump, and a row's buttons change and delete it.
+#[test]
+fn points_are_typed_in_a_table() {
+    let _gpu = common::lock_gpu();
+    let mut harness = wide_song_at(3, Some(1.0 / 60.0));
+    let tempos = |harness: &Harness<'static, GuitarScoreApp>| {
+        let song = harness.state().document().unwrap().song();
+        let changes = song.tempo_changes().into_iter();
+        changes
+            .map(|c| (c.measure.get(), c.place, c.tempo, c.gradual))
+            .filter(|&(bar, place, ..)| (bar, place) != (0, 0) && bar < 50)
+            .collect::<Vec<_>>()
+    };
+    // Types into the cell that has the keyboard and goes on with `key`.
+    let typed = |harness: &mut Harness<'static, GuitarScoreApp>, text: &str, key| {
+        harness.run_steps(2);
+        harness.event(egui::Event::Text(text.to_owned()));
+        harness.run_steps(2);
+        harness.key_press(key);
+        harness.run_steps(4);
+    };
+    let click = |harness: &mut Harness<'static, GuitarScoreApp>, label: &str| {
+        harness.get_by_label(label).click();
+        harness.run_steps(4);
+    };
+    let master = harness.get_by_label("Master row").rect().left_center() + egui::vec2(20.0, 0.0);
+    right_click(&mut harness, master, "Add tempo automation");
+    let lane = harness.get_by_label("Tempo automation of Master").rect();
+    let at = lane.left_center() + egui::vec2(24.0 * 4.1, 20.0);
+    right_click(&mut harness, at, "Edit the points in a table\u{2026}");
+    // The cursor is on the song's start, which has a point: the next bar is free.
+    click(&mut harness, "Add a point");
+    assert_eq!(tempos(&harness).len(), 1);
+    typed(&mut harness, "8", egui::Key::Tab);
+    typed(&mut harness, "2.5", egui::Key::Tab);
+    typed(&mut harness, "150", egui::Key::Enter);
+    assert_eq!(tempos(&harness), [(7, 375, 150, false)]);
+
+    // The second one, typed onto the first one's beat from an earlier bar, is before the jump.
+    click(&mut harness, "Add a point");
+    typed(&mut harness, "3", egui::Key::Tab);
+    typed(&mut harness, "2.5", egui::Key::Tab);
+    typed(&mut harness, "60", egui::Key::Enter);
+    click(&mut harness, "Bar of point 2: 3");
+    typed(&mut harness, "8", egui::Key::Tab);
+    assert_eq!(
+        tempos(&harness),
+        [(7, 373, 60, false), (7, 375, 150, false)]
+    );
+    // Tab went on in its own row.
+    typed(&mut harness, "4", egui::Key::Tab);
+    assert_eq!(
+        tempos(&harness),
+        [(7, 375, 150, false), (7, 750, 60, false)]
+    );
+    typed(&mut harness, "0", egui::Key::Enter);
+    assert_eq!(tempos(&harness)[1].2, 60, "a wrong value is not taken");
+
+    click(&mut harness, "Point 2: Stays until the next point");
+    assert!(tempos(&harness)[0].3);
+    if let Ok(path) = std::env::var("GSCORE_LANE_PICTURE") {
+        let picture = harness.render().unwrap();
+        picture.save(path + ".table.png").unwrap();
+    }
+    click(&mut harness, "Delete point 3");
+    assert_eq!(tempos(&harness), [(7, 375, 150, true)]);
+    // The start has a value and no place of its own to type.
+    assert!(harness.query_by_label("Bar of point 1: 1").is_none());
+    assert!(harness.query_by_label("Delete point 1").is_none());
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+    assert!(harness.query_by_label("Add a point").is_none());
 }

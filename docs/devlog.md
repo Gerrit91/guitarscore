@@ -12953,3 +12953,13 @@ batch so one undo restores the selection's marks.
 - Guitar Pro's Rock and Jazz styles hide dynamics, so most of its files do. They follow the file
   now; entering a dynamic in such a song says once where to show them. Crescendos stay: whether
   Guitar Pro hides them too is open.
+
+## 2026-12-28 — Automation: jumps and a table
+
+- A click on a lane goes to its bar; points are added from the right-click menu, and a double
+  click on one opens its values.
+- Two points on one beat are a jump. The first is kept two thousandths of a bar before the beat:
+  files and the player then need no order of points at one place, and a tempo change nearer than
+  one thousandth is taken for the one on the beat. `LaneData::arranged` decides for the menu,
+  dragging, typing and deleting alike which of them is the first.
+- `PointTable` lists a lane's points; bars, beats, values and labels are typed cell by cell.

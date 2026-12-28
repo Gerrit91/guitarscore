@@ -91,6 +91,7 @@ pub(super) enum Window {
     VolumeLane,
     PanLane,
     TempoLane,
+    PointTable(LaneKind),
     HideLanes,
 }
 
@@ -176,6 +177,9 @@ const WINDOWS: &[Window] = &[
     Window::VolumeLane,
     Window::PanLane,
     Window::TempoLane,
+    Window::PointTable(LaneKind::Volume),
+    Window::PointTable(LaneKind::Pan),
+    Window::PointTable(LaneKind::Tempo),
     Window::HideLanes,
 ];
 
@@ -303,6 +307,11 @@ impl Window {
             Window::VolumeLane => ("Volume automation", "show hide lane fader"),
             Window::PanLane => ("Pan automation", "show hide lane balance"),
             Window::TempoLane => ("Tempo automation", "show hide lane"),
+            Window::PointTable(kind) => match kind {
+                LaneKind::Volume => ("Volume points…", "automation table list edit type"),
+                LaneKind::Pan => ("Pan points…", "automation table list edit type balance"),
+                LaneKind::Tempo => ("Tempo points…", "automation table list edit type bpm"),
+            },
             Window::HideLanes => ("Hide all automations", "lanes close"),
         };
         (label.to_owned(), words)
@@ -379,8 +388,12 @@ impl Window {
             Window::MoveTrackUp => Icon::MoveUp,
             Window::MoveTrackDown => Icon::MoveDown,
             Window::Monitor => Icon::Speaker,
-            Window::VolumeLane | Window::PanLane => Icon::Mixer,
-            Window::TempoLane => return Sign::Face(Face::Tempo),
+            Window::VolumeLane
+            | Window::PanLane
+            | Window::PointTable(LaneKind::Volume | LaneKind::Pan) => Icon::Mixer,
+            Window::TempoLane | Window::PointTable(LaneKind::Tempo) => {
+                return Sign::Face(Face::Tempo);
+            }
             Window::HideLanes => Icon::Grid,
             Window::EditPanel | Window::PanelSizes => Icon::PanelLeft,
         };
@@ -404,6 +417,7 @@ impl Window {
             | Window::VolumeLane
             | Window::PanLane
             | Window::TempoLane
+            | Window::PointTable(_)
             | Window::HideLanes => "Track",
             Window::Metronome
             | Window::CountIn
@@ -551,6 +565,8 @@ impl GuitarScoreApp {
             Window::VolumeLane => Some(OpenLane::of_track(track, LaneKind::Volume)),
             Window::PanLane => Some(OpenLane::of_track(track, LaneKind::Pan)),
             Window::TempoLane => Some(OpenLane::TEMPO),
+            Window::PointTable(LaneKind::Tempo) => Some(OpenLane::TEMPO),
+            Window::PointTable(kind) => Some(OpenLane::of_track(track, kind)),
             _ => None,
         }
     }
@@ -754,6 +770,11 @@ impl GuitarScoreApp {
                 });
             }
             Window::Monitor => self.apply_grid_action(GridAction::ToggleMonitor { track }),
+            Window::PointTable(_) => {
+                if let Some(lane) = self.lane_of(window) {
+                    self.apply_grid_action(GridAction::PointTable(lane));
+                }
+            }
             Window::VolumeLane | Window::PanLane | Window::TempoLane => {
                 if let Some(lane) = self.lane_of(window) {
                     self.apply_grid_action(GridAction::ToggleLane(lane));
@@ -885,6 +906,20 @@ pub(super) fn editors(name: &str) -> &'static [(&'static str, Editor)] {
         "set_track_sound" | "set_track_program" | "set_track_sound_program" => {
             &[("Open the sound chain…", Open(Window::SoundChain))]
         }
+        "set_mix_point" | "remove_mix_point" => &[
+            (
+                "Open the volume points…",
+                Open(Window::PointTable(LaneKind::Volume)),
+            ),
+            (
+                "Open the pan points…",
+                Open(Window::PointTable(LaneKind::Pan)),
+            ),
+        ],
+        "set_tempo_point" | "remove_tempo_point" | "set_tempo_label" => &[(
+            "Open the tempo points…",
+            Open(Window::PointTable(LaneKind::Tempo)),
+        )],
         "set_track_volume" | "set_track_pan" | "set_track_reverb" | "set_track_chorus"
         | "set_master_volume" | "set_master_pan" => {
             &[("Show or hide the mixer", Action(ActionId::ToggleMixer))]

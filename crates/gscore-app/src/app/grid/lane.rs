@@ -138,6 +138,12 @@ fn midi(value: u16) -> u8 {
     u8::try_from(value).unwrap_or(127).min(127)
 }
 
+/// How far before its beat the first point of a jump is, in thousandths of a bar: not to be
+/// heard, and far enough that a tempo is not taken for one on the beat.
+const JUMP: u16 = 2;
+/// That place before a bar line.
+const LAST_PLACE: u16 = 1000 - JUMP;
+
 /// One point as drawn.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub(super) struct Point {
@@ -155,8 +161,42 @@ impl Point {
         self.measure == 0 && self.place == 0
     }
 
+    /// Its bar, and its place there.
+    pub(super) fn spot(self) -> (usize, u16) {
+        (self.measure, self.place)
+    }
+
+    fn at_spot(self, (measure, place): (usize, u16)) -> Self {
+        Point {
+            measure,
+            place,
+            ..self
+        }
+    }
+
+    /// Where the first point of a jump on this one's beat is.
+    /// None right after the song's start, whose value is the mixer's.
+    fn spot_before(self) -> Option<(usize, u16)> {
+        match self.place {
+            0 => self.measure.checked_sub(1).map(|bar| (bar, LAST_PLACE)),
+            place => place.checked_sub(JUMP).map(|place| (self.measure, place)),
+        }
+        .filter(|spot| *spot != (0, 0))
+    }
+
+    /// Whether this is the first point of a jump on the beat of `later`.
+    fn jumps_at(self, later: Point) -> bool {
+        !self.is_start()
+            && if later.place == 0 {
+                self.measure.checked_add(1) == Some(later.measure) && self.place >= LAST_PLACE
+            } else {
+                let gap = later.place.checked_sub(self.place);
+                self.measure == later.measure && gap.is_some_and(|gap| (1..=JUMP).contains(&gap))
+            }
+    }
+
     /// Where it is, in bars from the song's start.
-    fn at(self) -> f32 {
+    pub(super) fn at(self) -> f32 {
         self.measure as f32 + f32::from(self.place) / 1000.0
     }
 }
@@ -297,7 +337,7 @@ fn all_lanes_menu(ui: &mut egui::Ui, view: GridView, actions: &mut Vec<GridActio
 pub(super) struct LaneData {
     pub(super) open: OpenLane,
     /// In the song's order; the first is the song's start.
-    points: Vec<Point>,
+    pub(super) points: Vec<Point>,
     /// What is written at the points of a tempo lane, by bar and place, where it is anything.
     texts: Vec<((usize, u16), TempoText)>,
     /// The beats of each bar.
@@ -412,7 +452,7 @@ impl LaneData {
     }
 
     /// The value where the line is `at` bars from the song's start.
-    fn value_at(&self, at: f32) -> u16 {
+    pub(super) fn value_at(&self, at: f32) -> u16 {
         let after = self.points.partition_point(|point| point.at() <= at);
         let Some(from) = after.checked_sub(1).and_then(|last| self.points.get(last)) else {
             return self.points.first().map_or(0, |start| start.value);
@@ -462,7 +502,7 @@ impl LaneData {
     }
 
     /// Sets `point`; at the song's start it only says whether the value moves gradually.
-    fn set(&self, point: Point) -> Command {
+    pub(super) fn set(&self, point: Point) -> Command {
         let (measure, position) = (MeasureIndex::new(point.measure), point.place);
         let gradual = point.gradual;
         let Some(target) = self.open.kind.target() else {
@@ -593,40 +633,145 @@ impl LaneData {
         known.map(|(_, text)| text.clone()).unwrap_or_default()
     }
 
-    /// Puts `to` in, in place of `from` or of the point that is there already: one undo step.
-    /// What is written there moves along.
+    /// The point `point` jumps to: the one on the beat right after it, close enough that the
+    /// value changes at once there.
+    pub(super) fn jumps_to(&self, point: Point) -> Option<Point> {
+        let mut later = self.points.iter().copied();
+        later.find(|later| point.jumps_at(*later))
+    }
+
+    /// The point (not the song's start) that is where `at` is.
+    pub(super) fn known_at(&self, at: Point) -> Option<Point> {
+        let mut points = self.points.iter().copied();
+        points.find(|point| point.spot() == at.spot() && !point.is_start())
+    }
+
+    /// The points once `from` is gone and `to` is there, each with the one it was before.
+    ///
+    /// Two points on one beat make a jump: the value arrives at the first and goes on from the
+    /// second. A point from before the beat becomes the first, any other one the second; a
+    /// third takes the place of the one it stands for. The first is kept right before the
+    /// beat, so files and the player need no order of two points at one place, and goes back
+    /// onto the beat when the second leaves.
+    fn arranged(&self, from: Option<Point>, to: Option<Point>) -> Vec<(Option<Point>, Point)> {
+        let leaves = from.filter(|from| !from.is_start());
+        let mut all: Vec<(Option<Point>, Point)> = Vec::new();
+        for &point in &self.points {
+            if leaves.is_some_and(|from| from.spot() == point.spot()) {
+                continue;
+            }
+            let settles = leaves.filter(|from| {
+                point.jumps_at(*from) && to.is_none_or(|to| to.spot() != from.spot())
+            });
+            let now = settles.map_or(point, |from| point.at_spot(from.spot()));
+            all.push((Some(point), now));
+        }
+        let Some(to) = to else {
+            return all;
+        };
+        let mut placed = to;
+        let known = all.iter().find(|(_, now)| now.spot() == to.spot());
+        if let Some((_, known)) = known.copied() {
+            let again = from.is_none() && known.value == to.value;
+            let before = to.spot_before().filter(|_| !to.is_start() && !again);
+            // The first point of a jump that is there already has to go, or is the new one.
+            let first = |now: &Point| before.is_some() && now.jumps_at(to);
+            let had_first = all.iter().any(|(_, now)| first(now));
+            match before {
+                Some(before) if from.is_some_and(|from| from.at() < to.at()) => {
+                    all.retain(|(_, now)| !first(now));
+                    placed = to.at_spot(before);
+                }
+                Some(before) if !had_first => {
+                    for (_, now) in &mut all {
+                        if now.spot() == to.spot() {
+                            *now = now.at_spot(before);
+                        }
+                    }
+                }
+                _ => all.retain(|(_, now)| now.spot() != to.spot()),
+            }
+        }
+        all.push((from, placed));
+        all.sort_by(|(_, a), (_, b)| a.at().total_cmp(&b.at()));
+        all
+    }
+
+    /// Puts `to` in, in place of `from`: one undo step. What is written there moves along.
     pub(super) fn put(&self, from: Option<Point>, to: Point) -> Command {
         self.put_with(from, to, self.text(from.unwrap_or(to)))
     }
 
     /// [`Self::put`] with what is written at a tempo.
     pub(super) fn put_with(&self, from: Option<Point>, to: Point, text: TempoText) -> Command {
-        let place = |point: &Point| (point.measure, point.place);
-        let known = self.points.iter().find(|point| place(point) == place(&to));
+        self.rearrange(from, Some((to, text)))
+    }
+
+    /// Where a point put at `to` in place of `from` ends up.
+    pub(super) fn lands(&self, from: Option<Point>, to: Point) -> (usize, u16) {
+        let points = self.arranged(from, Some(to));
+        let first = points.iter().any(|(_, now)| *now != to && now.jumps_at(to));
+        let placed = points.iter().find(|(before, now)| {
+            *before == from && (now.spot() == to.spot() || (first && now.jumps_at(to)))
+        });
+        placed.map_or(to.spot(), |(_, now)| now.spot())
+    }
+
+    /// Takes `point` out; the first point of its jump goes back onto the beat.
+    pub(super) fn take(&self, point: Point) -> Command {
+        self.rearrange(Some(point), None)
+    }
+
+    /// The commands from the lane's points to [`Self::arranged`].
+    fn rearrange(&self, from: Option<Point>, to: Option<(Point, TempoText)>) -> Command {
+        let points = self.arranged(from, to.as_ref().map(|(to, _)| *to));
+        let stays = |point: &Point| points.iter().any(|(_, now)| now.spot() == point.spot());
+        let gone = self.points.iter().filter(|point| !stays(point));
+        let mut commands: Vec<Command> = gone.map(|point| self.remove(*point)).collect();
         let start = self.points.first().copied().unwrap_or_default();
-        let mut commands = Vec::new();
-        if let Some(from) = from
-            && place(&from) != place(&to)
-        {
-            commands.push(self.remove(from));
-        }
-        if to.is_start()
-            && let Some(command) = self.set_start(to.value)
-        {
-            commands.push(command);
-            if to.gradual != start.gradual {
-                commands.push(self.set(to));
+        for (_, now) in &points {
+            if self.points.contains(now) {
+                continue;
             }
-        } else if known != Some(&to) {
-            commands.push(self.set(to));
+            match self.set_start(now.value).filter(|_| now.is_start()) {
+                Some(command) => {
+                    commands.push(command);
+                    if now.gradual != start.gradual {
+                        commands.push(self.set(*now));
+                    }
+                }
+                None => commands.push(self.set(*now)),
+            }
         }
-        if self.open.kind == LaneKind::Tempo && text != self.text(to) {
-            commands.push(Command::SetTempoLabel {
-                measure: MeasureIndex::new(to.measure),
-                position: to.place,
-                label: text.label,
-                hidden: text.hidden,
-            });
+        if self.open.kind == LaneKind::Tempo {
+            for (before, now) in &points {
+                let is_new = to.as_ref().is_some_and(|(to, _)| {
+                    *before == from && (now.spot() == to.spot() || now.jumps_at(*to))
+                });
+                let mut text = match (&to, before) {
+                    (Some((_, text)), _) if is_new => text.clone(),
+                    (_, Some(before)) if before.spot() != now.spot() => {
+                        let mut text = self.text(*before);
+                        // Its label is written on the beat now, by the other point.
+                        if to.as_ref().is_some_and(|(_, new)| new.label == text.label) {
+                            text.label.clear();
+                        }
+                        text.hidden = false;
+                        text
+                    }
+                    _ => continue,
+                };
+                // The score writes only the tempo it goes on with.
+                text.hidden |= points.iter().any(|(_, later)| now.jumps_at(*later));
+                if text != self.text(*now) {
+                    commands.push(Command::SetTempoLabel {
+                        measure: MeasureIndex::new(now.measure),
+                        position: now.place,
+                        label: text.label,
+                        hidden: text.hidden,
+                    });
+                }
+            }
         }
         match <[Command; 1]>::try_from(commands) {
             Ok([command]) => command,
@@ -689,17 +834,42 @@ impl LaneData {
     }
 
     fn describe(&self, point: Point) -> String {
+        let jump = self.jumps_to(point);
+        let on = jump.unwrap_or(point);
         format!(
-            "Bar {}, beat {}: {}",
-            point.measure.saturating_add(1),
-            self.beat_text(point),
+            "Bar {}, beat {}{}: {}",
+            on.measure.saturating_add(1),
+            self.beat_text(on),
+            if jump.is_some() {
+                ", before the jump"
+            } else {
+                ""
+            },
             self.open.value_text(point.value)
         )
     }
 
-    /// The lane's own menu, on its name and on its line; `at` is where a point is typed.
-    fn menu(&self, ui: &mut egui::Ui, view: GridView, at: Point, actions: &mut Vec<GridAction>) {
+    /// The lane's own menu, on its name and on its line; `at` is where a point is typed, and
+    /// `here` the one the unfolded line was clicked at.
+    fn menu(
+        &self,
+        ui: &mut egui::Ui,
+        view: GridView,
+        at: Point,
+        here: Option<Point>,
+        actions: &mut Vec<GridAction>,
+    ) {
         let what = self.name().to_lowercase();
+        if let Some(here) = here {
+            let add = egui::Button::new("Add a point here");
+            let add = ui
+                .add_enabled(!here.is_start(), add)
+                .on_disabled_hover_text("The song starts with the value of its point there");
+            if add.clicked() {
+                actions.push(GridAction::Lane(self.put(None, here)));
+                ui.close();
+            }
+        }
         let mut entry = |ui: &mut egui::Ui, text: &str, action: Option<GridAction>| {
             if let Some(action) = action
                 && ui.button(text).clicked()
@@ -711,6 +881,8 @@ impl LaneData {
         let form = PointForm::new(self, None, at);
         let enter = GridAction::EnterPoint(Box::new(form));
         entry(ui, "Enter a point\u{2026}", Some(enter));
+        let table = GridAction::PointTable(self.open);
+        entry(ui, "Edit the points in a table\u{2026}", Some(table));
         let fold = if view.unfolded == Some(self.open) {
             "Fold the lane"
         } else {
@@ -836,7 +1008,7 @@ pub(super) fn header(
     }
     // Typed from here, a point starts at the cursor's bar.
     let at = lane.point_at(view.cursor_measure as f32, false);
-    response.context_menu(|ui| lane.menu(ui, view, at, actions));
+    response.context_menu(|ui| lane.menu(ui, view, at, None, actions));
     let button = |slot: Rect, id: &str, icon: Icon, ink: Option<Color32>, tip: &str| {
         let id = (id, lane.open);
         let response = ui.interact(slot, ui.scope_id().with(id), Sense::click());
@@ -1022,19 +1194,45 @@ fn strip_menu(
     response: &egui::Response,
     lane: &LaneData,
     view: GridView,
-    left: f32,
+    curve: &Curve,
     actions: &mut Vec<GridAction>,
 ) {
     let id = ui.scope_id().with(("lane_menu_at", lane.open));
     if response.secondary_clicked()
         && let Some(pointer) = response.interact_pointer_pos()
     {
-        let at = (pointer.x - left) / (MEASURE_WIDTH * view.zoom);
-        let point = lane.point_at(at, false);
-        ui.ctx().data_mut(|data| data.insert_temp(id, point));
+        let free = ui.input(|input| input.modifiers.command);
+        let point = lane.point_at((pointer.x - curve.left) / curve.bar, free);
+        // Beside a point that is there already, the line goes on from the new one as it did.
+        let here = Point {
+            value: curve.value(pointer.y),
+            gradual: lane.known_at(point).is_some_and(|known| known.gradual),
+            ..point
+        };
+        ui.ctx()
+            .data_mut(|data| data.insert_temp(id, (point, here)));
     }
-    let at: Point = ui.ctx().data(|data| data.get_temp(id)).unwrap_or_default();
-    response.context_menu(|ui| lane.menu(ui, view, at, actions));
+    let clicked = ui.ctx().data(|data| data.get_temp::<(Point, Point)>(id));
+    let (at, here) = clicked.unwrap_or_default();
+    let here = (view.unfolded == Some(lane.open)).then_some(here);
+    response.context_menu(|ui| lane.menu(ui, view, at, here, actions));
+}
+
+/// A click on the line goes to its bar, as in every row; a track's lane is on its track.
+fn go_to(
+    response: &egui::Response,
+    lane: &LaneData,
+    view: GridView,
+    curve: &Curve,
+    actions: &mut Vec<GridAction>,
+) {
+    if response.clicked()
+        && let Some(pointer) = response.interact_pointer_pos()
+    {
+        let (measure, _) = lane.place((pointer.x - curve.left) / curve.bar, true);
+        let track = lane.open.track().unwrap_or(view.cursor_track);
+        actions.push(GridAction::Place { track, measure });
+    }
 }
 
 /// The lane's line and points in `rect`, the matrix's strip below the track's row. Only the
@@ -1076,7 +1274,8 @@ pub(super) fn draw(
         if back.double_clicked() {
             actions.push(GridAction::UnfoldLane(lane.open));
         }
-        strip_menu(ui, &back, lane, view, rect.left(), actions);
+        go_to(&back, lane, view, &curve, actions);
+        strip_menu(ui, &back, lane, view, &curve, actions);
         back.on_hover_text(lane.synced.map_or("Double-click to edit", Synced::note));
         curve.paint(&painter, &lane.points, color, FILL);
         lane.grid_lines(&painter, area, mw, faint, false);
@@ -1090,24 +1289,8 @@ pub(super) fn draw(
 
     let back = ui.interact(area, lane_id(ui, lane), Sense::click());
     lane.label(ui, &back, row);
-    strip_menu(ui, &back, lane, view, rect.left(), actions);
-    if back.clicked()
-        && let Some(pointer) = back.interact_pointer_pos()
-    {
-        let (measure, place) = lane.place((pointer.x - rect.left()) / mw, free);
-        let value = curve.value(pointer.y);
-        let new = Point {
-            measure,
-            place,
-            value,
-            gradual: false,
-        };
-        // A click above or below a point on that beat moves it there.
-        let mut points = lane.points.iter();
-        let known = points.find(|point| (point.measure, point.place) == (measure, place));
-        let new = known.map_or(new, |known| Point { value, ..*known });
-        actions.push(GridAction::Lane(lane.put(None, new)));
-    }
+    go_to(&back, lane, view, &curve, actions);
+    strip_menu(ui, &back, lane, view, &curve, actions);
 
     let mut handles = Vec::new();
     for (index, &point) in lane.points.iter().enumerate() {
@@ -1145,9 +1328,24 @@ pub(super) fn draw(
                 drag = None;
             }
         }
+        let edit = || GridAction::EnterPoint(Box::new(PointForm::new(lane, Some(point), point)));
+        if response.double_clicked() {
+            actions.push(edit());
+        }
         response.context_menu(|ui| {
             if ui.button("Edit the point\u{2026}").clicked() {
-                let form = PointForm::new(lane, Some(point), point);
+                actions.push(edit());
+                ui.close();
+            }
+            // Only from the point the value goes on from; the song's start has one value.
+            if !point.is_start()
+                && lane.jumps_to(point).is_none()
+                && ui
+                    .button("Jump to another value here\u{2026}")
+                    .on_hover_text("Adds a second point on this beat")
+                    .clicked()
+            {
+                let form = PointForm::new(lane, None, point);
                 actions.push(GridAction::EnterPoint(Box::new(form)));
                 ui.close();
             }
@@ -1163,7 +1361,7 @@ pub(super) fn draw(
             if !point.is_start() {
                 ui.separator();
                 if ui.button("Delete the point").clicked() {
-                    actions.push(GridAction::Lane(lane.remove(point)));
+                    actions.push(GridAction::Lane(lane.take(point)));
                     ui.close();
                 }
             }
@@ -1185,18 +1383,16 @@ pub(super) fn draw(
 
     let mut points = lane.points.clone();
     if let Some((from, to)) = drag {
-        points.retain(|point| {
-            *point != from && (point.measure, point.place) != (to.measure, to.place)
-        });
-        points.push(to);
-        points.sort_by(|a, b| a.at().total_cmp(&b.at()));
+        let moved = lane.arranged(Some(from), Some(to)).into_iter();
+        points = moved.map(|(_, now)| now).collect();
     }
     curve.paint(&painter, &points, color, FILL);
     // The bars and beats run through the shape; only the points are over them.
     lane.grid_lines(&painter, area, mw, faint, true);
     for point in &points {
         let centre = curve.at(point);
-        let active = drag.is_some_and(|(_, to)| to == *point)
+        let active = drag
+            .is_some_and(|(_, to)| to.value == point.value && to.spot() == point.spot())
             || handles
                 .iter()
                 .any(|(known, hovered)| known == point && *hovered);
@@ -1242,6 +1438,70 @@ mod tests {
             muted: false,
             settings: None,
         }
+    }
+
+    /// Two points on a beat are a jump, whichever way the second got there, and one of them
+    /// leaving brings the other back onto the beat.
+    #[test]
+    fn two_points_on_a_beat_are_a_jump() {
+        let point = |measure, place, value| Point {
+            measure,
+            place,
+            value,
+            gradual: false,
+        };
+        let with = |points: &[Point]| {
+            let mut lane = lane(&[4; 6]);
+            lane.points = vec![point(0, 0, 100)];
+            lane.points.extend(points);
+            lane
+        };
+        let after = |lane: &LaneData, from: Option<Point>, to: Option<Point>| {
+            let points = lane.arranged(from, to).into_iter().skip(1);
+            let points = points.map(|(_, now)| (now.measure, now.place, now.value));
+            points.collect::<Vec<_>>()
+        };
+        for (spot, before) in [((3, 0), (2, 998)), ((3, 500), (3, 498))] {
+            let on = |value| point(spot.0, spot.1, value);
+            let first = |value| (before.0, before.1, value);
+            let second = |value| (spot.0, spot.1, value);
+            let one = with(&[on(20)]);
+            // A new one is where the line goes on; the same value again is no second point.
+            assert_eq!(after(&one, None, Some(on(90))), [first(20), second(90)]);
+            assert_eq!(after(&one, None, Some(on(20))), [second(20)]);
+            // Dragged there from the left and from the right.
+            let (left, right) = (point(1, 0, 60), point(5, 0, 70));
+            let three = with(&[left, on(20), right]);
+            let from_left = after(&three, Some(left), Some(on(61)));
+            assert_eq!(from_left, [first(61), second(20), (5, 0, 70)]);
+            let from_right = after(&three, Some(right), Some(on(71)));
+            assert_eq!(from_right, [(1, 0, 60), first(20), second(71)]);
+
+            let (a, b) = (point(before.0, before.1, 20), on(90));
+            let jump = with(&[left, a, b, right]);
+            assert_eq!(jump.jumps_to(a), Some(b));
+            assert_eq!(jump.jumps_to(b), None);
+            // Up and down on their beat, each stays what it is.
+            let ups = after(&jump, Some(a), Some(on(30)));
+            assert_eq!(ups, [(1, 0, 60), first(30), second(90), (5, 0, 70)]);
+            let ups = after(&jump, Some(b), Some(on(95)));
+            assert_eq!(ups, [(1, 0, 60), first(20), second(95), (5, 0, 70)]);
+            // A third takes the place of the one it stands for.
+            let third = after(&jump, Some(left), Some(on(61)));
+            assert_eq!(third, [first(61), second(90), (5, 0, 70)]);
+            let third = after(&jump, None, Some(on(50)));
+            assert_eq!(third, [(1, 0, 60), first(20), second(50), (5, 0, 70)]);
+            // One goes, the other is on the beat.
+            for (gone, stays) in [(a, 90), (b, 20)] {
+                let left = [(1, 0, 60), second(stays), (5, 0, 70)];
+                assert_eq!(after(&jump, Some(gone), None), left);
+                let moved = after(&jump, Some(gone), Some(point(4, 0, 33)));
+                assert_eq!(moved, [(1, 0, 60), second(stays), (4, 0, 33), (5, 0, 70)]);
+            }
+        }
+        // Right after the start there is no room before the beat.
+        let near = with(&[point(0, 1, 20)]);
+        assert_eq!(after(&near, None, Some(point(0, 1, 90))), [(0, 1, 90)]);
     }
 
     #[test]

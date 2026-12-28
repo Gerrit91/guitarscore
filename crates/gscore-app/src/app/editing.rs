@@ -1045,6 +1045,7 @@ impl GuitarScoreApp {
             tab.lanes = tab.lanes.iter().copied().filter_map(after).collect();
             tab.lanes.sort();
             tab.unfolded = tab.unfolded.and_then(after);
+            tab.point_table = tab.point_table.take().and_then(|table| table.after(after));
             // Said once, or an entered dynamic seems lost.
             if !undone
                 && !tab.told_dynamics_hidden
