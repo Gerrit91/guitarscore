@@ -92,6 +92,9 @@ All of these since 2026-12-26 (branch `gp7-parity`), in the palette and the comm
   the command palette, `TablatureNotation/tabRhythmPlacementVoice1` to `4`. Two voices on one side: the first
   that plays in the bar is written. Check in Guitar Pro 7: that 0, 1 and 2 are above, below and
   hidden (read from the defaults 1, 1, 2, 2), and how two voices on one side look.
+- [ ] Later, in design mode (maintainer, 2026-12-28): place the tab's stems on the score itself, not
+  only in the page settings; and move the H and P of hammer-ons and pull-offs by hand where they stand
+  far from their slur.
 - [x] Bar numbers on all bars, each line or none; hiding dynamics and the "sl." on slides, as Guitar
   Pro's style sheet has it. Hammer-on and pull-off signs always show (decided 2026-12-28).
   In the page settings and the command palette; a song keeps its file's choice.
