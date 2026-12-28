@@ -77,25 +77,54 @@ What Guitar Pro 7 has and we do not, from its user guide: `docs/milestones/m33-g
 Milestones and their status: `docs/milestones/README.md`; each milestone's open items are in
 its file in `docs/milestones/`, ideas without a milestone in `docs/milestones/backlog.md`.
 
-## Guitar Pro 8 features we do not have
+## What Guitar Pro 8 adds, and what of it we have
 
-Looked through 2026-12-26 with the maintainer. Nothing here is started or scheduled; the most
-useful first.
+Checked 2026-12-28 against Guitar Pro's own ["what's new" page](https://www.guitar-pro.com/docs/gp8/basics/intro/whats-new),
+[feature list and release notes](https://www.guitar-pro.com/c/10-guitar-pro-new-features) (8.0.2 to
+8.1.5; none found for 8.0.0 and 8.0.1) and our code, not against the program. Nothing missing here is
+needed for v1: that is Guitar Pro 7's list (`docs/milestones/m33-guitar-pro-7-parity.md`).
 
-| Feature | Verdict |
+### Missing
+
+| Feature | What it is | Size and verdict |
+|--------|--------|--------|
+| Nested tuplets | A tuplet inside a tuplet | Medium to large (durations, beams, brackets, playback). We read one tuplet per note, so a file with nested ones probably opens with wrong lengths; not tested, no such file here |
+| Fine tuning of a note's playback | Start, length and loudness of single notes, in ticks | Medium. Our Humanize varies whole tracks, not chosen notes |
+| Decimal tempo | 120.5 BPM | Medium: our tempo is a whole number everywhere |
+| Transposing by interval or scale degree | A third up within the key; chord names move too | Medium. We transpose by semitones |
+| Fixed tempo | The song at one tempo, whatever its tempo changes say | Small. We have speed in percent |
+| Visual metronome and countdown | The beat flashes, also with the click muted | Small |
+| Cautionary accidentals | A reminder sign in parentheses | Small |
+| Sounds previewed on hover while playing | Hear a preset before choosing it | Small to medium |
+| Focus | The shown track louder or softer against the others, on one control | Unsure: helpful, but the mix changes without the faders showing it |
+| Selection edges to drag | Make a selection longer or shorter by its ends | Small |
+| Pinned recent files | Keep a file at the top of the list | Small |
+| PNG and SVG from the app | PNG also of a selection, transparent | PNG is on the Guitar Pro 7 list; `gscore-cli render` writes SVG |
+| Batch converter | A folder of old files to `.gp` | Small: `gscore-cli convert` does one file |
+| Scale diagrams | A scale drawn on a neck above the staff | Undecided. The scale tool itself is not wanted |
+| Piano fingerings | 1 to 5 on keyboard tracks | Small, for keyboards |
+| Numbered notation (jianpu) | Numbers instead of notes (8.1) | Large, for few |
+| Polyphonic tuner | All strings of one strum | Hard to make reliable |
+| File protection | A password to open or edit | Unsure: a forgotten password locks the owner out |
+
+### Here already
+
+| Feature | Ours |
 |--------|--------|
-| Command palette | 2026-12-26. Tools menu, forgiving search over actions, windows, open and recent songs, groups (`note effect:`), places in the score (`@chorus`, `:45`), Tab completion, a silent preview of values in the score; commands with values (`bar 12`, `bend 1/4`, `repeat 10`) and every `gscore-cli edit` command, at the cursor or selection. See [usage](usage.md#command-palette). |
-| Wah-wah marks (open, closed) | 2026-12-26. Drawn above the staff or tab, set with tiles or the command palette (`wah oc-c`), saved. Guitar Pro never plays them; here a Wah block set to Signs does. |
-| Sustain pedal marks | 2026-12-26. Read, saved, drawn under the lowest staff, set over the selected beats, played (notes ring until the pedal comes up; on guitars and basses until the string's next note), in diffs, merges and copied bars. |
-| Barre, golpe, rasgueado patterns, mordents and turns, timers, slashed beats, stems, beams, accidentals | 2026-12-26. Drawn, set with tiles or the command palette, saved as Guitar Pro 7 does. Mordents, turns and rasgueados are played. |
-| Batch converter (a folder of old files to `.gp`) | Consider; small: `gscore-cli convert` does one file |
-| Transposing the synced audio track by semitones and cents | 2026-12-26: the tuning fork in the audio strip, 12 semitones and 50 cents either way, apart from the score's transposition. Not for YouTube videos: the player offers no pitch and its sound is out of reach. |
-| MusicXML export and import | Export live (File › Export, `gscore-cli musicxml`, 2026-12-26): MusicXML 4.0, notation and tab staves with strings, frets, bends, slides, hammer-ons, tuplets, beams, drums, chords, lyrics, tempo, repeats and jumps. Import live (2026-12-27): `.musicxml`, `.xml` and `.mxl`, with the tablature a part has; for a part without, the import window asks for its instrument and tuning |
-| Polyphonic tuner (all strings of one strum) | Consider; hard to make reliable |
-| Focus knob on the master track (the current track forward or back) | Unsure: helpful, but the mix changes without the faders showing it |
-| File protection (a password to open or edit) | Unsure: little use, and a forgotten password locks the owner out |
-| Scale tool (scales that fit the selected bars) | Not wanted |
-| Fretlight guitars (LEDs on the fretboard) | Not wanted |
+| Audio track with sync points | Yes, and points found by listening to the recording; video beside it, YouTube in the browser |
+| Transposing the audio track | 12 semitones and 50 cents either way (2026-12-26); not for YouTube |
+| Pedalboard | The sound chain, with plugins, impulse responses and sends |
+| Drum mix | A level and chain per kit part, two recorded kits, presets |
+| Command palette | Also values, places in the score, commands with a silent preview (2026-12-26) |
+| Moving beats and bars by hand (design mode) | Yes; how Guitar Pro 8 stores a moved beat is not known |
+| Slash notation, sustain pedal, wah marks | Yes; pedal and wah are also heard, Guitar Pro never plays the wah marks |
+| Automations in special paste | Yes |
+| Music font | Bravura, Petaluma or Leland |
+
+### Not wanted
+
+The scale tool and Fretlight guitars (2026-12-26). mySongBook, Guitar Pro's score shop, has no
+counterpart here.
 
 ## Testing Policy
 
