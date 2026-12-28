@@ -207,6 +207,8 @@ impl GuitarScoreApp {
                     .sound_entries(TrackIndex::new(index))
                     .into_iter()
                     .enumerate()
+                    // One kit plays a whole drum track, whatever sounds its file names.
+                    .take(if tab.is_drums(index) { 1 } else { usize::MAX })
                     .map(|(number, entry)| {
                         let player = self.track_player_for(tab, index, number);
                         // The edited sound's chain is the one its rows show; the others'
@@ -357,6 +359,9 @@ impl GuitarScoreApp {
                     "track_sound",
                     "Sounds",
                     |ui| {
+                        if snapshot.percussion {
+                            return;
+                        }
                         // A new sound starts on a tone of the kind the edited one plays.
                         let tones = sound_cards
                             .get(selected_sound)
@@ -392,6 +397,14 @@ impl GuitarScoreApp {
                     },
                 );
                 card_actions.extend(header_actions);
+                if let Some(player) = sound_panel.as_ref().map(|panel| &panel.player)
+                    && player.can_humanize()
+                {
+                    style::section(ui, "track_humanize", "Humanize", |ui| {
+                        sound_actions.humanize =
+                            super::sound_chain::humanize_knobs(ui, player.humanize);
+                    });
+                }
             });
         for (command, merge) in commands {
             self.apply_command(command, merge);
@@ -404,6 +417,9 @@ impl GuitarScoreApp {
         }
         if let Some(route) = sound_actions.midi_out {
             self.set_midi_out(index, route);
+        }
+        if let Some(humanize) = sound_actions.humanize {
+            self.set_humanize(index, humanize);
         }
         if let Some(kit) = sound_actions.kit {
             self.choose_drum_preset(index, &kit);
@@ -823,6 +839,8 @@ struct SoundActions {
     tone: Option<(super::tone_picker::PickerChoice, Tone)>,
     /// A drum kit chosen in the list.
     kit: Option<super::tone_picker::PickerChoice>,
+    /// A drum track's Humanize knobs turned.
+    humanize: Option<gscore_play::Humanize>,
     /// A block row's mute: flip that block's bypass (its place).
     bypass: Option<usize>,
     /// A block row's trash can: empty that block's place.

@@ -503,11 +503,13 @@ recorded kit does not have comes from the SoundFont.
   effects and room of the whole kit. Change them in the Sound chain window (Kit, Kick, Snare, …)
   and keep your own with "Save as…". The "Untreated" ones are the recordings without a mix. A
   changed mix is saved in the song.
-- **Humanize.** Three knobs in the Sound chain window, on the page of the drum kit's own box.
-  Timing lets each hit land up to so many milliseconds late (at most 30), Strength lets hits be
-  harder or softer than written, and Hands makes every second hit of a fast repeat weaker, as the
-  other hand's. At 0 the kit plays exactly as written, though never the same recording twice in a
-  row. The SoundFont's drums have no Humanize.
+- **Humanize.** Three knobs in the track panel and on the page of the drum kit's own box in the
+  Sound chain window, for the recorded kits and the SoundFont's. Timing lets each hit land up to so
+  many milliseconds late (at most 30), Strength lets hits be harder or softer than written, and
+  Hands makes every second hit of a fast repeat weaker, as the other hand's. They start at 0: the
+  kit plays exactly as written. A hardware synthesizer always does.
+- **One kit per track.** A Guitar Pro file can name several sounds for a drum track and switch
+  between them. GuitarScore plays the first in the whole song and keeps the others in the file.
 - A song whose drums were already mixed on the SoundFont stays there until you choose Samples.
 
 ### Mixer

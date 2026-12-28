@@ -15,7 +15,7 @@ use gscore_guitar::{
     ImpulseResponse, PhaserKnobs, Pickup, PitchKnobs, PluckStyle, ReverbKnobs, RoomKnobs,
     StringModel, TremoloKnobs, WahKnobs, WahMode,
 };
-use gscore_play::{Humanize, RecordedDrums, RecordedKit, StringKind};
+use gscore_play::{DrumPlaying, Humanize, RecordedKit, StringKind};
 
 #[cfg(test)]
 use crate::SoundBank;
@@ -65,7 +65,7 @@ pub enum SoundMessage {
     /// A drum kit's own send into its room (0-127).
     TrackRoomSend(usize, u8),
     /// The recorded kit of a drum track (`None`: the SoundFont's drums).
-    DrumKit(usize, Option<RecordedDrums>),
+    DrumKit(usize, Option<DrumPlaying>),
     /// A drum part's send into its kit's room (0-127).
     PartRoom(usize, usize, u8),
 }
@@ -239,13 +239,14 @@ pub fn encode_sound(message: &SoundMessage) -> Vec<u8> {
             out.index(*track);
             out.knobs(knobs);
         }
-        SoundMessage::DrumKit(track, kit) => {
+        SoundMessage::DrumKit(track, drums) => {
             out.u8(20);
             out.index(*track);
-            // 0: none, else its place and one.
-            let place = kit.map_or(0, |drums| drums.kit.index().saturating_add(1));
-            out.u8(u8::try_from(place).unwrap_or(0));
-            if let Some(drums) = kit {
+            out.u8(u8::from(drums.is_some()));
+            if let Some(drums) = drums {
+                // 0: the SoundFont, else the kit's place and one.
+                let place = drums.kit.map_or(0, |kit| kit.index().saturating_add(1));
+                out.u8(u8::try_from(place).unwrap_or(0));
                 let Humanize {
                     timing,
                     strength,
@@ -317,16 +318,21 @@ pub fn decode_sound(bytes: &[u8]) -> Result<SoundMessage, String> {
         18 => SoundMessage::DrumRoomSettings(input.index()?, input.knobs()?),
         19 => SoundMessage::TrackRoomSend(input.index()?, input.u8()?),
         20 => SoundMessage::DrumKit(input.index()?, {
-            match usize::from(input.u8()?).checked_sub(1) {
-                Some(place) => Some(RecordedDrums {
-                    kit: *RecordedKit::ALL.get(place).ok_or("an unknown drum kit")?,
+            match input.u8()? {
+                0 => None,
+                _ => Some(DrumPlaying {
+                    kit: match usize::from(input.u8()?).checked_sub(1) {
+                        Some(place) => {
+                            Some(*RecordedKit::ALL.get(place).ok_or("an unknown drum kit")?)
+                        }
+                        None => None,
+                    },
                     humanize: Humanize {
                         timing: input.u8()?,
                         strength: input.u8()?,
                         hands: input.u8()?,
                     },
                 }),
-                None => None,
             }
         }),
         other => return Err(format!("unknown sound message {other}")),
@@ -1265,13 +1271,20 @@ mod tests {
             SoundMessage::TrackRoomSend(2, 42),
             SoundMessage::DrumKit(
                 2,
-                Some(RecordedDrums {
-                    kit: RecordedKit::Virtuosity,
+                Some(DrumPlaying {
+                    kit: Some(RecordedKit::Virtuosity),
                     humanize: Humanize {
                         timing: 12,
                         strength: 40,
                         hands: 70,
                     },
+                }),
+            ),
+            SoundMessage::DrumKit(
+                2,
+                Some(DrumPlaying {
+                    kit: None,
+                    humanize: Humanize::default(),
                 }),
             ),
             SoundMessage::DrumKit(3, None),

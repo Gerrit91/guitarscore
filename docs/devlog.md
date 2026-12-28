@@ -12892,5 +12892,9 @@ batch so one undo restores the selection's marks.
 - Humanize never plays a hit early: it is struck when it is due and then waits. Its three knobs
   (timing, strength, hands) are on the drum kit box's page of the Sound chain window, and the
   kit's room is a page of that window too.
+- Humanize works on the SoundFont's drums as well: `KitPlayer` keeps a late hit back, and the end
+  of its note as long, so no note is ended before it began.
+- A drum track plays its first sound only (pinned in `sync_sound_pins`): the kit and the mix
+  belong to the track, and the sound edited last used to win for the whole song.
 - The level behind the tone follows the dynamics by 1 dB a step, not 2: 2 was too noticeable.
 - Browser: the worklet decodes a kit a few packets per block, as its thread also makes the sound.

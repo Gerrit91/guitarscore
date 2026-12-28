@@ -947,14 +947,14 @@ impl GuitarScoreApp {
         self.sound_rows(tab.track).into_iter().map(row).collect()
     }
 
-    /// The Humanize knobs' marks, for a drum track a recorded kit plays.
+    /// The Humanize knobs' marks, for a drum track.
     fn humanize_rows(&self) -> Vec<Row> {
         use gscore_play::Humanize;
         let Some(tab) = self.tabs.get(self.active) else {
             return Vec::new();
         };
         let player = self.track_player(tab.track);
-        let Some(now) = player.filter(|player| player.kit.is_some()) else {
+        let Some(now) = player.filter(super::track_engine::TrackPlayer::can_humanize) else {
             return Vec::new();
         };
         let now = now.humanize;

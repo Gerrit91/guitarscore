@@ -795,17 +795,18 @@ impl WebPlayer {
         self.sound(&SoundMessage::DrumRoomSettings(track, knobs))
     }
 
-    /// The drum track `track` plays with the recorded `kit` (`None`: the SoundFont's drums), which is fetched when a track first asks for it; until it is
-    /// read the SoundFont plays.
+    /// The drum track `track` is played as `drums` says (`None`: by the SoundFont, as
+    /// written). A recorded kit is fetched when a track first asks for it; until it is read
+    /// the SoundFont plays.
     pub fn set_drum_kit(
         &self,
         track: usize,
-        kit: Option<gscore_play::RecordedDrums>,
+        drums: Option<gscore_play::DrumPlaying>,
     ) -> Result<(), PlayError> {
-        if let Some(drums) = kit {
-            fetch_drum_kit(&self.shared, drums.kit);
+        if let Some(kit) = drums.and_then(|drums| drums.kit) {
+            fetch_drum_kit(&self.shared, kit);
         }
-        self.sound(&SoundMessage::DrumKit(track, kit))
+        self.sound(&SoundMessage::DrumKit(track, drums))
     }
 
     /// The drum kit `track`'s own send into its room (0-127).

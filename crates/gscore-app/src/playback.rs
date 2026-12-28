@@ -369,8 +369,8 @@ pub struct Playback {
     /// What the synthesizer was given of each kit's room, by the song's track index.
     sent_rooms: std::collections::BTreeMap<usize, DrumRoomChoice>,
     /// The recorded kits of the open song's drum tracks, and those the player has.
-    drum_kits: std::collections::BTreeMap<usize, gscore_play::RecordedDrums>,
-    sent_kits: std::collections::BTreeMap<usize, gscore_play::RecordedDrums>,
+    drum_kits: std::collections::BTreeMap<usize, gscore_play::DrumPlaying>,
+    sent_kits: std::collections::BTreeMap<usize, gscore_play::DrumPlaying>,
     /// The modelled tracks of the sequence the synthesizer has, and what each place of it
     /// was given (see `chains`).
     tone_targets: Vec<chains::ToneTarget>,

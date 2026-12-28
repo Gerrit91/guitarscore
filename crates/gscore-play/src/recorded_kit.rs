@@ -72,10 +72,11 @@ impl RecordedKit {
     }
 }
 
-/// How a drum track is played with a recorded kit.
+/// How a drum track is played.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct RecordedDrums {
-    pub kit: RecordedKit,
+pub struct DrumPlaying {
+    /// The recorded kit (`None`: the SoundFont's drums).
+    pub kit: Option<RecordedKit>,
     pub humanize: Humanize,
 }
 

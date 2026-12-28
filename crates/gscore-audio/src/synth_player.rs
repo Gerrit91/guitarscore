@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 
 use cpal::traits::{DeviceTrait, StreamTrait};
 use cpal::{FromSample, Sample, SampleFormat, SizedSample, Stream, StreamConfig};
-use gscore_play::{MidiEvent, PlayError, PlayState, Player, RecordedDrums, RecordedKit, Sequence};
+use gscore_play::{DrumPlaying, MidiEvent, PlayError, PlayState, Player, RecordedKit, Sequence};
 
 use gscore_guitar::ChainSpec;
 use gscore_play::StringKind;
@@ -648,13 +648,14 @@ impl SynthPlayer {
         self.send(Command::TrackRoomSend(track, value))
     }
 
-    /// The drum track `track` plays with the recorded `kit` (`None`: the SoundFont's
-    /// drums), which the synth's own thread reads first if it was not yet.
-    pub fn set_drum_kit(&self, track: usize, kit: Option<RecordedDrums>) -> Result<(), PlayError> {
-        if let Some(wanted) = kit.and_then(|drums| self.shared.wanted_kits.get(drums.kit.index())) {
+    /// The drum track `track` is played as `drums` says (`None`: by the SoundFont, as
+    /// written). The synth's own thread reads a recorded kit first if it was not yet.
+    pub fn set_drum_kit(&self, track: usize, drums: Option<DrumPlaying>) -> Result<(), PlayError> {
+        let kit = drums.and_then(|drums| drums.kit);
+        if let Some(wanted) = kit.and_then(|kit| self.shared.wanted_kits.get(kit.index())) {
             wanted.store(true, Ordering::Release);
         }
-        self.send(Command::DrumKit(track, kit))
+        self.send(Command::DrumKit(track, drums))
     }
 
     /// A drum part's send into its kit's room (0-127).

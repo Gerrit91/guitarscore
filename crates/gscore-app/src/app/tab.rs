@@ -480,14 +480,25 @@ impl Tab {
         self.sound().tracks.get(track).cloned().unwrap_or_default()
     }
 
-    /// The sound of `track` the sound controls edit (0 is the track's own).
+    /// The sound of `track` the sound controls edit (0 is the track's own, the only one a
+    /// drum track plays).
     pub(super) fn selected_sound(&self, track: usize) -> usize {
+        if self.is_drums(track) {
+            return 0;
+        }
         let count = self.track_sounds(track).sound_count();
         self.sound_selection
             .get(&track)
             .copied()
             .unwrap_or(0)
             .min(count.saturating_sub(1))
+    }
+
+    /// Whether `track` is a drum track.
+    pub(super) fn is_drums(&self, track: usize) -> bool {
+        let track = gscore_model::TrackIndex::new(track);
+        let track = self.document.song().track(track);
+        track.is_some_and(|track| track.is_percussion())
     }
 
     /// The sound `track` is pinned to, if it is pinned to one the song still has.

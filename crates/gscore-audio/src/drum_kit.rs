@@ -22,7 +22,7 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
-use gscore_play::{Humanize, PlayError, RecordedDrums, RecordedKit};
+use gscore_play::{Channel, DrumPlaying, Humanize, MidiEvent, PlayError, RecordedKit};
 use rustysynth::{PARTS, drum_part};
 
 use crate::BLOCK;
@@ -440,8 +440,8 @@ struct Voice {
 pub(crate) struct KitPlayer {
     /// The kit every track plays with, whatever its own is (one the SoundFont was given).
     every: Option<Arc<DrumKit>>,
-    /// Each song track's kit.
-    tracks: [Option<RecordedDrums>; MAX_TONES],
+    /// How each song track is played.
+    tracks: [Option<DrumPlaying>; MAX_TONES],
     /// Whether anything rang in the last block: else the parts are the SoundFont's alone.
     sounding: bool,
     rate: f32,
@@ -454,6 +454,8 @@ pub(crate) struct KitPlayer {
     dice: u32,
     /// The dice of the humanized hits, apart from the takes'.
     humanizing: u32,
+    /// The SoundFont's humanized hits, and the ends of their notes, that are still to come.
+    late: [Option<LateEvent>; LATE_EVENTS],
     /// The frames rendered so far, and each drum's last hit.
     clock: u64,
     hands: [Hand; 128],
@@ -474,6 +476,18 @@ const STRENGTH: f32 = 24.0;
 const WEAK_HAND: f32 = 24.0;
 const HANDS_SECONDS: f32 = 0.18;
 
+/// How many of the SoundFont's drum events can wait at once; one more is played at once.
+const LATE_EVENTS: usize = 64;
+
+/// An event for the SoundFont's drums that is played `wait` frames from now.
+#[derive(Debug, Clone, Copy)]
+struct LateEvent {
+    event: MidiEvent,
+    wait: usize,
+    /// How late it was made.
+    late: usize,
+}
+
 /// Where the dice start.
 const DICE: u32 = 0x9E37_79B9;
 
@@ -489,6 +503,7 @@ impl KitPlayer {
             last: [usize::MAX; 128],
             dice: DICE,
             humanizing: DICE,
+            late: [None; LATE_EVENTS],
             // Not 0, which is a drum not struck yet.
             clock: 1,
             hands: [Hand::default(); 128],
@@ -496,37 +511,80 @@ impl KitPlayer {
         }
     }
 
-    /// The song's drum track `track` plays with `kit` (`None`: the SoundFont's drums).
-    pub(crate) fn set_kit(&mut self, track: usize, kit: Option<RecordedDrums>) {
+    /// The song's drum track `track` is played as `drums` says (`None`: by the SoundFont, as
+    /// written).
+    pub(crate) fn set_drums(&mut self, track: usize, drums: Option<DrumPlaying>) {
         if let Some(own) = self.tracks.get_mut(track) {
-            *own = kit;
+            *own = drums;
         }
     }
 
     /// The kit that plays `key` on the song's drum track `track`; `None`: the SoundFont.
     fn kit(&self, track: Option<usize>, key: u8) -> Option<Arc<DrumKit>> {
-        let own = || loaded(self.tracks.get(track?).copied().flatten()?.kit);
+        let own = || loaded(self.tracks.get(track?).copied().flatten()?.kit?);
         let kit = self.every.as_ref().or_else(own)?;
         kit.has(key).then(|| Arc::clone(kit))
     }
 
-    /// Strikes the drum of `key` on `channel` with the kit of the song's track `track`.
-    /// False when the SoundFont must play it.
+    /// Strikes the drum of `key` on `channel`, on the song's track `track`. What it returns is
+    /// for the SoundFont to play now.
     pub(crate) fn strike(
         &mut self,
         track: Option<usize>,
-        channel: usize,
+        channel: Channel,
         key: u8,
         velocity: u8,
-    ) -> bool {
-        let Some(kit) = self.kit(track, key) else {
-            return false;
-        };
+    ) -> Option<MidiEvent> {
         let drums = track.and_then(|track| self.tracks.get(track).copied().flatten());
         let humanize = drums.map_or_else(Humanize::default, |drums| drums.humanize);
         let (velocity, wait) = self.humanized(key, velocity, humanize.sanitized());
-        self.hit(kit, channel, key, velocity, wait);
-        true
+        if let Some(kit) = self.kit(track, key) {
+            self.hit(kit, usize::from(channel.get()), key, velocity, wait);
+            return None;
+        }
+        let event = MidiEvent::NoteOn {
+            channel,
+            key,
+            velocity,
+        };
+        self.delayed(event, wait)
+    }
+
+    /// Ends the SoundFont's note of `key`: as late as its hit, if that is still to come.
+    pub(crate) fn end(&mut self, channel: Channel, key: u8) -> Option<MidiEvent> {
+        let hits = self.late.iter().flatten().filter(|late| {
+            matches!(late.event, MidiEvent::NoteOn { channel: on, key: struck, .. }
+                if on == channel && struck == key)
+        });
+        let late = hits.map(|hit| hit.late).max().unwrap_or(0);
+        self.delayed(MidiEvent::NoteOff { channel, key }, late)
+    }
+
+    /// Keeps `event` for `wait` frames; returned if it is due (or nothing more can wait).
+    fn delayed(&mut self, event: MidiEvent, wait: usize) -> Option<MidiEvent> {
+        if wait == 0 {
+            return Some(event);
+        }
+        let Some(free) = self.late.iter_mut().find(|place| place.is_none()) else {
+            return Some(event);
+        };
+        *free = Some(LateEvent {
+            event,
+            wait,
+            late: wait,
+        });
+        None
+    }
+
+    /// The next event of the SoundFont's drums that is due in the block of `frames` about to
+    /// be rendered, the earliest first; [`KitPlayer::render`] moves the time on.
+    pub(crate) fn due(&mut self, frames: usize) -> Option<MidiEvent> {
+        let waiting = self
+            .late
+            .iter_mut()
+            .filter(|place| place.as_ref().is_some_and(|late| late.wait < frames.max(1)));
+        let next = waiting.min_by_key(|place| place.as_ref().map_or(0, |late| late.wait))?;
+        next.take().map(|late| late.event)
     }
 
     /// How a drummer's hit of `key` comes out: its strength, and how many frames late it is.
@@ -639,6 +697,7 @@ impl KitPlayer {
 
     /// Fades out all that rings (playback stopped, a loop starts over).
     pub(crate) fn silence(&mut self) {
+        self.late = [None; LATE_EVENTS];
         for voice in self.voices.iter_mut().flatten() {
             voice.fade.get_or_insert(1.0);
         }
@@ -646,6 +705,12 @@ impl KitPlayer {
 
     /// Fades out what rings on `channel`.
     pub(crate) fn silence_channel(&mut self, channel: usize) {
+        for place in &mut self.late {
+            let on = place.as_ref().map(|late| late.event.channel().get());
+            if on.is_some_and(|on| usize::from(on) == channel) {
+                *place = None;
+            }
+        }
         for voice in self.voices.iter_mut().flatten() {
             if voice.channel == channel {
                 voice.fade.get_or_insert(1.0);
@@ -664,6 +729,9 @@ impl KitPlayer {
         self.clock = self
             .clock
             .saturating_add(u64::try_from(frames).unwrap_or(0));
+        for late in self.late.iter_mut().flatten() {
+            late.wait = late.wait.saturating_sub(frames);
+        }
         self.sounding = self.voices.iter().any(Option::is_some);
         if !self.sounding {
             return;
@@ -878,7 +946,7 @@ mod tests {
         let mut seen = std::collections::HashSet::new();
         let mut last = None;
         for _ in 0..200 {
-            player.strike(None, 9, 38, 120);
+            player.strike(None, Channel::PERCUSSION, 38, 120);
             let take = player.last[38];
             assert_ne!(Some(take), last);
             last = Some(take);
@@ -891,7 +959,7 @@ mod tests {
     fn a_harder_hit_is_louder_and_an_equal_one_sounds_the_same_every_time() {
         let hit = |velocity| {
             let mut player = player();
-            player.strike(None, 9, 38, velocity);
+            player.strike(None, Channel::PERCUSSION, 38, velocity);
             (0..8).map(|_| block(&mut player, 9)).fold(0.0, f32::max)
         };
         assert!(hit(127) > hit(100) && hit(100) > hit(70), "one level");
@@ -902,10 +970,10 @@ mod tests {
     #[test]
     fn a_closed_hi_hat_stops_the_open_one_on_its_own_channel_only() {
         let mut player = player();
-        player.strike(None, 9, 46, 120);
-        player.strike(None, 5, 46, 120);
+        player.strike(None, Channel::PERCUSSION, 46, 120);
+        player.strike(None, Channel::new(5).unwrap(), 46, 120);
         block(&mut player, 9);
-        player.strike(None, 9, 42, 1);
+        player.strike(None, Channel::PERCUSSION, 42, 1);
         let fading = |player: &KitPlayer, channel| {
             let voices = player.voices.iter().flatten();
             let open = voices.filter(|v| v.key == 46 && v.channel == channel);
@@ -919,7 +987,7 @@ mod tests {
     fn hits_end_and_a_part_holds_what_its_channel_does() {
         let mut player = player();
         for _ in 0..300 {
-            player.strike(None, 9, 38, 120);
+            player.strike(None, Channel::PERCUSSION, 38, 120);
         }
         let mut channels = [[[0.0; BLOCK]; 2]; CHANNELS];
         player.render(&Silent, &mut channels, BLOCK);
@@ -995,6 +1063,51 @@ mod tests {
         player.render(&Silent, &mut channels, BLOCK);
         assert!(channels[9][0][..10].iter().all(|sample| *sample == 0.0));
         assert!(channels[9][0][10..].iter().any(|sample| *sample != 0.0));
+    }
+
+    #[test]
+    fn a_soundfont_hit_waits_and_its_end_with_it() {
+        let mut player = KitPlayer::new(None, RATE);
+        let channel = Channel::PERCUSSION;
+        let hit = |player: &mut KitPlayer| player.strike(Some(3), channel, 38, 90);
+        let written = MidiEvent::NoteOn {
+            channel,
+            key: 38,
+            velocity: 90,
+        };
+        assert_eq!(hit(&mut player), Some(written), "at once, as written");
+        let humanize = Humanize {
+            timing: 30,
+            ..Humanize::default()
+        };
+        player.set_drums(
+            3,
+            Some(DrumPlaying {
+                kit: None,
+                humanize,
+            }),
+        );
+        let end = MidiEvent::NoteOff { channel, key: 38 };
+        for _ in 0..50 {
+            assert_eq!(hit(&mut player), None);
+            // The note ends before its hit was heard.
+            block(&mut player, 9);
+            assert_eq!(player.end(channel, 38), None);
+            let mut played = Vec::new();
+            for number in 0..RATE as usize * 40 / 1000 / BLOCK {
+                while let Some(event) = player.due(BLOCK) {
+                    played.push((number, event));
+                }
+                block(&mut player, 9);
+            }
+            let events: Vec<_> = played.iter().map(|played| played.1).collect();
+            assert_eq!(events, [written, end]);
+            assert!(played[1].0 > played[0].0 || played[0].0 == 0, "{played:?}");
+            assert_eq!(player.end(channel, 38), Some(end), "nothing waits");
+        }
+        assert_eq!(hit(&mut player), None);
+        player.silence();
+        assert_eq!(player.due(RATE as usize), None);
     }
 
     #[test]

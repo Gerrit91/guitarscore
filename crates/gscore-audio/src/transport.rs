@@ -87,7 +87,7 @@ pub(crate) enum Command {
     /// A drum kit's own send into its room (0-127).
     TrackRoomSend(usize, u8),
     /// The recorded kit of a drum track (`None`: the SoundFont's drums).
-    DrumKit(usize, Option<gscore_play::RecordedDrums>),
+    DrumKit(usize, Option<gscore_play::DrumPlaying>),
     /// A drum part's send into its kit's room (0-127).
     PartRoom(usize, usize, u8),
     /// The song's loudness gain before the master's chain, dB (it glides there).

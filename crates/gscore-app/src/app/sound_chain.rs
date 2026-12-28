@@ -236,7 +236,7 @@ struct Actions {
     room: Option<BlockSetting>,
     /// Back to the room the kit starts with.
     reset_room: bool,
-    /// How a recorded kit's hits differ from the written ones, while its knobs turn.
+    /// How the drum hits differ from the written ones, while the knobs turn.
     humanize: Option<Humanize>,
     /// The track's input trim before its chain, in dB, while its knob turns.
     trim: Option<f32>,
@@ -616,8 +616,9 @@ fn strings_editor(
                         })
                         .weak(),
                     );
-                    if player.kit.is_some() {
+                    if player.can_humanize() {
                         ui.add_space(6.0);
+                        ui.label(RichText::new("Humanize").strong());
                         actions.humanize = humanize_knobs(ui, player.humanize);
                     }
                 }
@@ -1487,9 +1488,8 @@ fn room_page(ui: &mut egui::Ui, mut room: BlockSetting, actions: &mut Actions) {
     }
 }
 
-/// The knobs of how freely a recorded kit is played.
-fn humanize_knobs(ui: &mut egui::Ui, mut humanize: Humanize) -> Option<Humanize> {
-    ui.label(RichText::new("Humanize").strong());
+/// The knobs of how freely a drum track is played.
+pub(super) fn humanize_knobs(ui: &mut egui::Ui, mut humanize: Humanize) -> Option<Humanize> {
     let mut changed = false;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing = vec2(2.0, 2.0);

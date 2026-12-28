@@ -1934,7 +1934,7 @@ pub(crate) struct AudioExport {
     /// Each drum kit's room, its knobs and the kit's own send.
     pub(crate) rooms: Vec<gscore_audio::RoomChoice>,
     /// The drum tracks' recorded kits.
-    pub(crate) kits: Vec<(usize, gscore_play::RecordedDrums)>,
+    pub(crate) kits: Vec<(usize, gscore_play::DrumPlaying)>,
     /// The drum parts' chains (the built-in part tones).
     pub(crate) parts: Vec<gscore_audio::PartChoice>,
     /// The mixer's buses (reverb and compressor), rendered as they are set.

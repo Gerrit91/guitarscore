@@ -22,7 +22,7 @@ use super::tone_picker::{
 use crate::chain_settings::{BlockChoice, ChainSetting, DrumPart, Tone};
 use crate::playback::{Heard, MidiOutRoute, TrackDrumPart};
 use crate::settings::{ChainPreset, CompressorBus, ReverbBus};
-use gscore_play::{Humanize, RecordedDrums, RecordedKit};
+use gscore_play::{DrumPlaying, Humanize, RecordedKit};
 use gscore_sound_state::drum_preset::{DrumPreset, plain_part};
 
 /// Egui's double-click window: two presses by then are one double click (the faders use
@@ -54,7 +54,7 @@ pub(super) struct TrackPlayer {
     pub(super) drums: bool,
     /// The recorded kit its drums are played with (`None`: the SoundFont's).
     pub(super) kit: Option<RecordedKit>,
-    /// How that kit's hits differ from the written ones.
+    /// How a drum track's hits differ from the written ones.
     pub(super) humanize: Humanize,
     /// The kind of string its preset stands for, if it is a guitar or bass preset.
     pub(super) preset_kind: Option<StringKind>,
@@ -64,6 +64,13 @@ pub(super) struct TrackPlayer {
     pub(super) midi_out: MidiOutRoute,
     /// The plugin instrument chosen for it (played when the engine is `Plugin`).
     pub(super) instrument: Option<crate::chain_settings::PluginBlock>,
+}
+
+impl TrackPlayer {
+    /// Whether its hits can stray from the written ones: drums played here.
+    pub(super) fn can_humanize(&self) -> bool {
+        self.drums && self.engine == TrackEngine::SoundFont
+    }
 }
 
 /// What the track panel's Sound section shows: what plays the track, the chain its sound
@@ -134,7 +141,10 @@ impl GuitarScoreApp {
         Some(TrackPlayer {
             can_send: match engine {
                 TrackEngine::Modelled(_) | TrackEngine::Plugin => true,
-                TrackEngine::SoundFont => song.sound_count(TrackIndex::new(track)) == 1,
+                // A drum track plays one of its sounds only.
+                TrackEngine::SoundFont => {
+                    sound.percussion || song.sound_count(TrackIndex::new(track)) == 1
+                }
                 TrackEngine::MidiOut => false,
             },
             engine,
@@ -890,7 +900,7 @@ impl GuitarScoreApp {
         Some(sound)
     }
 
-    /// Sets how the hits of the recorded kit `track` plays differ from the written ones,
+    /// Sets how the hits of the drum track `track` differ from the written ones,
     /// heard at once.
     pub(super) fn set_humanize(&mut self, track: usize, humanize: Humanize) {
         if let Some(mut sound) = self.open_track_sound(track) {
@@ -900,7 +910,7 @@ impl GuitarScoreApp {
         }
     }
 
-    /// Hands the recorded kits of the open document's drum tracks to playback.
+    /// Hands how the open document's drum tracks are played to playback.
     fn sync_drum_kits(&mut self) {
         let count = self
             .tabs
@@ -909,11 +919,13 @@ impl GuitarScoreApp {
         let kits = (0..count)
             .filter_map(|track| {
                 let player = self.track_player(track)?;
-                let drums = RecordedDrums {
-                    kit: player.kit?,
+                let drums = DrumPlaying {
+                    kit: player.kit,
                     humanize: player.humanize,
                 };
-                Some((track, drums))
+                // Else the SoundFont plays them as they are written.
+                let own = drums.kit.is_some() || drums.humanize != Humanize::default();
+                (player.can_humanize() && own).then_some((track, drums))
             })
             .collect();
         self.playback.set_drum_kits(kits);
@@ -1189,7 +1201,14 @@ impl GuitarScoreApp {
         };
         let song = tab.sound_song();
         let pins: Vec<(usize, usize)> = (0..song.track_count())
-            .filter_map(|track| Some((track, tab.pinned_sound(track)?)))
+            .filter_map(|track| {
+                let index = TrackIndex::new(track);
+                if song.track(index)?.is_percussion() {
+                    // One kit plays a whole drum track, whatever sounds its file names.
+                    return (song.sound_count(index) > 1).then_some((track, 0));
+                }
+                Some((track, tab.pinned_sound(track)?))
+            })
             .collect();
         if let Err(error) = self.playback.set_pinned_sounds(song, pins) {
             self.notice = Some(error);

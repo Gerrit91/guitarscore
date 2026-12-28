@@ -3155,7 +3155,7 @@ fn drums_played(harness: &Harness<'static, GuitarScoreApp>) -> Option<gscore_pla
     let kits = harness.state().playback().export_kits();
     kits.into_iter()
         .find(|(track, _)| *track == 5)
-        .map(|(_, drums)| drums.kit)
+        .and_then(|(_, drums)| drums.kit)
 }
 
 #[test]
@@ -3207,7 +3207,7 @@ fn a_drum_track_is_played_by_samples_or_the_midi_kits_each_with_its_own_table() 
 }
 
 #[test]
-fn the_humanize_knobs_belong_to_the_samples_and_leave_their_mix_alone() {
+fn the_humanize_knobs_are_for_every_drum_kit_and_leave_its_mix_alone() {
     use gscore_play::Humanize;
     let mut harness = app_with("basic/multi_staff.gp");
     harness.state_mut().set_shown_track(5);
@@ -3222,7 +3222,11 @@ fn the_humanize_knobs_belong_to_the_samples_and_leave_their_mix_alone() {
     harness.run();
     harness.run();
     for knob in ["Timing", "Hands"] {
-        let from = harness.get_by_label(knob).rect().center();
+        // In the track panel's own section and in the window, which is drawn last.
+        let knobs: Vec<_> = harness.query_all_by_label(knob).collect();
+        assert_eq!(knobs.len(), 2);
+        let from = knobs[1].rect().center();
+        drop(knobs);
         harness.hover_at(from);
         harness.drag_at(from);
         harness.run();
@@ -3249,11 +3253,57 @@ fn the_humanize_knobs_belong_to_the_samples_and_leave_their_mix_alone() {
     harness.run();
     let strength = 75;
     assert_eq!(humanized(&harness), Some(Humanize { strength, ..turned }));
-    // The SoundFont's drums have none.
-    let switches: Vec<_> = harness.query_all_by_label("MIDI synth").collect();
-    switches.last().unwrap().click();
+    // The SoundFont's drums have it as well, a hardware synthesizer's not.
+    let choose = |harness: &mut Harness<'static, GuitarScoreApp>, source: &str| {
+        let switches: Vec<_> = harness.query_all_by_label(source).collect();
+        switches.last().unwrap().click();
+        harness.run();
+    };
+    choose(&mut harness, "MIDI synth");
+    let kits = harness.state().playback().export_kits();
+    assert_eq!(kits.len(), 1);
+    assert_eq!(kits[0].1.kit, None);
+    assert_eq!(humanized(&harness), Some(Humanize { strength, ..turned }));
+    assert_eq!(harness.query_all_by_label("Timing").count(), 2);
+    choose(&mut harness, "MIDI out");
+    assert_eq!(harness.query_all_by_label("Timing").count(), 0);
+    assert_eq!(humanized(&harness), None);
+}
+
+#[test]
+fn a_drum_track_has_one_sound_whatever_its_file_names() {
+    use gscore_edit::Command;
+    let mut harness = app_with("basic/multi_staff.gp");
+    let track = TrackIndex::new(5);
+    let editor = harness.state_mut().document_mut().unwrap().editor_mut();
+    let sound = Command::AddTrackSound {
+        track,
+        name: "Jazz".to_owned(),
+        program: Some(32),
+        path: None,
+    };
+    let switch = Command::SetSoundSwitch {
+        track,
+        measure: gscore_model::MeasureIndex::new(0),
+        position: 0,
+        sound: 2,
+        value: None,
+    };
+    for command in [sound, switch] {
+        editor.execute_command(command).unwrap();
+    }
+    harness.state_mut().set_shown_track(5);
     harness.run();
-    assert!(harness.query_by_label("Timing").is_none());
+    harness.get_by_label("Rename sound 1");
+    assert!(harness.query_by_label("Rename sound 2").is_none());
+    assert!(harness.query_by_label("Add a sound").is_none());
+    assert_eq!(
+        drums_played(&harness),
+        Some(gscore_play::RecordedKit::Muldjord)
+    );
+    // The song keeps both.
+    let song = harness.state().document().unwrap().song();
+    assert_eq!(song.sound_count(track), 2);
 }
 
 #[test]

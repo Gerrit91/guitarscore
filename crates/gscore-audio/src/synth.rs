@@ -590,11 +590,11 @@ impl SynthEngine {
         self.mixer.set_track_room_settings(track, knobs);
     }
 
-    /// The song's drum track `track` plays with the recorded `kit` (`None`: the
-    /// SoundFont's drums) from its next hit, once the kit is read
+    /// The song's drum track `track` is played as `drums` says (`None`: by the SoundFont, as
+    /// written) from its next hit; by a recorded kit once that is read
     /// ([`crate::load_drum_kit`]).
-    pub fn set_drum_kit(&mut self, track: usize, kit: Option<gscore_play::RecordedDrums>) {
-        self.kit.set_kit(track, kit);
+    pub fn set_drum_kit(&mut self, track: usize, drums: Option<gscore_play::DrumPlaying>) {
+        self.kit.set_drums(track, drums);
     }
 
     /// The song's drum kit `track` sends `value` (0-127) of the whole kit into its room.
@@ -942,6 +942,9 @@ impl SynthEngine {
         let frames = frames.min(BLOCK);
         let now = self.now();
         self.advance(now);
+        while let Some(event) = self.kit.due(frames) {
+            play_soundfont(&mut self.synth, event);
+        }
         self.render_soundfont(frames);
         self.render_strings(frames);
         let place = self.transport.place(now);
@@ -1174,71 +1177,76 @@ impl SynthSink<'_> {
                 velocity,
             } if ClickVoice::plays(key) => {
                 self.1.trigger(key, velocity);
-                return;
             }
             MidiEvent::NoteOff {
                 channel: Channel::PERCUSSION,
                 key,
-            } if ClickVoice::plays(key) => return,
+            } if ClickVoice::plays(key) => {}
             MidiEvent::Control {
                 channel: Channel::PERCUSSION,
                 controller,
                 value,
             } if ClickVoice::chooses(controller) => {
                 self.1.choose(value);
-                return;
             }
             MidiEvent::NoteOn {
                 channel,
                 key,
                 velocity,
-            } if velocity > 0
-                && self.0.is_percussion_channel(usize::from(channel.get()))
-                && self.6.strike(
-                    self.4.song_track(usize::from(channel.get())),
-                    usize::from(channel.get()),
-                    key,
-                    velocity,
-                ) =>
-            {
-                return;
+            } if velocity > 0 && self.0.is_percussion_channel(usize::from(channel.get())) => {
+                let track = self.4.song_track(usize::from(channel.get()));
+                if let Some(event) = self.6.strike(track, channel, key, velocity) {
+                    play_soundfont(self.0, event);
+                }
             }
-            _ => {}
-        }
-        let (channel, command, data1, data2) = match event {
-            MidiEvent::NoteOn {
+            MidiEvent::NoteOff { channel, key }
+            | MidiEvent::NoteOn {
                 channel,
                 key,
-                velocity,
-            } => (channel, 0x90, key, velocity),
-            MidiEvent::NoteOff { channel, key } => (channel, 0x80, key, 0),
-            MidiEvent::ProgramChange { channel, program } => (channel, 0xC0, program, 0),
-            MidiEvent::Control {
-                channel,
-                controller,
-                value,
-            } => (channel, 0xB0, controller, value),
-            MidiEvent::PitchBend { channel, value } => {
-                let value = value.min(0x3FFF);
-                let lsb = u8::try_from(value & 0x7F).unwrap_or(0);
-                let msb = u8::try_from(value >> 7).unwrap_or(64);
-                (channel, 0xE0, lsb, msb)
+                velocity: 0,
+            } if self.0.is_percussion_channel(usize::from(channel.get())) => {
+                if let Some(event) = self.6.end(channel, key) {
+                    play_soundfont(self.0, event);
+                }
             }
-        };
-        self.0.process_midi_message(
-            i32::from(channel.get()),
-            command,
-            i32::from(data1 & 0x7F),
-            i32::from(data2 & 0x7F),
-        );
-        // A reset of all controllers takes the synthesizer's volume and pan back to its
-        // defaults: full and centred again (the strips keep the tracks').
-        if command == 0xB0 && data1 == RESET_CONTROLLERS {
-            let channel = i32::from(channel.get());
-            self.0
-                .process_midi_message(channel, 0xB0, i32::from(controller::VOLUME), FULL_VOLUME);
-            self.0
-                .process_midi_message(channel, 0xB0, i32::from(controller::PAN), CENTRE);
+            event => play_soundfont(self.0, event),
         }
+    }
+}
+
+/// Hands `event` to the SoundFont's synthesizer.
+fn play_soundfont(synth: &mut Synthesizer, event: MidiEvent) {
+    let (channel, command, data1, data2) = match event {
+        MidiEvent::NoteOn {
+            channel,
+            key,
+            velocity,
+        } => (channel, 0x90, key, velocity),
+        MidiEvent::NoteOff { channel, key } => (channel, 0x80, key, 0),
+        MidiEvent::ProgramChange { channel, program } => (channel, 0xC0, program, 0),
+        MidiEvent::Control {
+            channel,
+            controller,
+            value,
+        } => (channel, 0xB0, controller, value),
+        MidiEvent::PitchBend { channel, value } => {
+            let value = value.min(0x3FFF);
+            let lsb = u8::try_from(value & 0x7F).unwrap_or(0);
+            let msb = u8::try_from(value >> 7).unwrap_or(64);
+            (channel, 0xE0, lsb, msb)
+        }
+    };
+    synth.process_midi_message(
+        i32::from(channel.get()),
+        command,
+        i32::from(data1 & 0x7F),
+        i32::from(data2 & 0x7F),
+    );
+    // A reset of all controllers takes the synthesizer's volume and pan back to its
+    // defaults: full and centred again (the strips keep the tracks').
+    if command == 0xB0 && data1 == RESET_CONTROLLERS {
+        let channel = i32::from(channel.get());
+        synth.process_midi_message(channel, 0xB0, i32::from(controller::VOLUME), FULL_VOLUME);
+        synth.process_midi_message(channel, 0xB0, i32::from(controller::PAN), CENTRE);
     }
 }

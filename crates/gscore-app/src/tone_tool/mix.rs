@@ -306,7 +306,8 @@ fn render(
         let _ = tones.insert(track, tone);
         kits.extend(preset.recorded().map(|kit| {
             let humanize = gscore_play::Humanize::default();
-            (track, gscore_play::RecordedDrums { kit, humanize })
+            let kit = Some(kit);
+            (track, gscore_play::DrumPlaying { kit, humanize })
         }));
     }
     playback.set_drum_rooms(rooms);
