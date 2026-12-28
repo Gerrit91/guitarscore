@@ -165,7 +165,7 @@ fn keys_and_tiles_change_the_notes_picked_alone() {
     assert_eq!(muted(&harness), []);
     // What works in one place only changes nothing.
     let before = editor(&harness).song().clone();
-    run(&mut harness, gscore_edit::ActionId::NoteToLowerString);
+    run(&mut harness, gscore_edit::ActionId::MoveToVoiceTwo);
     assert!(harness.state().notice().is_some());
     assert!(gscore_model::differences(&before, editor(&harness).song()).is_empty());
 
@@ -232,4 +232,31 @@ fn click_steps(harness: &mut App, at: Pos2) {
         });
     }
     harness.run_steps(4);
+}
+
+#[test]
+fn alt_and_the_arrows_move_every_note_to_another_string() {
+    // String 3 is free; string 6 is the lowest.
+    let mut harness = at(&[(0, 2), (2, 2)]);
+    let before = editor(&harness).song().clone();
+    let depth = editor(&harness).undo_depth();
+    harness.key_press_modifiers(Modifiers::ALT, Key::ArrowDown);
+    harness.run();
+    assert_eq!(
+        cursors(&harness),
+        [(0, 3), (2, 3)],
+        "along with their notes"
+    );
+    assert_eq!(editor(&harness).undo_depth(), depth + 1);
+    harness.key_press_modifiers(Modifiers::ALT, Key::ArrowUp);
+    harness.run();
+    assert_eq!(cursors(&harness), [(0, 2), (2, 2)]);
+    assert!(gscore_model::differences(&before, editor(&harness).song()).is_empty());
+    // One of them cannot: none moves, and the reason is shown.
+    let mut harness = at(&[(0, 2), (3, 6)]);
+    harness.key_press_modifiers(Modifiers::ALT, Key::ArrowDown);
+    harness.run();
+    assert!(harness.state().notice().is_some());
+    assert_eq!(cursors(&harness), [(0, 2), (3, 6)]);
+    assert!(gscore_model::differences(&before, editor(&harness).song()).is_empty());
 }

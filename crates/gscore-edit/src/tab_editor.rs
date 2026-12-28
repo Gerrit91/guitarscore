@@ -301,7 +301,12 @@ impl TabEditor {
         ) {
             return self.execute_voices(command, merge);
         }
-        self.execute(command, after, merge)
+        let others = self.others.iter();
+        let others = others.map(|own| command.cursor_after(self.song(), *own));
+        let others = others.collect();
+        let outcome = self.execute(command, after, merge)?;
+        self.move_others(others);
+        Ok(outcome)
     }
 
     /// Runs `action` at the cursor. `now_ms` is any monotonic clock in milliseconds; it

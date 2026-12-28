@@ -383,13 +383,19 @@ impl PaletteSnapshot {
             }
         }
         let string_moves = [true, false].map(|higher| {
-            let command = Command::string_move(cursor, selection, higher);
-            let why = if several {
-                Some(ONE_PLACE.to_owned())
-            } else if note_targets.is_empty() || selection.is_none() && note.is_none() {
+            let command = if several && !note_targets.is_empty() {
+                Command::string_moves(song, &note_targets, higher)
+            } else {
+                Command::string_move(cursor, selection, higher)
+            };
+            let one = selection.is_none() && !several;
+            let why = if note_targets.is_empty() || one && note.is_none() {
                 Some(super::command_windows::NEEDS_NOTE.to_owned())
             } else if note_targets.len() > CHECKED_NOTES {
                 None
+            } else if several {
+                let problem = song.string_move_problem(&note_targets, higher);
+                problem.map(|error| error.to_string())
             } else {
                 command.string_move_problem(song)
             };
@@ -672,15 +678,6 @@ impl GuitarScoreApp {
         let Some(tab) = self.tabs.get_mut(self.active) else {
             return;
         };
-        if snapshot.several
-            && matches!(
-                action,
-                ActionId::NoteToHigherString | ActionId::NoteToLowerString
-            )
-        {
-            self.notice = Some(format!("{}: {ONE_PLACE}", action.label()));
-            return;
-        }
         let commands = run_key(&mut tab.edit_palette, &snapshot, action);
         let duration = tab.edit_palette.duration();
         self.apply_commands(commands);
@@ -1436,7 +1433,7 @@ pub(super) fn string_tiles(
         ] {
             let (command, why) = snapshot.string_move(higher);
             let mut tip = format!(
-                "Move the note, or the selected ones, to the {name} string: same pitch, \
+                "Move the note, the selected ones or those with a cursor to the {name} string: same pitch, \
                  effects kept, joined notes come along{}",
                 hint(action)
             );

@@ -173,6 +173,15 @@ impl TabEditor {
         })
     }
 
+    /// Puts the other cursors at `places`, where an edit took their notes; not after an edit
+    /// that went back to one cursor.
+    pub(crate) fn move_others(&mut self, places: Vec<Cursor>) {
+        if self.has_several_cursors() {
+            self.others = places;
+            self.settle();
+        }
+    }
+
     /// Keeps the cursors inside the song, one per place.
     fn settle(&mut self) {
         let song = self.editor.song();

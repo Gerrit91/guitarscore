@@ -1,7 +1,7 @@
 //! Moving notes to other strings: the one beside theirs (`Command::MoveToString`), or those
 //! where they lie in certain frets (`Command::Refinger`).
 
-use gscore_model::{NeckArea, Refingering, Song, StringNumber};
+use gscore_model::{BeatPosition, NeckArea, Refingering, Song, StringNumber};
 
 use crate::command::Command;
 use crate::cursor::Cursor;
@@ -47,6 +47,34 @@ impl Command {
         }
     }
 
+    /// The edit that moves `notes`, picked one by one, to the string beside theirs. Notes that
+    /// a tie, a hammer-on or a slide joins move once, however many of them were picked.
+    pub fn string_moves(song: &Song, notes: &[(BeatPosition, StringNumber)], higher: bool) -> Self {
+        let mut notes = notes.to_vec();
+        // The string in front moves first and makes room for the one behind it.
+        notes.sort_by_key(|(_, string)| string.get());
+        if !higher {
+            notes.reverse();
+        }
+        let mut moved = Vec::new();
+        let mut commands = Vec::new();
+        for (at, string) in notes {
+            if !moved.contains(&(at, string)) {
+                moved.extend(song.joined_notes(&[(at, string)]));
+                let cursor = Cursor {
+                    track: at.track,
+                    staff: at.staff,
+                    measure: at.measure,
+                    voice: at.voice,
+                    beat: at.beat,
+                    string: string.get(),
+                };
+                commands.push(Command::string_move(cursor, None, higher));
+            }
+        }
+        Command::Batch { commands }
+    }
+
     /// Why this move to another string cannot be done on `song`; `None` when it can, and
     /// for any other command.
     pub fn string_move_problem(&self, song: &Song) -> Option<String> {
@@ -65,23 +93,31 @@ impl Command {
 
     /// Where `cursor` goes with this edit: along with its note to another string.
     pub(crate) fn cursor_after(&self, song: &Song, mut cursor: Cursor) -> Cursor {
-        let Command::MoveToString {
-            range,
-            filter,
-            higher,
-        } = self
-        else {
-            return cursor;
+        let moves = match self {
+            Command::Batch { commands } => commands.as_slice(),
+            command => std::slice::from_ref(command),
         };
-        let own = places(song, *range, filter)
-            .iter()
-            .any(|(at, string)| *at == cursor.position() && string.get() == cursor.string);
-        if own {
-            cursor.string = if *higher {
-                cursor.string.saturating_sub(1)
-            } else {
-                cursor.string.saturating_add(1)
+        for command in moves {
+            let Command::MoveToString {
+                range,
+                filter,
+                higher,
+            } = command
+            else {
+                return cursor;
             };
+            let own = song
+                .joined_notes(&places(song, *range, filter))
+                .iter()
+                .any(|(at, string)| *at == cursor.position() && string.get() == cursor.string);
+            if own {
+                cursor.string = if *higher {
+                    cursor.string.saturating_sub(1)
+                } else {
+                    cursor.string.saturating_add(1)
+                };
+                return cursor;
+            }
         }
         cursor
     }

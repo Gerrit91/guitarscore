@@ -316,3 +316,48 @@ fn what_needs_one_place_says_so_or_goes_back_to_it() {
     editor.toggle_cursor(spot(2, 0, 1));
     assert!(!editor.has_several_cursors());
 }
+
+#[test]
+fn notes_move_to_another_string_with_their_cursors() {
+    let string = |number| StringNumber::new(number).unwrap();
+    // Neighbouring strings in one chord, and two notes that a tie joins: each moves once.
+    let mut editor = at(&[spot(0, 0, 3), spot(0, 0, 4), spot(1, 0, 3), spot(1, 1, 3)]);
+    let places = editor.cursors();
+    let fill = Command::SetFret {
+        at: spot(0, 0, 4).position(),
+        string: string(4),
+        fret: Fret::new(7).unwrap(),
+    };
+    let tie = Command::SetTie {
+        at: spot(1, 1, 3).position(),
+        string: string(3),
+        tie: true,
+    };
+    editor.execute_command(fill).unwrap();
+    editor.execute_command(tie).unwrap();
+    let before = editor.song().clone();
+    let notes: Vec<_> = places
+        .iter()
+        .map(|place| (place.position(), string(place.string)))
+        .collect();
+    for (higher, moved) in [(false, 1_i8), (true, -1)] {
+        let command = Command::string_moves(editor.song(), &notes, higher);
+        editor.execute_command(command).unwrap();
+        let mut wanted: Vec<_> = places
+            .iter()
+            .map(|place| {
+                let string = place.string.checked_add_signed(moved).unwrap();
+                (place.measure.get(), place.beat.get(), string)
+            })
+            .collect();
+        wanted.sort_unstable();
+        assert_eq!(sorted(&editor), wanted);
+        for (measure, beat, string) in wanted {
+            let there = frets(&editor, spot(measure, beat, 1).position()).unwrap();
+            assert!(there.iter().any(|(own, _)| *own == string), "{there:?}");
+        }
+        editor.undo().unwrap();
+        assert!(differences(&before, editor.song()).is_empty());
+        assert_eq!(editor.cursors(), places);
+    }
+}

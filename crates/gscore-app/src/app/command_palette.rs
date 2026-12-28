@@ -813,9 +813,6 @@ impl GuitarScoreApp {
             _ => {}
         }
         if let ActionId::NoteToHigherString | ActionId::NoteToLowerString = id {
-            if snapshot.several {
-                return Some(ONE_PLACE);
-            }
             let higher = id == ActionId::NoteToHigherString;
             return match &snapshot.string_move(higher).1 {
                 Some(why) if why == NEEDS_NOTE => Some(NEEDS_NOTE),

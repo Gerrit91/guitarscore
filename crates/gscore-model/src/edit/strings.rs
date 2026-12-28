@@ -125,7 +125,7 @@ impl Song {
     }
 
     /// `notes` with every note a tie, a hammer-on, a pull-off or a slide joins them to.
-    pub(super) fn joined_notes(&self, notes: &[Place]) -> Vec<Place> {
+    pub fn joined_notes(&self, notes: &[Place]) -> Vec<Place> {
         let mut all: Vec<Place> = Vec::new();
         let mut known = BTreeSet::new();
         let mut open = notes.to_vec();
