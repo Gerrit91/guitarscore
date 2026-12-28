@@ -511,4 +511,5 @@ pub(crate) const KNOWN_KEYS: &[&str] = &[
     "ChordDiagram.fingers[].0",
     "ChordDiagram.fingers[].1",
     "ChordDiagram.show_fingers",
+    "PageSetup.chord_list",
 ];

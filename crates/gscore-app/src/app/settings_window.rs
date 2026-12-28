@@ -57,6 +57,8 @@ pub(super) struct SettingsWindow {
     /// The fields as shown. Texts go to the song as they are typed, the tempo when its
     /// field is left or let go.
     draft: SongInfo,
+    /// Whether the song starts with a pickup bar; `None` without a bar.
+    pickup: Option<bool>,
     /// The document's fields when the draft was last synced, to notice outside edits.
     base: SongInfo,
     /// The page setup being edited.
@@ -86,6 +88,7 @@ impl SettingsWindow {
             song_tab,
             base: info.clone(),
             draft: info,
+            pickup: None,
             page: PageDraft::new(page),
             preview: PagePreview::default(),
             pos: None,
@@ -305,6 +308,11 @@ impl GuitarScoreApp {
             }
             window.page.sync(document.song().page_setup());
         }
+        window.pickup = self
+            .document()
+            .map(|document| document.song())
+            .filter(|song| song.measure_count() > 0)
+            .map(|song| song.pickup());
         if window.pos.is_none() {
             window.pos = Some(style::centered_window_pos(ctx, SETTINGS_SIZE));
         }
@@ -468,6 +476,9 @@ impl GuitarScoreApp {
             .filter(|(field, text)| *text != field.get(&current))
             .map(|(field, text)| Command::SetSongText { field, text })
             .collect();
+        if let Some(pickup) = window.pickup.filter(|on| *on != document.song().pickup()) {
+            commands.push(Command::SetPickup { pickup });
+        }
         if settled {
             if window.draft.tempo != current.tempo {
                 commands.push(Command::SetTempo {
@@ -1425,6 +1436,16 @@ fn song_tab(ui: &mut Ui, window: &mut SettingsWindow, editable: bool) {
             ui.add_enabled_ui(editable, |ui| {
                 let top = ui.cursor().top();
                 song_fields(ui, window);
+                let mut pickup = window.pickup.unwrap_or(false);
+                let switch = style::switch(&mut pickup, "First bar is a pickup (upbeat)");
+                let switch = ui.add_enabled(window.pickup.is_some(), switch);
+                if window.pickup.is_some() {
+                    window.pickup = Some(pickup);
+                }
+                switch.on_hover_text(
+                    "The first bar lasts only as long as its notes, and the next one follows at \
+                     once. Take the rests that are left in it out",
+                );
                 ui.label(SongTextField::Notes.label());
                 let used = ui.cursor().top() - top;
                 let height = (room - used - 2.0 * spacing).max(NOTES_MIN_HEIGHT);

@@ -24,7 +24,6 @@ use crate::rasgueado;
 use crate::sequence::{MeasureSpan, ticks};
 use crate::sounding::{self, Sounding};
 use crate::strokes;
-use crate::swing;
 use crate::tempo::PPQ;
 
 /// Ticks in a whole note.
@@ -319,7 +318,6 @@ pub(crate) fn collect(
                     continue;
                 };
                 let feel = song.feel(span.measure).unwrap_or_default();
-                let measure_ticks = span.end.saturating_sub(span.start);
                 for voice in measure.voices() {
                     if only.is_some_and(|only| only.leaves_out(track_index, voice.index())) {
                         continue;
@@ -338,16 +336,8 @@ pub(crate) fn collect(
                         }
                         let length = beat.duration()?;
                         let next = onset.checked_add(length)?;
-                        let start = span.start.saturating_add(swing::swing_offset(
-                            ticks(onset),
-                            measure_ticks,
-                            feel,
-                        ));
-                        let end = span.start.saturating_add(swing::swing_offset(
-                            ticks(next),
-                            measure_ticks,
-                            feel,
-                        ));
+                        let start = span.swung(ticks(onset), feel);
+                        let end = span.swung(ticks(next), feel);
                         onset = next;
                         if beat.kind() != BeatKind::Normal {
                             pending_graces.clear();

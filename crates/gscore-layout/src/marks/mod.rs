@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use gscore_model::{Direction, Dynamic, Feel, Fermata, MeasureIndex, Repeat, Song};
 
-mod chord;
+pub(crate) mod chord;
 mod directions;
 mod feel;
 pub(crate) mod hairpins;

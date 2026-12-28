@@ -696,6 +696,10 @@ fn build(info: &'static CommandInfo, args: &mut Args) -> Result<Command, ParseEr
             string: string_arg(args)?,
             pitch: pitch_arg(args)?,
         }),
+        "set_track_tuning_name" => Ok(Command::SetTrackTuningName {
+            track: TrackIndex::new(optional_position(args, "track")?.unwrap_or(0)),
+            name: text_arg(args, "name")?,
+        }),
         "set_song_text" => Ok(Command::SetSongText {
             field: field_arg(args)?,
             text: text_arg(args, "text")?,
@@ -1029,6 +1033,9 @@ fn build(info: &'static CommandInfo, args: &mut Args) -> Result<Command, ParseEr
                 clef,
             })
         }
+        "set_pickup" => Ok(Command::SetPickup {
+            pickup: bool_arg(args, "pickup")?,
+        }),
         "set_free_time" => Ok(Command::SetFreeTime {
             measure: MeasureIndex::new(required_position(args, "measure")?),
             free_time: bool_arg(args, "free_time")?,
@@ -1537,6 +1544,7 @@ fn page_setup_arg(args: &mut Args) -> Result<PageSetup, ParseError> {
         copyright: bool_or(args, "copyright", d.copyright)?,
         running_header: bool_or(args, "header", d.running_header)?,
         tab_rhythm: bool_or(args, "tab_rhythm", d.tab_rhythm)?,
+        chord_list: bool_or(args, "chord_list", d.chord_list)?,
     };
     setup.check().map_err(|_| {
         bad(

@@ -836,6 +836,7 @@ pub(in crate::app) fn range_layout(
         copyright: false,
         running_header: false,
         tab_rhythm: false,
+        chord_list: false,
         measure_number_offset: start,
         multi_bar_rests: false,
         header: false,

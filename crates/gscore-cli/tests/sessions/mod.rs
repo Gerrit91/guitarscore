@@ -80,6 +80,7 @@ pub const EDITS: &[&str] = &[
     "set_fermata measure=M fermata=long|short|none",
     "set_clef track=T measure=M clef=treble|bass|alto|tenor",
     "set_free_time measure=M free_time=true|false",
+    "set_pickup pickup=true|false",
     "set_simile_mark track=T measure=M mark=none|simple",
     "set_measure_tempo measure=M tempo=60..200",
     "set_tempo tempo=60..200",

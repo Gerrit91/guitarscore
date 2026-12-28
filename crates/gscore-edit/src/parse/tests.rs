@@ -696,6 +696,14 @@ fn every_command_writes_a_line_that_parses_back_to_it() {
         Command::SetTrackDrums { track, drums: true },
         Command::SetTrackCapo { track, capo: 5 },
         Command::SetTrackStrings { track, strings: 8 },
+        Command::SetTrackTuningName {
+            track: TrackIndex::new(1),
+            name: "Low & slow".to_owned(),
+        },
+        Command::SetTrackTuningName {
+            track: TrackIndex::new(0),
+            name: String::new(),
+        },
         Command::SetTrackStringPitch {
             track,
             string,
@@ -721,6 +729,7 @@ fn every_command_writes_a_line_that_parses_back_to_it() {
                 copyright: true,
                 running_header: true,
                 tab_rhythm: true,
+                chord_list: true,
             },
         },
         Command::SetSystemBreak {
@@ -1001,6 +1010,7 @@ fn every_command_writes_a_line_that_parses_back_to_it() {
             measure: MeasureIndex::new(2),
             clef: Clef::Tenor,
         },
+        Command::SetPickup { pickup: true },
         Command::SetFreeTime {
             measure: MeasureIndex::new(2),
             free_time: true,

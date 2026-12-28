@@ -445,7 +445,8 @@ fn a_swipe_scrolls_the_score_and_a_long_press_then_a_drag_loops_bars() {
     let from = egui::pos2(200.0, 200.0);
     finger(&mut harness, from, from + egui::vec2(0.0, 400.0), 0.0);
     let top = harness.get_by_label("Score page").rect();
-    let bar = top.left_top() + egui::vec2(150.0, 250.0);
+    // Below the heading with its list of chords.
+    let bar = top.left_top() + egui::vec2(150.0, 320.0);
     // Across the line, so the drag leaves the first bar whatever its width.
     finger(&mut harness, bar, bar + egui::vec2(180.0, 0.0), 1.0);
     let selection = harness

@@ -156,6 +156,11 @@ view's drawer has the same tuner on its **Tuner** page, with **Play a tone** and
 out the channel and the sample rate, which the tuner window shows.
 The tuning dialog (Track panel → Tuning) also has a play button beside each string.
 
+To keep a tuning of your own, set the strings there, click the save button beside the list and
+give it a name. It is then in the list for every song, above the common ones, and its name is
+shown above the score. Saving under the same name changes it; the trash can deletes it, and songs
+that use it keep it. The capo is not saved with it.
+
 Change any key in Settings → Editor; the changes are kept in the settings (`config.toml`).
 **Change** replaces a command's keys with one new key, **Add key** gives it another besides them.
 Letters and punctuation follow your keyboard layout (`+` is `+` wherever the layout puts
@@ -220,6 +225,14 @@ bars in the selection, the track or the whole song, and says for each what would
 one to go there. The button adds the missing rests at the end of the bars that are too short, and
 removes surplus rests from the end of those that are too long. Notes are never changed: a bar
 whose notes alone are too long (red) is yours to shorten.
+
+### Pickup bar
+
+A song often starts with a few notes before its first full bar: a pickup, also called an upbeat
+or anacrusis. Write them in bar 1, without rests before them, and choose **Bar → First bar is a
+pickup (upbeat)**, also in the score's right-click menu and in **File → Settings → Song**. The bar then lasts only as long as its
+notes, the next bar follows at once, and the metronome counts up to it. Its length follows the
+notes when you change them. Guitar Pro 7 files keep the switch.
 
 ### Notation signs
 
@@ -754,6 +767,16 @@ no common chord are spelled out on the root chosen, such as `Ebmaj7(b5,no3)`. Sw
 beat that has a diagram, it starts from the notes the beat or the selection has now. Typing a
 name switches it off. The dots say what each note is in the chord: `1` for the root, `b3`, `5`,
 `#11`.
+
+The chords the track has already stand at the right of the window, each once. A click puts one on
+the beat and closes the window. The panel button at the top hides and
+shows them. When the beat's chord is at several places, *Apply* changes
+it here only and *Change all … places* changes its diagram everywhere in the track; the notes at
+the other places stay.
+
+**File → Settings → Page layout → Chords at the top of the score** lists the chords of the shown
+track once each under its tuning, at most four rows; the command palette has the switch, too. It
+belongs to the song. Guitar Pro 7 files keep it, and have it on unless it was turned off there.
 
 **Build it** opens for an empty beat and for a diagram that is there. Type a chord (`Am7`,
 `D/F#`, `G7(b9,b13)`, `G7alt`) or choose its root, type and bass: the window lists how it can be

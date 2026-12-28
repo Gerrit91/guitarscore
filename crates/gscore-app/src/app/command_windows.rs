@@ -73,6 +73,7 @@ pub(super) enum Window {
     CountIn,
     Loop,
     ReturnOnStop,
+    ChordList,
     HearVoice,
     SpeedTrainer,
     Notifications,
@@ -152,6 +153,7 @@ const WINDOWS: &[Window] = &[
     Window::CountIn,
     Window::Loop,
     Window::ReturnOnStop,
+    Window::ChordList,
     Window::HearVoice,
     Window::SpeedTrainer,
     Window::Notifications,
@@ -259,6 +261,10 @@ impl Window {
             Window::CountIn => ("Count-in", "toggle on off lead in"),
             Window::Loop => ("Loop selection", "repeat practice toggle on off"),
             Window::ReturnOnStop => ("Return on Stop", "toggle cursor back start"),
+            Window::ChordList => (
+                "Chords at the top of the score",
+                "list diagrams header show toggle",
+            ),
             Window::HearVoice => (
                 "Hear only this voice",
                 "solo mute voices listen playback toggle",
@@ -338,6 +344,7 @@ impl Window {
             Window::CountIn => Icon::CountIn,
             Window::Loop => Icon::Loop,
             Window::ReturnOnStop => Icon::ReturnOnStop,
+            Window::ChordList => Icon::Print,
             Window::HearVoice => Icon::Solo,
             Window::SpeedTrainer => Icon::SpeedTrainer,
             Window::Notifications => Icon::Bell,
@@ -405,6 +412,7 @@ impl Window {
             | Window::UnlinkVideo
             | Window::ClearRecent
             | Window::SongInfo
+            | Window::ChordList
             | Window::PageLayout => "File",
             _ => "Tool",
         }
@@ -550,6 +558,7 @@ impl GuitarScoreApp {
             Window::CountIn => Some(self.playback.count_in()),
             Window::Loop => Some(self.playback.loop_selection()),
             Window::ReturnOnStop => Some(self.settings.return_on_stop),
+            Window::ChordList => tab.map(|tab| tab.document.song().page_setup().chord_list),
             Window::HearVoice => tab.map(|tab| tab.one_voice),
             Window::SpeedTrainer => Some(self.playback.trainer().enabled),
             Window::Mute => track(|track| track.is_muted()),
@@ -656,6 +665,13 @@ impl GuitarScoreApp {
             Window::CountIn => self.set_count_in(!on),
             Window::Loop => self.set_loop_selection(!on),
             Window::ReturnOnStop => self.set_return_on_stop(!on),
+            Window::ChordList => {
+                let song = self.document().map(|document| document.song());
+                if let Some(mut setup) = song.map(|song| song.page_setup()) {
+                    setup.chord_list = !on;
+                    self.apply_command(Command::SetPageSetup { setup }, false);
+                }
+            }
             Window::HearVoice => {
                 if let Some(tab) = self.tabs.get_mut(self.active) {
                     tab.one_voice = !on;
@@ -810,9 +826,10 @@ pub(super) fn editors(name: &str) -> &'static [(&'static str, Editor)] {
         | "transpose_tunings"
         | "set_transposition"
         | "set_transpose_active" => &[("Open the transpose window…", Open(Window::Transpose))],
-        "set_track_capo" | "set_track_strings" | "set_track_string_pitch" => {
-            &[("Open the tuning window…", Open(Window::Tuning))]
-        }
+        "set_track_capo"
+        | "set_track_strings"
+        | "set_track_string_pitch"
+        | "set_track_tuning_name" => &[("Open the tuning window…", Open(Window::Tuning))],
         "insert_track" => &[("Open the new track window…", Action(ActionId::AddTrack))],
         "set_score_view" | "delete_score_view" => {
             &[("Open the score views…", Open(Window::ScoreViews))]

@@ -335,7 +335,7 @@ fn push_summaries(out: &mut String, song: &Song) {
     out.push_str(&format!("  tracks = {}\n", song.track_count()));
     let page = song.page_setup();
     out.push_str(&format!(
-        "  page = {} x {} mm; margins {}/{}/{}/{} mm; scale {}%; page numbers {}; copyright {}; running header {}{}\n",
+        "  page = {} x {} mm; margins {}/{}/{}/{} mm; scale {}%; page numbers {}; copyright {}; running header {}{}{}\n",
         page.width_mm,
         page.height_mm,
         page.margins.top,
@@ -348,6 +348,11 @@ fn push_summaries(out: &mut String, song: &Song) {
         on_off(page.running_header),
         if page.tab_rhythm {
             "; tab rhythm with notation on"
+        } else {
+            ""
+        },
+        if page.chord_list {
+            "; chords listed at the top"
         } else {
             ""
         },

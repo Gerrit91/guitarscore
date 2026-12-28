@@ -6,6 +6,9 @@
 
 use crate::position::Pitch;
 
+/// The longest name of a tuning, in characters.
+pub const MAX_TUNING_NAME: usize = 60;
+
 /// A common tuning: its name and the open strings from the lowest up.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CommonTuning {
@@ -56,6 +59,14 @@ pub const COMMON_TUNINGS: &[CommonTuning] = &[
     CommonTuning {
         name: "Drop B",
         pitches: &[35, 42, 47, 52, 56, 61],
+    },
+    CommonTuning {
+        name: "Drop A#",
+        pitches: &[34, 41, 46, 51, 55, 60],
+    },
+    CommonTuning {
+        name: "Drop A",
+        pitches: &[33, 40, 45, 50, 54, 59],
     },
     CommonTuning {
         name: "Double drop D",

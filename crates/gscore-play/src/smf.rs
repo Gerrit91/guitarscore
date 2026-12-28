@@ -3,7 +3,7 @@
 //! per song track. A fermata is a slower tempo, so that bars and time are those of the
 //! exported audio.
 
-use gscore_model::Song;
+use gscore_model::{Duration, Song, TimeSignature};
 
 use crate::event::MidiEvent;
 use crate::sequence::Sequence;
@@ -53,9 +53,14 @@ pub fn to_smf(sequence: &Sequence, song: &Song) -> Result<MidiFile, SmfError> {
     let mut previous = None;
     let mut previous_key = None;
     for span in &sequence.measures {
-        if previous != Some(span.signature) {
-            conductor.push((span.start, time_signature_meta(span.signature)));
-            previous = Some(span.signature);
+        let signature = song
+            .bar_length(span.measure)
+            .filter(|_| span.lead > 0)
+            .and_then(|length| pickup_signature(length, span.signature))
+            .unwrap_or(span.signature);
+        if previous != Some(signature) {
+            conductor.push((span.start, time_signature_meta(signature)));
+            previous = Some(signature);
         }
         let key = song.key_signature(span.measure);
         if let Some(key) = key.filter(|key| previous_key != Some(*key)) {
@@ -166,8 +171,20 @@ fn text_meta(kind: u8, text: &str) -> Vec<u8> {
     meta
 }
 
+/// A pickup bar's own time signature, so the bars after it start where they should in other
+/// programs: 1/4 for one beat of 4/4. `None` for a length no signature has.
+fn pickup_signature(length: Duration, whole: TimeSignature) -> Option<TimeSignature> {
+    let lower = u64::from(whole.denominator()).max(length.denominator());
+    let beats = length
+        .numerator()
+        .checked_mul(lower.checked_div(length.denominator())?)?;
+    let signature =
+        TimeSignature::new(u8::try_from(beats).ok()?, u16::try_from(lower).ok()?).ok()?;
+    (signature.measure_length() == length).then_some(signature)
+}
+
 /// The time signature meta event (denominator as a power of two).
-fn time_signature_meta(signature: gscore_model::TimeSignature) -> Vec<u8> {
+fn time_signature_meta(signature: TimeSignature) -> Vec<u8> {
     let power = u8::try_from(signature.denominator().trailing_zeros()).unwrap_or(2);
     // 24 MIDI clocks per metronome click, 8 32nd notes per quarter.
     vec![0xFF, 0x58, 0x04, signature.numerator(), power, 24, 8]

@@ -214,6 +214,30 @@ impl StringSounds {
     }
 }
 
+/// The most tunings kept.
+pub(crate) const MAX_TUNINGS: usize = 200;
+
+/// A tuning the user saved in the tuning window.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SavedTuning {
+    /// Its name.
+    pub name: String,
+    /// The open strings from the lowest up, as MIDI pitches.
+    pub pitches: Vec<u8>,
+}
+
+impl SavedTuning {
+    /// Whether it can be chosen: named, with strings a track can have.
+    fn is_usable(&self) -> bool {
+        !self.name.trim().is_empty()
+            && self.name.chars().count() <= gscore_model::MAX_TUNING_NAME
+            && !self.name.chars().any(char::is_control)
+            && (1..=gscore_model::MAX_STRINGS).contains(&self.pitches.len())
+            && self.pitches.iter().all(|pitch| *pitch <= 127)
+    }
+}
+
 /// How a MIDI file was imported: opened again, it is proposed to the user, and a tab from
 /// last time comes back so.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -403,6 +427,8 @@ pub struct Settings {
     pub active_file: Option<PathBuf>,
     /// Where the cursor and selection were in files opened before, newest first.
     pub file_positions: Vec<FilePosition>,
+    /// The user's own tunings, by name.
+    pub tunings: Vec<SavedTuning>,
     /// How MIDI files were imported, the newest first.
     pub midi_imports: Vec<MidiImported>,
     /// The note tools (fretboard, keyboard, drum map) open when the app closed, and where.
@@ -537,6 +563,8 @@ pub struct Settings {
     pub bend_presets: Vec<ShapePreset>,
     /// The chord window writes names in jazz symbols (CΔ, C-7).
     pub jazz_chords: bool,
+    /// The track's chords beside the chord window are folded away.
+    pub chords_folded: bool,
     /// Whammy shapes saved as presets in the whammy editor.
     pub whammy_presets: Vec<ShapePreset>,
     /// Whether the app looks for a new version once a day; `None` until the user was
@@ -594,6 +622,7 @@ impl Default for Settings {
             open_files: Vec::new(),
             active_file: None,
             file_positions: Vec::new(),
+            tunings: Vec::new(),
             midi_imports: Vec::new(),
             note_tools: Vec::new(),
             last_file: None,
@@ -651,6 +680,7 @@ impl Default for Settings {
             midi_monitor: true,
             bend_presets: Vec::new(),
             jazz_chords: false,
+            chords_folded: false,
             whammy_presets: Vec::new(),
             check_for_updates: None,
             update_checked_at: None,
@@ -900,6 +930,8 @@ impl Settings {
         self.recent_files.truncate(MAX_RECENT_FILES);
         self.recent_commands.truncate(MAX_RECENT_COMMANDS);
         self.open_files.truncate(MAX_OPEN_FILES);
+        self.tunings.retain(SavedTuning::is_usable);
+        self.tunings.truncate(MAX_TUNINGS);
         // A broken path cannot be reopened anyway; a huge list would slow every start.
         self.midi_imports.truncate(MAX_FILE_POSITIONS);
         self.file_positions.truncate(MAX_FILE_POSITIONS);

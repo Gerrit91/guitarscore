@@ -260,3 +260,30 @@ fn absurd_numbers_are_refused_or_cut() {
         }
     }
 }
+
+#[test]
+fn a_pickup_comes_in_and_goes_out_as_one() {
+    let upbeat = "<note><pitch><step>E</step><octave>4</octave></pitch>\
+                  <duration>1</duration><type>quarter</type></note>";
+    let bars = format!(
+        "<measure number=\"0\" implicit=\"yes\">{FOUR_FOUR}{upbeat}</measure>\
+         <measure number=\"1\">{}</measure>",
+        pitched("G", 4, "")
+    );
+    let song = import(&score(&[("<part-name>Guitar</part-name>", &bars)]));
+    let check = |song: &Song| {
+        assert!(song.pickup());
+        let first = song.track(TrackIndex::new(0)).unwrap();
+        let first = first.measure(MeasureIndex::new(0)).unwrap();
+        // The time signature stays; only the bar is shorter.
+        assert_eq!(first.time_signature().unwrap().numerator(), 4);
+        let length = song.bar_length(MeasureIndex::new(0)).unwrap();
+        assert_eq!((length.numerator(), length.denominator()), (1, 4));
+        assert!(song.wrong_bars().is_empty());
+    };
+    check(&song);
+    let written = export_musicxml(&song).unwrap();
+    let text = String::from_utf8(written.clone()).unwrap();
+    assert_eq!(text.matches("implicit=\"yes\"").count(), 1);
+    check(&import(&written));
+}

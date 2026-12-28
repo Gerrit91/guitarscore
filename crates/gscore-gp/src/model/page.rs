@@ -176,6 +176,10 @@ pub struct PageSetup {
     /// notation shows it too. GP7 keeps it in its style sheet.
     #[serde(default)]
     pub tab_rhythm: bool,
+    /// GuitarScore addition: the chords of the shown tracks are listed at the top of the score.
+    /// GP7 keeps it in its style sheet.
+    #[serde(default)]
+    pub chord_list: bool,
 }
 
 impl Default for PageSetup {
@@ -204,6 +208,7 @@ impl Default for PageSetup {
             ),
             page_number: String::from("Page %N%/%P%"),
             tab_rhythm: false,
+            chord_list: false,
         }
     }
 }
@@ -217,5 +222,6 @@ impl PageSetup {
             && (self.score_size_proportion - other.score_size_proportion).abs() < 1e-4
             && self.header_and_footer == other.header_and_footer
             && self.tab_rhythm == other.tab_rhythm
+            && self.chord_list == other.chord_list
     }
 }

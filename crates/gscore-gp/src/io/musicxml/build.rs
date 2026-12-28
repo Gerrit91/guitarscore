@@ -552,6 +552,7 @@ pub(super) fn song(score: &Score, plans: &[Option<Plan>]) -> Song {
         copyright: titles.copyright,
         measure_headers: headers.collect(),
         tempo: 120,
+        anacrusis: score.pickup,
         ..Song::default()
     };
     song.key = song
@@ -616,7 +617,7 @@ fn add_track(song: &mut Song, score: &Score, part: &Part, plan: &Plan, misfits: 
     });
     track.staves = more.collect();
     for (at, down) in &part.pedals {
-        let length = score.bars.get(at.0).map_or(1, |bar| bar.length.max(1));
+        let length = score.bars.get(at.0).map_or(1, |bar| bar.whole.max(1));
         if let Some(measure) = track.measures.get_mut(at.0) {
             #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
             let position = (at.1 as f64 / length as f64).clamp(0.0, 1.0) as f32;
@@ -701,7 +702,7 @@ fn place_tempos(song: &mut Song, score: &Score) {
     let mut inside = Vec::new();
     for tempo in &score.tempos {
         let (bar, at) = tempo.at;
-        let length = score.bars.get(bar).map_or(1, |bar| bar.length.max(1));
+        let length = score.bars.get(bar).map_or(1, |bar| bar.whole.max(1));
         let Some(header) = song.measure_headers.get_mut(bar) else {
             continue;
         };

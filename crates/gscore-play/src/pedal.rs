@@ -123,6 +123,7 @@ mod tests {
             end: (index as u64 + 1) * 4000,
             pause: 0,
             holds: Vec::new(),
+            lead: 0,
             signature: TimeSignature::new(4, 4).unwrap(),
         };
         order.iter().enumerate().map(bar).collect()

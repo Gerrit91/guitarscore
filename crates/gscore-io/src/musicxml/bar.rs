@@ -163,7 +163,13 @@ impl<'a> Bars<'a> {
             return Ok(());
         };
         let time = measure.time_signature()?;
-        xml.open("measure", &[("number", &bar.get().saturating_add(1))]);
+        // A pickup bar is shorter than its time signature on purpose.
+        let number = bar.get().saturating_add(1);
+        if self.song.pickup() && bar.get() == 0 {
+            xml.open("measure", &[("number", &number), ("implicit", &"yes")]);
+        } else {
+            xml.open("measure", &[("number", &number)]);
+        }
         if self.part == 1 {
             match measure.system_break() {
                 SystemBreak::Line => xml.empty("print", &[("new-system", &"yes")]),
@@ -624,7 +630,9 @@ impl StaffBar<'_> {
         }
         if !any {
             back(xml, written);
-            let end = self.divisions.ticks(self.time.measure_length());
+            let length = self.song.bar_length(self.bar);
+            let length = length.unwrap_or(self.time.measure_length());
+            let end = self.divisions.ticks(length);
             for sign in signs.drain(..) {
                 sign.write(xml, 0, self.number);
             }

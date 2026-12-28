@@ -148,6 +148,9 @@ impl<'a> Part<'a> {
                     clef,
                     previous_clef,
                     held_in: held,
+                    length: song
+                        .bar_length(measure.index())
+                        .unwrap_or(signature.measure_length()),
                     beam_groups: song.beam_groups(measure.index()),
                     dynamics_of,
                 },

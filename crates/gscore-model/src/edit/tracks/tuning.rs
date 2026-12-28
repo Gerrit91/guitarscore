@@ -8,6 +8,7 @@ use super::super::{Change, ChangeKind, MAX_STRINGS, track_mut};
 use crate::error::ModelError;
 use crate::position::{Pitch, StringNumber, TrackIndex};
 use crate::song::Song;
+use crate::tuning::MAX_TUNING_NAME;
 
 /// Semitones between neighbouring strings when a track grows a lower one: the standard
 /// fourth of guitar and bass tunings.
@@ -129,6 +130,46 @@ impl Song {
                 kind: ChangeKind::TrackStrings {
                     at,
                     previous,
+                    previous_has_tuning,
+                    previous_label,
+                },
+            })
+        })
+    }
+
+    /// Names the track's tuning, as shown above the score and kept in Guitar Pro 7 files; an
+    /// empty name leaves it to be named by its notes. A change of a string takes it away.
+    pub fn set_track_tuning_name(
+        &mut self,
+        at: TrackIndex,
+        name: &str,
+    ) -> Result<Change, ModelError> {
+        let name = name.trim();
+        if name.chars().count() > MAX_TUNING_NAME {
+            return Err(ModelError::Invalid(format!(
+                "a tuning's name has at most {MAX_TUNING_NAME} letters"
+            )));
+        }
+        if name.chars().any(char::is_control) {
+            return Err(ModelError::Invalid(
+                "a tuning's name is one line of text".to_owned(),
+            ));
+        }
+        if self.track(at).is_some_and(|track| track.is_percussion()) {
+            return Err(ModelError::Invalid(format!("{at} is a drum kit")));
+        }
+        self.edit_track_settings(|inner| {
+            let track = track_mut(inner, at)?;
+            let previous_label = track.tuning_label.take();
+            let previous_has_tuning = track.has_tuning;
+            if !name.is_empty() {
+                track.tuning_label = Some(name.to_owned());
+                track.has_tuning = true;
+            }
+            Ok(Change {
+                kind: ChangeKind::TrackStrings {
+                    at,
+                    previous: track.strings.clone(),
                     previous_has_tuning,
                     previous_label,
                 },

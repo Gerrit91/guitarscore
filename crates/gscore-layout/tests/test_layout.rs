@@ -878,3 +878,56 @@ fn the_tab_carries_its_rhythm_beside_notation_only_when_asked() {
     check(TrackStaves::TAB_ONLY, false);
     check(TrackStaves::NOTATION_ONLY, false);
 }
+
+#[test]
+fn the_heading_lists_each_chord_once_when_asked() {
+    use gscore_model::{BeatIndex, BeatPosition, ChordDiagram, StaffIndex, VoiceIndex};
+    let mut song = testing::song(&[GUITAR_6], 30).unwrap();
+    let chord = |index: usize| {
+        let fret = i8::try_from(index % 12).unwrap();
+        ChordDiagram::of_shape(format!("Chord {index}"), &[fret, -1, -1, 0, -1, -1])
+    };
+    let put = |song: &mut Song, measure: usize, beat: usize, chord: &ChordDiagram| {
+        let at = BeatPosition {
+            track: TrackIndex::new(0),
+            staff: StaffIndex::new(0),
+            measure: MeasureIndex::new(measure),
+            voice: VoiceIndex::new(0),
+            beat: BeatIndex::new(beat),
+        };
+        let _ = song.set_chord_diagram(at, Some(chord)).unwrap();
+    };
+    for measure in [0, 1, 3] {
+        put(&mut song, measure, 0, &chord(1));
+    }
+    put(&mut song, 2, 0, &chord(2));
+    let fonts = Fonts::bundled().unwrap();
+    let lay = |song: &Song, chord_list| {
+        let options = LayoutOptions {
+            chord_list,
+            ..LayoutOptions::default()
+        };
+        layout_track(song, TrackIndex::new(0), &options, &fonts).unwrap()
+    };
+    let names = |layout: &Layout, name: &str| {
+        let is = |op: &&DrawOp| matches!(op, DrawOp::Text { text, .. } if text == name);
+        layout.ops.iter().filter(is).count()
+    };
+    let (off, on) = (lay(&song, false), lay(&song, true));
+    assert_eq!((names(&off, "Chord 1"), names(&on, "Chord 1")), (3, 4));
+    assert_eq!((names(&off, "Chord 2"), names(&on, "Chord 2")), (1, 2));
+    let top = |layout: &Layout| layout.places.systems[0].top;
+    assert!(top(&on) > top(&off) + 5.0, "the music makes room");
+
+    // Many chords wrap inside the margins, and leave room for the music.
+    for index in 0..120 {
+        put(&mut song, index / 4, index % 4, &chord(index));
+    }
+    let (off, on) = (lay(&song, false), lay(&song, true));
+    let first = top(&on);
+    let right = LayoutOptions::default().page_width - LayoutOptions::default().margin_right;
+    let heading = on.ops.iter().flat_map(points);
+    let heading: Vec<Point> = heading.filter(|at| at.y < first - 6.0).collect();
+    assert!(heading.iter().all(|at| at.x <= right + 0.01));
+    assert!(first < top(&off) + 50.0, "{first}");
+}

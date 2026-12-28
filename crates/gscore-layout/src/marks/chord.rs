@@ -19,7 +19,7 @@ const MARKER_HALF: f32 = 0.2;
 /// The marker row above the grid.
 const MARKER_ROW: f32 = 0.65;
 /// The chord name's size, and the gap from its baseline down to the marker row.
-const NAME_SIZE: f32 = 1.35;
+pub(crate) const NAME_SIZE: f32 = 1.35;
 const NAME_GAP: f32 = 0.35;
 /// Grid lines, and the nut's thick line.
 const LINE: f32 = 0.08;
@@ -30,7 +30,7 @@ const BELOW: f32 = 0.6;
 /// a row with any takes more.
 const FINGER_SIZE: f32 = 0.85;
 const FINGER_BASELINE: f32 = 0.9;
-pub(super) const FINGERS: f32 = 0.85;
+pub(crate) const FINGERS: f32 = 0.85;
 /// Frets drawn when the diagram has none (an invalid file).
 const MIN_FRETS: usize = 4;
 
@@ -38,19 +38,19 @@ const MIN_FRETS: usize = 4;
 pub(super) const ROW: f32 = NAME_SIZE + NAME_GAP + MARKER_ROW + 5.0 * FRET_GAP + BELOW;
 
 /// Half the width of the diagram's grid with its outer dots.
-pub(super) fn half_width(diagram: &ChordDiagram) -> f32 {
+pub(crate) fn half_width(diagram: &ChordDiagram) -> f32 {
     let gaps = usize::from(diagram.string_count.max(1)).saturating_sub(1);
     gaps as f32 * STRING_GAP / 2.0 + DOT_RADIUS
 }
 
 /// How far the diagram reaches above its row's bottom.
-pub(super) fn height(diagram: &ChordDiagram) -> f32 {
+pub(crate) fn height(diagram: &ChordDiagram) -> f32 {
     let frets = usize::from(diagram.fret_count).max(MIN_FRETS);
     NAME_SIZE + NAME_GAP + MARKER_ROW + frets as f32 * FRET_GAP + BELOW
 }
 
 /// Draws `diagram` centered on `x`, its row ending at `bottom`.
-pub(super) fn draw(x: f32, bottom: f32, diagram: &ChordDiagram, ops: &mut Vec<DrawOp>) {
+pub(crate) fn draw(x: f32, bottom: f32, diagram: &ChordDiagram, ops: &mut Vec<DrawOp>) {
     let strings = usize::from(diagram.string_count.max(1));
     let frets = usize::from(diagram.fret_count).max(MIN_FRETS);
     let width = strings.saturating_sub(1) as f32 * STRING_GAP;

@@ -66,8 +66,25 @@ pub struct MeasureSpan {
     /// Each fermata's hold: the tick where the time stops (where its beat ends) and for
     /// how many ticks of the tempo there.
     pub holds: Vec<(u64, u64)>,
+    /// The ticks a pickup bar lacks at its front, as written (0 for a whole bar).
+    pub lead: u64,
     /// Its time signature.
     pub signature: TimeSignature,
+}
+
+impl MeasureSpan {
+    /// The ticks a pickup bar lacks at its front, as played (with swing).
+    pub(crate) fn played_lead(&self) -> u64 {
+        let whole = ticks(self.signature.measure_length());
+        whole.saturating_sub(self.end.saturating_sub(self.start))
+    }
+
+    /// The tick of `offset` in the bar, with swing.
+    pub(crate) fn swung(&self, offset: u64, feel: gscore_model::Feel) -> u64 {
+        let whole = ticks(self.signature.measure_length());
+        let offset = swing::swing_after(offset, self.lead, whole, feel);
+        self.start.saturating_add(offset)
+    }
 }
 
 /// A song ready to play or export.
@@ -418,7 +435,6 @@ impl Sequence {
             return Some(whole);
         };
         let feel = song.feel(span.measure).unwrap_or_default();
-        let measure_ticks = span.end.saturating_sub(span.start);
         let mut onset = Duration::new(0, 1).ok()?;
         let mut last = None;
         for (index, beat) in voice.beats().enumerate() {
@@ -427,10 +443,7 @@ impl Sequence {
             }
             let length = beat.duration().ok()?;
             let next = onset.checked_add(length).ok()?;
-            let swung = |at: Duration| {
-                span.start
-                    .saturating_add(swing::swing_offset(ticks(at), measure_ticks, feel))
-            };
+            let swung = |at: Duration| span.swung(ticks(at), feel);
             let found = BeatSpan {
                 at: position(index),
                 start: swung(onset),
@@ -530,7 +543,6 @@ pub(crate) fn beat_tick(measures: &[MeasureSpan], song: &Song, at: BeatPosition)
         .and_then(|t| t.measure(at.measure))
         .and_then(|m| m.voice(at.voice));
     let feel = song.feel(at.measure).unwrap_or_default();
-    let measure_ticks = span.end.saturating_sub(span.start);
     let mut onset = Duration::new(0, 1).ok()?;
     for beat in beats.iter().flat_map(|v| v.beats().take(at.beat.get())) {
         if beat.kind() == BeatKind::Empty || beat.is_grace() {
@@ -541,9 +553,5 @@ pub(crate) fn beat_tick(measures: &[MeasureSpan], song: &Song, at: BeatPosition)
             onset = next;
         }
     }
-    Some(
-        span.start
-            .saturating_add(swing::swing_offset(ticks(onset), measure_ticks, feel))
-            .min(span.end),
-    )
+    Some(span.swung(ticks(onset), feel).min(span.end))
 }

@@ -116,7 +116,11 @@ pub(crate) fn mix_changes(
             }
             current = values;
             changes.push(PerformanceMixChange {
-                tick: span.start.saturating_add(tick.saturating_sub(bar)),
+                // A pickup bar ends before what is written after its notes.
+                tick: span
+                    .start
+                    .saturating_add(tick.saturating_sub(bar))
+                    .min(span.end),
                 volume: values.0,
                 pan: values.1,
             });

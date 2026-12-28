@@ -39,6 +39,13 @@ pub(crate) fn swing_offset(offset: u64, measure_ticks: u64, feel: Feel) -> u64 {
     warp_within(offset, unit, first_num, first_den)
 }
 
+/// [`swing_offset`] in a bar of `whole` ticks whose first `lead` ticks are missing (a pickup
+/// bar): the pairs are those of the whole bar.
+pub(crate) fn swing_after(offset: u64, lead: u64, whole: u64, feel: Feel) -> u64 {
+    let at = |tick| swing_offset(lead.saturating_add(tick), whole, feel);
+    at(offset).saturating_sub(at(0))
+}
+
 /// A piecewise linear map: the first half of each unit becomes `first` ticks, the second
 /// half the rest.
 fn warp_within(offset: u64, unit: u64, first_num: u64, first_den: u64) -> u64 {

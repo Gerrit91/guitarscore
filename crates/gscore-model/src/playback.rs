@@ -400,6 +400,31 @@ impl Song {
         groups
     }
 
+    /// Whether the song starts with a pickup bar (an upbeat): its first bar is only as long as
+    /// its notes.
+    pub fn pickup(&self) -> bool {
+        self.inner().anacrusis
+    }
+
+    /// How long `measure` lasts: its time signature's length, or for a pickup bar that of its
+    /// longest voice with notes. `None` if there is no such measure.
+    pub fn bar_length(&self, measure: MeasureIndex) -> Option<Duration> {
+        let bar = self.track(TrackIndex::new(0))?.measure(measure)?;
+        let full = bar.time_signature().ok()?.measure_length();
+        if !self.pickup() || measure.get() > 0 {
+            return Some(full);
+        }
+        let staves = self.tracks().flat_map(|track| track.all_staves());
+        let bars = staves.filter_map(|staff| staff.view().measure(measure));
+        let voices = bars.flat_map(|bar| bar.voices()).filter(|voice| {
+            let mut beats = voice.beats();
+            beats.any(|beat| beat.kind() == crate::BeatKind::Normal && beat.notes().len() > 0)
+        });
+        let longest = voices.filter_map(|voice| voice.total_duration().ok()).max();
+        let some = longest.filter(|length| *length > Duration::ZERO);
+        Some(some.map_or(full, |length| length.min(full)))
+    }
+
     /// Whether `measure` is in free time (Guitar Pro's "no metronome"), or `None` if
     /// there is no such measure.
     pub fn free_time(&self, measure: MeasureIndex) -> Option<bool> {

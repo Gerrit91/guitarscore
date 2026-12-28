@@ -1031,6 +1031,8 @@ pub(super) fn bar_fill(
     let left = u128::from(total.numerator()) * u128::from(bar.denominator());
     let right = u128::from(bar.numerator()) * u128::from(total.denominator());
     let state = match left.cmp(&right) {
+        // A pickup bar is short on purpose.
+        std::cmp::Ordering::Less if song.pickup() && measure.get() == 0 => FillState::Full,
         std::cmp::Ordering::Less => FillState::Under,
         std::cmp::Ordering::Equal => FillState::Full,
         std::cmp::Ordering::Greater => FillState::Over,

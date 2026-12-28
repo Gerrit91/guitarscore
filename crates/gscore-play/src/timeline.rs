@@ -10,7 +10,8 @@ use crate::sequence::{MeasureSpan, beat_tick, ticks};
 use crate::swing;
 use crate::tempo::{PPQ, TempoMap};
 
-/// Each bar of the written song, played or not: its first tick there and its length.
+/// Each bar of the written song, played or not: its first tick there and its length, as Guitar
+/// Pro counts them (a pickup bar as a whole one).
 pub(crate) fn written_bars(song: &Song) -> Vec<(u64, u64)> {
     let track = song.track(TrackIndex::new(0));
     let measures = track.iter().flat_map(|track| track.measures());
@@ -40,15 +41,20 @@ pub(crate) fn measure_spans(song: &Song) -> Result<(Vec<MeasureSpan>, u64), Mode
             .map(|measure| measure.time_signature())
             .transpose()?
             .unwrap_or(four_four);
-        let end = tick.saturating_add(ticks(signature.measure_length()));
+        let whole = ticks(signature.measure_length());
+        let length = song.bar_length(measure).map_or(whole, ticks);
+        // The front of the bar a pickup bar lacks, as written.
+        let lead = whole.saturating_sub(length);
+        let feel = song.feel(measure).unwrap_or_default();
+        // A pickup that starts between two swung notes is shorter or longer than written.
+        let end = tick.saturating_add(swing::swing_after(length, lead, whole, feel));
         // A fermata holds its beat in real time: where that beat ends, the time stops for
         // the hold; it does not move any tick.
         let measure_ticks = end.saturating_sub(tick);
-        let feel = song.feel(measure).unwrap_or_default();
         let mut holds = Vec::new();
         for (fermata, at) in song.fermatas(measure) {
             let release = held_until(song, measure, at)?.map_or(measure_ticks, |until| {
-                swing::swing_offset(ticks(until), measure_ticks, feel)
+                swing::swing_after(ticks(until), lead, whole, feel)
             });
             holds.push((
                 tick.saturating_add(release.min(measure_ticks)),
@@ -62,6 +68,7 @@ pub(crate) fn measure_spans(song: &Song) -> Result<(Vec<MeasureSpan>, u64), Mode
             end,
             pause,
             holds,
+            lead,
             signature,
         });
         tick = end;

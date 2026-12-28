@@ -1,17 +1,22 @@
 //! The tuning: the panel's "Tuning…" button and the dialog it opens. The dialog shows the
 //! instrument's strings (the highest string at the top), lets the user pick a common tuning
-//! or set each string's open note, and changes the string count and the capo.
+//! (or one saved before) or set each string's open note, and changes the string count and the
+//! capo. A tuning can be saved under a name of its own.
 //!
 //! OK turns all of it into one [`Command::Batch`], so the whole change is one undo step.
 
 use egui::{Align, Layout, Margin, Pos2, RichText, vec2};
 use gscore_edit::Command;
-use gscore_model::{COMMON_TUNINGS, CommonTuning, MAX_STRINGS, Pitch, StringNumber, TrackIndex};
+use gscore_model::{
+    COMMON_TUNINGS, CommonTuning, MAX_STRINGS, MAX_TUNING_NAME, Pitch, StringNumber, TrackIndex,
+};
 
 use super::TrackPanel;
 use crate::app::harmonic_editor::keys;
+use crate::app::icons::{self, Icon};
 pub(super) use crate::app::shape_editor::Outcome;
 use crate::app::style;
+use crate::settings::{MAX_TUNINGS, SavedTuning};
 
 /// The notes a string can be tuned to in the list: C0 to B7 (MIDI 12 to 107), which covers
 /// every string instrument. A tuning outside it is still shown and can be stepped.
@@ -36,6 +41,13 @@ pub(super) struct TuningDialog {
     original_strings: usize,
     original_capo: u8,
     original_pitches: Vec<u8>,
+    /// The tuning's name before, as the song has it or by its notes.
+    original_name: Option<String>,
+    /// The tuning last picked or saved here: its pitches, and its name if it is one of the
+    /// user's own, which the song then takes over.
+    picked: Option<(Vec<u8>, Option<String>)>,
+    /// The name being typed for a tuning to save, and whether its field got the keyboard.
+    naming: Option<(String, bool)>,
     /// Why OK is disabled, if the draft cannot become a command.
     error: Option<String>,
     /// A reference tone, for the play button beside each string.
@@ -66,6 +78,9 @@ impl TuningDialog {
             original_strings: snapshot.string_count.max(1),
             original_capo: snapshot.capo,
             original_pitches: pitches.clone(),
+            original_name: snapshot.tuning_name.clone(),
+            picked: None,
+            naming: None,
             pitches,
             error: None,
             tone: super::super::tuner::Tone::default(),
@@ -77,7 +92,8 @@ impl TuningDialog {
     }
 
     /// Draws the window while it is open.
-    pub(super) fn show(&mut self, ctx: &egui::Context) -> Outcome {
+    /// `own` are the user's saved tunings, changed by saving and deleting one.
+    pub(super) fn show(&mut self, ctx: &egui::Context, own: &mut Vec<SavedTuning>) -> Outcome {
         let title = "Tuning";
         let size = vec2(WIDTH + 32.0, 430.0);
         let pos = *self
@@ -98,7 +114,7 @@ impl TuningDialog {
                     .inner_margin(Margin::symmetric(16, 12))
                     .show(ui, |ui| {
                         ui.set_width(WIDTH);
-                        self.body(ui);
+                        self.body(ui, own);
                         if let Some(error) = &self.error {
                             ui.colored_label(ui.visuals().error_fg_color, error);
                         }
@@ -145,68 +161,17 @@ impl TuningDialog {
         outcome
     }
 
-    fn body(&mut self, ui: &mut egui::Ui) {
+    fn body(&mut self, ui: &mut egui::Ui, own: &mut Vec<SavedTuning>) {
         ui.label(
             RichText::new(
-                "String 1 is the highest. Pick a common tuning, or set each string's open \
-                 note; the capo and the string count are below.",
+                "String 1 is the highest. Pick a tuning, or set each string's open note and save \
+                 it as your own; the capo and the string count are below.",
             )
             .weak(),
         );
         ui.add_space(6.0);
 
-        // A common tuning.
-        let matching = COMMON_TUNINGS.iter().find(|preset| {
-            preset.pitches.len() == self.pitches.len()
-                && preset
-                    .pitches
-                    .iter()
-                    .rev()
-                    .copied()
-                    .eq(self.pitches.iter().copied())
-        });
-        let mut chosen = matching.map(|preset| preset.name);
-        ui.horizontal(|ui| {
-            ui.label(RichText::new("Common tuning").color(style::tokens(ui).text_weak));
-            // Only tunings for as many strings as the draft has: picking one never turns a
-            // 4-string bass into a 6-string (the string count is set below).
-            let strings = self.strings;
-            let combo = egui::ComboBox::from_id_salt("common_tuning")
-                .selected_text(chosen.unwrap_or("Custom"))
-                .width(WIDTH - 130.0)
-                .show_ui(ui, |ui| {
-                    let fitting: Vec<&CommonTuning> = COMMON_TUNINGS
-                        .iter()
-                        .filter(|preset| preset.pitches.len() == strings)
-                        .collect();
-                    if fitting.is_empty() {
-                        ui.label(
-                            RichText::new(format!("No common tuning for {strings} strings")).weak(),
-                        );
-                    }
-                    for preset in fitting {
-                        let label = format!("{} ({} strings)", preset.name, preset.pitches.len());
-                        if ui
-                            .selectable_label(chosen == Some(preset.name), label)
-                            .clicked()
-                        {
-                            chosen = Some(preset.name);
-                            ui.close();
-                        }
-                    }
-                });
-            ui.ctx().accesskit_node_builder(combo.response.id, |node| {
-                node.set_label("Common tuning");
-            });
-        });
-        if let Some(name) = chosen
-            && matching.map(|preset| preset.name) != Some(name)
-            && let Some(preset) = COMMON_TUNINGS.iter().find(|preset| preset.name == name)
-        {
-            self.strings = preset.pitches.len();
-            self.pitches = preset.pitches.iter().rev().copied().collect();
-            self.error = None;
-        }
+        self.tunings(ui, own);
 
         ui.add_space(8.0);
         // The strings, and beside them a bracket over all of them that tunes every string a
@@ -280,6 +245,167 @@ impl TuningDialog {
         }
     }
 
+    /// The saved tuning the draft is: the one picked, or the first with its notes.
+    fn own_tuning(&self, own: &[SavedTuning]) -> Option<usize> {
+        let is_draft = |saved: &SavedTuning| saved.pitches.iter().rev().eq(self.pitches.iter());
+        let picked = self.picked.as_ref().and_then(|(_, name)| name.as_ref());
+        let by_name = |saved: &SavedTuning| is_draft(saved) && Some(&saved.name) == picked;
+        let found = own.iter().position(by_name);
+        found.or_else(|| own.iter().position(is_draft))
+    }
+
+    /// The list of the user's own and the common tunings, and the buttons that save the draft
+    /// and delete a saved one.
+    fn tunings(&mut self, ui: &mut egui::Ui, own: &mut Vec<SavedTuning>) {
+        let mine = self.own_tuning(own);
+        let matching = COMMON_TUNINGS.iter().find(|preset| {
+            preset
+                .pitches
+                .iter()
+                .rev()
+                .copied()
+                .eq(self.pitches.iter().copied())
+        });
+        // As the track's button names it: by the song's own name while nothing changed, and by
+        // its notes where neither list has it.
+        let untouched = self.picked.is_none() && self.pitches == self.original_pitches;
+        let label = self.original_name.as_ref().filter(|_| untouched);
+        let by_song = label.filter(|name| Some(*name) != by_notes(&self.pitches).as_ref());
+        let shown = by_song
+            .cloned()
+            .or_else(|| {
+                let saved = mine.and_then(|index| own.get(index));
+                saved.map(|saved| saved.name.clone())
+            })
+            .or_else(|| matching.map(|preset| preset.name.to_owned()))
+            .or_else(|| by_notes(&self.pitches))
+            .unwrap_or_else(|| "Custom".to_owned());
+        let mut picked: Option<(Vec<u8>, Option<String>)> = None;
+        let mut delete = false;
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Tuning").color(style::tokens(ui).text_weak));
+            // Only tunings for as many strings as the draft has: picking one never turns a
+            // 4-string bass into a 6-string (the string count is set below).
+            let strings = self.strings;
+            let combo = egui::ComboBox::from_id_salt("common_tuning")
+                .selected_text(shown)
+                .width(WIDTH - 130.0)
+                .show_ui(ui, |ui| {
+                    let heading = |ui: &mut egui::Ui, text: &str| {
+                        ui.label(RichText::new(text).weak().small());
+                    };
+                    let fitting: Vec<(usize, &SavedTuning)> = own
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, saved)| saved.pitches.len() == strings)
+                        .collect();
+                    if !fitting.is_empty() {
+                        heading(ui, "Your tunings");
+                    }
+                    for (index, saved) in &fitting {
+                        let label = ui.selectable_label(mine == Some(*index), &saved.name);
+                        if label.clicked() {
+                            let pitches = saved.pitches.iter().rev().copied().collect();
+                            picked = Some((pitches, Some(saved.name.clone())));
+                            ui.close();
+                        }
+                    }
+                    let common: Vec<&CommonTuning> = COMMON_TUNINGS
+                        .iter()
+                        .filter(|preset| preset.pitches.len() == strings)
+                        .collect();
+                    if common.is_empty() {
+                        heading(ui, &format!("No common tuning for {strings} strings"));
+                    } else if !fitting.is_empty() {
+                        ui.separator();
+                        heading(ui, "Common tunings");
+                    }
+                    for preset in common {
+                        let label = format!("{} ({} strings)", preset.name, preset.pitches.len());
+                        let on = mine.is_none() && matching == Some(preset);
+                        if ui.selectable_label(on, label).clicked() {
+                            picked = Some((preset.pitches.iter().rev().copied().collect(), None));
+                            ui.close();
+                        }
+                    }
+                });
+            ui.ctx().accesskit_node_builder(combo.response.id, |node| {
+                node.set_label("Tunings");
+            });
+            let room = own.len() < MAX_TUNINGS;
+            let save = ui.add_enabled_ui(room, |ui| {
+                let tip = "Save this tuning under a name, to use it in any song";
+                icons::button(ui, Icon::Save, "Save this tuning", tip)
+            });
+            if save.inner.clicked() {
+                let name = mine.and_then(|index| own.get(index));
+                let name = name.map(|saved| saved.name.clone()).unwrap_or_default();
+                self.naming = match self.naming {
+                    Some(_) => None,
+                    None => Some((name, false)),
+                };
+            }
+            let remove = ui.add_enabled_ui(mine.is_some(), |ui| {
+                let tip = "Delete this saved tuning (songs keep it)";
+                icons::button(ui, Icon::Delete, "Delete this tuning", tip)
+            });
+            delete = remove.inner.clicked();
+        });
+        if let Some(picked) = picked {
+            self.pitches.clone_from(&picked.0);
+            self.picked = Some(picked);
+            self.naming = None;
+            self.error = None;
+        }
+        if delete
+            && let Some(index) = mine
+            && index < own.len()
+        {
+            own.remove(index);
+            self.picked = None;
+        }
+        self.name_field(ui, own);
+    }
+
+    /// The field that names the tuning to save, while it is open: Enter saves, Escape closes
+    /// it and leaves the window open.
+    fn name_field(&mut self, ui: &mut egui::Ui, own: &mut Vec<SavedTuning>) {
+        let Some((mut name, focused)) = self.naming.take() else {
+            return;
+        };
+        let pressed = |key| ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, key));
+        let (enter, escape) = (pressed(egui::Key::Enter), pressed(egui::Key::Escape));
+        if escape {
+            return;
+        }
+        let mut save_it = false;
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Save as").color(style::tokens(ui).text_weak));
+            let field = egui::TextEdit::singleline(&mut name)
+                .hint_text("Name of the tuning")
+                .char_limit(MAX_TUNING_NAME)
+                .desired_width(WIDTH - 150.0);
+            let response = ui.add(field);
+            ui.ctx().accesskit_node_builder(response.id, |node| {
+                node.set_label("Name of the tuning");
+            });
+            if !focused {
+                response.request_focus();
+            }
+            let trimmed = !name.trim().is_empty();
+            save_it =
+                ui.add_enabled(trimmed, egui::Button::new("Save")).clicked() || (enter && trimmed);
+        });
+        if save_it {
+            let name = name.trim();
+            save(own, name, &self.pitches);
+            self.picked = Some((self.pitches.clone(), Some(name.to_owned())));
+        } else {
+            self.naming = Some((name, true));
+        }
+    }
+
     /// The strings as a headstock: a nut at the left and one line per string, thickest for
     /// the lowest, with its note beside it.
     /// `centers` gets each string's line height, for the bracket beside them.
@@ -318,7 +444,7 @@ impl TuningDialog {
                 let mut pitch = current;
                 let down_label = format!("String {number} a semitone lower");
                 let up_label = format!("String {number} a semitone higher");
-                let (down, up) = super::super::icons::step_pair(
+                let (down, up) = icons::step_pair(
                     ui,
                     (&down_label, "A semitone lower", true),
                     (&up_label, "A semitone higher", true),
@@ -356,18 +482,18 @@ impl TuningDialog {
                 let sounding = self.playing == Some(index) && self.tone.playing();
                 let (icon, label, tip) = if sounding {
                     (
-                        super::super::icons::Icon::Stop,
+                        Icon::Stop,
                         format!("Stop string {number}"),
                         "Stop the reference tone",
                     )
                 } else {
                     (
-                        super::super::icons::Icon::Play,
+                        Icon::Play,
                         format!("Play string {number}"),
                         "Sound this string's open note",
                     )
                 };
-                if super::super::icons::accent_button(ui, icon, &label, tip, sounding).clicked() {
+                if icons::accent_button(ui, icon, &label, tip, sounding).clicked() {
                     if sounding {
                         self.tone.stop();
                         self.playing = None;
@@ -428,6 +554,28 @@ impl TuningDialog {
                 string,
                 pitch,
             });
+        }
+        // A tuning of the user's own brings its name; a common one takes such a name away.
+        if let Some((_, name)) = self.picked.as_ref().filter(|(of, _)| *of == self.pitches) {
+            let retuned =
+                self.pitches != self.original_pitches || self.strings != self.original_strings;
+            let known = if retuned {
+                None
+            } else {
+                self.original_name.as_ref()
+            };
+            let by_notes = if retuned {
+                None
+            } else {
+                by_notes(&self.pitches)
+            };
+            let wanted = name.as_ref().or(by_notes.as_ref());
+            if wanted != known {
+                commands.push(Command::SetTrackTuningName {
+                    track,
+                    name: name.clone().unwrap_or_default(),
+                });
+            }
         }
         match commands.len() {
             0 => Vec::new(),
@@ -575,6 +723,35 @@ fn all_strings(ui: &mut egui::Ui, centers: &[f32]) -> (bool, bool) {
     (down, up)
 }
 
+/// The name the notes of a tuning give it (string 1 first), if it is a known one.
+fn by_notes(pitches: &[u8]) -> Option<String> {
+    let low_to_high: Option<Vec<Pitch>> = pitches
+        .iter()
+        .rev()
+        .map(|&pitch| Pitch::new(pitch).ok())
+        .collect();
+    gscore_model::tuning_name(&low_to_high?)
+}
+
+/// Keeps `pitches` (string 1 first) under `name`; one of that name with as many strings is
+/// changed instead.
+fn save(own: &mut Vec<SavedTuning>, name: &str, pitches: &[u8]) {
+    let pitches: Vec<u8> = pitches.iter().rev().copied().collect();
+    let same = |saved: &&mut SavedTuning| {
+        saved.pitches.len() == pitches.len() && saved.name.to_lowercase() == name.to_lowercase()
+    };
+    if let Some(saved) = own.iter_mut().find(same) {
+        name.clone_into(&mut saved.name);
+        saved.pitches = pitches;
+    } else {
+        own.push(SavedTuning {
+            name: name.to_owned(),
+            pitches,
+        });
+    }
+    own.sort_by_key(|saved| saved.name.to_lowercase());
+}
+
 /// The note name of a MIDI pitch ("E2", "F#3").
 pub(in crate::app) fn note_name(pitch: u8) -> String {
     Pitch::new(pitch).map_or_else(|_| "?".to_owned(), |pitch| pitch.to_string())
@@ -624,5 +801,19 @@ mod tests {
     fn a_standard_tuning_is_six_strings_low_to_high() {
         assert_eq!(default_tuning(6), vec![64, 59, 55, 50, 45, 40]);
         assert_eq!(default_tuning(4), vec![43, 38, 33, 28]);
+    }
+
+    #[test]
+    fn a_saved_tuning_is_changed_under_its_name() {
+        let mut own = Vec::new();
+        save(&mut own, "Slack", &[62, 57, 53, 48, 43, 36]);
+        save(&mut own, "Airy", &[64, 59, 52, 50, 45, 40]);
+        assert_eq!(own[0].name, "Airy", "by name");
+        save(&mut own, "slack", &[62, 57, 53, 48, 43, 38]);
+        assert_eq!(own.len(), 2);
+        assert_eq!(own[1].pitches, [38, 43, 48, 53, 57, 62], "lowest first");
+        // A bass may have one of the same name.
+        save(&mut own, "Slack", &[43, 38, 33, 24]);
+        assert_eq!(own.len(), 3);
     }
 }

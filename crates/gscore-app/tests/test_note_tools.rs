@@ -336,6 +336,97 @@ fn the_rasgueado_window_draws_every_pattern() {
 }
 
 #[test]
+fn a_chord_of_the_track_is_used_again_and_changed_everywhere() {
+    use gscore_edit::Command;
+    use gscore_model::{BeatPosition, ChordDiagram, TrackIndex};
+    let _gpu = common::lock_gpu();
+    let mut harness = app_with("basic/note_lengths.gp");
+    let place = |harness: &Harness<'static, GuitarScoreApp>| -> BeatPosition {
+        let editor = harness.state().document().unwrap().editor();
+        editor.cursor().position()
+    };
+    let chords = |harness: &Harness<'static, GuitarScoreApp>| -> Vec<(String, usize)> {
+        let document = harness.state().document().unwrap();
+        let used = document.song().chords_used(TrackIndex::new(0));
+        let count = |chord: gscore_model::UsedChord| (chord.diagram.name, chord.places.len());
+        used.into_iter().map(count).collect()
+    };
+    let open = |harness: &mut Harness<'static, GuitarScoreApp>| {
+        harness.get_by_label("Chord diagram…").scroll_to_me();
+        harness.run();
+        harness.get_by_label("Chord diagram…").click();
+        harness.run();
+    };
+    let put = |harness: &mut Harness<'static, GuitarScoreApp>, name: &str, shape: &[i8]| {
+        let command = Command::SetChordDiagram {
+            at: place(harness),
+            diagram: Some(ChordDiagram::of_shape(name, shape)),
+        };
+        let document = harness.state_mut().document_mut().unwrap();
+        document.editor_mut().execute_command(command).unwrap();
+        harness.key_press(egui::Key::ArrowRight);
+        harness.run();
+    };
+    put(&mut harness, "Am", &[-1, 0, 2, 2, 1, 0]);
+    put(&mut harness, "F", &[1, 3, 3, 2, 1, 1]);
+    put(&mut harness, "G7", &[3, 5, 3, 4, 3, 3]);
+    // One click puts a chord on the beat.
+    open(&mut harness);
+    harness.snapshot("chord_window_used");
+    // Folded away, also the next time.
+    harness.get_by_label("Chords of this track").click();
+    harness.run();
+    assert!(harness.query_by_label("Use Am x02210").is_none());
+    assert!(harness.state().settings().chords_folded);
+    // The same window, only narrower: another one would fade in anew.
+    let field = |harness: &Harness<'static, GuitarScoreApp>| {
+        harness.get_by_label("Chord name").rect().left()
+    };
+    let before = field(&harness);
+    harness.snapshot("chord_window_folded");
+    harness.get_by_label("Chords of this track").click();
+    harness.run();
+    assert!((field(&harness) - before).abs() < 0.5);
+    harness.get_by_label("Use Am x02210").click();
+    harness.run();
+    assert!(
+        harness.query_by_label("Apply").is_none(),
+        "the window closed"
+    );
+    let named = |name: &str, count: usize| (name.to_owned(), count);
+    let three = [named("Am", 2), named("F", 1), named("G7", 1)];
+    assert_eq!(chords(&harness), three);
+    // Applying a change is for this beat; the button is for both, and one step back.
+    open(&mut harness);
+    harness.get_by_label("Shape 577555").click();
+    harness.run();
+    harness.get_by_label("Change all 2 places").click();
+    harness.run();
+    assert_eq!(chords(&harness), three);
+    let shape = |harness: &Harness<'static, GuitarScoreApp>| {
+        let document = harness.state().document().unwrap();
+        let used = document.song().chords_used(TrackIndex::new(0));
+        used[0].diagram.shape()
+    };
+    assert_eq!(shape(&harness), [5, 7, 7, 5, 5, 5]);
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+    harness.run();
+    assert_eq!(shape(&harness), [-1, 0, 2, 2, 1, 0]);
+    assert_eq!(chords(&harness), three);
+    // All of them at the top of the score.
+    let command = {
+        let document = harness.state().document().unwrap();
+        let mut setup = document.song().page_setup();
+        setup.chord_list = true;
+        Command::SetPageSetup { setup }
+    };
+    let document = harness.state_mut().document_mut().unwrap();
+    document.editor_mut().execute_command(command).unwrap();
+    harness.run();
+    harness.snapshot("chord_list");
+}
+
+#[test]
 fn a_chord_is_named_and_a_shape_chosen() {
     let _gpu = common::lock_gpu();
     let mut harness = app_with("basic/note_lengths.gp");

@@ -52,6 +52,8 @@ pub(crate) struct BarContext {
     pub(crate) previous_clef: Option<notation::Clef>,
     /// The bends tied notes hold into it.
     pub(crate) held_in: HeldIn,
+    /// How long it is: its time signature's length, or less for a pickup bar.
+    pub(crate) length: Duration,
     /// How many eighths its beams join, group by group; empty: beat by beat.
     pub(crate) beam_groups: Vec<u8>,
     /// The voice whose dynamics and hairpins are written (see
@@ -417,6 +419,7 @@ impl MeasureLayout {
             clef,
             previous_clef,
             held_in,
+            length,
             ref beam_groups,
             dynamics_of,
         } = bar;
@@ -454,7 +457,7 @@ impl MeasureLayout {
                 ),
             }
         };
-        let starts = beat_starts(measure, signature)?;
+        let starts = beat_starts(measure, length)?;
         let beat_length = as_f64(beat_length(signature)?);
         type Pending = (ColumnData, f32, Option<Dynamic>);
         let mut columns: Vec<Pending> = Vec::with_capacity(starts.onsets.len());
