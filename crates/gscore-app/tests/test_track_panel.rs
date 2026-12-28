@@ -3383,6 +3383,109 @@ fn a_drum_mix_is_saved_as_a_preset_and_played_again() {
 }
 
 #[test]
+fn a_drum_preset_file_is_imported_and_the_wrong_kind_changes_nothing() {
+    let mut harness = app_with("basic/multi_staff.gp");
+    harness.state_mut().set_shown_track(5);
+    harness.run();
+    open_sound_chain(&mut harness);
+    assert!(
+        harness.query_by_label("Import tone").is_some(),
+        "the drum preset list has the same import entry"
+    );
+    assert!(
+        harness.query_by_label("Export tone").is_some(),
+        "the drum preset list has the same export entry"
+    );
+
+    let tone_file = serde_json::json!({
+        "format": "guitarscore-tone",
+        "version": 1,
+        "tone": {
+            "name": "A Guitar Tone",
+            "kind": "electric",
+            "chain": { "blocks": [{ "choice": "amp" }, {}, {}, {}, {}] },
+            "engine": "electric",
+        },
+    });
+    harness
+        .state_mut()
+        .import_tone_file(&serde_json::to_vec(&tone_file).expect("json"));
+    harness.run();
+    assert!(harness.state().settings().string_presets.is_empty());
+    assert!(harness.state().settings().drum_presets.is_empty());
+    assert!(
+        harness
+            .state()
+            .notice()
+            .is_some_and(|notice| notice.contains("This is a tone; open it on a guitar track")),
+        "{:?}",
+        harness.state().notice()
+    );
+
+    let drum_file = serde_json::json!({
+        "format": "guitarscore-tone",
+        "version": 1,
+        "kind": "drum",
+        "drum": { "name": "Friend's Kit", "kit": "soundfont", "program": 0 },
+    });
+    let bytes = serde_json::to_vec(&drum_file).expect("json");
+    harness.state_mut().import_tone_file(&bytes);
+    harness.run();
+    harness.run();
+    assert_eq!(harness.state().settings().drum_presets.len(), 1);
+    assert_eq!(
+        harness.state().settings().drum_presets[0].name,
+        "Friend's Kit"
+    );
+    assert_eq!(preset_shown(&harness), "Friend's Kit");
+    // The same file again is the same preset.
+    harness.state_mut().import_tone_file(&bytes);
+    harness.run();
+    assert_eq!(harness.state().settings().drum_presets.len(), 1);
+
+    let future_file = serde_json::json!({
+        "format": "guitarscore-tone",
+        "version": 1,
+        "kind": "drum",
+        "drum": { "name": "Friend's Kit", "kit": "future-kit", "program": 0 },
+    });
+    harness
+        .state_mut()
+        .import_tone_file(&serde_json::to_vec(&future_file).expect("json"));
+    harness.run();
+    let saved = &harness.state().settings().drum_presets;
+    assert_eq!(saved.len(), 2, "a taken name gets a number");
+    assert_eq!(saved[1].name, "Friend's Kit (2)");
+    assert_eq!(saved[1].kit, "future-kit");
+    assert!(
+        harness
+            .state()
+            .notice()
+            .is_some_and(|notice| notice.contains("future-kit") && notice.contains("not known")),
+        "{:?}",
+        harness.state().notice()
+    );
+
+    // A drum preset opened on a guitar track changes nothing.
+    let mut guitar = app_with("basic/note_lengths.gp");
+    open_sound_chain(&mut guitar);
+    let before = preset_shown(&guitar);
+    guitar.state_mut().import_tone_file(&bytes);
+    guitar.run();
+    assert_eq!(preset_shown(&guitar), before);
+    assert!(guitar.state().settings().drum_presets.is_empty());
+    assert!(guitar.state().settings().string_presets.is_empty());
+    assert!(
+        guitar
+            .state()
+            .notice()
+            .is_some_and(|notice| notice.contains("This is a drum preset; open it on a drum track")),
+        "{:?}",
+        guitar.state().notice()
+    );
+}
+
+#[test]
 fn an_external_synth_offers_a_port_a_channel_and_the_programs() {
     let mut harness = app_with("basic/note_lengths.gp");
     harness.get_by_label("MIDI out").click();

@@ -137,6 +137,9 @@ pub(super) struct SoundChainWindow {
     rect: Option<Rect>,
     /// A tone just imported from a file: the track switches to it on the next frame.
     imported: Option<ChainPreset>,
+    /// A drum preset just imported from a file: the drum track switches to it on the next
+    /// frame.
+    imported_drum: Option<DrumPreset>,
     /// A Plugin block's filter text (its list of plugins or its parameters).
     plugin_filter: String,
     /// A Plugin block that holds a plugin shows the list to choose another.
@@ -885,8 +888,6 @@ struct ToneRowButtons<'a> {
     comparing: bool,
     /// The tone's name, which an exported file is named after.
     name: &'a str,
-    /// It can be written to a file and read from one (a drum preset cannot yet).
-    files: bool,
 }
 
 /// What the header's copy and paste buttons can do: what the clipboard holds, and whether
@@ -974,9 +975,6 @@ fn clip_buttons(
         };
         ui.add_space(8.0);
         ui.add_enabled_ui(!comparing, |ui| {
-            if !tone.files {
-                return;
-            }
             if icons::toolbar_button(
                 ui,
                 Icon::Import,
@@ -1192,7 +1190,6 @@ fn preset_row(
                 compare: shown.compare,
                 comparing: shown.comparing,
                 name: &shown_name,
-                files: shown.drums.is_none(),
             }),
             actions,
         );
@@ -3255,6 +3252,7 @@ impl GuitarScoreApp {
                     pending_keys: Vec::new(),
                     rect: None,
                     imported: None,
+                    imported_drum: None,
                     plugin_filter: String::new(),
                     plugin_choosing: false,
                     instrument_choosing: false,
@@ -3332,6 +3330,37 @@ impl GuitarScoreApp {
         }
     }
 
+    /// Writes `track`'s drum preset into a file named `name`, chosen in a save dialog.
+    fn export_drum_preset(&mut self, track: usize, name: String, ctx: &egui::Context) {
+        let Some(mix) = self.drum_mix(track) else {
+            return;
+        };
+        let name = if name.trim().is_empty() || name == "Unsaved tone" {
+            "My drum preset".to_owned()
+        } else {
+            name
+        };
+        let preset = DrumPreset {
+            name: name.clone(),
+            ..mix
+        };
+        match crate::tone_file::write_drum(&preset) {
+            Ok((bytes, unreadable)) => {
+                if !unreadable.is_empty() {
+                    self.notice = Some(format!(
+                        "The drum preset is exported without {}: the file could not be read, so \
+                         the block needs it on the other machine too.",
+                        unreadable.join(", ")
+                    ));
+                }
+                if let Err(error) = self.tasks.export_tone(name, bytes, ctx) {
+                    self.notice = Some(error);
+                }
+            }
+            Err(error) => self.notice = Some(format!("Not exported: {error}")),
+        }
+    }
+
     /// Writes `track`'s tone (as `kind`'s strings, with what plays them) into a tone file
     /// named `name`, chosen in a save dialog.
     fn export_track_tone(
@@ -3379,6 +3408,86 @@ impl GuitarScoreApp {
     /// its name already) and, while the Sound chain window is open, plays on its track.
     /// Its impulse responses are kept in an `impulses` folder beside the settings file.
     pub fn import_tone_file(&mut self, bytes: &[u8]) {
+        let drums = self
+            .sound_chain
+            .as_ref()
+            .and_then(|window| self.track_player(window.track))
+            .is_some_and(|player| player.drums);
+        if drums {
+            self.import_drum_preset_file(bytes);
+        } else {
+            self.import_guitar_tone_file(bytes);
+        }
+    }
+
+    /// Imports a drum preset file: it joins the saved drum presets (under a name of its own
+    /// if another saved preset has its name already) and, while the Sound chain window is
+    /// open on a drum track, plays on that track.
+    fn import_drum_preset_file(&mut self, bytes: &[u8]) {
+        let dir = self.settings_store.dir().map(|dir| dir.join("impulses"));
+        let imported = match crate::tone_file::read_drum(bytes, dir.as_deref()) {
+            Ok(imported) => imported,
+            Err(error) => {
+                self.notice = Some(format!("Not imported: {error}"));
+                return;
+            }
+        };
+        let mut preset = imported.preset;
+        preset.sanitize();
+        let unknown = preset.unknown_kit().map(str::to_owned);
+        let presets = &mut self.settings.drum_presets;
+        // The same drum preset imported again is the one already saved; another preset of
+        // that name gets a number.
+        let same = presets
+            .iter()
+            .any(|old| old.name == preset.name && old.same_mix(&preset));
+        if !same {
+            let base = preset.name.clone();
+            let mut number = 2_u32;
+            while presets.iter().any(|old| old.name == preset.name) {
+                preset.name = format!("{base} ({number})");
+                number = number.saturating_add(1);
+            }
+            if presets.len() >= MAX_STRING_PRESETS {
+                self.notice = Some(format!(
+                    "Not imported: there are {MAX_STRING_PRESETS} saved drum presets already; \
+                     delete one first"
+                ));
+                return;
+            }
+            presets.push(preset.clone());
+            self.save_settings();
+        }
+        self.status = Some(format!("Imported the drum preset “{}”", preset.name));
+        let mut warnings = Vec::new();
+        if !imported.missing.is_empty() {
+            warnings.push(format!(
+                "the file did not bring {} (its blocks need those impulse responses)",
+                imported.missing.join(", ")
+            ));
+        }
+        if let Some(kit) = unknown {
+            warnings.push(format!(
+                "its kit “{kit}” is not known in this version and was kept in the preset"
+            ));
+        }
+        if !warnings.is_empty() {
+            self.notice = Some(format!(
+                "The drum preset “{}” was imported, but {}.",
+                preset.name,
+                warnings.join("; ")
+            ));
+        }
+        if let Some(window) = &mut self.sound_chain {
+            window.imported_drum = Some(preset);
+        }
+    }
+
+    /// Imports a guitar tone file: its tone joins the saved tones (under a name of its own
+    /// if another saved tone has its name already) and, while the Sound chain window is
+    /// open, plays on its track. Its impulse responses are kept in an `impulses` folder
+    /// beside the settings file.
+    fn import_guitar_tone_file(&mut self, bytes: &[u8]) {
         let dir = self.settings_store.dir().map(|dir| dir.join("impulses"));
         let imported = match crate::tone_file::read(bytes, dir.as_deref()) {
             Ok(imported) => imported,
@@ -3581,6 +3690,18 @@ impl GuitarScoreApp {
         let Some(player) = self.track_player(window.track) else {
             return;
         };
+        // A drum preset imported from a file plays on this drum track at once, as a saved
+        // preset chosen in the list would.
+        if let Some(preset) = window.imported_drum.take()
+            && player.drums
+        {
+            window.preset = Some((player.program, preset.name.clone()));
+            window.part = None;
+            actions.program = Some(super::tone_picker::PickerChoice::Saved {
+                kind: DRUMS_KIND.to_owned(),
+                name: preset.name,
+            });
+        }
         // A tone imported from a file plays on this track at once, as a saved tone chosen
         // in the list would.
         if let Some(preset) = window.imported.take() {
@@ -4581,7 +4702,11 @@ impl GuitarScoreApp {
             self.save_settings();
         }
         if let Some(name) = actions.export_tone {
-            self.export_track_tone(track, active_kind, name, ctx);
+            if player.drums {
+                self.export_drum_preset(track, name, ctx);
+            } else {
+                self.export_track_tone(track, active_kind, name, ctx);
+            }
         }
         if actions.import_tone
             && let Err(error) = self.tasks.import_tone(ctx)

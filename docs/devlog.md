@@ -13074,3 +13074,12 @@ batch so one undo restores the selection's marks.
   and before the common ones, under their saved names. A bass gets bass tunings (4 or 5
   strings), a guitar the others; a tuning with the same notes as a common one appears once,
   named as the user saved it. The proposal and automatic choice are unchanged.
+
+## 2026-12-28 — Drum presets in files
+
+- A drum preset can be exported to and imported from the same JSON preset file as a guitar
+  tone, marked as a drum preset; older tone files still open. Opening the wrong kind says so
+  and changes nothing. A kit this version does not know is kept in the preset and named in
+  the message, and a taken name gets a number as for tones.
+- The drum track's preset list has the same "Import tone" and "Export tone" entries as a
+  guitar tone. Its Snapshot picture was updated for the two buttons.
