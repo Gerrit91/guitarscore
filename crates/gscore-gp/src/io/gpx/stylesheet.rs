@@ -29,6 +29,15 @@ const RUNNING_HEADER: &str = "Odd/drawOddHeader";
 /// standard notation"). Taken for that option because every other rhythm option of Guitar
 /// Pro's stylesheet window has a key of its own; not checked in Guitar Pro.
 const TAB_RHYTHM: &str = "TablatureNotation/forceRhythmicBand";
+/// Off writes a shifted tuning or a capo as standard tuning is read.
+const HEARD_TUNINGS: &str = "StandardNotation/translatedTuningImpactNotation";
+/// Where the tab writes each voice's rhythm.
+const TAB_VOICES: [&str; 4] = [
+    "TablatureNotation/tabRhythmPlacementVoice1",
+    "TablatureNotation/tabRhythmPlacementVoice2",
+    "TablatureNotation/tabRhythmPlacementVoice3",
+    "TablatureNotation/tabRhythmPlacementVoice4",
+];
 const CHORD_LIST: &str = "Global/DrawChords";
 const BAR_NUMBERS: &str = "System/barIndexDrawType";
 const HIDE_DYNAMICS: &str = "StandardNotation/hideDynamics";
@@ -193,6 +202,14 @@ pub(crate) fn apply_page_setup(sheet: &Stylesheet, setup: &mut PageSetup) {
     if let Some(on) = flag(sheet, SLIDE_TEXT) {
         setup.hide_slide_text = !on;
     }
+    if let Some(on) = flag(sheet, HEARD_TUNINGS) {
+        setup.standard_reading = !on;
+    }
+    for (name, place) in TAB_VOICES.iter().zip(&mut setup.tab_voices) {
+        if let Some(StyleValue::Int(own @ 0..=2)) = sheet.get(name) {
+            *place = *own;
+        }
+    }
     page_texts::load(sheet, setup);
 }
 
@@ -229,6 +246,15 @@ pub(crate) fn store_page_setup(setup: &PageSetup, sheet: &mut Stylesheet) {
     }
     if setup.hide_slide_text || sheet.get(SLIDE_TEXT).is_some() {
         sheet.set(SLIDE_TEXT, StyleValue::Bool(!setup.hide_slide_text));
+    }
+    if setup.standard_reading || sheet.get(HEARD_TUNINGS).is_some() {
+        sheet.set(HEARD_TUNINGS, StyleValue::Bool(!setup.standard_reading));
+    }
+    let usual = PageSetup::default().tab_voices;
+    for ((name, place), usual) in TAB_VOICES.iter().zip(setup.tab_voices).zip(usual) {
+        if place != usual || sheet.get(name).is_some() {
+            sheet.set(name, StyleValue::Int(place));
+        }
     }
     page_texts::store(setup, sheet);
 }

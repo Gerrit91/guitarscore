@@ -83,6 +83,7 @@ pub(super) enum Window {
     Dynamics,
     SlideText,
     ConcertTone,
+    StandardReading,
     HearVoice,
     SpeedTrainer,
     Notifications,
@@ -172,6 +173,7 @@ const WINDOWS: &[Window] = &[
     Window::Dynamics,
     Window::SlideText,
     Window::ConcertTone,
+    Window::StandardReading,
     Window::HearVoice,
     Window::SpeedTrainer,
     Window::Notifications,
@@ -305,6 +307,10 @@ impl Window {
                 "Concert tone",
                 "concert pitch transposing instruments sounding written notes toggle",
             ),
+            Window::StandardReading => (
+                "Read other tunings as standard",
+                "capo drop eb transposed notation written notes key toggle",
+            ),
             Window::HearVoice => (
                 "Hear only this voice",
                 "solo mute voices listen playback toggle",
@@ -399,7 +405,8 @@ impl Window {
             | Window::BarNumbers(_)
             | Window::Dynamics
             | Window::SlideText
-            | Window::ConcertTone => Icon::Print,
+            | Window::ConcertTone
+            | Window::StandardReading => Icon::Print,
             Window::HearVoice => Icon::Solo,
             Window::SpeedTrainer => Icon::SpeedTrainer,
             Window::Notifications => Icon::Bell,
@@ -478,6 +485,7 @@ impl Window {
             | Window::Dynamics
             | Window::SlideText
             | Window::ConcertTone
+            | Window::StandardReading
             | Window::PageLayout => "File",
             _ => "Tool",
         }
@@ -634,6 +642,7 @@ impl GuitarScoreApp {
             Window::Dynamics => page(&|setup| setup.dynamics),
             Window::SlideText => page(&|setup| setup.slide_text),
             Window::ConcertTone => page(&|setup| setup.concert_tone),
+            Window::StandardReading => page(&|setup| setup.standard_reading),
             Window::HearVoice => tab.map(|tab| tab.one_voice),
             Window::SpeedTrainer => Some(self.playback.trainer().enabled),
             Window::Mute => track(|track| track.is_muted()),
@@ -746,7 +755,8 @@ impl GuitarScoreApp {
             | Window::BarNumbers(_)
             | Window::Dynamics
             | Window::SlideText
-            | Window::ConcertTone => {
+            | Window::ConcertTone
+            | Window::StandardReading => {
                 let song = self.document().map(|document| document.song());
                 if let Some(mut setup) = song.map(|song| song.page_setup()) {
                     match window {
@@ -754,6 +764,7 @@ impl GuitarScoreApp {
                         Window::BarNumbers(numbers) => setup.bar_numbers = numbers,
                         Window::Dynamics => setup.dynamics = !on,
                         Window::ConcertTone => setup.concert_tone = !on,
+                        Window::StandardReading => setup.standard_reading = !on,
                         _ => setup.slide_text = !on,
                     }
                     self.apply_command(Command::SetPageSetup { setup }, false);

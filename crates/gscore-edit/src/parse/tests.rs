@@ -761,6 +761,13 @@ fn every_command_writes_a_line_that_parses_back_to_it() {
                 dynamics: false,
                 slide_text: false,
                 concert_tone: true,
+                standard_reading: true,
+                tab_voices: [
+                    gscore_model::TabRhythm::Above,
+                    gscore_model::TabRhythm::Below,
+                    gscore_model::TabRhythm::Hidden,
+                    gscore_model::TabRhythm::Below,
+                ],
             },
         },
         Command::SetTrackWrittenPitch {

@@ -1107,6 +1107,16 @@ const PAGE_PARAMS: &[ParamInfo] = &[
         "false",
         "The notes that sound, not those written for the instrument: true or false",
     ),
+    page_mm(
+        "standard_reading",
+        "false",
+        "Shifted tunings and capos written as standard tuning is read: true or false",
+    ),
+    page_mm(
+        "tab_voices",
+        "below,below,hidden,hidden",
+        "Where the tab writes the rhythm of voices 1 to 4: above, below or hidden",
+    ),
 ];
 
 pub(crate) const SET_PAGE_SETUP: CommandInfo = CommandInfo {

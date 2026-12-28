@@ -168,7 +168,18 @@ fn fields(ui: &mut Ui, setup: &mut PageSetup) {
         "Concert tone",
     ))
     .on_hover_text(CONCERT_TONE_TIP);
+    ui.add(super::style::switch(
+        &mut setup.standard_reading,
+        "Read other tunings and capos as standard",
+    ))
+    .on_hover_text(STANDARD_READING_TIP);
 }
+
+/// What reading other tunings as standard does.
+const STANDARD_READING_TIP: &str = "For a guitar or bass tuned up or down as a whole (Eb \
+     standard, Drop C), or with a capo: standard notation shows the notes its frets have in \
+     standard tuning, with the key to match. Off, it shows the notes that sound. The tablature \
+     and the sound stay as they are.";
 
 /// What concert tone does, wherever its switch stands.
 pub(super) const CONCERT_TONE_TIP: &str = "Every staff shows the notes that sound, not the \

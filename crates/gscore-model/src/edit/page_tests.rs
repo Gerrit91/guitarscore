@@ -52,6 +52,13 @@ fn the_page_setup_is_set_checked_and_undone() {
         dynamics: false,
         slide_text: false,
         concert_tone: true,
+        standard_reading: true,
+        tab_voices: [
+            crate::TabRhythm::Above,
+            crate::TabRhythm::Below,
+            crate::TabRhythm::Hidden,
+            crate::TabRhythm::Above,
+        ],
     };
     let change = song.set_page_setup(letter).unwrap();
     assert_eq!(song.page_setup(), letter);

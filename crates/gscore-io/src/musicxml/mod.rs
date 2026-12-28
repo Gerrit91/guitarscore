@@ -46,6 +46,7 @@ pub fn export_musicxml(song: &Song) -> Result<Vec<u8>, IoError> {
     // Each part as its instrument reads it, whatever the page shows: that says both.
     let written = PageSetup {
         concert_tone: false,
+        standard_reading: false,
         ..song.page_setup()
     };
     let _ = song.set_page_setup(written).map_err(IoError::InvalidSong)?;

@@ -3,7 +3,7 @@
 use crate::Song;
 use crate::compare::shorten;
 use crate::diff::Summary;
-use crate::page::{BarNumbers, PageSetup, PaperSize, SystemBreak};
+use crate::page::{BarNumbers, PageSetup, PaperSize, SystemBreak, TabRhythm};
 use crate::position::MeasureIndex;
 
 use super::{BarAlignment, describe, media};
@@ -56,7 +56,7 @@ fn page_setup_text(setup: &PageSetup) -> String {
         None => format!("{}×{} mm {orientation}", setup.width_mm, setup.height_mm),
     };
     format!(
-        "{paper} {}×{} mm, margins top {} right {} bottom {} left {} mm, scale {}%, page numbers {}, copyright {}, running header {}{}{}{}{}{}{}",
+        "{paper} {}×{} mm, margins top {} right {} bottom {} left {} mm, scale {}%, page numbers {}, copyright {}, running header {}{}{}{}{}{}{}{}{}",
         setup.width_mm,
         setup.height_mm,
         setup.margins.top,
@@ -93,7 +93,21 @@ fn page_setup_text(setup: &PageSetup) -> String {
         } else {
             ""
         },
+        if setup.standard_reading {
+            ", other tunings read as standard"
+        } else {
+            ""
+        },
+        tab_voices(setup.tab_voices),
     )
+}
+
+/// Where the tab writes each voice's rhythm, unless it is as usual.
+fn tab_voices(places: [TabRhythm; 4]) -> String {
+    if places == TabRhythm::USUAL {
+        return String::new();
+    }
+    format!(", tab rhythm {}", places.map(TabRhythm::id).join("/"))
 }
 
 /// `on` or `off`.

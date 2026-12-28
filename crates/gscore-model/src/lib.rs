@@ -112,7 +112,7 @@ pub use metadata::{
 };
 pub use page::{
     BarNumbers, MAX_BARS_PER_SYSTEM, MAX_MARGIN_MM, Margins, PAGE_SIZE_MM, PageSetup, PaperSize,
-    SCALE_RANGE, SystemBreak,
+    SCALE_RANGE, SystemBreak, TabRhythm,
 };
 pub use pedal::{PedalSpan, PedalSpot};
 pub use playback::{MASTER_UNITY, MasterMix, Repeat, RepeatGroup, TrackSound};

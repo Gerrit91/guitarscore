@@ -273,3 +273,56 @@ fn how_an_instrument_is_written_is_set_checked_and_undone() {
         );
     }
 }
+
+#[test]
+fn a_shifted_tuning_or_a_capo_is_read_as_standard_where_the_song_asks_for_it() {
+    let track = TrackIndex::new(0);
+    // Open strings from string 1 down, a capo, and how far they are from standard.
+    let cases: [(&[u8], u8, i32); 9] = [
+        (&[64, 59, 55, 50, 45, 40], 0, 0),
+        (&[63, 58, 54, 49, 44, 39], 0, -1),
+        (&[62, 57, 53, 48, 43, 36], 0, -2),
+        (&[64, 59, 55, 50, 45, 38], 0, 0),
+        (&[64, 59, 55, 50, 45, 40], 3, 3),
+        (&[63, 58, 54, 49, 44, 39], 1, 0),
+        // Not a standard tuning moved up or down.
+        (&[62, 57, 55, 50, 45, 38], 0, 0),
+        (&[42, 37, 32, 27], 0, -1),
+        (&[59, 54, 50, 45, 40, 35], 0, -5),
+    ];
+    for (strings, capo, shift) in cases {
+        let mut song = from_gp(one_measure(vec![])).unwrap();
+        if strings.len() != 6 {
+            let _ = song.set_track_strings(track, strings.len()).unwrap();
+        }
+        for (number, pitch) in (1..).zip(strings) {
+            let _ = song
+                .set_track_string_pitch(track, string(number), Pitch::new(*pitch).unwrap())
+                .unwrap();
+        }
+        let _ = song.set_track_capo(track, capo).unwrap();
+        let view = song.track(track).unwrap();
+        assert_eq!(view.tuning_shift(), shift, "{strings:?} {capo}");
+        assert_eq!(view.key_shift(), 0);
+        let setup = crate::PageSetup {
+            standard_reading: true,
+            ..song.page_setup()
+        };
+        let _ = song.set_page_setup(setup).unwrap();
+        let view = song.track(track).unwrap();
+        assert_eq!((view.key_shift(), view.staff_shift()), (-shift, 12 - shift));
+        // B major on a guitar in Eb reads as C.
+        if shift == -1 {
+            assert_eq!(view.shown_key(5), 0);
+        }
+        // An instrument with a key of its own keeps it; concert tone shows what sounds.
+        let _ = song.set_notation_transposition(track, -2, 0).unwrap();
+        assert_eq!(song.track(track).unwrap().key_shift(), 2);
+        let setup = crate::PageSetup {
+            concert_tone: true,
+            ..setup
+        };
+        let _ = song.set_page_setup(setup).unwrap();
+        assert_eq!(song.track(track).unwrap().key_shift(), 0);
+    }
+}

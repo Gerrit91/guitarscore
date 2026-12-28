@@ -1259,7 +1259,8 @@ impl Command {
             Command::SetPageSetup { setup } => format!(
                 "{id} width={} height={} top={} right={} bottom={} left={} scale={} \
                  page_numbers={} copyright={} header={} tab_rhythm={} chord_list={} \
-                 bar_numbers={} dynamics={} slide_text={} concert_tone={}",
+                 bar_numbers={} dynamics={} slide_text={} concert_tone={} \
+                 standard_reading={} tab_voices={}",
                 setup.width_mm,
                 setup.height_mm,
                 setup.margins.top,
@@ -1275,7 +1276,9 @@ impl Command {
                 setup.bar_numbers.id(),
                 setup.dynamics,
                 setup.slide_text,
-                setup.concert_tone
+                setup.concert_tone,
+                setup.standard_reading,
+                setup.tab_voices.map(gscore_model::TabRhythm::id).join(",")
             ),
             Command::SetSystemBreak {
                 track,

@@ -42,7 +42,19 @@ pub(crate) struct ShownAs {
     pub(crate) transpose_active: bool,
     /// Transposing instruments show the sounding notes (the page setup's).
     pub(crate) concert_tone: bool,
+    /// See [`crate::PageSetup::standard_reading`].
+    pub(crate) standard_reading: bool,
 }
+
+/// The standard tunings of guitars and basses, string 1 first.
+const STANDARD_TUNINGS: [&[i32]; 6] = [
+    &[64, 59, 55, 50, 45, 40],
+    &[64, 59, 55, 50, 45, 40, 35],
+    &[64, 59, 55, 50, 45, 40, 35, 30],
+    &[43, 38, 33, 28],
+    &[43, 38, 33, 28, 23],
+    &[48, 43, 38, 33, 28, 23],
+];
 
 /// How far a file may transpose a track: four octaves either way. GuitarScore's own
 /// transpose stays within one octave, but a file may store more, and playback follows it.
@@ -99,12 +111,43 @@ impl<'a> TrackView<'a> {
     }
 
     /// How far the key and the letters on the staff are above the notes that sound, in
-    /// semitones: 0 for a guitar, in concert tone and for a drum kit.
+    /// semitones: 0 for a guitar, in concert tone and for a drum kit. Where the song reads other
+    /// tunings as standard, what this staff's tuning and capo add to that one is taken back.
     pub fn key_shift(&self) -> i32 {
         if self.shown_as.concert_tone || self.is_percussion() {
             return 0;
         }
-        self.notation_transposition().0.saturating_neg()
+        let own = self.notation_transposition().0;
+        // An instrument with a key of its own is read in that one.
+        if own == 0 && self.shown_as.standard_reading {
+            return self.tuning_shift().saturating_neg();
+        }
+        own.saturating_neg()
+    }
+
+    /// How far this staff's strings sound above a standard tuning, in semitones, with its
+    /// capo: -1 for a guitar in Eb, 2 for a capo at fret 2. The lowest string may be lower
+    /// still (drop tunings); a tuning of another kind counts as standard.
+    pub fn tuning_shift(&self) -> i32 {
+        let Ok(Some(strings)) = self.tuning() else {
+            return 0;
+        };
+        // From string 1 down, without the lowest.
+        let mut pitches: Vec<i32> = strings.iter().map(|own| own.pitch.get().into()).collect();
+        pitches.pop();
+        let shifts = STANDARD_TUNINGS.iter().filter_map(|standard| {
+            if standard.len() != strings.len() {
+                return None;
+            }
+            let mut apart = pitches
+                .iter()
+                .zip(*standard)
+                .map(|(own, usual)| own.saturating_sub(*usual));
+            let first = apart.next()?;
+            apart.all(|other| other == first).then_some(first)
+        });
+        let shift = shifts.min_by_key(|shift| shift.abs()).unwrap_or(0);
+        shift.saturating_add(self.capo().map_or(0, i32::from))
     }
 
     /// How far the notes on the staff are above [`Self::written_pitch`], in semitones:
