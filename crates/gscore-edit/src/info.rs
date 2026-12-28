@@ -421,6 +421,26 @@ pub(crate) const PASTE_BEATS: CommandInfo = CommandInfo {
     ],
 };
 
+pub(crate) const PASTE_NOTE: CommandInfo = CommandInfo {
+    id: "paste_note",
+    aliases: &[],
+    label: "Paste a note",
+    help: "Put one copied note, with its effects, on a string of a beat.",
+    params: &[
+        TRACK,
+        MEASURE,
+        VOICE,
+        BEAT,
+        STRING,
+        ParamInfo {
+            name: "music",
+            required: true,
+            default: None,
+            help: "Versioned music data from a paste command",
+        },
+    ],
+};
+
 pub(crate) const INSERT_BEAT: CommandInfo = CommandInfo {
     id: "insert_beat",
     aliases: &[],
@@ -2012,6 +2032,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     SET_DURATION,
     INSERT_BEAT,
     PASTE_BEATS,
+    PASTE_NOTE,
     DELETE_BEAT,
     INSERT_MEASURE,
     DELETE_MEASURE,

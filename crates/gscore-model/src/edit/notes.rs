@@ -44,6 +44,29 @@ pub(super) fn set(
     })
 }
 
+/// Puts `note` on `string`, in place of the note there.
+pub(super) fn put(
+    measure: &mut GpMeasure,
+    at: BeatPosition,
+    string: StringNumber,
+    note: Option<GpNote>,
+) -> Result<Change, ModelError> {
+    let beat = beat_in(measure, at)?;
+    let gp_string = i8::try_from(string.get()).unwrap_or(i8::MAX);
+    let previous = find(beat, gp_string).and_then(|index| beat.notes.get(index).cloned());
+    let previous_status = beat.status.clone();
+    restore(measure, at, string, note.as_ref())?;
+    beat_in(measure, at)?.status = BeatStatus::Normal;
+    Ok(Change {
+        kind: ChangeKind::NoteSet {
+            at,
+            string,
+            previous: previous.map(Box::new),
+            previous_status,
+        },
+    })
+}
+
 /// Removes the note on `string`.
 pub(super) fn clear(
     song: &mut Song,

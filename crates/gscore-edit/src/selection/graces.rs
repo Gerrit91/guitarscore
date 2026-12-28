@@ -6,7 +6,7 @@ use gscore_model::{BeatIndex, BeatPosition, Song};
 use super::clipboard::BeatGroup;
 use crate::command::Command;
 
-pub(super) fn start(song: &Song, at: BeatPosition) -> BeatIndex {
+pub(crate) fn start(song: &Song, at: BeatPosition) -> BeatIndex {
     let mut first = at.beat;
     for index in (0..at.beat.get()).rev() {
         let beat = BeatIndex::new(index);
@@ -32,7 +32,7 @@ pub(super) fn with_graces(
 }
 
 /// Cut from right to left so deleting an ornament keeps earlier indices valid.
-pub(super) fn cut(song: &Song, at: BeatPosition) -> impl Iterator<Item = Command> {
+pub(crate) fn cut(song: &Song, at: BeatPosition) -> impl Iterator<Item = Command> {
     with_graces(song, at).rev().map(move |pos| {
         if pos == at {
             Command::SetBeatRest { at }

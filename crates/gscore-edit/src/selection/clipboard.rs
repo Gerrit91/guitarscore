@@ -2,13 +2,14 @@
 //! effects and metadata the editor cannot construct from individual commands.
 
 use gscore_model::{
-    BeatIndex, BeatKind, BeatView, CopiedBeat, MeasureIndex, Section, StaffIndex, TempoChange,
-    TimeSignature, TrackIndex,
+    BeatIndex, BeatKind, BeatPosition, BeatView, CopiedBeat, MeasureIndex, Section, Song,
+    StaffIndex, TempoChange, TimeSignature, TrackIndex,
 };
 
 use super::automation::{Automation, Place};
 use super::graces;
 use super::paste::{paste_measures, replace_beats};
+use super::pieces::Piece;
 use super::{BeatSpot, MAX_PASTE_COPIES, PasteOptions, Selection};
 use crate::command::Command;
 use crate::cursor::Cursor;
@@ -68,6 +69,8 @@ pub(crate) enum Clip {
         pedals: Pedals,
         source: Option<MeasureIndex>,
     },
+    /// What several cursors copied: whole beats, or the notes on their strings.
+    Pieces { pieces: Vec<Piece>, whole: bool },
 }
 
 impl TabEditor {
@@ -110,6 +113,14 @@ impl TabEditor {
                 "beat",
                 "beats",
             ),
+            Clip::Pieces { pieces, whole } => {
+                let count = pieces.iter().filter(|piece| piece.is_there()).count();
+                if *whole {
+                    plural(count, "beat", "beats")
+                } else {
+                    plural(count, "note", "notes")
+                }
+            }
             Clip::Measures { staves, .. } => {
                 let bars = staves.first().map_or(0, |(_, _, bars)| bars.len());
                 let mut text = plural(bars, "bar", "bars");
@@ -167,7 +178,7 @@ impl TabEditor {
                 .first()
                 .map(|(_, _, measures)| measures.len())
                 .filter(|count| *count > 0),
-            Clip::Beats { .. } | Clip::Empty => None,
+            Clip::Beats { .. } | Clip::Pieces { .. } | Clip::Empty => None,
         }
     }
 
@@ -508,119 +519,29 @@ impl TabEditor {
         Ok(outcome)
     }
 
-    /// Pastes at the cursor (beats) or at the selected/first measure (measures).
+    /// Pastes at the cursor (beats) or at the selected/first measure (measures); at several
+    /// cursors, at each of them.
     pub fn paste_clipboard(&mut self) -> Result<Outcome, EditError> {
         let clipboard = self.clipboard.clone();
         match clipboard {
             Clip::Empty => Err(EditError::NothingToPaste),
+            Clip::Pieces { pieces, whole } => self.paste_pieces(&pieces, whole),
+            Clip::Beats { .. } | Clip::Measures { .. } if self.has_several_cursors() => {
+                self.paste_at_cursors(&clipboard)
+            }
             Clip::Beats {
                 groups,
                 partial_start,
                 partial_end,
             } => {
-                // As Guitar Pro: copied beats replace the selected ones whatever their
-                // lengths (as many as fit stay, more are added, fewer leave the rest of the
-                // selection out); with only the cursor they overwrite from its beat, as
-                // many beats as were copied (up to the bar's end).
                 let cursor = self.cursor();
-                let (voice, start, remove) = match self.selection {
-                    Some(Selection::Beats {
-                        track,
-                        staff,
-                        voice,
-                        anchor,
-                        focus,
-                    }) => {
-                        let (first, last) = (anchor.min(focus), anchor.max(focus));
-                        let at = gscore_model::BeatPosition {
-                            track,
-                            staff,
-                            voice,
-                            measure: first.measure,
-                            beat: first.beat,
-                        };
-                        let first = BeatSpot {
-                            beat: graces::start(self.song(), at),
-                            ..first
-                        };
-                        (at, first, Some((first, last)))
-                    }
-                    _ => {
-                        let at = cursor.position();
-                        // From the cursor's beat; in a bar without beats, at its start.
-                        if self.song().beat(at).is_some() {
-                            let start = BeatSpot {
-                                measure: at.measure,
-                                beat: graces::start(self.song(), at),
-                            };
-                            // Multi-bar copies handle partial bars below.
-                            let remove = match groups.as_slice() {
-                                [group] => {
-                                    let last = graces::overwrite_end(self.song(), at, group);
-                                    Some((
-                                        start,
-                                        BeatSpot {
-                                            measure: at.measure,
-                                            beat: BeatIndex::new(last),
-                                        },
-                                    ))
-                                }
-                                _ => None,
-                            };
-                            (at, start, remove)
-                        } else {
-                            let start = BeatSpot {
-                                measure: at.measure,
-                                beat: BeatIndex::new(0),
-                            };
-                            (at, start, None)
-                        }
-                    }
-                };
-                // Pasting several bars at a bar grows the song when it runs past the end,
-                // and replaces the bars it lands on (a copy appended after an empty bar's
-                // rest left the bar with two bars' worth of beats, an 8/4 in a 4/4 bar).
-                let count = groups.len();
-                let needs = start.measure.get().saturating_add(count);
-                let mut commands = Vec::new();
-                let mut target = self.song().clone();
-                while target.measure_count() < needs {
-                    let insert = Command::InsertMeasure {
-                        measure: MeasureIndex::new(target.measure_count()),
-                    };
-                    let _ = insert.apply(&mut target).map_err(EditError::Model)?;
-                    commands.push(insert);
-                }
-                let (start, remove) = if count > 1 && remove.is_none() {
-                    let last_measure = MeasureIndex::new(needs.saturating_sub(1));
-                    let mut first = start;
-                    if !partial_start {
-                        first.beat = BeatIndex::new(0);
-                    }
-                    // replace_beats clips the end to the destination voice.
-                    let end = if partial_end {
-                        let at = gscore_model::BeatPosition {
-                            measure: last_measure,
-                            beat: BeatIndex::new(0),
-                            ..voice
-                        };
-                        groups
-                            .last()
-                            .map_or(0, |group| graces::overwrite_end(&target, at, group))
-                    } else {
-                        usize::MAX
-                    };
-                    let last = BeatSpot {
-                        measure: last_measure,
-                        beat: BeatIndex::new(end),
-                    };
-                    (first, Some((first, last)))
-                } else {
-                    (start, remove)
-                };
-                let (beat_commands, first, last) =
-                    replace_beats(&target, voice, start, remove, &groups)?;
-                commands.extend(beat_commands);
+                let (commands, voice, first, last) = beats_at(
+                    self.song(),
+                    cursor,
+                    self.selection,
+                    &groups,
+                    (partial_start, partial_end),
+                )?;
                 let after = Cursor {
                     track: voice.track,
                     staff: voice.staff,
@@ -674,39 +595,13 @@ impl TabEditor {
                         .map(Selection::first_measure)
                         .unwrap_or_else(|| self.cursor().measure)
                 });
-                // Bars go in before the paste when it duplicates them after the selection
-                // (the song grows), and when a paste at the end would run past the song.
-                let insert_at = on_source.then_some(first);
-                let needed = first.get().saturating_add(count);
-                let mut commands = Vec::new();
-                let mut target = self.song().clone();
-                let inserts = match insert_at {
-                    Some(at) => (0..count)
-                        .map(|offset| at.get().saturating_add(offset))
-                        .collect::<Vec<_>>(),
-                    None => (target.measure_count()..needed).collect(),
-                };
-                for index in inserts {
-                    let measure = MeasureIndex::new(index);
-                    let insert = Command::InsertMeasure { measure };
-                    let _ = insert.apply(&mut target).map_err(EditError::Model)?;
-                    commands.push(insert);
-                }
-                commands.extend(paste_measures(
-                    &target,
+                let commands = bars_at(
+                    self.song(),
                     first,
-                    &staves,
-                    PasteOptions::default(),
-                )?);
-                let place = Place {
-                    start: first.get(),
-                    count,
-                    copies: 1,
-                    resume: if on_source { first.get() } else { needed },
+                    on_source,
+                    (&staves, &automation, &pedals),
                     track,
-                };
-                commands.extend(automation.paste(self.song(), &target, &place));
-                commands.extend(pedals.paste(&target, track, first.get(), (count, 1)));
+                )?;
                 let mut cursor = Cursor {
                     measure: first,
                     beat: BeatIndex::new(0),
@@ -728,6 +623,91 @@ impl TabEditor {
                 Ok(outcome)
             }
         }
+    }
+
+    /// Pastes copied beats or bars at every cursor's beat or bar, as one undo step. The
+    /// cursors stay, each on the first beat pasted for it.
+    fn paste_at_cursors(&mut self, clip: &Clip) -> Result<Outcome, EditError> {
+        let mut song = self.song().clone();
+        let mut commands = Vec::new();
+        // Each cursor's beat, and where its music starts.
+        let mut landed: Vec<(BeatPosition, BeatPosition)> = Vec::new();
+        // The last first: what is before it keeps its number.
+        let mut beats = self.cursor_beats();
+        beats.reverse();
+        let mut bar = None;
+        for at in beats {
+            let mut run = Vec::new();
+            let mut to = at;
+            match clip {
+                Clip::Beats {
+                    groups,
+                    partial_start,
+                    partial_end,
+                } => {
+                    let cursor = Cursor {
+                        staff: at.staff,
+                        measure: at.measure,
+                        voice: at.voice,
+                        beat: at.beat,
+                        ..self.cursor
+                    };
+                    let partial = (*partial_start, *partial_end);
+                    let (own, _, first, _) = beats_at(&song, cursor, None, groups, partial)?;
+                    run = own;
+                    to.measure = first.measure;
+                    to.beat = first.beat;
+                }
+                Clip::Measures {
+                    staves,
+                    automation,
+                    pedals,
+                    ..
+                } => {
+                    to.beat = BeatIndex::new(0);
+                    if bar != Some(at.measure) {
+                        bar = Some(at.measure);
+                        let (staves, track) = self.to_paste_track(staves.clone());
+                        let clip = (&staves[..], automation, pedals);
+                        run = bars_at(&song, at.measure, false, clip, track)?;
+                    }
+                }
+                Clip::Empty | Clip::Pieces { .. } => return Err(EditError::NothingToPaste),
+            }
+            let before = song.measure_at(at).and_then(|bar| bar.voice(at.voice));
+            let before = before.map_or(0, |voice| voice.beats().len());
+            for command in &run {
+                let _ = command.apply(&mut song).map_err(EditError::Model)?;
+            }
+            if matches!(clip, Clip::Beats { .. }) {
+                let now = song.measure_at(at).and_then(|bar| bar.voice(at.voice));
+                let now = now.map_or(0, |voice| voice.beats().len());
+                for (_, later) in &mut landed {
+                    if (BeatPosition {
+                        beat: at.beat,
+                        ..*later
+                    }) == at
+                    {
+                        let beat = later.beat.get().saturating_add(now);
+                        later.beat = BeatIndex::new(beat.saturating_sub(before));
+                    }
+                }
+            }
+            landed.push((at, to));
+            commands.extend(run);
+        }
+        let mut places = self.places();
+        let outcome = self.execute(Command::Batch { commands }, places.cursor(), false)?;
+        places.map(|cursor| {
+            let mut own = landed.iter().filter(|(from, _)| *from == cursor.position());
+            own.next().map_or(*cursor, |(_, to)| Cursor {
+                measure: to.measure,
+                beat: to.beat,
+                ..*cursor
+            })
+        });
+        self.go_to(places);
+        Ok(outcome)
     }
 
     /// Copied bars of one track go into the track pasted into (the selection's, else the
@@ -809,7 +789,7 @@ impl TabEditor {
                     .measure
                     .get()
                     .min(song.measure_count().saturating_sub(1));
-                let at = gscore_model::BeatPosition {
+                let at = BeatPosition {
                     track,
                     staff,
                     voice,
@@ -955,4 +935,164 @@ fn copy_run<'a>(
         return Ok(None);
     }
     crate::PastedBeats::new(&beats, true).map(Some)
+}
+
+/// The commands that paste copied beats at `cursor`, or over the beats of `selection`; with
+/// the voice they go into and the first and last beat put in. `partial` is whether the copy
+/// starts and ends partway through a bar.
+fn beats_at(
+    song: &Song,
+    cursor: Cursor,
+    selection: Option<Selection>,
+    groups: &[BeatGroup],
+    (partial_start, partial_end): (bool, bool),
+) -> Result<(Vec<Command>, BeatPosition, BeatSpot, BeatSpot), EditError> {
+    // As Guitar Pro: copied beats replace the selected ones whatever their
+    // lengths (as many as fit stay, more are added, fewer leave the rest of the
+    // selection out); with only the cursor they overwrite from its beat, as
+    // many beats as were copied (up to the bar's end).
+    let (voice, start, remove) = match selection {
+        Some(Selection::Beats {
+            track,
+            staff,
+            voice,
+            anchor,
+            focus,
+        }) => {
+            let (first, last) = (anchor.min(focus), anchor.max(focus));
+            let at = BeatPosition {
+                track,
+                staff,
+                voice,
+                measure: first.measure,
+                beat: first.beat,
+            };
+            let first = BeatSpot {
+                beat: graces::start(song, at),
+                ..first
+            };
+            (at, first, Some((first, last)))
+        }
+        _ => {
+            let at = cursor.position();
+            // From the cursor's beat; in a bar without beats, at its start.
+            if song.beat(at).is_some() {
+                let start = BeatSpot {
+                    measure: at.measure,
+                    beat: graces::start(song, at),
+                };
+                // Multi-bar copies handle partial bars below.
+                let remove = match groups {
+                    [group] => {
+                        let last = graces::overwrite_end(song, at, group);
+                        Some((
+                            start,
+                            BeatSpot {
+                                measure: at.measure,
+                                beat: BeatIndex::new(last),
+                            },
+                        ))
+                    }
+                    _ => None,
+                };
+                (at, start, remove)
+            } else {
+                let start = BeatSpot {
+                    measure: at.measure,
+                    beat: BeatIndex::new(0),
+                };
+                (at, start, None)
+            }
+        }
+    };
+    // Pasting several bars at a bar grows the song when it runs past the end,
+    // and replaces the bars it lands on (a copy appended after an empty bar's
+    // rest left the bar with two bars' worth of beats, an 8/4 in a 4/4 bar).
+    let count = groups.len();
+    let needs = start.measure.get().saturating_add(count);
+    let mut commands = Vec::new();
+    let mut target = song.clone();
+    while target.measure_count() < needs {
+        let insert = Command::InsertMeasure {
+            measure: MeasureIndex::new(target.measure_count()),
+        };
+        let _ = insert.apply(&mut target).map_err(EditError::Model)?;
+        commands.push(insert);
+    }
+    let (start, remove) = if count > 1 && remove.is_none() {
+        let last_measure = MeasureIndex::new(needs.saturating_sub(1));
+        let mut first = start;
+        if !partial_start {
+            first.beat = BeatIndex::new(0);
+        }
+        // replace_beats clips the end to the destination voice.
+        let end = if partial_end {
+            let at = BeatPosition {
+                measure: last_measure,
+                beat: BeatIndex::new(0),
+                ..voice
+            };
+            groups
+                .last()
+                .map_or(0, |group| graces::overwrite_end(&target, at, group))
+        } else {
+            usize::MAX
+        };
+        let last = BeatSpot {
+            measure: last_measure,
+            beat: BeatIndex::new(end),
+        };
+        (first, Some((first, last)))
+    } else {
+        (start, remove)
+    };
+    let (beat_commands, first, last) = replace_beats(&target, voice, start, remove, groups)?;
+    commands.extend(beat_commands);
+    Ok((commands, voice, first, last))
+}
+
+/// The commands that put copied bars at bar `first`: over the bars there, or before them
+/// when `insert`. `track` is the one track they go into, if it is one.
+fn bars_at(
+    song: &Song,
+    first: MeasureIndex,
+    insert: bool,
+    (staves, automation, pedals): (&[StaffClip], &Automation, &Pedals),
+    track: Option<TrackIndex>,
+) -> Result<Vec<Command>, EditError> {
+    let count = staves.first().map_or(0, |(_, _, measures)| measures.len());
+    // Bars go in before the paste when it duplicates them after the selection
+    // (the song grows), and when a paste at the end would run past the song.
+    let insert_at = insert.then_some(first);
+    let needed = first.get().saturating_add(count);
+    let mut commands = Vec::new();
+    let mut target = song.clone();
+    let inserts = match insert_at {
+        Some(at) => (0..count)
+            .map(|offset| at.get().saturating_add(offset))
+            .collect::<Vec<_>>(),
+        None => (target.measure_count()..needed).collect(),
+    };
+    for index in inserts {
+        let measure = MeasureIndex::new(index);
+        let insert = Command::InsertMeasure { measure };
+        let _ = insert.apply(&mut target).map_err(EditError::Model)?;
+        commands.push(insert);
+    }
+    commands.extend(paste_measures(
+        &target,
+        first,
+        staves,
+        PasteOptions::default(),
+    )?);
+    let place = Place {
+        start: first.get(),
+        count,
+        copies: 1,
+        resume: if insert { first.get() } else { needed },
+        track,
+    };
+    commands.extend(automation.paste(song, &target, &place));
+    commands.extend(pedals.paste(&target, track, first.get(), (count, 1)));
+    Ok(commands)
 }

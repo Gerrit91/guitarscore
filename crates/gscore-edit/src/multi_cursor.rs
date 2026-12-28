@@ -14,6 +14,7 @@ use crate::action::{Action, ActionId, VoiceAction};
 use crate::command::Command;
 use crate::cursor::Cursor;
 use crate::editor::EditError;
+use crate::selection::graces;
 use crate::tab_editor::{Advance, FRET_DIGIT_WINDOW_MS, Outcome, PendingDigit, TabEditor};
 
 /// Where the cursors are: what an undo puts back.
@@ -34,7 +35,7 @@ pub(crate) struct Shape {
 }
 
 /// `cursor` in the order of the score, the highest string first.
-fn order(cursor: &Cursor) -> [usize; 5] {
+pub(crate) fn order(cursor: &Cursor) -> [usize; 5] {
     let at = cursor.position();
     [
         at.staff.get(),
@@ -74,6 +75,19 @@ fn before(positions: &[BeatPosition], at: BeatPosition) -> usize {
             && other.beat < at.beat
     };
     positions.iter().filter(earlier).count()
+}
+
+impl Places {
+    /// Puts every cursor where `to` says.
+    pub(crate) fn map(&mut self, to: impl Fn(&Cursor) -> Cursor) {
+        for cursor in std::iter::once(&mut self.cursor).chain(&mut self.others) {
+            *cursor = to(cursor);
+        }
+    }
+
+    pub(crate) fn cursor(&self) -> Cursor {
+        self.cursor
+    }
 }
 
 impl TabEditor {
@@ -263,10 +277,13 @@ impl TabEditor {
             ActionId::InsertBeat => self.insert_beats()?,
             ActionId::DurationShorter => self.change_durations(true)?,
             ActionId::DurationLonger => self.change_durations(false)?,
-            ActionId::Copy | ActionId::CopyAllTracks | ActionId::Cut => {
-                return Err(one_place("Copying"));
+            ActionId::Copy => {
+                self.copy_at_cursors()?;
+                // The cursors do not move, and the song stays as it is.
+                Outcome::Nothing
             }
-            ActionId::Paste | ActionId::PasteAround => return Err(one_place("Pasting")),
+            ActionId::Cut => self.cut_at_cursors()?,
+            ActionId::Paste => self.paste_clipboard()?,
             ActionId::CursorHome
             | ActionId::CursorEnd
             | ActionId::PreviousSection
@@ -276,6 +293,8 @@ impl TabEditor {
             | ActionId::SelectRight
             | ActionId::SelectHome
             | ActionId::SelectEnd
+            | ActionId::CopyAllTracks
+            | ActionId::PasteAround
             | ActionId::InsertMeasure
             | ActionId::DeleteMeasure
             | ActionId::ToggleStepEntry => {
@@ -403,19 +422,64 @@ impl TabEditor {
         Ok(outcome)
     }
 
+    /// Copies what the cursors are on and takes it away; the beats stay as rests.
+    fn cut_at_cursors(&mut self) -> Result<Outcome, EditError> {
+        self.copy_at_cursors()?;
+        if !self.whole_beats {
+            let commands = self.notes_cleared()?;
+            return self.batch(commands);
+        }
+        let song = self.song();
+        let mut beats = self.cursor_beats();
+        beats.retain(|at| sounds(song, *at) == Some(true));
+        let commands = beats.iter().rev().flat_map(|&at| graces::cut(song, at));
+        let commands = commands.collect();
+        // The grace notes of the beats go for good.
+        let gone: Vec<_> = beats
+            .iter()
+            .map(|&at| {
+                let start = graces::start(song, at).get();
+                (at, at.beat.get().saturating_sub(start))
+            })
+            .collect();
+        self.edit_beats(commands, |at| {
+            let before = gone.iter().filter(|(own, _)| {
+                own.beat <= at.beat
+                    && *own
+                        == BeatPosition {
+                            beat: own.beat,
+                            ..at
+                        }
+            });
+            let before: usize = before.map(|(_, count)| *count).sum();
+            at.beat.get().saturating_sub(before)
+        })
+    }
+
+    /// The commands that delete the notes under the cursors. A note goes together with those
+    /// tied to it, which a cursor may be on too.
+    fn notes_cleared(&self) -> Result<Vec<Command>, EditError> {
+        let mut song = self.song().clone();
+        let mut cursors = self.cursors();
+        cursors.sort_by_key(order);
+        let mut commands = Vec::new();
+        for cursor in cursors {
+            if has_note(&song, &cursor) {
+                let clear = Command::ClearNote {
+                    at: cursor.position(),
+                    string: StringNumber::new(cursor.string)?,
+                };
+                let _ = clear.apply(&mut song).map_err(EditError::Model)?;
+                commands.push(clear);
+            }
+        }
+        Ok(commands)
+    }
+
     /// Deletes the notes under the cursors, and nothing else of their beats. Where none of
     /// the cursors has a note, the rests they are on go, as with one cursor.
     fn delete_notes(&mut self) -> Result<Outcome, EditError> {
-        let song = self.song();
-        let mut commands = Vec::new();
-        for cursor in self.cursors() {
-            if has_note(song, &cursor) {
-                commands.push(Command::ClearNote {
-                    at: cursor.position(),
-                    string: StringNumber::new(cursor.string)?,
-                });
-            }
-        }
+        let commands = self.notes_cleared()?;
         if !commands.is_empty() {
             return self.batch(commands);
         }

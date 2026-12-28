@@ -13054,3 +13054,15 @@ batch so one undo restores the selection's marks.
 - A beat text wider than its bar ran into the next bar's: the second row was chosen within a bar.
   The rows are now chosen along the line, at the width the bars have there (found by the random
   print test, whose edits changed with the new command).
+
+## 2026-12-28 — Copy and paste with several cursors
+
+- Each cursor copies the note on its string, or its beat when the cursors take beats. As many
+  cursors as pieces take one each, notes on the cursor's string; otherwise all pieces go down at
+  each cursor, as far apart in time as they were and on their own strings. A single copied beat,
+  range or bar goes to every cursor.
+- A piece brings its length, as pasted beats do. Where it lands inside a longer beat or a rest,
+  that one is split and the gaps get rests, so an empty bar takes the rhythm (`selection/pieces.rs`).
+- `paste_note` puts one note with its effects on a string; the rest of a paste is made of the
+  commands there were, in one batch.
+- Deleting a note and the one tied to it with a cursor on each failed: the first deletion took both.
