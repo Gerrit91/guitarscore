@@ -516,6 +516,7 @@ fn draw_hammer_run(run: &[(f32, &Head)], up: bool, top: f32, stem_top: f32, ops:
             highest.min(top).min(stem_top) - HAMMER_LETTER_ABOVE
         };
         let letter = if to.pitch < from.pitch { "P" } else { "H" };
+        let start = ops.len();
         ops.push(DrawOp::Text {
             text: letter.to_owned(),
             at: Point::new(x, baseline),
@@ -524,6 +525,8 @@ fn draw_hammer_run(run: &[(f32, &Head)], up: bool, top: f32, stem_top: f32, ops:
             anchor: TextAnchor::Middle,
             color: ColorToken::Notation,
         });
+        let kind = gscore_model::MarkKind::HammerStaff;
+        crate::movable::tag(ops, start, kind, from.string, *from_x, top);
     }
 }
 

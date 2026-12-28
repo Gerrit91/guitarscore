@@ -675,6 +675,17 @@ pub(crate) fn layout_with(
     for drawn in &mut drawn {
         marks.append(&mut drawn.marks);
     }
+    let movable = parts.first().map_or_else(Vec::new, |part| {
+        let beats = |track, staff, measure| {
+            parts
+                .iter()
+                .zip(&drawn)
+                .filter(|(part, _)| part.track == track && part.staff == staff)
+                .find_map(|(_, drawn)| drawn.places.measure(measure))
+                .map_or(&[][..], |place| place.beats.as_slice())
+        };
+        crate::movable::place(&mut ops, &mut marks, song, beats, &part.ctx)
+    });
     let tracks: Vec<TrackPlaces> = parts
         .iter()
         .zip(drawn)
@@ -703,5 +714,6 @@ pub(crate) fn layout_with(
         tracks,
         header_texts,
         marks,
+        movable,
     })
 }

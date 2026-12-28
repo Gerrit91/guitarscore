@@ -7,9 +7,7 @@
 
 use gscore_gp::{MarkKind, MovedMark};
 
-use crate::edit::{Change, ChangeKind};
 use crate::effects::SlideKind;
-use crate::error::ModelError;
 use crate::position::{BeatPosition, MeasureIndex, StaffIndex, StringNumber, TrackIndex};
 use crate::song::Song;
 use crate::views::{BeatKind, BeatView, NoteView};
@@ -84,7 +82,7 @@ impl BeatMark {
         !matches!(kind, MarkKind::Text | MarkKind::Dynamic | MarkKind::Chord)
     }
 
-    fn is(self, moved: &MovedMark) -> bool {
+    pub(crate) fn is(self, moved: &MovedMark) -> bool {
         moved.kind == self.kind && moved.string == self.string.map(StringNumber::get)
     }
 }
@@ -135,7 +133,7 @@ fn note_on<'a>(beat: &BeatView<'a>, string: StringNumber) -> Option<NoteView<'a>
 
 impl Song {
     /// What the place of `mark` on the beat at `at` holds for; `None` without that mark there.
-    fn mark_notes(&self, at: BeatPosition, mark: BeatMark) -> Option<u32> {
+    pub(crate) fn mark_notes(&self, at: BeatPosition, mark: BeatMark) -> Option<u32> {
         let beat = self.beat(at)?;
         let mut print = Print::new();
         print.add(u64::try_from(at.voice.get()).unwrap_or(u64::MAX));
@@ -225,46 +223,6 @@ impl Song {
 
     fn gp_beat(&self, at: BeatPosition) -> Option<&gscore_gp::Beat> {
         Some(self.beat(at)?.gp())
-    }
-
-    /// Moves the beat's `mark` to `place`; `None` puts it back where the layout has it.
-    pub fn set_mark_place(
-        &mut self,
-        at: BeatPosition,
-        mark: BeatMark,
-        place: Option<MarkPlace>,
-    ) -> Result<Change, ModelError> {
-        let moved = match place {
-            None => None,
-            Some(place) => {
-                let range = -MARK_PLACE_RANGE..=MARK_PLACE_RANGE;
-                if !range.contains(&place.x) || !range.contains(&place.y) {
-                    return Err(ModelError::Invalid(format!(
-                        "a mark can be moved by {MARK_PLACE_RANGE} hundredths of a staff space at \
-                         most"
-                    )));
-                }
-                let notes = self.mark_notes(at, mark).ok_or_else(|| {
-                    ModelError::Invalid(format!("no {} on that beat", mark.id().replace('_', " ")))
-                })?;
-                Some(MovedMark {
-                    kind: mark.kind,
-                    string: mark.string.map(StringNumber::get),
-                    x: place.x,
-                    y: place.y,
-                    notes,
-                })
-            }
-        };
-        self.edit_measure_at(at, |measure| {
-            let beat = crate::edit::beat_in(measure, at)?;
-            let previous = beat.moved.clone();
-            beat.moved.retain(|own| !mark.is(own));
-            beat.moved.extend(moved);
-            Ok(Change {
-                kind: ChangeKind::MovedMarks { at, previous },
-            })
-        })
     }
 
     /// Every moved mark of one staff with its beat, in order.

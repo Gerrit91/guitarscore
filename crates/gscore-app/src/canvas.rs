@@ -378,6 +378,7 @@ pub(crate) fn paint(
                     vertical_text(painter, at, text.clone(), font, theme.color(*token));
                 }
             }
+            DrawOp::Mark(_) => {}
         }
     }
 }

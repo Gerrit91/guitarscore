@@ -10,6 +10,7 @@ use crate::glyph::Glyph;
 use crate::marks::{self, MeasureMarks, Rows};
 use crate::measure::{self, MeasureLayout, RestRun, Tops};
 use crate::metrics::MusicFont;
+use crate::movable;
 use crate::notation;
 use crate::ornaments;
 use crate::place::{BeatPlace, MeasurePlace, Places, SystemPlace};
@@ -287,6 +288,7 @@ pub(super) fn draw_part(
             &mut content,
             &mut drawn.marks,
         ));
+        movable::tags_of(&mut content, 0, (part.track, part.staff, measure.index()));
         let is_final = system
             .plan_measures
             .start
@@ -474,6 +476,7 @@ pub(super) fn draw_barline_links(part: &Part<'_>, drawn: &Drawn, ops: &mut Vec<D
         };
         let same_system = system(index) == system(next);
         let from = ops.len();
+        let bar = (part.track, part.staff, origin.index());
         measure::draw_barline_links(
             origin,
             origin_x,
@@ -495,6 +498,7 @@ pub(super) fn draw_barline_links(part: &Part<'_>, drawn: &Drawn, ops: &mut Vec<D
             let below = tops.tab + part.ctx.staff.height() + 1.0;
             measure::raise(ops, from, tops.tab, tops.rise, tops.above_tab()..below);
         }
+        movable::tags_of(ops, from, bar);
     }
 }
 

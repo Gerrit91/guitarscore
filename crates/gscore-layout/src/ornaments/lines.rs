@@ -5,8 +5,9 @@ use super::symbols::draw_slanted_wiggle;
 use super::{Fret, LINE_THICKNESS};
 use crate::Context;
 use crate::draw::{ColorToken, DrawOp, Point, TextAnchor, TextFont};
+use crate::movable;
 use crate::notation::draw_round_slur;
-use gscore_model::{BEND_MAX_POSITION, BendPoint, SlideKind, WhammyShape};
+use gscore_model::{BEND_MAX_POSITION, BendPoint, MarkKind, SlideKind, WhammyShape};
 
 /// How far a slur between two notes dips or rises.
 const SLUR_CURVE: f32 = 0.9;
@@ -95,6 +96,7 @@ pub(crate) fn draw_link(
             if !ctx.options.slide_text {
                 return;
             }
+            let from = ops.len();
             ops.push(DrawOp::Text {
                 text: "sl.".to_owned(),
                 at: Point::new((from_x + to_x.min(next_x)) / 2.0, y - SLUR_CURVE - 0.3),
@@ -103,6 +105,8 @@ pub(crate) fn draw_link(
                 anchor: TextAnchor::Middle,
                 color: ColorToken::Annotation,
             });
+            let string = movable::string_of(origin.line);
+            movable::tag(ops, from, MarkKind::Slide, string, origin_x, top);
         } else {
             // A shift slide is a line slanting the way the pitch goes, crossing the string
             // line, as in Guitar Pro's tablature.
@@ -185,6 +189,7 @@ pub(crate) fn draw_hammer_run(
         if !below {
             baseline = baseline.min(arc.outermost(x - 0.45, x + 0.45) - 0.4);
         }
+        let from = ops.len();
         ops.push(DrawOp::Text {
             text: if pull_off { "P" } else { "H" }.to_owned(),
             at: Point::new(x, baseline),
@@ -193,6 +198,8 @@ pub(crate) fn draw_hammer_run(
             anchor: TextAnchor::Middle,
             color: ColorToken::Notation,
         });
+        let string = movable::string_of(origin.line);
+        movable::tag(ops, from, MarkKind::HammerTab, string, *origin_x, top);
     }
 }
 

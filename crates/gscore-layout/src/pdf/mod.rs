@@ -260,6 +260,7 @@ pub(crate) fn page_of(pages: &[Rect], op: &DrawOp) -> usize {
         DrawOp::Glyph { at, .. } | DrawOp::Text { at, .. } | DrawOp::VerticalText { at, .. } => {
             at.y
         }
+        DrawOp::Mark(_) => 0.0,
     };
     pages
         .iter()
@@ -556,6 +557,7 @@ pub fn to_pdf_sheets(
                     &bytes,
                 );
             }
+            DrawOp::Mark(_) => {}
         }
     }
 

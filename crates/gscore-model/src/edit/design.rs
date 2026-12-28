@@ -7,8 +7,10 @@
 
 use super::{Change, ChangeKind};
 use crate::error::ModelError;
-use crate::position::{BeatPosition, MeasureIndex, StaffIndex, TrackIndex};
+use crate::moved_marks::{BeatMark, MARK_PLACE_RANGE, MarkPlace};
+use crate::position::{BeatPosition, MeasureIndex, StaffIndex, StringNumber, TrackIndex};
 use crate::song::Song;
+use gscore_gp::MovedMark;
 
 /// The width scale a bar may have (Guitar Pro's design mode).
 pub const DESIGN_SCALE_RANGE: (f32, f32) = gscore_gp::SCALE_RANGE;
@@ -156,6 +158,46 @@ impl Song {
             let previous = std::mem::replace(&mut beat.spacing, spacing);
             Ok(Change {
                 kind: ChangeKind::BeatSpacing { at, previous },
+            })
+        })
+    }
+
+    /// Moves the beat's `mark` to `place`; `None` puts it back where the layout has it.
+    pub fn set_mark_place(
+        &mut self,
+        at: BeatPosition,
+        mark: BeatMark,
+        place: Option<MarkPlace>,
+    ) -> Result<Change, ModelError> {
+        let moved = match place {
+            None => None,
+            Some(place) => {
+                let range = -MARK_PLACE_RANGE..=MARK_PLACE_RANGE;
+                if !range.contains(&place.x) || !range.contains(&place.y) {
+                    return Err(ModelError::Invalid(format!(
+                        "a mark can be moved by {MARK_PLACE_RANGE} hundredths of a staff space at \
+                         most"
+                    )));
+                }
+                let notes = self.mark_notes(at, mark).ok_or_else(|| {
+                    ModelError::Invalid(format!("no {} on that beat", mark.id().replace('_', " ")))
+                })?;
+                Some(MovedMark {
+                    kind: mark.kind,
+                    string: mark.string.map(StringNumber::get),
+                    x: place.x,
+                    y: place.y,
+                    notes,
+                })
+            }
+        };
+        self.edit_measure_at(at, |measure| {
+            let beat = super::beat_in(measure, at)?;
+            let previous = beat.moved.clone();
+            beat.moved.retain(|own| !mark.is(own));
+            beat.moved.extend(moved);
+            Ok(Change {
+                kind: ChangeKind::MovedMarks { at, previous },
             })
         })
     }

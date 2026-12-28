@@ -293,6 +293,7 @@ fn a_tie_in_the_second_voice_crosses_the_barline() {
 /// The ink of every drawing operation, the paper and staff lines left out.
 fn inks(layout: &Layout) -> Vec<ColorToken> {
     let ink = |op: &DrawOp| match op {
+        DrawOp::Mark(_) => panic!("a finished layout has no tags"),
         DrawOp::Line { color, .. }
         | DrawOp::Rect { color, .. }
         | DrawOp::Polygon { color, .. }

@@ -3,6 +3,7 @@
 #![allow(clippy::unwrap_used)]
 
 use super::*;
+use crate::Change;
 use crate::duration::NoteValue;
 use crate::interop::{as_gp, from_gp};
 use crate::position::{BeatIndex, Fret, VoiceIndex};

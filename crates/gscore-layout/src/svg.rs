@@ -200,6 +200,7 @@ fn write_op(out: &mut String, op: &DrawOp, theme: &Theme, music: MusicFontChoice
                 y = num(at.y),
             )
         }
+        DrawOp::Mark(_) => Ok(()),
     };
 }
 

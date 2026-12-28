@@ -9,7 +9,7 @@
 use std::ops::Range;
 
 use crate::Context;
-use crate::draw::{ColorToken, DrawOp, Point, TextAnchor, TextFont};
+use crate::draw::{ColorToken, DrawOp, Point, Rect, TextAnchor, TextFont};
 use crate::glyph::Glyph;
 
 /// How far two boxes must reach into each other to run into each other: font boxes are a
@@ -273,10 +273,14 @@ fn lift_clear(
         });
     }
     let mut index = 0_usize;
-    ops.retain(|_| {
-        let keep = !doubled.contains(&index);
+    let mut kept = true;
+    ops.retain(|op| {
+        // A letter's tag goes with it.
+        if !matches!(op, DrawOp::Mark(_)) {
+            kept = !doubled.contains(&index);
+        }
         index = index.saturating_add(1);
-        keep
+        kept
     });
     tops
 }
@@ -538,25 +542,46 @@ fn area_of(op: &DrawOp, ctx: &Context<'_>) -> Area {
         DrawOp::Line { from, to, .. }
         | DrawOp::Curve { from, to, .. }
         | DrawOp::Slur { from, to, .. } => Area::around([*from, *to]),
-        DrawOp::VerticalText { .. } => Area::NONE,
+        DrawOp::VerticalText { .. } | DrawOp::Mark(_) => Area::NONE,
     }
+}
+
+/// The box around the ink of a mark's operations; `None` without any.
+pub(crate) fn mark_area(ops: &[DrawOp], ctx: &Context<'_>) -> Option<Rect> {
+    let area = ops
+        .iter()
+        .fold(Area::NONE, |area, op| area.with(area_of(op, ctx)));
+    (area != Area::NONE).then(|| Rect {
+        origin: Point::new(area.left, area.top),
+        width: area.right - area.left,
+        height: area.bottom - area.top,
+    })
 }
 
 /// Moves `op` up by `by`.
 fn lift(op: &mut DrawOp, by: f32) {
+    move_op(op, Point::new(0.0, -by));
+}
+
+/// Moves `op` by `by`.
+pub(crate) fn move_op(op: &mut DrawOp, by: Point) {
+    let go = |point: &mut Point| {
+        point.x += by.x;
+        point.y += by.y;
+    };
     match op {
         DrawOp::Glyph { at, .. } | DrawOp::Text { at, .. } | DrawOp::VerticalText { at, .. } => {
-            at.y -= by;
+            go(at);
         }
-        DrawOp::Rect { rect, .. } => rect.origin.y -= by,
+        DrawOp::Rect { rect, .. } => go(&mut rect.origin),
         DrawOp::Polygon { points, .. } => {
             for point in points {
-                point.y -= by;
+                go(point);
             }
         }
         DrawOp::Line { from, to, .. } => {
-            from.y -= by;
-            to.y -= by;
+            go(from);
+            go(to);
         }
         DrawOp::Curve {
             from,
@@ -573,8 +598,9 @@ fn lift(op: &mut DrawOp, by: f32) {
             ..
         } => {
             for point in [from, to, control1, control2] {
-                point.y -= by;
+                go(point);
             }
         }
+        DrawOp::Mark(_) => {}
     }
 }

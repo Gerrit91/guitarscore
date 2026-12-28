@@ -67,7 +67,7 @@ use tracks::{MixFlag, NotationTranspose};
 #[must_use = "keep the change to undo the edit"]
 #[derive(Debug)]
 pub struct Change {
-    pub(crate) kind: ChangeKind,
+    kind: ChangeKind,
 }
 
 impl Change {
@@ -137,7 +137,7 @@ impl RseSound {
 }
 
 #[derive(Debug)]
-pub(crate) enum ChangeKind {
+enum ChangeKind {
     /// A note was added or replaced; `previous` is what was on the string before.
     NoteSet {
         at: BeatPosition,
