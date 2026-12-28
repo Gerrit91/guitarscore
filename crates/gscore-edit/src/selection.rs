@@ -12,8 +12,9 @@ use gscore_model::{
 
 mod automation;
 mod clipboard;
-mod graces;
+pub(crate) mod graces;
 mod paste;
+mod pieces;
 
 pub(crate) use clipboard::Clip;
 pub use clipboard::Clipboard;

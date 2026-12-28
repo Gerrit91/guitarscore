@@ -308,3 +308,42 @@ fn a_note_on_the_last_string_stays_without_a_message() {
         }
     }
 }
+
+/// Palm-muted notes under two cursors go to two others, and into another song.
+#[test]
+fn copy_and_paste_with_several_cursors() {
+    let mut harness = at(&[(0, 1), (1, 2)]);
+    let ctx = harness.ctx.clone();
+    let mute = gscore_edit::Action::Plain(gscore_edit::ActionId::TogglePalmMute);
+    harness.state_mut().perform_action(mute, &ctx);
+    harness.run();
+    assert_eq!(muted(&harness), [(0, 1), (1, 2)]);
+    harness.event(egui::Event::Copy);
+    harness.run();
+    assert_eq!(cursors(&harness), [(0, 1), (1, 2)]);
+    for (beat, string, keys) in [(2, 1, Modifiers::NONE), (3, 2, Modifiers::COMMAND)] {
+        let kept: Vec<_> = editor(&harness).cursors();
+        let point = place(&mut harness, beat, string);
+        if beat == 3 {
+            let document = harness.state_mut().document_mut().unwrap();
+            document.editor_mut().set_cursor(kept[0]);
+        }
+        click(&mut harness, point, keys, 0.0);
+    }
+    harness.event(egui::Event::Paste("GuitarScore: 2 notes".to_owned()));
+    harness.run();
+    assert_eq!(muted(&harness), [(0, 1), (1, 2), (2, 1), (3, 2)]);
+    assert_eq!(cursors(&harness), [(2, 1), (3, 2)]);
+    assert_eq!(harness.state().notice, None);
+    let low = [TestNote::new(6, 3)];
+    let song = testing::song_with_notes(&[(4, &low[..]); 4]).unwrap();
+    harness.state_mut().push_tab(Document::new(
+        "other.gp".into(),
+        song,
+        gscore_session::FileFormat::Gp,
+    ));
+    harness.run();
+    harness.event(egui::Event::Paste("GuitarScore: 2 notes".to_owned()));
+    harness.run();
+    assert_eq!(muted(&harness), [(0, 1), (1, 2)]);
+}

@@ -8,7 +8,7 @@ use super::Change;
 use crate::duration::{Duration, NoteValue, TimeSignature};
 use crate::error::ModelError;
 use crate::issues::IssueKind;
-use crate::position::{BeatIndex, BeatPosition};
+use crate::position::{BeatIndex, BeatPosition, MeasureIndex, TrackIndex};
 use crate::song::Song;
 
 /// More rests than this never fill a bar sensibly.
@@ -119,6 +119,19 @@ impl Song {
             changes.push(self.insert_beat(beat(index), *rest)?);
         }
         Ok(())
+    }
+
+    /// The rests that fill `measure` from `from` to `to`, as they are written by hand.
+    /// `tuplets` are notes of the tuplets played there. `None` when no rests fit.
+    pub fn rests_between(
+        &self,
+        measure: MeasureIndex,
+        from: Duration,
+        to: Duration,
+        tuplets: &[NoteValue],
+    ) -> Option<Vec<NoteValue>> {
+        let bar = self.track(TrackIndex::new(0))?.measure(measure)?;
+        rests_between(from, to, bar.time_signature().ok()?, tuplets)
     }
 
     /// The bar `at` is in, as it is stored.

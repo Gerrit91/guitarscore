@@ -71,6 +71,15 @@ pub enum Command {
         /// The complete run for this bar.
         music: crate::PastedBeats,
     },
+    /// Put one copied note, with its effects, on a string of a beat.
+    PasteNote {
+        /// The beat.
+        at: BeatPosition,
+        /// The string it goes to.
+        string: StringNumber,
+        /// A beat with only that note.
+        music: crate::PastedBeats,
+    },
     /// Insert a rest beat before `at.beat`.
     InsertBeat {
         /// Where to insert.
@@ -950,6 +959,14 @@ impl Command {
             Command::PasteBeats { at: p, music } => {
                 format!("{id} {} music={}", at(p), music.encoded)
             }
+            Command::PasteNote {
+                at: p,
+                string,
+                music,
+            } => {
+                let string = string.get();
+                format!("{id} {} string={string} music={}", at(p), music.encoded)
+            }
             Command::SetDuration { at: p, duration } | Command::InsertBeat { at: p, duration } => {
                 format!("{id} {} duration={duration}", at(p))
             }
@@ -1633,6 +1650,7 @@ impl Command {
             | Command::SetDuration { at, .. }
             | Command::InsertBeat { at, .. }
             | Command::PasteBeats { at, .. }
+            | Command::PasteNote { at, .. }
             | Command::SetBeatSpacing { at, .. }
             | Command::DeleteBeat { at } => Some(*at),
             _ => None,
@@ -1657,6 +1675,7 @@ impl Command {
             Command::SetDuration { .. } => &SET_DURATION,
             Command::InsertBeat { .. } => &INSERT_BEAT,
             Command::PasteBeats { .. } => &crate::info::PASTE_BEATS,
+            Command::PasteNote { .. } => &crate::info::PASTE_NOTE,
             Command::DeleteBeat { .. } => &DELETE_BEAT,
             Command::InsertMeasure { .. } => &INSERT_MEASURE,
             Command::DeleteMeasure { .. } => &DELETE_MEASURE,
@@ -1782,6 +1801,9 @@ impl Command {
     pub fn details(&self) -> String {
         if let Command::PasteBeats { at, music } = self {
             return format!("{at}, {} beat(s)", music.beats.len());
+        }
+        if let Command::PasteNote { at, string, .. } = self {
+            return format!("{at}, {string}");
         }
         if let Command::Batch { commands } = self {
             let labels: Vec<&str> = commands.iter().map(Command::label).collect();
@@ -2239,6 +2261,9 @@ impl Command {
     pub fn enabled(&self, song: &Song) -> bool {
         match self {
             Command::SetFret { at, string, .. } => note_target(song, *at, *string).is_some(),
+            Command::PasteNote { at, string, music } => {
+                music.beats.len() == 1 && note_target(song, *at, *string).is_some()
+            }
             Command::ClearNote { at, string } => note_target(song, *at, *string)
                 .is_some_and(|beat| beat.notes().any(|note| note.string().ok() == Some(*string))),
             Command::SetDuration { at, .. } => song
@@ -2716,6 +2741,10 @@ impl Command {
             Command::SetDuration { at, duration } => song.set_duration(*at, *duration),
             Command::InsertBeat { at, duration } => song.insert_beat(*at, *duration),
             Command::PasteBeats { at, music } => song.paste_beats(*at, &music.beats),
+            Command::PasteNote { at, string, music } => match &*music.beats {
+                [beat] => song.paste_note(*at, *string, beat),
+                _ => Err(ModelError::Invalid("not one copied note".to_owned())),
+            },
             Command::DeleteBeat { at } => song.delete_beat(*at),
             Command::InsertMeasure { measure } => song.insert_measure(*measure),
             Command::DeleteMeasure { measure } => song.delete_measure(*measure),

@@ -16,6 +16,21 @@ impl CopiedBeat {
         copy
     }
 
+    /// Only the note on `string`, with its effects and the beat's length; `None` when the beat
+    /// has none there.
+    pub fn of_note(beat: &BeatView<'_>, string: StringNumber) -> Option<Self> {
+        let own = i8::try_from(string.get()).ok()?;
+        let note = beat.inner.notes.iter().find(|note| note.string == own)?;
+        let mut copy = Self(gscore_gp::Beat {
+            duration: beat.inner.duration.clone(),
+            status: gscore_gp::BeatStatus::Normal,
+            notes: vec![note.clone()],
+            ..gscore_gp::Beat::default()
+        });
+        copy.detach();
+        Some(copy)
+    }
+
     fn detach(&mut self) {
         self.0.start = None;
         for note in &mut self.0.notes {
@@ -86,6 +101,30 @@ impl CopiedBeat {
 }
 
 impl Song {
+    /// Puts the one note of `copied` on `string` of the beat at `at`, with its effects, in
+    /// place of a note there. The beat keeps its length and its other notes.
+    pub fn paste_note(
+        &mut self,
+        at: BeatPosition,
+        string: StringNumber,
+        copied: &CopiedBeat,
+    ) -> Result<Change, ModelError> {
+        let strings = self
+            .staff(at.track, at.staff)
+            .ok_or_else(|| ModelError::Invalid(format!("{at}: missing destination staff")))?
+            .string_count();
+        let mut copied = copied.clone();
+        copied.detach();
+        let [note] = copied.0.notes.as_mut_slice() else {
+            return Err(ModelError::Invalid("not one copied note".into()));
+        };
+        note.string = i8::try_from(string.get())
+            .map_err(|_| ModelError::Invalid(format!("{at}: {string} is out of range")))?;
+        copied.validate(strings)?;
+        let note = copied.0.notes.pop();
+        self.edit_measure_at(at, |measure| super::notes::put(measure, at, string, note))
+    }
+
     /// Insert one copied run into a single voice. A failed edit leaves the
     /// measure untouched. The surrounding batch owns deletions and bar headers.
     pub fn paste_beats(

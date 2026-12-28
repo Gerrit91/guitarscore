@@ -653,6 +653,25 @@ fn every_command_writes_a_line_that_parses_back_to_it() {
             )
             .unwrap(),
         },
+        Command::PasteNote {
+            at: at(0, 9, 0, 3),
+            string,
+            music: crate::PastedBeats::new(
+                &[gscore_model::CopiedBeat::of_note(
+                    &gscore_model::testing::song_with_notes(&[(
+                        4,
+                        &[gscore_model::testing::TestNote::new(1, 5)],
+                    )])
+                    .unwrap()
+                    .beat(at(0, 0, 0, 0))
+                    .unwrap(),
+                    StringNumber::new(1).unwrap(),
+                )
+                .unwrap()],
+                true,
+            )
+            .unwrap(),
+        },
         Command::DeleteBeat { at: at(0, 9, 0, 3) },
         Command::InsertMeasure {
             measure: MeasureIndex::new(0),
