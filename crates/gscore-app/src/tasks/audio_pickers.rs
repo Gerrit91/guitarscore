@@ -113,6 +113,36 @@ impl Tasks {
         Err("importing a tone is not available in the browser build yet".to_owned())
     }
 
+    /// Shows the folder dialog for one side of the batch converter (`input`: the folder
+    /// to read; else the folder to write into).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn pick_batch_folder(
+        &mut self,
+        input: bool,
+        ctx: &egui::Context,
+    ) -> Result<(), String> {
+        let title = if input {
+            "Choose the folder to convert"
+        } else {
+            "Choose the folder to write into"
+        };
+        let dialog = craft_dialogs::FileDialog::folder().title(title);
+        self.ask(ctx, dialog, move |paths| Event::PickedBatchFolder {
+            input,
+            path: paths.into_iter().next(),
+        })
+    }
+
+    /// Choosing a batch folder is not available in the browser build.
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn pick_batch_folder(
+        &mut self,
+        _input: bool,
+        _ctx: &egui::Context,
+    ) -> Result<(), String> {
+        Err("converting a folder is not available in the browser build yet".to_owned())
+    }
+
     /// Shows the impulse response dialog for the mixer's reverb bus.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn pick_bus_impulse(&mut self, ctx: &egui::Context) -> Result<(), String> {

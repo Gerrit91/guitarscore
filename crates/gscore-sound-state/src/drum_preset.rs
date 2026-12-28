@@ -72,6 +72,16 @@ impl DrumPreset {
         RecordedKit::from_id(&self.kit)
     }
 
+    /// Whether the kit is one this version plays: a recorded kit or the SoundFont's.
+    pub fn kit_known(&self) -> bool {
+        self.recorded().is_some() || self.kit == SOUNDFONT_KIT
+    }
+
+    /// The kit's id when this version does not know it, else `None`.
+    pub fn unknown_kit(&self) -> Option<&str> {
+        (!self.kit_known()).then_some(self.kit.as_str())
+    }
+
     /// Its mix of `part`.
     pub fn part(&self, part: DrumPart) -> TrackDrumPart {
         self.parts

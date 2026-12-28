@@ -13089,3 +13089,45 @@ batch so one undo restores the selection's marks.
 - One batch of `move_to_voice`, made on a running copy from the last beat to the first
   (`voice_move_at_cursors`), so numbers stay right where rests come and go and a tied note moves once.
   The cursors stay in their voice at their time, as one cursor does.
+
+## 2026-12-28 — Batch converter: unreadable folders and links
+
+- `convert-all` reports an unreadable subfolder as one failure with its reason and converts
+  the other files; the input folder itself still fails at once.
+- A link to a readable file is converted like a file. Links to folders are still not followed,
+  and a broken link is a failure with its reason.
+
+## 2026-12-28 — Transparent PNGs without paper patches
+
+- On a transparent page, the `ColorToken::Paper` masks behind fret numbers and grace fret numbers
+  now clear what was drawn under them in `png.rs` (the string line disappears there), so the
+  background shows through. SVG, PDF, the screen and PNGs with paper are unchanged.
+
+## 2026-12-28 — Own tunings in the MIDI import window
+
+- Each string track's tuning list now offers the user's saved tunings after the proposed tuning
+  and before the common ones, under their saved names. A bass gets bass tunings (4 or 5
+  strings), a guitar the others; a tuning with the same notes as a common one appears once,
+  named as the user saved it. The proposal and automatic choice are unchanged.
+
+## 2026-12-28 — Drum presets in files
+
+- A drum preset can be exported to and imported from the same JSON preset file as a guitar
+  tone, marked as a drum preset; older tone files still open. Opening the wrong kind says so
+  and changes nothing. A kit this version does not know is kept in the preset and named in
+  the message, and a taken name gets a number as for tones.
+- The drum track's preset list has the same "Import tone" and "Export tone" entries as a
+  guitar tone. Its Snapshot picture was updated for the two buttons.
+
+## 2026-12-28 — Batch converter window
+
+- Moved the folder walk and per-file loop of `convert-all` into `gscore-session` (`run_batch`,
+  `convert_all`): a callback for each finished path, progress counts, and a stop check between
+  files so the file being written finishes first. `gscore-cli convert-all` now calls it and
+  prints the same output as before.
+- Desktop Tools › Convert files… converts a folder to Guitar Pro 7, 6, 5, 4 or 3 with folder
+  dialogs, Include subfolders (default on), Convert even when the format cannot keep everything
+  (default off), and a Convert button that is off until both folders are chosen. It runs in the
+  background with "N of M" progress and Cancel, then shows the counts and a scrolling list of
+  skipped or failed paths with reasons; existing files are never overwritten. Escape closes it
+  (cancelling a running conversion). In the command palette too; not in the browser.
