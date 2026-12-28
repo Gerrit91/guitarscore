@@ -13049,3 +13049,8 @@ batch so one undo restores the selection's marks.
   same pitch the low frets of a string have no place on the one above, so a riff with open strings
   could not move at all. `StringStep` says which way and what stays; joined notes, chords and
   several cursors work as before. The note's stored spelling is dropped, as its pitch is new.
+- A move that cannot go any further (a string, a semitone or an octave) does nothing and shows no
+  message. Each note goes as far as it can; `Song::notes_to_move` says which do.
+- A beat text wider than its bar ran into the next bar's: the second row was chosen within a bar.
+  The rows are now chosen along the line, at the width the bars have there (found by the random
+  print test, whose edits changed with the new command).

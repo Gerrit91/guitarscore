@@ -820,6 +820,17 @@ impl GuitarScoreApp {
             Ok(Outcome::Request(request)) => self.request(request, ctx),
             // Undo with nothing left to undo (or redo) just does nothing: no notice.
             Err(gscore_edit::EditError::NothingToUndo | gscore_edit::EditError::NothingToRedo) => {}
+            // Notes that cannot go any higher or lower just stay.
+            Err(_)
+                if matches!(
+                    action,
+                    Action::Plain(
+                        ActionId::TransposeUpSemitone
+                            | ActionId::TransposeDownSemitone
+                            | ActionId::TransposeUpOctave
+                            | ActionId::TransposeDownOctave
+                    )
+                ) => {}
             Err(error) => self.notice = Some(error.to_string()),
         }
     }

@@ -234,18 +234,6 @@ impl PaletteSnapshot {
         }
     }
 
-    /// Whether one of the notes to move is on the last string that way already.
-    fn is_at_last_string(&self, step: StringStep) -> bool {
-        let last = if step.higher { 1 } else { self.string_count };
-        let at_last = |string: u8| usize::from(string) == last;
-        if self.selection.is_some() || self.several {
-            let mut notes = self.note_targets.iter();
-            notes.any(|(_, string)| at_last(string.get()))
-        } else {
-            self.note_exists && at_last(self.cursor.string)
-        }
-    }
-
     /// Why the cursor's voice cannot be swapped with `to`; `None` when it can.
     pub(super) fn swap_problem(&self, to: VoiceIndex) -> Option<&str> {
         self.swap_problems.get(to.get())?.as_deref()
@@ -702,6 +690,16 @@ impl GuitarScoreApp {
         let Some(tab) = self.tabs.get_mut(self.active) else {
             return;
         };
+        // Of many notes the snapshot does not know whether any can go.
+        if let Some(step) = action.string_step()
+            && tab
+                .document
+                .song()
+                .notes_to_move(&snapshot.note_targets, step)
+                .is_empty()
+        {
+            return;
+        }
         let commands = run_key(&mut tab.edit_palette, &snapshot, action);
         let duration = tab.edit_palette.duration();
         self.apply_commands(commands);
@@ -991,10 +989,10 @@ fn run_key(
     } else if action == ActionId::TieBeat {
         commands = tie_beat_commands(snapshot);
     } else if let Some(step) = action.string_step() {
-        // Each note goes as far as it can. When none can, and one is on the last string,
-        // that is no fault and nothing happens; for any other reason the edit says why.
+        // Each note goes as far as it can. When none can, nothing happens; the tile's
+        // tooltip says why.
         let (command, why) = snapshot.string_move(step);
-        if why.is_none() || !snapshot.is_at_last_string(step) {
+        if why.is_none() {
             commands = vec![command.clone()];
         }
     } else if action == ActionId::EditBeatText {
