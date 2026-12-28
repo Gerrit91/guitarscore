@@ -761,6 +761,15 @@ impl WebPlayer {
         self.sound(&SoundMessage::DrumRoomSettings(track, knobs))
     }
 
+    /// The drum track `track` plays with the recorded `kit` (`None`: the SoundFont's drums).
+    pub fn set_drum_kit(
+        &self,
+        track: usize,
+        kit: Option<gscore_play::RecordedKit>,
+    ) -> Result<(), PlayError> {
+        self.sound(&SoundMessage::DrumKit(track, kit))
+    }
+
     /// The drum kit `track`'s own send into its room (0-127).
     pub fn set_track_room_send(&self, track: usize, value: u8) -> Result<(), PlayError> {
         self.sound(&SoundMessage::TrackRoomSend(track, value))

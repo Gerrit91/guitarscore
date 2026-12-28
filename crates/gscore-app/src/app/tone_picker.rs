@@ -20,6 +20,8 @@ pub(super) enum PickerChoice {
     Program(u8),
     /// A drum kit: its program in the SoundFont's percussion bank.
     DrumKit(u8),
+    /// A recorded drum kit.
+    RecordedKit(gscore_play::RecordedKit),
     /// One of our built-in tones, by name.
     BuiltIn(String),
     /// One of the user's saved tones: its kind id and its name.
@@ -32,6 +34,7 @@ impl PickerChoice {
         match self {
             PickerChoice::Program(program) => format!("program:{program}"),
             PickerChoice::DrumKit(program) => format!("kit:{program}"),
+            PickerChoice::RecordedKit(kit) => format!("recorded:{}", kit.id()),
             PickerChoice::BuiltIn(name) => format!("tone:{name}"),
             PickerChoice::Saved { kind, name } => format!("saved:{kind}:{name}"),
         }
@@ -634,6 +637,31 @@ pub(super) fn general_midi_rows(program: u8, drums: bool) -> Vec<PickerRow> {
     rows
 }
 
+/// What `player`'s track can be played with besides modelled strings: the General MIDI
+/// programs, or for a drum track the recorded kits and then the General MIDI ones.
+pub(super) fn program_rows(player: &super::track_engine::TrackPlayer) -> Vec<PickerRow> {
+    use gscore_play::{RecordedKit, TrackEngine};
+    let general = general_midi_rows(player.program, player.drums);
+    // A hardware synthesizer has its own drums.
+    if !player.drums || player.engine != TrackEngine::SoundFont {
+        return general;
+    }
+    let recorded = RecordedKit::ALL.into_iter().map(|kit| PickerRow {
+        group: Some("Recorded kits"),
+        choice: PickerChoice::RecordedKit(kit),
+        label: kit.title(),
+        hint: kit.description().to_owned(),
+        selected: player.kit == Some(kit),
+        default: false,
+    });
+    let general = general.into_iter().map(|row| PickerRow {
+        group: Some("General MIDI kits"),
+        selected: row.selected && player.kit.is_none(),
+        ..row
+    });
+    recorded.chain(general).collect()
+}
+
 /// The General MIDI family `program` belongs to ("Guitar", "Bass", ...).
 pub(super) fn program_family(program: u8) -> Option<&'static str> {
     FAMILIES
@@ -646,7 +674,9 @@ pub(super) fn program_family(program: u8) -> Option<&'static str> {
 pub(super) fn choice_program(choice: &PickerChoice) -> Option<u8> {
     match choice {
         PickerChoice::Program(program) | PickerChoice::DrumKit(program) => Some(*program),
-        PickerChoice::BuiltIn(_) | PickerChoice::Saved { .. } => None,
+        PickerChoice::RecordedKit(_) | PickerChoice::BuiltIn(_) | PickerChoice::Saved { .. } => {
+            None
+        }
     }
 }
 

@@ -203,7 +203,7 @@ struct Actions {
     /// What plays the track was chosen in the first box.
     engine: Option<TrackEngine>,
     /// The instrument (General MIDI program or drum kit) chosen in the first box.
-    program: Option<u8>,
+    program: Option<super::tone_picker::PickerChoice>,
     /// A MIDI-out track's port or channel changed in the first box.
     midi_out: Option<MidiOutRoute>,
     /// The plugin instrument chosen or turned in the first box (M24).
@@ -645,7 +645,7 @@ fn strings_editor(
                     })
                     .strong(),
                 );
-                let rows = super::tone_picker::general_midi_rows(player.program, player.drums);
+                let rows = super::tone_picker::program_rows(player);
                 let picked = super::tone_picker::picker_rows(
                     ui,
                     "chain_program_picker",
@@ -655,12 +655,8 @@ fn strings_editor(
                     6,
                     None,
                 );
-                if let Some(
-                    super::tone_picker::PickerChoice::Program(program)
-                    | super::tone_picker::PickerChoice::DrumKit(program),
-                ) = picked.choice
-                {
-                    actions.program = Some(program);
+                if picked.choice.is_some() {
+                    actions.program = picked.choice;
                 }
             });
         });
@@ -1025,6 +1021,7 @@ fn preset_row(
             Some(
                 super::tone_picker::PickerChoice::Program(_)
                     | super::tone_picker::PickerChoice::DrumKit(_)
+                    | super::tone_picker::PickerChoice::RecordedKit(_)
             )
         );
     let shown_name = super::tone_picker::tone_display_name(
@@ -1159,7 +1156,7 @@ fn preset_row(
                     actions.preset = Some(ChosenPreset::of_saved(preset, kind));
                 }
             }
-            PickerChoice::Program(_) | PickerChoice::DrumKit(_) => {}
+            PickerChoice::Program(_) | PickerChoice::DrumKit(_) | PickerChoice::RecordedKit(_) => {}
         }
     }
 }
@@ -3684,10 +3681,13 @@ impl GuitarScoreApp {
                                     // program: the box says which kit plays it.
                                     TrackEngine::SoundFont if player.drums => (
                                         "Drum kit".to_owned(),
-                                        format!(
-                                            "{}: {}",
-                                            player.program,
-                                            super::tone_picker::drum_kit_name(player.program)
+                                        player.kit.map_or_else(
+                                            || {
+                                                let kit = player.program;
+                                                let name = super::tone_picker::drum_kit_name(kit);
+                                                format!("{kit}: {name}")
+                                            },
+                                            |kit| kit.name().to_owned(),
                                         ),
                                     ),
                                     TrackEngine::SoundFont => (
@@ -4168,7 +4168,10 @@ impl GuitarScoreApp {
             self.set_track_engine(track, engine);
         }
         // Another instrument: the track's program, an edit like the track panel's choice.
-        if let Some(program) = actions.program {
+        if let Some(choice) = actions.program
+            && !self.choose_drum_kit(track, &choice)
+            && let Some(program) = super::tone_picker::choice_program(&choice)
+        {
             self.set_selected_sound_program(track, program);
         }
         // A saved tone: it carries both a string sound and a chain (and what plays them).

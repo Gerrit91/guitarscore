@@ -282,6 +282,7 @@ fn remember(sounds: &mut Vec<SoundMessage>, message: SoundMessage) {
             M::PartRoom(track, part, _) => (17, *track, *part),
             M::DrumRoomSettings(track, _) => (18, *track, 0),
             M::TrackRoomSend(track, _) => (19, *track, 0),
+            M::DrumKit(track, _) => (20, *track, 0),
         }
     }
     let new = key(&message);

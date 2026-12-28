@@ -553,6 +553,12 @@ impl Mixer {
         Arc::clone(&self.meters)
     }
 
+    /// The song's track whose sound comes on `channel`, if it is a track's own.
+    pub(crate) fn song_track(&self, channel: usize) -> Option<usize> {
+        let strip = self.channel_strip.get(channel).copied().flatten()?;
+        Some(self.strips.get(strip)?.song_track)
+    }
+
     /// The synthesizer's output buffers, channel by channel, to render into.
     pub(crate) fn channel_buffers(&mut self) -> &mut [[[f32; BLOCK]; 2]; CHANNELS] {
         &mut self.channels

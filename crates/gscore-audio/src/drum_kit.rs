@@ -18,12 +18,13 @@
 
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, OnceLock};
 
-use gscore_play::PlayError;
+use gscore_play::{PlayError, RecordedKit};
 use rustysynth::{PARTS, drum_part};
 
 use crate::BLOCK;
+use crate::chains::MAX_TONES;
 use crate::mixer::{CHANNELS, DrumParts};
 
 /// How a kit file starts.
@@ -39,65 +40,80 @@ const CHOKE_SECONDS: f32 = 0.06;
 /// How strongly the loudness follows the velocity inside one level.
 const VELOCITY_POWER: f32 = 1.4;
 
-/// The kit every SoundFont opened from now on plays its drums with.
-static CHOSEN: Mutex<Option<Chosen>> = Mutex::new(None);
+/// Where to look for the kit files besides the usual folders.
+const KITS_ENV: &str = "GSCORE_DRUM_KITS";
+/// The folder of the kit files.
+const FOLDER: &str = "drum-kits";
 
-/// The file of the chosen kit, and the kit once a SoundFont was opened with it.
-#[derive(Debug)]
-struct Chosen {
-    path: PathBuf,
-    kit: Option<Arc<DrumKit>>,
+/// The kits read so far: each is read once and stays, so the audio callback finds it
+/// without waiting and never frees it.
+static LOADED: [OnceLock<Arc<DrumKit>>; RecordedKit::ALL.len()] =
+    [const { OnceLock::new() }; RecordedKit::ALL.len()];
+
+/// `kit`, if it has been read ([`load_drum_kit`]).
+pub(crate) fn loaded(kit: RecordedKit) -> Option<&'static Arc<DrumKit>> {
+    LOADED.get(kit.index()).and_then(OnceLock::get)
 }
 
-/// Plays the drums with the kit file at `path` (`None`: the SoundFont's own) in every
-/// SoundFont opened from a file from now on: playback, exports and loudness then all sound
-/// alike. The kit is read when the first of them is opened.
-pub fn choose_drum_kit(path: Option<PathBuf>) {
-    *CHOSEN.lock().unwrap_or_else(PoisonError::into_inner) =
-        path.map(|path| Chosen { path, kit: None });
-}
-
-/// The kit files there are: in `drum-kits` beside the executable, and in the user's own
-/// folder for them.
-pub fn available_drum_kits() -> Vec<PathBuf> {
-    let exe = std::env::current_exe().ok();
-    let beside = exe.as_deref().and_then(Path::parent);
-    let home = std::env::var_os("HOME").map(PathBuf::from);
-    let folders = [
-        beside.map(|folder| folder.join("drum-kits")),
-        home.map(|home| home.join(".local/share/guitarscore/drum-kits")),
-    ];
-    let mut found: Vec<PathBuf> = folders
-        .into_iter()
-        .flatten()
-        .filter_map(|folder| std::fs::read_dir(folder).ok())
-        .flat_map(|entries| entries.flatten().map(|entry| entry.path()))
-        .filter(|path| path.extension().is_some_and(|end| end == "gsdk"))
-        .collect();
-    found.sort();
-    found
-}
-
-/// The kit chosen with [`choose_drum_kit`], read now if it was not yet. One that cannot be
-/// read leaves the drums to the SoundFont.
-pub(crate) fn chosen() -> Option<Arc<DrumKit>> {
-    let lock = || CHOSEN.lock().unwrap_or_else(PoisonError::into_inner);
-    let path = match &*lock() {
-        Some(chosen) if chosen.kit.is_none() => chosen.path.clone(),
-        Some(chosen) => return chosen.kit.clone(),
-        None => return None,
-    };
-    let kit = match DrumKit::open(&path) {
-        Ok(kit) => Arc::new(kit),
-        Err(error) => {
-            log::warn!(target: "gscore_audio::drum_kit", "{error}");
-            return None;
-        }
-    };
-    if let Some(chosen) = lock().as_mut().filter(|chosen| chosen.path == path) {
-        chosen.kit = Some(Arc::clone(&kit));
+/// Reads `kit` from its file unless that was done; until then (and when it fails) the
+/// SoundFont plays the drums of its tracks. Takes a second: not for an audio callback.
+pub fn load_drum_kit(kit: RecordedKit) -> Result<(), PlayError> {
+    if loaded(kit).is_some() {
+        return Ok(());
     }
-    Some(kit)
+    let path = kit_folders()
+        .into_iter()
+        .map(|folder| folder.join(kit.file_name()))
+        .find(|path| path.is_file())
+        .ok_or_else(|| PlayError::Device(format!("{} is not installed", kit.name())))?;
+    keep(kit, DrumKit::open(&path)?);
+    Ok(())
+}
+
+/// Reads `kit` from its file's `bytes` (a browser fetched it).
+pub fn load_drum_kit_bytes(kit: RecordedKit, bytes: &[u8]) -> Result<(), String> {
+    keep(kit, DrumKit::read(bytes)?);
+    Ok(())
+}
+
+fn keep(kit: RecordedKit, read: DrumKit) {
+    if let Some(place) = LOADED.get(kit.index()) {
+        // Read twice at once: the first one stays.
+        let _ = place.set(Arc::new(read));
+    }
+}
+
+/// The folders a kit file may be in: named by the environment, beside the executable (a
+/// release; in a macOS app its resources), in the source checkout it was built in, and the
+/// user's own.
+fn kit_folders() -> Vec<PathBuf> {
+    let mut folders: Vec<PathBuf> = std::env::var_os(KITS_ENV)
+        .map(PathBuf::from)
+        .into_iter()
+        .collect();
+    if let Some(exe) = std::env::current_exe().ok().as_deref() {
+        let above: Vec<&Path> = exe.ancestors().skip(1).take(5).collect();
+        folders.extend(above.first().map(|folder| folder.join(FOLDER)));
+        folders.extend(
+            above
+                .get(1)
+                .map(|folder| folder.join("Resources").join(FOLDER)),
+        );
+        folders.extend(
+            above
+                .iter()
+                .skip(1)
+                .map(|folder| folder.join("assets").join(FOLDER)),
+        );
+    }
+    if let Some(home) = std::env::var_os("HOME") {
+        folders.push(
+            PathBuf::from(home)
+                .join(".local/share/guitarscore")
+                .join(FOLDER),
+        );
+    }
+    folders
 }
 
 /// One recorded hit.
@@ -281,8 +297,9 @@ fn decode(stream: &[u8], gain: f32) -> Result<Take, String> {
 }
 
 /// A hit that sounds.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 struct Voice {
+    kit: Arc<DrumKit>,
     channel: usize,
     key: u8,
     velocity_level: usize,
@@ -298,7 +315,12 @@ struct Voice {
 
 /// Plays a kit, for every drum channel. Rendering allocates nothing.
 pub(crate) struct KitPlayer {
-    kit: Option<Arc<DrumKit>>,
+    /// The kit every track plays with, whatever its own is (one the SoundFont was given).
+    every: Option<Arc<DrumKit>>,
+    /// Each song track's kit.
+    tracks: [Option<RecordedKit>; MAX_TONES],
+    /// Whether anything rang in the last block: else the parts are the SoundFont's alone.
+    sounding: bool,
     rate: f32,
     voices: [Option<Voice>; VOICES],
     struck: u64,
@@ -315,11 +337,13 @@ pub(crate) struct KitPlayer {
 const DICE: u32 = 0x9E37_79B9;
 
 impl KitPlayer {
-    pub(crate) fn new(kit: Option<Arc<DrumKit>>, sample_rate: u32) -> Self {
+    pub(crate) fn new(every: Option<Arc<DrumKit>>, sample_rate: u32) -> Self {
         KitPlayer {
-            kit,
+            every,
+            tracks: [None; MAX_TONES],
+            sounding: false,
             rate: sample_rate as f32,
-            voices: [None; VOICES],
+            voices: std::array::from_fn(|_| None),
             struck: 0,
             last: [usize::MAX; 128],
             dice: DICE,
@@ -327,16 +351,37 @@ impl KitPlayer {
         }
     }
 
-    /// Whether the kit plays `key` (else the SoundFont does).
-    pub(crate) fn plays(&self, key: u8) -> bool {
-        self.kit.as_ref().is_some_and(|kit| kit.has(key))
+    /// The song's drum track `track` plays with `kit` (`None`: the SoundFont's drums).
+    pub(crate) fn set_kit(&mut self, track: usize, kit: Option<RecordedKit>) {
+        if let Some(own) = self.tracks.get_mut(track) {
+            *own = kit;
+        }
     }
 
-    /// Strikes the drum of `key` on `channel`.
-    pub(crate) fn strike(&mut self, channel: usize, key: u8, velocity: u8) {
-        let Some(kit) = self.kit.clone() else {
-            return;
+    /// The kit that plays `key` on the song's drum track `track`; `None`: the SoundFont.
+    fn kit(&self, track: Option<usize>, key: u8) -> Option<Arc<DrumKit>> {
+        let own = || loaded(self.tracks.get(track?).copied().flatten()?);
+        let kit = self.every.as_ref().or_else(own)?;
+        kit.has(key).then(|| Arc::clone(kit))
+    }
+
+    /// Strikes the drum of `key` on `channel` with the kit of the song's track `track`.
+    /// False when the SoundFont must play it.
+    pub(crate) fn strike(
+        &mut self,
+        track: Option<usize>,
+        channel: usize,
+        key: u8,
+        velocity: u8,
+    ) -> bool {
+        let Some(kit) = self.kit(track, key) else {
+            return false;
         };
+        self.hit(kit, channel, key, velocity);
+        true
+    }
+
+    fn hit(&mut self, kit: Arc<DrumKit>, channel: usize, key: u8, velocity: u8) {
         let velocity = velocity.clamp(1, 127);
         let Some((velocity_level, level)) = kit.level(key, velocity) else {
             return;
@@ -366,6 +411,7 @@ impl KitPlayer {
         self.struck = self.struck.saturating_add(1);
         let softer = f32::from(velocity) / f32::from(level.top.max(1));
         let voice = Voice {
+            kit,
             channel,
             key,
             velocity_level,
@@ -379,7 +425,7 @@ impl KitPlayer {
         let place = self
             .voices
             .iter_mut()
-            .min_by_key(|place| place.map_or(0, |voice| voice.struck));
+            .min_by_key(|place| place.as_ref().map_or(0, |voice| voice.struck));
         if let Some(place) = place {
             *place = Some(voice);
         }
@@ -427,9 +473,10 @@ impl KitPlayer {
         channels: &mut [[[f32; BLOCK]; 2]; CHANNELS],
         frames: usize,
     ) {
-        let Some(kit) = self.kit.clone() else {
+        self.sounding = self.voices.iter().any(Option::is_some);
+        if !self.sounding {
             return;
-        };
+        }
         for (channel, parts) in self.parts.iter_mut().enumerate() {
             for (part, sides) in parts.iter_mut().enumerate() {
                 for (side, block) in sides.iter_mut().enumerate() {
@@ -444,7 +491,7 @@ impl KitPlayer {
         let falling = 1.0 / (CHOKE_SECONDS * self.rate).max(1.0);
         for place in &mut self.voices {
             let Some(voice) = place else { continue };
-            let (levels, tuned) = kit.levels(voice.key);
+            let (levels, tuned) = voice.kit.levels(voice.key);
             let take = levels
                 .get(voice.velocity_level)
                 .and_then(|level| level.takes.get(voice.take));
@@ -491,11 +538,11 @@ impl KitPlayer {
         }
     }
 
-    /// The parts, for the mixer: `soundfont`'s own while there is no kit.
+    /// The parts, for the mixer: `soundfont`'s own while no kit sounds.
     pub(crate) fn parts<'a, P: DrumParts>(&'a self, soundfont: &'a P) -> KitParts<'a, P> {
         KitParts {
             soundfont,
-            kit: self.kit.is_some().then_some(self),
+            kit: self.sounding.then_some(self),
         }
     }
 }
@@ -638,7 +685,7 @@ mod tests {
         let mut seen = std::collections::HashSet::new();
         let mut last = None;
         for _ in 0..200 {
-            player.strike(9, 38, 120);
+            player.strike(None, 9, 38, 120);
             let take = player.last[38];
             assert_ne!(Some(take), last);
             last = Some(take);
@@ -651,7 +698,7 @@ mod tests {
     fn a_harder_hit_is_louder_and_an_equal_one_sounds_the_same_every_time() {
         let hit = |velocity| {
             let mut player = player();
-            player.strike(9, 38, velocity);
+            player.strike(None, 9, 38, velocity);
             (0..8).map(|_| block(&mut player, 9)).fold(0.0, f32::max)
         };
         assert!(hit(127) > hit(100) && hit(100) > hit(70), "one level");
@@ -662,10 +709,10 @@ mod tests {
     #[test]
     fn a_closed_hi_hat_stops_the_open_one_on_its_own_channel_only() {
         let mut player = player();
-        player.strike(9, 46, 120);
-        player.strike(5, 46, 120);
+        player.strike(None, 9, 46, 120);
+        player.strike(None, 5, 46, 120);
         block(&mut player, 9);
-        player.strike(9, 42, 1);
+        player.strike(None, 9, 42, 1);
         let fading = |player: &KitPlayer, channel| {
             let voices = player.voices.iter().flatten();
             let open = voices.filter(|v| v.key == 46 && v.channel == channel);
@@ -679,7 +726,7 @@ mod tests {
     fn hits_end_and_a_part_holds_what_its_channel_does() {
         let mut player = player();
         for _ in 0..300 {
-            player.strike(9, 38, 120);
+            player.strike(None, 9, 38, 120);
         }
         let mut channels = [[[0.0; BLOCK]; 2]; CHANNELS];
         player.render(&Silent, &mut channels, BLOCK);

@@ -705,6 +705,7 @@ impl GuitarScoreApp {
             tones: self.playback.export_tones(),
             trims: self.playback.trims().to_vec(),
             rooms: self.playback.export_rooms(),
+            kits: self.playback.export_kits(),
             parts: self.playback.export_parts(),
             buses: self.playback.export_buses(),
             // Last: the lines above make them.

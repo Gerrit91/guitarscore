@@ -244,7 +244,7 @@ impl GuitarScoreApp {
                                 gscore_play::TrackEngine::SoundFont
                                 | gscore_play::TrackEngine::MidiOut,
                             ) => player.as_ref().map_or_else(Vec::new, |player| {
-                                super::tone_picker::general_midi_rows(player.program, player.drums)
+                                super::tone_picker::program_rows(player)
                             }),
                             Some(gscore_play::TrackEngine::Plugin) | None => Vec::new(),
                         };
@@ -396,6 +396,9 @@ impl GuitarScoreApp {
         }
         if let Some(route) = sound_actions.midi_out {
             self.set_midi_out(index, route);
+        }
+        if let Some(kit) = sound_actions.kit {
+            self.choose_drum_kit(index, &kit);
         }
         if let Some((choice, tone)) = sound_actions.tone {
             self.choose_track_tone(index, choice, tone);
@@ -810,6 +813,8 @@ struct SoundActions {
     midi_out: Option<crate::playback::MidiOutRoute>,
     /// A tone chosen in the library (the row and its tone), for this track alone.
     tone: Option<(super::tone_picker::PickerChoice, Tone)>,
+    /// A drum kit chosen in the list.
+    kit: Option<super::tone_picker::PickerChoice>,
     /// A block row's mute: flip that block's bypass (its place).
     bypass: Option<usize>,
     /// A block row's trash can: empty that block's place.
@@ -1124,10 +1129,12 @@ fn tone_presets_section(
         gscore_play::TrackEngine::SoundFont
         | gscore_play::TrackEngine::MidiOut
         | gscore_play::TrackEngine::Plugin => {
-            let rows = super::tone_picker::general_midi_rows(player.program, player.drums);
+            let rows = super::tone_picker::program_rows(player);
             let picked =
                 super::tone_picker::picker(ui, "track_program_picker", "programs", &rows, picker);
-            if let Some(choice) = picked.choice
+            if player.drums {
+                actions.kit = picked.choice;
+            } else if let Some(choice) = picked.choice
                 && let Some(program) = super::tone_picker::choice_program(&choice)
             {
                 let command = if sound == 0 {
@@ -1192,7 +1199,7 @@ impl GuitarScoreApp {
                     "practice_tone_picker",
                 ),
                 _ => (
-                    super::tone_picker::general_midi_rows(player.program, player.drums),
+                    super::tone_picker::program_rows(player),
                     "programs",
                     "practice_program_picker",
                 ),
@@ -1234,12 +1241,15 @@ impl GuitarScoreApp {
                 panel.default_tone.as_deref(),
                 &panel.saved,
             ),
-            _ => super::tone_picker::general_midi_rows(panel.player.program, panel.player.drums),
+            _ => super::tone_picker::program_rows(&panel.player),
         }
     }
 
     /// Plays track `index`'s edited sound with a tone preset or program.
     pub(super) fn choose_sound(&mut self, index: usize, choice: super::tone_picker::PickerChoice) {
+        if self.choose_drum_kit(index, &choice) {
+            return;
+        }
         let Some(tab) = self.tabs.get(self.active) else {
             return;
         };
@@ -1274,7 +1284,7 @@ fn tone_of_choice(
             .iter()
             .find(|preset| preset.kind == *kind && preset.name == *name)
             .and_then(super::tone_picker::saved_tone),
-        PickerChoice::Program(_) | PickerChoice::DrumKit(_) => None,
+        PickerChoice::Program(_) | PickerChoice::DrumKit(_) | PickerChoice::RecordedKit(_) => None,
     }
 }
 
@@ -1297,7 +1307,10 @@ fn source_label(player: &super::track_engine::TrackPlayer) -> String {
             gscore_play::StringKind::Bass => "Bass strings",
         }
         .to_owned(),
-        gscore_play::TrackEngine::SoundFont if player.drums => "Drum kit".to_owned(),
+        gscore_play::TrackEngine::SoundFont if player.drums => player
+            .kit
+            .map_or("Drum kit", gscore_play::RecordedKit::name)
+            .to_owned(),
         gscore_play::TrackEngine::SoundFont => {
             gscore_model::program_name(player.program).to_owned()
         }
@@ -1366,6 +1379,9 @@ impl GuitarScoreApp {
         sound: usize,
         choice: super::tone_picker::PickerChoice,
     ) {
+        if self.choose_drum_kit(track, &choice) {
+            return;
+        }
         if let Some(program) = super::tone_picker::choice_program(&choice) {
             let command = if sound == 0 {
                 Command::SetTrackProgram {

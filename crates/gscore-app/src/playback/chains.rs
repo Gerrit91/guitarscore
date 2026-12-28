@@ -552,6 +552,7 @@ impl Playback {
         self.send_tones();
         self.send_drum_parts();
         self.send_drum_rooms();
+        self.send_drum_kits();
         self.send_instruments();
     }
 
@@ -795,8 +796,50 @@ impl Playback {
         self.sent_tones.clear();
         self.sent_parts.clear();
         self.sent_rooms.clear();
+        self.sent_kits.clear();
         #[cfg(not(target_arch = "wasm32"))]
         self.forget_sent_loops();
+    }
+
+    /// The recorded kits of the song's drum tracks, heard from their next hits.
+    pub(crate) fn set_drum_kits(
+        &mut self,
+        kits: std::collections::BTreeMap<usize, gscore_play::RecordedKit>,
+    ) {
+        if self.drum_kits != kits {
+            self.drum_kits = kits;
+            self.send_drum_kits();
+        }
+    }
+
+    /// Gives the running synthesizer the kits it does not have yet.
+    pub(super) fn send_drum_kits(&mut self) {
+        if !self.synth_running() || self.sent_kits == self.drum_kits {
+            return;
+        }
+        let tracks: std::collections::BTreeSet<usize> = self
+            .sent_kits
+            .keys()
+            .chain(self.drum_kits.keys())
+            .copied()
+            .collect();
+        for track in tracks {
+            let kit = self.drum_kits.get(&track).copied();
+            if self.sent_kits.get(&track).copied() != kit
+                && let Some(player) = sound_player!(self)
+            {
+                let _ = player.set_drum_kit(track, kit);
+            }
+        }
+        self.sent_kits.clone_from(&self.drum_kits);
+    }
+
+    /// The recorded kits to render audio export with.
+    pub fn export_kits(&self) -> Vec<(usize, gscore_play::RecordedKit)> {
+        self.drum_kits
+            .iter()
+            .map(|(&track, &kit)| (track, kit))
+            .collect()
     }
 
     /// The drum kits' rooms and their own sends, heard at once.
@@ -1646,7 +1689,7 @@ impl Playback {
         use std::hash::{Hash as _, Hasher as _};
         let mut hash = std::collections::hash_map::DefaultHasher::new();
         format!(
-            "{:?}|{}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{}",
+            "{:?}|{}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{}",
             self.soundfont,
             self.modelled_guitars,
             self.track_engines,
@@ -1659,6 +1702,7 @@ impl Playback {
             self.comp_sends,
             self.trims,
             self.drum_rooms,
+            self.drum_kits,
             self.reverb_bus,
             self.compressor_bus,
             self.chorus_bus,

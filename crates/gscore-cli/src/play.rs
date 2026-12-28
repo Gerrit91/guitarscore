@@ -120,6 +120,7 @@ pub(crate) fn export_wav(
         chains: &[],
         trims: &[],
         rooms: &[],
+        kits: &[],
         parts: &[],
         buses: &buses,
     };

@@ -15,7 +15,7 @@ use gscore_guitar::{
     ImpulseResponse, PhaserKnobs, Pickup, PitchKnobs, PluckStyle, ReverbKnobs, RoomKnobs,
     StringModel, TremoloKnobs, WahKnobs, WahMode,
 };
-use gscore_play::StringKind;
+use gscore_play::{RecordedKit, StringKind};
 
 #[cfg(test)]
 use crate::SoundBank;
@@ -64,6 +64,8 @@ pub enum SoundMessage {
     DrumRoomSettings(usize, ChainKnobs),
     /// A drum kit's own send into its room (0-127).
     TrackRoomSend(usize, u8),
+    /// The recorded kit of a drum track (`None`: the SoundFont's drums).
+    DrumKit(usize, Option<RecordedKit>),
     /// A drum part's send into its kit's room (0-127).
     PartRoom(usize, usize, u8),
 }
@@ -115,6 +117,7 @@ impl SynthEngine {
                 self.set_track_room_settings(track, knobs);
             }
             SoundMessage::TrackRoomSend(track, value) => self.set_track_room_send(track, value),
+            SoundMessage::DrumKit(track, kit) => self.set_drum_kit(track, kit),
             SoundMessage::PartRoom(track, part, value) => self.set_part_room(track, part, value),
         }
     }
@@ -236,6 +239,13 @@ pub fn encode_sound(message: &SoundMessage) -> Vec<u8> {
             out.index(*track);
             out.knobs(knobs);
         }
+        SoundMessage::DrumKit(track, kit) => {
+            out.u8(20);
+            out.index(*track);
+            // 0: none, else its place and one.
+            let place = kit.map_or(0, |kit| kit.index().saturating_add(1));
+            out.u8(u8::try_from(place).unwrap_or(0));
+        }
         SoundMessage::TrackRoomSend(track, value) => {
             out.u8(19);
             out.index(*track);
@@ -296,6 +306,10 @@ pub fn decode_sound(bytes: &[u8]) -> Result<SoundMessage, String> {
         17 => SoundMessage::PartRoom(input.index()?, input.index()?, input.u8()?),
         18 => SoundMessage::DrumRoomSettings(input.index()?, input.knobs()?),
         19 => SoundMessage::TrackRoomSend(input.index()?, input.u8()?),
+        20 => SoundMessage::DrumKit(input.index()?, {
+            let place = usize::from(input.u8()?).checked_sub(1);
+            place.and_then(|place| RecordedKit::ALL.get(place).copied())
+        }),
         other => return Err(format!("unknown sound message {other}")),
     };
     if input.at != bytes.len() {
@@ -1230,6 +1244,8 @@ mod tests {
             ),
             SoundMessage::DrumRoomSettings(2, crate::chains::drum_room_knobs()),
             SoundMessage::TrackRoomSend(2, 42),
+            SoundMessage::DrumKit(2, Some(RecordedKit::Virtuosity)),
+            SoundMessage::DrumKit(3, None),
             SoundMessage::PartRoom(2, 1, 64),
         ]
     }

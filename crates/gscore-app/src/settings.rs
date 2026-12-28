@@ -486,8 +486,6 @@ pub struct Settings {
     pub speed_trainer_target: f32,
     /// The SoundFont chosen for the built-in synthesizer, if any.
     pub soundfont_path: Option<PathBuf>,
-    /// The recorded drum kit that plays the drums (`None`: the SoundFont's own).
-    pub drum_kit_path: Option<PathBuf>,
     /// Whether playback prefers the built-in synthesizer over MIDI output.
     pub prefer_synth: bool,
     /// Whether the built-in synthesizer plays guitar and bass tracks with the modelled
@@ -650,7 +648,6 @@ impl Default for Settings {
             speed_trainer_step: 5,
             speed_trainer_target: 1.0,
             soundfont_path: None,
-            drum_kit_path: None,
             prefer_synth: true,
             modelled_guitars: true,
             plugins: true,

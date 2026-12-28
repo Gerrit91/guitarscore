@@ -48,6 +48,8 @@ pub(super) struct TrackPlayer {
     pub(super) strings: bool,
     /// Whether it is a drum kit (its sound is split into the kit's parts).
     pub(super) drums: bool,
+    /// The recorded kit its drums are played with (`None`: the SoundFont's).
+    pub(super) kit: Option<gscore_play::RecordedKit>,
     /// The kind of string its preset stands for, if it is a guitar or bass preset.
     pub(super) preset_kind: Option<StringKind>,
     /// Its General MIDI program and name, for the SoundFont line.
@@ -131,6 +133,9 @@ impl GuitarScoreApp {
             default,
             strings,
             drums: sound.percussion,
+            kit: (sound.percussion && engine == TrackEngine::SoundFont)
+                .then(|| own.recorded_kit(sound.program))
+                .flatten(),
             preset_kind,
             program: sound.program,
             midi_out: own.midi_out.unwrap_or_default(),
@@ -688,6 +693,45 @@ impl GuitarScoreApp {
         self.set_track_sound(track, sound, true);
     }
 
+    /// Plays drum track `track` with the kit a sound list's row chose. False when the row is
+    /// no drum kit.
+    pub(super) fn choose_drum_kit(&mut self, track: usize, choice: &PickerChoice) -> bool {
+        let Some(player) = self.track_player(track).filter(|player| player.drums) else {
+            return false;
+        };
+        let (kit, program) = match choice {
+            PickerChoice::RecordedKit(kit) => (Some(*kit), player.program),
+            PickerChoice::DrumKit(program) => (None, *program),
+            _ => return false,
+        };
+        if program != player.program {
+            self.set_selected_sound_program(track, program);
+        }
+        // A hardware synthesizer plays its own drums, whichever recorded kit is kept.
+        if player.engine == TrackEngine::SoundFont
+            && let Some(mut sound) = self.open_track_sound(track)
+        {
+            let before = sound.drum_kit.clone();
+            sound.set_recorded_kit(kit, program);
+            if sound.drum_kit != before {
+                self.set_track_sound(track, sound, false);
+            }
+        }
+        true
+    }
+
+    /// Hands the recorded kits of the open document's drum tracks to playback.
+    fn sync_drum_kits(&mut self) {
+        let count = self
+            .tabs
+            .get(self.active)
+            .map_or(0, |tab| tab.sound_song().track_count());
+        let kits = (0..count)
+            .filter_map(|track| Some((track, self.track_player(track)?.kit?)))
+            .collect();
+        self.playback.set_drum_kits(kits);
+    }
+
     /// Hands the open document's kits' rooms and own sends to playback.
     pub(super) fn sync_drum_rooms(&mut self) {
         let Some(tab) = self.tabs.get(self.active) else {
@@ -968,6 +1012,7 @@ impl GuitarScoreApp {
         self.sync_trims();
         self.sync_track_drum_parts();
         self.sync_drum_rooms();
+        self.sync_drum_kits();
         self.sync_song_buses();
         self.sync_song_media();
         self.sound_synced = self.sound_key();

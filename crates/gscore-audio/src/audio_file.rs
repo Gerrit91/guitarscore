@@ -297,6 +297,7 @@ mod tests {
             chains: &[],
             trims: &[],
             rooms: &[],
+            kits: &[],
             parts: &[],
             buses: &buses,
         };

@@ -284,8 +284,6 @@ pub struct Playback {
     output: Output,
     /// The SoundFont found or chosen, offered in the menu even while MIDI is chosen.
     soundfont: Option<PathBuf>,
-    /// The recorded kit file that plays the drums, if one is chosen.
-    drum_kit: Option<PathBuf>,
     /// Connected on the first play, dropped when the output changes.
     player: Option<Active>,
     /// Whether the score's tracks were left out of the built sequence because the Master
@@ -370,6 +368,9 @@ pub struct Playback {
     drum_rooms: std::collections::BTreeMap<usize, DrumRoomChoice>,
     /// What the synthesizer was given of each kit's room, by the song's track index.
     sent_rooms: std::collections::BTreeMap<usize, DrumRoomChoice>,
+    /// The recorded kits of the open song's drum tracks, and those the player has.
+    drum_kits: std::collections::BTreeMap<usize, gscore_play::RecordedKit>,
+    sent_kits: std::collections::BTreeMap<usize, gscore_play::RecordedKit>,
     /// The modelled tracks of the sequence the synthesizer has, and what each place of it
     /// was given (see `chains`).
     tone_targets: Vec<chains::ToneTarget>,
@@ -459,7 +460,6 @@ impl Default for Playback {
             ports: Vec::new(),
             output: Output::default(),
             soundfont: None,
-            drum_kit: None,
             player: None,
             score_silent: false,
             tempo_off: false,
@@ -497,6 +497,8 @@ impl Default for Playback {
             trims: Vec::new(),
             drum_rooms: std::collections::BTreeMap::new(),
             sent_rooms: std::collections::BTreeMap::new(),
+            drum_kits: std::collections::BTreeMap::new(),
+            sent_kits: std::collections::BTreeMap::new(),
             tone_targets: Vec::new(),
             monitor_targets: Vec::new(),
             sent_tones: std::collections::BTreeMap::new(),
@@ -1380,44 +1382,20 @@ impl Playback {
     pub fn choose_output(&mut self, output: Output) {
         if output != self.output {
             log::info!(target: "gscore_app::playback", "output: {output:?}");
-            self.disconnect();
+            if let Some(active) = &mut self.player {
+                let _ = active.player_mut().stop();
+            }
+            self.stop_midi_outs();
+            self.player = None;
+            #[cfg(not(target_arch = "wasm32"))]
+            self.midi_outs.clear();
+            self.sequence = None;
+            self.primary_sequence = None;
+            self.midi_sequences.clear();
+            self.midi_error = None;
+            self.reported = None;
+            self.lead = None;
             self.output = output;
-        }
-    }
-
-    /// Ends the player: the next note or song connects a new one.
-    fn disconnect(&mut self) {
-        if let Some(active) = &mut self.player {
-            let _ = active.player_mut().stop();
-        }
-        self.stop_midi_outs();
-        self.player = None;
-        #[cfg(not(target_arch = "wasm32"))]
-        self.midi_outs.clear();
-        self.sequence = None;
-        self.primary_sequence = None;
-        self.midi_sequences.clear();
-        self.midi_error = None;
-        self.reported = None;
-        self.lead = None;
-    }
-
-    /// The recorded kit that plays the drums (`None`: the SoundFont's own).
-    pub fn drum_kit(&self) -> Option<&Path> {
-        self.drum_kit.as_deref()
-    }
-
-    /// Plays the drums with the kit file `kit` (`None`: the SoundFont's own) from now on.
-    pub fn use_drum_kit(&mut self, kit: Option<PathBuf>) {
-        if kit == self.drum_kit {
-            return;
-        }
-        log::info!(target: "gscore_app::playback", "drum kit: {kit:?}");
-        #[cfg(not(target_arch = "wasm32"))]
-        gscore_audio::choose_drum_kit(kit.clone());
-        self.drum_kit = kit;
-        if matches!(self.output, Output::Synth(_)) {
-            self.disconnect();
         }
     }
 

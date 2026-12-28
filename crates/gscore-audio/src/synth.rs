@@ -92,12 +92,10 @@ impl SoundBank {
     pub fn open(path: &Path) -> Result<Self, PlayError> {
         let file = File::open(path)
             .map_err(|e| PlayError::Device(format!("cannot open {}: {e}", path.display())))?;
-        let mut bank = SoundBank::read(&mut BufReader::new(file)).map_err(|e| match e {
+        SoundBank::read(&mut BufReader::new(file)).map_err(|e| match e {
             PlayError::Device(e) => PlayError::Device(format!("{}: {e}", path.display())),
             other => other,
-        })?;
-        bank.kit = crate::drum_kit::chosen();
-        Ok(bank)
+        })
     }
 
     /// Reads a SoundFont from bytes (a browser fetch or the file a user picked).
@@ -592,6 +590,13 @@ impl SynthEngine {
         self.mixer.set_track_room_settings(track, knobs);
     }
 
+    /// The song's drum track `track` plays with the recorded `kit` (`None`: the
+    /// SoundFont's drums) from its next hit, once the kit is read
+    /// ([`crate::load_drum_kit`]).
+    pub fn set_drum_kit(&mut self, track: usize, kit: Option<gscore_play::RecordedKit>) {
+        self.kit.set_kit(track, kit);
+    }
+
     /// The song's drum kit `track` sends `value` (0-127) of the whole kit into its room.
     pub fn set_track_room_send(&mut self, track: usize, value: u8) {
         self.mixer.set_track_room_send(track, value);
@@ -704,6 +709,10 @@ impl SynthEngine {
             }
             Command::TrackRoomSettings(track, knobs) => {
                 self.set_track_room_settings(track, knobs);
+                return None;
+            }
+            Command::DrumKit(track, kit) => {
+                self.set_drum_kit(track, kit);
                 return None;
             }
             Command::TrackRoomSend(track, value) => {
@@ -1184,10 +1193,14 @@ impl SynthSink<'_> {
                 key,
                 velocity,
             } if velocity > 0
-                && self.6.plays(key)
-                && self.0.is_percussion_channel(usize::from(channel.get())) =>
+                && self.0.is_percussion_channel(usize::from(channel.get()))
+                && self.6.strike(
+                    self.4.song_track(usize::from(channel.get())),
+                    usize::from(channel.get()),
+                    key,
+                    velocity,
+                ) =>
             {
-                self.6.strike(usize::from(channel.get()), key, velocity);
                 return;
             }
             _ => {}

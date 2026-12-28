@@ -323,6 +323,7 @@ fn measure(
         chains: &chains,
         trims: &audio.trims,
         rooms: &audio.rooms,
+        kits: &audio.kits,
         parts: &audio.parts,
         buses: &buses,
     };

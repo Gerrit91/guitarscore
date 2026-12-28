@@ -244,6 +244,13 @@ fn render(
         })
         .collect();
     playback.set_drum_rooms(rooms);
+    let kits: Vec<(usize, gscore_play::RecordedKit)> = (0..song.track_count())
+        .filter_map(|track| {
+            let sound = song.track_sound(TrackIndex::new(track))?;
+            let kit = gscore_play::RecordedKit::for_program(sound.program);
+            Some((track, kit.filter(|_| sound.percussion)?))
+        })
+        .collect();
     let trims: Vec<(usize, f32)> = sequence
         .performance
         .tracks
@@ -269,6 +276,7 @@ fn render(
             chains: &chains,
             trims: &trims,
             rooms: &playback.export_rooms(),
+            kits: &kits,
             parts: &playback.export_parts(),
             buses: &buses(playback.export_buses()),
         },
