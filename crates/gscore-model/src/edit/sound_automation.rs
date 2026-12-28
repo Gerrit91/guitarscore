@@ -109,6 +109,38 @@ fn pin_programs(track: &mut gscore_gp::Track, playing: Option<u8>) {
     }
 }
 
+/// Removes the switches to `sound` (deleted; the others still have their old numbers) and
+/// those it leaves without effect: one that only led back to the sound that played before.
+/// A switch that had no effect already is the file's own and stays.
+fn drop_switches_of(track: &mut gscore_gp::Track, sound: usize) {
+    // What plays without the deleted sound; the next one becomes the track's own.
+    let mut playing = usize::from(sound == 0);
+    let mut after_deleted = sound == 0;
+    for measure in &mut track.measures {
+        measure
+            .sound_switches
+            .sort_by(|a, b| a.position.total_cmp(&b.position));
+        measure.sound_switches.retain(|switch| {
+            if switch.sound == sound {
+                after_deleted = true;
+                return false;
+            }
+            let leads_back = after_deleted && switch.sound == playing;
+            after_deleted = false;
+            playing = switch.sound;
+            !leads_back
+        });
+    }
+    // The only sound left has nothing to change from. Guitar Pro's opening point stays.
+    if track.sound_entries.len() == 1 {
+        for (bar, measure) in track.measures.iter_mut().enumerate() {
+            measure
+                .sound_switches
+                .retain(|switch| bar == 0 && switch.position < SAME_PLACE);
+        }
+    }
+}
+
 /// Makes the track's program the program of its sound 0.
 fn own_program(track: &mut gscore_gp::Track) {
     if let Some(program) = track.sound_entries.first().and_then(|entry| entry.program) {
@@ -215,8 +247,8 @@ impl Song {
         })
     }
 
-    /// Deletes `sound` from `track` and every switch that names it; switches to later
-    /// sounds move down with them. The track keeps at least one sound: when its own sound 0
+    /// Deletes `sound` from `track`, every switch that names it and those that only led back
+    /// from it; switches to later sounds move down with them. The track keeps at least one sound: when its own sound 0
     /// goes, the next one becomes its own (the track's program becomes that sound's, and it
     /// plays before the first switch).
     pub fn delete_track_sound(
@@ -234,10 +266,8 @@ impl Song {
             }
             pin_programs(track, playing);
             track.sound_entries.remove(sound);
+            drop_switches_of(track, sound);
             for measure in &mut track.measures {
-                measure
-                    .sound_switches
-                    .retain(|switch| switch.sound != sound);
                 for switch in &mut measure.sound_switches {
                     if switch.sound > sound {
                         switch.sound = switch.sound.saturating_sub(1);

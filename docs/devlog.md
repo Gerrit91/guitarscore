@@ -12922,3 +12922,14 @@ batch so one undo restores the selection's marks.
   fractions: the mark in the archive (`writer_mark.rs`) got a second line, and a save without it
   is read the old way. A place an older save lost cannot be found again.
 - All the Guitar Pro files looked at are in 4/4. That 6/8 counts quarter notes too is assumed.
+
+## 2026-12-28 — Deleting a sound of a track
+
+- The changes that only led back from the deleted sound go with its own ones
+  (`drop_switches_of`); with one sound left, only Guitar Pro's opening point stays. A change
+  that had no effect before the deletion is the file's own and stays.
+- `gscore_session::with_sound_settings` keeps each sound's tone, kit and sends with it for every
+  way a sound is deleted or moved: the panel, a typed command, a window, `gscore-cli edit`.
+  Only the panel did, so after a typed deletion the sounds behind it had each other's settings.
+- The selected, pinned and shown sound follow in one place too (`Tab::follow_sound_list`); the
+  panel corrected a selected last sound twice.

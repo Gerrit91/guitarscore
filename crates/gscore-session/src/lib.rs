@@ -14,6 +14,7 @@ mod export;
 mod open;
 mod recovery;
 mod save;
+mod sound_list;
 #[cfg(target_arch = "wasm32")]
 mod web;
 
@@ -36,5 +37,6 @@ pub use save::{
     Backup, SAVE_FORMATS, SaveError, SaveOptions, SaveReport, backup_path, save, save_bytes,
     save_with_backup,
 };
+pub use sound_list::with_sound_settings;
 #[cfg(target_arch = "wasm32")]
 pub use web::{WebKey, load_web_json, save_web_json};

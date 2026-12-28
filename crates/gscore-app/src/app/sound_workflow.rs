@@ -581,3 +581,61 @@ fn what_an_old_songs_first_save_leaves_out_is_said_once() {
     save(&mut app, &ctx, &again);
     assert_eq!(app.status.as_deref(), Some("Saved again.gp"));
 }
+
+#[test]
+fn sounds_keep_their_settings_and_pins_whichever_way_one_is_deleted_or_moved() {
+    let ctx = egui::Context::default();
+    let dir = TempDir::new("sound-list");
+    let path = dir.0.join("song.gp");
+    copy_song(&path);
+    let trims = |app: &GuitarScoreApp| -> Vec<Option<f32>> {
+        let sounds = app.tabs[app.active].track_sounds(0);
+        (0..sounds.sound_count())
+            .map(|index| sounds.sound(index).unwrap().trim_db)
+            .collect()
+    };
+    // Typed into the palette, and from a window.
+    for window in [false, true] {
+        let mut app = app(&ctx, &dir.0);
+        open(&mut app, &ctx, &path);
+        app.add_track_sound(0, Some("Lead"));
+        app.add_track_sound(0, Some("Solo"));
+        let mut sounds = app.tabs[app.active].track_sounds(0);
+        for (index, trim) in [1.0, 2.0, 3.0].into_iter().enumerate() {
+            let mut sound = sounds.sound(index).unwrap();
+            sound.trim_db = Some(trim);
+            sounds.set_sound(index, &sound);
+        }
+        app.apply_command(
+            Command::SetTrackSound {
+                track: TrackIndex::new(0),
+                state: sounds.json(),
+            },
+            false,
+        );
+        let active = app.active;
+        app.tabs[active].set_selected_sound(0, 2);
+        let _ = app.tabs[active].sound_pins.insert(0, 2);
+        let run = |app: &mut GuitarScoreApp, line: &str| {
+            if window {
+                let command = gscore_edit::parse_line(line).unwrap().unwrap();
+                app.run_command_from_window(command).unwrap();
+            } else {
+                command(app, line);
+            }
+        };
+
+        run(&mut app, "delete_track_sound track=1 sound=1");
+        assert_eq!(trims(&app), [Some(2.0), Some(3.0)]);
+        assert_eq!(app.tabs[active].selected_sound(0), 1, "still Solo");
+        assert_eq!(app.tabs[active].pinned_sound(0), Some(1), "still Solo");
+
+        run(&mut app, "move_track_sound track=1 sound=2 to=1");
+        assert_eq!(trims(&app), [Some(3.0), Some(2.0)]);
+        assert_eq!(app.tabs[active].selected_sound(0), 0);
+        assert_eq!(app.tabs[active].pinned_sound(0), Some(0));
+
+        run(&mut app, "delete_track_sound track=1 sound=1");
+        assert_eq!(app.tabs[active].pinned_sound(0), None, "its sound is gone");
+    }
+}

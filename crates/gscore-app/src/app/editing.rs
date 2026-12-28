@@ -859,6 +859,7 @@ impl GuitarScoreApp {
             return Err("this diff tab is read-only".to_owned());
         }
         let document = &mut tab.document;
+        let command = gscore_session::with_sound_settings(document.song(), command);
         // A bug in a command must not take the app down (AGENTS.md "Containment"): the
         // model edits a copy, so a panic leaves the song as it was.
         let performed = catch_unwind(AssertUnwindSafe(|| {
@@ -875,6 +876,7 @@ impl GuitarScoreApp {
         };
         let performed = performed.map_err(|error| error.to_string())?;
         let _ = performed;
+        tab.follow_sound_list(&command);
         let layout = command.changes_layout();
         let effect = EditEffect::of(&command);
         self.after_edit(effect, layout);
@@ -1117,11 +1119,17 @@ impl GuitarScoreApp {
         let several = tab.shown_tracks().len() > 1;
         let document = &mut tab.document;
         let command = super::score_view::for_score(command, document.song(), several);
+        let command = gscore_session::with_sound_settings(document.song(), command);
         let effect = EditEffect::of(&command);
         let layout_changed = command.changes_layout();
-        let result = document.editor_mut().execute_command_merged(command, merge);
+        let result = document
+            .editor_mut()
+            .execute_command_merged(command.clone(), merge);
         match result {
-            Ok(_) => self.after_edit(effect, layout_changed),
+            Ok(_) => {
+                tab.follow_sound_list(&command);
+                self.after_edit(effect, layout_changed);
+            }
             Err(error) => self.notice = Some(error.to_string()),
         }
     }
