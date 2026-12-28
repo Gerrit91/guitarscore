@@ -78,6 +78,9 @@ pub struct PageSetup {
     pub dynamics: bool,
     /// "sl." is written at legato slides.
     pub slide_text: bool,
+    /// Transposing instruments show the notes that sound instead of the ones written for
+    /// them.
+    pub concert_tone: bool,
 }
 
 /// Paper sizes offered by name.
@@ -152,6 +155,7 @@ impl Default for PageSetup {
             bar_numbers: BarNumbers::All,
             dynamics: true,
             slide_text: true,
+            concert_tone: false,
         }
     }
 }

@@ -82,6 +82,25 @@ pub struct KeySignature {
     pub is_minor: bool,
 }
 
+/// GuitarScore addition: the key signature `semitones` above `key` (sharps, flats below 0),
+/// with the fewest accidentals: B flat major two higher is C major. Six of them are sharps
+/// where `key` has sharps, else flats. The same for a major and a minor key.
+pub fn key_shifted(key: i8, semitones: i32) -> i8 {
+    if semitones % 12 == 0 {
+        return key;
+    }
+    // A fifth is seven semitones and one more sharp, both ways round.
+    let tonic = i32::from(key).saturating_mul(7).saturating_add(semitones);
+    let sharps = tonic.saturating_mul(7).rem_euclid(12);
+    let flats = sharps > 6 || (sharps == 6 && key <= 0);
+    let shifted = if flats {
+        sharps.saturating_sub(12)
+    } else {
+        sharps
+    };
+    i8::try_from(shifted).unwrap_or(key)
+}
+
 impl std::fmt::Display for KeySignature {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         let base: i8 = if self.is_minor { 23 } else { 8 };
@@ -141,5 +160,29 @@ impl Duration {
 
     pub fn is_default_tuplet(&self) -> bool {
         self.tuplet_times == 1 && self.tuplet_enters == 1
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::key_shifted;
+
+    #[test]
+    fn a_shifted_key_has_the_fewest_accidentals() {
+        // A B flat trumpet reads B flat major as C, C as D, E as F sharp, A flat as B flat.
+        for (key, shown) in [(-2, 0), (0, 2), (4, 6), (-4, -2), (-7, -5), (5, -5)] {
+            assert_eq!(key_shifted(key, 2), shown, "{key}");
+        }
+        // An alto saxophone reads C as A.
+        assert_eq!(key_shifted(0, 9), 3);
+        for key in -7..=7 {
+            assert_eq!(key_shifted(key, -12), key);
+            for semitones in -11..=11 {
+                let there = key_shifted(key, semitones);
+                assert!((-6..=6).contains(&there) || semitones == 0);
+                let back = key_shifted(there, -semitones);
+                assert_eq!((back - key).rem_euclid(12), 0, "{key} {semitones}");
+            }
+        }
     }
 }

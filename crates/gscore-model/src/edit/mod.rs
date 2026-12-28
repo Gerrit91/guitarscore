@@ -60,7 +60,7 @@ use crate::error::ModelError;
 use crate::position::{BeatPosition, Fret, MeasureIndex, StringNumber, TrackIndex};
 use crate::song::Song;
 use anchors::{Anchors, BarEdit};
-use tracks::MixFlag;
+use tracks::{MixFlag, NotationTranspose};
 
 /// An applied edit, kept so it can be undone with [`Song::revert`].
 #[must_use = "keep the change to undo the edit"]
@@ -334,6 +334,12 @@ enum ChangeKind {
         /// The GP7 sound the track had, when it became or stopped being a kit and it was
         /// dropped.
         previous_rse: Option<RseSound>,
+        previous_transpose: NotationTranspose,
+    },
+    /// How a track's instrument is written changed.
+    TrackNotationTranspose {
+        at: TrackIndex,
+        previous: NotationTranspose,
     },
     /// A track's capo fret changed.
     TrackCapo {
@@ -838,6 +844,7 @@ impl Change {
             | ChangeKind::TrackMoved { .. }
             | ChangeKind::TrackColor { .. }
             | ChangeKind::TrackFlag { .. }
+            | ChangeKind::TrackNotationTranspose { .. }
             | ChangeKind::TrackCapo { .. }
             | ChangeKind::SongTranspose { .. }
             | ChangeKind::TransposeActive { .. }
@@ -1244,6 +1251,7 @@ impl Song {
                 previous_name,
                 previous_staves,
                 previous_rse,
+                previous_transpose,
             } => self.edit_track_settings(|inner| {
                 let track = track_mut(inner, *at)?;
                 track.percussion_track = *previous;
@@ -1252,6 +1260,7 @@ impl Song {
                     track.settings.tablature,
                     track.settings.slash,
                 ) = *previous_staves;
+                previous_transpose.store(track);
                 track.instrument_type.clone_from(previous_type);
                 track.instrument_name.clone_from(previous_name);
                 if let Some(rse) = previous_rse {
@@ -1291,6 +1300,12 @@ impl Song {
             ChangeKind::TransposeActive { previous } => {
                 self.transpose_active = *previous;
                 Ok(())
+            }
+            ChangeKind::TrackNotationTranspose { at, previous } => {
+                self.edit_track_settings(|inner| {
+                    previous.store(track_mut(inner, *at)?);
+                    Ok(())
+                })
             }
             ChangeKind::TrackCapo { at, previous } => self.edit_track_settings(|inner| {
                 track_mut(inner, *at)?.offset = *previous;

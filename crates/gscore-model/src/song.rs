@@ -390,7 +390,15 @@ impl Song {
             .tracks
             .iter()
             .enumerate()
-            .map(|(i, t)| TrackView::new(TrackIndex::new(i), t, self.transpose_active))
+            .map(|(i, t)| TrackView::new(TrackIndex::new(i), t, self.shown_as()))
+    }
+
+    /// The song's settings its tracks are seen with.
+    fn shown_as(&self) -> crate::views::ShownAs {
+        crate::views::ShownAs {
+            transpose_active: self.transpose_active,
+            concert_tone: self.inner.page_setup.concert_tone,
+        }
     }
 
     /// One track, or `None` if the index is out of range.
@@ -398,7 +406,7 @@ impl Song {
         self.inner
             .tracks
             .get(index.get())
-            .map(|t| TrackView::new(index, t, self.transpose_active))
+            .map(|t| TrackView::new(index, t, self.shown_as()))
     }
 
     /// One staff of one track (the track seen through its staff: its measures, strings,

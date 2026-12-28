@@ -7,6 +7,7 @@
 //! [`crate::TrackView::sound_state`].
 
 use super::super::{Change, ChangeKind, RseSound, track_mut};
+use super::written_pitch::NotationTranspose;
 use crate::error::ModelError;
 use crate::position::TrackIndex;
 use crate::song::Song;
@@ -77,6 +78,13 @@ impl Song {
                 track.settings.notation = true;
                 track.settings.tablature = false;
             }
+            // How the old instrument was written says nothing about a kit, or the other way
+            // round.
+            let previous_transpose = if previous == drums {
+                NotationTranspose::of(track)
+            } else {
+                NotationTranspose::default().store(track)
+            };
             track.percussion_track = drums;
             if drums {
                 // GP7 stores the kit in the instrument, not only in the flag; otherwise a
@@ -95,6 +103,7 @@ impl Song {
                     previous_name,
                     previous_staves,
                     previous_rse,
+                    previous_transpose,
                 },
             })
         })

@@ -109,3 +109,35 @@ fn a_song_without_breaks_or_page_setup_writes_neither() {
     assert_eq!(back.stylesheet, None);
     assert!(breaks(&back).is_empty());
 }
+
+#[test]
+fn how_an_instrument_is_written_is_kept_and_gp6_says_it_too() {
+    let mut song = read(ORNAMENTS);
+    assert_eq!(song.tracks[0].notation_transposition(), (0, -1));
+    assert!(song.tracks[0].transpose_set && !song.page_setup.concert_tone);
+    song.tracks[0].transpose_chromatic = -9;
+    song.tracks[0].transpose_octave = 0;
+    song.page_setup.concert_tone = true;
+    let back = read(&song.write_gp().expect("writes"));
+    assert_eq!(back.tracks[0].notation_transposition(), (-9, 0));
+    assert!(back.page_setup.concert_tone);
+    // The pitches beside it fit.
+    let note = |song: &Song| {
+        let beats = song.tracks[0].measures.iter().flat_map(|bar| &bar.voices);
+        let mut notes = beats.flat_map(|voice| &voice.beats).flat_map(|b| &b.notes);
+        notes.find_map(|note| note.gpif_pitch.clone()).unwrap()
+    };
+    let kept = note(&back);
+    assert_eq!(kept.transposed.midi() - kept.concert.midi(), 9);
+
+    // At pitch is written too: without the element a guitar would be an octave higher.
+    song.tracks[0].transpose_chromatic = 0;
+    let back = read(&song.write_gp().expect("writes"));
+    assert_eq!(back.tracks[0].notation_transposition(), (0, 0));
+
+    let bytes = include_bytes!("../../../../../testdata/basic/ornaments.gpx");
+    let mut gp6 = Song::default();
+    gp6.read_gpx(bytes).expect("reads");
+    assert!(gp6.tracks[0].transpose_set);
+    assert_eq!(gp6.tracks[0].notation_transposition(), (0, -1));
+}

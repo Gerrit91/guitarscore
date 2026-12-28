@@ -30,6 +30,7 @@ pub(crate) fn store(setup: &PageSetup, gp: &mut gscore_gp::page::PageSetup) {
     };
     gp.hide_dynamics = !setup.dynamics;
     gp.hide_slide_text = !setup.slide_text;
+    gp.concert_tone = setup.concert_tone;
     for (on, bit) in [
         (setup.page_numbers, HEADER_FOOTER_PAGE_NUMBER),
         (setup.copyright, HEADER_FOOTER_COPYRIGHT),
@@ -67,6 +68,7 @@ pub(crate) fn load(gp: &gscore_gp::page::PageSetup) -> PageSetup {
         },
         dynamics: !gp.hide_dynamics,
         slide_text: !gp.hide_slide_text,
+        concert_tone: gp.concert_tone,
     }
 }
 

@@ -114,14 +114,27 @@ pub(super) fn written_pitch(
     context: PitchContext<'_>,
 ) -> (SpelledPitch, SpelledPitch) {
     let open = crate::io::gpif_import::gpif_open_pitch(context.strings, note.string);
+    // The key the instrument reads.
+    let read_key = crate::model::key_shifted(context.key, context.transpose.saturating_neg());
     if let Some(kept) = note.gpif_pitch.as_deref()
         && kept.string == note.string
         && kept.fret == note.value
         && kept.open == open
-        && kept.transpose == context.transpose
         && kept.key.is_none_or(|key| key == context.key)
     {
-        return (kept.concert.clone(), kept.transposed.clone());
+        let mut transposed = kept.transposed.clone();
+        // The instrument is written another way than when the note was read.
+        let moved = kept.transpose.saturating_sub(context.transpose);
+        if moved % 12 == 0 {
+            transposed.octave = transposed.octave.saturating_add(moved / 12);
+        } else {
+            transposed = spell_for(
+                kept.concert.midi().saturating_sub(context.transpose),
+                read_key,
+                note.swaps_accidental(context.key),
+            );
+        }
+        return (kept.concert.clone(), transposed);
     }
     let (Some(open), false) = (open, context.percussion) else {
         let (step, accidental, octave) = DRUM_PITCH;
@@ -136,11 +149,7 @@ pub(super) fn written_pitch(
     let swapped = note.swaps_accidental(context.key);
     (
         spell_for(concert, context.key, swapped),
-        spell_for(
-            concert.saturating_sub(context.transpose),
-            context.key,
-            swapped,
-        ),
+        spell_for(concert.saturating_sub(context.transpose), read_key, swapped),
     )
 }
 
