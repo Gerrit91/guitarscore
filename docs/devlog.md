@@ -13054,3 +13054,10 @@ batch so one undo restores the selection's marks.
 - A beat text wider than its bar ran into the next bar's: the second row was chosen within a bar.
   The rows are now chosen along the line, at the width the bars have there (found by the random
   print test, whose edits changed with the new command).
+
+## 2026-12-28 — Batch converter: unreadable folders and links
+
+- `convert-all` reports an unreadable subfolder as one failure with its reason and converts
+  the other files; the input folder itself still fails at once.
+- A link to a readable file is converted like a file. Links to folders are still not followed,
+  and a broken link is a failure with its reason.

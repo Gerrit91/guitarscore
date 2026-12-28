@@ -35,45 +35,112 @@ struct Input {
     relative: PathBuf,
 }
 
+/// Something found while scanning the input folder: a file to convert, or a path that
+/// could not be read (an unreadable subfolder, a link that leads nowhere).
+enum Found {
+    File(Input),
+    Failure {
+        path: PathBuf,
+        relative: PathBuf,
+        reason: String,
+    },
+}
+
+impl Found {
+    fn relative(&self) -> &Path {
+        match self {
+            Self::File(input) => &input.relative,
+            Self::Failure { relative, .. } => relative,
+        }
+    }
+}
+
+fn read_entries(folder: &Path) -> std::io::Result<Vec<std::fs::DirEntry>> {
+    let mut entries = std::fs::read_dir(folder)?.collect::<Result<Vec<_>, _>>()?;
+    entries.sort_by_key(|entry| entry.file_name());
+    Ok(entries)
+}
+
 /// Every readable file in `folder`, sorted by relative path; subfolders only with
-/// `recursive`. Links to folders are not followed.
-fn find_inputs(folder: &Path, recursive: bool) -> Result<Vec<Input>, CliError> {
-    fn walk(
+/// `recursive`. Links to folders are not followed; links to files are converted, and
+/// links that lead nowhere are failures. The input folder itself being unreadable is an
+/// error; an unreadable subfolder is one failure among the files.
+fn find_inputs(folder: &Path, recursive: bool) -> Result<Vec<Found>, CliError> {
+    fn scan(
         folder: &Path,
         relative: &Path,
         recursive: bool,
-        found: &mut Vec<Input>,
+        top: bool,
+        found: &mut Vec<Found>,
     ) -> Result<(), CliError> {
-        let entries = std::fs::read_dir(folder).map_err(|error| {
-            CliError::Failed(format!("cannot read {}: {error}", folder.display()))
-        })?;
-        let mut entries: Vec<_> = entries.collect::<Result<Vec<_>, _>>().map_err(|error| {
-            CliError::Failed(format!("cannot read {}: {error}", folder.display()))
-        })?;
-        entries.sort_by_key(|entry| entry.file_name());
+        let entries = match read_entries(folder) {
+            Ok(entries) => entries,
+            Err(error) if top => {
+                return Err(CliError::Failed(format!(
+                    "cannot read {}: {error}",
+                    folder.display()
+                )));
+            }
+            Err(error) => {
+                found.push(Found::Failure {
+                    path: folder.to_path_buf(),
+                    relative: relative.to_path_buf(),
+                    reason: format!("cannot read {}: {error}", folder.display()),
+                });
+                return Ok(());
+            }
+        };
         for entry in entries {
             let path = entry.path();
             let name = entry.file_name();
             let next = relative.join(&name);
-            let file_type = entry.file_type().map_err(|error| {
-                CliError::Failed(format!("cannot read {}: {error}", path.display()))
-            })?;
+            let file_type = match entry.file_type() {
+                Ok(file_type) => file_type,
+                Err(error) => {
+                    let reason = format!("cannot read {}: {error}", path.display());
+                    found.push(Found::Failure {
+                        path,
+                        relative: next,
+                        reason,
+                    });
+                    continue;
+                }
+            };
             if file_type.is_dir() {
                 if recursive {
-                    walk(&path, &next, recursive, found)?;
+                    scan(&path, &next, recursive, false, found)?;
+                }
+            } else if file_type.is_symlink() {
+                match std::fs::metadata(&path) {
+                    Ok(target) if target.is_dir() => {}
+                    Ok(target) if target.is_file() && is_readable(&path) => {
+                        found.push(Found::File(Input {
+                            path,
+                            relative: next,
+                        }));
+                    }
+                    Ok(_) => {}
+                    Err(error) => {
+                        let reason = format!("cannot read {}: {error}", path.display());
+                        found.push(Found::Failure {
+                            path,
+                            relative: next,
+                            reason,
+                        });
+                    }
                 }
             } else if file_type.is_file() && is_readable(&path) {
-                found.push(Input {
+                found.push(Found::File(Input {
                     path,
                     relative: next,
-                });
+                }));
             }
         }
         Ok(())
     }
     let mut found = Vec::new();
-    walk(folder, Path::new(""), recursive, &mut found)?;
-    found.sort_by(|a, b| a.relative.cmp(&b.relative));
+    scan(folder, Path::new(""), recursive, true, &mut found)?;
+    found.sort_by(|a, b| a.relative().cmp(b.relative()));
     Ok(found)
 }
 
@@ -106,6 +173,14 @@ pub(crate) fn run_all(
     let mut failed = 0_usize;
     let mut details = String::new();
     for input in inputs {
+        let input = match input {
+            Found::File(input) => input,
+            Found::Failure { path, reason, .. } => {
+                failed = failed.saturating_add(1);
+                push_result(&mut details, &format!("Failed {}", path.display()), &reason);
+                continue;
+            }
+        };
         let source = input.path.display().to_string();
         let mut relative = input.relative;
         relative.set_extension(extension);
