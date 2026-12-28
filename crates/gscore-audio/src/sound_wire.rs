@@ -307,8 +307,10 @@ pub fn decode_sound(bytes: &[u8]) -> Result<SoundMessage, String> {
         18 => SoundMessage::DrumRoomSettings(input.index()?, input.knobs()?),
         19 => SoundMessage::TrackRoomSend(input.index()?, input.u8()?),
         20 => SoundMessage::DrumKit(input.index()?, {
-            let place = usize::from(input.u8()?).checked_sub(1);
-            place.and_then(|place| RecordedKit::ALL.get(place).copied())
+            match usize::from(input.u8()?).checked_sub(1) {
+                Some(place) => Some(*RecordedKit::ALL.get(place).ok_or("an unknown drum kit")?),
+                None => None,
+            }
         }),
         other => return Err(format!("unknown sound message {other}")),
     };

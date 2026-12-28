@@ -244,7 +244,11 @@ impl GuitarScoreApp {
                                 gscore_play::TrackEngine::SoundFont
                                 | gscore_play::TrackEngine::MidiOut,
                             ) => player.as_ref().map_or_else(Vec::new, |player| {
-                                super::tone_picker::program_rows(player)
+                                super::tone_picker::program_rows(
+                                    player,
+                                    current,
+                                    &self.settings.drum_presets,
+                                )
                             }),
                             Some(gscore_play::TrackEngine::Plugin) | None => Vec::new(),
                         };
@@ -388,8 +392,8 @@ impl GuitarScoreApp {
         for (command, merge) in commands {
             self.apply_command(command, merge);
         }
-        if let Some(engine) = sound_actions.engine {
-            self.set_track_engine(index, engine);
+        if let Some(source) = sound_actions.source {
+            self.choose_sound_source(index, source);
             // Another table (programs or tones) is shown now: a filter typed for the old
             // one would hide everything.
             tone_picker = super::tone_picker::TonePickerState::new();
@@ -398,7 +402,7 @@ impl GuitarScoreApp {
             self.set_midi_out(index, route);
         }
         if let Some(kit) = sound_actions.kit {
-            self.choose_drum_kit(index, &kit);
+            self.choose_drum_preset(index, &kit);
         }
         if let Some((choice, tone)) = sound_actions.tone {
             self.choose_track_tone(index, choice, tone);
@@ -809,7 +813,7 @@ fn instrument(
 /// What the Sound section asked for (applied after the panel's widgets ran).
 #[derive(Debug, Default)]
 struct SoundActions {
-    engine: Option<gscore_play::TrackEngine>,
+    source: Option<super::tone_picker::SoundSource>,
     midi_out: Option<crate::playback::MidiOutRoute>,
     /// A tone chosen in the library (the row and its tone), for this track alone.
     tone: Option<(super::tone_picker::PickerChoice, Tone)>,
@@ -851,18 +855,8 @@ fn sound(
     };
     let player = &panel.player;
     ui.horizontal(|ui| {
-        let pm = match player.engine {
-            gscore_play::TrackEngine::Modelled(kind) => gscore_play::TrackEngine::Modelled(kind),
-            gscore_play::TrackEngine::SoundFont
-            | gscore_play::TrackEngine::MidiOut
-            | gscore_play::TrackEngine::Plugin => gscore_play::TrackEngine::Modelled(
-                player.preset_kind.unwrap_or(gscore_play::StringKind::Steel),
-            ),
-        };
-        if let Some(engine) =
-            super::tone_picker::source_switch(ui, player.engine, pm, player.strings)
-        {
-            actions.engine = Some(engine);
+        if let Some(source) = super::tone_picker::source_switch(ui, player) {
+            actions.source = Some(source);
         }
         // A hardware synthesizer's sound does not come back through the chain: there is
         // nothing to open.
@@ -900,7 +894,11 @@ fn sound(
             // A drum kit's own chain is its parts (in the Sound chain window, or on the
             // mixer's part strips); every other track shows its chain, empty at first,
             // and modelled strings the name of their tone (the tones are theirs).
-            if !player.drums {
+            if player.drums {
+                if player.kit.is_some() {
+                    tone_name_row(ui, &panel.tone_name);
+                }
+            } else {
                 if matches!(player.engine, gscore_play::TrackEngine::Modelled(_)) {
                     tone_name_row(ui, &panel.tone_name);
                 }
@@ -1129,9 +1127,16 @@ fn tone_presets_section(
         gscore_play::TrackEngine::SoundFont
         | gscore_play::TrackEngine::MidiOut
         | gscore_play::TrackEngine::Plugin => {
-            let rows = super::tone_picker::program_rows(player);
+            let rows = super::tone_picker::program_rows(
+                player,
+                panel.current.as_ref(),
+                &panel.saved_drums,
+            );
             let picked =
                 super::tone_picker::picker(ui, "track_program_picker", "programs", &rows, picker);
+            if let Some(delete) = picked.delete {
+                actions.delete_preset = Some(delete);
+            }
             if player.drums {
                 actions.kit = picked.choice;
             } else if let Some(choice) = picked.choice
@@ -1172,16 +1177,8 @@ impl GuitarScoreApp {
         let mut actions = SoundActions::default();
         let mut chosen = None;
         let player = &panel.player;
-        let pm = match player.engine {
-            gscore_play::TrackEngine::Modelled(kind) => gscore_play::TrackEngine::Modelled(kind),
-            _ => gscore_play::TrackEngine::Modelled(
-                player.preset_kind.unwrap_or(gscore_play::StringKind::Steel),
-            ),
-        };
-        if let Some(engine) =
-            super::tone_picker::source_switch(ui, player.engine, pm, player.strings)
-        {
-            actions.engine = Some(engine);
+        if let Some(source) = super::tone_picker::source_switch(ui, player) {
+            actions.source = Some(source);
         }
         ui.add_space(6.0);
         if player.engine == gscore_play::TrackEngine::MidiOut {
@@ -1199,7 +1196,11 @@ impl GuitarScoreApp {
                     "practice_tone_picker",
                 ),
                 _ => (
-                    super::tone_picker::program_rows(player),
+                    super::tone_picker::program_rows(
+                        player,
+                        panel.current.as_ref(),
+                        &panel.saved_drums,
+                    ),
                     "programs",
                     "practice_program_picker",
                 ),
@@ -1216,8 +1217,8 @@ impl GuitarScoreApp {
         if let Some(choice) = chosen {
             self.choose_sound(index, choice);
         }
-        if let Some(engine) = actions.engine {
-            self.set_track_engine(index, engine);
+        if let Some(source) = actions.source {
+            self.choose_sound_source(index, source);
             // Another table is shown now: a filter typed for the old one would hide all.
             picker = super::tone_picker::TonePickerState::new();
         }
@@ -1241,13 +1242,17 @@ impl GuitarScoreApp {
                 panel.default_tone.as_deref(),
                 &panel.saved,
             ),
-            _ => super::tone_picker::program_rows(&panel.player),
+            _ => super::tone_picker::program_rows(
+                &panel.player,
+                panel.current.as_ref(),
+                &panel.saved_drums,
+            ),
         }
     }
 
     /// Plays track `index`'s edited sound with a tone preset or program.
     pub(super) fn choose_sound(&mut self, index: usize, choice: super::tone_picker::PickerChoice) {
-        if self.choose_drum_kit(index, &choice) {
+        if self.choose_drum_preset(index, &choice) {
             return;
         }
         let Some(tab) = self.tabs.get(self.active) else {
@@ -1284,7 +1289,7 @@ fn tone_of_choice(
             .iter()
             .find(|preset| preset.kind == *kind && preset.name == *name)
             .and_then(super::tone_picker::saved_tone),
-        PickerChoice::Program(_) | PickerChoice::DrumKit(_) | PickerChoice::RecordedKit(_) => None,
+        PickerChoice::Program(_) | PickerChoice::DrumKit(_) => None,
     }
 }
 
@@ -1379,7 +1384,7 @@ impl GuitarScoreApp {
         sound: usize,
         choice: super::tone_picker::PickerChoice,
     ) {
-        if self.choose_drum_kit(track, &choice) {
+        if self.choose_drum_preset(track, &choice) {
             return;
         }
         if let Some(program) = super::tone_picker::choice_program(&choice) {

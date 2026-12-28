@@ -9,6 +9,7 @@ pub mod chain_settings;
 mod codec;
 mod describe;
 pub mod diff;
+pub mod drum_preset;
 mod external_send;
 pub mod labels;
 pub mod merge;

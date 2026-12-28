@@ -2,6 +2,7 @@
 //! Plain serializable data, stored as JSON in the user's config directory (`gscore-session`),
 //! so it can be inspected and restored without a running app.
 
+use gscore_sound_state::drum_preset::DrumPreset;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -536,6 +537,8 @@ pub struct Settings {
     /// The tones set for the parts of a drum kit (kick, snare, ...), local to this
     /// machine: every drum track's parts play them.
     pub drum_parts: Vec<DrumPartTone>,
+    /// Drum kits with their whole mix, saved under a name by the Sound chain window.
+    pub drum_presets: Vec<DrumPreset>,
     /// The effect chain after each kind of modelled string (the "Sound chain" window).
     pub string_chains: crate::chain_settings::StringChains,
     /// The mixer's reverb bus.
@@ -671,6 +674,7 @@ impl Default for Settings {
             chorus_bus: ChorusBus::default(),
             master_chain: crate::chain_settings::default_master_chain(),
             string_presets: Vec::new(),
+            drum_presets: Vec::new(),
             drum_parts: Vec::new(),
             midi_port: None,
             midi_input_port: None,
@@ -999,6 +1003,13 @@ impl Settings {
         for part in &mut self.drum_parts {
             part.chain.sanitize();
         }
+        for preset in &mut self.drum_presets {
+            preset.sanitize();
+        }
+        self.drum_presets.retain(|preset| {
+            !preset.name.trim().is_empty() && preset.name.len() <= MAX_STRING_PRESET_NAME
+        });
+        self.drum_presets.truncate(MAX_STRING_PRESETS);
         // Chain presets: a name and a known kind, most recent one per name.
         self.string_presets.retain(|preset| {
             !preset.name.trim().is_empty()

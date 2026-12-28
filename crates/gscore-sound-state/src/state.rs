@@ -236,7 +236,7 @@ pub struct TrackSound {
 }
 
 /// [`TrackSound::drum_kit`] of a track whose drums the SoundFont plays.
-const SOUNDFONT_KIT: &str = "soundfont";
+pub(crate) const SOUNDFONT_KIT: &str = "soundfont";
 
 /// What a [`TrackSound::drum_kit`] is called.
 pub(crate) fn drum_kit_label(id: Option<&str>) -> String {
@@ -623,20 +623,15 @@ impl TrackSound {
 
     /// The recorded kit a drum track with this sound plays, `program` being its General
     /// MIDI kit; `None`: the SoundFont's drums. A kit only a newer version knows is not
-    /// played, but kept.
+    /// played, but kept. A song with a mix of its own and no kit named was mixed on the
+    /// SoundFont, before there were recorded kits.
     pub fn recorded_kit(&self, program: u8) -> Option<RecordedKit> {
         match self.drum_kit.as_deref() {
             Some(SOUNDFONT_KIT) => None,
             Some(id) if RecordedKit::from_id(id).is_some() => RecordedKit::from_id(id),
+            None if self.has_drum_mix() => None,
             _ => RecordedKit::for_program(program),
         }
-    }
-
-    /// Lets `kit` play the drums (`None`: the SoundFont), `program` being the track's
-    /// General MIDI kit.
-    pub fn set_recorded_kit(&mut self, kit: Option<RecordedKit>, program: u8) {
-        self.drum_kit = (kit != RecordedKit::for_program(program))
-            .then(|| kit.map_or(SOUNDFONT_KIT, RecordedKit::id).to_owned());
     }
 
     /// Whether every setting is at its default (nothing to keep).
@@ -1661,14 +1656,12 @@ mod tests {
                 Some(RecordedKit::Muldjord),
                 Some(RecordedKit::Virtuosity),
             ] {
-                sound.set_recorded_kit(kit, program);
+                sound.drum_kit = Some(kit.map_or(SOUNDFONT_KIT, RecordedKit::id).to_owned());
                 assert_eq!(sound.recorded_kit(program), kit);
                 let further = SoundSettings::of(&sound).to_track_sound();
                 assert_eq!(further.recorded_kit(program), kit);
             }
         }
-        sound.set_recorded_kit(Some(RecordedKit::Muldjord), 0);
-        assert!(sound.is_default());
         sound.drum_kit = Some("a newer kit".to_owned());
         assert_eq!(sound.recorded_kit(0), Some(RecordedKit::Muldjord));
         let json = sound.json().unwrap();

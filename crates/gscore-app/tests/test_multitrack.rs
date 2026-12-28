@@ -470,6 +470,11 @@ fn a_drum_parts_room_knob_sends_it_into_the_kits_room_as_one_undo_step() {
             .4
     };
     assert_eq!(room(&harness), 0, "dry to begin with");
+    let snare = harness
+        .state()
+        .playback()
+        .track_drum_part_mix(5, DrumPart::Snare)
+        .4;
     let depth = harness.state().document().unwrap().editor().undo_depth();
     let start = harness.get_by_label("Room Hi-hat").rect().center();
     harness.hover_at(start);
@@ -484,14 +489,14 @@ fn a_drum_parts_room_knob_sends_it_into_the_kits_room_as_one_undo_step() {
     assert!(room(&harness) > 0, "sent into the room");
     let editor = harness.state().document().unwrap().editor();
     assert_eq!(editor.undo_depth(), depth + 1, "one drag, one undo step");
-    // The kit's other parts stay dry.
+    // The kit's other parts stay as they were.
     assert_eq!(
         harness
             .state()
             .playback()
             .track_drum_part_mix(5, DrumPart::Snare)
             .4,
-        0
+        snare
     );
 }
 

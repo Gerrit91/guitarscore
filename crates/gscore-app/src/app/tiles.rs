@@ -151,6 +151,15 @@ pub(crate) fn segments_with_tips_enabled(
     segments_with_tips_sized(ui, items, chosen, 12.0, 22.0, 36.0, false, None)
 }
 
+/// [`segments_with_tips_enabled`] with a little smaller text, for a row with a long name.
+pub(crate) fn segments_with_tips_tight(
+    ui: &mut egui::Ui,
+    items: &[(&str, &str, &str, bool)],
+    chosen: usize,
+) -> Option<usize> {
+    segments_with_tips_sized(ui, items, chosen, 10.5, 22.0, 34.0, false, None)
+}
+
 /// The voice buttons: [`segments_with_tips_enabled`] a little narrower, the chosen one in the
 /// colors `chosen_colors` (its fill and its text) instead of the accent.
 pub(crate) fn voice_segments(

@@ -958,6 +958,9 @@ fn a_block_is_dragged_from_one_drum_part_to_another() {
     let mut harness = app_with("basic/multi_staff.gp");
     harness.state_mut().set_shown_track(5);
     harness.run();
+    // The SoundFont's kit: its parts start without effects.
+    harness.get_by_label("MIDI synth").click();
+    harness.run();
     open_sound_chain(&mut harness);
     harness.get_by_label("Kick").click();
     harness.run();
@@ -1688,6 +1691,9 @@ fn an_external_send_is_undone_in_one_step() {
 fn a_drum_kit_has_a_send_block_and_its_parts_have_none() {
     let mut harness = app_with("basic/multi_staff.gp");
     harness.state_mut().set_shown_track(5);
+    harness.run();
+    // The SoundFont's kit: its parts start without effects.
+    harness.get_by_label("MIDI synth").click();
     harness.run();
     open_sound_chain(&mut harness);
     let place = empty_block_index(&harness);
@@ -3144,24 +3150,117 @@ fn switching_the_source_keeps_the_program_and_the_tone() {
     harness.get_by_label("Block 0: Strings");
 }
 
+/// The recorded kit the drum track (the sixth) plays, and the name its panel shows for it.
+fn drums_played(harness: &Harness<'static, GuitarScoreApp>) -> Option<gscore_play::RecordedKit> {
+    let kits = harness.state().playback().export_kits();
+    kits.into_iter()
+        .find(|(track, _)| *track == 5)
+        .map(|(_, kit)| kit)
+}
+
 #[test]
-fn a_drum_track_lists_the_kits_and_cannot_be_played_by_pm() {
+fn a_drum_track_is_played_by_samples_or_the_midi_kits_each_with_its_own_table() {
+    use gscore_app::chain_settings::{BlockChoice, DrumPart};
+    use gscore_play::RecordedKit;
     let mut harness = app_with("basic/multi_staff.gp");
     harness.state_mut().set_shown_track(5);
     harness.run();
+    let kick = |harness: &Harness<'static, GuitarScoreApp>| {
+        let playback = harness.state().playback();
+        playback.track_drum_part_chain(5, DrumPart::Kick)
+    };
+    // The standard kit is a recorded one from the start, with its own mix, and the song is
+    // not changed by it.
+    assert_eq!(drums_played(&harness), Some(RecordedKit::Muldjord));
+    assert!(!harness.state().document().unwrap().is_dirty());
+    let rock = kick(&harness);
+    assert_eq!(rock.blocks[0].choice, BlockChoice::Eq);
+    harness.get_by_label("Group: MuldjordKit by DrumGizmo");
+    assert!(harness.query_by_label("0: Standard").is_none());
     assert!(
-        harness.query_by_label("Group: Drum kits").is_some(),
-        "the kit group"
+        harness.query_by_label("PM Synthesis").is_none(),
+        "no strings to model on a drum kit"
     );
-    assert!(
-        harness.query_by_label("0: Standard").is_some(),
-        "the standard kit"
-    );
-    let pm = harness
-        .query_all_by_label("PM Synthesis")
-        .find(|node| node.rect().center().x > 700.0)
-        .expect("the track panel's source switch");
-    assert!(pm.accesskit_node().is_disabled(), "no PM for a drum kit");
+    // Another preset brings its own mix, in one step.
+    harness.get_by_label("Tight Metal Kit").click();
+    harness.run();
+    assert_ne!(kick(&harness), rock);
+    // The SoundFont's kits have a table of their own, and none of the samples' mix.
+    harness.get_by_label("MIDI synth").click();
+    harness.run();
+    assert_eq!(drums_played(&harness), None);
+    assert_eq!(kick(&harness).blocks[0].choice, BlockChoice::Empty);
+    assert!(harness.query_by_label("Tight Metal Kit").is_none());
+    harness.get_by_label("Group: Drum kits");
+    harness.get_by_label("8: Room").click();
+    harness.run();
+    assert_eq!(drums_played(&harness), None, "a MIDI kit chosen stays one");
+    harness.get_by_label("Recorded drum kits").click();
+    harness.run();
+    assert_eq!(drums_played(&harness), Some(RecordedKit::Muldjord));
+    // Undo goes back over each choice.
+    for _ in 0..4 {
+        harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+        harness.run();
+    }
+    assert_eq!(kick(&harness), rock);
+}
+
+#[test]
+fn a_drum_mix_is_saved_as_a_preset_and_played_again() {
+    let _gpu = common::lock_gpu();
+    use gscore_app::chain_settings::{BlockChoice, DrumPart};
+    let mut harness = app_with("basic/multi_staff.gp");
+    harness.state_mut().set_shown_track(5);
+    harness.run();
+    let snare = |harness: &Harness<'static, GuitarScoreApp>| {
+        let playback = harness.state().playback();
+        playback.track_drum_part(5, DrumPart::Snare)
+    };
+    let started = snare(&harness);
+    open_sound_chain(&mut harness);
+    assert_eq!(preset_shown(&harness), "Punchy Rock Kit");
+    // The first box: the source and its presets, as in the track panel.
+    click_in_chain(&harness, "Block 0: Drum kit");
+    harness.run();
+    harness.hover_at(egui::pos2(600.0, 1090.0));
+    harness.run();
+    harness.snapshot("sound_chain_drum_samples");
+    // A block more on the snare: the rest of the mix stays, now as the song's own.
+    click_in_chain(&harness, "Snare");
+    harness.run();
+    let place = empty_block_index(&harness);
+    harness.get_by_label(&format!("Block {place}: +")).click();
+    harness.run();
+    harness.get_by_label("Gate").click();
+    harness.run();
+    let changed = snare(&harness);
+    assert_eq!(changed.chain.blocks[place - 1].choice, BlockChoice::Gate);
+    assert_eq!((changed.level, changed.room), (started.level, started.room));
+    click_in_chain(&harness, "Kit");
+    harness.run();
+    assert_eq!(preset_shown(&harness), "Punchy Rock Kit (changed)");
+    click_in_chain(&harness, "Save tone as");
+    harness.run_steps(3);
+    harness.get_by_label("Tone name").type_text("My kit");
+    harness.run_steps(3);
+    // Enter, not "Save": the toolbar's button, which saves the song, has that name too.
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+    assert_eq!(preset_shown(&harness), "My kit");
+    harness.get_by_label("Close").click();
+    harness.run();
+    // Away from it and back, from the track panel's table.
+    harness.get_by_label_contains("Punchy Rock Kit").click();
+    harness.run();
+    assert_eq!(snare(&harness), started);
+    harness.get_by_label("My kit").click();
+    harness.run();
+    assert_eq!(snare(&harness), changed);
+    // The SoundFont's table does not offer a mix of samples.
+    harness.get_by_label("MIDI synth").click();
+    harness.run();
+    assert!(harness.query_by_label("My kit").is_none());
 }
 
 #[test]

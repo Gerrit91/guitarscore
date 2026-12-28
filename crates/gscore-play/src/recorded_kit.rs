@@ -34,24 +34,13 @@ impl RecordedKit {
         }
     }
 
-    /// Who recorded it.
-    pub fn author(self) -> &'static str {
-        match self {
-            RecordedKit::Muldjord => "DrumGizmo",
-            RecordedKit::Virtuosity => "Versilian Studios and Karoryfer Samples",
-        }
-    }
-
     /// Its name and who recorded it, as the app lists it.
-    pub fn title(self) -> String {
-        format!("{} by {}", self.name(), self.author())
-    }
-
-    /// What it is good for.
-    pub fn description(self) -> &'static str {
+    pub fn title(self) -> &'static str {
         match self {
-            RecordedKit::Muldjord => "A recorded kit for metal and rock",
-            RecordedKit::Virtuosity => "A recorded kit for jazz and quieter music",
+            RecordedKit::Muldjord => "MuldjordKit by DrumGizmo",
+            RecordedKit::Virtuosity => {
+                "Virtuosity Drums by Versilian Studios and Karoryfer Samples"
+            }
         }
     }
 
@@ -92,6 +81,7 @@ mod tests {
         for (index, kit) in RecordedKit::ALL.into_iter().enumerate() {
             assert_eq!(RecordedKit::from_id(kit.id()), Some(kit));
             assert_eq!(kit.index(), index);
+            assert!(kit.title().starts_with(kit.name()));
         }
         assert_eq!(RecordedKit::from_id("soundfont"), None);
     }

@@ -6024,6 +6024,9 @@ fn a_drum_tracks_window_edits_the_kits_parts() {
     // The drum track (the sixth) and its Sound chain.
     harness.state_mut().set_shown_track(5);
     harness.run();
+    // The SoundFont's kit, which has no mix of its own.
+    harness.get_by_label("MIDI synth").click();
+    harness.run();
     harness.get_by_label("Sound chain").click();
     harness.run();
     harness.run();
