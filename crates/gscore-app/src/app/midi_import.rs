@@ -595,18 +595,15 @@ fn fit_text(fit: MidiFit) -> String {
     }
 }
 
-/// Whether a saved tuning is one a track on `instrument` can use: a bass gets bass tunings
-/// (4 or 5 strings, or matching a common bass tuning), a guitar the others. Only string
-/// counts the MIDI import window allows are offered.
+/// The lowest pitch (G3) the highest string of a guitar's tuning has. A bass's is well under
+/// it (G2 or C3), whatever its number of strings.
+const GUITAR_TOP: u8 = 55;
+
+/// Whether a saved tuning is one the instrument can use: a bass gets bass tunings, a guitar
+/// the others. Only string counts the MIDI import window allows are offered.
 fn saved_fits(saved: &SavedTuning, bass: bool) -> bool {
-    if !(1..=MAX_MIDI_STRINGS).contains(&saved.pitches.len()) {
-        return false;
-    }
-    let is_bass = COMMON_TUNINGS
-        .iter()
-        .find(|common| common.pitches == saved.pitches.as_slice())
-        .map_or(saved.pitches.len() <= 5, |common| common.is_bass());
-    is_bass == bass
+    let is_bass = saved.pitches.iter().all(|&pitch| pitch < GUITAR_TOP);
+    (1..=MAX_MIDI_STRINGS).contains(&saved.pitches.len()) && is_bass == bass
 }
 
 /// Adds a tuning to a track's list unless the same notes are already there.
@@ -930,6 +927,23 @@ mod tests {
             .collect();
         assert_eq!(tuning, own);
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_saved_tuning_is_a_basss_by_its_pitch_not_its_strings() {
+        let saved = |pitches: &[u8]| SavedTuning {
+            name: "Own".to_owned(),
+            pitches: pitches.to_vec(),
+        };
+        for tuning in COMMON_TUNINGS {
+            let own = saved(tuning.pitches);
+            assert_eq!(saved_fits(&own, true), tuning.is_bass(), "{tuning:?}");
+            assert_eq!(saved_fits(&own, false), !tuning.is_bass(), "{tuning:?}");
+        }
+        let banjo = saved(&[50, 55, 59, 62]);
+        assert!(saved_fits(&banjo, false) && !saved_fits(&banjo, true));
+        let six_string_bass = saved(&[23, 28, 33, 38, 43, 48]);
+        assert!(saved_fits(&six_string_bass, true) && !saved_fits(&six_string_bass, false));
     }
 
     #[test]

@@ -13106,8 +13106,9 @@ batch so one undo restores the selection's marks.
 ## 2026-12-28 — Own tunings in the MIDI import window
 
 - Each string track's tuning list now offers the user's saved tunings after the proposed tuning
-  and before the common ones, under their saved names. A bass gets bass tunings (4 or 5
-  strings), a guitar the others; a tuning with the same notes as a common one appears once,
+  and before the common ones, under their saved names. A bass gets bass tunings (told by
+  the pitch of the highest string), a guitar the others; a tuning with the same notes as a
+  common one appears once,
   named as the user saved it. The proposal and automatic choice are unchanged.
 
 ## 2026-12-28 — Drum presets in files

@@ -325,7 +325,9 @@ impl GuitarScoreApp {
 fn path_label(ui: &mut egui::Ui, path: Option<&Path>, empty: &str) {
     match path {
         Some(path) => {
-            ui.label(path.display().to_string());
+            let path = path.display().to_string();
+            ui.add(egui::Label::new(&path).truncate())
+                .on_hover_text(path);
         }
         None => {
             ui.label(RichText::new(empty).weak());

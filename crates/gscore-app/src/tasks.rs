@@ -1642,7 +1642,12 @@ impl Tasks {
         } = request;
         let shared = Arc::clone(&progress);
         let wake = ctx.clone();
-        self.spawn("batch conversion", ctx, move || {
+        // A crash must reach the window too, or it would show the conversion as running.
+        let failure = move |error| Event::BatchConverted {
+            id,
+            result: Err(error),
+        };
+        self.spawn_with_failure("batch conversion", ctx, failure, move || {
             let result = gscore_session::convert_all(
                 &folder,
                 &output,
