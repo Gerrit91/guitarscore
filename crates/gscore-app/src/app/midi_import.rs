@@ -7,12 +7,15 @@
 use std::path::{Path, PathBuf};
 
 use egui::{Margin, RichText, vec2};
-use gscore_io::{FileFormat, MidiChoices, MidiFit, MidiGrid, MidiInstrument, MidiTrackChoice};
+use gscore_io::{
+    FileFormat, MAX_MIDI_STRINGS, MidiChoices, MidiFit, MidiGrid, MidiInstrument, MidiTrackChoice,
+};
 use gscore_model::{COMMON_TUNINGS, Pitch};
 
 use super::GuitarScoreApp;
 use super::style;
 use super::track_panel::tuning_note_name as note_name;
+use crate::settings::SavedTuning;
 use crate::tasks::MidiRead;
 
 /// The window's size at first; it opens centered and fits its tracks.
@@ -53,6 +56,8 @@ pub(super) struct MidiImportWindow {
     fits: Vec<MidiFit>,
     /// The tunings each track can be given, worked out when its list first opens.
     tunings: Vec<Option<Vec<TuningRow>>>,
+    /// The user's saved tunings, as they were when the window opened.
+    own: Vec<SavedTuning>,
     /// Where the window is; `None` until it is centered on its first frame.
     pos: Option<egui::Pos2>,
 }
@@ -61,7 +66,18 @@ pub(super) struct MidiImportWindow {
 #[derive(Debug, Clone)]
 struct TuningRow {
     pitches: Vec<u8>,
+    /// The user's name for it, when it is one of their own saved tunings.
+    name: Option<String>,
     fit: MidiFit,
+}
+
+impl TuningRow {
+    /// What the list shows for this tuning.
+    fn label(&self) -> String {
+        self.name
+            .clone()
+            .unwrap_or_else(|| tuning_text(&self.pitches))
+    }
 }
 
 /// What the user did in the window.
@@ -76,8 +92,9 @@ impl GuitarScoreApp {
         let last = self.settings.midi_choices(&path);
         let choices = last.filter(|choices| read.import.takes(choices)).cloned();
         let choices = choices.unwrap_or_else(|| read.import.proposed().clone());
+        let own = self.settings.tunings.clone();
         self.midi_imports
-            .push_back(MidiImportWindow::new(path, read, choices));
+            .push_back(MidiImportWindow::new(path, read, choices, own));
     }
 
     /// The import window of the first file waiting for one.
@@ -116,11 +133,17 @@ impl GuitarScoreApp {
 }
 
 impl MidiImportWindow {
-    fn new(path: PathBuf, read: Box<MidiRead>, choices: MidiChoices) -> Self {
+    fn new(
+        path: PathBuf,
+        read: Box<MidiRead>,
+        choices: MidiChoices,
+        own: Vec<SavedTuning>,
+    ) -> Self {
         let mut window = MidiImportWindow {
             path,
             fits: Vec::new(),
             tunings: vec![None; choices.tracks.len()],
+            own,
             read,
             choices,
             pos: None,
@@ -153,26 +176,41 @@ impl MidiImportWindow {
         }
     }
 
-    /// The tunings for `track` on its instrument: the common ones and the proposed one,
-    /// those that fit first.
+    /// The tunings for `track` on its instrument: the proposed one, then the user's own
+    /// that fit, then the common ones; those that fit first.
     fn tuning_rows(&self, track: usize) -> Vec<TuningRow> {
         let Some(choice) = self.choices.tracks.get(track) else {
             return Vec::new();
         };
         let bass = choice.instrument == MidiInstrument::Bass;
         let proposed = self.read.import.tuning_for(track, choice.instrument);
-        let mut tunings = vec![proposed];
-        if !tunings.contains(&choice.tuning) {
-            tunings.push(choice.tuning.clone());
+        let own_name = |pitches: &[u8]| {
+            self.own
+                .iter()
+                .find(|saved| saved_fits(saved, bass) && saved.pitches.as_slice() == pitches)
+                .map(|saved| saved.name.clone())
+        };
+        let mut tunings: Vec<(Vec<u8>, Option<String>)> = Vec::new();
+        let name = own_name(&proposed);
+        push_unique(&mut tunings, proposed, name);
+        if !tunings.iter().any(|(known, _)| *known == choice.tuning) {
+            let name = own_name(&choice.tuning);
+            push_unique(&mut tunings, choice.tuning.clone(), name);
+        }
+        for saved in self.own.iter().filter(|saved| saved_fits(saved, bass)) {
+            push_unique(
+                &mut tunings,
+                saved.pitches.clone(),
+                Some(saved.name.clone()),
+            );
         }
         for tuning in COMMON_TUNINGS.iter().filter(|own| own.is_bass() == bass) {
-            if !tunings.iter().any(|known| known == tuning.pitches) {
-                tunings.push(tuning.pitches.to_vec());
-            }
+            let name = own_name(tuning.pitches);
+            push_unique(&mut tunings, tuning.pitches.to_vec(), name);
         }
         let choices: Vec<MidiTrackChoice> = tunings
             .iter()
-            .map(|tuning| MidiTrackChoice {
+            .map(|(tuning, _)| MidiTrackChoice {
                 tuning: tuning.clone(),
                 ..choice.clone()
             })
@@ -181,9 +219,10 @@ impl MidiImportWindow {
         let mut rows: Vec<TuningRow> = tunings
             .into_iter()
             .zip(fits)
-            .map(|(pitches, fit)| TuningRow { pitches, fit })
+            .map(|((pitches, name), fit)| TuningRow { pitches, name, fit })
             .collect();
-        // Stable: the proposed one stays before others that fit as well.
+        // Stable: the proposed one stays before others that fit as well, and the user's
+        // own before the common ones.
         rows.sort_by_key(|row| row.fit);
         rows
     }
@@ -428,8 +467,13 @@ impl MidiImportWindow {
             return;
         }
         let mut picked = None;
+        let shown = self
+            .own
+            .iter()
+            .find(|saved| saved.pitches.as_slice() == current.as_slice())
+            .map_or_else(|| tuning_text(&current), |saved| saved.name.clone());
         let combo = egui::ComboBox::from_id_salt(("midi_tuning", track))
-            .selected_text(tuning_text(&current))
+            .selected_text(shown)
             .width(190.0)
             .truncate()
             .height(320.0)
@@ -441,7 +485,7 @@ impl MidiImportWindow {
                     }
                 }
                 for row in self.tunings.get(track).into_iter().flatten().flatten() {
-                    let mut text = tuning_text(&row.pitches);
+                    let mut text = row.label();
                     if !row.fit.is_whole() {
                         text = format!("{text}  ({})", fit_text(row.fit));
                     }
@@ -548,6 +592,31 @@ fn fit_text(fit: MidiFit) -> String {
         "all notes fit".to_owned()
     } else {
         parts.join(", ")
+    }
+}
+
+/// Whether a saved tuning is one a track on `instrument` can use: a bass gets bass tunings
+/// (4 or 5 strings, or matching a common bass tuning), a guitar the others. Only string
+/// counts the MIDI import window allows are offered.
+fn saved_fits(saved: &SavedTuning, bass: bool) -> bool {
+    if !(1..=MAX_MIDI_STRINGS).contains(&saved.pitches.len()) {
+        return false;
+    }
+    let is_bass = COMMON_TUNINGS
+        .iter()
+        .find(|common| common.pitches == saved.pitches.as_slice())
+        .map_or(saved.pitches.len() <= 5, |common| common.is_bass());
+    is_bass == bass
+}
+
+/// Adds a tuning to a track's list unless the same notes are already there.
+fn push_unique(
+    tunings: &mut Vec<(Vec<u8>, Option<String>)>,
+    pitches: Vec<u8>,
+    name: Option<String>,
+) {
+    if !tunings.iter().any(|(known, _)| *known == pitches) {
+        tunings.push((pitches, name));
     }
 }
 
@@ -784,6 +853,110 @@ mod tests {
         let differences = gscore_model::differences(&edited, restored.editor.song());
         assert!(differences.is_empty(), "{differences:?}");
         assert_eq!(std::fs::read_to_string(&file).unwrap(), score(true, true));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn an_own_tuning_is_in_the_list_and_used_by_the_import() {
+        let ctx = egui::Context::default();
+        let (dir, file) = folder("own-tuning");
+        let mut app = app(&ctx, &dir);
+        let own = vec![38, 45, 50, 55, 58, 63];
+        let other = vec![28, 33, 38, 43];
+        app.settings.tunings = vec![
+            SavedTuning {
+                name: "Half step down".to_owned(),
+                pitches: own.clone(),
+            },
+            SavedTuning {
+                name: "Four string bass".to_owned(),
+                pitches: other.clone(),
+            },
+        ];
+        app.open(file.clone(), &ctx);
+        settle(&mut app, &ctx);
+
+        let mut window = app.midi_imports.pop_front().unwrap();
+        window.set_instrument(0, MidiInstrument::Guitar);
+        let proposed = window.read.import.tuning_for(0, MidiInstrument::Guitar);
+        assert_eq!(window.choices.tracks[0].tuning, proposed);
+        let rows = window.tuning_rows(0);
+        let row = rows
+            .iter()
+            .find(|row| row.pitches == own)
+            .expect("the user's guitar tuning is in the list");
+        assert_eq!(row.name.as_deref(), Some("Half step down"));
+        assert_eq!(row.label(), "Half step down");
+        assert!(
+            !rows.iter().any(|row| row.pitches == other),
+            "a bass tuning is not offered for a guitar"
+        );
+
+        window.set_instrument(0, MidiInstrument::Bass);
+        let rows = window.tuning_rows(0);
+        assert!(rows.iter().any(|row| row.pitches == other));
+        assert!(!rows.iter().any(|row| row.pitches == own));
+
+        // Choosing the own tuning makes the imported song use it.
+        window.set_instrument(0, MidiInstrument::Guitar);
+        for track in window.choices.tracks.iter_mut().skip(1) {
+            track.import = false;
+        }
+        window.choices.tracks[0].tuning = own.clone();
+        app.settings
+            .remember_midi_choices(window.path.clone(), window.choices.clone());
+        let options = app.settings.recovery_options();
+        let recovery = app.recovery_dir.clone();
+        app.tasks
+            .open_midi(
+                window.path,
+                *window.read,
+                window.choices,
+                recovery,
+                options,
+                &ctx,
+            )
+            .unwrap();
+        settle(&mut app, &ctx);
+        let song = app.tabs[0].document.song();
+        let track = song.tracks().next().unwrap();
+        let tuning: Vec<u8> = track
+            .tuning()
+            .unwrap()
+            .unwrap()
+            .iter()
+            .map(|string| string.pitch.get())
+            .rev()
+            .collect();
+        assert_eq!(tuning, own);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn an_own_tuning_equal_to_a_common_one_is_listed_once_with_the_users_name() {
+        let ctx = egui::Context::default();
+        let (dir, file) = folder("own-common");
+        let mut app = app(&ctx, &dir);
+        let common = COMMON_TUNINGS
+            .iter()
+            .find(|common| !common.is_bass() && common.pitches.len() == 6)
+            .unwrap();
+        app.settings.tunings = vec![SavedTuning {
+            name: "My own standard".to_owned(),
+            pitches: common.pitches.to_vec(),
+        }];
+        app.open(file.clone(), &ctx);
+        settle(&mut app, &ctx);
+        let mut window = app.midi_imports.pop_front().unwrap();
+        window.set_instrument(0, MidiInstrument::Guitar);
+        let rows = window.tuning_rows(0);
+        let matching: Vec<&TuningRow> = rows
+            .iter()
+            .filter(|row| row.pitches == common.pitches)
+            .collect();
+        assert_eq!(matching.len(), 1, "the tuning appears once");
+        assert_eq!(matching[0].name.as_deref(), Some("My own standard"));
+        assert_eq!(matching[0].label(), "My own standard");
         std::fs::remove_dir_all(dir).unwrap();
     }
 
