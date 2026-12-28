@@ -81,6 +81,44 @@ pub struct PageSetup {
     /// Transposing instruments show the notes that sound instead of the ones written for
     /// them.
     pub concert_tone: bool,
+    /// A staff tuned up or down as a whole, or with a capo, is written as it is read in
+    /// standard tuning instead of as it sounds.
+    pub standard_reading: bool,
+    /// Where the tab writes the rhythm of voices 1 to 4.
+    pub tab_voices: [TabRhythm; 4],
+}
+
+/// Where a tab writes the rhythm (stems, beams and flags) of a voice.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum TabRhythm {
+    /// Over the tab, stems up.
+    Above,
+    /// Under the tab, stems down.
+    Below,
+    /// Not at all.
+    Hidden,
+}
+
+impl TabRhythm {
+    /// All of them.
+    pub const ALL: [TabRhythm; 3] = [TabRhythm::Above, TabRhythm::Below, TabRhythm::Hidden];
+
+    /// Its name in commands.
+    pub fn id(self) -> &'static str {
+        match self {
+            TabRhythm::Above => "above",
+            TabRhythm::Below => "below",
+            TabRhythm::Hidden => "hidden",
+        }
+    }
+
+    /// Guitar Pro's: the first two voices below, the others hidden.
+    pub const USUAL: [TabRhythm; 4] = [
+        TabRhythm::Below,
+        TabRhythm::Below,
+        TabRhythm::Hidden,
+        TabRhythm::Hidden,
+    ];
 }
 
 /// Paper sizes offered by name.
@@ -156,6 +194,8 @@ impl Default for PageSetup {
             dynamics: true,
             slide_text: true,
             concert_tone: false,
+            standard_reading: false,
+            tab_voices: TabRhythm::USUAL,
         }
     }
 }

@@ -296,10 +296,7 @@ impl TabEditor {
     ) -> Result<Outcome, EditError> {
         let mut after = self.cursors();
         command.cursors_after(self.song(), &mut after);
-        if matches!(
-            command,
-            Command::MoveToVoice { .. } | Command::SwapVoices { .. }
-        ) {
+        if command.changes_voices() {
             return self.execute_voices(command, merge);
         }
         let own = after.first().copied().unwrap_or(self.cursor);

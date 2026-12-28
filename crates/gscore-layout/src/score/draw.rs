@@ -101,6 +101,7 @@ pub(super) fn draw_part(
     let slash_frame = Staff::new(3, notation_staff.spacing());
     let slash_line_top = |slash_top: f32| slash_top + notation_staff.middle();
     let slash_frame_top = |slash_top: f32| slash_top + notation_staff.line_y(1);
+    let rise = part.rhythm_rise(system.plan_measures.clone());
     let tops = Tops {
         tab: tab_top,
         notation: notation_top,
@@ -112,7 +113,7 @@ pub(super) fn draw_part(
         beat_bottom: if ctx.notation.is_some() {
             top - rows.lift() - rows.ornament_band() - marks::BEAT_ABOVE
         } else {
-            tab_top - ornaments::TAB_BEAT_LANE
+            tab_top - rise - ornaments::TAB_BEAT_LANE
         },
         lanes: if show_tab {
             tab_top
@@ -120,6 +121,7 @@ pub(super) fn draw_part(
             notation_top.unwrap_or(top) + marks::LANES_DROP
         },
         under_drop: part.under_drop(system.plan_measures.clone()),
+        rise,
     };
     let place_index = drawn.places.systems.len();
     debug_assert_eq!(place_index, system.index);
@@ -212,7 +214,8 @@ pub(super) fn draw_part(
         }
         // Palm mutes and let ring run on across the barlines inside the system (a tab
         // without notation writes tuplets in the first row below it).
-        let joins = MeasureLayout::under_joins(line, offset, show_tab && ctx.tab_tuplets());
+        let joins =
+            MeasureLayout::under_joins(line, offset, show_tab && measure.tuplets_below(ctx));
         measure.draw(
             content_x,
             tops,
@@ -361,7 +364,10 @@ pub(super) fn draw_part(
             content.push(DrawOp::Text {
                 text: count,
                 // Left of the barline, clear of the next measure's number.
-                at: Point::new(x - REPEAT_COUNT_GAP, tops.top_line() - MEASURE_NUMBER_RISE),
+                at: Point::new(
+                    x - REPEAT_COUNT_GAP,
+                    tops.top_line() - tops.tab_only_rise() - MEASURE_NUMBER_RISE,
+                ),
                 size: ctx.options.measure_number_size,
                 font: TextFont::Regular,
                 anchor: TextAnchor::End,
@@ -467,6 +473,7 @@ pub(super) fn draw_barline_links(part: &Part<'_>, drawn: &Drawn, ops: &mut Vec<D
                 .map(|place| place.system)
         };
         let same_system = system(index) == system(next);
+        let from = ops.len();
         measure::draw_barline_links(
             origin,
             origin_x,
@@ -480,6 +487,14 @@ pub(super) fn draw_barline_links(part: &Part<'_>, drawn: &Drawn, ops: &mut Vec<D
             &part.ctx,
             ops,
         );
+        // Each half over its own system's tab, or the whole link over the one they share.
+        for tops in [Some(origin_tops), (!same_system).then_some(target_tops)] {
+            let Some(tops) = tops.filter(|tops| tops.show_tab) else {
+                continue;
+            };
+            let below = tops.tab + part.ctx.staff.height() + 1.0;
+            measure::raise(ops, from, tops.tab, tops.rise, tops.above_tab()..below);
+        }
     }
 }
 

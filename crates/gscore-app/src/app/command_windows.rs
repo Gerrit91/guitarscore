@@ -3,7 +3,7 @@
 
 use gscore_edit::{ActionId, Command};
 
-use gscore_model::BarNumbers;
+use gscore_model::{BarNumbers, TabRhythm};
 
 use super::GuitarScoreApp;
 use super::command_search::Sign;
@@ -80,9 +80,12 @@ pub(super) enum Window {
     ReturnOnStop,
     ChordList,
     BarNumbers(BarNumbers),
+    /// Where the tab has the stems of the cursor's voice.
+    TabStems(TabRhythm),
     Dynamics,
     SlideText,
     ConcertTone,
+    StandardReading,
     HearVoice,
     SpeedTrainer,
     Notifications,
@@ -169,9 +172,13 @@ const WINDOWS: &[Window] = &[
     Window::BarNumbers(BarNumbers::All),
     Window::BarNumbers(BarNumbers::EachLine),
     Window::BarNumbers(BarNumbers::None),
+    Window::TabStems(TabRhythm::Above),
+    Window::TabStems(TabRhythm::Below),
+    Window::TabStems(TabRhythm::Hidden),
     Window::Dynamics,
     Window::SlideText,
     Window::ConcertTone,
+    Window::StandardReading,
     Window::HearVoice,
     Window::SpeedTrainer,
     Window::Notifications,
@@ -296,6 +303,20 @@ impl Window {
                 ),
                 BarNumbers::None => ("No bar numbers", "hide measure numbers"),
             },
+            Window::TabStems(place) => match place {
+                TabRhythm::Above => (
+                    "This voice's stems above the tablature",
+                    "tab rhythm beams voice up over",
+                ),
+                TabRhythm::Below => (
+                    "This voice's stems below the tablature",
+                    "tab rhythm beams voice down under",
+                ),
+                TabRhythm::Hidden => (
+                    "Hide this voice's tablature stems",
+                    "tab rhythm beams voice no",
+                ),
+            },
             Window::Dynamics => (
                 "Dynamics in the score",
                 "show hide toggle mf forte piano loudness",
@@ -304,6 +325,10 @@ impl Window {
             Window::ConcertTone => (
                 "Concert tone",
                 "concert pitch transposing instruments sounding written notes toggle",
+            ),
+            Window::StandardReading => (
+                "Read other tunings as standard",
+                "capo drop eb transposed notation written notes key toggle",
             ),
             Window::HearVoice => (
                 "Hear only this voice",
@@ -397,9 +422,11 @@ impl Window {
             Window::ReturnOnStop => Icon::ReturnOnStop,
             Window::ChordList
             | Window::BarNumbers(_)
+            | Window::TabStems(_)
             | Window::Dynamics
             | Window::SlideText
-            | Window::ConcertTone => Icon::Print,
+            | Window::ConcertTone
+            | Window::StandardReading => Icon::Print,
             Window::HearVoice => Icon::Solo,
             Window::SpeedTrainer => Icon::SpeedTrainer,
             Window::Notifications => Icon::Bell,
@@ -475,9 +502,11 @@ impl Window {
             | Window::SongInfo
             | Window::ChordList
             | Window::BarNumbers(_)
+            | Window::TabStems(_)
             | Window::Dynamics
             | Window::SlideText
             | Window::ConcertTone
+            | Window::StandardReading
             | Window::PageLayout => "File",
             _ => "Tool",
         }
@@ -631,9 +660,14 @@ impl GuitarScoreApp {
             Window::ReturnOnStop => Some(self.settings.return_on_stop),
             Window::ChordList => page(&|setup| setup.chord_list),
             Window::BarNumbers(numbers) => page(&|setup| setup.bar_numbers == numbers),
+            Window::TabStems(place) => {
+                let voice = self.document()?.editor().cursor().voice;
+                page(&|setup| setup.tab_voices.get(voice.get()) == Some(&place))
+            }
             Window::Dynamics => page(&|setup| setup.dynamics),
             Window::SlideText => page(&|setup| setup.slide_text),
             Window::ConcertTone => page(&|setup| setup.concert_tone),
+            Window::StandardReading => page(&|setup| setup.standard_reading),
             Window::HearVoice => tab.map(|tab| tab.one_voice),
             Window::SpeedTrainer => Some(self.playback.trainer().enabled),
             Window::Mute => track(|track| track.is_muted()),
@@ -744,16 +778,26 @@ impl GuitarScoreApp {
             Window::ReturnOnStop => self.set_return_on_stop(!on),
             Window::ChordList
             | Window::BarNumbers(_)
+            | Window::TabStems(_)
             | Window::Dynamics
             | Window::SlideText
-            | Window::ConcertTone => {
+            | Window::ConcertTone
+            | Window::StandardReading => {
                 let song = self.document().map(|document| document.song());
                 if let Some(mut setup) = song.map(|song| song.page_setup()) {
                     match window {
                         Window::ChordList => setup.chord_list = !on,
                         Window::BarNumbers(numbers) => setup.bar_numbers = numbers,
+                        Window::TabStems(place) => {
+                            let cursor = self.document().map(|document| document.editor().cursor());
+                            let voice = cursor.map_or(0, |cursor| cursor.voice.get());
+                            if let Some(own) = setup.tab_voices.get_mut(voice) {
+                                *own = place;
+                            }
+                        }
                         Window::Dynamics => setup.dynamics = !on,
                         Window::ConcertTone => setup.concert_tone = !on,
+                        Window::StandardReading => setup.standard_reading = !on,
                         _ => setup.slide_text = !on,
                     }
                     self.apply_command(Command::SetPageSetup { setup }, false);

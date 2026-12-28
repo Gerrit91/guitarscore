@@ -398,6 +398,7 @@ impl Song {
         crate::views::ShownAs {
             transpose_active: self.transpose_active,
             concert_tone: self.inner.page_setup.concert_tone,
+            standard_reading: self.inner.page_setup.standard_reading,
         }
     }
 

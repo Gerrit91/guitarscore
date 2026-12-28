@@ -249,7 +249,7 @@ impl Context<'_> {
         self.show_tab && !self.slash && (self.notation.is_none() || self.options.tab_rhythm)
     }
 
-    /// Whether the tab writes its tuplets itself: under its rhythm, or without notation.
+    /// Whether the tab writes its tuplets itself: with its rhythm, or without notation.
     pub(crate) fn tab_tuplets(&self) -> bool {
         self.notation.is_none() || self.tab_rhythm()
     }

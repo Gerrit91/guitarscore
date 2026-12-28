@@ -3,7 +3,7 @@
 //! Kept apart from the column layout in the parent module: this file only positions and
 //! paints, while `measure/mod.rs` decides the widths.
 
-use gscore_model::{BeatIndex, Dynamic, SlideKind};
+use gscore_model::{BeatIndex, Dynamic, SlideKind, TabRhythm};
 
 use super::effects::LANE_CLEARANCE;
 use super::{
@@ -733,7 +733,7 @@ impl MeasureLayout {
     }
 
     /// How far the marks lifted clear of others reach above the notation staff's top line
-    /// and above the tab's, drawn at the natural spacing (0 where none is lifted).
+    /// and above the tab's (or the rhythm over it), drawn at the natural spacing (0 where none is lifted).
     pub(crate) fn settled_reach(&self, show_tab: bool, ctx: &Context<'_>) -> (f32, f32) {
         /// Where the tab is drawn under the notation staff: far from it.
         const APART: f32 = 1000.0;
@@ -766,6 +766,7 @@ impl MeasureLayout {
             },
             lanes: tab,
             under_drop: 0.0,
+            rise: self.rhythm_rise,
         };
         let mut scratch = Vec::new();
         let joins = super::UnderJoins::default();
@@ -774,7 +775,7 @@ impl MeasureLayout {
             if notation && (top < APART / 2.0) {
                 (f32::max(over, -top), tabs)
             } else {
-                (over, f32::max(tabs, tab - top))
+                (over, f32::max(tabs, tab - self.rhythm_rise - top))
             }
         })
     }
@@ -885,7 +886,12 @@ impl MeasureLayout {
                 }
             }
         }
+        // Everything the tab has over it goes above the rhythm there.
+        let over_rhythm = |ops: &mut Vec<DrawOp>, from: usize| {
+            super::raise(ops, from, top, tops.rise, f32::MIN..f32::MAX);
+        };
         if tops.show_tab {
+            let own = ops.len();
             for (index, column) in self.columns.iter().enumerate() {
                 let at = xs.get(index).copied().unwrap_or(right);
                 for item in &column.items {
@@ -917,12 +923,30 @@ impl MeasureLayout {
                 stacks_drawn.push(from..ops.len());
             }
             self.draw_bend_arrows(&xs, right, top, joins, ctx, ops);
-            // The first voice's rhythm, where the tab carries it.
-            if self.rhythm_depth > 0.0 {
-                let (placed, reach) = self.rhythm_plan(&xs, top, ctx);
+            over_rhythm(ops, own);
+            // The rhythm, where the tab carries it: one voice's on each side.
+            for (side, room, edge) in [
+                (
+                    TabRhythm::Below,
+                    self.rhythm_depth,
+                    top + ctx.staff.height(),
+                ),
+                (TabRhythm::Above, self.rhythm_rise, top),
+            ] {
+                let Some(voice) = self.rhythm_voice(side).filter(|_| room > 0.0) else {
+                    continue;
+                };
+                let up = side == TabRhythm::Above;
+                let (placed, reach) = self.rhythm_plan(voice, up, &xs, top, ctx);
                 let from = ops.len();
-                notation::draw_tab_rhythm(&placed, &reach, top + ctx.staff.height(), ctx, ops);
-                mark_voice(ops, from, Some(0), ctx);
+                notation::draw_tab_rhythm(&placed, &reach, edge, up, ctx, ops);
+                if up && self.tuplet_side() == side {
+                    /// The numbers' gap to the beams under them.
+                    const OVER_BEAMS: f32 = 0.2;
+                    let row = top - room + super::TUPLETS_OVER_TAB;
+                    self.draw_tab_tuplets(&xs, right, row - OVER_BEAMS, ctx, ops);
+                }
+                mark_voice(ops, from, Some(voice), ctx);
             }
         }
         // Octave signs go over or under the staff that carries the notes.
@@ -932,6 +956,7 @@ impl MeasureLayout {
         } else {
             ctx.staff.height()
         };
+        let octaves = ops.len();
         for (index, column) in self.columns.iter().enumerate() {
             let Some(octave) = column.octave else {
                 continue;
@@ -951,6 +976,9 @@ impl MeasureLayout {
                 ctx,
                 ops,
             );
+        }
+        if tops.notation.is_none() {
+            over_rhythm(ops, octaves);
         }
         // The slash-notation staff: the same rhythm, written as slashes.
         if let Some(slash_top) = tops.slash {
@@ -998,19 +1026,23 @@ impl MeasureLayout {
                     if marks.is_empty() {
                         f32::MAX
                     } else {
-                        top - ornaments::lane_stack_reach(&marks, ctx)
+                        top - tops.rise - ornaments::lane_stack_reach(&marks, ctx)
                     }
                 })
                 .collect(),
             None => vec![f32::MAX; self.columns.len()],
         };
         // Grace notes sit just left of their column's main note, on both staves.
+        let graces = ops.len();
         for (index, column) in self.columns.iter().enumerate() {
             if let Some(&at) = xs.get(index) {
                 let from = ops.len();
                 super::graces::draw(at, column, tops, ctx, ops);
                 mark_voice(ops, from, column.only_voice(), ctx);
             }
+        }
+        if tops.show_tab {
+            super::raise(ops, graces, top, tops.rise, tops.above_tab()..f32::MAX);
         }
         // Without a tab, the ornaments that live above and below it go above and below
         // the notation staff instead (the notation draws its own slurs and slides).
@@ -1048,6 +1080,7 @@ impl MeasureLayout {
             }
             return;
         }
+        let own = ops.len();
         self.draw_links(&xs, top, ctx, ops);
         for (index, column) in self.columns.iter().enumerate() {
             let Some(&at) = xs.get(index) else {
@@ -1075,6 +1108,7 @@ impl MeasureLayout {
             .collect();
         self.draw_column_ornaments(&xs, x, right, &vec![top; xs.len()], &stacks, ctx, ops);
         self.draw_legato(&xs, top, ops);
+        over_rhythm(ops, own);
         // Without a notation staff, or with its own rhythm, the tab carries the tuplets
         // itself, right under it (under its rhythm).
         self.draw_under_staff(
@@ -1082,7 +1116,7 @@ impl MeasureLayout {
             x,
             right,
             top + self.rhythm_depth(),
-            ctx.tab_tuplets(),
+            self.tuplets_below(ctx),
             joins,
             ctx,
             ops,
@@ -1380,7 +1414,7 @@ impl MeasureLayout {
         if tops.notation.is_some() && tops.slash.is_none() {
             tops.top_line() - rise.max(self.number_over_notes())
         } else {
-            tops.top_line() - rise
+            tops.top_line() - rise - tops.tab_only_rise()
         }
     }
 

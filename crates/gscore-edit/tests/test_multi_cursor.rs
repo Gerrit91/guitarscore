@@ -271,14 +271,8 @@ fn lengths_change_once_for_a_beat() {
 }
 
 #[test]
-fn what_needs_one_place_says_so_or_goes_back_to_it() {
+fn what_needs_one_place_goes_back_to_it() {
     let places = [spot(0, 0, 1), spot(1, 1, 3)];
-    let mut editor = at(&places);
-    let before = editor.song().clone();
-    let to_voice = Action::Plain(ActionId::MoveToVoiceTwo);
-    assert!(editor.perform(to_voice, 0).is_err());
-    assert!(differences(&before, editor.song()).is_empty());
-    assert_eq!(editor.cursors().len(), 2);
     for id in [
         ActionId::SelectRight,
         ActionId::SelectAll,

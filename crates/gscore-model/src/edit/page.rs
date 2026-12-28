@@ -8,7 +8,7 @@ use gscore_gp::page::{
 
 use super::{Change, ChangeKind, track_mut};
 use crate::error::ModelError;
-use crate::page::{BarNumbers, MAX_BARS_PER_SYSTEM, Margins, PageSetup, SystemBreak};
+use crate::page::{BarNumbers, MAX_BARS_PER_SYSTEM, Margins, PageSetup, SystemBreak, TabRhythm};
 use crate::position::{MeasureIndex, TrackIndex};
 use crate::song::Song;
 
@@ -31,6 +31,12 @@ pub(crate) fn store(setup: &PageSetup, gp: &mut gscore_gp::page::PageSetup) {
     gp.hide_dynamics = !setup.dynamics;
     gp.hide_slide_text = !setup.slide_text;
     gp.concert_tone = setup.concert_tone;
+    gp.standard_reading = setup.standard_reading;
+    gp.tab_voices = setup.tab_voices.map(|place| match place {
+        TabRhythm::Above => 0,
+        TabRhythm::Below => 1,
+        TabRhythm::Hidden => 2,
+    });
     for (on, bit) in [
         (setup.page_numbers, HEADER_FOOTER_PAGE_NUMBER),
         (setup.copyright, HEADER_FOOTER_COPYRIGHT),
@@ -69,6 +75,12 @@ pub(crate) fn load(gp: &gscore_gp::page::PageSetup) -> PageSetup {
         dynamics: !gp.hide_dynamics,
         slide_text: !gp.hide_slide_text,
         concert_tone: gp.concert_tone,
+        standard_reading: gp.standard_reading,
+        tab_voices: gp.tab_voices.map(|place| match place {
+            0 => TabRhythm::Above,
+            2 => TabRhythm::Hidden,
+            _ => TabRhythm::Below,
+        }),
     }
 }
 

@@ -432,6 +432,15 @@ impl Rows {
         }
     }
 
+    /// These rows `rise` further up, with everything under them: over the rhythm over a tab.
+    pub(crate) fn raised(self, rise: f32) -> Rows {
+        let empty = Rows { lift: 0.0, ..self }.height() <= 0.0;
+        Rows {
+            lift: if empty { self.lift } else { self.lift + rise },
+            ..self
+        }
+    }
+
     /// How far the rows are lifted above the staff (see [`Rows::lifted`]).
     pub(crate) fn lift(self) -> f32 {
         self.lift
@@ -1060,7 +1069,7 @@ fn dynamic_baseline(layout: &MeasureLayout, depth: f32, tops: Tops, ctx: &Contex
             }
         }
         None => {
-            let lanes = layout.under_staff_lanes(true) as f32;
+            let lanes = layout.under_staff_lanes(layout.tuplets_below(ctx)) as f32;
             tops.tab
                 + ctx.staff.height()
                 + layout.rhythm_depth()
@@ -1082,7 +1091,7 @@ pub(crate) fn below_tab_depth(
     /// Half a fret number hangs below the bottom line.
     const FRET_HALF: f32 = 0.7;
     // A tab without notation, or with its own rhythm, writes its tuplets in the first row.
-    let lanes = layout.under_staff_lanes(!notation || ctx.tab_rhythm());
+    let lanes = layout.under_staff_lanes(layout.tuplets_below(ctx));
     let rhythm = layout.rhythm_depth();
     let rows = if lanes == 0 {
         FRET_HALF.max(rhythm)

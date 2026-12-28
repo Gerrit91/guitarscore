@@ -8,13 +8,15 @@
 //! The cursors can take their whole beats instead of the note on their string (Shift+Up or
 //! Down): Delete then clears the beats, and a fret still goes on each cursor's string.
 
-use gscore_model::{BeatIndex, BeatPosition, Fret, NoteKind, Song, StringNumber};
+use gscore_model::{
+    BeatIndex, BeatPosition, Fret, ModelError, NoteKind, Song, StringNumber, VoiceIndex,
+};
 
 use crate::action::{Action, ActionId, VoiceAction};
 use crate::command::Command;
 use crate::cursor::Cursor;
 use crate::editor::EditError;
-use crate::selection::graces;
+use crate::selection::{BeatSpot, Selection, graces};
 use crate::tab_editor::{Advance, FRET_DIGIT_WINDOW_MS, Outcome, PendingDigit, TabEditor};
 
 /// Where the cursors are: what an undo puts back.
@@ -243,8 +245,9 @@ impl TabEditor {
             Action::ChordDigit(_) | Action::Note { .. } => return Ok(None),
             Action::Plain(id) => id,
         };
-        if let Some(VoiceAction::Move(_)) = id.voice_action() {
-            return Err(one_place("Moving notes to another voice"));
+        if let Some(VoiceAction::Move(to)) = id.voice_action() {
+            let command = self.voice_move_at_cursors(to)?;
+            return self.execute_command(command).map(Some);
         }
         let outcome = match id {
             ActionId::CursorLeft => self.move_all(Cursor::left),
@@ -476,6 +479,50 @@ impl TabEditor {
         Ok(commands)
     }
 
+    /// The edit that moves the notes under the cursors (all of their beats', when the cursors
+    /// take those) to voice `to`.
+    pub fn voice_move_at_cursors(&self, to: VoiceIndex) -> Result<Command, EditError> {
+        let mut song = self.song().clone();
+        let mut cursors = self.cursors();
+        cursors.sort_by_key(order);
+        if self.whole_beats {
+            cursors.dedup_by_key(|cursor| cursor.position());
+        }
+        cursors.retain(|cursor| cursor.voice != to);
+        let mut commands = Vec::new();
+        // The last first: the beats before a moved note keep their numbers.
+        for cursor in cursors.into_iter().rev() {
+            // A note goes with those tied to it, which a cursor may be on too.
+            let there = if self.whole_beats {
+                sounds(&song, cursor.position()) == Some(true)
+            } else {
+                has_note(&song, &cursor)
+            };
+            if !there {
+                continue;
+            }
+            let spot = BeatSpot {
+                measure: cursor.measure,
+                beat: cursor.beat,
+            };
+            let beat = self.whole_beats.then_some(Selection::Beats {
+                track: cursor.track,
+                staff: cursor.staff,
+                voice: cursor.voice,
+                anchor: spot,
+                focus: spot,
+            });
+            let command = Command::voice_move(cursor, beat, to);
+            let _ = command.apply(&mut song).map_err(EditError::Model)?;
+            commands.push(command);
+        }
+        if commands.is_empty() {
+            let problem = format!("no note there to move to {to}");
+            return Err(EditError::Model(ModelError::Invalid(problem)));
+        }
+        Ok(Command::Batch { commands })
+    }
+
     /// Deletes the notes under the cursors, and nothing else of their beats. Where none of
     /// the cursors has a note, the rests they are on go, as with one cursor.
     fn delete_notes(&mut self) -> Result<Outcome, EditError> {
@@ -561,11 +608,4 @@ impl TabEditor {
         }
         Ok(outcome)
     }
-}
-
-/// The message for what only works in one place.
-fn one_place(what: &str) -> EditError {
-    EditError::Unsupported(format!(
-        "{what} works with one cursor or a selection, not with several cursors"
-    ))
 }

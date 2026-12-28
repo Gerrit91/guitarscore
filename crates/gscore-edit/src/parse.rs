@@ -1564,6 +1564,16 @@ fn bool_or(args: &mut Args, name: &'static str, default: bool) -> Result<bool, P
     }
 }
 
+/// The places of the four voices' rhythm at the tab.
+fn tab_voices(text: &str) -> Option<[gscore_model::TabRhythm; 4]> {
+    let place = |id: &str| {
+        let mut all = gscore_model::TabRhythm::ALL.into_iter();
+        all.find(|place| place.id() == id)
+    };
+    let places: Option<Vec<_>> = text.split(',').map(place).collect();
+    places?.try_into().ok()
+}
+
 /// The page setup's parameters; left-out ones take Guitar Pro's A4 defaults.
 fn page_setup_arg(args: &mut Args) -> Result<PageSetup, ParseError> {
     let d = PageSetup::default();
@@ -1593,6 +1603,14 @@ fn page_setup_arg(args: &mut Args) -> Result<PageSetup, ParseError> {
         dynamics: bool_or(args, "dynamics", d.dynamics)?,
         slide_text: bool_or(args, "slide_text", d.slide_text)?,
         concert_tone: bool_or(args, "concert_tone", d.concert_tone)?,
+        standard_reading: bool_or(args, "standard_reading", d.standard_reading)?,
+        tab_voices: match args.take("tab_voices") {
+            Some(text) => tab_voices(&text).ok_or_else(|| {
+                let what = "four of above, below and hidden, with commas";
+                bad(args.command, "tab_voices", &text, what)
+            })?,
+            None => d.tab_voices,
+        },
     };
     setup.check().map_err(|_| {
         bad(

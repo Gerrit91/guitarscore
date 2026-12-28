@@ -267,6 +267,19 @@ pub struct PageSetup {
     /// (`gsConcertTone`).
     #[serde(default)]
     pub concert_tone: bool,
+    /// GuitarScore addition: a staff tuned up or down as a whole, or with a capo, is written as
+    /// it is read in standard tuning, not as it sounds (GP7's style sheet).
+    #[serde(default)]
+    pub standard_reading: bool,
+    /// GuitarScore addition: where the tab writes the rhythm of voices 1 to 4: 0 above it,
+    /// 1 below, 2 nowhere (GP7's style sheet).
+    #[serde(default = "tab_voices")]
+    pub tab_voices: [i32; 4],
+}
+
+/// Guitar Pro's own choice for [`PageSetup::tab_voices`].
+fn tab_voices() -> [i32; 4] {
+    [1, 1, 2, 2]
 }
 
 impl Default for PageSetup {
@@ -300,6 +313,8 @@ impl Default for PageSetup {
             hide_dynamics: false,
             hide_slide_text: false,
             concert_tone: false,
+            standard_reading: false,
+            tab_voices: tab_voices(),
         }
     }
 }
@@ -318,5 +333,7 @@ impl PageSetup {
             && self.hide_dynamics == other.hide_dynamics
             && self.hide_slide_text == other.hide_slide_text
             && self.concert_tone == other.concert_tone
+            && self.standard_reading == other.standard_reading
+            && self.tab_voices == other.tab_voices
     }
 }

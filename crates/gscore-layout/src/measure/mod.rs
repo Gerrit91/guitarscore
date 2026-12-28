@@ -14,16 +14,19 @@ mod grace_marks;
 mod graces;
 mod held_bends;
 pub(crate) use held_bends::{HeldIn, HeldStarts, ReleaseSpan, held_into_next, string_bit};
+mod raise;
 mod rest_run;
 mod settle;
 
 pub(crate) use align::align;
 pub(crate) use draw::{TIE_IN_ROOM, draw_barline_links};
 pub(crate) use effects::UnderJoins;
+pub(crate) use raise::raise;
 pub(crate) use settle::settle_links;
 
 use gscore_model::{
-    BeatIndex, BeatView, Duration, Dynamic, MeasureIndex, MeasureView, TimeSignature, VoiceIndex,
+    BeatIndex, BeatView, Duration, Dynamic, MeasureIndex, MeasureView, TabRhythm, TimeSignature,
+    VoiceIndex,
 };
 
 use crate::Context;
@@ -61,6 +64,9 @@ pub(crate) struct BarContext {
     /// The voice whose dynamics and hairpins are written (see
     /// [`crate::LayoutOptions::dynamics_of`]).
     pub(crate) dynamics_of: Option<VoiceIndex>,
+    /// Where the tab writes the rhythm of voices 1 to 4; a voice the staff never uses is
+    /// hidden.
+    pub(crate) tab_voices: [TabRhythm; 4],
 }
 
 /// Space before and after a time signature.
@@ -88,6 +94,8 @@ pub(crate) fn fret_text_width(text: &str, size: f32, ctx: &Context<'_>) -> f32 {
         ctx.fonts.text.width(text, size)
     }
 }
+/// The row of tuplet brackets over the rhythm over a tab.
+pub(crate) const TUPLETS_OVER_TAB: f32 = 1.5;
 /// Gap between a rest and its first dot.
 const DOT_GAP: f32 = 0.3;
 /// Shown instead of a fret number the model cannot read.
@@ -117,6 +125,9 @@ pub(crate) struct Tops {
     /// How far a notation-only staff's P.M. and let ring rows are moved down to clear the
     /// notes under it: one value for the whole system, so a run stays level.
     pub(crate) under_drop: f32,
+    /// How far the tab's own marks move up for the rhythm over it: one value for the whole
+    /// system, so they line up.
+    pub(crate) rise: f32,
 }
 
 impl Tops {
@@ -124,6 +135,24 @@ impl Tops {
     /// staff's, else the notation staff's, else the tab's.
     pub(crate) fn top_line(&self) -> f32 {
         self.slash.or(self.notation).unwrap_or(self.tab)
+    }
+
+    /// How far what stands over the topmost staff moves up for the rhythm over a tab that is
+    /// that staff.
+    pub(crate) fn tab_only_rise(&self) -> f32 {
+        if self.slash.is_none() && self.notation.is_none() {
+            self.rise
+        } else {
+            0.0
+        }
+    }
+
+    /// The line between the notation staff's ink and the tab's own marks.
+    pub(crate) fn above_tab(&self) -> f32 {
+        if self.notation.is_none() {
+            return f32::MIN;
+        }
+        self.tab - self.rise - 0.5
     }
 }
 
@@ -175,6 +204,11 @@ pub(crate) struct MeasureLayout {
     /// How far the rhythm under the tab reaches below its bottom line, when the tab
     /// carries it (no notation or slash staff does); 0 otherwise.
     rhythm_depth: f32,
+    /// How far it reaches above the tab's top line, with its tuplets, where a voice's rhythm
+    /// goes there; 0 otherwise.
+    rhythm_rise: f32,
+    /// See [`BarContext::tab_voices`].
+    tab_voices: [TabRhythm; 4],
 }
 
 /// A time signature as glyph rows, scaled to the staff.
@@ -358,11 +392,46 @@ impl MeasureLayout {
         self.rhythm_depth
     }
 
-    /// The first voice's rhythm, at `xs` (the columns' x), for the tab whose top line is
-    /// at `top` to carry; with each item, where its stem starts: just under the column's
-    /// lowest fret number, as Guitar Pro draws it.
+    /// How far the rhythm over the tab, with its tuplets, reaches above its top line (0 when
+    /// there is none): the tab's own marks start above it.
+    pub(crate) fn rhythm_rise(&self) -> f32 {
+        self.rhythm_rise
+    }
+
+    /// Whether the tab writes its tuplets under it: with the rhythm of the first voice that
+    /// has one, or without notation.
+    pub(crate) fn tuplets_below(&self, ctx: &Context<'_>) -> bool {
+        ctx.tab_tuplets() && (!ctx.tab_rhythm() || self.tuplet_side() == TabRhythm::Below)
+    }
+
+    /// The side of the tab its rhythm's tuplets go to.
+    pub(super) fn tuplet_side(&self) -> TabRhythm {
+        let mut places = self.tab_voices.into_iter();
+        places
+            .find(|place| *place != TabRhythm::Hidden)
+            .unwrap_or(TabRhythm::Hidden)
+    }
+
+    /// The voice whose rhythm is written on `side` of the tab: the first one there that
+    /// plays in this bar (two rhythms on one side would run into each other).
+    pub(super) fn rhythm_voice(&self, side: TabRhythm) -> Option<usize> {
+        let placed = |voice: &usize| self.tab_voices.get(*voice) == Some(&side);
+        let plays = |voice: &usize| {
+            self.columns.iter().any(|column| {
+                matches!(column.slash.get(*voice), Some(Some(NotationItem::Chord(_))))
+            })
+        };
+        let mut voices = (0..self.tab_voices.len()).filter(placed);
+        voices.clone().find(plays).or_else(|| voices.next())
+    }
+
+    /// `voice`'s rhythm, at `xs` (the columns' x), for the tab whose top line is at `top` to
+    /// carry; with each item, where its stem starts: just under the column's lowest fret
+    /// number, as Guitar Pro draws it, or with `up` just over its highest.
     pub(super) fn rhythm_plan(
         &self,
+        voice: usize,
+        up: bool,
         xs: &[f32],
         top: f32,
         ctx: &Context<'_>,
@@ -376,22 +445,23 @@ impl MeasureLayout {
             .filter_map(|(column, &x)| {
                 let plan = BeamPlan {
                     x,
-                    item: column.slash.first()?.as_ref()?,
+                    item: column.slash.get(voice)?.as_ref()?,
                     beat: column.beat,
                     grace_top: None,
                     grace_left: 0.0,
                 };
                 // An empty tie continuation writes no number to reach.
-                let lowest = column
-                    .items
-                    .iter()
-                    .filter_map(|item| match item {
-                        Item::Fret(fret) if !fret.text.is_empty() => Some(fret.line),
-                        _ => None,
-                    })
-                    .max();
-                let reach =
-                    lowest.map(|line| top + ctx.staff.line_y(line) + cap / 2.0 + UNDER_FRET);
+                let lines = column.items.iter().filter_map(|item| match item {
+                    Item::Fret(fret) if !fret.text.is_empty() => Some(fret.line),
+                    _ => None,
+                });
+                let away = cap / 2.0 + UNDER_FRET;
+                let (line, away) = if up {
+                    (lines.min(), -away)
+                } else {
+                    (lines.max(), away)
+                };
+                let reach = line.map(|line| top + ctx.staff.line_y(line) + away);
                 Some((plan, reach))
             })
             .unzip()
@@ -425,6 +495,7 @@ impl MeasureLayout {
             length,
             ref beam_groups,
             dynamics_of,
+            tab_voices,
         } = bar;
         // The staff's items and key signature are laid out in this measure's clef.
         let local;
@@ -817,25 +888,6 @@ impl MeasureLayout {
                 }
             })
             .collect();
-        // The tab carries the rhythm when no notation or slash staff does.
-        let rhythm_depth = if ctx.tab_rhythm() {
-            let plan: Vec<BeamPlan<'_>> = columns
-                .iter()
-                .filter_map(|column| {
-                    Some(BeamPlan {
-                        x: 0.0,
-                        item: column.slash.first()?.as_ref()?,
-                        beat: column.beat,
-                        grace_top: None,
-                        grace_left: 0.0,
-                    })
-                })
-                .collect();
-            notation::rhythm_depth(&plan, ctx)
-        } else {
-            0.0
-        };
-
         let pitched = ctx
             .notation
             .is_some_and(|notation| notation.clef != notation::Clef::Percussion);
@@ -845,7 +897,7 @@ impl MeasureLayout {
         } else {
             0.0
         };
-        Ok(MeasureLayout {
+        let mut layout = MeasureLayout {
             index: measure.index(),
             clef,
             clef_change,
@@ -873,8 +925,32 @@ impl MeasureLayout {
             scale,
             tail_spacing: 0.0,
             rest_run: RestRun::None,
-            rhythm_depth,
-        })
+            rhythm_depth: 0.0,
+            rhythm_rise: 0.0,
+            tab_voices,
+        };
+        if ctx.tab_rhythm() {
+            layout.rhythm_depth = layout.rhythm_room(TabRhythm::Below, ctx);
+            layout.rhythm_rise = layout.rhythm_room(TabRhythm::Above, ctx);
+        }
+        Ok(layout)
+    }
+
+    /// How far the rhythm on `side` of the tab reaches from its line there, 0 without one.
+    /// The tuplets over the tab count, those under it have a row of their own.
+    fn rhythm_room(&self, side: TabRhythm, ctx: &Context<'_>) -> f32 {
+        let Some(voice) = self.rhythm_voice(side) else {
+            return 0.0;
+        };
+        let up = side == TabRhythm::Above;
+        let xs = vec![0.0; self.columns.len()];
+        let (plan, _) = self.rhythm_plan(voice, up, &xs, 0.0, ctx);
+        let tuplets = if up && self.tuplet_side() == side && self.has_tuplets() {
+            TUPLETS_OVER_TAB
+        } else {
+            0.0
+        };
+        notation::rhythm_depth(&plan, up, ctx) + tuplets
     }
 
     /// Whether the bar holds music: a note in any column (a fret number, a notehead or a

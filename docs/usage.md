@@ -85,6 +85,10 @@ track. A note entered by its letter, and a chosen accidental, mean the note on t
 always. The switch is in the key signature window, in the page settings and in the command
 palette, and it is saved with the song. The key signature you choose is always the one that sounds.
 
+**Read other tunings and capos as standard** (Settings › Page layout) writes a guitar or bass that is
+tuned up or down as a whole, or has a capo, as if it were in standard tuning: you read the frets
+you know. The tablature and the sound do not change.
+
 Commands: `set_track_written_pitch track=2 semitones=-2 octave=0` and `set_concert_tone on=true`.
 
 Open **Tools → Tuner** to play a reference tone or tune from an audio input (in a
@@ -188,6 +192,7 @@ imported once.
 
 **Tools → Fingering…** plays the selection, or the whole track, in other frets at the same
 pitch. Choose the frets on the fretboard; the score shows the new fingering before you apply it.
+**Whole neck** finds the easiest fingering by itself.
 
 A drag on the fretboard chooses the frets and the strings it spans; over the strings' names it
 chooses strings alone. A click switches a string on or off. Two strings along the whole neck turn a scale into a line that climbs on them.
@@ -225,12 +230,13 @@ cursor takes it away. All are in one track, and may be in different bars and lin
   or lowest string; two that meet in a beat become one.
 - Alt+Up and Alt+Down move their notes to the string beside on the same fret, Ctrl+Shift+Up and
   Ctrl+Shift+Down at the same pitch. One that cannot go further waits while the others go on.
+- Copy, cut and paste take the notes under the cursors, with their lengths. *Move to voice …* takes
+  them to another voice: pick the bass notes of a riff and move them together.
 - Shift+Up or Shift+Down takes the whole beats: Delete then clears them, and the next fret goes in
   at every cursor.
 
 Each of these is one undo step, and undoing it brings the cursors back. Escape or a plain click
-goes back to one cursor; so do starting playback and selecting. Copying, pasting and moving notes
-to another voice work with one cursor or a selection.
+goes back to one cursor; so do starting playback and selecting.
 
 ### Fretboard
 
@@ -309,10 +315,13 @@ beats are written:
   **Listen** plays the beat with the chosen one. The strokes share the beat's length. In the
   command palette: `rasgueado amii`.
 - **Stem up**, **Stem down**, **Join beam** and **Break beam** replace the automatic ones; click
-  the lit tile to go back to automatic. Stems turn in standard notation only: a tab's always hang
-  below it.
+  the lit tile to go back to automatic. Stems turn in standard notation only; a tab's are placed by voice
+  (see below).
 - A tab shows stems and beams only where no standard or slash notation does. To have them beside
   standard notation too, switch on **Tablature stems with standard notation** in the page settings.
+- **Tablature stems** in the page settings places each voice's stems above the tablature, below it or
+  nowhere: voice 1 above and voice 2 below shows both. The command palette does it for the voice you
+  are in.
   It is saved with the song.
 - The page settings also say which bars are numbered (every bar, the first of each line, or none) and
   whether dynamics and the "sl." of slides are written. Songs from Guitar Pro keep their own choice;

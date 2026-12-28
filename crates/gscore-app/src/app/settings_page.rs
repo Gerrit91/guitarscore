@@ -11,7 +11,8 @@ use egui::{RichText, Sense, Ui};
 use gscore_edit::Command;
 use gscore_layout::{Fonts, Layout, LayoutCache, LayoutOptions, MusicFontChoice, Theme};
 use gscore_model::{
-    BarNumbers, MAX_MARGIN_MM, PAGE_SIZE_MM, PageSetup, PaperSize, SCALE_RANGE, Song, TrackIndex,
+    BarNumbers, MAX_MARGIN_MM, PAGE_SIZE_MM, PageSetup, PaperSize, SCALE_RANGE, Song, TabRhythm,
+    TrackIndex,
 };
 
 use super::page_lines::PageLines;
@@ -143,6 +144,7 @@ fn fields(ui: &mut Ui, setup: &mut PageSetup) {
         "Draws stems and beams under the tablature although standard notation shows the \
          rhythm too. Without standard or slash notation they are always there.",
     );
+    tab_voices(ui, setup);
     ui.add(super::style::switch(
         &mut setup.chord_list,
         "Chords at the top of the score",
@@ -168,7 +170,55 @@ fn fields(ui: &mut Ui, setup: &mut PageSetup) {
         "Concert tone",
     ))
     .on_hover_text(CONCERT_TONE_TIP);
+    ui.add(super::style::switch(
+        &mut setup.standard_reading,
+        "Read other tunings and capos as standard",
+    ))
+    .on_hover_text(STANDARD_READING_TIP);
 }
+
+/// Where the tablature has each voice's stems.
+fn tab_voices(ui: &mut Ui, setup: &mut PageSetup) {
+    ui.label("Tablature stems").on_hover_text(
+        "Where the tablature writes each voice's stems and beams. With two voices on one side \
+         only the first one that plays is written there.",
+    );
+    ui.indent("tab_voices", |ui| {
+        egui::Grid::new("tab_voices_grid")
+            .num_columns(2)
+            .spacing([12.0, 6.0])
+            .show(ui, |ui| {
+                for (voice, own) in (1..).zip(&mut setup.tab_voices) {
+                    ui.label(format!("Voice {voice}"));
+                    ui.horizontal(|ui| {
+                        let tokens = super::style::tokens(ui);
+                        for place in TabRhythm::ALL {
+                            let label = match place {
+                                TabRhythm::Above => "Above",
+                                TabRhythm::Below => "Below",
+                                TabRhythm::Hidden => "Hidden",
+                            };
+                            let button =
+                                ui.add(super::style::choice_button(*own == place, label, tokens));
+                            if button.clicked() {
+                                *own = place;
+                            }
+                            ui.ctx().accesskit_node_builder(button.id, |node| {
+                                node.set_label(format!("Voice {voice} {}", place.id()));
+                            });
+                        }
+                    });
+                    ui.end_row();
+                }
+            });
+    });
+}
+
+/// What reading other tunings as standard does.
+const STANDARD_READING_TIP: &str = "For a guitar or bass tuned up or down as a whole (Eb \
+     standard, Drop C), or with a capo: standard notation shows the notes its frets have in \
+     standard tuning, with the key to match. Off, it shows the notes that sound. The tablature \
+     and the sound stay as they are.";
 
 /// What concert tone does, wherever its switch stands.
 pub(super) const CONCERT_TONE_TIP: &str = "Every staff shows the notes that sound, not the \

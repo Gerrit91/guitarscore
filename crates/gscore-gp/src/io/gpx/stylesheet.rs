@@ -29,6 +29,15 @@ const RUNNING_HEADER: &str = "Odd/drawOddHeader";
 /// standard notation"). Taken for that option because every other rhythm option of Guitar
 /// Pro's stylesheet window has a key of its own; not checked in Guitar Pro.
 const TAB_RHYTHM: &str = "TablatureNotation/forceRhythmicBand";
+/// Off writes a shifted tuning or a capo as standard tuning is read.
+const HEARD_TUNINGS: &str = "StandardNotation/translatedTuningImpactNotation";
+/// Where the tab writes each voice's rhythm.
+const TAB_VOICES: [&str; 4] = [
+    "TablatureNotation/tabRhythmPlacementVoice1",
+    "TablatureNotation/tabRhythmPlacementVoice2",
+    "TablatureNotation/tabRhythmPlacementVoice3",
+    "TablatureNotation/tabRhythmPlacementVoice4",
+];
 const CHORD_LIST: &str = "Global/DrawChords";
 const BAR_NUMBERS: &str = "System/barIndexDrawType";
 const HIDE_DYNAMICS: &str = "StandardNotation/hideDynamics";
@@ -193,6 +202,14 @@ pub(crate) fn apply_page_setup(sheet: &Stylesheet, setup: &mut PageSetup) {
     if let Some(on) = flag(sheet, SLIDE_TEXT) {
         setup.hide_slide_text = !on;
     }
+    if let Some(on) = flag(sheet, HEARD_TUNINGS) {
+        setup.standard_reading = !on;
+    }
+    for (name, place) in TAB_VOICES.iter().zip(&mut setup.tab_voices) {
+        if let Some(StyleValue::Int(own @ 0..=2)) = sheet.get(name) {
+            *place = *own;
+        }
+    }
     page_texts::load(sheet, setup);
 }
 
@@ -229,6 +246,15 @@ pub(crate) fn store_page_setup(setup: &PageSetup, sheet: &mut Stylesheet) {
     }
     if setup.hide_slide_text || sheet.get(SLIDE_TEXT).is_some() {
         sheet.set(SLIDE_TEXT, StyleValue::Bool(!setup.hide_slide_text));
+    }
+    if setup.standard_reading || sheet.get(HEARD_TUNINGS).is_some() {
+        sheet.set(HEARD_TUNINGS, StyleValue::Bool(!setup.standard_reading));
+    }
+    let usual = PageSetup::default().tab_voices;
+    for ((name, place), usual) in TAB_VOICES.iter().zip(setup.tab_voices).zip(usual) {
+        if place != usual || sheet.get(name).is_some() {
+            sheet.set(name, StyleValue::Int(place));
+        }
     }
     page_texts::store(setup, sheet);
 }
@@ -371,5 +397,35 @@ mod tests {
         landscape.page_size.y = 210;
         let written = for_saving(None, &landscape).unwrap();
         assert_eq!(written.get(ORIENTATION), Some(&StyleValue::Int(1)));
+    }
+
+    #[test]
+    fn tunings_and_the_tabs_voices_are_read_and_written_as_guitar_pro_names_them() {
+        let mut sheet = sheet();
+        let mut setup = PageSetup::default();
+        apply_page_setup(&sheet, &mut setup);
+        assert!(!setup.standard_reading, "a sheet that says nothing");
+        assert_eq!(setup.tab_voices, [1, 1, 2, 2]);
+        // Nothing is added to a file that says nothing.
+        store_page_setup(&setup, &mut sheet);
+        assert_eq!(sheet.get(HEARD_TUNINGS), None);
+        assert!(TAB_VOICES.iter().all(|name| sheet.get(name).is_none()));
+
+        setup.standard_reading = true;
+        setup.tab_voices = [0, 1, 2, 1];
+        store_page_setup(&setup, &mut sheet);
+        assert_eq!(sheet.get(HEARD_TUNINGS), Some(&StyleValue::Bool(false)));
+        assert_eq!(sheet.get(TAB_VOICES[0]), Some(&StyleValue::Int(0)));
+        assert_eq!(sheet.get(TAB_VOICES[1]), None, "as usual");
+        let mut read = PageSetup::default();
+        apply_page_setup(&sheet, &mut read);
+        assert!(read.standard_reading);
+        assert_eq!(read.tab_voices, setup.tab_voices);
+
+        // A place that is not known is left as it was.
+        sheet.set(TAB_VOICES[0], StyleValue::Int(7));
+        let mut read = PageSetup::default();
+        apply_page_setup(&sheet, &mut read);
+        assert_eq!(read.tab_voices[0], 1);
     }
 }

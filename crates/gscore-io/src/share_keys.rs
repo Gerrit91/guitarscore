@@ -527,4 +527,9 @@ pub(crate) const KNOWN_KEYS: &[&str] = &[
     "SharedPageLine.shown",
     "Track.transpose_set",
     "PageSetup.concert_tone",
+    "PageSetup.standard_reading",
+    "PageSetup.tab_voices.0",
+    "PageSetup.tab_voices.1",
+    "PageSetup.tab_voices.2",
+    "PageSetup.tab_voices.3",
 ];
