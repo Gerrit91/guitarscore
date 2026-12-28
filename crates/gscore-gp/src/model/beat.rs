@@ -209,6 +209,10 @@ pub struct Beat {
     /// (negative moves it left). Guitar Pro's design mode moves beats; the GPIF format has
     /// no field this code knows for it, so it is kept in a GuitarScore property.
     pub spacing: Option<f32>,
+    /// GuitarScore addition: the beat's marks moved by hand (the app keeps them in the song's
+    /// notes, not in the beat).
+    #[serde(default)]
+    pub moved: Vec<MovedMark>,
     /// GuitarScore addition: Guitar Pro's opaque layout properties for this beat
     /// (`<XProperties>`), kept verbatim: beam overrides, and whatever Guitar Pro 8 writes
     /// where this code does not yet know a field (a design-mode beat offset, perhaps).
@@ -325,6 +329,7 @@ impl Default for Beat {
             chord_diagram: None,
             lyrics: Vec::new(),
             spacing: None,
+            moved: Vec::new(),
             x_properties: Vec::new(),
             kept: GpifBeatKept::default(),
         }

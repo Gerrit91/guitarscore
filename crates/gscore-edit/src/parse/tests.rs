@@ -1280,6 +1280,20 @@ fn every_command_writes_a_line_that_parses_back_to_it() {
             offset,
         });
     }
+    for (id, string, place) in [
+        ("hammer", Some(3), Some((-120, -250))),
+        ("slide", Some(1), None),
+        ("text", None, Some((0, 4000))),
+    ] {
+        commands.push(Command::MoveMark {
+            at: at(1, 3, 0, 2),
+            mark: gscore_model::BeatMark {
+                kind: gscore_model::BeatMark::kind_of(id).unwrap(),
+                string: string.map(|string| StringNumber::new(string).unwrap()),
+            },
+            place: place.map(|(x, y)| gscore_model::MarkPlace { x, y }),
+        });
+    }
     // Every command id is covered.
     commands.push(Command::AddTrackSound {
         track,

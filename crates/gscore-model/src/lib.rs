@@ -41,6 +41,7 @@ mod marks;
 mod media;
 pub mod merge;
 mod metadata;
+mod moved_marks;
 mod page;
 mod pedal;
 mod playback;
@@ -96,6 +97,7 @@ pub use effects::{
 };
 pub use error::ModelError;
 pub use grace::{Grace, GraceSpeed};
+pub use gscore_gp::MarkKind;
 pub use gscore_gp::page::{PAGE_LINE_SIZES, PageAlign, PageLine, PageLineKind};
 pub use gscore_gp::{BeamJoin, TempoMark};
 pub use instrument::{DRUM_KITS, InstrumentKind, InstrumentSymbol, drum_kit_name, program_name};
@@ -110,6 +112,7 @@ pub use merge::{
 pub use metadata::{
     MAX_SONG_NOTES_CHARS, MAX_SONG_TEXT_CHARS, MAX_TEMPO, SONG_TEXT_FIELDS, SongInfo, SongTextField,
 };
+pub use moved_marks::{BeatMark, MARK_PLACE_RANGE, MarkPlace};
 pub use page::{
     BarNumbers, MAX_BARS_PER_SYSTEM, MAX_MARGIN_MM, Margins, PAGE_SIZE_MM, PageSetup, PaperSize,
     SCALE_RANGE, SystemBreak, TabRhythm,

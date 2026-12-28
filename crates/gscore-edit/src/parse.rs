@@ -9,10 +9,10 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use gscore_model::{
-    BeatEffect, BeatIndex, BeatPosition, Clef, Direction, Dynamic, Feel, Fermata, Fret,
-    MAX_BARS_PER_SYSTEM, MAX_STRINGS, MAX_TEMPO, MeasureIndex, NoteEffect, NoteValue, PageAlign,
-    PageLine, PageLineKind, PageSetup, Pitch, Repeat, SimileMark, Song, SongTextField,
-    StringNumber, SystemBreak, TrackIndex, TrackStaves, ViewTrack, VoiceIndex,
+    BeatEffect, BeatIndex, BeatMark, BeatPosition, Clef, Direction, Dynamic, Feel, Fermata, Fret,
+    MARK_PLACE_RANGE, MAX_BARS_PER_SYSTEM, MAX_STRINGS, MAX_TEMPO, MarkPlace, MeasureIndex,
+    NoteEffect, NoteValue, PageAlign, PageLine, PageLineKind, PageSetup, Pitch, Repeat, SimileMark,
+    Song, SongTextField, StringNumber, SystemBreak, TrackIndex, TrackStaves, ViewTrack, VoiceIndex,
 };
 
 use crate::command::Command;
@@ -757,6 +757,11 @@ fn build(info: &'static CommandInfo, args: &mut Args) -> Result<Command, ParseEr
             at: position(args)?,
             offset: offset_arg(args)?,
         }),
+        "move_mark" => {
+            let at = position(args)?;
+            let (mark, place) = mark_args(args)?;
+            Ok(Command::MoveMark { at, mark, place })
+        }
         "set_tempo" => Ok(Command::SetTempo {
             tempo: tempo_arg(args)?,
         }),
@@ -1525,6 +1530,43 @@ fn width_arg(args: &mut Args) -> Result<Option<u16>, ParseError> {
 
 /// The `offset` parameter of a moved beat: hundredths of a staff space; `0` (or `none`) puts
 /// the column back.
+/// The mark a `move_mark` line names, and where it goes.
+fn mark_args(args: &mut Args) -> Result<(BeatMark, Option<MarkPlace>), ParseError> {
+    let id = args.required("mark")?;
+    let kind = BeatMark::kind_of(&id).ok_or_else(|| {
+        bad(
+            args.command,
+            "mark",
+            &id,
+            "the name of a mark, such as hammer",
+        )
+    })?;
+    let string = if BeatMark::of_note(kind) {
+        Some(string_arg(args)?)
+    } else {
+        None
+    };
+    let x = args.required("x")?;
+    if x == "none" {
+        return Ok((BeatMark { kind, string }, None));
+    }
+    let y = args.required("y")?;
+    let number = |name, text: &str| {
+        text.parse::<i16>()
+            .ok()
+            .filter(|value| (-MARK_PLACE_RANGE..=MARK_PLACE_RANGE).contains(value))
+            .ok_or_else(|| {
+                let expected = "a whole number from -4000 to 4000 (hundredths of a staff space)";
+                bad(args.command, name, text, expected)
+            })
+    };
+    let place = MarkPlace {
+        x: number("x", &x)?,
+        y: number("y", &y)?,
+    };
+    Ok((BeatMark { kind, string }, Some(place)))
+}
+
 fn offset_arg(args: &mut Args) -> Result<Option<i16>, ParseError> {
     let text = args.required("offset")?;
     if text == "none" {

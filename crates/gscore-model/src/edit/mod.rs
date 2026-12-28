@@ -67,7 +67,7 @@ use tracks::{MixFlag, NotationTranspose};
 #[must_use = "keep the change to undo the edit"]
 #[derive(Debug)]
 pub struct Change {
-    kind: ChangeKind,
+    pub(crate) kind: ChangeKind,
 }
 
 impl Change {
@@ -137,7 +137,7 @@ impl RseSound {
 }
 
 #[derive(Debug)]
-enum ChangeKind {
+pub(crate) enum ChangeKind {
     /// A note was added or replaced; `previous` is what was on the string before.
     NoteSet {
         at: BeatPosition,
@@ -422,6 +422,11 @@ enum ChangeKind {
     BeatSpacing {
         at: BeatPosition,
         previous: Option<f32>,
+    },
+    /// A mark of a beat was moved by hand; `previous` are the beat's moved marks before.
+    MovedMarks {
+        at: BeatPosition,
+        previous: Vec<gscore_gp::MovedMark>,
     },
     /// A lyric line changed; `previous` is its starting measure and text before.
     LyricLine {
@@ -841,6 +846,7 @@ impl Change {
                 .fold(0_usize, usize::saturating_add),
             ChangeKind::MeasureScale { .. }
             | ChangeKind::BeatSpacing { .. }
+            | ChangeKind::MovedMarks { .. }
             | ChangeKind::TrackInserted { .. }
             | ChangeKind::TrackMoved { .. }
             | ChangeKind::TrackColor { .. }
@@ -1462,6 +1468,10 @@ impl Song {
             },
             ChangeKind::BeatSpacing { at, previous } => self.edit_measure_at(*at, |measure| {
                 beat_in(measure, *at)?.spacing = *previous;
+                Ok(())
+            }),
+            ChangeKind::MovedMarks { at, previous } => self.edit_measure_at(*at, |measure| {
+                beat_in(measure, *at)?.moved.clone_from(previous);
                 Ok(())
             }),
             ChangeKind::LyricLine {

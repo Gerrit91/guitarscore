@@ -616,6 +616,11 @@ impl<'a> BeatView<'a> {
         self.inner.spacing
     }
 
+    /// The beat as stored.
+    pub(crate) fn gp(&self) -> &'a gscore_gp::Beat {
+        self.inner
+    }
+
     /// The octave sign on this beat, if any.
     pub fn octave(&self) -> Option<crate::effects::OctaveSign> {
         crate::effects::OctaveSign::from_gp(&self.inner.octave)

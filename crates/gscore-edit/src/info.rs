@@ -1246,6 +1246,54 @@ to make a bar easier to read. The offset is in hundredths of a staff space; 0 pu
     params: &[TRACK, MEASURE, VOICE, BEAT, OFFSET],
 };
 
+const MARK: ParamInfo = ParamInfo {
+    name: "mark",
+    required: true,
+    default: None,
+    help: "hammer, hammer_notation, grace_hammer, grace_hammer_notation, slide, bend, release, \
+text, dynamic or chord",
+};
+
+const MARK_STRING: ParamInfo = ParamInfo {
+    name: "string",
+    required: false,
+    default: None,
+    help: "String of the mark's note, 1-based (not for text, dynamic and chord)",
+};
+
+const MARK_X: ParamInfo = ParamInfo {
+    name: "x",
+    required: true,
+    default: None,
+    help: "How far right of its usual place, in hundredths of a staff space, or none to put it back",
+};
+
+const MARK_Y: ParamInfo = ParamInfo {
+    name: "y",
+    required: false,
+    default: None,
+    help: "How far under its staff's edge (negative: over it), in hundredths of a staff space",
+};
+
+pub(crate) const MOVE_MARK: CommandInfo = CommandInfo {
+    id: "move_mark",
+    aliases: &[],
+    label: "Move a mark",
+    help: "Design mode: moves a mark of a beat (an H or P, a text, a dynamic, ...) to a place of \
+its own. It stays there until the beat gets other strings or another length.",
+    params: &[
+        TRACK,
+        STAFF,
+        MEASURE,
+        VOICE,
+        BEAT,
+        MARK,
+        MARK_STRING,
+        MARK_X,
+        MARK_Y,
+    ],
+};
+
 const ON: ParamInfo = ParamInfo {
     name: "on",
     required: true,
@@ -2099,6 +2147,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     SET_BARS_PER_SYSTEM,
     SET_MEASURE_SCALE,
     SET_BEAT_SPACING,
+    MOVE_MARK,
     SET_SCORE_LINE_BREAK,
     SET_TEMPO,
     TRANSPOSE_SONG,
