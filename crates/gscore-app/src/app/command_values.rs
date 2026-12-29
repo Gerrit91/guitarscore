@@ -86,6 +86,7 @@ enum Run {
     Track(usize),
     Bars(usize, usize),
     Speed(f32),
+    FixedTempo(Option<u32>),
 }
 
 /// What a line does, with the words that say so.
@@ -309,6 +310,17 @@ const SHORTS: &[Short] = &[
         ask: "Percent of the tempo, 25 to 150",
         values: &["100", "90", "75", "50"],
         plan: speed,
+    },
+    Short {
+        names: &["fixed"],
+        group: "Play",
+        label: "Fixed tempo in BPM",
+        words: "one tempo whole song fixed bpm speed",
+        sign: Sign::Icon(Icon::SpeedTrainer),
+        example: "fixed 96, fixed off",
+        ask: "The tempo in quarters per minute, 20 to 400, or off",
+        values: &["off", "60", "80", "100", "120", "140"],
+        plan: fixed_tempo,
     },
 ];
 
@@ -2142,6 +2154,28 @@ fn speed(value: &str, _: &Place<'_>) -> Planned {
     ))
 }
 
+fn fixed_tempo(value: &str, _: &Place<'_>) -> Planned {
+    let value = value.trim();
+    if value.eq_ignore_ascii_case("off") {
+        return Ok((
+            "Play at the written tempo".to_owned(),
+            Run::FixedTempo(None),
+        ));
+    }
+    let bpm = value
+        .trim_end_matches("BPM")
+        .trim_end_matches("bpm")
+        .trim()
+        .parse::<u32>()
+        .ok()
+        .filter(|bpm| (20..=400).contains(bpm))
+        .ok_or("A fixed tempo from 20 to 400 BPM, or off")?;
+    Ok((
+        format!("Play at a fixed {bpm} BPM"),
+        Run::FixedTempo(Some(bpm)),
+    ))
+}
+
 impl GuitarScoreApp {
     /// The edits `line` makes where `snapshot` was taken; none if it only moves or fails.
     pub(super) fn line_edits(&self, line: &str, snapshot: &PaletteSnapshot) -> Vec<Command> {
@@ -2182,6 +2216,7 @@ impl GuitarScoreApp {
                 self.select_measures(MeasureSelection::on(track, first).to(last));
             }
             Run::Speed(speed) => self.set_playback_speed(speed),
+            Run::FixedTempo(bpm) => self.set_fixed_tempo(bpm),
         }
     }
 }

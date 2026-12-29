@@ -6231,6 +6231,47 @@ fn the_speed_trainer_button_left_of_the_speed_opens_its_settings() {
 }
 
 #[test]
+fn the_speed_menu_sets_a_fixed_tempo_per_tab_without_an_edit() {
+    let mut harness = wide_app_with(Some(testdata("basic/note_lengths.gp")));
+    let written = harness.state().document().unwrap().song().tempo();
+    let undo = harness.state().document().unwrap().editor().undo_depth();
+    harness.get_by_label("Speed steps").click();
+    settle(&mut harness);
+    harness.get_by_label("Fixed tempo").click();
+    settle(&mut harness);
+    assert_eq!(harness.state().playback().fixed_tempo(), Some(written));
+    harness.get_by_label("Fixed tempo in BPM").click();
+    harness.run();
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    harness.get_by_label("Fixed tempo in BPM").type_text("90");
+    harness.run();
+    harness.key_press(egui::Key::Enter);
+    settle(&mut harness);
+    assert_eq!(harness.state().playback().fixed_tempo(), Some(90));
+    assert!(!harness.state().document().unwrap().is_dirty());
+    assert_eq!(
+        harness.state().document().unwrap().editor().undo_depth(),
+        undo
+    );
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+    // The tempo readout shows what is heard: the fixed tempo with the speed on top.
+    harness.state_mut().set_playback_speed(0.5);
+    harness.run();
+    harness.get_by_label("= 45");
+    // Another tab has its own fixed tempo; switching back restores this one.
+    let ctx = harness.ctx.clone();
+    harness
+        .state_mut()
+        .open(testdata("basic/steel_guitar_dadgad.gp"), &ctx);
+    settle(&mut harness);
+    assert_eq!(harness.state().playback().fixed_tempo(), None);
+    harness.get_by_label_contains("Tab 1:").click();
+    settle(&mut harness);
+    assert_eq!(harness.state().playback().fixed_tempo(), Some(90));
+}
+
+#[test]
 fn the_arrow_beside_the_count_in_switch_sets_its_length_and_loops() {
     let mut harness = app_with(Some(testdata("basic/note_lengths.gp")));
     let switch = harness.get_by_label("Count-in").rect();

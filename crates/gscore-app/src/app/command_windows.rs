@@ -90,6 +90,7 @@ pub(super) enum Window {
     StandardReading,
     HearVoice,
     SpeedTrainer,
+    FixedTempo,
     Notifications,
     Mute,
     Solo,
@@ -185,6 +186,7 @@ const WINDOWS: &[Window] = &[
     Window::StandardReading,
     Window::HearVoice,
     Window::SpeedTrainer,
+    Window::FixedTempo,
     Window::Notifications,
     Window::Mute,
     Window::Solo,
@@ -341,6 +343,7 @@ impl Window {
                 "solo mute voices listen playback toggle",
             ),
             Window::SpeedTrainer => ("Speed trainer", "toggle practice faster tempo on off"),
+            Window::FixedTempo => ("Fixed tempo", "one tempo whole song bpm"),
             Window::Notifications => ("Notifications", "messages bell"),
             Window::Mute => ("Mute track", "silence unmute toggle"),
             Window::Solo => ("Solo track", "unsolo toggle alone"),
@@ -437,6 +440,7 @@ impl Window {
             | Window::StandardReading => Icon::Print,
             Window::HearVoice => Icon::Solo,
             Window::SpeedTrainer => Icon::SpeedTrainer,
+            Window::FixedTempo => Icon::SpeedTrainer,
             Window::Notifications => Icon::Bell,
             Window::Mute => return Sign::Face(Face::Text("M")),
             Window::Solo => return Sign::Face(Face::Text("S")),
@@ -481,7 +485,8 @@ impl Window {
             | Window::Loop
             | Window::ReturnOnStop
             | Window::HearVoice
-            | Window::SpeedTrainer => "Play",
+            | Window::SpeedTrainer
+            | Window::FixedTempo => "Play",
             Window::Video
             | Window::Theme(_)
             | Window::Pages(_)
@@ -552,6 +557,9 @@ impl GuitarScoreApp {
                 let none = self.settings.recent_files.is_empty();
                 none.then_some("No recent files")
             }
+            Window::FixedTempo if self.playback.follows_media() => {
+                Some("The recording or video sets the tempo")
+            }
             Window::Tuner
             | Window::ReturnOnStop
             | Window::BlinkOnBeat
@@ -607,6 +615,7 @@ impl GuitarScoreApp {
                     }
                     Window::UnlinkAudio if !self.links_recording() => Some("No audio is linked"),
                     Window::LinkVideo if !self.links_recording() => Some("Link audio first"),
+                    Window::FixedTempo => None,
                     _ => None,
                 }
             }
@@ -682,6 +691,7 @@ impl GuitarScoreApp {
             Window::StandardReading => page(&|setup| setup.standard_reading),
             Window::HearVoice => tab.map(|tab| tab.one_voice),
             Window::SpeedTrainer => Some(self.playback.trainer().enabled),
+            Window::FixedTempo => tab.map(|tab| tab.fixed_tempo.is_some()),
             Window::Mute => track(|track| track.is_muted()),
             Window::Solo => track(|track| track.is_soloed()),
             #[cfg(not(target_arch = "wasm32"))]
@@ -831,6 +841,10 @@ impl GuitarScoreApp {
                     enabled: !on,
                     ..trainer
                 });
+            }
+            Window::FixedTempo => {
+                let bpm = (!on).then(|| self.tempo_at_cursor());
+                self.set_fixed_tempo(bpm);
             }
             Window::Notifications => self.inbox.open = true,
             Window::Mute => self.apply_command(

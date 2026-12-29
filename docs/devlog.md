@@ -13228,3 +13228,15 @@ batch so one undo restores the selection's marks.
   icon blinks instead. No extra repaints while stopped or playing.
 - A "Blink on the beat" switch in the count-in options menu (also in the command palette)
   is on by default and kept in the settings.
+
+## 2026-12-29 — Fixed tempo
+
+- The speed control's menu has a "Fixed tempo" switch and a tempo in BPM (20 to 400), at
+  first the written tempo at the cursor. While on, every written tempo change (a jump or a
+  gradual one) is left aside; the speed in percent applies on top and the tempo readout
+  shows the tempo heard. It belongs to the tab, is not saved, not an edit, and is heard at
+  once while playing from the same beat. While a recording or video plays in sync the
+  control is off and grey: the sync sets the tempo.
+- `TempoMap::fixed` and `Sequence::with_fixed_tempo` in `gscore-play` build the map at one
+  tempo, keeping fermatas' pauses at that tempo. Exports, MIDI files and the song's time
+  stay on the written tempo.

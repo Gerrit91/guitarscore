@@ -1654,6 +1654,68 @@ impl GuitarScoreApp {
         self.settings.playback_speed = self.playback.speed();
     }
 
+    /// The written tempo at the cursor, in quarters per minute.
+    pub(super) fn tempo_at_cursor(&mut self) -> u32 {
+        let Some(tab) = self.tabs.get_mut(self.active) else {
+            return 120;
+        };
+        let document = &mut tab.document;
+        let timeline = document.timeline();
+        let song = document.song();
+        let cursor = document.editor().cursor();
+        let at = BeatPosition {
+            staff: cursor.staff,
+            track: cursor.track,
+            measure: cursor.measure,
+            voice: cursor.voice,
+            beat: cursor.beat,
+        };
+        let tick = timeline
+            .as_deref()
+            .and_then(|timeline| timeline.tick_of(song, at))
+            .unwrap_or(0);
+        timeline
+            .as_deref()
+            .map_or_else(|| song.tempo(), |timeline| timeline.bpm_at(tick))
+    }
+
+    /// Sets the active tab's fixed tempo (or `None`: the written tempo). Not saved and
+    /// not an edit, so no undo step and no unsaved mark.
+    pub fn set_fixed_tempo(&mut self, bpm: Option<u32>) {
+        let (low, high) = crate::playback::FIXED_TEMPO_RANGE;
+        let bpm = bpm.map(|bpm| bpm.clamp(low, high));
+        let Some(tab) = self.tabs.get_mut(self.active) else {
+            return;
+        };
+        if tab.fixed_tempo == bpm {
+            return;
+        }
+        tab.fixed_tempo = bpm;
+        let song = tab.document.song();
+        if let Err(error) = self.playback.set_fixed_tempo(song, bpm) {
+            self.notice = Some(error);
+        }
+    }
+
+    /// Keeps playback's fixed tempo with the active tab's.
+    pub(super) fn sync_fixed_tempo(&mut self) {
+        let Some(tab) = self
+            .tabs
+            .get(self.active)
+            .filter(|tab| !tab.is_diff() && !tab.is_merge())
+        else {
+            return;
+        };
+        let fixed = tab.fixed_tempo;
+        if self.playback.fixed_tempo() == fixed {
+            return;
+        }
+        let song = tab.document.song();
+        if let Err(error) = self.playback.set_fixed_tempo(song, fixed) {
+            self.notice = Some(error);
+        }
+    }
+
     /// Sets the speed trainer's settings (stored with the app settings).
     pub fn set_speed_trainer(&mut self, trainer: crate::playback::SpeedTrainer) {
         self.playback.set_trainer(trainer);

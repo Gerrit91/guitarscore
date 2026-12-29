@@ -2890,6 +2890,36 @@ mod tests {
     }
 
     #[test]
+    fn a_fixed_tempo_in_playback_does_not_change_an_export() {
+        use gscore_model::testing::{GUITAR_6, song};
+        let mut song = song(&[GUITAR_6], 3).unwrap();
+        let _ = song
+            .set_tempo_point(gscore_model::MeasureIndex::new(1), 0.0, 200, false)
+            .unwrap();
+        let dir = std::env::temp_dir().join(format!("gscore-fixed-export-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let written = dir.join("written.mid");
+        let fixed = dir.join("fixed.mid");
+        let shown_time = gscore_play::Timeline::new(&song).unwrap().micros();
+        let _ = export_midi(&song, &written).unwrap();
+        let mut playback = crate::playback::Playback::default();
+        playback.set_fixed_tempo(&song, Some(90)).unwrap();
+        assert_eq!(playback.fixed_tempo(), Some(90));
+        let _ = export_midi(&song, &fixed).unwrap();
+        assert_eq!(
+            std::fs::read(&written).unwrap(),
+            std::fs::read(&fixed).unwrap(),
+            "the MIDI file is the written tempo"
+        );
+        assert_eq!(
+            gscore_play::Timeline::new(&song).unwrap().micros(),
+            shown_time,
+            "the song's time is the written tempo"
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn a_midi_export_keeps_muted_and_unsoloed_tracks() {
         use gscore_model::testing::{BASS_4, GUITAR_6, song};
         let dir = std::env::temp_dir().join(format!("gscore-midi-{}", std::process::id()));

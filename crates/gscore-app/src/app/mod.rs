@@ -1883,6 +1883,7 @@ impl GuitarScoreApp {
         }
         self.keep_chosen_voice();
         self.sync_one_voice();
+        self.sync_fixed_tempo();
         title_bar::resize_edges(&ctx);
         self.show_dialog(&ctx);
         self.show_new_song_dialog(&ctx);
