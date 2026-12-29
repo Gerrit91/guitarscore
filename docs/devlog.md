@@ -13175,3 +13175,13 @@ batch so one undo restores the selection's marks.
   background with "N of M" progress and Cancel, then shows the counts and a scrolling list of
   skipped or failed paths with reasons; existing files are never overwritten. Escape closes it
   (cancelling a running conversion). In the command palette too; not in the browser.
+
+## 2026-12-29 — Prevent line break
+
+- `SystemBreak::Keep`: a bar stays on the line of the bar before it, also past the bars per
+  line. The line breaker squeezes the line down to what its notes need; when that is still too
+  wide, the bar before (with those it is kept with) comes down instead. With several tracks,
+  any shown track's kept bar counts. The vertical screen view ignores it, as it does line breaks.
+- GP7 files keep it in the track attribute `gsKeptBars`, beside `gsPageBreaks`; GP5 has it itself.
+- Marks moved by hand were written into share links twice (with every beat and in the notes'
+  block); now only in the block.

@@ -100,7 +100,8 @@ All of these since 2026-12-26 (branch `gp7-parity`), in the palette and the comm
   Later, if wanted: ties.
 - [ ] Later, in design mode (maintainer, 2026-12-28): place the tab's stems on the score itself, not
   only in the page settings.
-- [ ] Prevent line break (Guitar Pro 7 has it beside Force line break; we only read it from GP3-5).
+- [x] **Prevent line break** (2026-12-29): the line is squeezed for the bar; when it would get too
+  crowded, the bar before comes down to it. Guitar Pro's guide does not say what it does then.
 - [ ] Bars per line from the current line on ("Start at current system").
 - [ ] Bars whose width was changed marked in design mode (Guitar Pro 8), the space between lines and
   the first line's indent.
