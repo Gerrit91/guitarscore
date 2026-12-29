@@ -1243,6 +1243,8 @@ impl Tasks {
                     format: imported.format,
                     journal: Ok(None),
                     disk: None,
+                    // GuitarScore made the link.
+                    foreign: false,
                 })),
             },
             ctx,
