@@ -591,8 +591,8 @@ pub(super) struct NoteMove<'a> {
     /// The strings whose notes move, each with the string its note should be on after it if
     /// it can; `None`: every note, on its own string if it can.
     pub going: Option<&'a BTreeMap<i8, i8>>,
-    /// How many semitones a note of a pitch moves.
-    pub by: &'a dyn Fn(i32) -> i32,
+    /// How many semitones this note moves at the given pitch.
+    pub by: &'a dyn Fn(&GpNote, i32) -> i32,
 }
 
 /// The notes of one beat moved, or `None` when none of them moves (drum sounds, dead notes,
@@ -615,7 +615,7 @@ pub(super) fn move_beat(
     // The pitch of a fret on the note's string, and how far that moves.
     let step_at = |note: &GpNote, fret: i32| {
         let open = open_pitch(neck.strings, note.string).map_or(0, i32::from);
-        (how.by)(open.saturating_add(neck.capo).saturating_add(fret))
+        (how.by)(note, open.saturating_add(neck.capo).saturating_add(fret))
     };
     let step = |note: &GpNote| step_at(note, sounding_fret(note));
     let Some(first) = notes.iter().find(|note| movable(note)) else {
