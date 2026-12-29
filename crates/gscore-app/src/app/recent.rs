@@ -343,6 +343,7 @@ fn song_table(
 ) {
     // The two columns split the table's width evenly; a longer name or folder is cut (its
     // full text is in the row's hover text).
+    let full = pinned.len() >= crate::settings::MAX_PINNED_RECENT_FILES;
     let column = ((ui.available_width() - TABLE_GAP) / 2.0).max(120.0);
     let table_left = ui.cursor().left();
     let table_right = table_left + column * 2.0 + TABLE_GAP;
@@ -371,7 +372,7 @@ fn song_table(
                 let row = ui
                     .add(egui::Button::selectable(chosen, name).truncate())
                     .on_hover_text(path.display().to_string());
-                pin_menu(&row, path, is_pinned, actions);
+                pin_menu(&row, path, is_pinned, full, actions);
                 if row.clicked() {
                     state.selected = Some((*path).clone());
                 }
@@ -395,25 +396,11 @@ fn song_table(
                                         .halign(egui::Align::LEFT),
                                 )
                                 .on_hover_text(path.display().to_string());
-                            pin_menu(&label, path, is_pinned, actions);
+                            pin_menu(&label, path, is_pinned, full, actions);
                             ui.with_layout(
                                 egui::Layout::right_to_left(egui::Align::Center),
                                 |ui| {
-                                    let (label, tip) = if is_pinned {
-                                        ("Unpin", "Unpin from the top")
-                                    } else {
-                                        ("Pin", "Pin to the top")
-                                    };
-                                    if super::icons::compact_button(
-                                        ui,
-                                        super::icons::Icon::Pin,
-                                        label,
-                                        tip,
-                                    )
-                                    .clicked()
-                                    {
-                                        actions.set_pinned = Some(((*path).clone(), !is_pinned));
-                                    }
+                                    pin_button(ui, path, is_pinned, full, actions);
                                 },
                             );
                         },
@@ -424,18 +411,57 @@ fn song_table(
                             .truncate()
                             .halign(egui::Align::LEFT),
                     );
-                    pin_menu(&label, path, is_pinned, actions);
+                    pin_menu(&label, path, is_pinned, full, actions);
                 }
                 ui.end_row();
             }
         });
 }
 
+/// Why no other song can be pinned.
+const PINS_FULL: &str = "No more songs can be pinned: unpin another one first";
+
+/// The pin at the end of a row.
+fn pin_button(
+    ui: &mut egui::Ui,
+    path: &Path,
+    is_pinned: bool,
+    full: bool,
+    actions: &mut RecentActions,
+) {
+    let name = path.file_name().unwrap_or(path.as_os_str());
+    let (verb, tip) = if is_pinned {
+        ("Unpin", "Unpin from the top")
+    } else {
+        ("Pin", "Pin to the top")
+    };
+    let label = format!("{verb} {}", name.to_string_lossy());
+    let pin = ui
+        .add_enabled_ui(is_pinned || !full, |ui| {
+            // Paler while it only offers to pin.
+            if !is_pinned {
+                ui.multiply_opacity(0.6);
+            }
+            super::icons::compact_button(ui, super::icons::Icon::Pin, &label, tip)
+        })
+        .inner;
+    if pin.on_disabled_hover_text(PINS_FULL).clicked() {
+        actions.set_pinned = Some((path.to_path_buf(), !is_pinned));
+    }
+}
+
 /// The row's right-click menu: pin it to the top, or let a pinned one go.
-fn pin_menu(response: &egui::Response, path: &Path, is_pinned: bool, actions: &mut RecentActions) {
+fn pin_menu(
+    response: &egui::Response,
+    path: &Path,
+    is_pinned: bool,
+    full: bool,
+    actions: &mut RecentActions,
+) {
     response.context_menu(|ui| {
         let label = if is_pinned { "Unpin" } else { "Pin" };
-        if ui.button(label).clicked() {
+        let entry = ui.add_enabled(is_pinned || !full, egui::Button::new(label));
+        if entry.on_disabled_hover_text(PINS_FULL).clicked() {
             actions.set_pinned = Some((path.to_path_buf(), !is_pinned));
             ui.close();
         }

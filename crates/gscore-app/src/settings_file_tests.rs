@@ -251,6 +251,26 @@ fn pinned_and_unpinned_recent_files_from_two_instances_are_merged() {
 }
 
 #[test]
+fn a_file_pinned_while_another_app_runs_goes_after_the_pinned_ones() {
+    let dir = temp_dir("pin-order");
+    let pin = |store: &mut SettingsStore, name: &str| {
+        store.update(|settings| settings.set_recent_pinned(&PathBuf::from(name), true));
+        store.flush().unwrap();
+    };
+    let (mut first, _) = open_in(&dir);
+    pin(&mut first, "/songs/a.gp");
+    pin(&mut first, "/songs/b.gp");
+    let (mut second, _) = open_in(&dir);
+    second.update(|settings| settings.add_recent(PathBuf::from("/songs/x.gp")));
+    second.flush().unwrap();
+    pin(&mut first, "/songs/c.gp");
+    let (store, _) = open_in(&dir);
+    let names = ["/songs/a.gp", "/songs/b.gp", "/songs/c.gp"].map(PathBuf::from);
+    assert_eq!(store.get().pinned_recent_files, names);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn saved_tones_from_two_instances_are_both_kept() {
     let dir = temp_dir("merge");
     let (mut first, _) = open_in(&dir);
