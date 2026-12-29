@@ -26,6 +26,7 @@ mod fingering;
 mod info;
 mod keymap;
 mod multi_cursor;
+pub use multi_cursor::Places as CursorState;
 mod palm_mutes;
 mod parse;
 mod pasted_beats;

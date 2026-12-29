@@ -107,9 +107,10 @@ enum Ask {
 }
 
 /// A place in the score to come back to.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 struct Origin {
     tab: TabId,
+    places: gscore_edit::CursorState,
     cursor: Cursor,
     selection: Option<Selection>,
     bars: Option<MeasureSelection>,
@@ -1162,8 +1163,9 @@ impl GuitarScoreApp {
         let Some(tab) = self.tabs.get_mut(self.active) else {
             return;
         };
-        let origin = *palette.origin.get_or_insert_with(|| Origin {
+        let origin = palette.origin.get_or_insert_with(|| Origin {
             tab: tab.id,
+            places: tab.document.editor().places(),
             cursor: tab.document.editor().cursor(),
             selection: tab.document.editor().selection(),
             bars: tab.selection,
@@ -1184,7 +1186,7 @@ impl GuitarScoreApp {
         };
         if let Some(tab) = self.tabs.iter_mut().find(|tab| tab.id == origin.tab) {
             let editor = tab.document.editor_mut();
-            editor.set_cursor(origin.cursor);
+            editor.restore_cursors(origin.places);
             editor.set_selection(origin.selection);
             tab.selection = origin.bars;
             tab.track = origin.track;
