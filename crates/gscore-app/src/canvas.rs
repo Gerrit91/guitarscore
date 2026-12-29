@@ -622,6 +622,7 @@ mod tests {
             header_texts: Vec::new(),
             movable: Vec::new(),
             crowded: Vec::new(),
+            lines: Vec::new(),
             marks: Vec::new(),
         }
     }

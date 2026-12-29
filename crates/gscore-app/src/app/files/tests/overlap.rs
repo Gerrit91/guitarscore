@@ -220,6 +220,7 @@ fn opened(path: &str) -> Event {
             format: gscore_session::FileFormat::Gp,
             journal: Ok(None),
             disk: None,
+            foreign: false,
         })),
     }
 }

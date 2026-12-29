@@ -1906,6 +1906,7 @@ impl GuitarScoreApp {
         self.show_shortcuts(&ctx);
         self.show_command_palette(&ctx);
         self.show_history(&ctx);
+        self.tell_file_lines();
         self.show_score_views(&ctx);
         self.show_track_window(&ctx);
         self.show_about(&ctx);

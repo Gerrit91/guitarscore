@@ -140,7 +140,6 @@ const WINDOWS: &[Window] = &[
     Window::Staff(Dialog::Feel),
     Window::Staff(Dialog::Directions),
     Window::Staff(Dialog::Break),
-    Window::Staff(Dialog::Bars),
     Window::ImportMidi,
     Window::ImportMusicXml,
     Window::ImportTuxGuitar,
@@ -260,8 +259,7 @@ impl Window {
                 Dialog::Feel => ("Swing feel…", "triplet shuffle"),
                 Dialog::Fermata => ("Fermata…", ""),
                 Dialog::Directions => ("Jumps and codas…", "segno da capo dal segno fine"),
-                Dialog::Break => ("Line or page break…", "system"),
-                Dialog::Bars => ("Bars per line…", "system layout"),
+                Dialog::Break => ("Page break…", "new page"),
             },
             Window::ImportMidi => ("Import MIDI…", "mid open"),
             Window::ImportMusicXml => ("Import MusicXML…", "xml mxl open musescore"),
@@ -405,7 +403,6 @@ impl Window {
                     Dialog::Fermata => Face::Fermata,
                     Dialog::Directions => super::edit_staff::DIRECTIONS_FACE,
                     Dialog::Break => Face::Break,
-                    Dialog::Bars => Face::Bars,
                 });
             }
             Window::ImportMidi
@@ -953,16 +950,16 @@ pub(super) fn editors(name: &str) -> &'static [(&'static str, Editor)] {
             "Open the jumps window…",
             Open(Window::Staff(Dialog::Directions)),
         )],
-        "set_system_break" | "set_score_line_break" => {
-            &[("Open the break window…", Open(Window::Staff(Dialog::Break)))]
-        }
-        "set_line_rules" | "set_section_line_rules" => {
-            &[("Open the views and layouts…", Open(Window::ScoreViews))]
-        }
-        "set_bars_per_system" => &[(
-            "Open the bars per line window…",
-            Open(Window::Staff(Dialog::Bars)),
+        "set_system_break" => &[(
+            "Open the page break window…",
+            Open(Window::Staff(Dialog::Break)),
         )],
+        "set_line_rules"
+        | "set_section_line_rules"
+        | "set_line_bars"
+        | "take_file_lines"
+        | "set_bars_per_system"
+        | "set_score_line_break" => &[("Open the views and layouts…", Open(Window::ScoreViews))],
         "set_page_setup" | "set_page_line" => {
             &[("Open the page layout…", Open(Window::PageLayout))]
         }

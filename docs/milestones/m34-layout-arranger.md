@@ -1,7 +1,8 @@
 # M34: The layout arranger
 
-**Status:** designed with the maintainer on 2026-12-29. Steps 1 to 3 and 6 are built (eye
-button or View menu › Layout arranger…), waiting for the maintainer's second look.
+**Status:** designed with the maintainer on 2026-12-29. Steps 1 to 3 and 5 to 7 are
+built (eye button or View menu › Views and layouts…), and Guitar Pro's lines can be taken over;
+waiting for the maintainer's look.
 
 The bars per line are set per section of the song, not by line breaks. The lines are worked out
 from these rules after every edit.
@@ -95,7 +96,8 @@ Turning multi-bar rests on or off works the lines out again. With fixed breaks i
 The one exception made by hand, in design mode: a line gets one bar more or fewer, and the rest of
 its section is counted again. It is kept as "line 2 of the solo has 5 bars", so edits in other
 sections do not touch it. It is orange in design mode, as everything changed by hand, and listed
-below its section in the arranger, where it can be taken away. It applies to the view it was made
+below its section in the arranger, where it can be taken away. **The layout always applies, and a
+line set by hand overrules it**; there is no switch between the two (maintainer). It applies to the view it was made
 in, because a track with multi-bar rests has other lines than all tracks together.
 
 ### Tracks and score views
@@ -126,9 +128,9 @@ Decided:
 - *Prevent line break* and *bars per line from a bar on* were built on 2026-12-29 and taken out
   again before they reached `main`. Files from Guitar Pro 5 with a prevented break keep it as
   before.
-- The bars per line window gives way to the arranger.
-- New line breaks by hand are not needed any more. Those of existing files are kept until the
-  arranger is used.
+- The bars per line window gives way to the arranger; its tile in the palette opens that.
+- Line breaks by hand are gone from the menus, page breaks stay. The lines of existing files stay
+  in the file and can be taken over once (see below).
 
 ## What people want to do
 
@@ -141,10 +143,10 @@ steps. Each wish should take few steps here without having to know the rules.
 | Bar lines below each other | All tracks, one list | |
 | The dense solo with fewer bars | the solo's row, one list | reaching it from the solo itself |
 | Room to turn the page: the solo on a new page | the solo's row, one list | reaching it from the solo itself |
-| One line looks bad, one bar more or fewer there | not possible | step 5, on the line itself |
+| One line looks bad, one bar more or fewer there | design mode, one click at the line's end | |
 | A printed part for one player | the view's own rules | |
 | The song on one page | trying numbers and score sizes | "fit on so many pages" |
-| Leave a Guitar Pro file as it is | nothing to do | |
+| Keep the lines of a Guitar Pro file | one button above the table | |
 
 The two that start from a place in the score suggest a way in from there, such as the right-click
 menu of a section or a line.
@@ -155,8 +157,17 @@ Guitar Pro 7 keeps the lines in a file as the number of bars on each: `ScoreSyst
 (`"4 4 2"`) for all tracks, `SystemsLayout` for each track, and a default number beside each. It
 has no page breaks and no rules per section.
 
-- **Opening.** A Guitar Pro file looks as it did: its lines are used as they are. Nothing is
-  guessed or changed until the arranger is used. It then replaces them, in one undo step.
+- **Opening.** The arranger lays the song out, on *auto* at first. If the file has lines that
+  somebody chose and they are not those shown, a button above the table takes them over in one
+  undo step: each section gets the number of bars most of its lines have, and the others become
+  lines changed by hand. The score then has exactly the lines of the file. The other tracks laid
+  out there get theirs too, unless they have a layout here already.
+- **Told quietly.** The bell has an entry for such a file, without opening, if another program
+  saved it last and nobody has set a layout here.
+- **Untouched lines are not offered.** Guitar Pro gives every new song 3 bars per line for a
+  track and 4 for all tracks. Of 578 stored layouts looked at, 460 were just that, 38 were empty
+  and 80 were not. Whether those were made by hand or by a program fitting the bars cannot be told
+  from the file.
 - **Saving.** We write both: the rules, for GuitarScore, and the lines they lead to in Guitar
   Pro's own fields. Guitar Pro should then show the same lines, for the full score and for every
   track. `ScoreSystemsLayout` gets the lines of the tracks Guitar Pro shows together (the eye in
@@ -182,10 +193,11 @@ how it counts a multi-bar rest in `SystemsLayout`; and what it leaves of our rul
 2. [x] The lines worked out from them: auto, a number, starts, leftovers, the even grid,
    multi-bar rests.
 3. [x] The window with the live score, and a warning on crowded rows. First version to try.
-4. [ ] Guitar Pro's own fields written from the rules, and changes made there noticed.
-5. [ ] One bar more or fewer on a line, in design mode.
+4. [ ] Guitar Pro's own fields written from the rules, and changes made there noticed. (Taking
+   its lines over is done.)
+5. [x] One bar more or fewer on a line, in design mode.
 6. [x] Overrides per view: a track alone, a score view.
-7. [ ] The bars per line window and the break commands taken out of the menus.
+7. [x] The bars per line window and the break commands taken out of the menus.
 
 Chosen while building, to be judged on the page:
 
@@ -199,8 +211,8 @@ Chosen while building, to be judged on the page:
   fewer bars than their number, and the row says so.
 - The rules are kept in our part of the song's notes, a section's by its name. Merging takes each
   section by itself.
-- While the rules hold, line breaks and the track's bars per line are off (kept, not deleted);
-  page breaks by hand still count.
+- Line breaks and the track's bars per line are off (kept, not deleted); page breaks by hand
+  still count.
 
 Squeezing a line below its natural width was built for *Prevent line break* and can be used again
 for step 2: commit `dbc275d5`, `crates/gscore-layout/src/system.rs`.
@@ -209,5 +221,5 @@ for step 2: commit `dbc275d5`, `crates/gscore-layout/src/system.rs`.
 
 - A song's layout is set in one window, and adding or deleting bars never leaves a line that makes
   no sense.
-- A song from Guitar Pro looks the same here until the arranger is used, and a song arranged here
+- A song laid out in Guitar Pro has the same lines here after one click, and a song arranged here
   has the same lines in Guitar Pro 7.

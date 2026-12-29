@@ -84,6 +84,8 @@ pub(super) enum GridAction {
     /// Write the song's media state (an audio or video row's level); one undo step per
     /// drag.
     SetMedia { state: String, merge: bool },
+    /// Open the views and layouts on this track alone.
+    TrackLayout { track: usize },
     /// Open the new-track popup, inserting before this track.
     NewTrack { at: usize },
     /// Run a command of an automation lane.
@@ -281,7 +283,6 @@ impl GuitarScoreApp {
         let sound = tab.sound();
         let shown = tab.shown_score(false).tracks;
         let several = shown.len() > 1;
-        let arranged = tab.is_arranged();
         let document = &mut tab.document;
         let grid = document.grid();
         let cursor = document.editor().cursor();
@@ -516,7 +517,6 @@ impl GuitarScoreApp {
                 document: &tab.document,
                 keymap: &self.keymap,
                 several,
-                arranged,
             },
             strips::Buses {
                 reverb: reverb_bus,
@@ -796,6 +796,7 @@ impl GuitarScoreApp {
             | GridAction::InputTrim(_)
             | GridAction::MonitorLevel(_) => {}
             GridAction::TrackProperties { track } => self.open_track_properties(track),
+            GridAction::TrackLayout { track } => self.open_track_layout(track),
             GridAction::ShowTrack { track } => {
                 if let Some(tab) = self.tabs.get_mut(self.active) {
                     tab.track = track;

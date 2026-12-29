@@ -11,9 +11,10 @@
 
 use egui::{Margin, RichText, Sense, vec2};
 use gscore_edit::Command;
+use gscore_io::FileFormat;
+use gscore_layout::ArrangedLine;
 use gscore_model::{
-    InstrumentSymbol, LineRules, LineScope, MeasureIndex, ScoreView, Song, TrackIndex, TrackStaves,
-    ViewTrack,
+    InstrumentSymbol, LineScope, MeasureIndex, ScoreView, Song, TrackIndex, TrackStaves, ViewTrack,
 };
 
 use super::GuitarScoreApp;
@@ -159,6 +160,13 @@ impl GuitarScoreApp {
         dialog.name_of = None;
     }
 
+    /// Opens it on `track` alone, which the score then shows.
+    pub(super) fn open_track_layout(&mut self, track: usize) {
+        self.choose_score_tracks(ScoreTracks::Cursor);
+        self.toggle_track_shown(track);
+        self.open_score_views();
+    }
+
     /// The score views dialog, if it is open.
     pub(super) fn show_score_views(&mut self, ctx: &egui::Context) {
         let Some(mut dialog) = self.score_views.take() else {
@@ -203,7 +211,14 @@ impl GuitarScoreApp {
             song,
             scope: dialog.selected.lines(),
             crowded: if on_pages { &tab.crowded } else { &[] },
+            lines: if dialog.selected == shown {
+                &tab.lines
+            } else {
+                &[]
+            },
         };
+        let file_lines = (dialog.selected == shown && differ(song, lines.scope, lines.lines))
+            .then(|| source(tab.document.format()));
         // At the bottom, so that the lines it changes stay in sight.
         let screen = ctx.content_rect();
         let size = SIZE.min(screen.size() - vec2(48.0, 100.0));
@@ -244,7 +259,14 @@ impl GuitarScoreApp {
                             if page == Page::Tracks {
                                 entry_editor(ui, &mut dialog, &rows, hide_empty, &mut edits);
                             } else {
-                                layout_editor(ui, &lines, on_pages, &mut dialog.opened, &mut edits);
+                                layout_editor(
+                                    ui,
+                                    &lines,
+                                    file_lines,
+                                    on_pages,
+                                    &mut dialog.opened,
+                                    &mut edits,
+                                );
                             }
                             if let Some(error) = &dialog.error {
                                 ui.colored_label(ui.visuals().error_fg_color, error);
@@ -268,6 +290,31 @@ impl GuitarScoreApp {
             self.apply_view_edit(&mut dialog, edit);
         }
         self.score_views = Some(dialog);
+    }
+
+    /// Tells in the bell, once, that a song another program saved has lines of its own that
+    /// nobody has taken over and that are not those shown.
+    pub(super) fn tell_file_lines(&mut self) {
+        let Some(tab) = self.tabs.get_mut(self.active) else {
+            return;
+        };
+        if !tab.foreign_lines || tab.lines.is_empty() {
+            return;
+        }
+        tab.foreign_lines = false;
+        let song = tab.document.song();
+        if every_scope(song).any(|scope| song.line_rules(scope).is_some())
+            || !differ(song, Entry::of(tab).lines(), &tab.lines)
+        {
+            return;
+        }
+        let name = crate::tasks::file_label(tab.document.path());
+        let text = format!(
+            "{name} has a line layout {}. It can be taken over in Views and layouts.",
+            source(tab.document.format())
+        );
+        let action = super::messages::MessageAction::ShowLayout(tab.id);
+        self.inform_with(text, action);
     }
 
     /// Makes one change of the dialog.
@@ -804,28 +851,52 @@ fn page_choice(ui: &mut egui::Ui, dialog: &ScoreViewsDialog, edits: &mut Vec<Edi
     page
 }
 
+/// Everything that has a layout from a file: all tracks, and each alone.
+fn every_scope(song: &Song) -> impl Iterator<Item = LineScope> {
+    let tracks = (0..song.track_count()).map(|track| LineScope::Track(TrackIndex::new(track)));
+    std::iter::once(LineScope::Song).chain(tracks)
+}
+
+/// Whether the file has lines for `scope` that somebody chose and that are not those shown.
+fn differ(song: &Song, scope: LineScope, shown: &[ArrangedLine]) -> bool {
+    let file = (!shown.is_empty())
+        .then(|| song.chosen_file_lines(scope))
+        .flatten();
+    file.is_some_and(|file| !file.iter().eq(shown.iter().map(|own| &own.measures)))
+}
+
+/// Where the lines of a file come from.
+fn source(format: FileFormat) -> &'static str {
+    match format {
+        FileFormat::Tg | FileFormat::Midi | FileFormat::MusicXml => "saved in the file",
+        _ => "from Guitar Pro",
+    }
+}
+
+/// Takes the file's lines over for `scope`, and for everything else that has chosen ones there
+/// and no layout here yet.
+fn take_file_lines(song: &Song, scope: LineScope) -> Command {
+    let open = |own: &LineScope| {
+        *own == scope || (song.line_rules(*own).is_none() && song.chosen_file_lines(*own).is_some())
+    };
+    let scopes = every_scope(song).filter(open);
+    Command::Batch {
+        commands: scopes
+            .map(|scope| Command::TakeFileLines { scope })
+            .collect(),
+    }
+}
+
 /// The layout of the song or of one view.
 fn layout_editor(
     ui: &mut egui::Ui,
     table: &LineTable<'_>,
+    file_lines: Option<&str>,
     on_pages: bool,
     opened: &mut Opened,
     edits: &mut Vec<Edit>,
 ) {
     let (song, scope) = (table.song, table.scope);
-    if !scope.inherits() {
-        let mut on = song.is_arranged(scope);
-        let switch = ui
-            .checkbox(&mut on, "Arrange the lines by this layout")
-            .on_hover_text(
-                "The lines are worked out from the table below after every edit. Off, the line \
-                 breaks of the file count again.",
-            );
-        if switch.changed() {
-            let rules = on.then(LineRules::default);
-            edits.push(Edit::Layout(Command::SetLineRules { scope, rules }));
-        }
-    }
     let hint = match scope {
         LineScope::Track(_) => "The layout of this track when it is shown alone.",
         LineScope::Song if song.score_views().is_empty() => {
@@ -835,16 +906,22 @@ fn layout_editor(
             "The layout of all tracks together, which the score views inherit. Every single \
              track has one of its own."
         }
-        LineScope::View(_) if song.is_arranged(LineScope::Song) => {
+        LineScope::View(_) => {
             "Gray values are inherited from All tracks. Change one, or add a section, and it \
              holds for this view only."
         }
-        LineScope::View(_) => {
-            "All tracks follows the line breaks of the file, and so does this view until \
-             something is chosen here. It then holds for this view only."
-        }
     };
     ui.add(egui::Label::new(RichText::new(hint).weak()).wrap());
+    if let Some(source) = file_lines {
+        let tip = format!(
+            "Takes over how many bars every line has {source}. Other tracks laid out there \
+             get theirs too, if they have no layout here yet. Undo brings all back"
+        );
+        let button = ui.button(format!("Use the lines {source}"));
+        if button.on_hover_text(tip).clicked() {
+            edits.push(Edit::Layout(take_file_lines(song, scope)));
+        }
+    }
     if !on_pages {
         ui.horizontal(|ui| {
             let hint = "The score is shown for the screen, which has no lines to arrange.";

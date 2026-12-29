@@ -663,8 +663,6 @@ pub(super) struct BarMenu<'a> {
     pub(super) keymap: &'a gscore_edit::Keymap,
     /// The score shows several tracks.
     pub(super) several: bool,
-    /// Its lines are worked out from the layout arranger's rules.
-    pub(super) arranged: bool,
 }
 
 impl BarMenu<'_> {
@@ -706,7 +704,7 @@ impl BarMenu<'_> {
                 let one = view.selection.is_none();
                 let bar = one.then(|| MeasureSelection::on(row, view.cursor_measure));
                 let mut choices = Vec::new();
-                page_menu::with_target(self.document, self.several, self.arranged, |target| {
+                page_menu::with_target(self.document, self.several, |target| {
                     page_menu::grid_menu(ui, target, bar, self.keymap, &mut choices);
                 });
                 if !choices.is_empty() {

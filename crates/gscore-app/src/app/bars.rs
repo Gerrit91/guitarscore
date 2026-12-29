@@ -520,7 +520,7 @@ impl GuitarScoreApp {
                         top_menu(ui, title, |ui| {
                             if let Some(tab) = self.tabs.get(self.active) {
                                 let several = tab.shown_tracks().len() > 1;
-                                page_menu::with_target(&tab.document, several, tab.is_arranged(), |target| {
+                                page_menu::with_target(&tab.document, several, |target| {
                                     page_menu::section(
                                         ui,
                                         section,

@@ -945,46 +945,6 @@ fn the_design_mode_overlay_matches_its_snapshot() {
     harness.snapshot("design_mode_dark");
 }
 
-#[test]
-fn the_design_mode_buttons_take_and_give_back_a_bar() {
-    let mut harness = wide_app_with(Some(testdata("basic/note_lengths.gp")));
-    harness.state_mut().view_mut().design_mode = true;
-    harness.run();
-    // The measures that start a line of their own.
-    let breaks = |harness: &Harness<'_, GuitarScoreApp>| -> Vec<usize> {
-        harness
-            .state()
-            .document()
-            .expect("a document")
-            .song()
-            .track(gscore_model::TrackIndex::new(0))
-            .expect("a track")
-            .measures()
-            .enumerate()
-            .filter(|(_, measure)| measure.system_break() != gscore_model::SystemBreak::None)
-            .map(|(index, _)| index)
-            .collect()
-    };
-    let before = breaks(&harness);
-    // One bar fewer on the first line: it ends one bar earlier.
-    harness
-        .get_all_by_label("Widen the line's bars")
-        .next()
-        .expect("a widen button")
-        .click();
-    harness.run();
-    let wider = breaks(&harness);
-    assert_ne!(wider, before, "the line ends earlier: {before:?} {wider:?}");
-    // And back: the next line gives its first bar again.
-    harness
-        .get_all_by_label("Narrow the line's bars")
-        .next()
-        .expect("a narrow button")
-        .click();
-    harness.run();
-    assert_eq!(breaks(&harness), before);
-}
-
 /// Marks are dragged to a place of their own in design mode: one undo step, a double-click
 /// puts one back, and so do the line's reset and the whole song's.
 #[test]
@@ -6655,6 +6615,11 @@ fn curve_tolerance() -> egui_kittest::SnapshotOptions {
 #[test]
 fn a_bar_clicked_in_the_song_grid_turns_the_score_to_its_line() {
     let mut harness = app_with(Some(testdata("basic/staff.gp")));
+    // Lines enough to scroll.
+    let editor = harness.state_mut().document_mut().unwrap().editor_mut();
+    let rules = gscore_edit::parse_line("set_line_rules for=track1 bars=3");
+    editor.execute_command(rules.unwrap().unwrap()).unwrap();
+    harness.run();
     let grid = harness.get_by_label("Song grid").rect();
     let cell = |measure: usize| grid.left_top() + egui::vec2(24.0 * measure as f32 + 12.0, 12.0);
     let page_top = |harness: &Harness<'static, GuitarScoreApp>| {
@@ -6662,9 +6627,9 @@ fn a_bar_clicked_in_the_song_grid_turns_the_score_to_its_line() {
     };
     let start = page_top(&harness);
     let to_start = |harness: &mut Harness<'static, GuitarScoreApp>| {
-        let page = harness.get_by_label("Score page").rect();
-        // The wheel goes to what the pointer was over in the frame before.
-        harness.hover_at(egui::pos2(page.left() + 100.0, 300.0));
+        // The wheel goes to what the pointer was over in the frame before: the score, however
+        // far it is moved sideways.
+        harness.hover_at(egui::pos2(480.0, 300.0));
         harness.run();
         for _ in 0..20 {
             harness.input_mut().events.push(egui::Event::MouseWheel {
@@ -6682,7 +6647,7 @@ fn a_bar_clicked_in_the_song_grid_turns_the_score_to_its_line() {
 
     // The cursor moved there otherwise (the keyboard): the view scrolls just enough, so
     // the bar's line ends up at the bottom.
-    let bar = 11;
+    let bar = 10;
     let editor = harness.state_mut().document_mut().unwrap().editor_mut();
     let cursor = gscore_edit::Cursor {
         measure: gscore_model::MeasureIndex::new(bar),
@@ -6797,6 +6762,11 @@ fn only_an_edit_at_the_cursor_brings_the_view_back_to_it() {
 fn the_view_stays_when_a_layout_edit_is_undone() {
     use gscore_edit::Command;
     let mut harness = app_with(Some(testdata("basic/staff.gp")));
+    // Lines enough to scroll.
+    let editor = harness.state_mut().document_mut().unwrap().editor_mut();
+    let rules = gscore_edit::parse_line("set_line_rules for=track1 bars=3");
+    editor.execute_command(rules.unwrap().unwrap()).unwrap();
+    harness.run();
     let page_top = |harness: &Harness<'static, GuitarScoreApp>| {
         harness.get_by_label("Score page").rect().top()
     };
@@ -7221,29 +7191,115 @@ fn the_design_mode_sets_where_the_tab_has_its_stems() {
     assert!(harness.query_all_by_label(above).next().is_some());
 }
 
-/// The bars per line are a maximum; the window says when it changes nothing.
+/// The palette's tile for the bars per line opens the layout of what the score shows.
 #[test]
-fn a_maximum_of_bars_per_line_says_when_it_changes_nothing() {
+fn the_bars_per_line_tile_opens_the_views_and_layouts() {
     let mut harness = wide_app_with(Some(testdata("basic/note_lengths.gp")));
-    let track = gscore_model::TrackIndex::new(0);
-    let song =
-        |harness: &Harness<'_, GuitarScoreApp>| harness.state().document().unwrap().song().clone();
-    let open = |harness: &mut Harness<'static, GuitarScoreApp>| {
-        harness.get_by_label("Bars per line…").scroll_to_me();
+    harness.get_by_label("Bars per line…").scroll_to_me();
+    harness.run();
+    harness.get_by_label("Bars per line…").click();
+    harness.run();
+    harness.get_by_label("Whole song: bars per line");
+}
+
+/// A file of Guitar Pro tells the bars of every line: the bell says so once, the window takes
+/// them over in one step, and single lines are given back to the layout.
+#[test]
+fn the_lines_from_guitar_pro_are_taken_over_and_given_back() {
+    use gscore_model::LineScope;
+    let mut harness = wide_app_with(Some(testdata("basic/advanced_ornaments.gp")));
+    let track = LineScope::Track(gscore_model::TrackIndex::new(0));
+    let song = |harness: &Harness<'static, GuitarScoreApp>| {
+        harness.state().document().unwrap().song().clone()
+    };
+    let click = |harness: &mut Harness<'static, GuitarScoreApp>, label: &str| {
+        harness.get_by_label(label).click();
         harness.run();
-        harness.get_by_label("Bars per line…").click();
         harness.run();
     };
-    open(&mut harness);
-    harness.get_by_label_contains("A number of bars").click();
+    // Quietly: the list does not open by itself.
+    assert!(!harness.state().messages_open());
+    click(&mut harness, "Notifications");
+    harness.get_by_label_contains("has a line layout from Guitar Pro");
+    click(&mut harness, "Show");
+    let take = "Use the lines from Guitar Pro";
+    click(&mut harness, take);
+    let taken = song(&harness);
+    assert!(taken.line_rules(track).is_some());
+    let hands = |song: &gscore_model::Song| -> usize {
+        let bars = (0..song.measure_count()).map(gscore_model::MeasureIndex::new);
+        bars.map(|at| song.hand_lines(track, at).len()).sum()
+    };
+    // They are those shown now, so there is nothing left to take over.
+    assert!(harness.query_by_label(take).is_none());
+    // The lines with another number than most have a row of their own.
+    let before = hands(&song(&harness));
+    assert!(before > 0);
+    let list = harness.get_all_by_label_contains("changed by hand").next();
+    list.unwrap().click();
     harness.run();
-    // A maximum that no line reaches changes nothing, and says so.
-    let nothing = "This changes nothing: no line has more than";
-    assert!(harness.query_by_label_contains(nothing).is_some());
-    harness.get_by_label("OK").click();
+    harness
+        .get_all_by_label_contains("Reset line 2 of")
+        .next()
+        .unwrap()
+        .click();
     harness.run();
-    let after = song(&harness);
-    assert_eq!(after.track(track).unwrap().bars_per_system(), Some(4));
+    assert_eq!(hands(&song(&harness)) + 1, before);
+    // The file's lines are offered again; undoing both steps ends as it began.
+    harness.run();
+    harness.get_by_label(take);
+    let editor = harness.state_mut().document_mut().unwrap().editor_mut();
+    for _ in 0..2 {
+        let _ = editor.undo().unwrap();
+    }
+    assert_eq!(song(&harness).line_rules(track), None);
+    assert_eq!(hands(&song(&harness)), 0);
+}
+
+/// Three bars on every line are what Guitar Pro gives any new song: nobody chose them, so there
+/// is nothing to tell or to take over.
+#[test]
+fn untouched_lines_from_guitar_pro_are_not_offered() {
+    let mut harness = wide_app_with(Some(testdata("basic/ornaments.gp")));
+    harness.state_mut().open_score_views();
+    harness.run();
+    harness.run();
+    let take = "Use the lines from Guitar Pro";
+    assert!(harness.query_by_label(take).is_none());
+    harness.get_by_label("Notifications").click();
+    harness.run();
+    let told = harness.query_by_label_contains("has a line layout");
+    assert!(told.is_none());
+}
+
+/// In the design mode a line gets one bar more or fewer, and its layout back.
+#[test]
+fn design_mode_gives_a_line_one_bar_more_or_fewer() {
+    use gscore_model::LineScope;
+    let mut harness = wide_app_with(Some(testdata("basic/ornaments.gp")));
+    let track = LineScope::Track(gscore_model::TrackIndex::new(0));
+    harness.get_by_label("Design mode").scroll_to_me();
+    harness.run();
+    harness.get_by_label("Design mode").click();
+    harness.run();
+    harness.run();
+    let hand = |harness: &Harness<'static, GuitarScoreApp>| {
+        let song = harness.state().document().unwrap().song();
+        song.hand_lines(track, gscore_model::MeasureIndex::new(0))
+    };
+    let press = |harness: &mut Harness<'static, GuitarScoreApp>, label: &str| {
+        harness.get_all_by_label(label).next().unwrap().click();
+        harness.run();
+        harness.run();
+    };
+    press(&mut harness, "One bar fewer on this line");
+    let fewer = hand(&harness);
+    assert_eq!(fewer.len(), 1);
+    press(&mut harness, "One bar more on this line");
+    let more = hand(&harness);
+    assert_eq!(more[0], (0, fewer[0].1 + 1));
+    press(&mut harness, "Reset the line's layout");
+    assert!(hand(&harness).is_empty());
 }
 
 #[test]
@@ -7343,14 +7399,9 @@ fn the_layout_arranger_sets_the_lines_of_a_section_at_once() {
     harness.run();
     assert_eq!(bars_listed(&harness), 0);
     assert_eq!(bars(&song(&harness))[1], Some(16));
-    // Without the rules the file's lines are back, as after undoing each step.
-    harness
-        .get_by_label("Arrange the lines by this layout")
-        .click();
-    harness.run();
-    assert_eq!(song(&harness).line_rules(LineScope::Song), None);
+    // Undoing each step ends as it began.
     let editor = harness.state_mut().document_mut().unwrap().editor_mut();
-    for _ in 0..6 {
+    for _ in 0..5 {
         let _ = editor.undo().unwrap();
     }
     let after = song(&harness);
@@ -7394,7 +7445,7 @@ fn one_view_has_lines_of_its_own_and_a_section_is_shown_with_a_click() {
     let track = harness.state().document().unwrap().editor().cursor().track;
     assert_eq!(track, TrackIndex::new(4));
     // Nothing comes from all tracks: it starts as automatic.
-    assert!(!song(&harness).is_arranged(LineScope::Track(track)));
+    assert_eq!(song(&harness).line_rules(LineScope::Track(track)), None);
     click(&mut harness, "Add a section");
     click(&mut harness, "Solo (bar 6)");
     click(&mut harness, "Solo (bar 6): bars per line");
@@ -7414,14 +7465,12 @@ fn one_view_has_lines_of_its_own_and_a_section_is_shown_with_a_click() {
         (cursor.track, cursor.measure.get())
     };
     assert_eq!(cursor(&harness), (track, 5));
-    // Without the section it stays automatic, until its layout is switched off.
+    // Without the section it is automatic again.
     click(&mut harness, "Remove the layout of Solo (bar 6)");
     let own = |harness: &Harness<'static, GuitarScoreApp>| {
         song(harness).line_rules(LineScope::Track(track))
     };
     assert_eq!(own(&harness), Some(gscore_model::LineRules::default()));
-    click(&mut harness, "Arrange the lines by this layout");
-    assert_eq!(own(&harness), None);
     // The window is made higher at its upper edge, and its lower one stays.
     let top = |harness: &Harness<'static, GuitarScoreApp>, label: &str| {
         let found = harness.get_all_by_label(label);

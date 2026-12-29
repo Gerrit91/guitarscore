@@ -124,54 +124,6 @@ fn all_tracks_match_their_snapshot() {
 }
 
 #[test]
-fn the_bar_menu_sets_the_multitrack_line_breaks_when_all_tracks_are_shown() {
-    let mut harness = app_with_multi_staff();
-    view_menu(&mut harness, "All tracks");
-    // Bar 3 (index 2) has no multitrack break yet; the file's breaks are at bars 5 and 9.
-    if let Some(document) = harness.state_mut().document_mut() {
-        let mut cursor = document.editor().cursor();
-        cursor.measure = gscore_model::MeasureIndex::new(2);
-        cursor.beat = gscore_model::BeatIndex::new(0);
-        document.editor_mut().set_cursor(cursor);
-    }
-    harness.run();
-    let breaks = |harness: &Harness<'static, GuitarScoreApp>| {
-        harness
-            .state()
-            .document()
-            .unwrap()
-            .song()
-            .score_line_breaks()
-    };
-    let own = |harness: &Harness<'static, GuitarScoreApp>| {
-        harness
-            .state()
-            .document()
-            .unwrap()
-            .song()
-            .track(gscore_model::TrackIndex::new(0))
-            .unwrap()
-            .measure(gscore_model::MeasureIndex::new(2))
-            .unwrap()
-            .system_break()
-    };
-    assert!(!breaks(&harness)[2]);
-    harness.get_by_label("Bar").click();
-    harness.run();
-    harness.get_by_label("Line break before this bar").click();
-    harness.run();
-    assert!(breaks(&harness)[2], "the multitrack layout breaks there");
-    assert_eq!(
-        own(&harness),
-        gscore_model::SystemBreak::None,
-        "the track's own is kept"
-    );
-    harness.key_press_modifiers(egui::Modifiers::COMMAND, Key::Z);
-    harness.run();
-    assert!(!breaks(&harness)[2], "undone");
-}
-
-#[test]
 fn empty_staves_are_hidden_unless_switched_off_in_the_view_menu() {
     let mut harness = app_with_multi_staff();
     view_menu(&mut harness, "All tracks");

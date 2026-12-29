@@ -3,14 +3,13 @@
 //! time and key signature, section, endings) are in `staff_pickers`.
 
 use egui::{RichText, vec2};
-use gscore_model::{Feel, Fermata, MAX_BARS_PER_SYSTEM, SystemBreak};
+use gscore_model::{Feel, Fermata, SystemBreak};
 
 use super::direction_picker;
 use super::edit_staff::{Dialog, StaffState, Target};
 use super::icons;
 use super::staff_pickers;
 use super::staff_widgets::{choice, choice_with_sign, feel_detail, glyph_in, paint_feel};
-use super::tile_faces::{Face, paint_face};
 
 /// The window title of a dialog.
 pub(super) fn title(dialog: Dialog) -> &'static str {
@@ -26,8 +25,7 @@ pub(super) fn title(dialog: Dialog) -> &'static str {
         Dialog::Feel => "Swing feel",
         Dialog::Fermata => "Fermata",
         Dialog::Directions => "Jumps and codas",
-        Dialog::Break => "Line break",
-        Dialog::Bars => "Bars per line",
+        Dialog::Break => "Page break",
     }
 }
 
@@ -48,16 +46,6 @@ pub(super) fn width(dialog: Dialog) -> f32 {
 pub(super) fn hint(ui: &mut egui::Ui, text: &str) {
     ui.add_space(4.0);
     ui.label(RichText::new(text).small().weak());
-}
-
-/// Paints a tile face (the palette's sign) larger, into a choice row's sign box.
-fn face(face: Face<'static>) -> impl FnOnce(&egui::Painter, egui::Rect, egui::Color32) {
-    move |painter, rect, ink| {
-        // The tile faces are drawn for a 27 x 32 tile; scale by drawing into a centered
-        // tile-sized box (they are crisp vector shapes and glyphs at any size).
-        let tile = egui::Rect::from_center_size(rect.center(), vec2(27.0, 32.0));
-        paint_face(painter, tile, face, ink);
-    }
 }
 
 /// Paints music-font glyphs into a choice row's sign box.
@@ -236,88 +224,19 @@ pub(super) fn body(ui: &mut egui::Ui, state: &mut StaffState, target: Target) {
             let first = target.measure.get() == 0;
             if first {
                 hint(ui, "The first bar always starts the score.");
-            } else if state.arranged {
-                hint(
-                    ui,
-                    "The layout sets the lines (View menu, Views and layouts).",
-                );
             }
             ui.add_enabled_ui(!first, |ui| {
-                for (kind, name, detail) in [
-                    (SystemBreak::None, "No break", "Bars flow on as they fit."),
-                    (
-                        SystemBreak::Line,
-                        "Start a new line here",
-                        "This bar begins the next line.",
-                    ),
-                    (
-                        SystemBreak::Page,
-                        "Start a new page here",
-                        "This bar begins the next page.",
-                    ),
-                ] {
-                    let paint =
-                        move |painter: &egui::Painter, rect: egui::Rect, ink: egui::Color32| {
-                            match kind {
-                                SystemBreak::None => {}
-                                SystemBreak::Line => face(Face::Break)(painter, rect, ink),
-                                SystemBreak::Page => paint_page(painter, rect, ink),
-                            }
-                        };
-                    let on = state.system_break == kind;
-                    let shown = kind != SystemBreak::Line || !state.arranged;
-                    let clicked = |ui: &mut egui::Ui| choice(ui, on, name, detail, paint).clicked();
-                    if ui.add_enabled_ui(shown, clicked).inner {
-                        state.system_break = kind;
-                    }
+                let on = state.system_break == SystemBreak::Page;
+                let (name, detail) = ("No page break", "Bars flow on as they fit.");
+                // A line the file starts here stays in the file.
+                if choice(ui, !on, name, detail, |_, _, _| {}).clicked() && on {
+                    state.system_break = SystemBreak::None;
+                }
+                let (name, detail) = ("Start a new page here", "This bar begins the next page.");
+                if choice(ui, on, name, detail, paint_page).clicked() {
+                    state.system_break = SystemBreak::Page;
                 }
             });
-        }
-        Dialog::Bars => {
-            if choice(
-                ui,
-                !state.bars_fixed,
-                "As many as fit",
-                "Lines fill up to the page width.",
-                |_, _, _| {},
-            )
-            .clicked()
-            {
-                state.bars_fixed = false;
-            }
-            if choice(
-                ui,
-                state.bars_fixed,
-                "A number of bars",
-                "At most this many bars on every line of the track.",
-                face(Face::Bars),
-            )
-            .clicked()
-            {
-                state.bars_fixed = true;
-            }
-            ui.add_enabled_ui(state.bars_fixed, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label("At most:");
-                    let response = ui
-                        .add(egui::DragValue::new(&mut state.bars).range(1..=MAX_BARS_PER_SYSTEM));
-                    ui.ctx().accesskit_node_builder(response.id, |node| {
-                        node.set_label("Bars per line value");
-                    });
-                });
-            });
-            ui.add_space(6.0);
-            let few = state
-                .fits
-                .filter(|fits| state.bars_fixed && usize::from(state.bars) >= *fits);
-            if let Some(fits) = few {
-                hint(
-                    ui,
-                    &format!("This changes nothing: no line has more than {fits} bars now."),
-                );
-                return;
-            }
-            hint(ui, "A line holds fewer where they do not fit.");
         }
     }
 }

@@ -319,6 +319,7 @@ impl GuitarScoreApp {
         };
         // The tracks, their staves and empty staves as the chosen view has them.
         let score = tab.score.resolve(document.shown_song(), tab.track, true);
+        let lines_of = score.lines;
         // The vertical screen view fills the window instead of keeping the paper width;
         // the horizontal one gets its width from the whole score on one line.
         let options = if score_view == ScoreView::ScreenVertical {
@@ -388,7 +389,7 @@ impl GuitarScoreApp {
             } else {
                 gscore_layout::EmptyStaves::Shown
             },
-            line_scope: Some(score.lines),
+            line_scope: Some(lines_of),
             track_staves: score.staves,
             multi_bar_rests: self.view.multi_bar_rests,
             // An empty bar the cursor is in stays a bar of its own, not part of a
@@ -397,7 +398,6 @@ impl GuitarScoreApp {
             ..options
         };
         let shown = score.tracks;
-        let arranged = tab.is_arranged();
         // The voices are told apart on the page being edited, never in print.
         let voices = !practice && super::voices::told_apart(tab, &shown);
         let one = voices && !tab.document.song().multi_voice();
@@ -444,10 +444,7 @@ impl GuitarScoreApp {
         };
         let revision = document.editor().revision();
         tab.crowded.clone_from(&layout.crowded);
-        tab.fullest_line = score_view.on_pages().then(|| {
-            let lines = layout.places.measures.chunk_by(|a, b| a.system == b.system);
-            lines.map(<[_]>::len).max().unwrap_or(0)
-        });
+        tab.lines.clone_from(&layout.lines);
         // The cursor's page, for the status bar.
         tab.page_info = score_view.on_pages().then(|| {
             let y = layout
@@ -982,7 +979,8 @@ impl GuitarScoreApp {
                         } else {
                             Some(cursor.track)
                         },
-                        arranged,
+                        lines: &layout.lines,
+                        lines_of,
                         movable: &layout.movable,
                         tab_stems,
                     };
@@ -1051,7 +1049,7 @@ impl GuitarScoreApp {
                         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
                         .show(|ui| {
                             super::paged_menu::body(ui, |ui| {
-                                page_menu::with_target(document, several, arranged, |target| {
+                                page_menu::with_target(document, several, |target| {
                                     page_menu::show(
                                         ui,
                                         target,

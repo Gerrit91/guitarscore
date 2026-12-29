@@ -231,17 +231,17 @@ fn two_pages_to_a_sheet_are_previewed_and_printed() {
     harness.get_by_label("All tracks").click();
     settle(&mut harness);
     open_window(&mut harness);
-    harness.get_by_label("Print preview: Page 1 of 4");
+    harness.get_by_label("Print preview: Page 1 of 3");
     harness.get_by_label("Next sheet").click();
     harness.run();
-    harness.get_by_label("Print preview: Page 2 of 4");
+    harness.get_by_label("Print preview: Page 2 of 3");
     harness
         .get_by_role_and_label(Role::ComboBox, "Pages per sheet")
         .click();
     harness.run();
     harness.get_by_label("2 pages, side by side").click();
     harness.run();
-    harness.get_by_label("Print preview: Sheet 2 of 2 (pages 3 to 4)");
+    harness.get_by_label("Print preview: Sheet 2 of 2 (page 3)");
     harness.get_by_label("Previous sheet").click();
     harness.run();
     harness.get_by_label("Print preview: Sheet 1 of 2 (pages 1 to 2)");
@@ -251,7 +251,7 @@ fn two_pages_to_a_sheet_are_previewed_and_printed() {
     let [(_, pages, pdf)] = jobs.as_slice() else {
         panic!("one job: {}", jobs.len());
     };
-    assert_eq!(*pages, 4);
+    assert_eq!(*pages, 3);
     assert_eq!(pages_of(pdf), (2, 841), "two sheets of A4 turned sideways");
 }
 

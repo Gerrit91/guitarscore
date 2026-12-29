@@ -13229,3 +13229,16 @@ batch so one undo restores the selection's marks.
   view's by a new key of its own, so they follow both. Merged view by view.
 - `LastLine` and its automatic rule: a few leftover bars join the line before.
 - `LayoutOptions::line_scope` says whose rules hold; without it the number of tracks decides.
+
+## 2026-12-29 — Layout arranger: always on, lines by hand, lines from Guitar Pro
+
+- The layout always applies; the switch "Arrange the lines by this layout" is gone, and with it
+  line breaks by hand and the bars per line window. Page breaks stay.
+- `set_line_bars` gives one line of a section its own number of bars, per view. Design mode: `+`
+  is now one bar more on the line and `-` one fewer, orange once changed. The table lists these
+  lines below their section, each with a trash can.
+- `take_file_lines` takes a file's lines over, exactly as they are in every test file. Offered by a
+  button and, once, in the bell; not for Guitar Pro's untouched 3 and 4 bars per line.
+- A song that fills only one line on *auto* is not stretched over the page. A bar number keeps
+  clear of a bend's arrowhead at the end of the bar before.
+- Open: writing the lines into Guitar Pro's own fields.

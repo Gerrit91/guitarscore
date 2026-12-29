@@ -33,7 +33,6 @@ pub(super) enum Dialog {
     Fermata,
     Directions,
     Break,
-    Bars,
 }
 
 /// The bar (and track) a dialog was opened on.
@@ -51,8 +50,6 @@ pub(super) struct StaffState {
     open: Option<Target>,
     /// Where the dialog window sits (remembered while it is open).
     pos: Option<egui::Pos2>,
-    /// The layout arranger sets the lines, so a line break would do nothing.
-    pub(super) arranged: bool,
     pub(super) tempo: u32,
     pub(super) numerator: u8,
     pub(super) denominator: u16,
@@ -71,11 +68,6 @@ pub(super) struct StaffState {
     pub(super) repeat_count: u8,
     pub(super) endings: u8,
     pub(super) system_break: SystemBreak,
-    pub(super) bars_fixed: bool,
-    pub(super) bars: u8,
-    /// With more bars than this per line nothing changes: no line has more now, and no
-    /// maximum holds it there.
-    pub(super) fits: Option<usize>,
     pub(super) feel: Feel,
     pub(super) fermata: Option<Fermata>,
     /// Where in the bar the fermata goes: the cursor's beat (whole notes in).
@@ -97,7 +89,6 @@ impl Default for StaffState {
         StaffState {
             open: None,
             pos: None,
-            arranged: false,
             tempo: 120,
             numerator: 4,
             denominator: 4,
@@ -114,9 +105,6 @@ impl Default for StaffState {
             repeat_count: 1,
             endings: 0,
             system_break: SystemBreak::None,
-            bars_fixed: false,
-            bars: 4,
-            fits: None,
             feel: Feel::None,
             fermata: None,
             fermata_at: gscore_model::Duration::ZERO,
@@ -183,13 +171,6 @@ impl StaffState {
         } else {
             snapshot.system_break
         };
-        self.arranged = snapshot.arranged;
-        self.bars_fixed = snapshot.bars_per_system.is_some();
-        self.bars = snapshot.bars_per_system.unwrap_or(4);
-        let limit = snapshot.bars_per_system.map(usize::from);
-        self.fits = snapshot
-            .fullest_line
-            .filter(|bars| !snapshot.together && limit.is_none_or(|limit| *bars < limit));
         self.feel = snapshot.feel;
         self.fermata = snapshot.fermata;
         self.fermata_at = snapshot.fermata_at;
@@ -358,10 +339,6 @@ impl StaffState {
                 measure: target.measure,
                 kind: self.system_break,
             },
-            Dialog::Bars => Command::SetBarsPerSystem {
-                track: target.track,
-                bars: self.bars_fixed.then_some(self.bars),
-            },
         })
     }
 }
@@ -502,11 +479,20 @@ enum StaffTile<'a> {
     Lyrics,
     DoubleBar,
     FreeTime,
+    /// Opens the views and layouts, where the bars per line are chosen.
+    Layout,
     /// Guitar Pro's design mode: a switch on the page's layout handles.
     Design,
     BarRepeat {
         double: bool,
     },
+}
+
+/// What the tiles for the page do.
+pub(super) struct PageTiles<'a> {
+    pub(super) design_mode: &'a mut bool,
+    /// Set when the views and layouts are asked for.
+    pub(super) layout: &'a mut bool,
 }
 
 /// The Staff section: icon tiles, each opening a dialog. Returns the palette action of a
@@ -517,7 +503,7 @@ pub(super) fn section(
     snapshot: &PaletteSnapshot,
     hint: &dyn Fn(ActionId) -> String,
     commands: &mut Vec<Command>,
-    design_mode: &mut bool,
+    page: PageTiles<'_>,
 ) -> Option<ActionId> {
     let mut action = None;
     style::section(ui, "staff", "Staff", |ui| {
@@ -612,20 +598,12 @@ pub(super) fn section(
                 dialog(
                     Dialog::Break,
                     Face::Break,
-                    "Break",
-                    "Start a new line or page here",
-                    snapshot.system_break != SystemBreak::None,
+                    "Page break",
+                    "Start a new page here",
+                    snapshot.system_break == SystemBreak::Page,
                 ),
-                dialog(
-                    Dialog::Bars,
-                    Face::Bars,
-                    "Bars per line…",
-                    "How many bars a line holds",
-                    snapshot.bars_per_system.is_some(),
-                ),
-                // Guitar Pro's design mode closes the row: the line break and the bars per
-                // line are one pair, and the design mode is where a line is laid out by
-                // hand.
+                StaffTile::Layout,
+                // Guitar Pro's design mode closes the row: where the page is laid out by hand.
                 StaffTile::Design,
             ];
             let measure = snapshot.measure.get();
@@ -639,13 +617,7 @@ pub(super) fn section(
                         tip,
                         on,
                     } => {
-                        let arranged = dialog == Dialog::Bars && snapshot.arranged;
-                        let tip = if arranged {
-                            "The layout sets the bars per line (View menu, Views and layouts)"
-                        } else {
-                            tip
-                        };
-                        if tiles::dialog_tile(ui, face, on, !arranged, label, tip).clicked() {
+                        if tiles::dialog_tile(ui, face, on, true, label, tip).clicked() {
                             state.open_dialog(dialog, snapshot);
                         }
                     }
@@ -706,22 +678,30 @@ pub(super) fn section(
                             });
                         }
                     }
+                    StaffTile::Layout => {
+                        let tip = "Views and layouts: how many bars the lines hold, for the whole \
+                                   song and for each section";
+                        let label = "Bars per line…";
+                        if tiles::dialog_tile(ui, Face::Bars, false, true, label, tip).clicked() {
+                            *page.layout = true;
+                        }
+                    }
                     StaffTile::Design => {
                         // A switch: the page shows the layout's handles (and the bar's own
                         // width and moved beats can be dragged).
                         if tiles::tile(
                             ui,
                             Face::Design,
-                            *design_mode,
+                            *page.design_mode,
                             true,
                             "Design mode",
                             "Design mode: drag a beat or a bar line above the staff to \
-                             fine-tune the layout; + and - at the end of a line fit fewer or \
-                             more bars, and x puts a line's layout back",
+                             fine-tune the layout; + and - at the end of a line give it one \
+                             bar more or fewer, and x puts a line's layout back",
                         )
                         .clicked()
                         {
-                            *design_mode = !*design_mode;
+                            *page.design_mode = !*page.design_mode;
                         }
                     }
                     StaffTile::FreeTime => {

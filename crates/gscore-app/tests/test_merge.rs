@@ -1013,9 +1013,9 @@ fn a_line_layout_conflict_shows_each_sides_lines_and_first_page() {
 fn a_line_break_conflict_shows_the_page_with_its_bar_not_bars() {
     let _gpu = common::lock_gpu();
     let (base, mine, theirs, out, dir) = merge_files("line-break", false);
-    // Enough bars for several pages; mine and theirs break differently at bar 60.
+    // Enough bars for several pages; mine and theirs break differently at bar 230.
     let mut song = load(&base);
-    while song.measure_count() < 80 {
+    while song.measure_count() < 240 {
         let _ = song
             .insert_measure(MeasureIndex::new(song.measure_count()))
             .unwrap();
@@ -1028,7 +1028,7 @@ fn a_line_break_conflict_shows_the_page_with_its_bar_not_bars() {
     ] {
         let mut side = song.clone();
         let _ = side
-            .set_system_break(TrackIndex::new(0), MeasureIndex::new(59), kind)
+            .set_system_break(TrackIndex::new(0), MeasureIndex::new(229), kind)
             .unwrap();
         write_song(path, &side);
     }
@@ -1067,7 +1067,7 @@ fn a_line_break_conflict_shows_the_page_with_its_bar_not_bars() {
             .is_some(),
         "the conflict row says Layout"
     );
-    // The page with bar 60 on each side, not the first page.
+    // The page with bar 230 on each side, not the first page.
     for side in ["Mine", "Theirs"] {
         assert!(
             harness

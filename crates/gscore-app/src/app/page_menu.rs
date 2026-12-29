@@ -57,25 +57,9 @@ pub(super) struct MenuTarget<'a> {
     pub(super) measures: usize,
     /// Whether the song starts with a pickup bar.
     pub(super) pickup: bool,
-    /// Whether the cursor's bar starts a new line or page.
+    /// What the cursor's bar starts: a new page is ticked.
     pub(super) system_break: SystemBreak,
-    /// The shown track's bars-per-line limit.
-    pub(super) bars_per_system: Option<u8>,
-    /// The layout arranger sets the lines, not the line breaks.
-    pub(super) arranged: bool,
 }
-
-/// The choices of the Track › Bars per line menu.
-const BARS_PER_LINE: [Option<u8>; 8] = [
-    None,
-    Some(1),
-    Some(2),
-    Some(3),
-    Some(4),
-    Some(5),
-    Some(6),
-    Some(8),
-];
 
 /// Note techniques, toggled like their palette tiles.
 const TECHNIQUES: &[ActionId] = &[
@@ -148,13 +132,11 @@ pub(super) fn section(
 pub(super) fn with_target<R>(
     document: &crate::document::Document,
     several: bool,
-    arranged: bool,
     show: impl FnOnce(&MenuTarget<'_>) -> R,
 ) -> R {
     let editor = document.editor();
     let at = editor.cursor();
     let snapshot = PaletteSnapshot::of_editor(editor);
-    let track = document.song().track(at.track);
     show(&MenuTarget {
         snapshot: &snapshot,
         track: at.track.get(),
@@ -169,8 +151,6 @@ pub(super) fn with_target<R>(
             at.measure,
             several,
         ),
-        bars_per_system: track.and_then(|track| track.bars_per_system()),
-        arranged,
     })
 }
 
@@ -450,24 +430,23 @@ impl Menu<'_> {
             target.measures > 1,
         );
         ui.separator();
-        // A bar starts a new line or page; clicking the ticked one removes the break.
-        for (label, kind) in [
-            ("Line break before this bar", SystemBreak::Line),
-            ("Page break before this bar", SystemBreak::Page),
-        ] {
-            let on = target.system_break == kind;
-            self.toggle(
-                ui,
-                label,
-                on,
-                target.measure > 0 && !(target.arranged && kind == SystemBreak::Line),
-                Command::SetSystemBreak {
-                    track: TrackIndex::new(target.track),
-                    measure: MeasureIndex::new(target.measure),
-                    kind: if on { SystemBreak::None } else { kind },
+        // A bar starts a new page; clicking it when ticked removes the break.
+        let on = target.system_break == SystemBreak::Page;
+        self.toggle(
+            ui,
+            "Page break before this bar",
+            on,
+            target.measure > 0,
+            Command::SetSystemBreak {
+                track: TrackIndex::new(target.track),
+                measure: MeasureIndex::new(target.measure),
+                kind: if on {
+                    SystemBreak::None
+                } else {
+                    SystemBreak::Page
                 },
-            );
-        }
+            },
+        );
         self.toggle(
             ui,
             "First bar is a pickup (upbeat)",
@@ -540,19 +519,12 @@ impl Menu<'_> {
                 at: track.saturating_add(1),
             },
         );
-        super::paged_menu::submenu(ui, "Bars per line", |ui| {
-            for bars in BARS_PER_LINE {
-                let label =
-                    bars.map_or_else(|| "As many as fit".to_owned(), |bars| bars.to_string());
-                self.toggle(
-                    ui,
-                    &label,
-                    target.bars_per_system == bars,
-                    !target.arranged,
-                    Command::SetBarsPerSystem { track: index, bars },
-                );
-            }
-        });
+        self.grid(
+            ui,
+            "Layout of this track…",
+            true,
+            GridAction::TrackLayout { track },
+        );
         self.action(ui, ActionId::ResetDesign, None, true);
         ui.separator();
         self.grid(
