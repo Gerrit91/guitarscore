@@ -7,23 +7,21 @@
 //! transposed song the same way. The on/off switch the toolbar offers is a listening aid:
 //! it is not saved and leaves the written transposition alone.
 
-use gscore_gp::{Measure as GpMeasure, Note as GpNote, Song as GpSong};
+use std::collections::BTreeMap;
 
+use gscore_gp::Note as GpNote;
+
+use super::transpose_passage::TransposeBy;
 use super::{Change, ChangeKind};
 use crate::error::ModelError;
 use crate::instrument::InstrumentKind;
-use crate::position::{
-    BeatIndex, BeatPosition, MeasureIndex, Pitch, StaffIndex, StringNumber, TrackIndex, VoiceIndex,
-};
+use crate::position::{BeatPosition, MeasureIndex, Pitch, StringNumber, TrackIndex};
 use crate::song::Song;
 use crate::views::{NoteKind, TrackView};
 
 /// How far GuitarScore transposes a track: one octave either way. (A file may store more;
 /// playback follows what it stores.)
 pub const MAX_TRANSPOSE: i32 = 12;
-
-/// Highest fret a moved note may land on (the model's own limit).
-const MAX_FRET: i32 = 127;
 
 /// Most places tried while fingering one beat's notes onto separate strings.
 const MAX_FINGERING_STEPS: usize = 10_000;
@@ -260,21 +258,13 @@ impl Song {
         if !self.can_transpose_notes(scope, semitones) {
             return Err(ModelError::Invalid("there are no notes to move".to_owned()));
         }
-        // The notes are moved on a copy of the song data, so a note that cannot be
-        // re-fingered leaves the song untouched; the copy is validated as it goes in.
-        let mut candidate = self.inner().clone();
-        let previous = move_notes(&mut candidate, scope, semitones)?;
-        let sound_state = self.sound_state().map(str::to_owned);
-        let transpose_active = self.transpose_active;
-        let mut wrapped = Song::from_inner(candidate)?;
-        wrapped.replace_sound_state(sound_state);
-        wrapped.score_views = std::mem::take(&mut self.score_views);
-        wrapped.media_state = std::mem::take(&mut self.media_state);
-        wrapped.transpose_active = transpose_active;
-        *self = wrapped;
-        Ok(Change {
-            kind: ChangeKind::NotesTransposed { previous },
-        })
+        let tracks = self.tracks().enumerate();
+        let beats: Vec<BeatPosition> = tracks
+            .map(|(index, track)| (TrackIndex::new(index), track))
+            .filter(|(at, track)| scope.is_none_or(|own| own == *at) && !track.is_percussion())
+            .flat_map(|(at, track)| self.beats_of(at, track.staff_count()))
+            .collect();
+        self.move_notes_of(&beats, TransposeBy::Semitones(semitones))
     }
 
     /// Whether [`Self::transpose_tunings`] would transpose anything: a string instrument
@@ -546,7 +536,7 @@ const MINOR_KEY: [i8; 12] = [-3, 4, -1, -6, 1, -4, 3, -2, 5, 0, -5, 2];
 
 /// The key `semitones` higher or lower (E major down one is Eb major, E minor down one is
 /// Eb minor), keeping the mode and choosing a spelling within seven accidentals.
-fn transpose_key(key: i8, minor: bool, semitones: i32) -> (i8, bool) {
+pub(super) fn transpose_key(key: i8, minor: bool, semitones: i32) -> (i8, bool) {
     let tonics = if minor { MINOR_TONIC } else { MAJOR_TONIC };
     let Some(&tonic) = usize::try_from(key.saturating_add(7))
         .ok()
@@ -574,85 +564,6 @@ fn stored(track: &gscore_gp::Track) -> i32 {
     )
 }
 
-/// The notes of one beat before they were moved.
-type PreviousBeat = (BeatPosition, Vec<GpNote>);
-
-/// Moves every note that `scope` selects on a copy of the song data, returning each changed
-/// beat's notes as they were (for undo).
-fn move_notes(
-    song: &mut GpSong,
-    scope: Option<TrackIndex>,
-    semitones: i32,
-) -> Result<Vec<PreviousBeat>, ModelError> {
-    let mut previous = Vec::new();
-    for (index, track) in song.tracks.iter_mut().enumerate() {
-        let track_at = TrackIndex::new(index);
-        if scope.is_some_and(|wanted| wanted != track_at) || track.percussion_track {
-            continue;
-        }
-        // A keyboard's or a voice's notes are written on stand-in strings: their fret moves
-        // with the pitch, but they are not re-fingered like a guitar's.
-        let fingerings = crate::instrument::classify(track) == InstrumentKind::Strings;
-        move_measures(
-            &mut previous,
-            track_at,
-            StaffIndex::new(0),
-            &mut track.measures,
-            &track.strings,
-            track.offset,
-            fingerings,
-            semitones,
-        )?;
-        for (staff_index, staff) in track.staves.iter_mut().enumerate() {
-            move_measures(
-                &mut previous,
-                track_at,
-                StaffIndex::new(staff_index.saturating_add(1)),
-                &mut staff.measures,
-                &staff.strings,
-                staff.offset,
-                fingerings,
-                semitones,
-            )?;
-        }
-    }
-    Ok(previous)
-}
-
-/// Moves the notes of one staff's measures; see [`move_notes`].
-#[allow(clippy::too_many_arguments)]
-fn move_measures(
-    previous: &mut Vec<PreviousBeat>,
-    track: TrackIndex,
-    staff: StaffIndex,
-    measures: &mut [GpMeasure],
-    strings: &[(i8, i8)],
-    capo: i32,
-    fingerings: bool,
-    semitones: i32,
-) -> Result<(), ModelError> {
-    for (measure_index, measure) in measures.iter_mut().enumerate() {
-        for (voice_index, voice) in measure.voices.iter_mut().enumerate() {
-            for (beat_index, beat) in voice.beats.iter_mut().enumerate() {
-                let at = BeatPosition {
-                    track,
-                    staff,
-                    measure: MeasureIndex::new(measure_index),
-                    voice: VoiceIndex::new(voice_index),
-                    beat: BeatIndex::new(beat_index),
-                };
-                let moved = move_beat(&beat.notes, strings, capo, fingerings, semitones)
-                    .map_err(|why| ModelError::Invalid(format!("{at}: {why}")))?;
-                let Some(moved) = moved else {
-                    continue;
-                };
-                previous.push((at, std::mem::replace(&mut beat.notes, moved)));
-            }
-        }
-    }
-    Ok(())
-}
-
 /// Where a moved note goes: its string and fret, and whether a natural harmonic becomes
 /// an artificial one (touched `node` frets above the new fret).
 #[derive(Clone, Copy)]
@@ -663,32 +574,62 @@ struct Placement {
     artificial_node: Option<i8>,
 }
 
-/// The notes of one beat moved by `semitones`, or `None` when none of them moves (drum
-/// sounds, dead notes, notes on a string the staff does not have stay as they are). The
-/// notes are fingered together, so no two of them end up on the same string. The error
-/// says why they cannot be moved.
-fn move_beat(
+/// The strings of a staff the notes are placed on.
+pub(super) struct Neck<'a> {
+    /// The strings by their number, with their open pitch.
+    pub strings: &'a [(i8, i8)],
+    pub capo: i32,
+    /// The highest fret a note may move to.
+    pub last: i32,
+    /// Notes find another string; on a keyboard's or a voice's stand-in strings only the
+    /// fret moves.
+    pub fingerings: bool,
+}
+
+/// How a beat's notes move.
+pub(super) struct NoteMove<'a> {
+    /// The strings whose notes move, each with the string its note should be on after it if
+    /// it can; `None`: every note, on its own string if it can.
+    pub going: Option<&'a BTreeMap<i8, i8>>,
+    /// How many semitones a note of a pitch moves.
+    pub by: &'a dyn Fn(i32) -> i32,
+}
+
+/// The notes of one beat moved, or `None` when none of them moves (drum sounds, dead notes,
+/// notes on a string the staff does not have stay as they are). The notes are fingered
+/// together, so no two of them end up on the same string. The error says why they cannot be
+/// moved.
+pub(super) fn move_beat(
     notes: &[GpNote],
-    strings: &[(i8, i8)],
-    capo: i32,
-    fingerings: bool,
-    semitones: i32,
+    neck: &Neck<'_>,
+    how: &NoteMove<'_>,
 ) -> Result<Option<Vec<GpNote>>, String> {
     let movable = |note: &GpNote| {
         note.kind != gscore_gp::NoteType::Dead
-            && !(note.value < 0 && fingerings)
-            && open_pitch(strings, note.string).is_some()
+            && !(note.value < 0 && neck.fingerings)
+            && open_pitch(neck.strings, note.string).is_some()
+            && how
+                .going
+                .is_none_or(|going| going.contains_key(&note.string))
     };
-    if !notes.iter().any(movable) {
+    // The pitch of a fret on the note's string, and how far that moves.
+    let step_at = |note: &GpNote, fret: i32| {
+        let open = open_pitch(neck.strings, note.string).map_or(0, i32::from);
+        (how.by)(open.saturating_add(neck.capo).saturating_add(fret))
+    };
+    let step = |note: &GpNote| step_at(note, sounding_fret(note));
+    let Some(first) = notes.iter().find(|note| movable(note)) else {
         return Ok(None);
-    }
+    };
+    let first_step = step(first);
     let mut moved = notes.to_vec();
-    if !fingerings {
+    if !neck.fingerings {
         // A keyboard's or a voice's stand-in strings: the fret moves with the pitch.
         for note in moved.iter_mut().filter(|note| movable(note)) {
-            let fret = i32::from(note.value).saturating_add(semitones);
+            let fret = i32::from(note.value).saturating_add(step(note));
             note.value =
                 i16::try_from(fret).map_err(|_| format!("the fret {fret} is out of range"))?;
+            forget_spelling(note);
         }
         return Ok(Some(moved));
     }
@@ -699,9 +640,14 @@ fn move_beat(
         .filter(|note| !movable(note))
         .map(|note| note.string)
         .collect();
+    let wanted = |note: &GpNote| {
+        let going = how.going.and_then(|going| going.get(&note.string));
+        going.copied().unwrap_or(note.string)
+    };
     let mut options = Vec::new();
     for (index, note) in notes.iter().enumerate().filter(|(_, note)| movable(note)) {
-        let places = placements(note, strings, capo, semitones);
+        let semitones = step(note);
+        let places = placements(note, neck, semitones, wanted(note));
         if places.is_empty() {
             return Err(format!(
                 "string {}, fret {} cannot go {} semitones {}: it would leave the strings",
@@ -715,7 +661,7 @@ fn move_beat(
     }
     // Notes that can stay on their own string claim it first; the others move around them.
     options.sort_by_key(|(index, places)| {
-        let own = notes.get(*index).map(|note| note.string);
+        let own = notes.get(*index).map(wanted);
         places.first().map(|place| Some(place.string)) != Some(own)
     });
     let mut chosen = Vec::with_capacity(options.len());
@@ -723,42 +669,70 @@ fn move_beat(
     if !assign(&options, &mut taken, &mut chosen, &mut budget) {
         return Err(format!(
             "its notes cannot all go {} semitones {} on separate strings",
-            semitones.abs(),
-            if semitones > 0 { "up" } else { "down" }
+            first_step.abs(),
+            if first_step > 0 { "up" } else { "down" }
         ));
     }
     for (&(index, _), place) in options.iter().zip(chosen) {
-        let (Some(note), Some(old_open)) = (
-            moved.get_mut(index),
-            notes
-                .get(index)
-                .and_then(|note| open_pitch(strings, note.string)),
-        ) else {
+        let (Some(note), Some(old)) = (moved.get_mut(index), notes.get(index)) else {
+            continue;
+        };
+        let Some(old_open) = open_pitch(neck.strings, old.string) else {
             continue;
         };
         note.string = place.string;
         note.value = i16::try_from(place.fret).unwrap_or(note.value);
+        forget_spelling(note);
         if let (Some(node), Some(harmonic)) = (place.artificial_node, &mut note.effect.harmonic) {
             harmonic.kind = gscore_gp::HarmonicType::Artificial;
             harmonic.fret = Some(node);
         }
+        // A grace note and a trill's other note are played on the main note's string: their
+        // pitch moves by its own step, their fret by that less the step between the two
+        // open strings.
+        let strings = i32::from(place.open).saturating_sub(i32::from(old_open));
+        let beside = |fret: i8, what: &str| {
+            let there = i32::from(fret)
+                .saturating_add(step_at(old, fret.into()))
+                .saturating_sub(strings);
+            i8::try_from(there)
+                .ok()
+                .filter(|there| *there >= 0)
+                .ok_or_else(|| format!("the {what}'s fret {there} would leave the strings"))
+        };
         if let Some(grace) = &mut note.effect.grace {
-            // A grace note is played on its main note's string: its pitch moves by
-            // `semitones`, its fret by that less the step between the two open strings.
-            let step = i32::from(place.open).saturating_sub(i32::from(old_open));
-            let fret = i32::from(grace.fret)
-                .saturating_add(semitones)
-                .saturating_sub(step);
-            if !(0..=MAX_FRET).contains(&fret) {
-                return Err(format!(
-                    "the grace note's fret {fret} would leave the strings"
-                ));
-            }
-            grace.fret = i8::try_from(fret)
-                .map_err(|_| format!("the grace note's fret {fret} would leave the strings"))?;
+            grace.fret = beside(grace.fret, "grace note")?;
+        }
+        if let Some(trill) = &mut note.effect.trill
+            && trill.fret >= 0
+        {
+            trill.fret = beside(trill.fret, "trill")?;
         }
     }
     Ok(Some(moved))
+}
+
+/// The fret a note sounds as: a natural harmonic sounds its node's interval over the open
+/// string.
+fn sounding_fret(note: &GpNote) -> i32 {
+    natural_node(note)
+        .and_then(crate::playback::harmonic_interval)
+        .map_or(i32::from(note.value), i32::from)
+}
+
+/// The fret a natural harmonic is touched at.
+fn natural_node(note: &GpNote) -> Option<u8> {
+    let harmonic = note.effect.harmonic.as_ref()?;
+    (harmonic.kind == gscore_gp::HarmonicType::Natural)
+        .then(|| u8::try_from(note.value).ok())
+        .flatten()
+        .filter(|&node| crate::playback::harmonic_interval(node).is_some())
+}
+
+/// Another pitch: the spelling was the old one's.
+fn forget_spelling(note: &mut GpNote) {
+    note.gpif_pitch = None;
+    note.swap_accidentals = false;
 }
 
 /// Gives every note of `options` one of its places on a string not yet `taken`, the
@@ -792,21 +766,23 @@ fn assign(
     false
 }
 
-/// Where `note` moved by `semitones` can be played, best first: its own string, then the
+/// Where `note` moved by `semitones` can be played, best first: the string `wanted`, then the
 /// closest (ties to the higher string, then the lower fret). A natural harmonic sounds
 /// over its open string, so it keeps its node on a string whose open note is the moved
 /// one; elsewhere it becomes an artificial harmonic with the same node above the fret.
-fn placements(note: &GpNote, strings: &[(i8, i8)], capo: i32, semitones: i32) -> Vec<Placement> {
+fn placements(note: &GpNote, neck: &Neck<'_>, semitones: i32, wanted: i8) -> Vec<Placement> {
+    let &Neck {
+        strings,
+        capo,
+        last,
+        ..
+    } = neck;
+    // A note beyond the neck in the file is not worse there.
+    let last = last.max(note.value.into());
     let Some(open) = open_pitch(strings, note.string) else {
         return Vec::new();
     };
-    let natural_node = note
-        .effect
-        .harmonic
-        .as_ref()
-        .filter(|harmonic| harmonic.kind == gscore_gp::HarmonicType::Natural)
-        .and_then(|_| u8::try_from(note.value).ok())
-        .filter(|&node| crate::playback::harmonic_interval(node).is_some());
+    let natural_node = natural_node(note);
     // The pitch to play: the open string (with capo) plus the fret, or for a natural
     // harmonic the open string alone, its node coming on top.
     let fretted = natural_node.map_or(i32::from(note.value), |_| 0);
@@ -819,10 +795,10 @@ fn placements(note: &GpNote, strings: &[(i8, i8)], capo: i32, semitones: i32) ->
         let fret = target
             .saturating_sub(i32::from(string_open))
             .saturating_sub(capo);
-        if !(0..=MAX_FRET).contains(&fret) {
+        if !(0..=last).contains(&fret) {
             continue;
         }
-        let distance = number.abs_diff(note.string);
+        let distance = number.abs_diff(wanted);
         let place = |fret, artificial_node| Placement {
             string: number,
             open: string_open,
@@ -838,7 +814,7 @@ fn placements(note: &GpNote, strings: &[(i8, i8)], capo: i32, semitones: i32) ->
                 let Ok(offset) = i8::try_from(node) else {
                     continue;
                 };
-                if fret.saturating_add(i32::from(node)) <= MAX_FRET {
+                if fret.saturating_add(i32::from(node)) <= last {
                     // After every natural place: an artificial harmonic is harder to play.
                     let rank = distance.saturating_add(u8::MAX / 2);
                     places.push((rank, fret, number, place(fret, Some(offset))));

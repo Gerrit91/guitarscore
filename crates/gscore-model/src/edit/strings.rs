@@ -227,6 +227,12 @@ impl Song {
 
     /// `notes` with every note a tie, a hammer-on, a pull-off or a slide joins them to.
     pub fn joined_notes(&self, notes: &[Place]) -> Vec<Place> {
+        self.notes_with(notes, true)
+    }
+
+    /// `notes` with every note tied to them and, when `slurred`, those a hammer-on, a
+    /// pull-off or a slide joins them to.
+    pub(super) fn notes_with(&self, notes: &[Place], slurred: bool) -> Vec<Place> {
         let mut all: Vec<Place> = Vec::new();
         let mut known = BTreeSet::new();
         let mut open = notes.to_vec();
@@ -248,7 +254,10 @@ impl Song {
                 }
                 open.extend(before.map(|at| (at, string)));
             }
-            open.extend(self.led_to(at, string).map(|at| (at, string)));
+            if slurred {
+                open.extend(self.led_to(at, string).map(|at| (at, string)));
+                open.extend(self.led_from(at, string).map(|at| (at, string)));
+            }
             let mut after = self.beat_after(at);
             while let Some(here) = after {
                 match self.note_on(here, string) {
@@ -261,7 +270,6 @@ impl Song {
                     }
                 }
             }
-            open.extend(self.led_from(at, string).map(|at| (at, string)));
         }
         all
     }

@@ -1258,6 +1258,13 @@ fn every_command_writes_a_line_that_parses_back_to_it() {
                 on,
             });
             commands.push(Command::FixBars { range });
+            for (by, parts) in [
+                (TransposeBy::Steps(2), PassageParts::Both),
+                (TransposeBy::Steps(-7), PassageParts::Notes),
+                (TransposeBy::Semitones(-3), PassageParts::ChordNames),
+            ] {
+                commands.push(Command::TransposePassage { range, by, parts });
+            }
             let (from, to) = (VoiceIndex::new(1), VoiceIndex::new(3));
             commands.push(Command::SwapVoices { range, from, to });
             commands.push(Command::MoveToVoice {

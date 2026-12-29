@@ -38,9 +38,11 @@ mod song;
 mod sound_automation;
 mod strings;
 pub use strings::StringStep;
+pub use transpose_passage::{PassageParts, TransposeBy};
 mod tempo_automation;
 mod tied_bends;
 mod tracks;
+mod transpose_passage;
 mod views;
 mod voices;
 

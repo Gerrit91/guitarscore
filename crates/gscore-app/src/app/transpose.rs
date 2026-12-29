@@ -1,14 +1,15 @@
 //! The transpose window: transposes the whole song or only the shown track. It can change
 //! the instruments' tunings (the fret numbers and the tablature stay, so the same
 //! fingerings sound lower or higher), move the notes themselves on the fretboard ("change
-//! the fingerings"), or only move the sound like the toolbar's tuning fork.
+//! the fingerings"), or only move the sound like the toolbar's tuning fork. Notes also move along
+//! the scale of the key, and those of a selection alone.
 
 use egui::{
     Align, Align2, CornerRadius, FontId, Layout, Margin, Pos2, Rect, RichText, Sense, Shape,
     Stroke, StrokeKind, pos2, vec2,
 };
-use gscore_edit::{Command, pitch_name};
-use gscore_model::{MAX_TRANSPOSE, TrackIndex};
+use gscore_edit::{Command, Selection, pitch_name};
+use gscore_model::{MAX_TRANSPOSE, MeasureIndex, PassageParts, Song, TrackIndex, TransposeBy};
 
 use super::GuitarScoreApp;
 use super::shape_editor::Outcome;
@@ -16,7 +17,7 @@ use super::style;
 
 /// The window's content width and height.
 const WIDTH: f32 = 420.0;
-const HEIGHT: f32 = 450.0;
+const HEIGHT: f32 = 500.0;
 
 /// What the window transposes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -25,6 +26,8 @@ enum Scope {
     Song,
     /// Only the track the panels show.
     Track,
+    /// Only the selected beats or bars.
+    Selection,
 }
 
 /// What moves.
@@ -43,8 +46,13 @@ enum Mode {
 pub(super) struct TransposeWindow {
     /// Where the window is; `None` until it is centered on its first frame.
     pos: Option<Pos2>,
-    /// How far to transpose, in semitones.
+    /// How far to transpose, in semitones and in steps of the key's scale.
     semitones: i32,
+    steps: i32,
+    /// Along the scale, by `steps`.
+    in_key: bool,
+    /// The chord names move along.
+    chords: bool,
     scope: Scope,
     mode: Mode,
     /// Why the last Transpose click did nothing, if it did nothing.
@@ -56,6 +64,9 @@ impl Default for TransposeWindow {
         TransposeWindow {
             pos: None,
             semitones: 0,
+            steps: 0,
+            in_key: false,
+            chords: true,
             scope: Scope::Song,
             mode: Mode::Tunings,
             error: None,
@@ -67,7 +78,18 @@ impl GuitarScoreApp {
     /// Opens the transpose window (or brings it up again).
     pub(super) fn open_transpose(&mut self) {
         if self.transpose.is_none() {
-            self.transpose = Some(TransposeWindow::default());
+            let selected = self
+                .tabs
+                .get(self.active)
+                .is_some_and(|tab| tab.document.editor().selection().is_some());
+            self.transpose = Some(TransposeWindow {
+                scope: if selected {
+                    Scope::Selection
+                } else {
+                    Scope::Song
+                },
+                ..TransposeWindow::default()
+            });
         }
     }
 
@@ -105,6 +127,23 @@ impl GuitarScoreApp {
                 Some(strings.iter().map(|string| string.pitch.get()).collect())
             })
             .unwrap_or_default();
+        let selection = self
+            .tabs
+            .get(self.active)
+            .and_then(|tab| tab.document.editor().selection());
+        // What was selected is selected no more.
+        if selection.is_none() && window.scope == Scope::Selection {
+            window.scope = Scope::Track;
+        }
+        // The key where the notes are.
+        let key = self.tabs.get(self.active).and_then(|tab| {
+            let bar = match (window.scope, selection) {
+                (Scope::Selection, Some(selection)) => selection.first_measure(),
+                _ => tab.document.editor().cursor().measure,
+            };
+            tab.document.song().key_signature(bar)
+        });
+        let (key, minor) = key.map_or((0, false), |own| (own.key, own.minor));
         let title = "Transpose";
         let size = vec2(WIDTH + 32.0, HEIGHT);
         let pos = *window
@@ -130,56 +169,35 @@ impl GuitarScoreApp {
                             .size(12.0),
                     );
                     ui.horizontal(|ui| {
-                        let lower = ui.add_enabled(
-                            window.semitones > -MAX_TRANSPOSE,
-                            egui::Button::new("−").min_size(vec2(28.0, 24.0)),
-                        );
-                        ui.ctx().accesskit_node_builder(lower.id, |node| {
-                            node.set_label("A semitone lower");
-                        });
-                        if lower.on_hover_text("A semitone lower").clicked() {
-                            window.semitones = window.semitones.saturating_sub(1);
-                        }
-                        let value = ui.add_sized(
-                            vec2(56.0, 24.0),
-                            egui::Label::new(
-                                RichText::new(step_value(window.semitones))
-                                    .size(16.0)
-                                    .strong(),
+                        window.stepper(ui);
+                        ui.add_space(8.0);
+                        let units = [
+                            (
+                                "Semitones",
+                                "Transpose by semitones",
+                                "Every note moves as far",
                             ),
-                        );
-                        ui.ctx().accesskit_node_builder(value.id, |node| {
-                            node.set_label(format!(
-                                "Transposition: {}",
-                                step_text(window.semitones)
-                            ));
-                        });
-                        let higher = ui.add_enabled(
-                            window.semitones < MAX_TRANSPOSE,
-                            egui::Button::new("+").min_size(vec2(28.0, 24.0)),
-                        );
-                        ui.ctx().accesskit_node_builder(higher.id, |node| {
-                            node.set_label("A semitone higher");
-                        });
-                        if higher.on_hover_text("A semitone higher").clicked() {
-                            window.semitones = window.semitones.saturating_add(1);
+                            (
+                                "In the key",
+                                "Transpose in the key",
+                                "The notes move along the scale of the key, as a harmony is \
+                                 written: a third up is a major or a minor one, as the scale has it",
+                            ),
+                        ];
+                        let chosen = usize::from(window.in_key);
+                        if let Some(unit) = super::tiles::segments_with_tips(ui, &units, chosen) {
+                            window.in_key = unit == 1;
                         }
-                        ui.label(
-                            RichText::new(match window.semitones {
-                                0 => "no change yet".to_owned(),
-                                1 => "a semitone up".to_owned(),
-                                -1 => "a semitone down".to_owned(),
-                                12 => "an octave up".to_owned(),
-                                -12 => "an octave down".to_owned(),
-                                step if step > 0 => format!("{step} semitones up"),
-                                step => format!("{} semitones down", step.saturating_neg()),
-                            })
+                    });
+                    ui.label(
+                        RichText::new(window.distance_text(key, minor))
                             .color(tokens.text_weak)
                             .size(12.0),
-                        );
-                    });
+                    );
                     ui.add_space(8.0);
-                    picture(ui, &tuning, window.semitones, window.mode);
+                    let low = tuning.first().copied().unwrap_or(40);
+                    let semitones = window.by().semitones(low.into(), key);
+                    picture(ui, &tuning, semitones, window.moves());
                     ui.add_space(6.0);
                     ui.radio_value(&mut window.scope, Scope::Song, "The whole song");
                     ui.radio_value(
@@ -187,31 +205,71 @@ impl GuitarScoreApp {
                         Scope::Track,
                         format!("Only {track_name}"),
                     );
+                    if let Some(selection) = selection {
+                        ui.radio_value(
+                            &mut window.scope,
+                            Scope::Selection,
+                            selection_text(selection),
+                        );
+                    }
                     ui.add_space(6.0);
                     ui.label(
                         RichText::new("What to transpose")
                             .color(tokens.text_weak)
                             .size(12.0),
                     );
-                    ui.radio_value(&mut window.mode, Mode::Tunings, "Change the tunings")
-                        .on_hover_text(
-                            "Changes every instrument's open strings: the fret numbers and \
-                             the tablature stay, so the same fingerings sound lower or higher \
-                             (E standard to Eb standard, say). Voice, piano and synth tracks \
-                             have their notes moved instead; the whole song's key signatures \
-                             move too.",
-                        );
-                    ui.radio_value(&mut window.mode, Mode::Fingerings, "Change the fingerings")
-                        .on_hover_text(
-                            "Moves the notes themselves on the fretboard, re-fingered onto the \
-                             strings, so the tablature shows the new pitches.",
-                        );
-                    ui.radio_value(&mut window.mode, Mode::Sound, "Only the sound")
-                        .on_hover_text(
-                            "Plays the song higher or lower without changing anything written: \
-                             the notes, the tablature and the score stay as they are. It moves \
-                             no instrument and is not saved to the file.",
-                        );
+                    let why = window.only_notes();
+                    let mode = window.moves();
+                    let mut choice = |ui: &mut egui::Ui, own: Mode, text: &str, tip: &str| {
+                        let on = why.is_none() || own == Mode::Fingerings;
+                        let button = egui::RadioButton::new(mode == own, text);
+                        let button = ui.add_enabled(on, button).on_hover_text(tip);
+                        if button
+                            .on_disabled_hover_text(why.unwrap_or_default())
+                            .clicked()
+                        {
+                            window.mode = own;
+                        }
+                    };
+                    choice(
+                        ui,
+                        Mode::Tunings,
+                        "Change the tunings",
+                        "Changes every instrument's open strings: the fret numbers and \
+                         the tablature stay, so the same fingerings sound lower or higher \
+                         (E standard to Eb standard, say). Voice, piano and synth tracks \
+                         have their notes moved instead; the whole song's key signatures \
+                         move too.",
+                    );
+                    choice(
+                        ui,
+                        Mode::Fingerings,
+                        "Change the fingerings",
+                        "Moves the notes themselves on the fretboard, re-fingered onto the \
+                         strings, so the tablature shows the new pitches.",
+                    );
+                    choice(
+                        ui,
+                        Mode::Sound,
+                        "Only the sound",
+                        "Plays the song higher or lower without changing anything written: \
+                         the notes, the tablature and the score stay as they are. It moves \
+                         no instrument and is not saved to the file.",
+                    );
+                    ui.add_space(6.0);
+                    let named = mode != Mode::Sound;
+                    let mut chords = window.chords && named;
+                    let tip = "The chords over the notes are named for their new pitch, and \
+                               their diagrams show how they are played there. Off for a second \
+                               voice over the same chords.";
+                    if ui
+                        .add_enabled(named, egui::Checkbox::new(&mut chords, "Move the chords too"))
+                        .on_hover_text(tip)
+                        .on_disabled_hover_text("Only the sound moves: the chords stay as written")
+                        .changed()
+                    {
+                        window.chords = chords;
+                    }
                     if let Some(error) = &window.error {
                         ui.add_space(4.0);
                         ui.colored_label(ui.visuals().error_fg_color, error);
@@ -226,7 +284,7 @@ impl GuitarScoreApp {
                             if ui.add(button("Cancel")).clicked() {
                                 outcome = Outcome::Cancel;
                             }
-                            let ready = window.semitones != 0;
+                            let ready = window.by().is_valid();
                             let tokens = style::tokens(ui);
                             let apply = egui::Button::new(
                                 RichText::new("Transpose").color(tokens.on_accent),
@@ -240,15 +298,7 @@ impl GuitarScoreApp {
                                 node.set_label("Apply the transposition");
                             });
                             let clicked = apply.clicked();
-                            if clicked
-                                && apply_transpose(
-                                    self,
-                                    window.scope,
-                                    track,
-                                    window.semitones,
-                                    window.mode,
-                                    &mut window.error,
-                                )
+                            if clicked && self.apply_transpose(&mut window, track, selection)
                             {
                                 outcome = Outcome::Apply;
                             }
@@ -269,63 +319,237 @@ impl GuitarScoreApp {
     }
 }
 
-/// Runs the transposition the window asks for; `true` when it was applied (the window then
-/// closes), `false` with the reason in `error` when it could not be.
-fn apply_transpose(
-    app: &mut GuitarScoreApp,
-    scope: Scope,
-    track: Option<usize>,
-    semitones: i32,
-    mode: Mode,
-    error: &mut Option<String>,
-) -> bool {
-    let Some(tab) = app.tabs.get_mut(app.active) else {
-        *error = Some("no song is open".to_owned());
-        return false;
-    };
-    let at = TrackIndex::new(track.unwrap_or(tab.track));
-    let command = match (mode, scope) {
-        (Mode::Tunings, Scope::Track) => Command::TransposeTunings {
-            track: Some(at),
-            semitones,
-        },
-        (Mode::Tunings, Scope::Song) => Command::TransposeTunings {
-            track: None,
-            semitones,
-        },
-        (Mode::Fingerings, Scope::Track) => Command::TransposeNotes {
-            track: Some(at),
-            semitones,
-        },
-        (Mode::Fingerings, Scope::Song) => Command::TransposeNotes {
-            track: None,
-            semitones,
-        },
-        (Mode::Sound, Scope::Track) => Command::TransposeTrack {
-            track: at,
-            semitones,
-        },
-        (Mode::Sound, Scope::Song) => Command::TransposeSong { semitones },
-    };
-    let _ = tab;
-    match app.run_command_from_window(command) {
-        Ok(()) => {
-            let what = match (mode, scope) {
-                (Mode::Tunings, Scope::Song) => "Changed the song's tunings",
-                (Mode::Tunings, Scope::Track) => "Changed the track's tuning",
-                (Mode::Fingerings, Scope::Song) => "Moved every track's notes",
-                (Mode::Fingerings, Scope::Track) => "Moved the track's notes",
-                (Mode::Sound, Scope::Song) => "Transposed the song",
-                (Mode::Sound, Scope::Track) => "Transposed the track",
-            };
-            app.status = Some(format!("{what} {}", step_text(semitones)));
-            true
-        }
-        Err(failure) => {
-            *error = Some(failure);
-            false
+impl TransposeWindow {
+    /// How far the notes move.
+    fn by(&self) -> TransposeBy {
+        if self.in_key {
+            TransposeBy::Steps(self.steps)
+        } else {
+            TransposeBy::Semitones(self.semitones)
         }
     }
+
+    /// Why nothing but the notes can move, if so.
+    fn only_notes(&self) -> Option<&'static str> {
+        if self.in_key {
+            Some("In the key each note moves by its own distance: only fingerings can change")
+        } else if self.scope == Scope::Selection {
+            Some("A track has one tuning and one pitch: in a selection only fingerings can change")
+        } else {
+            None
+        }
+    }
+
+    /// What moves, as far as the other choices leave one.
+    fn moves(&self) -> Mode {
+        if self.only_notes().is_some() {
+            Mode::Fingerings
+        } else {
+            self.mode
+        }
+    }
+
+    /// The distance between a minus and a plus.
+    fn stepper(&mut self, ui: &mut egui::Ui) {
+        let (value, most, lower_name, higher_name) = if self.in_key {
+            let most = TransposeBy::MAX_STEPS;
+            (&mut self.steps, most, "A step lower", "A step higher")
+        } else {
+            let most = MAX_TRANSPOSE;
+            let value = &mut self.semitones;
+            (value, most, "A semitone lower", "A semitone higher")
+        };
+        let button = |ui: &mut egui::Ui, on: bool, sign: &str, name: &str| {
+            let button = egui::Button::new(sign).min_size(vec2(28.0, 24.0));
+            let button = ui.add_enabled(on, button);
+            ui.ctx()
+                .accesskit_node_builder(button.id, |node| node.set_label(name));
+            button.on_hover_text(name).clicked()
+        };
+        if button(ui, *value > -most, "\u{2212}", lower_name) {
+            *value = value.saturating_sub(1);
+        }
+        let shown = ui.add_sized(
+            vec2(56.0, 24.0),
+            egui::Label::new(RichText::new(step_value(*value)).size(16.0).strong()),
+        );
+        if button(ui, *value < most, "+", higher_name) {
+            *value = value.saturating_add(1);
+        }
+        let name = format!("Transposition: {}", by_text(self.by()));
+        ui.ctx()
+            .accesskit_node_builder(shown.id, |node| node.set_label(name));
+    }
+
+    /// The distance in words, for a bar in this key.
+    fn distance_text(&self, key: i8, minor: bool) -> String {
+        match self.by() {
+            TransposeBy::Semitones(0) | TransposeBy::Steps(0) => "No change yet".to_owned(),
+            TransposeBy::Semitones(semitones) => {
+                let interval = INTERVALS.get(position(semitones)).copied();
+                let text = format!("{} {}", interval.unwrap_or_default(), way(semitones));
+                capitalized(&text)
+            }
+            by @ TransposeBy::Steps(_) => {
+                let key = super::circle_of_fifths::display_name(key, minor);
+                capitalized(&format!("{}, here in {key}", by_text(by)))
+            }
+        }
+    }
+}
+
+/// The intervals of 1 to 12 semitones.
+const INTERVALS: [&str; 12] = [
+    "a minor second",
+    "a major second",
+    "a minor third",
+    "a major third",
+    "a fourth",
+    "a tritone",
+    "a fifth",
+    "a minor sixth",
+    "a major sixth",
+    "a minor seventh",
+    "a major seventh",
+    "an octave",
+];
+
+/// The intervals of 1 to 7 steps of a scale.
+pub(super) const SCALE_INTERVALS: [&str; 7] = [
+    "a second",
+    "a third",
+    "a fourth",
+    "a fifth",
+    "a sixth",
+    "a seventh",
+    "an octave",
+];
+
+/// Where the interval of this distance is in its list.
+fn position(distance: i32) -> usize {
+    usize::try_from(distance.unsigned_abs().saturating_sub(1)).unwrap_or(usize::MAX)
+}
+
+fn way(distance: i32) -> &'static str {
+    if distance > 0 { "up" } else { "down" }
+}
+
+fn capitalized(text: &str) -> String {
+    let mut letters = text.chars();
+    let first = letters.next().map(|first| first.to_ascii_uppercase());
+    first.into_iter().chain(letters).collect()
+}
+
+/// "a third up", "up 3 semitones".
+pub(super) fn by_text(by: TransposeBy) -> String {
+    match by {
+        TransposeBy::Semitones(semitones) => step_text(semitones),
+        TransposeBy::Steps(steps) => {
+            let interval = SCALE_INTERVALS.get(position(steps)).copied();
+            interval.map_or_else(
+                || "no change".to_owned(),
+                |name| format!("{name} {}", way(steps)),
+            )
+        }
+    }
+}
+
+/// "Only the selection (bars 3-6)".
+fn selection_text(selection: Selection) -> String {
+    let number = |bar: MeasureIndex| bar.get().saturating_add(1);
+    let (first, last) = (selection.first_measure(), selection.last_measure());
+    if first == last {
+        format!("Only the selection (bar {})", number(first))
+    } else {
+        format!(
+            "Only the selection (bars {}\u{2013}{})",
+            number(first),
+            number(last)
+        )
+    }
+}
+
+impl GuitarScoreApp {
+    /// Runs the transposition the window asks for; `true` when it was applied (the window then
+    /// closes), `false` with the reason in the window when it could not be.
+    fn apply_transpose(
+        &mut self,
+        window: &mut TransposeWindow,
+        track: Option<usize>,
+        selection: Option<Selection>,
+    ) -> bool {
+        let Some(tab) = self.tabs.get(self.active) else {
+            window.error = Some("no song is open".to_owned());
+            return false;
+        };
+        let song = tab.document.song();
+        let at = TrackIndex::new(track.unwrap_or(tab.track));
+        let one = (window.scope == Scope::Track).then_some(at);
+        let range = match (window.scope, selection) {
+            (Scope::Selection, Some(selection)) => selection,
+            _ => Selection::Measures {
+                anchor: MeasureIndex::new(0),
+                focus: MeasureIndex::new(song.measure_count().saturating_sub(1)),
+                track: one,
+            },
+        };
+        let (by, semitones, scope) = (window.by(), window.semitones, window.scope);
+        let command = match (window.moves(), one) {
+            (Mode::Fingerings, _) => Command::TransposePassage {
+                range,
+                by,
+                parts: if window.chords {
+                    PassageParts::Both
+                } else {
+                    PassageParts::Notes
+                },
+            },
+            (Mode::Tunings, _) => {
+                let tunings = Command::TransposeTunings {
+                    track: one,
+                    semitones,
+                };
+                match chord_names(song, range, by).filter(|_| window.chords) {
+                    // Before the key signatures, which say how the names are written.
+                    Some(names) => Command::Batch {
+                        commands: vec![names, tunings],
+                    },
+                    None => tunings,
+                }
+            }
+            (Mode::Sound, Some(track)) => Command::TransposeTrack { track, semitones },
+            (Mode::Sound, None) => Command::TransposeSong { semitones },
+        };
+        match self.run_command_from_window(command) {
+            Ok(()) => {
+                let what = match (window.moves(), scope) {
+                    (Mode::Fingerings, Scope::Selection) => "Moved the selected notes",
+                    (Mode::Tunings, Scope::Song) => "Changed the song's tunings",
+                    (Mode::Tunings, _) => "Changed the track's tuning",
+                    (Mode::Fingerings, Scope::Song) => "Moved every track's notes",
+                    (Mode::Fingerings, _) => "Moved the track's notes",
+                    (Mode::Sound, Scope::Song) => "Transposed the song",
+                    (Mode::Sound, _) => "Transposed the track",
+                };
+                self.status = Some(format!("{what} {}", by_text(by)));
+                true
+            }
+            Err(failure) => {
+                window.error = Some(failure);
+                false
+            }
+        }
+    }
+}
+
+/// The edit that names the chords of `range` for their new pitch, if it has any.
+fn chord_names(song: &Song, range: Selection, by: TransposeBy) -> Option<Command> {
+    let names = Command::TransposePassage {
+        range,
+        by,
+        parts: PassageParts::ChordNames,
+    };
+    names.apply(&mut song.clone()).is_ok().then_some(names)
 }
 
 /// The value in the middle of the window: "0", "+3", "−12".

@@ -34,6 +34,8 @@ pub(super) enum MenuChoice {
     Section { measure: MeasureIndex, fresh: bool },
     /// The selected bars as an image.
     SelectionImage,
+    /// The transpose window, on the selection.
+    Transpose,
     /// The views and layouts, at the section that starts at the bar.
     SectionLayout(MeasureIndex),
 }
@@ -202,6 +204,7 @@ impl GuitarScoreApp {
                 MenuChoice::SelectionImage => {
                     self.ask_export(crate::export::ExportFormat::Selection, ctx);
                 }
+                MenuChoice::Transpose => self.open_transpose(),
                 MenuChoice::SectionLayout(measure) => self.open_section_layout(measure),
             }
         }
@@ -230,7 +233,7 @@ pub(super) fn show(
     ] {
         menu.action(ui, action, None, true);
     }
-    menu.selection_image(ui, target);
+    menu.selection_entries(ui, target);
     ui.separator();
     if let Some((song, beat)) = clicked {
         super::sound_automation::point_menu(ui, song, beat, keymap, menu.choices);
@@ -316,7 +319,7 @@ pub(super) fn grid_menu(
     }
     menu.action(ui, ActionId::Paste, None, true);
     menu.action(ui, ActionId::PasteAround, None, true);
-    menu.selection_image(ui, target);
+    menu.selection_entries(ui, target);
     ui.separator();
     super::paged_menu::submenu(ui, "Bar", |ui| menu.bar(ui, target));
     super::paged_menu::submenu(ui, "Track", |ui| menu.track(ui, target));
@@ -357,8 +360,12 @@ impl Menu<'_> {
         }
     }
 
-    /// The selected bars saved as an image, while some are.
-    fn selection_image(&mut self, ui: &mut egui::Ui, target: &MenuTarget<'_>) {
+    /// The selected bars transposed or saved as an image, while some are.
+    fn selection_entries(&mut self, ui: &mut egui::Ui, target: &MenuTarget<'_>) {
+        if target.selected && ui.button("Transpose…").clicked() {
+            self.choices.push(MenuChoice::Transpose);
+            ui.close();
+        }
         if target.selected && ui.button("Save selected bars as image…").clicked() {
             self.choices.push(MenuChoice::SelectionImage);
             ui.close();

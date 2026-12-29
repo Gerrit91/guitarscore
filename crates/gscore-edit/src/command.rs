@@ -4,9 +4,9 @@ use gscore_model::{
     BeatEffect, BeatIndex, BeatKind, BeatPosition, BeatView, BendShape, Change, ChordDiagram, Clef,
     Direction, Dynamic, Feel, Fermata, Fret, InstrumentSymbol, LineBase, LineRules, LineScope,
     MAX_BARS_PER_SYSTEM, MAX_SECTION_TITLE_CHARS, MAX_TEMPO, MeasureIndex, ModelError, NoteEffect,
-    NoteValue, PageLine, PageLineKind, PageSetup, Pitch, Repeat, ScaleScope, SimileMark, Song,
-    SongTextField, StaffIndex, StringNumber, SystemBreak, TimeSignature, TrackColor, TrackIndex,
-    TrackStaves, ViewTrack, VoiceIndex,
+    NoteValue, PageLine, PageLineKind, PageSetup, PassageParts, Pitch, Repeat, ScaleScope,
+    SimileMark, Song, SongTextField, StaffIndex, StringNumber, SystemBreak, TimeSignature,
+    TrackColor, TrackIndex, TrackStaves, TransposeBy, ViewTrack, VoiceIndex,
 };
 
 use crate::info::{
@@ -923,6 +923,16 @@ pub enum Command {
         /// The frets and strings to play them on.
         area: gscore_model::NeckArea,
     },
+    /// The notes of a range moved by semitones or by steps of the key's scale, with the chords
+    /// over them.
+    TransposePassage {
+        /// Whole beats: a beat selection, or bars of one track or of every track.
+        range: Selection,
+        /// How far.
+        by: TransposeBy,
+        /// The notes, the chord names or both.
+        parts: PassageParts,
+    },
     /// Bars whose beats do not add up to their time signature made right with rests at their
     /// end; the notes stay.
     FixBars {
@@ -1736,6 +1746,19 @@ impl Command {
                 one(from.get()),
                 one(to.get())
             ),
+            Command::TransposePassage { range, by, parts } => {
+                let range = crate::palm_mutes::range_text(*range, &NoteFilter::default());
+                let by = match by {
+                    TransposeBy::Semitones(semitones) => format!("semitones={semitones}"),
+                    TransposeBy::Steps(steps) => format!("steps={steps}"),
+                };
+                let what = match parts {
+                    PassageParts::Both => "",
+                    PassageParts::Notes => " what=notes",
+                    PassageParts::ChordNames => " what=chords",
+                };
+                format!("{id} {range} {by}{what}")
+            }
             Command::FixBars { range } => {
                 let range = crate::palm_mutes::range_text(*range, &NoteFilter::default());
                 format!("{id} {range}")
@@ -1933,6 +1956,7 @@ impl Command {
             Command::SetLetRings { .. } => &SET_LET_RINGS,
             Command::MoveToString { .. } => &crate::info::MOVE_TO_STRING,
             Command::Refinger { .. } => &crate::info::REFINGER,
+            Command::TransposePassage { .. } => &crate::info::TRANSPOSE_PASSAGE,
             Command::FixBars { .. } => &crate::info::FIX_BARS,
             Command::MoveToVoice { .. } => &crate::info::MOVE_TO_VOICE,
             Command::SwapVoices { .. } => &crate::info::SWAP_VOICES,
@@ -2048,6 +2072,7 @@ impl Command {
             | Command::SetChordDiagram { .. }
             | Command::TransposeTunings { .. }
             | Command::MoveMeasures { .. } => true,
+            Command::TransposePassage { parts, .. } => *parts != PassageParts::Notes,
             Command::Batch { commands } => commands.iter().any(Command::changes_layout),
             _ => false,
         }
@@ -2235,6 +2260,7 @@ impl Command {
             | Command::SetLetRings { .. }
             | Command::MoveToString { .. }
             | Command::Refinger { .. }
+            | Command::TransposePassage { .. }
             | Command::FixBars { .. }
             | Command::MoveToVoice { .. }
             | Command::SwapVoices { .. }
@@ -2952,6 +2978,9 @@ impl Command {
             Command::MoveToVoice { .. } | Command::SwapVoices { .. } => {
                 self.voice_problem(song).is_none()
             }
+            Command::TransposePassage { range, by, .. } => {
+                by.is_valid() && !range.positions(song).is_empty()
+            }
             Command::FixBars { range } => {
                 let bars = crate::bar_lengths::wrong_bars(song, *range);
                 bars.iter().any(gscore_model::WrongBar::can_fix)
@@ -3372,6 +3401,9 @@ impl Command {
             }
             Command::SwapVoices { range, from, to } => {
                 crate::voices::swap(song, *range, *from, *to)
+            }
+            Command::TransposePassage { range, by, parts } => {
+                song.transpose_passage(&range.positions(song), *by, *parts)
             }
             Command::FixBars { range } => {
                 song.fix_bars(&crate::bar_lengths::wrong_bars(song, *range))

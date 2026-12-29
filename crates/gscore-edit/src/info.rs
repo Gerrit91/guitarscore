@@ -2195,6 +2195,50 @@ pub(crate) const SWAP_VOICES: CommandInfo = CommandInfo {
     ],
 };
 
+const PASSAGE_SEMITONES: ParamInfo = ParamInfo {
+    name: "semitones",
+    required: false,
+    default: Some("none"),
+    help: "How many semitones every note moves, -12 to 12 (this or `steps`)",
+};
+
+const PASSAGE_STEPS: ParamInfo = ParamInfo {
+    name: "steps",
+    required: false,
+    default: Some("none"),
+    help: "How many steps along the scale of the key, -7 to 7: 2 is a third up, -3 a fourth \
+           down",
+};
+
+const PASSAGE_WHAT: ParamInfo = ParamInfo {
+    name: "what",
+    required: false,
+    default: Some("both"),
+    help: "`notes`, `chords` (the chord names alone) or `both`",
+};
+
+pub(crate) const TRANSPOSE_PASSAGE: CommandInfo = CommandInfo {
+    id: "transpose_passage",
+    aliases: &[],
+    label: "Transpose a passage",
+    help: "Moves the notes of a range by `semitones`, or by `steps` of the scale of each bar's \
+           key, as a harmony is written. They find their places on the strings; notes tied to \
+           them move along, and so do the chords over them, unless `what` says otherwise. \
+           Drum kits stay. One undo step.",
+    params: &[
+        RANGE_TRACK,
+        RANGE_STAFF,
+        RANGE_VOICE,
+        RANGE_FROM,
+        FROM_BEAT,
+        RANGE_TO,
+        TO_BEAT,
+        PASSAGE_SEMITONES,
+        PASSAGE_STEPS,
+        PASSAGE_WHAT,
+    ],
+};
+
 pub(crate) const FIX_BARS: CommandInfo = CommandInfo {
     id: "fix_bars",
     aliases: &[],
@@ -2359,6 +2403,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     SET_LET_RINGS,
     MOVE_TO_STRING,
     REFINGER,
+    TRANSPOSE_PASSAGE,
     FIX_BARS,
     MOVE_TO_VOICE,
     SWAP_VOICES,

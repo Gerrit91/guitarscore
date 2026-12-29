@@ -155,6 +155,27 @@ const SHORTS: &[Short] = &[
         plan: frets,
     },
     Short {
+        names: &["transpose"],
+        group: "Note",
+        label: "Transpose the selection or the bar",
+        words: "transposition interval semitones harmony third key scale higher lower",
+        sign: Sign::Icon(Icon::TuningFork),
+        example: "transpose third up, transpose -2",
+        ask: "Semitones such as 3 or -2, or an interval in the key such as third up; the chords \
+              move too",
+        values: &[
+            "third up",
+            "third down",
+            "fifth up",
+            "sixth down",
+            "octave up",
+            "octave down",
+            "1",
+            "-1",
+        ],
+        plan: transpose,
+    },
+    Short {
         names: &["chord"],
         group: "Note",
         label: "Chord by name",
@@ -1047,7 +1068,7 @@ pub(super) fn catalogue() -> Vec<Entry> {
             words: format!("{}, {}", short.names.join(", "), short.words),
             sign: Some(short.sign),
             by_id: false,
-            on_bar: matches!(first, "fingers" | "frets"),
+            on_bar: matches!(first, "fingers" | "frets" | "transpose"),
         });
     }
     for effect in EFFECTS {
@@ -1671,6 +1692,58 @@ fn is_off(value: &str) -> bool {
     matches!(value.to_lowercase().as_str(), "off" | "none" | "0")
 }
 
+/// Moves the selection, or the cursor's bar, by semitones or by an interval in the key.
+fn transpose(value: &str, place: &Place<'_>) -> Planned {
+    let by = interval(value).ok_or("Semitones such as 3 or -2, or third up, fifth down")?;
+    let here = place.snapshot.cursor;
+    let range = place.selection.unwrap_or(Selection::Measures {
+        anchor: here.measure,
+        focus: here.measure,
+        track: Some(here.track),
+    });
+    let command = Command::TransposePassage {
+        range,
+        by,
+        parts: gscore_model::PassageParts::Both,
+    };
+    let text = super::transpose::by_text(by);
+    let bars = place.bars_text();
+    match command.apply(&mut place.song.clone()) {
+        Ok(_) => Ok((format!("Move {bars} {text}"), Run::Edit(vec![command]))),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+/// A distance as it is typed: `3`, `-2`, `+1 semitones`, `third up`, `down a fifth`.
+fn interval(text: &str) -> Option<gscore_model::TransposeBy> {
+    use gscore_model::TransposeBy;
+    let text = text.to_lowercase();
+    let (mut down, mut steps, mut semitones) = (false, None, None);
+    for word in text.split_whitespace() {
+        let mut names = (1..).zip(super::transpose::SCALE_INTERVALS);
+        if let Some((own, _)) =
+            names.find(|(_, name)| name.rsplit(' ').next() == Some(word.trim_end_matches('s')))
+        {
+            steps = Some(own);
+        } else if let Ok(number) = word.replace('\u{2212}', "-").parse::<i32>() {
+            semitones = Some(number);
+        } else {
+            match word {
+                "down" | "lower" => down = true,
+                "up" | "higher" | "a" | "an" | "semitone" | "semitones" => {}
+                _ => return None,
+            }
+        }
+    }
+    let signed = |own: i32| if down { own.saturating_neg() } else { own };
+    let by = match (steps, semitones) {
+        (Some(steps), None) => TransposeBy::Steps(signed(steps)),
+        (None, Some(semitones)) => TransposeBy::Semitones(signed(semitones)),
+        _ => return None,
+    };
+    by.is_valid().then_some(by)
+}
+
 /// Refingers the selection, or the cursor's bar, into the frets given, on the strings given.
 fn frets(value: &str, place: &Place<'_>) -> Planned {
     let (value, strings) = value.split_once("string").unwrap_or((value, ""));
@@ -2289,6 +2362,33 @@ mod tests {
         at_cursor(&tune(), None, |place| plan(line, place))
             .unwrap()
             .unwrap_err()
+    }
+
+    #[test]
+    fn transpose_takes_semitones_and_steps_in_the_key() {
+        let fret = |song: &Song, bar: usize| {
+            let beat = song.beat(BeatPosition {
+                track: TrackIndex::new(0),
+                staff: StaffIndex::new(0),
+                measure: MeasureIndex::new(bar),
+                voice: VoiceIndex::new(0),
+                beat: BeatIndex::new(0),
+            });
+            let note = beat.unwrap().notes().next().unwrap();
+            note.fret().unwrap().get()
+        };
+        // The fifth fret of the first string is an A, in C major: a third up is C.
+        for (line, selected, moved) in [
+            ("transpose 2", None, (7, 5)),
+            ("transpose -2", Some(2), (3, 3)),
+            ("transpose third up", Some(1), (8, 5)),
+            ("transpose down a third", Some(2), (1, 1)),
+        ] {
+            let (_, song) = run(line, selected.and_then(first_bars));
+            assert_eq!((fret(&song, 0), fret(&song, 1)), moved, "{line}");
+        }
+        assert!(problem("transpose sideways").contains("third up"));
+        assert!(problem("transpose 0").contains("third up"));
     }
 
     /// A bar of eight eighths with a rest as the fifth, and a chord on the first.

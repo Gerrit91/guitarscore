@@ -12,8 +12,8 @@ use gscore_model::{
     BeatEffect, BeatIndex, BeatMark, BeatPosition, Clef, Direction, Dynamic, Feel, Fermata, Fret,
     LineBase, LineRules, LineScope, MARK_PLACE_RANGE, MAX_BARS_PER_SYSTEM, MAX_STRINGS, MAX_TEMPO,
     MarkEnds, MarkPlace, MeasureIndex, NoteEffect, NoteValue, PageAlign, PageLine, PageLineKind,
-    PageSetup, Pitch, Repeat, SimileMark, Song, SongTextField, StaffLine, StringNumber,
-    SystemBreak, TrackIndex, TrackStaves, ViewTrack, VoiceIndex,
+    PageSetup, PassageParts, Pitch, Repeat, SimileMark, Song, SongTextField, StaffLine,
+    StringNumber, SystemBreak, TrackIndex, TrackStaves, TransposeBy, ViewTrack, VoiceIndex,
 };
 
 use crate::command::{Command, MarkMove};
@@ -309,6 +309,7 @@ fn fill_places(info: &CommandInfo, args: &mut Args, cursor: Cursor, selection: O
             | "set_let_rings"
             | "move_to_string"
             | "refinger"
+            | "transpose_passage"
     );
     if every_track && args.values.get("track").is_some_and(|track| track == "all") {
         args.values.remove("track");
@@ -1181,6 +1182,29 @@ fn build(info: &'static CommandInfo, args: &mut Args) -> Result<Command, ParseEr
             let range = range_arg(args)?;
             let (from, to) = voices_arg(args, range)?;
             Ok(Command::SwapVoices { range, from, to })
+        }
+        "transpose_passage" => {
+            let range = range_arg(args)?;
+            let steps = args.take("steps");
+            let by = match (&steps, args.values.contains_key("semitones")) {
+                (Some(text), false) => text.parse().ok().map(TransposeBy::Steps),
+                (None, true) => Some(TransposeBy::Semitones(semitones_arg(args)?)),
+                _ => None,
+            };
+            let by = by.filter(|by| by.is_valid()).ok_or_else(|| {
+                let given = steps.unwrap_or_default();
+                let wanted = "-7 to 7 but not 0, or semitones instead";
+                bad(args.command, "steps", &given, wanted)
+            })?;
+            let parts = match args.take("what").as_deref() {
+                None | Some("both") => PassageParts::Both,
+                Some("notes") => PassageParts::Notes,
+                Some("chords") => PassageParts::ChordNames,
+                Some(other) => {
+                    return Err(bad(args.command, "what", other, "notes, chords or both"));
+                }
+            };
+            Ok(Command::TransposePassage { range, by, parts })
         }
         "fix_bars" => Ok(Command::FixBars {
             range: range_arg(args)?,
