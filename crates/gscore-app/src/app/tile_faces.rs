@@ -585,7 +585,7 @@ pub(super) fn paint_face(painter: &Painter, rect: Rect, face: Face<'_>, ink: Col
         }
         Face::Design => {
             // The design mode: a bar line and a beat's guide (dashed), each with its drag
-            // handle above it.
+            // handle above it, pointing down at it as on the page.
             let stroke = Stroke::new(1.5, ink);
             painter.line_segment([at(-9.0, 8.0), at(9.0, 8.0)], stroke);
             painter.line_segment([at(6.0, -3.0), at(6.0, 8.0)], stroke);
@@ -596,7 +596,7 @@ pub(super) fn paint_face(painter: &Painter, rect: Rect, face: Face<'_>, ink: Col
             }
             for dx in [-6.0, 6.0] {
                 painter.add(Shape::convex_polygon(
-                    vec![at(dx - 3.0, -5.0), at(dx + 3.0, -5.0), at(dx, -9.5)],
+                    vec![at(dx - 3.0, -9.5), at(dx + 3.0, -9.5), at(dx, -5.0)],
                     ink,
                     Stroke::NONE,
                 ));

@@ -6,6 +6,8 @@
 //! diagram, slur or line is dragged to a place of its own (`move_mark`), a slur's and a line's
 //! ends on their own too. All are ordinary commands, so the
 //! whole drag is one undo step and a recovery snapshot holds it like any other edit.
+//!
+//! What was clicked or dragged last is selected, and the arrow keys move it by a point.
 
 use egui::{Color32, Pos2, Rect, Sense, Stroke, Vec2};
 use gscore_edit::{Command, MarkMove};
@@ -29,11 +31,32 @@ pub(super) const CHANGED: Color32 = Color32::from_rgb(232, 130, 20);
 const RESET_PLACE: &str = "Reset to its usual place";
 const PUT_BACK_HINT: &str = "Double-click or right-click to put it back";
 
-/// What the design mode keeps between frames: the drag in progress.
+/// How far an arrow key moves the selected mark, and with Shift, in points on the screen.
+const NUDGE: f32 = 1.0;
+const LONG_NUDGE: f32 = 10.0;
+/// The seconds between two arrow keys that are still one undo step.
+const NUDGE_PAUSE: f64 = 1.0;
+
+/// What the design mode keeps between frames: the drag in progress, and what the arrow keys
+/// move.
 #[derive(Debug, Default)]
 pub(super) struct DesignState {
     drag: Option<Drag>,
     mark: Option<MarkDrag>,
+    selected: Option<Selected>,
+    /// How far the arrow keys pressed since the last frame move it, in points.
+    nudge: Vec2,
+    /// When they last moved it.
+    nudged: Option<f64>,
+}
+
+/// What the arrow keys move: what was clicked or dragged last.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Selected {
+    /// A mark, or one end of a slur or a line.
+    Mark(BeatPosition, BeatMark, Option<MarkEnd>),
+    /// A beat column or a barline; it only moves sideways.
+    Handle(Handle),
 }
 
 /// A mark being dragged.
@@ -53,6 +76,83 @@ impl DesignState {
     /// Whether a drag is in progress (the page must not select beats then).
     pub(super) fn dragging(&self) -> bool {
         self.drag.is_some() || self.mark.is_some()
+    }
+
+    fn select(&mut self, selected: Selected) {
+        if self.selected != Some(selected) {
+            self.selected = Some(selected);
+            self.nudged = None;
+        }
+    }
+
+    /// Takes the distance to move `selected` by, if keys were pressed for it, and whether
+    /// that continues the undo step of the ones before.
+    fn take_nudge(&mut self, selected: Selected, now: f64) -> Option<(Vec2, bool)> {
+        if self.selected != Some(selected) || self.nudge == Vec2::ZERO {
+            return None;
+        }
+        let by = std::mem::take(&mut self.nudge);
+        let before = self.nudged.replace(now);
+        Some((by, before.is_some_and(|before| now - before < NUDGE_PAUSE)))
+    }
+}
+
+impl super::GuitarScoreApp {
+    /// While something is selected in the design mode, takes the arrow keys and Escape before
+    /// the score sees them (it is moved when the page is drawn next).
+    pub(super) fn take_design_keys(&mut self, ctx: &egui::Context) {
+        let on = self.view.design_mode && !self.practice.shown;
+        let Some(tab) = self.tabs.get_mut(self.active) else {
+            return;
+        };
+        let state = &mut tab.design;
+        if !on {
+            state.selected = None;
+        }
+        if state.selected.is_none() || ctx.text_edit_focused() || egui::Popup::is_any_open(ctx) {
+            return;
+        }
+        let mut leave = false;
+        let mut by = Vec2::ZERO;
+        ctx.input_mut(|input| {
+            input.events.retain(|event| {
+                let egui::Event::Key {
+                    key,
+                    pressed,
+                    modifiers,
+                    ..
+                } = event
+                else {
+                    return true;
+                };
+                if modifiers.alt || modifiers.command || modifiers.ctrl {
+                    // An undo, say: the next arrow key starts a step of its own.
+                    state.nudged = None;
+                    return true;
+                }
+                let way = match key {
+                    egui::Key::ArrowLeft => Vec2::LEFT,
+                    egui::Key::ArrowRight => Vec2::RIGHT,
+                    egui::Key::ArrowUp => Vec2::UP,
+                    egui::Key::ArrowDown => Vec2::DOWN,
+                    egui::Key::Escape => {
+                        leave |= *pressed;
+                        return false;
+                    }
+                    _ => return true,
+                };
+                if *pressed {
+                    by += way * if modifiers.shift { LONG_NUDGE } else { NUDGE };
+                }
+                false
+            });
+        });
+        if leave {
+            state.selected = None;
+        } else if by != Vec2::ZERO {
+            state.nudge += by;
+            ctx.request_repaint();
+        }
     }
 }
 
@@ -223,6 +323,11 @@ pub(super) fn overlay(
     // Guitar Pro's alignment guide is yellow; it is an editing aid, not part of the score.
     let align = Color32::from_rgb(224, 190, 60);
 
+    let now = ui.input(|input| input.time);
+    // A click beside everything here selects nothing.
+    if ui.input(|input| input.pointer.primary_pressed()) {
+        state.selected = None;
+    }
     // Under the handles, which are taken first where the two meet.
     marks(
         ui, painter, to_screen, visible, scale, theme, design, state, dragged, commands,
@@ -305,7 +410,12 @@ pub(super) fn overlay(
                 };
                 response
                     .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &label));
-                let hot = active || response.hovered();
+                let own = Selected::Handle(handle);
+                if response.is_pointer_button_down_on() || response.clicked() {
+                    state.select(own);
+                }
+                let selected = state.selected == Some(own);
+                let hot = active || selected || response.hovered();
                 let changed = design.is_changed(handle, measure);
                 let own_color = if changed { CHANGED } else { handle_color };
                 if response.hovered() {
@@ -327,6 +437,20 @@ pub(super) fn overlay(
                     own_color,
                     Stroke::NONE,
                 ));
+                if selected {
+                    painter.rect_stroke(
+                        Rect::from_center_size(at - Vec2::new(0.0, 3.5), Vec2::new(16.0, 13.0)),
+                        2.0,
+                        Stroke::new(1.5, own_color),
+                        egui::StrokeKind::Outside,
+                    );
+                }
+                if let Some((by, merge)) = state.take_nudge(own, now)
+                    && by.x != 0.0
+                {
+                    let command = nudged_handle(design, places, handle, by.x / scale);
+                    *dragged = command.map(|command| (command, merge));
+                }
 
                 if response.drag_started() {
                     state.drag = Some(start_drag(design, places, handle, x));
@@ -434,17 +558,30 @@ pub(super) fn overlay(
                 3.0,
                 fill.gamma_multiply(if by_hand { 0.45 } else { 0.18 }),
             );
-            painter.text(
-                rect.center(),
-                egui::Align2::CENTER_CENTER,
-                *label,
-                egui::FontId::proportional(12.0),
-                canvas_color(theme.color(ColorToken::Notation)).gamma_multiply(if on {
-                    1.0
-                } else {
-                    0.35
-                }),
-            );
+            let ink = canvas_color(theme.color(ColorToken::Notation)).gamma_multiply(if on {
+                1.0
+            } else {
+                0.35
+            });
+            if *label == "x" {
+                super::icons::paint(painter, rect.shrink(1.5), ink, super::icons::Icon::Revert);
+            } else {
+                // Drawn: a letter does not stand in the middle.
+                let arm = 3.5;
+                let stroke = Stroke::new(1.5, ink);
+                painter.hline(
+                    rect.center().x - arm..=rect.center().x + arm,
+                    rect.center().y,
+                    stroke,
+                );
+                if *label == "+" {
+                    painter.vline(
+                        rect.center().x,
+                        rect.center().y - arm..=rect.center().y + arm,
+                        stroke,
+                    );
+                }
+            }
             let clicked = response.clicked();
             response.on_hover_ui(|ui| {
                 ui.label(description);
@@ -471,6 +608,11 @@ pub(super) fn overlay(
                 }
             }
         }
+    }
+    // What was selected is not here any more: the arrow keys are the cursor's again.
+    if state.nudge != Vec2::ZERO {
+        state.nudge = Vec2::ZERO;
+        state.selected = None;
     }
 }
 
@@ -637,6 +779,7 @@ fn marks(
     dragged: &mut Option<(Command, bool)>,
     commands: &mut Vec<Command>,
 ) {
+    let now = ui.input(|input| input.time);
     let usual_ink = canvas_color(theme.color(ColorToken::Cursor));
     // The smallest last, which is taken first: a letter put onto a long text stays in reach.
     let size = |mark: &MovableMark| mark.rect.width * mark.rect.height;
@@ -650,8 +793,12 @@ fn marks(
             .is_some_and(|drag| drag.at == at && drag.mark == mark);
         let size = Vec2::new(movable.rect.width, movable.rect.height) * scale;
         let rect = Rect::from_min_size(to_screen(movable.rect.origin), size).expand(MARK_PAD);
-        // One being dragged stays there although it left the view.
-        if !active && !visible.intersects(rect) {
+        let selected = matches!(
+            state.selected,
+            Some(Selected::Mark(own_at, own_mark, _)) if (own_at, own_mark) == (at, mark)
+        );
+        // One being dragged or moved with the keys stays there although it left the view.
+        if !active && !selected && !visible.intersects(rect) {
             continue;
         }
         let id = ui.scope_id().with(("design_mark", at, mark));
@@ -689,8 +836,9 @@ fn marks(
         });
         let over = |taken: &egui::Response| taken.hovered() || taken.dragged();
         let on_end = ends.iter().any(|(.., taken)| over(taken));
-        let hot = active || response.hovered() || on_end;
-        if hot {
+        let under = active || response.hovered() || on_end;
+        let hot = under || selected;
+        if under {
             let level = matches!(mark.kind, MarkKind::PalmMute | MarkKind::LetRing);
             ui.ctx().set_cursor_icon(if on_end && level {
                 egui::CursorIcon::ResizeHorizontal
@@ -703,12 +851,17 @@ fn marks(
         painter.rect_stroke(
             rect,
             2.0,
-            Stroke::new(1.0, frame),
+            Stroke::new(if selected { 2.0 } else { 1.0 }, frame),
             egui::StrokeKind::Outside,
         );
         if hot {
-            for (_, _, centre, taken) in &ends {
-                let size = if over(taken) { END_DOT + 1.0 } else { END_DOT };
+            for (end, _, centre, taken) in &ends {
+                let own = state.selected == Some(Selected::Mark(at, mark, Some(*end)));
+                let size = if over(taken) || own {
+                    END_DOT + 1.0
+                } else {
+                    END_DOT
+                };
                 painter.circle_filled(*centre, size, ink);
             }
         }
@@ -717,6 +870,17 @@ fn marks(
             .map(|(end, at, _, taken)| (Some(*end), *at, taken))
             .chain([(None, movable.corner, &response)]);
         for (end, from, taken) in grips {
+            let own = Selected::Mark(at, mark, end);
+            if taken.is_pointer_button_down_on() || taken.clicked() {
+                state.select(own);
+            }
+            let to = |by: Vec2| Point::new(from.x + by.x / scale, from.y + by.y / scale);
+            if let Some((by, merge)) = state.take_nudge(own, now)
+                && let Some(place) = moved_place(design, movable, end, to(by))
+            {
+                let place = MarkMove::To(place);
+                *dragged = Some((Command::MoveMark { at, mark, place }, merge));
+            }
             if taken.drag_started() {
                 state.mark = Some(MarkDrag {
                     at,
@@ -734,15 +898,7 @@ fn marks(
                 // It stays inside its bar and by its staves: further out it would lie elsewhere
                 // when the lines break differently.
                 let to = drag.from + by / scale;
-                let to = Point::new(to.x, to.y);
-                let place = match end {
-                    Some(end) => movable.place_with_end(end, to),
-                    None => Some(movable.place_at(to)),
-                };
-                // Held still, nothing changes.
-                if let Some(place) = place
-                    && design.song.mark_place(at, mark, place.staves) != Some(place)
-                {
+                if let Some(place) = moved_place(design, movable, end, Point::new(to.x, to.y)) {
                     let merge = std::mem::replace(&mut drag.sent, true);
                     let place = MarkMove::To(place);
                     *dragged = Some((Command::MoveMark { at, mark, place }, merge));
@@ -768,6 +924,23 @@ fn marks(
             response.on_hover_text(PUT_BACK_HINT);
         }
     }
+}
+
+/// The place of `movable`, or of its `end`, nearest to `to`, if it is not there already.
+fn moved_place(
+    design: &Overlay<'_>,
+    movable: &MovableMark,
+    end: Option<MarkEnd>,
+    to: Point,
+) -> Option<gscore_model::MarkPlace> {
+    let place = match end {
+        Some(end) => movable.place_with_end(end, to)?,
+        None => movable.place_at(to),
+    };
+    let now = design
+        .song
+        .mark_place(movable.at, movable.mark, place.staves);
+    (now != Some(place)).then_some(place)
 }
 
 /// The command that puts a moved mark back where the layout has it with the staves shown.
@@ -934,6 +1107,47 @@ fn drag_command(
     }
 }
 
+/// The command that moves `handle` by `by` staff spaces, if it goes any further. A bar's width
+/// is kept in whole percents of its usual one, and changes by one at least.
+fn nudged_handle(
+    design: &Overlay<'_>,
+    places: &Places,
+    handle: Handle,
+    by: f32,
+) -> Option<Command> {
+    let state = DesignState {
+        drag: Some(start_drag(design, places, handle, 0.0)),
+        ..DesignState::default()
+    };
+    let command = drag_command(design, &state, handle, by)?;
+    match command {
+        Command::SetMeasureScale {
+            measure,
+            percent: Some(percent),
+            ..
+        } => {
+            let now = design.percent_of(measure).round();
+            let wanted = f32::from(percent);
+            let wanted = if by > 0.0 {
+                wanted.max(now + 1.0)
+            } else {
+                wanted.min(now - 1.0)
+            };
+            let (least, most) = DESIGN_SCALE_RANGE;
+            (least * 100.0..=most * 100.0)
+                .contains(&wanted)
+                .then(|| design.scale_command(measure, wanted))
+        }
+        Command::SetBeatSpacing { at, offset } => {
+            let hundredths = |offset: i16| f32::from(offset) / 100.0;
+            let now = design.song.beat(at).and_then(|beat| beat.spacing());
+            let same = (now.unwrap_or(0.0) - offset.map_or(0.0, hundredths)).abs() < 0.001;
+            (!same).then_some(command)
+        }
+        _ => None,
+    }
+}
+
 /// The nearest candidate to `target` (staff spaces) within the snap distance, if any.
 fn snap(candidates: &[f32], target: f32, own: f32, scale: f32) -> Option<f32> {
     candidates
@@ -1057,6 +1271,7 @@ mod tests {
                 sent: false,
             }),
             mark: None,
+            ..DesignState::default()
         };
         let command = drag_command(&design, &state, Handle::Column(column(1)), 10.234).unwrap();
         assert_eq!(
@@ -1159,6 +1374,7 @@ mod tests {
                 sent: false,
             }),
             mark: None,
+            ..DesignState::default()
         };
         let command = drag_command(&design, &state, Handle::Barline(measure), 22.0).unwrap();
         assert_eq!(
