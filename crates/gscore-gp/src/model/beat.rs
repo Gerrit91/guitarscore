@@ -210,8 +210,8 @@ pub struct Beat {
     /// no field this code knows for it, so it is kept in a GuitarScore property.
     pub spacing: Option<f32>,
     /// GuitarScore addition: the beat's marks moved by hand (the app keeps them in the song's
-    /// notes, not in the beat).
-    #[serde(default)]
+    /// notes, not in the beat, and a share link carries them there too).
+    #[serde(skip)]
     pub moved: Vec<MovedMark>,
     /// GuitarScore addition: Guitar Pro's opaque layout properties for this beat
     /// (`<XProperties>`), kept verbatim: beam overrides, and whatever Guitar Pro 8 writes
