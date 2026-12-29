@@ -7266,7 +7266,7 @@ fn the_layout_arranger_sets_the_lines_of_a_section_at_once() {
     let before = song(&harness);
     harness.get_by_label("Score view").click();
     harness.run();
-    harness.get_by_label("Layout arranger…").click();
+    harness.get_by_label("Views and layouts…").click();
     harness.run();
     let choose = |harness: &mut Harness<'static, GuitarScoreApp>, list: &str, entry: &str| {
         harness.get_by_label(list).click();
@@ -7297,13 +7297,51 @@ fn the_layout_arranger_sets_the_lines_of_a_section_at_once() {
         .click();
     harness.run();
     assert_eq!(bars(&song(&harness)), [Some(2), Some(3), Some(2)]);
-    assert!(harness.query_by_label("Crowded").is_none());
+    assert!(harness.query_by_label_contains("Crowded bars of").is_none());
     // More than can be read: it is kept and the row says so.
     choose(&mut harness, "Add a section", "Solo (bar 3)");
     choose(&mut harness, "Solo (bar 3): bars per line", "16");
     choose(&mut harness, "Solo (bar 3): even grid", "On");
     harness.run();
-    harness.get_by_label("Crowded");
+    // A click lists the crowded bars and shows the first, one on another shows that.
+    let cursor = |harness: &Harness<'static, GuitarScoreApp>| {
+        let document = harness.state().document().unwrap();
+        document.editor().cursor().measure.get()
+    };
+    let list = "Crowded bars of Solo (bar 3)";
+    harness.get_by_label(list).click();
+    harness.run();
+    harness.run();
+    let bars_listed = |harness: &Harness<'static, GuitarScoreApp>| {
+        harness
+            .query_all_by_label_contains("Show crowded bar")
+            .count()
+    };
+    assert!(bars_listed(&harness) > 1);
+    let first = cursor(&harness);
+    let second = harness.get_all_by_label_contains("Show crowded bar").nth(1);
+    second.unwrap().click();
+    harness.run();
+    harness.run();
+    assert!(cursor(&harness) > first);
+    // One click gives the section as many bars as fit; undone, the list is back.
+    let make = harness
+        .get_all_by_label_contains("Make Solo (bar 3) fit")
+        .next();
+    make.unwrap().click();
+    harness.run();
+    harness.run();
+    assert_eq!(bars_listed(&harness), 0);
+    assert!(matches!(bars(&song(&harness))[1], Some(1..=8)));
+    assert_eq!(cursor(&harness), 2);
+    let editor = harness.state_mut().document_mut().unwrap().editor_mut();
+    let _ = editor.undo().unwrap();
+    harness.run();
+    harness.run();
+    assert!(bars_listed(&harness) > 1);
+    harness.get_by_label(list).click();
+    harness.run();
+    assert_eq!(bars_listed(&harness), 0);
     assert_eq!(bars(&song(&harness))[1], Some(16));
     // Without the rules the file's lines are back, as after undoing each step.
     harness
@@ -7348,13 +7386,15 @@ fn one_view_has_lines_of_its_own_and_a_section_is_shown_with_a_click() {
         harness.state().document().unwrap().song().clone()
     };
     click(&mut harness, "Score view");
-    click(&mut harness, "Layout arranger…");
+    click(&mut harness, "Views and layouts…");
     // A track alone: the score shows it, and it can differ in one section.
     let list = harness.get_all_by_label_contains("5. ").next().unwrap();
     list.click();
     harness.run();
     let track = harness.state().document().unwrap().editor().cursor().track;
     assert_eq!(track, TrackIndex::new(4));
+    // Nothing comes from all tracks: it starts as automatic.
+    assert!(!song(&harness).is_arranged(LineScope::Track(track)));
     click(&mut harness, "Add a section");
     click(&mut harness, "Solo (bar 6)");
     click(&mut harness, "Solo (bar 6): bars per line");
@@ -7366,7 +7406,7 @@ fn one_view_has_lines_of_its_own_and_a_section_is_shown_with_a_click() {
         sections.iter().map(|own| own.bars).collect()
     };
     // The song has a section of its own between the two.
-    assert_eq!(bars(LineScope::Track(track)), [Some(4), Some(4), Some(2)]);
+    assert_eq!(bars(LineScope::Track(track)), [None, None, Some(2)]);
     assert_eq!(bars(LineScope::Song), [Some(4); 3]);
     // Adding it showed it in the score, as its name does.
     let cursor = |harness: &Harness<'static, GuitarScoreApp>| {
@@ -7374,9 +7414,14 @@ fn one_view_has_lines_of_its_own_and_a_section_is_shown_with_a_click() {
         (cursor.track, cursor.measure.get())
     };
     assert_eq!(cursor(&harness), (track, 5));
-    // Without anything of its own the track follows all tracks again.
+    // Without the section it stays automatic, until its layout is switched off.
     click(&mut harness, "Remove the layout of Solo (bar 6)");
-    assert!(song(&harness).line_rules(LineScope::Track(track)).is_none());
+    let own = |harness: &Harness<'static, GuitarScoreApp>| {
+        song(harness).line_rules(LineScope::Track(track))
+    };
+    assert_eq!(own(&harness), Some(gscore_model::LineRules::default()));
+    click(&mut harness, "Arrange the lines by this layout");
+    assert_eq!(own(&harness), None);
     // The window is made higher at its upper edge, and its lower one stays.
     let top = |harness: &Harness<'static, GuitarScoreApp>, label: &str| {
         let found = harness.get_all_by_label(label);

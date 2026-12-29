@@ -1385,14 +1385,14 @@ const LINE_FOR: ParamInfo = ParamInfo {
     name: "for",
     required: false,
     default: Some("song"),
-    help: "What the rules hold for: song (all tracks, and every view without its own), track1 \
-           (a track alone) or view1 (a score view)",
+    help: "What the rules hold for: song (all tracks, and score views without their own), \
+           track1 (a track alone) or view1 (a score view)",
 };
 const LINE_ON: ParamInfo = ParamInfo {
     name: "on",
     required: false,
     default: Some("true"),
-    help: "false for the file's own line breaks again, or for a view the song's rules",
+    help: "false for the file's own line breaks again, or for a score view the song's rules",
 };
 
 pub(crate) const SET_LINE_RULES: CommandInfo = CommandInfo {

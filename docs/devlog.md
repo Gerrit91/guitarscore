@@ -13216,9 +13216,15 @@ batch so one undo restores the selection's marks.
 
 ## 2026-12-29 — Layout arranger, second version
 
-- One window for score views and lines: all tracks (whose layout the others inherit), score views
-  and single tracks, with the tabs Layout and Tracks, in tables, resizable. Opened from the eye button, the View menu, the page layout settings
-  and the command palette; no longer in the Tools menu.
+- One window for score views and lines, *Views and layouts*: all tracks, score views and single
+  tracks, with the tabs Layout and Tracks, in tables, resizable. Opened from the eye button, the
+  View menu, the page layout settings and the command palette; no longer in the Tools menu.
+- Score views inherit the layout of all tracks, a track alone has its own
+  (`LineScope::inherits`).
+- Crowded bars are listed below their row, a click away, with *Make it fit*
+  (`Document::fitting_rules` tries real layouts).
+- Switched-off icon buttons say on hover what they do and why they are off, here and in the grid's
+  header, the merge view, the tone window and the tunings.
 - Rules per view (`LineScope`, `for=` in the two commands). A track's go by its key, a score
   view's by a new key of its own, so they follow both. Merged view by view.
 - `LastLine` and its automatic rule: a few leftover bars join the line before.

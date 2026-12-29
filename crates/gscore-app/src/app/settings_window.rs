@@ -471,7 +471,7 @@ impl GuitarScoreApp {
             self.settings_window = Some(window);
         }
         if chosen.arrange {
-            self.open_layout_arranger();
+            self.open_score_views();
         }
     }
 

@@ -39,13 +39,21 @@ fn check(rules: &LineRules) -> Result<(), ModelError> {
 /// What rules hold for: the whole song, or one way to see it that differs.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum LineScope {
-    /// All tracks shown together, and every view as far as it has no rules of its own.
+    /// All tracks shown together, and a score view as far as it has no rules of its own.
     #[default]
     Song,
     /// A track alone.
     Track(TrackIndex),
     /// A score view, by its place.
     View(usize),
+}
+
+impl LineScope {
+    /// Whether it takes over the rules of all tracks where it has none of its own. A score
+    /// view does; a track alone has other needs than several together, and stands by itself.
+    pub fn inherits(self) -> bool {
+        matches!(self, LineScope::View(_))
+    }
 }
 
 fn of_view(rules: &[(LineView, LineRules)], view: LineView) -> Option<LineRules> {
@@ -97,9 +105,10 @@ impl Song {
         }
     }
 
-    /// Whether `scope` shows lines worked out from rules: its own or the song's.
+    /// Whether `scope` shows lines worked out from rules: its own or those it inherits.
     pub fn is_arranged(&self, scope: LineScope) -> bool {
-        self.inner().line_rules.is_some() || self.line_rules(scope).is_some()
+        let inherited = scope.inherits() && self.inner().line_rules.is_some();
+        inherited || self.line_rules(scope).is_some()
     }
 
     /// The rules `scope` has for the section that starts at `measure`. `None` when no section
@@ -114,8 +123,8 @@ impl Song {
     }
 
     /// Sets the rules of the song's lines or a view's own. `None` goes back to the file's line
-    /// breaks; for a view, to the song's rules, and takes out what it has for sections. The
-    /// song's sections keep theirs for when there are rules again.
+    /// breaks. A score view goes back to the song's rules, without what it has for sections;
+    /// elsewhere the sections keep theirs for when there are rules again.
     pub fn set_line_rules(
         &mut self,
         scope: LineScope,
@@ -138,7 +147,7 @@ impl Song {
             }
             Ok(change)
         })?;
-        let (Some(view), None) = (view, rules) else {
+        let (Some(view), None, true) = (view, rules, scope.inherits()) else {
             return Ok(change);
         };
         let mut changes = vec![change];
@@ -213,13 +222,13 @@ impl Song {
     }
 
     /// The sections with the rules their lines follow in the view `scope`, in order; empty
-    /// while it follows the line breaks of the file. What a view leaves open for a section
+    /// while it follows the line breaks of the file. What a score view leaves open for a section
     /// follows the song's rules for that section, then the view's and the song's for all.
     pub fn arranged_sections(&self, scope: LineScope) -> Vec<ArrangedSection> {
         if !self.is_arranged(scope) {
             return Vec::new();
         }
-        let song = self.inner().line_rules;
+        let song = self.inner().line_rules.filter(|_| scope.inherits());
         let whole = self.line_rules(scope).unwrap_or_default();
         let mut sections = Vec::new();
         for index in 0..self.measure_count() {

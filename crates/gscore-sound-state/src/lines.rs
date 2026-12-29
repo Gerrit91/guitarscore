@@ -274,7 +274,7 @@ impl LinesState {
         mut pick: impl FnMut(&str, [Option<RulesState>; 3]) -> Option<RulesState>,
     ) -> Option<LinesState> {
         let place = |view: Option<&LinesOf>, section: Option<&str>| {
-            let mut place = "Layout arranger".to_owned();
+            let mut place = "Layout".to_owned();
             if let Some(view) = view {
                 place.push_str(&format!(", {}", view.name()));
             }

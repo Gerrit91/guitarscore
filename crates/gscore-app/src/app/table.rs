@@ -48,18 +48,32 @@ pub(super) fn surface<R>(
     visible: usize,
     add_rows: impl FnOnce(&mut egui::Ui) -> R,
 ) -> R {
+    surface_with_foot(ui, id_salt, visible, add_rows, |_| {})
+}
+
+/// A [`surface`] whose last row, drawn by `add_foot`, stays in sight below the others while
+/// they scroll (the one that adds something).
+pub(super) fn surface_with_foot<R>(
+    ui: &mut egui::Ui,
+    id_salt: &str,
+    visible: usize,
+    add_rows: impl FnOnce(&mut egui::Ui) -> R,
+    add_foot: impl FnOnce(&mut egui::Ui),
+) -> R {
     let height = row_height(ui) * visible.max(1) as f32;
     egui::Frame::new()
         .fill(ui.visuals().extreme_bg_color)
         .corner_radius(3.0)
         .inner_margin(2)
         .show(ui, |ui| {
-            ScrollArea::vertical()
+            let rows = ScrollArea::vertical()
                 .id_salt(id_salt)
                 .max_height(height)
                 .auto_shrink([false, true])
                 .show(ui, add_rows)
-                .inner
+                .inner;
+            add_foot(ui);
+            rows
         })
         .inner
 }

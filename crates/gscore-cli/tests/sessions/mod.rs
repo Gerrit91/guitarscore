@@ -89,7 +89,7 @@ pub const EDITS: &[&str] = &[
     "set_system_break track=T measure=M break=none|line|page",
     "set_score_line_break measure=M on=true|false",
     "set_bars_per_system track=T bars=1..5",
-    "set_line_rules bars=1..6 even=true|false start=flow|line|page last=auto|stretch|join|short",
+    "set_line_rules for=song|track1 bars=1..6 even=true|false start=flow|line|page last=auto|stretch|join|short",
     "set_line_rules for=track1|track2 bars=1..6 even=true|false",
     "set_section_line_rules measure=M bars=1..6 start=flow|line|page",
     "set_measure_scale measure=M width=50..200",

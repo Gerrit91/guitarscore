@@ -26,14 +26,16 @@ new line, an edit in the verse changes the lines of the verse only.
 
 ## The arranger
 
-The score views window has it as its first tab, *Layout*. The table at its left lists the views:
+The window *Views and layouts* has it as its first tab, *Layout*. The table at its left lists the views:
 all tracks, the song's score views and every single track; the title names the one chosen, and the
-score behind shows it. **All tracks has the layout of the song, and every other view inherits it.**
-Inherited values are gray; changing one overrides it in that view only. There was a separate entry
-*Global* at first, which was confusing beside *All tracks*.
+score behind shows it. **All tracks, and every single track, has a layout of its own**, automatic
+at first: a track alone usually needs other lines than several together (maintainer). **A score
+view inherits the layout of all tracks**; inherited values are gray, and changing one overrides it
+in that view only.
 
+Both tables work alike: the last row adds something, and a row's own buttons stand at its right.
 Only the whole song and the sections that differ have a row; others are added with **+**. A trash
-can takes a row's own values out again. A view also shows the sections it inherits from all tracks.
+can takes a row's own values out again. A score view also shows the sections it inherits.
 The score changes at once, and a click on a section shows it there.
 
 | All tracks | Bars per line | Even grid | Section start | Last line |
@@ -66,7 +68,11 @@ even grid. **Last line** is *auto*, *stretch*, *join line before* or *leave shor
 
 ### Crowded lines
 
-A number is kept even when the notes get crowded. The section's row says so; the user decides.
+A number is kept even when the notes get crowded; the user decides. The section's row says so, or
+the whole song's row for sections without one. A click there goes to the first crowded bars and
+lists them all below the row, each with its section and a button *Make it fit*. It gives the
+section the most bars per line that leave none crowded: the score is laid out with one number
+after the other as it is shown. If even one bar is too many, the section becomes automatic.
 
 ### Multi-bar rests
 
@@ -101,12 +107,11 @@ score view with two.
 
 Decided:
 
-- The rules of *All tracks* hold in every view.
-- **A view may differ**: a score view, or a track alone. What it leaves open it inherits from all
-  tracks. For a section the order is: the view's section, all tracks' section, the view's whole
-  song, all tracks' whole song. A solo set once for all tracks thus holds in a view with another
-  number for the rest.
-- A view can have rules while all tracks have none; only that view is arranged then.
+- **A track alone stands by itself.** Changing all tracks does not touch it, nor the other way.
+- **A score view** inherits from all tracks what it leaves open. For a section the order is: the
+  view's section, all tracks' section, the view's whole song, all tracks' whole song. A solo set
+  once for all tracks thus holds in a score view with another number for the rest.
+- A score view can have rules while all tracks have none; only that view is arranged then.
 - The rules follow their track or score view when it is moved or renamed.
 - *Auto* fits the bars to the view's densest track. A multi-bar rest is one only where every
   track shown rests, so its room is worked out per view.

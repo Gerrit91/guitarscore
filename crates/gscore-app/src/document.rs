@@ -7,7 +7,9 @@ use std::sync::Arc;
 
 use gscore_edit::{Command, TabEditor};
 use gscore_layout::{Fonts, Layout, LayoutCache, LayoutOptions};
-use gscore_model::{MeasureIndex, Repeat, Section, Song, TrackIndex};
+use gscore_model::{
+    LastLine, LineBars, LineRules, LineScope, MeasureIndex, Repeat, Section, Song, TrackIndex,
+};
 use gscore_play::Timeline;
 use gscore_session::{FileFormat, Journal};
 
@@ -547,6 +549,71 @@ impl Document {
         let options = options.with_timers(gscore_play::timers(self.song()));
         let fresh = gscore_layout::layout_tracks(self.song(), &tracks, primary, &options, fonts);
         Some(fresh.is_ok_and(|fresh| fresh == *layout))
+    }
+
+    /// Rules for the section from `section` up to the bar `end`, as `scope` has them but with
+    /// the most bars per line that leave none of its bars crowded in the score as it is shown.
+    pub fn fitting_rules(
+        &self,
+        scope: LineScope,
+        section: MeasureIndex,
+        end: usize,
+        fonts: &Fonts,
+    ) -> LineRules {
+        let song = self.editor.song();
+        let own = song.section_line_rules(scope, section).unwrap_or_default();
+        // Always fits, but its lines may hold different numbers of bars.
+        let auto = LineRules {
+            bars: Some(LineBars::Auto),
+            last: Some(LastLine::Auto),
+            ..own
+        };
+        let Some(shown) = &self.layouts.shown else {
+            return auto;
+        };
+        let Ok(layout) = &shown.layout else {
+            return auto;
+        };
+        let bars = section.get()..end;
+        let sections = song.arranged_sections(scope);
+        let rule = sections.iter().rev().find(|own| own.first <= section);
+        let rule = rule.and_then(|rule| rule.bars).unwrap_or(u8::MAX);
+        let measures: Vec<_> = layout.places.measures.iter().collect();
+        let held = measures
+            .chunk_by(|a, b| a.system == b.system)
+            .map(|line| {
+                let own = line
+                    .iter()
+                    .filter(|place| bars.contains(&place.measure.get()));
+                own.count()
+            })
+            .max()
+            .unwrap_or(1);
+        let most = u8::try_from(held).unwrap_or(u8::MAX).min(rule);
+        let tracks: Vec<TrackIndex> = shown.tracks.iter().copied().map(TrackIndex::new).collect();
+        let options = shown.options.clone().with_timers(gscore_play::timers(song));
+        let mut tried = song.clone();
+        let mut cache = LayoutCache::default();
+        for number in (1..=most).rev() {
+            let rules = LineRules {
+                bars: Some(LineBars::Number(number)),
+                ..own
+            };
+            if tried.set_section_line_rules(scope, section, rules).is_err() {
+                break;
+            }
+            let primary = TrackIndex::new(shown.primary);
+            let Ok(layout) = cache.layout_tracks(&tried, &tracks, primary, &options, fonts) else {
+                break;
+            };
+            let crowded = |own: &gscore_layout::CrowdedBars| {
+                own.measures.clone().any(|bar| bars.contains(&bar))
+            };
+            if !layout.crowded.iter().any(crowded) {
+                return rules;
+            }
+        }
+        auto
     }
 
     /// The layout of `tracks` (top to bottom; their places are `primary`'s) for the

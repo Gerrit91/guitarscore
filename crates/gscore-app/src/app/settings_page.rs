@@ -481,7 +481,7 @@ pub(super) fn page_tab(
                     fields(ui, setup);
                     ui.add_space(8.0);
                     answer.arrange |= ui
-                        .button("Layout arranger…")
+                        .button("Views and layouts…")
                         .on_hover_text(
                             "How many bars the lines of the song and of its sections hold, and \
                              where a section starts",

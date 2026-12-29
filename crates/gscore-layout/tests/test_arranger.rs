@@ -49,6 +49,14 @@ fn laid_out(song: &Song, change: impl FnOnce(&mut LayoutOptions)) -> Layout {
     layout_tracks(song, &tracks, tracks[0], &options, &fonts).unwrap()
 }
 
+/// Whose rules the lines of `song` with all its tracks follow.
+fn scope_of(song: &Song) -> LineScope {
+    match song.track_count() {
+        1 => LineScope::Track(TrackIndex::new(0)),
+        _ => LineScope::Song,
+    }
+}
+
 /// The first bar of every line.
 fn starts(layout: &Layout) -> Vec<usize> {
     let mut found: Vec<(usize, usize)> = Vec::new();
@@ -73,12 +81,12 @@ fn the_lines_follow_the_rules_instead_of_line_breaks() {
             |song: &Song| laid_out(song, |options| options.ignore_bars_per_system = true);
         let screen = on_screen(&song);
         let _ = song
-            .set_line_rules(LineScope::Song, Some(rules(Some(5), false)))
+            .set_line_rules(scope_of(&song), Some(rules(Some(5), false)))
             .unwrap();
         assert_eq!(starts(&laid_out(&song, |_| {})), [0, 5]);
         assert_eq!(on_screen(&song), screen);
         // Turned off, the file's own lines are back.
-        let _ = song.set_line_rules(LineScope::Song, None).unwrap();
+        let _ = song.set_line_rules(scope_of(&song), None).unwrap();
         assert_eq!(laid_out(&song, |_| {}), file);
     }
 }
@@ -93,10 +101,10 @@ fn a_section_may_start_a_page() {
         ..rules(Some(2), false)
     };
     let _ = song
-        .set_section_line_rules(LineScope::Song, solo, own)
+        .set_section_line_rules(scope_of(&song), solo, own)
         .unwrap();
     let _ = song
-        .set_line_rules(LineScope::Song, Some(rules(Some(4), false)))
+        .set_line_rules(scope_of(&song), Some(rules(Some(4), false)))
         .unwrap();
     let layout = laid_out(&song, |_| {});
     assert_eq!(starts(&layout), [0, 5]);
@@ -120,7 +128,7 @@ fn an_even_grid_puts_the_bar_lines_below_each_other() {
             let _ = song.set_note(at(beat), string, fret);
         }
         let _ = song
-            .set_line_rules(LineScope::Song, Some(rules(Some(4), true)))
+            .set_line_rules(scope_of(&song), Some(rules(Some(4), true)))
             .unwrap();
         let layout = laid_out(&song, |_| {});
         assert_eq!(starts(&layout), [0, 4, 8]);
@@ -151,7 +159,7 @@ fn writing_in_a_rest_leaves_the_lines_alone() {
     ] {
         let mut song = song(1, 12, 3..8);
         let _ = song
-            .set_line_rules(LineScope::Song, Some(rules(bars, even)))
+            .set_line_rules(scope_of(&song), Some(rules(bars, even)))
             .unwrap();
         let lines = starts(&laid_out(&song, |_| {}));
         for bar in 0..12 {
@@ -181,7 +189,9 @@ fn a_view_is_laid_out_by_its_own_rules() {
         };
         starts(&layout_tracks(&song, tracks, tracks[0], &options, &fonts).unwrap())
     };
-    assert_eq!(lines(&[first], None), [0, 4, 8]);
+    // A track alone does not follow the rules of all tracks.
+    assert!(!song.is_arranged(LineScope::Track(first)));
+    assert_ne!(lines(&[first], None), [0, 4, 8]);
     assert_eq!(lines(&[second], None), [0, 6]);
     assert_eq!(lines(&[first, second], None), [0, 4, 8]);
     // A score view without rules of its own follows the song's.

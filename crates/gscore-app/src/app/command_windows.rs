@@ -47,7 +47,6 @@ pub(super) enum Window {
     Tuning,
     KitRoom,
     ScoreViews,
-    LayoutArranger,
     Harmonic,
     Staff(Dialog),
     ImportMidi,
@@ -132,7 +131,6 @@ const WINDOWS: &[Window] = &[
     Window::Tuning,
     Window::KitRoom,
     Window::ScoreViews,
-    Window::LayoutArranger,
     Window::Harmonic,
     Window::Staff(Dialog::Tempo),
     Window::Staff(Dialog::Clef),
@@ -244,10 +242,10 @@ impl Window {
             Window::ChorusBus => ("Chorus bus…", "mixer"),
             Window::Tuning => ("Tuning and capo…", "strings drop d"),
             Window::KitRoom => ("Drum kit room…", "microphones"),
-            Window::ScoreViews => ("Score views…", "parts tracks shown"),
-            Window::LayoutArranger => (
-                "Layout arranger…",
-                "bars per line break system sections grid lines arrange",
+            Window::ScoreViews => (
+                "Views and layouts…",
+                "score views parts tracks shown layout arranger bars per line break system \
+                 sections grid lines arrange",
             ),
             Window::Harmonic => ("Harmonic…", "natural artificial pinch tapped"),
             Window::Staff(dialog) => match dialog {
@@ -393,7 +391,6 @@ impl Window {
             Window::ScoreViews => Icon::Eye,
             Window::Harmonic => return Sign::Face(Face::Text("Harm.")),
             Window::BarLengths => return Sign::Face(Face::TimeSig),
-            Window::LayoutArranger => return Sign::Face(Face::Bars),
             Window::Staff(dialog) => {
                 return Sign::Face(match dialog {
                     Dialog::Tempo => Face::Tempo,
@@ -495,8 +492,7 @@ impl Window {
             | Window::EditPanel
             | Window::SyncStrip
             | Window::PanelSizes
-            | Window::ScoreViews
-            | Window::LayoutArranger => "View",
+            | Window::ScoreViews => "View",
             Window::ImportMidi
             | Window::ImportMusicXml
             | Window::ImportTuxGuitar
@@ -742,7 +738,6 @@ impl GuitarScoreApp {
             Window::Tuning => self.open_tuning_dialog(track),
             Window::KitRoom => self.open_sound_chain_room(track),
             Window::ScoreViews => self.open_score_views(),
-            Window::LayoutArranger => self.open_layout_arranger(),
             Window::Harmonic => {
                 if let (Some(tab), Some(snapshot)) = (self.tabs.get_mut(self.active), snapshot) {
                     tab.edit_palette.effects.open_harmonic(snapshot);
@@ -962,7 +957,7 @@ pub(super) fn editors(name: &str) -> &'static [(&'static str, Editor)] {
             &[("Open the break window…", Open(Window::Staff(Dialog::Break)))]
         }
         "set_line_rules" | "set_section_line_rules" => {
-            &[("Open the layout arranger…", Open(Window::LayoutArranger))]
+            &[("Open the views and layouts…", Open(Window::ScoreViews))]
         }
         "set_bars_per_system" => &[(
             "Open the bars per line window…",
@@ -990,7 +985,7 @@ pub(super) fn editors(name: &str) -> &'static [(&'static str, Editor)] {
         "set_track_written_pitch" => &[("Open the track's properties", Open(Window::RenameTrack))],
         "insert_track" => &[("Open the new track window…", Action(ActionId::AddTrack))],
         "set_score_view" | "delete_score_view" => {
-            &[("Open the score views…", Open(Window::ScoreViews))]
+            &[("Open the views and layouts…", Open(Window::ScoreViews))]
         }
         "set_sound_switch"
         | "remove_sound_switch"

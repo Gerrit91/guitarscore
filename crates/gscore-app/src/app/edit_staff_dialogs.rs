@@ -237,7 +237,10 @@ pub(super) fn body(ui: &mut egui::Ui, state: &mut StaffState, target: Target) {
             if first {
                 hint(ui, "The first bar always starts the score.");
             } else if state.arranged {
-                hint(ui, "The layout arranger sets the lines (score view menu).");
+                hint(
+                    ui,
+                    "The layout sets the lines (View menu, Views and layouts).",
+                );
             }
             ui.add_enabled_ui(!first, |ui| {
                 for (kind, name, detail) in [

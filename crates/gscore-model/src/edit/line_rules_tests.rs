@@ -126,38 +126,74 @@ fn bars(song: &Song, scope: LineScope) -> Vec<Option<u8>> {
     sections.iter().map(|own| own.bars).collect()
 }
 
-#[test]
-fn a_view_differs_where_it_has_rules_of_its_own() {
+fn view(name: &str) -> ScoreView {
+    ScoreView {
+        name: name.to_owned(),
+        tracks: vec![ViewTrack {
+            track: TrackIndex::new(0),
+            staves: TrackStaves::default(),
+        }],
+        hide_empty_staves: false,
+    }
+}
+
+const SONG: LineScope = LineScope::Song;
+
+/// Two guitars and a score view, with a solo at the ninth bar.
+fn with_solo() -> (Song, MeasureIndex) {
     let mut song = song(&[GUITAR_6, GUITAR_6], 12).unwrap();
     let solo = MeasureIndex::new(8);
     let _ = song.set_section(solo, "Solo", TrackColor::new(1)).unwrap();
-    let guitar = LineScope::Track(TrackIndex::new(1));
+    let _ = song.set_score_views(&[view("One")]).unwrap();
+    (song, solo)
+}
+
+#[test]
+fn a_score_view_inherits_what_it_has_not_of_its_own() {
+    let (mut song, solo) = with_solo();
+    let one = LineScope::View(0);
     // Alone it arranges only that view, not the others.
-    let first = song
-        .set_section_line_rules(guitar, solo, number(2))
-        .unwrap();
-    assert_eq!(bars(&song, guitar), [None, Some(2)]);
-    assert!(bars(&song, LineScope::Song).is_empty());
+    let first = song.set_section_line_rules(one, solo, number(2)).unwrap();
+    assert_eq!(bars(&song, one), [None, Some(2)]);
+    assert!(bars(&song, SONG).is_empty());
     song.revert(&first).unwrap();
-    assert!(!song.is_arranged(guitar));
+    assert!(!song.is_arranged(one));
 
-    let _ = song
-        .set_line_rules(LineScope::Song, Some(number(4)))
-        .unwrap();
-    let _ = song
-        .set_section_line_rules(LineScope::Song, solo, number(3))
-        .unwrap();
-    assert_eq!(bars(&song, guitar), [Some(4), Some(3)]);
+    let _ = song.set_line_rules(SONG, Some(number(4))).unwrap();
+    let _ = song.set_section_line_rules(SONG, solo, number(3)).unwrap();
+    assert_eq!(bars(&song, one), [Some(4), Some(3)]);
     // The view's own number for all, but the song's for the solo is more exact.
+    let _ = song.set_line_rules(one, Some(number(6))).unwrap();
+    assert_eq!(bars(&song, one), [Some(6), Some(3)]);
+    let _ = song.set_section_line_rules(one, solo, number(2)).unwrap();
+    assert_eq!(bars(&song, one), [Some(6), Some(2)]);
+    assert_eq!(bars(&song, SONG), [Some(4), Some(3)]);
+    // As the song again: its sections too.
+    let cleared = song.set_line_rules(one, None).unwrap();
+    assert_eq!(bars(&song, one), [Some(4), Some(3)]);
+    song.revert(&cleared).unwrap();
+    assert_eq!(bars(&song, one), [Some(6), Some(2)]);
+}
+
+#[test]
+fn a_track_alone_stands_by_itself() {
+    let (mut song, solo) = with_solo();
+    let guitar = LineScope::Track(TrackIndex::new(1));
+    let _ = song.set_line_rules(SONG, Some(number(4))).unwrap();
+    let _ = song.set_section_line_rules(SONG, solo, number(3)).unwrap();
+    assert!(!song.is_arranged(guitar));
+    assert!(bars(&song, guitar).is_empty());
+    let _ = song
+        .set_line_rules(guitar, Some(LineRules::default()))
+        .unwrap();
+    assert_eq!(bars(&song, guitar), [None, None]);
     let _ = song.set_line_rules(guitar, Some(number(6))).unwrap();
-    assert_eq!(bars(&song, guitar), [Some(6), Some(3)]);
     let _ = song
         .set_section_line_rules(guitar, solo, number(2))
         .unwrap();
-    assert_eq!(bars(&song, guitar), [Some(6), Some(2)]);
-    assert_eq!(bars(&song, LineScope::Song), [Some(4), Some(3)]);
+    assert_eq!(bars(&song, SONG), [Some(4), Some(3)]);
 
-    // They go along with their track, and come back with it.
+    // The rules go along with their track, and come back with it.
     let moved = song
         .move_track(TrackIndex::new(1), TrackIndex::new(0))
         .unwrap();
@@ -169,24 +205,16 @@ fn a_view_differs_where_it_has_rules_of_its_own() {
     let deleted = song.delete_track(TrackIndex::new(1)).unwrap();
     assert!(song.line_rules(guitar).is_none());
     song.revert(&deleted).unwrap();
-    // As the song again: its sections too.
-    let cleared = song.set_line_rules(guitar, None).unwrap();
-    assert_eq!(bars(&song, guitar), [Some(4), Some(3)]);
-    song.revert(&cleared).unwrap();
-    assert_eq!(bars(&song, guitar), [Some(6), Some(2)]);
+    // Off and on again, the sections still have theirs.
+    let _ = song.set_line_rules(guitar, None).unwrap();
+    assert!(bars(&song, guitar).is_empty());
+    let _ = song.set_line_rules(guitar, Some(number(5))).unwrap();
+    assert_eq!(bars(&song, guitar), [Some(5), Some(2)]);
 }
 
 #[test]
 fn a_score_views_rules_follow_it() {
     let mut song = song(&[GUITAR_6, GUITAR_6], 4).unwrap();
-    let view = |name: &str| ScoreView {
-        name: name.to_owned(),
-        tracks: vec![ViewTrack {
-            track: TrackIndex::new(0),
-            staves: TrackStaves::default(),
-        }],
-        hide_empty_staves: false,
-    };
     let _ = song.set_score_views(&[view("One"), view("Two")]).unwrap();
     let _ = song
         .set_line_rules(LineScope::View(1), Some(number(5)))

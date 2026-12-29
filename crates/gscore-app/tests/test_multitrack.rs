@@ -709,9 +709,9 @@ fn a_score_view_is_built_in_its_dialog_and_shown() {
     let _gpu = common::lock_gpu();
     let mut harness = app_with_multi_staff();
     view_menu(&mut harness, "All tracks");
-    view_menu(&mut harness, "Score views…");
+    view_menu(&mut harness, "Views and layouts…");
     // A new view starts as the score shows now, and is shown.
-    click(&mut harness, "New view");
+    click(&mut harness, "Add a view");
     assert_eq!(view_tracks(&harness), [vec![0, 1, 2, 3, 4, 5]]);
     // Three guitars out, the drums above the bass: the score follows each step.
     tick(&mut harness, "2. Rhythm Guitar");
@@ -733,6 +733,34 @@ fn a_score_view_is_built_in_its_dialog_and_shown() {
     assert_eq!(song.score_views()[0].name, "Rhythm section");
     park_pointer(&mut harness);
     harness.snapshot("score_views_dialog");
+    // A button that is switched off says what it does and why it is off.
+    let at = harness
+        .get_by_label("Move 1. Clean Guitar up")
+        .rect()
+        .center();
+    harness.hover_at(at);
+    harness.run_steps(4);
+    let why = "Move the track up in this view\nIt is the first one";
+    assert!(harness.query_by_label(why).is_some());
+    park_pointer(&mut harness);
+    // Its row copies it, and deletes it while another view is chosen.
+    let names = |harness: &Harness<'static, GuitarScoreApp>| -> Vec<String> {
+        let views = harness.state().document().unwrap().song().score_views();
+        views.into_iter().map(|view| view.name).collect()
+    };
+    click(&mut harness, "Duplicate Rhythm section");
+    assert_eq!(names(&harness), ["Rhythm section", "Rhythm section copy"]);
+    click(&mut harness, "Delete Rhythm section");
+    assert_eq!(names(&harness), ["Rhythm section copy"]);
+    assert_eq!(harness.state().score_tracks(), [0, 5, 4]);
+    click(&mut harness, "Delete Rhythm section copy");
+    assert_eq!(harness.state().score_tracks(), [0, 1, 2, 3, 4, 5]);
+    let editor = harness.state_mut().document_mut().unwrap().editor_mut();
+    for _ in 0..3 {
+        let _ = editor.undo().unwrap();
+    }
+    harness.run();
+    click(&mut harness, "Rhythm section");
     // Each change is one undo step.
     click(&mut harness, "Edit");
     harness.get_by_label_contains("Undo Ctrl+Z").click();

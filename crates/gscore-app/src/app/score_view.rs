@@ -186,7 +186,6 @@ impl super::GuitarScoreApp {
             super::icons::toolbar_button(ui, super::icons::Icon::Eye, "Score view", &tip);
         let mut chosen = None;
         let mut edit = false;
-        let mut arrange = false;
         let view = &mut self.view;
         egui::Popup::menu(&response)
             // The switches stay open while ticked; a view chosen closes the menu.
@@ -229,18 +228,8 @@ impl super::GuitarScoreApp {
                     view.multi_bar_rests = !view.multi_bar_rests;
                 }
                 ui.separator();
-                if check_row(ui, "Edit score views…", false).clicked() {
+                if check_row(ui, "Views and layouts…", false).clicked() {
                     edit = true;
-                    ui.close();
-                }
-                if check_row(ui, "Layout arranger…", false)
-                    .on_hover_text(
-                        "How many bars the lines of the song and of its sections hold, and \
-                         where a section starts",
-                    )
-                    .clicked()
-                {
-                    arrange = true;
                     ui.close();
                 }
             });
@@ -249,9 +238,6 @@ impl super::GuitarScoreApp {
         }
         if edit {
             self.open_score_views();
-        }
-        if arrange {
-            self.open_layout_arranger();
         }
     }
 
@@ -314,7 +300,7 @@ impl super::GuitarScoreApp {
                  number of bars above it, as parts are printed",
             );
         if ui
-            .button("Score views…")
+            .button("Views and layouts…")
             .on_hover_text(
                 "Build views of the score: which tracks, in what order, with which staves, and \
                  how many bars a line holds",
@@ -322,17 +308,6 @@ impl super::GuitarScoreApp {
             .clicked()
         {
             self.open_score_views();
-            ui.close();
-        }
-        if ui
-            .button("Layout arranger…")
-            .on_hover_text(
-                "How many bars the lines of the song and of its sections hold, and where a \
-                 section starts",
-            )
-            .clicked()
-        {
-            self.open_layout_arranger();
             ui.close();
         }
     }
