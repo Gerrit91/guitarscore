@@ -13353,7 +13353,8 @@ means when the tab is edited later.
 ## 2026-12-29 — Stability review after v0.8.1
 
 - MusicXML counts padded staff bars, prioritizes sounding voices and reports overflow.
-  Changing the transposition after notes have sounded gives an import error.
+  Changing the transposition after notes have sounded gave an import error (changed
+  the same day, below).
 - Scale steps follow a tie's original key. Drum diagrams stay put. Naming or clearing
   the first section moves the manual lines with it, including on undo.
 - Pasting a group fills the space after shortened beats. Volume and pan ramps use
@@ -13393,3 +13394,19 @@ means when the tab is edited later.
   The audit adds the counts under each equivalent name and still reports
   a reduction. Three successive GP saves of each of 37 valid files (GP,
   GP5, GPX and compressed MusicXML inputs) passed the normal save checks.
+
+## 2026-12-29 — Second look at the stability review
+
+- A MusicXML part that changes to an instrument in another key (a clarinet in B flat, then
+  in A) is imported again instead of refusing the whole score. Its later notes and keys are
+  rewritten for the first instrument, so each sounds as it should.
+- Random sessions extend the interaction tests. `test_copied_automation.rs` copies bars out
+  of random volume and pan curves over random meters and pickup bars and compares what is
+  played, of the copies and of the bars around them. Before the review 258 of its 400
+  sessions failed. `test_random_interactions.rs` moves tied notes by scale steps through
+  random keys and edits the first section with lines set by hand, each also saved and
+  undone. `any_damage_leaves_a_state_the_song_really_had` cuts and breaks recovery files at
+  random.
+- A ramp counts a pickup bar as a whole one, as playback does. Taking its short length
+  instead looks right and fails 9 of the 400 sessions.
+- Each fix of the review was broken on purpose to see whether a test notices.

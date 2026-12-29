@@ -198,7 +198,8 @@ impl<'a> Line<'a> {
         match self.points.get(next) {
             Some(next) if last.state.gradual => {
                 // Playback interpolates in written time. A 2/4 bar covers
-                // half the distance of a 4/4 bar in the same ramp.
+                // half the distance of a 4/4 bar in the same ramp. A pickup bar
+                // counts as written, not as short as it is played.
                 let track = self.song.track(TrackIndex::new(0));
                 let length = |index| {
                     let measure = track.as_ref()?.measure(MeasureIndex::new(index))?;
