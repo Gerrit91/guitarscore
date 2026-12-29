@@ -204,7 +204,7 @@ pub(crate) fn button(ui: &mut egui::Ui, icon: Icon, label: &str, tip: &str) -> R
 
 /// A compact icon button for small lists (the pins in the recent songs table).
 pub(crate) fn compact_button(ui: &mut egui::Ui, icon: Icon, label: &str, tip: &str) -> Response {
-    sized_button(ui, icon, label, tip, vec2(20.0, 18.0), 4.0)
+    sized_button(ui, icon, label, tip, vec2(22.0, 20.0), 3.0)
 }
 
 /// A [`button`] for the toolbar, with a larger drawn icon but the same layout size.
@@ -469,20 +469,20 @@ pub(crate) fn toggle_button(
         ToggleLook {
             size: BUTTON,
             shrink: TOOLBAR_SHRINK,
-            blink: 0.0,
+            blink: None,
         },
     )
 }
 
-/// A [`toggle_button`] whose icon brightens by `blink` (0 to 1) toward white, for the
-/// metronome's beat.
+/// A [`toggle_button`] that blinks on the beat: with `blink` its icon is a little paler, and
+/// back in its own color as `blink` goes from 0 to 1.
 pub(crate) fn toggle_button_blinking(
     ui: &mut egui::Ui,
     icon: Icon,
     label: &str,
     tip: &str,
     on: bool,
-    blink: f32,
+    blink: Option<f32>,
 ) -> Response {
     sized_toggle(
         ui,
@@ -498,12 +498,15 @@ pub(crate) fn toggle_button_blinking(
     )
 }
 
+/// How much of its color a blinking icon keeps between two beats.
+const BLINK_REST: f32 = 0.55;
+
 /// How a toggle button is drawn.
 #[derive(Clone, Copy)]
 struct ToggleLook {
     size: Vec2,
     shrink: f32,
-    blink: f32,
+    blink: Option<f32>,
 }
 
 /// A toggle for "With band": one button showing up to three distinct instrument symbols
@@ -565,7 +568,7 @@ pub(crate) fn toggle_button_sized(
         ToggleLook {
             size,
             shrink,
-            blink: 0.0,
+            blink: None,
         },
     )
 }
@@ -592,10 +595,9 @@ fn sized_toggle(
         ui.painter().rect_filled(rect, 4.0, visuals.weak_bg_fill);
     }
     let ink = visuals.fg_stroke.color;
-    let ink = if look.blink > 0.0 {
-        ink.lerp_to_gamma(Color32::WHITE, look.blink.clamp(0.0, 1.0))
-    } else {
-        ink
+    let ink = match look.blink {
+        Some(blink) => ink.gamma_multiply(egui::lerp(BLINK_REST..=1.0, blink.clamp(0.0, 1.0))),
+        None => ink,
     };
     paint(ui.painter(), rect.shrink(look.shrink), ink, icon);
     response.on_hover_text(tip)
@@ -1111,16 +1113,19 @@ pub(crate) fn paint(painter: &Painter, rect: Rect, color: Color32, icon: Icon) {
             ));
         }
         Icon::Pin => {
-            // A pushpin: its round head at the upper right and a slanted needle down to the left.
-            let head = center + vec2(size * 0.16, -size * 0.18);
-            painter.circle_filled(head, size * 0.17, color);
-            painter.line_segment(
-                [
-                    head + vec2(-size * 0.10, size * 0.10),
-                    center + vec2(-size * 0.34, size * 0.34),
-                ],
-                Stroke::new((stroke.width * 1.1).max(1.0), color),
-            );
+            // A pushpin: its cap, the grip below it, a wide collar, and the needle.
+            let at = |x: f32, y: f32| center + vec2(size * x, size * y);
+            let bar = |half: f32, top: f32, bottom: f32| {
+                painter.rect_filled(
+                    Rect::from_min_max(at(-half, top), at(half, bottom)),
+                    1.0,
+                    color,
+                );
+            };
+            bar(0.27, -0.46, -0.32);
+            bar(0.17, -0.34, 0.02);
+            bar(0.36, 0.0, 0.14);
+            painter.line_segment([at(0.0, 0.14), at(0.0, 0.48)], Stroke::new(1.3, color));
         }
         Icon::Undo | Icon::Redo => {
             let right = matches!(icon, Icon::Redo);

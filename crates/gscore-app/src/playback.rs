@@ -235,7 +235,7 @@ struct Lead {
     passed: bool,
 }
 
-/// How the toolbar's metronome or count-in icon brightens on a beat.
+/// How bright the toolbar's metronome or count-in icon is on the beat.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BeatBlink {
     /// Whether the count-in icon blinks instead of the metronome icon.
@@ -2455,7 +2455,12 @@ impl Playback {
             .as_ref()
             .map_or(0, |a| a.player().display_position());
         if let Some(lead) = self.lead.as_ref().filter(|lead| !lead.passed) {
-            let tick = output.min(lead.bar.saturating_sub(1));
+            // Each of its bars starts anew.
+            let (_, bar) = beat_and_bar(lead.signature);
+            let tick = output
+                .min(lead.bar.saturating_sub(1))
+                .checked_rem(bar)
+                .unwrap_or(0);
             return Some(BeatBlink {
                 count_in: true,
                 brightness: beat_pulse(lead.signature, tick, 0, 0),
@@ -2778,19 +2783,22 @@ fn first_beat() -> BeatPosition {
     }
 }
 
+/// How many ticks a beat of `signature`, as the metronome clicks it, and a bar have.
+fn beat_and_bar(signature: TimeSignature) -> (u64, u64) {
+    let whole = u64::from(PPQ).saturating_mul(4);
+    let beat = whole
+        .checked_div(u64::from(signature.denominator()))
+        .unwrap_or(0);
+    (beat, beat.saturating_mul(u64::from(signature.numerator())))
+}
+
 /// How strongly a beat at `tick` (counted from `start`, plus a pickup's `lead` ticks)
 /// brightens: full at the beat, fading smoothly to nothing at its end, and stronger on the
 /// first beat of a bar than on the others.
 fn beat_pulse(signature: TimeSignature, tick: u64, start: u64, lead: u64) -> f32 {
     /// How strong a beat other than the bar's first is, against it.
     const OTHER_BEAT: f32 = 0.65;
-    let whole = u64::from(PPQ).saturating_mul(4);
-    let beat = whole
-        .checked_div(u64::from(signature.denominator()))
-        .unwrap_or(0);
-    let bar = beat
-        .checked_mul(u64::from(signature.numerator()))
-        .unwrap_or(0);
+    let (beat, bar) = beat_and_bar(signature);
     if beat == 0 || bar == 0 {
         return 0.0;
     }
@@ -3423,6 +3431,18 @@ mod tests {
         assert!(counted.count_in);
         assert!((counted.brightness - 0.65).abs() < 1e-4);
         assert!(playback.beat_blink(false).is_none());
+
+        // Every bar of a longer count-in.
+        let mut playback = playback_with(TestPlayer::new(Arc::new(AtomicBool::new(false))));
+        playback.set_count_in_bars(2);
+        playback.set_count_in(&song, true).unwrap();
+        playback.play_pause(&song, None).unwrap();
+        for (beat, strength) in [(4, 1.0), (5, 0.65), (7, 0.65)] {
+            tick(&mut playback, quarter * beat);
+            let counted = playback.beat_blink(true).unwrap();
+            assert!(counted.count_in);
+            assert!((counted.brightness - strength).abs() < 1e-4, "beat {beat}");
+        }
     }
 
     /// The players loop by themselves: they get the range in their own ticks (a count-in

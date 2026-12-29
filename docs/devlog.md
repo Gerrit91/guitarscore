@@ -13272,8 +13272,8 @@ means when the tab is edited later.
 
 ## 2026-12-29 — SVG images from the app
 
-- `Layout::page_to_svg` (and `svg::page_to_svg`) writes one page as an SVG document with
-  that page's size in millimetres and only its own operations; `to_svg` is unchanged.
+- `page_to_svg` writes one page as an SVG document with that page's size in millimetres and
+  only its own operations; `to_svg` is unchanged.
 - File › Export › Images (SVG), also in the command palette, writes one `.svg` per page
   (`song-1.svg`, ...), asking about overwriting and reporting as PNG does, and downloads
   each page in the browser as PNG does.
@@ -13298,3 +13298,14 @@ means when the tab is edited later.
 - `TempoMap::fixed` and `Sequence::with_fixed_tempo` in `gscore-play` build the map at one
   tempo, keeping fermatas' pauses at that tempo. Exports, MIDI files and the song's time
   stay on the written tempo.
+
+## 2026-12-29 — Review of the four small topics
+
+- Exported SVG pages have outlines (`outlines.rs`), each defined once: the first version named the
+  fonts, and showed wrong signs where they are not installed.
+- The beat blink: the toolbar's icons are almost white at rest, so brightening them showed nothing.
+  While it blinks the icon is paler between the beats. Every bar of a longer count-in blinks.
+- Choosing a speed closes its menu again. A fixed tempo rests in the practice view and in a
+  comparison, where nothing shows it.
+- Songs pinned in two running apps keep their order; with 20 pinned the others' pins are off and
+  say why.

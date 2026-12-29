@@ -1698,14 +1698,12 @@ impl GuitarScoreApp {
 
     /// Keeps playback's fixed tempo with the active tab's.
     pub(super) fn sync_fixed_tempo(&mut self) {
-        let Some(tab) = self
-            .tabs
-            .get(self.active)
-            .filter(|tab| !tab.is_diff() && !tab.is_merge())
-        else {
+        let Some(tab) = self.tabs.get(self.active) else {
             return;
         };
-        let fixed = tab.fixed_tempo;
+        // Like a voice heard alone: not where nothing shows it, in the practice view.
+        let on = !self.practice.shown && !tab.is_diff() && !tab.is_merge();
+        let fixed = tab.fixed_tempo.filter(|_| on);
         if self.playback.fixed_tempo() == fixed {
             return;
         }

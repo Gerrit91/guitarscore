@@ -497,10 +497,10 @@ impl GuitarScoreApp {
         let blink = self.playback.beat_blink(self.settings.blink_on_beat);
         let metronome_blink = blink
             .filter(|blink| !blink.count_in)
-            .map_or(0.0, |blink| blink.brightness);
+            .map(|blink| blink.brightness);
         let count_in_blink = blink
             .filter(|blink| blink.count_in)
-            .map_or(0.0, |blink| blink.brightness);
+            .map(|blink| blink.brightness);
         // Looping needs no selection: the whole song repeats then.
         let can_loop = has_song;
         let (mut toggle_metronome, mut toggle_count_in, mut toggle_loop) = (false, false, false);
@@ -795,6 +795,7 @@ impl GuitarScoreApp {
                                 .clicked()
                             {
                                 speed = choice;
+                                ui.close();
                             }
                         }
                         ui.separator();

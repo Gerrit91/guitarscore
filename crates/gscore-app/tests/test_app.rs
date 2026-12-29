@@ -289,6 +289,50 @@ fn the_blink_on_the_beat_switch_is_kept_and_in_the_palette() {
 }
 
 #[test]
+fn a_recent_song_is_pinned_at_the_end_of_its_row() {
+    let _gpu = common::lock_gpu();
+    let songs = ["note_lengths", "steel_guitar_dadgad", "ornaments"];
+    let settings = Settings {
+        recent_files: songs
+            .map(|name| testdata(&format!("basic/{name}.gp")))
+            .to_vec(),
+        ..Settings::default()
+    };
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1100.0, 800.0))
+        .wgpu()
+        .build_eframe(|cc| {
+            GuitarScoreApp::with_settings(
+                &cc.egui_ctx,
+                None,
+                Keymap::default(),
+                None,
+                settings.clone(),
+                None,
+            )
+        });
+    harness.run();
+    let hidden = |harness: &Harness<'static, GuitarScoreApp>, label: &str| {
+        harness.query_by_label(label).is_none()
+    };
+    // Its pin shows under the pointer only.
+    assert!(hidden(&harness, "Pin ornaments.gp"));
+    harness.get_by_label("ornaments.gp").hover();
+    harness.run();
+    assert!(hidden(&harness, "Pin note_lengths.gp"));
+    let top = harness.get_by_label("note_lengths.gp").rect().top();
+    harness.get_by_label("Pin ornaments.gp").click();
+    harness.run();
+    let pinned = harness.state().settings().pinned_recent_files;
+    assert_eq!(pinned, [testdata("basic/ornaments.gp")]);
+    assert_eq!(harness.get_by_label("ornaments.gp").rect().top(), top);
+    // A pinned one always shows it, and a click lets it go.
+    harness.get_by_label("Unpin ornaments.gp").click();
+    harness.run();
+    assert!(harness.state().settings().pinned_recent_files.is_empty());
+}
+
+#[test]
 fn the_empty_workspace_matches_its_snapshot() {
     let _gpu = common::lock_gpu();
     let settings = Settings {
@@ -6188,6 +6232,17 @@ fn the_speed_trainer_button_left_of_the_speed_opens_its_settings() {
         .click();
     settle(&mut harness);
     assert!(harness.state().playback().trainer().enabled);
+}
+
+#[test]
+fn choosing_a_speed_closes_its_menu() {
+    let mut harness = wide_app_with(Some(testdata("basic/note_lengths.gp")));
+    harness.get_by_label("Speed steps").click();
+    settle(&mut harness);
+    harness.get_by_label("70 %").click();
+    settle(&mut harness);
+    assert!((harness.state().playback().speed() - 0.7).abs() < 1e-4);
+    assert!(harness.query_by_label("Fixed tempo").is_none());
 }
 
 #[test]
