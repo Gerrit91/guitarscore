@@ -1095,9 +1095,12 @@ fn muted_tracks_do_not_play_and_solo_silences_the_rest() {
         "no note comes from a silenced track"
     );
 
-    // A soloed but muted track stays silent.
+    // Muting the soloed track ends its solo: what is not muted plays again.
     let _ = song.set_track_mute(TrackIndex::new(2), true).unwrap();
-    assert!(Sequence::new(&song, None).unwrap().tracks.is_empty());
+    assert_eq!(
+        tracks(&Sequence::new(&song, None).unwrap()),
+        [TrackIndex::new(0)]
+    );
 }
 
 #[test]

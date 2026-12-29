@@ -19,6 +19,11 @@ sounding voices per staff and measure are kept. Extra notes count as dropped.
 mixer's volume and pan. Bars pasted before the first one whose volume or pan is
 moving already therefore begin at the mixer's value, not at the copied one.
 
+**Small overlaps in print (2026-12-29).** `SEEDS=12` in `test_print_sessions.rs` finds
+signs that touch: two tempo marks or two fade texts close together in narrow bars, a
+triplet's 3 and a beat's text, a natural and a bar repeat sign, a stem or line and a
+dynamic, and a beam of one voice and a rest of another.
+
 **Batch conversion (2026-12-29).** Existing output names, including dangling
 symlinks, are skipped. A concurrent change between the check and the write
 can still replace a destination. Parent directory links are followed.

@@ -171,7 +171,8 @@ impl SongTrackOps for Song {
         track.banjo_track = (flags1 & 0x04) == 0x04;
         track.visible = (flags1 & 0x08) == 0x08;
         track.solo = (flags1 & 0x10) == 0x10;
-        track.mute = (flags1 & 0x20) == 0x20;
+        // GuitarScore: a track is one or the other, as in the newer files; solo wins there.
+        track.mute = (flags1 & 0x20) == 0x20 && !track.solo;
         track.use_rse = (flags1 & 0x40) == 0x40;
         track.indicate_tuning = (flags1 & 0x80) == 0x80;
         track.name = read_byte_size_string(data, seek, usize::from(TRACK_NAME_BYTES))?;

@@ -118,7 +118,22 @@ impl Song {
         for (index, rest) in (repair.keep..).zip(&repair.rests) {
             changes.push(self.insert_beat(beat(index), *rest)?);
         }
+        // The place holder of a voice that was unused has no time: no file keeps it.
+        let empty = self.beat_statuses(at).into_iter().enumerate().rev();
+        for (index, _) in empty.filter(|(_, status)| *status == BeatStatus::Empty) {
+            changes.push(self.delete_beat(beat(index))?);
+        }
         Ok(())
+    }
+
+    /// What each beat of the voice at `at` is.
+    fn beat_statuses(&self, at: BeatPosition) -> Vec<BeatStatus> {
+        let voice = self
+            .bar_of(at)
+            .and_then(|bar| bar.voices.get(at.voice.get()));
+        voice.map_or_else(Vec::new, |voice| {
+            voice.beats.iter().map(|beat| beat.status.clone()).collect()
+        })
     }
 
     /// The rests that fill `measure` from `from` to `to`, as they are written by hand.

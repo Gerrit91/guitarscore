@@ -982,10 +982,17 @@ impl Song {
 
     /// Removes the measure at `at` from every track, plus its measure header. The last
     /// remaining measure cannot be removed: a song without measures is not useful, and
-    /// Guitar Pro stores no such score.
+    /// Guitar Pro stores no such score. A bar that becomes the first one and begins with a
+    /// volume or pan of its own gives it to the mixer, whose values a song starts with.
     pub fn delete_measure(&mut self, at: MeasureIndex) -> Result<Change, ModelError> {
+        let starts = if at.get() == 0 {
+            self.mix_starts(MeasureIndex::new(1))
+        } else {
+            Vec::new()
+        };
         let change = measures::delete(self, at)?;
-        Ok(Anchors::follow(self, BarEdit::Deleted(at), change))
+        let change = Anchors::follow(self, BarEdit::Deleted(at), change);
+        self.start_with(&starts, change)
     }
 
     /// Moves the `count` measures starting at `from` so they start at `to` in the resulting

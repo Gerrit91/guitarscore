@@ -30,12 +30,13 @@ use sessions::{Rng, run, session, shortened, songs};
 const EDGE: f32 = 0.1;
 
 /// What may meet: a sound's name on its label, two voices on one string, a beat moved onto
-/// the one before it by hand, and a beam that crosses the other voice's note.
-const KNOWN: [[&str; 2]; 4] = [
+/// the one before it by hand, and a beam that crosses another voice's note or rest.
+const KNOWN: [[&str; 2]; 5] = [
     ["Notation text", "SoundChange bar"],
     ["FretNumber text", "FretNumber text"],
     ["NoteheadDiamond", "NoteheadDiamond"],
     ["Notation bar", "NoteheadBlack"],
+    ["Notation bar", "RestQuarter"],
 ];
 
 /// The box around what `op` draws; `None` for what only covers something else.

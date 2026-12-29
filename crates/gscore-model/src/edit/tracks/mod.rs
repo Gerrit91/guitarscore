@@ -167,7 +167,8 @@ impl Song {
         set_flag(self, at, MixFlag::Mute, mute)
     }
 
-    /// Solos or unsolos the track.
+    /// Solos or unsolos the track. A muted track is not muted any more once it is soloed, and
+    /// the other way round, as Guitar Pro has it.
     pub fn set_track_solo(&mut self, at: TrackIndex, solo: bool) -> Result<Change, ModelError> {
         set_flag(self, at, MixFlag::Solo, solo)
     }
@@ -432,13 +433,19 @@ pub(super) fn set_flag(
 ) -> Result<Change, ModelError> {
     song.edit_track_settings(|inner| {
         let track = track_mut(inner, at)?;
-        let previous = match flag {
-            MixFlag::Mute => std::mem::replace(&mut track.mute, value),
-            MixFlag::Solo => std::mem::replace(&mut track.solo, value),
+        let (own, other, other_flag) = match flag {
+            MixFlag::Mute => (&mut track.mute, &mut track.solo, MixFlag::Solo),
+            MixFlag::Solo => (&mut track.solo, &mut track.mute, MixFlag::Mute),
         };
-        Ok(Change {
+        let change = |flag, previous| Change {
             kind: ChangeKind::TrackFlag { at, flag, previous },
-        })
+        };
+        let set = change(flag, std::mem::replace(own, value));
+        // Guitar Pro has one state for a track: muted, soloed or neither.
+        if value && std::mem::replace(other, false) {
+            return Ok(Change::batch(vec![change(other_flag, true), set]));
+        }
+        Ok(set)
     })
 }
 

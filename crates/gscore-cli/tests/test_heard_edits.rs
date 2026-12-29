@@ -27,7 +27,8 @@ fn heard(song: &Song) -> Sequence {
     for track in &mut sequence.tracks {
         track.name.clear();
     }
-    for track in &mut Arc::make_mut(&mut sequence.performance).tracks {
+    let performance = Arc::make_mut(&mut sequence.performance);
+    for track in performance.tracks.iter_mut().chain(&mut performance.silent) {
         track.name.clear();
     }
     sequence

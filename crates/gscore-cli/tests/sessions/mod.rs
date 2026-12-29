@@ -115,12 +115,64 @@ pub const EDITS: &[&str] = &[
     "transpose_tunings track=T semitones=-2|1",
     "transpose_track track=T semitones=-3|3",
     "set_lyric_line track=T line=1 measure=M text=%%la%20la|oh-no",
+    // Volume, pan, tempo and pedal along the song.
+    "set_mix_point track=T measure=M position=0|250|500|1000 target=volume|pan value=0..127 \
+     gradual=true|false",
+    "set_mix_point track=T measure=M position=0|250|500|1000 target=volume|pan value=0..127 \
+     gradual=true|false",
+    "remove_mix_point track=T measure=M position=0|250|500|1000 target=volume|pan",
+    "switch_mix_points track=T target=volume|pan on=true|false",
+    "set_master_point measure=M position=0|250|500|1000 target=volume|pan value=0..127 \
+     gradual=true|false",
+    "remove_master_point measure=M position=0|250|500|1000 target=volume|pan",
+    "switch_master_points target=volume|pan on=true|false",
+    "set_master_volume volume=0..127",
+    "set_tempo_point measure=M position=0|250|500 tempo=60..200 gradual=true|false",
+    "remove_tempo_point measure=M position=0|250|500",
+    "set_tempo_label measure=M position=0|250|500 label=Faster|Slow hidden=true|false",
+    "remove_sound_switch track=T measure=M position=0|250|500",
+    "move_track_sound track=T sound=1..2 to=1..2",
+    "rename_track_sound track=T sound=1..2 name=Clean|Solo",
+    "set_track_sound_program track=T sound=1..2 program=0..100",
+    "set_pedal track=T measure=M position=0|500 to=M to_position=500|1000 on=true|false",
+    // Signs and lines put in place by hand.
+    "move_mark track=T measure=M beat=B mark=hammer|slide|bend string=S x=-200..200 y=-300..300 \
+     line=tab_top|notation_top staves=both|tab|notation",
+    "move_mark track=T measure=M beat=B mark=text|dynamic|chord x=-200..200 y=-300..300 \
+     line=tab_top|notation_top staves=both|tab|notation start=0,0|50,-20 end=0,0|-50,10",
+    "move_mark track=T measure=M beat=B mark=text|dynamic|chord x=none",
+    "set_line_bars for=song|track1|view1 measure=M line=1..3 bars=1..6",
+    "set_line_base for=track1|track2|view1 base=auto|song|view1|view2",
+    "take_file_lines for=song|track1",
+    "set_score_view view=1..2 name=Band|Solo tracks=1:both|1:tab,2:both|2:notation \
+     hide_empty=true|false",
+    "delete_score_view view=1..2",
+    "set_track_visible track=T visible=true|false",
+    "set_page_line line=title|artist|page_number text=%25TITLE%25|A%20song align=left|right \
+     shown=true|false",
+    // What notes are written as, and passages. Not `set_transpose_active`: it is for
+    // listening only and no file keeps it.
+    "set_concert_tone on=true|false",
+    "set_transposition semitones=-3..3",
+    "set_multi_voice on=true|false",
+    "set_held_bend track=T measure=M beat=B string=S value=up:0:0,12:4|none",
+    "transpose_passage track=T from=M to=M steps=-3|-1|2|4 what=notes|chords|both",
+    "transpose_passage track=T from=M to=M semitones=-2|3|12 what=both",
+    "transpose_song semitones=-2|3",
+    "set_track_symbol track=T symbol=banjo",
+    "set_track_mute track=T mute=true|false",
+    "set_track_solo track=T solo=true|false",
 ];
 
 /// One of [`EDITS`] at a place in `song`.
 pub fn random_edit(rng: &mut Rng, song: &Song) -> String {
-    let count = |count: usize| i32::try_from(count).unwrap().max(1);
     let edit = rng.one(EDITS);
+    filled(edit, rng, song)
+}
+
+/// `edit`, one of [`EDITS`], at a place in `song`.
+pub fn filled(edit: &str, rng: &mut Rng, song: &Song) -> String {
+    let count = |count: usize| i32::try_from(count).unwrap().max(1);
     let words = edit.split(' ').filter(|word| !word.is_empty());
     let words = words.map(|word| {
         let Some((name, value)) = word.split_once('=') else {

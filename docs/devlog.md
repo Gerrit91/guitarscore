@@ -13410,3 +13410,23 @@ means when the tab is edited later.
 - A ramp counts a pickup bar as a whole one, as playback does. Taking its short length
   instead looks right and fails 9 of the 400 sessions.
 - Each fix of the review was broken on purpose to see whether a test notices.
+
+## 2026-12-29 — The newest features mixed with everything else
+
+- The random editing sessions (`gscore-cli/tests/sessions/mod.rs`) had none of the newer
+  edits: volume, pan, tempo and pedal points, moved marks, lines set by hand and what they
+  are based on, score views, concert tone, transposed passages, several voices at once,
+  held bends, mute and solo. They are in now, for the sessions that edit, save, undo,
+  merge, print and crash. A test checks that every edit in the list is taken by some song.
+- Found and fixed, each kept as a case in `test_editing_sessions.rs`:
+  a master volume or pan moving from the song's start kept its old value when the master
+  fader moved, and the song could not be saved. A change that became the song's start by
+  deleting bar 1 had the same fault, on tracks too. A muted track that was soloed could not
+  be saved. "Fill bars with rests" kept the place holder of an unused voice between the
+  rests, so beats had other numbers after a save.
+- Decided by the maintainer: mute and solo replace each other on a track, as Guitar Pro 7
+  has one state for both (a GP5 track with both is soloed). When bar 1 is deleted and the
+  next bar begins with its own volume or pan, the mixer takes that value, so the bar plays
+  as before.
+- `SEEDS=60` over all test songs, 660 sessions of 40 edits, runs without a fault. The
+  print test at `SEEDS=12` still finds small overlaps (`docs/gaps.md`).
