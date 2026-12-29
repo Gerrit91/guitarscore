@@ -256,3 +256,90 @@ fn a_link_to_a_folder_is_not_followed() {
     assert!(!output.join("link").exists());
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[cfg(unix)]
+#[test]
+fn an_unreadable_subfolder_is_one_failure_and_the_other_files_convert() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = temp_dir("unreadable");
+    let folder = dir.join("in");
+    let locked = folder.join("locked");
+    let output = dir.join("out");
+    std::fs::create_dir_all(&locked).unwrap();
+    copy("basic/steel_guitar_dadgad.gp5", &folder.join("good.gp5"));
+    copy("basic/note_lengths.gp5", &locked.join("hidden.gp5"));
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+    if std::fs::read_dir(&locked).is_ok() {
+        // Running as root: the folder can be read anyway; nothing to test.
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        return;
+    }
+
+    let error = convert_all(&folder, &output, &["--recursive"]).unwrap_err();
+    let report = error.to_string();
+    assert!(
+        report.contains("Failed ") && report.contains("locked") && report.contains("cannot read"),
+        "{report}"
+    );
+    assert!(report.contains("good.gp5"), "{report}");
+    assert!(
+        report.contains("Converted 1, skipped 0, failed 1."),
+        "{report}"
+    );
+    assert!(output.join("good.gp").is_file());
+    assert!(!output.join("locked").exists());
+
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_to_a_song_is_converted_like_a_file() {
+    use std::os::unix::fs::symlink;
+    let dir = temp_dir("link-file");
+    let folder = dir.join("in");
+    let outside = dir.join("outside");
+    let output = dir.join("out");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::create_dir_all(&outside).unwrap();
+    let song = outside.join("song.gp5");
+    copy("basic/note_lengths.gp5", &song);
+    symlink(&song, folder.join("linked.gp5")).unwrap();
+
+    let report = convert_all(&folder, &output, &[]).unwrap();
+    assert!(
+        report.contains("Converted 1, skipped 0, failed 0."),
+        "{report}"
+    );
+    assert!(output.join("linked.gp").is_file());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn a_broken_link_fails_with_its_reason_and_the_other_files_convert() {
+    use std::os::unix::fs::symlink;
+    let dir = temp_dir("broken-link");
+    let folder = dir.join("in");
+    let output = dir.join("out");
+    std::fs::create_dir_all(&folder).unwrap();
+    copy("basic/note_lengths.gp5", &folder.join("good.gp5"));
+    symlink(folder.join("missing.gp5"), folder.join("broken.gp5")).unwrap();
+
+    let error = convert_all(&folder, &output, &[]).unwrap_err();
+    let report = error.to_string();
+    assert!(
+        report.contains("Failed ") && report.contains("broken.gp5"),
+        "{report}"
+    );
+    assert!(report.contains("cannot read"), "{report}");
+    assert!(report.contains("good.gp5"), "{report}");
+    assert!(
+        report.contains("Converted 1, skipped 0, failed 1."),
+        "{report}"
+    );
+    assert!(output.join("good.gp").is_file());
+    std::fs::remove_dir_all(dir).unwrap();
+}

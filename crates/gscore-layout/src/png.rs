@@ -4,10 +4,10 @@
 use skrifa::{FontRef, MetadataProvider};
 use vello_cpu::color::AlphaColor;
 use vello_cpu::kurbo::{Affine, BezPath, Cap, Line, Rect as Box, Shape, Stroke};
-use vello_cpu::peniko::{Blob, FontData};
+use vello_cpu::peniko::{BlendMode, Blob, Compose, FontData, Mix};
 use vello_cpu::{Glyph as PlacedGlyph, Pixmap, RenderContext, Resources};
 
-use crate::draw::{DrawOp, Point, TextAnchor, TextFont};
+use crate::draw::{ColorToken, DrawOp, Point, TextAnchor, TextFont};
 use crate::pdf::{PdfFonts, page_of};
 use crate::theme::{Rgb, Theme};
 use crate::{Layout, LayoutError};
@@ -174,11 +174,20 @@ pub fn page_to_png(
                 canvas.stroke(&line, thickness * scale, Cap::Butt);
             }
             DrawOp::Rect { rect, color } => {
-                canvas.color(theme.color(*color));
                 let far = Point::new(rect.origin.x + rect.width, rect.origin.y + rect.height);
-                canvas
-                    .context
-                    .fill_rect(&Box::from_points(at(rect.origin), at(far)));
+                let bounds = Box::from_points(at(rect.origin), at(far));
+                if transparent && *color == ColorToken::Paper {
+                    // On a transparent page the paper-colored masks behind fret numbers
+                    // take away what is under them, so the background shows through.
+                    canvas
+                        .context
+                        .set_blend_mode(BlendMode::new(Mix::Normal, Compose::Clear));
+                    canvas.context.fill_rect(&bounds);
+                    canvas.context.set_blend_mode(BlendMode::default());
+                } else {
+                    canvas.color(theme.color(*color));
+                    canvas.context.fill_rect(&bounds);
+                }
             }
             DrawOp::Polygon { points, color } => {
                 canvas.color(theme.color(*color));
@@ -307,5 +316,82 @@ mod tests {
         );
         assert!(png(9, 72.0, false).is_err(), "no such page");
         assert!(png(0, 1.0e6, false).is_err(), "too large");
+    }
+
+    #[test]
+    fn a_transparent_page_erases_the_paper_masks_behind_fret_numbers() {
+        let song = gscore_model::testing::song_with_grace_beat().unwrap();
+        let options = LayoutOptions::default()
+            .with_page_setup(&song.page_setup())
+            .on_pages();
+        let track = gscore_model::TrackIndex::new(0);
+        let fonts = Fonts::bundled().unwrap();
+        let layout = layout_tracks(&song, &[track], track, &options, &fonts).unwrap();
+        let dpi = 300.0;
+        let scale = options.staff_space_mm / 25.4 * dpi;
+        let page = layout.pages.first().unwrap();
+        let image = |transparent| {
+            let bytes = page_to_png(
+                &layout,
+                0,
+                &Theme::LIGHT,
+                options.staff_space_mm,
+                dpi,
+                transparent,
+                &PdfFonts::bundled(),
+            )
+            .unwrap();
+            Pixmap::from_png(std::io::Cursor::new(bytes)).unwrap()
+        };
+        let clear = image(true);
+        let paper = image(false);
+        let background = paper.sample(1, 1);
+        assert_eq!(
+            (background.r, background.g, background.b, background.a),
+            (255, 255, 255, 255),
+            "the paper's colour"
+        );
+        let pixel = |point: Point| {
+            let side = |value: f32| {
+                value
+                    .clamp(0.0, f32::from(u16::MAX))
+                    .floor()
+                    .to_string()
+                    .parse::<u16>()
+                    .unwrap()
+            };
+            (
+                side((point.x - page.origin.x) * scale),
+                side((point.y - page.origin.y) * scale),
+            )
+        };
+        let masks: Vec<_> = layout
+            .ops
+            .iter()
+            .filter_map(|op| match op {
+                DrawOp::Rect { rect, color } if *color == ColorToken::Paper => Some(*rect),
+                _ => None,
+            })
+            .collect();
+        assert!(masks.len() >= 2, "the grace and main fret masks");
+        for rect in masks {
+            let middle = rect.origin.y + rect.height / 2.0;
+            // In the pad at the left of the number, on the string's line.
+            let (x, y) = pixel(Point::new(rect.origin.x + 0.075, middle));
+            let dot = clear.sample(x, y);
+            assert_eq!(dot.a, 0, "the mask leaves no paper at ({x}, {y})");
+            let with_paper = paper.sample(x, y);
+            assert_eq!(
+                (with_paper.r, with_paper.g, with_paper.b, with_paper.a),
+                (background.r, background.g, background.b, background.a),
+                "with paper the mask covers the line as before"
+            );
+            // On the same string line, just left of the mask.
+            let (x, y) = pixel(Point::new(rect.origin.x - 0.3, middle));
+            assert!(
+                clear.sample(x, y).a > 0,
+                "the string's line beside the mask at ({x}, {y}) is still drawn"
+            );
+        }
     }
 }

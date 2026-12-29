@@ -14,7 +14,7 @@ use std::collections::HashMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Mutex, PoisonError};
 
@@ -138,6 +138,19 @@ pub(crate) enum Event {
     /// A tone file was read (its bytes) or not (why); `None` if the dialog was cancelled.
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     PickedTone(Option<Result<Vec<u8>, String>>),
+    /// A folder dialog for the batch converter closed: the folder chosen, if any.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    PickedBatchFolder {
+        /// `true`: the folder to read; `false`: the folder to write.
+        input: bool,
+        path: Option<PathBuf>,
+    },
+    /// A batch conversion finished, or could not start, for the job `id`.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    BatchConverted {
+        id: u64,
+        result: Result<BatchReport, String>,
+    },
     /// A save finished or failed.
     Saved {
         /// The file.
@@ -222,6 +235,7 @@ impl Event {
                 | Event::PickedPluginFolder(_)
                 | Event::ExportedTone(_)
                 | Event::PickedTone(_)
+                | Event::PickedBatchFolder { .. }
         )
     }
 
@@ -733,6 +747,77 @@ impl Default for Tasks {
             dialogs: DialogQueue::default(),
         }
     }
+}
+
+/// How far a running batch conversion has got, shared by its worker and its window, and
+/// the switch that asks it to stop after the file being written.
+#[derive(Debug, Default)]
+pub(crate) struct BatchProgress {
+    done: AtomicUsize,
+    total: AtomicUsize,
+    cancel: AtomicBool,
+}
+
+impl BatchProgress {
+    /// Records that `done` of `total` paths have finished.
+    pub(crate) fn report(&self, done: usize, total: usize) {
+        self.done.store(done, Ordering::Relaxed);
+        self.total.store(total, Ordering::Relaxed);
+    }
+
+    /// How many paths have finished and how many were found.
+    pub(crate) fn counts(&self) -> (usize, usize) {
+        (
+            self.done.load(Ordering::Relaxed),
+            self.total.load(Ordering::Relaxed),
+        )
+    }
+
+    /// Asks the worker to stop before the next file.
+    pub(crate) fn cancel(&self) {
+        self.cancel.store(true, Ordering::Relaxed);
+    }
+
+    /// Whether a stop was asked for.
+    pub(crate) fn cancelled(&self) -> bool {
+        self.cancel.load(Ordering::Relaxed)
+    }
+}
+
+/// Whether a batch issue was a skipped or a failed file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum BatchIssueKind {
+    Skipped,
+    Failed,
+}
+
+/// One path the batch converter skipped or failed to convert.
+#[derive(Debug, Clone)]
+pub(crate) struct BatchIssue {
+    pub(crate) kind: BatchIssueKind,
+    pub(crate) path: PathBuf,
+    pub(crate) reason: String,
+}
+
+/// What a batch conversion did, for its window.
+#[derive(Debug, Clone)]
+pub(crate) struct BatchReport {
+    pub(crate) converted: usize,
+    pub(crate) skipped: usize,
+    pub(crate) failed: usize,
+    pub(crate) cancelled: bool,
+    pub(crate) issues: Vec<BatchIssue>,
+}
+
+/// One folder conversion asked of [`Tasks::convert_folder`].
+pub(crate) struct BatchConversion {
+    pub(crate) id: u64,
+    pub(crate) folder: PathBuf,
+    pub(crate) output: PathBuf,
+    pub(crate) format: FileFormat,
+    pub(crate) recursive: bool,
+    pub(crate) allow_losses: bool,
+    pub(crate) progress: Arc<BatchProgress>,
 }
 
 /// A running audio export, as the notifications list it (the browser build has none).
@@ -1537,6 +1622,91 @@ impl Tasks {
         }
     }
 
+    /// Converts every readable file in `folder` into `output` in `format` in the
+    /// background, reporting progress and stopping between files when asked. `id` comes
+    /// back with [`Event::BatchConverted`].
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn convert_folder(
+        &mut self,
+        request: BatchConversion,
+        ctx: &egui::Context,
+    ) -> Result<(), String> {
+        let BatchConversion {
+            id,
+            folder,
+            output,
+            format,
+            recursive,
+            allow_losses,
+            progress,
+        } = request;
+        let shared = Arc::clone(&progress);
+        let wake = ctx.clone();
+        // A crash must reach the window too, or it would show the conversion as running.
+        let failure = move |error| Event::BatchConverted {
+            id,
+            result: Err(error),
+        };
+        self.spawn_with_failure("batch conversion", ctx, failure, move || {
+            let result = gscore_session::convert_all(
+                &folder,
+                &output,
+                gscore_session::BatchOptions {
+                    format,
+                    recursive,
+                    allow_losses,
+                },
+                |_outcome, done, total| {
+                    shared.report(done, total);
+                    wake.request_repaint();
+                },
+                || shared.cancelled(),
+            )
+            .map(|summary| {
+                let issues = summary
+                    .entries
+                    .iter()
+                    .filter_map(|entry| match entry {
+                        gscore_session::BatchOutcome::Skipped { input, reason, .. } => {
+                            Some(BatchIssue {
+                                kind: BatchIssueKind::Skipped,
+                                path: input.clone(),
+                                reason: reason.clone(),
+                            })
+                        }
+                        gscore_session::BatchOutcome::Failed { input, reason } => {
+                            Some(BatchIssue {
+                                kind: BatchIssueKind::Failed,
+                                path: input.clone(),
+                                reason: reason.clone(),
+                            })
+                        }
+                        gscore_session::BatchOutcome::Converted { .. } => None,
+                    })
+                    .collect();
+                BatchReport {
+                    converted: summary.converted,
+                    skipped: summary.skipped,
+                    failed: summary.failed,
+                    cancelled: summary.cancelled,
+                    issues,
+                }
+            })
+            .map_err(|error| error.to_string());
+            Event::BatchConverted { id, result }
+        })
+    }
+
+    /// Batch folder conversion is not available in the browser build.
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn convert_folder(
+        &mut self,
+        _request: BatchConversion,
+        _ctx: &egui::Context,
+    ) -> Result<(), String> {
+        Err("converting a folder is not available in the browser build yet".to_owned())
+    }
+
     /// Builds a share link's payload for `song` in the background, for the Share Link
     /// window's build `generation`.
     pub(crate) fn share(
@@ -2042,7 +2212,7 @@ fn export_stems(
     audio: &AudioExport,
     progress: &AudioProgress,
 ) -> Event {
-    let written = std::sync::atomic::AtomicUsize::new(0);
+    let written = AtomicUsize::new(0);
     let silent = Mutex::new(Vec::new());
     let result = write_stems(song, base, folder, audio, progress, &written, &silent);
     let written = written.into_inner();
@@ -2156,7 +2326,7 @@ fn write_stems(
     folder: &std::path::Path,
     audio: &AudioExport,
     progress: &AudioProgress,
-    written: &std::sync::atomic::AtomicUsize,
+    written: &AtomicUsize,
     silent: &Mutex<Vec<String>>,
 ) -> Result<(), String> {
     let soundfont = audio

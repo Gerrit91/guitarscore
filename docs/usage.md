@@ -250,6 +250,19 @@ neck round; string 1 stays on top.
 notes. **New song** then lists it under *Start with*. The templates are `.gp` files in the folder
 `templates` beside the settings, so they can be copied to another computer. (Desktop only.)
 
+### Batch converter
+
+**Tools → Convert files…** converts every readable file in a folder (Guitar Pro, TuxGuitar,
+MIDI and MusicXML) to one Guitar Pro format, as `gscore-cli convert-all` does. Choose the
+folder to read and the folder to write with their buttons, the format (Guitar Pro 7, 6, 5, 4
+or 3), and whether to include subfolders (on by default) and convert even when the format
+cannot keep everything (off by default). **Convert** is off until both folders are chosen.
+The conversion runs in the background with a progress count and **Cancel**; a cancelling
+conversion finishes the file being written first. Afterwards the window shows how many
+files were converted, skipped and failed, and lists what was skipped or failed with the
+reason in a scrolling list. Existing files are never overwritten. Escape closes the window
+(and cancels a running conversion). Not in the browser.
+
 ### Header and footer
 
 **File → Settings → Page layout → Header and footer** sets each line around the music: its text,
@@ -1062,7 +1075,8 @@ track).
   Bravura and Noto Sans fonts by name (see `docs/development.md` for viewing it), or as a
   PDF on pages with the song's page setup and the fonts embedded when the output ends in
   `.pdf`, or one of those pages (`--page N`) as an image when it ends in `.png` (`--dpi N`,
-  36 to 1200, 300 by default; `--transparent` leaves out the paper).
+  36 to 1200, 300 by default; `--transparent` leaves out the paper, and the masks behind
+  fret numbers clear the line instead of painting paper).
 - **`diff` / `diff-text`:** a readable music-and-sound diff of two `.gp` files (aligned
   bars, changed bars in ASCII tab, Guitar Pro sound fields, GuitarScore's decoded sound
   chain, layout/media summaries; non-songs fall back to a unified line diff; `--tab-only`

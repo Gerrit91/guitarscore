@@ -8,6 +8,7 @@
 // destructor, so there clippy sees the drops as doing nothing.
 #![cfg_attr(target_arch = "wasm32", allow(clippy::drop_non_drop))]
 
+mod batch;
 mod config;
 mod crash_report;
 mod export;
@@ -18,6 +19,10 @@ mod sound_list;
 #[cfg(target_arch = "wasm32")]
 mod web;
 
+pub use batch::{
+    BatchError, BatchOptions, BatchOutcome, BatchSummary, Conversion, ConvertError,
+    READ_EXTENSIONS, convert_all, convert_file, run_batch,
+};
 pub use config::{
     APP_ID, CONTROL_FILE, LEGACY_KEYMAP_FILE, LEGACY_SETTINGS_FILE, LEGACY_WEB_SETTINGS_KEY,
     LoadedJson, SETTINGS_FILE, default_config_dir, default_control_path, load_json,

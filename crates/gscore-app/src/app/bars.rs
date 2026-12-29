@@ -586,6 +586,18 @@ impl GuitarScoreApp {
                         self.open_bar_lengths();
                         ui.close();
                     }
+                    #[cfg(not(target_arch = "wasm32"))]
+                    if ui
+                        .button("Convert files…")
+                        .on_hover_text(
+                            "Convert every readable file in a folder to one Guitar Pro format, \
+                             without overwriting any existing file",
+                        )
+                        .clicked()
+                    {
+                        self.open_batch_convert();
+                        ui.close();
+                    }
                     if self.action_button(ui, ActionId::SoundAutomation, has_document) {
                         let track = self.tabs.get(self.active).map_or(0, |tab| tab.track);
                         self.open_sound_automation(track);

@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use gscore_io::FileFormat;
 use gscore_session::{SAVE_FORMATS, SaveError, SaveOptions, export, save};
@@ -12,70 +12,6 @@ use crate::CliError;
 use crate::format_arg::FormatArg;
 use crate::midi_import::MidiArgs;
 use crate::report;
-
-/// The extensions of the files `convert` can read.
-const READ_EXTENSIONS: &[&str] = &[
-    "gp", "gp3", "gp4", "gp5", "gpx", "tg", "mid", "midi", "musicxml", "xml", "mxl",
-];
-
-/// Whether `path` has the extension of a file `convert` can read.
-fn is_readable(path: &Path) -> bool {
-    path.extension()
-        .and_then(|extension| extension.to_str())
-        .is_some_and(|extension| {
-            READ_EXTENSIONS
-                .iter()
-                .any(|known| extension.eq_ignore_ascii_case(known))
-        })
-}
-
-/// A file found under the input folder, and its path relative to that folder.
-struct Input {
-    path: PathBuf,
-    relative: PathBuf,
-}
-
-/// Every readable file in `folder`, sorted by relative path; subfolders only with
-/// `recursive`. Links to folders are not followed.
-fn find_inputs(folder: &Path, recursive: bool) -> Result<Vec<Input>, CliError> {
-    fn walk(
-        folder: &Path,
-        relative: &Path,
-        recursive: bool,
-        found: &mut Vec<Input>,
-    ) -> Result<(), CliError> {
-        let entries = std::fs::read_dir(folder).map_err(|error| {
-            CliError::Failed(format!("cannot read {}: {error}", folder.display()))
-        })?;
-        let mut entries: Vec<_> = entries.collect::<Result<Vec<_>, _>>().map_err(|error| {
-            CliError::Failed(format!("cannot read {}: {error}", folder.display()))
-        })?;
-        entries.sort_by_key(|entry| entry.file_name());
-        for entry in entries {
-            let path = entry.path();
-            let name = entry.file_name();
-            let next = relative.join(&name);
-            let file_type = entry.file_type().map_err(|error| {
-                CliError::Failed(format!("cannot read {}: {error}", path.display()))
-            })?;
-            if file_type.is_dir() {
-                if recursive {
-                    walk(&path, &next, recursive, found)?;
-                }
-            } else if file_type.is_file() && is_readable(&path) {
-                found.push(Input {
-                    path,
-                    relative: next,
-                });
-            }
-        }
-        Ok(())
-    }
-    let mut found = Vec::new();
-    walk(folder, Path::new(""), recursive, &mut found)?;
-    found.sort_by(|a, b| a.relative.cmp(&b.relative));
-    Ok(found)
-}
 
 /// Appends a line per item, indenting the extra lines of a multi-line reason.
 fn push_result(out: &mut String, label: &str, reason: &str) {
@@ -98,70 +34,59 @@ pub(crate) fn run_all(
     allow_losses: bool,
     midi: &MidiArgs,
 ) -> Result<String, CliError> {
-    let inputs = find_inputs(folder, recursive)?;
-    let extension = FileFormat::from(to).extension();
-    let mut reserved: BTreeMap<PathBuf, PathBuf> = BTreeMap::new();
-    let mut converted = 0_usize;
-    let mut skipped = 0_usize;
-    let mut failed = 0_usize;
+    let format = FileFormat::from(to);
+    let options = gscore_session::BatchOptions {
+        format,
+        recursive,
+        allow_losses,
+    };
     let mut details = String::new();
-    for input in inputs {
-        let source = input.path.display().to_string();
-        let mut relative = input.relative;
-        relative.set_extension(extension);
-        let output = output_folder.join(&relative);
-        let target = output.display().to_string();
-        if let Some(first) = reserved.get(&output) {
-            skipped = skipped.saturating_add(1);
-            push_result(
-                &mut details,
-                &format!("Skipped {source}"),
-                &format!("{target} is already made from {}", first.display()),
-            );
-            continue;
-        }
-        if output.exists() {
-            skipped = skipped.saturating_add(1);
-            push_result(
-                &mut details,
-                &format!("Skipped {source}"),
-                &format!("{target} already exists"),
-            );
-            continue;
-        }
-        if let Some(parent) = output.parent()
-            && let Err(error) = std::fs::create_dir_all(parent)
-        {
-            failed = failed.saturating_add(1);
-            push_result(
-                &mut details,
-                &format!("Failed {source}"),
-                &format!("cannot make {}: {error}", parent.display()),
-            );
-            continue;
-        }
-        match run(&input.path, &output, Some(to), allow_losses, midi) {
-            Ok(report) => {
-                converted = converted.saturating_add(1);
+    let summary = gscore_session::run_batch(
+        folder,
+        output_folder,
+        options,
+        |input, output| {
+            run(input, output, Some(to), allow_losses, midi).map_err(|error| {
+                let text = error.to_string();
+                text.strip_prefix("Error: ").unwrap_or(&text).to_owned()
+            })
+        },
+        |outcome, _done, _total| match outcome {
+            gscore_session::BatchOutcome::Converted {
+                input,
+                output,
+                result,
+            } => {
                 // After its first line, `convert` lists what the format did not keep.
-                let mut text = format!("wrote {target}\n");
-                for line in report.lines().skip(1) {
+                let mut text = format!("wrote {}\n", output.display());
+                for line in result.lines().skip(1) {
                     let _ = writeln!(text, "{line}");
                 }
-                push_result(&mut details, &format!("Converted {source}"), &text);
-                // Only a file that was written takes the name: after a broken `a.gp4`, `a.gp5`
-                // still gets its turn.
-                reserved.insert(output, input.path);
+                push_result(
+                    &mut details,
+                    &format!("Converted {}", input.display()),
+                    &text,
+                );
             }
-            Err(error) => {
-                failed = failed.saturating_add(1);
-                let text = error.to_string();
-                let reason = text.strip_prefix("Error: ").unwrap_or(&text);
-                push_result(&mut details, &format!("Failed {source}"), reason);
+            gscore_session::BatchOutcome::Skipped { input, reason, .. } => {
+                push_result(
+                    &mut details,
+                    &format!("Skipped {}", input.display()),
+                    reason,
+                );
             }
-        }
-    }
-    let summary = format!("Converted {converted}, skipped {skipped}, failed {failed}.\n");
+            gscore_session::BatchOutcome::Failed { input, reason } => {
+                push_result(&mut details, &format!("Failed {}", input.display()), reason);
+            }
+        },
+        || false,
+    )
+    .map_err(|error| CliError::Failed(error.to_string()))?;
+    let failed = summary.failed;
+    let summary = format!(
+        "Converted {}, skipped {}, failed {}.\n",
+        summary.converted, summary.skipped, failed
+    );
     let text = format!("{details}{summary}");
     if failed > 0 {
         Err(CliError::Failed(text))
