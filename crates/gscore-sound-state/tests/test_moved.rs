@@ -78,6 +78,7 @@ fn move_dynamics(song: &mut Song) -> usize {
             y: -300,
             line: gscore_model::StaffLine::TabTop,
             staves: gscore_model::TrackStaves::NOTATION_AND_TAB,
+            ends: gscore_model::MarkEnds::default(),
         };
         let _ = song.set_mark_place(at, mark, Some(place)).unwrap();
         // And another for when the tab is hidden.
@@ -87,6 +88,19 @@ fn move_dynamics(song: &mut Song) -> usize {
             ..place
         };
         let _ = song.set_mark_place(at, mark, Some(notation)).unwrap();
+        // A line with its ends moved.
+        let line = BeatMark {
+            kind: MarkKind::PalmMute,
+            string: None,
+        };
+        if song.has_mark(at, line) {
+            let ends = gscore_model::MarkEnds {
+                start: (-20, 0),
+                end: (130, 0),
+            };
+            let place = MarkPlace { ends, ..place };
+            let _ = song.set_mark_place(at, line, Some(place)).unwrap();
+        }
     }
     spots.len()
 }
@@ -101,7 +115,7 @@ fn marks(song: &Song) -> Vec<MarkState> {
 /// the file can be saved in without losing music.
 #[test]
 fn moved_marks_survive_a_save_in_every_format() {
-    let mut saves = 0;
+    let (mut saves, mut ends) = (0, 0);
     for path in files() {
         let bytes = std::fs::read(&path).unwrap();
         let Ok(imported) = gscore_io::import_guitar_pro_from_bytes(&bytes) else {
@@ -110,6 +124,7 @@ fn moved_marks_survive_a_save_in_every_format() {
         let mut song = for_editing(imported.song);
         move_dynamics(&mut song);
         let before = marks(&song);
+        ends += before.iter().filter(|mark| mark.end == (130, 0)).count();
         for format in [FileFormat::Gp, imported.format] {
             let (saved, _) = for_saving(song.clone());
             let Ok(bytes) = gscore_io::export_to_bytes(&saved, format) else {
@@ -128,7 +143,7 @@ fn moved_marks_survive_a_save_in_every_format() {
             saves += 1;
         }
     }
-    assert!(saves > 20, "{saves}");
+    assert!(saves > 20 && ends > 0, "{saves} {ends}");
 }
 
 #[test]
@@ -186,6 +201,7 @@ fn a_merge_keeps_the_marks_both_sides_moved() {
             y: 50,
             line: gscore_model::StaffLine::TabTop,
             staves: gscore_model::TrackStaves::NOTATION_AND_TAB,
+            ends: gscore_model::MarkEnds::default(),
         };
         let _ = song.set_mark_place(spot.0, spot.1, Some(place)).unwrap();
         for_saving(song).0

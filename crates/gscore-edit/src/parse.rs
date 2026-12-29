@@ -10,10 +10,10 @@ use std::fmt;
 
 use gscore_model::{
     BeatEffect, BeatIndex, BeatMark, BeatPosition, Clef, Direction, Dynamic, Feel, Fermata, Fret,
-    MARK_PLACE_RANGE, MAX_BARS_PER_SYSTEM, MAX_STRINGS, MAX_TEMPO, MarkPlace, MeasureIndex,
-    NoteEffect, NoteValue, PageAlign, PageLine, PageLineKind, PageSetup, Pitch, Repeat, SimileMark,
-    Song, SongTextField, StaffLine, StringNumber, SystemBreak, TrackIndex, TrackStaves, ViewTrack,
-    VoiceIndex,
+    MARK_PLACE_RANGE, MAX_BARS_PER_SYSTEM, MAX_STRINGS, MAX_TEMPO, MarkEnds, MarkPlace,
+    MeasureIndex, NoteEffect, NoteValue, PageAlign, PageLine, PageLineKind, PageSetup, Pitch,
+    Repeat, SimileMark, Song, SongTextField, StaffLine, StringNumber, SystemBreak, TrackIndex,
+    TrackStaves, ViewTrack, VoiceIndex,
 };
 
 use crate::command::{Command, MarkMove};
@@ -1556,16 +1556,30 @@ fn mark_args(args: &mut Args) -> Result<(BeatMark, MarkMove), ParseError> {
     let y = args.required("y")?;
     let line = args.required("line")?;
     let staves = args.required("staves")?;
+    let command = args.command;
     let number = |name, text: &str| {
         text.parse::<i16>()
             .ok()
             .filter(|value| (-MARK_PLACE_RANGE..=MARK_PLACE_RANGE).contains(value))
             .ok_or_else(|| {
-                let expected = "a whole number from -4000 to 4000 (hundredths of a staff space)";
-                bad(args.command, name, text, expected)
+                let expected = "a whole number from -30000 to 30000 (hundredths of a staff space)";
+                bad(command, name, text, expected)
             })
     };
+    // Two numbers with a comma, right and down.
+    let end = |args: &mut Args, name| {
+        let Some(text) = args.take(name) else {
+            return Ok((0, 0));
+        };
+        let (x, y) = text.split_once(',').unwrap_or((&text, "0"));
+        Ok((number(name, x)?, number(name, y)?))
+    };
+    let ends = MarkEnds {
+        start: end(args, "start")?,
+        end: end(args, "end")?,
+    };
     let place = MarkPlace {
+        ends,
         x: number("x", &x)?,
         y: number("y", &y)?,
         line: StaffLine::of_id(&line).ok_or_else(|| {

@@ -40,6 +40,8 @@ const WHAMMY_INSET: (f32, f32, f32) = (0.8, 0.8, 1.5);
 pub(crate) const ANNOTATION_LANE: f32 = 2.2;
 /// Distance between two under-staff annotation rows.
 pub(crate) const ANNOTATION_ROW_GAP: f32 = 1.6;
+/// How far an under-staff row's line is above its label's baseline.
+pub(crate) const ANNOTATION_LINE_RISE: f32 = 0.35;
 /// Gap between an under-staff label and its dashed line.
 const LABEL_GAP: f32 = 0.3;
 /// Dash and gap lengths of the under-staff lines.
@@ -93,6 +95,8 @@ pub(crate) fn draw_link(
                 -SLUR_CURVE,
                 ops,
             );
+            let string = movable::string_of(origin.line);
+            movable::tag_slur(ops, MarkKind::SlurTab, string, origin_x, top);
             if !ctx.options.slide_text {
                 return;
             }
@@ -105,7 +109,6 @@ pub(crate) fn draw_link(
                 anchor: TextAnchor::Middle,
                 color: ColorToken::Annotation,
             });
-            let string = movable::string_of(origin.line);
             movable::tag(ops, from, MarkKind::Slide, string, origin_x, top);
         } else {
             // A shift slide is a line slanting the way the pitch goes, crossing the string
@@ -175,6 +178,8 @@ pub(crate) fn draw_hammer_run(
         ColorToken::Notation,
         ops,
     );
+    let string = movable::string_of(first.line);
+    movable::tag_slur(ops, MarkKind::SlurTab, string, first_x, top);
     for pair in run.windows(2) {
         let [(origin_x, origin), (target_x, target)] = pair else {
             continue;
@@ -336,6 +341,7 @@ pub(crate) fn draw_legato_run(start_x: f32, end_x: f32, top: f32, ops: &mut Vec<
         -LEGATO_ARCH,
         ops,
     );
+    movable::tag_slur(ops, MarkKind::LegatoTab, None, start_x, top);
 }
 
 /// Draws the whammy-bar line of the column at `x`, within its space up to `span_end`, as
@@ -477,7 +483,7 @@ pub(crate) fn draw_under_staff_run(
     top: f32,
     ctx: &Context<'_>,
     ops: &mut Vec<DrawOp>,
-) {
+) -> f32 {
     let baseline = under_staff_baseline(lane, top, ctx);
     // A run that goes on from the measure before has no label: its line simply continues.
     let line_start = match label {
@@ -494,22 +500,27 @@ pub(crate) fn draw_under_staff_run(
         }
         None => start_x,
     };
-    if end_x <= line_start {
+    let y = baseline - ANNOTATION_LINE_RISE;
+    draw_under_line(line_start, end_x, y, closed, ops);
+    line_start
+}
+
+/// The dashed line of an under-staff row at `y`; nothing when it has no length. With `closed`
+/// it ends in a small tick, as in Guitar Pro's own tablature (not where the run goes on into
+/// the next measure).
+pub(crate) fn draw_under_line(from: f32, to: f32, y: f32, closed: bool, ops: &mut Vec<DrawOp>) {
+    if to <= from {
         return;
     }
-    let y = baseline - 0.35;
-    draw_dashes(line_start, end_x, y, ColorToken::Annotation, ops);
-    // A small closing tick, as in Guitar Pro's own tablature (not where the run goes on
-    // into the next measure).
-    if !closed {
-        return;
+    draw_dashes(from, to, y, ColorToken::Annotation, ops);
+    if closed {
+        ops.push(DrawOp::Line {
+            from: Point::new(to, y - 0.3),
+            to: Point::new(to, y + 0.3),
+            thickness: ANNOTATION_THICKNESS,
+            color: ColorToken::Annotation,
+        });
     }
-    ops.push(DrawOp::Line {
-        from: Point::new(end_x, y - 0.3),
-        to: Point::new(end_x, y + 0.3),
-        thickness: ANNOTATION_THICKNESS,
-        color: ColorToken::Annotation,
-    });
 }
 
 /// Draws the sign of a golpe with the thumb at `x`, in under-staff row `lane`.

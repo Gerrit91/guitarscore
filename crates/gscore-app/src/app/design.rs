@@ -2,15 +2,17 @@
 //! column and every barline, and the buttons that make a line hold more or fewer bars.
 //!
 //! The mode edits layout only: a barline drag sets a bar's width (`set_measure_scale`), a
-//! column drag sets a beat's offset (`set_beat_spacing`), and a letter, text, dynamic or chord
-//! diagram is dragged to a place of its own (`move_mark`). All are ordinary commands, so the
+//! column drag sets a beat's offset (`set_beat_spacing`), and a letter, text, dynamic, chord
+//! diagram, slur or line is dragged to a place of its own (`move_mark`), a slur's and a line's
+//! ends on their own too. All are ordinary commands, so the
 //! whole drag is one undo step and a recovery snapshot holds it like any other edit.
 
 use egui::{Color32, Pos2, Rect, Sense, Stroke, Vec2};
 use gscore_edit::{Command, MarkMove};
-use gscore_layout::{ColorToken, MeasurePlace, MovableMark, Places, Point, Theme};
+use gscore_layout::{ColorToken, MarkEnd, MeasurePlace, MovableMark, Places, Point, Theme};
 use gscore_model::{
-    BeatMark, BeatPosition, DESIGN_SCALE_RANGE, MeasureIndex, Song, StaffIndex, TrackIndex,
+    BeatMark, BeatPosition, DESIGN_SCALE_RANGE, MarkKind, MeasureIndex, Song, StaffIndex,
+    TrackIndex,
 };
 
 use crate::canvas::POINTS_PER_SPACE;
@@ -34,7 +36,9 @@ pub(super) struct DesignState {
 struct MarkDrag {
     at: BeatPosition,
     mark: BeatMark,
-    /// The left end of its lower side when the drag started, in staff spaces.
+    /// The end of the slur or line being dragged; `None` for the whole mark.
+    end: Option<MarkEnd>,
+    /// The left end of its lower side, or that end, when the drag started, in staff spaces.
     from: Vec2,
     /// As [`Drag::sent`].
     sent: bool,
@@ -278,6 +282,11 @@ pub(super) fn overlay(
                 "-" => "Narrow the line's bars",
                 _ => "Reset the line's layout",
             };
+            let hint = match *label {
+                "+" => "The line's last bar goes to the next line",
+                "-" => "The next line's first bar comes up into this line",
+                _ => "Bar widths, moved beats and moved marks of this line go back to normal",
+            };
             response
                 .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, description));
             if response.hovered() {
@@ -295,7 +304,12 @@ pub(super) fn overlay(
                 egui::FontId::proportional(12.0),
                 canvas_color(theme.color(ColorToken::Notation)),
             );
-            if !response.clicked() {
+            let clicked = response.clicked();
+            response.on_hover_ui(|ui| {
+                ui.label(description);
+                ui.weak(hint);
+            });
+            if !clicked {
                 continue;
             }
             let list: Vec<MeasureIndex> = measures.iter().map(|measure| measure.measure).collect();
@@ -365,9 +379,18 @@ pub(super) fn overlay(
 
 /// How far around a mark the pointer still takes it, and its frame is drawn, in points.
 const MARK_PAD: f32 = 3.0;
+/// The frame of a mark with a place of its own: red, as Guitar Pro 8 marks what was changed,
+/// and unlike the cursor's color in every theme.
+const MOVED: Color32 = Color32::from_rgb(220, 62, 62);
+/// How far around the end of a slur or a line the pointer takes that end, and the size of its
+/// dot, in points.
+const END_GRAB: f32 = 6.0;
+const END_DOT: f32 = 3.0;
 
 /// The marks that can be moved, each in a thin frame (a stronger one under the pointer):
-/// dragging moves it, within its reach, and a double-click puts it back. One with a place of its own is always tinted.
+/// dragging moves it, within its reach, and a double-click puts it back. One with a place of
+/// its own is red. The ends of a slur or a line show as dots under the pointer, and
+/// are dragged on their own.
 #[allow(clippy::too_many_arguments)]
 fn marks(
     ui: &mut egui::Ui,
@@ -381,7 +404,7 @@ fn marks(
     dragged: &mut Option<(Command, bool)>,
     commands: &mut Vec<Command>,
 ) {
-    let ink = canvas_color(theme.color(ColorToken::Cursor));
+    let usual_ink = canvas_color(theme.color(ColorToken::Cursor));
     // The smallest last, which is taken first: a letter put onto a long text stays in reach.
     let size = |mark: &MovableMark| mark.rect.width * mark.rect.height;
     let mut movable: Vec<&MovableMark> = design.movable.iter().collect();
@@ -407,60 +430,109 @@ fn marks(
             at.measure.get().saturating_add(1)
         );
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &label));
+        let ink = if movable.moved { MOVED } else { usual_ink };
         if movable.moved {
-            painter.rect_filled(rect, 2.0, ink.gamma_multiply(0.14));
+            painter.rect_filled(rect, 2.0, ink.gamma_multiply(0.18));
         }
-        let hot = active || response.hovered();
+        // Over the frame, so they are taken first.
+        let ends = movable.ends.map_or_else(Vec::new, |[start, end]| {
+            [(MarkEnd::Start, start), (MarkEnd::End, end)]
+                .into_iter()
+                .map(|(end, at)| {
+                    let centre = to_screen(at);
+                    let grab = Rect::from_center_size(centre, Vec2::splat(END_GRAB * 2.0));
+                    let taken = ui.interact(grab, id.with(end), Sense::click_and_drag());
+                    let name = match end {
+                        MarkEnd::Start => "Start",
+                        MarkEnd::End => "End",
+                    };
+                    let label = format!("{name}: {label}");
+                    taken.widget_info(|| {
+                        egui::WidgetInfo::labeled(egui::Role::Button, true, &label)
+                    });
+                    (end, at, centre, taken)
+                })
+                .collect()
+        });
+        let over = |taken: &egui::Response| taken.hovered() || taken.dragged();
+        let on_end = ends.iter().any(|(.., taken)| over(taken));
+        let hot = active || response.hovered() || on_end;
         if hot {
-            ui.ctx().set_cursor_icon(egui::CursorIcon::Move);
+            let level = matches!(mark.kind, MarkKind::PalmMute | MarkKind::LetRing);
+            ui.ctx().set_cursor_icon(if on_end && level {
+                egui::CursorIcon::ResizeHorizontal
+            } else {
+                egui::CursorIcon::Move
+            });
         }
-        let frame = if hot { ink } else { ink.gamma_multiply(0.45) };
+        let faint = if movable.moved { 0.8 } else { 0.45 };
+        let frame = if hot { ink } else { ink.gamma_multiply(faint) };
         painter.rect_stroke(
             rect,
             2.0,
             Stroke::new(1.0, frame),
             egui::StrokeKind::Outside,
         );
-        if response.drag_started() {
-            state.mark = Some(MarkDrag {
-                at,
-                mark,
-                from: Vec2::new(
-                    movable.rect.origin.x,
-                    movable.rect.origin.y + movable.rect.height,
-                ),
-                sent: false,
-            });
-        }
-        if response.dragged()
-            && let Some(by) = response.total_drag_delta()
-            && let Some(drag) = state.mark.as_mut()
-            && (drag.at, drag.mark) == (at, mark)
-        {
-            // It stays near its note, inside its bar and by its staves: further out it would not
-            // be seen to belong there, and lie elsewhere when the lines break differently.
-            let corner = drag.from + by / scale;
-            let place = movable.place_at(Point::new(corner.x, corner.y));
-            // Held still, nothing changes.
-            if design.song.mark_place(at, mark, place.staves) != Some(place) {
-                let merge = std::mem::replace(&mut drag.sent, true);
-                *dragged = Some((
-                    Command::MoveMark {
-                        at,
-                        mark,
-                        place: MarkMove::To(place),
-                    },
-                    merge,
-                ));
+        if hot {
+            for (_, _, centre, taken) in &ends {
+                let size = if over(taken) { END_DOT + 1.0 } else { END_DOT };
+                painter.circle_filled(*centre, size, ink);
             }
         }
-        if response.drag_stopped() {
-            state.mark = None;
+        let grips = ends
+            .iter()
+            .map(|(end, at, _, taken)| (Some(*end), *at, taken))
+            .chain([(None, movable.corner, &response)]);
+        for (end, from, taken) in grips {
+            if taken.drag_started() {
+                state.mark = Some(MarkDrag {
+                    at,
+                    mark,
+                    end,
+                    from: Vec2::new(from.x, from.y),
+                    sent: false,
+                });
+            }
+            if taken.dragged()
+                && let Some(by) = taken.total_drag_delta()
+                && let Some(drag) = state.mark.as_mut()
+                && (drag.at, drag.mark, drag.end) == (at, mark, end)
+            {
+                // It stays inside its bar and by its staves: further out it would lie elsewhere
+                // when the lines break differently.
+                let to = drag.from + by / scale;
+                let to = Point::new(to.x, to.y);
+                let place = match end {
+                    Some(end) => movable.place_with_end(end, to),
+                    None => Some(movable.place_at(to)),
+                };
+                // Held still, nothing changes.
+                if let Some(place) = place
+                    && design.song.mark_place(at, mark, place.staves) != Some(place)
+                {
+                    let merge = std::mem::replace(&mut drag.sent, true);
+                    let place = MarkMove::To(place);
+                    *dragged = Some((Command::MoveMark { at, mark, place }, merge));
+                }
+            }
+            if taken.drag_stopped() {
+                state.mark = None;
+            }
+            if !movable.moved {
+                continue;
+            }
+            if taken.double_clicked() {
+                commands.push(put_back(movable));
+            }
+            taken.context_menu(|ui| {
+                if ui.button("Reset to its usual place").clicked() {
+                    commands.push(put_back(movable));
+                    ui.close();
+                }
+            });
         }
-        if response.double_clicked() && movable.moved {
-            commands.push(put_back(movable));
-        } else if movable.moved && !active {
-            response.on_hover_text("Double-click to put it back");
+        if movable.moved && !active {
+            response.on_hover_text("Double-click or right-click to put it back");
         }
     }
 }
@@ -936,7 +1008,7 @@ mod tests {
         let _ = song.set_beat_text(at, "Slowly").unwrap();
         let _ = song.set_beat_spacing(at, Some(0.5)).unwrap();
         let mark = BeatMark {
-            kind: gscore_model::MarkKind::Text,
+            kind: MarkKind::Text,
             string: None,
         };
         let place = Some(gscore_model::MarkPlace {
@@ -944,6 +1016,7 @@ mod tests {
             y: -400,
             line: gscore_model::StaffLine::TabTop,
             staves: gscore_model::TrackStaves::NOTATION_AND_TAB,
+            ends: gscore_model::MarkEnds::default(),
         });
         let _ = song.set_mark_place(at, mark, place).unwrap();
         let commands = reset_all_commands(&song);

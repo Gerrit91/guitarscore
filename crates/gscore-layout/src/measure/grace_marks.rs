@@ -35,6 +35,7 @@ pub(super) fn draw_hammer(
         return;
     };
     let letter = if main_fret >= grace_fret { "H" } else { "P" };
+    let string = crate::movable::string_of(line);
     let label = |y: f32, kind: MarkKind, edge: f32, ops: &mut Vec<DrawOp>| {
         let from = ops.len();
         ops.push(DrawOp::Text {
@@ -45,7 +46,6 @@ pub(super) fn draw_hammer(
             anchor: TextAnchor::Middle,
             color: ColorToken::Notation,
         });
-        let string = crate::movable::string_of(line);
         crate::movable::tag(ops, from, kind, string, main_x, edge);
     };
     if let Some(top) = tops.notation {
@@ -93,6 +93,7 @@ pub(super) fn draw_hammer(
             };
             let depth = ((to.x - from.x) * 0.2).clamp(0.3, 0.8);
             let _ = notation::draw_round_slur(from, to, depth, 1.0, ColorToken::Notation, ops);
+            crate::movable::tag_slur(ops, MarkKind::GraceSlurStaff, string, main_x, top);
         }
     }
     if tops.show_tab {
@@ -103,6 +104,7 @@ pub(super) fn draw_hammer(
         let (from, to) = (Point::new(center, y), Point::new(main_x, y));
         let depth = ((to.x - from.x) * 0.2).clamp(0.3, 0.7);
         let _ = notation::draw_round_slur(from, to, depth, -1.0, ColorToken::Notation, ops);
+        crate::movable::tag_slur(ops, MarkKind::GraceSlurTab, string, main_x, tops.tab);
     }
 }
 

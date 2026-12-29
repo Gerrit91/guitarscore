@@ -95,8 +95,9 @@ All of these since 2026-12-26 (branch `gp7-parity`), in the palette and the comm
   that plays in the bar is written. Check in Guitar Pro 7: that 0, 1 and 2 are above, below and
   hidden (read from the defaults 1, 1, 2, 2), and how two voices on one side look.
 - [x] **Marks moved by hand** in design mode (2026-12-28), which Guitar Pro has not: H and P, "sl.",
-  bend amounts, texts, dynamics and chord diagrams. A place holds as long as the notes of the mark's
-  own beat stay. Later: slurs, and the P.M. and let ring lines with their ends.
+  bend amounts, texts, dynamics, chord diagrams, slurs, the P.M. and let ring lines (with their
+  ends), and the T, S and P letters. A place holds as long as the notes of the mark's own beat stay.
+  Later, if wanted: ties.
 - [ ] Later, in design mode (maintainer, 2026-12-28): place the tab's stems on the score itself, not
   only in the page settings.
 - [ ] Prevent line break (Guitar Pro 7 has it beside Force line break; we only read it from GP3-5).

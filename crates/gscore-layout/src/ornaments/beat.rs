@@ -50,11 +50,13 @@ const WAH_SCALE: f32 = 0.85;
 pub(super) const GOLPE_SCALE: f32 = 0.85;
 
 /// Draws a column's pick stroke, tap/slap/pop letter and fade-in with their bottom at
-/// `bottom`, side by side from `x`; the fade-in stops before `span_end`.
+/// `bottom`, side by side from `x`; the fade-in stops before `span_end`. `edge` is
+/// the staff's top line.
 pub(crate) fn draw_beat_marks(
     x: f32,
     span_end: f32,
     bottom: f32,
+    edge: f32,
     marks: &ColumnMarks,
     ctx: &Context<'_>,
     ops: &mut Vec<DrawOp>,
@@ -74,6 +76,7 @@ pub(crate) fn draw_beat_marks(
             SlapKind::Slapping => "S",
             SlapKind::Popping => "P",
         };
+        let from = ops.len();
         ops.push(DrawOp::Text {
             text: letter.to_owned(),
             at: Point::new(at, bottom),
@@ -82,6 +85,7 @@ pub(crate) fn draw_beat_marks(
             anchor: TextAnchor::Middle,
             color: ColorToken::Notation,
         });
+        crate::movable::tag(ops, from, gscore_model::MarkKind::Slap, None, x, edge);
         at += MARK_STEP;
     }
     if let Some(fade) = marks.fade {

@@ -5,7 +5,7 @@
 //! those of the second). With other notes the place is not used, and the mark stands where the
 //! layout puts it. Undoing the edit brings the place back, as the beat still has it.
 
-use gscore_gp::{MarkKind, MovedMark, StaffLine};
+use gscore_gp::{MarkEnds, MarkKind, MovedMark, StaffLine};
 
 use crate::effects::SlideKind;
 use crate::position::{BeatPosition, MeasureIndex, StaffIndex, StringNumber, TrackIndex};
@@ -13,8 +13,8 @@ use crate::song::Song;
 use crate::style::TrackStaves;
 use crate::views::{BeatKind, BeatView, NoteView};
 
-/// How far a mark may be moved either way, in hundredths of a staff space.
-pub const MARK_PLACE_RANGE: i16 = 4000;
+/// How far a mark may be moved either way, in hundredths of a staff space: wider than any bar.
+pub const MARK_PLACE_RANGE: i16 = 30_000;
 
 /// A mark of a beat that can be moved.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -37,10 +37,12 @@ pub struct MarkPlace {
     /// The staves shown when it was put there; the place is for these only. A tab alone has its
     /// stems and brackets below it, which stand elsewhere beside the notation.
     pub staves: TrackStaves,
+    /// How far the ends of a slur or a line were moved on their own.
+    pub ends: MarkEnds,
 }
 
 /// Every kind of mark with its name in the command language and for people.
-const KINDS: [(MarkKind, &str, &str); 10] = [
+const KINDS: [(MarkKind, &str, &str); 19] = [
     (MarkKind::HammerTab, "hammer", "H or P"),
     (MarkKind::HammerStaff, "hammer_notation", "H or P"),
     (MarkKind::GraceTab, "grace_hammer", "H or P of a grace note"),
@@ -55,6 +57,19 @@ const KINDS: [(MarkKind, &str, &str); 10] = [
     (MarkKind::Text, "text", "Text"),
     (MarkKind::Dynamic, "dynamic", "Dynamic"),
     (MarkKind::Chord, "chord", "Chord diagram"),
+    (MarkKind::SlurTab, "slur", "Slur"),
+    (MarkKind::SlurStaff, "slur_notation", "Slur"),
+    (MarkKind::GraceSlurTab, "grace_slur", "Slur of a grace note"),
+    (
+        MarkKind::GraceSlurStaff,
+        "grace_slur_notation",
+        "Slur of a grace note",
+    ),
+    (MarkKind::LegatoTab, "legato", "Legato slur"),
+    (MarkKind::LegatoStaff, "legato_notation", "Legato slur"),
+    (MarkKind::PalmMute, "palm_mute", "Palm mute line"),
+    (MarkKind::LetRing, "let_ring", "Let ring line"),
+    (MarkKind::Slap, "slap", "Tap, slap or pop letter"),
 ];
 
 impl BeatMark {
@@ -85,7 +100,38 @@ impl BeatMark {
 
     /// Whether a mark of `kind` belongs to one note, not to the whole beat.
     pub fn of_note(kind: MarkKind) -> bool {
-        !matches!(kind, MarkKind::Text | MarkKind::Dynamic | MarkKind::Chord)
+        !matches!(
+            kind,
+            MarkKind::Text
+                | MarkKind::Dynamic
+                | MarkKind::Chord
+                | MarkKind::LegatoTab
+                | MarkKind::LegatoStaff
+                | MarkKind::PalmMute
+                | MarkKind::LetRing
+                | MarkKind::Slap
+        )
+    }
+
+    /// Whether a mark of `kind` stands at the staff it is drawn at only: a note's mark, and a
+    /// slur. A beat's (a dynamic, a text) stands for the notation and the tab alike.
+    pub fn of_one_staff(kind: MarkKind) -> bool {
+        Self::of_note(kind) || matches!(kind, MarkKind::LegatoTab | MarkKind::LegatoStaff)
+    }
+
+    /// Whether a mark of `kind` has two ends that can be moved on their own.
+    pub fn has_ends(kind: MarkKind) -> bool {
+        matches!(
+            kind,
+            MarkKind::SlurTab
+                | MarkKind::SlurStaff
+                | MarkKind::GraceSlurTab
+                | MarkKind::GraceSlurStaff
+                | MarkKind::LegatoTab
+                | MarkKind::LegatoStaff
+                | MarkKind::PalmMute
+                | MarkKind::LetRing
+        )
     }
 
     pub(crate) fn is(self, moved: &MovedMark) -> bool {
@@ -138,8 +184,13 @@ fn place_of(moved: &MovedMark, staves: TrackStaves) -> MarkPlace {
         x: moved.x,
         y: moved.y,
         line: moved.line,
+        ends: moved.ends,
         staves,
     }
+}
+
+fn slides_on(note: &NoteView<'_>) -> bool {
+    note.slides().any(|slide| slide == SlideKind::LegatoSlideTo)
 }
 
 fn note_on<'a>(beat: &BeatView<'a>, string: StringNumber) -> Option<NoteView<'a>> {
@@ -157,12 +208,30 @@ impl Song {
             MarkKind::Text => return (!beat.text().is_empty()).then_some(print.0),
             MarkKind::Chord => return beat.chord_diagram().map(|_| print.0),
             MarkKind::Dynamic => return Some(print.0),
+            MarkKind::LegatoTab | MarkKind::LegatoStaff => {
+                let legato = beat.legato()?;
+                return (legato.origin || legato.destination).then_some(print.0);
+            }
+            MarkKind::PalmMute => {
+                return beat
+                    .notes()
+                    .any(|note| note.is_palm_muted())
+                    .then_some(print.0);
+            }
+            MarkKind::LetRing => {
+                return beat
+                    .notes()
+                    .any(|note| note.is_let_ring())
+                    .then_some(print.0);
+            }
+            MarkKind::Slap => return beat.slap().map(|_| print.0),
             _ => mark.string?,
         };
         let note = note_on(&beat, string)?;
         let there = match mark.kind {
             MarkKind::HammerTab | MarkKind::HammerStaff => note.is_hammer(),
-            MarkKind::Slide => note.slides().any(|slide| slide == SlideKind::LegatoSlideTo),
+            MarkKind::Slide => slides_on(&note),
+            MarkKind::SlurTab | MarkKind::SlurStaff => note.is_hammer() || slides_on(&note),
             _ => true,
         };
         if !there {
@@ -170,7 +239,11 @@ impl Song {
         }
         if matches!(
             mark.kind,
-            MarkKind::HammerTab | MarkKind::HammerStaff | MarkKind::Slide
+            MarkKind::HammerTab
+                | MarkKind::HammerStaff
+                | MarkKind::Slide
+                | MarkKind::SlurTab
+                | MarkKind::SlurStaff
         ) {
             let (between, next) = self.next_on_string(at, string)?;
             print.add(between);

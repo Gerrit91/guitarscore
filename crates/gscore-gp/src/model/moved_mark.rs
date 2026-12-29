@@ -25,6 +25,34 @@ pub enum MarkKind {
     Dynamic,
     /// The chord diagram.
     Chord,
+    /// The slur of a hammer-on, pull-off or legato slide on the tab.
+    SlurTab,
+    /// That slur on the notation staff.
+    SlurStaff,
+    /// The slur from a grace note on the tab.
+    GraceSlurTab,
+    /// That slur on the notation staff.
+    GraceSlurStaff,
+    /// The slur over whole beats played legato, over the tab.
+    LegatoTab,
+    /// That slur on the notation staff.
+    LegatoStaff,
+    /// "P.M." with its line.
+    PalmMute,
+    /// "let ring" with its line.
+    LetRing,
+    /// The T, S or P of a tapped, slapped or popped beat.
+    Slap,
+}
+
+/// How far the two ends of a slur or a line were moved from where they usually are on it:
+/// right and down, in hundredths of a staff space.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MarkEnds {
+    /// The left end.
+    pub start: (i16, i16),
+    /// The right end.
+    pub end: (i16, i16),
 }
 
 /// The outer lines of a track's staves: the height of a moved mark is measured from the one it
@@ -81,6 +109,9 @@ pub struct MovedMark {
     pub y: i16,
     /// The line its height is measured from.
     pub line: StaffLine,
+    /// Its ends, for a slur or a line.
+    #[serde(default)]
+    pub ends: MarkEnds,
     /// The staves that were shown: 1 for the notation, 2 for the tab, 4 for the slashes, added
     /// up. With others the mark stands at its usual place: they are drawn differently.
     pub staves: u8,

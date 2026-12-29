@@ -11,7 +11,7 @@ use crate::moved_marks::{BeatMark, MARK_PLACE_RANGE, MarkPlace};
 use crate::position::{BeatPosition, MeasureIndex, StaffIndex, StringNumber, TrackIndex};
 use crate::song::Song;
 use crate::style::TrackStaves;
-use gscore_gp::MovedMark;
+use gscore_gp::{MarkEnds, MovedMark};
 
 /// The width scale a bar may have (Guitar Pro's design mode).
 pub const DESIGN_SCALE_RANGE: (f32, f32) = gscore_gp::SCALE_RANGE;
@@ -196,11 +196,20 @@ impl Song {
             None => None,
             Some(place) => {
                 let range = -MARK_PLACE_RANGE..=MARK_PLACE_RANGE;
-                if !range.contains(&place.x) || !range.contains(&place.y) {
+                let ends = [place.ends.start, place.ends.end];
+                let moves = ends.into_iter().chain([(place.x, place.y)]);
+                if moves
+                    .into_iter()
+                    .any(|(x, y)| !range.contains(&x) || !range.contains(&y))
+                {
                     return Err(ModelError::Invalid(format!(
                         "a mark can be moved by {MARK_PLACE_RANGE} hundredths of a staff space at \
                          most"
                     )));
+                }
+                if place.ends != MarkEnds::default() && !BeatMark::has_ends(mark.kind) {
+                    let what = mark.id().replace('_', " ");
+                    return Err(ModelError::Invalid(format!("a {what} has no ends to move")));
                 }
                 let notes = self.mark_notes(at, mark).ok_or_else(|| {
                     ModelError::Invalid(format!("no {} on that beat", mark.id().replace('_', " ")))
@@ -211,6 +220,7 @@ impl Song {
                     x: place.x,
                     y: place.y,
                     line: place.line,
+                    ends: place.ends,
                     staves: place.staves.bits(),
                     notes,
                 })

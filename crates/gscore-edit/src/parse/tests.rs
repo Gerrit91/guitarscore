@@ -1283,7 +1283,7 @@ fn every_command_writes_a_line_that_parses_back_to_it() {
     for (id, string, place) in [
         ("hammer", Some(3), Some((-120, -250, StaffLine::TabTop))),
         ("slide", Some(1), None),
-        ("text", None, Some((0, 4000, StaffLine::NotationBottom))),
+        ("text", None, Some((0, 30_000, StaffLine::NotationBottom))),
     ] {
         commands.push(Command::MoveMark {
             at: at(1, 3, 0, 2),
@@ -1297,10 +1297,28 @@ fn every_command_writes_a_line_that_parses_back_to_it() {
                     y,
                     line,
                     staves: TrackStaves::NOTATION_AND_TAB,
+                    ends: MarkEnds::default(),
                 })
             }),
         });
     }
+    commands.push(Command::MoveMark {
+        at: at(1, 3, 0, 2),
+        mark: BeatMark {
+            kind: gscore_model::MarkKind::PalmMute,
+            string: None,
+        },
+        place: MarkMove::To(MarkPlace {
+            x: 0,
+            y: 250,
+            line: StaffLine::TabBottom,
+            staves: TrackStaves::TAB_ONLY,
+            ends: MarkEnds {
+                start: (0, 0),
+                end: (-120, 35),
+            },
+        }),
+    });
     commands.push(Command::MoveMark {
         at: at(1, 3, 0, 2),
         mark: BeatMark {

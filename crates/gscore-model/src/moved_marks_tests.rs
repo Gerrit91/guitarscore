@@ -49,11 +49,17 @@ fn fret(number: u8) -> Fret {
 
 const BOTH: TrackStaves = TrackStaves::NOTATION_AND_TAB;
 
+const NO_ENDS: MarkEnds = MarkEnds {
+    start: (0, 0),
+    end: (0, 0),
+};
+
 const PLACE: MarkPlace = MarkPlace {
     x: 50,
     y: -300,
     line: StaffLine::TabTop,
     staves: BOTH,
+    ends: NO_ENDS,
 };
 
 fn letter() -> BeatMark {
@@ -142,9 +148,10 @@ fn a_mark_that_is_not_there_or_goes_too_far_is_refused() {
     assert!(song.set_mark_place(at(1), letter(), Some(PLACE)).is_err());
     let far = MarkPlace {
         x: 0,
-        y: 4001,
+        y: 30_001,
         line: StaffLine::TabTop,
         staves: BOTH,
+        ends: NO_ENDS,
     };
     assert!(song.set_mark_place(at(0), letter(), Some(far)).is_err());
     assert_eq!(as_gp(&song), &before);
@@ -192,6 +199,7 @@ fn a_mark_has_a_place_for_each_choice_of_staves() {
         y: 200,
         line: StaffLine::TabBottom,
         staves,
+        ends: NO_ENDS,
     };
     let count = |song: &Song| song.moved_marks(at(0)).len();
     for (before, staves) in TrackStaves::ALL.into_iter().enumerate() {

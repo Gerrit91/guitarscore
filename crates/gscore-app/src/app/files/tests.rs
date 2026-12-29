@@ -1114,6 +1114,7 @@ fn moved_marks_travel_with_the_file_and_the_link() {
         y: 300,
         line: gscore_model::StaffLine::TabTop,
         staves: gscore_model::TrackStaves::NOTATION_AND_TAB,
+        ends: gscore_model::MarkEnds::default(),
     };
     for measure in [0, 2] {
         let _ = song.set_note(at(measure), string(2), fret(3)).unwrap();

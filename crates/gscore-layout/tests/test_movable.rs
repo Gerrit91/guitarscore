@@ -4,11 +4,12 @@
 
 mod common;
 
+use common::build::Build;
 use common::{TESTDATA, layout, open};
-use gscore_layout::{ColorToken, DrawOp, Layout, MovableMark, Point, SystemPlace};
+use gscore_layout::{ColorToken, DrawOp, Layout, MarkEnd, MovableMark, Point, SystemPlace};
 use gscore_model::{
-    BeatMark, MarkKind, MarkPlace, MeasureIndex, ScaleScope, Song, StaffLine, SystemBreak,
-    TrackIndex, TrackStaves,
+    BeatEffect, BeatMark, MarkKind, MarkPlace, MeasureIndex, NoteEffect, ScaleScope, SlapKind,
+    SlideKind, Song, StaffLine, SystemBreak, TrackIndex, TrackStaves, testing::GUITAR_6,
 };
 
 fn holds(mark: &MovableMark, at: Point) -> bool {
@@ -18,7 +19,7 @@ fn holds(mark: &MovableMark, at: Point) -> bool {
 }
 
 fn corner(mark: &MovableMark) -> Point {
-    Point::new(mark.rect.origin.x, mark.rect.origin.y + mark.rect.height)
+    mark.corner
 }
 
 fn find<'a>(page: &'a Layout, mark: &MovableMark) -> &'a MovableMark {
@@ -79,6 +80,14 @@ fn every_letter_and_dynamic_is_found_with_its_beat() {
         MarkKind::Text,
         MarkKind::Dynamic,
         MarkKind::Chord,
+        MarkKind::SlurTab,
+        MarkKind::SlurStaff,
+        MarkKind::GraceSlurTab,
+        MarkKind::GraceSlurStaff,
+        MarkKind::LegatoTab,
+        MarkKind::LegatoStaff,
+        MarkKind::PalmMute,
+        MarkKind::LetRing,
     ] {
         assert!(kinds.contains_key(&kind), "no {kind:?} in the test files");
     }
@@ -117,6 +126,15 @@ fn a_moved_mark_stands_where_it_was_put() {
                 let stands =
                     |own: &MovableMark| assert_eq!(own.place_at(corner(own)), place, "{what}");
                 stands(&own);
+                // A line's dashes are drawn anew.
+                let line = matches!(mark.mark.kind, MarkKind::PalmMute | MarkKind::LetRing);
+                if line {
+                    let _ = song
+                        .set_measure_scale(ScaleScope::Song, mark.at.measure, Some(1.6))
+                        .unwrap();
+                    stands(&find(&layout(&song, track)));
+                    continue;
+                }
                 assert_eq!(after.ops.len(), before.ops.len(), "{what}");
                 let changed = |op: &(&DrawOp, &DrawOp)| op.0 != op.1;
                 let count = before.ops.iter().zip(&after.ops).filter(changed).count();
@@ -161,7 +179,7 @@ fn a_moved_mark_never_leaves_its_bar() {
         let imported = open(path);
         for track in 0..imported.track_count() {
             let before = layout(&imported, track);
-            for x in [-4000, 4000] {
+            for x in [-30_000, 30_000] {
                 let mut song = imported.clone();
                 for mark in &before.movable {
                     let place = MarkPlace {
@@ -194,9 +212,14 @@ fn a_moved_mark_never_leaves_its_bar() {
                         let what = format!("{:?} in {path}: {left} {right}", mark.mark);
                         assert!(left > bar.left.min(natural.0) - 0.01, "{what}");
                         assert!(right < bar.right.max(natural.1) + 0.01, "{what}");
-                        assert!((left - natural.0).abs() < 5.01, "{what}");
+                        // All the way to the bar's edge it was moved to.
                         tried += 1;
-                        kept_in += usize::from((left - natural.0).abs() < 4.99);
+                        let edge = if x < 0 {
+                            left - bar.left
+                        } else {
+                            right - bar.right
+                        };
+                        kept_in += usize::from(edge.abs() < 0.02);
                     }
                 }
             }
@@ -217,10 +240,18 @@ fn a_mark_reaches_both_sides_of_its_staves() {
                 let system = system_of(&page, mark);
                 let tab = (system.tab_top, system.tab_bottom());
                 let notation = system.notation_top.map(|top| (top, top + 4.0));
-                let on_tab =
-                    !matches!(mark.mark.kind, MarkKind::HammerStaff | MarkKind::GraceStaff);
+                let on_tab = !matches!(
+                    mark.mark.kind,
+                    MarkKind::HammerStaff
+                        | MarkKind::GraceStaff
+                        | MarkKind::SlurStaff
+                        | MarkKind::GraceSlurStaff
+                        | MarkKind::LegatoStaff
+                );
                 let (top, end) = match notation {
-                    Some(notation) if !BeatMark::of_note(mark.mark.kind) => (notation.0, tab.1),
+                    Some(notation) if !BeatMark::of_one_staff(mark.mark.kind) => {
+                        (notation.0, tab.1)
+                    }
                     Some(notation) if !on_tab => notation,
                     _ => tab,
                 };
@@ -262,7 +293,7 @@ fn a_moved_mark_is_moved_for_the_staves_shown_only() {
             let mut both = imported.clone();
             show(&mut both, track, true, true);
             let page = layout(&both, track);
-            let beats = |mark: &&MovableMark| !BeatMark::of_note(mark.mark.kind);
+            let beats = |mark: &&MovableMark| !BeatMark::of_one_staff(mark.mark.kind);
             for mark in page.movable.iter().filter(beats).take(3) {
                 let system = system_of(&page, mark);
                 let notation = system.notation_top.unwrap();
@@ -302,4 +333,169 @@ fn a_moved_mark_is_moved_for_the_staves_shown_only() {
     for line in StaffLine::ALL {
         assert!(lines.contains(&(MarkKind::Dynamic, line)), "{lines:?}");
     }
+}
+
+/// A hammer-on into the next bar, and a legato slide into the one after it.
+fn slurs_over_a_barline() -> Song {
+    let mut build = Build::new(&[GUITAR_6], 3);
+    build.note(0, 3, 2, 5).note(1, 0, 2, 7);
+    build.note(1, 3, 3, 5).note(2, 0, 3, 9);
+    build.note_effect(0, 3, 2, NoteEffect::Hammer(true));
+    build.note_effect(1, 3, 3, NoteEffect::Slide(SlideKind::LegatoSlideTo, true));
+    build.song
+}
+
+/// The letter of a tapped, slapped or popped beat is a mark, with either staff alone too.
+#[test]
+fn the_letters_of_tapped_and_slapped_beats_can_be_moved() {
+    let mut build = Build::new(&[GUITAR_6], 1);
+    let kinds = [SlapKind::Tapping, SlapKind::Slapping, SlapKind::Popping];
+    for (beat, kind) in kinds.into_iter().enumerate() {
+        build.note(0, beat, 2, 5);
+        build.beat_effect(0, beat, BeatEffect::Slap(Some(kind)));
+    }
+    let mut song = build.song;
+    for staves in [
+        TrackStaves::NOTATION_AND_TAB,
+        TrackStaves::TAB_ONLY,
+        TrackStaves::NOTATION_ONLY,
+    ] {
+        let _ = song.set_track_staves(TrackIndex::new(0), staves).unwrap();
+        let page = layout(&song, 0);
+        let slap = |mark: &&MovableMark| mark.mark.kind == MarkKind::Slap;
+        let marks: Vec<_> = page.movable.iter().filter(slap).collect();
+        let beats: Vec<usize> = marks.iter().map(|mark| mark.at.beat.get()).collect();
+        assert_eq!(beats, [0, 1, 2], "{staves:?}");
+        for mark in marks {
+            let to = Point::new(mark.usual.x + 0.4, mark.usual.y - 1.0);
+            let place = mark.place_at(to);
+            let mut song = song.clone();
+            let _ = song
+                .set_mark_place(mark.at, mark.mark, Some(place))
+                .unwrap();
+            let own = find(&layout(&song, 0), mark).corner;
+            assert!((own.x - to.x).abs() < 0.01 && (own.y - to.y).abs() < 0.01);
+        }
+    }
+}
+
+/// The ends of a slur and of a line are moved on their own: the other end stays, nothing else
+/// on the page changes, and they come back with the mark.
+#[test]
+fn the_ends_of_slurs_and_lines_are_moved_on_their_own() {
+    let near = |a: Point, b: Point| (a.x - b.x).abs() < 0.02 && (a.y - b.y).abs() < 0.02;
+    let mut tried = std::collections::BTreeMap::<(MarkKind, bool), usize>::new();
+    let songs = TESTDATA.iter().map(|&path| (path, open(path)));
+    for (path, imported) in songs.chain([("across the barline", slurs_over_a_barline())]) {
+        for track in 0..imported.track_count() {
+            let before = layout(&imported, track);
+            for mark in &before.movable {
+                assert_eq!(mark.ends.is_some(), BeatMark::has_ends(mark.mark.kind));
+                let Some([start, end]) = mark.ends else {
+                    assert_eq!(mark.place_with_end(MarkEnd::End, mark.usual), None);
+                    continue;
+                };
+                let places = before.staff_places(mark.at.track, mark.at.staff).unwrap();
+                let long = end.x > places.measure(mark.at.measure).unwrap().right;
+                let count = tried.entry((mark.mark.kind, long)).or_default();
+                *count += 1;
+                if *count > 3 {
+                    continue;
+                }
+                let level = matches!(mark.mark.kind, MarkKind::PalmMute | MarkKind::LetRing);
+                let what = format!("{:?} in {path}", mark.mark);
+                let mut song = imported.clone();
+                let mut put = |page: &Layout, which, to| {
+                    let place = find(page, mark).place_with_end(which, to).unwrap();
+                    let _ = song
+                        .set_mark_place(mark.at, mark.mark, Some(place))
+                        .unwrap();
+                    layout(&song, track)
+                };
+                let to = Point::new(end.x - 0.2, if level { end.y } else { end.y - 1.0 });
+                let page = put(&before, MarkEnd::End, to);
+                let own = find(&page, mark);
+                let [first, last] = own.ends.unwrap();
+                assert!(near(first, start), "{what}: {first:?} {start:?}");
+                let short = end.x - start.x < 3.5;
+                assert!(near(last, to) || short, "{what}: {last:?} {to:?}");
+                assert!((last.y - to.y).abs() < 0.02, "{what}");
+                assert!(own.moved && near(own.corner, mark.corner), "{what}");
+                // The whole mark moves with its end where it is on it.
+                let by = Point::new(own.usual.x, own.usual.y - 1.0);
+                let whole = own.place_at(by);
+                assert_eq!(whole.ends, own.place_at(own.corner).ends, "{what}");
+                // Dragged as far as it goes, it never turns around.
+                let page = put(&page, MarkEnd::End, Point::new(-500.0, end.y));
+                let [first, last] = find(&page, mark).ends.unwrap();
+                assert!(near(first, start) && last.x > first.x - 0.01, "{what}");
+                let page = put(&page, MarkEnd::Start, Point::new(5000.0, start.y));
+                let [first, last] = find(&page, mark).ends.unwrap();
+                assert!(last.x > first.x - 0.01, "{what}");
+                let _ = song.set_mark_place(mark.at, mark.mark, None).unwrap();
+                assert_eq!(layout(&song, track).ops, before.ops, "{what}");
+            }
+        }
+    }
+    println!("{tried:?}");
+    for kind in [
+        MarkKind::SlurTab,
+        MarkKind::SlurStaff,
+        MarkKind::PalmMute,
+        MarkKind::LetRing,
+    ] {
+        assert!(tried.contains_key(&(kind, true)), "{kind:?}: {tried:?}");
+    }
+}
+
+/// A line over several bars is one mark: moved, it has one height in all of them and one label.
+#[test]
+fn a_line_over_barlines_is_one_mark() {
+    let mut tried = 0;
+    for path in TESTDATA {
+        let imported = open(path);
+        for track in 0..imported.track_count() {
+            let before = layout(&imported, track);
+            for mark in &before.movable {
+                let line = matches!(mark.mark.kind, MarkKind::PalmMute | MarkKind::LetRing);
+                let places = before.staff_places(mark.at.track, mark.at.staff).unwrap();
+                let bar = places.measure(mark.at.measure).unwrap();
+                let Some([start, end]) = mark.ends.filter(|_| line) else {
+                    continue;
+                };
+                if end.x < bar.right + 1.0 || tried > 12 {
+                    continue;
+                }
+                tried += 1;
+                let mut song = imported.clone();
+                let place = mark.place_at(Point::new(mark.usual.x, mark.usual.y + 2.0));
+                let _ = song
+                    .set_mark_place(mark.at, mark.mark, Some(place))
+                    .unwrap();
+                let dashes = |page: &Layout, y: f32| {
+                    let mut covered = 0.0;
+                    for op in &page.ops {
+                        if let DrawOp::Line { from, to, .. } = op
+                            && (from.y - y).abs() < 0.01
+                            && (to.y - y).abs() < 0.01
+                            && from.x > start.x
+                            && to.x < end.x + 0.01
+                        {
+                            covered += to.x - from.x;
+                        }
+                    }
+                    covered
+                };
+                let after = layout(&song, track);
+                let what = format!("{:?} of {:?} in {path}", mark.mark, mark.at);
+                let (usual, moved) = (dashes(&before, start.y), dashes(&after, start.y + 2.0));
+                assert!(
+                    usual > 2.0 && (usual - moved).abs() < 2.0,
+                    "{what}: {usual} {moved}"
+                );
+                assert!(dashes(&after, start.y) < 0.01, "{what}");
+            }
+        }
+    }
+    assert!(tried > 2, "{tried}");
 }

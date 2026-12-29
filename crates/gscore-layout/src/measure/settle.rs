@@ -548,9 +548,9 @@ fn area_of(op: &DrawOp, ctx: &Context<'_>) -> Area {
 
 /// The box around the ink of a mark's operations; `None` without any.
 pub(crate) fn mark_area(ops: &[DrawOp], ctx: &Context<'_>) -> Option<Rect> {
-    let area = ops
-        .iter()
-        .fold(Area::NONE, |area, op| area.with(area_of(op, ctx)));
+    let area = ops.iter().fold(Area::NONE, |area, op| {
+        area.with(op.course().map_or_else(|| area_of(op, ctx), Area::around))
+    });
     (area != Area::NONE).then(|| Rect {
         origin: Point::new(area.left, area.top),
         width: area.right - area.left,

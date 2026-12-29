@@ -1342,7 +1342,17 @@ impl Command {
                 let place = match place {
                     MarkMove::To(place) => {
                         let (line, staves) = (place.line.id(), place.staves.id());
-                        format!(" x={} y={} line={line} staves={staves}", place.x, place.y)
+                        let end = |name: &str, (x, y): (i16, i16)| match (x, y) {
+                            (0, 0) => String::new(),
+                            _ => format!(" {name}={x},{y}"),
+                        };
+                        format!(
+                            " x={} y={} line={line} staves={staves}{}{}",
+                            place.x,
+                            place.y,
+                            end("start", place.ends.start),
+                            end("end", place.ends.end)
+                        )
                     }
                     MarkMove::Back(staves) => format!(" x=none staves={}", staves.id()),
                     MarkMove::BackEverywhere => " x=none".to_owned(),

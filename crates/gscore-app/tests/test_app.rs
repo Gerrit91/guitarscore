@@ -1063,7 +1063,26 @@ fn the_design_mode_moves_marks_by_hand() {
     harness.run();
     assert!(moved(&harness).is_empty());
     assert!((center(&harness) - start).length() < 0.5);
-    // It stays near its note however far the pointer goes, and can be taken again there.
+    // So does the menu of a right click.
+    drag(&mut harness, egui::vec2(30.0, -25.0));
+    let at = center(&harness);
+    harness.hover_at(at);
+    harness.run();
+    for pressed in [true, false] {
+        harness.event(egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Secondary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.step();
+    }
+    harness.run();
+    harness.get_by_label("Reset to its usual place").click();
+    harness.run();
+    assert!(moved(&harness).is_empty());
+    assert!((center(&harness) - start).length() < 0.5);
+    // It stays in its bar however far the pointer goes, and can be taken again there.
     for (by, back) in [(900.0, -20.0), (-900.0, 20.0)] {
         let from = center(&harness);
         harness.drag_at(from);
@@ -1075,11 +1094,40 @@ fn the_design_mode_moves_marks_by_hand() {
         harness.drop_at(from + egui::vec2(by, by));
         harness.run();
         let off = center(&harness) - start;
-        assert!(off.x.abs() > 1.0 && off.x.abs() < 60.0, "{off:?}");
+        assert!(off.x.abs() > 1.0 && off.x.abs() < 700.0, "{off:?}");
         assert!(off.y.abs() > 20.0 && off.y.abs() < 130.0, "{off:?}");
         assert_eq!(off.x > 0.0, by > 0.0);
         drag(&mut harness, egui::vec2(0.0, back));
     }
+    // The end of a slur is dragged on its own, and a double-click on it puts the slur back.
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+    harness.run();
+    let before = moved(&harness).len();
+    let end = |harness: &Harness<'_, GuitarScoreApp>, name: &str| {
+        let label = format!("{name}: Slur of beat");
+        let dot = harness.get_all_by_label_contains(&label).next();
+        dot.expect("an end").rect().center()
+    };
+    let (first, last) = (end(&harness, "Start"), end(&harness, "End"));
+    let to = last + egui::vec2(4.0, -12.0);
+    harness.drag_at(last);
+    harness.step();
+    for _ in 0..2 {
+        harness.hover_at(to);
+        harness.step();
+    }
+    harness.drop_at(to);
+    harness.run();
+    assert_eq!(moved(&harness).len(), before + 1);
+    assert!((end(&harness, "End") - to).length() < 1.5);
+    assert!((end(&harness, "Start") - first).length() < 0.5);
+    for _ in 0..2 {
+        harness.drag_at(to);
+        harness.drop_at(to);
+    }
+    harness.run();
+    assert_eq!(moved(&harness).len(), before);
+    assert!((end(&harness, "End") - last).length() < 0.5);
     // The line's reset button puts it back too.
     drag(&mut harness, egui::vec2(5.0, 5.0));
     harness
@@ -6739,6 +6787,7 @@ fn the_view_stays_when_a_layout_edit_is_undone() {
                 y: -500,
                 line: gscore_model::StaffLine::TabTop,
                 staves: gscore_model::TrackStaves::NOTATION_AND_TAB,
+                ends: gscore_model::MarkEnds::default(),
             }),
         },
         Command::SetBeatSpacing {

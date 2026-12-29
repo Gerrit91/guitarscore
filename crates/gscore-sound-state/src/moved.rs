@@ -6,8 +6,8 @@
 //! any other bar the marks go back to where the layout puts them, and the user is told.
 
 use gscore_model::{
-    BeatIndex, BeatMark, BeatPosition, MarkPlace, MeasureIndex, Song, StaffIndex, StaffLine,
-    StringNumber, TrackIndex, TrackOrigin, TrackStaves, VoiceIndex,
+    BeatIndex, BeatMark, BeatPosition, MarkEnds, MarkPlace, MeasureIndex, Song, StaffIndex,
+    StaffLine, StringNumber, TrackIndex, TrackOrigin, TrackStaves, VoiceIndex,
 };
 use serde::{Deserialize, Serialize};
 
@@ -56,6 +56,16 @@ pub struct MarkState {
     /// The staves it was put there with ([`TrackStaves::id`]).
     #[serde(default)]
     pub staves: String,
+    /// How far the ends of a slur or a line were moved, right and down.
+    #[serde(default, skip_serializing_if = "is_unmoved")]
+    pub start: (i16, i16),
+    #[serde(default, skip_serializing_if = "is_unmoved")]
+    pub end: (i16, i16),
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_unmoved(end: &(i16, i16)) -> bool {
+    *end == (0, 0)
 }
 
 /// The numbers of the track's staves.
@@ -168,6 +178,8 @@ impl MovedStaff {
                 y: place.y,
                 line: place.line.id().to_owned(),
                 staves: place.staves.id().to_owned(),
+                start: place.ends.start,
+                end: place.ends.end,
             })
             .collect();
         (!marks.is_empty()).then(|| MovedStaff {
@@ -228,6 +240,10 @@ impl MovedStaff {
                     y: state.y,
                     line,
                     staves,
+                    ends: MarkEnds {
+                        start: state.start,
+                        end: state.end,
+                    },
                 };
                 let mark = BeatMark { kind, string };
                 song.set_mark_place(at, mark, Some(place)).is_ok()

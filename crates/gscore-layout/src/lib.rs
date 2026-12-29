@@ -67,7 +67,7 @@ pub use glyph::{Digit, Flag, Glyph};
 use gscore_model::VoiceIndex;
 pub use header::HeaderText;
 pub use metrics::{EngravingDefaults, GlyphBox, MusicFont, TextMetrics};
-pub use movable::{MarkTag, MovableMark};
+pub use movable::{MarkEnd, MarkTag, MovableMark};
 pub use music_font::MusicFontChoice;
 pub use options::{EmptyStaves, LayoutOptions, Spacing};
 pub use pdf::{PdfFonts, to_pdf, to_pdf_sheets};

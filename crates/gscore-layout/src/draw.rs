@@ -280,6 +280,37 @@ impl DrawOp {
         }
     }
 
+    /// Points along a curve or a slur, its ends among them; `None` for any other operation.
+    pub(crate) fn course(&self) -> Option<impl Iterator<Item = Point> + use<>> {
+        let (DrawOp::Curve {
+            from,
+            to,
+            control1,
+            control2,
+            ..
+        }
+        | DrawOp::Slur {
+            from,
+            to,
+            control1,
+            control2,
+            ..
+        }) = self
+        else {
+            return None;
+        };
+        let ends = [*from, *control1, *control2, *to];
+        Some((0..=16_u8).map(move |step| {
+            let t = f32::from(step) / 16.0;
+            let u = 1.0 - t;
+            let shares = [u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t];
+            let zero = Point::new(0.0, 0.0);
+            ends.iter().zip(shares).fold(zero, |sum, (point, share)| {
+                Point::new(sum.x + point.x * share, sum.y + point.y * share)
+            })
+        }))
+    }
+
     /// The outline of a [`DrawOp::Slur`] as a closed polygon (one side out, the other
     /// back); empty for any other operation.
     pub fn slur_outline(&self) -> Vec<Point> {

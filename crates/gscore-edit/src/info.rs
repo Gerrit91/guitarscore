@@ -1258,7 +1258,8 @@ const MARK_STRING: ParamInfo = ParamInfo {
     name: "string",
     required: false,
     default: Some("needed for a note's mark"),
-    help: "String of the mark's note, 1-based (not for text, dynamic and chord)",
+    help: "String of the mark's note, 1-based (not for text, dynamic, chord, legato, \
+palm_mute, let_ring and slap)",
 };
 
 const MARK_X: ParamInfo = ParamInfo {
@@ -1291,11 +1292,26 @@ const MARK_STAVES: ParamInfo = ParamInfo {
 at its usual place",
 };
 
+const MARK_START: ParamInfo = ParamInfo {
+    name: "start",
+    required: false,
+    default: Some("0,0"),
+    help: "For a slur or a line: how far right and down its left end is of its place on it, in \
+hundredths of a staff space, with a comma",
+};
+
+const MARK_END: ParamInfo = ParamInfo {
+    name: "end",
+    required: false,
+    default: Some("0,0"),
+    help: "The same for its right end",
+};
+
 pub(crate) const MOVE_MARK: CommandInfo = CommandInfo {
     id: "move_mark",
     aliases: &[],
     label: "Move a mark",
-    help: "Design mode: moves a mark of a beat (an H or P, a text, a dynamic, ...) to a place of \
+    help: "Design mode: moves a mark of a beat (an H or P, a text, a slur, ...) to a place of \
 its own. It stays there until the beat gets other strings or another length.",
     params: &[
         TRACK,
@@ -1309,6 +1325,8 @@ its own. It stays there until the beat gets other strings or another length.",
         MARK_Y,
         MARK_LINE,
         MARK_STAVES,
+        MARK_START,
+        MARK_END,
     ],
 };
 
