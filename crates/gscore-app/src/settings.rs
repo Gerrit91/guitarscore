@@ -19,6 +19,8 @@ pub(crate) use gscore_sound_state::settings::{engine_from_id, engine_id, kind_fr
 
 /// How many recent files the app remembers (File › Open Recent and the empty workspace).
 pub const MAX_RECENT_FILES: usize = 20;
+/// How many recent files can be pinned at the top of the list.
+pub const MAX_PINNED_RECENT_FILES: usize = 20;
 /// How many commands the command palette offers again.
 pub(crate) const MAX_RECENT_COMMANDS: usize = 6;
 /// Most tabs remembered to reopen at the next start.
@@ -422,8 +424,11 @@ pub struct Settings {
     pub edit_panel_width: Option<f32>,
     /// The window's last position and size.
     pub window: Option<WindowState>,
-    /// Recently opened files, newest first.
+    /// Recently opened files, newest first; pinned files are kept in `pinned_recent_files`
+    /// and do not count towards [`MAX_RECENT_FILES`].
     pub recent_files: Vec<PathBuf>,
+    /// Recent files pinned to the top of the list, in the order they were pinned.
+    pub pinned_recent_files: Vec<PathBuf>,
     /// What was last run from the command palette, newest first: "line bend 1/4".
     pub recent_commands: Vec<String>,
     /// Reopen the tabs that were open last time at startup (on by default).
@@ -492,6 +497,8 @@ pub struct Settings {
     pub count_in_bars: u8,
     /// Whether a looped selection is counted in again each time it starts over.
     pub count_in_loops: bool,
+    /// Whether the metronome (during a count-in: the count-in) icon brightens on the beat.
+    pub blink_on_beat: bool,
     /// Playback speed relative to the written tempo (0.25 to 1.5).
     pub playback_speed: f32,
     /// Whether the speed trainer raises the speed after every few loop passes.
@@ -635,6 +642,7 @@ impl Default for Settings {
             edit_panel_width: None,
             window: None,
             recent_files: Vec::new(),
+            pinned_recent_files: Vec::new(),
             recent_commands: Vec::new(),
             reopen_last_file: true,
             save_automatically: false,
@@ -664,6 +672,7 @@ impl Default for Settings {
             count_in: false,
             count_in_bars: 1,
             count_in_loops: false,
+            blink_on_beat: true,
             playback_speed: 1.0,
             speed_trainer_enabled: false,
             speed_trainer_every: 2,
@@ -801,8 +810,13 @@ impl Settings {
         self.recent_commands.truncate(MAX_RECENT_COMMANDS);
     }
 
-    /// Puts `path` first in the recent files, without duplicates.
+    /// Puts `path` first in the recent files, without duplicates. A pinned file stays
+    /// pinned where it is.
     pub fn add_recent(&mut self, path: PathBuf) {
+        if self.pinned_recent_files.contains(&path) {
+            self.recent_files.retain(|recent| recent != &path);
+            return;
+        }
         self.recent_files.retain(|recent| recent != &path);
         self.recent_files.insert(0, path);
         if gscore_play::ClickSound::from_id(&self.click_sound).is_none() {
@@ -810,6 +824,56 @@ impl Settings {
         }
         self.count_in_bars = self.count_in_bars.clamp(1, gscore_play::MAX_COUNT_IN_BARS);
         self.recent_files.truncate(MAX_RECENT_FILES);
+    }
+
+    /// Whether `path` is pinned to the top of the recent files.
+    pub fn is_recent_pinned(&self, path: &Path) -> bool {
+        self.pinned_recent_files.iter().any(|pinned| pinned == path)
+    }
+
+    /// Pins `path` to the top of the recent files (at the end of the pinned ones), or
+    /// unpins it and puts it back at the front of the others. At most
+    /// [`MAX_PINNED_RECENT_FILES`] files stay pinned.
+    pub fn set_recent_pinned(&mut self, path: &Path, pinned: bool) {
+        if pinned {
+            if self.is_recent_pinned(path)
+                || self.pinned_recent_files.len() >= MAX_PINNED_RECENT_FILES
+            {
+                return;
+            }
+            self.recent_files.retain(|recent| recent != path);
+            self.pinned_recent_files.push(path.to_path_buf());
+        } else {
+            if !self.is_recent_pinned(path) {
+                return;
+            }
+            self.pinned_recent_files.retain(|pinned| pinned != path);
+            self.recent_files.retain(|recent| recent != path);
+            self.recent_files.insert(0, path.to_path_buf());
+            self.recent_files.truncate(MAX_RECENT_FILES);
+        }
+    }
+
+    /// The recent files as the app lists them: pinned ones first in pinned order, then
+    /// the others, newest first.
+    pub fn recent_songs(&self) -> Vec<PathBuf> {
+        let mut songs = self.pinned_recent_files.clone();
+        for path in &self.recent_files {
+            if !self.pinned_recent_files.contains(path) {
+                songs.push(path.clone());
+            }
+        }
+        songs
+    }
+
+    /// Clears the recent files that are not pinned; pinned ones stay.
+    pub fn clear_recent_files(&mut self) {
+        self.recent_files.clear();
+    }
+
+    /// Whether there is any recent file, pinned or not.
+    pub fn has_recent_files(&self) -> bool {
+        !self.recent_files.is_empty() || !self.pinned_recent_files.is_empty()
     }
 
     /// How often the recovery journal writes a full snapshot.
@@ -950,6 +1014,17 @@ impl Settings {
         self.speed_trainer_every = trainer.every;
         self.speed_trainer_step = trainer.step;
         self.speed_trainer_target = trainer.target;
+        self.pinned_recent_files
+            .retain(|path| !path.as_os_str().is_empty());
+        let mut pinned: Vec<PathBuf> = Vec::new();
+        for path in std::mem::take(&mut self.pinned_recent_files) {
+            if !pinned.contains(&path) && pinned.len() < MAX_PINNED_RECENT_FILES {
+                pinned.push(path);
+            }
+        }
+        self.pinned_recent_files = pinned;
+        self.recent_files
+            .retain(|path| !self.pinned_recent_files.contains(path));
         self.recent_files.truncate(MAX_RECENT_FILES);
         self.recent_commands.truncate(MAX_RECENT_COMMANDS);
         self.open_files.truncate(MAX_OPEN_FILES);
@@ -1306,6 +1381,84 @@ mod tests {
                 .count(),
             1
         );
+    }
+
+    #[test]
+    fn pinned_recent_files_come_first_in_pinned_order_and_others_newest_first() {
+        let mut settings = Settings::default();
+        let a = PathBuf::from("/songs/a.gp");
+        let b = PathBuf::from("/songs/b.gp");
+        let c = PathBuf::from("/songs/c.gp");
+        settings.add_recent(a.clone());
+        settings.add_recent(b.clone());
+        settings.add_recent(c.clone());
+        settings.set_recent_pinned(&a, true);
+        settings.set_recent_pinned(&c, true);
+        // Pinned in the order they were pinned, even if one is opened again.
+        settings.add_recent(a.clone());
+        assert_eq!(
+            settings.recent_songs(),
+            vec![a.clone(), c.clone(), b.clone()]
+        );
+        assert!(!settings.recent_files.contains(&a));
+        // Unpinning lets it go to the front of the others.
+        settings.set_recent_pinned(&c, false);
+        assert_eq!(
+            settings.recent_songs(),
+            vec![a.clone(), c.clone(), b.clone()]
+        );
+        assert_eq!(settings.recent_files, vec![c, b]);
+    }
+
+    #[test]
+    fn clearing_recent_files_keeps_the_pinned_ones() {
+        let mut settings = Settings::default();
+        let pinned = PathBuf::from("/songs/pinned.gp");
+        let recent = PathBuf::from("/songs/recent.gp");
+        settings.add_recent(pinned.clone());
+        settings.add_recent(recent.clone());
+        settings.set_recent_pinned(&pinned, true);
+        settings.clear_recent_files();
+        assert_eq!(settings.recent_songs(), vec![pinned.clone()]);
+        assert_eq!(settings.pinned_recent_files, vec![pinned]);
+        assert!(settings.recent_files.is_empty());
+    }
+
+    #[test]
+    fn pinned_recent_files_do_not_count_towards_the_limit_and_are_capped_at_twenty() {
+        let mut settings = Settings::default();
+        for index in 0..MAX_PINNED_RECENT_FILES.saturating_add(3) {
+            let path = PathBuf::from(format!("/songs/pinned{index}.gp"));
+            settings.add_recent(path.clone());
+            settings.set_recent_pinned(&path, true);
+        }
+        assert_eq!(settings.pinned_recent_files.len(), MAX_PINNED_RECENT_FILES);
+        for index in 0..MAX_RECENT_FILES.saturating_add(4) {
+            settings.add_recent(PathBuf::from(format!("/songs/recent{index}.gp")));
+        }
+        assert_eq!(settings.recent_files.len(), MAX_RECENT_FILES);
+        assert_eq!(
+            settings.recent_songs().len(),
+            MAX_PINNED_RECENT_FILES + MAX_RECENT_FILES
+        );
+        settings.sanitize();
+        assert_eq!(settings.pinned_recent_files.len(), MAX_PINNED_RECENT_FILES);
+        assert_eq!(settings.recent_files.len(), MAX_RECENT_FILES);
+    }
+
+    #[test]
+    fn blink_on_the_beat_is_on_by_default_and_saved() {
+        assert!(Settings::default().blink_on_beat);
+        // A settings file from before the switch has it on.
+        let old: Settings = serde_json::from_str("{}").expect("older settings");
+        assert!(old.blink_on_beat);
+        let off = Settings {
+            blink_on_beat: false,
+            ..Settings::default()
+        };
+        let text = serde_json::to_string(&off).expect("serialize");
+        let back: Settings = serde_json::from_str(&text).expect("deserialize");
+        assert!(!back.blink_on_beat);
     }
 
     #[test]

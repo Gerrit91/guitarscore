@@ -494,6 +494,13 @@ impl GuitarScoreApp {
         let has_song = self.document().is_some();
         let (metronome, count_in) = (self.playback.metronome(), self.playback.count_in());
         let looping = self.playback.loop_selection();
+        let blink = self.playback.beat_blink(self.settings.blink_on_beat);
+        let metronome_blink = blink
+            .filter(|blink| !blink.count_in)
+            .map_or(0.0, |blink| blink.brightness);
+        let count_in_blink = blink
+            .filter(|blink| blink.count_in)
+            .map_or(0.0, |blink| blink.brightness);
         // Looping needs no selection: the whole song repeats then.
         let can_loop = has_song;
         let (mut toggle_metronome, mut toggle_count_in, mut toggle_loop) = (false, false, false);
@@ -567,7 +574,14 @@ impl GuitarScoreApp {
             }
             let metronome_clicked = ui
                 .add_enabled_ui(has_song, |ui| {
-                    icons::toggle_button(ui, Icon::Metronome, "Metronome", "Metronome", metronome)
+                    icons::toggle_button_blinking(
+                        ui,
+                        Icon::Metronome,
+                        "Metronome",
+                        "Metronome",
+                        metronome,
+                        metronome_blink,
+                    )
                 })
                 .inner
                 .on_disabled_hover_text("Metronome")
@@ -582,12 +596,13 @@ impl GuitarScoreApp {
                     ui.spacing_mut().item_spacing.x = 0.0;
                     let clicked = ui
                         .add_enabled_ui(has_song, |ui| {
-                            icons::toggle_button(
+                            icons::toggle_button_blinking(
                                 ui,
                                 Icon::CountIn,
                                 "Count-in",
                                 "Count-in",
                                 count_in,
+                                count_in_blink,
                             )
                         })
                         .inner
@@ -675,6 +690,7 @@ impl GuitarScoreApp {
         let arrow = arrow.on_hover_text("Count-in options");
         let mut bars = self.playback.count_in_bars();
         let mut loops = self.playback.count_in_loops();
+        let mut blink = self.settings.blink_on_beat;
         egui::Popup::menu(&arrow)
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
             .show(|ui| {
@@ -690,12 +706,20 @@ impl GuitarScoreApp {
                 ui.separator();
                 ui.checkbox(&mut loops, "Every time a loop starts")
                     .on_hover_text("Count in again each time a loop starts over");
+                ui.checkbox(&mut blink, "Blink on the beat").on_hover_text(
+                    "Brighten the metronome icon on each beat (the count-in's during a \
+                     count-in)",
+                );
             });
         if bars != self.playback.count_in_bars() {
             self.playback.set_count_in_bars(bars);
         }
         if loops != self.playback.count_in_loops() {
             self.playback.set_count_in_loops(loops);
+        }
+        if blink != self.settings.blink_on_beat {
+            self.settings.blink_on_beat = blink;
+            self.save_settings();
         }
     }
 
@@ -730,6 +754,11 @@ impl GuitarScoreApp {
         let mut speed = self.playback.speed();
         let chosen = speed;
         let trainer = self.playback.trainer();
+        let follows_media = self.playback.follows_media();
+        let tab_fixed = self.tabs.get(self.active).and_then(|tab| tab.fixed_tempo);
+        let proposed = self.tempo_at_cursor();
+        let mut fixed_on = tab_fixed.is_some();
+        let mut fixed_bpm = tab_fixed.unwrap_or(proposed);
         // Blue while playback is not at the written tempo, so a changed speed shows at a
         // glance and not only in the number.
         let altered = off_tempo(speed);
@@ -754,22 +783,64 @@ impl GuitarScoreApp {
                 let typed = ui.add(percent_value(&mut speed));
                 // A slim arrow beside the number opens the list of steps.
                 let list = dropdown_arrow(ui, ui.spacing().interact_size.y);
-                egui::Popup::menu(&list).show(|ui| {
-                    for choice in crate::playback::SPEED_CHOICES {
-                        if ui
-                            .selectable_label(
-                                (speed - choice).abs() < 1e-4,
-                                format!("{:.0} %", choice * 100.0),
-                            )
-                            .clicked()
-                        {
-                            speed = choice;
+                egui::Popup::menu(&list)
+                    .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+                    .show(|ui| {
+                        for choice in crate::playback::SPEED_CHOICES {
+                            if ui
+                                .selectable_label(
+                                    (speed - choice).abs() < 1e-4,
+                                    format!("{:.0} %", choice * 100.0),
+                                )
+                                .clicked()
+                            {
+                                speed = choice;
+                            }
                         }
-                    }
-                });
+                        ui.separator();
+                        let media_reason =
+                            "The recording or video sets the tempo while it plays in sync";
+                        ui.add_enabled_ui(!follows_media, |ui| {
+                            let mut shown = fixed_on && !follows_media;
+                            let check = ui.checkbox(&mut shown, "Fixed tempo");
+                            if follows_media {
+                                check.on_disabled_hover_text(media_reason);
+                            } else if check.changed() {
+                                fixed_on = shown;
+                                if fixed_on {
+                                    fixed_bpm = proposed;
+                                }
+                            }
+                            let editable = fixed_on && !follows_media;
+                            let (low, high) = crate::playback::FIXED_TEMPO_RANGE;
+                            let bpm = ui.add_enabled(
+                                editable,
+                                egui::DragValue::new(&mut fixed_bpm)
+                                    .range(low..=high)
+                                    .speed(1.0)
+                                    .fixed_decimals(0)
+                                    .suffix(" BPM"),
+                            );
+                            ui.ctx().accesskit_node_builder(bpm.id, |node| {
+                                node.set_label("Fixed tempo in BPM");
+                            });
+                            if follows_media {
+                                bpm.on_disabled_hover_text(media_reason);
+                            }
+                        });
+                    });
                 (typed, list)
             })
             .inner;
+        if !follows_media {
+            let wanted = fixed_on.then(|| {
+                let (low, high) = crate::playback::FIXED_TEMPO_RANGE;
+                fixed_bpm.clamp(low, high)
+            });
+            if wanted != tab_fixed {
+                self.set_fixed_tempo(wanted);
+            }
+        }
         ui.ctx()
             .accesskit_node_builder(response.id, |node| node.set_label("Playback speed"));
         ui.ctx()
@@ -796,6 +867,7 @@ impl GuitarScoreApp {
         let Some(tab) = self.tabs.get_mut(self.active) else {
             return;
         };
+        let fixed_tempo = tab.fixed_tempo;
         let document = &mut tab.document;
         let timeline = document.timeline();
         let selection = tab.selection;
@@ -879,10 +951,23 @@ impl GuitarScoreApp {
         if !fits(READOUT_TEMPO) {
             return;
         }
-        // The tempo in effect there, including changes on a beat (as playback has them).
-        let tempo = match (timeline.as_deref(), tick) {
+        // The tempo in effect there, including changes on a beat (as playback has them);
+        // a fixed tempo leaves them aside, and the speed applies on top. The readout shows
+        // the tempo that is heard.
+        let written = match (timeline.as_deref(), tick) {
             (Some(timeline), Some(tick)) => timeline.bpm_at(tick),
             _ => song.tempo(),
+        };
+        let base = if self.playback.follows_media() {
+            written
+        } else {
+            fixed_tempo.unwrap_or(written)
+        };
+        let heard = (base as f32 * self.playback.speed()).round();
+        let tempo = if heard.is_finite() {
+            heard.clamp(1.0, 1_000_000.0) as u32
+        } else {
+            base
         };
         ui.add_space(10.0);
         ui.allocate_ui_with_layout(

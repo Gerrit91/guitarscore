@@ -66,6 +66,8 @@ pub(crate) enum Icon {
     FitWidth,
     /// Open (a folder).
     Open,
+    /// Pin a song to the top of the recent ones (a pushpin).
+    Pin,
     /// Undo (an arrow curving left).
     Undo,
     /// Redo (an arrow curving right).
@@ -198,6 +200,11 @@ const TOOLBAR_SHRINK: f32 = 3.5;
 /// A square icon button with a tooltip and an accessibility label.
 pub(crate) fn button(ui: &mut egui::Ui, icon: Icon, label: &str, tip: &str) -> Response {
     sized_button(ui, icon, label, tip, BUTTON, 6.0)
+}
+
+/// A compact icon button for small lists (the pins in the recent songs table).
+pub(crate) fn compact_button(ui: &mut egui::Ui, icon: Icon, label: &str, tip: &str) -> Response {
+    sized_button(ui, icon, label, tip, vec2(20.0, 18.0), 4.0)
 }
 
 /// A [`button`] for the toolbar, with a larger drawn icon but the same layout size.
@@ -453,7 +460,50 @@ pub(crate) fn toggle_button(
     tip: &str,
     on: bool,
 ) -> Response {
-    sized_toggle(ui, icon, label, tip, on, BUTTON, TOOLBAR_SHRINK)
+    sized_toggle(
+        ui,
+        icon,
+        label,
+        tip,
+        on,
+        ToggleLook {
+            size: BUTTON,
+            shrink: TOOLBAR_SHRINK,
+            blink: 0.0,
+        },
+    )
+}
+
+/// A [`toggle_button`] whose icon brightens by `blink` (0 to 1) toward white, for the
+/// metronome's beat.
+pub(crate) fn toggle_button_blinking(
+    ui: &mut egui::Ui,
+    icon: Icon,
+    label: &str,
+    tip: &str,
+    on: bool,
+    blink: f32,
+) -> Response {
+    sized_toggle(
+        ui,
+        icon,
+        label,
+        tip,
+        on,
+        ToggleLook {
+            size: BUTTON,
+            shrink: TOOLBAR_SHRINK,
+            blink,
+        },
+    )
+}
+
+/// How a toggle button is drawn.
+#[derive(Clone, Copy)]
+struct ToggleLook {
+    size: Vec2,
+    shrink: f32,
+    blink: f32,
 }
 
 /// A toggle for "With band": one button showing up to three distinct instrument symbols
@@ -506,7 +556,18 @@ pub(crate) fn toggle_button_sized(
     size: Vec2,
 ) -> Response {
     let shrink = TOOLBAR_SHRINK + (size.y - BUTTON.y).max(0.0) / 2.0;
-    sized_toggle(ui, icon, label, tip, on, size, shrink)
+    sized_toggle(
+        ui,
+        icon,
+        label,
+        tip,
+        on,
+        ToggleLook {
+            size,
+            shrink,
+            blink: 0.0,
+        },
+    )
 }
 
 fn sized_toggle(
@@ -515,10 +576,9 @@ fn sized_toggle(
     label: &str,
     tip: &str,
     on: bool,
-    size: Vec2,
-    shrink: f32,
+    look: ToggleLook,
 ) -> Response {
-    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    let (rect, response) = ui.allocate_exact_size(look.size, Sense::click());
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, label));
     let visuals = ui.style().interact(&response);
     let enabled = ui.is_enabled();
@@ -531,12 +591,13 @@ fn sized_toggle(
     } else if response.hovered() && enabled {
         ui.painter().rect_filled(rect, 4.0, visuals.weak_bg_fill);
     }
-    paint(
-        ui.painter(),
-        rect.shrink(shrink),
-        visuals.fg_stroke.color,
-        icon,
-    );
+    let ink = visuals.fg_stroke.color;
+    let ink = if look.blink > 0.0 {
+        ink.lerp_to_gamma(Color32::WHITE, look.blink.clamp(0.0, 1.0))
+    } else {
+        ink
+    };
+    paint(ui.painter(), rect.shrink(look.shrink), ink, icon);
     response.on_hover_text(tip)
 }
 
@@ -1048,6 +1109,18 @@ pub(crate) fn paint(painter: &Painter, rect: Rect, color: Color32, icon: Icon) {
                 vec![at(0.06, 0.9), at(0.24, 0.44), at(0.98, 0.44), at(0.8, 0.9)],
                 stroke,
             ));
+        }
+        Icon::Pin => {
+            // A pushpin: its round head at the upper right and a slanted needle down to the left.
+            let head = center + vec2(size * 0.16, -size * 0.18);
+            painter.circle_filled(head, size * 0.17, color);
+            painter.line_segment(
+                [
+                    head + vec2(-size * 0.10, size * 0.10),
+                    center + vec2(-size * 0.34, size * 0.34),
+                ],
+                Stroke::new((stroke.width * 1.1).max(1.0), color),
+            );
         }
         Icon::Undo | Icon::Redo => {
             let right = matches!(icon, Icon::Redo);

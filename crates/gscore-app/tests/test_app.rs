@@ -241,6 +241,54 @@ fn command_palette_filters_and_runs_a_window_action_without_a_song() {
 }
 
 #[test]
+fn svg_export_is_in_the_file_menu_and_the_command_palette() {
+    let mut harness = app_with(Some(testdata("basic/note_lengths.gp")));
+    harness.get_by_label("File").click();
+    harness.run();
+    harness.get_by_label("Export").click();
+    harness.run();
+    harness.get_by_label("Images (SVG)");
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+    harness.get_by_label("Tools").click();
+    harness.run();
+    harness
+        .get_by_label("Command palette… Ctrl+Shift+P")
+        .click();
+    harness.run();
+    harness.event(egui::Event::Text("svg".into()));
+    harness.run();
+    harness.get_by_label("File: Export Images (SVG)…");
+}
+
+#[test]
+fn the_blink_on_the_beat_switch_is_kept_and_in_the_palette() {
+    let mut harness = app_with(Some(testdata("basic/note_lengths.gp")));
+    assert!(harness.state().settings().blink_on_beat);
+    harness.get_by_label("Count-in options").click();
+    harness.run();
+    harness.get_by_label("Blink on the beat").click();
+    harness.run();
+    assert!(!harness.state().settings().blink_on_beat);
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+    harness.get_by_label("Tools").click();
+    harness.run();
+    harness
+        .get_by_label("Command palette… Ctrl+Shift+P")
+        .click();
+    harness.run();
+    harness.event(egui::Event::Text("blink".into()));
+    harness.run();
+    assert!(
+        harness
+            .query_by_label_contains("Blink on the beat")
+            .is_some(),
+        "the switch is in the command palette"
+    );
+}
+
+#[test]
 fn the_empty_workspace_matches_its_snapshot() {
     let _gpu = common::lock_gpu();
     let settings = Settings {
@@ -6140,6 +6188,47 @@ fn the_speed_trainer_button_left_of_the_speed_opens_its_settings() {
         .click();
     settle(&mut harness);
     assert!(harness.state().playback().trainer().enabled);
+}
+
+#[test]
+fn the_speed_menu_sets_a_fixed_tempo_per_tab_without_an_edit() {
+    let mut harness = wide_app_with(Some(testdata("basic/note_lengths.gp")));
+    let written = harness.state().document().unwrap().song().tempo();
+    let undo = harness.state().document().unwrap().editor().undo_depth();
+    harness.get_by_label("Speed steps").click();
+    settle(&mut harness);
+    harness.get_by_label("Fixed tempo").click();
+    settle(&mut harness);
+    assert_eq!(harness.state().playback().fixed_tempo(), Some(written));
+    harness.get_by_label("Fixed tempo in BPM").click();
+    harness.run();
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    harness.get_by_label("Fixed tempo in BPM").type_text("90");
+    harness.run();
+    harness.key_press(egui::Key::Enter);
+    settle(&mut harness);
+    assert_eq!(harness.state().playback().fixed_tempo(), Some(90));
+    assert!(!harness.state().document().unwrap().is_dirty());
+    assert_eq!(
+        harness.state().document().unwrap().editor().undo_depth(),
+        undo
+    );
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+    // The tempo readout shows what is heard: the fixed tempo with the speed on top.
+    harness.state_mut().set_playback_speed(0.5);
+    harness.run();
+    harness.get_by_label("= 45");
+    // Another tab has its own fixed tempo; switching back restores this one.
+    let ctx = harness.ctx.clone();
+    harness
+        .state_mut()
+        .open(testdata("basic/steel_guitar_dadgad.gp"), &ctx);
+    settle(&mut harness);
+    assert_eq!(harness.state().playback().fixed_tempo(), None);
+    harness.get_by_label_contains("Tab 1:").click();
+    settle(&mut harness);
+    assert_eq!(harness.state().playback().fixed_tempo(), Some(90));
 }
 
 #[test]

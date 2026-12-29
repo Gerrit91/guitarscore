@@ -44,6 +44,10 @@ fn merge_rule(path: &[&str]) -> MergeRule {
             cap: crate::settings::MAX_RECENT_FILES,
             key: |value| value.as_str().map(str::to_owned),
         },
+        ["pinned_recent_files"] => MergeRule::Recent {
+            cap: crate::settings::MAX_PINNED_RECENT_FILES,
+            key: |value| value.as_str().map(str::to_owned),
+        },
         ["recent_commands"] => MergeRule::Recent {
             cap: crate::settings::MAX_RECENT_COMMANDS,
             key: |value| value.as_str().map(str::to_owned),

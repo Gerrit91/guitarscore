@@ -16,7 +16,8 @@ use gscore_audio::WebPlayer;
 #[cfg(not(target_arch = "wasm32"))]
 use gscore_audio::{MidiOutPlayer, SynthPlayer, midi_output_ports};
 use gscore_model::{
-    BeatIndex, BeatPosition, MeasureIndex, NoteKind, Song, StringNumber, TrackIndex, VoiceIndex,
+    BeatIndex, BeatPosition, MeasureIndex, NoteKind, Song, StringNumber, TimeSignature, TrackIndex,
+    VoiceIndex,
 };
 
 /// The connected synthesizer that takes the song's sound (string models, chains, buses,
@@ -54,6 +55,8 @@ use gscore_play::{
 
 /// How long an entered note sounds.
 const AUDITION_LENGTH: Duration = Duration::from_millis(450);
+/// The slowest and fastest fixed tempo (quarters per minute).
+pub(crate) const FIXED_TEMPO_RANGE: (u32, u32) = (20, 400);
 /// A track's sound: the track, and the sound's place among its sounds.
 pub(crate) type SoundOf = (usize, usize);
 
@@ -223,11 +226,22 @@ struct Lead {
     start: u64,
     /// How long the count-in is, in the player's ticks.
     bar: u64,
+    /// The time signature of the bar being counted in.
+    signature: TimeSignature,
     /// Whether the player has been seen inside the count-in (its position from before
     /// the load is not trusted until then).
     armed: bool,
     /// Whether the count-in is over and the song plays.
     passed: bool,
+}
+
+/// How the toolbar's metronome or count-in icon brightens on a beat.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BeatBlink {
+    /// Whether the count-in icon blinks instead of the metronome icon.
+    pub count_in: bool,
+    /// From 0 (rest) to 1 (the start of the first beat of a bar).
+    pub brightness: f32,
 }
 
 /// The speeds the toolbar lists, in steps of 10 % (any other can be typed).
@@ -321,6 +335,9 @@ pub struct Playback {
     pinned_sounds: Vec<(usize, usize)>,
     /// The one voice heard of a track ("Hear only this voice"); exports play them all.
     one_voice: Option<gscore_play::OneVoice>,
+    /// The tempo (quarters per minute) heard for the whole song instead of its written
+    /// changes; `None`: the written tempo. Not saved.
+    fixed_tempo: Option<u32>,
     /// The linked media's sync points, its map once built and why it could not be (M27;
     /// see `playback/media.rs`).
     media: media::MediaLink,
@@ -477,6 +494,7 @@ impl Default for Playback {
             lane_engines: Vec::new(),
             pinned_sounds: Vec::new(),
             one_voice: None,
+            fixed_tempo: None,
             media: media::MediaLink::default(),
             midi_routes: Vec::new(),
             primary_sequence: None,
@@ -906,6 +924,27 @@ impl Playback {
         self.speed = speed;
         self.passes = 0;
         self.transport_all(|player| player.set_tempo_scale(speed))
+    }
+
+    /// One tempo heard for the whole song, in quarters per minute (`None`: the written
+    /// tempo changes); not saved and not an edit.
+    pub fn fixed_tempo(&self) -> Option<u32> {
+        self.fixed_tempo
+    }
+
+    /// Sets the fixed tempo (or `None`, the written tempo), heard at once while playing
+    /// and going on from the same position. While a recording or video plays in sync, the
+    /// sync keeps setting the tempo; the fixed tempo applies again after.
+    pub fn set_fixed_tempo(&mut self, song: &Song, bpm: Option<u32>) -> Result<(), String> {
+        let bpm = bpm.map(|bpm| bpm.clamp(FIXED_TEMPO_RANGE.0, FIXED_TEMPO_RANGE.1));
+        if self.fixed_tempo == bpm {
+            return Ok(());
+        }
+        self.fixed_tempo = bpm;
+        if self.sequence.is_none() {
+            return Ok(());
+        }
+        self.rebuild_sequence(song)
     }
 
     /// The speed trainer's settings.
@@ -1481,6 +1520,7 @@ impl Playback {
         self.paused_at = None;
         self.lead = None;
         self.pending_play = None;
+        self.fixed_tempo = None;
         self.reset_trainer();
     }
 
@@ -1667,6 +1707,11 @@ impl Playback {
     fn start_count_in(&mut self, song: &Song, from: Option<BeatPosition>) -> Result<(), String> {
         self.stopped = false;
         let at = from.unwrap_or_else(first_beat);
+        let signature = song
+            .track(TrackIndex::new(0))
+            .and_then(|track| track.measure(at.measure))
+            .and_then(|measure| measure.time_signature().ok())
+            .map_or_else(|| TimeSignature::new(4, 4).map_err(|e| e.to_string()), Ok)?;
         let clicks = gscore_play::count_in(song, at, self.count_in_bars, self.click())
             .map(Arc::new)
             .map_err(|e| e.to_string())?;
@@ -1679,6 +1724,7 @@ impl Playback {
             bar: clicks.end,
             clicks,
             start,
+            signature,
             armed: false,
             passed: false,
         });
@@ -1781,6 +1827,7 @@ impl Playback {
         } else {
             song
         };
+        let fixed = self.fixed_tempo.filter(|_| !self.follows_media());
         let click = self.metronome.then(|| self.click());
         let sequence = Sequence::with_one_voice(song, None, click, self.one_voice)
             .map(|sequence| self.engines(sequence))
@@ -1792,6 +1839,10 @@ impl Playback {
                 }
             })
             .map(|sequence| self.synchronized(song, sequence))
+            .map(|sequence| match fixed {
+                Some(bpm) => sequence.with_fixed_tempo(bpm),
+                None => sequence,
+            })
             .map(Arc::new)
             .map_err(|e| e.to_string())?;
         #[cfg(not(target_arch = "wasm32"))]
@@ -2125,28 +2176,38 @@ impl Playback {
             .map(|connection| &mut connection.player)
     }
 
+    /// The count-in clicks as they are heard: with the fixed tempo when one is set.
+    fn heard_clicks(&self, clicks: &Arc<Sequence>) -> Arc<Sequence> {
+        match self.fixed_tempo.filter(|_| !self.follows_media()) {
+            Some(bpm) => Arc::new(clicks.as_ref().clone().with_fixed_tempo(bpm)),
+            None => Arc::clone(clicks),
+        }
+    }
+
     /// The sequences to load: the main output's and each MIDI port's, behind a count-in
     /// when one runs (the MIDI outputs hear its timing but not its clicks).
     fn loading_sequences(&self) -> (Option<Arc<Sequence>>, MidiSequences) {
         let Some(primary) = &self.primary_sequence else {
             return (None, Vec::new());
         };
-        let (primary, silent) = match &self.lead {
-            Some(lead) => (
-                Arc::new(gscore_play::lead_in(primary, &lead.clicks, lead.start)),
-                Some(silent_clicks(&lead.clicks)),
-            ),
-            None => (Arc::clone(primary), None),
+        let (primary, midi_clicks, start) = match &self.lead {
+            Some(lead) => {
+                let clicks = self.heard_clicks(&lead.clicks);
+                (
+                    Arc::new(gscore_play::lead_in(primary, &clicks, lead.start)),
+                    Some(silent_clicks(&clicks)),
+                    lead.start,
+                )
+            }
+            None => (Arc::clone(primary), None, 0),
         };
         let midi = self
             .midi_sequences
             .iter()
             .map(|(port, sequence)| {
-                let sequence = match (&self.lead, &silent) {
-                    (Some(lead), Some(silent)) => {
-                        Arc::new(gscore_play::lead_in(sequence, silent, lead.start))
-                    }
-                    _ => Arc::clone(sequence),
+                let sequence = match &midi_clicks {
+                    Some(clicks) => Arc::new(gscore_play::lead_in(sequence, clicks, start)),
+                    None => Arc::clone(sequence),
                 };
                 (port.clone(), sequence)
             })
@@ -2380,6 +2441,33 @@ impl Playback {
             .as_ref()
             .map_or(0, |a| a.player().display_position());
         self.song_position(output)
+    }
+
+    /// How strongly the toolbar's metronome (or, during a count-in, its count-in) icon
+    /// brightens on the beat heard right now, or `None` when nothing plays or blinking is
+    /// switched off. It follows the player's display position, as the cursor does.
+    pub fn beat_blink(&self, enabled: bool) -> Option<BeatBlink> {
+        if !enabled || self.state() != PlayState::Playing {
+            return None;
+        }
+        let output = self
+            .player
+            .as_ref()
+            .map_or(0, |a| a.player().display_position());
+        if let Some(lead) = self.lead.as_ref().filter(|lead| !lead.passed) {
+            let tick = output.min(lead.bar.saturating_sub(1));
+            return Some(BeatBlink {
+                count_in: true,
+                brightness: beat_pulse(lead.signature, tick, 0, 0),
+            });
+        }
+        let sequence = self.sequence.as_ref()?;
+        let tick = self.song_position(output);
+        let span = sequence.measure_at(tick)?;
+        Some(BeatBlink {
+            count_in: false,
+            brightness: beat_pulse(span.signature, tick, span.start, span.lead),
+        })
     }
 
     /// The song's position for the player's own `position` (which runs through a count-in
@@ -2687,6 +2775,38 @@ fn first_beat() -> BeatPosition {
         measure: MeasureIndex::new(0),
         voice: VoiceIndex::new(0),
         beat: BeatIndex::new(0),
+    }
+}
+
+/// How strongly a beat at `tick` (counted from `start`, plus a pickup's `lead` ticks)
+/// brightens: full at the beat, fading smoothly to nothing at its end, and stronger on the
+/// first beat of a bar than on the others.
+fn beat_pulse(signature: TimeSignature, tick: u64, start: u64, lead: u64) -> f32 {
+    /// How strong a beat other than the bar's first is, against it.
+    const OTHER_BEAT: f32 = 0.65;
+    let whole = u64::from(PPQ).saturating_mul(4);
+    let beat = whole
+        .checked_div(u64::from(signature.denominator()))
+        .unwrap_or(0);
+    let bar = beat
+        .checked_mul(u64::from(signature.numerator()))
+        .unwrap_or(0);
+    if beat == 0 || bar == 0 {
+        return 0.0;
+    }
+    let offset = tick
+        .saturating_sub(start)
+        .saturating_add(lead)
+        .min(bar.saturating_sub(1));
+    let beat_index = offset.checked_div(beat).unwrap_or(0);
+    let within = offset.checked_rem(beat).unwrap_or(0);
+    let phase = (within as f64 / beat as f64).clamp(0.0, 1.0) as f32;
+    let left = (1.0 - phase).clamp(0.0, 1.0);
+    let fade = left * left;
+    if beat_index == 0 {
+        fade
+    } else {
+        fade * OTHER_BEAT
     }
 }
 
@@ -3203,6 +3323,108 @@ mod tests {
         }
     }
 
+    /// The metronome's icon follows the beat heard, also through a time signature change,
+    /// a count-in and half speed.
+    #[test]
+    fn the_metronome_icon_blinks_on_the_beat_heard() {
+        fn tick(playback: &mut Playback, at: u64) {
+            match &mut playback.player {
+                Some(Active::Test(player)) => player.tick = at,
+                _ => panic!("the test player"),
+            }
+        }
+        let song = gscore_model::testing::song(&[&[64, 59, 55, 50, 45, 40]], 3).unwrap();
+        let mut playback = playback_with(TestPlayer::new(Arc::new(AtomicBool::new(false))));
+        playback.play_pause(&song, None).unwrap();
+        let quarter = u64::from(PPQ);
+        tick(&mut playback, 0);
+        let first_blink = playback.beat_blink(true).unwrap();
+        assert!(!first_blink.count_in);
+        let first = first_blink.brightness;
+        assert!(first > 0.99, "{first}");
+        tick(&mut playback, quarter / 2);
+        let half = playback.beat_blink(true).unwrap().brightness;
+        tick(&mut playback, quarter);
+        let second = playback.beat_blink(true).unwrap().brightness;
+        tick(&mut playback, quarter * 4);
+        let next_bar = playback.beat_blink(true).unwrap().brightness;
+        assert!(second < first, "{second} < {first}");
+        assert!(half < second, "{half} < {second}");
+        assert!(second > half * 2.0, "the fade is smooth");
+        assert!((next_bar - first).abs() < 1e-4, "the next bar starts again");
+        // Stopped, or with blinking switched off, nothing lights up.
+        playback.stop().unwrap();
+        assert!(playback.beat_blink(true).is_none());
+        playback.play_pause(&song, None).unwrap();
+        assert!(playback.beat_blink(false).is_none());
+
+        // 6/8: six eighth-note beats, the first stronger.
+        let six_eight = gscore_model::testing::song_with_notes(&[
+            (8, &[gscore_model::testing::TestNote::new(1, 0)]),
+            (8, &[gscore_model::testing::TestNote::new(1, 0)]),
+            (8, &[gscore_model::testing::TestNote::new(1, 0)]),
+            (8, &[gscore_model::testing::TestNote::new(1, 0)]),
+            (8, &[gscore_model::testing::TestNote::new(1, 0)]),
+            (8, &[gscore_model::testing::TestNote::new(1, 0)]),
+        ])
+        .unwrap();
+        let mut six_eight = six_eight;
+        let _ = six_eight
+            .set_time_signature_here(MeasureIndex::new(0), 6, 8)
+            .unwrap();
+        let mut playback = playback_with(TestPlayer::new(Arc::new(AtomicBool::new(false))));
+        playback.play_pause(&six_eight, None).unwrap();
+        let eighth = quarter / 2;
+        tick(&mut playback, 0);
+        let first = playback.beat_blink(true).unwrap().brightness;
+        tick(&mut playback, eighth);
+        let second = playback.beat_blink(true).unwrap().brightness;
+        tick(&mut playback, eighth * 2);
+        let third = playback.beat_blink(true).unwrap().brightness;
+        assert!(first > 0.99, "{first}");
+        assert!((second - 0.65).abs() < 1e-4, "{second}");
+        assert!((third - 0.65).abs() < 1e-4, "{third}");
+
+        // A change of time signature: the bar after is counted in 6/8.
+        let mut changing = gscore_model::testing::song(&[&[64, 59, 55, 50, 45, 40]], 2).unwrap();
+        let _ = changing
+            .set_time_signature_here(MeasureIndex::new(1), 6, 8)
+            .unwrap();
+        let mut playback = playback_with(TestPlayer::new(Arc::new(AtomicBool::new(false))));
+        playback.play_pause(&changing, None).unwrap();
+        tick(&mut playback, quarter * 4 + eighth);
+        let after_change = playback.beat_blink(true).unwrap().brightness;
+        assert!(
+            (after_change - 0.65).abs() < 1e-4,
+            "an eighth-note beat starts here: {after_change}"
+        );
+
+        // Half speed: the heard position moves half as far in the same wall time.
+        let sequence = Arc::clone(playback.sequence().unwrap());
+        let mut scheduler = gscore_play::Scheduler::new(sequence);
+        scheduler.set_tempo_scale(0.5, 0);
+        scheduler.advance(500_000);
+        let slowed = scheduler.position();
+        assert_eq!(slowed, quarter / 2, "half a beat after half a second");
+        tick(&mut playback, slowed);
+        let slowed_brightness = playback.beat_blink(true).unwrap().brightness;
+        assert!(slowed_brightness < 0.5, "{slowed_brightness}");
+
+        // During the count-in the count-in icon blinks instead.
+        let mut playback = playback_with(TestPlayer::new(Arc::new(AtomicBool::new(false))));
+        playback.set_count_in(&song, true).unwrap();
+        playback.play_pause(&song, None).unwrap();
+        tick(&mut playback, 0);
+        let counted = playback.beat_blink(true).unwrap();
+        assert!(counted.count_in);
+        assert!(counted.brightness > 0.99, "{}", counted.brightness);
+        tick(&mut playback, quarter);
+        let counted = playback.beat_blink(true).unwrap();
+        assert!(counted.count_in);
+        assert!((counted.brightness - 0.65).abs() < 1e-4);
+        assert!(playback.beat_blink(false).is_none());
+    }
+
     /// The players loop by themselves: they get the range in their own ticks (a count-in
     /// before every pass is part of it), and what they did is taken over.
     #[test]
@@ -3328,6 +3550,117 @@ mod tests {
         let _ = song.set_media_state(None).unwrap();
         playback.score_mute_changed(&song).unwrap();
         assert_eq!(playback.sequence().unwrap().tempo.bpm_at(4 * 960), 200);
+    }
+
+    #[test]
+    fn a_fixed_tempo_plays_jumps_and_gradual_changes_in_even_time() {
+        use gscore_model::testing::song_with_fermatas;
+        let mut song = song_with_fermatas(4, &[(0, gscore_model::Fermata::Medium)]).unwrap();
+        let _ = song
+            .set_tempo_point(MeasureIndex::new(0), 0.0, 120, false)
+            .unwrap();
+        let _ = song
+            .set_tempo_point(MeasureIndex::new(1), 0.0, 60, false)
+            .unwrap();
+        let _ = song
+            .set_tempo_point(MeasureIndex::new(2), 0.0, 60, true)
+            .unwrap();
+        let _ = song
+            .set_tempo_point(MeasureIndex::new(3), 0.0, 120, false)
+            .unwrap();
+        let mut playback = playback_with(TestPlayer::new(Arc::new(AtomicBool::new(false))));
+        playback.set_fixed_tempo(&song, Some(100)).unwrap();
+        let sequence = playback.build_sequence(&song).unwrap();
+        let bar = 4 * u64::from(PPQ);
+        assert_eq!(sequence.tempo.points().len(), 1);
+        for tick in [0, bar + bar / 3, 2 * bar + bar / 2, 3 * bar + 17] {
+            assert_eq!(sequence.tempo.bpm_at(tick), 100, "at {tick}");
+        }
+        // Fermatas still hold their pause, now a quarter at 100 BPM (600 ms).
+        assert_eq!(sequence.tempo.pauses(), [(u64::from(PPQ), 600_000)]);
+        assert_eq!(sequence.performance.tempo, sequence.tempo);
+        // Every bar takes the same time, without the jump or the gradual change.
+        let quarter = 600_000;
+        let bar_micros = quarter * 4;
+        assert_eq!(sequence.tempo.micros_at(bar), bar_micros + 600_000);
+        assert_eq!(
+            sequence.tempo.micros_at(bar * 2) - sequence.tempo.micros_at(bar),
+            bar_micros
+        );
+        assert_eq!(
+            sequence.tempo.micros_at(bar * 3) - sequence.tempo.micros_at(bar * 2),
+            bar_micros
+        );
+    }
+
+    #[test]
+    fn switching_a_fixed_tempo_while_playing_keeps_the_beat_and_off_restores_written() {
+        use gscore_model::testing::song;
+        let mut song = song(&[&[64, 59, 55, 50, 45, 40]], 3).unwrap();
+        let _ = song
+            .set_tempo_point(MeasureIndex::new(1), 0.0, 200, false)
+            .unwrap();
+        let quarter = u64::from(PPQ);
+        let mut playback = playback_with(TestPlayer::new(Arc::new(AtomicBool::new(false))));
+        playback.play_pause(&song, None).unwrap();
+        let tick = |playback: &mut Playback| match &mut playback.player {
+            Some(Active::Test(player)) => player.tick,
+            _ => panic!("the test player"),
+        };
+        let at = quarter + 123;
+        if let Some(Active::Test(player)) = &mut playback.player {
+            player.tick = at;
+        }
+        playback.set_fixed_tempo(&song, Some(90)).unwrap();
+        assert_eq!(playback.state(), PlayState::Playing);
+        assert_eq!(tick(&mut playback), at, "the same beat goes on");
+        assert_eq!(
+            playback.sequence().unwrap().tempo.bpm_at(4 * quarter),
+            90,
+            "the jump is left aside"
+        );
+        playback.set_fixed_tempo(&song, None).unwrap();
+        assert_eq!(playback.fixed_tempo(), None);
+        assert_eq!(
+            playback.sequence().unwrap().tempo.bpm_at(4 * quarter),
+            200,
+            "the written tempo is back"
+        );
+        assert_eq!(tick(&mut playback), at, "still the same beat");
+    }
+
+    #[test]
+    fn a_media_sync_sets_the_tempo_while_a_fixed_one_waits() {
+        use gscore_model::BeatIndex;
+        use gscore_model::testing::song;
+        let mut song = song(&[&[64, 59, 55, 50, 45, 40]], 3).unwrap();
+        let bar = 4 * u64::from(PPQ);
+        let _ = song
+            .set_tempo_point(MeasureIndex::new(1), 0.0, 200, false)
+            .unwrap();
+        let mut playback = playback_with(TestPlayer::new(Arc::new(AtomicBool::new(false))));
+        playback.set_fixed_tempo(&song, Some(90)).unwrap();
+        let point = |measure: usize, media_micros: u64| gscore_play::SyncPoint {
+            measure: MeasureIndex::new(measure),
+            beat: BeatIndex::new(0),
+            occurrence: 0,
+            media_micros,
+        };
+        playback
+            .set_media_points(&song, vec![point(0, 0), point(2, 5_000_000)])
+            .unwrap();
+        assert!(playback.follows_media());
+        let synced = playback.build_sequence(&song).unwrap();
+        assert_ne!(
+            synced.tempo.bpm_at(bar),
+            90,
+            "the recording's sync sets the tempo, not the fixed one"
+        );
+        playback.set_media_followed(&song, false).unwrap();
+        assert!(!playback.follows_media());
+        let fixed = playback.build_sequence(&song).unwrap();
+        assert_eq!(fixed.tempo.bpm_at(bar), 90, "the fixed tempo waits");
+        assert_eq!(playback.fixed_tempo(), Some(90));
     }
 
     #[test]

@@ -53,6 +53,8 @@ pub(super) struct RecentActions {
     pub(super) open_link: bool,
     /// Open this recent song.
     pub(super) open: Option<PathBuf>,
+    /// Pin or unpin this recent song (`true` pins it).
+    pub(super) set_pinned: Option<(PathBuf, bool)>,
     /// Prepare the first page of this song (the row chosen, once).
     pub(super) preview: Option<PathBuf>,
 }
@@ -112,15 +114,26 @@ impl RecentFiles {
     }
 }
 
+/// The recent songs as the workspace shows them: pinned first, then the rest.
+struct RecentLists<'a> {
+    songs: &'a [PathBuf],
+    pinned: &'a [PathBuf],
+}
+
 /// The empty workspace: the way to start, the recent songs, and the preview. The caller
 /// opens what the returned actions ask for.
 pub(super) fn show(
     ui: &mut egui::Ui,
     state: &mut RecentFiles,
     recent: &[PathBuf],
+    pinned: &[PathBuf],
     keymap: &Keymap,
     music: MusicFontChoice,
 ) -> RecentActions {
+    let lists = RecentLists {
+        songs: recent,
+        pinned,
+    };
     let mut actions = RecentActions::default();
     egui::ScrollArea::vertical()
         .auto_shrink([false, false])
@@ -140,7 +153,7 @@ pub(super) fn show(
                 ui.add_space(margin);
                 ui.vertical(|ui| {
                     ui.set_width(width);
-                    content(ui, width, state, recent, keymap, &mut actions, music);
+                    content(ui, width, state, &lists, keymap, &mut actions, music);
                     let height = ui.min_rect().height();
                     if (height - state.content_height).abs() > 0.5 {
                         state.content_height = height;
@@ -174,7 +187,7 @@ fn content(
     ui: &mut egui::Ui,
     width: f32,
     state: &mut RecentFiles,
-    recent: &[PathBuf],
+    recent: &RecentLists<'_>,
     keymap: &Keymap,
     actions: &mut RecentActions,
     music: MusicFontChoice,
@@ -246,9 +259,10 @@ fn content(
 fn recent_table(
     ui: &mut egui::Ui,
     state: &mut RecentFiles,
-    recent: &[PathBuf],
+    recent: &RecentLists<'_>,
     actions: &mut RecentActions,
 ) {
+    let songs = recent.songs;
     ui.label(RichText::new("Recent songs").strong());
     ui.add_space(4.0);
     let search = ui.add(
@@ -259,12 +273,12 @@ fn recent_table(
     ui.ctx()
         .accesskit_node_builder(search.id, |node| node.set_label("Search recent songs"));
     ui.add_space(6.0);
-    if recent.is_empty() {
+    if songs.is_empty() {
         ui.label(RichText::new("No recent songs yet.").weak());
         return;
     }
     let filter = state.filter.trim().to_lowercase();
-    let matching: Vec<&PathBuf> = recent
+    let matching: Vec<&PathBuf> = songs
         .iter()
         .filter(|path| filter.is_empty() || path.to_string_lossy().to_lowercase().contains(&filter))
         .collect();
@@ -295,9 +309,11 @@ fn recent_table(
             .id_salt("recent_songs_list")
             .max_height(LIST_HEIGHT)
             .auto_shrink([false, false])
-            .show(ui, |ui| song_table(ui, state, &matching, actions));
+            .show(ui, |ui| {
+                song_table(ui, state, &matching, recent.pinned, actions)
+            });
     } else {
-        song_table(ui, state, &matching, actions);
+        song_table(ui, state, &matching, recent.pinned, actions);
     }
     ui.add_space(8.0);
     ui.horizontal(|ui| {
@@ -316,16 +332,20 @@ fn recent_table(
     });
 }
 
-/// The recent songs table: song and folder, filling the room up to the preview.
+/// The recent songs table: song and folder, filling the room up to the preview. A pinned
+/// song has a pin at the end of its row; an unpinned one shows it on hover.
 fn song_table(
     ui: &mut egui::Ui,
     state: &mut RecentFiles,
     matching: &[&PathBuf],
+    pinned: &[PathBuf],
     actions: &mut RecentActions,
 ) {
     // The two columns split the table's width evenly; a longer name or folder is cut (its
     // full text is in the row's hover text).
     let column = ((ui.available_width() - TABLE_GAP) / 2.0).max(120.0);
+    let table_left = ui.cursor().left();
+    let table_right = table_left + column * 2.0 + TABLE_GAP;
     egui::Grid::new("recent_songs_table")
         .num_columns(2)
         .striped(true)
@@ -337,6 +357,7 @@ fn song_table(
             ui.label(RichText::new("Folder").strong());
             ui.end_row();
             for path in matching {
+                let is_pinned = pinned.iter().any(|at| at == *path);
                 let name = path.file_name().map_or_else(
                     || path.display().to_string(),
                     |name| name.to_string_lossy().into_owned(),
@@ -350,20 +371,75 @@ fn song_table(
                 let row = ui
                     .add(egui::Button::selectable(chosen, name).truncate())
                     .on_hover_text(path.display().to_string());
+                pin_menu(&row, path, is_pinned, actions);
                 if row.clicked() {
                     state.selected = Some((*path).clone());
                 }
                 if row.double_clicked() {
                     actions.open = Some((*path).clone());
                 }
-                ui.add(
-                    egui::Label::new(RichText::new(folder).weak())
-                        .truncate()
-                        .halign(egui::Align::LEFT),
-                );
+                let pointer = ui.ctx().pointer_hover_pos();
+                let row_hovered = pointer.is_some_and(|at| {
+                    at.x >= table_left && at.x <= table_right && row.rect.y_range().contains(at.y)
+                });
+                let folder_label = RichText::new(folder).weak();
+                if is_pinned || row_hovered {
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(column, row.rect.height()),
+                        egui::Layout::left_to_right(egui::Align::Center),
+                        |ui| {
+                            let label = ui
+                                .add(
+                                    egui::Label::new(folder_label)
+                                        .truncate()
+                                        .halign(egui::Align::LEFT),
+                                )
+                                .on_hover_text(path.display().to_string());
+                            pin_menu(&label, path, is_pinned, actions);
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    let (label, tip) = if is_pinned {
+                                        ("Unpin", "Unpin from the top")
+                                    } else {
+                                        ("Pin", "Pin to the top")
+                                    };
+                                    if super::icons::compact_button(
+                                        ui,
+                                        super::icons::Icon::Pin,
+                                        label,
+                                        tip,
+                                    )
+                                    .clicked()
+                                    {
+                                        actions.set_pinned = Some(((*path).clone(), !is_pinned));
+                                    }
+                                },
+                            );
+                        },
+                    );
+                } else {
+                    let label = ui.add(
+                        egui::Label::new(folder_label)
+                            .truncate()
+                            .halign(egui::Align::LEFT),
+                    );
+                    pin_menu(&label, path, is_pinned, actions);
+                }
                 ui.end_row();
             }
         });
+}
+
+/// The row's right-click menu: pin it to the top, or let a pinned one go.
+fn pin_menu(response: &egui::Response, path: &Path, is_pinned: bool, actions: &mut RecentActions) {
+    response.context_menu(|ui| {
+        let label = if is_pinned { "Unpin" } else { "Pin" };
+        if ui.button(label).clicked() {
+            actions.set_pinned = Some((path.to_path_buf(), !is_pinned));
+            ui.close();
+        }
+    });
 }
 
 /// The chosen song's first page, as it prints, or what waits for it. True when the preview

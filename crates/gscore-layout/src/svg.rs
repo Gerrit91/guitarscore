@@ -6,10 +6,11 @@
 
 use std::fmt::Write as _;
 
-use crate::Layout;
 use crate::draw::{DrawOp, TextAnchor, TextFont};
+use crate::error::LayoutError;
 use crate::music_font::MusicFontChoice;
 use crate::theme::Theme;
+use crate::{Layout, pdf::page_of};
 
 /// Font family of text.
 const TEXT_FAMILY: &str = "Noto Sans";
@@ -49,6 +50,66 @@ pub fn to_svg_with_music(
     }
     out.push_str("</svg>\n");
     out
+}
+
+/// Page `index` (0-based) of `layout` as an SVG document, drawn with `music`. The document
+/// has that page's physical size (`staff_space_mm`) and holds only its draw operations.
+pub(crate) fn page_to_svg(
+    layout: &Layout,
+    index: usize,
+    theme: &Theme,
+    staff_space_mm: f32,
+    music: MusicFontChoice,
+) -> Result<String, LayoutError> {
+    let page = layout
+        .pages
+        .get(index)
+        .ok_or_else(|| LayoutError::Unsupported(format!("page {}", index.saturating_add(1))))?;
+    let mut out = String::new();
+    // Writing to a `String` cannot fail; the results are ignored on purpose.
+    let _ = writeln!(
+        out,
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{}mm\" height=\"{}mm\" \
+         viewBox=\"0 0 {} {}\">",
+        num(page.width * staff_space_mm),
+        num(page.height * staff_space_mm),
+        num(page.width),
+        num(page.height)
+    );
+    let _ = writeln!(
+        out,
+        "<rect width=\"100%\" height=\"100%\" fill=\"{}\"/>",
+        theme.paper
+    );
+    let _ = writeln!(
+        out,
+        "<g transform=\"translate({} {})\">",
+        num(-page.origin.x),
+        num(-page.origin.y)
+    );
+    for op in &layout.ops {
+        if page_of(&layout.pages, op) != index {
+            continue;
+        }
+        write_op(&mut out, op, theme, music);
+    }
+    out.push_str("</g>\n</svg>\n");
+    Ok(out)
+}
+
+impl Layout {
+    /// Page `index` (0-based) of this layout as an SVG document, drawn with `music`. The
+    /// document has that page's physical size (`staff_space_mm`) and holds only its draw
+    /// operations.
+    pub fn page_to_svg(
+        &self,
+        index: usize,
+        theme: &Theme,
+        staff_space_mm: f32,
+        music: MusicFontChoice,
+    ) -> Result<String, LayoutError> {
+        page_to_svg(self, index, theme, staff_space_mm, music)
+    }
 }
 
 fn write_op(out: &mut String, op: &DrawOp, theme: &Theme, music: MusicFontChoice) {
@@ -280,5 +341,52 @@ mod tests {
             MusicFontChoice::Leland,
         );
         assert!(out.contains("font-family=\"Bravura\""), "{out}");
+    }
+
+    #[test]
+    fn each_page_has_its_own_size_and_only_its_own_operations() {
+        use crate::{Fonts, LayoutOptions, layout_tracks};
+        let song = gscore_model::testing::song(&[gscore_model::testing::GUITAR_6], 200).unwrap();
+        let options = LayoutOptions::default()
+            .with_page_setup(&song.page_setup())
+            .on_pages();
+        let track = gscore_model::TrackIndex::new(0);
+        let fonts = Fonts::bundled().unwrap();
+        let layout = layout_tracks(&song, &[track], track, &options, &fonts).unwrap();
+        assert!(layout.pages.len() > 1, "{} pages", layout.pages.len());
+        for (index, page) in layout.pages.iter().enumerate() {
+            let svg = page_to_svg(
+                &layout,
+                index,
+                &Theme::LIGHT,
+                options.staff_space_mm,
+                MusicFontChoice::Bravura,
+            )
+            .unwrap();
+            let width = format!("width=\"{}mm\"", num(page.width * options.staff_space_mm));
+            let height = format!("height=\"{}mm\"", num(page.height * options.staff_space_mm));
+            assert!(svg.contains(&width), "page {index}: {width} missing");
+            assert!(svg.contains(&height), "page {index}: {height} missing");
+            let own = format!("Page {}/", index.saturating_add(1));
+            assert!(svg.contains(&own), "page {index}: {own} missing");
+            for other in 0..layout.pages.len() {
+                if other == index {
+                    continue;
+                }
+                let not_this = format!("Page {}/", other.saturating_add(1));
+                assert!(!svg.contains(&not_this), "page {index} has {not_this}");
+            }
+        }
+        assert!(
+            layout
+                .page_to_svg(
+                    99,
+                    &Theme::LIGHT,
+                    options.staff_space_mm,
+                    MusicFontChoice::Bravura
+                )
+                .is_err(),
+            "no such page"
+        );
     }
 }
