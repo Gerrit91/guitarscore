@@ -8,10 +8,10 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use gscore_edit::Cursor;
-use gscore_model::{BeatIndex, BeatPosition, MeasureIndex, VoiceIndex};
+use gscore_model::{BeatIndex, BeatPosition, MeasureIndex, TrackIndex, TrackStaves, VoiceIndex};
 
 use crate::document::Document;
-use crate::state::MeasureSelection;
+use crate::state::{MeasureSelection, ScoreView};
 
 use super::diff::DiffTab;
 use super::edit_palette::EditPaletteState;
@@ -124,6 +124,8 @@ pub(super) struct Tab {
     pub(super) tone_choice: std::collections::BTreeMap<usize, super::tone_picker::PickerChoice>,
     /// The cursor and revision the view last scrolled to, to scroll only on a change.
     pub(super) shown_cursor: Option<(Cursor, u64)>,
+    /// How the page was seen last, and the tracks on it with their staves.
+    pub(super) shown_look: Option<(ScoreView, Vec<(TrackIndex, TrackStaves)>)>,
     /// Whether the cursor's beat was in view when the page was last drawn.
     pub(super) cursor_in_view: bool,
     /// Where the cursor's beat was drawn last, on the screen.
@@ -348,6 +350,7 @@ impl Tab {
             tone_basis: std::collections::BTreeMap::new(),
             tone_choice: std::collections::BTreeMap::new(),
             shown_cursor: None,
+            shown_look: None,
             cursor_in_view: false,
             cursor_on_screen: None,
             previewed: false,
@@ -494,10 +497,7 @@ impl Tab {
 
     /// The sound `track` is pinned to, if it is pinned to one the song still has.
     pub(super) fn pinned_sound(&self, track: usize) -> Option<usize> {
-        let count = self
-            .document
-            .song()
-            .sound_count(gscore_model::TrackIndex::new(track));
+        let count = self.document.song().sound_count(TrackIndex::new(track));
         self.sound_pins
             .get(&track)
             .copied()
@@ -528,7 +528,7 @@ impl Tab {
 /// of the last bar. A loop of whole bars keeps its measure range, repeats included.
 fn covers_whole_bars(
     song: &gscore_model::Song,
-    track: gscore_model::TrackIndex,
+    track: TrackIndex,
     staff: gscore_model::StaffIndex,
     voice: VoiceIndex,
     first: gscore_edit::BeatSpot,

@@ -151,6 +151,21 @@ fn cursor_scroll(
     Some((line, Some(Align::TOP)))
 }
 
+/// Where the view scrolls so the line of the cursor's `column` is the first in it. The song's
+/// first line stays under the title of the page, whose top is at
+/// `page`, as far as both fit in `visible`.
+fn line_to_top(column: Rect, page: Option<f32>, visible: Rect, headroom: f32) -> Rect {
+    let top = page
+        .filter(|top| column.bottom() - top <= visible.height())
+        .unwrap_or(column.top() - headroom);
+    let across = if visible.x_range().contains(column.center().x) {
+        visible.x_range()
+    } else {
+        column.x_range()
+    };
+    Rect::from_x_y_ranges(across, top..=column.bottom())
+}
+
 /// The staves of the system after the one `measure` is on (from its top staff to its tab's
 /// bottom line), or `None` on the last system.
 fn next_line_rect(places: &Places, measure: MeasureIndex) -> Option<gscore_layout::Rect> {
@@ -384,6 +399,19 @@ impl GuitarScoreApp {
         let voices = !practice && super::voices::told_apart(tab, &shown);
         let one = voices && !tab.document.song().multi_voice();
         let document = &mut tab.document;
+        // Other staves, or the page seen another way: nothing is where it was, so the view goes
+        // to the cursor's line.
+        let staves = shown.iter().filter_map(|&track| {
+            let track = document.shown_song().track(TrackIndex::new(track))?;
+            Some((track.index(), options.staves_of(&track)))
+        });
+        let look = (score_view, staves.collect::<Vec<_>>());
+        let restaved = tab
+            .shown_look
+            .as_ref()
+            .is_some_and(|before| *before != look)
+            && tab.shown_cursor.is_some_and(|(shown, _)| shown == cursor);
+        tab.shown_look = Some(look);
         let options = gscore_layout::LayoutOptions {
             mark_voices: voices,
             // The chosen voice's dynamics alone, as only it is black.
@@ -512,6 +540,7 @@ impl GuitarScoreApp {
             _ => Vec::new(),
         };
         let scroll_to_cursor = grid_jump
+            || restaved
             || preview_starts
             || match tab.shown_cursor {
                 Some((shown, _)) if shown != cursor => true,
@@ -875,12 +904,22 @@ impl GuitarScoreApp {
                             {
                                 ui.scroll_to_rect(target, align);
                             }
-                        } else if turn && score_view.single_line() {
+                        } else if (turn || restaved) && score_view.single_line() {
                             if let Some((target, align)) =
                                 screen_turn(column, ui.clip_rect(), TURN_HEADROOM * scale)
                             {
                                 ui.scroll_to_rect(target, align);
                             }
+                        } else if restaved {
+                            let place = places.measure(cursor.measure);
+                            let first = place.is_some_and(|place| place.system == 0);
+                            let target = line_to_top(
+                                column,
+                                first.then_some(rect.top()),
+                                ui.clip_rect(),
+                                TURN_HEADROOM * scale,
+                            );
+                            ui.scroll_to_rect(target, Some(Align::TOP));
                         } else if let Some((target, align)) = cursor_scroll(
                             column,
                             next_line,
