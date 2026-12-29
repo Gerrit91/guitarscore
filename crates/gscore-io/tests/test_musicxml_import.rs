@@ -307,6 +307,81 @@ fn read_as(song: &Song) -> (i8, (i32, i32), u8, gscore_model::Accidental) {
 }
 
 #[test]
+fn short_parts_are_charged_for_every_padded_staff_bar() {
+    let long = "<measure/>".repeat(10_000);
+    let short = "<measure><attributes><staves>8</staves></attributes></measure>";
+    let mut parts = vec![("", long.as_str())];
+    parts.extend([("", short); 5]);
+    let error = MidiImport::read(&score(&parts)).err().unwrap();
+    assert!(error.to_string().contains("too many bars"), "{error}");
+}
+
+#[test]
+fn resting_voices_leave_room_for_the_only_note_in_the_bar() {
+    let mut measures = String::new();
+    for bar in 1..=2 {
+        measures.push_str("<measure>");
+        for voice in 1..=5 {
+            if voice > 1 {
+                measures.push_str("<backup><duration>4</duration></backup>");
+            }
+            let head = if (bar == 2) == (voice == 5) {
+                "<pitch><step>E</step><octave>4</octave></pitch>"
+            } else {
+                "<rest/>"
+            };
+            measures.push_str(&format!(
+                "<note>{head}<duration>4</duration><voice>{voice}</voice></note>"
+            ));
+        }
+        measures.push_str("</measure>");
+    }
+    let song = import(&score(&[("", &measures)]));
+    let track = song.track(TrackIndex::new(0)).unwrap();
+    assert!(!bars(&track, 2)[1].is_empty());
+}
+
+#[test]
+fn a_fifth_sounding_voice_is_counted_in_the_preview_and_the_song() {
+    let mut measure = String::from("<measure>");
+    for (index, step) in ["E", "A", "D", "G", "B"].into_iter().enumerate() {
+        if index > 0 {
+            measure.push_str("<backup><duration>4</duration></backup>");
+        }
+        measure.push_str(&pitched(step, 4, &format!("<voice>{}</voice>", index + 1)));
+    }
+    measure.push_str("</measure>");
+    let input = MidiImport::read(&score(&[("", &measure)])).unwrap();
+    let plan = input.proposed();
+    assert_eq!(input.tracks()[0].notes, 5);
+    assert_eq!(input.fits(0, &plan.tracks, plan.grid)[0].dropped, 1);
+    let song = input.song(plan).unwrap().song;
+    assert!(
+        song.notes()
+            .any(|line| line.contains("1 note(s)") && line.contains("left out"))
+    );
+    let track = song.track(TrackIndex::new(0)).unwrap();
+    let measure = track.measure(MeasureIndex::new(0)).unwrap();
+    assert_eq!(
+        measure
+            .voices()
+            .flat_map(|voice| voice.beats())
+            .map(|beat| beat.notes().len())
+            .sum::<usize>(),
+        4
+    );
+}
+
+#[test]
+fn changing_transposition_cannot_retune_earlier_notes() {
+    let note = "<note><pitch><step>E</step><octave>4</octave></pitch><duration>4</duration></note>";
+    let shift = "<attributes><transpose><chromatic>-2</chromatic></transpose></attributes>";
+    let measures = format!("<measure>{note}</measure><measure>{shift}{note}</measure>");
+    let error = MidiImport::read(&score(&[("", &measures)])).err().unwrap();
+    assert!(error.to_string().contains("transposition"), "{error}");
+}
+
+#[test]
 fn a_transposing_part_keeps_what_its_instrument_reads() {
     // A trumpet reads F sharp in D major: a sounding E in C major.
     let trumpet = "<attributes><divisions>1</divisions><key><fifths>2</fifths></key>\

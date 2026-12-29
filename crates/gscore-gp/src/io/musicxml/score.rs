@@ -13,7 +13,7 @@ use crate::model::*;
 const MAX_BARS: usize = 10_000;
 const MAX_PARTS: usize = 256;
 const MAX_STAVES: usize = 8;
-/// The most bars all parts may have together.
+/// The most staff bars after padding every part to the longest one.
 const MAX_PART_BARS: usize = 400_000;
 
 /// A score as it is read, before its parts become tracks.
@@ -180,9 +180,9 @@ impl Score {
         if parts.len() > MAX_PARTS {
             return Err("MusicXML: the score has too many parts".into());
         }
-        let bars = parts.iter().map(|(_, bars)| bars.len());
-        let count = bars.clone().max().unwrap_or(0);
-        if count > MAX_BARS || bars.fold(0_usize, usize::saturating_add) > MAX_PART_BARS {
+        let count = parts.iter().map(|(_, bars)| bars.len()).max().unwrap_or(0);
+        let staves = parts.iter().map(|(_, bars)| staff_count(bars));
+        if count > MAX_BARS || count.saturating_mul(staves.sum()) > MAX_PART_BARS {
             return Err("MusicXML: the score has too many bars".into());
         }
         if count == 0 {
@@ -193,7 +193,7 @@ impl Score {
             let head = heads.iter().find(|head| head.attribute("id") == id);
             let mut reader = Reader::new(&mut score, head.copied(), own);
             for (index, bar) in bars.into_iter().enumerate() {
-                reader.bar(index, bar);
+                reader.bar(index, bar)?;
             }
             let part = reader.finish();
             score.parts.push(part);
@@ -274,6 +274,24 @@ fn signature_of(length: i64, note: u16) -> Option<(i8, u16)> {
         let beats = i8::try_from(beats).ok().filter(|beats| *beats > 0)?;
         near(bar_length((beats, note)), length).then_some((beats, note))
     })
+}
+
+/// Count the staves that staff_bar can create, before allocating any padded bars.
+fn staff_count(bars: &[&Element]) -> usize {
+    let mut count = 1;
+    for element in bars.iter().flat_map(|bar| &bar.children) {
+        match element.name.as_str() {
+            "note" => count = count.max(staff_of(element)),
+            "attributes" => {
+                count = count.max(element.number("staves").unwrap_or(1));
+                for staff in element.all("clef").chain(element.all("staff-details")) {
+                    count = count.max(staff.attribute("number").parse().unwrap_or(1));
+                }
+            }
+            _ => {}
+        }
+    }
+    count.min(MAX_STAVES)
 }
 
 /// Every part's bars.
@@ -360,6 +378,8 @@ struct Reader<'a> {
     marks: Marks,
     /// Divisions of a quarter note.
     divisions: i64,
+    /// Once notes use the part's transposition it cannot change retroactively.
+    has_notes: bool,
     clefs: Vec<Option<MeasureClef>>,
     ending: u8,
     /// How many bars a repeated bar's sign repeats, and how many bars have it so far.
@@ -401,6 +421,7 @@ impl<'a> Reader<'a> {
             drums,
             marks: Marks::default(),
             divisions: 1,
+            has_notes: false,
             clefs: Vec::new(),
             ending: 0,
             simile: None,
@@ -435,7 +456,7 @@ impl<'a> Reader<'a> {
         bars.get_mut(index)
     }
 
-    fn bar(&mut self, index: usize, bar: &'a Element) {
+    fn bar(&mut self, index: usize, bar: &'a Element) -> GpResult<()> {
         let mut at = 0_i64;
         // Where the last note started: the others of its chord do, too.
         let mut struck = 0_i64;
@@ -446,7 +467,13 @@ impl<'a> Reader<'a> {
         self.staff_bar(1, index);
         for element in &bar.children {
             match element.name.as_str() {
-                "attributes" => self.attributes(index, at, element),
+                "attributes" => {
+                    let before = self.part.transpose;
+                    self.attributes(index, at, element);
+                    if self.has_notes && before != self.part.transpose {
+                        return Err("MusicXML: changing transposition within a part is unsupported. Split the instruments into separate parts.".into());
+                    }
+                }
                 "note" => {
                     let chord = element.has("chord");
                     let duration = if element.has("grace") {
@@ -521,6 +548,7 @@ impl<'a> Reader<'a> {
                 bar.clef = bar.clef.take().or(clef);
             }
         }
+        Ok(())
     }
 
     fn attributes(&mut self, index: usize, at: i64, attributes: &Element) {
@@ -668,6 +696,7 @@ impl<'a> Reader<'a> {
         if read.is_none() && !rest {
             return;
         }
+        self.has_notes |= !rest;
         let (own, percussion) = (self.own, self.part.percussion);
         let (mut own_note, own_beat) = note::read(element, read.unwrap_or(0), percussion, own);
         own_note.spelled = element.child("pitch").and_then(note::spelled);
