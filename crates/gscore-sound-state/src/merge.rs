@@ -5,6 +5,7 @@
 //! unit, and the views/media payloads. Conflicts keep mine unless [`Choice::Theirs`] is
 //! chosen for that conflict.
 
+use crate::lines::LinesState;
 use gscore_model::{Choice, ConflictKind, MergeConflict, Song, TrackOrigin};
 
 use gscore_model::FieldChange;
@@ -475,7 +476,20 @@ fn sound_merge_with(
         (&base_state.moved, &mine_state.moved, &theirs_state.moved),
         two_way,
     );
+    let sides = [&base_state, &mine_state, &theirs_state].map(|state| state.lines.as_ref());
+    let lines = LinesState::merged(sides, |section, [base, mine, theirs]| {
+        resolver.pick(&base, &mine, &theirs, || ConflictInfo {
+            kind: ConflictKind::SoundBlock,
+            location: match section {
+                Some(name) => format!("Layout arranger, section \"{name}\""),
+                None => "Layout arranger".to_owned(),
+            },
+            detail: "mine and theirs changed how the lines are arranged differently".to_owned(),
+            track: None,
+        })
+    });
     let state = SongState::with_moved(SongState::new(tracks, merged_buses, views, media), moved);
+    let state = SongState::with_lines(state, lines);
     SoundMerge {
         state,
         conflicts: resolver.conflicts,

@@ -851,7 +851,9 @@ impl GuitarScoreApp {
             song.media_state().map(str::to_owned),
         );
         let moved = gscore_sound_state::moved::MovedState::of_song(song);
-        song_state::SongState::with_moved(state, moved)
+        let state = song_state::SongState::with_moved(state, moved);
+        let lines = gscore_sound_state::lines::LinesState::of_song(song);
+        song_state::SongState::with_lines(state, lines)
     }
 
     /// Installs the window backend's video player (`None`: this host has no web view, so

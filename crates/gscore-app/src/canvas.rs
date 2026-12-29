@@ -621,6 +621,7 @@ mod tests {
             tracks: Vec::new(),
             header_texts: Vec::new(),
             movable: Vec::new(),
+            crowded: Vec::new(),
             marks: Vec::new(),
         }
     }

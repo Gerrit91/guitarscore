@@ -85,6 +85,7 @@ pub use diff::{
 pub use drums::{DrumHead, DrumNote, drum_key, drum_name, drum_note};
 pub use duration::{Duration, NoteValue, TimeSignature};
 pub use dynamics::Dynamic;
+pub use edit::line_rules::{ArrangedSection, line_rule_ids};
 pub use edit::{
     Change, DESIGN_SCALE_RANGE, DESIGN_SPACING_RANGE, HeldPiece, MAX_SECTION_TITLE_CHARS,
     MAX_SHORT_NAME_CHARS, MAX_STRINGS, MAX_TRACK_NAME_CHARS, MAX_TRACKS, MAX_TRANSPOSE, ScaleScope,
@@ -99,6 +100,7 @@ pub use error::ModelError;
 pub use grace::{Grace, GraceSpeed};
 pub use gscore_gp::page::{PAGE_LINE_SIZES, PageAlign, PageLine, PageLineKind};
 pub use gscore_gp::{BeamJoin, TempoMark};
+pub use gscore_gp::{LineBars, LineRules, SectionStart};
 pub use gscore_gp::{MarkEnds, MarkKind, StaffLine};
 pub use instrument::{DRUM_KITS, InstrumentKind, InstrumentSymbol, drum_kit_name, program_name};
 pub use issues::{Issue, IssueKind};

@@ -27,6 +27,7 @@ use self::draw::{
 };
 use self::part::Part;
 use self::split::split_system;
+use crate::arrange;
 use crate::draw::{Point, Rect};
 use crate::marks::{self, Rows};
 use crate::measure::{MeasureLayout, RestRun};
@@ -152,6 +153,21 @@ pub(crate) fn layout_with(
             }
         })
         .collect();
+    // The layout arranger's rules take the place of the line breaks. The screen has no paper
+    // to arrange.
+    let sections = if options.ignore_bars_per_system || options.single_line {
+        Vec::new()
+    } else {
+        song.arranged_sections()
+    };
+    let mut system_breaks = system_breaks;
+    for section in sections.iter().skip(1) {
+        if section.start == gscore_model::SectionStart::Page
+            && let Some(slot) = system_breaks.get_mut(section.first.get())
+        {
+            *slot = SystemBreak::Page;
+        }
+    }
     let forced: Vec<bool> = system_breaks
         .iter()
         .map(|kind| match kind {
@@ -165,6 +181,7 @@ pub(crate) fn layout_with(
         .collect();
     // Runs of bars where every shown staff rests are written as multi-bar rests, each in
     // its first bar; the bars folded into it take no room and never start a line.
+    let mut closed_runs: Vec<RestRun> = Vec::new();
     let runs: Vec<RestRun> = if options.multi_bar_rests {
         let bars: Vec<Vec<rests::StaffBar<'_>>> = (0..count)
             .map(|index| {
@@ -183,13 +200,35 @@ pub(crate) fn layout_with(
             .iter()
             .map(|kind| *kind == SystemBreak::Page)
             .collect();
-        rests::rest_runs(
+        let starts = arrange::line_starts(&sections, &pages, count);
+        let runs = rests::rest_runs(
             &bars,
-            &pages,
+            &starts,
             options.editing_measure.map(|measure| measure.get()),
-        )
+        );
+        if !sections.is_empty() {
+            closed_runs = rests::rest_runs(&bars, &starts, None);
+        }
+        runs
     } else {
         vec![RestRun::None; count]
+    };
+    // The bars as they are when the cursor opens no rest, for the arranger.
+    let closed: Vec<Arc<MeasureLayout>> = if sections.is_empty() {
+        Vec::new()
+    } else {
+        let bars = parts.first().map(|part| part.measures.as_slice());
+        bars.unwrap_or_default()
+            .iter()
+            .enumerate()
+            .map(|(index, measure)| match closed_runs.get(index) {
+                Some(RestRun::Leads { bars, end }) => {
+                    Arc::new(measure.leading_rest_run(*bars, *end))
+                }
+                Some(RestRun::Folded) => Arc::new(measure.folded_into_rest_run()),
+                _ => measure.clone(),
+            })
+            .collect()
     };
     for part in &mut parts {
         for (measure, run) in part.measures.iter_mut().zip(&runs) {
@@ -228,11 +267,9 @@ pub(crate) fn layout_with(
         .collect();
     // After aligning, a measure is equally wide on every staff; repeat signs are the
     // song's, so the top staff's marks size them for all.
-    let widths: Vec<MeasureWidth> = top
-        .measures
-        .iter()
-        .zip(&top.marks)
-        .map(|(m, marks)| {
+    let widths_of = |measures: &[Arc<MeasureLayout>]| -> Vec<MeasureWidth> {
+        let bars = measures.iter().zip(&top.marks);
+        bars.map(|(m, marks)| {
             let (before, after) = marks.extra_width(&top.ctx);
             MeasureWidth {
                 // Guitar Pro's design mode: a moved column's room is fixed, not squeezed.
@@ -251,7 +288,9 @@ pub(crate) fn layout_with(
                 tightest: m.floor_width(),
             }
         })
-        .collect();
+        .collect()
+    };
+    let widths = widths_of(&top.measures);
     let prefixes: Vec<f32> = (0..count)
         .map(|index| {
             let key = keys.get(index).copied().unwrap_or_default();
@@ -274,26 +313,51 @@ pub(crate) fn layout_with(
     if let Some(first) = starts.first_mut() {
         *first += indent;
     }
-    let plans = break_systems(
-        &widths,
-        options.line_width(),
-        &starts,
-        Breaks {
-            forced: &forced,
-            glued: &glued,
-            // Several tracks take the smallest limit any of them has. The screen view
-            // ignores it so a wide window fills the line (the page view keeps the file's
-            // layout).
-            max_measures: views
-                .iter()
-                .filter_map(TrackView::bars_per_system)
-                .min()
-                .filter(|_| !options.ignore_bars_per_system)
-                .map(usize::from),
-            single_line: options.single_line,
-            whole: options.page_height.is_some(),
-        },
-    );
+    let (plans, crowded) = if sections.is_empty() {
+        let plans = break_systems(
+            &widths,
+            options.line_width(),
+            &starts,
+            Breaks {
+                forced: &forced,
+                glued: &glued,
+                // Several tracks take the smallest limit any of them has. The screen view
+                // ignores it so a wide window fills the line (the page view keeps the file's
+                // layout).
+                max_measures: views
+                    .iter()
+                    .filter_map(TrackView::bars_per_system)
+                    .min()
+                    .filter(|_| !options.ignore_bars_per_system)
+                    .map(usize::from),
+                single_line: options.single_line,
+                whole: options.page_height.is_some(),
+            },
+        );
+        (plans, Vec::new())
+    } else {
+        let pages: Vec<bool> = system_breaks
+            .iter()
+            .map(|kind| *kind == SystemBreak::Page)
+            .collect();
+        let rests: Vec<usize> = (0..count)
+            .map(|index| match closed_runs.get(index) {
+                Some(RestRun::Leads { bars, .. }) => usize::try_from(*bars).unwrap_or(usize::MAX),
+                Some(RestRun::Folded) => 0,
+                _ => 1,
+            })
+            .collect();
+        arrange::arrange(&arrange::Arrangement {
+            sections: &sections,
+            pages: &pages,
+            rests: &rests,
+            planned: &widths_of(&closed),
+            drawn: &widths,
+            prefixes: &prefixes,
+            indent,
+            line_width: options.line_width(),
+        })
+    };
     // Per system, which tracks are drawn: all, unless empty staves are hidden; then a
     // track without a note in the system's bars is left out, with all its staves, except
     // on the first system and the primary track (the cursor's, which must stay reachable).
@@ -585,6 +649,7 @@ pub(crate) fn layout_with(
                     index,
                     plan_measures: plan.measures.clone(),
                     stretch: plan.stretch,
+                    each: &plan.each,
                     left,
                     x,
                     top,
@@ -732,5 +797,6 @@ pub(crate) fn layout_with(
         header_texts,
         marks,
         movable,
+        crowded,
     })
 }

@@ -20,6 +20,7 @@ mod design;
 mod dynamics;
 mod effect_edits;
 mod headers;
+pub(crate) mod line_rules;
 pub(crate) mod measures;
 mod mix;
 mod notes;
@@ -365,6 +366,10 @@ enum ChangeKind {
     /// layout before.
     ScoreLineBreaks {
         previous: Option<String>,
+    },
+    /// The rules of the song's lines changed.
+    LineRules {
+        previous: Option<gscore_gp::LineRules>,
     },
     /// A track's bars-per-line limit changed.
     BarsPerSystem {
@@ -857,6 +862,7 @@ impl Change {
             | ChangeKind::TransposeActive { .. }
             | ChangeKind::SystemBreak { .. }
             | ChangeKind::BarsPerSystem { .. }
+            | ChangeKind::LineRules { .. }
             | ChangeKind::TrackMix { .. } => 0,
             ChangeKind::ScoreLineBreaks { previous } => previous.as_ref().map_or(0, String::len),
             ChangeKind::PageSetup { .. } => size_of::<gscore_gp::page::PageSetup>(),
@@ -1340,6 +1346,10 @@ impl Song {
             }),
             ChangeKind::ScoreLineBreaks { previous } => self.edit_metadata(|inner| {
                 inner.score_systems_layout = previous.clone();
+                Ok(())
+            }),
+            ChangeKind::LineRules { previous } => self.edit_metadata(|inner| {
+                inner.line_rules = *previous;
                 Ok(())
             }),
             ChangeKind::SystemBreak {
@@ -1849,6 +1859,8 @@ mod dynamic_tests;
 mod effect_tests;
 #[cfg(test)]
 mod header_tests;
+#[cfg(test)]
+mod line_rules_tests;
 #[cfg(test)]
 mod mix_tests;
 #[cfg(test)]

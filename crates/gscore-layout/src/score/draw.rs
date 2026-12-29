@@ -20,10 +20,12 @@ use crate::{Fonts, MEASURE_NUMBER_RISE, REPEAT_COUNT_GAP};
 use gscore_model::{SimileMark, Song, TrackIndex};
 
 /// One system as one track draws it.
-pub(super) struct System {
+pub(super) struct System<'a> {
     pub(super) index: usize,
     pub(super) plan_measures: std::ops::Range<usize>,
     pub(super) stretch: f32,
+    /// The measures' own factors, where they differ.
+    pub(super) each: &'a [f32],
     /// Where the staves start, and where the first measure starts (after the clef).
     pub(super) left: f32,
     pub(super) x: f32,
@@ -82,7 +84,7 @@ impl Drawn {
 /// Draws one track's staves of one system: lines, clef, measures, marks and barlines.
 pub(super) fn draw_part(
     part: &Part<'_>,
-    system: &System,
+    system: &System<'_>,
     drawn: &mut Drawn,
     ops: &mut Vec<DrawOp>,
 ) {
@@ -187,7 +189,8 @@ pub(super) fn draw_part(
                 .is_some_and(|before| before.repeat.end_repeats.is_some());
         let left = x;
         let content_x = x + before;
-        let mut place = measure.place(content_x, system.stretch, place_index);
+        let stretch = system.each.get(offset).copied().unwrap_or(system.stretch);
+        let mut place = measure.place(content_x, stretch, place_index);
         let first_column = place.content;
         place.left = left;
         match measure.rest_run() {
@@ -214,7 +217,7 @@ pub(super) fn draw_part(
             *slot = content_x;
         }
         if let Some(slot) = drawn.measure_stretch.get_mut(index) {
-            *slot = system.stretch;
+            *slot = stretch;
         }
         if let Some(slot) = drawn.measure_tops.get_mut(index) {
             *slot = Some(tops);
@@ -226,7 +229,7 @@ pub(super) fn draw_part(
         measure.draw(
             content_x,
             tops,
-            system.stretch,
+            stretch,
             offset == 0,
             joins,
             ctx,
@@ -254,7 +257,7 @@ pub(super) fn draw_part(
         if let Some(syllables) = part.lyrics.get(index)
             && !syllables.is_empty()
         {
-            let columns = measure.lyric_columns(content_x, system.stretch);
+            let columns = measure.lyric_columns(content_x, stretch);
             for syllable in syllables {
                 let Some(at) = columns
                     .iter()
@@ -274,7 +277,7 @@ pub(super) fn draw_part(
                 });
             }
         }
-        x = content_x + measure.width(system.stretch) + after;
+        x = content_x + measure.width(stretch) + after;
         let placed = marks::Placed {
             layout: measure,
             marks: measure_marks,
@@ -282,7 +285,7 @@ pub(super) fn draw_part(
             left,
             right: x,
             content: content_x,
-            stretch: system.stretch,
+            stretch,
         };
         marks::pedal::draw(&placed, pedal_baseline, ctx, &mut pedal_free, &mut content);
         wedges.extend(marks::draw(

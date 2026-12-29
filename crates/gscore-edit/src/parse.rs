@@ -10,7 +10,7 @@ use std::fmt;
 
 use gscore_model::{
     BeatEffect, BeatIndex, BeatMark, BeatPosition, Clef, Direction, Dynamic, Feel, Fermata, Fret,
-    MARK_PLACE_RANGE, MAX_BARS_PER_SYSTEM, MAX_STRINGS, MAX_TEMPO, MarkEnds, MarkPlace,
+    LineRules, MARK_PLACE_RANGE, MAX_BARS_PER_SYSTEM, MAX_STRINGS, MAX_TEMPO, MarkEnds, MarkPlace,
     MeasureIndex, NoteEffect, NoteValue, PageAlign, PageLine, PageLineKind, PageSetup, Pitch,
     Repeat, SimileMark, Song, SongTextField, StaffLine, StringNumber, SystemBreak, TrackIndex,
     TrackStaves, ViewTrack, VoiceIndex,
@@ -736,6 +736,21 @@ fn build(info: &'static CommandInfo, args: &mut Args) -> Result<Command, ParseEr
         "set_score_line_break" => Ok(Command::SetScoreLineBreak {
             measure: MeasureIndex::new(required_position(args, "measure")?),
             on: bool_arg(args, "on")?,
+        }),
+        "set_line_rules" => {
+            let on = args
+                .values
+                .contains_key("on")
+                .then(|| bool_arg(args, "on"))
+                .transpose()?;
+            let rules = line_rules_arg(args)?;
+            Ok(Command::SetLineRules {
+                rules: on.unwrap_or(true).then_some(rules),
+            })
+        }
+        "set_section_line_rules" => Ok(Command::SetSectionLineRules {
+            measure: MeasureIndex::new(required_position(args, "measure")?),
+            rules: line_rules_arg(args)?,
         }),
         "set_bars_per_system" => Ok(Command::SetBarsPerSystem {
             track: TrackIndex::new(optional_position(args, "track")?.unwrap_or(0)),
@@ -1504,6 +1519,35 @@ fn bars_arg(args: &mut Args) -> Result<Option<u8>, ParseError> {
         return Err(bad(args.command, "bars", &text, expected));
     }
     Ok(Some(bars))
+}
+
+/// The rules of a line, each left open without its parameter.
+fn line_rules_arg(args: &mut Args) -> Result<LineRules, ParseError> {
+    use gscore_model::line_rule_ids::{bars_of, start_of};
+    let wrong = |args: &Args, name, text: &str, expected| bad(args.command, name, text, expected);
+    let bars =
+        match args.take("bars") {
+            Some(text) => Some(bars_of(&text).ok_or_else(|| {
+                wrong(args, "bars", &text, "a whole number from 1 to 32, or auto")
+            })?),
+            None => None,
+        };
+    let even_grid = args
+        .values
+        .contains_key("even")
+        .then(|| bool_arg(args, "even"))
+        .transpose()?;
+    let start = match args.take("start") {
+        Some(text) => {
+            Some(start_of(&text).ok_or_else(|| wrong(args, "start", &text, "flow, line or page"))?)
+        }
+        None => None,
+    };
+    Ok(LineRules {
+        bars,
+        even_grid,
+        start,
+    })
 }
 
 /// The `width` parameter of a bar's width scale: percent of its natural width, or `auto`.

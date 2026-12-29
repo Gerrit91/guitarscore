@@ -178,6 +178,7 @@ fn layout_text(song: &Song) -> String {
             song_widths.join(", ")
         }
     ));
+    parts.extend(line_rules_text(song));
     for track in song.tracks() {
         let bars_per_line = track
             .bars_per_system()
@@ -226,6 +227,38 @@ fn layout_text(song: &Song) -> String {
         ));
     }
     parts.join("; ")
+}
+
+/// The rules of the song's and its sections' lines, if there are any.
+fn line_rules_text(song: &Song) -> Option<String> {
+    let text = |rules: crate::LineRules| {
+        let bars = rules.bars.map(|bars| {
+            let bars = crate::line_rule_ids::bars_id(bars);
+            format!("{bars} bars per line")
+        });
+        let grid = rules
+            .even_grid
+            .map(|on| format!("even grid {}", on_off(on)));
+        let start = rules
+            .start
+            .map(|start| format!("starts: {}", crate::line_rule_ids::start_id(start)));
+        let said: Vec<String> = [bars, grid, start].into_iter().flatten().collect();
+        if said.is_empty() {
+            "as usual".to_owned()
+        } else {
+            said.join(", ")
+        }
+    };
+    let mut rules = vec![format!("song {}", text(song.line_rules()?))];
+    for index in 0..song.measure_count() {
+        let at = MeasureIndex::new(index);
+        let own = song.section_line_rules(at).unwrap_or_default();
+        if own != crate::LineRules::default() {
+            let title = song.section(at).map_or_else(String::new, |own| own.title);
+            rules.push(format!("\"{}\" {}", shorten(&title), text(own)));
+        }
+    }
+    Some(format!("lines arranged: {}", rules.join("; ")))
 }
 
 /// Score views in one canonical line.

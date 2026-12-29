@@ -118,6 +118,10 @@ pub struct Song {
     /// the song, so not in a share link.
     #[serde(skip)]
     pub multi_voice: bool,
+    /// GuitarScore addition: the rules the song's lines follow, or `None` for the line breaks
+    /// of the file (the app keeps them in the song's notes, a share link too).
+    #[serde(skip)]
+    pub line_rules: Option<LineRules>,
     /// GuitarScore addition: GP7's style sheet, kept so saving writes back what is not
     /// edited (the page setup is read from it and written into it).
     /// Not in a share link (its own entry of the `.gp` file, not the GPIF).
@@ -187,6 +191,7 @@ impl Default for Song {
             score_systems_layout: None,
             score_systems_default: None,
             multi_voice: false,
+            line_rules: None,
 
             triplet_feel: TripletFeel::None,
             current_measure_number: None,

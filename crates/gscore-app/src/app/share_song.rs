@@ -161,7 +161,9 @@ pub(crate) fn reduce(
     let state = SongState::new(state.tracks, state.buses, state.views, state.media);
     // Read from the song that is sent, so every mark is on the right track.
     let moved = MovedState::for_link(&song);
-    Ok((song, SongState::with_moved(state, moved)))
+    let state = SongState::with_moved(state, moved);
+    let lines = gscore_sound_state::lines::LinesState::of_song(&song);
+    Ok((song, SongState::with_lines(state, lines)))
 }
 
 /// Takes out of `sound` what only this computer can use: plugin instruments and Plugin

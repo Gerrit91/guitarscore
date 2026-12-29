@@ -140,6 +140,9 @@ pub struct Marker {
     /// GuitarScore addition: the section's letter in a GP6/GP7 file (`A`, `B`, ...), shown
     /// in Guitar Pro beside the title; `None` when it had none.
     pub letter: Option<String>,
+    /// GuitarScore addition: the rules the section's lines follow (kept as the song's are).
+    #[serde(skip)]
+    pub line_rules: LineRules,
 }
 
 impl Marker {
@@ -154,6 +157,7 @@ impl Default for Marker {
             title: "Section".to_owned(),
             color: Self::DEFAULT_COLOR,
             letter: None,
+            line_rules: LineRules::default(),
         }
     }
 }

@@ -22,6 +22,7 @@
 
 #![warn(clippy::arithmetic_side_effects)]
 
+mod arrange;
 /// ASCII tablature: a song's string tracks as text (File › Export › ASCII tab and
 /// `gscore-cli dump`).
 pub mod ascii_tab;
@@ -60,6 +61,7 @@ use gscore_model::{MeasureView, Song, SongTextField, StaffIndex, TrackIndex};
 #[cfg(test)]
 use gscore_io as _;
 
+pub use arrange::CrowdedBars;
 pub use cache::LayoutCache;
 pub use draw::{ColorToken, DrawOp, Point, Rect, TextAnchor, TextFont, ops_span};
 pub use error::LayoutError;
@@ -142,6 +144,8 @@ pub struct Layout {
     /// The marks that can be moved by hand (letters, texts, dynamics, ...), with where they
     /// are.
     pub movable: Vec<MovableMark>,
+    /// The bars the layout arranger's rules leave too little room for.
+    pub crowded: Vec<CrowdedBars>,
 }
 
 /// Where one staff's systems, measures and beats are.

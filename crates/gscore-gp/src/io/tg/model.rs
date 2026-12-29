@@ -144,6 +144,7 @@ fn fill_headers(song: &mut Song, headers: &[TgHeader]) -> Vec<Header> {
                 title: text(marker.title.clone()),
                 color: rgb(marker.r, marker.g, marker.b),
                 letter: None,
+                ..Marker::default()
             });
         }
         start = start.saturating_add(measure_length(&current.time_signature));

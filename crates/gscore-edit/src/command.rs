@@ -2,7 +2,7 @@
 
 use gscore_model::{
     BeatEffect, BeatIndex, BeatKind, BeatPosition, BeatView, BendShape, Change, ChordDiagram, Clef,
-    Direction, Dynamic, Feel, Fermata, Fret, InstrumentSymbol, MAX_BARS_PER_SYSTEM,
+    Direction, Dynamic, Feel, Fermata, Fret, InstrumentSymbol, LineRules, MAX_BARS_PER_SYSTEM,
     MAX_SECTION_TITLE_CHARS, MAX_TEMPO, MeasureIndex, ModelError, NoteEffect, NoteValue, PageLine,
     PageLineKind, PageSetup, Pitch, Repeat, ScaleScope, SimileMark, Song, SongTextField,
     StaffIndex, StringNumber, SystemBreak, TimeSignature, TrackColor, TrackIndex, TrackStaves,
@@ -509,6 +509,18 @@ pub enum Command {
         /// Whether a line starts there.
         on: bool,
     },
+    /// Set the rules the song's lines follow (`None`: the file's line breaks).
+    SetLineRules {
+        /// The rules.
+        rules: Option<LineRules>,
+    },
+    /// Set the rules of a section's lines; what they leave open follows the song's.
+    SetSectionLineRules {
+        /// The measure the section starts at.
+        measure: MeasureIndex,
+        /// The rules.
+        rules: LineRules,
+    },
     /// Limit how many bars a line of a track holds (`None`: as many as fit).
     SetBarsPerSystem {
         /// The track.
@@ -935,6 +947,29 @@ pub(crate) fn target_name(target: gscore_model::MixTarget) -> &'static str {
     }
 }
 
+/// The parameters of a line's rules that are set.
+fn line_rules_text(rules: LineRules) -> String {
+    use gscore_model::line_rule_ids::{bars_id, start_id};
+    let mut text = String::new();
+    if let Some(bars) = rules.bars {
+        text.push_str(&format!(" bars={}", bars_id(bars)));
+    }
+    if let Some(on) = rules.even_grid {
+        text.push_str(&format!(" even={on}"));
+    }
+    if let Some(start) = rules.start {
+        text.push_str(&format!(" start={}", start_id(start)));
+    }
+    text
+}
+
+fn line_rules_fit(rules: &LineRules) -> bool {
+    match rules.bars {
+        Some(gscore_model::LineBars::Number(bars)) => (1..=MAX_BARS_PER_SYSTEM).contains(&bars),
+        _ => true,
+    }
+}
+
 impl Command {
     /// The command as one line of the command language, which [`crate::parse_line`] reads
     /// back as the same command (positions 1-based). The recovery journal stores commands
@@ -1305,6 +1340,15 @@ impl Command {
             Command::SetScoreLineBreak { measure, on } => {
                 format!("{id} measure={} on={on}", one(measure.get()))
             }
+            Command::SetLineRules { rules: None } => format!("{id} on=false"),
+            Command::SetLineRules { rules: Some(rules) } => {
+                format!("{id}{}", line_rules_text(*rules))
+            }
+            Command::SetSectionLineRules { measure, rules } => format!(
+                "{id} measure={}{}",
+                one(measure.get()),
+                line_rules_text(*rules)
+            ),
             Command::SetBarsPerSystem { track, bars } => format!(
                 "{id} track={} bars={}",
                 one(track.get()),
@@ -1774,6 +1818,8 @@ impl Command {
             Command::SetBeatSpacing { .. } => &SET_BEAT_SPACING,
             Command::MoveMark { .. } => &MOVE_MARK,
             Command::SetScoreLineBreak { .. } => &SET_SCORE_LINE_BREAK,
+            Command::SetLineRules { .. } => &crate::info::SET_LINE_RULES,
+            Command::SetSectionLineRules { .. } => &crate::info::SET_SECTION_LINE_RULES,
             Command::SetTempo { .. } => &SET_TEMPO,
             Command::TransposeSong { .. } => &TRANSPOSE_SONG,
             Command::SetTransposition { .. } => &SET_TRANSPOSITION,
@@ -2162,6 +2208,8 @@ impl Command {
             | Command::SetBeatSpacing { .. }
             | Command::MoveMark { .. }
             | Command::SetScoreLineBreak { .. }
+            | Command::SetLineRules { .. }
+            | Command::SetSectionLineRules { .. }
             | Command::SetTrackStaves { .. }
             | Command::SetSection { .. }
             | Command::ClearSection { .. }
@@ -2602,6 +2650,10 @@ impl Command {
             }
             Command::SetScoreLineBreak { measure, on } => {
                 measure.get() < song.measure_count() && (measure.get() > 0 || !*on)
+            }
+            Command::SetLineRules { rules } => rules.is_none_or(|rules| line_rules_fit(&rules)),
+            Command::SetSectionLineRules { measure, rules } => {
+                song.section_line_rules(*measure).is_some() && line_rules_fit(rules)
             }
             Command::SetBarsPerSystem { track, bars } => {
                 track.get() < song.track_count()
@@ -3079,6 +3131,10 @@ impl Command {
                 MarkMove::BackEverywhere => song.set_mark_place(*at, *mark, None),
             },
             Command::SetScoreLineBreak { measure, on } => song.set_score_line_break(*measure, *on),
+            Command::SetLineRules { rules } => song.set_line_rules(*rules),
+            Command::SetSectionLineRules { measure, rules } => {
+                song.set_section_line_rules(*measure, *rules)
+            }
             Command::SetTempo { tempo } => song.set_tempo(*tempo),
             Command::TransposeSong { semitones } => song.transpose_by(*semitones),
             Command::SetTransposition { semitones } => song.transpose_to(*semitones),

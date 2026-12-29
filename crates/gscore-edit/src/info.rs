@@ -1356,6 +1356,49 @@ pub(crate) const SET_SCORE_LINE_BREAK: CommandInfo = CommandInfo {
     params: &[MEASURE, ON],
 };
 
+const LINE_BARS: ParamInfo = ParamInfo {
+    name: "bars",
+    required: false,
+    default: Some("the song's"),
+    help: "Bars on every line, 1 to 32, or auto for as many as read well",
+};
+const LINE_EVEN: ParamInfo = ParamInfo {
+    name: "even",
+    required: false,
+    default: Some("the song's"),
+    help: "Whether every bar of a line is equally wide: true or false",
+};
+const LINE_START: ParamInfo = ParamInfo {
+    name: "start",
+    required: false,
+    default: Some("the song's"),
+    help: "Where a section starts: flow (on the line before it), line or page",
+};
+const LINE_ON: ParamInfo = ParamInfo {
+    name: "on",
+    required: false,
+    default: Some("true"),
+    help: "false for the file's own line breaks again",
+};
+
+pub(crate) const SET_LINE_RULES: CommandInfo = CommandInfo {
+    id: "set_line_rules",
+    aliases: &[],
+    label: "Arrange the song's lines",
+    help: "Sets how many bars every line holds, whether they are equally wide and where sections \
+           start. The lines follow these rules instead of line breaks.",
+    params: &[LINE_BARS, LINE_EVEN, LINE_START, LINE_ON],
+};
+
+pub(crate) const SET_SECTION_LINE_RULES: CommandInfo = CommandInfo {
+    id: "set_section_line_rules",
+    aliases: &[],
+    label: "Arrange a section's lines",
+    help: "Sets the same for the section that starts at the measure. What is left out follows the \
+           song's rules.",
+    params: &[MEASURE, LINE_BARS, LINE_EVEN, LINE_START],
+};
+
 const SEMITONES: ParamInfo = ParamInfo {
     name: "semitones",
     required: true,
@@ -2195,6 +2238,8 @@ pub const COMMANDS: &[CommandInfo] = &[
     SET_BEAT_SPACING,
     MOVE_MARK,
     SET_SCORE_LINE_BREAK,
+    SET_LINE_RULES,
+    SET_SECTION_LINE_RULES,
     SET_TEMPO,
     TRANSPOSE_SONG,
     TRANSPOSE_TRACK,
