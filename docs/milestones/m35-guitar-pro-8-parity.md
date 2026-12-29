@@ -15,7 +15,8 @@ The first four are described for another agent in `m35-handoff-small-topics.md`.
 
 - [ ] **Pinned recent files**: a file kept at the top of the list.
 - [ ] **SVG from the app**, an image per page as with PNG.
-- [ ] **Visual metronome and countdown**: the beat flashes, also with the click muted.
+- [ ] **Visual metronome**: the beat is seen, also with the click muted. Gentler here than in Guitar
+  Pro: the toolbar's icon blinks softly, nothing flashes over the score (maintainer, 2026-12-29).
 - [ ] **Fixed tempo**: the song at one tempo, whatever its tempo changes say. We have speed in
   percent.
 - [ ] **Selection edges to drag**: a selection made longer or shorter by its ends. After the layout

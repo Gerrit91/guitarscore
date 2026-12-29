@@ -61,21 +61,23 @@ File › Export has "Images (PNG)", a file per page. Beside it: "Images (SVG)".
   page; the entry is in the menu and the command palette.
 - Docs: `docs/usage.md`.
 
-## 3. Visual metronome and countdown
+## 3. The metronome icon blinks on the beat
 
-- **The beat**: while the song plays, the toolbar's metronome icon lights up on every beat, the
-  first of a bar in the accent colour, for about a tenth of a second. It does so whether the click
-  is on or off. A switch "Flash on the beat" in the menu of the slim arrow beside the count-in
-  (`count_in_options` in `app/toolbar.rs`), off by default and kept in the settings.
-- **The countdown**: during a count-in the beats still to come stand large in the middle of the
-  score ("4 3 2 1"), half transparent, without taking clicks. A switch "Show the countdown" beside
-  the other, on by default.
-- Both follow the time that is heard, as the playback cursor does, not the time that is rendered:
+Guitar Pro 8 flashes on the beat. Ours is gentle (maintainer, 2026-12-29): a small sign, nothing
+over the score.
+
+- While the song plays, the toolbar's metronome icon gets a little brighter on every beat and fades
+  back softly within the beat, a little stronger on the first beat of a bar. No other colour, no
+  change of size, nothing else on the screen moves. It does so whether the click is on or off.
+- During a count-in the count-in icon does the same instead.
+- A switch "Blink on the beat" in the menu of the slim arrow beside the count-in
+  (`count_in_options` in `app/toolbar.rs`), on by default and kept in the settings.
+- It follows the time that is heard, as the playback cursor does, not the time that is rendered:
   find where the cursor gets it from. Changes of the time signature and of the speed count.
-- Repaint only when the light changes. An idle app must not repaint.
+- An idle app must not repaint, and playback must not repaint more often than it does now.
 - Nothing in the practice view.
-- Tests: the beats from known positions (4/4, 6/8, a change of signature, half speed); the numbers
-  of a count-in over one and two bars; both switches kept.
+- Tests: the brightness at known positions (4/4, 6/8, a change of signature, half speed), none when
+  stopped or switched off; the switch is kept.
 
 ## 4. Fixed tempo
 
