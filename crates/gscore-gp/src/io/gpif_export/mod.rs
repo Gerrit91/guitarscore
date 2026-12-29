@@ -212,16 +212,17 @@ impl WriteGpifInGpifStringOrder for Song {
             .map(|(diagrams, _)| diagrams.as_slice())
             .collect();
         for (t_idx, track) in self.tracks.iter().enumerate() {
-            // GuitarScore addition: page breaks, which Guitar Pro does not have, and the
-            // bars kept on the line of the bar before.
-            let page_breaks = bars_with(&track.measures, &LineBreak::Page);
-            let kept_bars = bars_with(&track.measures, &LineBreak::Protect);
+            // GuitarScore addition: page breaks, which Guitar Pro does not have.
+            let page_breaks: Vec<String> = track
+                .measures
+                .iter()
+                .enumerate()
+                .filter(|(index, measure)| *index > 0 && measure.line_break == LineBreak::Page)
+                .map(|(index, _)| index.to_string())
+                .collect();
             xml.push_str(&format!("<Track id=\"{t_idx}\""));
             if !page_breaks.is_empty() {
                 xml.push_str(&format!(" gsPageBreaks=\"{}\"", page_breaks.join(" ")));
-            }
-            if !kept_bars.is_empty() {
-                xml.push_str(&format!(" gsKeptBars=\"{}\"", kept_bars.join(" ")));
             }
             // GuitarScore addition: concert tone, on the first track for the song.
             if t_idx == 0 && self.page_setup.concert_tone {
@@ -1456,14 +1457,6 @@ fn extra_sound_xml(entry: &SoundEntry, program: i32, percussion: bool) -> String
         fallback.patch,
         gm_sounds_rse::rse(midi_program, percussion)
     )
-}
-
-/// The bars after the first whose line break is `kind`, counted from 0.
-fn bars_with(measures: &[Measure], kind: &LineBreak) -> Vec<String> {
-    let bars = measures.iter().enumerate().skip(1);
-    bars.filter(|(_, measure)| measure.line_break == *kind)
-        .map(|(index, _)| index.to_string())
-        .collect()
 }
 
 /// GuitarScore addition: the bars of each line between line (or page) breaks, `"4 4 3"`,

@@ -130,8 +130,14 @@ fn a_barre_over_a_line_break_is_one_mark_on_each_line() {
         barre.unwrap().at.measure
     };
     let next = gscore_model::MeasureIndex::new(bar.get() + 1);
-    for (kind, marks) in [(SystemBreak::Keep, 1), (SystemBreak::Line, 2)] {
+    for (kind, marks) in [(SystemBreak::None, 1), (SystemBreak::Line, 2)] {
         let mut song = editor.song().clone();
+        // Narrow enough that all bars up to the barre's end share a line.
+        for measure in (0..=next.get()).map(gscore_model::MeasureIndex::new) {
+            let _ = song
+                .set_measure_scale(gscore_model::ScaleScope::Song, measure, Some(0.5))
+                .unwrap();
+        }
         let _ = song.set_system_break(TRACK, next, kind).unwrap();
         editor = TabEditor::new(song, TRACK);
         assert_eq!(count(&editor), marks, "{kind:?}");

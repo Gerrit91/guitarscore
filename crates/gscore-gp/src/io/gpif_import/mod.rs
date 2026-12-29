@@ -846,7 +846,6 @@ impl SongGpifOps for Song {
                 &mut track.measures,
                 g_track.systems_layout.as_deref(),
                 g_track.page_breaks.as_deref(),
-                g_track.kept_bars.as_deref(),
             );
             // GuitarScore addition: a track's sound changes during the song are kept on
             // their bar. Those that name one of the track's sounds become switches, the
@@ -1120,14 +1119,9 @@ fn apply_track_mix(
 
 /// GuitarScore addition: Guitar Pro's systems layout (bars per line, `"4 4 3"`) as a line
 /// break at the first bar of every line after the first, so the page is broken where
-/// Guitar Pro breaks it; and the GuitarScore page breaks and kept bars. Odd counts (0, unreadable) end
+/// Guitar Pro breaks it; and the GuitarScore page breaks. Odd counts (0, unreadable) end
 /// the list; when it runs out before the last bar, the rest is laid out freely.
-fn apply_breaks(
-    measures: &mut [Measure],
-    systems: Option<&str>,
-    pages: Option<&str>,
-    kept: Option<&str>,
-) {
+fn apply_breaks(measures: &mut [Measure], systems: Option<&str>, pages: Option<&str>) {
     let mut at = 0_usize;
     for count in systems.unwrap_or_default().split_whitespace() {
         let Some(count) = count.parse::<usize>().ok().filter(|count| *count > 0) else {
@@ -1139,16 +1133,14 @@ fn apply_breaks(
             None => break,
         }
     }
-    for (bars, kind) in [(kept, LineBreak::Protect), (pages, LineBreak::Page)] {
-        for index in bars.unwrap_or_default().split_whitespace() {
-            if let Some(measure) = index
-                .parse::<usize>()
-                .ok()
-                .filter(|index| *index > 0)
-                .and_then(|index| measures.get_mut(index))
-            {
-                measure.line_break = kind.clone();
-            }
+    for index in pages.unwrap_or_default().split_whitespace() {
+        if let Some(measure) = index
+            .parse::<usize>()
+            .ok()
+            .filter(|index| *index > 0)
+            .and_then(|index| measures.get_mut(index))
+        {
+            measure.line_break = LineBreak::Page;
         }
     }
 }

@@ -129,8 +129,6 @@ pub(super) struct PaletteSnapshot {
     /// click on it undoes that and brings their notes back.
     pub(super) rest_was_last: bool,
     pub(super) measure: MeasureIndex,
-    /// The first bar of the cursor's line on the page, or the cursor's bar.
-    pub(super) line_start: MeasureIndex,
     /// The most bars on one line of the pages shown.
     pub(super) fullest_line: Option<usize>,
     /// Several tracks are shown, whose lines are the song's.
@@ -470,7 +468,6 @@ impl PaletteSnapshot {
             rest_beats,
             rest_was_last: false,
             measure,
-            line_start: measure,
             fullest_line: None,
             together: false,
             tempo: song
@@ -554,9 +551,6 @@ impl PaletteSnapshot {
         let score = tab.shown_score(true);
         self.together = score.tracks.len() > 1;
         self.fullest_line = tab.fullest_line;
-        if let Some(start) = tab.line_start.filter(|start| *start < self.measure) {
-            self.line_start = start;
-        }
         let own = score.staves.iter().find(|(at, _)| *at == self.lyric_track);
         if let Some((at, staves)) = own
             && let Some(track) = tab.document.song().track(*at)

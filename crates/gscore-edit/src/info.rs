@@ -1190,14 +1190,14 @@ const BREAK: ParamInfo = ParamInfo {
     name: "break",
     required: true,
     default: None,
-    help: "line (new line), page (new page), keep (on the line of the bar before) or none",
+    help: "line (new line), page (new page) or none",
 };
 
 pub(crate) const SET_SYSTEM_BREAK: CommandInfo = CommandInfo {
     id: "set_system_break",
     aliases: &["set_line_break"],
     label: "Set a line break",
-    help: "Starts a new line or page at the measure (not the first), keeps it on the line of the measure before, or neither.",
+    help: "Starts a new line or page at the measure (not the first), or removes the break.",
     params: &[TRACK, MEASURE, BREAK],
 };
 
@@ -1214,22 +1214,6 @@ pub(crate) const SET_BARS_PER_SYSTEM: CommandInfo = CommandInfo {
     label: "Set the bars per line",
     help: "Limits how many bars a line of the track holds; auto fits as many as the width allows.",
     params: &[TRACK, BARS],
-};
-
-const LINES_TRACK: ParamInfo = ParamInfo {
-    name: "track",
-    required: false,
-    default: Some("all shown together"),
-    help: "Track, 1-based; left out, the lines of all tracks shown together",
-};
-
-pub(crate) const SET_LINES_FROM: CommandInfo = CommandInfo {
-    id: "set_lines_from",
-    aliases: &[],
-    label: "Set the bars per line from a bar on",
-    help: "Starts a line at the measure and puts that many bars on every line after it; auto \
-           fits as many as the width allows. Page breaks stay.",
-    params: &[LINES_TRACK, MEASURE, BARS],
 };
 
 const STAFF: ParamInfo = ParamInfo {
@@ -2207,7 +2191,6 @@ pub const COMMANDS: &[CommandInfo] = &[
     SET_PAGE_LINE,
     SET_SYSTEM_BREAK,
     SET_BARS_PER_SYSTEM,
-    SET_LINES_FROM,
     SET_MEASURE_SCALE,
     SET_BEAT_SPACING,
     MOVE_MARK,

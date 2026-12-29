@@ -147,9 +147,6 @@ pub(crate) fn layout_with(
                 SystemBreak::Page
             } else if score_breaks.get(index).copied().unwrap_or(false) {
                 SystemBreak::Line
-            } else if parts.iter().all(|part| own(part) == SystemBreak::Keep) {
-                // One track's own lines say nothing about the lines of all.
-                SystemBreak::Keep
             } else {
                 SystemBreak::None
             }
@@ -158,18 +155,13 @@ pub(crate) fn layout_with(
     let forced: Vec<bool> = system_breaks
         .iter()
         .map(|kind| match kind {
-            SystemBreak::None | SystemBreak::Keep => false,
+            SystemBreak::None => false,
             // GP7 stores the file's line layout (its lines' first bars) as line breaks, so
             // the screen view drops them too when the window, not the file, decides the
             // line. A page break still starts a page.
             SystemBreak::Line => !options.ignore_bars_per_system,
             SystemBreak::Page => true,
         })
-        .collect();
-    // Like the line breaks, not where the window decides the lines.
-    let kept: Vec<bool> = system_breaks
-        .iter()
-        .map(|kind| *kind == SystemBreak::Keep && !options.ignore_bars_per_system)
         .collect();
     // Runs of bars where every shown staff rests are written as multi-bar rests, each in
     // its first bar; the bars folded into it take no room and never start a line.
@@ -289,7 +281,6 @@ pub(crate) fn layout_with(
         Breaks {
             forced: &forced,
             glued: &glued,
-            kept: &kept,
             // Several tracks take the smallest limit any of them has. The screen view
             // ignores it so a wide window fills the line (the page view keeps the file's
             // layout).

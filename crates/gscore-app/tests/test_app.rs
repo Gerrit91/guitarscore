@@ -7221,15 +7221,13 @@ fn the_design_mode_sets_where_the_tab_has_its_stems() {
     assert!(harness.query_all_by_label(above).next().is_some());
 }
 
-/// The bars per line window sets them for the whole track, or from a bar on: the one the
-/// cursor's line starts with, unless another is typed.
+/// The bars per line are a maximum; the window says when it changes nothing.
 #[test]
-fn bars_per_line_are_set_from_the_cursors_line_on() {
+fn a_maximum_of_bars_per_line_says_when_it_changes_nothing() {
     let mut harness = wide_app_with(Some(testdata("basic/note_lengths.gp")));
     let track = gscore_model::TrackIndex::new(0);
     let song =
         |harness: &Harness<'_, GuitarScoreApp>| harness.state().document().unwrap().song().clone();
-    let bars = song(&harness).measure_count();
     let open = |harness: &mut Harness<'static, GuitarScoreApp>| {
         harness.get_by_label("Bars per line…").scroll_to_me();
         harness.run();
@@ -7242,19 +7240,8 @@ fn bars_per_line_are_set_from_the_cursors_line_on() {
     // A maximum that no line reaches changes nothing, and says so.
     let nothing = "This changes nothing: no line has more than";
     assert!(harness.query_by_label_contains(nothing).is_some());
-    harness.get_by_label("From bar").click();
-    harness.run();
     harness.get_by_label("OK").click();
     harness.run();
-    // Four a line from the first bar on, and no limit of the track.
     let after = song(&harness);
-    let view = after.track(track).unwrap();
-    let lines: Vec<usize> = view
-        .measures()
-        .filter(|bar| bar.system_break() == gscore_model::SystemBreak::Line)
-        .map(|bar| bar.index().get())
-        .collect();
-    let wanted: Vec<usize> = (4..bars).step_by(4).collect();
-    assert_eq!(lines, wanted);
-    assert_eq!(view.bars_per_system(), None);
+    assert_eq!(after.track(track).unwrap().bars_per_system(), Some(4));
 }

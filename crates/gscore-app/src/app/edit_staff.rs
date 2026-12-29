@@ -71,16 +71,9 @@ pub(super) struct StaffState {
     pub(super) system_break: SystemBreak,
     pub(super) bars_fixed: bool,
     pub(super) bars: u8,
-    /// The bars per line are for the lines from this bar (from 1) on, not the whole track.
-    pub(super) bars_from: Option<usize>,
-    /// The bar proposed for it.
-    pub(super) line_start: usize,
-    pub(super) last_bar: usize,
     /// With more bars than this per line nothing changes: no line has more now, and no
     /// maximum holds it there.
     pub(super) fits: Option<usize>,
-    /// Several tracks are shown, whose lines are the song's.
-    pub(super) together: bool,
     pub(super) feel: Feel,
     pub(super) fermata: Option<Fermata>,
     /// Where in the bar the fermata goes: the cursor's beat (whole notes in).
@@ -120,11 +113,7 @@ impl Default for StaffState {
             system_break: SystemBreak::None,
             bars_fixed: false,
             bars: 4,
-            bars_from: None,
-            line_start: 1,
-            last_bar: 1,
             fits: None,
-            together: false,
             feel: Feel::None,
             fermata: None,
             fermata_at: gscore_model::Duration::ZERO,
@@ -193,10 +182,6 @@ impl StaffState {
         };
         self.bars_fixed = snapshot.bars_per_system.is_some();
         self.bars = snapshot.bars_per_system.unwrap_or(4);
-        self.bars_from = None;
-        self.line_start = snapshot.line_start.get().saturating_add(1);
-        self.last_bar = snapshot.similes.len().max(1);
-        self.together = snapshot.together;
         let limit = snapshot.bars_per_system.map(usize::from);
         self.fits = snapshot
             .fullest_line
@@ -369,20 +354,10 @@ impl StaffState {
                 measure: target.measure,
                 kind: self.system_break,
             },
-            Dialog::Bars => {
-                let bars = self.bars_fixed.then_some(self.bars);
-                match self.bars_from {
-                    None => Command::SetBarsPerSystem {
-                        track: target.track,
-                        bars,
-                    },
-                    Some(from) => Command::SetLinesFrom {
-                        track: (!self.together).then_some(target.track),
-                        measure: MeasureIndex::new(from.saturating_sub(1)),
-                        bars,
-                    },
-                }
-            }
+            Dialog::Bars => Command::SetBarsPerSystem {
+                track: target.track,
+                bars: self.bars_fixed.then_some(self.bars),
+            },
         })
     }
 }
@@ -634,7 +609,7 @@ pub(super) fn section(
                     Dialog::Break,
                     Face::Break,
                     "Break",
-                    "Start a new line or page here, or prevent it",
+                    "Start a new line or page here",
                     snapshot.system_break != SystemBreak::None,
                 ),
                 dialog(

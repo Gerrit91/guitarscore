@@ -737,11 +737,6 @@ fn build(info: &'static CommandInfo, args: &mut Args) -> Result<Command, ParseEr
             measure: MeasureIndex::new(required_position(args, "measure")?),
             on: bool_arg(args, "on")?,
         }),
-        "set_lines_from" => Ok(Command::SetLinesFrom {
-            track: optional_position(args, "track")?.map(TrackIndex::new),
-            measure: MeasureIndex::new(required_position(args, "measure")?),
-            bars: bars_arg(args)?,
-        }),
         "set_bars_per_system" => Ok(Command::SetBarsPerSystem {
             track: TrackIndex::new(optional_position(args, "track")?.unwrap_or(0)),
             bars: bars_arg(args)?,
@@ -1483,22 +1478,16 @@ pub(crate) fn system_break_id(kind: SystemBreak) -> &'static str {
         SystemBreak::None => "none",
         SystemBreak::Line => "line",
         SystemBreak::Page => "page",
-        SystemBreak::Keep => "keep",
     }
 }
 
 /// The `break` parameter.
 fn system_break_arg(args: &mut Args) -> Result<SystemBreak, ParseError> {
     let text = args.required("break")?;
-    [
-        SystemBreak::None,
-        SystemBreak::Line,
-        SystemBreak::Page,
-        SystemBreak::Keep,
-    ]
-    .into_iter()
-    .find(|kind| system_break_id(*kind) == text)
-    .ok_or_else(|| bad(args.command, "break", &text, "line, page, keep or none"))
+    [SystemBreak::None, SystemBreak::Line, SystemBreak::Page]
+        .into_iter()
+        .find(|kind| system_break_id(*kind) == text)
+        .ok_or_else(|| bad(args.command, "break", &text, "line, page or none"))
 }
 
 /// The `bars` parameter: 1 to 32, or `auto`.

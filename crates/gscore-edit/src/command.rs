@@ -32,7 +32,7 @@ use crate::info::{
 };
 use crate::info::{
     MOVE_MARK, SET_BARS_PER_SYSTEM, SET_BEAT_SPACING, SET_CONCERT_TONE, SET_LET_RINGS,
-    SET_LINES_FROM, SET_MEASURE_SCALE, SET_PAGE_LINE, SET_PAGE_SETUP, SET_PALM_MUTES, SET_PEDAL,
+    SET_MEASURE_SCALE, SET_PAGE_LINE, SET_PAGE_SETUP, SET_PALM_MUTES, SET_PEDAL,
     SET_SCORE_LINE_BREAK, SET_SCORE_VIEW, SET_SYSTEM_BREAK, SET_TRACK_SHORT_NAME,
     SET_TRACK_VISIBLE, SET_TRACK_WRITTEN_PITCH, SET_TRANSPOSE_ACTIVE, SET_TRANSPOSITION,
 };
@@ -508,15 +508,6 @@ pub enum Command {
         measure: MeasureIndex,
         /// Whether a line starts there.
         on: bool,
-    },
-    /// Puts the same number of bars on every line from a measure on.
-    SetLinesFrom {
-        /// The track, or `None` for the lines of all tracks shown together.
-        track: Option<TrackIndex>,
-        /// The measure, which starts a line.
-        measure: MeasureIndex,
-        /// How many, or `None` for as many as fit.
-        bars: Option<u8>,
     },
     /// Limit how many bars a line of a track holds (`None`: as many as fit).
     SetBarsPerSystem {
@@ -1314,16 +1305,6 @@ impl Command {
             Command::SetScoreLineBreak { measure, on } => {
                 format!("{id} measure={} on={on}", one(measure.get()))
             }
-            Command::SetLinesFrom {
-                track,
-                measure,
-                bars,
-            } => {
-                let track =
-                    track.map_or_else(String::new, |own| format!(" track={}", one(own.get())));
-                let bars = bars.map_or_else(|| "auto".to_owned(), |bars| bars.to_string());
-                format!("{id}{track} measure={} bars={bars}", one(measure.get()))
-            }
             Command::SetBarsPerSystem { track, bars } => format!(
                 "{id} track={} bars={}",
                 one(track.get()),
@@ -1789,7 +1770,6 @@ impl Command {
             Command::SetPageLine { .. } => &SET_PAGE_LINE,
             Command::SetSystemBreak { .. } => &SET_SYSTEM_BREAK,
             Command::SetBarsPerSystem { .. } => &SET_BARS_PER_SYSTEM,
-            Command::SetLinesFrom { .. } => &SET_LINES_FROM,
             Command::SetMeasureScale { .. } => &SET_MEASURE_SCALE,
             Command::SetBeatSpacing { .. } => &SET_BEAT_SPACING,
             Command::MoveMark { .. } => &MOVE_MARK,
@@ -2004,7 +1984,6 @@ impl Command {
             | Command::SetPageSetup { .. }
             | Command::SetPageLine { .. }
             | Command::SetBarsPerSystem { .. }
-            | Command::SetLinesFrom { .. }
             | Command::SetSongText { .. }
             | Command::SetTempo { .. }
             | Command::TransposeSong { .. }
@@ -2179,7 +2158,6 @@ impl Command {
             | Command::SetPageLine { .. }
             | Command::SetSystemBreak { .. }
             | Command::SetBarsPerSystem { .. }
-            | Command::SetLinesFrom { .. }
             | Command::SetMeasureScale { .. }
             | Command::SetBeatSpacing { .. }
             | Command::MoveMark { .. }
@@ -2624,15 +2602,6 @@ impl Command {
             }
             Command::SetScoreLineBreak { measure, on } => {
                 measure.get() < song.measure_count() && (measure.get() > 0 || !*on)
-            }
-            Command::SetLinesFrom {
-                track,
-                measure,
-                bars,
-            } => {
-                track.is_none_or(|track| track.get() < song.track_count())
-                    && measure.get() < song.measure_count()
-                    && bars.is_none_or(|bars| (1..=MAX_BARS_PER_SYSTEM).contains(&bars))
             }
             Command::SetBarsPerSystem { track, bars } => {
                 track.get() < song.track_count()
@@ -3084,11 +3053,6 @@ impl Command {
                 kind,
             } => song.set_system_break(*track, *measure, *kind),
             Command::SetBarsPerSystem { track, bars } => song.set_bars_per_system(*track, *bars),
-            Command::SetLinesFrom {
-                track,
-                measure,
-                bars,
-            } => song.set_lines_from(*track, *measure, *bars),
             Command::SetMeasureScale {
                 track,
                 staff,

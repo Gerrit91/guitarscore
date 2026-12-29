@@ -101,10 +101,9 @@ All of these since 2026-12-26 (branch `gp7-parity`), in the palette and the comm
   Later, if wanted: ties, bar numbers, lyrics.
 - [x] The tab's stems per voice are set on the score itself (2026-12-29): a button beside the first
   tablature in design mode, for the whole song.
-- [x] **Prevent line break** (2026-12-29): the line is squeezed for the bar; when it would get too
-  crowded, the bar before comes down to it. Guitar Pro's guide does not say what it does then.
-- [x] **Bars per line from a bar on** (2026-12-29, "Start at current system"), in the bars per line
-  window; the first bar of the cursor's line is proposed.
+- [ ] **Prevent line break** and **bars per line from a bar on** ("Start at current system"): built
+  on 2026-12-29 and taken out again. The layout arranger replaces both, per section of the song
+  (`m34-layout-arranger.md`).
 - [x] Bars whose width was changed are marked in design mode (2026-12-29, orange), and the page
   settings have the space between lines and the first line's indent. Check in Guitar Pro 7: that
   `Global/firstSystemMarginMillimeter` is that indent; the space between lines is ours alone.

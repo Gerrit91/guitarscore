@@ -174,7 +174,7 @@ impl<'a> Bars<'a> {
             match measure.system_break() {
                 SystemBreak::Line => xml.empty("print", &[("new-system", &"yes")]),
                 SystemBreak::Page => xml.empty("print", &[("new-page", &"yes")]),
-                SystemBreak::None | SystemBreak::Keep => {}
+                SystemBreak::None => {}
             }
         }
         self.attributes(xml, &measure, time)?;

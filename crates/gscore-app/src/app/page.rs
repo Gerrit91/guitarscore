@@ -440,12 +440,6 @@ impl GuitarScoreApp {
             }
         };
         let revision = document.editor().revision();
-        // The bar the cursor's line starts with, for the bars per line from there on.
-        tab.line_start = score_view.on_pages().then_some(()).and_then(|()| {
-            let system = layout.places.measure(cursor.measure)?.system;
-            let mut bars = layout.places.measures.iter();
-            bars.find(|bar| bar.system == system).map(|bar| bar.measure)
-        });
         tab.fullest_line = score_view.on_pages().then(|| {
             let lines = layout.places.measures.chunk_by(|a, b| a.system == b.system);
             lines.map(<[_]>::len).max().unwrap_or(0)

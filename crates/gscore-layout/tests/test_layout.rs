@@ -1006,69 +1006,6 @@ fn the_heading_lists_each_chord_once_when_asked() {
     assert!(first < top(&off) + 50.0, "{first}");
 }
 
-/// A bar whose line break is prevented is on the line of the bar before it, on the page, in
-/// every test file, for one track and for all of them.
-#[test]
-fn a_kept_bar_is_on_the_line_of_the_bar_before() {
-    let fonts = Fonts::bundled().unwrap();
-    let options = LayoutOptions::default().on_pages();
-    let mut kept = 0;
-    for file in common::TESTDATA {
-        let song = common::open(file);
-        let all: Vec<TrackIndex> = (0..song.track_count()).map(TrackIndex::new).collect();
-        for tracks in [&all[..1.min(all.len())], &all[..]] {
-            let Some(first) = tracks.first().copied() else {
-                continue;
-            };
-            let lay =
-                |song: &Song| gscore_layout::layout_tracks(song, tracks, first, &options, &fonts);
-            let before = lay(&song).unwrap();
-            let place = |layout: &Layout, bar: MeasureIndex| {
-                let mut places = layout.places.measures.iter();
-                places
-                    .find(|place| place.measure == bar)
-                    .map(|place| place.system)
-            };
-            // The first bar of the second line, unless a break of the file puts it there.
-            let mut starts = before.places.measures.iter().filter(|p| p.system == 1);
-            let Some(bar) = starts.next().map(|place| place.measure) else {
-                continue;
-            };
-            let own = song
-                .track(first)
-                .unwrap()
-                .measure(bar)
-                .unwrap()
-                .system_break();
-            if own == SystemBreak::Page || (all.len() > 1 && song.score_line_breaks()[bar.get()]) {
-                continue;
-            }
-            let mut song = song.clone();
-            for (done, track) in tracks.iter().enumerate() {
-                if done == 1 {
-                    let one = lay(&song).unwrap();
-                    assert_eq!(one.places, before.places, "one track alone: {file}");
-                }
-                let _ = song
-                    .set_system_break(*track, bar, SystemBreak::Keep)
-                    .unwrap();
-            }
-            let after = lay(&song).unwrap();
-            let what = format!("{file}, {} track(s), {bar}", tracks.len());
-            assert_on_page(&after, &what);
-            let previous = MeasureIndex::new(bar.get() - 1);
-            assert_eq!(place(&after, previous), place(&after, bar), "{what}");
-            assert_eq!(
-                before.places.measures.len(),
-                after.places.measures.len(),
-                "{what}"
-            );
-            kept += 1;
-        }
-    }
-    assert!(kept > 5, "only {kept} files have a second line");
-}
-
 /// The first line starts further right by its indent and ends where the others do; the
 /// space between lines grows and shrinks with its setting.
 #[test]

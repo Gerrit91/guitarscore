@@ -13176,22 +13176,15 @@ batch so one undo restores the selection's marks.
   skipped or failed paths with reasons; existing files are never overwritten. Escape closes it
   (cancelling a running conversion). In the command palette too; not in the browser.
 
-## 2026-12-29 — Prevent line break
+## 2026-12-29 — Prevent line break and bars per line from a bar on, taken out again
 
-- `SystemBreak::Keep`: a bar stays on the line of the bar before it, also past the bars per
-  line. The line breaker squeezes the line down to what its notes need; when that is still too
-  wide, the bar before (with those it is kept with) comes down instead. With several tracks
-  a bar is kept when every shown track keeps it. The vertical screen view ignores it, as it does line breaks.
-- GP7 files keep it in the track attribute `gsKeptBars`, beside `gsPageBreaks`; GP5 has it itself.
+- Both were built and removed before they reached `main`: the bars per line are to be set per
+  section of the song instead (`docs/milestones/m34-layout-arranger.md`).
 - Marks moved by hand were written into share links twice (with every beat and in the notes'
   block); now only in the block.
 
-## 2026-12-29 — Bars per line from a bar on, indent, line space, stems in design mode
+## 2026-12-29 — Indent, line space, stems in design mode
 
-- `set_lines_from`: that many bars on every line from a measure on, for a track or for all
-  tracks together. A track's bars between the line starts are kept (`SystemBreak::Keep`), so a
-  line is squeezed to hold them; the lines of all tracks have breaks only. Page breaks stay and
-  the count starts anew there. A smaller bars-per-line limit is replaced by breaks before it.
 - Page setup: `first_indent_mm` (GP7's `Global/firstSystemMarginMillimeter`, not checked in
   Guitar Pro) and `line_space_percent` (`gsLineSpace`). Screen views have no indent.
 - Design mode: a button per playing voice beside the first tablature, when it carries the
@@ -13207,4 +13200,4 @@ batch so one undo restores the selection's marks.
 - A mark over barlines (`Shape::Run`) moves as one. On the next line of the page it is a mark of
   its own. `every_sign.txt` has one of each sign; a test moves every one of them alone.
 - Bars per line: the number for a whole track is called a maximum, and the window says when it
-  changes nothing. Squeezing for the whole track is still open.
+  changes nothing.

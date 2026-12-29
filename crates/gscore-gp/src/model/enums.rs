@@ -258,8 +258,6 @@ impl MeasureClef {
 pub enum LineBreak {
     None,
     Break,
-    /// Stay on the line of the bar before. GP7 files keep it in a GuitarScore attribute of
-    /// the track (`gsKeptBars`).
     Protect,
     /// GuitarScore addition: start a new page here. GP3-5 files keep it as a line break;
     /// GP7 files keep it in a GuitarScore attribute of the track (`gsPageBreaks`).

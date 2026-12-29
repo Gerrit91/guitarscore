@@ -82,7 +82,6 @@ fn a_changed_page_setup_and_page_breaks_are_saved() {
     song.page_setup.line_space = -40;
     song.page_setup.header_and_footer |= HEADER_FOOTER_RUNNING_HEADER;
     song.tracks[0].measures[6].line_break = LineBreak::Page;
-    song.tracks[0].measures[8].line_break = LineBreak::Protect;
     song.tracks[0].bars_per_system = Some(2);
     song.tracks[0].measures[9].line_break = LineBreak::None;
     let back = read(&song.write_gp().expect("writes"));
@@ -93,11 +92,7 @@ fn a_changed_page_setup_and_page_breaks_are_saved() {
     );
     assert_eq!(
         breaks(&back),
-        [
-            (3, LineBreak::Break),
-            (6, LineBreak::Page),
-            (8, LineBreak::Protect)
-        ],
+        [(3, LineBreak::Break), (6, LineBreak::Page)],
         "the line after bar 9 is free again"
     );
     assert_eq!(back.tracks[0].bars_per_system, Some(2));
