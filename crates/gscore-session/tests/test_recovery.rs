@@ -274,6 +274,8 @@ fn a_damaged_journal_end_and_a_lost_base_are_survived() {
 
     // The base is gone (a disk problem): the snapshot and the entries after it remain.
     std::fs::write(dir.join("base"), b"not a song").unwrap();
+    assert!(recover(&session).unwrap().from_snapshot);
+    std::fs::remove_file(dir.join("base")).unwrap();
     let recovered = recover(&session).unwrap();
     assert!(recovered.from_snapshot);
     assert!(differences(editor.song(), recovered.editor.song()).is_empty());
@@ -289,6 +291,94 @@ fn a_damaged_journal_end_and_a_lost_base_are_survived() {
     // Neither base nor snapshot: an error, not a panic.
     std::fs::remove_file(dir.join("snapshot.gp")).unwrap();
     assert!(recover(&session).is_err());
+}
+
+#[test]
+fn a_snapshot_survives_a_missing_or_cleanly_truncated_journal() {
+    let root = temp_dir("truncated");
+    let mut journal = Journal::start(&root, None, &base_bytes()).unwrap();
+    let mut editor = TabEditor::new(base_song(), TrackIndex::new(0));
+    edit(&mut editor, &mut journal, 10);
+    journal.snapshot(editor.song());
+    let path = journal.dir().join("journal");
+    drop(journal);
+    let bytes = std::fs::read(&path).unwrap();
+    let end = bytes.iter().position(|&b| b == b'\n').unwrap();
+    for prefix in [Some(&bytes[..=end]), Some(&bytes[..0]), None] {
+        if let Some(prefix) = prefix {
+            std::fs::write(&path, prefix).unwrap();
+        } else {
+            std::fs::remove_file(&path).unwrap();
+        }
+        let recovered = recover(&only_session(&root)).unwrap();
+        assert!(recovered.from_snapshot);
+        assert!(differences(editor.song(), recovered.editor.song()).is_empty());
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_snapshot_only_restore_survives_another_crash_before_the_next_edit() {
+    let root = temp_dir("second-crash");
+    let mut journal = Journal::start(&root, None, &base_bytes()).unwrap();
+    let mut editor = TabEditor::new(base_song(), TrackIndex::new(0));
+    edit(&mut editor, &mut journal, 10);
+    journal.snapshot(editor.song());
+    let path = journal.dir().join("journal");
+    drop(journal);
+    std::fs::write(path, b"broken").unwrap();
+    for _ in 0..2 {
+        let session = only_session(&root);
+        let mut recovered = recover(&session).unwrap();
+        assert!(differences(editor.song(), recovered.editor.song()).is_empty());
+        let mut next = Journal::start_recovered(&root, &recovered, Default::default()).unwrap();
+        let applied = recovered.editor.take_applied();
+        assert!(applied.is_empty());
+        next.record(&applied, recovered.editor.song());
+        discard(&session).unwrap();
+        drop(next);
+    }
+    let session = only_session(&root);
+    let recovered = recover(&session).unwrap();
+    let mut next = Journal::start_recovered(&root, &recovered, Default::default()).unwrap();
+    discard(&session).unwrap();
+    next.saved(&root.join("saved.gp"));
+    drop(next);
+    assert!(find_sessions(&root).is_empty());
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn an_unreadable_lock_never_authorizes_cleanup_or_recovery() {
+    let root = temp_dir("lock-error");
+    let mut journal = Journal::start(&root, None, &base_bytes()).unwrap();
+    let mut editor = TabEditor::new(base_song(), TrackIndex::new(0));
+    edit(&mut editor, &mut journal, 1);
+    drop(journal);
+    let session = only_session(&root);
+    let lock = session.dir.join("lock");
+    std::fs::remove_file(&lock).unwrap();
+    std::fs::create_dir(&lock).unwrap();
+    assert!(find_sessions(&root).is_empty());
+    assert!(recover(&session).is_err());
+    assert!(discard(&session).is_err());
+    assert!(session.dir.join("journal").is_file());
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn an_unreadable_source_is_not_assumed_safe_to_overwrite() {
+    let root = temp_dir("source-error");
+    let source = root.join("original.gp");
+    let mut journal = Journal::start(&root, Some(&source), &base_bytes()).unwrap();
+    let mut editor = TabEditor::new(base_song(), TrackIndex::new(0));
+    edit(&mut editor, &mut journal, 1);
+    drop(journal);
+    let recovered = recover(&only_session(&root)).unwrap();
+    assert!(!recovered.file_changed());
+    std::fs::create_dir(&source).unwrap();
+    assert!(recovered.file_changed());
+    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -318,6 +408,7 @@ fn a_journal_damaged_at_its_start_or_unreadable_keeps_the_work() {
     std::fs::remove_file(&journal_path).unwrap();
     std::fs::create_dir(&journal_path).unwrap();
     assert!(find_sessions(&root).is_empty());
+    assert!(recover(&session).is_err());
     assert!(
         dir.join("snapshot.gp").exists(),
         "the snapshot is still there"

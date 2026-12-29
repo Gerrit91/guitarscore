@@ -5,6 +5,11 @@ the v0.1.0 release, sound section updated 2026-11-13 for v0.2.0 (items 2, 4, the
 benchmark and the browser's crashes and updates again later that day); the history behind each item is in `docs/devlog.md`. Planned work is
 in `docs/milestones/README.md`.
 
+**Recovery (2026-12-29).** When a snapshot supplies the missing part of the
+journal, undo history starts at that snapshot. A clean cut after the most
+recent snapshot can still lose later edits without a detectable partial line.
+Recovery skips an inaccessible lock and leaves the folder for a later start.
+
 **MusicXML (2026-12-29).** A part with a change of transposition after notes
 have sounded must be split into separate parts before import. At most four
 sounding voices per staff and measure are kept. Extra notes count as dropped.
