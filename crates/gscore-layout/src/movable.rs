@@ -13,14 +13,15 @@ use gscore_model::{
 use crate::Context;
 use crate::draw::{DrawOp, Point, Rect};
 use crate::measure::{mark_area, move_op};
-use crate::place::MeasurePlace;
+use crate::place::{MeasurePlace, SystemPlace};
 use crate::score_mark::{ScoreMark, ScoreMarkKind};
 
 /// How near two places must be to be the same one, in staff spaces.
 const NEAR: f32 = 0.05;
 
-/// How far a mark can be moved from where the layout puts it, across and up or down, in staff
-/// spaces: enough to get out of another mark's way, and it still belongs to its beat.
+/// How far a mark can be moved, in staff spaces: across from where the layout puts it, and up
+/// or down from there or from its staff's outer lines, so it can go to the staff's other side.
+/// Enough to get out of another mark's way, and it still belongs to its beat.
 const REACH: (f32, f32) = (5.0, 6.0);
 
 /// Says whose mark the operations before it draw. Never in a finished layout.
@@ -119,6 +120,20 @@ fn across(area: &Rect, bar: &MeasurePlace) -> (f32, f32) {
     (left, right)
 }
 
+/// How far up and down from `edge` a mark can go that the layout puts at `home`: beyond both
+/// sides of its staff, the one `edge` is of.
+fn down(home: f32, edge: f32, system: &SystemPlace) -> (f32, f32) {
+    let (top, end) = if edge > system.tab_top - NEAR {
+        (system.tab_top, system.tab_bottom())
+    } else {
+        (system.top, system.top + crate::notation::staff().height())
+    };
+    (
+        home.min(top - edge) - REACH.1,
+        home.max(end - edge) + REACH.1,
+    )
+}
+
 /// What is known of one tagged mark.
 struct Found {
     ops: Range<usize>,
@@ -130,10 +145,12 @@ struct Found {
     mark: BeatMark,
     /// As [`MovableMark::across`].
     across: (f32, f32),
+    /// As [`MovableMark::down`].
+    down: (f32, f32),
 }
 
 /// Takes the tags out of `ops` and moves the marks that have a place of their own, with their
-/// boxes among `clickable`. `bar` gives a staff's bar with its columns.
+/// boxes among `clickable`. `bar` gives a staff's bar with its columns, and its line.
 ///
 /// A place across is measured from the note. When the lines break somewhere else the bar's
 /// clef may be gone or another bar stand beside it, so a mark is kept inside its own bar here;
@@ -142,7 +159,7 @@ pub(crate) fn place<'a>(
     ops: &mut Vec<DrawOp>,
     clickable: &mut [ScoreMark],
     song: &Song,
-    bar: impl Fn(TrackIndex, StaffIndex, MeasureIndex) -> Option<&'a MeasurePlace>,
+    bar: impl Fn(TrackIndex, StaffIndex, MeasureIndex) -> Option<(&'a MeasurePlace, &'a SystemPlace)>,
     ctx: &Context<'_>,
 ) -> Vec<MovableMark> {
     let mut found: Vec<Found> = Vec::new();
@@ -156,7 +173,7 @@ pub(crate) fn place<'a>(
             kind: tag.kind,
             string: tag.string.and_then(|string| StringNumber::new(string).ok()),
         };
-        let Some(bar) = bar(track, staff, measure) else {
+        let Some((bar, system)) = bar(track, staff, measure) else {
             continue;
         };
         let owner = bar
@@ -182,6 +199,7 @@ pub(crate) fn place<'a>(
                 at,
                 mark,
                 across: across(&area, bar),
+                down: down(bottom(&area) - tag.edge, tag.edge, system),
             });
         }
     }
@@ -230,7 +248,6 @@ pub(crate) fn place<'a>(
                 }
             }
         }
-        let home = bottom(&found.area) - found.edge;
         marks.push(MovableMark {
             at: found.at,
             mark: found.mark,
@@ -241,7 +258,7 @@ pub(crate) fn place<'a>(
             moved: place.is_some(),
             origin: Point::new(found.area.origin.x, found.edge),
             across: found.across,
-            down: (home - REACH.1, home + REACH.1),
+            down: found.down,
         });
         first_of.push(found);
     }

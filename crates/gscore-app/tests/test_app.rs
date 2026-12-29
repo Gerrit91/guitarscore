@@ -1076,7 +1076,7 @@ fn the_design_mode_moves_marks_by_hand() {
         harness.run();
         let off = center(&harness) - start;
         assert!(off.x.abs() > 1.0 && off.x.abs() < 60.0, "{off:?}");
-        assert!(off.y.abs() > 20.0 && off.y.abs() < 60.0, "{off:?}");
+        assert!(off.y.abs() > 20.0 && off.y.abs() < 130.0, "{off:?}");
         assert_eq!(off.x > 0.0, by > 0.0);
         drag(&mut harness, egui::vec2(0.0, back));
     }

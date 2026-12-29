@@ -681,7 +681,10 @@ pub(crate) fn layout_with(
                 .iter()
                 .zip(&drawn)
                 .filter(|(part, _)| part.track == track && part.staff == staff)
-                .find_map(|(_, drawn)| drawn.places.measure(measure))
+                .find_map(|(_, drawn)| {
+                    let bar = drawn.places.measure(measure)?;
+                    Some((bar, drawn.places.systems.get(bar.system)?))
+                })
         };
         crate::movable::place(&mut ops, &mut marks, song, bar, &part.ctx)
     });

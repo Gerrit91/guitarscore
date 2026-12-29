@@ -187,3 +187,27 @@ fn a_moved_mark_never_leaves_its_bar() {
     }
     assert!(tried > 100 && kept_in > 20, "{tried} {kept_in}");
 }
+
+/// Every mark can go above and below its own staff.
+#[test]
+fn a_mark_reaches_both_sides_of_its_staff() {
+    let song = open("basic/ornaments.gp5");
+    let page = layout(&song, 0);
+    let mut tab = 0;
+    for mark in &page.movable {
+        let places = page.staff_places(mark.at.track, mark.at.staff).unwrap();
+        let line = places.measure(mark.at.measure).unwrap().system;
+        let system = places.systems.get(line).unwrap();
+        let (first, last) = (mark.origin.y + mark.down.0, mark.origin.y + mark.down.1);
+        if mark.origin.y >= system.tab_top {
+            tab += 1;
+            assert!(first < system.tab_top - 5.0, "{mark:?}");
+            assert!(last > system.tab_bottom() + 5.0, "{mark:?}");
+        } else {
+            assert!(first < system.top - 5.0, "{mark:?}");
+            assert!(last > system.top + 9.0, "{mark:?}");
+        }
+        assert!(last - first < 26.0, "{mark:?}");
+    }
+    assert!(tab > 0 && tab < page.movable.len());
+}

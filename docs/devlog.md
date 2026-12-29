@@ -13108,11 +13108,14 @@ batch so one undo restores the selection's marks.
 - "Reset the layout made by hand" (Track menu on the page, command palette) clears widths, moved
   beats and marks of the whole song in one undo step.
 - Every mark that can be moved has a thin frame in design mode. It stays within 5 staff spaces
-  across and 6 up or down of where the layout puts it, and inside its own bar. The bar is checked
+  across of where the layout puts it and inside its own bar, and up or down within 6 of there or
+  of its staff's outer lines, so it can go to the staff's other side. The bar is checked
   when the page is drawn: a mark put over a line's clef would otherwise lie in the bar before once
   the lines break differently. The song keeps the place given.
 - Undoing an edit made away from the cursor (design mode, mixer, texts) leaves the cursor alone;
   a design edit scrolls the view only when none of what changed is in it.
+- The recovery question counts changes as the change history does (`FoundSession::changes`): it
+  told the journal's entries, which hold every step of a drag and every undo and redo.
 
 ## 2026-12-28 — Batch converter: unreadable folders and links
 
