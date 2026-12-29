@@ -236,6 +236,8 @@ pub(super) fn body(ui: &mut egui::Ui, state: &mut StaffState, target: Target) {
             let first = target.measure.get() == 0;
             if first {
                 hint(ui, "The first bar always starts the score.");
+            } else if state.arranged {
+                hint(ui, "The layout arranger sets the lines (Tools menu).");
             }
             ui.add_enabled_ui(!first, |ui| {
                 for (kind, name, detail) in [
@@ -259,7 +261,10 @@ pub(super) fn body(ui: &mut egui::Ui, state: &mut StaffState, target: Target) {
                                 SystemBreak::Page => paint_page(painter, rect, ink),
                             }
                         };
-                    if choice(ui, state.system_break == kind, name, detail, paint).clicked() {
+                    let on = state.system_break == kind;
+                    let shown = kind != SystemBreak::Line || !state.arranged;
+                    let clicked = |ui: &mut egui::Ui| choice(ui, on, name, detail, paint).clicked();
+                    if ui.add_enabled_ui(shown, clicked).inner {
                         state.system_break = kind;
                     }
                 }

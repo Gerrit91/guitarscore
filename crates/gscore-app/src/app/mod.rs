@@ -115,6 +115,7 @@ mod command_palette;
 mod command_search;
 mod command_values;
 mod command_windows;
+mod layout_arranger;
 mod print_dialog;
 mod recent;
 mod recovery;
@@ -303,6 +304,8 @@ pub struct GuitarScoreApp {
     history: Option<history::HistoryPanel>,
     /// The score views dialog, when it is open.
     score_views: Option<score_views_dialog::ScoreViewsDialog>,
+    /// The layout arranger, while it is open.
+    layout_arranger: Option<layout_arranger::LayoutArranger>,
     /// The new-song dialog, while it is open.
     new_song_dialog: Option<new_song::NewSongDialog>,
     /// Where the templates for new songs are; `None`: none are kept (browser, tests).
@@ -670,6 +673,7 @@ impl GuitarScoreApp {
             command_palette: None,
             history: None,
             score_views: None,
+            layout_arranger: None,
             new_song_dialog: None,
             templates_folder: None,
             save_template: None,
@@ -1906,6 +1910,7 @@ impl GuitarScoreApp {
         self.show_command_palette(&ctx);
         self.show_history(&ctx);
         self.show_score_views(&ctx);
+        self.show_layout_arranger(&ctx);
         self.show_track_window(&ctx);
         self.show_about(&ctx);
         self.show_batch_convert(&ctx);

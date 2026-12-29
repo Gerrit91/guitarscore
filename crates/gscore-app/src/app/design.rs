@@ -374,7 +374,12 @@ pub(super) fn overlay(
         // Stacked above the handles at the line's right end, inside the page's margin (a
         // row of them would run off the paper and out of reach).
         let end = Pos2::new(right + 9.0, top - HANDLE_RISE * scale - 20.0);
+        // The layout arranger's lines follow its rules, not breaks.
+        let arranged = design.song.line_rules().is_some();
         for (index, label) in ["+", "-", "x"].iter().enumerate() {
+            if arranged && *label != "x" {
+                continue;
+            }
             #[allow(clippy::cast_precision_loss)]
             let offset = index as f32 * 17.0;
             let rect = Rect::from_center_size(end - Vec2::new(0.0, offset), Vec2::new(16.0, 16.0));

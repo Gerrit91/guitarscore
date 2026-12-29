@@ -7245,3 +7245,75 @@ fn a_maximum_of_bars_per_line_says_when_it_changes_nothing() {
     let after = song(&harness);
     assert_eq!(after.track(track).unwrap().bars_per_system(), Some(4));
 }
+
+#[test]
+fn the_layout_arranger_sets_the_lines_of_a_section_at_once() {
+    use gscore_model::LineBars;
+    let mut harness = wide_app_with(Some(testdata("basic/ornaments.gp")));
+    let editor = harness.state_mut().document_mut().unwrap().editor_mut();
+    for line in [
+        "set_section measure=1 title=Verse color=4080C0",
+        "set_section measure=3 title=Solo color=4080C0",
+        "set_section measure=11 title=Verse color=4080C0",
+    ] {
+        let command = gscore_edit::parse_line(line).unwrap().unwrap();
+        editor.execute_command(command).unwrap();
+    }
+    harness.run();
+    let song = |harness: &Harness<'static, GuitarScoreApp>| {
+        harness.state().document().unwrap().editor().song().clone()
+    };
+    let before = song(&harness);
+    harness.get_by_label("Tools").click();
+    harness.run();
+    harness.get_by_label("Layout arranger…").click();
+    harness.run();
+    let choose = |harness: &mut Harness<'static, GuitarScoreApp>, list: &str, entry: &str| {
+        harness.get_by_label(list).click();
+        harness.run();
+        harness.get_by_label(entry).click_accesskit();
+        harness.run();
+        harness.run();
+    };
+    let bars = |song: &gscore_model::Song| -> Vec<Option<u8>> {
+        song.arranged_sections()
+            .iter()
+            .map(|own| own.bars)
+            .collect()
+    };
+    choose(&mut harness, "Whole song: bars per line", "3");
+    let rules = song(&harness).line_rules().unwrap();
+    assert_eq!(rules.bars, Some(LineBars::Number(3)));
+    choose(&mut harness, "Verse (bar 1): bars per line", "2");
+    assert_eq!(bars(&song(&harness)), [Some(2), Some(3), Some(3)]);
+    // Both sections of that name differ, so each offers its own for the others.
+    harness
+        .get_all_by_label("Use for all")
+        .next()
+        .unwrap()
+        .click();
+    harness.run();
+    assert_eq!(bars(&song(&harness)), [Some(2), Some(3), Some(2)]);
+    assert!(harness.query_by_label("Crowded").is_none());
+    // More than can be read: it is kept and the row says so.
+    choose(&mut harness, "Solo (bar 3): bars per line", "16");
+    choose(&mut harness, "Solo (bar 3): even grid", "On");
+    harness.run();
+    harness.get_by_label("Crowded");
+    assert_eq!(bars(&song(&harness))[1], Some(16));
+    // Without the rules the file's lines are back, as after undoing each step.
+    harness
+        .get_by_label("Arrange the lines by these rules")
+        .click();
+    harness.run();
+    assert_eq!(song(&harness).line_rules(), None);
+    let editor = harness.state_mut().document_mut().unwrap().editor_mut();
+    for _ in 0..6 {
+        let _ = editor.undo().unwrap();
+    }
+    let after = song(&harness);
+    assert_eq!(after.line_rules(), None);
+    for at in [0, 2, 10].map(gscore_model::MeasureIndex::new) {
+        assert_eq!(after.section_line_rules(at), before.section_line_rules(at));
+    }
+}

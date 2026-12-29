@@ -440,6 +440,7 @@ impl GuitarScoreApp {
             }
         };
         let revision = document.editor().revision();
+        tab.crowded.clone_from(&layout.crowded);
         tab.fullest_line = score_view.on_pages().then(|| {
             let lines = layout.places.measures.chunk_by(|a, b| a.system == b.system);
             lines.map(<[_]>::len).max().unwrap_or(0)

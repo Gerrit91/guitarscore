@@ -151,6 +151,8 @@ pub(super) struct PaletteSnapshot {
     pub(super) double_bar: bool,
     pub(super) system_break: SystemBreak,
     pub(super) bars_per_system: Option<u8>,
+    /// The layout arranger sets the lines, not line breaks and bars per line.
+    pub(super) arranged: bool,
     /// The measure's feel, and the fermata over the cursor's beat.
     pub(super) feel: Feel,
     pub(super) fermata: Option<Fermata>,
@@ -492,6 +494,7 @@ impl PaletteSnapshot {
             double_bar: song.double_bar(measure).unwrap_or(false),
             system_break: measure_view.map_or(SystemBreak::None, |view| view.system_break()),
             bars_per_system: track.and_then(|track| track.bars_per_system()),
+            arranged: song.line_rules().is_some(),
             feel: song.feel(measure).unwrap_or_default(),
             fermata: song.fermata_at(measure, fermata_at),
             fermata_at,

@@ -104,7 +104,9 @@ pub(crate) fn run(
             )));
         }
     };
-    let imported = crate::input::read_song(input)?;
+    let mut imported = crate::input::read_song(input)?;
+    // The marks moved by hand and the arranged lines are kept in its notes.
+    imported.song = gscore_sound_state::state::with_state_applied(imported.song);
     let numbers: Vec<usize> = if all {
         (1..=imported.song.tracks().len()).collect()
     } else if tracks.is_empty() {

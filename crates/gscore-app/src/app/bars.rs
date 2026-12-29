@@ -576,6 +576,17 @@ impl GuitarScoreApp {
                         ui.close();
                     }
                     if ui
+                        .add_enabled(has_document, egui::Button::new("Layout arranger…"))
+                        .on_hover_text(
+                            "How many bars the lines of the song and of its sections hold, and \
+                             where a section starts",
+                        )
+                        .clicked()
+                    {
+                        self.open_layout_arranger();
+                        ui.close();
+                    }
+                    if ui
                         .add_enabled(has_document, egui::Button::new("Fill bars with rests…"))
                         .on_hover_text(
                             "Find the bars with too few or too many beats, and add the \

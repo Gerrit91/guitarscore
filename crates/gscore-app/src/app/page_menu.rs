@@ -61,6 +61,8 @@ pub(super) struct MenuTarget<'a> {
     pub(super) system_break: SystemBreak,
     /// The shown track's bars-per-line limit.
     pub(super) bars_per_system: Option<u8>,
+    /// The layout arranger sets the lines, not the line breaks.
+    pub(super) arranged: bool,
 }
 
 /// The choices of the Track › Bars per line menu.
@@ -167,6 +169,7 @@ pub(super) fn with_target<R>(
             several,
         ),
         bars_per_system: track.and_then(|track| track.bars_per_system()),
+        arranged: document.song().line_rules().is_some(),
     })
 }
 
@@ -456,7 +459,7 @@ impl Menu<'_> {
                 ui,
                 label,
                 on,
-                target.measure > 0,
+                target.measure > 0 && !(target.arranged && kind == SystemBreak::Line),
                 Command::SetSystemBreak {
                     track: TrackIndex::new(target.track),
                     measure: MeasureIndex::new(target.measure),
@@ -544,7 +547,7 @@ impl Menu<'_> {
                     ui,
                     &label,
                     target.bars_per_system == bars,
-                    true,
+                    !target.arranged,
                     Command::SetBarsPerSystem { track: index, bars },
                 );
             }

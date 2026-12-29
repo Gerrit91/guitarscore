@@ -68,6 +68,9 @@ fn a_number_is_kept_and_a_leftover_has_its_own_line() {
     assert_eq!(found.0[0].stretch, 2.5);
     assert_eq!(found.0[2].stretch, 1.0, "the leftover is not stretched");
     assert!(found.1.is_empty());
+    // The last line is no leftover when it has all its bars.
+    let found = lines(&[section(0, Some(4), false, NEW)], &[10.0; 4], &[]);
+    assert_eq!(found.0[0].stretch, 2.5);
 }
 
 #[test]

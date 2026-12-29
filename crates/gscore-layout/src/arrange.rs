@@ -75,7 +75,7 @@ struct Unit {
     alone: bool,
 }
 
-/// One line: its units, and whether what follows starts anew, so that it may stay short.
+/// One line: its units, and whether it ends a section with room left, so that it stays short.
 #[derive(Debug, Clone)]
 struct Line {
     units: Vec<Unit>,
@@ -241,20 +241,20 @@ fn push_lines(found: Vec<Vec<Unit>>, fewer: bool, lines: &mut Vec<Line>) {
 }
 
 /// How many of `units` a line of `number` bars takes, at least one, and how many places the
-/// last of them gets. A rest is content with half its places when no more are left.
-fn taken(units: &[Unit], number: usize) -> (usize, usize) {
+/// last of them gets, and how many are left. A rest is content with half its places when no more are left.
+fn taken(units: &[Unit], number: usize) -> (usize, usize, usize) {
     let mut left = number;
     let mut last = number;
     for (at, unit) in units.iter().enumerate() {
         let places = unit.places.min(number);
         let given = places.min(left);
         if given == 0 || (given.saturating_mul(2) < places) {
-            return (at.max(1), last);
+            return (at.max(1), last, left);
         }
         left = left.saturating_sub(given);
         last = given;
     }
-    (units.len(), last)
+    (units.len(), last, left)
 }
 
 /// Lines of `number` bars each, but for the last of the section and around long rests.
@@ -263,7 +263,7 @@ fn numbered(all: &Arrangement<'_>, units: &[Unit], number: usize) -> Vec<Line> {
     for mut units in stretches(units) {
         while !units.is_empty() {
             let first = units.first().map_or(0, |unit| unit.measures.start);
-            let wanted = taken(units, number).0;
+            let (wanted, _, left) = taken(units, number);
             // Only when nothing could be read any more.
             let fits = |bars: &usize| {
                 let line = units.get(..*bars).unwrap_or_default();
@@ -274,7 +274,8 @@ fn numbered(all: &Arrangement<'_>, units: &[Unit], number: usize) -> Vec<Line> {
             units = rest;
             lines.push(Line {
                 units: line.to_vec(),
-                last: units.is_empty(),
+                // With all its bars it is a whole line, also at the end of a section.
+                last: units.is_empty() && left > 0,
                 fewer: bars < wanted,
             });
         }
@@ -359,7 +360,7 @@ fn grid(
     let cell = across / bars as f32;
     for mut units in stretches(units) {
         while !units.is_empty() {
-            let (count, last_places) = taken(units, bars);
+            let (count, last_places, _) = taken(units, bars);
             let (line, rest) = units.split_at_checked(count).unwrap_or((units, &[]));
             units = rest;
             let Some(measures) = span(line) else {

@@ -51,6 +51,8 @@ pub(super) struct StaffState {
     open: Option<Target>,
     /// Where the dialog window sits (remembered while it is open).
     pos: Option<egui::Pos2>,
+    /// The layout arranger sets the lines, so a line break would do nothing.
+    pub(super) arranged: bool,
     pub(super) tempo: u32,
     pub(super) numerator: u8,
     pub(super) denominator: u16,
@@ -95,6 +97,7 @@ impl Default for StaffState {
         StaffState {
             open: None,
             pos: None,
+            arranged: false,
             tempo: 120,
             numerator: 4,
             denominator: 4,
@@ -180,6 +183,7 @@ impl StaffState {
         } else {
             snapshot.system_break
         };
+        self.arranged = snapshot.arranged;
         self.bars_fixed = snapshot.bars_per_system.is_some();
         self.bars = snapshot.bars_per_system.unwrap_or(4);
         let limit = snapshot.bars_per_system.map(usize::from);
@@ -635,7 +639,13 @@ pub(super) fn section(
                         tip,
                         on,
                     } => {
-                        if tiles::dialog_tile(ui, face, on, true, label, tip).clicked() {
+                        let arranged = dialog == Dialog::Bars && snapshot.arranged;
+                        let tip = if arranged {
+                            "The layout arranger sets the bars per line (Tools menu)"
+                        } else {
+                            tip
+                        };
+                        if tiles::dialog_tile(ui, face, on, !arranged, label, tip).clicked() {
                             state.open_dialog(dialog, snapshot);
                         }
                     }

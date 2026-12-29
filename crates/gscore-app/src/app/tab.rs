@@ -157,6 +157,8 @@ pub(super) struct Tab {
     pub(super) page_info: Option<(usize, usize)>,
     /// The most bars on one line, while pages are shown.
     pub(super) fullest_line: Option<usize>,
+    /// The bars on the shown pages that the layout arranger leaves too little room.
+    pub(super) crowded: Vec<gscore_layout::CrowdedBars>,
     /// The place last handed to the recovery journal, so an unchanged one is not sent
     /// again ([`Tab::record_place`]).
     pub(super) recorded_place: Option<crate::settings::FilePosition>,
@@ -365,6 +367,7 @@ impl Tab {
             grid_rows: None,
             page_info: None,
             fullest_line: None,
+            crowded: Vec::new(),
             recorded_place: None,
             song_text: None,
             mixer: MixerState::default(),
