@@ -1309,16 +1309,22 @@ fn pace_field(
     response
 }
 
-/// The fixed tempos offered beside the song's own.
-const FIXED_TEMPOS: [u32; 4] = [60, 90, 120, 150];
-
-/// The part of the speed's list with one tempo throughout: the usual ones, the song's `own`,
-/// and a field for any other.
-fn fixed_tempos(ui: &mut egui::Ui, fixed: Option<u32>, own: u32, chosen: &mut Option<Pace>) {
-    let mut offered = FIXED_TEMPOS.to_vec();
-    offered.push(own);
+/// The fixed tempos offered for a song at `own` BPM: half of it, three quarters, itself and a
+/// quarter more, those beside its own in steps of 5.
+fn offered_tempos(own: u32) -> Vec<u32> {
+    let (low, high) = crate::playback::FIXED_TEMPO_RANGE;
+    let part = |share: f32| ((own as f32 * share / 5.0).round() * 5.0) as u32;
+    let mut offered = vec![part(0.5), part(0.75), own, part(1.25)];
+    offered.retain(|bpm| (low..=high).contains(bpm));
     offered.sort_unstable();
     offered.dedup();
+    offered
+}
+
+/// The part of the speed's list with one tempo throughout: some around the song's `own`,
+/// and a field for any other.
+fn fixed_tempos(ui: &mut egui::Ui, fixed: Option<u32>, own: u32, chosen: &mut Option<Pace>) {
+    let offered = offered_tempos(own);
     for &bpm in &offered {
         let text = if bpm == own {
             format!("{bpm} BPM (the song's)")
@@ -1406,6 +1412,16 @@ mod tests {
         FillState, ToolbarRows, bar_fill, beats_text, off_tempo, playback_times, time_text,
     };
     use crate::state::MeasureSelection;
+
+    #[test]
+    fn the_fixed_tempos_offered_follow_the_songs_own() {
+        assert_eq!(super::offered_tempos(120), [60, 90, 120, 150]);
+        assert_eq!(super::offered_tempos(200), [100, 150, 200, 250]);
+        assert_eq!(super::offered_tempos(97), [50, 75, 97, 120]);
+        // Only what can be chosen.
+        assert_eq!(super::offered_tempos(30), [25, 30, 40]);
+        assert_eq!(super::offered_tempos(380), [190, 285, 380]);
+    }
 
     #[test]
     fn a_narrow_toolbar_puts_its_groups_on_rows_of_their_own() {

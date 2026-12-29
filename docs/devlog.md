@@ -13308,7 +13308,7 @@ means when the tab is edited later.
   longer count-in too. The app wakes up for each change: with the still cursor it draws every 50 ms
   only, and the light came that much late.
 - The speed is a percentage or one fixed tempo, not both, as in Guitar Pro 8: the menu lists both side
-  by side with the song's own tempo and a field for any other, and the toolbar's field takes
+  by side, the tempos at 50, 75, 100 and 125 % of the song's own, with a field for any other, and the toolbar's field takes
   "90 bpm" and "80 %". Choosing one closes the menu. A fixed tempo rests in the practice view and in a
   comparison, where nothing shows it.
 - Songs pinned in two running apps keep their order; with 20 pinned the others' pins are off and
