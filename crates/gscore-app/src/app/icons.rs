@@ -460,7 +460,50 @@ pub(crate) fn toggle_button(
     tip: &str,
     on: bool,
 ) -> Response {
-    sized_toggle(ui, icon, label, tip, on, BUTTON, TOOLBAR_SHRINK)
+    sized_toggle(
+        ui,
+        icon,
+        label,
+        tip,
+        on,
+        ToggleLook {
+            size: BUTTON,
+            shrink: TOOLBAR_SHRINK,
+            blink: 0.0,
+        },
+    )
+}
+
+/// A [`toggle_button`] whose icon brightens by `blink` (0 to 1) toward white, for the
+/// metronome's beat.
+pub(crate) fn toggle_button_blinking(
+    ui: &mut egui::Ui,
+    icon: Icon,
+    label: &str,
+    tip: &str,
+    on: bool,
+    blink: f32,
+) -> Response {
+    sized_toggle(
+        ui,
+        icon,
+        label,
+        tip,
+        on,
+        ToggleLook {
+            size: BUTTON,
+            shrink: TOOLBAR_SHRINK,
+            blink,
+        },
+    )
+}
+
+/// How a toggle button is drawn.
+#[derive(Clone, Copy)]
+struct ToggleLook {
+    size: Vec2,
+    shrink: f32,
+    blink: f32,
 }
 
 /// A toggle for "With band": one button showing up to three distinct instrument symbols
@@ -513,7 +556,18 @@ pub(crate) fn toggle_button_sized(
     size: Vec2,
 ) -> Response {
     let shrink = TOOLBAR_SHRINK + (size.y - BUTTON.y).max(0.0) / 2.0;
-    sized_toggle(ui, icon, label, tip, on, size, shrink)
+    sized_toggle(
+        ui,
+        icon,
+        label,
+        tip,
+        on,
+        ToggleLook {
+            size,
+            shrink,
+            blink: 0.0,
+        },
+    )
 }
 
 fn sized_toggle(
@@ -522,10 +576,9 @@ fn sized_toggle(
     label: &str,
     tip: &str,
     on: bool,
-    size: Vec2,
-    shrink: f32,
+    look: ToggleLook,
 ) -> Response {
-    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    let (rect, response) = ui.allocate_exact_size(look.size, Sense::click());
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, label));
     let visuals = ui.style().interact(&response);
     let enabled = ui.is_enabled();
@@ -538,12 +591,13 @@ fn sized_toggle(
     } else if response.hovered() && enabled {
         ui.painter().rect_filled(rect, 4.0, visuals.weak_bg_fill);
     }
-    paint(
-        ui.painter(),
-        rect.shrink(shrink),
-        visuals.fg_stroke.color,
-        icon,
-    );
+    let ink = visuals.fg_stroke.color;
+    let ink = if look.blink > 0.0 {
+        ink.lerp_to_gamma(Color32::WHITE, look.blink.clamp(0.0, 1.0))
+    } else {
+        ink
+    };
+    paint(ui.painter(), rect.shrink(look.shrink), ink, icon);
     response.on_hover_text(tip)
 }
 

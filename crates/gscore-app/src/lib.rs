@@ -75,7 +75,7 @@ pub use document::{Document, GridData};
 pub use gscore_edit::Keymap;
 #[cfg(target_arch = "wasm32")]
 pub use playback::BROWSER_SOUNDFONT_NAME;
-pub use playback::{Heard, Output, Playback, SPEED_CHOICES, SPEED_RANGE, SpeedTrainer};
+pub use playback::{BeatBlink, Heard, Output, Playback, SPEED_CHOICES, SPEED_RANGE, SpeedTrainer};
 pub use settings::{
     DEFAULT_AUTOSAVE_SECONDS, FilePosition, FileScore, FileSelection, FretboardNotes,
     MAX_FILE_POSITIONS, MAX_OPEN_FILES, MAX_PINNED_RECENT_FILES, MAX_RECENT_FILES,

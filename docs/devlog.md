@@ -13219,3 +13219,12 @@ batch so one undo restores the selection's marks.
 - File › Export › Images (SVG), also in the command palette, writes one `.svg` per page
   (`song-1.svg`, ...), asking about overwriting and reporting as PNG does, and downloads
   each page in the browser as PNG does.
+
+## 2026-12-29 — The metronome icon blinks on the beat
+
+- While a song plays, the toolbar's metronome icon brightens on each beat and fades
+  smoothly within it, stronger on a bar's first beat; it follows the player's heard
+  position, so time signature changes and the speed count. During a count-in the count-in
+  icon blinks instead. No extra repaints while stopped or playing.
+- A "Blink on the beat" switch in the count-in options menu (also in the command palette)
+  is on by default and kept in the settings.

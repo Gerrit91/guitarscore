@@ -77,6 +77,7 @@ pub(super) enum Window {
     PanelSizes,
     Metronome,
     CountIn,
+    BlinkOnBeat,
     Loop,
     ReturnOnStop,
     ChordList,
@@ -168,6 +169,7 @@ const WINDOWS: &[Window] = &[
     Window::PanelSizes,
     Window::Metronome,
     Window::CountIn,
+    Window::BlinkOnBeat,
     Window::Loop,
     Window::ReturnOnStop,
     Window::ChordList,
@@ -292,6 +294,7 @@ impl Window {
             Window::PanelSizes => ("Reset panel sizes", "view layout"),
             Window::Metronome => ("Metronome on or off", "click toggle"),
             Window::CountIn => ("Count-in", "toggle on off lead in"),
+            Window::BlinkOnBeat => ("Blink on the beat", "metronome icon flash pulse visual"),
             Window::Loop => ("Loop selection", "repeat practice toggle on off"),
             Window::ReturnOnStop => ("Return on Stop", "toggle cursor back start"),
             Window::ChordList => (
@@ -422,6 +425,7 @@ impl Window {
             Window::TrackPanel => Icon::PanelRight,
             Window::Metronome => Icon::Metronome,
             Window::CountIn => Icon::CountIn,
+            Window::BlinkOnBeat => Icon::Metronome,
             Window::Loop => Icon::Loop,
             Window::ReturnOnStop => Icon::ReturnOnStop,
             Window::ChordList
@@ -473,6 +477,7 @@ impl Window {
             | Window::HideLanes => "Track",
             Window::Metronome
             | Window::CountIn
+            | Window::BlinkOnBeat
             | Window::Loop
             | Window::ReturnOnStop
             | Window::HearVoice
@@ -549,6 +554,7 @@ impl GuitarScoreApp {
             }
             Window::Tuner
             | Window::ReturnOnStop
+            | Window::BlinkOnBeat
             | Window::SpeedTrainer
             | Window::Notifications
             | Window::Theme(_)
@@ -661,6 +667,7 @@ impl GuitarScoreApp {
             Window::Tool(tool) => Some(self.note_tools.is_open(tool)),
             Window::Metronome => Some(self.playback.metronome()),
             Window::CountIn => Some(self.playback.count_in()),
+            Window::BlinkOnBeat => Some(self.settings.blink_on_beat),
             Window::Loop => Some(self.playback.loop_selection()),
             Window::ReturnOnStop => Some(self.settings.return_on_stop),
             Window::ChordList => page(&|setup| setup.chord_list),
@@ -780,6 +787,10 @@ impl GuitarScoreApp {
             Window::PanelSizes => self.reset_panel_sizes(),
             Window::Metronome => self.set_metronome(!on),
             Window::CountIn => self.set_count_in(!on),
+            Window::BlinkOnBeat => {
+                self.settings.blink_on_beat = !on;
+                self.save_settings();
+            }
             Window::Loop => self.set_loop_selection(!on),
             Window::ReturnOnStop => self.set_return_on_stop(!on),
             Window::ChordList

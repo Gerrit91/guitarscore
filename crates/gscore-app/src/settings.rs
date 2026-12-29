@@ -497,6 +497,8 @@ pub struct Settings {
     pub count_in_bars: u8,
     /// Whether a looped selection is counted in again each time it starts over.
     pub count_in_loops: bool,
+    /// Whether the metronome (during a count-in: the count-in) icon brightens on the beat.
+    pub blink_on_beat: bool,
     /// Playback speed relative to the written tempo (0.25 to 1.5).
     pub playback_speed: f32,
     /// Whether the speed trainer raises the speed after every few loop passes.
@@ -670,6 +672,7 @@ impl Default for Settings {
             count_in: false,
             count_in_bars: 1,
             count_in_loops: false,
+            blink_on_beat: true,
             playback_speed: 1.0,
             speed_trainer_enabled: false,
             speed_trainer_every: 2,
@@ -1441,6 +1444,21 @@ mod tests {
         settings.sanitize();
         assert_eq!(settings.pinned_recent_files.len(), MAX_PINNED_RECENT_FILES);
         assert_eq!(settings.recent_files.len(), MAX_RECENT_FILES);
+    }
+
+    #[test]
+    fn blink_on_the_beat_is_on_by_default_and_saved() {
+        assert!(Settings::default().blink_on_beat);
+        // A settings file from before the switch has it on.
+        let old: Settings = serde_json::from_str("{}").expect("older settings");
+        assert!(old.blink_on_beat);
+        let off = Settings {
+            blink_on_beat: false,
+            ..Settings::default()
+        };
+        let text = serde_json::to_string(&off).expect("serialize");
+        let back: Settings = serde_json::from_str(&text).expect("deserialize");
+        assert!(!back.blink_on_beat);
     }
 
     #[test]

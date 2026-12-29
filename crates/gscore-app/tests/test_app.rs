@@ -262,6 +262,33 @@ fn svg_export_is_in_the_file_menu_and_the_command_palette() {
 }
 
 #[test]
+fn the_blink_on_the_beat_switch_is_kept_and_in_the_palette() {
+    let mut harness = app_with(Some(testdata("basic/note_lengths.gp")));
+    assert!(harness.state().settings().blink_on_beat);
+    harness.get_by_label("Count-in options").click();
+    harness.run();
+    harness.get_by_label("Blink on the beat").click();
+    harness.run();
+    assert!(!harness.state().settings().blink_on_beat);
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+    harness.get_by_label("Tools").click();
+    harness.run();
+    harness
+        .get_by_label("Command palette… Ctrl+Shift+P")
+        .click();
+    harness.run();
+    harness.event(egui::Event::Text("blink".into()));
+    harness.run();
+    assert!(
+        harness
+            .query_by_label_contains("Blink on the beat")
+            .is_some(),
+        "the switch is in the command palette"
+    );
+}
+
+#[test]
 fn the_empty_workspace_matches_its_snapshot() {
     let _gpu = common::lock_gpu();
     let settings = Settings {

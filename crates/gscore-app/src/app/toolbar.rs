@@ -494,6 +494,13 @@ impl GuitarScoreApp {
         let has_song = self.document().is_some();
         let (metronome, count_in) = (self.playback.metronome(), self.playback.count_in());
         let looping = self.playback.loop_selection();
+        let blink = self.playback.beat_blink(self.settings.blink_on_beat);
+        let metronome_blink = blink
+            .filter(|blink| !blink.count_in)
+            .map_or(0.0, |blink| blink.brightness);
+        let count_in_blink = blink
+            .filter(|blink| blink.count_in)
+            .map_or(0.0, |blink| blink.brightness);
         // Looping needs no selection: the whole song repeats then.
         let can_loop = has_song;
         let (mut toggle_metronome, mut toggle_count_in, mut toggle_loop) = (false, false, false);
@@ -567,7 +574,14 @@ impl GuitarScoreApp {
             }
             let metronome_clicked = ui
                 .add_enabled_ui(has_song, |ui| {
-                    icons::toggle_button(ui, Icon::Metronome, "Metronome", "Metronome", metronome)
+                    icons::toggle_button_blinking(
+                        ui,
+                        Icon::Metronome,
+                        "Metronome",
+                        "Metronome",
+                        metronome,
+                        metronome_blink,
+                    )
                 })
                 .inner
                 .on_disabled_hover_text("Metronome")
@@ -582,12 +596,13 @@ impl GuitarScoreApp {
                     ui.spacing_mut().item_spacing.x = 0.0;
                     let clicked = ui
                         .add_enabled_ui(has_song, |ui| {
-                            icons::toggle_button(
+                            icons::toggle_button_blinking(
                                 ui,
                                 Icon::CountIn,
                                 "Count-in",
                                 "Count-in",
                                 count_in,
+                                count_in_blink,
                             )
                         })
                         .inner
@@ -675,6 +690,7 @@ impl GuitarScoreApp {
         let arrow = arrow.on_hover_text("Count-in options");
         let mut bars = self.playback.count_in_bars();
         let mut loops = self.playback.count_in_loops();
+        let mut blink = self.settings.blink_on_beat;
         egui::Popup::menu(&arrow)
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
             .show(|ui| {
@@ -690,12 +706,20 @@ impl GuitarScoreApp {
                 ui.separator();
                 ui.checkbox(&mut loops, "Every time a loop starts")
                     .on_hover_text("Count in again each time a loop starts over");
+                ui.checkbox(&mut blink, "Blink on the beat").on_hover_text(
+                    "Brighten the metronome icon on each beat (the count-in's during a \
+                     count-in)",
+                );
             });
         if bars != self.playback.count_in_bars() {
             self.playback.set_count_in_bars(bars);
         }
         if loops != self.playback.count_in_loops() {
             self.playback.set_count_in_loops(loops);
+        }
+        if blink != self.settings.blink_on_beat {
+            self.settings.blink_on_beat = blink;
+            self.save_settings();
         }
     }
 
