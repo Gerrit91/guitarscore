@@ -13341,3 +13341,8 @@ means when the tab is edited later.
   point, with Shift by ten. Presses less than a second apart are one undo step. The line's reset has
   the back arrow of the layout window; its plus and minus are drawn, so they stand in the middle.
   The tile's triangles point down, as on the page.
+- A tone heard on hover jumped back and forth: the lists took their current row from playback, so the
+  tried tone was marked and scrolled into view, away from under the pointer. They show the
+  document's sound now, and the loudness measurement leaves a tried tone alone. Tested through the
+  whole app with the pointer on real rows.
+- Design mode: Ctrl with an arrow key moves by five, and no arrow key leaves the selected sign.

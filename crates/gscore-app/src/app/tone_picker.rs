@@ -41,7 +41,7 @@ impl PickerChoice {
 }
 
 /// One line of the table, with the group header that introduces it.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub(super) struct PickerRow {
     /// The family header shown above this row, if this is the first row of a group.
     pub group: Option<&'static str>,

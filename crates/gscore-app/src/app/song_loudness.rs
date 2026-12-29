@@ -347,7 +347,13 @@ impl GuitarScoreApp {
         };
         let now = Instant::now();
         let fingerprint = match self.loudness.fingerprint {
-            Some((value, at)) if now.saturating_duration_since(at) < FINGERPRINT_EVERY => value,
+            // A tone under the pointer is no change of the song's sound.
+            Some((value, at))
+                if self.tone_hover.is_heard()
+                    || now.saturating_duration_since(at) < FINGERPRINT_EVERY =>
+            {
+                value
+            }
             _ => {
                 let value = self.playback.sound_fingerprint();
                 self.loudness.fingerprint = Some((value, now));

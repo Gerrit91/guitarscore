@@ -792,3 +792,76 @@ fn a_program_the_pointer_rests_on_is_heard_and_given_back() {
     let now = app.document().unwrap().song();
     assert_eq!(now.track_sound(TrackIndex::new(0)).unwrap().program, own);
 }
+
+/// In the whole app, frame after frame: what the lists show stays the song's own sound, so
+/// no list scrolls away under the pointer, and playback keeps the tone it was given.
+#[test]
+fn a_tone_stays_heard_and_its_list_still_while_the_pointer_rests_on_it() {
+    use egui_kittest::kittest::Queryable;
+    let electric = Some(gscore_play::TrackEngine::Modelled(
+        gscore_play::StringKind::Electric,
+    ));
+    // As it comes; played by electric strings without a tone; by the SoundFont.
+    for engine in [None, electric, Some(gscore_play::TrackEngine::SoundFont)] {
+        let dir = TempDir::new("tone-hover-app");
+        let path = dir.0.join("song.gp");
+        copy_song(&path);
+        let mut harness = egui_kittest::Harness::builder()
+            .with_size(egui::vec2(1400.0, 900.0))
+            .build_eframe(|cc| {
+                let ctx = &cc.egui_ctx;
+                let mut app = app(ctx, &dir.0);
+                open(&mut app, ctx, &path);
+                if let Some(engine) = engine {
+                    app.set_track_engine(0, engine);
+                }
+                let song = app.document().unwrap().song().clone();
+                app.playback.play_pause(&song, None).unwrap();
+                settle(&mut app, ctx);
+                app
+            });
+        harness.run_steps(4);
+        let rows =
+            |harness: &egui_kittest::Harness<'_, GuitarScoreApp>| harness.state().sound_rows(0);
+        let before = rows(&harness);
+        let given = |harness: &egui_kittest::Harness<'_, GuitarScoreApp>| {
+            let app = harness.state();
+            let chains = app.playback.monitor_chains(0);
+            let program = app.playback.sequence().unwrap().performance.tracks[0]
+                .sound
+                .program;
+            (chains[0].setting.blocks.clone(), program)
+        };
+        let own = given(&harness);
+        let at = before.iter().position(|row| row.selected).unwrap_or(0);
+        // The rows in view around the current one.
+        let near = before
+            .iter()
+            .enumerate()
+            .filter(|(index, row)| *index != at && index.abs_diff(at) <= 3 && !row.selected);
+        let mut heard = 0;
+        for (_, row) in near {
+            let place = |harness: &egui_kittest::Harness<'_, GuitarScoreApp>| {
+                let node = harness.query_all_by_label(&row.label).next();
+                node.map(|node| node.rect())
+            };
+            let Some(rect) = place(&harness) else {
+                continue;
+            };
+            harness.hover_at(rect.center());
+            harness.run_steps(8);
+            let first = given(&harness);
+            for _ in 0..12 {
+                harness.step();
+                assert!(given(&harness) == first, "{} came and went", row.label);
+                assert_eq!(rows(&harness), before, "{}", row.label);
+                assert_eq!(place(&harness), Some(rect), "{}", row.label);
+            }
+            heard += usize::from(first != own);
+        }
+        assert!(heard > 0, "{engine:?}: nothing was heard");
+        harness.hover_at(egui::pos2(600.0, 500.0));
+        harness.run_steps(3);
+        assert!(given(&harness) == own, "{engine:?}");
+    }
+}

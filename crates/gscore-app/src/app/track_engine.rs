@@ -553,7 +553,18 @@ impl GuitarScoreApp {
         if !matches!(player.engine, TrackEngine::Modelled(_)) {
             return crate::chain_settings::default_soundfont_chain(player.program);
         }
-        self.playback.tone(track, player.program, kind).chain
+        self.shown_tone(track, player.program, kind).chain
+    }
+
+    /// What a track without a tone of its own plays, for showing it: playback's, but not one
+    /// that is only heard because the pointer rests on it. (Marked as the current one, its
+    /// row would scroll away under the pointer.)
+    fn shown_tone(&self, track: usize, program: u8, kind: StringKind) -> Tone {
+        if self.tone_hover.is_heard() {
+            self.playback.track_default_tone(track, program, kind)
+        } else {
+            self.playback.tone(track, program, kind)
+        }
     }
 
     /// [`Self::track_tone`] for `track` of `tab`'s document.
@@ -566,7 +577,7 @@ impl GuitarScoreApp {
         let player = self.track_player_in(tab, track);
         let has_own = own.is_some();
         let mut tone = own.unwrap_or_else(|| match &player {
-            Some(player) => self.playback.tone(track, player.program, kind),
+            Some(player) => self.shown_tone(track, player.program, kind),
             None => self.playback.default_tone_for(0, kind),
         });
         // A drum track with no tone of its own runs the drum bus, as playback does; one the
@@ -836,7 +847,7 @@ impl GuitarScoreApp {
     /// A tone to carry the chain of the drum track `track`.
     fn drum_tone(&self, track: usize, player: &TrackPlayer) -> crate::settings::PresetTone {
         let kind = player.preset_kind.unwrap_or(StringKind::Steel);
-        let tone = self.playback.tone(track, player.program, kind);
+        let tone = self.shown_tone(track, player.program, kind);
         crate::settings::PresetTone::of(player.program, &tone)
     }
 
@@ -1142,9 +1153,16 @@ impl GuitarScoreApp {
         self.playback.set_lane_tones(lane_tones);
         // A track made with a Guitar Pro sound the tone library maps to a tone starts on
         // that tone instead of its program's.
-        let rse_tones: std::collections::BTreeMap<usize, String> = (0..song.track_count())
+        // These name the lists' default row, so they stay the document's while a tone under the
+        // pointer is heard (which has its own).
+        let document = if tab.trying {
+            tab.document.song()
+        } else {
+            song
+        };
+        let rse_tones: std::collections::BTreeMap<usize, String> = (0..document.track_count())
             .filter_map(|track| {
-                let key = crate::rse_sound::of_track(song, track)?;
+                let key = crate::rse_sound::of_track(document, track)?;
                 Some((track, crate::tone_library::for_rse(&key)?.name.clone()))
             })
             .collect();

@@ -57,6 +57,13 @@ pub(super) struct TriedSong {
     effects: Vec<EditEffect>,
 }
 
+impl ToneHover {
+    /// Whether playback has another tone than the document now.
+    pub(super) fn is_heard(&self) -> bool {
+        self.heard.is_some()
+    }
+}
+
 fn slot() -> egui::Id {
     egui::Id::unique("tone under the pointer")
 }
