@@ -6241,9 +6241,9 @@ fn choosing_a_speed_closes_its_menu() {
     let mut harness = wide_app_with(Some(testdata("basic/note_lengths.gp")));
     harness.get_by_label("Speed steps").click();
     settle(&mut harness);
-    harness.get_by_label("70 %").click();
+    harness.get_by_label("75 %").click();
     settle(&mut harness);
-    assert!((harness.state().playback().speed() - 0.7).abs() < 1e-4);
+    assert!((harness.state().playback().speed() - 0.75).abs() < 1e-4);
     assert!(harness.query_by_label("60 BPM").is_none());
 }
 
@@ -6278,7 +6278,7 @@ fn the_speed_menu_sets_a_fixed_tempo_per_tab_without_an_edit() {
     assert!((harness.state().playback().speed() - 0.7).abs() < 1e-4);
     harness.get_by_label("Speed steps").click();
     settle(&mut harness);
-    harness.get_by_label(&format!("{written} BPM (the song's)"));
+    harness.get_by_label(&format!("{written} BPM"));
     type_into(&mut harness, "Fixed tempo in BPM", "104");
     assert_eq!(harness.state().playback().fixed_tempo(), Some(104));
     assert!((harness.state().playback().speed() - 1.0).abs() < 1e-4);

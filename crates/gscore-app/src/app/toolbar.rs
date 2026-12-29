@@ -765,6 +765,14 @@ impl GuitarScoreApp {
             Some(bpm) => Pace::Bpm((bpm as f32 * speed).round() as u32),
             None => Pace::Speed(speed),
         };
+        let shown_speed = Pace::Speed(speed);
+        let locked = follows_media.then(|| {
+            if self.follows_silent_video() {
+                "The video sets the tempo. Close its window to choose a fixed one."
+            } else {
+                "The recording or video sets the tempo. Mute it to choose a fixed one."
+            }
+        });
         let mut chosen = None;
         // Blue while playback is not at the written tempo, so a changed speed shows at a
         // glance and not only in the number.
@@ -794,39 +802,34 @@ impl GuitarScoreApp {
         egui::Popup::menu(&list)
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
             .show(|ui| {
-                ui.horizontal_top(|ui| {
-                    let heading = |ui: &mut egui::Ui, text: &str| {
-                        ui.horizontal(|ui| {
-                            ui.add_space(ui.spacing().button_padding.x);
-                            ui.label(RichText::new(text).weak().small());
-                        });
-                    };
-                    ui.vertical(|ui| {
-                        ui.set_width(76.0);
-                        heading(ui, "Speed");
-                        for choice in crate::playback::SPEED_CHOICES {
-                            let on = fixed.is_none() && (speed - choice).abs() < 1e-4;
-                            let text = format!("{:.0} %", choice * 100.0);
-                            if ui.selectable_label(on, text).clicked() {
-                                chosen = Some(Pace::Speed(choice));
-                                ui.close();
-                            }
-                        }
-                    });
-                    ui.separator();
-                    ui.vertical(|ui| {
-                        ui.set_width(160.0);
-                        heading(ui, "Fixed tempo");
-                        let shown = ui.add_enabled_ui(has_song && !follows_media, |ui| {
-                            fixed_tempos(ui, fixed, own, &mut chosen);
-                        });
-                        if follows_media {
-                            shown.response.on_disabled_hover_text(
-                                "The recording or video sets the tempo while it plays along",
-                            );
-                        }
-                    });
+                ui.spacing_mut().item_spacing = vec2(4.0, 6.0);
+                let speeds = crate::playback::SPEED_CHOICES.map(Pace::Speed);
+                pace_row(
+                    ui,
+                    "Speed",
+                    &speeds,
+                    shown_speed,
+                    fixed.is_none(),
+                    &mut chosen,
+                );
+                ui.add_space(6.0);
+                let tempos: Vec<Pace> = offered_tempos(own).into_iter().map(Pace::Bpm).collect();
+                let tempo = Pace::Bpm(fixed.unwrap_or(own));
+                ui.add_enabled_ui(has_song && locked.is_none(), |ui| {
+                    pace_row(
+                        ui,
+                        "Fixed tempo",
+                        &tempos,
+                        tempo,
+                        fixed.is_some(),
+                        &mut chosen,
+                    );
                 });
+                if let Some(why) = locked {
+                    ui.set_max_width(ui.min_rect().width());
+                    let why = egui::Label::new(RichText::new(why).weak().small());
+                    ui.add(why.wrap().halign(Align::LEFT));
+                }
             });
         ui.ctx()
             .accesskit_node_builder(response.id, |node| node.set_label("Playback speed"));
@@ -837,6 +840,8 @@ impl GuitarScoreApp {
             "Fixed tempo: the song's tempo changes are left aside. Type “100 %” for the written \
              tempo"
                 .to_owned()
+        } else if let Some(why) = locked {
+            format!("Playback speed. {why}")
         } else {
             "Playback speed. Type “90 bpm” for one tempo throughout".to_owned()
         };
@@ -1321,43 +1326,71 @@ fn offered_tempos(own: u32) -> Vec<u32> {
     offered
 }
 
-/// The part of the speed's list with one tempo throughout: some around the song's `own`,
-/// and a field for any other.
-fn fixed_tempos(ui: &mut egui::Ui, fixed: Option<u32>, own: u32, chosen: &mut Option<Pace>) {
-    let offered = offered_tempos(own);
-    for &bpm in &offered {
-        let text = if bpm == own {
-            format!("{bpm} BPM (the song's)")
-        } else {
-            format!("{bpm} BPM")
-        };
-        if ui.selectable_label(fixed == Some(bpm), text).clicked() {
-            *chosen = Some(Pace::Bpm(bpm));
-            ui.close();
-        }
-    }
+/// A row of the speed's menu: its title, the paces `offered` as tiles, and a field for any
+/// other, which shows `now`. `active`: the row's kind is the one that plays.
+fn pace_row(
+    ui: &mut egui::Ui,
+    title: &str,
+    offered: &[Pace],
+    now: Pace,
+    active: bool,
+    chosen: &mut Option<Pace>,
+) {
+    let tokens = style::tokens(ui);
+    ui.label(RichText::new(title).weak().small());
     ui.horizontal(|ui| {
-        ui.add_space(ui.spacing().button_padding.x);
-        ui.label("Other:");
-        let before = Pace::Bpm(fixed.unwrap_or(own));
+        let same = |pace: &Pace| match (*pace, now) {
+            (Pace::Speed(a), Pace::Speed(b)) => (a - b).abs() < 1e-4,
+            (a, b) => a == b,
+        };
+        for pace in offered {
+            let (text, name) = match pace {
+                Pace::Speed(speed) => {
+                    let text = format!("{:.0} %", speed * 100.0);
+                    (text.clone(), text)
+                }
+                Pace::Bpm(bpm) => (bpm.to_string(), format!("{bpm} BPM")),
+            };
+            let on = active && same(pace);
+            let (fill, ink) = if on {
+                (tokens.accent, egui::Color32::WHITE)
+            } else {
+                (tokens.control, tokens.text)
+            };
+            let tile = egui::Button::new(RichText::new(text).color(ink))
+                .fill(fill)
+                .frame(true)
+                .min_size(vec2(50.0, 26.0));
+            let tile = ui.add(tile);
+            tile.widget_info(|| {
+                egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), on, &name)
+            });
+            if tile.clicked() {
+                *chosen = Some(*pace);
+                ui.close();
+            }
+        }
         // A menu's buttons have no ground of their own; this one is a field to type in.
-        let tokens = style::tokens(ui);
-        let other = fixed.is_some_and(|bpm| !offered.contains(&bpm));
+        let other = active && !offered.iter().any(same);
         let visuals = ui.visuals_mut();
         let ground = visuals.extreme_bg_color;
         let widgets = &mut visuals.widgets;
         for widget in [&mut widgets.inactive, &mut widgets.hovered] {
             widget.weak_bg_fill = ground;
-            widget.bg_stroke = egui::Stroke::new(1.0, tokens.line);
-            if other {
-                widget.fg_stroke.color = tokens.accent;
-            }
+            widget.bg_stroke =
+                egui::Stroke::new(1.0, if other { tokens.accent } else { tokens.line });
         }
-        ui.spacing_mut().interact_size.x = 72.0;
-        let field = pace_field(ui, before, false, chosen);
+        ui.spacing_mut().interact_size = vec2(74.0, 26.0);
+        let field = pace_field(ui, now, false, chosen);
+        let name = match now {
+            Pace::Speed(_) => "Speed in percent",
+            Pace::Bpm(_) => "Fixed tempo in BPM",
+        };
         ui.ctx()
-            .accesskit_node_builder(field.id, |node| node.set_label("Fixed tempo in BPM"));
-        if field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)) {
+            .accesskit_node_builder(field.id, |node| node.set_label(name));
+        let done = field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
+        field.on_hover_text("Any other: click to type, or drag");
+        if done {
             ui.close();
         }
     });

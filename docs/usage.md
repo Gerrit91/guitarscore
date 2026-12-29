@@ -714,7 +714,8 @@ play on past the selection instead.
 
 The speed in the transport plays the song at 25 to 150 % of the written tempo, or at one fixed
 tempo of 20 to 400 BPM, which leaves the song's tempo changes aside. Choose one from the arrow's
-list or type it, also with its unit: `80 %`, `90 bpm`. While a song plays, the metronome's button
+list or type it, also with its unit: `80 %`, `90 bpm`. A linked recording
+or video that plays along sets the tempo itself: mute it for a fixed one. While a song plays, the metronome's button
 lights up on every beat (the arrow beside the count-in switches this off). The gauge button left of it is the speed trainer: with Loop on, it
 raises the speed by a chosen step every few passes, up to 100, 110 or 120 %.
 Previous and next bar during a count-in count in again at the new bar.

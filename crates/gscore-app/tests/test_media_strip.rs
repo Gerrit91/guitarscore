@@ -4105,3 +4105,35 @@ fn a_click_on_the_audio_row_moves_the_cursor() {
     assert!(lane(&harness));
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// The speed menu says why no fixed tempo can be chosen while the recording sets it, and what
+/// changes that.
+#[test]
+fn a_fixed_tempo_waits_for_the_recording_to_be_muted() {
+    let (mut harness, dir) = linked(true);
+    let why = "The recording or video sets the tempo. Mute it to choose a fixed one.";
+    harness.get_by_label("Speed steps").click();
+    settle(&mut harness);
+    harness.get_by_label(why);
+    harness.get_by_label("60 BPM").click();
+    settle(&mut harness);
+    assert_eq!(harness.state().playback().fixed_tempo(), None);
+    harness.key_press(egui::Key::Escape);
+    settle(&mut harness);
+    let media = harness.state().document().unwrap().song().media_state();
+    let mut state: serde_json::Value = serde_json::from_str(media.unwrap()).unwrap();
+    state["recording"]["muted"] = serde_json::json!(true);
+    let mute = Command::SetSongMedia {
+        state: Some(state.to_string()),
+    };
+    let editor = harness.state_mut().document_mut().unwrap().editor_mut();
+    editor.execute_command(mute).unwrap();
+    settle(&mut harness);
+    harness.get_by_label("Speed steps").click();
+    settle(&mut harness);
+    assert!(harness.query_by_label(why).is_none());
+    harness.get_by_label("60 BPM").click();
+    settle(&mut harness);
+    assert_eq!(harness.state().playback().fixed_tempo(), Some(60));
+    let _ = std::fs::remove_dir_all(dir);
+}
