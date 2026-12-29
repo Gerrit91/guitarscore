@@ -2061,7 +2061,7 @@ impl Mixer {
             if let Some(delay) = self.bus_delays.get_mut(bus.index()) {
                 delay.clear();
             }
-            state.hush = Hush::Up(0);
+            state.hush = Hush::Up { waited: 0, at: 0 };
         }
         let sent = in_left
             .iter()
