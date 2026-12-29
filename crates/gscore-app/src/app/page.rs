@@ -489,6 +489,8 @@ impl GuitarScoreApp {
         let mut zoom_gesture = 1.0_f32;
         // Guitar Pro's design mode: the commands its handles and buttons made this frame.
         let design_mode = self.view.design_mode;
+        // Where lines are arranged, the score shows which notes are too close together.
+        let show_crowded = !practice && (design_mode || self.score_views.is_some());
         let mut design_commands: Vec<Command> = Vec::new();
         let mut design_drag: Option<(Command, bool)> = None;
         let mut designing = false;
@@ -641,7 +643,10 @@ impl GuitarScoreApp {
                     canvas::Surface::Screen
                 };
                 let painter = ui.painter_at(rect);
-                canvas::paint(
+                let marked = show_crowded
+                    .then(|| canvas::MarkedBars::crowded(&layout, theme))
+                    .flatten();
+                canvas::paint_marked(
                     &painter,
                     origin,
                     &layout,
@@ -651,6 +656,7 @@ impl GuitarScoreApp {
                     ui.clip_rect(),
                     surface,
                     music,
+                    marked.as_ref(),
                 );
                 // A position on the screen as a point of the layout.
                 let to_layout = |pos: egui::Pos2| arrangement.layout_point((pos - origin) / scale);
@@ -1041,7 +1047,6 @@ impl GuitarScoreApp {
                         document.editor_mut().set_cursor(target);
                     }
                 }
-                let several = shown.len() > 1;
                 if !practice {
                     // Its submenus open in its own panel (see `paged_menu`), so a click inside
                     // closes it only on an entry.
@@ -1049,7 +1054,7 @@ impl GuitarScoreApp {
                         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
                         .show(|ui| {
                             super::paged_menu::body(ui, |ui| {
-                                page_menu::with_target(document, several, |target| {
+                                page_menu::with_target(document, &shown, |target| {
                                     page_menu::show(
                                         ui,
                                         target,

@@ -665,6 +665,14 @@ fn a_score_view_is_built_in_its_dialog_and_shown() {
     // A new view starts as the score shows now, and is shown.
     click(&mut harness, "Add a view");
     assert_eq!(view_tracks(&harness), [vec![0, 1, 2, 3, 4, 5]]);
+    // Its name is selected: typing replaces it at once.
+    harness.run();
+    harness.get_by_label("Name").type_text("Band");
+    harness.run();
+    harness.key_press(Key::Enter);
+    harness.run();
+    let song = harness.state().document().unwrap().song().clone();
+    assert_eq!(song.score_views()[0].name, "Band");
     // Three guitars out, the drums above the bass: the score follows each step.
     tick(&mut harness, "2. Rhythm Guitar");
     tick(&mut harness, "3. Crunch Guitar");
@@ -719,7 +727,7 @@ fn a_score_view_is_built_in_its_dialog_and_shown() {
     harness.run();
     assert_eq!(
         harness.state().document().unwrap().song().score_views()[0].name,
-        "View 1"
+        "Band"
     );
     assert_eq!(view_tracks(&harness), [vec![0, 5, 4]]);
 

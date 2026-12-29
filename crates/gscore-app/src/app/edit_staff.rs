@@ -32,7 +32,6 @@ pub(super) enum Dialog {
     Feel,
     Fermata,
     Directions,
-    Break,
 }
 
 /// The bar (and track) a dialog was opened on.
@@ -67,7 +66,6 @@ pub(super) struct StaffState {
     pub(super) repeat_end: bool,
     pub(super) repeat_count: u8,
     pub(super) endings: u8,
-    pub(super) system_break: SystemBreak,
     pub(super) feel: Feel,
     pub(super) fermata: Option<Fermata>,
     /// Where in the bar the fermata goes: the cursor's beat (whole notes in).
@@ -104,7 +102,6 @@ impl Default for StaffState {
             repeat_end: false,
             repeat_count: 1,
             endings: 0,
-            system_break: SystemBreak::None,
             feel: Feel::None,
             fermata: None,
             fermata_at: gscore_model::Duration::ZERO,
@@ -165,12 +162,6 @@ impl StaffState {
         self.repeat_end = snapshot.repeat.end_repeats.is_some();
         self.repeat_count = snapshot.repeat.end_repeats.unwrap_or(1).max(1);
         self.endings = snapshot.repeat.endings;
-        // The first bar always starts the score, so it cannot carry a break.
-        self.system_break = if snapshot.measure.get() == 0 {
-            SystemBreak::None
-        } else {
-            snapshot.system_break
-        };
         self.feel = snapshot.feel;
         self.fermata = snapshot.fermata;
         self.fermata_at = snapshot.fermata_at;
@@ -334,11 +325,6 @@ impl StaffState {
                     .filter(|direction| self.directions.contains(direction))
                     .collect(),
             },
-            Dialog::Break => Command::SetSystemBreak {
-                track: target.track,
-                measure: target.measure,
-                kind: self.system_break,
-            },
         })
     }
 }
@@ -477,6 +463,7 @@ enum StaffTile<'a> {
     },
     BeatText,
     Lyrics,
+    PageBreak,
     DoubleBar,
     FreeTime,
     /// Opens the views and layouts, where the bars per line are chosen.
@@ -595,13 +582,7 @@ pub(super) fn section(
                 ),
                 StaffTile::BarRepeat { double: false },
                 StaffTile::BarRepeat { double: true },
-                dialog(
-                    Dialog::Break,
-                    Face::Break,
-                    "Page break",
-                    "Start a new page here",
-                    snapshot.system_break == SystemBreak::Page,
-                ),
+                StaffTile::PageBreak,
                 StaffTile::Layout,
                 // Guitar Pro's design mode closes the row: where the page is laid out by hand.
                 StaffTile::Design,
@@ -675,6 +656,23 @@ pub(super) fn section(
                             commands.push(Command::SetDoubleBar {
                                 measure: snapshot.measure,
                                 double_bar: !snapshot.double_bar,
+                            });
+                        }
+                    }
+                    StaffTile::PageBreak => {
+                        let first = snapshot.measure.get() == 0;
+                        let on = snapshot.system_break == SystemBreak::Page;
+                        let tip = if first {
+                            "Start a new page at this bar. Off: the first bar always starts one"
+                        } else {
+                            "Start a new page at this bar"
+                        };
+                        let tile = tiles::tile(ui, Face::Break, on, !first, "Page break", tip);
+                        if tile.clicked() {
+                            commands.push(Command::SetSystemBreak {
+                                track: snapshot.cursor.track,
+                                measure: snapshot.measure,
+                                kind: page_break_switched(snapshot.system_break),
                             });
                         }
                     }
@@ -760,6 +758,15 @@ pub(super) fn section(
         });
     });
     action
+}
+
+/// What the page break switch sets where the score has `now`.
+pub(super) fn page_break_switched(now: SystemBreak) -> SystemBreak {
+    if now == SystemBreak::Page {
+        SystemBreak::None
+    } else {
+        SystemBreak::Page
+    }
 }
 
 #[cfg(test)]

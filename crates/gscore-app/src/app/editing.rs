@@ -1171,9 +1171,9 @@ impl GuitarScoreApp {
             return;
         }
         // With several tracks shown, line breaks are the multitrack layout's.
-        let several = tab.shown_tracks().len() > 1;
+        let shown = tab.shown_tracks();
         let document = &mut tab.document;
-        let command = super::score_view::for_score(command, document.song(), several);
+        let command = super::score_view::for_score(command, document.song(), &shown);
         let command = gscore_session::with_sound_settings(document.song(), command);
         let effect = EditEffect::of(&command);
         let layout_changed = command.changes_layout();

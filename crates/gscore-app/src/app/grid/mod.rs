@@ -282,7 +282,6 @@ impl GuitarScoreApp {
         };
         let sound = tab.sound();
         let shown = tab.shown_score(false).tracks;
-        let several = shown.len() > 1;
         let document = &mut tab.document;
         let grid = document.grid();
         let cursor = document.editor().cursor();
@@ -516,7 +515,7 @@ impl GuitarScoreApp {
             matrix::BarMenu {
                 document: &tab.document,
                 keymap: &self.keymap,
-                several,
+                shown: &shown,
             },
             strips::Buses {
                 reverb: reverb_bus,

@@ -1220,11 +1220,11 @@ impl GuitarScoreApp {
         let mut changed = false;
         for (index, tab) in self.tabs.iter_mut().enumerate() {
             let commands = if index == self.active && !tab.document.is_read_only() {
-                let several = tab.shown_tracks().len() > 1;
+                let shown = tab.shown_tracks();
                 let song = tab.document.song();
                 std::mem::take(&mut commands)
                     .into_iter()
-                    .map(|command| super::score_view::for_score(command, song, several))
+                    .map(|command| super::score_view::for_score(command, song, &shown))
                     .collect()
             } else {
                 Vec::new()

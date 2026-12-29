@@ -131,7 +131,7 @@ pub(super) fn section(
 /// here, while a menu is open.
 pub(super) fn with_target<R>(
     document: &crate::document::Document,
-    several: bool,
+    shown: &[usize],
     show: impl FnOnce(&MenuTarget<'_>) -> R,
 ) -> R {
     let editor = document.editor();
@@ -145,12 +145,7 @@ pub(super) fn with_target<R>(
         measures: document.song().measure_count(),
         pickup: document.song().pickup(),
         // With several tracks shown, the line breaks are the multitrack layout's.
-        system_break: super::score_view::shown_break(
-            document.song(),
-            at.track,
-            at.measure,
-            several,
-        ),
+        system_break: super::score_view::shown_break(document.song(), at.track, at.measure, shown),
     })
 }
 

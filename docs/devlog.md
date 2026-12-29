@@ -13242,3 +13242,9 @@ batch so one undo restores the selection's marks.
 - A song that fills only one line on *auto* is not stretched over the page. A bar number keeps
   clear of a bend's arrowhead at the end of the bar before.
 - Open: writing the lines into Guitar Pro's own fields.
+
+A track alone can inherit the layout of all tracks (`set_line_rules for=track1 inherit=true`), and
+*Reset layout* takes out everything set for a view; rules put back by hand leave nothing behind.
+The page break tile is a switch without a window; page breaks are listed among the changes by
+hand, and with several tracks shown one goes from all of them. Crowded notes are orange in the
+score while lines are arranged.

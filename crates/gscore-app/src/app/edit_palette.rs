@@ -595,7 +595,6 @@ impl GuitarScoreApp {
             return;
         };
         let shown_tracks = tab.shown_tracks();
-        let several = shown_tracks.len() > 1;
         // The chosen voice's button in the cursor's color, where the page has it too.
         let told_apart = super::voices::told_apart(tab, &shown_tracks);
         let document = &tab.document;
@@ -603,8 +602,12 @@ impl GuitarScoreApp {
         let cursor = snapshot.cursor;
         snapshot.rest_was_last = rest_was_last(&snapshot, document.editor().last_command());
         // With several tracks shown, the line breaks are the multitrack layout's.
-        snapshot.system_break =
-            super::score_view::shown_break(document.song(), cursor.track, cursor.measure, several);
+        snapshot.system_break = super::score_view::shown_break(
+            document.song(),
+            cursor.track,
+            cursor.measure,
+            &shown_tracks,
+        );
 
         tab.edit_palette.follow_cursor(&snapshot);
         let step_entry = document.editor().step_entry();

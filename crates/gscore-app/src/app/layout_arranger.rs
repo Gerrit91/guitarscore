@@ -1,7 +1,7 @@
 //! The layout arranger's table: how many bars the lines of the song and of each of its
 //! sections hold, whether they are equally wide, where a section starts and what becomes of
 //! the bars left over at its end. All tracks together have the song's rules, and a score view
-//! takes them over where it has none of its own; a track alone stands by itself. Only sections
+//! takes them over where it has none of its own; a track alone does so if told to. Only sections
 //! that differ have a row, and below a row its crowded bars can be listed. Every choice is one
 //! undoable edit and shows in the score at once. Lines that got a number of bars by hand (in
 //! the design mode, or taken over from the file) are listed below their section. The views and
@@ -10,7 +10,10 @@
 use egui::{Rect, RichText, Sense, vec2};
 use gscore_edit::Command;
 use gscore_layout::{ArrangedLine, CrowdedBars};
-use gscore_model::{LastLine, LineBars, LineRules, LineScope, MeasureIndex, SectionStart, Song};
+use gscore_model::{
+    LastLine, LineBars, LineRules, LineScope, MeasureIndex, SectionStart, Song, SystemBreak,
+    TrackIndex,
+};
 
 use super::icons::{self, Icon};
 use super::style;
@@ -249,6 +252,8 @@ pub(super) struct LineTable<'a> {
     pub(super) crowded: &'a [CrowdedBars],
     /// The lines of the score as it is shown, if they are this view's.
     pub(super) lines: &'a [ArrangedLine],
+    /// The bars a page break stands before in that score, with the tracks that have it.
+    pub(super) pages: &'a [(MeasureIndex, Vec<TrackIndex>)],
 }
 
 /// What the table shows beyond the song's rules, until another view is chosen.
@@ -264,6 +269,8 @@ pub(super) struct Opened {
     new_row: Option<MeasureIndex>,
     /// A list of crowded bars was just opened: it comes into sight.
     new_list: bool,
+    /// So was one of changes by hand.
+    new_by_hand: bool,
 }
 
 /// What was done in the table.
@@ -281,7 +288,7 @@ impl LineTable<'_> {
     /// Shows it, as many as `visible` rows at once.
     pub(super) fn show(&self, ui: &mut egui::Ui, visible: usize, opened: &mut Opened) -> Answer {
         let sections = rows(self.song, self.scope);
-        let is_view = self.scope.inherits();
+        let inherits = self.song.inherits_lines(self.scope);
         let none = LineRules::default();
         let places: Vec<Place> = sections
             .iter()
@@ -289,9 +296,10 @@ impl LineTable<'_> {
             .collect();
         let (listed, others): (Vec<Row>, Vec<Row>) = sections.into_iter().partition(|row| {
             row.rules != none
-                || (is_view && row.songs != none)
+                || (inherits && row.songs != none)
                 || opened.added.contains(&row.at)
                 || !self.song.hand_lines(self.scope, row.at).is_empty()
+                || self.pages_in(row.at, row.end).next().is_some()
         });
         let whole = self.song.line_rules(self.scope).unwrap_or_default();
         let songs = self.song.line_rules(LineScope::Song).unwrap_or_default();
@@ -333,7 +341,7 @@ impl LineTable<'_> {
             paint_text(ui, name, "Whole song", 12.0, style::tokens(ui).text);
             let mut rules = whole;
             let from_all = [(ALL, songs)];
-            let follows = if is_view { &from_all[..] } else { &[] };
+            let follows = if inherits { &from_all[..] } else { &[] };
             if choices(ui, cells, "Whole song", &mut rules, follows) {
                 answer.command = Some(self.set_whole(rules));
             }
@@ -351,10 +359,14 @@ impl LineTable<'_> {
                 opened,
                 &mut answer,
             );
-            if is_view && whole != none {
+            let open = LineRules {
+                inherit: whole.inherit,
+                ..none
+            };
+            if inherits && whole != open {
                 let tip = "Take the layout of the whole song from All tracks again";
                 if trash_can(ui, trash, "Remove the whole song's layout", tip) {
-                    answer.command = Some(self.set_whole(none));
+                    answer.command = Some(self.set_whole(open));
                 }
             }
             table::line_under(ui, rect);
@@ -362,13 +374,17 @@ impl LineTable<'_> {
             // The bars before the first section have no row of their own.
             let start = MeasureIndex::new(0);
             if places.first().is_none_or(|first| first.0 != start) {
-                self.hand_rows(ui, start, "the whole song", opened, &mut answer);
+                let end = places
+                    .first()
+                    .map_or(self.song.measure_count(), |own| own.0.get());
+                let bars = (start, end);
+                self.hand_rows(ui, bars, "the whole song", opened, &mut answer);
             }
             for row in &listed {
                 // As the lines are worked out: the first that says something counts.
                 let view = [(ALL, row.songs), (WHOLE, whole), (ALL, songs)];
                 let song = [(WHOLE, whole)];
-                let follows = if is_view { &view[..] } else { &song[..] };
+                let follows = if inherits { &view[..] } else { &song[..] };
                 self.section_row(ui, row, (follows, &places), opened, &mut answer);
             }
         };
@@ -445,7 +461,7 @@ impl LineTable<'_> {
         }
         let own = row.rules != LineRules::default();
         if own || opened.added.contains(&row.at) {
-            let tip = if self.scope.inherits() {
+            let tip = if self.song.inherits_lines(self.scope) {
                 "The section follows All tracks again"
             } else {
                 "The section follows the whole song again"
@@ -459,23 +475,44 @@ impl LineTable<'_> {
         }
         table::line_under(ui, rect);
         crowded_rows(ui, Some(row.at), &crowded, places, opened, answer);
-        self.hand_rows(ui, row.at, &name, opened, answer);
+        self.hand_rows(ui, (row.at, row.end), &name, opened, answer);
     }
 
-    /// The lines counted from the bar `at` that have a number of bars of their own: how many
-    /// there are, and each of them once that is opened.
+    /// The page breaks from the bar `at` up to `end`.
+    fn pages_in(
+        &self,
+        at: MeasureIndex,
+        end: usize,
+    ) -> impl Iterator<Item = &(MeasureIndex, Vec<TrackIndex>)> {
+        let bars = at.get()..end;
+        let pages = self.pages.iter();
+        pages.filter(move |own| bars.contains(&own.0.get()))
+    }
+
+    /// What was changed by hand from the bar `at` up to `end`: the lines with a number of bars
+    /// of their own and the page breaks. How many there are, and each once that is opened.
     fn hand_rows(
         &self,
         ui: &mut egui::Ui,
-        at: MeasureIndex,
+        (at, end): (MeasureIndex, usize),
         name: &str,
         opened: &mut Opened,
         answer: &mut Answer,
     ) {
         let lines = self.song.hand_lines(self.scope, at);
-        if lines.is_empty() {
+        let pages: Vec<_> = self.pages_in(at, end).collect();
+        if lines.is_empty() && pages.is_empty() {
             return;
         }
+        let no_page = |(measure, tracks): &(MeasureIndex, Vec<TrackIndex>)| {
+            let measure = *measure;
+            let tracks = tracks.clone().into_iter();
+            tracks.map(move |track| Command::SetSystemBreak {
+                track,
+                measure,
+                kind: SystemBreak::None,
+            })
+        };
         let bar = at.get();
         let back = |line: usize| Command::SetLineBars {
             scope: self.scope,
@@ -487,43 +524,54 @@ impl LineTable<'_> {
         let tokens = style::tokens(ui);
         let rect = table::cells_row(ui);
         let (cell, [trash]) = table::cut(rect, NAME_WIDTH, [HAND_TRASH]);
-        let count = lines.len();
-        let text = if count == 1 {
-            "1 line changed by hand".to_owned()
-        } else {
-            format!("{count} lines changed by hand")
-        };
+        let text = by_hand_text(lines.len(), pages.len());
         let cell = cell.with_min_x(cell.left() + 6.0);
-        let label = format!("Lines of {name} changed by hand");
+        let label = format!("Changed by hand in {name}");
         let click = cell_button(ui, cell, ("layout_hand", bar), "", tokens.text, &label);
         disclosure(ui, cell, open, super::design::CHANGED);
         let text_cell = cell.with_min_x(cell.left() + 13.0);
         paint_text(ui, text_cell, &text, 12.0, tokens.text);
         let tip = if open {
-            "Hide these lines"
+            "Hide these changes"
         } else {
-            "These lines have a number of bars of their own, whatever the layout says. Click to \
-             list them"
+            "These lines have a number of bars of their own, or start a page, whatever the layout \
+             says. Click to list them"
         };
         if click.on_hover_text(tip).clicked() {
             if open {
                 opened.by_hand.retain(|own| *own != at);
             } else {
                 opened.by_hand.push(at);
+                opened.new_by_hand = true;
             }
         }
-        let tip = "All these lines follow the layout again";
+        let tip = "All these lines follow the layout again, and the page breaks go";
         if trash_can(ui, trash, &format!("Reset the lines of {name}"), tip) {
-            let commands = lines.iter().map(|own| back(own.0)).collect();
-            answer.command = Some(Command::Batch { commands });
+            let lines = lines.iter().map(|own| back(own.0));
+            let pages = pages.iter().copied().flat_map(no_page);
+            answer.command = Some(Command::Batch {
+                commands: lines.chain(pages).collect(),
+            });
         }
         table::line_under(ui, rect);
         if !open {
             return;
         }
+        let mut new = if std::mem::take(&mut opened.new_by_hand) {
+            2
+        } else {
+            0
+        };
+        let mut into_sight = |ui: &egui::Ui, rect: Rect| {
+            if new > 0 {
+                new -= 1;
+                ui.scroll_to_rect(rect, None);
+            }
+        };
         for &(line, bars) in &lines {
             let number = line.saturating_add(1);
             let rect = table::cells_row(ui);
+            into_sight(ui, rect);
             let (cell, [said, place, trash]) =
                 table::cut(rect, NAME_WIDTH, [90.0, 300.0, HAND_TRASH]);
             let mut shown = self.lines.iter();
@@ -568,42 +616,64 @@ impl LineTable<'_> {
             }
             table::line_under(ui, rect);
         }
+        for page in pages {
+            let number = page.0.get().saturating_add(1);
+            let rect = table::cells_row(ui);
+            into_sight(ui, rect);
+            let (cell, [said, _, trash]) = table::cut(rect, NAME_WIDTH, [90.0, 300.0, HAND_TRASH]);
+            let show = rect.with_max_x(trash.left());
+            let label = format!("Show the page break before bar {number}");
+            let id = ("layout_hand_page", number);
+            let click = cell_button(ui, show, id, "", tokens.text, &label);
+            let ink = if click.hovered() {
+                tokens.accent
+            } else {
+                tokens.text
+            };
+            let cell = cell.with_min_x(cell.left() + 19.0);
+            paint_text(ui, cell, "Page break", 12.0, ink);
+            paint_text(ui, said, &format!("Before bar {number}"), 12.0, tokens.text);
+            if click.on_hover_text("Show it in the score").clicked() {
+                answer.go_to = Some(page.0);
+            }
+            let label = format!("Remove the page break before bar {number}");
+            if trash_can(ui, trash, &label, "No page starts here any more") {
+                answer.command = Some(Command::Batch {
+                    commands: no_page(page).collect(),
+                });
+            }
+            table::line_under(ui, rect);
+        }
     }
 
     fn set_whole(&self, rules: LineRules) -> Command {
-        let left = rules != LineRules::default() || self.any_section(None);
         Command::SetLineRules {
             scope: self.scope,
-            rules: (!self.scope.inherits() || left).then_some(rules),
+            rules: Some(rules),
         }
     }
 
-    /// A score view without anything of its own any more follows all tracks again.
     fn set_section(&self, measure: MeasureIndex, rules: LineRules) -> Command {
-        let none = LineRules::default();
-        let whole = self.song.line_rules(self.scope).unwrap_or_default();
-        let left = rules != none || whole != none || self.any_section(Some(measure));
-        if self.scope.inherits() && !left {
-            return Command::SetLineRules {
-                scope: self.scope,
-                rules: None,
-            };
-        }
         Command::SetSectionLineRules {
             scope: self.scope,
             measure,
             rules,
         }
     }
+}
 
-    /// Whether a section other than `but` has rules.
-    fn any_section(&self, but: Option<MeasureIndex>) -> bool {
-        let mut bars = (0..self.song.measure_count()).map(MeasureIndex::new);
-        bars.any(|at| {
-            let rules = self.song.section_line_rules(self.scope, at);
-            Some(at) != but && rules.unwrap_or_default() != LineRules::default()
-        })
-    }
+/// "2 lines, 1 page break by hand".
+fn by_hand_text(lines: usize, pages: usize) -> String {
+    let count = |count: usize, what: &str| match count {
+        0 => None,
+        1 => Some(format!("1 {what}")),
+        _ => Some(format!("{count} {what}s")),
+    };
+    let said: Vec<String> = [count(lines, "line"), count(pages, "page break")]
+        .into_iter()
+        .flatten()
+        .collect();
+    format!("{} by hand", said.join(", "))
 }
 
 /// The arrow at the left of a cell that opens a list.
@@ -644,8 +714,9 @@ fn crowded_cell(
     let tip = if open {
         "Hide the crowded bars"
     } else {
-        "The notes are closer together than they should be. Click to list these bars and to go to \
-         the first"
+        "Too many notes for the width of the line: they are squeezed closer together than reads \
+         well. The score shows them in orange. Fewer bars per line help. Click to list these bars \
+         and to go to the first"
     };
     if click.on_hover_text(tip).clicked() {
         if open {
@@ -683,7 +754,7 @@ fn crowded_rows(
         let why = if own.fewer {
             "Fewer bars than chosen: more do not fit on the line"
         } else {
-            "The notes are close together"
+            "Too many notes for the width"
         };
         let tokens = style::tokens(ui);
         let rect = table::cells_row(ui);

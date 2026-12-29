@@ -3,7 +3,7 @@
 //! time and key signature, section, endings) are in `staff_pickers`.
 
 use egui::{RichText, vec2};
-use gscore_model::{Feel, Fermata, SystemBreak};
+use gscore_model::{Feel, Fermata};
 
 use super::direction_picker;
 use super::edit_staff::{Dialog, StaffState, Target};
@@ -25,7 +25,6 @@ pub(super) fn title(dialog: Dialog) -> &'static str {
         Dialog::Feel => "Swing feel",
         Dialog::Fermata => "Fermata",
         Dialog::Directions => "Jumps and codas",
-        Dialog::Break => "Page break",
     }
 }
 
@@ -220,24 +219,6 @@ pub(super) fn body(ui: &mut egui::Ui, state: &mut StaffState, target: Target) {
                 "Shown over the bar's first note; playback does not hold it yet.",
             );
         }
-        Dialog::Break => {
-            let first = target.measure.get() == 0;
-            if first {
-                hint(ui, "The first bar always starts the score.");
-            }
-            ui.add_enabled_ui(!first, |ui| {
-                let on = state.system_break == SystemBreak::Page;
-                let (name, detail) = ("No page break", "Bars flow on as they fit.");
-                // A line the file starts here stays in the file.
-                if choice(ui, !on, name, detail, |_, _, _| {}).clicked() && on {
-                    state.system_break = SystemBreak::None;
-                }
-                let (name, detail) = ("Start a new page here", "This bar begins the next page.");
-                if choice(ui, on, name, detail, paint_page).clicked() {
-                    state.system_break = SystemBreak::Page;
-                }
-            });
-        }
     }
 }
 
@@ -260,33 +241,4 @@ fn fermata_sign(fermata: Fermata) -> (&'static str, &'static str) {
         Fermata::Long => ("\u{E4C6}", "A long hold."),
         Fermata::VeryLong => ("\u{E4C8}", "A very long hold."),
     }
-}
-
-/// A page with a folded corner, for the page break.
-fn paint_page(painter: &egui::Painter, rect: egui::Rect, ink: egui::Color32) {
-    let page = egui::Rect::from_center_size(rect.center(), vec2(22.0, 28.0));
-    let fold = 7.0;
-    let stroke = egui::Stroke::new(1.6, ink);
-    let points = vec![
-        page.left_top(),
-        page.right_top() - vec2(fold, 0.0),
-        page.right_top() + vec2(0.0, fold),
-        page.right_bottom(),
-        page.left_bottom(),
-    ];
-    painter.add(egui::Shape::closed_line(points, stroke));
-    painter.line_segment(
-        [
-            page.right_top() - vec2(fold, 0.0),
-            page.right_top() + vec2(-fold, fold),
-        ],
-        stroke,
-    );
-    painter.line_segment(
-        [
-            page.right_top() + vec2(-fold, fold),
-            page.right_top() + vec2(0.0, fold),
-        ],
-        stroke,
-    );
 }

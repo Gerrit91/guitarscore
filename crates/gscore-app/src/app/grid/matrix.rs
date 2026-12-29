@@ -661,8 +661,8 @@ pub(super) fn matrix(
 pub(super) struct BarMenu<'a> {
     pub(super) document: &'a crate::document::Document,
     pub(super) keymap: &'a gscore_edit::Keymap,
-    /// The score shows several tracks.
-    pub(super) several: bool,
+    /// The tracks the score shows.
+    pub(super) shown: &'a [usize],
 }
 
 impl BarMenu<'_> {
@@ -704,7 +704,7 @@ impl BarMenu<'_> {
                 let one = view.selection.is_none();
                 let bar = one.then(|| MeasureSelection::on(row, view.cursor_measure));
                 let mut choices = Vec::new();
-                page_menu::with_target(self.document, self.several, |target| {
+                page_menu::with_target(self.document, self.shown, |target| {
                     page_menu::grid_menu(ui, target, bar, self.keymap, &mut choices);
                 });
                 if !choices.is_empty() {

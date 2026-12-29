@@ -30,13 +30,14 @@ new line, an edit in the verse changes the lines of the verse only.
 The window *Views and layouts* has it as its first tab, *Layout*. The table at its left lists the views:
 all tracks, the song's score views and every single track; the title names the one chosen, and the
 score behind shows it. **All tracks, and every single track, has a layout of its own**, automatic
-at first: a track alone usually needs other lines than several together (maintainer). **A score
+at first: a track alone usually needs other lines than several together (maintainer). A track can
+be told to *inherit from All tracks*, and then works like a score view. **A score
 view inherits the layout of all tracks**; inherited values are gray, and changing one overrides it
 in that view only.
 
 Both tables work alike: the last row adds something, and a row's own buttons stand at its right.
 Only the whole song and the sections that differ have a row; others are added with **+**. A trash
-can takes a row's own values out again. A score view also shows the sections it inherits.
+can takes a row's own values out again, and *Reset layout* all of them, with the lines set by hand. A score view also shows the sections it inherits.
 The score changes at once, and a click on a section shows it there.
 
 | All tracks | Bars per line | Even grid | Section start | Last line |
@@ -74,6 +75,7 @@ the whole song's row for sections without one. A click there goes to the first c
 lists them all below the row, each with its section and a button *Make it fit*. It gives the
 section the most bars per line that leave none crowded: the score is laid out with one number
 after the other as it is shown. If even one bar is too many, the section becomes automatic.
+While the window or the design mode is open the crowded notes are orange in the score.
 
 ### Multi-bar rests
 
@@ -100,6 +102,9 @@ below its section in the arranger, where it can be taken away. **The layout alwa
 line set by hand overrules it**; there is no switch between the two (maintainer). It applies to the view it was made
 in, because a track with multi-bar rests has other lines than all tracks together.
 
+Page breaks are set by hand too: a switch in the palette and the Bar menu, listed with those lines.
+With several tracks shown, one of any of them counts, and taking it away takes it from all shown.
+
 ### Tracks and score views
 
 The same song is shown in several ways: one track alone, all tracks together, or a score view
@@ -109,7 +114,8 @@ score view with two.
 
 Decided:
 
-- **A track alone stands by itself.** Changing all tracks does not touch it, nor the other way.
+- **A track alone stands by itself**, unless it is told to inherit. Changing all tracks does not
+  touch it, nor the other way.
 - **A score view** inherits from all tracks what it leaves open. For a section the order is: the
   view's section, all tracks' section, the view's whole song, all tracks' whole song. A solo set
   once for all tracks thus holds in a score view with another number for the rest.

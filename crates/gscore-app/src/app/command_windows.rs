@@ -93,6 +93,7 @@ pub(super) enum Window {
     Mute,
     Solo,
     RenameTrack,
+    PageBreak,
     MoveTrackUp,
     MoveTrackDown,
     Monitor,
@@ -139,7 +140,7 @@ const WINDOWS: &[Window] = &[
     Window::Staff(Dialog::Endings),
     Window::Staff(Dialog::Feel),
     Window::Staff(Dialog::Directions),
-    Window::Staff(Dialog::Break),
+    Window::PageBreak,
     Window::ImportMidi,
     Window::ImportMusicXml,
     Window::ImportTuxGuitar,
@@ -259,7 +260,6 @@ impl Window {
                 Dialog::Feel => ("Swing feel…", "triplet shuffle"),
                 Dialog::Fermata => ("Fermata…", ""),
                 Dialog::Directions => ("Jumps and codas…", "segno da capo dal segno fine"),
-                Dialog::Break => ("Page break…", "new page"),
             },
             Window::ImportMidi => ("Import MIDI…", "mid open"),
             Window::ImportMusicXml => ("Import MusicXML…", "xml mxl open musescore"),
@@ -348,6 +348,7 @@ impl Window {
                 "rename track name short name played by symbol color written pitch transposing instrument \
                  trumpet saxophone clarinet reads in",
             ),
+            Window::PageBreak => ("Page break before this bar", "start new page toggle on off"),
             Window::MoveTrackUp => ("Move track up", "order reorder sort"),
             Window::MoveTrackDown => ("Move track down", "order reorder sort"),
             Window::Monitor => ("Hear input through track", "monitor guitar live toggle"),
@@ -402,7 +403,6 @@ impl Window {
                     Dialog::Feel => Face::Swing,
                     Dialog::Fermata => Face::Fermata,
                     Dialog::Directions => super::edit_staff::DIRECTIONS_FACE,
-                    Dialog::Break => Face::Break,
                 });
             }
             Window::ImportMidi
@@ -438,6 +438,7 @@ impl Window {
             Window::Mute => return Sign::Face(Face::Text("M")),
             Window::Solo => return Sign::Face(Face::Text("S")),
             Window::RenameTrack => Icon::Rename,
+            Window::PageBreak => return Sign::Face(Face::Break),
             Window::MoveTrackUp => Icon::MoveUp,
             Window::MoveTrackDown => Icon::MoveDown,
             Window::Monitor => Icon::Speaker,
@@ -583,6 +584,9 @@ impl GuitarScoreApp {
                 match window {
                     Window::Harmonic if snapshot.note_targets.is_empty() => Some(NEEDS_NOTE),
                     Window::Tuning | Window::Monitor if self.on_drums() => Some("Not for drums"),
+                    Window::PageBreak if snapshot.measure.get() == 0 => {
+                        Some("The first bar always starts a page")
+                    }
                     Window::MoveTrackUp if tab.is_none_or(|tab| tab.track == 0) => {
                         Some("It is the first track")
                     }
@@ -640,6 +644,20 @@ impl GuitarScoreApp {
         })
     }
 
+    /// Whether the score starts a page at the cursor's bar, and the command that switches it.
+    fn page_break_here(&self) -> Option<(bool, Command)> {
+        let tab = self.tabs.get(self.active)?;
+        let at = tab.document.editor().cursor();
+        let shown = tab.shown_tracks();
+        let now = super::score_view::shown_break(tab.document.song(), at.track, at.measure, &shown);
+        let command = Command::SetSystemBreak {
+            track: at.track,
+            measure: at.measure,
+            kind: super::edit_staff::page_break_switched(now),
+        };
+        Some((now == gscore_model::SystemBreak::Page, command))
+    }
+
     /// Whether a switch is on; `None` for a window.
     pub(super) fn window_is_on(&self, window: Window) -> Option<bool> {
         let tab = self.tabs.get(self.active);
@@ -663,6 +681,7 @@ impl GuitarScoreApp {
             Window::Metronome => Some(self.playback.metronome()),
             Window::CountIn => Some(self.playback.count_in()),
             Window::Loop => Some(self.playback.loop_selection()),
+            Window::PageBreak => self.page_break_here().map(|(on, _)| on),
             Window::ReturnOnStop => Some(self.settings.return_on_stop),
             Window::ChordList => page(&|setup| setup.chord_list),
             Window::BarNumbers(numbers) => page(&|setup| setup.bar_numbers == numbers),
@@ -838,6 +857,11 @@ impl GuitarScoreApp {
                 false,
             ),
             Window::RenameTrack => self.apply_grid_action(GridAction::TrackProperties { track }),
+            Window::PageBreak => {
+                if let Some((_, command)) = self.page_break_here() {
+                    self.apply_command(command, false);
+                }
+            }
             Window::MoveTrackUp | Window::MoveTrackDown => {
                 let to = if window == Window::MoveTrackUp {
                     track.saturating_sub(1)
@@ -950,10 +974,7 @@ pub(super) fn editors(name: &str) -> &'static [(&'static str, Editor)] {
             "Open the jumps window…",
             Open(Window::Staff(Dialog::Directions)),
         )],
-        "set_system_break" => &[(
-            "Open the page break window…",
-            Open(Window::Staff(Dialog::Break)),
-        )],
+        "set_system_break" => &[("Page break before this bar", Open(Window::PageBreak))],
         "set_line_rules"
         | "set_section_line_rules"
         | "set_line_bars"

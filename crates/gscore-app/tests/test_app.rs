@@ -7205,6 +7205,81 @@ fn the_bars_per_line_tile_opens_the_views_and_layouts() {
 /// A file of Guitar Pro tells the bars of every line: the bell says so once, the window takes
 /// them over in one step, and single lines are given back to the layout.
 #[test]
+fn a_track_inherits_the_layout_of_all_tracks_and_is_reset() {
+    use gscore_edit::Command;
+    use gscore_model::{LineBars, LineRules, LineScope, SystemBreak};
+    let mut harness = wide_app_with(Some(testdata("basic/multi_staff.gp")));
+    let track = LineScope::Track(gscore_model::TrackIndex::new(0));
+    let click = |harness: &mut Harness<'static, GuitarScoreApp>, label: &str| {
+        harness.get_by_label(label).click();
+        harness.run();
+        harness.run();
+    };
+    let bars = |harness: &Harness<'static, GuitarScoreApp>| {
+        let song = harness.state().document().unwrap().song();
+        song.arranged_sections(track).first().unwrap().bars
+    };
+    let three = LineRules {
+        bars: Some(LineBars::Number(3)),
+        ..LineRules::default()
+    };
+    let editor = harness.state_mut().document_mut().unwrap().editor_mut();
+    let commands = [
+        Command::SetLineRules {
+            scope: LineScope::Song,
+            rules: Some(three),
+        },
+        Command::SetSystemBreak {
+            track: gscore_model::TrackIndex::new(0),
+            measure: gscore_model::MeasureIndex::new(1),
+            kind: SystemBreak::Page,
+        },
+    ];
+    for command in commands {
+        editor.execute_command(command).unwrap();
+    }
+    harness.state_mut().open_score_views();
+    harness.run();
+    harness.run();
+    assert_eq!(bars(&harness), None);
+    click(&mut harness, "Inherit from All tracks");
+    assert_eq!(bars(&harness), Some(3));
+    // A rule of its own comes first; the reset takes it out and the track still inherits.
+    let own = LineRules {
+        bars: Some(LineBars::Number(2)),
+        inherit: true,
+        ..LineRules::default()
+    };
+    let editor = harness.state_mut().document_mut().unwrap().editor_mut();
+    let rules = Some(own);
+    let own = Command::SetLineRules {
+        scope: track,
+        rules,
+    };
+    editor.execute_command(own).unwrap();
+    harness.run();
+    assert_eq!(bars(&harness), Some(2));
+    click(&mut harness, "Reset layout");
+    assert_eq!(bars(&harness), Some(3));
+    click(&mut harness, "Inherit from All tracks");
+    let song = harness.state().document().unwrap().song().clone();
+    assert_eq!(song.line_rules(track), None);
+    // The page break is among what was changed by hand, and goes from there.
+    let list = harness
+        .get_all_by_label_contains("Changed by hand in")
+        .next();
+    list.unwrap().click();
+    harness.run();
+    harness.run();
+    click(&mut harness, "Remove the page break before bar 2");
+    assert!(
+        harness
+            .query_by_label_contains("Changed by hand in")
+            .is_none()
+    );
+}
+
+#[test]
 fn the_lines_from_guitar_pro_are_taken_over_and_given_back() {
     use gscore_model::LineScope;
     let mut harness = wide_app_with(Some(testdata("basic/advanced_ornaments.gp")));
@@ -7235,7 +7310,9 @@ fn the_lines_from_guitar_pro_are_taken_over_and_given_back() {
     // The lines with another number than most have a row of their own.
     let before = hands(&song(&harness));
     assert!(before > 0);
-    let list = harness.get_all_by_label_contains("changed by hand").next();
+    let list = harness
+        .get_all_by_label_contains("Changed by hand in")
+        .next();
     list.unwrap().click();
     harness.run();
     harness
@@ -7470,7 +7547,7 @@ fn one_view_has_lines_of_its_own_and_a_section_is_shown_with_a_click() {
     let own = |harness: &Harness<'static, GuitarScoreApp>| {
         song(harness).line_rules(LineScope::Track(track))
     };
-    assert_eq!(own(&harness), Some(gscore_model::LineRules::default()));
+    assert_eq!(own(&harness), None);
     // The window is made higher at its upper edge, and its lower one stays.
     let top = |harness: &Harness<'static, GuitarScoreApp>, label: &str| {
         let found = harness.get_all_by_label(label);

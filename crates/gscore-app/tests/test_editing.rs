@@ -2471,9 +2471,6 @@ fn staff_tiles_open_dialogs_for_repeats_barlines_and_breaks() {
     harness.run();
     harness.get_by_label("Page break").click();
     harness.run();
-    harness.get_by_label("Start a new page here").click();
-    harness.get_by_label("OK").click();
-    harness.run();
     assert_eq!(
         song(&harness)
             .track(TrackIndex::new(0))
