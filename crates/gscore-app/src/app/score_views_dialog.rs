@@ -9,7 +9,7 @@
 //! Every change is one undoable edit and shows in the score at once: choosing a view in
 //! the list also shows it.
 
-use egui::{Margin, RichText, Sense, vec2};
+use egui::{Color32, Margin, RichText, Sense, vec2};
 use gscore_edit::Command;
 use gscore_io::FileFormat;
 use gscore_layout::ArrangedLine;
@@ -19,6 +19,7 @@ use gscore_model::{
 };
 
 use super::GuitarScoreApp;
+use super::grid::color32;
 use super::icons::{self, Icon};
 use super::instrument;
 use super::layout_arranger::{LineTable, Opened};
@@ -34,8 +35,8 @@ const MIN_SIZE: egui::Vec2 = vec2(620.0, 260.0);
 const BELOW: f32 = 40.0;
 /// The width of the list of views.
 const LIST_WIDTH: f32 = 240.0;
-/// The room of the two buttons in a score view\'s row.
-const VIEW_BUTTONS: f32 = 52.0;
+/// The room of a button in a view's row.
+const VIEW_BUTTON: f32 = 26.0;
 /// The least width of a track's name in its row, and the widths of the columns after it: its
 /// staves and the buttons that move it.
 const NAME_WIDTH: f32 = 150.0;
@@ -118,6 +119,9 @@ impl Entry {
 struct Row {
     track: usize,
     name: String,
+    /// The name as its row shows it.
+    shown: String,
+    color: Color32,
     symbol: InstrumentSymbol,
     /// In the entry (for all tracks: shown in Guitar Pro's multitrack view).
     on: bool,
@@ -628,6 +632,15 @@ fn unique_name(views: &[ScoreView], base: &str) -> String {
         .unwrap_or_else(|| base.to_owned())
 }
 
+/// A track's name without its number, where its color and instrument tell it apart.
+fn plain_name(song: &Song, track: usize) -> String {
+    let view = song.track(TrackIndex::new(track));
+    match view.as_ref().map(|view| view.name().trim()) {
+        Some(name) if !name.is_empty() => name.to_owned(),
+        _ => track_name(song, track),
+    }
+}
+
 /// A track's number and name.
 fn track_name(song: &Song, track: usize) -> String {
     let number = track.saturating_add(1);
@@ -647,6 +660,8 @@ fn rows(song: &Song, entry: Entry) -> Vec<Row> {
         Some(Row {
             track,
             name: track_name(song, track),
+            shown: plain_name(song, track),
+            color: color32(view.color()),
             symbol: instrument::derived(&view, song.track_sound(at)),
             on,
             staves: staves.unwrap_or_else(|| view.staves()),
@@ -690,27 +705,37 @@ fn view_list(
     table::titles(ui, &[(header.shrink2(vec2(9.0, 0.0)), "Views")]);
     let row = |ui: &mut egui::Ui, entry: Entry, name: &str, hint: &str| {
         let scope = entry.lines();
+        let own = song.has_own_lines(scope);
+        // A track is known by its color and its instrument, as everywhere.
+        let track = match entry {
+            Entry::Track(track) => song.track(TrackIndex::new(track)),
+            Entry::All | Entry::View(_) => None,
+        };
+        let swatch = track.as_ref().map(|track| color32(track.color()));
+        let symbol = track
+            .as_ref()
+            .map(|track| instrument::derived(track, song.track_sound(track.index())));
+        let accessible = entry.name(song);
         // What is not usual for a track; a score view has always been set up by hand.
         let detail = if !matches!(entry, Entry::Track(_)) {
             None
-        } else if song.has_own_lines(scope) {
+        } else if own {
             Some("own layout")
         } else {
             song.inherits_lines(scope).then_some("as All tracks")
         };
+        let is_view = matches!(entry, Entry::View(_));
+        let buttons = f32::from(u8::from(own)) + if is_view { 2.0 } else { 0.0 };
         let row = table::Row {
             label: name,
             detail,
-            swatch: None,
+            swatch,
+            symbol,
             selected: selected == entry,
             draggable: false,
-            accessible: name,
+            accessible: &accessible,
             hint,
-            reserve_right: if matches!(entry, Entry::View(_)) {
-                VIEW_BUTTONS
-            } else {
-                0.0
-            },
+            reserve_right: VIEW_BUTTON * buttons,
             check: None,
         };
         let (rect, click) = table::row(ui, &row);
@@ -718,27 +743,43 @@ fn view_list(
             ui.scroll_to_rect(rect, None);
         }
         let edit = click.clicked().then_some(Edit::Select(entry));
-        let Entry::View(index) = entry else {
-            return edit;
-        };
         // As the trash can of the layout's rows.
         let mut right = rect.right() - 4.0;
         let mut button = |icon: Icon, name: &str, tip: &str| {
-            let center = egui::pos2(right - VIEW_BUTTONS / 4.0, rect.center().y);
-            right -= VIEW_BUTTONS / 2.0;
+            let center = egui::pos2(right - VIEW_BUTTON / 2.0, rect.center().y);
+            right -= VIEW_BUTTON;
             let place = egui::Rect::from_center_size(center, icons::BUTTON);
             let shown = |ui: &mut egui::Ui| icons::toolbar_button(ui, icon, name, tip);
             ui.put(place, shown).clicked()
         };
-        if button(Icon::Delete, &format!("Delete {name}"), "Delete this view") {
-            return Some(Edit::Delete(index));
+        if let Entry::View(index) = entry {
+            if button(Icon::Delete, &format!("Delete {name}"), "Delete this view") {
+                return Some(Edit::Delete(index));
+            }
+            let duplicate = format!("Duplicate {name}");
+            if button(Icon::Copy, &duplicate, "Duplicate this view") {
+                return Some(Edit::Duplicate(index));
+            }
         }
-        if button(
-            Icon::Copy,
-            &format!("Duplicate {name}"),
-            "Duplicate this view",
-        ) {
-            return Some(Edit::Duplicate(index));
+        // Only where something is set.
+        if own {
+            let after = if song.inherits_lines(scope) {
+                "is that of All tracks"
+            } else {
+                "is automatic"
+            };
+            let tip = format!(
+                "Reset the layout: takes out all that is set for it, also for sections and lines \
+                 by hand, and the layout {after} again. Page breaks stay"
+            );
+            if button(
+                Icon::Revert,
+                &format!("Reset the layout of {accessible}"),
+                &tip,
+            ) {
+                let inherit = song.line_rules(scope).unwrap_or_default().inherit;
+                return Some(Edit::Layout(reset(scope, inherit)));
+            }
         }
         edit
     };
@@ -755,7 +796,7 @@ fn view_list(
         };
         title(ui, "Single tracks");
         for track in 0..song.track_count() {
-            let name = track_name(song, track);
+            let name = plain_name(song, track);
             chosen.extend(row(ui, Entry::Track(track), &name, "This track alone"));
         }
         if !views.is_empty() {
@@ -976,23 +1017,6 @@ fn layout_editor(
                 }));
             }
         }
-        let tip = if song.inherits_lines(scope) {
-            "Takes out all that is set here, also for sections and lines by hand: the layout is \
-             that of All tracks again. Page breaks stay"
-        } else {
-            "Takes out all that is set here, also for sections and lines by hand: the layout is \
-             automatic again. Page breaks stay"
-        };
-        let off = format!("{tip}. Off: nothing is set here");
-        let own = song.has_own_lines(scope);
-        let button = ui.add_enabled(own, egui::Button::new("Reset layout"));
-        if button
-            .on_hover_text(tip)
-            .on_disabled_hover_text(off)
-            .clicked()
-        {
-            edits.push(Edit::Layout(reset(scope, rules.inherit)));
-        }
         if let Some(source) = file_lines {
             let tip = format!(
                 "Takes over how many bars every line has {source}. Other tracks laid out there \
@@ -1068,6 +1092,12 @@ fn track_row(
             egui::Vec2::splat(side),
         )
     };
+    let color = if row.on {
+        row.color
+    } else {
+        row.color.gamma_multiply(0.4)
+    };
+    table::paint_swatch(ui.painter(), rect, color);
     table::paint_check(ui.painter(), square(name.left(), 13.0), row.on, tokens);
     instrument::paint(
         ui.painter(),
@@ -1076,7 +1106,7 @@ fn track_row(
         ink,
     );
     let text = name.with_min_x(name.left() + 48.0);
-    table::paint_text(ui, text, &row.name, 12.0, ink);
+    table::paint_text(ui, text, &row.shown, 12.0, ink);
     let click = if last {
         click.on_hover_text("A score shows at least one track")
     } else {

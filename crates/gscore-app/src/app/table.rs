@@ -18,6 +18,8 @@ pub(super) struct Row<'a> {
     pub detail: Option<&'a str>,
     /// A strip of this color at the row's left (a section's color).
     pub swatch: Option<Color32>,
+    /// An instrument's symbol before the name (a track).
+    pub symbol: Option<gscore_model::InstrumentSymbol>,
     /// Whether this is the current choice.
     pub selected: bool,
     /// Whether a row can be dragged (the song's sections, which swap when one is dropped
@@ -78,6 +80,13 @@ pub(super) fn surface_with_foot<R>(
         .inner
 }
 
+/// The strip of a section's or a track's color at the left of the row at `rect`.
+pub(super) fn paint_swatch(painter: &egui::Painter, rect: Rect, color: Color32) {
+    let size = vec2(3.0, (rect.height() - 6.0).max(1.0));
+    let strip = Rect::from_min_size(rect.min + vec2(2.0, 3.0), size);
+    painter.rect_filled(strip, 1.0, color);
+}
+
 /// One row of the table: its background (when chosen or hovered), an accent bar when it is
 /// chosen, its color strip, its name at the left (clipped before the detail) and the detail
 /// at the right in the weak color, with a soft line under it. Returns its rect (to scroll it
@@ -114,14 +123,7 @@ pub(super) fn row(ui: &mut egui::Ui, row: &Row<'_>) -> (Rect, Response) {
     }
     let mut left = rect.left() + 7.0;
     if let Some(color) = row.swatch {
-        ui.painter().rect_filled(
-            Rect::from_min_size(
-                rect.min + vec2(2.0, 3.0),
-                vec2(3.0, (rect.height() - 6.0).max(1.0)),
-            ),
-            1.0,
-            color,
-        );
+        paint_swatch(ui.painter(), rect, color);
         left = rect.left() + 9.0;
     }
     if let Some(ticked) = row.check {
@@ -129,6 +131,12 @@ pub(super) fn row(ui: &mut egui::Ui, row: &Row<'_>) -> (Rect, Response) {
         let boxed = Rect::from_min_size(pos2(left, rect.center().y - side / 2.0), vec2(side, side));
         paint_check(ui.painter(), boxed, ticked, tokens);
         left = boxed.right() + 7.0;
+    }
+    if let Some(symbol) = row.symbol {
+        let center = pos2(left + 10.0, rect.center().y);
+        let place = Rect::from_center_size(center, vec2(18.0, 18.0));
+        super::instrument::paint(ui.painter(), place, symbol, tokens.text);
+        left = place.right() + 7.0;
     }
     let mut right = rect.right() - 7.0 - row.reserve_right;
     if let Some(detail) = row.detail {

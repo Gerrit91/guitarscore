@@ -7202,8 +7202,6 @@ fn the_bars_per_line_tile_opens_the_views_and_layouts() {
     harness.get_by_label("Whole song: bars per line");
 }
 
-/// A file of Guitar Pro tells the bars of every line: the bell says so once, the window takes
-/// them over in one step, and single lines are given back to the layout.
 #[test]
 fn a_track_inherits_the_layout_of_all_tracks_and_is_reset() {
     use gscore_edit::Command;
@@ -7259,7 +7257,7 @@ fn a_track_inherits_the_layout_of_all_tracks_and_is_reset() {
     editor.execute_command(own).unwrap();
     harness.run();
     assert_eq!(bars(&harness), Some(2));
-    click(&mut harness, "Reset layout");
+    click(&mut harness, "Reset the layout of 1. Clean Guitar");
     assert_eq!(bars(&harness), Some(3));
     click(&mut harness, "Inherit from All tracks");
     let song = harness.state().document().unwrap().song().clone();
@@ -7279,6 +7277,8 @@ fn a_track_inherits_the_layout_of_all_tracks_and_is_reset() {
     );
 }
 
+/// A file of Guitar Pro tells the bars of every line: the bell says so once, the window takes
+/// them over in one step, and single lines are given back to the layout.
 #[test]
 fn the_lines_from_guitar_pro_are_taken_over_and_given_back() {
     use gscore_model::LineScope;
@@ -7435,9 +7435,9 @@ fn the_layout_arranger_sets_the_lines_of_a_section_at_once() {
             .query_by_label_contains("Show crowded bar")
             .is_none()
     );
-    // More than can be read: it is kept and the row says so.
+    // Notes that touch: the number is kept and the row says so.
     choose(&mut harness, "Add a section", "Solo (bar 3)");
-    choose(&mut harness, "Solo (bar 3): bars per line", "16");
+    choose(&mut harness, "Solo (bar 3): bars per line", "8");
     choose(&mut harness, "Solo (bar 3): even grid", "On");
     harness.run();
     // The crowded bars are listed below, and a click shows one.
@@ -7450,11 +7450,13 @@ fn the_layout_arranger_sets_the_lines_of_a_section_at_once() {
             .query_all_by_label_contains("Show crowded bar")
             .count()
     };
-    assert!(bars_listed(&harness) > 1);
+    // Only the bar with the slides, not its whole line.
+    let listed = bars_listed(&harness);
+    assert!(listed >= 1);
     let first = cursor(&harness);
-    let second = harness.get_all_by_label_contains("Show crowded bar").nth(1);
+    let row = harness.query_by_label("Show crowded bar 5");
     // The list chosen from last is still closing: not a click with the pointer.
-    second.unwrap().click_accesskit();
+    row.unwrap().click_accesskit();
     harness.run();
     harness.run();
     assert!(cursor(&harness) > first);
@@ -7466,14 +7468,14 @@ fn the_layout_arranger_sets_the_lines_of_a_section_at_once() {
     harness.run();
     harness.run();
     assert_eq!(bars_listed(&harness), 0);
-    assert!(matches!(bars(&song(&harness))[1], Some(1..=8)));
+    assert!(matches!(bars(&song(&harness))[1], Some(1..=7)));
     assert_eq!(cursor(&harness), 2);
     let editor = harness.state_mut().document_mut().unwrap().editor_mut();
     let _ = editor.undo().unwrap();
     harness.run();
     harness.run();
-    assert!(bars_listed(&harness) > 1);
-    assert_eq!(bars(&song(&harness))[1], Some(16));
+    assert_eq!(bars_listed(&harness), listed);
+    assert_eq!(bars(&song(&harness))[1], Some(8));
     // The score has the keys while the window is open: the cursor moves, and undoing each step
     // ends as it began.
     let at = cursor(&harness);

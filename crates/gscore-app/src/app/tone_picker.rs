@@ -397,6 +397,7 @@ fn table_row(
             label: &label,
             detail: None,
             swatch: None,
+            symbol: None,
             selected: row.selected,
             draggable: false,
             accessible: &label,

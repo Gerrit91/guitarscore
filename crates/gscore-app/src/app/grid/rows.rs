@@ -936,7 +936,7 @@ fn track_header(
 }
 
 /// A track color as an egui color.
-pub(super) fn color32(color: TrackColor) -> Color32 {
+pub(in crate::app) fn color32(color: TrackColor) -> Color32 {
     let (red, green, blue) = color.parts();
     Color32::from_rgb(red, green, blue)
 }

@@ -9,6 +9,7 @@ use super::media_strip::MasterWave;
 use egui::Color32;
 use gscore_edit::Command;
 use gscore_model::TrackIndex;
+pub(super) use rows::color32;
 
 use super::GuitarScoreApp;
 use super::media::{Heard, MediaState, heard_playable};
