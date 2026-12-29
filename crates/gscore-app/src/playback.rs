@@ -258,7 +258,7 @@ pub enum BeatLight {
 }
 
 /// The speeds the toolbar offers; any other is typed.
-pub const SPEED_CHOICES: [f32; 4] = [0.5, 0.75, 1.0, 1.25];
+pub const SPEED_CHOICES: [f32; 8] = [0.25, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.1];
 
 /// The slowest and fastest playback speed (any speed in between can be typed).
 pub const SPEED_RANGE: (f32, f32) = (0.25, 1.5);

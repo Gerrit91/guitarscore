@@ -1326,8 +1326,35 @@ fn offered_tempos(own: u32) -> Vec<u32> {
     offered
 }
 
-/// A row of the speed's menu: its title, the paces `offered` as tiles, and a field for any
-/// other, which shows `now`. `active`: the row's kind is the one that plays.
+/// One pace to choose in the speed's menu, filled when it is the one that plays (`on`).
+fn pace_tile(ui: &mut egui::Ui, pace: Pace, on: bool) -> egui::Response {
+    let tokens = style::tokens(ui);
+    let (text, name) = match pace {
+        Pace::Speed(speed) => {
+            let text = format!("{:.0} %", speed * 100.0);
+            (text.clone(), text)
+        }
+        Pace::Bpm(bpm) => (bpm.to_string(), format!("{bpm} BPM")),
+    };
+    let (fill, ink) = if on {
+        (tokens.accent, egui::Color32::WHITE)
+    } else {
+        (tokens.control, tokens.text)
+    };
+    let tile = egui::Button::new(RichText::new(text).color(ink))
+        .fill(fill)
+        .frame(true)
+        .min_size(vec2(50.0, 26.0));
+    let tile = ui.add(tile);
+    tile.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), on, &name));
+    tile
+}
+
+/// How many paces stand side by side in the speed's menu.
+const PACES_IN_ROW: usize = 4;
+
+/// A part of the speed's menu: its title, the paces `offered` as tiles, and after the last of
+/// them a field for any other, which shows `now`. `active`: this kind is the one that plays.
 fn pace_row(
     ui: &mut egui::Ui,
     title: &str,
@@ -1338,38 +1365,27 @@ fn pace_row(
 ) {
     let tokens = style::tokens(ui);
     ui.label(RichText::new(title).weak().small());
-    ui.horizontal(|ui| {
-        let same = |pace: &Pace| match (*pace, now) {
-            (Pace::Speed(a), Pace::Speed(b)) => (a - b).abs() < 1e-4,
-            (a, b) => a == b,
-        };
-        for pace in offered {
-            let (text, name) = match pace {
-                Pace::Speed(speed) => {
-                    let text = format!("{:.0} %", speed * 100.0);
-                    (text.clone(), text)
-                }
-                Pace::Bpm(bpm) => (bpm.to_string(), format!("{bpm} BPM")),
-            };
+    let same = |pace: &Pace| match (*pace, now) {
+        (Pace::Speed(a), Pace::Speed(b)) => (a - b).abs() < 1e-4,
+        (a, b) => a == b,
+    };
+    let tiles = |ui: &mut egui::Ui, paces: &[Pace], chosen: &mut Option<Pace>| {
+        for pace in paces {
             let on = active && same(pace);
-            let (fill, ink) = if on {
-                (tokens.accent, egui::Color32::WHITE)
-            } else {
-                (tokens.control, tokens.text)
-            };
-            let tile = egui::Button::new(RichText::new(text).color(ink))
-                .fill(fill)
-                .frame(true)
-                .min_size(vec2(50.0, 26.0));
-            let tile = ui.add(tile);
-            tile.widget_info(|| {
-                egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), on, &name)
-            });
-            if tile.clicked() {
+            if pace_tile(ui, *pace, on).clicked() {
                 *chosen = Some(*pace);
                 ui.close();
             }
         }
+    };
+    let rows = offered.len().div_ceil(PACES_IN_ROW);
+    let above = rows.saturating_sub(1).saturating_mul(PACES_IN_ROW);
+    let (above, last) = offered.split_at_checked(above).unwrap_or((&[], offered));
+    for row in above.chunks(PACES_IN_ROW) {
+        ui.horizontal(|ui| tiles(ui, row, chosen));
+    }
+    ui.horizontal(|ui| {
+        tiles(ui, last, chosen);
         // A menu's buttons have no ground of their own; this one is a field to type in.
         let other = active && !offered.iter().any(same);
         let visuals = ui.visuals_mut();
