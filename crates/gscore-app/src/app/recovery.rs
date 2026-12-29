@@ -119,9 +119,15 @@ impl GuitarScoreApp {
                         gscore_session::FileFormat::Gpx,
                     ),
                 };
-                let mut status = format!("Recovered {} edit(s), not saved yet", recovered.replayed);
+                // How many of them came back is not known when some did not.
+                let known = if recovered.lost > 0 {
+                    0
+                } else {
+                    session.changes
+                };
+                let mut status = format!("Recovered {}, not saved yet", changes(known, ""));
                 if recovered.lost > 0 {
-                    status.push_str(&format!("; {} could not be recovered", recovered.lost));
+                    status.push_str("; the last ones could not be recovered");
                 }
                 if recovered.from_snapshot {
                     status.push_str("; undo starts at the last snapshot");
@@ -172,10 +178,10 @@ impl GuitarScoreApp {
     /// The question about one crashed document.
     pub(super) fn recover_dialog(&mut self, ctx: &egui::Context, session: FoundSession) {
         let text = format!(
-            "GuitarScore did not close normally while {} had {} unsaved edit(s). They can \
-             be brought back.",
+            "GuitarScore did not close normally while {} had {}. {} can be brought back.",
             describe(&session),
-            session.edits
+            changes(session.changes, "unsaved "),
+            if session.changes == 1 { "It" } else { "They" }
         );
         let reply = alert(
             ctx,
@@ -233,6 +239,15 @@ impl GuitarScoreApp {
 fn beside(path: &Path) -> PathBuf {
     let name = path.file_stem().unwrap_or_default().to_string_lossy();
     path.with_file_name(format!("{name} (recovered).gp"))
+}
+
+/// "7 unsaved changes" (`kind` is "unsaved "), without a number when it is not known.
+fn changes(count: usize, kind: &str) -> String {
+    match count {
+        0 => format!("{kind}changes"),
+        1 => format!("1 {kind}change"),
+        count => format!("{count} {kind}changes"),
+    }
 }
 
 /// The document's file name, for the question.

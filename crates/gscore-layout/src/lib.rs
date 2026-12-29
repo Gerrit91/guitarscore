@@ -33,6 +33,7 @@ mod header;
 mod marks;
 mod measure;
 mod metrics;
+mod movable;
 mod music_font;
 mod notation;
 mod options;
@@ -66,6 +67,7 @@ pub use glyph::{Digit, Flag, Glyph};
 use gscore_model::VoiceIndex;
 pub use header::HeaderText;
 pub use metrics::{EngravingDefaults, GlyphBox, MusicFont, TextMetrics};
+pub use movable::{MarkEnd, MarkTag, MovableMark};
 pub use music_font::MusicFontChoice;
 pub use options::{EmptyStaves, LayoutOptions, Spacing};
 pub use pdf::{PdfFonts, to_pdf, to_pdf_sheets};
@@ -137,6 +139,9 @@ pub struct Layout {
     /// The marks a click can open an editor for (tempo marks, section names, time and key
     /// signatures, the header's tuning), with where they are.
     pub marks: Vec<ScoreMark>,
+    /// The marks that can be moved by hand (letters, texts, dynamics, ...), with where they
+    /// are.
+    pub movable: Vec<MovableMark>,
 }
 
 /// Where one staff's systems, measures and beats are.

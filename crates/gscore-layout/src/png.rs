@@ -263,6 +263,7 @@ pub fn page_to_png(
                 canvas.color(theme.color(*color));
                 canvas.text(face(*font), size, place, glyphs);
             }
+            DrawOp::Mark(_) => {}
         }
     }
     let mut image = Pixmap::new(width, height);

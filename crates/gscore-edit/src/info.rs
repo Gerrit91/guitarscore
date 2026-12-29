@@ -1246,6 +1246,90 @@ to make a bar easier to read. The offset is in hundredths of a staff space; 0 pu
     params: &[TRACK, MEASURE, VOICE, BEAT, OFFSET],
 };
 
+const MARK: ParamInfo = ParamInfo {
+    name: "mark",
+    required: true,
+    default: None,
+    help: "hammer, hammer_notation, grace_hammer, grace_hammer_notation, slide, bend, release, \
+text, dynamic or chord",
+};
+
+const MARK_STRING: ParamInfo = ParamInfo {
+    name: "string",
+    required: false,
+    default: Some("needed for a note's mark"),
+    help: "String of the mark's note, 1-based (not for text, dynamic, chord, legato, \
+palm_mute, let_ring and slap)",
+};
+
+const MARK_X: ParamInfo = ParamInfo {
+    name: "x",
+    required: true,
+    default: None,
+    help: "How far right of its usual place, in hundredths of a staff space, or none to put it back",
+};
+
+const MARK_Y: ParamInfo = ParamInfo {
+    name: "y",
+    required: false,
+    default: Some("needed unless x is none"),
+    help: "How far under the staff line (negative: over it), in hundredths of a staff space",
+};
+
+const MARK_LINE: ParamInfo = ParamInfo {
+    name: "line",
+    required: false,
+    default: Some("needed unless x is none"),
+    help: "The staff line it is measured from: notation_top, notation_bottom, tab_top or \
+tab_bottom",
+};
+
+const MARK_STAVES: ParamInfo = ParamInfo {
+    name: "staves",
+    required: false,
+    default: Some("needed unless x is none; then every choice of staves"),
+    help: "The staves it is for, as set_track_staves names them. With others shown the mark is \
+at its usual place",
+};
+
+const MARK_START: ParamInfo = ParamInfo {
+    name: "start",
+    required: false,
+    default: Some("0,0"),
+    help: "For a slur or a line: how far right and down its left end is of its place on it, in \
+hundredths of a staff space, with a comma",
+};
+
+const MARK_END: ParamInfo = ParamInfo {
+    name: "end",
+    required: false,
+    default: Some("0,0"),
+    help: "The same for its right end",
+};
+
+pub(crate) const MOVE_MARK: CommandInfo = CommandInfo {
+    id: "move_mark",
+    aliases: &[],
+    label: "Move a mark",
+    help: "Design mode: moves a mark of a beat (an H or P, a text, a slur, ...) to a place of \
+its own. It stays there until the beat gets other strings or another length.",
+    params: &[
+        TRACK,
+        STAFF,
+        MEASURE,
+        VOICE,
+        BEAT,
+        MARK,
+        MARK_STRING,
+        MARK_X,
+        MARK_Y,
+        MARK_LINE,
+        MARK_STAVES,
+        MARK_START,
+        MARK_END,
+    ],
+};
+
 const ON: ParamInfo = ParamInfo {
     name: "on",
     required: true,
@@ -2099,6 +2183,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     SET_BARS_PER_SYSTEM,
     SET_MEASURE_SCALE,
     SET_BEAT_SPACING,
+    MOVE_MARK,
     SET_SCORE_LINE_BREAK,
     SET_TEMPO,
     TRANSPOSE_SONG,

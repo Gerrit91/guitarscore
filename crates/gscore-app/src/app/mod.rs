@@ -844,12 +844,14 @@ impl GuitarScoreApp {
                 })
             })
             .collect();
-        song_state::SongState::new(
+        let state = song_state::SongState::new(
             tracks,
             tab.sound().buses.clone(),
             song_state::ViewState::of_song(song),
             song.media_state().map(str::to_owned),
-        )
+        );
+        let moved = gscore_sound_state::moved::MovedState::of_song(song);
+        song_state::SongState::with_moved(state, moved)
     }
 
     /// Installs the window backend's video player (`None`: this host has no web view, so

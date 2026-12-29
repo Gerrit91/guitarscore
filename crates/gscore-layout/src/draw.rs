@@ -92,8 +92,9 @@ pub(crate) fn mark_voice(
     };
     let voice = u8::try_from(voice).unwrap_or(u8::MAX);
     for op in ops.iter_mut().skip(from) {
-        let color = op.color_mut();
-        *color = color.of_voice(voice);
+        if let Some(color) = op.color_mut() {
+            *color = color.of_voice(voice);
+        }
     }
 }
 
@@ -221,6 +222,9 @@ pub enum DrawOp {
         /// What the text is.
         color: ColorToken,
     },
+    /// Whose mark the operations before this are, while a layout is made: it draws nothing,
+    /// and no finished layout has one.
+    Mark(crate::movable::MarkTag),
 }
 
 /// How many pieces a slur's outline is made of.
@@ -262,7 +266,7 @@ fn slur_samples(
 }
 
 impl DrawOp {
-    fn color_mut(&mut self) -> &mut ColorToken {
+    fn color_mut(&mut self) -> Option<&mut ColorToken> {
         match self {
             DrawOp::Line { color, .. }
             | DrawOp::Rect { color, .. }
@@ -271,8 +275,40 @@ impl DrawOp {
             | DrawOp::Slur { color, .. }
             | DrawOp::Glyph { color, .. }
             | DrawOp::Text { color, .. }
-            | DrawOp::VerticalText { color, .. } => color,
+            | DrawOp::VerticalText { color, .. } => Some(color),
+            DrawOp::Mark(_) => None,
         }
+    }
+
+    /// Points along a curve or a slur, its ends among them; `None` for any other operation.
+    pub(crate) fn course(&self) -> Option<impl Iterator<Item = Point> + use<>> {
+        let (DrawOp::Curve {
+            from,
+            to,
+            control1,
+            control2,
+            ..
+        }
+        | DrawOp::Slur {
+            from,
+            to,
+            control1,
+            control2,
+            ..
+        }) = self
+        else {
+            return None;
+        };
+        let ends = [*from, *control1, *control2, *to];
+        Some((0..=16_u8).map(move |step| {
+            let t = f32::from(step) / 16.0;
+            let u = 1.0 - t;
+            let shares = [u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t];
+            let zero = Point::new(0.0, 0.0);
+            ends.iter().zip(shares).fold(zero, |sum, (point, share)| {
+                Point::new(sum.x + point.x * share, sum.y + point.y * share)
+            })
+        }))
     }
 
     /// The outline of a [`DrawOp::Slur`] as a closed polygon (one side out, the other
@@ -393,6 +429,7 @@ pub fn ops_span(ops: &[DrawOp], music: &crate::MusicFont) -> Option<(f32, f32)> 
             }
             DrawOp::Text { at, size, .. } => take(at.y - size, at.y + size * 0.3),
             DrawOp::VerticalText { at, size, .. } => take(at.y - size, at.y + size),
+            DrawOp::Mark(_) => {}
         }
     }
     (top.is_finite() && bottom >= top).then_some((top, bottom))

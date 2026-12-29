@@ -2,6 +2,8 @@
 //! lanes above the tab (or a notation-only staff), the beat effects (pick strokes, tapping,
 //! fade-ins), beat-level legato slurs, and the palm-mute and let-ring rows below the staff.
 
+use crate::movable;
+use gscore_model::MarkKind;
 use std::sync::Arc;
 
 use super::{Column, Item, MeasureLayout, Tops};
@@ -121,8 +123,9 @@ impl MeasureLayout {
             }
             let ceiling = ceilings.get(index).copied().unwrap_or(f32::MAX);
             let bottom = tops.beat_bottom.min(ceiling - BEAT_CLEARANCE);
+            let edge = tops.notation.unwrap_or(tops.tab);
             let from = ops.len();
-            ornaments::draw_beat_marks(at, span_end(index), bottom, &column.marks, ctx, ops);
+            ornaments::draw_beat_marks(at, span_end(index), bottom, edge, &column.marks, ctx, ops);
             ornaments::draw_upper_signs(at, bottom - sign_row, &column.marks, ctx, ops);
             mark_voice(ops, from, column.only_voice(), ctx);
         }
@@ -460,7 +463,7 @@ impl MeasureLayout {
                 {
                     end = end.saturating_add(1);
                 }
-                if let Some(&start_x) = xs.get(start) {
+                if let Some(&first_x) = xs.get(start) {
                     let last_column = end.saturating_add(1) == self.columns.len();
                     let joined_out = to_next && last_column;
                     let joined_in = from_previous && start == 0;
@@ -476,9 +479,10 @@ impl MeasureLayout {
                     let (start_x, label) = if joined_in {
                         (left, None)
                     } else {
-                        (start_x - 0.7, Some(row.label()))
+                        (first_x - 0.7, Some(row.label()))
                     };
-                    ornaments::draw_under_staff_run(
+                    let from = ops.len();
+                    let line = ornaments::draw_under_staff_run(
                         start_x,
                         end_x,
                         label,
@@ -488,6 +492,14 @@ impl MeasureLayout {
                         ctx,
                         ops,
                     );
+                    let line = movable::LineShape {
+                        start: start_x,
+                        line,
+                        end: end_x,
+                        from_previous: joined_in,
+                        to_next: joined_out,
+                    };
+                    movable::tag_line(ops, from, row.kind(), first_x, top, line);
                 }
                 index = end.saturating_add(1);
             }
@@ -531,6 +543,13 @@ impl UnderRow {
         match self {
             UnderRow::PalmMute => "P.M.",
             UnderRow::LetRing => "let ring",
+        }
+    }
+
+    fn kind(self) -> MarkKind {
+        match self {
+            UnderRow::PalmMute => MarkKind::PalmMute,
+            UnderRow::LetRing => MarkKind::LetRing,
         }
     }
 

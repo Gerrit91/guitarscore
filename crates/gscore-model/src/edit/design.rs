@@ -7,8 +7,11 @@
 
 use super::{Change, ChangeKind};
 use crate::error::ModelError;
-use crate::position::{BeatPosition, MeasureIndex, StaffIndex, TrackIndex};
+use crate::moved_marks::{BeatMark, MARK_PLACE_RANGE, MarkPlace};
+use crate::position::{BeatPosition, MeasureIndex, StaffIndex, StringNumber, TrackIndex};
 use crate::song::Song;
+use crate::style::TrackStaves;
+use gscore_gp::{MarkEnds, MovedMark};
 
 /// The width scale a bar may have (Guitar Pro's design mode).
 pub const DESIGN_SCALE_RANGE: (f32, f32) = gscore_gp::SCALE_RANGE;
@@ -156,6 +159,82 @@ impl Song {
             let previous = std::mem::replace(&mut beat.spacing, spacing);
             Ok(Change {
                 kind: ChangeKind::BeatSpacing { at, previous },
+            })
+        })
+    }
+
+    /// Moves the beat's `mark` to `place`, for the staves that place is for; `None` puts it back
+    /// where the layout has it, whatever staves are shown.
+    pub fn set_mark_place(
+        &mut self,
+        at: BeatPosition,
+        mark: BeatMark,
+        place: Option<MarkPlace>,
+    ) -> Result<Change, ModelError> {
+        self.edit_mark(at, mark, place, place.map(|place| place.staves))
+    }
+
+    /// Puts the beat's `mark` back where the layout has it with `staves` shown.
+    pub fn put_mark_back(
+        &mut self,
+        at: BeatPosition,
+        mark: BeatMark,
+        staves: TrackStaves,
+    ) -> Result<Change, ModelError> {
+        self.edit_mark(at, mark, None, Some(staves))
+    }
+
+    /// Takes away the mark's place for `staves` (`None`: every one) and gives it `place`.
+    fn edit_mark(
+        &mut self,
+        at: BeatPosition,
+        mark: BeatMark,
+        place: Option<MarkPlace>,
+        staves: Option<TrackStaves>,
+    ) -> Result<Change, ModelError> {
+        let moved = match place {
+            None => None,
+            Some(place) => {
+                let range = -MARK_PLACE_RANGE..=MARK_PLACE_RANGE;
+                let ends = [place.ends.start, place.ends.end];
+                let moves = ends.into_iter().chain([(place.x, place.y)]);
+                if moves
+                    .into_iter()
+                    .any(|(x, y)| !range.contains(&x) || !range.contains(&y))
+                {
+                    return Err(ModelError::Invalid(format!(
+                        "a mark can be moved by {MARK_PLACE_RANGE} hundredths of a staff space at \
+                         most"
+                    )));
+                }
+                if place.ends != MarkEnds::default() && !BeatMark::has_ends(mark.kind) {
+                    let what = mark.id().replace('_', " ");
+                    return Err(ModelError::Invalid(format!("a {what} has no ends to move")));
+                }
+                let notes = self.mark_notes(at, mark).ok_or_else(|| {
+                    ModelError::Invalid(format!("no {} on that beat", mark.id().replace('_', " ")))
+                })?;
+                Some(MovedMark {
+                    kind: mark.kind,
+                    string: mark.string.map(StringNumber::get),
+                    x: place.x,
+                    y: place.y,
+                    line: place.line,
+                    ends: place.ends,
+                    staves: place.staves.bits(),
+                    notes,
+                })
+            }
+        };
+        self.edit_measure_at(at, |measure| {
+            let beat = super::beat_in(measure, at)?;
+            let previous = beat.moved.clone();
+            beat.moved.retain(|own| {
+                !mark.is(own) || staves.is_some_and(|staves| staves.bits() != own.staves)
+            });
+            beat.moved.extend(moved);
+            Ok(Change {
+                kind: ChangeKind::MovedMarks { at, previous },
             })
         })
     }

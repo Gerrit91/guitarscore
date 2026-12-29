@@ -22,6 +22,10 @@ pub struct SystemPlace {
     pub string_spacing: f32,
     /// Lines (strings) of the tab staff.
     pub strings: usize,
+    /// The notation staff's top line, if it is shown.
+    pub notation_top: Option<f32>,
+    /// Whether the tab is shown; without it, its lines above lie on the notation staff.
+    pub shows_tab: bool,
 }
 
 impl SystemPlace {

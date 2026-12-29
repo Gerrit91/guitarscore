@@ -675,6 +675,24 @@ pub(crate) fn layout_with(
     for drawn in &mut drawn {
         marks.append(&mut drawn.marks);
     }
+    let movable = parts.first().map_or_else(Vec::new, |part| {
+        let bar = |track, staff, measure| {
+            parts
+                .iter()
+                .zip(&drawn)
+                .filter(|(part, _)| part.track == track && part.staff == staff)
+                .find_map(|(part, drawn)| {
+                    let bar = drawn.places.measure(measure)?;
+                    let staves = gscore_model::TrackStaves::from_flags(
+                        part.ctx.notation.is_some(),
+                        part.show_tab,
+                        part.show_slash,
+                    );
+                    Some((bar, drawn.places.systems.get(bar.system)?, staves))
+                })
+        };
+        crate::movable::place(&mut ops, &mut marks, song, bar, &part.ctx)
+    });
     let tracks: Vec<TrackPlaces> = parts
         .iter()
         .zip(drawn)
@@ -703,5 +721,6 @@ pub(crate) fn layout_with(
         tracks,
         header_texts,
         marks,
+        movable,
     })
 }

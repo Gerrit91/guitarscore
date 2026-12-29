@@ -1088,3 +1088,66 @@ fn closing_a_tab_keeps_its_place_for_the_next_open() {
         .expect("the closed tab's place stays");
     assert_eq!(stored.measure, 2);
 }
+
+/// Marks moved by hand come back with a saved file and a share link, and a song changed in
+/// another program says which bars lost theirs.
+#[test]
+fn moved_marks_travel_with_the_file_and_the_link() {
+    use gscore_model::{MeasureIndex, Song, TrackIndex};
+    use gscore_session::FileFormat;
+    let mut song = gscore_model::testing::song(&[gscore_model::testing::GUITAR_6], 3).unwrap();
+    let at = |measure: usize| gscore_model::BeatPosition {
+        track: TrackIndex::new(0),
+        staff: gscore_model::StaffIndex::new(0),
+        measure: MeasureIndex::new(measure),
+        voice: gscore_model::VoiceIndex::new(0),
+        beat: gscore_model::BeatIndex::new(0),
+    };
+    let string = |number: u8| gscore_model::StringNumber::new(number).unwrap();
+    let fret = |number: u8| gscore_model::Fret::new(number).unwrap();
+    let mark = gscore_model::BeatMark {
+        kind: gscore_model::MarkKind::Dynamic,
+        string: None,
+    };
+    let place = gscore_model::MarkPlace {
+        x: 25,
+        y: 300,
+        line: gscore_model::StaffLine::TabTop,
+        staves: gscore_model::TrackStaves::NOTATION_AND_TAB,
+        ends: gscore_model::MarkEnds::default(),
+    };
+    for measure in [0, 2] {
+        let _ = song.set_note(at(measure), string(2), fret(3)).unwrap();
+        let _ = song.set_mark_place(at(measure), mark, Some(place)).unwrap();
+    }
+    let mut app = app_with_tabs(0);
+    app.push_tab(Document::unsaved("song.gp".into(), song, FileFormat::Gp));
+    let tab = app.tabs.first().unwrap();
+    let moved = |song: &Song| {
+        [0, 2]
+            .map(|bar| song.mark_place(at(bar), mark, gscore_model::TrackStaves::NOTATION_AND_TAB))
+    };
+
+    let options = super::super::share_song::ShareOptions::all(1, 0);
+    let shared = app.song_to_share(tab, &options).unwrap();
+    let bytes = gscore_io::share_bytes(&shared).unwrap();
+    let read = gscore_io::import_shared_bytes(&bytes).unwrap().song;
+    let (opened, told) = with_song_state_told(read);
+    assert_eq!((moved(&opened), told), ([Some(place); 2], None));
+
+    let saved = app.song_with_state(tab);
+    let bytes = gscore_io::export_to_bytes(&saved, FileFormat::Gp).unwrap();
+    let mut read = gscore_io::import_guitar_pro_from_bytes(&bytes)
+        .unwrap()
+        .song;
+    let (opened, told) = with_song_state_told(read.clone());
+    assert_eq!((moved(&opened), told), ([Some(place); 2], None));
+
+    let _ = read.set_note(at(2), string(3), fret(5)).unwrap();
+    let (opened, told) = with_song_state_told(read);
+    assert_eq!(moved(&opened), [Some(place), None]);
+    assert_eq!(
+        told.as_deref(),
+        Some("Moved marks in bar 3 were put back, because the notes there have changed.")
+    );
+}

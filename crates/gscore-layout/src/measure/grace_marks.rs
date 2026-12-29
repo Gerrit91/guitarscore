@@ -5,6 +5,7 @@ use super::{Column, Item, Tops};
 use crate::Context;
 use crate::draw::{ColorToken, DrawOp, Point, TextAnchor, TextFont};
 use crate::notation::{self, NotationItem};
+use gscore_model::MarkKind;
 
 /// The H (hammer-on) or P (pull-off) of a grace note with a hammer transition, with a slur
 /// from the grace note to its main note on both staves.
@@ -34,7 +35,9 @@ pub(super) fn draw_hammer(
         return;
     };
     let letter = if main_fret >= grace_fret { "H" } else { "P" };
-    let label = |y: f32, ops: &mut Vec<DrawOp>| {
+    let string = crate::movable::string_of(line);
+    let label = |y: f32, kind: MarkKind, edge: f32, ops: &mut Vec<DrawOp>| {
+        let from = ops.len();
         ops.push(DrawOp::Text {
             text: letter.to_owned(),
             at: Point::new(center, y),
@@ -43,6 +46,7 @@ pub(super) fn draw_hammer(
             anchor: TextAnchor::Middle,
             color: ColorToken::Notation,
         });
+        crate::movable::tag(ops, from, kind, string, main_x, edge);
     };
     if let Some(top) = tops.notation {
         // Above the staff, and above the grace note's stem and flag when it stands high.
@@ -50,7 +54,12 @@ pub(super) fn draw_hammer(
         let stem_end = highest.map_or(f32::INFINITY, |position| {
             notation::y_of(top, position) - super::graces::STEM_LENGTH * super::graces::GRACE_SCALE
         });
-        label((top - 2.2).min(stem_end - LETTER_GAP), ops);
+        label(
+            (top - 2.2).min(stem_end - LETTER_GAP),
+            MarkKind::GraceStaff,
+            top,
+            ops,
+        );
         // The slur dips from the grace head to the main note's head.
         let grace_position = notes.iter().find_map(|grace| grace.position);
         let main_head = column
@@ -84,16 +93,18 @@ pub(super) fn draw_hammer(
             };
             let depth = ((to.x - from.x) * 0.2).clamp(0.3, 0.8);
             let _ = notation::draw_round_slur(from, to, depth, 1.0, ColorToken::Notation, ops);
+            crate::movable::tag_slur(ops, MarkKind::GraceSlurStaff, string, main_x, top);
         }
     }
     if tops.show_tab {
-        label(tops.tab - 2.2, ops);
+        label(tops.tab - 2.2, MarkKind::GraceTab, tops.tab, ops);
         // Over both numbers, from the middle of one to the middle of the other, as Guitar
         // Pro writes it.
         let y = tops.tab + ctx.staff.line_y(line) - ctx.options.fret_size * TAB_SLUR_REACH;
         let (from, to) = (Point::new(center, y), Point::new(main_x, y));
         let depth = ((to.x - from.x) * 0.2).clamp(0.3, 0.7);
         let _ = notation::draw_round_slur(from, to, depth, -1.0, ColorToken::Notation, ops);
+        crate::movable::tag_slur(ops, MarkKind::GraceSlurTab, string, main_x, tops.tab);
     }
 }
 

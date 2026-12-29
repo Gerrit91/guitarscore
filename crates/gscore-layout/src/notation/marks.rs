@@ -3,6 +3,8 @@
 //! and beat-level legato, and lines for slides. Ghost-note parentheses are drawn with the
 //! heads (`draw::draw_heads`), since they move the accidentals.
 
+use crate::movable;
+use gscore_model::MarkKind;
 use gscore_model::{AccentKind, SlideKind, StrokeDirection};
 
 use super::draw::{Stem, draw_slur_arc, draw_tie_curve, y_of};
@@ -437,6 +439,7 @@ pub(super) fn draw_links(
             let to_y = y_of(top, target_head.position);
             if slide == SlideKind::LegatoSlideTo && !head.hammer {
                 let _ = draw_slur_arc(&[(x, from_y), (target_x, to_y)], &[], up, ops);
+                movable::tag_slur(ops, MarkKind::SlurStaff, Some(string), x, top);
             }
             let from_x = x + head_width(chord, head, ctx) / 2.0 + SLIDE_GAP;
             let to_x = target_x
@@ -501,6 +504,9 @@ fn draw_hammer_run(run: &[(f32, &Head)], up: bool, top: f32, stem_top: f32, ops:
     let Some(arc) = draw_slur_arc(&heads, &accidentals, up, ops) else {
         return;
     };
+    if let Some(&(x, first)) = run.first() {
+        movable::tag_slur(ops, MarkKind::SlurStaff, first.string, x, top);
+    }
     for pair in run.windows(2) {
         let [(from_x, from), (to_x, to)] = pair else {
             continue;
@@ -516,6 +522,7 @@ fn draw_hammer_run(run: &[(f32, &Head)], up: bool, top: f32, stem_top: f32, ops:
             highest.min(top).min(stem_top) - HAMMER_LETTER_ABOVE
         };
         let letter = if to.pitch < from.pitch { "P" } else { "H" };
+        let start = ops.len();
         ops.push(DrawOp::Text {
             text: letter.to_owned(),
             at: Point::new(x, baseline),
@@ -524,6 +531,7 @@ fn draw_hammer_run(run: &[(f32, &Head)], up: bool, top: f32, stem_top: f32, ops:
             anchor: TextAnchor::Middle,
             color: ColorToken::Notation,
         });
+        movable::tag(ops, start, MarkKind::HammerStaff, from.string, *from_x, top);
     }
 }
 
@@ -905,6 +913,8 @@ pub(crate) fn draw_barline_link(
     if same_system && next_beat {
         if slur {
             let _ = draw_slur_arc(&[(origin.x, from_y), (target.x, to_y)], &[], up, ops);
+            let string = origin.head.string;
+            movable::tag_slur(ops, MarkKind::SlurStaff, string, origin.x, origin.top);
         }
         if slide.is_some() {
             let from_x = origin.x + half + SLIDE_GAP;
@@ -1053,6 +1063,7 @@ fn draw_legato_runs(
                     end_thickness: 0.05,
                     color: ColorToken::Notation,
                 });
+                movable::tag_slur(ops, MarkKind::LegatoStaff, None, from_x, top);
             }
         }
         n = end.saturating_add(1);

@@ -510,6 +510,7 @@ fn is_note_ink(op: &DrawOp) -> bool {
         | DrawOp::Glyph { color, .. }
         | DrawOp::Text { color, .. }
         | DrawOp::VerticalText { color, .. } => *color,
+        DrawOp::Mark(_) => return false,
     };
     matches!(color, ColorToken::Notation | ColorToken::FretNumber)
 }
@@ -571,6 +572,7 @@ fn op_x_bounds(op: &DrawOp, music: &MusicFont) -> (f32, f32) {
             (at.x - half, at.x + half)
         }
         DrawOp::VerticalText { at, size, .. } => (at.x - size.abs(), at.x),
+        DrawOp::Mark(_) => (f32::INFINITY, f32::NEG_INFINITY),
     }
 }
 

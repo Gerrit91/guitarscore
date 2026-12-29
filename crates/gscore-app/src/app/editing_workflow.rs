@@ -821,3 +821,86 @@ fn the_arrow_keys_move_the_playback_by_bars() {
     harness.step();
     assert_eq!(at(harness.state()), 2 * bar);
 }
+
+/// With other staves, or the page seen another way, everything is somewhere else: the view goes
+/// to the cursor's line, the first in it.
+#[test]
+fn the_view_follows_the_cursor_to_other_staves() {
+    use crate::state::ScoreView;
+    use gscore_model::TrackStaves;
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/basic/staff.gp");
+    let mut harness = egui_kittest::Harness::builder()
+        .with_size(egui::vec2(1200.0, 700.0))
+        .build_eframe(|cc| GuitarScoreApp::new(&cc.egui_ctx, Some(path.into())));
+    let started = crate::Instant::now();
+    while harness.state().is_busy() {
+        assert!(started.elapsed().as_secs() < 30, "opening timed out");
+        harness.step();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let page = |harness: &egui_kittest::Harness<'static, GuitarScoreApp>| {
+        egui_kittest::kittest::Queryable::get_by_label(harness, "Score page")
+            .rect()
+            .top()
+    };
+    let editor = harness.state_mut().document_mut().unwrap().editor_mut();
+    let first = editor.cursor();
+    let bars = editor.song().measure_count();
+    let show = |harness: &mut egui_kittest::Harness<'static, GuitarScoreApp>, staves| {
+        let editor = harness.state_mut().document_mut().unwrap().editor_mut();
+        let track = first.track;
+        editor
+            .execute_command(gscore_edit::Command::SetTrackStaves { track, staves })
+            .unwrap();
+        harness.run_steps(40);
+    };
+    // Where the cursor's line is, in points.
+    let line = |harness: &egui_kittest::Harness<'static, GuitarScoreApp>| {
+        harness.state().tabs[0]
+            .cursor_on_screen
+            .expect("a cursor")
+            .top()
+    };
+    harness.run_steps(40);
+    // At the song's start the title stays in view.
+    show(&mut harness, TrackStaves::TAB_ONLY);
+    let before = page(&harness);
+    show(&mut harness, TrackStaves::NOTATION_ONLY);
+    let start = page(&harness);
+    assert!(start >= before, "{before} {start}");
+    harness
+        .state_mut()
+        .document_mut()
+        .unwrap()
+        .editor_mut()
+        .set_cursor(gscore_edit::Cursor {
+            measure: MeasureIndex::new(bars / 2),
+            ..first
+        });
+    harness.run_steps(40);
+    for staves in [
+        TrackStaves::NOTATION_AND_TAB,
+        TrackStaves::TAB_ONLY,
+        TrackStaves::NOTATION_ONLY,
+    ] {
+        // Scrolled away from it or not.
+        harness.key_press(Key::PageUp);
+        harness.run_steps(40);
+        show(&mut harness, staves);
+        let down = line(&harness) - start;
+        assert!((0.0..80.0).contains(&down), "{staves:?}: {down}");
+    }
+    // Seen another way it is in view too; the song is too short there to have it at the top.
+    harness.state_mut().view_mut().score_view = ScoreView::ScreenVertical;
+    harness.run_steps(40);
+    let down = line(&harness) - start;
+    assert!((0.0..400.0).contains(&down), "{down}");
+    // An edit alone leaves the view alone.
+    let there = page(&harness);
+    let editor = harness.state_mut().document_mut().unwrap().editor_mut();
+    editor
+        .execute_command(gscore_edit::Command::SetTempo { tempo: 77 })
+        .unwrap();
+    harness.run_steps(40);
+    assert!((page(&harness) - there).abs() < 1.0);
+}

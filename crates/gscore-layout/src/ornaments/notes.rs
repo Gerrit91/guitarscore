@@ -10,7 +10,7 @@ use crate::Context;
 use crate::draw::{ColorToken, DrawOp, Point, Rect, TextAnchor, TextFont};
 use crate::glyph::Glyph;
 use crate::measure::ReleaseSpan;
-use gscore_model::{AccentKind, BendKind, HarmonicKind, Ornament, Vibrato};
+use gscore_model::{AccentKind, BendKind, HarmonicKind, MarkKind, Ornament, Vibrato};
 
 // Rows above the staff, measured up from the top line. Measure numbers take the band up
 // to about 1.6 staff spaces, so ornaments start above it and never collide with them.
@@ -161,14 +161,14 @@ impl Fret {
             // Let down from a bent pitch, as Guitar Pro writes a release: its amount
             // over the tab, and one line falling from there to just over the number.
             let tip = Point::new(x, top - BEND_TIP_ABOVE);
-            draw_bend_label(bend.quarter_tones, tip, ops);
+            self.bend_label(bend.quarter_tones, x, tip, top, ops);
             let release = ReleaseSpan {
                 from_x: x,
                 to_x: span_end,
                 value: 0,
                 hold_end: span_end,
             };
-            self.draw_fall(tip, release, bend.quarter_tones, top, ctx, ops);
+            self.draw_fall(x, tip, release, bend.quarter_tones, top, ctx, ops);
         }
     }
 
@@ -266,11 +266,12 @@ impl Fret {
                         color: ColorToken::Notation,
                     });
                     draw_arrowhead(tip, true, ops);
-                    draw_bend_label(reach, tip, ops);
+                    self.bend_label(reach, x, tip, top, ops);
                     Some(tip)
                 } else {
                     // Held at the bent pitch: the hold line alone, its amount at its start.
                     let tip = Point::new(start_x, top - 2.2);
+                    let from = ops.len();
                     ops.push(DrawOp::Text {
                         text: bend_label(reach),
                         at: Point::new(start_x, tip.y - 0.5),
@@ -279,6 +280,7 @@ impl Fret {
                         anchor: TextAnchor::Start,
                         color: ColorToken::Annotation,
                     });
+                    self.tag(MarkKind::Bend, from, x, top, ops);
                     Some(Point::new(start_x - HOLD_GAP, tip.y))
                 }
             }
@@ -311,15 +313,17 @@ impl Fret {
         if fall_x > tip.x + HOLD_GAP + HOLD_MIN {
             super::lines::draw_dashes(tip.x + HOLD_GAP, fall_x, tip.y, ColorToken::Notation, ops);
         }
-        self.draw_fall(Point::new(fall_x, tip.y), release, reach, top, ctx, ops);
+        self.draw_fall(x, Point::new(fall_x, tip.y), release, reach, top, ctx, ops);
     }
 
     /// Draws the fall of a bend let down: from `start` (on the hold line, or the arrow's
     /// tip) down into an arrow just before `release.to_x`, to just over the number when let
     /// down all the way, else as far as it is let (of `reach`), its amount beside the arrow
     /// and a hold line on while tied notes hold that pitch.
+    #[allow(clippy::too_many_arguments)]
     fn draw_fall(
         &self,
+        x: f32,
         start: Point,
         release: ReleaseSpan,
         reach: i16,
@@ -356,6 +360,7 @@ impl Fret {
         draw_arrowhead(end, false, ops);
         if release.value > 0 {
             // Its amount inside the curve, left of the arrow, clear of the next number.
+            let from = ops.len();
             ops.push(DrawOp::Text {
                 text: bend_label(release.value),
                 at: Point::new(end.x - 0.35, end.y + 0.15),
@@ -364,6 +369,7 @@ impl Fret {
                 anchor: TextAnchor::End,
                 color: ColorToken::Annotation,
             });
+            self.tag(MarkKind::Release, from, x, top, ops);
             // Held there while tied notes go on.
             let hold_x = (release.hold_end - BEND_END_GAP).min(right);
             let dash_from = end.x + HOLD_GAP;
@@ -657,6 +663,20 @@ pub(crate) fn draw_vibrato_span(
     }
 }
 
+impl Fret {
+    /// A bend's amount over its arrowhead at `tip`, for the note at `x`.
+    fn bend_label(&self, quarter_tones: i16, x: f32, tip: Point, top: f32, ops: &mut Vec<DrawOp>) {
+        let from = ops.len();
+        draw_bend_label(quarter_tones, tip, ops);
+        self.tag(MarkKind::Bend, from, x, top, ops);
+    }
+
+    fn tag(&self, kind: MarkKind, from: usize, x: f32, top: f32, ops: &mut Vec<DrawOp>) {
+        let string = crate::movable::string_of(self.line);
+        crate::movable::tag(ops, from, kind, string, x, top);
+    }
+}
+
 /// A bend's amount over its arrowhead at `tip`.
 fn draw_bend_label(quarter_tones: i16, tip: Point, ops: &mut Vec<DrawOp>) {
     ops.push(DrawOp::Text {
@@ -700,7 +720,7 @@ fn draw_bend(
         color: ColorToken::Notation,
     });
     draw_arrowhead(end, true, ops);
-    draw_bend_label(quarter_tones, end, ops);
+    fret.bend_label(quarter_tones, x, end, top, ops);
     Some(end)
 }
 
@@ -729,14 +749,7 @@ fn draw_prebend(
         });
     }
     draw_arrowhead(tip, true, ops);
-    ops.push(DrawOp::Text {
-        text: bend_label(quarter_tones),
-        at: Point::new(tip.x, tip.y - 0.5),
-        size: 0.9,
-        font: TextFont::Regular,
-        anchor: TextAnchor::Middle,
-        color: ColorToken::Annotation,
-    });
+    fret.bend_label(quarter_tones, x, tip, top, ops);
     tip
 }
 

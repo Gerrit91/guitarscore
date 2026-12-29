@@ -1,6 +1,6 @@
 //! Apply finished file and export jobs to the app on the UI thread.
 
-use super::{Dialog, Document, GuitarScoreApp, with_song_state};
+use super::{Dialog, Document, GuitarScoreApp, with_song_state_told};
 use crate::tasks::{Event, SaveFailure};
 use std::sync::atomic::Ordering;
 
@@ -46,7 +46,7 @@ impl GuitarScoreApp {
                             self.settings.add_recent(recent);
                             self.save_settings();
                         } else {
-                            let song = with_song_state(opened.song);
+                            let (song, moved) = with_song_state_told(opened.song);
                             let (document, problem) = match opened.journal {
                                 Ok(Some(journal)) => (
                                     Document::with_journal(path, song, opened.format, journal),
@@ -68,7 +68,7 @@ impl GuitarScoreApp {
                             // Back to where the file was left last time (its cursor and
                             // selection), if the settings remember it.
                             self.restore_position(&recent);
-                            self.notice = problem;
+                            self.notice = problem.or(moved);
                             self.status = None;
                             self.settings.add_recent(recent);
                             self.save_settings();

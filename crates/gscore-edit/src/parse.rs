@@ -9,13 +9,14 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use gscore_model::{
-    BeatEffect, BeatIndex, BeatPosition, Clef, Direction, Dynamic, Feel, Fermata, Fret,
-    MAX_BARS_PER_SYSTEM, MAX_STRINGS, MAX_TEMPO, MeasureIndex, NoteEffect, NoteValue, PageAlign,
-    PageLine, PageLineKind, PageSetup, Pitch, Repeat, SimileMark, Song, SongTextField,
-    StringNumber, SystemBreak, TrackIndex, TrackStaves, ViewTrack, VoiceIndex,
+    BeatEffect, BeatIndex, BeatMark, BeatPosition, Clef, Direction, Dynamic, Feel, Fermata, Fret,
+    MARK_PLACE_RANGE, MAX_BARS_PER_SYSTEM, MAX_STRINGS, MAX_TEMPO, MarkEnds, MarkPlace,
+    MeasureIndex, NoteEffect, NoteValue, PageAlign, PageLine, PageLineKind, PageSetup, Pitch,
+    Repeat, SimileMark, Song, SongTextField, StaffLine, StringNumber, SystemBreak, TrackIndex,
+    TrackStaves, ViewTrack, VoiceIndex,
 };
 
-use crate::command::Command;
+use crate::command::{Command, MarkMove};
 use crate::cursor::Cursor;
 use crate::info::{self, CommandInfo};
 use crate::palm_mutes::{HIGHEST_FRET, NoteFilter};
@@ -652,14 +653,7 @@ fn build(info: &'static CommandInfo, args: &mut Args) -> Result<Command, ParseEr
         "set_track_staves" => {
             let track = TrackIndex::new(optional_position(args, "track")?.unwrap_or(0));
             let text = args.required("staves")?;
-            let staves = TrackStaves::from_id(&text).ok_or_else(|| {
-                bad(
-                    args.command,
-                    "staves",
-                    &text,
-                    "both, tab, notation, tab+slash, notation+slash, both+slash or slash",
-                )
-            })?;
+            let staves = staves_named(args, &text)?;
             Ok(Command::SetTrackStaves { track, staves })
         }
         "set_master_volume" => Ok(Command::SetMasterVolume {
@@ -757,6 +751,11 @@ fn build(info: &'static CommandInfo, args: &mut Args) -> Result<Command, ParseEr
             at: position(args)?,
             offset: offset_arg(args)?,
         }),
+        "move_mark" => {
+            let at = position(args)?;
+            let (mark, place) = mark_args(args)?;
+            Ok(Command::MoveMark { at, mark, place })
+        }
         "set_tempo" => Ok(Command::SetTempo {
             tempo: tempo_arg(args)?,
         }),
@@ -1521,6 +1520,75 @@ fn width_arg(args: &mut Args) -> Result<Option<u16>, ParseError> {
         return Err(bad(args.command, "width", &text, expected));
     }
     Ok(Some(percent))
+}
+
+fn staves_named(args: &Args, text: &str) -> Result<TrackStaves, ParseError> {
+    TrackStaves::from_id(text).ok_or_else(|| {
+        let expected = "both, tab, notation, tab+slash, notation+slash, both+slash or slash";
+        bad(args.command, "staves", text, expected)
+    })
+}
+
+/// The mark a `move_mark` line names, and where it goes.
+fn mark_args(args: &mut Args) -> Result<(BeatMark, MarkMove), ParseError> {
+    let id = args.required("mark")?;
+    let kind = BeatMark::kind_of(&id).ok_or_else(|| {
+        bad(
+            args.command,
+            "mark",
+            &id,
+            "the name of a mark, such as hammer",
+        )
+    })?;
+    let string = if BeatMark::of_note(kind) {
+        Some(string_arg(args)?)
+    } else {
+        None
+    };
+    let x = args.required("x")?;
+    if x == "none" {
+        let back = match args.take("staves") {
+            None => MarkMove::BackEverywhere,
+            Some(text) => MarkMove::Back(staves_named(args, &text)?),
+        };
+        return Ok((BeatMark { kind, string }, back));
+    }
+    let y = args.required("y")?;
+    let line = args.required("line")?;
+    let staves = args.required("staves")?;
+    let command = args.command;
+    let number = |name, text: &str| {
+        text.parse::<i16>()
+            .ok()
+            .filter(|value| (-MARK_PLACE_RANGE..=MARK_PLACE_RANGE).contains(value))
+            .ok_or_else(|| {
+                let expected = "a whole number from -30000 to 30000 (hundredths of a staff space)";
+                bad(command, name, text, expected)
+            })
+    };
+    // Two numbers with a comma, right and down.
+    let end = |args: &mut Args, name| {
+        let Some(text) = args.take(name) else {
+            return Ok((0, 0));
+        };
+        let (x, y) = text.split_once(',').unwrap_or((&text, "0"));
+        Ok((number(name, x)?, number(name, y)?))
+    };
+    let ends = MarkEnds {
+        start: end(args, "start")?,
+        end: end(args, "end")?,
+    };
+    let place = MarkPlace {
+        ends,
+        x: number("x", &x)?,
+        y: number("y", &y)?,
+        line: StaffLine::of_id(&line).ok_or_else(|| {
+            let expected = "notation_top, notation_bottom, tab_top or tab_bottom";
+            bad(args.command, "line", &line, expected)
+        })?,
+        staves: staves_named(args, &staves)?,
+    };
+    Ok((BeatMark { kind, string }, MarkMove::To(place)))
 }
 
 /// The `offset` parameter of a moved beat: hundredths of a staff space; `0` (or `none`) puts

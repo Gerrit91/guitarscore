@@ -11,6 +11,7 @@ use gscore_model::{Song, TrackIndex};
 
 use super::media;
 use super::song_state::{Buses, SongState, TrackSound};
+use gscore_sound_state::moved::MovedState;
 
 /// What one link carries, as the Share Link window has it set.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -124,6 +125,7 @@ pub(crate) fn reduce(
     let Some(mut state) = state else {
         return Ok((song, None));
     };
+    state.moved.clear();
     remap_state(&mut state, &moved);
     // The song's own copy: leaving tracks out may have moved sync points to other beats.
     if let Some(media) = song.media_state() {
@@ -157,7 +159,9 @@ pub(crate) fn reduce(
     // The state may have nothing left (every track unset, no views, no media): then the
     // link needs no block at all.
     let state = SongState::new(state.tracks, state.buses, state.views, state.media);
-    Ok((song, state))
+    // Read from the song that is sent, so every mark is on the right track.
+    let moved = MovedState::for_link(&song);
+    Ok((song, SongState::with_moved(state, moved)))
 }
 
 /// Takes out of `sound` what only this computer can use: plugin instruments and Plugin

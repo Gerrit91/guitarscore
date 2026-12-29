@@ -71,7 +71,7 @@ All of these since 2026-12-26 (branch `gp7-parity`), in the palette and the comm
 - [x] **MusicXML** import (2026-12-27).
 - [x] **PNG** export (2026-12-28), an image per page. Not yet: a selection; a transparent
   page in the app (the command line's `render --transparent` has it).
-- [ ] Guitar Pro 1 and 2 (`.gtp`) and TablEdit: rare, last or not at all.
+- [ ] TablEdit: rare, last or not at all.
 
 ## 4. Score look (Guitar Pro's stylesheet)
 
@@ -94,9 +94,16 @@ All of these since 2026-12-26 (branch `gp7-parity`), in the palette and the comm
   the command palette, `TablatureNotation/tabRhythmPlacementVoice1` to `4`. Two voices on one side: the first
   that plays in the bar is written. Check in Guitar Pro 7: that 0, 1 and 2 are above, below and
   hidden (read from the defaults 1, 1, 2, 2), and how two voices on one side look.
+- [x] **Marks moved by hand** in design mode (2026-12-28), which Guitar Pro has not: H and P, "sl.",
+  bend amounts, texts, dynamics, chord diagrams, slurs, the P.M. and let ring lines (with their
+  ends), and the T, S and P letters. A place holds as long as the notes of the mark's own beat stay.
+  Later, if wanted: ties.
 - [ ] Later, in design mode (maintainer, 2026-12-28): place the tab's stems on the score itself, not
-  only in the page settings; and move the H and P of hammer-ons and pull-offs by hand where they stand
-  far from their slur.
+  only in the page settings.
+- [ ] Prevent line break (Guitar Pro 7 has it beside Force line break; we only read it from GP3-5).
+- [ ] Bars per line from the current line on ("Start at current system").
+- [ ] Bars whose width was changed marked in design mode (Guitar Pro 8), the space between lines and
+  the first line's indent.
 - [x] Bar numbers on all bars, each line or none; hiding dynamics and the "sl." on slides, as Guitar
   Pro's style sheet has it. Hammer-on and pull-off signs always show (decided 2026-12-28).
   In the page settings and the command palette; a song keeps its file's choice.
@@ -114,5 +121,5 @@ All of these since 2026-12-26 (branch `gp7-parity`), in the palette and the comm
 
 ## Not wanted
 
-PowerTab import (maintainer, 2026-12-26), ASCII tab import (maintainer, 2026-12-27), the scale tool and Fretlight guitars
+PowerTab import (maintainer, 2026-12-26), Guitar Pro 1 and 2 files (maintainer, 2026-12-28), ASCII tab import (maintainer, 2026-12-27), the scale tool and Fretlight guitars
 (2026-12-26). File protection: unsure. An app in several languages: not decided.

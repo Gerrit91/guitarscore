@@ -39,6 +39,7 @@ fn points(op: &DrawOp) -> Vec<Point> {
         DrawOp::Glyph { at, .. } | DrawOp::Text { at, .. } | DrawOp::VerticalText { at, .. } => {
             vec![*at]
         }
+        DrawOp::Mark(_) => panic!("a finished layout has no tags"),
     }
 }
 

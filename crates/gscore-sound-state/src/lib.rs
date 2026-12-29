@@ -13,6 +13,7 @@ pub mod drum_preset;
 mod external_send;
 pub mod labels;
 pub mod merge;
+pub mod moved;
 pub mod playback;
 pub mod settings;
 pub mod state;

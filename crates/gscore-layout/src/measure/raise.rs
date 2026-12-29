@@ -19,7 +19,14 @@ pub(crate) fn raise(ops: &mut [DrawOp], start: usize, top: f32, rise: f32, own: 
         return;
     }
     let edge = top - NUMBERS;
+    let mut raised = false;
     for op in ops.iter_mut().skip(start) {
+        // A mark's height is measured from the edge it moved with.
+        if let DrawOp::Mark(tag) = op {
+            tag.edge -= if raised { rise } else { 0.0 };
+            continue;
+        }
+        raised = false;
         // A slur keeps its shape: it moves as a whole or not at all.
         let bends = matches!(op, DrawOp::Line { .. } | DrawOp::Curve { .. });
         let mut points = points(op);
@@ -27,6 +34,7 @@ pub(crate) fn raise(ops: &mut [DrawOp], start: usize, top: f32, rise: f32, own: 
         if !own.contains(&lowest) || (lowest >= edge && !bends) {
             continue;
         }
+        raised = true;
         for point in &mut points {
             if lowest < edge || point.y < edge {
                 point.y -= rise;
@@ -58,5 +66,6 @@ fn points(op: &mut DrawOp) -> Vec<&mut Point> {
         DrawOp::Glyph { at, .. } | DrawOp::Text { at, .. } | DrawOp::VerticalText { at, .. } => {
             vec![at]
         }
+        DrawOp::Mark(_) => Vec::new(),
     }
 }

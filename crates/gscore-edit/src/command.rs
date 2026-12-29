@@ -1,11 +1,12 @@
 //! The command enum: what an edit is, whether it can run, and how it applies.
 
 use gscore_model::{
-    BeatEffect, BeatKind, BeatPosition, BeatView, BendShape, Change, ChordDiagram, Clef, Direction,
-    Dynamic, Feel, Fermata, Fret, InstrumentSymbol, MAX_BARS_PER_SYSTEM, MAX_SECTION_TITLE_CHARS,
-    MAX_TEMPO, MeasureIndex, ModelError, NoteEffect, NoteValue, PageLine, PageLineKind, PageSetup,
-    Pitch, Repeat, ScaleScope, SimileMark, Song, SongTextField, StaffIndex, StringNumber,
-    SystemBreak, TimeSignature, TrackColor, TrackIndex, TrackStaves, ViewTrack, VoiceIndex,
+    BeatEffect, BeatIndex, BeatKind, BeatPosition, BeatView, BendShape, Change, ChordDiagram, Clef,
+    Direction, Dynamic, Feel, Fermata, Fret, InstrumentSymbol, MAX_BARS_PER_SYSTEM,
+    MAX_SECTION_TITLE_CHARS, MAX_TEMPO, MeasureIndex, ModelError, NoteEffect, NoteValue, PageLine,
+    PageLineKind, PageSetup, Pitch, Repeat, ScaleScope, SimileMark, Song, SongTextField,
+    StaffIndex, StringNumber, SystemBreak, TimeSignature, TrackColor, TrackIndex, TrackStaves,
+    ViewTrack, VoiceIndex,
 };
 
 use crate::info::{
@@ -30,10 +31,10 @@ use crate::info::{
     TRANSPOSE_TUNINGS, UNDO,
 };
 use crate::info::{
-    SET_BARS_PER_SYSTEM, SET_BEAT_SPACING, SET_CONCERT_TONE, SET_LET_RINGS, SET_MEASURE_SCALE,
-    SET_PAGE_LINE, SET_PAGE_SETUP, SET_PALM_MUTES, SET_PEDAL, SET_SCORE_LINE_BREAK, SET_SCORE_VIEW,
-    SET_SYSTEM_BREAK, SET_TRACK_SHORT_NAME, SET_TRACK_VISIBLE, SET_TRACK_WRITTEN_PITCH,
-    SET_TRANSPOSE_ACTIVE, SET_TRANSPOSITION,
+    MOVE_MARK, SET_BARS_PER_SYSTEM, SET_BEAT_SPACING, SET_CONCERT_TONE, SET_LET_RINGS,
+    SET_MEASURE_SCALE, SET_PAGE_LINE, SET_PAGE_SETUP, SET_PALM_MUTES, SET_PEDAL,
+    SET_SCORE_LINE_BREAK, SET_SCORE_VIEW, SET_SYSTEM_BREAK, SET_TRACK_SHORT_NAME,
+    SET_TRACK_VISIBLE, SET_TRACK_WRITTEN_PITCH, SET_TRANSPOSE_ACTIVE, SET_TRANSPOSITION,
 };
 use crate::palm_mutes::{NoteFilter, NoteMark};
 use crate::selection::Selection;
@@ -535,6 +536,15 @@ pub enum Command {
         at: BeatPosition,
         /// The offset in hundredths of a staff space, -400 to 400.
         offset: Option<i16>,
+    },
+    /// Design mode: move a mark of a beat, or put it back where the layout has it.
+    MoveMark {
+        /// The beat.
+        at: BeatPosition,
+        /// Which of its marks.
+        mark: gscore_model::BeatMark,
+        /// Where it goes.
+        place: MarkMove,
     },
     /// Set one text field of the song.
     SetSongText {
@@ -1325,6 +1335,30 @@ impl Command {
                 let offset = offset.map_or_else(|| "0".to_owned(), |o| o.to_string());
                 format!("{id} {} offset={offset}", at(p))
             }
+            Command::MoveMark { at: p, mark, place } => {
+                let string = mark
+                    .string
+                    .map_or_else(String::new, |string| format!(" string={}", string.get()));
+                let place = match place {
+                    MarkMove::To(place) => {
+                        let (line, staves) = (place.line.id(), place.staves.id());
+                        let end = |name: &str, (x, y): (i16, i16)| match (x, y) {
+                            (0, 0) => String::new(),
+                            _ => format!(" {name}={x},{y}"),
+                        };
+                        format!(
+                            " x={} y={} line={line} staves={staves}{}{}",
+                            place.x,
+                            place.y,
+                            end("start", place.ends.start),
+                            end("end", place.ends.end)
+                        )
+                    }
+                    MarkMove::Back(staves) => format!(" x=none staves={}", staves.id()),
+                    MarkMove::BackEverywhere => " x=none".to_owned(),
+                };
+                format!("{id} {} mark={}{string}{place}", at(p), mark.id())
+            }
             Command::SetTempo { tempo } => format!("{id} tempo={tempo}"),
             Command::SetTransposition { semitones } => format!("{id} semitones={semitones}"),
             Command::TransposeSong { semitones } => format!("{id} semitones={semitones}"),
@@ -1655,6 +1689,7 @@ impl Command {
             | Command::PasteBeats { at, .. }
             | Command::PasteNote { at, .. }
             | Command::SetBeatSpacing { at, .. }
+            | Command::MoveMark { at, .. }
             | Command::DeleteBeat { at } => Some(*at),
             _ => None,
         }
@@ -1735,6 +1770,7 @@ impl Command {
             Command::SetBarsPerSystem { .. } => &SET_BARS_PER_SYSTEM,
             Command::SetMeasureScale { .. } => &SET_MEASURE_SCALE,
             Command::SetBeatSpacing { .. } => &SET_BEAT_SPACING,
+            Command::MoveMark { .. } => &MOVE_MARK,
             Command::SetScoreLineBreak { .. } => &SET_SCORE_LINE_BREAK,
             Command::SetTempo { .. } => &SET_TEMPO,
             Command::TransposeSong { .. } => &TRANSPOSE_SONG,
@@ -1958,6 +1994,9 @@ impl Command {
             | Command::DeleteScoreView { .. }
             | Command::SetTrackVisible { .. }
             | Command::SetMultiVoice { .. }
+            | Command::SetMeasureScale { .. }
+            | Command::SetBeatSpacing { .. }
+            | Command::MoveMark { .. }
             | Command::InsertTrack { .. }
             | Command::DeleteTrack { .. }
             | Command::DuplicateTrack { .. }
@@ -1966,6 +2005,41 @@ impl Command {
                 !commands.is_empty() && commands.iter().all(Command::is_away_from_cursor)
             }
             _ => false,
+        }
+    }
+
+    /// Whether undoing or redoing the command leaves the cursor where it is: it was made
+    /// somewhere else, and every track is still the same one.
+    pub(crate) fn keeps_cursor(&self) -> bool {
+        self.is_away_from_cursor() && !self.changes_tracks()
+    }
+
+    /// The beats a design mode edit (a bar's width, a moved beat or mark) was made at, for the
+    /// view to show; empty for any other command. `shown` is the staff to name for a width of
+    /// the whole song.
+    pub fn design_places(&self, shown: (TrackIndex, StaffIndex)) -> Vec<BeatPosition> {
+        match self {
+            Command::SetBeatSpacing { at, .. } | Command::MoveMark { at, .. } => vec![*at],
+            Command::SetMeasureScale {
+                track,
+                staff,
+                measure,
+                ..
+            } => {
+                let (track, staff) = track.map_or(shown, |track| (track, *staff));
+                vec![BeatPosition {
+                    track,
+                    staff,
+                    measure: *measure,
+                    voice: VoiceIndex::new(0),
+                    beat: BeatIndex::new(0),
+                }]
+            }
+            Command::Batch { commands } => commands
+                .iter()
+                .flat_map(|command| command.design_places(shown))
+                .collect(),
+            _ => Vec::new(),
         }
     }
 
@@ -2084,6 +2158,7 @@ impl Command {
             | Command::SetBarsPerSystem { .. }
             | Command::SetMeasureScale { .. }
             | Command::SetBeatSpacing { .. }
+            | Command::MoveMark { .. }
             | Command::SetScoreLineBreak { .. }
             | Command::SetTrackStaves { .. }
             | Command::SetSection { .. }
@@ -2200,6 +2275,18 @@ impl Command {
                 Command::SetBeatSpacing { at: first, .. },
                 Command::SetBeatSpacing { at: second, .. },
             ) => first == second,
+            (
+                Command::MoveMark {
+                    at: first,
+                    mark: first_mark,
+                    ..
+                },
+                Command::MoveMark {
+                    at: second,
+                    mark: second_mark,
+                    ..
+                },
+            ) => first == second && first_mark == second_mark,
             (
                 Command::SetMeasureScale {
                     track: first_track,
@@ -2537,6 +2624,10 @@ impl Command {
             Command::SetBeatSpacing { at, offset } => {
                 song.beat(*at).is_some()
                     && offset.is_none_or(|offset| (-400..=400).contains(&offset))
+            }
+            Command::MoveMark { at, mark, place } => {
+                song.beat(*at).is_some()
+                    && (!matches!(place, MarkMove::To(_)) || song.has_mark(*at, *mark))
             }
             Command::SetTempo { tempo } => (1..=MAX_TEMPO).contains(tempo),
             Command::TransposeSong { semitones } => {
@@ -2980,6 +3071,11 @@ impl Command {
                 let spacing = offset.map(|offset| f32::from(offset) / 100.0);
                 song.set_beat_spacing(*at, spacing)
             }
+            Command::MoveMark { at, mark, place } => match place {
+                MarkMove::To(place) => song.set_mark_place(*at, *mark, Some(*place)),
+                MarkMove::Back(staves) => song.put_mark_back(*at, *mark, *staves),
+                MarkMove::BackEverywhere => song.set_mark_place(*at, *mark, None),
+            },
             Command::SetScoreLineBreak { measure, on } => song.set_score_line_break(*measure, *on),
             Command::SetTempo { tempo } => song.set_tempo(*tempo),
             Command::TransposeSong { semitones } => song.transpose_by(*semitones),
@@ -3145,6 +3241,18 @@ fn batch(commands: &[Command], song: &mut Song) -> Result<Change, ModelError> {
         }
     }
     Ok(Change::batch(changes))
+}
+
+/// Where [`Command::MoveMark`] moves a mark. A place is for the staves it was made with; the
+/// first two leave those for other staves alone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MarkMove {
+    /// To this place.
+    To(gscore_model::MarkPlace),
+    /// Back where the layout has it with these staves shown.
+    Back(TrackStaves),
+    /// Back whatever staves are shown.
+    BackEverywhere,
 }
 
 /// One entry of what changed a song, as the recovery journal records it: a command, and

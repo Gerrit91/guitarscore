@@ -8,7 +8,7 @@
 
 use std::sync::Arc;
 
-use gscore_model::{Direction, Dynamic, Feel, Fermata, MeasureIndex, Repeat, Song};
+use gscore_model::{Direction, Dynamic, Feel, Fermata, MarkKind, MeasureIndex, Repeat, Song};
 
 pub(crate) mod chord;
 mod directions;
@@ -701,7 +701,9 @@ pub(crate) fn draw(
         };
         let row = if rows.beat_text_second { row } else { 0 };
         let (size, width) = ctx.fitted(text, 1.0);
+        let column_x = x;
         let x = x.min(tempo_row.limit - width);
+        let from = ops.len();
         ops.push(DrawOp::Text {
             text: text.to_owned(),
             at: Point::new(
@@ -713,6 +715,7 @@ pub(crate) fn draw(
             anchor: TextAnchor::Start,
             color: ColorToken::Annotation,
         });
+        crate::movable::tag(ops, from, MarkKind::Text, None, column_x, top);
     }
     for (parts, row) in [
         (&placed.marks.rasgueados, rows.rasgueado_row()),
@@ -736,7 +739,9 @@ pub(crate) fn draw(
         let bottom = rows.chord_bottom(top);
         // The grids stand in line, whether they have fingers or not.
         let grid = bottom - rows.chord_fingers();
+        let from = ops.len();
         chord::draw(x, grid, diagram, ops);
+        crate::movable::tag(ops, from, MarkKind::Chord, None, x, top);
         let half = chord::half_width(diagram);
         clickable.push(ScoreMark::new(
             ScoreMarkKind::ChordDiagram {
@@ -893,12 +898,21 @@ fn draw_dynamics(
         let y = dynamic_baseline(placed.layout, depth, tops, ctx) + spot.row as f32 * DYNAMIC_ROW;
         let glyph = Glyph::Dynamic(spot.dynamic);
         let bbox = ctx.fonts.music.bbox(glyph);
+        let from = ops.len();
         ops.push(DrawOp::Glyph {
             glyph,
             at: Point::new(spot.left - bbox.x_min, y),
             scale: 1.0,
             color: ColorToken::Notation,
         });
+        if let Some(&x) = xs.get(spot.column) {
+            // Its staff's bottom line.
+            let edge = match tops.notation {
+                Some(top) => top + crate::notation::staff().height(),
+                None => tops.tab + ctx.staff.height(),
+            };
+            crate::movable::tag(ops, from, MarkKind::Dynamic, None, x, edge);
+        }
     }
     wedges
 }

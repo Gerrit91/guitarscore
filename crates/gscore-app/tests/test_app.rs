@@ -985,6 +985,160 @@ fn the_design_mode_buttons_take_and_give_back_a_bar() {
     assert_eq!(breaks(&harness), before);
 }
 
+/// Marks are dragged to a place of their own in design mode: one undo step, a double-click
+/// puts one back, and so do the line's reset and the whole song's.
+#[test]
+fn the_design_mode_moves_marks_by_hand() {
+    // Short frames: the two clicks must land within egui's double-click window.
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1400.0, 800.0))
+        .with_step_dt(1.0 / 60.0)
+        .build_eframe(|cc| {
+            GuitarScoreApp::new(&cc.egui_ctx, Some(testdata("basic/ornaments.gp5")))
+        });
+    let started = Instant::now();
+    while harness.state().is_busy() {
+        assert!(
+            started.elapsed() < Duration::from_secs(30),
+            "opening timed out"
+        );
+        harness.step();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    harness.run();
+    let moved = |harness: &Harness<'_, GuitarScoreApp>| {
+        let song = harness
+            .state()
+            .document()
+            .expect("a document")
+            .song()
+            .clone();
+        song.staff_moved_marks(
+            gscore_model::TrackIndex::new(0),
+            gscore_model::StaffIndex::new(0),
+        )
+    };
+    let label = "H or P of beat";
+    assert!(harness.query_all_by_label_contains(label).next().is_none());
+    harness.state_mut().view_mut().design_mode = true;
+    harness.run();
+    let center = |harness: &Harness<'_, GuitarScoreApp>| {
+        let mark = harness.get_all_by_label_contains(label).next();
+        mark.expect("a letter").rect().center()
+    };
+    let drag = |harness: &mut Harness<'_, GuitarScoreApp>, by: egui::Vec2| {
+        let from = center(harness);
+        harness.drag_at(from);
+        harness.step();
+        for part in [0.5, 1.0, 1.0] {
+            harness.hover_at(from + by * part);
+            harness.step();
+        }
+        harness.drop_at(from + by);
+        harness.run();
+        // It is where it was dropped.
+        let off = center(harness) - (from + by);
+        assert!(off.length() < 1.5, "{off:?}");
+    };
+    let start = center(&harness);
+    drag(&mut harness, egui::vec2(30.0, -25.0));
+    assert_eq!(moved(&harness).len(), 1);
+    // Dragged on from there, then both drags undone, each one step.
+    drag(&mut harness, egui::vec2(-10.0, 5.0));
+    let twice = moved(&harness);
+    for left in [1, 0] {
+        harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+        harness.run();
+        assert_eq!(moved(&harness).len(), left);
+    }
+    assert!((center(&harness) - start).length() < 0.5);
+    drag(&mut harness, egui::vec2(30.0, -25.0));
+    assert_ne!(moved(&harness), twice);
+    // A double-click puts it back.
+    let at = center(&harness);
+    for _ in 0..2 {
+        harness.drag_at(at);
+        harness.drop_at(at);
+    }
+    harness.run();
+    assert!(moved(&harness).is_empty());
+    assert!((center(&harness) - start).length() < 0.5);
+    // So does the menu of a right click.
+    drag(&mut harness, egui::vec2(30.0, -25.0));
+    let at = center(&harness);
+    harness.hover_at(at);
+    harness.run();
+    for pressed in [true, false] {
+        harness.event(egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Secondary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.step();
+    }
+    harness.run();
+    harness.get_by_label("Reset to its usual place").click();
+    harness.run();
+    assert!(moved(&harness).is_empty());
+    assert!((center(&harness) - start).length() < 0.5);
+    // It stays in its bar however far the pointer goes, and can be taken again there.
+    for (by, back) in [(900.0, -20.0), (-900.0, 20.0)] {
+        let from = center(&harness);
+        harness.drag_at(from);
+        harness.step();
+        for _ in 0..3 {
+            harness.hover_at(from + egui::vec2(by, by));
+            harness.step();
+        }
+        harness.drop_at(from + egui::vec2(by, by));
+        harness.run();
+        let off = center(&harness) - start;
+        assert!(off.x.abs() > 1.0 && off.x.abs() < 700.0, "{off:?}");
+        assert!(off.y.abs() > 20.0 && off.y.abs() < 130.0, "{off:?}");
+        assert_eq!(off.x > 0.0, by > 0.0);
+        drag(&mut harness, egui::vec2(0.0, back));
+    }
+    // The end of a slur is dragged on its own, and a double-click on it puts the slur back.
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+    harness.run();
+    let before = moved(&harness).len();
+    let end = |harness: &Harness<'_, GuitarScoreApp>, name: &str| {
+        let label = format!("{name}: Slur of beat");
+        let dot = harness.get_all_by_label_contains(&label).next();
+        dot.expect("an end").rect().center()
+    };
+    let (first, last) = (end(&harness, "Start"), end(&harness, "End"));
+    let to = last + egui::vec2(4.0, -12.0);
+    harness.drag_at(last);
+    harness.step();
+    for _ in 0..2 {
+        harness.hover_at(to);
+        harness.step();
+    }
+    harness.drop_at(to);
+    harness.run();
+    assert_eq!(moved(&harness).len(), before + 1);
+    assert!((end(&harness, "End") - to).length() < 1.5);
+    assert!((end(&harness, "Start") - first).length() < 0.5);
+    for _ in 0..2 {
+        harness.drag_at(to);
+        harness.drop_at(to);
+    }
+    harness.run();
+    assert_eq!(moved(&harness).len(), before);
+    assert!((end(&harness, "End") - last).length() < 0.5);
+    // The line's reset button puts it back too.
+    drag(&mut harness, egui::vec2(5.0, 5.0));
+    harness
+        .get_all_by_label("Reset the line's layout")
+        .rfind(|button| button.rect().center().y < start.y)
+        .expect("the line's reset")
+        .click();
+    harness.run();
+    assert!(moved(&harness).is_empty());
+}
+
 #[test]
 fn the_design_mode_reset_puts_a_lines_layout_back() {
     let mut harness = wide_app_with(Some(testdata("basic/note_lengths.gp")));
@@ -1066,6 +1220,59 @@ fn a_barline_dragged_in_the_design_mode_widens_the_bar() {
             gscore_model::MeasureIndex::new(0),
         );
     assert!(scale > 1.05, "the drag widened the bar: {scale}");
+    // A right click on a handle that changed something offers to put it back; on another not.
+    let menu = |harness: &mut Harness<'static, GuitarScoreApp>, label: &str, entry: &str| {
+        let pos = harness.get_by_label(label).rect().center();
+        harness.hover_at(pos);
+        harness.run();
+        for pressed in [true, false] {
+            harness.event(egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Secondary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            });
+            harness.step();
+        }
+        harness.run();
+        let there = harness.query_by_label(entry).map(|entry| entry.click());
+        harness.run();
+        there.is_some()
+    };
+    let song = |harness: &Harness<'static, GuitarScoreApp>| {
+        harness.state().document().unwrap().song().clone()
+    };
+    let (bar, width) = ("Barline of measure 1", "Reset to its usual width");
+    assert!(menu(&mut harness, bar, width));
+    let first = gscore_model::MeasureIndex::new(0);
+    let staff = gscore_model::StaffIndex::new(0);
+    let track = gscore_model::TrackIndex::new(0);
+    let scale = song(&harness).measure_scale(track, staff, first);
+    assert!((scale - 1.0).abs() < 1e-6, "{scale}");
+    // A dragged beat too.
+    let (beat, place) = ("Move beat 2 of measure 1", "Reset to its usual place");
+    assert!(!menu(&mut harness, beat, place));
+    let from = harness.get_by_label(beat).rect().center();
+    harness.drag_at(from);
+    harness.step();
+    for _ in 0..2 {
+        harness.hover_at(from + egui::vec2(12.0, 0.0));
+        harness.step();
+    }
+    harness.drop_at(from + egui::vec2(12.0, 0.0));
+    harness.run();
+    let at = gscore_model::BeatPosition {
+        track,
+        staff,
+        measure: first,
+        voice: gscore_model::VoiceIndex::new(0),
+        beat: gscore_model::BeatIndex::new(1),
+    };
+    let spacing =
+        |harness: &Harness<'static, GuitarScoreApp>| song(harness).beat(at).unwrap().spacing();
+    assert!(spacing(&harness).is_some());
+    assert!(menu(&mut harness, beat, place));
+    assert_eq!(spacing(&harness), None);
 }
 
 #[test]
@@ -6582,6 +6789,98 @@ fn only_an_edit_at_the_cursor_brings_the_view_back_to_it() {
     harness.key_press(egui::Key::Num5);
     harness.run_steps(30);
     assert!(page_top(&harness) < top - 100.0, "a note at the cursor");
+}
+
+/// Undoing and redoing an edit of the design mode leaves cursor and view alone, wherever the
+/// cursor was when it was made; only a change that is out of sight is brought into view.
+#[test]
+fn the_view_stays_when_a_layout_edit_is_undone() {
+    use gscore_edit::Command;
+    let mut harness = app_with(Some(testdata("basic/staff.gp")));
+    let page_top = |harness: &Harness<'static, GuitarScoreApp>| {
+        harness.get_by_label("Score page").rect().top()
+    };
+    let cursor = |harness: &Harness<'static, GuitarScoreApp>| {
+        harness.state().document().unwrap().editor().cursor()
+    };
+    let first = cursor(&harness);
+    harness.key_press(egui::Key::PageDown);
+    harness.run_steps(30);
+    // A bar in the middle of what is seen now.
+    let song = harness.state().document().unwrap().song().clone();
+    let bar = (0..song.measure_count())
+        .rev()
+        .map(gscore_model::MeasureIndex::new)
+        .find(|&measure| {
+            let at = gscore_model::BeatPosition {
+                measure,
+                ..first.position()
+            };
+            song.beat(at).is_some()
+        })
+        .expect("a bar");
+    let at = gscore_model::BeatPosition {
+        measure: bar,
+        ..first.position()
+    };
+    let text = gscore_model::BeatMark {
+        kind: gscore_model::MarkKind::Text,
+        string: None,
+    };
+    let edits = [
+        Command::SetBeatText {
+            at,
+            text: "here".to_owned(),
+        },
+        Command::MoveMark {
+            at,
+            mark: text,
+            place: gscore_edit::MarkMove::To(gscore_model::MarkPlace {
+                x: 100,
+                y: -500,
+                line: gscore_model::StaffLine::TabTop,
+                staves: gscore_model::TrackStaves::NOTATION_AND_TAB,
+                ends: gscore_model::MarkEnds::default(),
+            }),
+        },
+        Command::SetBeatSpacing {
+            at,
+            offset: Some(50),
+        },
+        Command::SetMeasureScale {
+            track: None,
+            staff: at.staff,
+            measure: bar,
+            percent: Some(110),
+        },
+    ];
+    let editor = harness.state_mut().document_mut().unwrap().editor_mut();
+    for edit in edits {
+        editor.execute_command(edit).unwrap();
+    }
+    // Clicked somewhere else since: the cursor stays there too.
+    editor.set_cursor(gscore_edit::Cursor {
+        measure: gscore_model::MeasureIndex::new(1),
+        ..first
+    });
+    harness.run_steps(30);
+    let there = cursor(&harness);
+    // The changed bar is out of sight: undoing shows it, and from then on nothing moves.
+    let away = page_top(&harness);
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+    harness.run_steps(30);
+    let top = page_top(&harness);
+    assert!(away - top > 100.0, "the bar is shown");
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Y);
+    harness.run_steps(30);
+    for (key, name) in [(egui::Key::Z, "undo"), (egui::Key::Y, "redo")] {
+        for step in 0..3 {
+            harness.key_press_modifiers(egui::Modifiers::COMMAND, key);
+            harness.run_steps(30);
+            assert_eq!(cursor(&harness), there, "{name} {step}");
+            assert!((page_top(&harness) - top).abs() < 1.0, "{name} {step}");
+        }
+    }
 }
 
 #[test]

@@ -549,6 +549,7 @@ impl Menu<'_> {
                 );
             }
         });
+        self.action(ui, ActionId::ResetDesign, None, true);
         ui.separator();
         self.grid(
             ui,

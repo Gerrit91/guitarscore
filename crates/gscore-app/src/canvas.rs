@@ -378,6 +378,7 @@ pub(crate) fn paint(
                     vertical_text(painter, at, text.clone(), font, theme.color(*token));
                 }
             }
+            DrawOp::Mark(_) => {}
         }
     }
 }
@@ -619,6 +620,7 @@ mod tests {
             places: gscore_layout::Places::default(),
             tracks: Vec::new(),
             header_texts: Vec::new(),
+            movable: Vec::new(),
             marks: Vec::new(),
         }
     }

@@ -2,13 +2,18 @@
 //! column and every barline, and the buttons that make a line hold more or fewer bars.
 //!
 //! The mode edits layout only: a barline drag sets a bar's width (`set_measure_scale`), a
-//! column drag sets a beat's offset (`set_beat_spacing`). Both are ordinary commands, so the
+//! column drag sets a beat's offset (`set_beat_spacing`), and a letter, text, dynamic, chord
+//! diagram, slur or line is dragged to a place of its own (`move_mark`), a slur's and a line's
+//! ends on their own too. All are ordinary commands, so the
 //! whole drag is one undo step and a recovery snapshot holds it like any other edit.
 
 use egui::{Color32, Pos2, Rect, Sense, Stroke, Vec2};
-use gscore_edit::Command;
-use gscore_layout::{ColorToken, MeasurePlace, Places, Point, Theme};
-use gscore_model::{BeatPosition, DESIGN_SCALE_RANGE, MeasureIndex, Song, StaffIndex, TrackIndex};
+use gscore_edit::{Command, MarkMove};
+use gscore_layout::{ColorToken, MarkEnd, MeasurePlace, MovableMark, Places, Point, Theme};
+use gscore_model::{
+    BeatMark, BeatPosition, DESIGN_SCALE_RANGE, MarkKind, MeasureIndex, Song, StaffIndex,
+    TrackIndex,
+};
 
 use crate::canvas::POINTS_PER_SPACE;
 
@@ -19,16 +24,38 @@ const SNAP: f32 = 8.0;
 /// How much one press of `+` or `-` widens or narrows a bar, as a share of its width.
 const WIDTH_STEP: f32 = 0.1;
 
+/// The color of everything changed by hand: a mark's frame, a beat's and a barline's handle.
+/// What stands where the layout puts it is in the theme's blue.
+const CHANGED: Color32 = Color32::from_rgb(232, 130, 20);
+
+/// The menu entry and the tooltip of what was moved by hand.
+const RESET_PLACE: &str = "Reset to its usual place";
+const PUT_BACK_HINT: &str = "Double-click or right-click to put it back";
+
 /// What the design mode keeps between frames: the drag in progress.
 #[derive(Debug, Default)]
 pub(super) struct DesignState {
     drag: Option<Drag>,
+    mark: Option<MarkDrag>,
+}
+
+/// A mark being dragged.
+#[derive(Debug)]
+struct MarkDrag {
+    at: BeatPosition,
+    mark: BeatMark,
+    /// The end of the slur or line being dragged; `None` for the whole mark.
+    end: Option<MarkEnd>,
+    /// The left end of its lower side, or that end, when the drag started, in staff spaces.
+    from: Vec2,
+    /// As [`Drag::sent`].
+    sent: bool,
 }
 
 impl DesignState {
     /// Whether a drag is in progress (the page must not select beats then).
     pub(super) fn dragging(&self) -> bool {
-        self.drag.is_some()
+        self.drag.is_some() || self.mark.is_some()
     }
 }
 
@@ -73,6 +100,8 @@ pub(super) struct Overlay<'a> {
     /// The track whose bar width changes; `None` when several tracks are shown, where the
     /// bars are the song's and every track follows them.
     pub(super) scope: Option<TrackIndex>,
+    /// The marks on the page that can be moved, of every track shown.
+    pub(super) movable: &'a [MovableMark],
 }
 
 impl Overlay<'_> {
@@ -101,6 +130,71 @@ impl Overlay<'_> {
         };
         scale * 100.0
     }
+
+    /// Whether the design mode moved the column of `handle` or changed its bar's width.
+    fn is_changed(&self, handle: Handle, place: &MeasurePlace) -> bool {
+        match handle {
+            Handle::Barline(measure) => (self.percent_of(measure) - 100.0).abs() > 0.5,
+            Handle::Column(at) => !self.moved_beats(at, place).is_empty(),
+        }
+    }
+
+    /// The moved beats of the column `at` stands for: the layout moves all that start there
+    /// together.
+    fn moved_beats(&self, at: BeatPosition, place: &MeasurePlace) -> Vec<BeatPosition> {
+        let own = |beat: &&gscore_layout::BeatPlace| (beat.voice, beat.beat) == (at.voice, at.beat);
+        let Some(column) = place.beats.iter().find(own).map(|beat| beat.x) else {
+            return Vec::new();
+        };
+        let beats = place
+            .beats
+            .iter()
+            .filter(|beat| (beat.x - column).abs() < 0.01);
+        beats
+            .map(|beat| BeatPosition {
+                voice: beat.voice,
+                beat: beat.beat,
+                ..at
+            })
+            .filter(|&at| {
+                self.song
+                    .beat(at)
+                    .is_some_and(|beat| beat.spacing().is_some())
+            })
+            .collect()
+    }
+
+    /// The commands that put what `handle` changed back where the layout has it.
+    fn handle_reset(&self, handle: Handle, place: &MeasurePlace) -> Vec<Command> {
+        match handle {
+            Handle::Column(at) => {
+                let beats = self.moved_beats(at, place).into_iter();
+                beats
+                    .map(|at| Command::SetBeatSpacing { at, offset: None })
+                    .collect()
+            }
+            Handle::Barline(measure) => {
+                let staff = self.song.staff(self.track, self.staff);
+                let own = staff
+                    .and_then(|staff| staff.measure(measure))
+                    .and_then(|measure| measure.display_scale());
+                let widths = [
+                    self.song.song_measure_scale(measure).map(|_| None),
+                    self.scope.filter(|_| own.is_some()).map(Some),
+                ];
+                widths
+                    .into_iter()
+                    .flatten()
+                    .map(|track| Command::SetMeasureScale {
+                        track,
+                        staff: self.staff,
+                        measure,
+                        percent: None,
+                    })
+                    .collect()
+            }
+        }
+    }
 }
 
 /// Draws the design mode over the page and turns the pointer's gestures into `commands`,
@@ -125,6 +219,11 @@ pub(super) fn overlay(
     let handle_color = canvas_color(theme.color(ColorToken::Cursor));
     // Guitar Pro's alignment guide is yellow; it is an editing aid, not part of the score.
     let align = Color32::from_rgb(224, 190, 60);
+
+    // Under the handles, which are taken first where the two meet.
+    marks(
+        ui, painter, to_screen, visible, scale, theme, design, state, dragged, commands,
+    );
 
     // Every barline and column in sight, for the alignment guide to snap to.
     let mut candidates: Vec<f32> = Vec::new();
@@ -189,6 +288,8 @@ pub(super) fn overlay(
                 response
                     .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &label));
                 let hot = active || response.hovered();
+                let changed = design.is_changed(handle, measure);
+                let own_color = if changed { CHANGED } else { handle_color };
                 if response.hovered() {
                     ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
                 }
@@ -197,7 +298,7 @@ pub(super) fn overlay(
                     &[Pos2::new(screen_x, top - 8.0), Pos2::new(screen_x, bottom)],
                     Stroke::new(
                         if hot { 1.5 } else { 1.0 },
-                        if hot { handle_color } else { guide },
+                        if hot || changed { own_color } else { guide },
                     ),
                     3.0,
                     3.0,
@@ -205,7 +306,7 @@ pub(super) fn overlay(
                 let at = Pos2::new(screen_x, top - HANDLE_RISE * scale);
                 painter.add(egui::Shape::convex_polygon(
                     vec![at + Vec2::new(-5.0, -7.0), at + Vec2::new(5.0, -7.0), at],
-                    handle_color,
+                    own_color,
                     Stroke::NONE,
                 ));
 
@@ -237,6 +338,24 @@ pub(super) fn overlay(
                 if response.drag_stopped() {
                     state.drag = None;
                 }
+                if changed {
+                    if response.double_clicked() {
+                        commands.extend(design.handle_reset(handle, measure));
+                    }
+                    let reset = match handle {
+                        Handle::Column(_) => RESET_PLACE,
+                        Handle::Barline(_) => "Reset to its usual width",
+                    };
+                    response.context_menu(|ui| {
+                        if ui.button(reset).clicked() {
+                            commands.extend(design.handle_reset(handle, measure));
+                            ui.close();
+                        }
+                    });
+                    if !active {
+                        response.on_hover_text(PUT_BACK_HINT);
+                    }
+                }
             }
         }
 
@@ -256,6 +375,11 @@ pub(super) fn overlay(
                 "-" => "Narrow the line's bars",
                 _ => "Reset the line's layout",
             };
+            let hint = match *label {
+                "+" => "The line's last bar goes to the next line",
+                "-" => "The next line's first bar comes up into this line",
+                _ => "Bar widths, moved beats and moved marks of this line go back to normal",
+            };
             response
                 .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, description));
             if response.hovered() {
@@ -273,7 +397,12 @@ pub(super) fn overlay(
                 egui::FontId::proportional(12.0),
                 canvas_color(theme.color(ColorToken::Notation)),
             );
-            if !response.clicked() {
+            let clicked = response.clicked();
+            response.on_hover_ui(|ui| {
+                ui.label(description);
+                ui.weak(hint);
+            });
+            if !clicked {
                 continue;
             }
             let list: Vec<MeasureIndex> = measures.iter().map(|measure| measure.measure).collect();
@@ -330,10 +459,215 @@ pub(super) fn overlay(
                         }
                     }
                 }
-                _ => commands.extend(reset_commands(design, &list)),
+                _ => {
+                    commands.extend(reset_commands(design, &list));
+                    let own = |mark: &&MovableMark| mark.moved && list.contains(&mark.at.measure);
+                    let moved = design.movable.iter().filter(own);
+                    commands.extend(moved.map(put_back));
+                }
             }
         }
     }
+}
+
+/// How far around a mark the pointer still takes it, and its frame is drawn, in points.
+const MARK_PAD: f32 = 3.0;
+
+/// How far around the end of a slur or a line the pointer takes that end, and the size of its
+/// dot, in points.
+const END_GRAB: f32 = 6.0;
+const END_DOT: f32 = 3.0;
+
+/// The marks that can be moved, each in a thin frame (a stronger one under the pointer):
+/// dragging moves it, within its reach, and a double-click puts it back. One with a place of
+/// its own is orange. The ends of a slur or a line show as dots under the pointer, and
+/// are dragged on their own.
+#[allow(clippy::too_many_arguments)]
+fn marks(
+    ui: &mut egui::Ui,
+    painter: &egui::Painter,
+    to_screen: &dyn Fn(Point) -> Pos2,
+    visible: Rect,
+    scale: f32,
+    theme: &Theme,
+    design: &Overlay<'_>,
+    state: &mut DesignState,
+    dragged: &mut Option<(Command, bool)>,
+    commands: &mut Vec<Command>,
+) {
+    let usual_ink = canvas_color(theme.color(ColorToken::Cursor));
+    // The smallest last, which is taken first: a letter put onto a long text stays in reach.
+    let size = |mark: &MovableMark| mark.rect.width * mark.rect.height;
+    let mut movable: Vec<&MovableMark> = design.movable.iter().collect();
+    movable.sort_by(|a, b| size(b).total_cmp(&size(a)));
+    for movable in movable {
+        let (at, mark) = (movable.at, movable.mark);
+        let active = state
+            .mark
+            .as_ref()
+            .is_some_and(|drag| drag.at == at && drag.mark == mark);
+        let size = Vec2::new(movable.rect.width, movable.rect.height) * scale;
+        let rect = Rect::from_min_size(to_screen(movable.rect.origin), size).expand(MARK_PAD);
+        // One being dragged stays there although it left the view.
+        if !active && !visible.intersects(rect) {
+            continue;
+        }
+        let id = ui.scope_id().with(("design_mark", at, mark));
+        let response = ui.interact(rect, id, Sense::click_and_drag());
+        let label = format!(
+            "{} of beat {} of measure {}",
+            mark.name(),
+            at.beat.get().saturating_add(1),
+            at.measure.get().saturating_add(1)
+        );
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &label));
+        let ink = if movable.moved { CHANGED } else { usual_ink };
+        if movable.moved {
+            painter.rect_filled(rect, 2.0, ink.gamma_multiply(0.18));
+        }
+        // Over the frame, so they are taken first.
+        let ends = movable.ends.map_or_else(Vec::new, |[start, end]| {
+            [(MarkEnd::Start, start), (MarkEnd::End, end)]
+                .into_iter()
+                .map(|(end, at)| {
+                    let centre = to_screen(at);
+                    let grab = Rect::from_center_size(centre, Vec2::splat(END_GRAB * 2.0));
+                    let taken = ui.interact(grab, id.with(end), Sense::click_and_drag());
+                    let name = match end {
+                        MarkEnd::Start => "Start",
+                        MarkEnd::End => "End",
+                    };
+                    let label = format!("{name}: {label}");
+                    taken.widget_info(|| {
+                        egui::WidgetInfo::labeled(egui::Role::Button, true, &label)
+                    });
+                    (end, at, centre, taken)
+                })
+                .collect()
+        });
+        let over = |taken: &egui::Response| taken.hovered() || taken.dragged();
+        let on_end = ends.iter().any(|(.., taken)| over(taken));
+        let hot = active || response.hovered() || on_end;
+        if hot {
+            let level = matches!(mark.kind, MarkKind::PalmMute | MarkKind::LetRing);
+            ui.ctx().set_cursor_icon(if on_end && level {
+                egui::CursorIcon::ResizeHorizontal
+            } else {
+                egui::CursorIcon::Move
+            });
+        }
+        let faint = if movable.moved { 0.8 } else { 0.45 };
+        let frame = if hot { ink } else { ink.gamma_multiply(faint) };
+        painter.rect_stroke(
+            rect,
+            2.0,
+            Stroke::new(1.0, frame),
+            egui::StrokeKind::Outside,
+        );
+        if hot {
+            for (_, _, centre, taken) in &ends {
+                let size = if over(taken) { END_DOT + 1.0 } else { END_DOT };
+                painter.circle_filled(*centre, size, ink);
+            }
+        }
+        let grips = ends
+            .iter()
+            .map(|(end, at, _, taken)| (Some(*end), *at, taken))
+            .chain([(None, movable.corner, &response)]);
+        for (end, from, taken) in grips {
+            if taken.drag_started() {
+                state.mark = Some(MarkDrag {
+                    at,
+                    mark,
+                    end,
+                    from: Vec2::new(from.x, from.y),
+                    sent: false,
+                });
+            }
+            if taken.dragged()
+                && let Some(by) = taken.total_drag_delta()
+                && let Some(drag) = state.mark.as_mut()
+                && (drag.at, drag.mark, drag.end) == (at, mark, end)
+            {
+                // It stays inside its bar and by its staves: further out it would lie elsewhere
+                // when the lines break differently.
+                let to = drag.from + by / scale;
+                let to = Point::new(to.x, to.y);
+                let place = match end {
+                    Some(end) => movable.place_with_end(end, to),
+                    None => Some(movable.place_at(to)),
+                };
+                // Held still, nothing changes.
+                if let Some(place) = place
+                    && design.song.mark_place(at, mark, place.staves) != Some(place)
+                {
+                    let merge = std::mem::replace(&mut drag.sent, true);
+                    let place = MarkMove::To(place);
+                    *dragged = Some((Command::MoveMark { at, mark, place }, merge));
+                }
+            }
+            if taken.drag_stopped() {
+                state.mark = None;
+            }
+            if !movable.moved {
+                continue;
+            }
+            if taken.double_clicked() {
+                commands.push(put_back(movable));
+            }
+            taken.context_menu(|ui| {
+                if ui.button(RESET_PLACE).clicked() {
+                    commands.push(put_back(movable));
+                    ui.close();
+                }
+            });
+        }
+        if movable.moved && !active {
+            response.on_hover_text(PUT_BACK_HINT);
+        }
+    }
+}
+
+/// The command that puts a moved mark back where the layout has it with the staves shown.
+fn put_back(movable: &MovableMark) -> Command {
+    Command::MoveMark {
+        at: movable.at,
+        mark: movable.mark,
+        place: MarkMove::Back(movable.staves),
+    }
+}
+
+/// The commands that clear everything the design mode made in the whole song: bar widths,
+/// moved beats and moved marks, on every staff of every track.
+pub(super) fn reset_all_commands(song: &Song) -> Vec<Command> {
+    let mut commands = Vec::new();
+    for measure in (0..song.measure_count()).map(MeasureIndex::new) {
+        if song.song_measure_scale(measure).is_some() {
+            commands.push(Command::SetMeasureScale {
+                track: None,
+                staff: StaffIndex::new(0),
+                measure,
+                percent: None,
+            });
+        }
+    }
+    for track in (0..song.track_count()).map(TrackIndex::new) {
+        for staff in (0..).map(StaffIndex::new) {
+            let Some(view) = song.staff(track, staff) else {
+                break;
+            };
+            for measure in view.measures() {
+                staff_reset(track, staff, &measure, &mut commands);
+            }
+            let moved = song.staff_moved_marks(track, staff).into_iter();
+            commands.extend(moved.map(|(at, mark, _)| Command::MoveMark {
+                at,
+                mark,
+                place: MarkMove::BackEverywhere,
+            }));
+        }
+    }
+    commands
 }
 
 /// The column handles of a measure: one per column, addressed by the first beat that starts
@@ -493,32 +827,41 @@ fn reset_commands(design: &Overlay<'_>, measures: &[MeasureIndex]) -> Vec<Comman
         else {
             continue;
         };
-        if view.display_scale().is_some() {
-            commands.push(Command::SetMeasureScale {
-                track: Some(design.track),
-                staff: design.staff,
-                measure,
-                percent: None,
-            });
-        }
-        for voice in view.voices() {
-            for beat in voice.beats() {
-                if beat.spacing().is_some() {
-                    commands.push(Command::SetBeatSpacing {
-                        at: BeatPosition {
-                            track: design.track,
-                            staff: design.staff,
-                            measure,
-                            voice: voice.index(),
-                            beat: beat.index(),
-                        },
-                        offset: None,
-                    });
-                }
-            }
-        }
+        staff_reset(design.track, design.staff, &view, &mut commands);
     }
     commands
+}
+
+/// Clears the staff's own width and moved beats in one bar.
+fn staff_reset(
+    track: TrackIndex,
+    staff: StaffIndex,
+    view: &gscore_model::MeasureView<'_>,
+    commands: &mut Vec<Command>,
+) {
+    let measure = view.index();
+    if view.display_scale().is_some() {
+        commands.push(Command::SetMeasureScale {
+            track: Some(track),
+            staff,
+            measure,
+            percent: None,
+        });
+    }
+    for voice in view.voices() {
+        for beat in voice.beats().filter(|beat| beat.spacing().is_some()) {
+            commands.push(Command::SetBeatSpacing {
+                at: BeatPosition {
+                    track,
+                    staff,
+                    measure,
+                    voice: voice.index(),
+                    beat: beat.index(),
+                },
+                offset: None,
+            });
+        }
+    }
 }
 
 /// A layout color as an egui color.
@@ -529,7 +872,7 @@ fn canvas_color(rgb: gscore_layout::Rgb) -> Color32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gscore_model::testing;
+    use gscore_model::{ScaleScope, testing};
 
     fn test_song() -> Song {
         testing::song(&[testing::GUITAR_6], 2).unwrap()
@@ -551,6 +894,7 @@ mod tests {
             track: TrackIndex::new(0),
             staff: StaffIndex::new(0),
             scope: Some(TrackIndex::new(0)),
+            movable: &[],
         }
     }
 
@@ -567,6 +911,7 @@ mod tests {
                 moved: 0.0,
                 sent: false,
             }),
+            mark: None,
         };
         let command = drag_command(&design, &state, Handle::Column(column(1)), 10.234).unwrap();
         assert_eq!(
@@ -601,6 +946,60 @@ mod tests {
     }
 
     #[test]
+    fn moved_beats_and_bars_with_a_width_of_their_own_are_told_apart() {
+        let mut song = test_song();
+        let place = MeasurePlace {
+            measure: MeasureIndex::new(0),
+            system: 0,
+            left: 0.0,
+            right: 20.0,
+            content: 2.0,
+            beats: (0_u8..4)
+                .map(|beat| gscore_layout::BeatPlace {
+                    voice: gscore_model::VoiceIndex::new(0),
+                    beat: gscore_model::BeatIndex::new(beat.into()),
+                    x: 2.0 + 4.0 * f32::from(beat),
+                })
+                .collect(),
+        };
+        let barline = Handle::Barline(place.measure);
+        let changed = |song: &Song| {
+            let design = overlay(song);
+            let handles = (0..4).map(|beat| Handle::Column(column(beat)));
+            let handles = handles.chain([barline]);
+            let changed = handles.map(|handle| design.is_changed(handle, &place));
+            changed.collect::<Vec<bool>>()
+        };
+        assert_eq!(changed(&song), [false; 5]);
+        let _ = song.set_beat_spacing(column(1), Some(0.5)).unwrap();
+        assert_eq!(changed(&song), [false, true, false, false, false]);
+        let _ = song
+            .set_measure_scale(ScaleScope::Song, place.measure, Some(1.3))
+            .unwrap();
+        let own = ScaleScope::Staff {
+            track: TrackIndex::new(0),
+            staff: StaffIndex::new(0),
+        };
+        let _ = song
+            .set_measure_scale(own, place.measure, Some(1.2))
+            .unwrap();
+        assert_eq!(changed(&song), [false, true, false, false, true]);
+        // Each is put back alone.
+        let mut editor = gscore_edit::TabEditor::new(song, TrackIndex::new(0));
+        for (handle, left) in [
+            (
+                Handle::Column(column(1)),
+                [false, false, false, false, true],
+            ),
+            (barline, [false; 5]),
+        ] {
+            let commands = overlay(editor.song()).handle_reset(handle, &place);
+            editor.execute_command(Command::Batch { commands }).unwrap();
+            assert_eq!(changed(editor.song()), left);
+        }
+    }
+
+    #[test]
     fn a_barline_drag_sets_the_bar_width_in_percent() {
         let song = test_song();
         let design = overlay(&song);
@@ -614,6 +1013,7 @@ mod tests {
                 moved: 0.0,
                 sent: false,
             }),
+            mark: None,
         };
         let command = drag_command(&design, &state, Handle::Barline(measure), 22.0).unwrap();
         assert_eq!(
@@ -677,7 +1077,7 @@ mod tests {
         // The track's own bar is wider; the song's is unset.
         let _ = song
             .set_measure_scale(
-                gscore_model::ScaleScope::Staff {
+                ScaleScope::Staff {
                     track: TrackIndex::new(0),
                     staff: StaffIndex::new(0),
                 },
@@ -701,7 +1101,7 @@ mod tests {
         let bass = StaffIndex::new(1);
         let _ = song
             .set_measure_scale(
-                gscore_model::ScaleScope::Staff {
+                ScaleScope::Staff {
                     track: TrackIndex::new(0),
                     staff: bass,
                 },
@@ -738,6 +1138,40 @@ mod tests {
     }
 
     #[test]
+    fn resetting_the_song_clears_every_staff_and_mark() {
+        let mut song = testing::song_with_two_staves().unwrap();
+        let bass = ScaleScope::Staff {
+            track: TrackIndex::new(0),
+            staff: StaffIndex::new(1),
+        };
+        let measure = MeasureIndex::new(0);
+        let _ = song.set_measure_scale(bass, measure, Some(1.25)).unwrap();
+        let _ = song
+            .set_measure_scale(ScaleScope::Song, measure, Some(1.5))
+            .unwrap();
+        let at = column(0);
+        let _ = song.set_beat_text(at, "Slowly").unwrap();
+        let _ = song.set_beat_spacing(at, Some(0.5)).unwrap();
+        let mark = BeatMark {
+            kind: MarkKind::Text,
+            string: None,
+        };
+        let place = Some(gscore_model::MarkPlace {
+            x: 10,
+            y: -400,
+            line: gscore_model::StaffLine::TabTop,
+            staves: gscore_model::TrackStaves::NOTATION_AND_TAB,
+            ends: gscore_model::MarkEnds::default(),
+        });
+        let _ = song.set_mark_place(at, mark, place).unwrap();
+        let commands = reset_all_commands(&song);
+        assert_eq!(commands.len(), 4, "{commands:?}");
+        let mut editor = gscore_edit::TabEditor::new(song, TrackIndex::new(0));
+        editor.execute_command(Command::Batch { commands }).unwrap();
+        assert!(reset_all_commands(editor.song()).is_empty());
+    }
+
+    #[test]
     fn the_guide_snaps_to_a_nearby_line_only() {
         let candidates = [0.0, 10.0, 10.5];
         // Half a staff space at 7 points per space is 3.5 points: within the snap distance.
@@ -753,11 +1187,11 @@ mod tests {
         let mut song = test_song();
         let measure = MeasureIndex::new(0);
         let _ = song
-            .set_measure_scale(gscore_model::ScaleScope::Song, measure, Some(1.5))
+            .set_measure_scale(ScaleScope::Song, measure, Some(1.5))
             .unwrap();
         let _ = song
             .set_measure_scale(
-                gscore_model::ScaleScope::Staff {
+                ScaleScope::Staff {
                     track: TrackIndex::new(0),
                     staff: StaffIndex::new(0),
                 },

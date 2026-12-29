@@ -99,13 +99,22 @@ pub(super) fn with_link_sync_points(mut song: gscore_model::Song) -> gscore_mode
 /// free-text notes ("Notices", which Guitar Pro keeps): it is taken out and put onto the
 /// tracks before the document exists, so every edit (and its undo) carries it from the
 /// start.
-pub(crate) fn with_song_state(mut song: gscore_model::Song) -> gscore_model::Song {
+pub(crate) fn with_song_state(song: gscore_model::Song) -> gscore_model::Song {
+    with_song_state_told(song).0
+}
+
+/// As [`with_song_state`], and what to tell the user when marks moved by hand could not keep
+/// their place, as another program changed the notes there.
+pub(crate) fn with_song_state_told(
+    mut song: gscore_model::Song,
+) -> (gscore_model::Song, Option<String>) {
+    let mut told = None;
     let (notes, state) = super::song_state::split(song.notes().map(str::to_owned));
     if state.is_some() {
         song = song.with_notes(notes);
     }
     if let Some(state) = state.as_ref() {
-        state.apply_to_song(&mut song);
+        told = state.apply_to_song(&mut song).message();
     }
     // A Guitar Pro 8 file's own backing track, when GuitarScore has not linked media to
     // the song yet: part of the file as opened (no edit, nothing to save).
@@ -114,7 +123,7 @@ pub(crate) fn with_song_state(mut song: gscore_model::Song) -> gscore_model::Son
     {
         let _ = song.set_media_state(Some(media.to_json()));
     }
-    song
+    (song, told)
 }
 
 /// The loss a save reports when GuitarScore's own state for the song is too large to store.

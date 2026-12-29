@@ -13090,6 +13090,49 @@ batch so one undo restores the selection's marks.
   (`voice_move_at_cursors`), so numbers stay right where rests come and go and a tied note moves once.
   The cursors stay in their voice at their time, as one cursor does.
 
+## 2026-12-28 — Marks moved by hand in design mode
+
+- `Beat::moved` keeps a mark's place with a checksum of the notes it was made for: the voice, length
+  and strings of its own beat, for H, P and "sl." also the second note's. While they differ the place
+  is not used, so an undo brings it back. Frets, other beats, bar widths and bars put in before do
+  not matter, and copied bars bring their marks along.
+- A place is measured across from where the mark usually stands at its note, and up or down from
+  the outer staff line it was put next to (`StaffLine`, kept with it), not from where the layout
+  would put the mark: that may change with the next collision rule, and the mark must not jump.
+- A place is for the staves that were shown (`MarkPlace::staves`): a tab alone has its stems and
+  triplet brackets below it, right where a dynamic was put clear beside the notation. With other
+  staves shown the mark stands at its usual place and can be given one more; moving it or putting
+  it back never touches its places for other staves. (A place that followed its staff line into
+  the other views was tried first, and ran into those brackets.)
+- Everything changed by hand is orange: marks, the handles of moved beats and of bars with a width
+  of their own. The rest is blue, whatever color the cursor's voice has.
+- Across a mark can go anywhere in its own bar, up and down six spaces beyond its staves.
+- A slur and a "P.M." or "let ring" line are one mark with two ends (`MarkEnds`, measured from
+  where the ends would be on the moved mark). A slur keeps its form when an end moves: its control
+  points turn and stretch with the line between the ends. A line over several bars is drawn bar by
+  bar; `movable::find` joins the parts into the mark of the beat it starts on, and a moved one gets
+  its dashes drawn anew. Ties, and slurs cut by the end of a line, cannot be moved.
+- With other staves, or the page seen another way, the view goes to the cursor's line
+  (`tab.shown_look`): nothing is where it was.
+- Drawing: whoever draws such a mark leaves a tag behind it (`DrawOp::Mark`). `movable::place` is
+  the last step of a layout: it takes the tags out, moves the marks, and lists them all with their
+  boxes (`Layout::movable`) for the design mode. A chord's letters on one spot are one mark.
+- Saving: in the block in the song's notes (`moved.rs`), with a checksum per bar of the staff. When
+  opened, bars that read the same keep their marks, also after bars were put in elsewhere; others
+  lose them and a notice names the bars. A share link leaves the checksums out: nobody changes the
+  song on the way. A merge puts both sides' marks on the merged song the same way.
+- "Reset the layout made by hand" (Track menu on the page, command palette) clears widths, moved
+  beats and marks of the whole song in one undo step.
+- Every mark that can be moved has a thin frame in design mode. It stays within 5 staff spaces
+  across of where the layout puts it and inside its own bar, and up or down within 6 of there or
+  of the outer lines of its staff (a dynamic, text or chord diagram: of all its track's staves). The bar is checked
+  when the page is drawn: a mark put over a line's clef would otherwise lie in the bar before once
+  the lines break differently. The song keeps the place given.
+- Undoing an edit made away from the cursor (design mode, mixer, texts) leaves the cursor alone;
+  a design edit scrolls the view only when none of what changed is in it.
+- The recovery question counts changes as the change history does (`FoundSession::changes`): it
+  told the journal's entries, which hold every step of a drag and every undo and redo.
+
 ## 2026-12-28 — Batch converter: unreadable folders and links
 
 - `convert-all` reports an unreadable subfolder as one failure with its reason and converts

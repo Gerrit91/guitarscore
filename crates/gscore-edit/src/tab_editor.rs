@@ -477,6 +477,7 @@ impl TabEditor {
             | ActionId::ToggleMixer
             | ActionId::SoundAutomation
             | ActionId::ToggleDesignMode
+            | ActionId::ResetDesign
             | ActionId::AddTrack
             | ActionId::TogglePracticeView
             | ActionId::ToggleMultitrack
@@ -635,27 +636,40 @@ impl TabEditor {
         }
     }
 
-    /// Undoes the last edit and puts the cursor where it happened.
+    /// Undoes the last edit and puts the cursor where it happened. It stays where it is for
+    /// an edit made somewhere else (the mixer, a text, the design mode).
     pub fn undo(&mut self) -> Result<Outcome, EditError> {
         self.last_command = self.editor.undo()?;
         self.applied.push(Command::Undo.into());
         self.revision = self.revision.wrapping_add(1);
         if let Some(cursor) = self.undo_cursors.pop() {
             self.redo_cursors.push(cursor.clone());
-            self.go_to(cursor);
+            if !self
+                .last_command
+                .as_ref()
+                .is_some_and(Command::keeps_cursor)
+            {
+                self.go_to(cursor);
+            }
         }
         self.cursor.clamp(self.editor.song());
         Ok(Outcome::Edited)
     }
 
-    /// Redoes the last undone edit and puts the cursor where it happened.
+    /// Redoes the last undone edit; the cursor as in [`TabEditor::undo`].
     pub fn redo(&mut self) -> Result<Outcome, EditError> {
         self.last_command = self.editor.redo()?;
         self.applied.push(Command::Redo.into());
         self.revision = self.revision.wrapping_add(1);
         if let Some(cursor) = self.redo_cursors.pop() {
             self.undo_cursors.push(cursor.clone());
-            self.go_to(cursor);
+            if !self
+                .last_command
+                .as_ref()
+                .is_some_and(Command::keeps_cursor)
+            {
+                self.go_to(cursor);
+            }
         }
         self.drop_trimmed_cursors();
         self.cursor.clamp(self.editor.song());

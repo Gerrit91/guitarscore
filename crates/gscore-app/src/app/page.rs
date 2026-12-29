@@ -151,6 +151,21 @@ fn cursor_scroll(
     Some((line, Some(Align::TOP)))
 }
 
+/// Where the view scrolls so the line of the cursor's `column` is the first in it. The song's
+/// first line stays under the title of the page, whose top is at
+/// `page`, as far as both fit in `visible`.
+fn line_to_top(column: Rect, page: Option<f32>, visible: Rect, headroom: f32) -> Rect {
+    let top = page
+        .filter(|top| column.bottom() - top <= visible.height())
+        .unwrap_or(column.top() - headroom);
+    let across = if visible.x_range().contains(column.center().x) {
+        visible.x_range()
+    } else {
+        column.x_range()
+    };
+    Rect::from_x_y_ranges(across, top..=column.bottom())
+}
+
 /// The staves of the system after the one `measure` is on (from its top staff to its tab's
 /// bottom line), or `None` on the last system.
 fn next_line_rect(places: &Places, measure: MeasureIndex) -> Option<gscore_layout::Rect> {
@@ -384,6 +399,19 @@ impl GuitarScoreApp {
         let voices = !practice && super::voices::told_apart(tab, &shown);
         let one = voices && !tab.document.song().multi_voice();
         let document = &mut tab.document;
+        // Other staves, or the page seen another way: nothing is where it was, so the view goes
+        // to the cursor's line.
+        let staves = shown.iter().filter_map(|&track| {
+            let track = document.shown_song().track(TrackIndex::new(track))?;
+            Some((track.index(), options.staves_of(&track)))
+        });
+        let look = (score_view, staves.collect::<Vec<_>>());
+        let restaved = tab
+            .shown_look
+            .as_ref()
+            .is_some_and(|before| *before != look)
+            && tab.shown_cursor.is_some_and(|(shown, _)| shown == cursor);
+        tab.shown_look = Some(look);
         let options = gscore_layout::LayoutOptions {
             mark_voices: voices,
             // The chosen voice's dynamics alone, as only it is black.
@@ -419,6 +447,8 @@ impl GuitarScoreApp {
             .view
             .theme
             .palette(self.applied_theme.is_some_and(|(_, dark)| dark));
+        // The design mode keeps its own two colors, whatever voice the cursor is in.
+        let design_theme = theme;
         let own_theme = voices
             .then(|| super::voices::theme(theme, cursor.voice, document.song().multi_voice()));
         let theme = own_theme.as_ref().unwrap_or(theme);
@@ -501,10 +531,22 @@ impl GuitarScoreApp {
         let previewing = document.is_previewing();
         let preview_starts = previewing && !std::mem::replace(&mut tab.previewed, previewing);
         tab.previewed = previewing;
+        // An edit of the design mode undone or redone: the view stays, unless none of what
+        // changed is in it.
+        let design_places = match tab.shown_cursor {
+            Some((shown, seen)) if shown == cursor && seen != revision => document
+                .editor()
+                .last_command()
+                .map(|command| command.design_places((cursor.track, cursor.staff)))
+                .unwrap_or_default(),
+            _ => Vec::new(),
+        };
         let scroll_to_cursor = grid_jump
+            || restaved
             || preview_starts
             || match tab.shown_cursor {
                 Some((shown, _)) if shown != cursor => true,
+                Some(_) if !design_places.is_empty() => false,
                 Some((_, seen)) if seen != revision => tab.cursor_in_view || !edited_elsewhere,
                 Some(_) => false,
                 None => true,
@@ -864,12 +906,22 @@ impl GuitarScoreApp {
                             {
                                 ui.scroll_to_rect(target, align);
                             }
-                        } else if turn && score_view.single_line() {
+                        } else if (turn || restaved) && score_view.single_line() {
                             if let Some((target, align)) =
                                 screen_turn(column, ui.clip_rect(), TURN_HEADROOM * scale)
                             {
                                 ui.scroll_to_rect(target, align);
                             }
+                        } else if restaved {
+                            let place = places.measure(cursor.measure);
+                            let first = place.is_some_and(|place| place.system == 0);
+                            let target = line_to_top(
+                                column,
+                                first.then_some(rect.top()),
+                                ui.clip_rect(),
+                                TURN_HEADROOM * scale,
+                            );
+                            ui.scroll_to_rect(target, Some(Align::TOP));
                         } else if let Some((target, align)) = cursor_scroll(
                             column,
                             next_line,
@@ -880,6 +932,20 @@ impl GuitarScoreApp {
                             ui.scroll_to_rect(target, align);
                         }
                     }
+                }
+                let changed: Vec<Rect> = design_places
+                    .iter()
+                    .filter_map(|at| {
+                        layout
+                            .staff_places(at.track, at.staff)?
+                            .column_rect(at.measure, at.voice, at.beat)
+                            .map(to_screen)
+                    })
+                    .collect();
+                if let Some(first) = changed.first()
+                    && !changed.iter().any(|spot| ui.clip_rect().intersects(*spot))
+                {
+                    ui.scroll_to_rect(*first, None);
                 }
                 let point_to_screen = |p: Point| origin + arrangement.to_display(p) * scale;
                 // Guitar Pro's design mode: dashed guides, drag handles and the buttons that
@@ -895,6 +961,7 @@ impl GuitarScoreApp {
                         } else {
                             Some(cursor.track)
                         },
+                        movable: &layout.movable,
                     };
                     super::design::overlay(
                         ui,
@@ -903,7 +970,7 @@ impl GuitarScoreApp {
                         &point_to_screen,
                         ui.clip_rect(),
                         zoom,
-                        theme,
+                        design_theme,
                         &design,
                         &mut tab.design,
                         &mut design_drag,
@@ -1981,6 +2048,8 @@ mod tests {
             tab_top: top + 10.0,
             string_spacing: 1.5,
             strings: 6,
+            notation_top: Some(0.0),
+            shows_tab: true,
         };
         let measure = |index: usize, system: usize| MeasurePlace {
             measure: MeasureIndex::new(index),
@@ -2070,6 +2139,8 @@ mod tests {
             tab_top: 10.0,
             string_spacing: 1.5,
             strings: 6,
+            notation_top: Some(0.0),
+            shows_tab: true,
         };
         let measure = |index: usize| MeasurePlace {
             measure: MeasureIndex::new(index),

@@ -115,7 +115,7 @@ fn a_crashed_document_comes_back_with_its_undo_history() {
 
     let session = only_session(&root);
     assert_eq!(session.source.as_deref(), Some(source.as_path()));
-    assert!(session.edits >= 40);
+    assert_eq!(session.changes, editor.undo_depth());
     let recovered = recover(&session).unwrap();
     assert_eq!(recovered.format, gscore_io::FileFormat::Gp);
     assert!(!recovered.from_snapshot);
@@ -162,7 +162,7 @@ fn closed_and_saved_documents_leave_nothing_to_recover() {
     journal.record(&applied, editor.song());
     drop(journal);
     let session = only_session(&root);
-    assert_eq!(session.edits, 1);
+    assert_eq!(session.changes, 1);
     assert_eq!(session.source.as_deref(), Some(saved_to.as_path()));
     assert_same_history(editor, recover(&session).unwrap().editor);
 }
