@@ -75,14 +75,16 @@ pub(super) fn draw_articulations(
         return highest;
     };
     let staff_bottom = top + 4.0;
-    let mut put = |glyph: Glyph, y: f32, ops: &mut Vec<DrawOp>| {
+    let mut put = |kind: MarkKind, glyph: Glyph, y: f32, ops: &mut Vec<DrawOp>| {
         let bbox = font.bbox(glyph);
+        let from = ops.len();
         ops.push(DrawOp::Glyph {
             glyph,
             at: Point::new(x - (bbox.x_min + bbox.x_max) / 2.0, y),
             scale: 1.0,
             color: ColorToken::Notation,
         });
+        movable::tag(ops, from, kind, None, x, top);
         // Glyph boxes have y up; the drawing has y down.
         highest = highest.min(y - bbox.y_max);
     };
@@ -93,7 +95,7 @@ pub(super) fn draw_articulations(
             let height = font.bbox(glyph).y_max - font.bbox(glyph).y_min;
             let middle = y_of(top, lowest.position) + 1.0;
             let y = in_space(middle, top, true) - height / 2.0;
-            put(glyph, y, ops);
+            put(MarkKind::Staccato, glyph, y, ops);
             cursor = y + height + MARK_GAP;
         }
         if let Some(accent) = chord.marks.accent {
@@ -101,7 +103,12 @@ pub(super) fn draw_articulations(
                 AccentKind::Normal => Glyph::AccentBelow,
                 AccentKind::Heavy => Glyph::MarcatoBelow,
             };
-            put(glyph, cursor.max(staff_bottom + STAFF_CLEARANCE), ops);
+            put(
+                MarkKind::Accent,
+                glyph,
+                cursor.max(staff_bottom + STAFF_CLEARANCE),
+                ops,
+            );
         }
     } else {
         let mut cursor = y_of(top, high.position) - HEAD_CLEARANCE;
@@ -110,7 +117,7 @@ pub(super) fn draw_articulations(
             let height = font.bbox(glyph).y_max - font.bbox(glyph).y_min;
             let middle = y_of(top, high.position) - 1.0;
             let y = in_space(middle, top, false) + height / 2.0;
-            put(glyph, y, ops);
+            put(MarkKind::Staccato, glyph, y, ops);
             cursor = y - height - MARK_GAP;
         }
         if let Some(accent) = chord.marks.accent {
@@ -118,7 +125,12 @@ pub(super) fn draw_articulations(
                 AccentKind::Normal => Glyph::AccentAbove,
                 AccentKind::Heavy => Glyph::MarcatoAbove,
             };
-            put(glyph, cursor.min(top - STAFF_CLEARANCE), ops);
+            put(
+                MarkKind::Accent,
+                glyph,
+                cursor.min(top - STAFF_CLEARANCE),
+                ops,
+            );
         }
     }
     if let Some(speed) = chord.marks.tremolo {
@@ -178,7 +190,13 @@ pub(super) fn draw_articulations(
     }
     let trill = chord.marks.trill.then_some((Glyph::Trill, 1.0));
     let ornament = chord.marks.ornament.map(crate::ornaments::ornament_sign);
-    for (glyph, scale) in trill.into_iter().chain(ornament) {
+    let signs = [
+        (trill, MarkKind::TrillStaff),
+        (ornament, MarkKind::OrnamentStaff),
+    ];
+    for (sign, kind) in signs {
+        let Some((glyph, scale)) = sign else { continue };
+        let from = ops.len();
         let bbox = font.bbox(glyph);
         let bottom = (top - UPPER_LANE).min(ceiling - ORNAMENT_GAP);
         ops.push(DrawOp::Glyph {
@@ -190,12 +208,15 @@ pub(super) fn draw_articulations(
             scale,
             color: ColorToken::Notation,
         });
+        movable::tag(ops, from, kind, None, x, top);
         ceiling = bottom - (bbox.y_max - bbox.y_min) * scale;
         highest = highest.min(ceiling);
     }
     if chord.marks.tap {
         let center = (top - UPPER_LANE).min(ceiling - ORNAMENT_GAP - CIRCLE_RADIUS);
+        let from = ops.len();
         draw_circled_symbol("T", x, center, CIRCLE_RADIUS, ctx, ops);
+        movable::tag(ops, from, MarkKind::TapStaff, None, x, top);
         highest = highest.min(center - CIRCLE_RADIUS);
     }
     highest
@@ -286,7 +307,9 @@ pub(super) fn draw_brush(
     let bottom = y_of(top, lowest.position) + BRUSH_OVERHANG;
     let high = y_of(top, highest.position) - BRUSH_OVERHANG;
     let high = high.min(bottom - BRUSH_MIN);
+    let from = ops.len();
     draw_arrow(line_x, high, bottom, direction == StrokeDirection::Up, ops);
+    movable::tag(ops, from, MarkKind::BrushStaff, None, x, top);
 }
 
 /// The arpeggio's wavy arrow before a chord. A roll down is drawn as an arrow pointing up,
@@ -319,8 +342,10 @@ pub(super) fn draw_arpeggio(
     } else {
         (high, head - ARROW.0)
     };
+    let drawn = ops.len();
     draw_vertical_wiggle(line_x, from, to, ARPEGGIO_AMPLITUDE, ARPEGGIO_STEP, ops);
     draw_arrowhead(Point::new(line_x, head), up, ops);
+    movable::tag(ops, drawn, MarkKind::BrushStaff, None, x, top);
 }
 
 /// A vertical arrow from `high` to `low` at `x`, its head at the bottom when `down`.

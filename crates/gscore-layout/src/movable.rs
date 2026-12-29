@@ -15,7 +15,7 @@ use crate::Context;
 use crate::draw::{DrawOp, Point, Rect};
 use crate::measure::{mark_area, move_op};
 use crate::ornaments::{ANNOTATION_LINE_RISE, draw_under_line};
-use crate::place::{MeasurePlace, SystemPlace};
+use crate::place::{BeatPlace, MeasurePlace, SystemPlace};
 use crate::score_mark::{ScoreMark, ScoreMarkKind};
 
 /// How near two places must be to be the same one, in staff spaces.
@@ -36,6 +36,8 @@ pub struct MarkTag {
     pub(crate) string: Option<u8>,
     /// The column of the mark's beat.
     pub(crate) x: f32,
+    /// The voice it is drawn for, where each voice has its own.
+    pub(crate) voice: Option<usize>,
     /// An outer line of the staff it is drawn at.
     pub(crate) edge: f32,
     /// The bar it is drawn in, once known.
@@ -48,6 +50,9 @@ pub struct MarkTag {
 pub(crate) enum Shape {
     /// A letter, a text, a diagram: moved as a whole.
     Whole,
+    /// A bar's part of a mark that can go on over barlines, moved as a whole: whether it goes
+    /// on from the bar before, and into the next.
+    Run(bool, bool),
     /// One curve, whose ends can be moved too.
     Slur,
     /// A bar's part of a label with a dashed line under the staff.
@@ -89,6 +94,29 @@ pub(crate) fn tag(
     tag_shape(ops, from, (kind, string), x, edge, Shape::Whole);
 }
 
+/// Leaves the tag of a bar's part of a mark that `goes_on` from the bar before, and into the
+/// next.
+pub(crate) fn tag_run(
+    ops: &mut Vec<DrawOp>,
+    from: usize,
+    kind: MarkKind,
+    x: f32,
+    edge: f32,
+    goes_on: (bool, bool),
+) {
+    let shape = Shape::Run(goes_on.0, goes_on.1);
+    tag_shape(ops, from, (kind, None), x, edge, shape);
+}
+
+/// Says that the tags among `ops` from `from` on are of `voice`.
+pub(crate) fn tags_of_voice(ops: &mut [DrawOp], from: usize, voice: usize) {
+    for op in ops.iter_mut().skip(from) {
+        if let DrawOp::Mark(tag) = op {
+            tag.voice.get_or_insert(voice);
+        }
+    }
+}
+
 /// Leaves the tag of the slur that is the last operation.
 pub(crate) fn tag_slur(
     ops: &mut Vec<DrawOp>,
@@ -128,6 +156,7 @@ fn tag_shape(
             kind,
             string,
             x,
+            voice: None,
             edge,
             bar: None,
             shape,
@@ -308,6 +337,31 @@ fn touch(a: &Rect, b: &Rect) -> bool {
         && b.origin.y < bottom(a)
 }
 
+/// Whether a click on `kind` is one on the mark `found`, whose box moves with it.
+fn clicks(kind: ScoreMarkKind, found: &Found) -> bool {
+    let at = found.at;
+    match (kind, found.kind) {
+        (
+            ScoreMarkKind::ChordDiagram {
+                track,
+                measure,
+                voice,
+                beat,
+            },
+            MarkKind::Chord,
+        ) => (track, measure, voice, beat) == (at.track, at.measure, at.voice, at.beat),
+        (ScoreMarkKind::Section { measure }, MarkKind::Section)
+        | (ScoreMarkKind::Tempo { measure }, MarkKind::Tempo)
+        | (ScoreMarkKind::Directions { measure }, MarkKind::Target | MarkKind::Jump) => {
+            measure == at.measure
+        }
+        (ScoreMarkKind::SoundSwitch { track, measure, .. }, MarkKind::Sound) => {
+            (track, measure) == (at.track, at.measure)
+        }
+        _ => false,
+    }
+}
+
 /// How far left and right a mark of `area` can go between `room`'s edges, its bar's. One that
 /// reaches over them by itself (a long text) can stay as far out as it is.
 fn across(area: &Rect, room: (f32, f32)) -> (f32, f32) {
@@ -325,7 +379,8 @@ fn lines(kind: MarkKind, edge: f32, system: &SystemPlace) -> Lines {
         .then(|| (system.tab_top, system.tab_bottom()));
     let height = crate::notation::staff().height();
     let notation = system.notation_top.map(|top| (top, top + height));
-    let on_tab = edge > system.tab_top - NEAR;
+    // Over the rhythm on a tab the edge is above the tab.
+    let on_tab = notation.is_none_or(|(_, bottom)| edge > bottom + NEAR);
     let (notation, tab) = match (notation, tab) {
         (Some(_), Some(_)) if BeatMark::of_one_staff(kind) && on_tab => (None, tab),
         (Some(_), Some(_)) if BeatMark::of_one_staff(kind) => (notation, None),
@@ -355,7 +410,8 @@ struct Found {
     x: f32,
     area: Rect,
     at: BeatPosition,
-    /// The last bar it is in.
+    /// Its line of the page, and the last bar it is in.
+    system: usize,
     last: MeasureIndex,
     mark: BeatMark,
     /// The left and right edge of the bars it is in.
@@ -368,7 +424,7 @@ impl Found {
     /// How the ends of a slur or a line can be moved.
     fn reach(&self, ops: &[DrawOp]) -> Option<EndReach> {
         let (usual, least, level) = match self.shape {
-            Shape::Whole => return None,
+            Shape::Whole | Shape::Run(..) => return None,
             Shape::Slur => {
                 let (DrawOp::Curve { from, to, .. } | DrawOp::Slur { from, to, .. }) =
                     ops.get(self.parts.first()?.start)?
@@ -393,13 +449,19 @@ impl Found {
         })
     }
 
-    /// Takes in the part of a line in the next bar, whose right edge is at `right`.
-    fn go_on(&mut self, part: Range<usize>, next: LineShape, area: Rect, right: f32) {
-        if let Shape::Line(line) = &mut self.shape {
-            line.end = next.end;
-            line.to_next = next.to_next;
+    /// Takes in the part of a line or a run in the next bar, whose right edge is at `right`.
+    fn go_on(&mut self, part: Range<usize>, next: Shape, area: Rect, right: f32) {
+        match (&mut self.shape, next) {
+            (Shape::Line(line), Shape::Line(next)) => {
+                line.end = next.end;
+                line.to_next = next.to_next;
+            }
+            (own, next) => *own = next,
         }
         self.parts.push(part);
+        let low = bottom(&self.area).max(bottom(&area));
+        self.area.origin.y = self.area.origin.y.min(area.origin.y);
+        self.area.height = low - self.area.origin.y;
         self.area.width = (area.origin.x + area.width).max(self.area.origin.x + self.area.width)
             - self.area.origin.x;
         self.last = MeasureIndex::new(self.last.get().saturating_add(1));
@@ -477,16 +539,16 @@ pub(crate) fn place<'a>(
     for found in &found {
         // A chord's notes hammered on together write their letters on top of each other: one
         // mark, which moves as one.
-        let double = first_of.iter().position(|first| {
+        let bar = |found: &Found| (found.at.track, found.at.staff, found.at.measure);
+        let near = first_of.iter().rev().copied();
+        let mut near = near.take_while(|first| bar(first) == bar(found));
+        let double = near.find(|first| {
             first.kind == found.kind
-                && (first.at.track, first.at.staff) == (found.at.track, found.at.staff)
                 && (first.x - found.x).abs() < NEAR
                 && (first.area.origin.x - found.area.origin.x).abs() < NEAR
                 && (bottom(&first.area) - bottom(&found.area)).abs() < NEAR
         });
-        let owner = double
-            .and_then(|index| first_of.get(index))
-            .unwrap_or(&found);
+        let owner = double.unwrap_or(found);
         let across = across(&found.area, found.room);
         // The places for other staves wait until those are shown again.
         let place = song.mark_place(owner.at, owner.mark, found.staves);
@@ -546,16 +608,10 @@ pub(crate) fn place<'a>(
         if double.is_some() {
             continue;
         }
-        if found.kind == MarkKind::Chord {
+        if place.is_some() {
             for mark in clickable.iter_mut() {
-                let own = ScoreMarkKind::ChordDiagram {
-                    track: found.at.track,
-                    measure: found.at.measure,
-                    voice: found.at.voice,
-                    beat: found.at.beat,
-                };
                 // Its box and the drawing start at one place, on each staff that has it.
-                if mark.kind == own && touch(&found.area, &mark.rect) {
+                if clicks(mark.kind, found) && touch(&found.area, &mark.rect) {
                     mark.rect.origin.x += by.x;
                     mark.rect.origin.y += by.y;
                 }
@@ -607,28 +663,54 @@ fn find<'a>(
         let (Some(area), Some((place, system, staves))) = (area, bar(track, staff, measure)) else {
             continue;
         };
-        if let Shape::Line(line) = tag.shape
-            && line.from_previous
-        {
+        let (goes_on, is_line) = match tag.shape {
+            Shape::Line(line) => (line.from_previous, true),
+            Shape::Run(from_previous, _) => (from_previous, false),
+            Shape::Whole | Shape::Slur => (false, false),
+        };
+        if goes_on {
             let before = found.iter_mut().rev().find(|own| {
                 own.kind == tag.kind
-                    && (own.at.track, own.at.staff) == (track, staff)
+                    && (own.at.track, own.at.staff, own.system) == (track, staff, place.system)
                     && own.last.get().saturating_add(1) == measure.get()
-                    && matches!(own.shape, Shape::Line(line) if line.to_next)
+                    && match own.shape {
+                        Shape::Line(line) => line.to_next,
+                        Shape::Run(_, to_next) => to_next,
+                        Shape::Whole | Shape::Slur => false,
+                    }
             });
+            let on_line = before.is_some();
             if let Some(before) = before {
-                before.go_on(drawn, line, area, place.right);
+                before.go_on(drawn.clone(), tag.shape, area, place.right);
             }
-            continue;
+            // Carried in from the line above, a run is a mark of its own here.
+            if on_line || is_line {
+                continue;
+            }
         }
         let mark = BeatMark {
             kind: tag.kind,
             string: tag.string.and_then(|string| StringNumber::new(string).ok()),
         };
-        let owner = place
-            .beats
-            .iter()
-            .filter(|beat| (beat.x - tag.x).abs() < NEAR)
+        let at_x = |x: f32| {
+            let voice = tag.voice;
+            let beats = place.beats.iter();
+            beats.filter(move |beat| {
+                (beat.x - x).abs() < NEAR && voice.is_none_or(|voice| beat.voice.get() == voice)
+            })
+        };
+        let first = || place.beats.iter().filter(|beat| beat.beat.get() == 0);
+        let candidates: Vec<&BeatPlace> = if BeatMark::of_bar(tag.kind) {
+            first().collect()
+        } else if BeatMark::of_place(tag.kind) {
+            let before = place.beats.iter().map(|beat| beat.x);
+            let last = before.filter(|x| *x < tag.x + NEAR).reduce(f32::max);
+            last.map_or_else(|| first().collect(), |x| at_x(x).collect())
+        } else {
+            at_x(tag.x).collect()
+        };
+        let owner = candidates
+            .into_iter()
             .map(|beat| BeatPosition {
                 track,
                 staff,
@@ -639,11 +721,15 @@ fn find<'a>(
             .find(|&at| song.has_mark(at, mark));
         let Some(at) = owner else { continue };
         let mut room = (place.left, place.right);
-        // A slur over the barline ends in the next bar.
-        if tag.shape == Shape::Slur && area.origin.x + area.width > place.right {
-            let next = MeasureIndex::new(measure.get().saturating_add(1));
+        // A slur over the barline ends in the next bar, a crescendo further on.
+        let mut last = measure;
+        while matches!(tag.shape, Shape::Slur | Shape::Run(..))
+            && area.origin.x + area.width > room.1
+        {
+            let next = MeasureIndex::new(last.get().saturating_add(1));
             let next = bar(track, staff, next).filter(|(next, ..)| next.system == place.system);
-            room.1 = next.map_or(room.1, |(next, ..)| next.right);
+            let Some((next, ..)) = next else { break };
+            (last, room.1) = (next.measure, next.right);
         }
         found.push(Found {
             parts: vec![drawn],
@@ -652,7 +738,8 @@ fn find<'a>(
             x: tag.x,
             area,
             at,
-            last: measure,
+            system: place.system,
+            last,
             mark,
             room,
             lines: lines(tag.kind, tag.edge, system),

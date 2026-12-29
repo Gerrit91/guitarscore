@@ -127,7 +127,12 @@ pub(super) fn draw_tuplets(
 ) {
     for group in groups(placed) {
         let label = tuplet_label(group.tuplet);
+        let from = ops.len();
         draw_bracket(&group, placed, stems, top, &label, ops);
+        if let Some(first) = placed.get(group.start()) {
+            let kind = gscore_model::MarkKind::TupletStaff;
+            crate::movable::tag(ops, from, kind, None, first.x, top);
+        }
     }
 }
 

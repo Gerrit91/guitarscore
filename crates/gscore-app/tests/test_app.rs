@@ -7190,7 +7190,7 @@ fn the_design_mode_sets_where_the_tab_has_its_stems() {
         let song = harness.state().document().unwrap().song();
         song.page_setup().tab_voices
     };
-    let below = "Voice 1's stems on the tablature: below";
+    let below = "Voice 1's stems on every tablature: below";
     harness.state_mut().view_mut().design_mode = true;
     harness.run();
     assert!(
@@ -7211,12 +7211,13 @@ fn the_design_mode_sets_where_the_tab_has_its_stems() {
     harness.run();
     harness.get_by_label("Close Settings").click();
     harness.run();
-    harness.get_all_by_label(below).next().unwrap().click();
+    // One button, however many lines: it is the whole song's.
+    harness.get_by_label(below).click();
     harness.run();
-    harness.get_by_label("Stems above the tablature").click();
+    harness.get_by_label("Stems above every tablature").click();
     harness.run();
     assert_eq!(stems(&harness)[0], TabRhythm::Above);
-    let above = "Voice 1's stems on the tablature: above";
+    let above = "Voice 1's stems on every tablature: above";
     assert!(harness.query_all_by_label(above).next().is_some());
 }
 
@@ -7236,8 +7237,11 @@ fn bars_per_line_are_set_from_the_cursors_line_on() {
         harness.run();
     };
     open(&mut harness);
-    harness.get_by_label_contains("Fixed number").click();
+    harness.get_by_label_contains("A number of bars").click();
     harness.run();
+    // A maximum that no line reaches changes nothing, and says so.
+    let nothing = "This changes nothing: no line has more than";
+    assert!(harness.query_by_label_contains(nothing).is_some());
     harness.get_by_label("From bar").click();
     harness.run();
     harness.get_by_label("OK").click();

@@ -88,6 +88,8 @@ impl MeasureLayout {
                 };
                 let start = ops.len();
                 ornaments::draw_vibrato_span(at, from, span_end(end), to, top, vibrato, ops);
+                let goes_on = (from.is_some(), last);
+                movable::tag_run(ops, start, MarkKind::Vibrato, at, top, goes_on);
                 mark_voice(ops, start, column.only_voice(), ctx);
             }
             index = end.saturating_add(1);

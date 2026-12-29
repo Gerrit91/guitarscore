@@ -4,12 +4,13 @@
 
 use std::sync::Arc;
 
-use gscore_model::Barre;
+use gscore_model::{Barre, MarkKind};
 
 use super::{MeasureMarks, Placed};
 use crate::Context;
 use crate::draw::{ColorToken, DrawOp, Point, TextAnchor, TextFont};
 use crate::measure::MeasureLayout;
+use crate::movable::tag_run;
 use crate::ornaments::draw_dashes;
 
 /// Gap between the sign and its line, and between a line's end and the next sign.
@@ -149,6 +150,7 @@ fn plan_row(
 /// again at the start of its line.
 pub(super) fn draw(
     parts: &[Part],
+    kind: MarkKind,
     placed: &Placed<'_>,
     xs: &[f32],
     baseline: f32,
@@ -161,6 +163,8 @@ pub(super) fn draw(
         let Some(&first) = xs.get(part.from) else {
             continue;
         };
+        let from = ops.len();
+        let goes_on = (!part.starts, !part.ends);
         let mut line = placed.left;
         if part.starts || placed.first {
             let (text, font, width) = part.sign.text(ctx);
@@ -183,6 +187,7 @@ pub(super) fn draw(
             _ => placed.right,
         };
         if end - line < SHORTEST {
+            tag_run(ops, from, kind, first, baseline, goes_on);
             continue;
         }
         let stroke = |from, to| DrawOp::Line {
@@ -207,6 +212,7 @@ pub(super) fn draw(
                 Point::new(end, y + below),
             ));
         }
+        tag_run(ops, from, kind, first, baseline, goes_on);
         free = free.max(end + GAP);
     }
 }

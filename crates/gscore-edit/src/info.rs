@@ -1277,15 +1277,15 @@ const MARK: ParamInfo = ParamInfo {
     required: true,
     default: None,
     help: "hammer, hammer_notation, grace_hammer, grace_hammer_notation, slide, bend, release, \
-text, dynamic or chord",
+text, dynamic, chord, section, tempo, vibrato, accent, tuplet and more: every sign in the score",
 };
 
 const MARK_STRING: ParamInfo = ParamInfo {
     name: "string",
     required: false,
     default: Some("needed for a note's mark"),
-    help: "String of the mark's note, 1-based (not for text, dynamic, chord, legato, \
-palm_mute, let_ring and slap)",
+    help: "String of the mark's note, 1-based (only for hammer, slide, bend, release, \
+slur, finger and string_number)",
 };
 
 const MARK_X: ParamInfo = ParamInfo {

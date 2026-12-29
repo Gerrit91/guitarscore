@@ -7,10 +7,11 @@
 
 use gscore_gp::{MarkEnds, MarkKind, MovedMark, StaffLine};
 
-use crate::effects::SlideKind;
+use crate::effects::{HarmonicKind, SlideKind};
 use crate::position::{BeatPosition, MeasureIndex, StaffIndex, StringNumber, TrackIndex};
 use crate::song::Song;
 use crate::style::TrackStaves;
+use crate::techniques::Hand;
 use crate::views::{BeatKind, BeatView, NoteView};
 
 /// How far a mark may be moved either way, in hundredths of a staff space: wider than any bar.
@@ -42,7 +43,7 @@ pub struct MarkPlace {
 }
 
 /// Every kind of mark with its name in the command language and for people.
-const KINDS: [(MarkKind, &str, &str); 19] = [
+const KINDS: [(MarkKind, &str, &str); 59] = [
     (MarkKind::HammerTab, "hammer", "H or P"),
     (MarkKind::HammerStaff, "hammer_notation", "H or P"),
     (MarkKind::GraceTab, "grace_hammer", "H or P of a grace note"),
@@ -70,6 +71,50 @@ const KINDS: [(MarkKind, &str, &str); 19] = [
     (MarkKind::PalmMute, "palm_mute", "Palm mute line"),
     (MarkKind::LetRing, "let_ring", "Let ring line"),
     (MarkKind::Slap, "slap", "Tap, slap or pop letter"),
+    (MarkKind::Section, "section", "Section name"),
+    (MarkKind::Tempo, "tempo", "Tempo"),
+    (MarkKind::FreeTime, "free_time", "Free time"),
+    (MarkKind::Feel, "feel", "Swing feel"),
+    (MarkKind::Ending, "ending", "Alternative ending"),
+    (MarkKind::Target, "target", "Coda or segno"),
+    (MarkKind::Jump, "jump", "Jump"),
+    (MarkKind::RepeatCount, "repeat_count", "Repeat count"),
+    (MarkKind::Pedal, "pedal", "Sustain pedal"),
+    (MarkKind::TempoChange, "tempo_change", "Tempo change"),
+    (MarkKind::Sound, "sound", "Sound change"),
+    (MarkKind::Fermata, "fermata", "Fermata"),
+    (MarkKind::Hairpin, "hairpin", "Crescendo"),
+    (MarkKind::Barre, "barre", "Barre"),
+    (MarkKind::Rasgueado, "rasgueado", "Rasgueado"),
+    (MarkKind::Octave, "octave", "Octave sign"),
+    (MarkKind::Vibrato, "vibrato", "Vibrato"),
+    (MarkKind::Whammy, "whammy", "Whammy bar"),
+    (MarkKind::PickStroke, "pick_stroke", "Pick stroke"),
+    (MarkKind::Fade, "fade", "Fade"),
+    (MarkKind::Wah, "wah", "Wah sign"),
+    (MarkKind::Golpe, "golpe", "Golpe"),
+    (MarkKind::GolpeThumb, "golpe_thumb", "Golpe"),
+    (MarkKind::Accent, "accent", "Accent"),
+    (MarkKind::Staccato, "staccato", "Staccato dot"),
+    (MarkKind::PinchHarmonic, "pinch_harmonic", "Pinch harmonic"),
+    (MarkKind::PickSlide, "pick_slide", "Pick slide"),
+    (MarkKind::TrillTab, "trill", "Trill"),
+    (MarkKind::TrillStaff, "trill_notation", "Trill"),
+    (MarkKind::OrnamentTab, "ornament", "Mordent or turn"),
+    (
+        MarkKind::OrnamentStaff,
+        "ornament_notation",
+        "Mordent or turn",
+    ),
+    (MarkKind::TapTab, "tap", "Left-hand tap"),
+    (MarkKind::TapStaff, "tap_notation", "Left-hand tap"),
+    (MarkKind::BrushTab, "brush", "Brush or arpeggio"),
+    (MarkKind::BrushStaff, "brush_notation", "Brush or arpeggio"),
+    (MarkKind::TupletTab, "tuplet", "Tuplet"),
+    (MarkKind::TupletStaff, "tuplet_notation", "Tuplet"),
+    (MarkKind::StringNumber, "string_number", "String number"),
+    (MarkKind::FingerLeft, "finger_left", "Finger"),
+    (MarkKind::FingerRight, "finger_right", "Finger"),
 ];
 
 impl BeatMark {
@@ -90,6 +135,11 @@ impl BeatMark {
             .map_or(("mark", "Mark"), |&(_, id, name)| (id, name))
     }
 
+    /// The name of every kind (see [`Self::id`]).
+    pub fn ids() -> impl Iterator<Item = &'static str> {
+        KINDS.iter().map(|&(_, id, _)| id)
+    }
+
     /// The kind called `id` (see [`Self::id`]).
     pub fn kind_of(id: &str) -> Option<MarkKind> {
         KINDS
@@ -100,23 +150,70 @@ impl BeatMark {
 
     /// Whether a mark of `kind` belongs to one note, not to the whole beat.
     pub fn of_note(kind: MarkKind) -> bool {
-        !matches!(
+        matches!(
             kind,
-            MarkKind::Text
-                | MarkKind::Dynamic
-                | MarkKind::Chord
-                | MarkKind::LegatoTab
-                | MarkKind::LegatoStaff
-                | MarkKind::PalmMute
-                | MarkKind::LetRing
-                | MarkKind::Slap
+            MarkKind::HammerTab
+                | MarkKind::HammerStaff
+                | MarkKind::GraceTab
+                | MarkKind::GraceStaff
+                | MarkKind::Slide
+                | MarkKind::Bend
+                | MarkKind::Release
+                | MarkKind::SlurTab
+                | MarkKind::SlurStaff
+                | MarkKind::GraceSlurTab
+                | MarkKind::GraceSlurStaff
+                | MarkKind::StringNumber
+                | MarkKind::FingerLeft
+                | MarkKind::FingerRight
         )
     }
 
     /// Whether a mark of `kind` stands at the staff it is drawn at only: a note's mark, and a
     /// slur. A beat's (a dynamic, a text) stands for the notation and the tab alike.
     pub fn of_one_staff(kind: MarkKind) -> bool {
-        Self::of_note(kind) || matches!(kind, MarkKind::LegatoTab | MarkKind::LegatoStaff)
+        Self::of_note(kind)
+            || matches!(
+                kind,
+                MarkKind::LegatoTab
+                    | MarkKind::LegatoStaff
+                    | MarkKind::Accent
+                    | MarkKind::Staccato
+                    | MarkKind::TrillTab
+                    | MarkKind::TrillStaff
+                    | MarkKind::OrnamentTab
+                    | MarkKind::OrnamentStaff
+                    | MarkKind::TapTab
+                    | MarkKind::TapStaff
+                    | MarkKind::BrushTab
+                    | MarkKind::BrushStaff
+                    | MarkKind::TupletTab
+                    | MarkKind::TupletStaff
+            )
+    }
+
+    /// Whether a mark of `kind` belongs to the whole bar: it is kept on the bar's first beat.
+    pub fn of_bar(kind: MarkKind) -> bool {
+        matches!(
+            kind,
+            MarkKind::Section
+                | MarkKind::Tempo
+                | MarkKind::FreeTime
+                | MarkKind::Feel
+                | MarkKind::Ending
+                | MarkKind::Target
+                | MarkKind::Jump
+                | MarkKind::RepeatCount
+        )
+    }
+
+    /// Whether a mark of `kind` stands anywhere in the bar: it is kept on the beat at or
+    /// before it.
+    pub fn of_place(kind: MarkKind) -> bool {
+        matches!(
+            kind,
+            MarkKind::Pedal | MarkKind::TempoChange | MarkKind::Sound
+        )
     }
 
     /// Whether a mark of `kind` has two ends that can be moved on their own.
@@ -189,8 +286,48 @@ fn place_of(moved: &MovedMark, staves: TrackStaves) -> MarkPlace {
     }
 }
 
+fn is_scrape(slide: SlideKind) -> bool {
+    matches!(slide, SlideKind::PickSlideDown | SlideKind::PickSlideUp)
+}
+
 fn slides_on(note: &NoteView<'_>) -> bool {
     note.slides().any(|slide| slide == SlideKind::LegatoSlideTo)
+}
+
+/// Whether the beat or one of its notes has a sign of `kind`.
+fn beat_has(beat: &BeatView<'_>, kind: MarkKind) -> bool {
+    let note = |has: fn(&NoteView<'_>) -> bool| beat.notes().any(|note| has(&note));
+    match kind {
+        MarkKind::Slap => beat.slap().is_some(),
+        MarkKind::Hairpin => beat.hairpin().is_some(),
+        MarkKind::Barre => beat.barre().is_some(),
+        MarkKind::Rasgueado => beat.has_rasgueado(),
+        MarkKind::Octave => beat.octave().is_some(),
+        MarkKind::Vibrato => beat.vibrato().is_some() || note(|note| note.vibrato().is_some()),
+        MarkKind::Whammy => beat.whammy_shape().is_some(),
+        MarkKind::PickStroke => beat.pick_stroke().is_some(),
+        MarkKind::Fade => beat.fade().is_some(),
+        MarkKind::Wah => beat.wah().is_some(),
+        MarkKind::Golpe | MarkKind::GolpeThumb => beat.golpe().is_some(),
+        MarkKind::Accent => note(|note| note.accent().is_some()),
+        MarkKind::Staccato => note(|note| note.is_staccato()),
+        MarkKind::PinchHarmonic => note(|note| {
+            let kind = note.harmonic().map(|harmonic| harmonic.kind);
+            kind == Some(HarmonicKind::Pinch)
+        }),
+        MarkKind::PickSlide => note(|note| note.slides().any(is_scrape)),
+        MarkKind::TrillTab | MarkKind::TrillStaff => note(|note| note.trill().is_some()),
+        MarkKind::OrnamentTab | MarkKind::OrnamentStaff => note(|note| note.ornament().is_some()),
+        MarkKind::TapTab | MarkKind::TapStaff => note(|note| note.is_left_hand_tapped()),
+        MarkKind::BrushTab | MarkKind::BrushStaff => {
+            beat.brush_stroke().is_some() || beat.arpeggio().is_some()
+        }
+        MarkKind::TupletTab | MarkKind::TupletStaff => {
+            let value = beat.note_value().ok();
+            value.is_some_and(|value| value.tuplet().is_some())
+        }
+        _ => false,
+    }
 }
 
 fn note_on<'a>(beat: &BeatView<'a>, string: StringNumber) -> Option<NoteView<'a>> {
@@ -200,6 +337,13 @@ fn note_on<'a>(beat: &BeatView<'a>, string: StringNumber) -> Option<NoteView<'a>
 impl Song {
     /// What the place of `mark` on the beat at `at` holds for; `None` without that mark there.
     pub(crate) fn mark_notes(&self, at: BeatPosition, mark: BeatMark) -> Option<u32> {
+        if BeatMark::of_bar(mark.kind) || BeatMark::of_place(mark.kind) {
+            // Whatever the notes are: it goes when the bar has it no more.
+            let first = at.beat.get() == 0 || BeatMark::of_place(mark.kind);
+            self.beat(at)?;
+            return (first && self.bar_has(at.track, at.measure, mark.kind))
+                .then_some(Print::new().0);
+        }
         let beat = self.beat(at)?;
         let mut print = Print::new();
         print.add(u64::try_from(at.voice.get()).unwrap_or(u64::MAX));
@@ -224,7 +368,10 @@ impl Song {
                     .any(|note| note.is_let_ring())
                     .then_some(print.0);
             }
-            MarkKind::Slap => return beat.slap().map(|_| print.0),
+            MarkKind::Fermata => {
+                return (!self.fermatas(at.measure).is_empty()).then_some(print.0);
+            }
+            kind if !BeatMark::of_note(kind) => return beat_has(&beat, kind).then_some(print.0),
             _ => mark.string?,
         };
         let note = note_on(&beat, string)?;
@@ -232,6 +379,9 @@ impl Song {
             MarkKind::HammerTab | MarkKind::HammerStaff => note.is_hammer(),
             MarkKind::Slide => slides_on(&note),
             MarkKind::SlurTab | MarkKind::SlurStaff => note.is_hammer() || slides_on(&note),
+            MarkKind::StringNumber => note.shows_string_number(),
+            MarkKind::FingerLeft => note.finger(Hand::Left).is_some(),
+            MarkKind::FingerRight => note.finger(Hand::Right).is_some(),
             _ => true,
         };
         if !there {
@@ -250,6 +400,35 @@ impl Song {
             print.add_beat(&next, false);
         }
         Some(print.0)
+    }
+
+    /// Whether the bar has a mark of `kind`, one of the whole bar or at a place in it.
+    fn bar_has(&self, track: TrackIndex, measure: MeasureIndex, kind: MarkKind) -> bool {
+        let repeat = || self.repeat(measure).unwrap_or_default();
+        match kind {
+            MarkKind::Section => self.section(measure).is_some(),
+            MarkKind::Tempo | MarkKind::TempoChange => {
+                let inside = kind == MarkKind::TempoChange;
+                let mut changes = self.tempo_changes().into_iter();
+                changes.any(|own| own.measure == measure && (own.place > 0) == inside)
+            }
+            MarkKind::FreeTime => self.free_time(measure).unwrap_or(false),
+            MarkKind::Feel => self.feel(measure).is_some(),
+            // Its bracket goes on over the bars after the one that has it.
+            MarkKind::Ending => (0..=measure.get()).any(|bar| {
+                let repeat = self.repeat(MeasureIndex::new(bar));
+                repeat.is_some_and(|repeat| repeat.endings != 0)
+            }),
+            MarkKind::Target | MarkKind::Jump => !self.directions(measure).is_empty(),
+            MarkKind::RepeatCount => repeat().end_repeats.is_some(),
+            MarkKind::Pedal => {
+                let bar = measure.get();
+                let mut spans = self.pedal_spans(track).into_iter();
+                spans.any(|span| (span.start.measure..=span.end.measure).contains(&bar))
+            }
+            MarkKind::Sound => !self.sound_switches(track, measure).is_empty(),
+            _ => false,
+        }
     }
 
     /// The next beat of the voice with a note on `string`, in this bar or the next, and how

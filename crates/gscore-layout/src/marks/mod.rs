@@ -23,6 +23,7 @@ use crate::Context;
 use crate::draw::{ColorToken, DrawOp, Point, TextAnchor, TextFont};
 use crate::glyph::Glyph;
 use crate::measure::{MeasureLayout, Tops};
+use crate::movable::{tag, tag_run};
 use crate::score_mark::{ScoreMark, ScoreMarkKind};
 use crate::staff::Staff;
 pub(crate) use text::TempoSign;
@@ -715,13 +716,18 @@ pub(crate) fn draw(
             anchor: TextAnchor::Start,
             color: ColorToken::Annotation,
         });
-        crate::movable::tag(ops, from, MarkKind::Text, None, column_x, top);
+        tag(ops, from, MarkKind::Text, None, column_x, top);
     }
-    for (parts, row) in [
-        (&placed.marks.rasgueados, rows.rasgueado_row()),
-        (&placed.marks.barres, rows.barre_row()),
+    for (parts, row, kind) in [
+        (
+            &placed.marks.rasgueados,
+            rows.rasgueado_row(),
+            MarkKind::Rasgueado,
+        ),
+        (&placed.marks.barres, rows.barre_row(), MarkKind::Barre),
     ] {
-        held::draw(parts, &placed, &xs, rows.baseline(row, top), ctx, ops);
+        let baseline = rows.baseline(row, top);
+        held::draw(parts, kind, &placed, &xs, baseline, ctx, ops);
     }
     sound::draw(
         &placed,
@@ -741,7 +747,7 @@ pub(crate) fn draw(
         let grid = bottom - rows.chord_fingers();
         let from = ops.len();
         chord::draw(x, grid, diagram, ops);
-        crate::movable::tag(ops, from, MarkKind::Chord, None, x, top);
+        tag(ops, from, MarkKind::Chord, None, x, top);
         let half = chord::half_width(diagram);
         clickable.push(ScoreMark::new(
             ScoreMarkKind::ChordDiagram {
@@ -767,6 +773,7 @@ pub(crate) fn draw(
             .unwrap_or(placed.content);
         let glyph = Glyph::Fermata(fermata);
         let bbox = ctx.fonts.music.bbox(glyph);
+        let from = ops.len();
         ops.push(DrawOp::Glyph {
             glyph,
             at: Point::new(
@@ -776,11 +783,13 @@ pub(crate) fn draw(
             scale: 1.0,
             color: ColorToken::Notation,
         });
+        tag(ops, from, MarkKind::Fermata, None, x, top);
     }
     if !rows.system {
         return draw_dynamics(placed, &xs, tops, ctx, ops);
     }
     if let Some(ending) = &marks.ending {
+        let from = ops.len();
         text::draw_ending(
             placed.left,
             placed.right,
@@ -788,6 +797,8 @@ pub(crate) fn draw(
             rows.baseline(rows.ending_row(), top),
             ops,
         );
+        let goes_on = (ending.label.is_none(), !ending.closed);
+        tag_run(ops, from, MarkKind::Ending, placed.left, top, goes_on);
     }
     if !marks.directions.is_empty() {
         directions::draw(
@@ -801,6 +812,7 @@ pub(crate) fn draw(
     let tempo_y = rows.baseline(rows.tempo_row(), top);
     let start = placed.left + 0.3;
     if marks.free_time_starts {
+        let from = ops.len();
         // Guitar Pro writes "Free time" above the first measure whose metronome is off.
         tempo_row.put(start, ops, |x, ops| {
             ops.push(DrawOp::Text {
@@ -813,6 +825,7 @@ pub(crate) fn draw(
             });
             5.2
         });
+        tag(ops, from, MarkKind::FreeTime, None, start, top);
     }
     let own = marks.tempo.iter().map(|tempo| (None, tempo));
     let inner = marks.inner_tempos.iter();
@@ -822,17 +835,26 @@ pub(crate) fn draw(
         let at_start = share.is_none();
         // The feel mark follows a tempo mark at the measure start.
         if !at_start && let Some(feel) = feel.take() {
+            let from = ops.len();
             tempo_row.put(start, ops, |x, ops| {
                 feel::draw_feel(x, tempo_y, feel, ctx, ops)
             });
+            tag(ops, from, MarkKind::Feel, None, start, top);
         }
         let at = share.map_or(start, |share| {
             let x = placed.layout.switch_x(&xs, share, placed.right);
             x.unwrap_or(placed.left) - 0.5
         });
+        let from = ops.len();
         let (left, right) = tempo_row.put(at, ops, |x, ops| {
             text::draw_tempo(x, tempo_y, tempo, ctx, ops)
         });
+        let kind = if at_start {
+            MarkKind::Tempo
+        } else {
+            MarkKind::TempoChange
+        };
+        tag(ops, from, kind, None, at + 0.5, top);
         // The bar's own tempo mark can be clicked (a change inside the bar belongs to a
         // beat).
         if at_start {
@@ -846,17 +868,21 @@ pub(crate) fn draw(
         }
     }
     if let Some(feel) = feel {
+        let from = ops.len();
         tempo_row.put(start, ops, |x, ops| {
             feel::draw_feel(x, tempo_y, feel, ctx, ops)
         });
+        tag(ops, from, MarkKind::Feel, None, start, top);
     }
     if let Some(title) = &marks.section {
+        let from = ops.len();
         let (left, frame_top, right, frame_bottom) = text::draw_section(
             placed.left,
             rows.baseline(rows.section_row(), top),
             title,
             ops,
         );
+        tag(ops, from, MarkKind::Section, None, placed.left, top);
         clickable.push(ScoreMark::new(
             ScoreMarkKind::Section { measure },
             left,
@@ -911,7 +937,7 @@ fn draw_dynamics(
                 Some(top) => top + crate::notation::staff().height(),
                 None => tops.tab + ctx.staff.height(),
             };
-            crate::movable::tag(ops, from, MarkKind::Dynamic, None, x, edge);
+            tag(ops, from, MarkKind::Dynamic, None, x, edge);
         }
     }
     wedges

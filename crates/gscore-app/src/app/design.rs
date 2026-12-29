@@ -237,6 +237,7 @@ pub(super) fn overlay(
         }
     }
 
+    let mut stems_shown = false;
     for (system_index, system) in places.systems.iter().enumerate() {
         let measures: Vec<&MeasurePlace> = places
             .measures
@@ -361,7 +362,8 @@ pub(super) fn overlay(
             }
         }
 
-        if design.tab_stems && system.shows_tab {
+        // Once: it is one setting for the whole song.
+        if design.tab_stems && system.shows_tab && !std::mem::replace(&mut stems_shown, true) {
             let at = to_screen(Point::new(0.0, system.tab_top)).y;
             let top = Pos2::new(right + 12.0, at + 8.0);
             stem_buttons(ui, painter, theme, design, system_index, top, commands);
@@ -480,8 +482,8 @@ pub(super) fn overlay(
     }
 }
 
-/// The buttons beside a line's tablature: one for each voice that plays in the track, for
-/// where the tablature has its stems. The first one's middle is at `top`.
+/// The buttons beside the first tablature: one for each voice that plays in the track, for
+/// where the song's tablatures have its stems. The first one's middle is at `top`.
 fn stem_buttons(
     ui: &egui::Ui,
     painter: &egui::Painter,
@@ -518,7 +520,7 @@ fn stem_buttons(
         let id = ui.scope_id().with(("design_stems", system, voice));
         let response = ui.interact(rect, id, Sense::click());
         let number = voice.saturating_add(1);
-        let label = format!("Voice {number}'s stems on the tablature: {}", place.id());
+        let label = format!("Voice {number}'s stems on every tablature: {}", place.id());
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &label));
         if response.hovered() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
@@ -568,9 +570,9 @@ fn stem_buttons(
         egui::Popup::menu(&response).show(|ui| {
             for to in TabRhythm::ALL {
                 let name = match to {
-                    TabRhythm::Above => "Stems above the tablature",
-                    TabRhythm::Below => "Stems below the tablature",
-                    TabRhythm::Hidden => "No stems on the tablature",
+                    TabRhythm::Above => "Stems above every tablature",
+                    TabRhythm::Below => "Stems below every tablature",
+                    TabRhythm::Hidden => "No stems on any tablature",
                 };
                 if ui.selectable_label(to == place, name).clicked() {
                     let mut setup = setup;
@@ -584,7 +586,7 @@ fn stem_buttons(
         });
         response.on_hover_ui(|ui| {
             ui.label(label);
-            ui.weak("Click to change it, for the whole song");
+            ui.weak("For the whole song, as in the page settings. Click to change it.");
         });
     }
 }

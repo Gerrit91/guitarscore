@@ -87,6 +87,9 @@ pub(crate) fn mark_voice(
     voice: Option<usize>,
     ctx: &crate::Context<'_>,
 ) {
+    if let Some(voice) = voice {
+        crate::movable::tags_of_voice(ops, from, voice);
+    }
     let Some(voice) = voice.filter(|_| ctx.options.mark_voices) else {
         return;
     };

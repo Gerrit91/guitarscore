@@ -76,6 +76,9 @@ pub(super) struct StaffState {
     /// The bar proposed for it.
     pub(super) line_start: usize,
     pub(super) last_bar: usize,
+    /// With more bars than this per line nothing changes: no line has more now, and no
+    /// maximum holds it there.
+    pub(super) fits: Option<usize>,
     /// Several tracks are shown, whose lines are the song's.
     pub(super) together: bool,
     pub(super) feel: Feel,
@@ -120,6 +123,7 @@ impl Default for StaffState {
             bars_from: None,
             line_start: 1,
             last_bar: 1,
+            fits: None,
             together: false,
             feel: Feel::None,
             fermata: None,
@@ -193,6 +197,10 @@ impl StaffState {
         self.line_start = snapshot.line_start.get().saturating_add(1);
         self.last_bar = snapshot.similes.len().max(1);
         self.together = snapshot.together;
+        let limit = snapshot.bars_per_system.map(usize::from);
+        self.fits = snapshot
+            .fullest_line
+            .filter(|bars| !snapshot.together && limit.is_none_or(|limit| *bars < limit));
         self.feel = snapshot.feel;
         self.fermata = snapshot.fermata;
         self.fermata_at = snapshot.fermata_at;

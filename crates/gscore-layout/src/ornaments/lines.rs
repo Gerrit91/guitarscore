@@ -391,6 +391,7 @@ pub(crate) fn draw_whammy(
     {
         corners.push(Point::new(end_x, last.y));
     }
+    let from = ops.len();
     for pair in corners.windows(2) {
         let [from, to] = pair else { continue };
         ops.push(DrawOp::Line {
@@ -419,6 +420,7 @@ pub(crate) fn draw_whammy(
             color: ColorToken::Annotation,
         });
     }
+    movable::tag(ops, from, MarkKind::Whammy, None, x, top);
 }
 
 /// Whether point `index` of a whammy shape gets a label: it is away from 0 and the bar
@@ -533,7 +535,9 @@ pub(crate) fn draw_golpe_below(
 ) {
     let bottom = under_staff_baseline(lane, top, ctx);
     let scale = super::beat::GOLPE_SCALE;
+    let from = ops.len();
     super::notes::draw_glyph_centered(crate::glyph::Glyph::Golpe, x, bottom, scale, ctx, ops);
+    movable::tag(ops, from, MarkKind::GolpeThumb, None, x, top);
 }
 
 /// Draws a slur from `from_x` to `to_x`; `curve` is positive for a dip below the notes and

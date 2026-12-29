@@ -369,6 +369,7 @@ pub(super) fn draw_part(
         if system.numbers
             && let Some(count) = marks::repeat_count(measure_marks)
         {
+            let from = content.len();
             content.push(DrawOp::Text {
                 text: count,
                 // Left of the barline, clear of the next measure's number.
@@ -381,9 +382,13 @@ pub(super) fn draw_part(
                 anchor: TextAnchor::End,
                 color: ColorToken::Annotation,
             });
+            let kind = gscore_model::MarkKind::RepeatCount;
+            movable::tag(&mut content, from, kind, None, left, tops.top_line());
+            let bar = (part.track, part.staff, measure.index());
+            movable::tags_of(&mut content, from, bar);
         }
     }
-    marks::hairpins::draw(&wedges, &mut content);
+    marks::hairpins::draw(&wedges, (part.track, part.staff), &mut content);
     // Staff lines first, so masks and fret numbers paint over them.
     let left = system.left;
     let key = super::part::shown_key(ctx, system.key);

@@ -286,8 +286,8 @@ pub(super) fn body(ui: &mut egui::Ui, state: &mut StaffState, target: Target) {
             if choice(
                 ui,
                 state.bars_fixed,
-                "Fixed number",
-                "Every line holds the same number of bars.",
+                "A number of bars",
+                "A maximum for the whole track, or lines of that many from a bar on.",
                 face(Face::Bars),
             )
             .clicked()
@@ -296,7 +296,8 @@ pub(super) fn body(ui: &mut egui::Ui, state: &mut StaffState, target: Target) {
             }
             ui.add_enabled_ui(state.bars_fixed, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label("Bars per line:");
+                    let most = state.bars_from.is_none();
+                    ui.label(if most { "At most:" } else { "Bars per line:" });
                     let response = ui
                         .add(egui::DragValue::new(&mut state.bars).range(1..=MAX_BARS_PER_SYSTEM));
                     ui.ctx().accesskit_node_builder(response.id, |node| {
@@ -326,17 +327,27 @@ pub(super) fn body(ui: &mut egui::Ui, state: &mut StaffState, target: Target) {
                     state.bars_from = Some(from);
                 }
             });
+            let few = state.fits.filter(|fits| {
+                state.bars_fixed && state.bars_from.is_none() && usize::from(state.bars) >= *fits
+            });
+            if let Some(fits) = few {
+                hint(
+                    ui,
+                    &format!("This changes nothing: no line has more than {fits} bars now."),
+                );
+                return;
+            }
             hint(
                 ui,
                 match (state.bars_from, state.together) {
-                    (None, _) => "At most this many bars on every line of the track.",
+                    (None, _) => "A line holds fewer where they do not fit.",
                     (Some(_), false) => {
-                        "Replaces the line breaks from there on. Page breaks and the lines \
-                         before stay."
+                        "Squeezes the lines from there on to this many bars, or as many as can \
+                         fit, and replaces their line breaks. Page breaks stay."
                     }
                     (Some(_), true) => {
-                        "Replaces the line breaks from there on, for the tracks shown together. \
-                         Page breaks and the lines before stay."
+                        "Puts a line break after this many bars from there on, for the tracks \
+                         shown together. Lines that do not fit break earlier. Page breaks stay."
                     }
                 },
             );

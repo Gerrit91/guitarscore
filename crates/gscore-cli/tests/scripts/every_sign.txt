@@ -1,0 +1,60 @@
+# One of every sign the score can show, on four quarters a bar.
+set_section measure=2 title=Verse
+set_measure_tempo measure=2 tempo=90
+set_tempo_point measure=2 position=500 tempo=100 gradual=false
+set_feel measure=2 feel=eighth
+set_free_time measure=3 free_time=true
+set_directions measure=3 directions=coda,da_capo_al_fine
+set_fermata measure=3 at=1/2 fermata=medium
+set_beat_text measure=3 beat=1 text=Slowly
+set_repeat measure=4 start=true end=0 endings=0
+set_repeat measure=5 start=false end=3 endings=1
+set_repeat measure=6 start=false end=0 endings=2
+add_track_sound name=Lead program=30
+set_sound_switch measure=4 position=250 sound=2
+set_pedal measure=4 position=0 to=5 to_position=500 on=true
+set_dynamic measure=4 beat=1 dynamic=p
+set_beat_effect measure=4 beat=1 effect=hairpin value=crescendo
+set_beat_effect measure=4 beat=2 effect=hairpin value=crescendo
+set_beat_effect measure=4 beat=3 effect=hairpin value=crescendo
+set_beat_effect measure=4 beat=4 effect=hairpin value=crescendo
+set_beat_effect measure=5 beat=1 effect=hairpin value=crescendo
+set_beat_effect measure=6 beat=4 effect=barre value=5
+set_beat_effect measure=7 beat=1 effect=barre value=5
+set_beat_effect measure=7 beat=3 effect=rasgueado value=true
+set_beat_effect measure=8 beat=1 effect=octave value=8va
+set_beat_effect measure=8 beat=2 effect=whammy value=0:0,6:-4,12:0
+set_note_effect measure=8 beat=4 string=2 effect=vibrato value=slight
+set_beat_effect measure=9 beat=1 effect=pick_stroke value=down
+set_beat_effect measure=9 beat=1 effect=fade_in value=true
+set_beat_effect measure=9 beat=2 effect=wah value=open
+set_beat_effect measure=9 beat=3 effect=golpe value=finger
+set_beat_effect measure=9 beat=4 effect=golpe value=thumb
+set_beat_effect measure=9 beat=3 effect=slap value=tapping
+set_note_effect measure=10 beat=1 string=2 effect=accent value=normal
+set_note_effect measure=10 beat=1 string=2 effect=staccato value=true
+set_note_effect measure=10 beat=2 string=2 effect=harmonic value=pinch
+set_note_effect measure=10 beat=3 string=2 effect=slide value=pick_slide_down:true
+set_note_effect measure=10 beat=4 string=2 effect=trill value=9:16
+set_note_effect measure=11 beat=1 string=2 effect=ornament value=turn
+set_note_effect measure=11 beat=2 string=2 effect=left_hand_tap value=true
+set_fret measure=11 beat=3 string=3 fret=5
+set_beat_effect measure=11 beat=3 effect=brush_stroke value=down
+set_fret measure=11 beat=4 string=3 fret=5
+set_beat_effect measure=11 beat=4 effect=arpeggio value=up
+set_note_effect measure=12 beat=1 string=2 effect=string_number value=true
+set_note_effect measure=12 beat=2 string=2 effect=finger value=left:1
+set_note_effect measure=12 beat=3 string=2 effect=finger value=right:i
+set_chord_diagram measure=12 beat=4 name=C frets=x,3,2,0,1,0
+set_duration measure=13 beat=1 duration=1/4*3:2
+set_duration measure=13 beat=2 duration=1/4*3:2
+set_duration measure=13 beat=3 duration=1/4*3:2
+set_note_effect measure=14 beat=1 string=2 effect=hammer value=true
+set_note_effect measure=14 beat=2 string=2 effect=palm_mute value=true
+set_note_effect measure=14 beat=3 string=2 effect=let_ring value=true
+set_note_effect measure=14 beat=3 string=2 effect=bend value=up:0:0,6:4,12:4
+set_note_effect measure=1 beat=2 string=2 effect=slide value=legato_slide_to:true
+set_note_effect measure=1 beat=4 string=2 effect=grace value=3:fast:before:hammer
+set_beat_effect measure=1 beat=1 effect=legato value=origin
+set_beat_effect measure=1 beat=2 effect=legato value=destination
+set_note_effect measure=13 beat=4 string=2 effect=bend value=up:0:0,6:4,12:2

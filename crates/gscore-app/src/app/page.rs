@@ -446,6 +446,10 @@ impl GuitarScoreApp {
             let mut bars = layout.places.measures.iter();
             bars.find(|bar| bar.system == system).map(|bar| bar.measure)
         });
+        tab.fullest_line = score_view.on_pages().then(|| {
+            let lines = layout.places.measures.chunk_by(|a, b| a.system == b.system);
+            lines.map(<[_]>::len).max().unwrap_or(0)
+        });
         // The cursor's page, for the status bar.
         tab.page_info = score_view.on_pages().then(|| {
             let y = layout

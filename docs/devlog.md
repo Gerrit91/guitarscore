@@ -13194,4 +13194,17 @@ batch so one undo restores the selection's marks.
   the count starts anew there. A smaller bars-per-line limit is replaced by breaks before it.
 - Page setup: `first_indent_mm` (GP7's `Global/firstSystemMarginMillimeter`, not checked in
   Guitar Pro) and `line_space_percent` (`gsLineSpace`). Screen views have no indent.
-- Design mode: a button per playing voice beside the tablature, when it carries the rhythm.
+- Design mode: a button per playing voice beside the first tablature, when it carries the
+  rhythm. It is the page settings' own choice, for the whole song.
+
+## 2026-12-29 — Every sign can be moved by hand
+
+- 40 more kinds of marks: sections, tempos, swing feel, endings, jumps, repeat counts, pedals,
+  sound changes, fermatas, hairpins, barres, rasgueados, octave signs, vibratos, whammy lines,
+  all signs of beats and notes, tuplets, fingers and string numbers.
+- A bar's marks are kept on its first beat, those at a place in the bar on the beat at or before
+  it. Their places hold until the bar has the mark no more, whatever its notes are.
+- A mark over barlines (`Shape::Run`) moves as one. On the next line of the page it is a mark of
+  its own. `every_sign.txt` has one of each sign; a test moves every one of them alone.
+- Bars per line: the number for a whole track is called a maximum, and the window says when it
+  changes nothing. Squeezing for the whole track is still open.
