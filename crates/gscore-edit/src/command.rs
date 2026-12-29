@@ -537,14 +537,14 @@ pub enum Command {
         /// The offset in hundredths of a staff space, -400 to 400.
         offset: Option<i16>,
     },
-    /// Design mode: move a mark of a beat (`None` puts it back where the layout has it).
+    /// Design mode: move a mark of a beat, or put it back where the layout has it.
     MoveMark {
         /// The beat.
         at: BeatPosition,
         /// Which of its marks.
         mark: gscore_model::BeatMark,
         /// Where it goes.
-        place: Option<gscore_model::MarkPlace>,
+        place: MarkMove,
     },
     /// Set one text field of the song.
     SetSongText {
@@ -1339,10 +1339,13 @@ impl Command {
                 let string = mark
                     .string
                     .map_or_else(String::new, |string| format!(" string={}", string.get()));
-                let place = place.map_or_else(
-                    || " x=none".to_owned(),
-                    |place| format!(" x={} y={}", place.x, place.y),
-                );
+                let place = match place {
+                    MarkMove::To(place) => {
+                        format!(" x={} y={} line={}", place.x, place.y, place.line.id())
+                    }
+                    MarkMove::Back => " x=none".to_owned(),
+                    MarkMove::BackEverywhere => " x=none line=all".to_owned(),
+                };
                 format!("{id} {} mark={}{string}{place}", at(p), mark.id())
             }
             Command::SetTempo { tempo } => format!("{id} tempo={tempo}"),
@@ -2612,7 +2615,8 @@ impl Command {
                     && offset.is_none_or(|offset| (-400..=400).contains(&offset))
             }
             Command::MoveMark { at, mark, place } => {
-                song.beat(*at).is_some() && (place.is_none() || song.has_mark(*at, *mark))
+                song.beat(*at).is_some()
+                    && (!matches!(place, MarkMove::To(_)) || song.has_mark(*at, *mark))
             }
             Command::SetTempo { tempo } => (1..=MAX_TEMPO).contains(tempo),
             Command::TransposeSong { semitones } => {
@@ -3056,7 +3060,11 @@ impl Command {
                 let spacing = offset.map(|offset| f32::from(offset) / 100.0);
                 song.set_beat_spacing(*at, spacing)
             }
-            Command::MoveMark { at, mark, place } => song.set_mark_place(*at, *mark, *place),
+            Command::MoveMark { at, mark, place } => match place {
+                MarkMove::To(place) => song.set_mark_place(*at, *mark, Some(*place)),
+                MarkMove::Back => song.set_mark_place(*at, *mark, None),
+                MarkMove::BackEverywhere => song.clear_mark_places(*at, *mark),
+            },
             Command::SetScoreLineBreak { measure, on } => song.set_score_line_break(*measure, *on),
             Command::SetTempo { tempo } => song.set_tempo(*tempo),
             Command::TransposeSong { semitones } => song.transpose_by(*semitones),
@@ -3222,6 +3230,18 @@ fn batch(commands: &[Command], song: &mut Song) -> Result<Change, ModelError> {
         }
     }
     Ok(Change::batch(changes))
+}
+
+/// Where [`Command::MoveMark`] moves a mark. A place at a staff that is not shown is kept by
+/// the first two, and used again when that staff is shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MarkMove {
+    /// To this place.
+    To(gscore_model::MarkPlace),
+    /// Back where the layout has it.
+    Back,
+    /// Back at the staves that are not shown, too.
+    BackEverywhere,
 }
 
 /// One entry of what changed a song, as the recovery journal records it: a command, and

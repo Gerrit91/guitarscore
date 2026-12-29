@@ -76,8 +76,15 @@ fn move_dynamics(song: &mut Song) -> usize {
         let place = MarkPlace {
             x: i16::try_from(index % 1000).unwrap(),
             y: -300,
+            line: gscore_model::StaffLine::TabTop,
         };
         let _ = song.set_mark_place(at, mark, Some(place)).unwrap();
+        // And one at the notation, for when the tab is hidden.
+        let notation = MarkPlace {
+            line: gscore_model::StaffLine::NotationBottom,
+            ..place
+        };
+        let _ = song.add_mark_place(at, mark, notation).unwrap();
     }
     spots.len()
 }
@@ -172,7 +179,11 @@ fn a_merge_keeps_the_marks_both_sides_moved() {
     let (first, last) = (spots.first().unwrap(), spots.last().unwrap());
     let with = |spot: &(BeatPosition, BeatMark, MarkPlace), x: i16| {
         let mut song = base.clone();
-        let place = MarkPlace { x, y: 50 };
+        let place = MarkPlace {
+            x,
+            y: 50,
+            line: gscore_model::StaffLine::TabTop,
+        };
         let _ = song.set_mark_place(spot.0, spot.1, Some(place)).unwrap();
         for_saving(song).0
     };

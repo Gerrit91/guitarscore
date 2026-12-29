@@ -1272,7 +1272,16 @@ const MARK_Y: ParamInfo = ParamInfo {
     name: "y",
     required: false,
     default: Some("needed unless x is none"),
-    help: "How far under its staff's edge (negative: over it), in hundredths of a staff space",
+    help: "How far under the staff line (negative: over it), in hundredths of a staff space",
+};
+
+const MARK_LINE: ParamInfo = ParamInfo {
+    name: "line",
+    required: false,
+    default: Some("needed unless x is none"),
+    help: "The staff line it is measured from: notation_top, notation_bottom, tab_top or \
+tab_bottom. While that staff is hidden the mark is at its usual place. With x none: all, to put \
+it back at hidden staves too",
 };
 
 pub(crate) const MOVE_MARK: CommandInfo = CommandInfo {
@@ -1291,6 +1300,7 @@ its own. It stays there until the beat gets other strings or another length.",
         MARK_STRING,
         MARK_X,
         MARK_Y,
+        MARK_LINE,
     ],
 };
 

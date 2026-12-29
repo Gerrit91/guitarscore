@@ -2007,6 +2007,8 @@ mod tests {
             tab_top: top + 10.0,
             string_spacing: 1.5,
             strings: 6,
+            notation_top: Some(0.0),
+            shows_tab: true,
         };
         let measure = |index: usize, system: usize| MeasurePlace {
             measure: MeasureIndex::new(index),
@@ -2096,6 +2098,8 @@ mod tests {
             tab_top: 10.0,
             string_spacing: 1.5,
             strings: 6,
+            notation_top: Some(0.0),
+            shows_tab: true,
         };
         let measure = |index: usize| MeasurePlace {
             measure: MeasureIndex::new(index),

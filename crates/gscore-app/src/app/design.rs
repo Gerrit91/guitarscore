@@ -7,11 +7,10 @@
 //! whole drag is one undo step and a recovery snapshot holds it like any other edit.
 
 use egui::{Color32, Pos2, Rect, Sense, Stroke, Vec2};
-use gscore_edit::Command;
+use gscore_edit::{Command, MarkMove};
 use gscore_layout::{ColorToken, MeasurePlace, MovableMark, Places, Point, Theme};
 use gscore_model::{
-    BeatMark, BeatPosition, DESIGN_SCALE_RANGE, MARK_PLACE_RANGE, MarkPlace, MeasureIndex, Song,
-    StaffIndex, TrackIndex,
+    BeatMark, BeatPosition, DESIGN_SCALE_RANGE, MeasureIndex, Song, StaffIndex, TrackIndex,
 };
 
 use crate::canvas::POINTS_PER_SPACE;
@@ -35,8 +34,7 @@ pub(super) struct DesignState {
 struct MarkDrag {
     at: BeatPosition,
     mark: BeatMark,
-    /// Its left bottom corner when the drag started, from where its place is measured (staff
-    /// spaces).
+    /// The left end of its lower side when the drag started, in staff spaces.
     from: Vec2,
     /// As [`Drag::sent`].
     sent: bool,
@@ -428,8 +426,8 @@ fn marks(
                 at,
                 mark,
                 from: Vec2::new(
-                    movable.rect.origin.x - movable.origin.x,
-                    movable.rect.origin.y + movable.rect.height - movable.origin.y,
+                    movable.rect.origin.x,
+                    movable.rect.origin.y + movable.rect.height,
                 ),
                 sent: false,
             });
@@ -439,17 +437,21 @@ fn marks(
             && let Some(drag) = state.mark.as_mut()
             && (drag.at, drag.mark) == (at, mark)
         {
-            // Near its note and inside its bar: further out it would not be seen to belong
-            // there, and lie elsewhere when the lines break differently.
-            let offset = (drag.from + by / scale).clamp(
-                Vec2::new(movable.across.0, movable.down.0),
-                Vec2::new(movable.across.1, movable.down.1),
-            );
-            let place = Some(place_at(offset));
+            // It stays near its note, inside its bar and by its staves: further out it would not
+            // be seen to belong there, and lie elsewhere when the lines break differently.
+            let corner = drag.from + by / scale;
+            let place = movable.place_at(Point::new(corner.x, corner.y));
             // Held still, nothing changes.
-            if design.song.mark_place(at, mark) != place {
+            if design.song.mark_place(at, mark) != Some(place) {
                 let merge = std::mem::replace(&mut drag.sent, true);
-                *dragged = Some((Command::MoveMark { at, mark, place }, merge));
+                *dragged = Some((
+                    Command::MoveMark {
+                        at,
+                        mark,
+                        place: MarkMove::To(place),
+                    },
+                    merge,
+                ));
             }
         }
         if response.drag_stopped() {
@@ -463,26 +465,12 @@ fn marks(
     }
 }
 
-/// A place `offset` (staff spaces) from where places are measured, as the song keeps it.
-fn place_at(offset: Vec2) -> MarkPlace {
-    let hundredths = |value: f32| {
-        let range = f32::from(MARK_PLACE_RANGE);
-        #[allow(clippy::cast_possible_truncation)]
-        let value = (value * 100.0).round().clamp(-range, range) as i16;
-        value
-    };
-    MarkPlace {
-        x: hundredths(offset.x),
-        y: hundredths(offset.y),
-    }
-}
-
-/// The command that puts a moved mark back where the layout has it.
+/// The command that puts a moved mark back where the layout has it, at the staves shown.
 fn put_back(at: BeatPosition, mark: BeatMark) -> Command {
     Command::MoveMark {
         at,
         mark,
-        place: None,
+        place: MarkMove::Back,
     }
 }
 
@@ -509,7 +497,11 @@ pub(super) fn reset_all_commands(song: &Song) -> Vec<Command> {
                 staff_reset(track, staff, &measure, &mut commands);
             }
             let moved = song.staff_moved_marks(track, staff).into_iter();
-            commands.extend(moved.map(|(at, mark, _)| put_back(at, mark)));
+            commands.extend(moved.map(|(at, mark, _)| Command::MoveMark {
+                at,
+                mark,
+                place: MarkMove::BackEverywhere,
+            }));
         }
     }
     commands
@@ -947,7 +939,11 @@ mod tests {
             kind: gscore_model::MarkKind::Text,
             string: None,
         };
-        let place = Some(MarkPlace { x: 10, y: -400 });
+        let place = Some(gscore_model::MarkPlace {
+            x: 10,
+            y: -400,
+            line: gscore_model::StaffLine::TabTop,
+        });
         let _ = song.set_mark_place(at, mark, place).unwrap();
         let commands = reset_all_commands(&song);
         assert_eq!(commands.len(), 4, "{commands:?}");

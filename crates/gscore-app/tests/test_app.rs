@@ -6734,7 +6734,11 @@ fn the_view_stays_when_a_layout_edit_is_undone() {
         Command::MoveMark {
             at,
             mark: text,
-            place: Some(gscore_model::MarkPlace { x: 100, y: -500 }),
+            place: gscore_edit::MarkMove::To(gscore_model::MarkPlace {
+                x: 100,
+                y: -500,
+                line: gscore_model::StaffLine::TabTop,
+            }),
         },
         Command::SetBeatSpacing {
             at,

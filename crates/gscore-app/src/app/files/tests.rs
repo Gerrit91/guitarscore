@@ -1109,7 +1109,11 @@ fn moved_marks_travel_with_the_file_and_the_link() {
         kind: gscore_model::MarkKind::Dynamic,
         string: None,
     };
-    let place = gscore_model::MarkPlace { x: 25, y: 300 };
+    let place = gscore_model::MarkPlace {
+        x: 25,
+        y: 300,
+        line: gscore_model::StaffLine::TabTop,
+    };
     for measure in [0, 2] {
         let _ = song.set_note(at(measure), string(2), fret(3)).unwrap();
         let _ = song.set_mark_place(at(measure), mark, Some(place)).unwrap();

@@ -42,7 +42,7 @@ mod voices;
 
 pub use action::{ACTIONS, Action, ActionId, ActionInfo, Letter, VoiceAction};
 pub use bar_lengths::wrong_bars;
-pub use command::{Command, Recorded};
+pub use command::{Command, MarkMove, Recorded};
 pub use cursor::Cursor;
 pub use editor::{DEFAULT_HISTORY_BYTES, DEFAULT_HISTORY_LIMIT, EditError, Editor, HistoryEntry};
 pub use fingering::{FingeringError, Neck, Place, hand_before, pitch_name};

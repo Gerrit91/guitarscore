@@ -6,8 +6,8 @@
 //! any other bar the marks go back to where the layout puts them, and the user is told.
 
 use gscore_model::{
-    BeatIndex, BeatMark, BeatPosition, MarkPlace, MeasureIndex, Song, StaffIndex, StringNumber,
-    TrackIndex, TrackOrigin, VoiceIndex,
+    BeatIndex, BeatMark, BeatPosition, MarkPlace, MeasureIndex, Song, StaffIndex, StaffLine,
+    StringNumber, TrackIndex, TrackOrigin, VoiceIndex,
 };
 use serde::{Deserialize, Serialize};
 
@@ -50,6 +50,9 @@ pub struct MarkState {
     /// Hundredths of a staff space.
     pub x: i16,
     pub y: i16,
+    /// The staff line `y` is measured from ([`StaffLine::id`]).
+    #[serde(default)]
+    pub line: String,
 }
 
 /// The numbers of the track's staves.
@@ -160,6 +163,7 @@ impl MovedStaff {
                 string: mark.string.map(StringNumber::get),
                 x: place.x,
                 y: place.y,
+                line: place.line.id().to_owned(),
             })
             .collect();
         (!marks.is_empty()).then(|| MovedStaff {
@@ -199,8 +203,9 @@ impl MovedStaff {
         };
         let mut lost = Vec::new();
         for state in &self.marks {
-            // A mark this version does not know: from a newer one, nothing to tell.
-            let Some(kind) = BeatMark::kind_of(&state.mark) else {
+            // A mark or line this version does not know: from a newer one, nothing to tell.
+            let kind = BeatMark::kind_of(&state.mark);
+            let (Some(kind), Some(line)) = (kind, StaffLine::of_id(&state.line)) else {
                 continue;
             };
             let string = state.string.and_then(|own| StringNumber::new(own).ok());
@@ -215,9 +220,10 @@ impl MovedStaff {
                 let place = MarkPlace {
                     x: state.x,
                     y: state.y,
+                    line,
                 };
                 let mark = BeatMark { kind, string };
-                song.set_mark_place(at, mark, Some(place)).is_ok()
+                song.add_mark_place(at, mark, place).is_ok()
             });
             if !put {
                 lost.push(state.bar);
@@ -309,7 +315,7 @@ pub(crate) fn clear_moved(song: &mut Song) {
         let at = TrackIndex::new(track);
         for staff in staves(song, at) {
             for (at, mark, _) in song.staff_moved_marks(at, StaffIndex::new(staff)) {
-                let _ = song.set_mark_place(at, mark, None);
+                let _ = song.clear_mark_places(at, mark);
             }
         }
     }

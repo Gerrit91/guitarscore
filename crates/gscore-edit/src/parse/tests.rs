@@ -1281,9 +1281,9 @@ fn every_command_writes_a_line_that_parses_back_to_it() {
         });
     }
     for (id, string, place) in [
-        ("hammer", Some(3), Some((-120, -250))),
+        ("hammer", Some(3), Some((-120, -250, StaffLine::TabTop))),
         ("slide", Some(1), None),
-        ("text", None, Some((0, 4000))),
+        ("text", None, Some((0, 4000, StaffLine::NotationBottom))),
     ] {
         commands.push(Command::MoveMark {
             at: at(1, 3, 0, 2),
@@ -1291,9 +1291,19 @@ fn every_command_writes_a_line_that_parses_back_to_it() {
                 kind: BeatMark::kind_of(id).unwrap(),
                 string: string.map(|string| StringNumber::new(string).unwrap()),
             },
-            place: place.map(|(x, y)| MarkPlace { x, y }),
+            place: place.map_or(MarkMove::Back, |(x, y, line)| {
+                MarkMove::To(MarkPlace { x, y, line })
+            }),
         });
     }
+    commands.push(Command::MoveMark {
+        at: at(1, 3, 0, 2),
+        mark: BeatMark {
+            kind: gscore_model::MarkKind::Dynamic,
+            string: None,
+        },
+        place: MarkMove::BackEverywhere,
+    });
     // Every command id is covered.
     commands.push(Command::AddTrackSound {
         track,

@@ -7,7 +7,8 @@
 use std::ops::Range;
 
 use gscore_model::{
-    BeatMark, BeatPosition, MarkKind, MeasureIndex, Song, StaffIndex, StringNumber, TrackIndex,
+    BeatMark, BeatPosition, MARK_PLACE_RANGE, MarkKind, MarkPlace, MeasureIndex, Song, StaffIndex,
+    StaffLine, StringNumber, TrackIndex,
 };
 
 use crate::Context;
@@ -34,7 +35,7 @@ pub struct MarkTag {
     pub(crate) string: Option<u8>,
     /// The column of the mark's beat.
     pub(crate) x: f32,
-    /// The staff's edge the mark's height is measured from.
+    /// An outer line of the staff it is drawn at.
     pub(crate) edge: f32,
     /// The bar it is drawn in, once known.
     pub(crate) bar: Option<(TrackIndex, StaffIndex, MeasureIndex)>,
@@ -91,14 +92,57 @@ pub struct MovableMark {
     pub rect: Rect,
     /// Whether it stands at a place of its own.
     pub moved: bool,
-    /// What its place is measured from: its left side where the layout puts it, and its
-    /// staff's edge.
-    pub origin: Point,
-    /// The first and last place across that it can have, from `origin`: near its note, and
+    /// The left end of its lower side where the layout puts it.
+    pub usual: Point,
+    /// The first and last place across that it can have, from `usual`: near its note, and
     /// never out of its own bar.
     pub across: (f32, f32),
-    /// The highest and lowest place it can be given, from `origin`.
+    /// The highest and the lowest its lower side can be put.
     pub down: (f32, f32),
+    /// The staff lines its height can be measured from, and where they are.
+    lines: Lines,
+}
+
+/// The outer lines of the staves a mark can stand at, in the order of [`StaffLine::ALL`].
+type Lines = [Option<f32>; StaffLine::ALL.len()];
+
+fn known(lines: &Lines) -> impl Iterator<Item = (StaffLine, f32)> + '_ {
+    let known = |(line, y): (StaffLine, &Option<f32>)| Some((line, (*y)?));
+    StaffLine::ALL.into_iter().zip(lines).filter_map(known)
+}
+
+impl MovableMark {
+    /// The place that puts the left end of the mark's lower side at `corner`, or as near to it
+    /// as the mark can go. Its height is measured from the staff line it is nearest to then,
+    /// so it stays with that line when the staves move apart or one of them is hidden.
+    pub fn place_at(&self, corner: Point) -> MarkPlace {
+        let x = (corner.x - self.usual.x).clamp(self.across.0, self.across.1);
+        let low = corner.y.clamp(self.down.0, self.down.1);
+        let high = low - self.rect.height;
+        // The free space between them, and for a mark across several lines their distance.
+        let far = |y: f32| {
+            let gap = (y - low).max(high - y).max(0.0);
+            (gap, (y - low.midpoint(high)).abs())
+        };
+        let nearest = known(&self.lines).min_by(|a, b| {
+            let (a, b) = (far(a.1), far(b.1));
+            a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1))
+        });
+        let (line, y) = nearest.unwrap_or((StaffLine::NotationTop, self.usual.y));
+        MarkPlace {
+            x: hundredths(x),
+            y: hundredths(low - y),
+            line,
+        }
+    }
+}
+
+/// Staff spaces as a song keeps them.
+fn hundredths(value: f32) -> i16 {
+    let range = f32::from(MARK_PLACE_RANGE);
+    #[allow(clippy::cast_possible_truncation)]
+    let value = (value * 100.0).round().clamp(-range, range) as i16;
+    value
 }
 
 fn bottom(rect: &Rect) -> f32 {
@@ -120,21 +164,34 @@ fn across(area: &Rect, bar: &MeasurePlace) -> (f32, f32) {
     (left, right)
 }
 
-/// How far up and down from `edge` a mark can go that the layout puts at `home`. A note's mark
-/// can go beyond both sides of its staff, the one `edge` is of; a beat's (a dynamic, a text, a
-/// chord diagram) stands for the notation and the tab alike, and can go beyond both.
-fn down(kind: MarkKind, home: f32, edge: f32, system: &SystemPlace) -> (f32, f32) {
-    let (top, end) = if !BeatMark::of_note(kind) {
-        (system.top, system.tab_bottom())
-    } else if edge > system.tab_top - NEAR {
-        (system.tab_top, system.tab_bottom())
-    } else {
-        (system.top, system.top + crate::notation::staff().height())
+/// The lines a mark of `kind` can stand at, drawn at the staff that starts at `edge`. A note's
+/// mark belongs to its staff; a beat's (a dynamic, a text, a chord diagram) stands for the
+/// notation and the tab alike.
+fn lines(kind: MarkKind, edge: f32, system: &SystemPlace) -> Lines {
+    let tab = system
+        .shows_tab
+        .then(|| (system.tab_top, system.tab_bottom()));
+    let height = crate::notation::staff().height();
+    let notation = system.notation_top.map(|top| (top, top + height));
+    let on_tab = edge > system.tab_top - NEAR;
+    let (notation, tab) = match (notation, tab) {
+        (Some(_), Some(_)) if BeatMark::of_note(kind) && on_tab => (None, tab),
+        (Some(_), Some(_)) if BeatMark::of_note(kind) => (notation, None),
+        both => both,
     };
-    (
-        home.min(top - edge) - REACH.1,
-        home.max(end - edge) + REACH.1,
-    )
+    [
+        notation.map(|staff| staff.0),
+        notation.map(|staff| staff.1),
+        tab.map(|staff| staff.0),
+        tab.map(|staff| staff.1),
+    ]
+}
+
+/// The highest and lowest a mark can go that the layout puts at `usual`: beyond all of `lines`.
+fn down(usual: f32, lines: &Lines) -> (f32, f32) {
+    let top = known(lines).fold(usual, |top, line| top.min(line.1));
+    let end = known(lines).fold(usual, |end, line| end.max(line.1));
+    (top - REACH.1, end + REACH.1)
 }
 
 /// What is known of one tagged mark.
@@ -143,13 +200,11 @@ struct Found {
     kind: MarkKind,
     x: f32,
     area: Rect,
-    edge: f32,
     at: BeatPosition,
     mark: BeatMark,
     /// As [`MovableMark::across`].
     across: (f32, f32),
-    /// As [`MovableMark::down`].
-    down: (f32, f32),
+    lines: Lines,
 }
 
 /// Takes the tags out of `ops` and moves the marks that have a place of their own, with their
@@ -198,11 +253,10 @@ pub(crate) fn place<'a>(
                 kind: tag.kind,
                 x: tag.x,
                 area,
-                edge: tag.edge,
                 at,
                 mark,
                 across: across(&area, bar),
-                down: down(tag.kind, bottom(&area) - tag.edge, tag.edge, system),
+                lines: lines(tag.kind, tag.edge, system),
             });
         }
     }
@@ -221,11 +275,16 @@ pub(crate) fn place<'a>(
         let owner = double
             .and_then(|index| first_of.get(index))
             .unwrap_or(&found);
-        let place = song.mark_place(owner.at, owner.mark);
-        let by = place.map_or(Point::new(0.0, 0.0), |place| {
+        // A place at a staff that is not shown waits until it is again.
+        let places = song.mark_places(owner.at, owner.mark);
+        let place = places.into_iter().find_map(|place| {
+            let line = known(&found.lines).find(|(line, _)| *line == place.line)?;
+            Some((place, line.1))
+        });
+        let by = place.map_or(Point::new(0.0, 0.0), |(place, line)| {
             Point::new(
                 (f32::from(place.x) / 100.0).clamp(found.across.0, found.across.1),
-                found.edge + f32::from(place.y) / 100.0 - bottom(&found.area),
+                line + f32::from(place.y) / 100.0 - bottom(&found.area),
             )
         });
         if place.is_some() {
@@ -259,9 +318,10 @@ pub(crate) fn place<'a>(
                 ..found.area
             },
             moved: place.is_some(),
-            origin: Point::new(found.area.origin.x, found.edge),
+            usual: Point::new(found.area.origin.x, bottom(&found.area)),
             across: found.across,
-            down: found.down,
+            down: down(bottom(&found.area), &found.lines),
+            lines: found.lines,
         });
         first_of.push(found);
     }

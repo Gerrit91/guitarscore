@@ -5,15 +5,26 @@
 mod common;
 
 use common::{TESTDATA, layout, open};
-use gscore_layout::{ColorToken, DrawOp, Layout, MovableMark};
+use gscore_layout::{ColorToken, DrawOp, Layout, MovableMark, Point, SystemPlace};
 use gscore_model::{
-    BeatMark, MarkKind, MarkPlace, MeasureIndex, ScaleScope, SystemBreak, TrackIndex,
+    BeatMark, MarkKind, MarkPlace, MeasureIndex, ScaleScope, Song, StaffLine, SystemBreak,
+    TrackIndex, TrackStaves,
 };
 
-fn holds(mark: &MovableMark, at: gscore_layout::Point) -> bool {
+fn holds(mark: &MovableMark, at: Point) -> bool {
     let rect = mark.rect;
     (rect.origin.x - 0.01..=rect.origin.x + rect.width + 0.01).contains(&at.x)
         && (rect.origin.y - 0.01..=rect.origin.y + rect.height + 0.01).contains(&at.y)
+}
+
+fn corner(mark: &MovableMark) -> Point {
+    Point::new(mark.rect.origin.x, mark.rect.origin.y + mark.rect.height)
+}
+
+fn system_of<'a>(page: &'a Layout, mark: &MovableMark) -> &'a SystemPlace {
+    let places = page.staff_places(mark.at.track, mark.at.staff).unwrap();
+    let line = places.measure(mark.at.measure).unwrap().system;
+    places.systems.get(line).unwrap()
 }
 
 /// Every H, P, "sl." and dynamic of every test file, on every track, can be moved.
@@ -81,7 +92,8 @@ fn a_moved_mark_stands_where_it_was_put() {
                     continue;
                 }
                 let mut song = imported.clone();
-                let place = MarkPlace { x: 130, y: -700 };
+                let usual = mark.usual;
+                let place = mark.place_at(Point::new(usual.x + 1.3, usual.y - 7.0));
                 let _ = song
                     .set_mark_place(mark.at, mark.mark, Some(place))
                     .unwrap();
@@ -96,14 +108,9 @@ fn a_moved_mark_stands_where_it_was_put() {
                 let own = find(&after);
                 let what = format!("{:?} in {}", mark.mark, path);
                 assert!(own.moved, "{what}");
-                assert_eq!(own.origin, mark.origin, "{what}");
-                let stands = |own: &MovableMark| {
-                    let bottom = own.rect.origin.y + own.rect.height;
-                    let across = own.rect.origin.x - own.origin.x;
-                    let wanted = 1.3_f32.clamp(own.across.0, own.across.1);
-                    assert!((across - wanted).abs() < 0.01, "{what}");
-                    assert!((bottom - own.origin.y + 7.0).abs() < 0.01, "{what}");
-                };
+                assert_eq!(own.usual, mark.usual, "{what}");
+                let stands =
+                    |own: &MovableMark| assert_eq!(own.place_at(corner(own)), place, "{what}");
                 stands(&own);
                 assert_eq!(after.ops.len(), before.ops.len(), "{what}");
                 let changed = |op: &(&DrawOp, &DrawOp)| op.0 != op.1;
@@ -130,7 +137,7 @@ fn a_moved_mark_is_the_files_own_song_again_when_put_back() {
     let Some(mark) = before.movable.first().copied() else {
         panic!("no mark in {}", path);
     };
-    let place = MarkPlace { x: -50, y: 300 };
+    let place = mark.place_at(Point::new(mark.usual.x - 0.5, mark.usual.y + 3.0));
     let _ = song
         .set_mark_place(mark.at, mark.mark, Some(place))
         .unwrap();
@@ -152,7 +159,10 @@ fn a_moved_mark_never_leaves_its_bar() {
             for x in [-4000, 4000] {
                 let mut song = imported.clone();
                 for mark in &before.movable {
-                    let place = MarkPlace { x, y: -300 };
+                    let place = MarkPlace {
+                        x,
+                        ..mark.place_at(corner(mark))
+                    };
                     let _ = song
                         .set_mark_place(mark.at, mark.mark, Some(place))
                         .unwrap();
@@ -173,7 +183,7 @@ fn a_moved_mark_never_leaves_its_bar() {
                         else {
                             panic!("{path}: no bar");
                         };
-                        let natural = (mark.origin.x, mark.origin.x + mark.rect.width);
+                        let natural = (mark.usual.x, mark.usual.x + mark.rect.width);
                         let left = mark.rect.origin.x;
                         let right = left + mark.rect.width;
                         let what = format!("{:?} in {path}: {left} {right}", mark.mark);
@@ -199,24 +209,107 @@ fn a_mark_reaches_both_sides_of_its_staves() {
         for track in 0..song.track_count() {
             let page = layout(&song, track);
             for mark in &page.movable {
-                let places = page.staff_places(mark.at.track, mark.at.staff).unwrap();
-                let line = places.measure(mark.at.measure).unwrap().system;
-                let system = places.systems.get(line).unwrap();
-                let first = mark.origin.y + mark.down.0;
-                let last = mark.origin.y + mark.down.1;
-                let (top, end) = if !BeatMark::of_note(mark.mark.kind) {
-                    (system.top, system.tab_bottom())
-                } else if mark.origin.y > system.tab_top - 0.05 {
-                    (system.tab_top, system.tab_bottom())
-                } else {
-                    (system.top, system.top + 4.0)
+                let system = system_of(&page, mark);
+                let tab = (system.tab_top, system.tab_bottom());
+                let notation = system.notation_top.map(|top| (top, top + 4.0));
+                let on_tab =
+                    !matches!(mark.mark.kind, MarkKind::HammerStaff | MarkKind::GraceStaff);
+                let (top, end) = match notation {
+                    Some(notation) if !BeatMark::of_note(mark.mark.kind) => (notation.0, tab.1),
+                    Some(notation) if !on_tab => notation,
+                    _ => tab,
                 };
-                assert!(first < top - 5.9, "{path} {mark:?}");
-                assert!(last > end + 5.9, "{path} {mark:?}");
-                kinds.insert((mark.mark.kind, system.tab_top - system.top > 1.0));
+                assert!(mark.down.0 < top - 5.9, "{path} {mark:?}");
+                assert!(mark.down.1 > end + 5.9, "{path} {mark:?}");
+                kinds.insert((mark.mark.kind, notation.is_some()));
             }
         }
     }
     assert!(kinds.contains(&(MarkKind::Dynamic, true)), "{kinds:?}");
     assert!(kinds.contains(&(MarkKind::HammerTab, true)), "{kinds:?}");
+}
+
+/// A mark keeps its distance to the line it was put next to when the other staff is hidden.
+/// Hidden with its own staff it is at its usual place, and back when that is shown again.
+#[test]
+fn a_moved_mark_stays_with_its_staff_line() {
+    let show = |song: &mut Song, track, notation, tab| {
+        let track = TrackIndex::new(track);
+        let staves = match (notation, tab) {
+            (true, false) => TrackStaves::NOTATION_ONLY,
+            (false, true) => TrackStaves::TAB_ONLY,
+            _ => TrackStaves::NOTATION_AND_TAB,
+        };
+        let _ = song.set_track_staves(track, staves).unwrap();
+    };
+    let mut lines = std::collections::BTreeSet::new();
+    for path in TESTDATA {
+        let imported = open(path);
+        for track in 0..imported.track_count() {
+            if imported
+                .track(TrackIndex::new(track))
+                .unwrap()
+                .is_percussion()
+            {
+                continue;
+            }
+            let mut both = imported.clone();
+            show(&mut both, track, true, true);
+            let page = layout(&both, track);
+            let beats = |mark: &&MovableMark| !BeatMark::of_note(mark.mark.kind);
+            for mark in page.movable.iter().filter(beats).take(3) {
+                let system = system_of(&page, mark);
+                let notation = system.notation_top.unwrap();
+                let high = mark.rect.height;
+                for (line, low) in [
+                    (StaffLine::NotationTop, notation - 1.5),
+                    (StaffLine::NotationBottom, notation + 4.5 + high),
+                    (StaffLine::TabTop, system.tab_top - 0.5),
+                    (StaffLine::TabBottom, system.tab_bottom() + 1.5 + high),
+                ] {
+                    let place = mark.place_at(Point::new(mark.usual.x + 0.5, low));
+                    let what = format!("{:?} at {line:?} in {path}", mark.mark);
+                    // Between two staves close together the other line may be nearer.
+                    if place.line != line {
+                        assert!(system.tab_top - notation < 2.0 * high + 9.0, "{what}");
+                        continue;
+                    }
+                    lines.insert((mark.mark.kind, line));
+                    let mut song = both.clone();
+                    let _ = song
+                        .set_mark_place(mark.at, mark.mark, Some(place))
+                        .unwrap();
+                    let moved = layout(&song, track);
+                    let of_tab = matches!(line, StaffLine::TabTop | StaffLine::TabBottom);
+                    for (notation, tab) in [(false, true), (true, false), (true, true)] {
+                        show(&mut song, track, notation, tab);
+                        let page = layout(&song, track);
+                        let same = |own: &&MovableMark| own.at == mark.at && own.mark == mark.mark;
+                        let Some(own) = page.movable.iter().find(same) else {
+                            panic!("{what} is gone");
+                        };
+                        if if of_tab { tab } else { notation } {
+                            assert!(own.moved, "{what}");
+                            let now = system_of(&page, own);
+                            let at = match line {
+                                StaffLine::NotationTop => now.notation_top.unwrap(),
+                                StaffLine::NotationBottom => now.notation_top.unwrap() + 4.0,
+                                StaffLine::TabTop => now.tab_top,
+                                StaffLine::TabBottom => now.tab_bottom(),
+                            };
+                            let under = corner(own).y - at;
+                            assert!((under - f32::from(place.y) / 100.0).abs() < 0.01, "{what}");
+                        } else {
+                            assert!(!own.moved, "{what}");
+                            assert_eq!(corner(own), own.usual, "{what}");
+                        }
+                    }
+                    assert_eq!(layout(&song, track), moved, "{what}");
+                }
+            }
+        }
+    }
+    for line in StaffLine::ALL {
+        assert!(lines.contains(&(MarkKind::Dynamic, line)), "{lines:?}");
+    }
 }

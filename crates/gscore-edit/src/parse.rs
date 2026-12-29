@@ -12,10 +12,11 @@ use gscore_model::{
     BeatEffect, BeatIndex, BeatMark, BeatPosition, Clef, Direction, Dynamic, Feel, Fermata, Fret,
     MARK_PLACE_RANGE, MAX_BARS_PER_SYSTEM, MAX_STRINGS, MAX_TEMPO, MarkPlace, MeasureIndex,
     NoteEffect, NoteValue, PageAlign, PageLine, PageLineKind, PageSetup, Pitch, Repeat, SimileMark,
-    Song, SongTextField, StringNumber, SystemBreak, TrackIndex, TrackStaves, ViewTrack, VoiceIndex,
+    Song, SongTextField, StaffLine, StringNumber, SystemBreak, TrackIndex, TrackStaves, ViewTrack,
+    VoiceIndex,
 };
 
-use crate::command::Command;
+use crate::command::{Command, MarkMove};
 use crate::cursor::Cursor;
 use crate::info::{self, CommandInfo};
 use crate::palm_mutes::{HIGHEST_FRET, NoteFilter};
@@ -1531,7 +1532,7 @@ fn width_arg(args: &mut Args) -> Result<Option<u16>, ParseError> {
 /// The `offset` parameter of a moved beat: hundredths of a staff space; `0` (or `none`) puts
 /// the column back.
 /// The mark a `move_mark` line names, and where it goes.
-fn mark_args(args: &mut Args) -> Result<(BeatMark, Option<MarkPlace>), ParseError> {
+fn mark_args(args: &mut Args) -> Result<(BeatMark, MarkMove), ParseError> {
     let id = args.required("mark")?;
     let kind = BeatMark::kind_of(&id).ok_or_else(|| {
         bad(
@@ -1548,9 +1549,15 @@ fn mark_args(args: &mut Args) -> Result<(BeatMark, Option<MarkPlace>), ParseErro
     };
     let x = args.required("x")?;
     if x == "none" {
-        return Ok((BeatMark { kind, string }, None));
+        let back = match args.take("line").as_deref() {
+            None => MarkMove::Back,
+            Some("all") => MarkMove::BackEverywhere,
+            Some(line) => return Err(bad(args.command, "line", line, "all, or nothing")),
+        };
+        return Ok((BeatMark { kind, string }, back));
     }
     let y = args.required("y")?;
+    let line = args.required("line")?;
     let number = |name, text: &str| {
         text.parse::<i16>()
             .ok()
@@ -1563,8 +1570,12 @@ fn mark_args(args: &mut Args) -> Result<(BeatMark, Option<MarkPlace>), ParseErro
     let place = MarkPlace {
         x: number("x", &x)?,
         y: number("y", &y)?,
+        line: StaffLine::of_id(&line).ok_or_else(|| {
+            let expected = "notation_top, notation_bottom, tab_top or tab_bottom";
+            bad(args.command, "line", &line, expected)
+        })?,
     };
-    Ok((BeatMark { kind, string }, Some(place)))
+    Ok((BeatMark { kind, string }, MarkMove::To(place)))
 }
 
 fn offset_arg(args: &mut Args) -> Result<Option<i16>, ParseError> {

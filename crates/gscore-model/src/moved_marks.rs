@@ -5,7 +5,7 @@
 //! those of the second). With other notes the place is not used, and the mark stands where the
 //! layout puts it. Undoing the edit brings the place back, as the beat still has it.
 
-use gscore_gp::{MarkKind, MovedMark};
+use gscore_gp::{MarkKind, MovedMark, StaffLine};
 
 use crate::effects::SlideKind;
 use crate::position::{BeatPosition, MeasureIndex, StaffIndex, StringNumber, TrackIndex};
@@ -29,8 +29,10 @@ pub struct BeatMark {
 pub struct MarkPlace {
     /// How far right of its usual place.
     pub x: i16,
-    /// How far under the edge of its staff (negative: over it).
+    /// How far its lower side is under `line` (negative: over it).
     pub y: i16,
+    /// The staff line it was put next to. While that staff is not shown the place is not used.
+    pub line: StaffLine,
 }
 
 /// Every kind of mark with its name in the command language and for people.
@@ -127,6 +129,14 @@ impl Print {
     }
 }
 
+fn place_of(moved: &MovedMark) -> MarkPlace {
+    MarkPlace {
+        x: moved.x,
+        y: moved.y,
+        line: moved.line,
+    }
+}
+
 fn note_on<'a>(beat: &BeatView<'a>, string: StringNumber) -> Option<NoteView<'a>> {
     beat.notes().find(|note| note.string() == Ok(string))
 }
@@ -191,16 +201,38 @@ impl Song {
         self.mark_notes(at, mark).is_some()
     }
 
-    /// Where the beat's `mark` was moved to, while that place holds.
+    /// Where the beat's `mark` was moved to, while that holds: at the notation, at the tab, or
+    /// at each. The first whose staff is shown is where it stands.
+    pub fn mark_places(&self, at: BeatPosition, mark: BeatMark) -> Vec<MarkPlace> {
+        let notes = self.mark_notes(at, mark);
+        let moved = self.gp_beat(at).map_or(&[][..], |beat| &beat.moved);
+        moved
+            .iter()
+            .filter(|own| mark.is(own) && Some(own.notes) == notes)
+            .map(place_of)
+            .collect()
+    }
+
+    /// The one of [`Self::mark_places`] in use with the staves the track shows.
     pub fn mark_place(&self, at: BeatPosition, mark: BeatMark) -> Option<MarkPlace> {
-        let moved = self.gp_beat(at)?.moved.iter().find(|own| mark.is(own))?;
-        (self.mark_notes(at, mark) == Some(moved.notes)).then_some(MarkPlace {
-            x: moved.x,
-            y: moved.y,
+        let mut places = self.mark_places(at, mark).into_iter();
+        places.find(|place| self.shows_line(at.track, place.line))
+    }
+
+    /// Whether the track shows the staff of `line`. The notation's lines are the slash
+    /// staff's, too, when that stands alone.
+    pub(crate) fn shows_line(&self, track: TrackIndex, line: StaffLine) -> bool {
+        self.track(track).is_some_and(|track| {
+            let staves = track.staves();
+            if line.of_tab() {
+                staves.tablature()
+            } else {
+                staves.notation() || !staves.tablature()
+            }
         })
     }
 
-    /// The marks of the beat at `at` that stand at a place of their own.
+    /// The marks of the beat at `at` that have a place of their own, with each such place.
     pub fn moved_marks(&self, at: BeatPosition) -> Vec<(BeatMark, MarkPlace)> {
         let Some(beat) = self.gp_beat(at) else {
             return Vec::new();
@@ -216,7 +248,7 @@ impl Song {
                     kind: moved.kind,
                     string,
                 };
-                Some((mark, self.mark_place(at, mark)?))
+                (self.mark_notes(at, mark) == Some(moved.notes)).then(|| (mark, place_of(moved)))
             })
             .collect()
     }
@@ -225,7 +257,8 @@ impl Song {
         Some(self.beat(at)?.gp())
     }
 
-    /// Every moved mark of one staff with its beat, in order.
+    /// Every moved mark of one staff with its beat, in order; twice for one with a place at the
+    /// notation and one at the tab.
     pub fn staff_moved_marks(
         &self,
         track: TrackIndex,

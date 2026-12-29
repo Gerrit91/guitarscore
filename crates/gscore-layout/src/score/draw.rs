@@ -63,6 +63,8 @@ impl Drawn {
             tab_top: y,
             string_spacing: 0.0,
             strings: 1,
+            notation_top: None,
+            shows_tab: false,
         });
     }
 
@@ -132,6 +134,8 @@ pub(super) fn draw_part(
             tab_top,
             string_spacing: ctx.options.tab_line_spacing,
             strings: part.view.string_count(),
+            notation_top,
+            shows_tab: true,
         }
     } else {
         // Notation only: the cursor's string rows are spread over the notation staff.
@@ -143,6 +147,8 @@ pub(super) fn draw_part(
             tab_top: staff_top,
             string_spacing: notation_staff.height() / gaps,
             strings,
+            notation_top: Some(staff_top),
+            shows_tab: false,
         }
     });
     let line: &[Arc<MeasureLayout>] = part
